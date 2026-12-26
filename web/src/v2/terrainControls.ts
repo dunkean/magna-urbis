@@ -1,6 +1,5 @@
 import { isCompactProcedural } from '../../../rust/bridge/terrainGenerationRecipe';
 import { rerollSeed } from '../../../rust/bridge/generationSeed';
-import { openMethodNote } from '../ui/methodNotes';
 import type { V2Settings } from './contracts';
 import { adaptedExtent } from './settings';
 import { mapDimensions, setMapDimensions } from './mapDimensions';
@@ -670,7 +669,7 @@ export function mountTerrainControls(root: HTMLElement, bindings: TerrainControl
   };
   const spacingHelp = extent.querySelector<HTMLElement>('.parameter-help');
   if (spacingHelp) sizeHelp.append(spacingHelp);
-  const compactHelp = button(procedural, '? · Phasor', () => openMethodNote('compact-terrain-phasor'), 'terrain-phasor-method');
+  const compactHelp = button(procedural, '? · Phasor', () => void import('../ui/methodNotes').then(({ openMethodNote }) => openMethodNote('compact-terrain-phasor')), 'terrain-phasor-method');
   const climate = group(ui.climate, terrainClimateFields);
   const neural = group(ui.neural, terrainNeuralFields);
   const histActions = document.createElement('div');

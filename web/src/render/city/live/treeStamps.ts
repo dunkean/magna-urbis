@@ -94,8 +94,9 @@ export class TreeStamps {
   private program?: Program;
   private pending?: PendingProgram;
   private readonly atlases = new Map<TownTreeAtlas, { texture: WebGLTexture; charge: Allocation }>();
-  private image?: ImageBitmap;
-  private loading = false;
+  /** The decoded picture of each atlas, once loaded. */
+  private readonly images = new Map<TownTreeAtlas, ImageBitmap | Awaited<ReturnType<typeof inkedTownCrownTexture>>>();
+  private readonly loading = new Set<TownTreeAtlas>();
   private readonly failed = new Set<TownTreeAtlas>();
   private vao?: WebGLVertexArrayObject;
   private buffer?: WebGLBuffer;
@@ -172,14 +173,13 @@ export class TreeStamps {
   /** True once the atlas is on the GPU; starts its load on the first call. */
   private uploadAtlas(art: TownTreeAtlas): boolean {
     if (this.atlases.has(art)) return true;
-    const inked = art === 'inked' ? inkedTownCrownTexture() : undefined;
-    const source = inked ?? this.image;
+    const source = this.images.get(art);
     if (!source) {
-      if (!this.loading) {
-        this.loading = true;
-        loadAtlas().then(
+      if (!this.loading.has(art)) {
+        this.loading.add(art);
+        (art === 'inked' ? inkedTownCrownTexture() : loadAtlas()).then(
           image => {
-            this.image = image;
+            this.images.set(art, image);
             this.invalidate();
           },
           error => {
@@ -206,8 +206,8 @@ export class TreeStamps {
     gl.bindTexture(gl.TEXTURE_2D, made.handle);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
-    if (inked) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, inked.width, inked.height, gl.RGBA, gl.UNSIGNED_BYTE, inked.data);
-    else gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, this.image!);
+    if ('data' in source) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, source.width, source.height, gl.RGBA, gl.UNSIGNED_BYTE, source.data);
+    else gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, source);
     gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.BROWSER_DEFAULT_WEBGL);
     gl.generateMipmap(gl.TEXTURE_2D);
     gl.bindTexture(gl.TEXTURE_2D, null);

@@ -18,7 +18,7 @@ import scallopsPass from './paperScallops.pass.glsl?raw';
 import woods from './paperWoods.glsl?raw';
 import treeWash from './paperTreeWash.glsl?raw';
 import { PAPER_ENGRAVING, PAPER_MARKS, PAPER_ROCK, PAPER_SCALLOPS } from './paper.params';
-import { PAPER_BRUSH_FAMILIES, PAPER_BRUSH_ROWS, paperBrushAtlas } from './paperBrushes';
+import { PAPER_BRUSH_FAMILIES, PAPER_BRUSH_ROWS, paperBrushTextures } from './paperBrushes';
 import { vegetationMarks } from '../vegetationMix';
 
 export type PaperRecipeJson = Extract<MaterialRecipe, { kind: 'paper' }>;
@@ -180,7 +180,7 @@ export const paperMarks: GroundModule<PaperRecipeJson> = {
   requires: ['paperWoods'],
   inputs: [],
   uniforms: ({ recipe }) => ({ uPaperPatchCdf: PATCH_CDF, uPaperBrushFamily: markFamilies(recipe), uPaperBrushRows: PAPER_BRUSH_ROWS, ...PAPER_MARKS.uniforms(recipe.params) }),
-  textures: () => [paperBrushAtlas()],
+  textures: paperBrushTextures,
 };
 
 // Lattice hash as a fraction of 2^32.

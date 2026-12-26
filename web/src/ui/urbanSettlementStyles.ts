@@ -1,5 +1,4 @@
 import { defaultLayoutConfig, defaultParcelConfig, type LayoutConfig, type ParcelConfig } from '../../../rust/bridge/urbanConfig';
-import { openMethodNote } from './methodNotes';
 
 export const settlementStyles = [
   { id: 'culture', label: 'Selon la culture', description: 'Recettes culturelles, croissance et architecture du lieu.' },
@@ -74,7 +73,7 @@ export function installSettlementStyles(host: Element, onChoose: (id: Settlement
     select.dispatchEvent(new Event('change'));
   };
   box.querySelector<HTMLButtonElement>('[data-settlement-generate]')!.onclick = onGenerate;
-  box.querySelector<HTMLButtonElement>('[data-settlement-help]')!.onclick = () => openMethodNote('urban-settlement-styles');
+  box.querySelector<HTMLButtonElement>('[data-settlement-help]')!.onclick = () => void import('./methodNotes').then(({ openMethodNote }) => openMethodNote('urban-settlement-styles'));
   host.prepend(box);
   return { element: box, select };
 }

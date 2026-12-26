@@ -1,7 +1,7 @@
 import { interfaceEnglish, interfaceFrench } from './interfaceMessages';
 import { fixedText, mayMatch, translateRuntimeMessage } from './runtimeMessages';
 import { LANGUAGES, LANGUAGE_STORAGE_KEY, isLanguage, preferredLanguage, type Language } from './languages';
-import { localeMessages } from './localeMessages';
+import { isCatalogueText, loadLanguageTable, localeMessages } from './localeMessages';
 import { onUnitsChange } from './units';
 import { editingMessages } from './editingMessages';
 import { roadEditorMessages } from './roadEditorMessages';
@@ -99,10 +99,7 @@ function translateCatalogTemplate(source: string, target: Exclude<Language, 'en'
 function isTranslatable(source: string): boolean {
   const text = source.trim();
   // Numbers and signs read the same everywhere.
-  return (
-    /\p{L}/u.test(text) &&
-    (Object.hasOwn(registeredMessages, text) || Object.hasOwn(interfaceEnglish, text) || Object.hasOwn(interfaceFrench, text) || Object.hasOwn(localeMessages.es, text) || translateRuntimeMessage(text, 'en') !== text || translateRuntimeMessage(text, 'fr') !== text)
-  );
+  return /\p{L}/u.test(text) && (Object.hasOwn(registeredMessages, text) || Object.hasOwn(interfaceEnglish, text) || Object.hasOwn(interfaceFrench, text) || isCatalogueText(text) || translateRuntimeMessage(text, 'en') !== text || translateRuntimeMessage(text, 'fr') !== text);
 }
 const ELEMENT = 1,
   TEXT = 3;
@@ -237,8 +234,23 @@ function applyDocumentLanguage(): void {
     element.textContent = Number(element.getAttribute('data-i18n-number')).toLocaleString(numberLocale());
   });
 }
+let asked: Language | undefined;
 export function setLanguage(next: Language): void {
   if (!supported(next)) return;
+  asked = next;
+  const table = loadLanguageTable(next);
+  if (!table) return showLanguage(next);
+  // The page keeps its language until the other one is there, and when it cannot be had.
+  table.then(
+    () => asked === next && showLanguage(next),
+    error => {
+      console.warn('Language unavailable', error);
+      const select = document.querySelector<HTMLSelectElement>('#language-select');
+      if (asked === next && select) select.value = language;
+    },
+  );
+}
+function showLanguage(next: Language): void {
   language = next;
   try {
     localStorage.setItem(LANGUAGE_STORAGE_KEY, next);

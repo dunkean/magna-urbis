@@ -8743,3 +8743,9 @@ for (const language of Object.keys(engineSourceLabels) as (keyof typeof engineSo
     localeMessages[language][english.trim()] ??= `${engineSourceLabels[language]}: ${english.trim()}`;
   }
 }
+
+/** Whether a text of the page is an entry of the catalogue, whatever the language shown. */
+export const isCatalogueText = (text: string): boolean => Object.hasOwn(localeMessages.es, text);
+/** Brings the table of a language; undefined when it is there already. The built page keeps one file per language and loads
+ * the one it shows (`languageFiles` in vite.v2.config.ts replaces this module): here every table is at hand. */
+export const loadLanguageTable = (_language: string): Promise<void> | undefined => undefined;

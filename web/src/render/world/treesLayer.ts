@@ -674,12 +674,27 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     options.invalidate();
     return true;
   };
+  /** The billboard pictures asked for: undefined while they load, an error when they could not. */
+  const spriteArt = new Map<TreeAtlas, Awaited<ReturnType<typeof loadVegetationSprites>> | Error | undefined>();
   /** The painted profiles carry their own prefiltered levels, with bark coverage and colour metadata. */
   const linkSprites = (kind: TreeAtlas): boolean => {
     if (sprites?.atlases.has(kind)) return true;
     if (!sprites) spriteLinking ??= startVolumeProgram(gl, PAINTED_TREE_VS, PAINTED_TREE_FS, noteSubmission);
     if (!sprites && !volumeProgramLinked(gl, spriteLinking!, 'Billboard trees')) return false;
-    const atlas = loadVegetationSprites(kind);
+    const atlas = spriteArt.get(kind);
+    if (atlas instanceof Error) throw atlas;
+    if (!atlas) {
+      if (!spriteArt.has(kind)) {
+        spriteArt.set(kind, undefined);
+        loadVegetationSprites(kind)
+          .then(
+            art => spriteArt.set(kind, art),
+            error => spriteArt.set(kind, error instanceof Error ? error : new Error(String(error))),
+          )
+          .finally(options.invalidate);
+      }
+      return false;
+    }
     const texture = gl.createTexture()!;
     gl.bindTexture(gl.TEXTURE_2D, texture);
     gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, atlas.width, atlas.height);

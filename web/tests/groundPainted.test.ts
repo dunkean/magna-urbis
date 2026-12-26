@@ -6,7 +6,7 @@ import { PHYSICAL_FAMILY } from '../src/render/ground/families/physical';
 import { PAINTED_MAP_FAMILY } from '../src/render/ground/families/painted-map';
 import { illustrationWash, type IllustrationRecipe } from '../src/render/ground/modules/illustration/illustration';
 import { loadPaintedAtlas } from '../src/render/ground/modules/painted/paintedAtlas';
-import { paperBrushAtlas } from '../src/render/ground/modules/paper/paperBrushes';
+import { paperBrushTextures } from '../src/render/ground/modules/paper/paperBrushes';
 import { paperMarkCover } from '../src/render/ground/modules/paper/paper';
 import {
   VEGETATION_BILLBOARD_BASE,
@@ -98,7 +98,7 @@ describe('painted map on the GPU', () => {
     for (const [atlas, firstCell] of [
       [await loadPaintedAtlas(), 4],
       [await loadPaintedAtlas('inked'), 4],
-      [paperBrushAtlas(), 8],
+      [(await paperBrushTextures())[0], 8],
     ] as const) {
       expect([atlas.width, atlas.height]).toEqual([1024, VEGETATION_CROWN_ROWS * (128 - firstCell)]);
       const pixels = atlas.data as Uint8Array;
@@ -124,9 +124,9 @@ describe('painted map on the GPU', () => {
     }
   });
 
-  it('encodes a nonzero billboard size for every overhead crown, including broad acacias', () => {
+  it('encodes a nonzero billboard size for every overhead crown, including broad acacias', async () => {
     for (const style of ['painted', 'inked', 'paper'] as const) {
-      const { width, data } = loadVegetationSprites(style);
+      const { width, data } = await loadVegetationSprites(style);
       const meta = ((VEGETATION_SPRITE_META.y + 1) * width + VEGETATION_SPRITE_META.x) * 4;
       for (let id = 0; id < VEGETATION_COUNT; id++) expect(data[meta + id * 4 + 2], `${style} cell ${id}`).toBeGreaterThan(0);
     }

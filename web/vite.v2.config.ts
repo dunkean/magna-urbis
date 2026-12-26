@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { surfaceLivePlugin } from './scripts/surface_live_plugin';
+import { build as bundle } from 'esbuild';
 import { defineConfig, normalizePath, type Connect, type Plugin } from 'vite';
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { cp, mkdir, realpath, rename } from 'node:fs/promises';
@@ -24,24 +25,79 @@ function externalAssets(): Plugin {
   };
 }
 
-/** The town preview's worker shows no interface text (its page translates the progress and the errors): without the
- * translation catalogue its script is about half the size, in the download and in the parsing before the first town. */
-function previewWorkerText(): Plugin {
+const NO_TABLES = "export const localeMessages = Object.fromEntries(['es', 'pt', 'zh', 'ar', 'ru', 'ja', 'de', 'it', 'pl', 'ko'].map(code => [code, {}]));";
+const LOCALE_TABLES = /[\\/]v2[\\/]localeMessages\.ts$/;
+/** The community catalogues without their interface texts, which only localeMessages.ts reads. The names of places and roles stay: they are the town's own. */
+const withoutInterface = (id: string): string | null => (/[\\/]src[\\/]locales[\\/]\w+\.json$/.test(id) ? JSON.stringify({ ...JSON.parse(readFileSync(id, 'utf8')), ui: {} }) : null);
+
+/** A worker has no language: what it says is English or French, and the page translates it. Without the ten other languages an
+ * engine script is about half the size, in the download and in the parsing. The town preview's worker shows no interface
+ * text at all (its page translates the progress and the errors). */
+function workerText(): Plugin {
   let preview = false;
   return {
-    name: 'v2-preview-worker-text',
+    name: 'v2-worker-text',
     enforce: 'pre',
     buildStart({ input }) {
       preview = Object.values(input).some(entry => entry.includes('cityEmbed.worker'));
     },
     load(id) {
-      if (!preview) return null;
-      // The names of places and roles stay: they are the town's own.
-      if (/[\\/]src[\\/]locales[\\/]\w+\.json$/.test(id)) return JSON.stringify({ ...JSON.parse(readFileSync(id, 'utf8')), ui: {} });
-      if (/[\\/]v2[\\/]engineRuntimeMessages\.ts$/.test(id)) return 'export const engineRuntimeEntries = [], engineRuntimeTemplates = [], engineRuntimeAliases = new Map();';
-      if (/[\\/]v2[\\/]roadEditorMessages\.ts$/.test(id)) return 'export const roadEditorMessages = [];';
-      if (/[\\/]v2[\\/]interfaceMessages\.ts$/.test(id)) return 'export const interfaceEnglish = {}, interfaceFrench = {};';
-      return /[\\/]v2[\\/]localeMessages\.ts$/.test(id) ? "export const localeMessages = Object.fromEntries(['es', 'pt', 'zh', 'ar', 'ru', 'ja', 'de', 'it', 'pl', 'ko'].map(code => [code, {}]));" : null;
+      if (LOCALE_TABLES.test(id)) return `${NO_TABLES}\nexport const isCatalogueText = () => false, loadLanguageTable = () => undefined;`;
+      if (preview && /[\\/]v2[\\/]engineRuntimeMessages\.ts$/.test(id)) return 'export const engineRuntimeEntries = [], engineRuntimeTemplates = [], engineRuntimeAliases = new Map();';
+      if (preview && /[\\/]v2[\\/]roadEditorMessages\.ts$/.test(id)) return 'export const roadEditorMessages = [];';
+      if (preview && /[\\/]v2[\\/]interfaceMessages\.ts$/.test(id)) return 'export const interfaceEnglish = {}, interfaceFrench = {};';
+      return withoutInterface(id);
+    },
+  };
+}
+
+/** The built page: one file per language, fetched when it is shown, in place of the ten tables of localeMessages.ts in its script. */
+function languageFiles(): Plugin {
+  const PREFIX = 'virtual:language/';
+  let tables: Promise<Record<string, Record<string, string>>> | undefined;
+  const read = async (path: string) => {
+    const { outputFiles } = await bundle({ entryPoints: [path], bundle: true, write: false, format: 'esm', platform: 'neutral', logLevel: 'error' });
+    return (await import(`data:text/javascript;base64,${Buffer.from(outputFiles[0].contents).toString('base64')}`)).localeMessages;
+  };
+  return {
+    name: 'v2-language-files',
+    enforce: 'pre',
+    apply: 'build',
+    // The workshop starts after its language (startLanguage.ts): its files are asked for at once all the same.
+    transformIndexHtml: {
+      order: 'post',
+      handler(_html, { filename, bundle: files }) {
+        const chunks = Object.values(files ?? {}).filter(file => file.type === 'chunk'),
+          main = filename.endsWith('v2.html') && chunks.find(chunk => chunk.moduleIds.some(id => /[\\/]v2[\\/]main\.ts$/.test(id)));
+        if (!main) return;
+        const needed = new Set([main.fileName]);
+        for (const name of needed) for (const next of chunks.find(chunk => chunk.fileName === name)?.imports ?? []) needed.add(next);
+        const styles = new Set([...needed].flatMap(name => [...(chunks.find(chunk => chunk.fileName === name)?.viteMetadata?.importedCss ?? [])]));
+        return [...[...needed].map(name => ({ tag: 'link', attrs: { rel: 'modulepreload', crossorigin: true, href: `./${name}` } })), ...[...styles].map(name => ({ tag: 'link', attrs: { rel: 'stylesheet', crossorigin: true, href: `./${name}` } }))];
+      },
+    },
+    resolveId: id => (id.startsWith(PREFIX) ? `\0${id}` : null),
+    async load(id) {
+      if (id.startsWith(`\0${PREFIX}`)) return `export default JSON.parse(${JSON.stringify(JSON.stringify((await tables!)[id.slice(PREFIX.length + 1)]))});`;
+      if (!LOCALE_TABLES.test(id)) return withoutInterface(id);
+      const known = await (tables ??= read(id));
+      return `${NO_TABLES}
+const files = { ${Object.keys(known)
+        .map(code => `${code}: () => import('${PREFIX}${code}')`)
+        .join(', ')} };
+const loads = {}, loaded = new Set();
+export function loadLanguageTable(code) {
+  if (!Object.hasOwn(files, code) || loaded.has(code)) return;
+  return (loads[code] ??= files[code]().then(file => {
+    Object.assign(localeMessages[code], file.default);
+    loaded.add(code);
+  }, error => {
+    delete loads[code];
+    throw error;
+  }));
+}
+let texts;
+export const isCatalogueText = text => (texts ??= new Set(${JSON.stringify(Object.keys(known.es))})).has(text);`;
     },
   };
 }
@@ -79,6 +135,25 @@ function wasmReload(): Plugin {
         if (server.config.server.hmr !== false) server.ws.send({ type: 'full-reload', path: '*' });
       }, 200);
       return [];
+    },
+  };
+}
+
+/** The changelog shows the four latest versions: the older ones stay out of the page's script. */
+function latestNotes(): Plugin {
+  return {
+    name: 'v2-latest-notes',
+    enforce: 'pre',
+    apply: 'build',
+    load(id) {
+      if (!/DESKTOP_RELEASE_NOTES\.md\?raw$/.test(id)) return null;
+      const versions = readFileSync(id.slice(0, -'?raw'.length), 'utf8').split(/^(?=## )/m);
+      return `export default ${JSON.stringify(
+        versions
+          .filter(part => part.startsWith('## '))
+          .slice(0, 4)
+          .join(''),
+      )};`;
     },
   };
 }
@@ -170,7 +245,7 @@ export default defineConfig({
   appType: 'mpa',
   base: './',
   cacheDir: resolve(web, 'out/.vite-v2'),
-  plugins: [externalAssets(), devWasmUrl(), v2Resources(), wasmReload(), surfaceLivePlugin()],
+  plugins: [externalAssets(), languageFiles(), latestNotes(), devWasmUrl(), v2Resources(), wasmReload(), surfaceLivePlugin()],
   esbuild: { legalComments: 'inline' },
   // Cross-origin isolation for the WASM threads package (static hosting: public/coi-serviceworker.js).
   server: { host: '127.0.0.1', port: 5174, strictPort: true, fs: { allow: [root] }, headers: { 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'credentialless' } },
@@ -182,5 +257,5 @@ export default defineConfig({
     chunkSizeWarningLimit: 6000,
     rollupOptions: { preserveEntrySignatures: 'exports-only', input: { studio: resolve(web, 'src/ui/v2.html'), embed: resolve(web, 'src/ui/embed.html') }, output: { banner: vendorNotice, entryFileNames: 'assets/[name]-[hash].js' } },
   },
-  worker: { format: 'es', plugins: () => [externalAssets(), previewWorkerText()], rollupOptions: { output: { banner: vendorNotice } } },
+  worker: { format: 'es', plugins: () => [externalAssets(), workerText()], rollupOptions: { output: { banner: vendorNotice } } },
 });

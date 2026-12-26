@@ -1,10 +1,4 @@
 import { unzlibSync } from 'fflate';
-import paintedBillboards from '../../assets/vegetation/painted-billboards.png?inline';
-import paintedCrowns from '../../assets/vegetation/painted-crowns.png?inline';
-import inkedBillboards from '../../assets/vegetation/painted-inked-billboards.png?inline';
-import inkedCrowns from '../../assets/vegetation/painted-inked-crowns.png?inline';
-import paperBillboards from '../../assets/vegetation/paper-billboards.png?inline';
-import paperCrowns from '../../assets/vegetation/paper-crowns.png?inline';
 import type { GroundTextureData } from '../module';
 import { smoothstep } from '../../util';
 
@@ -44,8 +38,23 @@ export function vegetationFamilyOf(id: number): VegetationFamily {
   throw new Error(`No vegetation family holds brush ${id}`);
 }
 export type VegetationStyle = 'painted' | 'inked' | 'paper';
-const CROWNS: Record<VegetationStyle, string> = { painted: paintedCrowns, inked: inkedCrowns, paper: paperCrowns };
-const BILLBOARDS: Record<VegetationStyle, string> = { painted: paintedBillboards, inked: inkedBillboards, paper: paperBillboards };
+/** Each picture is its own file, fetched by the first look that draws with it: together they weighed as much as all the page's code. */
+type Picture = () => Promise<{ default: string }>;
+const CROWNS: Record<VegetationStyle, Picture> = { painted: () => import('../../assets/vegetation/painted-crowns.png?inline'), inked: () => import('../../assets/vegetation/painted-inked-crowns.png?inline'), paper: () => import('../../assets/vegetation/paper-crowns.png?inline') };
+const BILLBOARDS: Record<VegetationStyle, Picture> = {
+  painted: () => import('../../assets/vegetation/painted-billboards.png?inline'),
+  inked: () => import('../../assets/vegetation/painted-inked-billboards.png?inline'),
+  paper: () => import('../../assets/vegetation/paper-billboards.png?inline'),
+};
+/** One load per style, shared by its readers; a failed one is asked again by the next reader. */
+function oncePerStyle<T>(load: (style: VegetationStyle) => Promise<T>): (style: VegetationStyle) => Promise<T> {
+  const held: Partial<Record<VegetationStyle, Promise<T>>> = {};
+  return style =>
+    (held[style] ??= load(style).catch(error => {
+      delete held[style];
+      throw error;
+    }));
+}
 
 export const VEGETATION_COUNT = 48;
 export const VEGETATION_CROWN_COLUMNS = 16;
@@ -90,7 +99,8 @@ function paeth(left: number, up: number, corner: number): number {
 }
 
 /** Decode the packed channels directly. A browser image decoder can alter them through color conversion or alpha rounding. */
-function decodeVegetationAtlas(url: string, width: number, height: number): AtlasPixels {
+async function decodeVegetationAtlas(picture: Picture, width: number, height: number): Promise<AtlasPixels> {
+  const { default: url } = await picture();
   const prefix = 'data:image/png;base64,';
   if (!url.startsWith(prefix)) throw new Error('Vegetation atlas PNG was not inlined');
   const binary = atob(url.slice(prefix.length));
@@ -170,9 +180,8 @@ function silhouette(data: Uint8Array, width: number, x0: number, y0: number, cel
  * min(1.3 ink, coverage) of ink. Parchment (paperMarks.glsl paperMarkPaint): the fill under 0.9 ink of ink. `diameter`: the
  * plan's crown diameter as a share of its cell, the mean of its two axes (the ground turns the plan at random).
  */
-function crownPlans(style: VegetationStyle): { weights: Float32Array; diameter: Float32Array; area: Float32Array } {
+function crownPlans(style: VegetationStyle, crowns: AtlasPixels): { weights: Float32Array; diameter: Float32Array; area: Float32Array } {
   const cell = VEGETATION_CROWN_CELL,
-    crowns = crownAtlas(style),
     width = crowns.width,
     firstCell = style === 'paper' ? 8 : 4,
     top = VEGETATION_CROWN_ROWS * (cell - firstCell),
@@ -223,14 +232,11 @@ function billboardScale(style: VegetationStyle, id: number, diameter: number, ar
   return Math.min(VEGETATION_BILLBOARD_SCALE.max, Math.max(VEGETATION_BILLBOARD_SCALE.min, fit));
 }
 
-const sprites: Partial<Record<VegetationStyle, AtlasPixels>> = {};
-
 /** The 3D tree sprites of a style (VEGETATION_SPRITE_LEVELS layout), built once from the billboard and crown PNGs. */
-export function loadVegetationSprites(style: VegetationStyle): AtlasPixels {
-  const held = sprites[style];
-  if (held) return held;
+export const loadVegetationSprites = oncePerStyle(async (style): Promise<AtlasPixels> => {
   const cell = VEGETATION_BILLBOARD_CELL,
-    art = decodeVegetationAtlas(BILLBOARDS[style], VEGETATION_BILLBOARD_COLUMNS * cell, VEGETATION_BILLBOARD_ROWS * cell),
+    size = [VEGETATION_BILLBOARD_COLUMNS * cell, VEGETATION_BILLBOARD_ROWS * cell] as const,
+    [art, crowns] = await Promise.all([decodeVegetationAtlas(BILLBOARDS[style], ...size), crownAtlas(style)]),
     width = VEGETATION_SPRITE_WIDTH,
     data = new Uint8Array(width * VEGETATION_SPRITE_HEIGHT * 4),
     columns = VEGETATION_BILLBOARD_COLUMNS,
@@ -275,7 +281,7 @@ export function loadVegetationSprites(style: VegetationStyle): AtlasPixels {
       }
   }
   // Meta rows: the foliage art's mean colour, then the 2D crown's shade and ink weights and the billboard's size correction.
-  const { weights, diameter, area } = crownPlans(style),
+  const { weights, diameter, area } = crownPlans(style, crowns),
     { x: mx, y: my } = VEGETATION_SPRITE_META;
   for (let id = 0; id < VEGETATION_COUNT; id++) {
     const leaf = mean[4 * id + 3],
@@ -289,46 +295,41 @@ export function loadVegetationSprites(style: VegetationStyle): AtlasPixels {
     data[below + 2] = Math.round(128 * billboardScale(style, id, diameter[id], area[id], side));
     data[below + 3] = 255;
   }
-  return (sprites[style] = { width, height: VEGETATION_SPRITE_HEIGHT, data });
-}
+  return { width, height: VEGETATION_SPRITE_HEIGHT, data };
+});
 
 /** The PNG holds straight RGB. This descriptor holds premultiplied bytes, suitable for GL mip generation and ONE blending. */
 export interface VegetationBillboardAtlas extends AtlasPixels {
   maxMipLevel: number;
 }
 
-const billboards: Partial<Record<VegetationStyle, Promise<VegetationBillboardAtlas>>> = {};
-
-export function loadVegetationBillboards(style: VegetationStyle): Promise<VegetationBillboardAtlas> {
-  return (billboards[style] ??= Promise.resolve().then(() => {
-    const atlas = decodeVegetationAtlas(BILLBOARDS[style], VEGETATION_BILLBOARD_COLUMNS * VEGETATION_BILLBOARD_CELL, VEGETATION_BILLBOARD_ROWS * VEGETATION_BILLBOARD_CELL);
-    const { data } = atlas;
-    for (let i = 0; i < data.length; i += 4) {
-      const coverage = data[i + 3] / 255;
-      data[i] = Math.round(data[i] * coverage);
-      data[i + 1] = Math.round(data[i + 1] * coverage);
-      data[i + 2] = Math.round(data[i + 2] * coverage);
-    }
-    return { ...atlas, maxMipLevel: VEGETATION_BILLBOARD_MAX_MIP };
-  }));
-}
+export const loadVegetationBillboards = oncePerStyle(async (style): Promise<VegetationBillboardAtlas> => {
+  const atlas = await decodeVegetationAtlas(BILLBOARDS[style], VEGETATION_BILLBOARD_COLUMNS * VEGETATION_BILLBOARD_CELL, VEGETATION_BILLBOARD_ROWS * VEGETATION_BILLBOARD_CELL);
+  const { data } = atlas;
+  for (let i = 0; i < data.length; i += 4) {
+    const coverage = data[i + 3] / 255;
+    data[i] = Math.round(data[i] * coverage);
+    data[i + 1] = Math.round(data[i + 1] * coverage);
+    data[i + 2] = Math.round(data[i + 2] * coverage);
+  }
+  return { ...atlas, maxMipLevel: VEGETATION_BILLBOARD_MAX_MIP };
+});
 
 /** Crown mips are individually packed so filtering never pulls in the neighbouring specimen. */
-const crownAtlases: Partial<Record<VegetationStyle, AtlasPixels>> = {};
-function crownAtlas(style: VegetationStyle): AtlasPixels {
+const crownAtlas = oncePerStyle((style): Promise<AtlasPixels> => {
   const firstCell = style === 'paper' ? 8 : 4;
   const width = VEGETATION_CROWN_COLUMNS * VEGETATION_CROWN_CELL;
   const height = VEGETATION_CROWN_ROWS * (2 * VEGETATION_CROWN_CELL - firstCell);
-  return (crownAtlases[style] ??= decodeVegetationAtlas(CROWNS[style], width, height));
-}
+  return decodeVegetationAtlas(CROWNS[style], width, height);
+});
 
-export function vegetationCrownTexture(name: string, style: VegetationStyle): GroundTextureData {
-  return { name, ...crownAtlas(style), format: 'rgba8', filter: 'nearest' };
+export async function vegetationCrownTexture(name: string, style: VegetationStyle): Promise<GroundTextureData> {
+  return { name, ...(await crownAtlas(style)), format: 'rgba8', filter: 'nearest' };
 }
 
 /** Level zero of the inked atlas, also used to stamp the gardens in the town's live plan and drape. */
-export function inkedTownCrownTexture(): AtlasPixels {
-  const { width, data } = crownAtlas('inked');
+export async function inkedTownCrownTexture(): Promise<AtlasPixels> {
+  const { width, data } = await crownAtlas('inked');
   const height = VEGETATION_CROWN_ROWS * VEGETATION_CROWN_CELL;
   return { width, height, data: data.subarray(data.length - width * height * 4) };
 }

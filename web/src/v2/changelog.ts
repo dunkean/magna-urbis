@@ -8,7 +8,7 @@ registerMessages({
   'Full changelog ↗': { en: 'Full changelog ↗', fr: 'Historique complet ↗' },
 });
 
-/** Bundle the maintained release notes so the history also works offline. */
+/** Bundle the maintained release notes so the history also works offline (a built page holds the four versions shown: vite.v2.config.ts). */
 export function mountChangelog(host: HTMLElement): void {
   const button = document.createElement('button');
   button.id = 'changelog-open';
