@@ -12,7 +12,9 @@ import type { TreeDwelling } from './cityTrees';
 import { roofPlaneLight } from './roofPlaneLight';
 import { mapCrownSeason, mapGroundSnow, mapSeasonKey } from './seasonPalette';
 import { GROVE_BLOCK, GROVE_STRIDE, GROVE_TRUNK_COLOR, type GroveBlock, type GroveInstances } from './city3d/groveInstances';
+import { lazyRoof } from './city3d/packedRoof';
 import type { TreeSite } from './paintedTrees';
+import type { OverviewVolume } from './urbanBuildingGeometry';
 import { pointInRing, smoothstep } from './util';
 
 /** Culture data: trunk spacing of the grove between the buildings (m), share of giant trees carrying a platform,
@@ -746,7 +748,7 @@ function loft(mesh: Mesh, rings: { x: number; y: number; z: number }[][], materi
   if (cap) addFace(mesh, rings[rings.length - 1], material);
 }
 /** A rounded lobe: flattened underside, broad shoulders, domed top. */
-function treeDetails(mesh: Mesh, t: CanopyTree, ground: number, light: boolean, lean: Point): void {
+function treeDetails(mesh: Mesh, decks: Mesh, t: CanopyTree, ground: number, light: boolean, lean: Point): void {
   // Limbs from the upper trunk to the outer lobes.
   const top = { x: t.x + lean.x * 0.7, y: t.y + lean.y * 0.7, z: ground + t.h * 0.7 };
   for (const l of t.lobes.slice(1, light ? 3 : 5)) {
@@ -788,7 +790,7 @@ function treeDetails(mesh: Mesh, t: CanopyTree, ground: number, light: boolean, 
       return { x: t.x + (lean.x * t.deck!) / t.h + Math.cos(a) * r, y: t.y + (lean.y * t.deck!) / t.h + Math.sin(a) * r };
     });
     addFace(
-      mesh,
+      decks,
       outer.map(p => ({ ...p, z })),
       TIMBER,
     );
@@ -801,7 +803,14 @@ function treeDetails(mesh: Mesh, t: CanopyTree, ground: number, light: boolean, 
     if (!light) loft(mesh, [outer.map(p => ({ ...p, z: z + 0.9 })), outer.map(p => ({ ...p, z: z + 1.0 }))], TIMBER);
   }
 }
-function box(mesh: Mesh, a: Point, b: Point, half: number, z0a: number, z1a: number, z0b: number, z1b: number, material: string): void {
+/** `top`: the mesh that takes the upper face (none: hidden). `under`: with its lower face. `sides`: of the four walls, 0 is
+ * the end at `a`, 2 the end at `b`. */
+interface BoxFaces {
+  top?: Mesh;
+  under: boolean;
+  sides: readonly number[];
+}
+function box(mesh: Mesh, a: Point, b: Point, half: number, z0a: number, z1a: number, z0b: number, z1b: number, material: string, faces: BoxFaces = { top: mesh, under: true, sides: [0, 1, 2, 3] }): void {
   const dx = b.x - a.x,
     dy = b.y - a.y,
     l = Math.hypot(dx, dy) || 1,
@@ -815,17 +824,19 @@ function box(mesh: Mesh, a: Point, b: Point, half: number, z0a: number, z1a: num
   ];
   const lo = [z0a, z0a, z0b, z0b],
     hi = [z1a, z1a, z1b, z1b];
-  addFace(
-    mesh,
-    p.map((q, i) => ({ ...q, z: hi[i] })),
-    material,
-  );
-  addFace(
-    mesh,
-    [...p].reverse().map((q, i) => ({ ...q, z: lo[3 - i] })),
-    material,
-  );
-  for (let i = 0; i < 4; i++) {
+  if (faces.top)
+    addFace(
+      faces.top,
+      p.map((q, i) => ({ ...q, z: hi[i] })),
+      material,
+    );
+  if (faces.under)
+    addFace(
+      mesh,
+      [...p].reverse().map((q, i) => ({ ...q, z: lo[3 - i] })),
+      material,
+    );
+  for (const i of faces.sides) {
     const j = (i + 1) % 4;
     addFace(
       mesh,
@@ -839,10 +850,12 @@ function box(mesh: Mesh, a: Point, b: Point, half: number, z0a: number, z1a: num
     );
   }
 }
-/** A slightly sagging plank deck with posts and hand rails, end to end. */
-function walkwayMesh(mesh: Mesh, w: CanopyWalkway, ga: number, gb: number): void {
+/** A slightly sagging plank deck with posts and hand rails, end to end. The faces between two spans, under the rails and at
+ * the ends of the posts are not made: a large elven town holds thousands of spans. */
+const walkwaySpans = (w: CanopyWalkway): number => Math.max(2, Math.ceil(Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y) / 3.2));
+function walkwayMesh(mesh: Mesh, decks: Mesh, w: CanopyWalkway, ga: number, gb: number): void {
   const l = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y),
-    steps = Math.max(2, Math.ceil(l / 3.2)),
+    steps = walkwaySpans(w),
     sag = Math.min(0.9, l * 0.025);
   const at = (t: number): { p: Point; z: number } => ({ p: { x: w.a.x + (w.b.x - w.a.x) * t, y: w.a.y + (w.b.y - w.a.y) * t }, z: (ga + w.za) * (1 - t) + (gb + w.zb) * t - sag * 4 * t * (1 - t) });
   const dx = (w.b.x - w.a.x) / l,
@@ -851,11 +864,11 @@ function walkwayMesh(mesh: Mesh, w: CanopyWalkway, ga: number, gb: number): void
   for (let s = 0; s < steps; s++) {
     const A = at(s / steps),
       B = at((s + 1) / steps);
-    box(mesh, A.p, B.p, 0.75, A.z - 0.2, A.z, B.z - 0.2, B.z, TIMBER);
+    box(mesh, A.p, B.p, 0.75, A.z - 0.2, A.z, B.z - 0.2, B.z, TIMBER, { top: decks, under: true, sides: s === 0 ? [0, 1, 3] : s === steps - 1 ? [1, 2, 3] : [1, 3] });
     for (const k of [-0.7, 0.7]) {
-      box(mesh, side(A.p, k), side(B.p, k), 0.05, A.z + 0.95, A.z + 1.05, B.z + 0.95, B.z + 1.05, TIMBER);
+      box(mesh, side(A.p, k), side(B.p, k), 0.05, A.z + 0.95, A.z + 1.05, B.z + 0.95, B.z + 1.05, TIMBER, { top: mesh, under: false, sides: [1, 3] });
       const post = side(A.p, k);
-      box(mesh, { x: post.x - dx * 0.06, y: post.y - dy * 0.06 }, { x: post.x + dx * 0.06, y: post.y + dy * 0.06 }, 0.06, A.z, A.z + 1.05, A.z, A.z + 1.05, TIMBER);
+      box(mesh, { x: post.x - dx * 0.06, y: post.y - dy * 0.06 }, { x: post.x + dx * 0.06, y: post.y + dy * 0.06 }, 0.06, A.z, A.z + 1.05, A.z, A.z + 1.05, TIMBER, { under: false, sides: [0, 1, 2, 3] });
     }
   }
 }
@@ -873,8 +886,21 @@ function stairMesh(mesh: Mesh, s: CanopyStair, ground: number): void {
 }
 
 const MATERIALS: MaterialSlots = { frame: TIMBER, infill: TIMBER, coating: TIMBER, base: TIMBER, cladding: TIMBER, roof_frame: TIMBER };
-function placed(id: string, mesh: Mesh, footprint: Shape[], low: number, high: number, origin: Point): PlacedBuilding {
-  const volume: ArchitectureVolume = {
+const emptyMesh = (): Mesh => ({ vertices: [], faces: [], edges: [], groups: [] });
+/** The trees, walkways or stairs of one chunk, as one building. Its mesh is made when it is read and not kept: as objects, those
+ * of a town of 18,000 people held 800 MB. Its `decks` faces come first: they alone are its shape from afar. */
+function placed(id: string, parts: readonly CanopyPart[], decks: number, footprint: Shape[], low: number, high: number, origin: Point): PlacedBuilding {
+  const make = (): Mesh => {
+    const mesh = emptyMesh(),
+      details = emptyMesh();
+    for (const part of parts) part(details, mesh);
+    const first = mesh.vertices.length;
+    for (const vertex of details.vertices) mesh.vertices.push(vertex);
+    for (const face of details.faces) mesh.faces.push({ ...face, vertices: face.vertices.map(i => first + i) });
+    return mesh;
+  };
+  const volume: OverviewVolume = {
+    overview_roof_faces: [0, decks],
     id,
     footprint,
     levels: [],
@@ -888,9 +914,10 @@ function placed(id: string, mesh: Mesh, footprint: Shape[], low: number, high: n
     materials: MATERIALS,
     role: 'main',
     envelope: 'open',
-    roof_mesh: mesh,
+    roof_mesh: emptyMesh(),
     foundation: { footprint: [], z_min_m: low, z_max_m: low },
   };
+  lazyRoof(volume, make);
   return {
     id,
     parcel_id: '',
@@ -918,6 +945,17 @@ function placed(id: string, mesh: Mesh, footprint: Shape[], low: number, high: n
 const scalePacked = (rgb: number, k: number): number => [16, 8, 0].reduce((out, shift) => out | (Math.min(255, Math.round(((rgb >> shift) & 255) * k)) << shift), 0);
 /** Above this many grove trees, each one takes its light mesh (fewer sides and lobes). */
 const LIGHT_GROVE_FROM = 1500;
+/** Adds a tree's limbs, a walkway or a stair to a chunk's mesh, its deck apart. */
+type CanopyPart = (mesh: Mesh, decks: Mesh) => void;
+interface CanopyChunk {
+  parts: CanopyPart[];
+  /** Deck faces its parts make. */
+  decks: number;
+  footprint: Shape[];
+  low: number;
+  high: number;
+  origin: Point;
+}
 export interface City3dCanopy {
   buildings: PlacedBuilding[];
   instances: GroveInstances;
@@ -954,16 +992,16 @@ export function city3dCanopy(canopy: CityCanopy, heightAt?: (x: number, y: numbe
 export function* city3dCanopySteps(canopy: CityCanopy, heightAt?: (x: number, y: number) => number, crown?: (t: CanopyTree) => number): Generator<void, City3dCanopy> {
   if (!canopy.trees.length && !canopy.walkways.length && !canopy.stairs.length) return EMPTY_3D;
   const CHUNK = 48,
-    chunks = new Map<string, { mesh: Mesh; footprint: Shape[]; low: number; high: number; origin: Point; kind: string }>();
+    chunks = new Map<string, CanopyChunk>();
   const blocks = new Map<string, Omit<GroveBlock, 'trunks' | 'lobes'> & { trunks: number[]; lobes: number[] }>();
   const ground = (x: number, y: number): number => {
     const h = heightAt?.(x, y);
     return Number.isFinite(h) ? h! : 0;
   };
-  const chunk = (kind: string, x: number, y: number): { mesh: Mesh; footprint: Shape[]; low: number; high: number; origin: Point; kind: string } => {
+  const chunk = (kind: string, x: number, y: number): CanopyChunk => {
     const key = `${kind}:${Math.floor(x / CHUNK)}:${Math.floor(y / CHUNK)}`;
     let c = chunks.get(key);
-    if (!c) chunks.set(key, (c = { mesh: { vertices: [], faces: [], edges: [], groups: [] }, footprint: [], low: Infinity, high: -Infinity, origin: { x, y }, kind }));
+    if (!c) chunks.set(key, (c = { parts: [], decks: 0, footprint: [], low: Infinity, high: -Infinity, origin: { x, y } }));
     return c;
   };
   const light = canopy.trees.length > LIGHT_GROVE_FROM;
@@ -983,7 +1021,8 @@ export function* city3dCanopySteps(canopy: CityCanopy, heightAt?: (x: number, y:
       low = lows.get(`${Math.floor(t.x / CHUNK)}:${Math.floor(t.y / CHUNK)}`)!,
       high = g + t.h + t.r * 1.6,
       lean = { x: (hash2(t.x, t.y, 5) - 0.5) * t.r * 0.18, y: (hash2(t.x, t.y, 6) - 0.5) * t.r * 0.18 };
-    treeDetails(c.mesh, t, g, light, lean);
+    c.parts.push((mesh, decks) => treeDetails(mesh, decks, t, g, light, lean));
+    if (t.deck && !t.dwelling) c.decks++;
 
     const bx = Math.floor(t.x / GROVE_BLOCK) * GROVE_BLOCK,
       by = Math.floor(t.y / GROVE_BLOCK) * GROVE_BLOCK,
@@ -1030,7 +1069,8 @@ export function* city3dCanopySteps(canopy: CityCanopy, heightAt?: (x: number, y:
     const ga = ground(w.a.x, w.a.y),
       gb = ground(w.b.x, w.b.y),
       c = chunk('walk', (w.a.x + w.b.x) / 2, (w.a.y + w.b.y) / 2);
-    walkwayMesh(c.mesh, w, ga, gb);
+    c.parts.push((mesh, decks) => walkwayMesh(mesh, decks, w, ga, gb));
+    c.decks += walkwaySpans(w);
     const dx = w.b.x - w.a.x,
       dy = w.b.y - w.a.y,
       l = Math.hypot(dx, dy) || 1,
@@ -1052,7 +1092,7 @@ export function* city3dCanopySteps(canopy: CityCanopy, heightAt?: (x: number, y:
     if (++work % 24 === 0) yield;
     const g = ground(s.x, s.y),
       c = chunk('walk', s.x, s.y);
-    stairMesh(c.mesh, s, g);
+    c.parts.push(mesh => stairMesh(mesh, s, g));
     c.footprint.push({
       outer: [
         { x: s.x - s.r, y: s.y - s.r },
@@ -1066,7 +1106,7 @@ export function* city3dCanopySteps(canopy: CityCanopy, heightAt?: (x: number, y:
     c.high = Math.max(c.high, g + s.z);
   }
   return {
-    buildings: [...chunks.entries()].filter(([, c]) => c.mesh.faces.length).map(([key, c]) => placed(`city3d-canopy:${key}`, c.mesh, c.footprint, c.low, c.high, c.origin)),
+    buildings: [...chunks.entries()].map(([key, c]) => placed(`city3d-canopy:${key}`, c.parts, c.decks, c.footprint, c.low, c.high, c.origin)),
     instances: { light, blocks: [...blocks.values()].map(b => ({ ...b, trunks: Float32Array.from(b.trunks), lobes: Float32Array.from(b.lobes) })) },
   };
 }

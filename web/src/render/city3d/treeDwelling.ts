@@ -9,16 +9,22 @@ import { featureBox, featureDome } from './features';
 import { OPENING } from './materials';
 import { pointInRing } from '../util';
 
+/** The trunk's outline at `t` of its height, `k` times its radius. */
+const trunkRing = ({ center: c, trunkRadius: tr, lean, light }: TreeDwelling, t: number, k: number): Point[] => {
+  const n = light ? 6 : 12;
+  return Array.from({ length: n }, (_, i) => {
+    const a = (i / n) * Math.PI * 2 + t * 0.18,
+      root = t === 0 ? 1 + 0.32 * Math.cos(a * 4) : 1;
+    return { x: c.x + lean.x * t + Math.cos(a) * tr * k * root, y: c.y + lean.y * t + Math.sin(a) * tr * k * root };
+  });
+};
+/** The foot of the trunk on the ground. */
+export const trunkFoot = (tree: TreeDwelling): Point[] => trunkRing(tree, 0, 1.5);
+
 /** All tree parts enter the existing sector/material batches, including rails. */
-export function treeDetails(roof: RoofBuilder, tree: TreeDwelling, base: number, wood: string, canopy: string): Point[] {
-  const { center: c, radius: r, trunkRadius: tr, height: h, lean } = tree,
-    n = tree.light ? 6 : 12;
-  const trunk = (t: number, k: number): Vertex3[] =>
-    Array.from({ length: n }, (_, i) => {
-      const a = (i / n) * Math.PI * 2 + t * 0.18,
-        root = t === 0 ? 1 + 0.32 * Math.cos(a * 4) : 1;
-      return { x: c.x + lean.x * t + Math.cos(a) * tr * k * root, y: c.y + lean.y * t + Math.sin(a) * tr * k * root, z: base + h * t };
-    });
+export function treeDetails(roof: RoofBuilder, tree: TreeDwelling, base: number, wood: string, canopy: string): void {
+  const { center: c, radius: r, trunkRadius: tr, height: h, lean } = tree;
+  const trunk = (t: number, k: number): Vertex3[] => trunkRing(tree, t, k).map(p => ({ ...p, z: base + h * t }));
   const rings = [trunk(0, 1.5), trunk(0.12, 1.05), trunk(0.5, 0.91), trunk(1.03, 0.65)];
   const loft = (a: Vertex3[], b: Vertex3[], material: string): void => {
     for (let i = 0; i < a.length; i++) {
@@ -132,7 +138,6 @@ export function treeDetails(roof: RoofBuilder, tree: TreeDwelling, base: number,
     featureDome(roof, x, y, size * 0.72, size * 0.32, z + 0.22 + podHeight, canopy);
     featureBox(roof, x + Math.cos(a) * size * 0.51, y + Math.sin(a) * size * 0.51, 0.04, size * 0.32, podHeight * 0.65, a, z + 0.23, OPENING);
   }
-  return rings[0].map(({ x, y }) => ({ x, y }));
 }
 
 /** Posts and a floor under a body raised on stilts: thin prisms on a 2.2 m grid inside the ring, a plank floor `h` above

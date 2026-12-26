@@ -4,7 +4,7 @@ import { isMyconidCulture, type FungalDetail } from './fungalForm';
 import type { ArchitectureVolume, PlacedBuilding } from '../../../rust/bridge/urbanArchitecture';
 import type { Vertex3 } from '../../../rust/bridge/housesContract';
 import { RoofBuilder } from './city3d/roofGeometry';
-import { craftedElvenTree } from './craftedElvenTree';
+import { craftedElvenTree, farElvenTree } from './craftedElvenTree';
 import type { OverviewVolume } from './urbanBuildingGeometry';
 
 type Mesh = ArchitectureVolume['roof_mesh'];
@@ -177,6 +177,29 @@ export function fungalLowBuilding<B extends PlacedBuilding>(building: B): B | un
     lowBuildings.set(building, (low = found ? { ...building, volumes } : null));
   }
   return (low ?? undefined) as B | undefined;
+}
+
+const farTrees = { extra: new RecentCache<PlacedBuilding, PlacedBuilding>(), plain: new RecentCache<PlacedBuilding, PlacedBuilding>() };
+/** An elven tree house a few pixels wide: its trees as their far model (craftedElvenTree.ts), drawn as the authored exterior
+ * of their volumes. A box or a capped outline has no trunk to stand on, and a large town of full trees filled the page's
+ * memory before its first complete picture. The building itself when it has no tree. */
+export function farTreeBuilding<B extends PlacedBuilding>(building: B, extra: boolean): B {
+  const cache = extra ? farTrees.extra : farTrees.plain;
+  let far = cache.get(building);
+  if (!far) {
+    let found = false;
+    const volumes = building.volumes.map((volume: OverviewVolume): OverviewVolume => {
+      if (!volume.displayTree) return volume;
+      found = true;
+      const mesh = farElvenTree(volume.displayTree, volume.z_m, extra),
+        faces: [number, number] = [0, mesh.faces.length];
+      const exterior: OverviewVolume['authoredExterior'] = { model: 'elven-far', near: faces, overview: faces, materials: volume.materials };
+      // Over the volume, not a copy of it: a copy reads its own mesh, which is built then (city3d/packedRoof.ts lazyRoof).
+      return Object.create(volume, { foundation: { value: { ...volume.foundation, footprint: [] } }, roof_mesh: { value: mesh }, authoredExterior: { value: exterior } }) as OverviewVolume;
+    });
+    cache.set(building, (far = found ? { ...building, volumes } : building));
+  }
+  return far as B;
 }
 
 /** Authored near-view roof, retaining the actual shell, native door meshes and material slots.

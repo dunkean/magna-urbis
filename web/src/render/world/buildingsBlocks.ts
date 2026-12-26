@@ -17,9 +17,9 @@
  * Everything here runs in slices: the grouping (BlockGrouping.step) and the vertices of a block (blockPart, a range of
  * its buildings at a time), with the deadline checked between chunks.
  */
-import { building3dHeight, isBuildingProjection, isYardMesh, yardLod, type Building3dScene, type Building3dVisual, type FootedProjection } from '../urbanBuildingGeometry';
+import { building3dHeight, isBuildingProjection, isYardMesh, yardLod, type Building3dScene, type Building3dVisual, type FootedProjection, type OverviewVolume } from '../urbanBuildingGeometry';
 import { showsCraftedHouses, type UrbanBuildingAppearance } from '../urbanBuildingStyle';
-import { fungalLowBuilding } from '../craftedRoofMesh';
+import { farTreeBuilding, fungalLowBuilding } from '../craftedRoofMesh';
 import { buildingBatches, buildingBounds, buildingGround, type BuildingBounds, type BuildingColorSlots, type BuildingPaint, type BuildingSeat } from './buildingsMesh';
 import type { WorldRelief } from './contract';
 import type { VolumeTownLook } from '../city/buildingLook';
@@ -62,6 +62,8 @@ export interface BuildingBlock {
 
 /** Longest side a building weighs with in its block's mean width (m): a wall or a quay does not stand for the houses. */
 const MAX_WEIGHED_SIDE = 12;
+/** Width (m) a chunk of walkways or limbs counts for where a block holds nothing else. */
+const CANOPY_WIDTH = 6;
 /** Buildings grouped between two looks at the clock. */
 const GROUP_CHUNK = 64;
 
@@ -143,8 +145,10 @@ export class BlockGrouping {
       block.buildings.push(building);
       block.cellOf!.push(Math.min(BLOCK_CELLS - 1, Math.floor((cx - origin[0]) / BLOCK_CELL)) + BLOCK_CELLS * Math.min(BLOCK_CELLS - 1, Math.floor((cy - origin[1]) / BLOCK_CELL)));
       this.altitudes.add(building);
-      const thin = Math.min(box[3] - box[0], box[4] - box[1]),
-        weight = yard ? 1 : Math.max(0.25, thin * Math.min(MAX_WEIGHED_SIDE, Math.max(box[3] - box[0], box[4] - box[1])));
+      // The walkways and limbs of a tree town come in chunks of 48 m: they say nothing of the size of its houses.
+      const canopy = isCanopy(building),
+        thin = canopy ? CANOPY_WIDTH : Math.min(box[3] - box[0], box[4] - box[1]) / Math.sqrt(treeCount(building)),
+        weight = yard ? 1 : canopy ? 0.25 : Math.max(0.25, thin * Math.min(MAX_WEIGHED_SIDE, Math.max(box[3] - box[0], box[4] - box[1])));
       block.width += (yard ? 1 : Math.max(1, thin)) * weight;
       block.ground += weight;
       block.minX = Math.min(block.minX, box[0]);
@@ -249,16 +253,25 @@ export function blockPart(block: BuildingBlock, level: number, paint: BuildingPa
   // From afar a flight of steps is the painted street alone.
   const buildings = block.buildings.slice(from, to).filter(b => level === 0 || !b.id.startsWith('city3d-stairs'));
   if (block.yard) return joinParts(buildingBatches(buildings, block.origin, paint, level > 0, undefined, level, seat).map(batch => batch.data));
-  if (level !== BOX_LEVEL) return joinParts(buildingBatches(buildings, block.origin, paint, level > 0, undefined, undefined, seat).map(batch => batch.data));
+  const extra = showsCraftedHouses(paint.appearance),
+    farTree = (b: Building3dVisual): Building3dVisual => (isBuildingProjection(b) ? b : farTreeBuilding(b, extra));
+  if (level !== BOX_LEVEL) return joinParts(buildingBatches(buildings, block.origin, paint, level > 0, undefined, undefined, seat, level > 0 ? farTree : undefined).map(batch => batch.data));
   // An open volume (a tree dwelling's trunk and crown, a hall on posts) has no body a box could stand for: its box was a
-  // solid column and its overview a floating cap, so it keeps its own mesh (the light tree mesh in large elven towns).
+  // solid column and its overview a floating cap, so it keeps its own mesh, or its far one (farTreeBuilding).
   const minimal = paint.appearance.roof === 'minimal';
   // A wall piece (curtain, gate, moat, moat bridge) has no levels: its overview is one cap in one colour, which drew the
   // water, its facing, the bridge and the gate alike. Light quality draws this level up close, so it keeps their faces.
   const keepOpen = (b: Building3dVisual): boolean => (minimal ? b.id.startsWith('city3d-wall:') || (b.id.startsWith('city3d-') && hasOpenVolume(b)) : hasOpenVolume(b));
   const open = buildings.filter(keepOpen),
     boxes = open.length ? buildings.filter(b => !keepOpen(b)) : buildings;
-  const batches = [...buildingBatches(boxes, block.origin, paint, true, undefined, undefined, seat, b => buildingBox(b, minimal)), ...(open.length ? buildingBatches(open, block.origin, paint, false, undefined, undefined, seat) : [])];
+  // The decks of a tree town's walkways are their overview: rails and posts are centimetres wide.
+  const decks = open.filter(isCanopy),
+    others = decks.length ? open.filter(b => !isCanopy(b)) : open;
+  const batches = [
+    ...buildingBatches(boxes, block.origin, paint, true, undefined, undefined, seat, b => buildingBox(b, minimal)),
+    ...(decks.length ? buildingBatches(decks, block.origin, paint, true, undefined, undefined, seat) : []),
+    ...(others.length ? buildingBatches(others, block.origin, paint, false, undefined, undefined, seat, minimal ? undefined : farTree) : []),
+  ];
   return joinParts(batches.map(batch => batch.data));
 }
 function joinParts(parts: readonly Float32Array[]): Float32Array {
@@ -279,6 +292,15 @@ const BOX_LEVEL = 2;
 /** The level that draws nothing: `block.levels`. */
 export const blockHidden = (block: BuildingBlock): number => block.levels;
 
+/** Trees an elven house is made of, side by side: its detail is theirs, not the clump's (1 for any other building). */
+const treeCount = (building: Building3dVisual): number =>
+  isBuildingProjection(building)
+    ? 1
+    : Math.max(
+        1,
+        (building.volumes as OverviewVolume[]).reduce((n, volume) => n + (volume.displayTree ? 1 : 0), 0),
+      );
+const isCanopy = (building: Building3dVisual): boolean => building.id.startsWith('city3d-canopy:');
 const hasOpenVolume = (building: Building3dVisual): boolean => !isBuildingProjection(building) && building.volumes.some(volume => volume.envelope === 'open');
 
 /** A building as a box: its footprint extruded from the bottom of its footing to its height, with a flat roof of its roof

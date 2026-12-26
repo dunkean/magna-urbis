@@ -1,6 +1,7 @@
 import type { Vertex3 } from '../../../rust/bridge/housesContract';
 import type { TreeDwelling, TreePlatform } from './cityTrees';
 import { lightCrowns, treeCrownFaces } from './cityTrees';
+import { TREE_CROWNS } from './city3d/materials';
 import { RoofBuilder } from './city3d/roofGeometry';
 import { treeDetails } from './city3d/treeDwelling';
 
@@ -181,11 +182,15 @@ function gallery(roof: RoofBuilder, tree: TreeDwelling, p: TreePlatform, base: n
   }
 }
 
+/** Extra's crowns: thinned and lifted over the galleries. */
+const prunedCrowns = (tree: TreeDwelling): TreeDwelling['crowns'] =>
+  tree.crowns.map(c => ({ ...c, x: c.x + (c.x - tree.center.x - tree.lean.x) * 0.09, y: c.y + (c.y - tree.center.y - tree.lean.y) * 0.09, rx: c.rx * 0.77, ry: c.ry * 0.77, height: c.height * 0.64, z: c.z + c.height * 0.24, skirt: Math.min(c.skirt, 0.31) }));
+
 /** Reuse the actual dwelling's trunk, branches, crown family and occupied platform sites.
  * Thin and lift the lower foliage over the galleries; ordinary map trees use their own mesh. */
 export function craftedElvenTree(tree: TreeDwelling, base: number): ReturnType<RoofBuilder['mesh']> {
   const roof = new RoofBuilder();
-  const crowns = tree.crowns.map(c => ({ ...c, x: c.x + (c.x - tree.center.x - tree.lean.x) * 0.09, y: c.y + (c.y - tree.center.y - tree.lean.y) * 0.09, rx: c.rx * 0.77, ry: c.ry * 0.77, height: c.height * 0.64, z: c.z + c.height * 0.24, skirt: Math.min(c.skirt, 0.31) }));
+  const crowns = prunedCrowns(tree);
   const pruned = { ...tree, crowns, platforms: [] };
   treeDetails(roof, pruned, base, BARK, 'city3d:tree:crown@718854');
   for (const c of tree.light ? lightCrowns(pruned) : crowns) {
@@ -200,5 +205,30 @@ export function craftedElvenTree(tree: TreeDwelling, base: number): ReturnType<R
     }
   }
   tree.platforms.forEach((p, i) => gallery(roof, tree, p, base, i));
+  return roof.mesh();
+}
+
+/** Sides of a crown and of the trunk from afar. */
+const FAR_CROWN_SIDES = 6,
+  FAR_TRUNK_SIDES = 4;
+/** The same tree a few pixels wide: its trunk and the crowns of the light mesh as plain domes, in the colours of the near
+ * model (`extra`: the crafted one, thinner and lifted). About a hundred triangles instead of thousands. */
+export function farElvenTree(tree: TreeDwelling, base: number, extra: boolean): ReturnType<RoofBuilder['mesh']> {
+  const roof = new RoofBuilder(),
+    { center, lean, trunkRadius, height } = tree;
+  const ring = (n: number, x: number, y: number, rx: number, ry: number, z: number): Vertex3[] => Array.from({ length: n }, (_, i) => ({ x: x + Math.cos((i / n) * Math.PI * 2) * rx, y: y + Math.sin((i / n) * Math.PI * 2) * ry, z }));
+  const loft = (a: Vertex3[], b: Vertex3[], material: string): void => {
+    for (let i = 0; i < a.length; i++) roof.face([a[i], a[(i + 1) % a.length], b[(i + 1) % a.length], b[i]], material);
+  };
+  loft(ring(FAR_TRUNK_SIDES, center.x, center.y, trunkRadius * 1.2, trunkRadius * 1.2, base - 1), ring(FAR_TRUNK_SIDES, center.x + lean.x, center.y + lean.y, trunkRadius * 0.7, trunkRadius * 0.7, base + height), extra ? BARK : 'city3d:tree:trunk@4b5a36');
+  for (const c of lightCrowns(extra ? { ...tree, crowns: prunedCrowns(tree) } : tree)) {
+    const colors = extra ? LEAVES.map(tone => 'city3d:tree:crown@' + tone) : TREE_CROWNS,
+      shade = Math.min(colors.length - 1, Math.floor(c.tone * colors.length)),
+      upper = colors[extra ? Math.min(colors.length - 1, shade + 1) : shade];
+    const at = (k: number, z: number) => ring(FAR_CROWN_SIDES, c.x, c.y, c.rx * k, c.ry * k, base + c.z + z),
+      top = at(0.5, c.height * 0.93);
+    loft(at(1, 0), top, colors[shade]);
+    roof.face(top, upper);
+  }
   return roof.mesh();
 }

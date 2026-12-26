@@ -27,6 +27,7 @@
 - Modern grid towns number their streets and avenues, futuristic towns use sectors, levels and lines, and translated maps keep lanes, avenues and steps apart.
 - Large woods in the tilted Satellite view are prepared in the background, so the map stays responsive while the trees appear.
 - Zooming on a town no longer pauses while the roof and wall patterns are sent to the graphics card.
+- Large elven towns in Extra quality finish drawing in about half the time and use half the memory: walkways and tree houses seen from afar have a simple shape.
 - Changing a house in the tilted view makes only the buildings of its block again.
 - The page opens sooner: its texts are translated without trying every message pattern on each of them.
 - The first town of a map can be removed like the others; the relief, land use and roads stay, and another town can be founded.

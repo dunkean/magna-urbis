@@ -17,12 +17,15 @@ interface PackedRoof {
   shapes: number[];
   materials: string[];
   lines?: Map<number, RoofOutline>;
+  /** Builds the mesh instead: nothing is packed. */
+  make?: () => RoofMesh;
 }
 const PACKED = Symbol('packed roof');
 type PackedVolume = { [PACKED]: PackedRoof };
 const recent = new RecentCache<PackedRoof, RoofMesh>();
 
 function unpack(packed: PackedRoof): RoofMesh {
+  if (packed.make) return packed.make();
   const { numbers, shapes, materials, lines } = packed,
     mesh: RoofMesh = { vertices: [], faces: [], edges: [], groups: [] };
   let at = 0;
@@ -83,4 +86,12 @@ export function packRoof<T extends ArchitectureVolume>(volume: T): T {
   packed.materials = packed.materials.slice();
   (volume as unknown as PackedVolume)[PACKED] = packed;
   return Object.defineProperty(volume, 'roof_mesh', READ);
+}
+
+/** The volume with a roof mesh built when it is read: a tree dwelling's, which the volume describes in full (`displayTree`)
+ * and whose Extra and far models never read it. */
+export function lazyRoof<T extends ArchitectureVolume>(volume: T, make: () => RoofMesh): T {
+  const packed: PackedRoof = { numbers: [], shapes: [], materials: [], make };
+  // Not enumerable: two volumes of the same tree stay equal.
+  return Object.defineProperties(volume, { [PACKED]: { value: packed }, roof_mesh: READ });
 }

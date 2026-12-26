@@ -12,9 +12,10 @@ import { surfaceArea, ringCentre, RoofBuilder, flatRoof, orientedBox, ringArea, 
 import { massingSlots, WALLS, COVERS, paletteSlots, TREE_CROWNS, slots, WALL_ID, COVER_ID } from './materials';
 import { silhouetteMassing, Programme, hash, CITY3D_LEVEL_M } from './massing';
 import { CITY3D_FOOTING_DEPTH_M, CITY3D_POST_SINK_M, footprintTerrain, massingSeats, shapedTo, terraceFooting, wholeSeat, type PieceSeat, type SeatGround } from './terrainSeat';
-import { treeDetails, stiltPosts } from './treeDwelling';
+import { treeDetails, trunkFoot, stiltPosts } from './treeDwelling';
 import { baseVolume } from './volume';
-import { packRoof } from './packedRoof';
+import { lazyRoof, packRoof } from './packedRoof';
+import type { RoofMesh } from './types';
 import { featureBox, overhang, standingFeatures } from './features';
 import { volumeDetails } from './volumeDetails';
 
@@ -92,14 +93,18 @@ export function silhouetteBuilding(building: PlacedBuilding, heightAt?: City3dHe
         if (v.tree) {
           const tree = lightTrees ? { ...v.tree, light: true } : v.tree;
           // Closely related greens per crown, independent of its height.
-          for (const c of tree.light ? lightCrowns(tree) : tree.crowns)
-            for (const face of volumeRoof({ ...v, tree: { ...tree, crowns: [c] } }, i, j))
-              roof.face(
-                face.points.map(p => ({ ...p, z: p.z + ground })),
-                TREE_CROWNS[Math.min(TREE_CROWNS.length - 1, Math.floor(c.tone * TREE_CROWNS.length))],
-              );
-          const trunk = treeDetails(roof, tree, ground, 'city3d:tree:trunk@4b5a36', 'city3d:tree:crown@5f8247'),
-            bodyShape = { outer: trunk, holes: [] };
+          const mesh = (): RoofMesh => {
+            const roof = new RoofBuilder();
+            for (const c of tree.light ? lightCrowns(tree) : tree.crowns)
+              for (const face of volumeRoof({ ...v, tree: { ...tree, crowns: [c] } }, i, j))
+                roof.face(
+                  face.points.map(p => ({ ...p, z: p.z + ground })),
+                  TREE_CROWNS[Math.min(TREE_CROWNS.length - 1, Math.floor(c.tone * TREE_CROWNS.length))],
+                );
+            treeDetails(roof, tree, ground, 'city3d:tree:trunk@4b5a36', 'city3d:tree:crown@5f8247');
+            return roof.mesh();
+          };
+          const bodyShape = { outer: trunkFoot(tree), holes: [] };
           const volume = baseVolume(`${building.id}:city3d:${i}:${j}`, [v.shape], ground, v.eave_m, v.rise_m, materials, roof.mesh(), 'RF-DOME', { ...foundation, footprint: [bodyShape] }, [
             { index: 0, footprint: [{ outer: scaledRing(v.shape.outer, v.tree.trunkRadius / v.tree.radius), holes: [] }], z_m: ground, height_m: v.eave_m },
           ]);
@@ -107,7 +112,7 @@ export function silhouetteBuilding(building: PlacedBuilding, heightAt?: City3dHe
           if (ground < site) (volume as SeatedVolume).ground_m = ground;
           volume.envelope = 'open';
           if (culture === 'elven') (volume as OverviewVolume).displayTree = tree;
-          return packRoof(volume);
+          return lazyRoof(volume, mesh);
         }
         const over = v.detail?.overhang_m ?? 0,
           centre = ringCentre(v.shape.outer),
