@@ -1,0 +1,14 @@
+import{a as i,t as u}from"./mapLabels-D_HXbYhD.js";/*! polygon-clipping 0.15.7
+The MIT License (MIT)
+
+Copyright (c) 2018 Mike Fogel <mike@fogel.ca> - covers everything not specially attributed to others below.
+
+Copyright (c) 2016 Alexander Milevski <info@w8r.name> - covers all portions originally part of github:w8r/martinez, from which this project was forked on Febuary 2, 2018.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+*/function b(t,a,n=""){const e=document.createElement("button");return e.type="button",e.className=n,i(e,t),e.onclick=a,e}function g(t,a){const n=document.createElement("label"),e=document.createElement("span");return i(e,t),n.append(e,a),n}function E(t,a,n,e,l,c){const o=document.createElement("input");return Object.assign(o,{type:"range",min:String(t),max:String(a),step:String(n),value:String(e)}),c&&o.setAttribute("aria-label",u(c)),o.oninput=()=>l(Number(o.value)),o}function f(t,a){const n=URL.createObjectURL(t),e=document.createElement("a");e.href=n,e.download=a,e.click(),setTimeout(()=>URL.revokeObjectURL(n),3e4)}const v=t=>t.normalize("NFKD").replace(/[^\p{L}\p{N}]+/gu,"-").replace(/^-|-$/g,"").toLowerCase()||"battlemap";function L(t,a,n){const e=document.createElement("dialog"),l=document.createElement("div"),c=document.createElement("h2"),o=document.createElement("div"),r=document.createElement("button");e.id=t,l.className="dialog-head",i(c,a),r.type="button",r.textContent="×",r.setAttribute("aria-label",u("Close")),r.onclick=()=>e.close(),e.setAttribute("aria-label",u(a)),l.append(c,r);const s=document.createElement("p");return s.className="battlemap-status",s.setAttribute("role","status"),e.append(l,s,o),e.addEventListener("close",()=>{n?.(),e.remove()}),document.body.append(e),e.showModal(),{dialog:e,body:o,tell(m,d=!1){s.textContent=m,s.classList.toggle("is-error",d)}}}export{b,v as f,g as l,L as o,E as r,f as s};
