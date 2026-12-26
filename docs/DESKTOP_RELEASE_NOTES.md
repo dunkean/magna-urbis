@@ -6,7 +6,8 @@
 - After an edit in the tilted view, the houses around it keep their full shape until the new ones are ready: the town no longer turns into plain boxes or loses its walls for a moment.
 - A changed house appears about a third sooner in a town of several thousand inhabitants: the walls, the fences and the colours of the rest of the town are kept.
 - A relief stroke near a town keeps its 3D houses: only those on the reshaped ground are made again.
-- Drawing or moving a road no longer freezes the page for several seconds.
+- On a phone, the map has the screen: one thin bar at the top instead of three, the seasons and the view buttons folded away, and panels that go down to their title as soon as the map is touched. The map shows while it is being made.
+- Drawing or moving a road no longer freezes the page for several seconds, and the map around it is kept: only the land beside the road is drawn again.
 
 ## Alpha 0.3.27
 

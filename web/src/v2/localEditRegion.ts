@@ -171,12 +171,88 @@ export function landPatch(previous: World, next: World): EditRect | undefined {
 }
 const sameRegion = (previous: World, next: World): boolean =>
   previous.terrain === next.terrain &&
-  previous.landuse === next.landuse &&
+  sameHoldings(previous.landuse, next.landuse) &&
   previous.roads === next.roads &&
   previous.mapSize === next.mapSize &&
   previous.debug?.v2RustRegion === next.debug?.v2RustRegion &&
   previous.stats['v2.cityOutput'] === next.stats['v2.cityOutput'] &&
   previous.stats['v2.cityOutputKeys'] === next.stats['v2.cityOutputKeys'];
+
+/** One land use, the clearances of its roads aside: a road edit copies the layer for those alone (networkEdits.ts). */
+export function sameHoldings(a: World['landuse'], b: World['landuse']): boolean {
+  if (a === b || !a || !b) return a === b;
+  const { forestCorridors: _before, ...before } = a,
+    { forestCorridors: _after, ...after } = b,
+    keys = new Set([...Object.keys(before), ...Object.keys(after)]) as Set<keyof typeof before>;
+  for (const key of keys) if (before[key] !== after[key]) return false;
+  return true;
+}
+
+/** Length (m) of the pieces a changed way is boxed in: a long one is no single box across the map. */
+const WAY_PIECE = 120;
+interface Way {
+  path: readonly { x: number; y: number }[];
+  half: number | readonly number[];
+  covered?: boolean;
+  crownSetback?: boolean;
+}
+/** Where the cleared ways of a map (roads, streets) and its other clearings differ, by content; a way that kept its
+ * ends counts from the first point that moved to the last one. Undefined when they cover too much of the map. */
+export function changedClearings(before: { ways: readonly Way[]; clearings: readonly unknown[] }, after: { ways: readonly Way[]; clearings: readonly unknown[] }, mapSize: number): readonly EditRect[] | undefined {
+  const out: EditRect[] = [],
+    old = new Map<string, Way[]>(),
+    changed: Way[] = [],
+    points = new Map<Way, string[]>();
+  const pointsOf = (way: Way): string[] => {
+    let keys = points.get(way);
+    if (!keys) points.set(way, (keys = way.path.map((p, i) => `${p.x},${p.y},${typeof way.half === 'number' ? way.half : way.half[i]},${!!way.covered},${!!way.crownSetback}`)));
+    return keys;
+  };
+  for (const way of before.ways) {
+    const key = pointsOf(way).join(';'),
+      list = old.get(key);
+    if (list) list.push(way);
+    else old.set(key, [way]);
+  }
+  for (const way of after.ways) if (!old.get(pointsOf(way).join(';'))?.pop()) changed.push(way);
+  const left = new Set([...old.values()].flat());
+  const box = (way: Way, from: number, to: number): void => {
+    for (let start = Math.max(0, from), last = Math.min(way.path.length - 1, to); start < last;) {
+      let end = start + 1;
+      while (end < last && Math.hypot(way.path[end].x - way.path[start].x, way.path[end].y - way.path[start].y) < WAY_PIECE) end++;
+      const half = typeof way.half === 'number' ? way.half : Math.max(...way.half.slice(start, end + 1)),
+        piece = pointsBox(way.path.slice(start, end + 1));
+      if (piece) out.push(grow(piece, half));
+      start = end;
+    }
+  };
+  for (const way of changed) {
+    const keys = pointsOf(way);
+    let twin: Way | undefined;
+    for (const other of left) {
+      const was = pointsOf(other);
+      if (was[0] !== keys[0] && was.at(-1) !== keys.at(-1)) continue;
+      twin = other;
+      break;
+    }
+    if (!twin) {
+      box(way, 0, way.path.length - 1);
+      continue;
+    }
+    left.delete(twin);
+    const was = pointsOf(twin),
+      least = Math.min(was.length, keys.length);
+    let head = 0,
+      tail = 0;
+    while (head < least && was[head] === keys[head]) head++;
+    while (tail < least - head && was[was.length - 1 - tail] === keys[keys.length - 1 - tail]) tail++;
+    box(way, head - 1, keys.length - tail);
+    box(twin, head - 1, was.length - tail);
+  }
+  for (const way of left) box(way, 0, way.path.length - 1);
+  changedGeometry([...before.clearings], [...after.clearings], value => value, out);
+  return boundedRegions(out, mapSize);
+}
 
 /** The engine knows which town it edited. Compute the bounds there, before crossing the worker boundary. */
 export function editedTownRegions(previous: World, next: World, key: string): readonly EditRect[] | undefined {

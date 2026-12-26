@@ -4432,6 +4432,32 @@
   "ko": "카메라",
   "pl": "Kamera"
  },
+ "Fold the panel": {
+  "fr": "Replier le panneau",
+  "es": "Plegar el panel",
+  "pt": "Recolher o painel",
+  "zh": "收起面板",
+  "ar": "طي اللوحة",
+  "ru": "Свернуть панель",
+  "ja": "パネルを折りたたむ",
+  "de": "Bereich einklappen",
+  "it": "Riduci il pannello",
+  "ko": "패널 접기",
+  "pl": "Zwiń panel"
+ },
+ "Show the panel": {
+  "fr": "Afficher le panneau",
+  "es": "Mostrar el panel",
+  "pt": "Exibir o painel",
+  "zh": "显示面板",
+  "ar": "إظهار اللوحة",
+  "ru": "Показать панель",
+  "ja": "パネルを表示",
+  "de": "Bereich anzeigen",
+  "it": "Mostra il pannello",
+  "ko": "패널 표시",
+  "pl": "Pokaż panel"
+ },
  "Fold the camera": {
   "fr": "Replier la caméra",
   "es": "Plegar la cámara",

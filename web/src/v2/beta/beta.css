@@ -1348,11 +1348,17 @@ body.beta-ui .bt-root .bt-whole {
     width: auto;
     max-height: 62vh;
   }
+  body.beta-empty .bt-side.bt-generation {
+    max-height: calc(100vh - var(--bt-dock, 60px) - 60px);
+  }
   body.beta-ui .bt-root .bt-whole {
     position: sticky;
     bottom: 0;
     z-index: 2;
-    background: var(--bt-paper);
+    background: var(--bt-blue);
+    color: var(--bt-onblue);
+    font-weight: 600;
+    opacity: 1;
   }
 }
 
@@ -2345,40 +2351,50 @@ body.beta-ui .bt-root .city-display-options button[aria-pressed='true'] {
   box-shadow: inset 0 0 0 1.5px var(--bt-blue);
 }
 
-/* Phone: the same parts as sheets at the foot of the screen (page/phoneLayout.ts COMPACT_QUERY). */
+/* Phone: one thin bar at the top, the tools at the foot, and the panels as sheets above them (page/phoneLayout.ts
+   COMPACT_QUERY). The map keeps the rest: a sheet goes down to its heading when the map is dragged (sheets.ts). */
+.bt-grip {
+  display: none;
+}
 @media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
   .bt-neat,
   .bt-scale,
   .bt-tool kbd,
   .bt-title .bt-rose,
   .bt-undo span,
+  .bt-all small,
+  .bt-code,
   .bt-search > label kbd {
-    display: none;
+    display: none !important;
   }
-  body.beta-ui .bt-root .bt-name {
-    min-height: 24px;
-  }
-  body.beta-ui .bt-root .bt-code > span {
-    max-width: calc(100vw - 80px);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  body.beta-ui {
+    --advice-top: 60px;
   }
   .bt-title {
-    inset: 8px 8px auto;
+    inset: 6px 6px auto;
     max-width: none;
-    min-height: 54px;
-    padding: 5px 56px 5px 14px;
+    min-height: 46px;
+    padding: 0 150px 0 12px;
+  }
+  .bt-title > div {
+    flex: 1;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  body.beta-ui .bt-root .bt-name {
+    width: auto;
+    min-height: 44px;
+    font-size: 20px;
   }
   .bt-top {
     right: 8px;
-    top: 8px;
-    height: 54px;
-    padding: 0 6px;
+    top: 6px;
+    height: 46px;
+    padding: 0;
     background: none;
     box-shadow: none;
   }
-  .bt-top::after {
+  .bt-top::after,
+  .bt-search:not(:has(input:focus, .bt-results:not([hidden])))::after {
     display: none;
   }
   .bt-top > .bt-illustrate,
@@ -2386,11 +2402,47 @@ body.beta-ui .bt-root .city-display-options button[aria-pressed='true'] {
   .bt-top > .bt-main-button {
     display: none !important;
   }
+  body.beta-ui .bt-root :is(.bt-top .bt-undo, .bt-all) {
+    min-width: 44px;
+    height: 44px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    justify-content: center;
+  }
+  /* A magnifying glass in the bar; the field takes the bar while something is looked for. */
   .bt-search {
-    inset: 82px 8px auto;
+    inset: 6px 54px auto auto;
     width: auto;
+    height: 46px;
     transform: none;
-    height: 48px;
+    background: none;
+    box-shadow: none;
+  }
+  .bt-search > label {
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+  }
+  .bt-search > label input {
+    position: absolute;
+    width: 1px !important;
+    opacity: 0;
+  }
+  .bt-search:has(input:focus, .bt-results:not([hidden])) {
+    inset: 6px 6px auto;
+    background: var(--bt-paper);
+    box-shadow: var(--bt-shade);
+  }
+  .bt-search:has(input:focus, .bt-results:not([hidden])) > label {
+    width: auto;
+    padding: 0 12px;
+  }
+  .bt-search:has(input:focus, .bt-results:not([hidden])) > label input {
+    position: static;
+    width: 100% !important;
+    opacity: 1;
   }
   .bt-dock {
     inset: auto 0 0;
@@ -2404,19 +2456,76 @@ body.beta-ui .bt-root .city-display-options button[aria-pressed='true'] {
     scrollbar-width: none;
   }
   body.beta-ui .bt-root .bt-tool {
-    min-width: 66px;
-    min-height: 62px;
+    min-width: 62px;
+    min-height: 50px;
     flex: none;
-    font-size: 13px;
+    padding: 2px 4px;
+    font-size: 12.5px;
+  }
+  .bt-tools {
+    padding: 3px 5px;
   }
   .bt-tool .bt-art,
   .bt-tool .bt-line {
-    width: 32px;
-    height: 32px;
+    width: 28px;
+    height: 28px;
     margin: 0;
   }
   .bt-tray {
-    max-height: 62vh;
+    max-height: 38vh;
+  }
+  body.beta-ui .bt-root .bt-grip {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    width: 100%;
+    min-height: 26px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--bt-ink2);
+  }
+  body.beta-ui .bt-root .bt-dock:not(:has(> .bt-tray:not([hidden]))) > .bt-grip {
+    display: none;
+  }
+  body.beta-lowered .bt-grip svg {
+    transform: rotate(180deg);
+  }
+  body.beta-lowered .bt-tray,
+  body.beta-lowered .bt-side > :not(.bt-grip, h2, .bt-sq, .bt-side-foot),
+  body.beta-lowered .bt-side.bt-generation > .bt-side-foot,
+  body.beta-lowered .bt-card-scroll > :not(.bt-card-lead),
+  body.beta-lowered .bt-card .bt-path {
+    display: none !important;
+  }
+  /* The grip stands on the edge of the sheet: its heading keeps the line. */
+  body.beta-ui .bt-root :is(.bt-side, .bt-card) > .bt-grip {
+    position: sticky;
+    top: 0;
+    z-index: 4;
+    height: 22px;
+    min-height: 22px;
+    margin-bottom: -10px;
+  }
+  .bt-side > h2 {
+    margin-top: 0;
+  }
+  /* The way up from the object, on one line. */
+  .bt-card .bt-path {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    white-space: nowrap;
+    scrollbar-width: none;
+  }
+  body.beta-lowered .bt-card > header {
+    position: absolute;
+    top: 14px;
+    right: 4px;
+    z-index: 5;
+    padding: 0;
+  }
+  body.beta-lowered .bt-card-lead {
+    padding: 10px 50px 8px 14px;
   }
   .bt-tray > section,
   .bt-advanced,
@@ -2433,22 +2542,34 @@ body.beta-ui .bt-root .city-display-options button[aria-pressed='true'] {
     flex: 0 0 96px;
   }
   .bt-view {
-    right: 8px;
-    bottom: 88px;
+    right: 6px;
+    bottom: auto;
+    top: 58px;
     flex-direction: column;
+    padding: 3px;
+  }
+  /* Two fingers do it. */
+  body.beta-ui .bt-root .bt-view > .bt-zoom {
+    display: none;
+  }
+  body.beta-ui .bt-root .bt-view.bt-folded > .bt-look {
+    display: inline-flex;
+  }
+  body.beta-ui .bt-root .bt-view.bt-folded > .bt-roofs {
+    display: none;
   }
   .bt-look span {
     display: none;
   }
   .bt-seasons {
     right: auto;
-    left: 8px;
-    top: 138px;
+    left: 6px;
+    top: 58px;
     bottom: auto;
     padding: 4px;
   }
   body.beta-ui .bt-root .bt-view > .bt-tilt {
-    width: 48px;
+    width: 44px;
     padding: 0 2px;
     font-size: 11.5px;
     line-height: 1.15;
@@ -2456,31 +2577,35 @@ body.beta-ui .bt-root .city-display-options button[aria-pressed='true'] {
     text-align: center;
   }
   .bt-camera {
-    right: 78px;
-    bottom: 88px;
+    right: auto;
+    left: 6px;
+    bottom: calc(var(--bt-dock, 60px) + 8px);
     padding: 6px 10px;
   }
   body.beta-ui .bt-camera > #world-bar {
     width: min(262px, 100vw - 110px);
   }
   .bt-tray .land-shape-card > .hint[role='status'],
-  .bt-dock:has(.bt-tray:not([hidden])) ~ .bt-camera {
+  body:not(.beta-lowered) .bt-dock:has(.bt-tray:not([hidden])) ~ .bt-camera,
+  .bt-root:has(> :is(.bt-side, .bt-card):not([hidden])) > .bt-camera,
+  .bt-root:has(> :is(.bt-side, .bt-card):not([hidden])) > .bt-seasons,
+  body:not(.beta-lowered) .bt-dock:has(.bt-tray:not([hidden])) ~ .bt-seasons {
     display: none;
   }
-  .bt-dock:has(.bt-tray:not([hidden])) ~ .bt-view {
+  body.beta-lowered .bt-session .v2-wall-session > :not(:has(button), button) {
     display: none;
   }
   .bt-card {
-    inset: auto 0 0 !important;
+    inset: auto 0 var(--bt-dock, 60px) !important;
     width: auto !important;
-    max-height: 56vh !important;
+    max-height: 42vh !important;
     z-index: 35;
   }
   /* Above the tools: another one stays in reach. */
   .bt-side {
-    inset: auto 0 var(--bt-dock, 72px);
+    inset: auto 0 var(--bt-dock, 60px);
     width: auto;
-    max-height: 50vh;
+    max-height: 42vh;
     z-index: 35;
   }
   .bt-settings {
@@ -2506,10 +2631,60 @@ body.beta-ui .bt-root .city-display-options button[aria-pressed='true'] {
     min-height: 44px;
   }
   .bt-menu {
-    inset: 66px 8px auto;
+    inset: 58px 6px auto;
+    max-height: calc(100vh - 70px);
+  }
+  body.beta-ui #app .progress-card {
+    top: 58px;
+    right: 62px;
+    left: 6px;
+  }
+  body.beta-ui #app .map-area .map-bottom {
+    bottom: calc(var(--bt-dock, 60px) + 8px);
+  }
+  .bt-feedback {
+    top: 58px;
+    max-width: calc(100vw - 130px);
+    padding: 6px 12px;
   }
   .bt-menu:popover-open {
     grid-template-columns: 1fr 1fr;
+  }
+}
+/* A phone held flat: the sheets stand on the right, the map beside them. */
+@media (pointer: coarse) and (max-height: 500px) and (orientation: landscape) {
+  .bt-side,
+  .bt-card {
+    inset: 6px 6px var(--bt-dock, 60px) auto !important;
+    width: min(340px, 48vw) !important;
+    max-height: none !important;
+  }
+  body.beta-lowered :is(.bt-side, .bt-card) {
+    top: auto !important;
+  }
+  .bt-root:has(> :is(.bt-side, .bt-card):not([hidden])) > .bt-view {
+    right: calc(min(340px, 48vw) + 12px);
+  }
+  .bt-title {
+    right: auto;
+    width: min(460px, 60vw);
+  }
+  .bt-top {
+    right: calc(100vw - min(460px, 60vw) - 4px);
+  }
+  .bt-search {
+    right: calc(100vw - min(460px, 60vw) + 42px);
+  }
+  .bt-search:has(input:focus, .bt-results:not([hidden])) {
+    right: calc(100vw - min(460px, 60vw) - 6px);
+  }
+  .bt-tray {
+    max-height: 34vh;
+  }
+  body.beta-ui #app .progress-card {
+    right: auto;
+    width: min(460px, 60vw);
+    margin: 0;
   }
 }
 /* On a phone the panel of a tool scrolls whole; its Finish and Cancel stay in reach. */

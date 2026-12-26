@@ -13,7 +13,7 @@ import type { LandUseLayer, World } from '../gen/types';
 import type { V2Settings } from './contracts';
 import { displayClimateOverride, displayTerrainSettings } from './displayBiome';
 import { buildingOccupationShapes, forestOccupation, forestOccupationRegion, packOccupationShapes, withOccupationShapes, withOccupationShapesRegion, occupationMergeSlot } from '../ui/forestOccupation';
-import { localOccupationRegions, type EditRect } from './localEditRegion';
+import { changedClearings, localOccupationRegions, sameHoldings, type EditRect } from './localEditRegion';
 import type { Building3dScene } from '../render/urbanBuildingGeometry';
 import { landDetail, withLandDetail, worldLandCultures } from '../ui/landDetail';
 import { retainTerrainDisplayPreparation, runDisplayJob, registerDisplayLanduse, displayWorkerEpoch, type WorkerOccupation } from './displayPrep';
@@ -107,21 +107,26 @@ interface OccupationEntry {
   whole?: ForestOccupation;
   complete?: boolean;
   parts?: OccupationParts;
+  /** The entry it was made from, and where it differs (regionalOccupation). One step back only. */
+  from?: { entry: OccupationEntry; rects: readonly EditRect[] };
 }
 const workerOccupations = new WeakMap<Uint8Array, WorkerOccupation>();
 const occupations = new WeakMap<LandUseLayer, Map<string, OccupationEntry>>();
 /** A map with roads but no land use yet still clears its road corridors through the natural woods. */
 const emptyLanduse: LandUseLayer = { areas: [], reserve: [], farmsteads: [] };
 const holdingsByLanduse = new WeakMap<LandUseLayer, LandUseLayer>();
+/** The last holdings made for a list of areas: a road edit copies the layer for its road clearances alone. */
+const holdingsByAreas = new WeakMap<object, LandUseLayer>();
 /** Land use holds a snapshot of the ways at generation time. V2 supplies the current ways separately. */
 function forestHoldings(world: World): LandUseLayer {
   const landuse = productOwner(world.landuse) ?? emptyLanduse;
-  if (!landuse.forestCorridors && !landuse.replaced && !landuse.farmsReplaced) return landuse;
   let holdings = holdingsByLanduse.get(landuse);
   if (!holdings) {
-    const { replaced: _replaced, farmsReplaced: _farms, ...shown } = landuse;
-    holdings = { ...shown, forestCorridors: undefined };
+    const { replaced: _replaced, farmsReplaced: _farms, forestCorridors: _corridors, ...shown } = landuse,
+      last = holdingsByAreas.get(landuse.areas);
+    holdings = last && sameHoldings(last, shown) ? last : landuse.forestCorridors || landuse.replaced || landuse.farmsReplaced ? shown : landuse;
     holdingsByLanduse.set(landuse, holdings);
+    holdingsByAreas.set(landuse.areas, holdings);
   }
   return holdings;
 }
@@ -167,13 +172,18 @@ function noteOccupation(world: World, entry: OccupationEntry): void {
 function regionalOccupation(world: World, entry: OccupationEntry): boolean {
   const held = lastOccupation,
     previous = held?.entry.whole;
-  if (!held || !previous || held.entry.cultureKey !== entry.cultureKey || held.entry.networkKey !== entry.networkKey || held.world === world) return false;
-  const sameLand = held.world.landuse === world.landuse;
-  const rects = localOccupationRegions(held.world, world);
-  if (!rects) return false;
+  if (!held || !previous || held.entry === entry || held.entry.cultureKey !== entry.cultureKey || held.world === world) return false;
+  const sameLand = forestHoldings(held.world) === forestHoldings(world);
+  if (held.entry.networkKey !== entry.networkKey && !sameLand) return false;
   const ways = v2Corridors(world),
-    occupation = rects.length ? forestOccupationRegion(previous, forestHoldings(world), rects, ways, fortificationClearings(nativeCitiesOf(world).flatMap(city => city.layouts ?? []))) : previous;
+    clearings = fortificationClearings(nativeCitiesOf(world).flatMap(city => city.layouts ?? []));
+  // A road or a street moved: on the same holdings the occupation follows from the ways and the clearings alone.
+  const rects = held.entry.networkKey === entry.networkKey ? localOccupationRegions(held.world, world) : previous.ways && changedClearings({ ways: previous.ways, clearings: previous.clearings ?? [] }, { ways, clearings }, world.mapSize);
+  if (!rects) return false;
+  const occupation = rects.length ? forestOccupationRegion(previous, forestHoldings(world), rects, ways, clearings) : previous;
   if (!occupation) return false;
+  held.entry.from = undefined;
+  entry.from = { entry: held.entry, rects };
   if (!sameLand) {
     // An edited field or wood: the occupied ground is made again there only, the holdings by the worker.
     const landuse = forestHoldings(world),
@@ -190,7 +200,7 @@ function regionalOccupation(world: World, entry: OccupationEntry): boolean {
     return true;
   }
   // The holdings detail is a land-use product: the edit kept it.
-  entry.whole = { ...occupation, ways, detail: previous.detail };
+  entry.whole = { ...occupation, ways, clearings, detail: previous.detail };
   entry.complete = true;
   entry.parts = { occupation: Promise.resolve({ ...entry.whole, detail: undefined }), detail: Promise.resolve(previous.detail) };
   noteOccupation(world, entry);
@@ -291,6 +301,7 @@ export function withBuildingOccupationAsync(base: ForestOccupation | undefined, 
 interface BuildingOccupation {
   key: string;
   networkKey: string;
+  baseEntry: OccupationEntry;
   /** Revision of the base occupation (land use, ways, layouts) and of the activity buildings it was merged from. */
   base: string;
   read(): ForestOccupation | Promise<ForestOccupation | undefined> | undefined;
@@ -305,6 +316,15 @@ function keptOccupation(older: { world: World; entry: BuildingOccupation } | und
   if (!older || older.world === world || older.entry.base !== base || older.entry.read() instanceof Promise) return undefined;
   const rects = localOccupationRegions(older.world, world);
   return rects && !rects.length ? older.entry : undefined;
+}
+/** Where the occupation of `world` differs from the one of `older`, both with their buildings; undefined: anywhere. */
+function occupationChanges(older: { world: World; entry: BuildingOccupation }, world: World, base: OccupationEntry): readonly EditRect[] | undefined {
+  if (older.entry.networkKey === base.networkKey) return localOccupationRegions(older.world, world);
+  if (base.from?.entry !== older.entry.baseEntry) return undefined;
+  // The moved roads are in the base: what is left is the buildings of the towns.
+  const { terrain, roads, landuse, debug } = older.world,
+    towns = localOccupationRegions(older.world, { ...world, terrain, roads, landuse, debug: world.debug && { ...world.debug, v2RustRegion: debug?.v2RustRegion } });
+  return towns && [...base.from.rects, ...towns];
 }
 /** Ground, standing trees and exported meshes share the retained occupation and its in-flight preparation. */
 export function v2BuildingOccupation(world: World): BuildingOccupation {
@@ -326,9 +346,9 @@ export function v2BuildingOccupation(world: World): BuildingOccupation {
       return kept;
     }
     const previous = older?.entry.read();
-    const rects = older && previous && !(previous instanceof Promise) && older.entry.networkKey === baseEntry.networkKey ? localOccupationRegions(older.world, world) : undefined;
-    const region = rects && previous && !(previous instanceof Promise) ? { previous, rects } : undefined;
     const parts = v2ForestOccupationParts(world);
+    const rects = older && previous && !(previous instanceof Promise) ? occupationChanges(older, world, baseEntry) : undefined;
+    const region = rects && previous && !(previous instanceof Promise) ? { previous, rects } : undefined;
     const coverage = parts.occupation.then(base => withBuildingOccupationAsync(base, { buildings: buildings.flatMap(list => list ?? []) }, region));
     let value: ReturnType<BuildingOccupation['read']> = Promise.all([coverage, parts.occupation, parts.detail]).then(
       ([occupation, base, detail]) => {
@@ -345,7 +365,7 @@ export function v2BuildingOccupation(world: World): BuildingOccupation {
         throw error;
       },
     );
-    entry = { key, networkKey: baseEntry.networkKey, base, read: () => value };
+    entry = { key, networkKey: baseEntry.networkKey, baseEntry, base, read: () => value };
     entries.set(key, entry);
   }
   lastBuildingOccupation.set(terrain, { world, entry });

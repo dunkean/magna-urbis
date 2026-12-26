@@ -7,7 +7,7 @@ import type { LandUseLayer, World } from '../src/gen/types';
 import type { SteepRoad } from '../src/render/steepRoads';
 import { noteHeightPatch } from '../src/render/heightPatch';
 import { retainProductIdentity } from '../src/render/displayProduct';
-import { localEditRegions, localOccupationRegions, movedGround } from '../src/v2/localEditRegion';
+import { changedClearings, localEditRegions, localOccupationRegions, movedGround, sameHoldings } from '../src/v2/localEditRegion';
 
 const rect = (x: number, y: number, w: number, d: number) => [
   { x, y },
@@ -109,4 +109,32 @@ describe('local edit regions', () => {
       expect(outsideChanged).toBe(0);
     }
   });
+});
+
+it('boxes only the part of a road that moved, however long it is', () => {
+  const road = Array.from({ length: 41 }, (_, i) => ({ x: i * 100, y: 500 })),
+    moved = road.map((p, i) => (i === 20 ? { x: p.x, y: 560 } : { ...p })),
+    street = {
+      path: [
+        { x: 10, y: 10 },
+        { x: 60, y: 10 },
+      ],
+      half: 3,
+    };
+  const before = { ways: [{ path: road, half: 4 }, street], clearings: [] },
+    after = { ways: [{ path: moved, half: 4 }, { ...street }], clearings: [] };
+  const rects = changedClearings(before, after, 4000)!;
+  expect(rects.length).toBeGreaterThan(0);
+  expect(Math.min(...rects.map(r => r.x0))).toBeGreaterThan(1700);
+  expect(Math.max(...rects.map(r => r.x1))).toBeLessThan(2300);
+  expect(Math.max(...rects.map(r => r.y1))).toBeGreaterThanOrEqual(564);
+  // The same ways in new objects: nothing to do; a removed one frees its whole length.
+  expect(changedClearings(before, { ways: before.ways.map(way => ({ ...way })), clearings: [] }, 4000)).toEqual([]);
+  expect(changedClearings(before, { ways: [before.ways[0]], clearings: [] }, 4000)!.some(r => r.x0 <= 10 && r.x1 >= 60)).toBe(true);
+});
+
+it('takes a copy of the land use made for its road clearances as the same holdings', () => {
+  const land = { areas: [], farmsteads: [], reserve: [], forestCorridors: [] };
+  expect(sameHoldings(land, { ...land, forestCorridors: [{ path: [], half: 2 }] })).toBe(true);
+  expect(sameHoldings(land, { ...land, areas: [] })).toBe(false);
 });

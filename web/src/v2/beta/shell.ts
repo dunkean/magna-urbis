@@ -21,6 +21,7 @@ import { mountFinder, type Answer } from './finder';
 import { fold, goToPlace, namedThings, placesNamed } from './named';
 import { createLoan } from './loan';
 import { mountSettings } from './settings';
+import { mountSheets } from './sheets';
 import { mountTools } from './tools';
 import { mountWindows } from './windows';
 import { liveRoofsOf, ROOFS_EVENT } from '../interiors/live';
@@ -314,7 +315,8 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
   const camera = make('div', 'bt-pane bt-camera');
   /** The button that folds a pane away and brings it back, as it was left. */
   const folding = (key: string, name: string, panes: readonly HTMLElement[], text = ''): HTMLButtonElement => {
-    const store = `magna.beta.folded.${key}`;
+    // A phone starts with the bars folded: its screen is for the map.
+    const store = `magna.beta.folded.${compact.matches ? 'phone.' : ''}${key}`;
     const fold = button(text, () => set(!panes[0].classList.contains('bt-folded'), true), 'bt-put-away', line('down'));
     const set = (folded: boolean, keep = false): void => {
       for (const pane of panes) pane.classList.toggle('bt-folded', folded);
@@ -327,9 +329,9 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
         /* Private mode: the choice lasts as long as the page. */
       }
     };
-    let folded = false;
+    let folded = compact.matches;
     try {
-      folded = localStorage.getItem(store) === '1';
+      folded = (localStorage.getItem(store) ?? (folded ? '1' : '0')) === '1';
     } catch {
       /* Private mode: open. */
     }
@@ -345,16 +347,18 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
       query(`[data-look-group="${LAYERS_GROUP}"]`)?.scrollIntoView({ block: 'start' });
     }),
     tilt = button('3D', () => press('#view3d'), 'bt-tilt'),
-    roofs = button(INSIDE.roofs, () => liveRoofsOf(state)?.toggle(), 'bt-tilt');
+    roofs = button(INSIDE.roofs, () => liveRoofsOf(state)?.toggle(), 'bt-tilt bt-roofs');
   setTitle(roofs, INSIDE.roofsHelp);
+  // Two fingers do it on a phone (beta.css).
+  const zoom = [square('plus', 'Zoom in', () => press('#zoom-in')), square('minus', 'Zoom out', () => press('#zoom-out'))];
+  for (const item of zoom) item.classList.add('bt-zoom');
   lookButton.append(lookText);
   view.append(
     lookButton,
     layers,
     tilt,
     roofs,
-    square('plus', 'Zoom in', () => press('#zoom-in')),
-    square('minus', 'Zoom out', () => press('#zoom-out')),
+    ...zoom,
     square('fit', 'Fit map', () => press('#fit-map')),
   );
 
@@ -485,6 +489,14 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
   root.append(...notes.panes);
   const tracing = mountTracing(state, actions, { tool: () => tools.current(), choose: tool => tools.choose(tool), closeCard: () => card.close(), room });
   root.append(...tracing.panes);
+  const sheets = mountSheets(
+    [tools.dock, tools.side, card.element],
+    query('#map')!,
+    tools.dock,
+    compact,
+    () => on,
+    () => ['new', 'more', 'road', 'wall', 'name', 'water', 'ground'].includes(tools.current()),
+  );
   const hover = mountHover(state, () => (on ? tools.picks() : undefined));
 
   /** The part of the map the panels leave free, in pixels of the map. */
@@ -507,7 +519,9 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
     running: string | undefined,
     /** A project is being opened: its map holds all its settings. */
     opening = false,
-    entered = false;
+    entered = false,
+    /** A run was under way at the last refresh. */
+    ran = false;
   /** `moved`: only the camera changed, so the forms are not read again. */
   function sync(moved = false): void {
     if (!on) return;
@@ -521,6 +535,11 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
       settings.drawn(opening ? 'project' : running);
       // On a phone the panel covers the map; beside it, the next step waits there. A map opened or brought back has none.
       if (first && (tools.current() !== 'new' || compact.matches || !running)) tools.choose('select');
+    }
+    // On a phone the map is watched while it is made; with nothing made, its settings come back.
+    if (ran !== state.busy) {
+      ran = state.busy;
+      if (compact.matches && tools.current() === 'new') sheets.lower(ran || !!state.world);
     }
     if (settings.isOpen()) {
       windows.close();
