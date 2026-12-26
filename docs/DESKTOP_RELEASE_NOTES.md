@@ -39,6 +39,11 @@
 - Light quality shows walls, moats, bridges and gates in their own colours.
 - Elven forest towns keep silvery green crowns in winter instead of brown ones.
 - With dense forests, 3D trees on river banks match the 2D map.
+- Rivers are sharp from the first picture when you arrive on them or zoom in.
+- Drawing a whole map is about a fifth faster: roads and towns are computed while the relief is still being drawn, instead of after.
+- A long road or track that reaches a town wall away from its gates stops before the wall; it no longer disappears from the map.
+- Moving the view is smoother: the longest pauses of a 3D orbit are about three times shorter.
+- The river previewed from a new source is drawn as it will flow, no longer in steps.
 - The rivers of a large region are prepared about four times faster, so its first picture pauses less.
 - Changing a quarter shows its result sooner: the lots are cut once instead of twice, and only the blocks that changed are built again in 3D.
 - OpenStreetMap import: a square without any house can be imported.
