@@ -7,17 +7,17 @@ Generated from the resolved style recipes (`web/src/render/style/layerKinds.ts`,
 | Layer | Input → output | Styles |
 |---|---|---|
 | Ground | raster + noise → raster + 3D | Minimal, Atlas, Cadastre, Topographic, Illustration |
-| Ground | raster + multi-source + noise → raster + 3D | Satellite, Painted satellite, Painted map, Parchment |
-| Water | multi-source → raster + vector | Minimal, Atlas, Cadastre, Topographic, Satellite, Painted satellite, Painted map, Parchment, Illustration |
-| Land use | vector → vector | Minimal, Atlas, Cadastre, Topographic, Satellite, Painted satellite, Painted map, Parchment, Illustration |
-| Roads and contours | vector → vector | Minimal, Cadastre, Satellite, Painted satellite, Painted map, Illustration |
-| Roads and contours | raster + vector → vector | Atlas, Topographic, Parchment |
+| Ground | raster + multi-source + noise → raster + 3D | Blueprint, Satellite, Painted satellite, Painted map, Parchment, Engraving |
+| Water | multi-source → raster + vector | Minimal, Atlas, Cadastre, Blueprint, Topographic, Satellite, Painted satellite, Painted map, Parchment, Engraving, Illustration |
+| Land use | vector → vector | Minimal, Atlas, Cadastre, Blueprint, Topographic, Satellite, Painted satellite, Painted map, Parchment, Engraving, Illustration |
+| Roads and contours | vector → vector | Minimal, Cadastre, Blueprint, Satellite, Painted satellite, Painted map, Illustration |
+| Roads and contours | raster + vector → vector | Atlas, Topographic, Parchment, Engraving |
 | Brush stamps | raster + multi-source + noise → brush | Illustration |
-| Town plan | vector → vector | Minimal, Atlas, Cadastre, Topographic, Painted map, Parchment, Illustration |
+| Town plan | vector → vector | Minimal, Atlas, Cadastre, Blueprint, Topographic, Painted map, Parchment, Engraving, Illustration |
 | Town plan | vector → raster + vector | Satellite, Painted satellite |
-| Buildings | vector → 3D | Minimal, Atlas, Cadastre, Topographic, Satellite, Painted satellite, Painted map, Parchment, Illustration |
-| Standing trees | raster + multi-source + noise → 3D | Minimal, Atlas, Cadastre, Topographic, Satellite, Painted satellite, Painted map, Parchment, Illustration |
-| Bank plants | multi-source + noise → 3D | Minimal, Atlas, Cadastre, Topographic, Satellite, Painted satellite, Painted map, Parchment, Illustration |
-| Cave | raster + noise → 3D | Minimal, Atlas, Cadastre, Topographic, Satellite, Painted satellite, Painted map, Parchment, Illustration |
-| Text | vector → vector | Minimal, Atlas, Cadastre, Topographic, Satellite, Painted satellite, Painted map, Parchment, Illustration |
-| Map furniture | vector → vector | Minimal, Atlas, Cadastre, Topographic, Satellite, Painted satellite, Painted map, Parchment, Illustration |
+| Buildings | vector → 3D | Minimal, Atlas, Cadastre, Blueprint, Topographic, Satellite, Painted satellite, Painted map, Parchment, Engraving, Illustration |
+| Standing trees | raster + multi-source + noise → 3D | Minimal, Atlas, Cadastre, Blueprint, Topographic, Satellite, Painted satellite, Painted map, Parchment, Engraving, Illustration |
+| Bank plants | multi-source + noise → 3D | Minimal, Atlas, Cadastre, Blueprint, Topographic, Satellite, Painted satellite, Painted map, Parchment, Engraving, Illustration |
+| Cave | raster + noise → 3D | Minimal, Atlas, Cadastre, Blueprint, Topographic, Satellite, Painted satellite, Painted map, Parchment, Engraving, Illustration |
+| Text | vector → vector | Minimal, Atlas, Cadastre, Blueprint, Topographic, Satellite, Painted satellite, Painted map, Parchment, Engraving, Illustration |
+| Map furniture | vector → vector | Minimal, Atlas, Cadastre, Blueprint, Topographic, Satellite, Painted satellite, Painted map, Parchment, Engraving, Illustration |

@@ -7,17 +7,17 @@ Généré à partir des recettes de style résolues (`web/src/render/style/layer
 | Couche | Entrée → sortie | Styles |
 |---|---|---|
 | Sol | raster + bruit → raster + 3D | Minimal, Atlas, Cadastre, Topographique, Illustration |
-| Sol | raster + multi-source + bruit → raster + 3D | Satellite, Satellite peint, Carte peinte, Parchemin |
-| Eau | multi-source → raster + vecteur | Minimal, Atlas, Cadastre, Topographique, Satellite, Satellite peint, Carte peinte, Parchemin, Illustration |
-| Occupation du sol | vecteur → vecteur | Minimal, Atlas, Cadastre, Topographique, Satellite, Satellite peint, Carte peinte, Parchemin, Illustration |
-| Routes et courbes | vecteur → vecteur | Minimal, Cadastre, Satellite, Satellite peint, Carte peinte, Illustration |
-| Routes et courbes | raster + vecteur → vecteur | Atlas, Topographique, Parchemin |
+| Sol | raster + multi-source + bruit → raster + 3D | Plan bleu, Satellite, Satellite peint, Carte peinte, Parchemin, Gravure |
+| Eau | multi-source → raster + vecteur | Minimal, Atlas, Cadastre, Plan bleu, Topographique, Satellite, Satellite peint, Carte peinte, Parchemin, Gravure, Illustration |
+| Occupation du sol | vecteur → vecteur | Minimal, Atlas, Cadastre, Plan bleu, Topographique, Satellite, Satellite peint, Carte peinte, Parchemin, Gravure, Illustration |
+| Routes et courbes | vecteur → vecteur | Minimal, Cadastre, Plan bleu, Satellite, Satellite peint, Carte peinte, Illustration |
+| Routes et courbes | raster + vecteur → vecteur | Atlas, Topographique, Parchemin, Gravure |
 | Tampons de brosse | raster + multi-source + bruit → brosse | Illustration |
-| Plan de ville | vecteur → vecteur | Minimal, Atlas, Cadastre, Topographique, Carte peinte, Parchemin, Illustration |
+| Plan de ville | vecteur → vecteur | Minimal, Atlas, Cadastre, Plan bleu, Topographique, Carte peinte, Parchemin, Gravure, Illustration |
 | Plan de ville | vecteur → raster + vecteur | Satellite, Satellite peint |
-| Bâtiments | vecteur → 3D | Minimal, Atlas, Cadastre, Topographique, Satellite, Satellite peint, Carte peinte, Parchemin, Illustration |
-| Arbres debout | raster + multi-source + bruit → 3D | Minimal, Atlas, Cadastre, Topographique, Satellite, Satellite peint, Carte peinte, Parchemin, Illustration |
-| Plantes de berge | multi-source + bruit → 3D | Minimal, Atlas, Cadastre, Topographique, Satellite, Satellite peint, Carte peinte, Parchemin, Illustration |
-| Grotte | raster + bruit → 3D | Minimal, Atlas, Cadastre, Topographique, Satellite, Satellite peint, Carte peinte, Parchemin, Illustration |
-| Texte | vecteur → vecteur | Minimal, Atlas, Cadastre, Topographique, Satellite, Satellite peint, Carte peinte, Parchemin, Illustration |
-| Habillage | vecteur → vecteur | Minimal, Atlas, Cadastre, Topographique, Satellite, Satellite peint, Carte peinte, Parchemin, Illustration |
+| Bâtiments | vecteur → 3D | Minimal, Atlas, Cadastre, Plan bleu, Topographique, Satellite, Satellite peint, Carte peinte, Parchemin, Gravure, Illustration |
+| Arbres debout | raster + multi-source + bruit → 3D | Minimal, Atlas, Cadastre, Plan bleu, Topographique, Satellite, Satellite peint, Carte peinte, Parchemin, Gravure, Illustration |
+| Plantes de berge | multi-source + bruit → 3D | Minimal, Atlas, Cadastre, Plan bleu, Topographique, Satellite, Satellite peint, Carte peinte, Parchemin, Gravure, Illustration |
+| Grotte | raster + bruit → 3D | Minimal, Atlas, Cadastre, Plan bleu, Topographique, Satellite, Satellite peint, Carte peinte, Parchemin, Gravure, Illustration |
+| Texte | vecteur → vecteur | Minimal, Atlas, Cadastre, Plan bleu, Topographique, Satellite, Satellite peint, Carte peinte, Parchemin, Gravure, Illustration |
+| Habillage | vecteur → vecteur | Minimal, Atlas, Cadastre, Plan bleu, Topographique, Satellite, Satellite peint, Carte peinte, Parchemin, Gravure, Illustration |
