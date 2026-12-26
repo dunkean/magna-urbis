@@ -4,7 +4,7 @@
 import singleInit, * as single from '../pkg/wasm/magna_urbis_wasm.js';
 import singleJsUrl from '../pkg/wasm/magna_urbis_wasm.js?url';
 import singleWasmUrl from '../pkg/wasm/magna_urbis_wasm_bg.wasm?url&inline';
-import { expectedWasmThreads, inWorker, setWasmThreadsInfo, threadsJsLoad, threadsWasmLoad, wasmThreadsInfo } from './wasmThreads';
+import { expectedWasmThreads, inWorker, setWasmThreadsInfo, threadsPackage, wasmThreadsInfo } from './wasmThreads';
 import { registerWasmModuleUrl } from './engineIdentity';
 import { ENGINE_REQUEST } from './terrainProgress';
 export * from './wasmThreads';
@@ -127,10 +127,11 @@ const singleInfo = () => {
 export function loadCoreWasm(): Promise<CoreWasm> {
   if (singleRecovery) return singleRecovery.then(() => singleInstance);
   return (loading ??= (async () => {
-    if (!threadsFailure && wantsWasmThreads() && threadsJsLoad && threadsWasmLoad) {
+    const files = threadsPackage();
+    if (!threadsFailure && wantsWasmThreads() && files) {
       const expected = expectedWasmThreads();
       try {
-        const [mod, url] = await Promise.all([threadsJsLoad() as Promise<ThreadsWasm>, threadsWasmLoad()]);
+        const [mod, url] = await Promise.all([files.js() as Promise<ThreadsWasm>, files.wasm()]);
         // Compiled once (streaming, code-cached); rayon workers receive this module, they never recompile it.
         await initWith(mod.default, await compileWasm(url));
         await deadline(mod.initThreadPool!(expected.threads), THREAD_POOL_START_MS, `rayon pool of ${expected.threads} workers did not start within ${THREAD_POOL_START_MS / 1000} s`);

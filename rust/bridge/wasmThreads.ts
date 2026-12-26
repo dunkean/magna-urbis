@@ -31,8 +31,19 @@ const SETTINGS: readonly string[] = ['auto', 'on', 'off', 'pool'];
 // Lazy and empty when the threads package was not built: auto then falls back.
 const threadsJs = import.meta.glob('../pkg/wasm-threads/magna_urbis_wasm.js');
 const threadsWasm = import.meta.glob<string>('../pkg/wasm-threads/magna_urbis_wasm_bg.wasm', { query: '?url&inline', import: 'default' });
-export const threadsJsLoad = Object.values(threadsJs)[0] as (() => Promise<unknown>) | undefined;
-export const threadsWasmLoad = Object.values(threadsWasm)[0];
+// The same package in two files, the second loaded on demand (rust/scripts/previewEngine.mjs): for the worker of the town preview,
+// which says so in its name (`engine=preview`).
+const previewJs = import.meta.glob('../pkg/wasm-threads-preview/magna_urbis_wasm.js');
+const previewWasm = import.meta.glob<string>('../pkg/wasm-threads-preview/magna_urbis_wasm_bg.wasm', { query: '?url&inline', import: 'default' });
+const previewRest = import.meta.glob<string>('../pkg/wasm-threads-preview/magna_urbis_wasm_deferred.wasm', { query: '?url&inline', import: 'default' });
+/** The address of the second file, which the page asks for while the town is computed: a call that needs it finds it there. */
+export const previewEngineRest = (): Promise<string> | undefined => Object.values(previewRest)[0]?.();
+type ThreadsPackage = { js: () => Promise<unknown>; wasm: () => Promise<string> };
+/** The threads package of this realm, when it was built. */
+export function threadsPackage(preview = inWorker() && /(?:^|\s)engine=preview\b/.test(scope.name ?? '')): ThreadsPackage | undefined {
+  const files = (js: typeof previewJs, wasm: typeof previewWasm): ThreadsPackage | undefined => (Object.keys(js).length && Object.keys(wasm).length ? { js: Object.values(js)[0], wasm: Object.values(wasm)[0] } : undefined);
+  return (preview && files(previewJs, previewWasm)) || files(threadsJs, threadsWasm);
+}
 
 const scope = globalThis as unknown as { name?: string; location?: { search?: string }; WorkerGlobalScope?: unknown; magnaWasmThreads?: WasmThreadsInfo };
 export const inWorker = (): boolean => typeof scope.WorkerGlobalScope === 'function' && globalThis instanceof (scope.WorkerGlobalScope as typeof Object);
@@ -87,7 +98,7 @@ export function wasmWorkerFailed(reason: string): void {
   scope.magnaWasmThreads = { setting, mode: 'single', threads: 1, reason: workerFailure };
 }
 export const threadsIsolated = (): boolean => !!(globalThis as { crossOriginIsolated?: boolean }).crossOriginIsolated && typeof SharedArrayBuffer === 'function';
-export const threadsPackageBuilt = (): boolean => !!threadsJsLoad && !!threadsWasmLoad;
+export const threadsPackageBuilt = (): boolean => !!threadsPackage();
 /** Rayon threads / pool workers for this device: cores - 1, capped; at most 3 on a 4 GB device (per-thread scratch memory).
  * A handheld has 2-4 fast cores among slow ones and a tab killed near 1-1.5 GB: at most min(4, cores - 2), 2 on a 4 GB device. */
 export function wasmThreadCount(handheld = handheldDevice()): number {

@@ -131,6 +131,11 @@ more `load` event, on a visitor's very first town only. The host page needs no h
 phones and browsers that block third-party storage keep the single thread. The assets-only Cloudflare preview workflow checks both isolated and ordinary hosts.
 [Web publication and hosting](WEB_PUBLICATION.md)
 
+The threaded engine of the preview comes in two files (`rust/pkg/wasm-threads-preview`, made by `rust/scripts/previewEngine.mjs`
+after each build of the threads package). The first holds the functions that a set of reference towns run
+(`web/scripts/preview_engine`); the frame asks for the second once the land is drawn, and a call that needs it loads it. The
+single-thread engine and the studio keep the whole package.
+
 For internal native profiling, the loopback-only `profile=local` parameter uses the existing
 local V2 engine. `threads=off` explicitly selects single-thread WASM for browser checks.
 

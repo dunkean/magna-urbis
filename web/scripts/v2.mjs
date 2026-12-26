@@ -7,6 +7,7 @@ import { delimiter, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stageUv } from './v2_uv.mjs';
 import { buildWasmVariant } from '../../rust/scripts/wasmVariants.mjs';
+import { buildPreviewEngine } from '../../rust/scripts/previewEngine.mjs';
 import { stageTerrainPythonScripts } from './v2_release_resources.mjs';
 
 const web = fileURLToPath(new URL('..', import.meta.url));
@@ -74,10 +75,13 @@ async function prepare() {
   // so a fresh checkout (web deploy) ships it and workers never run an older Rust schema.
   // --no-threads skips it (the desktop app generates with the native engine and is not isolated;
   // when iterating, it halves the build) and removes any stale package so the bundle cannot pick it up.
-  const threads = flags.includes('--no-threads') ? rm(join(rust, 'pkg/wasm-threads'), { recursive: true, force: true }) : (console.log('V2 preparation · Rust wasm → WASM threads (shared memory, rayon pool)…'), buildWasmVariant('threads', { dev }));
+  const threads = flags.includes('--no-threads') ? Promise.all(['wasm-threads', 'wasm-threads-preview'].map(name => rm(join(rust, 'pkg', name), { recursive: true, force: true }))) : (console.log('V2 preparation · Rust wasm → WASM threads (shared memory, rayon pool)…'), buildWasmVariant('threads', { dev }));
   // Wait for both before failing, so a failed side never leaves the other compiling unattended.
   const results = await Promise.allSettled([singleThread, threads]);
   for (const result of results) if (result.status === 'rejected') throw result.reason;
+  // The incremental packages change too often for the reference towns: the preview then uses the whole engine.
+  if (!dev) await buildPreviewEngine();
+  else await rm(join(rust, 'pkg/wasm-threads-preview'), { recursive: true, force: true });
   requireWasm();
   if (flags.includes('--neural')) {
     const earth = resolve(root, '../infinite_map');

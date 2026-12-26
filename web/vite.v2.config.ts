@@ -119,7 +119,7 @@ function devWasmUrl(): Plugin {
 
 /** Inline WASM outside Vite's root otherwise remains cached after prepare:v2. */
 function wasmReload(): Plugin {
-  const directories = ['wasm', 'wasm-threads', 'houses', 'interiors'].map(name => normalizePath(resolve(root, `rust/pkg/${name}`)) + '/');
+  const directories = ['wasm', 'wasm-threads', 'wasm-threads-preview', 'houses', 'interiors'].map(name => normalizePath(resolve(root, `rust/pkg/${name}`)) + '/');
   let timer: ReturnType<typeof setTimeout> | undefined;
   return {
     name: 'v2-wasm-reload',
@@ -153,10 +153,15 @@ function previewHead(): Plugin {
       handler(_html, { filename, bundle: files }) {
         if (!filename.endsWith('embed.html') || !files) return;
         const made = Object.values(files),
-          address = made.find(file => file.type === 'chunk' && file.moduleIds.some(id => /wasm-threads[\\/]magna_urbis_wasm_bg\.wasm/.test(id))),
+          // In two files when that package was built (rust/scripts/previewEngine.mjs), else the whole engine.
+          addressIn = (folder: string) => made.find(file => file.type === 'chunk' && file.moduleIds.some(id => normalizePath(id).includes(`/${folder}/magna_urbis_wasm_bg.wasm`))),
+          split = addressIn('wasm-threads-preview'),
+          address = split ?? addressIn('wasm-threads'),
+          text = (file: (typeof made)[number]) => (file.type === 'chunk' ? file.code : String(file.source)),
+          loaders = made.filter(file => /magna_urbis_wasm-[\w-]+\.js$/.test(file.fileName) && text(file).includes('magna_urbis_wasm_deferred') === !!split).map(file => file.fileName.split('/').pop()!),
           engine = address?.type === 'chunk' && /magna_urbis_wasm_bg-[\w-]+\.wasm/.exec(address.code)?.[0],
-          helper = made.find(file => /workerHelpers-[\w-]+\.js$/.test(file.fileName)),
-          glue = helper && /magna_urbis_wasm-[\w-]+\.js/.exec(helper.type === 'chunk' ? helper.code : String(helper.source))?.[0];
+          helper = made.find(file => /workerHelpers-[\w-]+\.js$/.test(file.fileName) && loaders.some(name => text(file).includes(name))),
+          glue = helper && loaders.find(name => text(helper).includes(name));
         if (!engine || !helper || !glue) return console.warn('The preview does not find its engine: it asks for it later.');
         const small = [helper.fileName.split('/').pop(), glue];
         return [

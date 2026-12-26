@@ -1,5 +1,6 @@
 // Browser builds of the WASM crates:
 //   pkg/wasm, pkg/houses, pkg/interiors  single thread
+//   pkg/wasm-threads-preview  the same in two files, for the town preview (previewEngine.mjs)
 //   pkg/wasm-threads      shared memory + wasm-bindgen-rayon pool (`threads` feature), thread-caching
 //                         allocator, panic=unwind with wasm exception handling. Needs nightly flags:
 //                         RUSTC_BOOTSTRAP=1 on the pinned stable toolchain and `-Z build-std` (rust-src).
@@ -44,7 +45,7 @@ function run(command, args, extraEnv = {}, cwd = rustDir) {
 }
 
 /** rust/target of the main checkout, shared by its worktrees (this checkout's own when git is unavailable). */
-function targetRoot() {
+export function targetRoot() {
   if (process.env.MAGNA_WASM_TARGET_DIR) return resolve(process.env.MAGNA_WASM_TARGET_DIR);
   const git = spawnSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: rustDir, encoding: 'utf8', windowsHide: true });
   const common = git.status === 0 ? git.stdout.trim() : '';
@@ -148,6 +149,8 @@ export async function buildWasmVariant(name, { crate = 'wasm', dev = false } = {
   const targetDir = join(targetRoot(), variant.targetDir);
   const claimed = claimFinalCrate(join(targetDir, 'wasm32-unknown-unknown', profile), pkg);
   rmSync(outDir, { recursive: true, force: true });
+  // Cut from the package this build replaces.
+  if (name === 'threads') rmSync(join(rustDir, 'pkg/wasm-threads-preview'), { recursive: true, force: true });
   const started = performance.now();
   await run(executable('wasm-pack'), ['build', `crates/${crate}`, '--target', 'web', '--out-dir', join('../..', out[name]),
     '--profile', profile, '--no-opt', ...variant.cargo], {

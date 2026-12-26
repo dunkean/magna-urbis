@@ -4,6 +4,7 @@ import { delimiter, join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { buildWasmVariant, buildWasmVariants } from './wasmVariants.mjs';
+import { buildPreviewEngine } from './previewEngine.mjs';
 
 const rustDir = fileURLToPath(new URL('..', import.meta.url));
 const webDir = resolve(rustDir, '../web');
@@ -42,8 +43,8 @@ async function neural() {
 async function main() {
   if (action === 'wasm') return wasm();
   // Optimised browser packages: pkg/wasm (single thread) and pkg/wasm-threads.
-  if (action === 'wasm-release') return buildWasmVariants();
-  if (action === 'wasm-threads') return buildWasmVariant('threads');
+  if (action === 'wasm-release') return buildWasmVariants().then(buildPreviewEngine);
+  if (action === 'wasm-threads') return buildWasmVariant('threads').then(buildPreviewEngine);
   if (action === 'neural') return neural();
   if (action === 'neural-build') return run(executable('cargo'), ['build', '--release', '-p', 'magna-urbis-neural', '--bin', 'neural']);
   if (action === 'check') {
@@ -54,6 +55,7 @@ async function main() {
   }
   if (action === 'build') {
     await buildWasmVariants();
+    await buildPreviewEngine();
     await vite('build', '--config', 'vite.v2.config.ts');
     return;
   }

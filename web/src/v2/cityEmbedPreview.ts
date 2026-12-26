@@ -9,7 +9,7 @@ import type { CityPreviewRequest, CityPreviewResponse, CityPreviewResult, CityPr
 import type { CompactEmbedMap } from './cityEmbedCompact';
 import type { Rect4, View } from '../render/view';
 import { panBy, zoomAt } from '../render/view';
-import { threadsWasmLoad } from '../../../rust/bridge/wasmThreads';
+import { previewEngineRest, threadsPackage } from '../../../rust/bridge/wasmThreads';
 import { ENGINE_REQUEST } from '../../../rust/bridge/terrainProgress';
 import wasmUrl from '../../../rust/pkg/wasm/magna_urbis_wasm_bg.wasm?url&inline';
 
@@ -32,15 +32,22 @@ const threaded = !local && crossOriginIsolated && typeof SharedArrayBuffer === '
 let worker: Worker | undefined;
 const engine = () => {
   if (worker) return worker;
-  worker = new CityWorker({ name: 'magna-city-compact profile=' + (local ? 'local' : 'web') + ' threads=' + (threaded ? 'auto' : 'off') });
+  worker = new CityWorker({ name: 'magna-city-compact profile=' + (local ? 'local' : 'web') + ' threads=' + (threaded ? 'auto' : 'off') + ' engine=preview' });
   if (!local) worker.postMessage({ warm: true } satisfies CityPreviewWarmUp);
   return worker;
 };
 /** The engine's module comes together with the worker's script, which asks for it only once parsed and then reads this download. */
 async function fetchEngine() {
-  const { body } = await fetch(threaded && threadsWasmLoad ? await threadsWasmLoad() : wasmUrl, ENGINE_REQUEST);
+  const { body } = await fetch((threaded && (await threadsPackage(true)?.wasm())) || wasmUrl, ENGINE_REQUEST);
   await body?.pipeTo(new WritableStream());
 }
+let rest: Promise<void> | undefined;
+/** The engine works: what it seldom needs comes meanwhile, or the thread that needs it would wait for the network. */
+const fetchRest = () =>
+  (rest ??= (async () => {
+    const address = threaded && (await previewEngineRest());
+    if (address) await (await fetch(address, { ...ENGINE_REQUEST, priority: 'low' })).body?.pipeTo(new WritableStream());
+  })().catch(() => undefined));
 // The head of the built page has asked for it already when the frame is isolated (previewHead in vite.v2.config.ts).
 if (!local && !(globalThis as { magnaEngineAsked?: boolean }).magnaEngineAsked) void fetchEngine().catch(() => undefined);
 engine();
@@ -248,6 +255,7 @@ async function start() {
     if (data.type === 'error') fail(new Error(data.error));
     else if (data.type === 'progress') label.textContent = cityEmbedProgress(data.progress.stage, language);
     else if (data.type === 'city-preview' && data.mode === 'compact') {
+      void fetchRest();
       shown = shown.then(() => show(data, current));
       shown.catch(error => current === request && fail(error));
       if (data.step !== 'complete') return;
