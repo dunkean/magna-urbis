@@ -331,7 +331,7 @@ export function installEditHistory(state: PageState, actions: PageActions): Edit
     }
     for (const editor of [state.roadEditor, state.riverEditor, state.wallShapeEditor] as { active?(): boolean; stop?(): void }[]) if (editor.active?.()) editor.stop?.();
     restoring = true;
-    actions.setBusy(true);
+    actions.setBusy(true, false, true);
     let done = false;
     try {
       await restore(step.target);

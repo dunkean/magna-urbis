@@ -8,6 +8,7 @@
 //! pack (`urban::parcel_pack`, the same bytes the native engine replies with);
 //! every pack header carries `partitionsId`: the id under which exactly those
 //! partitions are resident here, 0 when they are not retained.
+use crate::pooled;
 use crate::settlements::SettlementTerrain;
 use magna_urbis_core::urban::{parcel_pack, Layout, Partition};
 use std::sync::Arc;
@@ -222,7 +223,7 @@ impl SettlementTerrain {
             self.resident.partitions = None;
         }
         let cfg = serde_json::from_str(config).map_err(js_err)?;
-        let output = magna_urbis_core::urban::generate_parcels(seed, &layouts[start..end], &cfg)
+        let output = pooled::run(|| magna_urbis_core::urban::generate_parcels(seed, &layouts[start..end], &cfg))
             .map_err(|e| JsValue::from_str(&e))?;
         Ok((output, full))
     }
@@ -236,7 +237,7 @@ impl SettlementTerrain {
         let layouts = self.resident.layouts(layouts_id)?;
         let partitions = self.resident.partitions(partitions_id)?;
         self.resident.partitions = None;
-        magna_urbis_core::urban::programme::reallocate(&layouts, &partitions)
+        pooled::run(|| magna_urbis_core::urban::programme::reallocate(&layouts, &partitions))
             .map_err(|e| JsValue::from_str(&e))
     }
     /// Normalise `output` (`normalised()`, the values every later stage reads),
@@ -281,16 +282,21 @@ impl SettlementTerrain {
         let inner = &self.inner;
         let run = || inner.urban_quarters(seed, &sites, &cfg, &roads);
         let output = match early {
-            Some(early) => magna_urbis_core::urban::with_early_plan(
-                move |layout| {
-                    if let Ok(json) = serde_json::to_string(&[layout]) {
-                        // A receiver that throws loses its preview, never the town.
-                        let _ = early.send(&JsValue::UNDEFINED, &json);
-                    }
+            Some(early) => pooled::run_with_messages(
+                // A receiver that throws loses its preview, never the town.
+                |json: String| drop(early.send(&JsValue::UNDEFINED, &json)),
+                |plan| {
+                    magna_urbis_core::urban::with_early_plan(
+                        move |layout| {
+                            if let Ok(json) = serde_json::to_string(&[layout]) {
+                                let _ = plan.send(json);
+                            }
+                        },
+                        run,
+                    )
                 },
-                run,
             ),
-            None => run(),
+            None => pooled::run(run),
         }
         .map_err(|e| JsValue::from_str(&e))?;
         let (json, layouts) = normalised(&output)?;
@@ -489,16 +495,8 @@ impl SettlementTerrain {
     ) -> Result<String, JsValue> {
         let layouts = self.resident.layouts(layouts_id)?;
         let partitions = self.resident.partitions(partitions_id)?;
-        let result = self
-            .inner
-            .urban_building_sites_range(
-                seed,
-                &layouts,
-                &partitions,
-                architecture_culture.as_deref(),
-                start as usize,
-                end as usize,
-            )
+        let culture = architecture_culture.as_deref();
+        let result = pooled::run(|| self.inner.urban_building_sites_range(seed, &layouts, &partitions, culture, start as usize, end as usize))
             .map_err(|e| JsValue::from_str(&e))?;
         serde_json::to_string(&result).map_err(js_err)
     }
@@ -518,16 +516,8 @@ impl SettlementTerrain {
         let origin = layouts
             .first()
             .map_or(magna_urbis_core::urban::Point { x: 0.0, y: 0.0 }, |layout| layout.center);
-        self.inner
-            .urban_building_site_display(
-                seed,
-                &layouts,
-                &partitions,
-                architecture_culture.as_deref(),
-                origin,
-                version,
-                None,
-            )
+        let culture = architecture_culture.as_deref();
+        pooled::run(|| self.inner.urban_building_site_display(seed, &layouts, &partitions, culture, origin, version, None))
             .map_err(|e| JsValue::from_str(&e))
     }
     /// Display buffers (`urban::display`, same blob as the native

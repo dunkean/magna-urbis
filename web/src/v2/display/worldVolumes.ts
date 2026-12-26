@@ -49,7 +49,7 @@ import { city3dUnderdarkOrnaments, underdarkOrnaments } from '../../render/under
 import type { UrbanBuildingAppearance } from '../../render/urbanBuildingStyle';
 import type { WorldBuildingsOptions } from '../../render/world/buildingsLayer';
 import type { PlacedBuilding } from '../../../../rust/bridge/urbanArchitecture';
-import type { TerrainHeights } from '../../render/world/heights';
+import { sameReliefFrame, type TerrainHeights } from '../../render/world/heights';
 import { groundShapeRegionSteps, groundShapeSteps, type GroundShape } from '../../render/world/groundShape';
 import { Terrain3dCollisions } from '../../render/world/terrain3dCollisions';
 import type { WorldTreesOptions } from '../../render/world/treesLayer';
@@ -126,6 +126,8 @@ interface TownGeometry {
   world: World;
   heights: TerrainHeights;
   city?: NativeCityMap;
+  /** The composition read `city`. */
+  cityRead?: boolean;
   roads: ReturnType<typeof townRoadStreets>;
   farms?: NonNullable<World['landuse']>['farmsteads'];
   activities: ReturnType<typeof activityScene>;
@@ -134,8 +136,6 @@ interface TownGeometry {
 }
 const sameGroundInputs = (a: TownGeometry, b: TownGeometry): boolean => a.heights === b.heights && a.roads === b.roads && a.farms === b.farms && a.activities === b.activities && a.placeholders === b.placeholders;
 const sameV2NativeTowns = (a: readonly RustTownSnapshot[], b: readonly RustTownSnapshot[]): boolean => sameV2NativeInputs(a, b, 'scene') && sameV2NativeInputs(a, b, 'layouts') && sameV2NativeInputs(a, b, 'partitions');
-/** Two reliefs drawn alike: their heights differ where a stroke of a brush moved them (localEditRegion.ts). */
-const sameFrame = (a: TerrainHeights, b: TerrainHeights): boolean => a === b || (a.n === b.n && a.width === b.width && a.floor === b.floor && a.shore === b.shore && a.exaggeration === b.exaggeration);
 const sameGeometry = (a: TownGeometry | undefined, b: TownGeometry): boolean => !!a && sameGroundInputs(a, b) && a.city === b.city && a.key === b.key && sameV2NativeTowns(a.cities, b.cities);
 /** Objects visited when the volumes of a new composition are compared with the previous ones (terrainIntern sameContent). */
 const VOLUME_COMPARE_BUDGET = 16e6;
@@ -232,8 +232,8 @@ export class WorldVolumes {
     if (held && held.heights === heights && held.terraces === terraces && held.levelled === levelled && held.underdark === underdark) return held;
     return (this.meshReuse = { heights, terraces, levelled, underdark, buildings: new WeakMap(), extras: new Map(), farms: new Map() });
   }
-  /** Intern the remaining extras against their last composition. Wall and yard producers already retain
-   * their meshes, so their geometry never enters this deep comparison. Farms are composed in an earlier slice. */
+  /** Intern the extras against their last composition. The wall and yard producers give their meshes back while the ground
+   * tiles they read are the same ones: only those made again are compared. Farms are composed in an earlier slice. */
   private compareVolumes(group: 'extras' | 'farms', reuse = this.meshReuse): (volume: Building3dVisual) => Building3dVisual {
     if (!reuse) return volume => volume;
     const previous = reuse[group],
@@ -427,6 +427,11 @@ export class WorldVolumes {
     const key = JSON.stringify([shown, this.yardMeshes, buildingsOnly, r.underdark, r.city.terraces, r.city.groundShaping, !!regional.length, enclosures.filter(e => e.moat).map(e => moatMeshInputs(e).filter((_, i) => i !== 1))]);
     const next = { cities, world, heights, city, roads, farms, activities: source.activities, placeholders, key };
     if (sameGeometry(this.requestedTown, next)) return;
+    // The town's plan arrives after its buildings: the composition under way takes it when it comes to the yards.
+    if (this.job && this.requestedTown && !this.requestedTown.cityRead && sameGeometry({ ...this.requestedTown, city }, next)) {
+      this.requestedTown.city = city;
+      return;
+    }
     this.requestedTown = next;
     if (sameGeometry(this.townOf, next)) {
       this.job = undefined;
@@ -592,14 +597,14 @@ export class WorldVolumes {
   }
 
   private *composeTown(next: TownGeometry, r: ResolvedAppearance, buildingsOnly: boolean, yards: boolean, regional: ReturnType<typeof cityRegionalStreets>): Generator<void, void> {
-    const { cities, world, heights, city, key } = next;
+    const { cities, world, heights, key } = next;
     let meshes = this.townMeshes;
     // The caves keep their own floors.
     const levelled = r.city.groundShaping && !r.underdark,
       steepRoads = next.roads;
     const sameTown = !!meshes && sameGroundInputs(meshes.inputs, next) && meshes.terraces === r.city.terraces && meshes.levelled === levelled && sameV2NativeTowns(meshes.inputs.cities, cities);
-    if (sameTown && meshes!.city !== city) {
-      meshes!.city = city;
+    if (sameTown && meshes!.city !== next.city) {
+      meshes!.city = next.city;
       meshes!.scenes.clear();
     }
     const kept = sameTown ? meshes!.scenes.get(key) : undefined;
@@ -628,7 +633,7 @@ export class WorldVolumes {
       yield;
       let shape: GroundShape | undefined;
       // A local edit of the town, the relief or the roads, on the same ground options, shapes the ground again only where it changed.
-      const held = meshes && sameFrame(meshes.inputs.heights, heights) && meshes.terraces === r.city.terraces && meshes.levelled === levelled && meshes.inputs.activities === next.activities ? meshes : undefined,
+      const held = meshes && sameReliefFrame(meshes.inputs.heights, heights) && meshes.terraces === r.city.terraces && meshes.levelled === levelled && meshes.inputs.activities === next.activities ? meshes : undefined,
         regionalRoads = steepRoads.filter(road => road.role === 'regional'),
         roadBoxes =
           held && held.inputs.roads !== steepRoads
@@ -667,7 +672,7 @@ export class WorldVolumes {
       const moved = brushed ? { from: held.inputs.heights, buildings: (source && !('projection' in source) ? source.buildings : []).filter(b => meetsRects(buildingBounds(b, REGION_LOT_REACH), region)) } : undefined;
       const reuse = this.reuseFor(heights, r.city.terraces, levelled, !!r.underdark, moved);
       const display = yield* city3dBuildingsSteps(source, { heightAt, ground, terraces: r.city.terraces }, reuse.buildings);
-      meshes = { inputs: next, terraces: r.city.terraces, levelled, city, shape, display, farms: city3dFarmBuildings(farms, { heightAt, ground }).map(this.compareVolumes('farms', reuse)), scenes: new Map() };
+      meshes = { inputs: next, terraces: r.city.terraces, levelled, city: next.city, shape, display, farms: city3dFarmBuildings(farms, { heightAt, ground }).map(this.compareVolumes('farms', reuse)), scenes: new Map() };
     }
     const display = meshes!.display;
     yield;
@@ -676,6 +681,12 @@ export class WorldVolumes {
     // Stepped streets stand as flights of steps on the relief (city3dStairs.ts).
     const stairs = buildingsOnly ? [] : city3dStairs(layouts, heightAt);
     yield;
+    const city = next.city;
+    next.cityRead = true;
+    if (meshes!.city !== city) {
+      meshes!.city = city;
+      meshes!.scenes.clear();
+    }
     const enclosures = yards && city ? city3dLotEnclosures(yield* city.lotEnclosureSteps(), heightAt, 'terrain', this.yardReuse) : [];
     yield;
     if (!buildingsOnly && !meshes!.grove) {
@@ -695,7 +706,7 @@ export class WorldVolumes {
     this.townMeshes = meshes;
     heights.shape = meshes!.shape;
     const compare = this.compareVolumes('extras');
-    const extras = [...(structures?.bridges.map(compare) ?? []), ...(structures?.walls ?? []), ...(structures?.quays.map(compare) ?? []), ...(structures?.boardwalks.map(compare) ?? []), ...stairs.map(compare), ...enclosures, ...ornaments.map(compare)];
+    const extras = [...(structures?.bridges.map(compare) ?? []), ...(structures?.walls.map(compare) ?? []), ...(structures?.quays.map(compare) ?? []), ...(structures?.boardwalks.map(compare) ?? []), ...stairs.map(compare), ...enclosures.map(compare), ...ornaments.map(compare)];
     this.display = city3dWithExtras(display, [...extras, ...(grove?.buildings ?? []), ...meshes!.farms], grove?.instances);
     this.paintGrove();
     meshes!.scenes.set(key, { display: this.display });

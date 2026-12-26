@@ -17,6 +17,7 @@ import { packWorldPartitions, unpackWorldPartitions } from './urbanPack';
 import { packWorldLanduse, unpackWorldLanduse } from './landusePack';
 import { wasmThreadsInfo } from '../../../rust/bridge/wasmThreads';
 import { loadCoreWasm } from '../../../rust/bridge/wasmRuntime';
+import { noTerrainCache } from './cache';
 import { readCityLayout, readCityWorld, saveCityLayout } from './cityEmbedCache';
 import { generationValidityKeys } from './stageValidity';
 import type { V2Settings, ProgressCallback } from './contracts';
@@ -65,7 +66,7 @@ const buildingsOf = (cities: ReturnType<typeof nativeCitiesOf>): number => citie
 scope.onmessage = async ({ data }: MessageEvent<CityPreviewRequest | CityPreviewWarmUp>) => {
   if ('warm' in data) {
     // The modules of the later stages load while the engine compiles.
-    void Promise.all([loadCoreWasm(), import('./region'), import('./rustUrban'), import('./cityEmbedRoofs')]).catch(() => undefined);
+    void Promise.all([loadCoreWasm(), import('./platform'), import('./region'), import('./rustUrban'), import('./cityEmbedRoofs')]).catch(() => undefined);
     return;
   }
   const send = (message: CityPreviewResponse, transfer: Transferable[] = []) => scope.postMessage(message, transfer);
@@ -177,7 +178,7 @@ scope.onmessage = async ({ data }: MessageEvent<CityPreviewRequest | CityPreview
     let region =
       retained ??
       (await stage(async effective => {
-        const terrain = await timed('terrain', () => generateTerrain(effective, progress, undefined, undefined, undefined, { prepareDisplay: false, includeLandCover: false }));
+        const terrain = await timed('terrain', () => generateTerrain(effective, progress, quick ? noTerrainCache : undefined, undefined, undefined, { prepareDisplay: false, includeLandCover: false }));
         // The sea, the river and the relief do not wait for the site and the roads.
         if (quick) await sendPlan(terrain, 'land');
         return timed('region', () => planRegion(terrain, effective, progress, quick ? 'none' : true));

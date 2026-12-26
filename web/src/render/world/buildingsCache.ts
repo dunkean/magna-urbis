@@ -5,7 +5,7 @@ import { BLOCK_CELLS, blockPart, type BuildingBlock } from './buildingsBlocks';
 import { expandBuildingPart, indexBuildingPart, shadowReferences, type BuildingPart } from './buildingsIndex';
 import { FacadePanels, type PanelBatch } from './buildingsPanels';
 import { SHAPE_BLOCK, SHAPE_SIDE, SHAPE_STEP } from './groundShape';
-import type { TerrainHeights } from './heights';
+import { sameNaturalGround, type TerrainHeights } from './heights';
 import { countWork } from '../workCount';
 import { gpuContext } from '../gpu/context';
 import type { Allocation } from '../gpu/allocation';
@@ -51,6 +51,8 @@ export interface BuildingLevel {
   /** Its buffers were deleted: a held presentation (buildingsLayer.ts) no longer draws it. */
   dropped?: boolean;
   groundTiles?: GroundTiles;
+  /** The natural heights its seated faces read (TerrainHeights.data). */
+  relief?: Float32Array;
   low: number;
   high: number;
   /** The triangles that may cast a house shadow (shadowReferences), in their order: their own index buffer and vertex
@@ -208,6 +210,7 @@ interface BuildingJob {
   cell: number;
   cellFirst: Int32Array;
   groundTiles?: GroundTiles;
+  relief?: Float32Array;
   low: number;
   high: number;
   uploaded: number;
@@ -298,6 +301,11 @@ export class BuildingBlockCache {
     const job = this.pending,
       terrain = this.terrain;
     if (!job || !terrain || job.groundTiles === false) return;
+    // The relief brush moves the grid under a mesh that is being made.
+    if ((job.relief ??= terrain.data) !== terrain.data) {
+      job.groundTiles = false;
+      return;
+    }
     const bx = Math.floor(x / SHAPE_BLOCK),
       by = Math.floor(y / SHAPE_BLOCK),
       side = Math.ceil(terrain.width / SHAPE_BLOCK);
@@ -316,8 +324,9 @@ export class BuildingBlockCache {
     return true;
   }
   /** The ground under a block's buildings is what its level was seated on. A tile is wide: an edit elsewhere in it keeps the level, which takes the new tile. */
-  private sameGroundUnder({ groundTiles }: BuildingLevel, { minX, minY, maxX, maxY }: BuildingBlock): boolean {
-    const terrain = this.terrain;
+  private sameGroundUnder(level: BuildingLevel, { minX, minY, maxX, maxY }: BuildingBlock): boolean {
+    const { groundTiles } = level,
+      terrain = this.terrain;
     if (groundTiles === false) return false;
     if (!groundTiles || !terrain) return true;
     const shape = terrain.shape,
@@ -332,6 +341,8 @@ export class BuildingBlockCache {
         i1 = Math.ceil(node(maxX + 2 * SHAPE_STEP, bx));
       for (let j = Math.floor(node(minY - 2 * SHAPE_STEP, by)), last = Math.ceil(node(maxY + 2 * SHAPE_STEP, by)); j <= last; j++) for (let at = j * SHAPE_SIDE + i0; at <= j * SHAPE_SIDE + i1; at++) if ((now?.[at] ?? 0) !== (tile?.[at] ?? 0)) return false;
     }
+    if (level.relief && !sameNaturalGround(level.relief, terrain, minX, minY, maxX, maxY)) return false;
+    level.relief = terrain.data;
     for (const key of groundTiles.keys()) groundTiles.set(key, shape?.ground[shape.index[key]]);
     return true;
   }
@@ -417,7 +428,7 @@ export class BuildingBlockCache {
     this.aimRevision = this.requestTick === tick ? this.requestRevision : -1;
     this.aheadStale = true;
   }
-  /** setBlocks for the blocks of a new scene of the same town, relief and geometry, taking the built levels of
+  /** setBlocks for the blocks of a new scene of the same town and geometry, taking the built levels of
    * `previous`'s blocks that hold the same buildings (same objects, same order): only the blocks a local edit changed
    * are built again. Then `previous` is cleared, unless `release` is false: the levels it did not hand over stay alive
    * there (a held presentation still draws them) and the caller clears it. Returns the blocks kept. */
@@ -678,6 +689,7 @@ export class BuildingBlockCache {
       bytes,
       used: tick,
       groundTiles: job.groundTiles,
+      relief: job.relief,
       low: job.low,
       high: job.high,
       shadow,

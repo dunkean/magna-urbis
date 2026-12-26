@@ -498,6 +498,29 @@ const HEAP_ARITY: usize = 4;
 const MIN_INDEXED_CELLS: usize = 65_536;
 const MIN_BRIDGE_HEIGHT_CELLS: usize = 512;
 
+/// What is left of the way from each cell to the end of a search, turns not counted: the exact
+/// cost of the cheapest chain of lattice edges. It never exceeds the cost of a route with its
+/// bends, and unlike the straight distance it knows the slopes and the water, so the search over
+/// the sixteen headings goes to its end instead of trying the whole lattice. It grows from the
+/// end towards the start, only as far as the search asks (reverse resumable A*).
+struct Remaining {
+    cost: Vec<f64>,
+    settled: Vec<bool>,
+    queue: BinaryHeap<Entry>,
+}
+
+/// What both directions of one search share: its grade limit, its corridor with the edges already
+/// tested against it (1 inside, 2 outside), and the steps of the lattice.
+struct Lattice<'s, 'p> {
+    max_grade: f64,
+    shape: Option<&'s InsideIndex<'p>>,
+    inside: Vec<u8>,
+    lengths: [f64; HEADINGS],
+    offsets: [isize; HEADINGS],
+    x_moves: Vec<u16>,
+    y_moves: Vec<u16>,
+}
+
 #[derive(Default)]
 struct IndexedHeap {
     entries: Vec<Entry>,
@@ -510,7 +533,7 @@ impl IndexedHeap {
         slots[entry.state].epoch = (at + 1) as u32;
     }
 
-    fn push(&mut self, slots: &mut [Slot], entry: Entry) {
+    fn push(&mut self, slots: &mut [Slot], mut entry: Entry) {
         let mark = slots[entry.state].epoch;
         let mut at = if mark == 0 || mark == QUEUE_POPPED {
             let at = self.entries.len();
@@ -520,9 +543,10 @@ impl IndexedHeap {
             self.decreases += 1;
             let at = mark as usize - 1;
             debug_assert_eq!(self.entries[at].state, entry.state);
-            // The new cost is strictly smaller and the remaining distance is
-            // fixed. The rounded estimate may tie, in which case the old
-            // entry would be stale at the same priority.
+            // The new cost is strictly smaller, but the way left may have been settled since the
+            // old entry. The lower of the two estimates stays a lower bound, and the search
+            // completes it when the entry comes out.
+            entry.estimate = entry.estimate.min(self.entries[at].estimate);
             debug_assert!(entry >= self.entries[at]);
             at
         };
@@ -839,6 +863,66 @@ impl<'a> RoutePlanner<'a> {
             self.grades[next * HEADINGS + (dir + HALF_HEADINGS) % HEADINGS] = grade;
         }
         grade
+    }
+
+    /// Cost of a lattice step without its bend, or none beyond the grade limit or the corridor.
+    #[inline]
+    fn step_cost<const COMPACT: bool>(&mut self, cell: usize, next: usize, dir: usize, lattice: &mut Lattice<'_, '_>) -> Option<f64> {
+        if let Some(shape) = lattice.shape {
+            let edge = cell * HEADINGS + dir;
+            if lattice.inside[edge] == 0 {
+                let value = if shape.inside(self.position(cell), self.position(next)) { 1 } else { 2 };
+                lattice.inside[edge] = value;
+                lattice.inside[next * HEADINGS + (dir + HALF_HEADINGS) % HEADINGS] = value;
+            }
+            if lattice.inside[edge] == 2 {
+                return None;
+            }
+        }
+        let grade = self.edge_grade::<COMPACT>(cell, next, dir);
+        (grade <= lattice.max_grade + 1e-8).then(|| self.cost(lattice.lengths[dir], grade, lattice.max_grade))
+    }
+
+    fn remaining(&self, start: Point, goals: &[(usize, f64)]) -> Remaining {
+        let cells = self.nx * self.ny;
+        let mut left = Remaining { cost: vec![f64::INFINITY; cells], settled: vec![false; cells], queue: BinaryHeap::new() };
+        for &(cell, cost) in goals {
+            left.cost[cell] = cost;
+            left.queue.push(Entry { estimate: cost + distance(self.position(cell), start), cost, state: cell });
+        }
+        left
+    }
+
+    /// The way left from `cell`, infinite when no chain of edges joins it to the end.
+    fn settle<const COMPACT: bool>(&mut self, left: &mut Remaining, cell: usize, start: Point, lattice: &mut Lattice<'_, '_>) -> f64 {
+        while !left.settled[cell] {
+            // A stopped trial has no answer to give.
+            if self.stop.is_some_and(|(first, own)| first.load(Relaxed) < own) {
+                return f64::INFINITY;
+            }
+            let Some(entry) = left.queue.pop() else { return f64::INFINITY };
+            let at = entry.state;
+            if left.settled[at] {
+                continue;
+            }
+            left.settled[at] = true;
+            let mut moves = lattice.x_moves[at % self.nx] & lattice.y_moves[at / self.nx];
+            while moves != 0 {
+                let dir = moves.trailing_zeros() as usize;
+                moves &= moves - 1;
+                let next = (at as isize + lattice.offsets[dir]) as usize;
+                if left.settled[next] {
+                    continue;
+                }
+                let Some(step) = self.step_cost::<COMPACT>(at, next, dir, lattice) else { continue };
+                let cost = entry.cost + step;
+                if cost < left.cost[next] {
+                    left.cost[next] = cost;
+                    left.queue.push(Entry { estimate: cost + distance(self.position(next), start), cost, state: next });
+                }
+            }
+        }
+        left.cost[cell]
     }
 
     /// Whether no chain of passable lattice edges joins an origin to a goal. An edge is passable
@@ -1205,7 +1289,6 @@ impl<'a> RoutePlanner<'a> {
             }
         }
         let epoch = self.epoch;
-        let mut constraint_edges = shape.map(|_| vec![0_u8; self.grades.len()]);
         // The allowed turns, their bend costs, and the lattice step lengths
         // are fixed throughout a search.
         let mut allowed = [0_u16; HEADINGS];
@@ -1254,17 +1337,24 @@ impl<'a> RoutePlanner<'a> {
         };
         let x_moves = axis_moves(self.nx, |(x, _)| x);
         let y_moves = axis_moves(self.ny, |(_, y)| y);
-        let offsets = DIRS.map(|(x, y)| y * self.nx as isize + x);
-        // Straight distance from each cell to the end, computed when first needed.
-        let mut ahead = vec![f64::NAN; self.nx * self.ny];
+        let mut lattice = Lattice {
+            max_grade,
+            shape,
+            inside: if shape.is_some() { vec![0; self.grades.len()] } else { vec![] },
+            lengths,
+            offsets: DIRS.map(|(x, y)| y * self.nx as isize + x),
+            x_moves,
+            y_moves,
+        };
+        let mut left = self.remaining(start, &goals);
         let mut heap = SearchHeap::<INDEXED>::default();
         // Initial directions are unconstrained at a junction. Subsequent states
         // retain incoming heading, so bend costs do not erase cheaper arrivals.
         for (cell, cost) in origins {
-            ahead[cell] = distance(self.position(cell), end);
+            let ahead = distance(self.position(cell), end);
             for dir in 0..HEADINGS {
                 let state = cell * HEADINGS + dir;
-                let entry = Entry { estimate: cost + ahead[cell], cost, state };
+                let entry = Entry { estimate: cost + ahead, cost, state };
                 heap.push(&mut self.slots, entry, ROOT, epoch);
             }
         }
@@ -1290,11 +1380,21 @@ impl<'a> RoutePlanner<'a> {
                 continue;
             }
             let cell = entry.state / HEADINGS;
+            // An entry waits with the straight distance; the way left is settled only for those
+            // that come out, which then wait again at their true place.
+            let estimate = entry.cost + self.settle::<INDEXED>(&mut left, cell, start, &mut lattice);
+            if estimate > entry.estimate {
+                if estimate < best.0 {
+                    let parent = self.slots[entry.state].parent;
+                    heap.push(&mut self.slots, Entry { estimate, ..entry }, parent, epoch);
+                }
+                continue;
+            }
             if entry.cost + tails[cell] < best.0 {
                 best = (entry.cost + tails[cell], entry.state);
             }
             let heading = entry.state % HEADINGS;
-            let mut moves = allowed[heading] & x_moves[cell % self.nx] & y_moves[cell / self.nx];
+            let mut moves = allowed[heading] & lattice.x_moves[cell % self.nx] & lattice.y_moves[cell / self.nx];
             if INDEXED && entry.cost.is_finite() {
                 let earlier = &mut expanded[cell];
                 if entry.cost < earlier.cost {
@@ -1316,34 +1416,15 @@ impl<'a> RoutePlanner<'a> {
             while moves != 0 {
                 let dir = moves.trailing_zeros() as usize;
                 moves &= moves - 1;
-                let next = (cell as isize + offsets[dir]) as usize;
-                let bend = bends[heading][dir];
-                let edge = cell * HEADINGS + dir;
-                if let (Some(shape), Some(valid)) = (shape, constraint_edges.as_mut()) {
-                    if valid[edge] == 0 {
-                        let value = if shape.inside(self.position(cell), self.position(next)) {
-                            1
-                        } else {
-                            2
-                        };
-                        valid[edge] = value;
-                        valid[next * HEADINGS + (dir + HEADINGS / 2) % HEADINGS] = value;
-                    }
-                    if valid[edge] == 2 {
-                        continue;
-                    }
-                }
-                let grade = self.edge_grade::<INDEXED>(cell, next, dir);
-                if grade > max_grade + 1e-8 {
+                let next = (cell as isize + lattice.offsets[dir]) as usize;
+                let Some(step) = self.step_cost::<INDEXED>(cell, next, dir, &mut lattice) else {
                     continue;
-                }
-                let cost = entry.cost + self.cost(lengths[dir], grade, max_grade) + bend;
+                };
+                let cost = entry.cost + step + bends[heading][dir];
                 let state = next * HEADINGS + dir;
                 if !heap.reached(&self.slots[state], epoch) || cost < self.slots[state].cost {
-                    if ahead[next].is_nan() {
-                        ahead[next] = distance(self.position(next), end);
-                    }
-                    let next = Entry { estimate: cost + ahead[next], cost, state };
+                    let ahead = if left.settled[next] { left.cost[next] } else { distance(self.position(next), end) };
+                    let next = Entry { estimate: cost + ahead, cost, state };
                     heap.push(&mut self.slots, next, entry.state as u32, epoch);
                 }
             }

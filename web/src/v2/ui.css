@@ -1547,6 +1547,18 @@ dialog .file-card p {
 .map-area > .progress-card {
   z-index: 12;
 }
+/* An edit changes a part of the map on screen: the card would hide it for a moment, so only a long one shows it. */
+#app[data-work='edit'] .progress-card {
+  animation: late-card 0s 2.5s backwards;
+}
+#app[data-work='edit'][aria-busy='true'] .map-area {
+  cursor: progress;
+}
+@keyframes late-card {
+  from {
+    visibility: hidden;
+  }
+}
 
 /* Keep preferences readable in long translations and RTL interfaces. */
 .brand {

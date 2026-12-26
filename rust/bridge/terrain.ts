@@ -240,22 +240,12 @@ export interface TerrainData {
   modificationBase?: { n: number; height: Float32Array };
   /** Effective physical definition, separate from the sampled overview resolution. */
   definition?: SourceDefinition;
-  /** Land heights (p5, median, p95, metres), mean land slope (radians) and land share (overview replies). */
-  relief?: { p5: number; p50: number; p95: number; slope: number; land: number };
 }
-/** Relief statistics of a sampled grid, off the page's thread. */
-export function reliefStatistics(data: Pick<TerrainData, 'height' | 'normalZ'>): NonNullable<TerrainData['relief']> {
-  const all = new Float32Array(data.height.length);
-  let slope = 0,
-    count = 0;
-  for (let i = 0; i < data.height.length; i++)
-    if (data.height[i] > 0) {
-      all[count++] = data.height[i];
-      slope += Math.acos(Math.min(1, data.normalZ[i]));
-    }
-  const land = all.subarray(0, count).sort(),
-    at = (p: number): number => (count ? land[Math.min(count - 1, Math.floor(p * count))] : 0);
-  return { p5: at(0.05), p50: at(0.5), p95: at(0.95), slope: slope / Math.max(1, count), land: count / Math.max(1, data.height.length) };
+/** Share of a sampled grid above the sea. */
+function landShare(height: Float32Array): number {
+  let count = 0;
+  for (let i = 0; i < height.length; i++) if (height[i] > 0) count++;
+  return count / Math.max(1, height.length);
 }
 /**
  * Control points whose cubic B-spline is the displayed relief over the whole map.
@@ -1063,7 +1053,6 @@ async function sampleTerrain(request: TerrainRequest, onRelief?: (relief: Terrai
       const condKey = JSON.stringify([engineKey, engineCoastKey, n, condMode, condMode === 'none' ? 0 : [config.condStrength, config.condDepth, config.condBanks, config.condLength, condLakes, authoredLakes]]);
       // Seconds of water work ahead: show the relief now.
       if (!conditioned || conditioned.key !== condKey || (vector && !vectorWater)) {
-        const relief = reliefStatistics(data);
         onRelief({
           ...data,
           height: data.height.slice(),
@@ -1071,9 +1060,8 @@ async function sampleTerrain(request: TerrainRequest, onRelief?: (relief: Terrai
           normalY: data.normalY.slice(),
           normalZ: data.normalZ.slice(),
           caveMask: data.caveMask.slice(),
-          neural: neuralInfo && { ...neuralInfo, land: relief.land },
+          neural: neuralInfo && { ...neuralInfo, land: landShare(data.height) },
           field: await displayField(data, false, vector),
-          relief,
           generationMs: performance.now() - started,
         });
       }
@@ -1241,8 +1229,7 @@ async function sampleTerrain(request: TerrainRequest, onRelief?: (relief: Terrai
       else if (hydrology && !data.hydrologyError) data.hydrology = hydrology;
       if (conditioned?.delta && conditioned.stats) data.conditioning = { delta: conditioned.delta, n: conditioned.m, stats: conditioned.stats };
     }
-    if (kind === 'overview') data.relief = reliefStatistics(data);
-    if (data.neural && data.relief) data.neural = { ...data.neural, land: data.relief.land };
+    if (kind === 'overview' && data.neural) data.neural = { ...data.neural, land: landShare(data.height) };
     data.generationMs = performance.now() - started;
     if (lab) await lab.after('hydrology', data.height);
     return data;

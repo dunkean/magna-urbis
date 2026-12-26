@@ -10,7 +10,7 @@ import { marchingSquares } from '../gen/terrain/contour';
 import { parseCaveTunnels } from '../gen/terrain/caveTunnels';
 import { seaMaskOf } from '../gen/terrain/hydrology';
 import { lakeShores, riverWidths } from '../ui/vectorWaterRender';
-import { lakeSample } from '../ui/lakeGeometry';
+import { lakeReach, lakeSample } from '../ui/lakeGeometry';
 import { waterRings } from '../../../rust/bridge/urbanGeography';
 import { channelWidth } from '../ui/riverVectors';
 import { measureBoundaryRing, nestBoundaryRings, shoreRegions } from './shoreline';
@@ -210,6 +210,7 @@ export function projectEngineTerrain(data: TerrainData): V2TerrainLayer {
     hydro = data.hydrology,
     cave = data.caveMask,
     marine = terrainSeaMask(data),
+    lakeNear = vector && lakeReach(vector.lakeField),
     hn = vector?.hydro.n ?? hydro?.resolution ?? n;
   let seaCells = 0;
   for (let y = 0; y < n; y++)
@@ -227,7 +228,7 @@ export function projectEngineTerrain(data: TerrainData): V2TerrainLayer {
         water[i] = 1;
         sea[i] = 1;
         seaCells++;
-      } else if (vector ? lakeSample(vector.lakeField, width, wx, wy) >= 0 : hydro ? !!hydro.lakeLabels[hi] && hydro.lakeDepth[hi] > 0 : false) {
+      } else if (vector ? lakeNear!(width, wx, wy) && lakeSample(vector.lakeField, width, wx, wy) >= 0 : hydro ? !!hydro.lakeLabels[hi] && hydro.lakeDepth[hi] > 0 : false) {
         water[i] = 2;
         lake[i] = 1;
       }

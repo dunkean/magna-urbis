@@ -13,29 +13,34 @@ export interface GroveDrawBlock {
   lobes?: GroveBatch;
 }
 
-/** One pair of template meshes and one set of instance buffers for the currently held town. */
+/** One pair of template meshes and the instance buffers of the town. The trees of its last content are drawn until those
+ * of the new one are all uploaded. */
 export class GroveBuffers {
-  readonly blocks: GroveDrawBlock[] = [];
+  blocks: GroveDrawBlock[] = [];
+  private coming: GroveDrawBlock[] = [];
   bytes = 0;
   private source?: GroveInstances;
   private readonly templates = new Map<GroveTemplate, { vertices: WebGLBuffer; indices: WebGLBuffer }>();
-  private templateBytes = 0;
 
   constructor(private readonly gl: WebGL2RenderingContext) {}
 
   set(source: GroveInstances | undefined): void {
     if (source === this.source) return;
-    this.releaseBlocks(false);
+    this.release(this.coming);
+    this.coming = [];
+    if (!source) {
+      this.release(this.blocks);
+      this.blocks = [];
+    }
     this.source = source;
+    this.pending = !!source?.blocks.length;
   }
 
   matches(source: GroveInstances): boolean {
     return this.source === source;
   }
 
-  get pending(): boolean {
-    return this.blocks.length < (this.source?.blocks.length ?? 0);
-  }
+  pending = false;
 
   /** Upload a block at a time from a work slice. VAOs share the immutable vertex templates. */
   step(deadline: number, noteSubmission?: () => void): void {
@@ -56,7 +61,6 @@ export class GroveBuffers {
     for (const geometry of [trunk, lobe])
       if (!this.templates.has(geometry)) {
         this.templates.set(geometry, { vertices: buffer(geometry.vertices), indices: buffer(geometry.indices, gl.ELEMENT_ARRAY_BUFFER) });
-        this.templateBytes += geometry.vertices.byteLength + geometry.indices.byteLength;
       }
     const trunkMesh = this.templates.get(trunk)!,
       lobeMesh = this.templates.get(lobe)!;
@@ -79,9 +83,15 @@ export class GroveBuffers {
       return { buffer: instances, vao, indices: geometry.indices.length, count: transforms.length / GROVE_STRIDE };
     };
     do {
-      const block = src.blocks[this.blocks.length];
-      this.blocks.push({ block, trunks: batch(trunkMesh, trunk, block.trunks), lobes: block.lobes.length ? batch(lobeMesh, lobe, block.lobes) : undefined });
-    } while (this.pending && performance.now() < deadline);
+      const block = src.blocks[this.coming.length];
+      this.coming.push({ block, trunks: batch(trunkMesh, trunk, block.trunks), lobes: block.lobes.length ? batch(lobeMesh, lobe, block.lobes) : undefined });
+    } while (this.coming.length < src.blocks.length && performance.now() < deadline);
+    if (this.coming.length === src.blocks.length) {
+      this.release(this.blocks);
+      this.blocks = this.coming;
+      this.coming = [];
+      this.pending = false;
+    }
     gl.bindVertexArray(null);
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
@@ -101,31 +111,32 @@ export class GroveBuffers {
     return triangles;
   }
 
-  private releaseBlocks(lost: boolean): void {
-    if (!lost) {
-      const gl = this.gl;
-      for (const { trunks, lobes } of this.blocks) {
-        gl.deleteVertexArray(trunks.vao);
-        gl.deleteBuffer(trunks.buffer);
-        if (lobes) {
-          gl.deleteVertexArray(lobes.vao);
-          gl.deleteBuffer(lobes.buffer);
-        }
+  private release(blocks: readonly GroveDrawBlock[]): void {
+    const gl = this.gl;
+    for (const { block, trunks, lobes } of blocks) {
+      gl.deleteVertexArray(trunks.vao);
+      gl.deleteBuffer(trunks.buffer);
+      this.bytes -= block.trunks.byteLength;
+      if (lobes) {
+        gl.deleteVertexArray(lobes.vao);
+        gl.deleteBuffer(lobes.buffer);
+        this.bytes -= block.lobes.byteLength;
       }
     }
-    this.blocks.length = 0;
-    this.bytes = this.templateBytes;
-    this.source = undefined;
   }
 
   drop(lost = false): void {
-    this.releaseBlocks(lost);
+    if (!lost) this.set(undefined);
+    this.blocks = [];
+    this.coming = [];
+    this.source = undefined;
+    this.pending = false;
     if (!lost)
       for (const { vertices, indices } of this.templates.values()) {
         this.gl.deleteBuffer(vertices);
         this.gl.deleteBuffer(indices);
       }
     this.templates.clear();
-    this.templateBytes = this.bytes = 0;
+    this.bytes = 0;
   }
 }

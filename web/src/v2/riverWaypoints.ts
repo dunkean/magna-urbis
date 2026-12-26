@@ -7,7 +7,6 @@ import { projectEngineTerrain, type V2TerrainLayer } from './terrainProjection';
 import { refreshRiverCrossings, refreshNaturalForest, WATER_EDIT_REVISION, samePath, nearestOnPolyline } from './networkEdits';
 import { createVectorRiver, rerouteVectorRiver, upsampleDelta } from '../../../rust/bridge/waterNative';
 import { addGradient } from '../../../rust/bridge/terrainAdjust';
-import { reliefStatistics } from '../../../rust/bridge/terrain';
 import { chooseSiteRust } from '../../../rust/bridge/siteNative';
 import { Rng } from '../gen/core/rng';
 import { sizeForPop } from '../gen/options';
@@ -108,7 +107,6 @@ async function applyRiverWater(world: World, settings: V2Settings, water: Vector
   addGradient(data, scales.get(native.resolution)!);
   data.globalMinHeight = data.minHeight;
   data.globalMaxHeight = data.maxHeight;
-  data.relief = reliefStatistics(data);
   const terrain = projectEngineTerrain(data);
   terrain.v2ModificationBase = src.v2ModificationBase;
   terrain.v2NaturalForest = src.v2NaturalForest;

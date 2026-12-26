@@ -257,16 +257,36 @@ export const needsBlocks = (use: AreaUse | { role: string }): boolean => typeof 
 /** Uses that need no street: open ground. */
 export const openUse = (use: AreaUse | { role: string }): boolean => (typeof use === 'object' ? use.role.startsWith('open.') : ['nothing', 'automatic', 'garden', 'square'].includes(use));
 
-/** True when the water a harbour needs lies along the area: a quay of the town within reach, or water beside it. */
+/** Farthest water a harbour use reaches from the edge of its ground (m). */
+const QUAY_REACH = 60;
+/** True when water lies along these outlines. The whole edge is followed, and every distance up to the reach: a river
+ * narrower than the reach, or one that runs along a straight side, counts as well as the sea. */
+export function besideWater(world: World | undefined, rings: readonly (readonly Vec2[])[]): boolean {
+  if (!world) return false;
+  const { water, height } = world.terrain,
+    step = Math.max(4, height.cell),
+    wet = (x: number, y: number): boolean => {
+      const i = Math.floor(x / height.cell),
+        j = Math.floor(y / height.cell);
+      return i >= 0 && j >= 0 && i < height.w && j < height.h && water[j * height.w + i] !== 0;
+    };
+  return rings.some(ring =>
+    ring.some((a, i) => {
+      const b = ring[(i + 1) % ring.length],
+        length = Math.hypot(b.x - a.x, b.y - a.y),
+        parts = Math.max(1, Math.ceil(length / step));
+      for (let k = 0; k < parts; k++) {
+        const x = a.x + ((b.x - a.x) * k) / parts,
+          y = a.y + ((b.y - a.y) * k) / parts;
+        for (let reach = 0; reach <= QUAY_REACH; reach += step) for (let turn = 0; turn < 8; turn++) if (wet(x + reach * Math.cos((turn * Math.PI) / 4), y + reach * Math.sin((turn * Math.PI) / 4))) return true;
+      }
+      return false;
+    }),
+  );
+}
+
+/** True when the water a harbour needs lies along the area. */
 export function harbourAllowed(world: World | undefined, area: AreaRef): boolean {
   const layout = layoutOf(world, area.town);
-  if (!world || !layout) return false;
-  const { water, height } = world.terrain,
-    wet = (p: Vec2): boolean => {
-      const x = Math.floor(p.x / height.cell),
-        y = Math.floor(p.y / height.cell);
-      return x >= 0 && y >= 0 && x < height.w && y < height.h && water[y * height.w + x] !== 0;
-    };
-  const reach = 60;
-  return areaRings(layout, area.kind, area.index).some(ring => ring.some(p => [0, 1, 2, 3, 4, 5, 6, 7].some(k => wet({ x: p.x + reach * Math.cos((k * Math.PI) / 4), y: p.y + reach * Math.sin((k * Math.PI) / 4) }))));
+  return !!layout && besideWater(world, areaRings(layout, area.kind, area.index));
 }

@@ -27,6 +27,7 @@ import { rerollSeed } from '../../../../rust/bridge/generationSeed';
 import { $, esc, options } from './dom';
 import { registerTexts } from '../editTexts';
 import { shapeToolsOf } from './shapeTools';
+import { besideWater } from '../areaUse';
 import { buildingVolumeId } from './worldPicking';
 import { pickBuilding, PICKED_EVENT } from './buildingWindow';
 import { mountCultureScopeActions } from '../cultureScopeActions';
@@ -184,7 +185,7 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
               pack: nativeRequest?.culture.pack ?? site?.culture.pack,
               mode: city?.layouts[0]?.config?.programme.mode,
               period: city?.layouts[0]?.config?.programme.period,
-              navigableAccess: city?.layouts[0]?.config?.programme.navigableAccess,
+              navigableAccess: city?.layouts[0]?.config?.programme.navigableAccess || besideWater(state.world, [b.poly]),
             }),
           setValue: (_path, value) => {
             // The parcel content belongs to the lot, not to this house: retained edits of its houses would be lost.

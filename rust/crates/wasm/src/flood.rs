@@ -55,7 +55,7 @@ pub fn flood_hydrology(
     let weight = (weight.len() == total).then_some(weight);
     let outlet = (outlet.len() == total).then_some(outlet);
     let loss = (loss.len() == total).then_some(loss);
-    Ok(Flood { grids: flood_grids(height, n, cell_area, weight, outlet, loss) })
+    Ok(Flood { grids: crate::pooled::run(|| flood_grids(height, n, cell_area, weight, outlet, loss)) })
 }
 
 /// The pre-hydrology stream-power erosion (`erode` of `web/src/ui/reliefConditioning.ts`):
@@ -71,6 +71,6 @@ pub fn erode_relief(
     if n < 2 || height.len() != n * n {
         return Err(JsValue::from_str("Grille hydrologique invalide."));
     }
-    erode_grid(height, n, cell_area, steps, deposit);
+    crate::pooled::run(|| erode_grid(height, n, cell_area, steps, deposit));
     Ok(())
 }

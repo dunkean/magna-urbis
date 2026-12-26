@@ -36,6 +36,22 @@ function splineWeights(t: number, out: Float64Array): void {
   out[3] = cube / 6;
 }
 
+/** Two reliefs drawn alike: their heights differ only where a stroke of a brush or a water edit moved them. */
+export const sameReliefFrame = (a: TerrainHeights, b: TerrainHeights): boolean => a === b || (a.n === b.n && a.width === b.width && a.floor === b.floor && a.shore === b.shore && a.exaggeration === b.exaggeration);
+/** A move of the ground a house does not show (m), and the control points its spline and shore detail read around a place. */
+const STILL = 0.01,
+  SPLINE_REACH = 3;
+/** Whether the natural ground of a box (m) is still what `from`, an earlier grid of this relief, gave there. */
+export function sameNaturalGround(from: Float32Array, { data, n, width }: TerrainHeights, minX: number, minY: number, maxX: number, maxY: number): boolean {
+  if (from === data) return true;
+  if (from.length !== data.length) return false;
+  const cell = (v: number, reach: number): number => Math.max(0, Math.min(n - 1, Math.floor((v / width) * n) + reach)),
+    x0 = cell(minX, -SPLINE_REACH),
+    x1 = cell(maxX, SPLINE_REACH);
+  for (let y = cell(minY, -SPLINE_REACH), last = cell(maxY, SPLINE_REACH); y <= last; y++) for (let at = y * n + x0; at <= y * n + x1; at++) if (Math.abs(from[at] - data[at]) > STILL) return false;
+  return true;
+}
+
 export class TerrainHeights implements WorldRelief {
   low: number;
   high: number;

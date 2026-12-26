@@ -144,7 +144,7 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
       return false;
     }
     if (['all', 'region', 'settlements'].includes(action)) state.workbenchLayout?.prepareGeneration();
-    actions.setBusy(true);
+    actions.setBusy(true, false, localEdit);
     trace?.phase('accepted');
     // A user run takes the engine: the background place in flight (if any) completes and is dropped.
     await state.smallPlaces?.stop();

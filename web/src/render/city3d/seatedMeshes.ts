@@ -5,7 +5,7 @@
  */
 import type { PlacedBuilding } from '../../../../rust/bridge/urbanArchitecture';
 import { SHAPE_BLOCK } from '../world/groundShape';
-import type { TerrainHeights } from '../world/heights';
+import { sameNaturalGround, sameReliefFrame, type TerrainHeights } from '../world/heights';
 import type { City3dHeight } from './types';
 
 const WORLD_GROUND = Symbol('world ground');
@@ -21,6 +21,8 @@ type Batch = (key: string, inputs: readonly unknown[], heightAt: Height | undefi
 type Tile = Float32Array | undefined;
 interface WorldGround {
   terrain: TerrainHeights;
+  /** The natural heights read (TerrainHeights.data). */
+  relief: Float32Array;
   side: number;
   tiles: Map<number, Tile>;
 }
@@ -36,15 +38,22 @@ const tileOf = (terrain: TerrainHeights, key: number): Tile => terrain.shape?.gr
 
 function sameGround(entry: Entry, at: Height | undefined, equalTiles: WeakMap<Float32Array, Float32Array>): boolean {
   const terrain = at?.[WORLD_GROUND];
-  if (entry.hasHeight !== !!at || entry.world?.terrain !== terrain) return false;
+  if (entry.hasHeight !== !!at || !entry.world !== !terrain) return false;
   if (entry.world && terrain) {
-    if (entry.world.side !== sideOf(terrain)) return false;
-    for (const [key, previous] of entry.world.tiles) {
-      const tile = tileOf(terrain, key);
+    const { world } = entry,
+      { side } = world;
+    if (side !== sideOf(terrain) || !sameReliefFrame(world.terrain, terrain)) return false;
+    for (const [key, previous] of world.tiles) {
+      const tile = tileOf(terrain, key),
+        x = (key % side) * SHAPE_BLOCK,
+        y = Math.floor(key / side) * SHAPE_BLOCK;
+      if (!sameNaturalGround(world.relief, terrain, x, y, x + SHAPE_BLOCK, y + SHAPE_BLOCK)) return false;
       if (tile === previous || (previous && tile && equalTiles.get(previous) === tile)) continue;
       if (!previous || !tile || tile.length !== previous.length || !tile.every((z, i) => Object.is(z, previous[i]))) return false;
       equalTiles.set(previous, tile);
     }
+    world.terrain = terrain;
+    world.relief = terrain.data;
   } else if (at) {
     for (let i = 0; i < entry.samples.length; i += 3) if (!Object.is(entry.samples[i + 2], at(entry.samples[i], entry.samples[i + 1]))) return false;
   }
@@ -54,7 +63,7 @@ function sameGround(entry: Entry, at: Height | undefined, equalTiles: WeakMap<Fl
 function buildEntry(inputs: readonly unknown[], at: Height | undefined, build: Build): Entry {
   const terrain = at?.[WORLD_GROUND],
     samples: number[] = [];
-  const world = terrain && { terrain, side: sideOf(terrain), tiles: new Map<number, Tile>() };
+  const world = terrain && { terrain, relief: terrain.data, side: sideOf(terrain), tiles: new Map<number, Tile>() };
   const sample =
     at &&
     ((x: number, y: number) => {

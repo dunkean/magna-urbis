@@ -232,7 +232,7 @@ export interface PageActions {
   renderLog(): void;
   log(message: string): void;
   dialog(id: string): void;
-  setBusy(value: boolean, keepEditor?: boolean): void;
+  setBusy(value: boolean, keepEditor?: boolean, edit?: boolean): void;
   showProgressSettlement(settlement?: V2Progress['settlement']): void;
   // generation
   generateMainOnly(): Promise<void>;

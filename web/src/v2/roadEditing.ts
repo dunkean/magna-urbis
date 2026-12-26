@@ -24,23 +24,39 @@ export function entryForControl(world: World, road: number, control: number): nu
   if (control !== 0 && control !== geometry.controls.length - 1) return -1;
   return roadExitReports(world).findIndex(e => e.class !== null && e.point !== null && sameRoadPoint(e.point, geometry.controls[control]));
 }
-export function roadEndpointPeers(world: World, road: number, end: 0 | 1): { road: number; end: 0 | 1 }[] {
+type RoadEnd = { road: number; end: 0 | 1 };
+const roadEnd = (road: { path: Polyline }, end: 0 | 1): Vec2 => (end ? road.path.at(-1)! : road.path[0]);
+/** Finds the ends of the other roads at an end, by junction, or by place where the roads have none: one pass over the
+ * roads for any number of ends. */
+function roadPeers(world: World): (road: number, end: 0 | 1) => RoadEnd[] {
   const roads = world.roads ?? [],
     native = roadOutput(world),
     output = native?.segments.length === roads.length ? native : undefined,
-    segment = output?.segments[road],
-    point = end ? roads[road].path.at(-1)! : roads[road].path[0];
-  const junction = segment ? (end ? segment.b : segment.a) : undefined;
-  return roads.flatMap((r, i) =>
-    i === road
-      ? []
-      : ([0, 1] as const).flatMap(side => {
-          const s = output?.segments[i],
-            connected = junction !== undefined && s ? (side ? s.b : s.a) === junction : sameRoadPoint(side ? r.path.at(-1)! : r.path[0], point);
-          return connected ? [{ road: i, end: side }] : [];
-        }),
-  );
+    // Two ends of one place lie in the same millimetre or in neighbouring ones.
+    millimetre = (v: number): number => Math.floor(v * 1000),
+    ends = new Map<number | string, RoadEnd[]>();
+  const keyOf = (road: number, end: 0 | 1): number | string => {
+    if (output) return end ? output.segments[road].b : output.segments[road].a;
+    const p = roadEnd(roads[road], end);
+    return `${millimetre(p.x)},${millimetre(p.y)}`;
+  };
+  roads.forEach((_, road) => {
+    for (const end of [0, 1] as const) {
+      const key = keyOf(road, end),
+        list = ends.get(key);
+      if (list) list.push({ road, end });
+      else ends.set(key, [{ road, end }]);
+    }
+  });
+  return (road, end) => {
+    if (output) return (ends.get(keyOf(road, end)) ?? []).filter(peer => peer.road !== road);
+    const p = roadEnd(roads[road], end),
+      found: RoadEnd[] = [];
+    for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) for (const peer of ends.get(`${millimetre(p.x) + x},${millimetre(p.y) + y}`) ?? []) if (peer.road !== road && sameRoadPoint(roadEnd(roads[peer.road], peer.end), p)) found.push(peer);
+    return found.sort((a, b) => a.road - b.road || a.end - b.end);
+  };
 }
+export const roadEndpointPeers = (world: World, road: number, end: 0 | 1): RoadEnd[] => roadPeers(world)(road, end);
 export function fixedRoadEndpoint(world: World, road: number, end: 0 | 1): boolean {
   const native = roadOutput(world),
     output = native?.segments.length === world.roads?.length ? native : undefined,
@@ -185,6 +201,7 @@ export function addRoadEntries(world: World, road: number, ends: readonly (0 | 1
 /** A cut must not continue to appear as a connected regional link in the results panel. */
 export function refreshRoadExitConnections(world: World): World {
   const roads = world.roads ?? [],
+    peersOf = roadPeers(world),
     exits = roadExitReports(world).map(e => {
       if (!e.point || !e.class) return e;
       const gateway = (world.settlements ?? []).find(t => t.key === e.gateway),
@@ -198,7 +215,7 @@ export function refreshRoadExitConnections(world: World): World {
         for (const end of [0, 1] as const) {
           const p = end ? roads[i].path.at(-1)! : roads[i].path[0];
           if (gateway && sameRoadPoint(p, gateway.center)) connected = true;
-          for (const peer of roadEndpointPeers(world, i, end)) if (!seen.has(peer.road)) queue.push(peer.road);
+          for (const peer of peersOf(i, end)) if (!seen.has(peer.road)) queue.push(peer.road);
         }
       }
       return { ...e, connected };

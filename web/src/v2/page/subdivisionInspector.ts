@@ -28,7 +28,7 @@ import { affectedFootprint, applyGroupPatch, areasInRegion, deleteAreas, deleted
 import { screenToWorld } from '../../render/view';
 import { extendSelection, mergeSubdivisions, planMerge, rerollSubdivisionBuildings, resetSubdivisionChildren, runSettingsTransaction, type AreaSelection, type SelectedArea } from '../subdivisionEdits';
 import { $, esc } from './dom';
-import { areaRings, quarterNear } from '../areaUse';
+import { areaRings, besideWater, quarterNear } from '../areaUse';
 import { mountAreaUse, shapeToolsOf } from './shapeTools';
 import { mountCultureScopeActions } from '../cultureScopeActions';
 import { mergeQuarters, planQuarterMerge, quarterMergeOf, renameQuarterMerge, syncQuarterMerge, unmergeQuarters, QUARTER_CHOICE_FIELDS, type QuarterCandidate, type QuarterChoiceField } from '../quarterMerge';
@@ -943,7 +943,8 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
         blockArea: polygonArea(item.shape),
         historicalMode: layout?.config?.programme.mode ?? 'inspired',
         period: layout?.config?.programme.period,
-        navigableAccess: layout?.config?.programme.navigableAccess,
+        // The uses of a port are offered to any ground beside the water, in a town that is no port as well.
+        navigableAccess: layout?.config?.programme.navigableAccess || besideWater(state.world, [item.shape.outer]),
       });
       const source = (native?.sites ?? native?.requests ?? []).find(site => parcelIds.has(site.parcel_id));
       if (source) defaults.houseConfig = { pack: source.culture.pack, mode: source.culture.mode };

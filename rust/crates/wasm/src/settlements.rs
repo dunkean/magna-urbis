@@ -234,9 +234,7 @@ impl SettlementTerrain {
     /// Settlement points from a placement configuration (JSON).
     pub fn place(&self, seed: &str, config: &str) -> Result<String, JsValue> {
         let cfg = serde_json::from_str(config).map_err(|e| JsValue::from_str(&e.to_string()))?;
-        let out = self
-            .inner
-            .place(seed, &cfg)
+        let out = crate::pooled::run(|| self.inner.place(seed, &cfg))
             .map_err(|e| JsValue::from_str(&e))?;
         serde_json::to_string(&out).map_err(|e| JsValue::from_str(&e.to_string()))
     }
@@ -246,9 +244,7 @@ impl SettlementTerrain {
         let sites: Vec<roads::RoadSite> =
             serde_json::from_str(sites).map_err(|e| JsValue::from_str(&e.to_string()))?;
         let cfg = serde_json::from_str(config).map_err(|e| JsValue::from_str(&e.to_string()))?;
-        let out = self
-            .inner
-            .roads(seed, &sites, &cfg)
+        let out = crate::pooled::run(|| self.inner.roads(seed, &sites, &cfg))
             .map_err(|e| JsValue::from_str(&e))?;
         serde_json::to_string(&out).map_err(|e| JsValue::from_str(&e.to_string()))
     }

@@ -162,3 +162,14 @@ export class TerrainCache {
 }
 
 export const terrainCache = new TerrainCache();
+
+/** Keeps nothing: a preview shows its town once, and the copies of a terrain would delay it. */
+class NoTerrainCache extends TerrainCache {
+  override get(): Promise<undefined> {
+    return Promise.resolve(undefined);
+  }
+  override put(): Promise<boolean> {
+    return Promise.resolve(false);
+  }
+}
+export const noTerrainCache = new NoTerrainCache();

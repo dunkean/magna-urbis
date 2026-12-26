@@ -1008,7 +1008,11 @@ fn plan_steps(
     let population = site.population;
     let households = households(culture, population, &cfg.programme);
     let required = households * TRADE_SHARE * roles::housing_margin(population);
-    prefetch(culture, &[""], epochs, &[0.0], cfg, population);
+    // Most plans read the denser anchors too (the solve below, the forecast of `plan`): with threads
+    // to spare they are probed in the same round as the first ones, not in a second one after it.
+    let spare = super::super::par::threads() >= 2 * epochs.len();
+    let anchors: &[f64] = if spare { &[0.0, SOFT, 1.0] } else { &[0.0] };
+    prefetch(culture, &[""], epochs, anchors, cfg, population);
     let (nominal_yield, garden) = gross(culture, "", epochs, 0.0, cfg, population);
     let mut plan = CapacityPlan {
         households,

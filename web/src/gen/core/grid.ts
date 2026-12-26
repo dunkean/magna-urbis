@@ -101,7 +101,7 @@ export function slopeGrid(height: Grid): Grid {
   for (let y = 0; y < height.h; y++)
     for (let x = 0; x < height.w; x++) {
       const [gx, gy] = gradientAt(height, x, y);
-      s.data[y * height.w + x] = Math.hypot(gx, gy);
+      s.data[y * height.w + x] = Math.sqrt(gx * gx + gy * gy);
     }
   return s;
 }

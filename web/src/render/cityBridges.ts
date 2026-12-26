@@ -36,6 +36,24 @@ const distance = (p: Point, a: Point, b: Point): number => {
   return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
 };
 
+/** The box of a street's path, kept with the street: most streets of a town are far from the crossing asked about. */
+const PATH_BOX = new WeakMap<Street, readonly [number, number, number, number]>();
+function pathBox(street: Street): readonly [number, number, number, number] {
+  let box = PATH_BOX.get(street);
+  if (!box) {
+    let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const { x, y } of street.path) [x0, y0, x1, y1] = [Math.min(x0, x), Math.min(y0, y), Math.max(x1, x), Math.max(y1, y)];
+    PATH_BOX.set(street, (box = [x0, y0, x1, y1]));
+  }
+  return box;
+}
+/** Whether a street passes within `reach` metres of a point. */
+function passes(street: Street, p: Point, reach: number): boolean {
+  const [x0, y0, x1, y1] = pathBox(street);
+  if (p.x < x0 - reach || p.y < y0 - reach || p.x > x1 + reach || p.y > y1 + reach) return false;
+  return street.path.slice(1).some((q, i) => distance(p, street.path[i], q) < reach);
+}
+
 /** Land where the town draws the roads itself (the regional road is clipped there). */
 const OWNERSHIP = new WeakMap<readonly Layout[], (p: Point) => boolean>();
 function townOwns(layouts: readonly Layout[]): (p: Point) => boolean {
@@ -131,12 +149,12 @@ export function urbanReplacesCrossing(street: Street, layouts: readonly Layout[]
   if (wallLanding(street, layouts)) return true;
   const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
   const owns = townOwns(layouts),
-    served = (p: Point): boolean => layouts.some(l => l.streets.some(s => !['bridge', 'ford', 'causeway', 'pier', 'mole', 'landing'].includes(s.role) && s.path.slice(1).some((q, i) => distance(p, s.path[i], q) < 12 + Math.max(0, ...s.widths.filter(Number.isFinite)) / 2)));
+    served = (p: Point): boolean => layouts.some(l => l.streets.some(s => !['bridge', 'ford', 'causeway', 'pier', 'mole', 'landing'].includes(s.role) && passes(s, p, 12 + Math.max(0, ...s.widths.filter(Number.isFinite)) / 2)));
   if ([a, b].some(p => owns(p) && !served(p))) return true;
   if (layouts.some(l => l.streets.some(s => crossing(s) && s.role !== 'causeway' && decksMeet(deckOf(street), deckOf(s))))) return true;
   return layouts.some(l => {
     const direct = l.streets.some(s => {
-      if (s.role === 'approach') return [a, b].every(p => s.path.slice(1).some((q, i) => distance(p, s.path[i], q) < 6));
+      if (s.role === 'approach') return [a, b].every(p => passes(s, p, 6));
       if (!crossing(s)) return false;
       const p = s.path[0],
         q = s.path[s.path.length - 1],
@@ -156,7 +174,7 @@ export function urbanReplacesCrossing(street: Street, layouts: readonly Layout[]
     // bank connections still replace the old regional artwork at that site.
     const near = l.streets.some(s => s.role === 'bridge' && s.path.length >= 2 && Math.hypot((s.path[0].x + s.path[s.path.length - 1].x) / 2 - mid.x, (s.path[0].y + s.path[s.path.length - 1].y) / 2 - mid.y) < 200);
     const reach = Math.max(6, Math.min(50, Math.hypot(b.x - a.x, b.y - a.y) * 0.5));
-    return near && [a, b].every(p => l.streets.some(s => !['bridge', 'pier', 'mole', 'landing'].includes(s.role) && s.path.slice(1).some((q, i) => distance(p, s.path[i], q) < reach)));
+    return near && [a, b].every(p => l.streets.some(s => !['bridge', 'pier', 'mole', 'landing'].includes(s.role) && passes(s, p, reach)));
   });
 }
 
@@ -181,6 +199,8 @@ function withoutRetiredSpans(path: Point[], retired: readonly RegionalBridge[]):
   for (const { a, b, width } of retired) {
     const near = Math.max(6, width),
       length = Math.hypot(b.x - a.x, b.y - a.y);
+    // Most roads are nowhere near the deck.
+    if (!path.some((p, i) => i && Math.min(p.x, path[i - 1].x) - near <= a.x && Math.max(p.x, path[i - 1].x) + near >= a.x && Math.min(p.y, path[i - 1].y) - near <= a.y && Math.max(p.y, path[i - 1].y) + near >= a.y)) continue;
     pieces = pieces.flatMap(piece => {
       /** Point of the piece nearest to `p`, with its segment, station and distance. */
       const project = (p: Point): { i: number; at: number; off: number; q: Point } => {

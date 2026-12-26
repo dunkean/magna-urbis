@@ -94,12 +94,12 @@ export class WorldGroveLayer {
     return this.buffers.pending || !this.u;
   }
 
-  /** False until the geometry in the current scene is ready to draw. `ink`: the pen line round the lobes (groveInk). */
+  /** False until the geometry in the current scene is ready to draw: the trees before an edit stand meanwhile. `ink`: the pen line round the lobes (groveInk). */
   draw(src: GroveInstances, frame: LiveFrame, exaggeration: number, night: number, stats: LiveLayerStats, cave?: WorldCave, ink?: GroveInk): boolean {
     const gl = this.gl,
       u = this.u,
       camera = frame.camera;
-    if (!u || !this.buffers.matches(src)) return false;
+    if (!u) return false;
     const [tx, ty, tz] = camera.target,
       rise = camera.rise,
       flat = !camera.tilted;
@@ -153,7 +153,7 @@ export class WorldGroveLayer {
       gl.bindVertexArray(null);
       volumeDepthEnd(gl);
     }
-    return !this.buffers.pending;
+    return this.ready(src);
   }
 
   clear(lost = false): void {

@@ -93,8 +93,11 @@ export function createStatusActions(state: PageState, actions: PageActions) {
     $<HTMLDialogElement>(id).showModal();
   }
 
-  /** `keepEditor`: the work belongs to the open road or outline editor (its Finish, an outline edit), which stays on. */
-  function setBusy(value: boolean, keepEditor = false): void {
+  /** `keepEditor`: the work belongs to the open road or outline editor (its Finish, an outline edit), which stays on.
+   * `edit`: the map stays on screen and a part of it changes: the progress cards wait before they cover it (ui.css), until
+   * the next work that is no edit. */
+  function setBusy(value: boolean, keepEditor = false, edit = keepEditor): void {
+    if (value) $('#app').dataset.work = edit ? 'edit' : 'generation';
     if (value && !keepEditor) window.dispatchEvent(new CustomEvent('v2-edit-mode', { detail: 'busy' }));
     labelEditorHostInert(value);
     state.busy = value;

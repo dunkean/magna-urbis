@@ -7,6 +7,7 @@ mod forest;
 mod render_geometry;
 mod resident;
 mod material;
+mod pooled;
 mod settlements;
 mod site;
 mod water;
@@ -650,8 +651,7 @@ impl TerrainEngine {
         resolution: f64,
     ) -> Result<TerrainOutput, JsValue> {
         let n = raster_resolution(resolution)?;
-        self.generator
-            .sample_region(x, y, extent, n)
+        pooled::run(|| self.generator.sample_region(x, y, extent, n))
             .map(|terrain| TerrainOutput { terrain })
             .map_err(|error| JsValue::from_str(&error))
     }
@@ -670,7 +670,7 @@ impl TerrainPipeline {
     pub fn new(seed:&str,parameters:&[f32],surface:&[f32],flags:&[u32])->Result<TerrainPipeline,JsValue>{
         magna_urbis_core::TerrainPipeline::new(seed,parameters,surface,flags).map(|pipeline|Self{pipeline}).map_err(|e|JsValue::from_str(&e))
     }
-    pub fn advance(&mut self,stage:u32)->Result<(),JsValue>{self.pipeline.advance(stage).map_err(|e|JsValue::from_str(&e))}
+    pub fn advance(&mut self,stage:u32)->Result<(),JsValue>{pooled::run(||self.pipeline.advance(stage)).map_err(|e|JsValue::from_str(&e))}
     pub fn set_noise(&mut self,coarse:&[f32],fine:&[f32])->Result<(),JsValue>{self.pipeline.set_noise(coarse,fine).map_err(|e|JsValue::from_str(&e))}
     pub fn set_step_seeds(&mut self,json:&str)->Result<(),JsValue>{self.pipeline.set_step_seeds(json).map_err(|e|JsValue::from_str(&e))}
     pub fn checkpoint(&mut self,slot:usize)->Result<(),JsValue>{self.pipeline.checkpoint(slot).map_err(|e|JsValue::from_str(&e))}

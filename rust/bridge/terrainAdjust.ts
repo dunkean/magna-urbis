@@ -36,7 +36,7 @@ export function addGradient(data: SurfaceData, change: Float32Array): void {
       const nz = Math.max(1e-6, data.normalZ[i]);
       const dx = -data.normalX[i] / nz + cx / ((xr - xl) * cell),
         dy = -data.normalY[i] / nz + cy / ((yb - yt) * cell);
-      const length = Math.hypot(dx, dy, 1);
+      const length = Math.sqrt(dx * dx + dy * dy + 1);
       data.normalX[i] = -dx / length;
       data.normalY[i] = -dy / length;
       data.normalZ[i] = 1 / length;
@@ -66,49 +66,12 @@ export async function applyDelta(data: SurfaceData, delta: Float32Array, m: numb
 }
 
 // Gradient noise (Perlin 2002 fade) on an integer lattice, seeded by a hash.
-// The unit gradient of a lattice corner depends only on (corner, seed): applyFractalDetail memoizes the
-// cos/sin pair per octave in a direct-mapped cache (identical values; a corner is shared by many texels).
-const GRADIENT_CACHE = 1 << 16;
-interface GradientCache {
-  i: Int32Array;
-  j: Int32Array;
-  c: Float64Array;
-  s: Float64Array;
-}
-const gradientCaches: GradientCache[] = [];
-function gradientCache(k: number): GradientCache {
-  let cache = gradientCaches[k];
-  if (!cache) cache = gradientCaches[k] = { i: new Int32Array(GRADIENT_CACHE), j: new Int32Array(GRADIENT_CACHE), c: new Float64Array(GRADIENT_CACHE), s: new Float64Array(GRADIENT_CACHE) };
-  cache.i.fill(0x7fffffff);
-  cache.j.fill(0x7fffffff);
-  return cache;
-}
-function cachedNoise(x: number, y: number, seed: number, cache: GradientCache): number {
-  const i = Math.floor(x),
-    j = Math.floor(y),
-    fx = x - i,
-    fy = y - j;
-  const dot = (a: number, b: number, dx: number, dy: number): number => {
-    const slot = (Math.imul(a, 73856093) ^ Math.imul(b, 19349663)) & (GRADIENT_CACHE - 1);
-    if (cache.i[slot] !== a || cache.j[slot] !== b) {
-      let h = Math.imul(a, 374761393) ^ Math.imul(b, 668265263) ^ seed;
-      h = Math.imul(h ^ (h >>> 13), 1274126177);
-      h ^= h >>> 16;
-      const angle = ((h >>> 0) / 4294967296) * Math.PI * 2;
-      cache.i[slot] = a;
-      cache.j[slot] = b;
-      cache.c[slot] = Math.cos(angle);
-      cache.s[slot] = Math.sin(angle);
-    }
-    return cache.c[slot] * dx + cache.s[slot] * dy;
-  };
-  const u = fx * fx * fx * (fx * (fx * 6 - 15) + 10),
-    v = fy * fy * fy * (fy * (fy * 6 - 15) + 10);
-  const a = dot(i, j, fx, fy),
-    b = dot(i + 1, j, fx - 1, fy),
-    c = dot(i, j + 1, fx, fy - 1),
-    d = dot(i + 1, j + 1, fx - 1, fy - 1);
-  return (a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v) * 1.4;
+/** Angle of the unit gradient of lattice corner (i, j). */
+function gradientAngle(i: number, j: number, seed: number): number {
+  let h = Math.imul(i, 374761393) ^ Math.imul(j, 668265263) ^ seed;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h ^= h >>> 16;
+  return ((h >>> 0) / 4294967296) * Math.PI * 2;
 }
 
 export function seedHash(text: string): number {
@@ -153,31 +116,83 @@ export function applyFractalDetail(data: SurfaceData, sourceCell: number, seed: 
   const count = Math.min(FRACTAL_ROTATIONS.length, Math.round(detail.octaves));
   for (let wavelength = sourceCell * detail.start; wavelength >= 2 * cell && octaves.length < count; wavelength /= lacunarity) octaves.push(wavelength);
   if (!octaves.length || !detail.amplitude) return;
-  const change = new Float32Array(n * n);
-  const rotation = octaves.map((wavelength, k) => ({ c: Math.cos(FRACTAL_ROTATIONS[k]), s: Math.sin(FRACTAL_ROTATIONS[k]), amplitude: Math.pow(wavelength / sourceCell, detail.hurst), seed: seed + k * 7919, cache: gradientCache(k) }));
-  for (let y = 0; y < n; y++)
-    for (let x = 0; x < n; x++) {
-      const i = y * n + x,
-        h = data.height[i];
-      if (h <= 0) continue;
-      const nz = Math.max(1e-6, data.normalZ[i]),
-        slope = Math.hypot(data.normalX[i], data.normalY[i]) / nz;
-      const scale = detail.amplitude * Math.pow(slope + detail.flat, detail.slope) * sourceCell;
-      const wx = data.x + (x + 0.5) * cell,
-        wy = data.y + (y + 0.5) * cell;
-      let v = 0;
-      for (let k = 0; k < octaves.length; k++) {
-        const o = rotation[k],
-          wavelength = octaves[k],
-          u = (wx * o.c - wy * o.s) / wavelength,
-          w = (wx * o.s + wy * o.c) / wavelength;
-        v += cachedNoise(u, w, o.seed, o.cache) * scale * o.amplitude;
+  // Amplitude of each sample: slope, and fade near the shore so that the coast keeps its line (0: sea).
+  const scale = new Float64Array(n * n),
+    sum = new Float64Array(n * n);
+  for (let i = 0; i < scale.length; i++) {
+    const h = data.height[i];
+    if (h <= 0) continue;
+    const slope = Math.sqrt(data.normalX[i] ** 2 + data.normalY[i] ** 2) / Math.max(1e-6, data.normalZ[i]);
+    scale[i] = detail.amplitude * (detail.slope === 0.5 ? Math.sqrt(slope + detail.flat) : Math.pow(slope + detail.flat, detail.slope)) * sourceCell * (detail.shore > 0 ? Math.min(1, h / detail.shore) : 1);
+  }
+  octaves.forEach((wavelength, k) => {
+    const c = Math.cos(FRACTAL_ROTATIONS[k]),
+      s = Math.sin(FRACTAL_ROTATIONS[k]),
+      amplitude = Math.pow(wavelength / sourceCell, detail.hurst) * 1.4,
+      octaveSeed = seed + k * 7919;
+    // The lattice corners this octave meets over the region, their gradients computed once.
+    const xs = [data.x, data.x + data.width],
+      ys = [data.y, data.y + data.width];
+    const us = xs.flatMap(x => ys.map(y => (x * c - y * s) / wavelength)),
+      ws = xs.flatMap(x => ys.map(y => (x * s + y * c) / wavelength));
+    const i0 = Math.floor(Math.min(...us)) - 1,
+      j0 = Math.floor(Math.min(...ws)) - 1,
+      columns = Math.floor(Math.max(...us)) + 3 - i0,
+      rows = Math.floor(Math.max(...ws)) + 3 - j0;
+    const gx = new Float64Array(columns * rows).fill(NaN),
+      gy = new Float64Array(columns * rows);
+    const corner = (i: number, j: number): number => {
+      const slot = (j - j0) * columns + (i - i0);
+      if (Number.isNaN(gx[slot])) {
+        const angle = gradientAngle(i, j, octaveSeed);
+        gx[slot] = Math.cos(angle);
+        gy[slot] = Math.sin(angle);
       }
-      // Fade out near the shore: the coast keeps its line.
-      v *= detail.shore > 0 ? Math.min(1, h / detail.shore) : 1;
-      change[i] = v;
-      data.height[i] = h + v;
+      return slot;
+    };
+    for (let y = 0; y < n; y++) {
+      const wy = data.y + (y + 0.5) * cell;
+      let li = NaN,
+        lj = NaN,
+        s00 = 0,
+        s10 = 0,
+        s01 = 0,
+        s11 = 0;
+      for (let x = 0; x < n; x++) {
+        const at = y * n + x;
+        if (scale[at] === 0) continue;
+        const wx = data.x + (x + 0.5) * cell,
+          px = (wx * c - wy * s) / wavelength,
+          py = (wx * s + wy * c) / wavelength,
+          i = Math.floor(px),
+          j = Math.floor(py),
+          fx = px - i,
+          fy = py - j;
+        if (i !== li || j !== lj) {
+          li = i;
+          lj = j;
+          s00 = corner(i, j);
+          s10 = corner(i + 1, j);
+          s01 = corner(i, j + 1);
+          s11 = corner(i + 1, j + 1);
+        }
+        const u = fx * fx * fx * (fx * (fx * 6 - 15) + 10),
+          v = fy * fy * fy * (fy * (fy * 6 - 15) + 10),
+          p00 = gx[s00] * fx + gy[s00] * fy,
+          p10 = gx[s10] * (fx - 1) + gy[s10] * fy,
+          p01 = gx[s01] * fx + gy[s01] * (fy - 1),
+          p11 = gx[s11] * (fx - 1) + gy[s11] * (fy - 1);
+        sum[at] += (p00 + (p10 - p00) * u + (p01 - p00) * v + (p00 - p10 - p01 + p11) * u * v) * amplitude;
+      }
     }
+  });
+  const change = new Float32Array(n * n);
+  for (let i = 0; i < change.length; i++) {
+    if (scale[i] === 0) continue;
+    const v = sum[i] * scale[i];
+    change[i] = v;
+    data.height[i] += v;
+  }
   addGradient(data, change);
 }
 

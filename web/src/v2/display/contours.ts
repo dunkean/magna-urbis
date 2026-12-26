@@ -1,4 +1,5 @@
 /** The compositor reads elevation directly. Canvas paths serve software and vector captures. */
+import type { TerrainData } from '../../../../rust/bridge/terrain';
 import { GROUND_STYLES } from '../../render/style';
 import { RecOnlyPath2D } from '../../render/gpu/path';
 import { RecordingContext } from '../../render/gpu/recorder';
@@ -51,6 +52,22 @@ const chunkPath = (chunk: ContourChunk, recording: boolean): Path2D => {
   return (chunk.path ??= new Path2D(chunk.d));
 };
 
+const slopes = new WeakMap<TerrainData, number>();
+/** Mean slope of the land, radians: read once per terrain. */
+function meanSlope(terrain: TerrainData): number {
+  let mean = slopes.get(terrain);
+  if (mean === undefined) {
+    let sum = 0,
+      count = 0;
+    for (let i = 0; i < terrain.height.length; i++)
+      if (terrain.height[i] > 0) {
+        sum += Math.acos(Math.min(1, terrain.normalZ[i]));
+        count++;
+      }
+    slopes.set(terrain, (mean = sum / Math.max(1, count)));
+  }
+  return mean;
+}
 export class ContourInk implements Contours {
   revision = 0;
   private liveInks = new Map<WebGL2RenderingContext, OverlayInk>();
@@ -90,7 +107,7 @@ export class ContourInk implements Contours {
     const mode = contourDrawOf(resolved.composition.recipe),
       survey = !!GROUND_STYLES[resolved.composition.recipe.ground.variant].surveyContours;
     const step = survey ? 1 : CONTOUR_INTERVAL[relief] * (mode.sparse ? 2 : 1);
-    const interval = (scale: number) => (survey || mode.detail === 'fixed' ? step : cityContourInterval(relief, scale, Math.tan(native.relief?.slope ?? 0), true));
+    const interval = (scale: number) => (survey || mode.detail === 'fixed' ? step : cityContourInterval(relief, scale, Math.tan(meanSlope(native)), true));
     const pal = terrainStyle(resolved.ground.style, resolved.palette.colors).palette;
     const weight = survey ? 1 / 1.4 : 1;
     const steps = survey ? this.surveySteps() : undefined;

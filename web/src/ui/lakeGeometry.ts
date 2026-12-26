@@ -42,6 +42,21 @@ export function lakeSample(field: LakeField, width: number, x: number, y: number
   return value;
 }
 
+/** Per field cell, whether a sample in it can be water: a sample is at most the highest of its sixteen control values, and
+ * the shoreline detail starts above -1. Most of a map fails this, for a fraction of `lakeSample`'s cost. */
+export function lakeReach({ n, values }: LakeField): (width: number, x: number, y: number) => boolean {
+  const near = new Uint8Array(n * n);
+  let any = false;
+  for (let y = 0; y < n; y++)
+    for (let x = 0; x < n; x++) {
+      if (!(values[y * n + x] > -1)) continue;
+      any = true;
+      for (let j = Math.max(0, y - 2); j <= Math.min(n - 1, y + 2); j++) near.fill(1, j * n + Math.max(0, x - 2), j * n + Math.min(n - 1, x + 2) + 1);
+    }
+  const cell = (value: number, width: number) => Math.max(0, Math.min(n - 1, Math.floor((value * n) / width - 0.5)));
+  return (width, x, y) => any && near[cell(y, width) * n + cell(x, width)] === 1;
+}
+
 /** Identical cubic interpolation and procedural detail for the fragment shader. */
 export const LAKE_GLSL = `
 float shoreHash(ivec2 p) {

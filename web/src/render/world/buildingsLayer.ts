@@ -22,7 +22,7 @@ import { BUILDING_STRIDE, LOOK_TABLE_WIDTH, BuildingColorSlots, type BuildingPai
 import { BLOCK_CELL, BLOCK_CELLS, BUILDING_BLOCK, BlockGrouping, YARD_HOUSE, blockHidden, blockLevelHeld, lookBoxing, meshKey, worldPaint, worldSeat, yardBlockLevel, yardRise, type BuildingBlock } from './buildingsBlocks';
 import { BuildingLookTable } from './buildingsLookTable';
 import { WORLD_BUILDING_FS, WORLD_BUILDING_VS } from './buildingsShader';
-import type { TerrainHeights } from './heights';
+import { sameReliefFrame, type TerrainHeights } from './heights';
 import { NIGHT_HAZE, VOLUME_HAZE, ViewVolume, hazeDistance, startVolumeProgram, volumeProgramLinked, uniformsOf, volumeDepth, volumeDepthEnd, volumeFailure, volumesDrawn, type VolumeLayer } from './volumes';
 import { CAVE_DUSK, caveFogRange, type WorldCave } from './cave';
 import { pickBuilding, type BuildingPick } from './buildingsPick';
@@ -93,6 +93,8 @@ const MAX_DRAWS = 8192;
 const CELLS = BLOCK_CELLS * BLOCK_CELLS;
 /** A unit that changes level while the camera moves shows both for this long, each on its share of a pixel's samples; the most units that do. */
 const LEVEL_FADE_MS = 200;
+/** Longest time (ms) the picture before an edit stands for the blocks the edit makes again. */
+const EDIT_HOLD_MS = 4000;
 const MAX_LEVEL_FADES = 48;
 /** Underdark: the fog range of the frame, refilled in place. */
 const caveFog: [number, number] = [0, 1];
@@ -265,8 +267,8 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
    * and look table, drawn while the new scene groups, adopts the kept levels and builds the rest, until the new one
    * draws every block the held picture shows (heldCovered). `caches` keep the old levels they did not hand over alive
    * meanwhile: one per scene change adopted under the same hold (quick successive edits), all cleared when the hold
-   * ends. `keys`: the blocks it draws, made at the first check. */
-  let held: { table: BuildingLookTable; slots: Slot[]; levels: Level[]; first: Int32Array; count: Int32Array; shadowFirst: Int32Array; shadowCount: Int32Array; share: Float32Array; total: number; caches: BuildingBlockCache[]; keys?: Set<string> } | undefined;
+   * ends. `keys`: the blocks it draws, made at the first check. `edit`: when an edit of the town replaced its scene. */
+  let held: { table: BuildingLookTable; slots: Slot[]; levels: Level[]; first: Int32Array; count: Int32Array; shadowFirst: Int32Array; shadowCount: Int32Array; share: Float32Array; total: number; edit?: number; caches: BuildingBlockCache[]; keys?: Set<string> } | undefined;
   /** The last frame's draws, held for the picture of the scene that replaces it. */
   const hold = (table: BuildingLookTable): NonNullable<typeof held> => ({
     table,
@@ -286,15 +288,17 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
    * scene kept (their levels were adopted, so they draw at once) and those it built again. The hold then ends, and the
    * blocks the held picture never had (the lot boundaries of a first tilt, a district that came into view meanwhile)
    * appear one by one as they are built. Waiting for the complete set of the new scene instead froze a large town on
-   * its previous draws for as long as its far districts took to mesh. */
+   * its previous draws for as long as its far districts took to mesh. An edit makes a few blocks again: their boxes are
+   * no picture of them, so those blocks wait for the levels the frame asks for (EDIT_HOLD_MS at most). */
   const heldCovered = (): boolean => {
     if (!held) return true;
     if (!slotsByKey || slotsByKey.slots !== cache.slots) slotsByKey = { slots: cache.slots, byKey: new Map(cache.slots.map(slot => [slot.block.key, slot])) };
-    const byKey = slotsByKey.byKey;
+    const byKey = slotsByKey.byKey,
+      whole = held.edit !== undefined && clock - held.edit < EDIT_HOLD_MS;
     held.keys ??= new Set(held.slots.map(slot => slot.block.key));
     for (const key of held.keys) {
       const now = byKey.get(key);
-      if (now && now.seen === tick && now.need && now.gap === tick) return false;
+      if (now && now.seen === tick && now.need && (whole ? now.unbuilt : now.gap) === tick) return false;
     }
     return true;
   };
@@ -434,7 +438,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
     const left: MeshSet | undefined = sameTown && grouped ? { key: shapeKey, grouped, cache, slots, tables } : undefined;
     // Keep the old completed levels and their slot addresses across the empty work slices before publication.
     // The active cache is empty during that interval, including for picking. A permanent removal releases both.
-    const carry = !sameTown && !dirty && !!nextHeights && nextHeights === heights && shape === shapeKey && (nextScene || options.composing?.());
+    const carry = !sameTown && !dirty && !!nextHeights && !!heights && sameReliefFrame(nextHeights, heights) && shape === shapeKey && (nextScene || options.composing?.());
     if (!carry) {
       releaseHeld();
       adopting?.cache.clear();
@@ -447,6 +451,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
       adopting = { cache, paint };
       // What the last frame drew, complete or not: a tilt that is still building its levels has its held set on screen.
       if (!held && lookTable.shown?.texture && drawTotal) held = hold(lookTable.shown);
+      if (held) held.edit = clock;
     }
     if (held) for (const [key, t] of tables) if (t === held.table) tables.delete(key);
     if (!left) {
@@ -458,7 +463,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
     dirty = false;
     clearSelection();
     scene = nextScene;
-    if (nextHeights !== heights) grove?.releaseTown();
+    if (!sameTown && !carry) grove?.releaseTown();
     heights = nextHeights;
     shapeKey = shape;
     const back = dormant?.key === shape ? dormant : undefined;

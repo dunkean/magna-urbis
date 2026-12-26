@@ -1,3 +1,12 @@
+## Alpha 0.3.28
+
+- The town preview of Azgaar's Fantasy Map Generator appears 15 to 20% sooner, for the same town as the full page.
+- An edit no longer covers the map with a "Drawing the map…" card: only one that lasts more than a few seconds shows it.
+- Harbour buildings (warehouse, harbour office, fish market, customs house, shipyard) can be chosen for any lot or house beside the water, in a town that is no port as well.
+- After an edit in the tilted view, the houses around it keep their full shape until the new ones are ready: the town no longer turns into plain boxes or loses its walls for a moment.
+- A relief stroke near a town keeps its 3D houses: only those on the reshaped ground are made again.
+- Drawing or moving a road no longer freezes the page for several seconds.
+
 ## Alpha 0.3.27
 
 - Illustration: the view is captured at once. The capture could fail with "The compositor could not read the settled map back", mostly on fast screens or just after a map was drawn.
