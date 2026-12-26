@@ -4,7 +4,7 @@
 use super::contacts::{Front, FrontageIndex, contact_records, frontages, retain_block_contacts};
 use super::cut_geometry::{add, dot, length, scale, sub};
 use crate::urban::{Layout, Morph, ParcelContact, Point, Shape};
-use crate::urban::geometry::area;
+use crate::urban::geometry::{SQUARE_SLACK, area};
 
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
@@ -126,10 +126,13 @@ fn for_layout(layout: &Layout, block_fronts: &[Vec<Front>]) -> Vec<f64> {
                     }
                     let along = dot(sub(midpoint, segment[0]), direction) / len;
                     let at = along.clamp(0.0, len);
-                    let lateral = length(sub(
-                        midpoint,
-                        add(segment[0], scale_point(direction, at / len)),
-                    ));
+                    let aside = sub(midpoint, add(segment[0], scale_point(direction, at / len)));
+                    // Every other term of the route is positive: a segment farther than
+                    // the best access cannot improve it.
+                    if dot(aside, aside) > access * access * SQUARE_SLACK {
+                        continue;
+                    }
+                    let lateral = length(aside);
                     let ids = &paths[street];
                     let factor = if layout.streets[street].rank >= 3 {
                         1.15

@@ -71,22 +71,59 @@ pub(super) fn inscribed_square_reaches(s: &Shape, minimum: f64) -> bool {
         return true;
     }
     let grid = (g::area(s).sqrt() / 40.0).clamp(2.0, 8.0);
-    let mut samples = super::generation_limits::samples(g::bbox(s), grid, 16_384);
+    let samples = super::generation_limits::samples(g::bbox(s), grid, 16_384);
     let Some(middle) = samples.get(samples.len() / 2) else { return false };
     let first = samples.partition_point(|p| p.y < middle.y);
     let end = samples.partition_point(|p| p.y <= middle.y);
-    let center = samples.swap_remove(first + (end - first) / 2);
-    let mut boundary: Vec<_> = edges(s).collect();
-    std::iter::once(center).chain(samples).any(|p| {
-        // As in the maximum-radius scan, remember an edge that disproved
-        // the previous sample. min(MAX, distance) preserves its NaN and
-        // infinite-distance handling even for degenerate boundaries.
-        if let Some(i) = boundary.iter().position(|&(a, b)| below(f64::MAX.min(g::distance(p, a, b).0))) {
-            boundary.swap(0, i);
-            return false;
+    let center = samples[first + (end - first) / 2];
+    let boundary: Vec<_> = edges(s).collect();
+    // min(MAX, distance) preserves the NaN and infinite-distance handling of
+    // the maximum-radius scan even for degenerate boundaries.
+    let blocks = |p: Point, i: usize| {
+        let (a, b) = boundary[i];
+        let area = 4.0 * g::distance_squared(p, a, b);
+        area < minimum / g::SQUARE_SLACK
+            || !(area > minimum * g::SQUARE_SLACK) && below(f64::MAX.min(g::distance(p, a, b).0))
+    };
+    let open = |p: Point| !below(f64::MAX) && g::contains(s, p);
+    if !(0..boundary.len()).any(|i| blocks(center, i)) && open(center) {
+        return true;
+    }
+    // An edge that rules a sample out most often rules out the next one of its
+    // row and the one below it: ask those first, then the outline to both
+    // sides of the last.
+    let mut above: Vec<usize> = Vec::new();
+    let (mut row, mut last) = (0, 0);
+    let n = boundary.len();
+    let mut k = 0;
+    while k < samples.len() {
+        let p = samples[k];
+        if samples[row].y != p.y {
+            row = k;
         }
-        !below(f64::MAX) && g::contains(s, p)
-    })
+        let column = k - row;
+        if above.len() <= column {
+            above.resize(column + 1, last);
+        }
+        let hints = [last, above[column]];
+        let found = hints.into_iter().find(|&i| blocks(p, i))
+            .or_else(|| (1..n).map(|o| if o % 2 == 1 { last + o.div_ceil(2) } else { last + n - o / 2 } % n).find(|&i| blocks(p, i)));
+        k += 1;
+        if let Some(i) = found {
+            (last, above[column]) = (i, i);
+            continue;
+        }
+        if open(p) {
+            return true;
+        }
+        // Outside, and clear of the outline by `radius`: so is every sample of
+        // the row within it.
+        let radius = boundary.iter().map(|&(a, b)| g::distance_squared(p, a, b)).fold(f64::INFINITY, f64::min).sqrt();
+        while samples.get(k).is_some_and(|q| q.y == p.y && q.x - p.x < radius * 0.999 - 1e-3) {
+            k += 1;
+        }
+    }
+    false
 }
 /// Distance along `d` from `p` to the first boundary crossing, within `reach`.
 fn ray(s: &Shape, p: Point, d: Point, reach: f64) -> Option<f64> {

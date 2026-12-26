@@ -485,6 +485,13 @@ impl Geography {
     /// Certify a closed, on-map rectangle as wet. A box without a nearby
     /// outline lies wholly on one side of every land or water ring.
     pub(super) fn wet_box(&self, min: Point, max: Point) -> bool {
+        self.uniform_box(min, max, true)
+    }
+    /// Certify a closed, on-map rectangle as dry (see `wet_box`).
+    pub(super) fn dry_box(&self, min: Point, max: Point) -> bool {
+        self.uniform_box(min, max, false)
+    }
+    fn uniform_box(&self, min: Point, max: Point, wet: bool) -> bool {
         let width = self.width;
         if !(0.0 <= min.x && min.x <= max.x && max.x <= width
             && 0.0 <= min.y && min.y <= max.y && max.y <= width
@@ -496,7 +503,7 @@ impl Geography {
         // The fixed margin also covers subnormal products on very shallow
         // edges. Boxes close to any outline are left to point/segment tests.
         let pad = 1.0 + width * (64.0 * f64::EPSILON);
-        self.wet(Point {
+        wet == self.wet(Point {
             x: min.x + (max.x - min.x) * 0.5,
             y: min.y + (max.y - min.y) * 0.5,
         }) && !self.has_edge_in((min.x - pad, min.y - pad, max.x + pad, max.y + pad))
@@ -1389,6 +1396,11 @@ mod tests {
         assert!(!geography.wet_box(p(67.0, 47.0), p(78.0, 58.0)));
         assert!(!geography.wet_box(p(40.0, 25.0), p(60.0, 45.0)));
         assert!(!geography.wet_box(p(20.0, 25.0), p(30.0, 45.0)));
+        assert!(geography.dry_box(p(20.0, 25.0), p(30.0, 45.0)));
+        assert!(geography.dry_box(p(67.0, 47.0), p(78.0, 58.0)));
+        assert!(!geography.dry_box(p(30.0, 25.0), p(60.0, 45.0)));
+        assert!(!geography.dry_box(p(45.0, 25.0), p(60.0, 65.0)));
+        assert!(!geography.dry_box(p(-1.0, 25.0), p(30.0, 45.0)));
     }
 
     #[test]

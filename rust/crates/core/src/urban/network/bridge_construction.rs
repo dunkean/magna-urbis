@@ -640,6 +640,15 @@ pub(super) fn built_bank_crossings(streets: &mut Vec<Street>, land: &[Street], b
                     if budget && source.single_bank.is_some() && source.single_bank == target.single_bank {
                         continue;
                     }
+                    // A pair joined over certified dry ground has no water to span: none of
+                    // these two bins' pairs could stay a candidate.
+                    let (low, high) = (
+                        Point { x: source.min.x.min(target.min.x), y: source.min.y.min(target.min.y) },
+                        Point { x: source.max.x.max(target.max.x), y: source.max.y.max(target.max.y) },
+                    );
+                    if surface.geometry.is_some_and(|g| g.dry_box(low, high)) {
+                        continue;
+                    }
                     bins.push(target);
                 }
             }

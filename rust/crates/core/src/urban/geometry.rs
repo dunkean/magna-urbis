@@ -3,8 +3,8 @@ use super::{Shape, Surface};
 use magna_urbis_geom::difference_many;
 
 pub(super) use magna_urbis_geom::{
-    BoxGrid, ContainmentIndex, Region, area, band_edges, band_within, bbox, boxes_meet, centroid,
-    cleaned, contains, difference, distance, interior_point, intersection, normalized, polygon,
+    BoxGrid, ContainmentIndex, Region, SQUARE_SLACK, area, band_edges, band_within, bbox, boxes_meet, centroid,
+    cleaned, contains, difference, distance, distance_squared, interior_point, intersection, normalized, polygon,
     rectangle, ribbon, ribbon_parts, segment_hit, segment_within, shapes, signed, simple, simplify,
     split, touching_side, union, unneedled,
 };

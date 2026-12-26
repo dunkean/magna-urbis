@@ -261,37 +261,13 @@ pub(in super::super) fn preview_parts_resolved(p:&Parcel,o:&Occupancy,resolved:O
     let (mut parts, mut form) = preview_form(p, o, resolved);
     let mosque = o.role.starts_with("worship.mosque") || o.role.starts_with("worship.masjid");
     if kind(o) != Kind::Open && (parts.is_empty() || mosque && !parts.iter().any(|(_,label)| prayer_space(label))) {
-        // Admission already proved a house fits. Decorative setbacks and wings
-        // cannot turn that occupied property (or a reserved monument) vacant.
-        let domain = p.envelope.as_ref().unwrap_or(&p.shape);
-        let aligned = p.provenance.iter().any(|s| s == "street-aligned-home") && p.front.is_some()
-            && !o.landmark && matches!(kind(o), Kind::Row | Kind::Detached | Kind::Farm | Kind::Long);
-        let u = unit(if aligned { let [a,b] = p.front.unwrap(); sub(b,a) } else { p.axis });
-        let u = if length(u) > 0.5 { u } else { Point { x:1., y:0. } };
-        let frames = std::iter::once(u).chain(domain.outer.iter().zip(domain.outer.iter().cycle().skip(1))
-            .take(if aligned { 0 } else { domain.outer.len() }).map(|(&a,&b)| unit(sub(b,a))));
-        let best = frames.filter(|u| length(*u) > 0.5).filter_map(|u| {
-            let f = Frame { u, n:normal(u), t0:0. };
-            let r = inscribed(&domain.outer, &f)?;
-            Some((f,r,(r[1]-r[0])*(r[3]-r[2])))
-        }).max_by(|a,b|a.2.total_cmp(&b.2));
-        if let Some((f,[s0,s1,t0,t1],_)) = best {
-            let at = |s,t| add(scale(f.u,s),scale(f.n,t));
-            let ring = if kind(o) == Kind::Round && !mosque {
-                let c = at((s0+s1)*0.5,(t0+t1)*0.5);
-                let r = (s1-s0).min(t1-t0)*0.5;
-                (0..16).map(|i| { let a = i as f64*std::f64::consts::TAU/16.;
-                    Point { x:c.x+r*a.cos(), y:c.y+r*a.sin() } }).collect()
-            } else { vec![at(s0,t0),at(s1,t0),at(s1,t1),at(s0,t1)] };
-            let label = if mosque { "prayer-hall" } else { "building" };
-            let fallback = finish(&p.shape, vec![(ring,None,label)], super::lot_envelopes::MIN_BODY_SIDE);
-            if !fallback.is_empty() {
-                parts = fallback;
-                form = match kind(o) {
-                    Kind::Court | Kind::Insula | Kind::Pavilions | Kind::Hanok | Kind::Yashiki => Kind::Row,
-                    k => k,
-                };
-            }
+        let fallback = admitted_body(p, o, mosque);
+        if !fallback.is_empty() {
+            parts = fallback;
+            form = match kind(o) {
+                Kind::Court | Kind::Insula | Kind::Pavilions | Kind::Hanok | Kind::Yashiki => Kind::Row,
+                k => k,
+            };
         }
     }
     // `campHouseEnds` (0..1): a camp's long house has rounded gable ends (the
@@ -303,6 +279,46 @@ pub(in super::super) fn preview_parts_resolved(p:&Parcel,o:&Occupancy,resolved:O
     let parts = super::ruins::decayed(p, o, parts);
     let form = (!parts.is_empty()).then_some(form);
     (parts, form)
+}
+
+/// Whether the lot is known to preview a building without composing it: its
+/// admitted body (`admitted_body`) stands wherever a form comes back empty, so
+/// `preview_parts_resolved` returns parts whatever the form asked. `false`
+/// where only the composition can tell.
+pub(in super::super) fn surely_built(p: &Parcel, o: &Occupancy) -> bool {
+    let mosque = o.role.starts_with("worship.mosque") || o.role.starts_with("worship.masjid");
+    kind(o) != Kind::Open && super::ruins::decay_of(o).is_none() && !admitted_body(p, o, mosque).is_empty()
+}
+
+/// The largest rectangle the lot's domain holds (a disc in it for a round
+/// house): the body of a lot whose own form came back empty.
+fn admitted_body(p: &Parcel, o: &Occupancy, mosque: bool) -> Vec<(Shape, &'static str)> {
+    // Admission already proved a house fits. Decorative setbacks and wings
+    // cannot turn that occupied property (or a reserved monument) vacant.
+    let domain = p.envelope.as_ref().unwrap_or(&p.shape);
+    let aligned = p.provenance.iter().any(|s| s == "street-aligned-home") && p.front.is_some()
+        && !o.landmark && matches!(kind(o), Kind::Row | Kind::Detached | Kind::Farm | Kind::Long);
+    let u = unit(if aligned { let [a,b] = p.front.unwrap(); sub(b,a) } else { p.axis });
+    let u = if length(u) > 0.5 { u } else { Point { x:1., y:0. } };
+    let frames = std::iter::once(u).chain(domain.outer.iter().zip(domain.outer.iter().cycle().skip(1))
+        .take(if aligned { 0 } else { domain.outer.len() }).map(|(&a,&b)| unit(sub(b,a))));
+    let best = frames.filter(|u| length(*u) > 0.5).filter_map(|u| {
+        let f = Frame { u, n:normal(u), t0:0. };
+        let r = inscribed(&domain.outer, &f)?;
+        Some((f,r,(r[1]-r[0])*(r[3]-r[2])))
+    }).max_by(|a,b|a.2.total_cmp(&b.2));
+    if let Some((f,[s0,s1,t0,t1],_)) = best {
+        let at = |s,t| add(scale(f.u,s),scale(f.n,t));
+        let ring = if kind(o) == Kind::Round && !mosque {
+            let c = at((s0+s1)*0.5,(t0+t1)*0.5);
+            let r = (s1-s0).min(t1-t0)*0.5;
+            (0..16).map(|i| { let a = i as f64*std::f64::consts::TAU/16.;
+                Point { x:c.x+r*a.cos(), y:c.y+r*a.sin() } }).collect()
+        } else { vec![at(s0,t0),at(s1,t0),at(s1,t1),at(s0,t1)] };
+        let label = if mosque { "prayer-hall" } else { "building" };
+        return finish(&p.shape, vec![(ring,None,label)], super::lot_envelopes::MIN_BODY_SIDE);
+    }
+    vec![]
 }
 
 /// Why a lot whose preview came back empty holds no building, for the caller

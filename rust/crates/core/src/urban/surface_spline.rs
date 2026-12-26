@@ -14,6 +14,8 @@ const FIELD_STEP: f64 = 0.5;
 const FIELD_SUBDIVISIONS: (usize, usize) = (16, 32);
 /// Shore field tiles per side of a directory block.
 const BLOCK: usize = 16;
+/// A shore field node not computed yet (the bits of a NaN no offset has).
+const UNREAD: u32 = u32::MAX;
 
 /// The controls and their immutable sampling metadata have the same lifetime.
 /// Shore certificates are filled on demand to avoid visiting the whole field
@@ -34,8 +36,9 @@ pub struct PreparedSpline {
 }
 
 /// The shore offset of the drawn ground (`shore_detail::offset`), sampled on a grid aligned with the spline cells
-/// (`subdivisions` intervals per cell) and read bilinearly. Its tiles of `TILE`² cells are filled on first read, so a
-/// town pays the noise only on the stretches of coast it touches, once per node instead of once per query. Tiles are
+/// (`subdivisions` intervals per cell) and read bilinearly. Its tiles of `TILE`² cells are allocated on first read and
+/// each node computed when a query first needs it, so a town pays the noise once per node it reads, however sparse its
+/// probes are. Tiles are
 /// indexed through lazily allocated blocks of `BLOCK`² tiles, which bounds the directory on large fields.
 ///
 /// The noise's smallest wavelength is half a cell, so the spacing follows the cell. The bilinear error measured on the
@@ -46,7 +49,7 @@ pub struct PreparedSpline {
 struct ShoreField {
     subdivisions: usize,
     blocks_per_side: usize,
-    blocks: Box<[OnceLock<Box<[OnceLock<Box<[f32]>>]>>]>,
+    blocks: Box<[OnceLock<Box<[OnceLock<Box<[AtomicU32]>>]>>]>,
 }
 
 impl PreparedSpline {
@@ -106,7 +109,7 @@ impl PreparedSpline {
         let field = self.shore_field.as_ref()?;
         let (tx, ty) = (column / TILE, row / TILE);
         let block = field.blocks[ty / BLOCK * field.blocks_per_side + tx / BLOCK].get_or_init(|| (0..BLOCK * BLOCK).map(|_| OnceLock::new()).collect());
-        let tile = block[ty % BLOCK * BLOCK + tx % BLOCK].get_or_init(|| self.fill_field_tile(tx, ty, field.subdivisions));
+        let tile = block[ty % BLOCK * BLOCK + tx % BLOCK].get_or_init(|| (0..(TILE * field.subdivisions + 1).pow(2)).map(|_| AtomicU32::new(UNREAD)).collect());
         let span = TILE * field.subdivisions;
         // Node u of the tile sits at grid coordinate (first node + u) / subdivisions - 1.
         let local = |g: f64, t: usize| {
@@ -115,27 +118,31 @@ impl PreparedSpline {
             (i, (u - i as f64).clamp(0.0, 1.0))
         };
         let ((i, fx), (j, fy)) = (local(x, tx), local(y, ty));
-        let at = |i: usize, j: usize| f64::from(tile[j * (span + 1) + i]);
+        let at = |i: usize, j: usize| {
+            let node = &tile[j * (span + 1) + i];
+            let bits = node.load(Ordering::Relaxed);
+            if bits != UNREAD {
+                return f64::from(f32::from_bits(bits));
+            }
+            let offset = self.field_node(tx * span + i, ty * span + j, field.subdivisions);
+            // Pure: threads that meet on a node store the same value.
+            node.store(offset.to_bits(), Ordering::Relaxed);
+            f64::from(offset)
+        };
         Some((at(i, j) * (1.0 - fx) + at(i + 1, j) * fx) * (1.0 - fy) + (at(i, j + 1) * (1.0 - fx) + at(i + 1, j + 1) * fx) * fy)
     }
 
     #[cold]
-    fn fill_field_tile(&self, tx: usize, ty: usize, subdivisions: usize) -> Box<[f32]> {
-        let span = TILE * subdivisions;
+    fn field_node(&self, i: usize, j: usize, subdivisions: usize) -> f32 {
         let max = self.side as f64 - 0.5;
-        let grid = |first: usize, k: usize| ((first * subdivisions + k) as f64 / subdivisions as f64 - 1.0).clamp(-0.5, max);
-        let mut nodes = Vec::with_capacity((span + 1) * (span + 1));
-        for j in 0..=span {
-            let y = grid(ty * TILE, j);
-            for i in 0..=span {
-                let x = grid(tx * TILE, i);
-                let stencil = Stencil::at(x, y, |column, row| self.controls(column, row));
-                let free = !stencil.value.is_finite() || self.shore_free(stencil.column, stencil.row);
-                let p = Point { x: (x + 0.5) * self.cell, y: (y + 0.5) * self.cell };
-                nodes.push(if free { 0.0 } else { stencil.shore_offset(p, self.cell) as f32 });
-            }
+        let grid = |k: usize| (k as f64 / subdivisions as f64 - 1.0).clamp(-0.5, max);
+        let (x, y) = (grid(i), grid(j));
+        let stencil = Stencil::at(x, y, |column, row| self.controls(column, row));
+        if !stencil.value.is_finite() || self.shore_free(stencil.column, stencil.row) {
+            return 0.0;
         }
-        nodes.into()
+        let p = Point { x: (x + 0.5) * self.cell, y: (y + 0.5) * self.cell };
+        stencil.shore_offset(p, self.cell) as f32
     }
 
     pub(crate) fn height(&self) -> &[f32] {

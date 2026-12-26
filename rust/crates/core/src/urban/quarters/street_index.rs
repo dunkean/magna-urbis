@@ -1,6 +1,6 @@
 //! Incremental street segment bins and regional orientation queries.
 
-use crate::urban::{Point, Street, geometry as g};
+use crate::urban::{Point, Street, fortification::CellMap, geometry as g};
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 
@@ -19,7 +19,7 @@ struct BinEdge {
 pub(super) struct Bins {
     cell: f64,
     max_rank: usize,
-    map: HashMap<Cell, Vec<BinEdge>>,
+    map: CellMap<Vec<BinEdge>>,
     indexed: usize,
 }
 impl Bins {
@@ -28,7 +28,7 @@ impl Bins {
         Self {
             cell,
             max_rank,
-            map: HashMap::new(),
+            map: CellMap::default(),
             indexed: 0,
         }
     }
@@ -88,19 +88,53 @@ impl Bins {
         max_rank: usize,
         reach: f64,
     ) -> Option<(f64, f64)> {
-        let mut best = (reach, None);
-        for (i, j) in self.around(p, reach) {
-            let s = &streets[i];
-            if s.rank > max_rank {
-                continue;
+        let (first, last) = self.cell_bounds(p, p, reach);
+        let home = self.cell_bounds(p, p, 0.0).0;
+        // The winner of the row-by-row walk of `around`: the nearest segment and, among equals, the
+        // first of that walk (its first cell there, then street order). That order is part of the
+        // comparison, so the cells can be read ring by ring from the point's own.
+        type Order = (i64, i64, u32, u32);
+        let mut best: (f64, Option<(Order, Point, Point)>) = (reach, None);
+        let mut visit = |cell: Cell| {
+            for e in self.map.get(&cell).into_iter().flatten() {
+                let s = &streets[e.street as usize];
+                if s.rank > max_rank {
+                    continue;
+                }
+                let (a, b) = (s.path[e.edge as usize], s.path[e.edge as usize + 1]);
+                if g::distance_squared(p, a, b) > best.0 * best.0 * g::SQUARE_SLACK {
+                    continue;
+                }
+                let d = g::distance(p, a, b).0;
+                let order = (e.first.1.max(first.1), e.first.0.max(first.0), e.street, e.edge);
+                if d < best.0 || d == best.0 && best.1.is_none_or(|(o, ..)| order < o) {
+                    best = (d, Some((order, a, b)));
+                }
             }
-            let (a, b) = (s.path[j], s.path[j + 1]);
-            let d = g::distance(p, a, b).0;
-            if d < best.0 || best.1.is_none() && d <= reach {
-                best = (d, Some((a, b)));
+            best.0
+        };
+        // Distance from `p` to the nearest side of its own cell.
+        let inside = [p.x - home.0 as f64 * self.cell, p.y - home.1 as f64 * self.cell]
+            .into_iter().fold(f64::INFINITY, |m, v| m.min(v).min(self.cell - v));
+        let (mut ring, mut nearest) = (0, reach);
+        loop {
+            let ((x0, y0), (x1, y1)) = ((home.0 - ring, home.1 - ring), (home.0 + ring, home.1 + ring));
+            for y in y0.max(first.1)..=y1.min(last.1) {
+                let side = if y == y0 || y == y1 { 1 } else { (2 * ring).max(1) as usize };
+                for x in (x0..=x1).step_by(side) {
+                    if (first.0..=last.0).contains(&x) {
+                        nearest = visit((x, y));
+                    }
+                }
             }
+            // A segment met by none of these cells lies outside their square.
+            let covered = x0 <= first.0 && y0 <= first.1 && x1 >= last.0 && y1 >= last.1;
+            if covered || inside + ring as f64 * self.cell > nearest + 1e-6 {
+                break;
+            }
+            ring += 1;
         }
-        best.1.map(|(a, b)| (best.0, (b.y - a.y).atan2(b.x - a.x)))
+        best.1.map(|(_, a, b)| (best.0, (b.y - a.y).atan2(b.x - a.x)))
     }
     /// Whether the open polyline crosses any indexed street.
     pub(super) fn crosses(&self, path: &[Point], streets: &[Street]) -> bool {

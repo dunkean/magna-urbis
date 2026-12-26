@@ -234,6 +234,18 @@ pub fn distance(p: Point, a: Point, b: Point) -> (f64, f64, Point) {
     };
     ((p.x - q.x).hypot(p.y - q.y), t, q)
 }
+/// Square of `distance(p, a, b).0`, without its square root. Both round within a few units in the last
+/// place, so `distance_squared(p, a, b) > limit * limit * SQUARE_SLACK` proves the distance over `limit`
+/// (in metres), and `< limit * limit / SQUARE_SLACK` proves it under; in between, ask `distance`.
+#[inline]
+pub fn distance_squared(p: Point, a: Point, b: Point) -> f64 {
+    let (dx, dy) = (b.x - a.x, b.y - a.y);
+    let t = (((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy).max(1e-15)).clamp(0.0, 1.0);
+    let (x, y) = (p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+    x * x + y * y
+}
+/// Margin over the rounding of a squared metre-scale distance.
+pub const SQUARE_SLACK: f64 = 1.0 + 1e-12;
 /// Douglas-Peucker simplification of an open polyline. Both ends and every
 /// vertex for which `keep` holds (shared junctions) are retained exactly, so the
 /// simplified line still meets its neighbours at the same points.

@@ -72,7 +72,7 @@ pub(super) fn monument_family(pack: &str) -> &'static str {
 }
 pub(super) use occupation::{
     Kind as OccupationKind, Occupancy, empty_reason as occupation_empty_reason, kind as occupation_kind,
-    preview_parts as occupation_preview, preview_parts_resolved as occupation_preview_resolved,
+    preview_parts as occupation_preview, preview_parts_resolved as occupation_preview_resolved, surely_built,
 };
 #[cfg(test)]
 pub(super) use occupation::prayer_space as occupation_prayer_space;

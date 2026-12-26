@@ -14,7 +14,7 @@ pub use overlay::{
     overlay_fallbacks, overlay_retries, shapes, union,
 };
 pub use polygon::{
-    area, bbox, centroid, contains, distance, interior_point, normalized, polygon, rectangle,
+    SQUARE_SLACK, area, bbox, centroid, contains, distance, distance_squared, interior_point, normalized, polygon, rectangle,
     ribbon, ribbon_parts, segment_hit, segment_within, signed, simple, simple_around, simplify, split,
     touching_side, unneedled,
 };

@@ -115,6 +115,8 @@ pub(super) fn shadowed_copies(streets: &[Street], gap: f64, walls: &[(Point, Poi
                     }
                     // Ribbons that overlap leave no land between them.
                     let half = 0.5 * width(t, seg).max(width(t, seg + 1)) + 0.5 * own;
+                    let reach = half + gap;
+                    if crate::urban::geometry::distance_squared(p, t.path[seg], t.path[seg + 1]) > reach * reach * crate::urban::geometry::SQUARE_SLACK { continue; }
                     let (d, _, q) = crate::urban::geometry::distance(p, t.path[seg], t.path[seg + 1]);
                     // Out of reach first: the terrain probe only where it decides.
                     if !(d <= half + gap) || surface.is_some_and(|s| different_level(s, p, q)) { continue; }

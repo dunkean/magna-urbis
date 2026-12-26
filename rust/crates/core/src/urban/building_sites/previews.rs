@@ -181,6 +181,11 @@ fn preview_site(
             court_kept: None,
             ward: super::super::fortification::seat_ward(layout, pr, allocation, parcel.block),
         };
+        // The choices below only decide which form the lot shows. One that
+        // shows a building whatever its form needs none of them.
+        if super::super::parcels::surely_built(parcel, &occupancy) {
+            return Ok(Some(parcel.id.clone()));
+        }
         // Only a court or insula consumes the native court choice while drawing.
         // Other forms need source feasibility only if their holes require a
         // second preview in the final programme composition.
