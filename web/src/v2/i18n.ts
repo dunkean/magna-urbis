@@ -1,5 +1,5 @@
 import { interfaceEnglish, interfaceFrench } from './interfaceMessages';
-import { fixedText, mayMatch, translateRuntimeMessage } from './runtimeMessages';
+import { fixedText, forgetRuntimeMessages, mayMatch, translateRuntimeMessage } from './runtimeMessages';
 import { LANGUAGES, LANGUAGE_STORAGE_KEY, isLanguage, preferredLanguage, type Language } from './languages';
 import { isCatalogueText, loadLanguageTable, localeMessages } from './localeMessages';
 import { onUnitsChange } from './units';
@@ -259,6 +259,7 @@ export function setLanguage(next: Language): void {
   );
 }
 function showLanguage(next: Language): void {
+  forgetRuntimeMessages();
   language = next;
   try {
     localStorage.setItem(LANGUAGE_STORAGE_KEY, next);

@@ -142,8 +142,9 @@ describe('retained 3D town boundaries', () => {
     const west = layout(circuit(100), 'roman-core'),
       east = layout(circuit(700), 'norse');
     const bridge = { path: [point(1400), point(1440)], widths: [4, 4], role: 'bridge', rank: 2 } as Street;
-    let remote = 0;
-    const at = (x: number, y: number) => yardAt(x, y) + (x > 650 ? remote : 0);
+    let remote = 0,
+      dug = false;
+    const at = (x: number, y: number) => yardAt(x, y) + (x > 650 ? remote : 0) + (dug && x > 760 && y > 40 ? -2 : 0);
     const make = (layouts: Layout[], regional: Street[] = [], engraved = false, water = '#708898') => {
       const ground = { height: at, quayHeight: at };
       const next = city3dStructures(layouts, regional, ground, water, false, engraved, cache);
@@ -161,6 +162,13 @@ describe('retained 3D town boundaries', () => {
     expect(far).toBeGreaterThan(0);
     expect(raised.walls[0]).toBe(initial.walls[0]);
     expect(raised.walls[far]).not.toBe(initial.walls[far]);
+    // Ground dug under one corner of a circuit: only the pieces that stand there are built again.
+    dug = true;
+    const cornered = make([west, east]),
+      kept = cornered.walls.filter((b, i) => b === raised.walls[i]);
+    expect(kept.some(b => b.id.startsWith('city3d-wall:1:0:curtain:'))).toBe(true);
+    expect(kept.length).toBeLessThan(cornered.walls.length);
+    dug = false;
     const styled = make([east, { ...west, culture: 'italian' }], [], true, '#242d30');
     expect(styled.walls[0].culture.culture).toBe(east.culture);
     // The western ditch changes from full to low across summer's threshold, within one rounded season key.

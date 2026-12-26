@@ -19,23 +19,42 @@ import type { CityPaletteLook } from '../style/cityPalette';
 
 const WALL_PATTERN: Record<string, MaterialPattern> = { timber: 'wood', 'timber-earth': 'wood', thorn: 'thatch', stone: 'stone', brick: 'earth', 'rammed-earth': 'earth', 'earth-stone': 'stone' };
 
+/** The pieces of a circuit and the ground each one read: on another ground, only those that stand on what changed are
+ * built again. Valid for the same circuits and colours (seatedMeshes.ts). */
+export type WallPieces = Map<string, { ground: number[]; built: PlacedBuilding[] }>;
+
 export const ROUND_ROOFED = new Set(['curtain', 'flanked', 'concentric']);
 
 /** Curtains, towers, gatehouses, bastions, outworks and lean-tos of every
  * enclosure. Stone curtains carry a wall walk and merlons; palisades are a
  * timber line (on an earth bank for `gord`); thorn enclosures follow the same gate cuts. */
-export function city3dWalls(enclosures: readonly Enclosure[], heightAt?: City3dHeight, key = 'w', culture = '', waterColor?: string | import('../city3dMoat').MoatWaterPaint, engraved = false, stoneLook?: CityPaletteLook['stoneWall']): PlacedBuilding[] {
+export function city3dWalls(enclosures: readonly Enclosure[], heightAt?: City3dHeight, key = 'w', culture = '', waterColor?: string | import('../city3dMoat').MoatWaterPaint, engraved = false, stoneLook?: CityPaletteLook['stoneWall'], pieces?: WallPieces): PlacedBuilding[] {
   const out: PlacedBuilding[] = [];
   // The ground under a point is read once per call: the water sheet of a moat and the prisms of a curtain ask for the
   // same corners again and again (each triangle its three, each piece its neighbour's).
   const seated = new Map<number, Map<number, number>>();
+  let read: number[] | undefined;
   const g = (p: Point): number => {
     if (!heightAt) return 0;
     let row = seated.get(p.y);
     if (!row) seated.set(p.y, (row = new Map()));
     let h = row.get(p.x);
     if (h === undefined) row.set(p.x, (h = heightAt(p.x, p.y) || 0));
+    read?.push(p.x, p.y, h);
     return h;
+  };
+  /** Builds one piece, or takes it back when the ground it read has not moved. */
+  const piece = (id: string, build: () => void): void => {
+    const known = pieces?.get(id);
+    if (known?.ground.every((h, i, at) => i % 3 !== 2 || g({ x: at[i - 2], y: at[i - 1] }) === h)) {
+      out.push(...known.built);
+      return;
+    }
+    const from = out.length;
+    read = pieces && [];
+    build();
+    pieces?.set(id, { ground: read ?? [], built: out.slice(from) });
+    read = undefined;
   };
   const push = (b: PlacedBuilding | undefined, lines?: BoundaryLine[]): void => {
     if (!b) return;
@@ -161,124 +180,127 @@ export function city3dWalls(enclosures: readonly Enclosure[], heightAt?: City3dH
       }
     // Curtain: wall walk at ground + height, merlons on the outer edge.
     const crenel = wall && style !== 'bastioned' && !stone?.plainCap;
-    let piece = 0;
+    let chunk = 0;
     for (const [r0, r1] of runs) {
       const k = Math.max(1, Math.ceil((r1 - r0) / WALL_CHUNK));
       for (let j = 0; j < k; j++) {
-        const s0 = r0 + ((r1 - r0) * j) / k,
-          s1 = r0 + ((r1 - r0) * (j + 1)) / k,
-          mesh = new WallMesh();
-        const at = style === 'gord' ? c - h - 0.7 : -0.2;
-        const stations = curtain.stations(s0, s1, 6);
-        const offset = hedge || wall ? c / 2 - h : at + 0.2;
-        const points = stations.map(({ p, o }) => {
-          const q = { x: p.x + o.x * offset, y: p.y + o.y * offset };
-          return { ...q, g: g(q), mx: o.x, my: o.y };
-        });
-        const line: BoundaryLine = {
-          points,
-          kind: hedge ? (culture === 'kraal' || e.material === 'thorn' ? 'thorn' : 'hedge') : wall ? (/earth|bastion/.test((e.material ?? '') + ' ' + style) ? 'bank' : 'curtain') : 'palisade',
-          height: H,
-          half: hedge || wall ? c / 2 : 0.2,
-          side: wall ? side : wood,
-          cap: top,
-        };
-        if (hedge) {
-          const brush = culture === 'kraal' || e.material === 'thorn';
-          line.side = brush ? 'city3d:detail:thorn-base@776c50' : 'city3d:yard:hedge@547447';
-          line.cap = brush ? 'city3d:detail:dry-brush@92835d' : 'city3d:yard:hedge@758750';
-          mesh.prism(
-            curtain.strip(s0, s1, -h, c - h),
-            p => g(p) - 0.22,
-            p => g(p) + H * 0.52,
-            line.side,
-            line.side,
-          );
-          // A laid hedge tapers towards an uneven crown. Sample absolute coordinates
-          // for repeatable joins between chunks, and close the exposed ends at gates.
-          const cross = curtain.stations(s0, s1, 2.4).map(({ p, o }) => {
-            const twist = Math.sin(p.x * 0.67 + p.y * 0.41),
-              lift = Math.cos(p.y * 0.69 - p.x * 0.37);
-            const at = (fraction: number, z: number) => {
-              const q = { x: p.x + o.x * (offset + c * fraction), y: p.y + o.y * (offset + c * fraction) };
-              return { ...q, z: g(q) + H * z };
-            };
-            return [at(-0.5, 0.5), at(-0.28 + 0.025 * twist, 0.76), at(0.08 * twist, 0.94 + 0.07 * lift), at(0.27 + 0.025 * twist, 0.77), at(0.5, 0.5)];
+        const curtainId = `${id}:curtain:${chunk++}`;
+        piece(curtainId, () => {
+          const s0 = r0 + ((r1 - r0) * j) / k,
+            s1 = r0 + ((r1 - r0) * (j + 1)) / k,
+            mesh = new WallMesh();
+          const at = style === 'gord' ? c - h - 0.7 : -0.2;
+          const stations = curtain.stations(s0, s1, 6);
+          const offset = hedge || wall ? c / 2 - h : at + 0.2;
+          const points = stations.map(({ p, o }) => {
+            const q = { x: p.x + o.x * offset, y: p.y + o.y * offset };
+            return { ...q, g: g(q), mx: o.x, my: o.y };
           });
-          for (let i = 1; i < cross.length; i++) for (let r = 0; r < 4; r++) mesh.add([cross[i - 1][r], cross[i][r], cross[i][r + 1], cross[i - 1][r + 1]], r === 1 || r === 2 ? line.cap : line.side);
-          mesh.add([...cross[0]].reverse(), line.side);
-          mesh.add(cross[cross.length - 1], line.side);
-        } else if (wall) {
-          mesh.prism(
-            curtain.strip(s0, s1, -h, c - h),
-            p => g(p) - 1,
-            p => g(p) + H,
-            side,
-            crenel ? walk : top,
-          );
-          if (stone?.fineCrenels) {
-            const rim = `city3d:detail:stone-wall-rim@${stone.edge.slice(1)}`;
-            const fine = 'city3d:detail:stone-wall-merlon@a59b83';
-            for (const [low, high] of [
-              [-h, -h + 0.39],
-              [c - h - 0.39, c - h],
-            ]) {
-              mesh.prism(
-                curtain.strip(s0, s1, low, high),
-                p => g(p) + H,
-                p => g(p) + H + 0.14,
-                rim,
-                rim,
-              );
-            }
-            for (let s = Math.ceil((s0 + 0.3) / 2.45) * 2.45; s + 1.25 < s1; s += 2.45) {
-              mesh.prism(
-                curtain.strip(s, s + 1.25, c - h - 1.32, c - h - 0.39, 2),
-                p => g(p) + H - 0.04,
-                p => g(p) + H + 0.73,
-                fine,
-                fine,
-              );
-            }
-          }
-          if (masonry && crenel)
-            mesh.prism(
-              curtain.strip(s0, s1, c - h - 0.6, c - h),
-              p => g(p) + H - 0.05,
-              p => g(p) + H + 0.3,
-              side,
-              breast,
-            );
-          if (crenel)
-            for (let s = s0 + 0.6; s + 1.2 < s1; s += 2.4)
-              mesh.prism(
-                curtain.strip(s, s + 1.2, c - h - 0.6, c - h, 2),
-                p => g(p) + H - 0.05,
-                p => g(p) + H + 1,
-                side,
-                masonry ? merlon : side,
-              );
-        } else {
-          let base = -0.5;
-          if (style === 'gord') {
+          const line: BoundaryLine = {
+            points,
+            kind: hedge ? (culture === 'kraal' || e.material === 'thorn' ? 'thorn' : 'hedge') : wall ? (/earth|bastion/.test((e.material ?? '') + ' ' + style) ? 'bank' : 'curtain') : 'palisade',
+            height: H,
+            half: hedge || wall ? c / 2 : 0.2,
+            side: wall ? side : wood,
+            cap: top,
+          };
+          if (hedge) {
+            const brush = culture === 'kraal' || e.material === 'thorn';
+            line.side = brush ? 'city3d:detail:thorn-base@776c50' : 'city3d:yard:hedge@547447';
+            line.cap = brush ? 'city3d:detail:dry-brush@92835d' : 'city3d:yard:hedge@758750';
             mesh.prism(
               curtain.strip(s0, s1, -h, c - h),
-              p => g(p) - 0.5,
-              p => g(p) + 1.5,
-              earth,
-              earth,
+              p => g(p) - 0.22,
+              p => g(p) + H * 0.52,
+              line.side,
+              line.side,
             );
-            base = 1.3;
+            // A laid hedge tapers towards an uneven crown. Sample absolute coordinates
+            // for repeatable joins between chunks, and close the exposed ends at gates.
+            const cross = curtain.stations(s0, s1, 2.4).map(({ p, o }) => {
+              const twist = Math.sin(p.x * 0.67 + p.y * 0.41),
+                lift = Math.cos(p.y * 0.69 - p.x * 0.37);
+              const at = (fraction: number, z: number) => {
+                const q = { x: p.x + o.x * (offset + c * fraction), y: p.y + o.y * (offset + c * fraction) };
+                return { ...q, z: g(q) + H * z };
+              };
+              return [at(-0.5, 0.5), at(-0.28 + 0.025 * twist, 0.76), at(0.08 * twist, 0.94 + 0.07 * lift), at(0.27 + 0.025 * twist, 0.77), at(0.5, 0.5)];
+            });
+            for (let i = 1; i < cross.length; i++) for (let r = 0; r < 4; r++) mesh.add([cross[i - 1][r], cross[i][r], cross[i][r + 1], cross[i - 1][r + 1]], r === 1 || r === 2 ? line.cap : line.side);
+            mesh.add([...cross[0]].reverse(), line.side);
+            mesh.add(cross[cross.length - 1], line.side);
+          } else if (wall) {
+            mesh.prism(
+              curtain.strip(s0, s1, -h, c - h),
+              p => g(p) - 1,
+              p => g(p) + H,
+              side,
+              crenel ? walk : top,
+            );
+            if (stone?.fineCrenels) {
+              const rim = `city3d:detail:stone-wall-rim@${stone.edge.slice(1)}`;
+              const fine = 'city3d:detail:stone-wall-merlon@a59b83';
+              for (const [low, high] of [
+                [-h, -h + 0.39],
+                [c - h - 0.39, c - h],
+              ]) {
+                mesh.prism(
+                  curtain.strip(s0, s1, low, high),
+                  p => g(p) + H,
+                  p => g(p) + H + 0.14,
+                  rim,
+                  rim,
+                );
+              }
+              for (let s = Math.ceil((s0 + 0.3) / 2.45) * 2.45; s + 1.25 < s1; s += 2.45) {
+                mesh.prism(
+                  curtain.strip(s, s + 1.25, c - h - 1.32, c - h - 0.39, 2),
+                  p => g(p) + H - 0.04,
+                  p => g(p) + H + 0.73,
+                  fine,
+                  fine,
+                );
+              }
+            }
+            if (masonry && crenel)
+              mesh.prism(
+                curtain.strip(s0, s1, c - h - 0.6, c - h),
+                p => g(p) + H - 0.05,
+                p => g(p) + H + 0.3,
+                side,
+                breast,
+              );
+            if (crenel)
+              for (let s = s0 + 0.6; s + 1.2 < s1; s += 2.4)
+                mesh.prism(
+                  curtain.strip(s, s + 1.2, c - h - 0.6, c - h, 2),
+                  p => g(p) + H - 0.05,
+                  p => g(p) + H + 1,
+                  side,
+                  masonry ? merlon : side,
+                );
+          } else {
+            let base = -0.5;
+            if (style === 'gord') {
+              mesh.prism(
+                curtain.strip(s0, s1, -h, c - h),
+                p => g(p) - 0.5,
+                p => g(p) + 1.5,
+                earth,
+                earth,
+              );
+              base = 1.3;
+            }
+            mesh.prism(
+              curtain.strip(s0, s1, at, at + 0.4),
+              p => g(p) + base,
+              p => g(p) + H,
+              wood,
+              wood,
+            );
           }
-          mesh.prism(
-            curtain.strip(s0, s1, at, at + 0.4),
-            p => g(p) + base,
-            p => g(p) + H,
-            wood,
-            wood,
-          );
-        }
-        push(wallPiece(`${id}:curtain:${piece++}`, `${style}:curtain`, mesh, hedge ? 'thatch' : wall ? pattern : 'wood'), [line]);
+          push(wallPiece(curtainId, `${style}:curtain`, mesh, hedge ? 'thatch' : wall ? pattern : 'wood'), [line]);
+        });
       }
     }
     if (wall && plain) {
@@ -324,23 +346,26 @@ export function city3dWalls(enclosures: readonly Enclosure[], heightAt?: City3dH
     (e.towers_detail ?? []).forEach((t, ti) => {
       const ring = t.footprint?.outer;
       if (!ring || ring.length < 3) return;
-      const mesh = new WallMesh(),
-        z = g(t.center) + (t.height_m || H + 3),
-        low = Math.min(...ring.map(g)) - 1;
-      mesh.prism(
-        { outer: ring, holes: [] },
-        () => low,
-        () => z,
-        wall ? side : wood,
-        wall ? (style === 'bastioned' ? top : walk) : wood,
-      );
-      if (!stone?.plainCap && t.shape === 'round' && wall && ROUND_ROOFED.has(style) && t.kind !== 'flank') mesh.cone(ring, z, 1.4 * t.radius_m, roofMat('tile'));
-      else if (wall) parapet(mesh, ring, z, false);
-      else if (!wall) mesh.pitched({ outer: ring, holes: [] }, z, 1.6, wood);
-      push(
-        wallPiece(`${id}:tower:${ti}`, `${style}:tower:${t.shape}`, mesh, wall ? pattern : 'wood'),
-        crest([t.footprint], t.height_m || H + 3, () => z - (t.height_m || H + 3), wall ? side : wood, wall && !(t.shape === 'round' && ROUND_ROOFED.has(style) && t.kind !== 'flank') && style !== 'bastioned' ? 'battlement' : 'parapet'),
-      );
+      const towerId = `${id}:tower:${ti}`;
+      piece(towerId, () => {
+        const mesh = new WallMesh(),
+          z = g(t.center) + (t.height_m || H + 3),
+          low = Math.min(...ring.map(g)) - 1;
+        mesh.prism(
+          { outer: ring, holes: [] },
+          () => low,
+          () => z,
+          wall ? side : wood,
+          wall ? (style === 'bastioned' ? top : walk) : wood,
+        );
+        if (!stone?.plainCap && t.shape === 'round' && wall && ROUND_ROOFED.has(style) && t.kind !== 'flank') mesh.cone(ring, z, 1.4 * t.radius_m, roofMat('tile'));
+        else if (wall) parapet(mesh, ring, z, false);
+        else if (!wall) mesh.pitched({ outer: ring, holes: [] }, z, 1.6, wood);
+        push(
+          wallPiece(towerId, `${style}:tower:${t.shape}`, mesh, wall ? pattern : 'wood'),
+          crest([t.footprint], t.height_m || H + 3, () => z - (t.height_m || H + 3), wall ? side : wood, wall && !(t.shape === 'round' && ROUND_ROOFED.has(style) && t.kind !== 'flank') && style !== 'bastioned' ? 'battlement' : 'parapet'),
+        );
+      });
     });
     // Gatehouses: masses either side, a lintel block over the passage; water gates span the river on piers.
     gatehouses.forEach((gh, gi) => {
@@ -479,26 +504,28 @@ export function city3dWalls(enclosures: readonly Enclosure[], heightAt?: City3dH
         town = moatState({ moat }),
         depth = e.moat?.depth_m || form.depthM,
         timber = form.revetment === 'timber';
-      moatRuns.forEach((run, ri) => {
-        const frame = runFrame(run, g, depth);
-        if (!frame) return;
-        const water = new WallMesh();
-        for (const strip of moatWater(run, frame, form, depth, (pts, material) => water.add(pts, material), waterColor, town, engraved)) water.footprint.push(strip);
-        push(wallPiece(`${id}:ditch:${ri}`, `${style}:ditch:water`, water, 'earth'));
-        if (form.revetment === 'earth') return;
-        const facing = new WallMesh();
-        moatRevetment(
-          run,
-          frame,
-          form,
-          (e.moat?.crossings ?? []).filter(c => c.run === ri),
-          (pts, material) => facing.add(pts, material),
-          timber ? wood : mat('stone'),
-          timber ? wood : mat('stone'),
-        );
-        facing.footprint.push(runStrip(run));
-        push(wallPiece(`${id}:revetment:${ri}`, `${style}:revetment:${form.revetment}`, facing, timber ? 'wood' : 'stone'));
-      });
+      moatRuns.forEach((run, ri) =>
+        piece(`${id}:ditch:${ri}`, () => {
+          const frame = runFrame(run, g, depth);
+          if (!frame) return;
+          const water = new WallMesh();
+          for (const strip of moatWater(run, frame, form, depth, (pts, material) => water.add(pts, material), waterColor, town, engraved)) water.footprint.push(strip);
+          push(wallPiece(`${id}:ditch:${ri}`, `${style}:ditch:water`, water, 'earth'));
+          if (form.revetment === 'earth') return;
+          const facing = new WallMesh();
+          moatRevetment(
+            run,
+            frame,
+            form,
+            (e.moat?.crossings ?? []).filter(c => c.run === ri),
+            (pts, material) => facing.add(pts, material),
+            timber ? wood : mat('stone'),
+            timber ? wood : mat('stone'),
+          );
+          facing.footprint.push(runStrip(run));
+          push(wallPiece(`${id}:revetment:${ri}`, `${style}:revetment:${form.revetment}`, facing, timber ? 'wood' : 'stone'));
+        }),
+      );
       const hydraulics = new WallMesh();
       if (moatWorks(moat, depth, g, (shape, zb, zt, s, cap, under) => hydraulics.prism(shape, zb, zt, s, cap, under), mat('stone'), mat('stone'))) push(wallPiece(`${id}:moat-works`, `${style}:moat-works`, hydraulics, 'stone'));
       // Bridges over the dug moat at its bridge crossings, standing on the undug ground.

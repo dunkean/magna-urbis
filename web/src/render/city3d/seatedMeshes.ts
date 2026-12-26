@@ -7,6 +7,7 @@ import type { PlacedBuilding } from '../../../../rust/bridge/urbanArchitecture';
 import { SHAPE_BLOCK } from '../world/groundShape';
 import { sameNaturalGround, sameReliefFrame, type TerrainHeights } from '../world/heights';
 import type { City3dHeight } from './types';
+import type { WallPieces } from './walls';
 
 const WORLD_GROUND = Symbol('world ground');
 type Height = City3dHeight & { [WORLD_GROUND]?: TerrainHeights };
@@ -16,7 +17,7 @@ export function city3dWorldHeight(terrain: TerrainHeights): Height {
   return Object.assign((x: number, y: number) => terrain.groundAt(x, y) * scale, { [WORLD_GROUND]: terrain });
 }
 
-type Build = (heightAt?: City3dHeight) => PlacedBuilding[];
+type Build = (heightAt?: City3dHeight, pieces?: WallPieces) => PlacedBuilding[];
 type Batch = (key: string, inputs: readonly unknown[], heightAt: Height | undefined, build: Build) => PlacedBuilding[];
 type Tile = Float32Array | undefined;
 /** A ground tile read by a batch, and the points it read there (x, y, height in turn). */
@@ -36,6 +37,8 @@ interface Entry {
   hasHeight: boolean;
   samples: number[];
   world?: WorldGround;
+  /** Its pieces, for the same inputs on another ground. */
+  pieces: WallPieces;
   buildings: PlacedBuilding[];
 }
 const sideOf = (terrain: TerrainHeights): number => terrain.shape?.side ?? Math.max(1, Math.ceil(terrain.width / SHAPE_BLOCK));
@@ -75,7 +78,7 @@ function sameGround(entry: Entry, at: Height | undefined, equalTiles: WeakMap<Fl
   return true;
 }
 
-function buildEntry(inputs: readonly unknown[], at: Height | undefined, build: Build): Entry {
+function buildEntry(inputs: readonly unknown[], at: Height | undefined, build: Build, pieces: WallPieces): Entry {
   const terrain = at?.[WORLD_GROUND],
     samples: number[] = [];
   const world = terrain && { terrain, relief: terrain.data, side: sideOf(terrain), tiles: new Map<number, ReadTile>() };
@@ -96,7 +99,7 @@ function buildEntry(inputs: readonly unknown[], at: Height | undefined, build: B
       } else samples.push(x, y, z);
       return z;
     });
-  return { inputs, hasHeight: !!at, world, samples, buildings: build(sample) };
+  return { inputs, hasHeight: !!at, world, samples, pieces, buildings: build(sample, pieces) };
 }
 
 export class SeatedMeshes {
@@ -113,7 +116,9 @@ export class SeatedMeshes {
       equalTiles = new WeakMap<Float32Array, Float32Array>();
     const result = compose((key, inputs, at, build) => {
       let entry = reuse.entries.get(key);
-      if (!entry || inputs.length !== entry.inputs.length || !entry.inputs.every((previous, i) => Object.is(previous, inputs[i])) || !sameGround(entry, at, equalTiles)) entry = buildEntry(inputs, at, build);
+      const same = !!entry && inputs.length === entry.inputs.length && entry.inputs.every((previous, i) => Object.is(previous, inputs[i]));
+      // A copy: an interrupted producer leaves the previous pieces as they were.
+      if (!entry || !same || !sameGround(entry, at, equalTiles)) entry = buildEntry(inputs, at, build, new Map(same ? entry!.pieces : []));
       next.set(key, entry);
       return entry.buildings;
     });

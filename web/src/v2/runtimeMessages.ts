@@ -545,9 +545,24 @@ function translateLine(message: string, language: RuntimeLanguage): string {
   return message;
 }
 
+/** The lines translated of late: a panel built again asks for the same ones, and each is held against every template. */
+const lately = new Map<string, string>();
+const LATELY_KEPT = 4000;
+/** The table of a language has just come. */
+export const forgetRuntimeMessages = (): void => lately.clear();
+
 /** Translate presentation text only. Keep the original message in stored evidence and snapshots. */
 export function translateRuntimeMessage(message: string, language: RuntimeLanguage = 'en'): string {
   if (!message) return message;
+  const key = `${language}:${message}`,
+    known = lately.get(key);
+  if (known !== undefined) return known;
+  const translated = translateLines(message, language);
+  if (lately.size >= LATELY_KEPT) lately.clear();
+  lately.set(key, translated);
+  return translated;
+}
+function translateLines(message: string, language: RuntimeLanguage): string {
   // Preserve stack traces and source line endings while translating each known headline.
   return message.split(/(\r?\n)/u).map(line => /^(?:\r?\n)$/u.test(line) ? line : translateLine(line, language)).join('');
 }

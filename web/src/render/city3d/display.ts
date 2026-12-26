@@ -61,7 +61,7 @@ export function city3dStructures(
         const circuits = layout.enclosures;
         if (!circuits?.length) return [];
         const inputs = wallReuse ? [layout.culture, waterColor, engraved, ...(stoneLook ? [stoneLook] : []), ...circuits.flatMap(e => [e, ...moatMeshInputs(e)])] : [];
-        return batch(String(li), inputs, ground.height, at => city3dWalls(circuits, at, String(li), layout.culture, waterColor, engraved, stoneLook));
+        return batch(String(li), inputs, ground.height, (at, pieces) => city3dWalls(circuits, at, String(li), layout.culture, waterColor, engraved, stoneLook, pieces));
       }),
     ),
     quays: [...city3dQuays(layouts, ground.quayHeight, ground.quayWater), ...city3dWaterways(layouts, typeof waterColor === 'string' ? waterColor : undefined, canalSurfaces)],
