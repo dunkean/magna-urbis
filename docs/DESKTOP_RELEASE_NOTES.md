@@ -1,5 +1,58 @@
 ## Alpha 0.3.26
 
+- Land use can be painted or changed as soon as the relief exists, before any town, and stays when the first town is drawn.
+- The Water tool starts with "Place a source": one click, and the river finds its own way to a river, a lake, the sea or the map edge. Drawing a river by hand is in the advanced options.
+- The Road tool comes before the Town tool: regional roads can be made before any town, from edge to edge, with the number of exits you choose for each class. Towns founded or generated afterwards join them.
+- The full and simple interfaces gain what only the new one had: the house in 3D by storey, Duplicate, Frame a battle, notes and session book, tracing paper, blank sheet, the export frame on the map, search with Ctrl K, and a click on a wall, a field or a wood.
+- The simple interface gains Original ground, Fields and woods, New building, river sources, regional roads by class, the twelve months, Roofs off, the walk and flight controls and a complete More menu.
+- Relief strokes on maps with a large town are applied about twice as fast.
+- Villages and farms keep their names after a coast edit; a lot and its main building show the same name.
+- Azgaar town preview: the land appears first, then the walls, streets and blocks, then the houses, and the next town in the same frame opens faster. In desktop Chrome and Edge, the towns opened after the first one use several processor cores. Towns opened from an Azgaar link choose their site and roads on a coarser grid, so they differ from those of earlier versions; the preview and the app still show the same town.
+- An Azgaar river port without a sea stays inland.
+- A river waypoint moved just before changing tools is no longer lost.
+- Imported real places are cut cleanly at the map edge, and Roofs off and floor plans work on them (import the place again).
+- If the native engine stops, the map continues in the browser at once with a short message.
+- Every floor plan is furnished, by the use of each room and the culture of the town. Castles keep their whole curtain wall.
+- Towers and gatehouses open in tabletop scenes when Roofs off is on.
+- Regions imported from Azgaar maps have hills, valleys and natural shores between the cells of the source map.
+- On a phone, two fingers always move the map, even with a brush in hand.
+- Messages no longer cover buttons, at any window size.
+- The first capture of the illustration window is no longer black.
+- Another plan of a town drops the names of its old blocks, lots and houses.
+- A manual of the tools and generation settings is available from Links.
+- Towns of 250,000 people in Extra quality can be seen from the street to the whole map: their houses use about a third of the memory.
+- Towns opened from an Azgaar link that only says "on a river" now have one: it runs along the town, with its bridges, and reaches the sea in a port.
+- Street, quarter, square, gate and sanctuary names follow each culture: alleys, stairs, bazaars, trades, landmarks and local dedications, with 14 new name styles, among them Spanish American, Brazilian, American, Soviet, Hausa, Shona, drow, merfolk and cyberpunk.
+- Egyptian, Nubian, Mesopotamian, Siberian, Guarani, Inuit, Budj Bim, Iroquoian, Pueblo, Plains, Mississippian and Pacific Northwest towns have their own words and word order too; several wrong words in other languages are corrected.
+- Modern grid towns number their streets and avenues, futuristic towns use sectors, levels and lines, and translated maps keep lanes, avenues and steps apart.
+- Large woods in the tilted Satellite view are prepared in the background, so the map stays responsive while the trees appear.
+- Zooming on a town no longer pauses while the roof and wall patterns are sent to the graphics card.
+- Changing a house in the tilted view makes only the buildings of its block again.
+- The page opens sooner: its texts are translated without trying every message pattern on each of them.
+- The first town of a map can be removed like the others; the relief, land use and roads stay, and another town can be founded.
+- Full interface: the header and toolbar fit narrower windows. A long map name no longer covers its neighbours in the new interface.
+- Floor plans: furniture leaves room for every door to open. The wall around the yard of a small keep is drawn, and blocks sight in tabletop exports.
+- The overview map no longer covers the open side panel.
+- A selected land area is released when another tool is taken, and the Building tool no longer selects land.
+- Switching to Blueprint is several times faster.
+- Modern towns seen from above at night show their buildings, in a soft glow between the lit streets.
+- Light quality shows walls, moats, bridges and gates in their own colours.
+- Elven forest towns keep silvery green crowns in winter instead of brown ones.
+- With dense forests, 3D trees on river banks match the 2D map.
+- The rivers of a large region are prepared about four times faster, so its first picture pauses less.
+- Changing a quarter shows its result sooner: the lots are cut once instead of twice, and only the blocks that changed are built again in 3D.
+- OpenStreetMap import: a square without any house can be imported.
+- New interface: a warning at the bottom of a window, such as a failed import, is no longer hidden behind the buttons.
+- Modern towns at night: fewer lit windows, uneven between buildings and storeys, and an even glow from afar instead of grain.
+- An edit redraws only the ground it touches: a house, lot, quarter, road or river no longer makes the rest of the map draw again. In the tilted view, a road that meets a town reshapes the ground along its course, not under the whole town.
+- Engraving and Blueprint are styles of their own, beside the others in every interface. They were hidden among the grounds of Parchment and Cadastre.
+- Modern towns shine at night: brighter street lamps in white, amber and coloured light, and lit windows storey by storey, seen from far away. Tall buildings show their windows by day too.
+- OpenStreetMap import: buildings look as they stand today. Houses, blocks and towers take the walls, roofs and colours of a modern town from their size and their tags, while churches, castles and old walled places keep their own style. You can still dress the houses in any culture.
+- Town gates keep the colour of their roofs from above when "Always 3D trees" is on.
+- The Engraving and Blueprint styles are redrawn, with shore lines on lakes and seas; Parchment shows the trees of the towns; yurts have no windows.
+- Shallow water around islands is continuous, without polygonal patches.
+- The 3D camera glides over mountains: turning or flying over a region no longer shakes at every ridge.
+- The new interface offers the archipelago, the peninsula and the map without sea among its coasts.
 - Floor plans: click any building, in a town or alone in the countryside, then Floor plans. Each storey opens in 3D with the roof taken off, beside its plan: rooms, doors, windows, stairs and hearths, down to the latrines and the attic.
 - New interface: the card of a building shows it in 3D, turning: whole with its roof, or opened at the storey you choose. Drag to turn it, scroll to come closer. It works for the houses of the towns, the farms, and the towers and gates of the walls.
 - Floor plans: Another layout draws other rooms between the same walls, and the project keeps the choice. A storey is saved as a picture, or as a file for a virtual tabletop with its walls and doors.
