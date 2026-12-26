@@ -20,20 +20,13 @@ import { matchesRustTransport, terrainRecipeSettings } from './runtimeChoices';
 import { effectiveRegion } from './regionSettings';
 import { regionalPopulation } from './regionalPopulation';
 import { placementKey, regionKey } from './regionKeys';
-import { routeRoads } from '../gen/roads/regional';
-import { planSettlements, settlementRequests } from '../gen/settlements/planner';
-import { routeNetwork } from '../gen/settlements/network';
-import { generateSettlementUrban } from '../gen/settlements/urban';
-import { generateUrban } from '../gen/urban';
-import { generateMega } from '../gen/urban/mega/plan';
 import { EAGER_MAIN_POP } from '../gen/urban/mega/types';
 import { getCulture, populationCulture } from '../gen/urban/culture';
-import { generateNames, settlementNames } from '../gen/names';
 import { neighbourClaimsOf, planTownRun, townPopulationAndRadius, townSeats, type TownRun } from './townNeighbours';
 import { createTownRunQueue } from './townRunQueue';
 import { builtCore } from './builtCore';
 import type { Claim } from '../../../rust/bridge/urban';
-import { mainPopulation, applyNameOverrides } from '../gen/pipeline';
+import { mainPopulation } from '../gen/population';
 import type { World, TerrainLayer, LandUseLayer } from '../gen/types';
 import { cacheableTerrain, TerrainCache, terrainCache, V2_ENGINE_VERSION } from './cache';
 import type { V2Settings, ProgressCallback, V2TownStage } from './contracts';
@@ -441,7 +434,8 @@ export function settingsOnRetainedTerrain(world: World, settings: V2Settings): V
   const landform = retainedLandform(world);
   return { ...settings, extent: world.mapSize, options: options as unknown as Options, terrain: landform ? { ...landform, forest: settings.terrain?.forest } : settings.terrain };
 }
-function nameWorld(world: World, mainOptions?: Partial<Options>): void {
+async function nameWorld(world: World, mainOptions?: Partial<Options>): Promise<void> {
+  const { generateNames, settlementNames, applyNameOverrides } = await import('../gen/names/pass');
   const root = new Rng('magna-urbis:' + world.seed);
   const bank = world.names?.bank;
   world.names = generateNames(mainOptions ? { ...world, options: { ...world.options, ...mainOptions } } : world, root);
@@ -503,7 +497,7 @@ export async function planRegion(terrainWorld: World, settings: V2Settings, onPr
     world.stats['v2.planKey'] = regionKey(settings);
     world.stats['v2.placementKey'] = placementKey(settings);
     if (deferSite === 'none') world.names = { family: 'english', town: settings.naming?.title ?? '', entries: [] };
-    else nameWorld(world, mainOptions);
+    else await nameWorld(world, mainOptions);
     const native = (world.debug?.v2RustRegion as import('./region').RustRegionSnapshot | undefined)?.placement;
     for (const spec of native?.settlements ?? [])
       if (spec.name) {
@@ -529,6 +523,7 @@ export async function planRegion(terrainWorld: World, settings: V2Settings, onPr
   const siteRuntime = settings.runtime?.backend === 'native' ? { profile: 'local' as const, server: loopbackServer(settings.runtime.localServer ?? 'http://127.0.0.1:8791') } : undefined;
   world.site = await chooseSiteRust(world.terrain, mainOptions.sitePrefs || !cprefs ? mainOptions : { ...mainOptions, sitePrefs: cprefs }, world.mapSize, root, siteRuntime);
   report(onProgress, 'roads', 'Routing regional connections…', 1, 4);
+  const { planSettlements, routeNetwork, routeRoads, settlementRequests } = await import('../gen/classic');
   const roads = routeRoads(world.terrain, world.site, mainOptions, world.mapSize, roadRoot);
   world.roads = roads.roads;
   world.bridges = roads.bridges;
@@ -585,7 +580,7 @@ export async function planRegion(terrainWorld: World, settings: V2Settings, onPr
   if (plan.warnings.length) world.stats['settlements.warning'] = plan.warnings.join(' | ');
   if (settings.roadOverrides) Object.assign(world, (await import('./roadOverrides')).replayRegionalRoads(world, settings.roadOverrides));
   world.stats['ms.region'] = Math.round(performance.now() - t0);
-  nameWorld(world, mainOptions);
+  await nameWorld(world, mainOptions);
   refreshCavernMask(world);
   report(onProgress, 'network', 'Settlement sites and roads ready', 4, 4);
   recordGenerationValidity(world, settings, 'region');
@@ -712,6 +707,7 @@ async function buildTown(
     throw new Error('Independent urban stages require the Rust engine. The classic engine generates the complete plan.');
   } else if (settlement.main) {
     const sub: World = { seed: localSeed, options, mapSize: world.mapSize, terrain: world.terrain, site: structuredClone(world.site), roads: structuredClone(world.roads), bridges: structuredClone(baseBridges), stats: {} };
+    const { generateMega, generateUrban } = await import('../gen/classic');
     const root = new Rng('magna-urbis:' + localSeed),
       eager = options.eagerPop ?? EAGER_MAIN_POP;
     if (options.population > eager && !populationCulture(options.culture, options.population).camp) {
@@ -726,6 +722,7 @@ async function buildTown(
   } else {
     const local = { ...settlement, culture: options.culture, population: options.population, options: { ...settlement.options, ...localOverrides(options) } };
     const sub: World = { ...world, seed: localSeed, options, bridges: baseBridges };
+    const { generateSettlementUrban } = await import('../gen/classic');
     const result = generateSettlementUrban(sub, local);
     if (result) {
       settlement.urban = result.urban;
@@ -839,7 +836,7 @@ async function finishTowns(world: World, settings: V2Settings, onProgress?: Prog
     world.landuse = withLandEdits(world, landEditsOf(settings, world)).landuse;
   }
   delete world.stats['v2.landLeft'];
-  if (!renamedAfterActions) nameWorld(world, settings.local.main);
+  if (!renamedAfterActions) await nameWorld(world, settings.local.main);
   refreshCavernMask(world);
   // Isolated buildings (farms, mills, chapels…) follow the architecture in use, like the towns.
   await activities.planActivityArchitecture(world, settings);

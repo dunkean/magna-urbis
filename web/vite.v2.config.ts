@@ -38,6 +38,9 @@ function previewWorkerText(): Plugin {
       if (!preview) return null;
       // The names of places and roles stay: they are the town's own.
       if (/[\\/]src[\\/]locales[\\/]\w+\.json$/.test(id)) return JSON.stringify({ ...JSON.parse(readFileSync(id, 'utf8')), ui: {} });
+      if (/[\\/]v2[\\/]engineRuntimeMessages\.ts$/.test(id)) return 'export const engineRuntimeEntries = [], engineRuntimeTemplates = [], engineRuntimeAliases = new Map();';
+      if (/[\\/]v2[\\/]roadEditorMessages\.ts$/.test(id)) return 'export const roadEditorMessages = [];';
+      if (/[\\/]v2[\\/]interfaceMessages\.ts$/.test(id)) return 'export const interfaceEnglish = {}, interfaceFrench = {};';
       return /[\\/]v2[\\/]localeMessages\.ts$/.test(id) ? "export const localeMessages = Object.fromEntries(['es', 'pt', 'zh', 'ar', 'ru', 'ja', 'de', 'it', 'pl', 'ko'].map(code => [code, {}]));" : null;
     },
   };

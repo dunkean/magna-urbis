@@ -726,7 +726,7 @@ export async function generateRustTown(
     }
   };
 
-  const site = cityNamedSite({ key, name: place.name, population, culture: options.culture, center: place.center, radius }, world.seed, options.language);
+  const site = await cityNamedSite({ key, name: place.name, population, culture: options.culture, center: place.center, radius }, world.seed, options.language);
   const inputs = { sites: [neighbours.length ? { ...site, neighbours } : site], roads };
   async function drawOrigin(from: number): Promise<Layout> {
     const originSite = { ...site, population: from, radius: extentRadius(from) };

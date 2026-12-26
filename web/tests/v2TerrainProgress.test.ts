@@ -7,54 +7,23 @@ afterEach(() => {
   vi.useRealTimers();
 });
 describe('observable terrain startup and bounded driver setup', () => {
-  it('streams the actual module bytes and reports compilation only after its body was consumed', async () => {
-    const events: { message: string; work?: TerrainWorkProgress }[] = [];
+  it('hands the compiler the response as it came, so that the browser can keep the compiled engine', async () => {
+    const events: (TerrainWorkProgress | undefined)[] = [];
+    const served = new Response(new Uint8Array([1, 2, 3, 4]), { headers: { 'content-type': 'application/wasm' } });
     vi.stubGlobal(
       'fetch',
-      vi.fn(
-        async () =>
-          new Response(
-            new ReadableStream<Uint8Array>({
-              start(controller) {
-                controller.enqueue(new Uint8Array([1, 2]));
-                controller.enqueue(new Uint8Array([3, 4]));
-                controller.close();
-              },
-            }),
-            { headers: { 'content-length': '4', 'content-type': 'application/wasm' } },
-          ),
-      ),
+      vi.fn(async () => served),
     );
     await loadTerrainRuntime(
       'https://local.test/engine.wasm',
       async response => {
-        expect(Array.from(new Uint8Array(await response.arrayBuffer()))).toEqual([1, 2, 3, 4]);
-        expect(events.at(-1)?.work?.stage).toBe('runtime-compile');
+        expect(response).toBe(served);
+        expect(response.bodyUsed).toBe(false);
+        expect(events.map(work => work?.stage)).toEqual(['runtime-download']);
       },
-      (message, work) => events.push({ message, work }),
+      (_message, work) => events.push(work),
     );
-    expect(events.at(-1)?.work?.stage).toBe('runtime-ready');
-    expect(events.some(e => e.work?.completed === 4 && e.work.total === 4)).toBe(true);
-    expect(events.findIndex(e => e.work?.stage === 'runtime-compile')).toBeGreaterThan(events.findIndex(e => e.work?.stage === 'runtime-download'));
-  });
-  it('never compares decoded gzip bytes against the compressed Content-Length', async () => {
-    const events: TerrainWorkProgress[] = [];
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => new Response(new Uint8Array(32), { headers: { 'content-length': '8', 'content-encoding': 'gzip', 'content-type': 'application/wasm' } })),
-    );
-    await loadTerrainRuntime(
-      'https://local.test/engine.wasm',
-      async response => {
-        expect(response.headers.has('content-encoding')).toBe(false);
-        expect((await response.arrayBuffer()).byteLength).toBe(32);
-      },
-      (_message, work) => {
-        if (work) events.push(work);
-      },
-    );
-    expect(events.filter(e => e.stage === 'runtime-download').every(e => !e.total)).toBe(true);
-    expect(events.some(e => e.completed === 32)).toBe(true);
+    expect(events.map(work => work?.stage)).toEqual(['runtime-download', 'runtime-ready']);
   });
   it('reports a failed download before attempting to compile HTML/error bytes', async () => {
     const initialize = vi.fn();

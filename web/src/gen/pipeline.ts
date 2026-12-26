@@ -9,11 +9,12 @@ import { routeRoads } from './roads/regional';
 import { generateRural } from '../../../rust/bridge/landuseNative';
 import { generateNaturalCover } from '../../../rust/bridge/landuseNative';
 import { generateUrban } from './urban';
-import { generateNames, settlementNames, setSettlementName } from './names';
+import { generateNames, settlementNames } from './names';
+import { applyNameOverrides } from './names/overrides';
 import { planSettlements } from './settlements/planner';
 import { routeNetwork } from './settlements/network';
 import { generateSettlementUrban } from './settlements/urban';
-import { choosePopulation } from './urban/phases';
+import { mainPopulation } from './population';
 import { generateMega, megaRadius } from './urban/mega/plan';
 import { EAGER_MAIN_POP } from './urban/mega/types';
 import { requiredMegaExtent } from './urban/mega/extent';
@@ -25,11 +26,7 @@ export const MAIN_POP_CAP = 250000;
 export { EAGER_MAIN_POP };
 
 /** The main settlement's population as the urban stage draws it (explicit, else drawn in the size preset range). No cultural cap. */
-export function mainPopulation(o: Options, root: Rng): number {
-  const culture = getCulture(o.culture);
-  let pop = choosePopulation(o.size, o.population, root.fork('urban').fork('pop'));
-  return pop;
-}
+export { mainPopulation };
 
 /** Explicit extents, imported rasters and automatic-population links keep their scale. */
 export function generationMapSize(o: Options, root = new Rng('magna-urbis:' + o.seed)): number {
@@ -317,22 +314,4 @@ export function generateSettlementDetail(world: World, index: number): ReturnTyp
   if (!s) return null;
   const base = world.options.biome === 'underdark-caverns' ? { ...world, options: { ...world.options, biome: 'underdark' as const } } : world;
   return generateSettlementUrban(base, s);
-}
-
-/**
- * Names typed by the user (list mode) replace the generated toponyms in the labels, the cartouche and the derived
- * landmark names ("<town> Castle"). Applied after naming, so no other name or random stream moves.
- */
-export function applyNameOverrides(world: World): void {
-  const o = world.options,
-    names = world.names;
-  if (o.workflow !== 'list' || !names || !world.settlements || !o.settlements || typeof o.settlements !== 'object' || !('list' in o.settlements)) return;
-  const specs = o.settlements.list;
-  // the same keys as the planner: the first entry is the main settlement, then `key` or the list index
-  const byKey = new Map(specs.map((spec, k) => [k === 0 ? 'main' : (spec.key ?? String(k)), spec]));
-  for (const s of world.settlements) {
-    const name = cleanSettlementName(byKey.get(s.main ? 'main' : s.key)?.name);
-    if (!name) continue;
-    setSettlementName(world, s.main ? 'main' : s.key, name);
-  }
 }

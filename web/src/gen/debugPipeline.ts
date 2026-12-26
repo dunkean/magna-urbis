@@ -16,7 +16,7 @@ import { generateRural } from '../../../rust/bridge/landuseNative';
 import { generateNaturalCover } from '../../../rust/bridge/landuseNative';
 import { generateNames, settlementNames } from './names';
 import { refreshCavernMask } from './terrain/caverns';
-import { applyNameOverrides } from './pipeline';
+import { applyNameOverrides } from './names/overrides';
 
 export type DebugStage = 0 | 1 | 2 | 3 | 4;
 export const DEBUG_STAGES = ['Empty map', 'Rivers', 'Settlement centroids', 'Roads', 'Quarters & buildings'] as const;

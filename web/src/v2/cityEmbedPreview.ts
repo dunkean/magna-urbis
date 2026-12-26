@@ -10,6 +10,7 @@ import type { CompactEmbedMap } from './cityEmbedCompact';
 import type { Rect4, View } from '../render/view';
 import { panBy, zoomAt } from '../render/view';
 import { threadsWasmLoad } from '../../../rust/bridge/wasmThreads';
+import { ENGINE_REQUEST } from '../../../rust/bridge/terrainProgress';
 import wasmUrl from '../../../rust/pkg/wasm/magna_urbis_wasm_bg.wasm?url&inline';
 
 const root = document.documentElement,
@@ -37,7 +38,7 @@ const engine = () => {
 };
 /** The engine's module comes together with the worker's script, which asks for it only once parsed and then reads this download. */
 async function fetchEngine() {
-  const { body } = await fetch(threaded && threadsWasmLoad ? await threadsWasmLoad() : wasmUrl);
+  const { body } = await fetch(threaded && threadsWasmLoad ? await threadsWasmLoad() : wasmUrl, ENGINE_REQUEST);
   await body?.pipeTo(new WritableStream());
 }
 if (!local) void fetchEngine().catch(() => undefined);

@@ -1,4 +1,3 @@
-import { generateToponymRecord } from '../gen/names/toponyms';
 /** Defaults and inputs for planning cities. */
 import type { PlacementBatchSettings } from '../../../rust/bridge/urbanArchitecture';
 import { defaultLayoutConfig } from '../../../rust/bridge/urbanConfig';
@@ -43,7 +42,10 @@ export function cityFixedSites(sites: readonly { key: string; fixed?: boolean; p
   return sites.filter(site => site.fixed || site.position != null || site.scores?.manual).map(site => site.key);
 }
 
-/** Quarter labels receive the same cultural place name on both pages. */
-export function cityNamedSite<T extends { key: string; name?: string; culture: string }>(site: T, seed: string, language = 'auto'): T & { name: string } {
-  return { ...site, name: site.name?.trim() || generateToponymRecord({ seed, key: `settlement:${site.key}`, kind: 'town', culture: site.culture, language }).cultural };
+/** Quarter labels receive the same cultural place name on both pages. The corpus of place names is loaded only for a town that has none. */
+export async function cityNamedSite<T extends { key: string; name?: string; culture: string }>(site: T, seed: string, language = 'auto'): Promise<T & { name: string }> {
+  const given = site.name?.trim();
+  if (given) return { ...site, name: given };
+  const { generateToponymRecord } = await import('../gen/names/toponyms');
+  return { ...site, name: generateToponymRecord({ seed, key: `settlement:${site.key}`, kind: 'town', culture: site.culture, language }).cultural };
 }

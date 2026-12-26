@@ -6,6 +6,7 @@ import singleJsUrl from '../pkg/wasm/magna_urbis_wasm.js?url';
 import singleWasmUrl from '../pkg/wasm/magna_urbis_wasm_bg.wasm?url&inline';
 import { expectedWasmThreads, inWorker, setWasmThreadsInfo, threadsJsLoad, threadsWasmLoad, wasmThreadsInfo } from './wasmThreads';
 import { registerWasmModuleUrl } from './engineIdentity';
+import { ENGINE_REQUEST } from './terrainProgress';
 export * from './wasmThreads';
 // The core module's identity keys the page's retained stage results (engineIdentity.ts).
 registerWasmModuleUrl(singleWasmUrl);
@@ -78,7 +79,7 @@ export async function compileWasm(url: string): Promise<WebAssembly.Module> {
   // Node (vitest, scripts): the bundler hands over a file URL path (`/@fs/D:/…/x.wasm?inline`) that `fetch` cannot parse, so read the file.
   const file = nodeWasmFile(url);
   if (file) return WebAssembly.compile(await (await import(/* @vite-ignore */ 'node:fs/promises')).readFile(file));
-  const response = await fetch(url);
+  const response = await fetch(url, ENGINE_REQUEST);
   if (!response.ok) throw new Error(`WASM download failed: HTTP ${response.status} (${url.slice(0, 80)})`);
   if (typeof WebAssembly.compileStreaming === 'function' && /^application\/wasm/.test(response.headers.get('content-type') ?? '')) return WebAssembly.compileStreaming(response);
   return WebAssembly.compile(await response.arrayBuffer());

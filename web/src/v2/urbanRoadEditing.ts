@@ -99,6 +99,7 @@ function joined(parts: readonly UrbanRoadPart[]): Street[] {
   }
   return out;
 }
+const samePoints = (a: Polyline, b: Polyline): boolean => a === b || (a.length === b.length && a.every((p, i) => p.x === b[i].x && p.y === b[i].y));
 function sameGeometry(a: readonly UrbanRoadPart[], b: readonly UrbanRoadPart[]): boolean {
   const aa = joined(a),
     bb = joined(b);
@@ -113,8 +114,8 @@ function sameGeometry(a: readonly UrbanRoadPart[], b: readonly UrbanRoadPart[]):
         eq(s.path[0], t.path[0]) &&
         eq(s.path.at(-1)!, t.path.at(-1)!) &&
         Math.abs(polylineLength(s.path) - polylineLength(t.path)) < 1e-4 &&
-        s.path.every(p => nearestOnPolyline(t.path, p).distance < 1e-4) &&
-        t.path.every(p => nearestOnPolyline(s.path, p).distance < 1e-4)
+        // An edit leaves nearly every street of the town point for point as it was.
+        (samePoints(s.path, t.path) || (s.path.every(p => nearestOnPolyline(t.path, p).distance < 1e-4) && t.path.every(p => nearestOnPolyline(s.path, p).distance < 1e-4)))
       );
     })
   );

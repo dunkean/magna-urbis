@@ -141,10 +141,10 @@ export function polygonArea(shape: { outer: readonly Vec2[]; holes?: readonly (r
 }
 /** The quarter role that asks the engine for a walled garrison court (`urban/kinds/fort/urban.rs` ROLE). */
 export const GARRISON_FORT_ROLE = 'fortified-garrison';
-const garrisonNoSite = engineRuntimeTemplates.find(([, english]) => english.startsWith('No buildable block with a street frontage can fit a garrison fort'))!;
 /** The engine's `garrison_no_site` warning of a quarter (native index): why its requested fort was not built. */
 export function garrisonWarning(warnings: readonly string[], quarter: number): string | undefined {
-  const texts = garrisonNoSite.map(text => text.replace('{quarter}', String(quarter + 1)));
+  const noSite = engineRuntimeTemplates.find(([, english]) => english.startsWith('No buildable block with a street frontage can fit a garrison fort'))!;
+  const texts = noSite.map(text => text.replace('{quarter}', String(quarter + 1)));
   return warnings.find(warning => texts.includes(warning));
 }
 /** Storeys that reach a height, at the building's own storey height (3 m when unknown): city volumes and houses take floors. */

@@ -1076,12 +1076,12 @@ describe('retained city environment parity', () => {
     expect(cityGroundSettings(r, 'map', source)).toBeUndefined();
   });
 
-  it('shares cultural naming input', () => {
+  it('shares cultural naming input', async () => {
     expect(read('../../src/v2/testHook.ts')).toContain("name: original?.name ?? ''");
     const site = { key: 'main', name: '', culture: 'european-organic' };
-    expect(cityNamedSite(site, 'decor')).toEqual(cityNamedSite({ ...site }, 'decor'));
-    expect(cityNamedSite(site, 'decor').name.length).toBeGreaterThan(0);
-    expect(cityNamedSite({ ...site, name: 'Town' }, 'decor').name).toBe('Town');
+    expect(await cityNamedSite(site, 'decor')).toEqual(await cityNamedSite({ ...site }, 'decor'));
+    expect((await cityNamedSite(site, 'decor')).name.length).toBeGreaterThan(0);
+    expect((await cityNamedSite({ ...site, name: 'Town' }, 'decor')).name).toBe('Town');
     expect(read('../../src/v2/rustUrban.ts')).toContain('cityNamedSite(');
   });
 

@@ -1,6 +1,6 @@
 import type { BiomeName } from '../gen/biomes';
 import { sizeForPop, type Options, type SizeName } from '../gen/options';
-import { POP_RANGE } from '../gen/urban/phases';
+import { POP_RANGE } from '../gen/population';
 
 /** Cultures that read naturally in each biome; the pick stays free-form, this only keeps the surprise coherent. */
 export const BIOME_CULTURES: Record<BiomeName, readonly string[]> = {
