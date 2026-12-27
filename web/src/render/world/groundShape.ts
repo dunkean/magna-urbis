@@ -298,7 +298,7 @@ export function* groundShapeRegionSteps(previous: GroundShape, rects: readonly S
     shape.resetRect(i0, i1, j0, j1);
     yield;
   }
-  const inside = (i: number, j: number): boolean => rects.some(r => i * SHAPE_STEP >= r.x0 && i * SHAPE_STEP <= r.x1 && j * SHAPE_STEP >= r.y0 && j * SHAPE_STEP <= r.y1);
+  const inside = (i: number, j: number): boolean => i >= bounds.i0 && i <= bounds.i1 && j >= bounds.j0 && j <= bounds.j1 && rects.some(r => i * SHAPE_STEP >= r.x0 && i * SHAPE_STEP <= r.x1 && j * SHAPE_STEP >= r.y0 && j * SHAPE_STEP <= r.y1);
   const all = [...towns],
     spans = rects.map(span),
     bounds = { i0: Math.min(last + 1, ...spans.map(s => s.i0)), i1: Math.max(-1, ...spans.map(s => s.i1)), j0: Math.min(last + 1, ...spans.map(s => s.j0)), j1: Math.max(-1, ...spans.map(s => s.j1)) },

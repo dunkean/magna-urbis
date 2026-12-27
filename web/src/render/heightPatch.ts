@@ -50,36 +50,38 @@ export function patchBetween(from: object | undefined, to: object | undefined): 
   return a && a === b ? rect : undefined;
 }
 
-/** Where two byte grids of `n` texels a side differ (no cell at all when they are the same): from the noted edits, else
- * read once, in a few milliseconds, and noted. */
+/** Where two byte grids of `n` texels a side differ (no cell at all when they are the same): read once, inside the noted
+ * edits when there are some, else everywhere (some 20 ms on a town's ground), and noted. */
 export function bytePatch(from: Uint8Array, to: Uint8Array, n: number): GridRect | undefined {
   if (from.length !== to.length) return undefined;
-  const known = patchBetween(from, to);
-  if (known) return known;
-  const words = from.length === 4 * n * n && !(from.byteOffset % 4) && !(to.byteOffset % 4),
-    rect = words ? differingRect(new Uint32Array(from.buffer, from.byteOffset, n * n), new Uint32Array(to.buffer, to.byteOffset, n * n), n) : differingRect(from, to, from.length / n);
+  const known = patchBetween(from, to),
+    words = from.length === 4 * n * n && !(from.byteOffset % 4) && !(to.byteOffset % 4),
+    channels = words ? 1 : from.length / (n * n),
+    within = known && { x0: known.x0 * channels, y0: known.y0, x1: (known.x1 + 1) * channels - 1, y1: known.y1 },
+    rect = words ? differingRect(new Uint32Array(from.buffer, from.byteOffset, n * n), new Uint32Array(to.buffer, to.byteOffset, n * n), n, within) : differingRect(from, to, from.length / n, within);
   if (!words) {
-    const channels = from.length / (n * n);
     rect.x0 = Math.floor(rect.x0 / channels);
     rect.x1 = Math.floor(rect.x1 / channels);
   }
   if (!edits.has(to)) notePatch(from, to, rect);
   return rect;
 }
-function differingRect<T extends Uint8Array | Uint32Array>(a: T, b: T, stride: number): GridRect {
-  let first = 0,
-    last = a.length - 1;
-  while (first <= last && a[first] === b[first]) first++;
-  if (first > last) return { x0: 0, y0: 0, x1: -1, y1: -1 };
-  while (a[last] === b[last]) last--;
-  const y0 = Math.floor(first / stride),
-    y1 = Math.floor(last / stride);
-  let x0 = stride - 1,
-    x1 = 0;
-  for (let y = y0; y <= y1; y++) {
+function differingRect<T extends Uint8Array | Uint32Array>(a: T, b: T, stride: number, within: GridRect = { x0: 0, y0: 0, x1: stride - 1, y1: a.length / stride - 1 }): GridRect {
+  let x0 = within.x1 + 1,
+    x1 = within.x0 - 1,
+    y0 = -1,
+    y1 = -1;
+  for (let y = within.y0; y <= within.y1; y++) {
     const row = y * stride;
-    for (let x = 0; x < x0; x++) if (a[row + x] !== b[row + x]) x0 = x;
-    for (let x = stride - 1; x > x1; x--) if (a[row + x] !== b[row + x]) x1 = x;
+    let left = within.x0,
+      right = within.x1;
+    while (left <= right && a[row + left] === b[row + left]) left++;
+    if (left > right) continue;
+    while (a[row + right] === b[row + right]) right--;
+    if (y0 < 0) y0 = y;
+    y1 = y;
+    x0 = Math.min(x0, left);
+    x1 = Math.max(x1, right);
   }
-  return { x0, y0, x1: Math.max(x0, x1), y1 };
+  return y0 < 0 ? { x0: 0, y0: 0, x1: -1, y1: -1 } : { x0, y0, x1, y1 };
 }

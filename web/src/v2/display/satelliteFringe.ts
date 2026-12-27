@@ -1,6 +1,7 @@
 import type { ForestOccupation } from '../../../../rust/bridge/terrainForest';
 import type { Layout, Shape } from '../../../../rust/bridge/urban';
 import { fillRings } from '../../render/forestClearance';
+import { notePatch, unionRect, type GridRect } from '../../render/heightPatch';
 import type { RustTownSnapshot } from '../rustUrban';
 
 const TOWN = 7;
@@ -20,7 +21,7 @@ function fringe(layout: Layout, area: { phase?: number; zone?: string }): boolea
 export function satelliteFringe(land: ForestOccupation, cities: readonly Pick<RustTownSnapshot, 'layouts' | 'partitions' | 'scene'>[]): Uint8Array {
   const { x, y, width, n, rgba } = land;
   const cell = width / n;
-  let pixels: Uint8Array | undefined;
+  let pixels: Uint8Array | undefined, marked: GridRect | undefined;
   const protectedShapes: Shape[] = [];
   function mark(shape: Shape) {
     fillRings([shape.outer, ...shape.holes], x, y, cell, n, (from, to) => {
@@ -29,6 +30,11 @@ export function satelliteFringe(land: ForestOccupation, cities: readonly Pick<Ru
         if (rgba[i] !== TOWN || rgba[i + 1] <= 128) continue;
         pixels ??= rgba.slice();
         pixels[i] = TOWN | VACANT;
+        const texel = i >> 2,
+          column = texel % n,
+          row = (texel - column) / n;
+        if (!marked) marked = { x0: column, y0: row, x1: column, y1: row };
+        else if (column < marked.x0 || column > marked.x1 || row < marked.y0 || row > marked.y1) marked = unionRect(marked, { x0: column, y0: row, x1: column, y1: row });
       }
     });
   }
@@ -59,5 +65,7 @@ export function satelliteFringe(land: ForestOccupation, cities: readonly Pick<Ru
       for (let i = from * 4 + 2; i < to * 4; i += 4) result[i] = rgba[i];
     });
   }
+  // An edited town: the texture follows from the last one through the two grids they were made from.
+  notePatch(rgba, result, marked!);
   return result;
 }

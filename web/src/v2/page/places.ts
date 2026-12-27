@@ -84,6 +84,8 @@ export function createPlacesActions(state: PageState, actions: PageActions) {
   }
 
   function syncCitySelection(): void {
+    // A local edit leaves these panels alone until it ends (setBusy), and they are read once.
+    if (state.busy && $('#app').dataset.work === 'edit') return;
     const valid = new Set(state.world?.settlements?.map(place => place.key) ?? []);
     for (const key of state.selectedCities) if (!valid.has(key)) state.selectedCities.delete(key);
     if (state.cityScope === 'selection' && !state.selectedCities.size) state.cityScope = 'all';

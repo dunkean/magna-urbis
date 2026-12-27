@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { patchBetween } from '../../src/render/heightPatch';
 import { satelliteFringe } from '../../src/v2/display/satelliteFringe';
 
 const rect = (x: number, end = x + 1) => ({
@@ -30,6 +31,7 @@ describe('Satellite vacant outskirts', () => {
     const result = satelliteFringe(land, [town]);
     expect(land.rgba).toEqual(before);
     expect(Array.from({ length: 10 }, (_, i) => result[4 * i + 2])).toEqual([135, 7, 7, 7, 7, 135, 7, 1, 8, 7]);
+    expect(patchBetween(land.rgba, result)).toEqual({ x0: 0, y0: 0, x1: 8, y1: 1 });
     for (let i = 0; i < result.length; i++) expect(result[i] & (i % 4 === 2 ? 127 : 255)).toBe(before[i]);
   });
 
