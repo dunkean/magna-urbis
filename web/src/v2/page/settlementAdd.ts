@@ -139,7 +139,8 @@ async function place(state: PageState, actions: PageActions, world: World, choic
   await editFeedback.update('town', async () => {
     // The automatic places of a map that never had a placement are still to come.
     await actions.applyDirectMapEdit(world.stats['v2.placementKey'] === undefined ? next : acceptPlacementEdit(next, state.settings, true));
-    await actions.generate('town', key, undefined, undefined, undefined, undefined, false, true);
+    // The countryside makes room for it: not a local edit of a town that stands.
+    await actions.generate('town', key);
   });
   if (message) actions.toast(message);
 }

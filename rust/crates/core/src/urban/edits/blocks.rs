@@ -58,6 +58,10 @@ pub(crate) fn parse_key(key: &str) -> Option<(usize, usize)> {
         }
     }
 }
+/// Asked for as a square or a market: a public place, without house lots.
+pub(crate) fn public_place(o: &BlockOverride) -> bool {
+    matches!(o.role.as_deref(), Some("open.plaza" | "commerce.market"))
+}
 fn structural(o: &BlockOverride) -> bool {
     o.shape.is_some() || o.parts.is_some() || o.deleted == Some(true) || !o.deleted_parts.is_empty()
 }
@@ -213,9 +217,9 @@ pub(crate) fn prepare<'a>(input: &'a Layout, cfg: &'a ParcelConfig) -> Prepared<
         let blockers = obstacles(&l, i, reach);
         let result = match (&o.shape, &o.parts) {
             (_, Some(parts)) => split(&old.shape, parts, &region, &blockers),
-            // Open ground given a use within its own outline: nothing to redraw, the use still makes it a block.
+            // A use within the block's own outline: nothing to redraw. Open ground becomes a block, a built one a square or a market.
             (Some(shape), None) => match reshape(&old.shape, shape, &region, &blockers) {
-                Err(SAME_OUTLINE) if old.kind == "reserve" && (o.operator.is_some() || o.role.is_some()) => Ok(vec![old.shape.clone()]),
+                Err(SAME_OUTLINE) if old.kind == "reserve" && (o.operator.is_some() || o.role.is_some()) || public_place(o) => Ok(vec![old.shape.clone()]),
                 other => other.map(|s| vec![s]),
             },
             _ => continue,
@@ -229,11 +233,11 @@ pub(crate) fn prepare<'a>(input: &'a Layout, cfg: &'a ParcelConfig) -> Prepared<
         };
         for (k, piece) in pieces.into_iter().enumerate() {
             let mut b = old.clone();
-            let square = o.role.as_deref() == Some("open.plaza");
+            let square = public_place(o);
             let on_street = served(&piece, &l.streets);
-            // Open ground asked for as a square is a public place, with or without a street; as a garden it is one lot.
-            // Without a street it never holds a house lot.
-            b.kind = (if square && (!on_street || old.kind == "reserve") {
+            // Ground asked for as a square or a market is a public place, with or without a street; as a garden it is one
+            // lot. Without a street it never holds a house lot.
+            b.kind = (if square {
                 "place"
             } else if on_street || o.operator.as_deref() == Some("garden") {
                 "block"

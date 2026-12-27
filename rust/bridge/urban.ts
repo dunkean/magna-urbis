@@ -263,6 +263,8 @@ export interface BlockEdits {
 export interface PreparedBlocks {
   blocks: Block[];
   edits?: BlockEdits;
+  /** Street furniture of the town with these blocks: a square or a market asked for by hand takes its own. */
+  furniture?: Quay[];
 }
 /** Output quarter `quarter` is part `part` of source quarter `source`; its edit key is `"<source>"` (part 0) or `"<source>/<part>"`. */
 export interface QuarterPart {

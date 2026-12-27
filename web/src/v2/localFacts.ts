@@ -3,6 +3,7 @@ import type { RustTownSnapshot } from './rustUrban';
 import { areaWithHoles, pointInRing } from '../gen/geo/poly';
 import { blockEditKey } from '../../../rust/bridge/urbanBlockEdits';
 import { registerMessages, translate, numberLocale } from './i18n';
+import { urbanCultureLabel } from './urbanLabelNames';
 import { displayUnit, getDistanceUnit, unitFactor } from './units';
 import './localFacts.css';
 
@@ -153,7 +154,7 @@ export function localFactsHtml(input: LocalFactsInput): string {
     count('Allocated households', facts.households),
     ...(facts.residents === undefined ? [] : [count('Allocated inhabitants (model)', facts.residents), count('One-person households', facts.singles), count('Two-person households', facts.couples)]),
     ...(facts.householdSize === undefined ? [] : [count('Persons per household (model)', facts.householdSize)]),
-    row('Culture', translate(facts.culture)),
+    row('Culture', facts.culture && translate(urbanCultureLabel(facts.culture))),
     ...(facts.zone ? [row('Zone', translate(facts.zone))] : []),
     ...(facts.phase === undefined ? [] : [count('Phase', facts.phase)]),
     row('Site archetype', translate(settlement.archetype)),

@@ -48,6 +48,9 @@ export function blockEditKey(layout: Layout, index: number, saved?: Readonly<Rec
     id = saved?.[position] ? position : blockEditId(layout, blocks[source].shape);
   return origin?.part ? `${id}/${origin.part}` : id;
 }
+/** The structure of a layout with the street furniture of its prepared blocks. */
+export const furnished = (layout: Layout, prepared: Partition['prepared']): Pick<Layout, 'structure'> =>
+  prepared?.furniture && layout.structure ? { structure: { ...layout.structure, furniture: prepared.furniture } } : {};
 /** The layout every stage after the parcels reads: the partition's prepared blocks, when it has any. */
 export function partitionLayout(layout: Layout, partition: Pick<Partition, 'prepared'>): Layout {
   const prepared = partition.prepared;
@@ -57,7 +60,7 @@ export function partitionLayout(layout: Layout, partition: Pick<Partition, 'prep
     if (prepared.edits) config.blockEdits = prepared.edits;
     else delete config.blockEdits;
   }
-  return { ...layout, blocks: prepared.blocks, ...(config ? { config } : {}) };
+  return { ...layout, ...furnished(layout, prepared), blocks: prepared.blocks, ...(config ? { config } : {}) };
 }
 /** Saved key of a block named by its position (share codes): quarter, then rank among the quarter's blocks. */
 export const BLOCK_POSITION_KEY = /^block:(\d+)\.(\d+)$/;

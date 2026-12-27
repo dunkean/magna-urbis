@@ -9,7 +9,7 @@ import type { Vec2 } from '../gen/core/geom';
 import type { Layout, Shape } from '../../../rust/bridge/urban';
 import type { BlockOverride, QuarterOverride } from '../../../rust/bridge/urbanConfig';
 import type { RustTownSnapshot } from './rustUrban';
-import { blockEditKey, inputBlocks } from '../../../rust/bridge/urbanBlockEdits';
+import { blockEditId, blockEditKey, inputBlocks } from '../../../rust/bridge/urbanBlockEdits';
 import { quarterEditKey } from '../../../rust/bridge/urbanQuarterEdits';
 import { nearestContour } from './contourGeometry';
 import { nativeCityRecords } from './nativeProducts';
@@ -48,7 +48,7 @@ const BLOCK_USES: Partial<Record<AreaUse, Pick<BlockOverride, 'role' | 'operator
   housing: { operator: 'culture' },
   market: { role: 'commerce.market', operator: 'wholeBlock' },
   crafts: { role: 'craft.workshop' },
-  garden: { role: 'open.garden', operator: 'wholeBlock' },
+  garden: { role: 'open.garden', operator: 'garden' },
   square: { role: 'open.plaza', operator: 'wholeBlock' },
   harbour: { role: 'commerce.warehouse' },
 };
@@ -126,8 +126,11 @@ export const unbuiltBlock = (layout: Layout | undefined, index: number): boolean
   const kind = layout?.blocks[index]?.kind;
   return kind === 'reserve' || kind === 'deleted';
 };
-/** The blocks that can carry a use: not a square, nor ground the programme holds. */
-const buildable = (layout: Layout, blocks: readonly number[]): number[] => blocks.filter(i => ['block', 'reserve', 'deleted'].includes(layout.blocks[i].kind));
+/** The blocks that can carry a use: not a square of the plan, nor ground the programme holds. One made a square or a market by hand can. */
+const buildable = (layout: Layout, blocks: readonly number[]): number[] => {
+  const source = inputBlocks(layout);
+  return blocks.filter(i => ['block', 'reserve', 'deleted'].includes(layout.blocks[i].kind) || ['block', 'reserve'].includes(source[i]?.kind));
+};
 /** The blocks of a quarter, by index. */
 export const blocksOfQuarter = (layout: Layout, quarter: number): number[] => layout.blocks.flatMap((block, i) => (block.quarter === quarter ? [i] : []));
 /** A quarter turned to nothing: the engine removed its blocks and inner streets, its outline stays. */
@@ -232,8 +235,9 @@ export function settingsWithAreaUse(settings: V2Settings, world: World | undefin
       generated = id.includes('/') ? undefined : source[index],
       use = given(index);
     // The outline an earlier use gave to an unbuilt block, not one the person drew.
-    if (generated && kept.shape && JSON.stringify(kept.shape.outer) === JSON.stringify(generated.shape.outer)) delete kept.shape;
-    if (generated?.kind === 'reserve' && (use.role || use.operator) && !kept.shape && !kept.parts) kept.shape = structuredClone(generated.shape);
+    if (generated && kept.shape && blockEditId(layout, { holes: [], ...kept.shape }) === blockEditId(layout, generated.shape)) delete kept.shape;
+    // Its own outline makes the engine take the use for the whole block: open ground, or a square or a market in place of houses.
+    if (generated && (generated.kind === 'reserve' || use.role === 'open.plaza' || use.role === 'commerce.market') && (use.role || use.operator) && !kept.shape && !kept.parts) kept.shape = structuredClone(generated.shape);
     const entry = { ...kept, ...use };
     if (Object.keys(entry).length) entries[id] = entry;
     else delete entries[id];

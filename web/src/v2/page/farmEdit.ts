@@ -4,7 +4,7 @@
  * own record and its road.
  */
 import type { PageActions, PageState } from './contract';
-import type { Farmstead, Vec2, World } from '../../gen/types';
+import type { Farmstead, Polyline, Vec2, World } from '../../gen/types';
 import { notePatch } from '../../render/heightPatch';
 import { editFeedback } from '../editFeedback';
 import { generatedFarm, landEditsMissing, landEditsOf, landEditsOn, movedFarm, nextLandEditId, withLandEdits, type LandEdit } from '../landEdits';
@@ -13,6 +13,7 @@ import { setText } from '../i18n';
 import { byHand } from '../cityCode';
 import { checkStandalonePlacement, standaloneBuildingsOf, standaloneIdOf } from '../standaloneBuildings';
 import { nearestOnPolyline } from '../networkEdits';
+import { farmNameEntry } from '../entityFacts';
 import { mountBuildingRoadChoice, nearestRoad, wayToRoad } from './buildingRoad';
 import { editHistoryOf } from './editHistory';
 import { checkMessage, deleteStandalone, startStandalonePlacement } from './standalonePlacement';
@@ -27,14 +28,20 @@ export function farmCheck(world: World, index: number, to: Vec2) {
   return checkStandalonePlacement({ ...world, landuse: { ...world.landuse!, farmsteads: farms.filter((_, i) => i !== index) } }, [], { center: to, angle: 0, rings });
 }
 /** Where the way of a moved farm starts: its gate, or the side of the lot by the road when the gate looks away from it. */
-function farmDoor(world: World, farm: Farmstead): Vec2 {
+function farmDoor(world: World, farm: Farmstead, ways: readonly Polyline[]): Vec2 {
   const gate = farm.gate ?? farm.pos,
     lot = farm.lot ?? farm.yard,
-    road = nearestRoad(world, farm.pos);
+    road = nearestRoad(world, farm.pos, ways);
   if (!road) return gate;
   const side = nearestOnPolyline([...lot, lot[0]], road).point,
     far = (p: Vec2): number => Math.hypot(p.x - road.x, p.y - road.y);
   return far(gate) > far(side) + 15 ? { x: side.x, y: side.y } : gate;
+}
+/** The name follows its farm, and goes with it. */
+function withFarmName(before: World, after: World, farm: Farmstead, to: Vec2 | undefined): World {
+  const name = farmNameEntry(before, farm);
+  if (!name || !after.names) return after;
+  return { ...after, names: { ...after.names, entries: after.names.entries.flatMap(entry => (entry !== name ? [entry] : to ? [{ ...entry, anchor: { ...to } }] : [])) } };
 }
 async function apply(state: PageState, actions: PageActions, label: string, index: number, to?: Vec2): Promise<void> {
   const world = state.world,
@@ -46,15 +53,17 @@ async function apply(state: PageState, actions: PageActions, label: string, inde
   const run = async (): Promise<void> => {
     let drive: Vec2[] | undefined;
     if (to) {
-      const moved = movedFarm(farm, to);
-      drive = await wayToRoad(state.settings, world, farmDoor(world, moved), 'track');
+      const moved = movedFarm(farm, to),
+        ways = world.landuse!.farmsteads.flatMap((other, i) => (i !== index && other.drive.length > 1 ? [other.drive] : []));
+      drive = await wayToRoad(state.settings, world, farmDoor(world, moved, ways), 'track', ways);
       if (state.world !== world) return;
     }
     const edit: LandEdit = { id: held?.id ?? nextLandEditId(list), on: landEditsOn(world), ground: [], farm: { at, ...(to ? { to } : {}), ...(drive ? { drive } : {}), ...(to ? { own: held?.farm?.own ?? generatedFarm(world, at) ?? farm } : {}) } },
       next = [...list.filter(other => other !== held), edit],
       before = state.settings.landEdits;
     // Only the old and the new place, and the way between farm and road, are drawn again.
-    const after = withLandEdits(world, next),
+    const edited = withLandEdits(world, next),
+      after = withFarmName(world, edited, farm, to),
       own = after.landuse!.farmsteads.find(other => other.hand === edit.id),
       around = [farm, ...(own ? [own] : [])].flatMap(({ lot, yard, drive: way, buildings }) => [...(lot ?? yard), ...way, ...buildings.flat()]),
       xs = around.map(p => p.x),

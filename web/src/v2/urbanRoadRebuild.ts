@@ -28,6 +28,24 @@ function localProgramme(p: UrbanProgramme | undefined, scope: Scope): UrbanProgr
     reservations: p.reservations.filter(r => ids.has(r.block)).map(r => ({ ...r, block: ids.get(r.block)! })),
   };
 }
+/** The dwellings standing in the scoped blocks (`lost`: the allocations of their lots) stay asked for. With the town's
+ * average over the area alone, a dense block came back with fewer houses than it had, its spare lots joined to neighbours. */
+export function housedProgramme(p: UrbanProgramme | undefined, lost: UrbanProgramme['allocations']): UrbanProgramme | undefined {
+  if (!p || !lost.length) return p;
+  const residents = lost.reduce((n, a) => n + (a.residents ?? 0), 0);
+  return {
+    ...p,
+    population: Math.max(p.population, Math.round(residents)),
+    demands: p.demands.map(d => {
+      if (d.unit !== 'domesticUnits') return d;
+      const requested = Math.max(
+        d.requested,
+        lost.reduce((n, a) => n + (a.demandId === d.id ? a.capacity : 0), 0),
+      );
+      return requested === d.requested ? d : { ...d, requested, deficit: requested, targetArea: (d.targetArea * requested) / Math.max(1e-9, d.requested) };
+    }),
+  };
+}
 function mergeProgramme(old: UrbanProgramme | undefined, delta: UrbanProgramme | undefined, scope: Scope, removed: Set<string>): UrbanProgramme | undefined {
   if (!old) return delta;
   delta ??= { ...old, allocations: [], adjacency: [], environment: [], reservations: [], warnings: [], demands: old.demands.map(d => ({ ...d, builtCapacity: 0, parcelCapacity: 0 })) };
@@ -140,7 +158,15 @@ export async function rebuildTownBlocks(
     active.reduce((n, s) => n + (s.layout.programme?.population ?? Math.round((place.population * mpArea(s.layout.blocks.map(b => b.shape))) / Math.max(1, mpArea(s.original.blocks.map(b => b.shape))))), 0),
   );
   const localSettings: V2Settings = { ...settings, local: { ...settings.local, [key]: { ...settings.local[key], population: localPopulation } } };
-  const available = active.filter(s => s.layout.blocks.length).map(s => s.layout);
+  const available = active
+    .filter(s => s.layout.blocks.length)
+    .map(s => ({
+      ...s.layout,
+      programme: housedProgramme(
+        s.layout.programme,
+        (previous.partitions ?? []).flatMap(partition => (partition.key === s.layout.key ? (partition.programme?.allocations ?? []) : [])).filter(a => removed.has(a.parcelId)),
+      ),
+    }));
   let result: RustTownResult | undefined;
   if (available.length) result = await generate(source, localSettings, key, onProgress, through, undefined, [], available);
   const held = new Set((previous.partitions ?? []).flatMap(partition => partition.parcels.flatMap(parcel => (parcel.id && !removed.has(parcel.id) ? [parcel.id] : [])))),

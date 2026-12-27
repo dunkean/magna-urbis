@@ -218,6 +218,9 @@ pub fn partition_layout(layout: &Layout, partition: &Partition) -> Layout {
     let mut l = layout.clone();
     if let Some(p) = &partition.prepared {
         l.blocks = p.blocks.clone();
+        if let (Some(structure), Some(furniture)) = (l.structure.as_mut(), &p.furniture) {
+            structure.furniture = furniture.clone();
+        }
         if p.edits.is_some() || l.config.as_ref().is_some_and(|c| c.block_edits.is_some()) {
             l.config.get_or_insert_with(Default::default).block_edits = p.edits.clone();
         }

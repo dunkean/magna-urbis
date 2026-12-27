@@ -28,7 +28,7 @@
 //! The draw of a square depends on the town seed and the square's own place,
 //! so an edit elsewhere leaves it as it was.
 use super::macroplan::harbour::Quay;
-use super::{Layout, Point, Shape, Site, Street, Surface, activities as act, geometry as g, roles};
+use super::{Layout, ParcelConfig, Point, Shape, Site, Street, Surface, activities as act, geometry as g, roles};
 use crate::rng::Rng;
 use serde::Deserialize;
 use serde_json::{Map, Value};
@@ -212,6 +212,44 @@ struct Town<'a> {
     solids: Vec<(Box4, &'a Shape)>,
     /// The blocks that are not open public ground: a street-side item stands in front of one.
     built: Vec<(Box4, &'a Shape)>,
+}
+/// Only ground that stays open: market and reserve blocks may still be built by the parcels.
+fn open(kind: &str) -> bool {
+    kind == "place"
+}
+fn green(kind: &str) -> bool {
+    kind == "common"
+}
+fn segments(streets: &[Street]) -> Vec<(Point, Point, f64)> {
+    streets.iter().flat_map(|s| s.path.windows(2).enumerate().map(move |(i, w)| (w[0], w[1], half_width(s, i)))).collect()
+}
+impl<'a> Town<'a> {
+    fn new(layout: &'a Layout, surface: Surface<'a>, roads: &[Street]) -> Self {
+        let mut ways = segments(&layout.streets);
+        ways.extend(segments(roads));
+        let standing = || layout.blocks.iter().filter(|b| !open(&b.kind) && !green(&b.kind) && b.kind != "deleted").map(|b| &b.shape);
+        let boxed = |s: &'a Shape| (g::bbox(s), s);
+        let structure = layout.structure.as_ref();
+        Town {
+            surface,
+            limits: &data().limits,
+            ways,
+            walls: layout.enclosures.iter().flat_map(|e| e.path.windows(2).map(|w| (w[0], w[1]))).collect(),
+            solids: layout
+                .enclosures
+                .iter()
+                .flat_map(|e| {
+                    e.reserve.iter().chain(e.ditch.iter().map(|w| &w.shape)).chain(e.gatehouses.iter().map(|w| &w.shape)).chain(e.towers_detail.iter().map(|t| &t.footprint))
+                })
+                .chain(structure.into_iter().flat_map(|s| s.quays.iter().map(|q| &q.shape)))
+                .chain(structure.into_iter().flat_map(|s| s.spring_sites.iter().map(|s| &s.shape)))
+                .chain(standing())
+                .filter(|s| s.outer.len() >= 3)
+                .map(boxed)
+                .collect(),
+            built: standing().filter(|s| s.outer.len() >= 3).map(boxed).collect(),
+        }
+    }
 }
 impl Town<'_> {
     fn clear_of_ways(&self, ways: &[(Point, Point, f64)], p: Point, r: f64) -> bool {
@@ -603,41 +641,9 @@ pub(super) fn furnish(seed: &str, layout: &mut Layout, site: Option<&Site>, surf
     let items = if config.is_some_and(|c| roles::is_isolated(&c.programme.intent)) {
         vec![]
     } else {
-        let limits = &data().limits;
+        let town = Town::new(layout, surface, roads);
+        let limits = town.limits;
         let population = site.map_or(structure.metrics.planned_population.max(0.0) as u32, |s| s.population);
-        // Only ground that stays open: market and reserve blocks may still be built by the parcels.
-        let open = |kind: &str| kind == "place";
-        let green = |kind: &str| kind == "common";
-        let segments = |streets: &[Street]| -> Vec<(Point, Point, f64)> {
-            streets.iter().flat_map(|s| s.path.windows(2).enumerate().map(move |(i, w)| (w[0], w[1], half_width(s, i)))).collect()
-        };
-        let built: Vec<(Box4, &Shape)> = layout
-            .blocks
-            .iter()
-            .filter(|b| !open(&b.kind) && !green(&b.kind) && b.kind != "deleted" && b.shape.outer.len() >= 3)
-            .map(|b| (g::bbox(&b.shape), &b.shape))
-            .collect();
-        let mut ways = segments(&layout.streets);
-        ways.extend(segments(roads));
-        let town = Town {
-            surface,
-            limits,
-            ways,
-            walls: layout.enclosures.iter().flat_map(|e| e.path.windows(2).map(|w| (w[0], w[1]))).collect(),
-            solids: layout
-                .enclosures
-                .iter()
-                .flat_map(|e| {
-                    e.reserve.iter().chain(e.ditch.iter().map(|w| &w.shape)).chain(e.gatehouses.iter().map(|w| &w.shape)).chain(e.towers_detail.iter().map(|t| &t.footprint))
-                })
-                .chain(structure.quays.iter().map(|q| &q.shape))
-                .chain(structure.spring_sites.iter().map(|s| &s.shape))
-                .chain(layout.blocks.iter().filter(|b| !open(&b.kind) && !green(&b.kind) && b.kind != "deleted").map(|b| &b.shape))
-                .filter(|s| s.outer.len() >= 3)
-                .map(|s| (g::bbox(s), s))
-                .collect(),
-            built,
-        };
         let seed = format!("{seed}\u{1}settlement:{}\u{1}street-furniture-v1", layout.key);
         let mut f = Furnisher {
             town: &town,
@@ -701,6 +707,60 @@ pub(super) fn furnish(seed: &str, layout: &mut Layout, site: Option<&Site>, surf
     if let Some(structure) = layout.structure.as_mut() {
         structure.furniture = items;
     }
+}
+
+/// The furniture of a plan whose blocks were edited by hand: what stood on ground now built or taken off a square goes,
+/// and a square or a market asked for takes its own. `config` is keyed by the blocks of `layout`. The ground is that of a
+/// block of the plan, dry; the page sets each item on its own relief.
+pub(super) fn with_edited_blocks(seed: &str, layout: &Layout, config: &ParcelConfig) -> Option<Vec<Quay>> {
+    let structure = layout.structure.as_ref()?;
+    let asked: Vec<(usize, bool)> = config
+        .overrides
+        .blocks
+        .iter()
+        .filter(|(_, o)| super::edits::blocks::public_place(o))
+        .filter_map(|(id, o)| Some((id.parse::<usize>().ok()?, o.role.as_deref() == Some("commerce.market"))))
+        .filter(|(i, _)| layout.blocks.get(*i).is_some_and(|b| open(&b.kind)))
+        .collect();
+    let edits = layout.config.as_ref().and_then(|c| c.block_edits.as_ref());
+    let on = |shapes: &[(Box4, &Shape)], c: Point| shapes.iter().any(|(b, s)| near_box(*b, c, 0.0) && g::contains(s, c));
+    let boxed = |b: &'_ super::Block| b.shape.outer.len() >= 3;
+    // A square of the plan keeps its own, inside the outline it has now.
+    let (mut kept, mut gone): (Vec<(Box4, &Shape)>, Vec<(Box4, &Shape)>) = (vec![], vec![]);
+    for (i, b) in layout.blocks.iter().enumerate().filter(|(_, b)| boxed(b)) {
+        let square = open(&b.kind) || green(&b.kind);
+        if square && !asked.iter().any(|a| a.0 == i) {
+            kept.push((g::bbox(&b.shape), &b.shape));
+        } else if square || b.kind != "deleted" {
+            gone.push((g::bbox(&b.shape), &b.shape));
+        }
+    }
+    gone.extend(edits.into_iter().flat_map(|e| &e.originals).filter(|o| boxed(&o.block)).map(|o| (g::bbox(&o.block.shape), &o.block.shape)));
+    let mut items: Vec<Quay> = structure
+        .furniture
+        .iter()
+        .filter(|q| {
+            let c = g::centroid(&q.shape);
+            on(&kept, c) || !on(&gone, c)
+        })
+        .cloned()
+        .collect();
+    let town = Town::new(layout, Surface { geometry: None, width: 1e9, n: 1, height: &[0.0], water: &[0], interpolation: Default::default() }, &[]);
+    let programme = layout.config.as_ref().map(|c| &c.programme);
+    let mut f = Furnisher {
+        town: &town,
+        traits: family_traits(act::family_of(&layout.culture).map(|(id, _)| id)),
+        population: structure.metrics.planned_population.max(0.0) as u32,
+        dead: programme.is_some_and(|p| matches!(p.state.as_str(), "abandoned" | "ruined")),
+        items: vec![],
+        extras: 0,
+    };
+    for (i, market) in asked {
+        let b = &layout.blocks[i];
+        f.square(&format!("{seed}\u{1}asked"), &b.shape, b.axis, market, false);
+    }
+    items.append(&mut f.items);
+    Some(items)
 }
 
 #[cfg(test)]

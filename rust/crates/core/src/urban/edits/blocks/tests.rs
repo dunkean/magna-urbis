@@ -251,6 +251,40 @@ fn ground_without_a_street_becomes_a_garden_or_a_square_and_never_houses() {
 }
 
 #[test]
+fn a_built_block_becomes_a_square_a_market_or_a_garden() {
+    let layout = strip();
+    let asked = |operator: &str, role: &str| {
+        let o = BlockOverride { shape: Some(layout.blocks[1].shape.clone()), operator: Some(operator.into()), role: Some(role.into()), ..Default::default() };
+        let lots = cut(&layout, &with_block("1", o)).parcels.into_iter().filter(|x| x.block == 1).map(|x| x.use_kind);
+        lots.collect::<Vec<_>>()
+    };
+    assert_eq!(asked("wholeBlock", "open.plaza"), ["place"]);
+    assert_eq!(asked("wholeBlock", "commerce.market"), ["place"]);
+    assert_eq!(asked("garden", "open.garden"), ["garden"]);
+}
+
+#[test]
+fn a_market_asked_for_takes_stalls_that_leave_with_it() {
+    let mut layout = strip();
+    layout.structure = Some(Default::default());
+    let of_block = |role: Option<&str>, shape: Option<Shape>| {
+        with_block("1", BlockOverride { shape, operator: Some("wholeBlock".into()), role: role.map(Into::into), ..Default::default() })
+    };
+    let stalls = |partition: &Partition| {
+        let items = partition.prepared.as_ref().and_then(|p| p.furniture.as_ref()).unwrap();
+        items.iter().filter(|q| q.kind.starts_with("stall")).count()
+    };
+    let own = || Some(layout.blocks[1].shape.clone());
+    let market = cut(&layout, &of_block(Some("commerce.market"), own()));
+    assert!(stalls(&market) > 0, "{:?}", market.prepared.unwrap().furniture);
+    assert_eq!(stalls(&cut(&layout, &of_block(Some("open.plaza"), own()))), 0);
+    // The use taken back on the plan that carries the market.
+    let held = crate::urban::partition_layout(&layout, &market);
+    assert!(!held.structure.as_ref().unwrap().furniture.is_empty());
+    assert_eq!(stalls(&cut(&held, &of_block(None, None))), 0);
+}
+
+#[test]
 fn open_ground_on_a_street_becomes_houses_or_a_square() {
     let mut layout = strip();
     layout.blocks[1].kind = "reserve".into();

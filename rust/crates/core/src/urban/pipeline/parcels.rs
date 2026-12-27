@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 
 use crate::urban::profile::Lap;
 use crate::urban::{
-    Layout, ParcelConfig, Partition, PreparedBlocks, edits, enclosure, parcels, programme, resolve, roles, shanty, warnings,
+    Layout, ParcelConfig, Partition, PreparedBlocks, edits, enclosure, parcels, programme, resolve, roles, shanty, street_furniture, warnings,
 };
 
 /// The parcel configuration of a parcel call, or its message.
@@ -182,6 +182,7 @@ fn cut_parcels_inner(seed: &str, input: &Layout, config: &ParcelConfig, coverage
         partition.prepared = Some(PreparedBlocks {
             blocks: l.blocks.clone(),
             edits: l.config.as_ref().and_then(|c| c.block_edits.clone()),
+            furniture: street_furniture::with_edited_blocks(&key_seed, l, &prepared.config),
         });
     }
     partition.warnings.extend(prepared.warnings.iter().cloned());

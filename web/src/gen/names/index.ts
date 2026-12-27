@@ -15,7 +15,7 @@ import { generateToponym, generateToponymRecord, ALGORITHM_VERSION, CORPUS_VERSI
 import { plainReading, streetName, vocabularyForProfile } from './culturalVocabulary';
 import { NameEntry, NameFamily, NameKind, NamesLayer, NAME_FAMILIES, type NameParts, type NamePresentation, type NamingPolicy } from './types';
 import { presentName } from './displayNames';
-import { featureNameKey, nameHash } from './identity';
+import { featureNameKey, pointKey, nameHash } from './identity';
 import { generateTerrainToponyms } from './terrainFeatures';
 
 export { NAME_FAMILIES };
@@ -28,7 +28,6 @@ export function familyFor(culture: string, language: string | undefined, seed: s
 }
 
 /** Geometry keys are exact and independent of array order; river ids take precedence when available. */
-const pointKey = (p: Vec2): string => `${p.x},${p.y}`;
 const shapeKey = (points: Polyline): string => points.map(pointKey).join(';');
 
 function manualPlaceName(world: World, key: string): string | undefined {

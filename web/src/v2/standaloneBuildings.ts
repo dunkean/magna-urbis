@@ -216,6 +216,8 @@ export function standaloneShape(building: { footprint: readonly { outer: readonl
   return { rings, ...(e && Number.isFinite(e.x) && Number.isFinite(e.y) ? { entrance: { x: e.x - origin.x, y: e.y - origin.y } } : {}) };
 }
 
+/** Half the width a farm's drive keeps free, in metres. */
+const FARM_DRIVE_HALF = 1.5;
 export type StandaloneConflict = 'no-land-use' | 'outside' | 'town' | 'building' | 'farm' | 'standalone' | 'road' | 'water';
 export interface StandaloneCheck {
   ok: boolean;
@@ -299,6 +301,7 @@ export function checkStandalonePlacement(world: World, others: readonly Standalo
   for (const farm of world.landuse?.farmsteads ?? []) {
     if (farm.tags?.includes(STANDALONE_TAG) || !near(box, farm.pos, 250)) continue;
     if (farm.buildings.some(poly => poly.length >= 3 && rings.some(ring => footprintsOverlap(ring, poly)))) conflicts.add('farm');
+    if (farm.drive.length > 1 && rings.some(ring => roadTouchesRing(farm.drive, FARM_DRIVE_HALF, ring))) conflicts.add('road');
   }
   for (const other of others) {
     if (other.id === ignoreId) continue;

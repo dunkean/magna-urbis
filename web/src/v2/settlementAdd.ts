@@ -107,7 +107,9 @@ export function insertSettlement(world: World, settings: V2Settings, key: string
   };
   const settlements = [...towns, place],
     debug = { ...world.debug };
-  // The first town of a map that only had roads: the countryside around it reads its placement.
+  // The countryside around the towns reads their placement; a map that only had roads has none yet.
+  const regional = debug.v2RustRegion as { placement?: SettlementOutput } | undefined;
+  if (towns.length && regional?.placement) debug.v2RustRegion = { ...regional, placement: { ...regional.placement, settlements: [...regional.placement.settlements.filter(other => other.key !== key), placedByHand(spec)] } };
   if (!towns.length) debug.v2RustRegion = { ...(debug.v2RustRegion as object), placement: { settlements: [placedByHand(spec)], activities: [], warnings: [], requested: 1, usableKm2: 0, ms: 0 } satisfies SettlementOutput };
   return { ...world, debug, settlements, stats: { ...world.stats, [`v2.population:${key}`]: spec.population, [`v2.culture:${key}`]: spec.culture, settlements: settlements.length, 'v2.regionPopulation': settlements.reduce((n, p) => n + p.population, 0) } };
 }

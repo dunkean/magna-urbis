@@ -641,4 +641,8 @@ pub struct PreparedBlocks {
     pub blocks: Vec<Block>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub edits: Option<BlockEdits>,
+    /// Street furniture of the town with these blocks (`structure.furniture`): a square or a market asked for by hand
+    /// takes its own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub furniture: Option<Vec<macroplan::harbour::Quay>>,
 }

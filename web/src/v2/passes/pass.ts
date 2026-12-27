@@ -37,7 +37,7 @@ export const PASSES: Readonly<Record<PassName, PassSpec>> = {
   },
   overlays: { inputs: ['keys.overlays', 'keys.roads', 'layers.labels|decor'], owns: [], invalidation: 'text settings, legend, cartouche, road emphasis: repaint without rebuilding cartography' },
   semantic: { inputs: ['keys.semantic', 'layers.landuse'], owns: ['semantic layer state'], invalidation: 'semantic looks, classes, opacity and visibility' },
-  city: { inputs: ['revisions.cities|terrain', 'city preview', 'activity buildings'], owns: ['NativeCityMap (plans, houses LOD)'], invalidation: 'town content and terrain' },
+  city: { inputs: ['revisions.cities|terrain', 'city preview', 'activity buildings', 'houses changed by hand'], owns: ['NativeCityMap (plans, houses LOD)'], invalidation: 'town content and terrain' },
 };
 
 export interface PassInput {
@@ -55,6 +55,8 @@ export interface PassInput {
   worldSig: string;
   activities?: number;
   cityPreview?: string;
+  /** The houses changed by hand (nativeSceneEdits.ts): the town drawn differs from the one generated. */
+  handEdits?: string;
   /** The moat runs of the native towns (render/moatEnvelope.ts `moatEnvelopeKey`): a stream a moat takes in ends at its lip. */
   moats?: string;
   /** What the ground look reads from the towns (display/appearance.ts townGroundRevision): their revisions, kept across a
@@ -76,7 +78,7 @@ export function passKeys(i: PassInput): Record<PassName, string> {
     cartography: j(k.cartography, !!i.material, r.quality, v.roads, v.landuse, v.settlements, v.names, v.terrain, i.worldSig, cartLayers),
     overlays: j(k.overlays, k.roads, l.labels, l.decor),
     semantic: j(k.semantic, l.landuse),
-    city: i.activities || Object.keys(v.cities).length ? j(v.cities, v.terrain, i.cityPreview, i.activities) : '',
+    city: i.activities || Object.keys(v.cities).length ? j(v.cities, v.terrain, i.cityPreview, i.activities, i.handEdits) : '',
   };
 }
 

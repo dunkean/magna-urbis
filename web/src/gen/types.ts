@@ -178,6 +178,8 @@ export interface FarmPlot {
   heightM?: number;
 }
 export interface Farmstead {
+  /** Name-entry key (gen/names/index.ts), set by the naming and kept when the farm is moved. */
+  nameKey?: string;
   /** Centre of the lot. */
   pos: Vec2;
   angle: number;

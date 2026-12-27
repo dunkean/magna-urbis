@@ -3,7 +3,8 @@ import type { BlockOverride, LayoutConfig, QuarterOverride, UrbanEdits } from '.
 import type { PlacementBatchSettings } from '../../../rust/bridge/urbanArchitecture';
 import type { UrbanSiteVisual } from '../ui/urbanSiteStore';
 import { quarterEditKey } from '../../../rust/bridge/urbanQuarterEdits';
-import { blockEditId, blockPositionKey, blockPositions, inputBlocks } from '../../../rust/bridge/urbanBlockEdits';
+import { pointInRing } from '../gen/geo/poly';
+import { blockEditId, blockPositionKey, blockPositions, furnished, inputBlocks } from '../../../rust/bridge/urbanBlockEdits';
 import { isMassingEdit, type HouseEditConfig } from '../../../rust/bridge/urbanHouseEdits';
 import type { V2Settings } from './contracts';
 
@@ -176,8 +177,11 @@ export function preparedLayout(layout: Layout, preparation: Preparation, prepare
   const blocks = [...preparation.restored];
   for (const { block } of prepared?.edits?.origins ?? []) blocks[block] = prepared!.blocks[block];
   const kept = blocks.map((block, i) => (sameBlock(block, layout.blocks[i]) ? layout.blocks[i] : block));
-  const { blockEdits: _marker, ...config } = layout.config!;
-  return { ...layout, blocks: kept, config: prepared?.edits ? { ...config, blockEdits: { ...prepared.edits, signature: blockSignature(kept) } } : config };
+  const { blockEdits: _marker, ...config } = layout.config!,
+    // The last edit taken back: what a square or a market asked for had set up on ground built again goes with it.
+    built = prepared ? [] : kept.filter((block, i) => block !== layout.blocks[i] && !['place', 'common'].includes(block.kind)),
+    standing = layout.structure?.furniture?.filter(item => !built.some(block => pointInRing(block.shape.outer, item.shape.outer[0])));
+  return { ...layout, ...furnished(layout, prepared ?? (built.length ? { blocks: kept, furniture: standing } : undefined)), blocks: kept, config: prepared?.edits ? { ...config, blockEdits: { ...prepared.edits, signature: blockSignature(kept) } } : config };
 }
 /** Blocks (by index of either list) that differ between two plans of the same layouts. */
 export function changedBlocks(before: readonly Layout[], after: readonly Layout[]): TownBlocks {

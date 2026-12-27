@@ -32,6 +32,7 @@ import { activityScene } from '../activitySites';
 import { PASS_ORDER, passKeys, type PassName } from '../passes/pass';
 import { moatEnvelopeKey } from '../../render/moatEnvelope';
 import { nativeCitiesOf } from '../nativeProducts';
+import { drawnNativeCities } from '../nativeSceneEdits';
 import type { CartographyProducts } from './cartographyProducts';
 import type { AppearanceListener } from './contract';
 import type { GroundProducts } from './groundProducts';
@@ -108,6 +109,7 @@ export class AppearancePasses {
         .join('|');
       const activities = productRevision(activityScene(world));
       const cityPreview = world.stats['v2.cityOutput'] ? JSON.stringify([world.stats['v2.cityOutput'], world.stats['v2.cityOutputKeys']]) : undefined;
+      const handEdits = drawnNativeCities(world).map(productRevision).join();
       const townGround = townGroundRevision(previous.world, world, scene.revisions);
       map.input = () => ({
         r,
@@ -122,6 +124,7 @@ export class AppearancePasses {
         moats,
         activities,
         cityPreview,
+        handEdits,
         townGround,
       });
       if (r.target === 'view2d' && r.ground.style === 'minimal' && world !== previous.world) ground.warmMinimalMaterials();

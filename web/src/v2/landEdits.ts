@@ -8,6 +8,7 @@ import type { Farmstead, LandArea, LandKind, LandUseLayer, Polygon, Polyline, Po
 import { tryDifference, tryIntersection } from '../gen/geo/bool';
 import { changedBox, sameShape, windowed } from './ringWindow';
 import { cutArea } from './sculpt/landStroke';
+import { featureNameKey, pointKey } from '../gen/names/identity';
 import { bbox, pointInShape, ringArea, urbanLayers } from './zoneLayers';
 import { distToRing } from '../gen/geo/poly';
 import type { EditRect } from './localEditRegion';
@@ -186,6 +187,8 @@ export function movedFarm(farm: Farmstead, to: Vec2, drive: Polyline = []): Farm
     ring = (points: Vec2[]): Vec2[] => points.map(at);
   return {
     ...farm,
+    // It keeps the name of the place it was generated at.
+    nameKey: farm.nameKey ?? featureNameKey({ ...farm }, 'farm', pointKey(farm.pos)),
     pos: at(farm.pos),
     buildings: farm.buildings.map(ring),
     yard: ring(farm.yard),

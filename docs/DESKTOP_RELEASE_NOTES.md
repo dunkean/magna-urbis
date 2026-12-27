@@ -15,6 +15,13 @@
 - A changed house appears about twice as soon in a large town: the names, the drawing, the colours, the fences and the garden trees of the other houses are kept.
 - A farm or another isolated building that is removed or moved leaves the rest of the countryside as it is: only the ground, the trees and the volumes around it are made again, about a third sooner.
 - With detailed houses, merging two lots or changing a block makes the houses of that block again, no longer those of the whole town: a merge is ready several times sooner.
+- A town founded by hand clears the forest and the fields it stands on, instead of rising among the trees.
+- The shadow of a house moved, deleted or changed by hand follows the house.
+- A block made a market is an open square with stalls and its monument; a block made a square is open ground without stalls; a garden is planted. The three used to look the same, and choosing another use puts the houses back.
+- Merging two lots leaves the rest of the block alone: its other lots and houses were sometimes joined together.
+- A farm moved by hand keeps its name, joins the drive of a neighbouring farm when that is nearer, and is no longer put down across one.
+- Adding blocks or lots to a selection goes on when an area already held is clicked again.
+- The cards name a culture in plain words everywhere.
 
 ## Alpha 0.3.28
 

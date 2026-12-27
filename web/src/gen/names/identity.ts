@@ -8,6 +8,8 @@ export function nameHash(value: string): string {
   }
   return (a >>> 0).toString(36) + (b >>> 0).toString(36);
 }
+/** Fallback key of a feature known by a point only. */
+export const pointKey = (p: { x: number; y: number }): string => `${p.x},${p.y}`;
 export function featureNameKey(feature: object, kind: string, fallback: string): string {
   const record = feature as { nameKey?: string; nativeId?: string; id?: string | number };
   return (record.nameKey ??= `${kind}:${record.nativeId ?? record.id ?? nameHash(fallback)}`);

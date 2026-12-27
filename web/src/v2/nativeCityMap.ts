@@ -16,7 +16,8 @@ import { mergePlanGeometrySteps, type PlanMerge } from '../render/city/gl/mergeP
 import { buildingTiers, groupBuildings, type BuildingSet } from '../render/city/gl/buildingSet';
 import { localTownRegions, reliefPatch } from './localEditRegion';
 import type { CellRect } from '../render/city/gl/pages';
-import { nativeCitiesOf, nativeCityRecords, nativeTerrainOf } from './nativeProducts';
+import { nativeCityRecords, nativeTerrainOf } from './nativeProducts';
+import { drawnNativeCities } from './nativeSceneEdits';
 import { cityGroundOf, type RustTownSnapshot } from './rustUrban';
 import { buildCityBuildingsParallel, clipCityGroundAhead, releaseCityBuildingWorkers } from '../render/cityBuildingsParallel';
 import { cityGroundFor } from '../render/cityGround';
@@ -98,7 +99,7 @@ interface PreparedCities {
 }
 /** Above this many houses painted at once, one box holds them all. */
 const PAINT_RECTS = 64;
-const largeTown = (city: ReturnType<typeof nativeCitiesOf>[number]): boolean => !usesNativeHouseRenderer(city.scene) && (city.scene?.buildings.length ?? 0) > LARGE_TOWN_BUILDINGS;
+const largeTown = (city: RustTownSnapshot): boolean => !usesNativeHouseRenderer(city.scene) && (city.scene?.buildings.length ?? 0) > LARGE_TOWN_BUILDINGS;
 const plansByLayouts = new WeakMap<RustTownSnapshot['layouts'], { partitions: RustTownSnapshot['partitions']; ground: object | undefined; plan: CityScene }>();
 function preparedPlan(city: RustTownSnapshot, raster: ReturnType<typeof cityGroundOf> | undefined) {
   const ground = raster && cityGroundFor(raster);
@@ -112,7 +113,7 @@ function preparedPlan(city: RustTownSnapshot, raster: ReturnType<typeof cityGrou
   return plan;
 }
 function cityPlans(world: World): CityScene[] {
-  const cities = nativeCitiesOf(world);
+  const cities = drawnNativeCities(world);
   // Keep snapshots separate: older archives may reuse a layout/parcel id in
   // another settlement. Their exact native identities must not be renamed.
   const raster = cities.length ? cityGroundOf(world) : undefined;
@@ -124,7 +125,7 @@ function cityPlans(world: World): CityScene[] {
 const preparedTowns = new WeakMap<RustTownSnapshot, { ground: object | undefined; roofs: boolean; plan: CityScene; buildings: CityBuildings | undefined }>();
 /** `createNativeCityMap` with the city volumes of the unedited native towns built over workers (same result). */
 export async function createNativeCityMapAsync(world: World, deferRoofs = false, streetFilter?: PreparedCities['streetFilter']): Promise<NativeCityMap> {
-  const cities = nativeCitiesOf(world),
+  const cities = drawnNativeCities(world),
     raster = cities.length ? cityGroundOf(world) : undefined,
     ground = raster && cityGroundFor(raster),
     roofs = (city: RustTownSnapshot): boolean => !deferRoofs && !largeTown(city);
@@ -190,7 +191,7 @@ let revisions = 0;
 export function createNativeCityMap(world: World, prepared?: PreparedCities): NativeCityMap {
   countWork('town.map');
   let disposed = false;
-  const cities = nativeCitiesOf(world),
+  const cities = drawnNativeCities(world),
     plans = prepared?.plans ?? cityPlans(world);
   const streetFilter = prepared?.streetFilter;
   const entries: Entry[] = cities.map((city, i) => {

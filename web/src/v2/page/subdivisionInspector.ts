@@ -778,16 +778,15 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
           return true;
         }
         // Back to one area: its own controls (the picking stays on to add another).
-        const [only] = next.items;
-        if (only) {
-          const keep = picking;
-          const opened = inspectSubdivision(kind, only.point, settlement.key, only.id);
-          if (keep && opened) {
-            setPicking(true);
-            setText($('#selection-status'), 'Click areas of the same level on the map to add or remove them.');
-          }
-          return opened;
+        // The last one left stays held when it is clicked again.
+        const [only = area] = next.items,
+          keep = picking,
+          opened = inspectSubdivision(kind, only.point, settlement.key, only.id);
+        if (keep && opened) {
+          setPicking(true);
+          setText($('#selection-status'), 'Click areas of the same level on the map to add or remove them.');
         }
+        return opened;
       }
       picking = false;
       selection = area ? { key: settlement.key, kind, items: [area] } : undefined;

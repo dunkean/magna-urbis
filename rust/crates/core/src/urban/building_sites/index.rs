@@ -1137,6 +1137,7 @@ fn scoped_shared_layout_keeps_first_prepared_owner_without_selected_sites() {
         partition.prepared = Some(super::super::PreparedBlocks {
             blocks: vec![layouts[0].blocks[0].clone(); 2 + i],
             edits: None,
+            furniture: None,
         });
     }
     let scope = BTreeMap::from([(partitions[0].key.clone(), std::collections::BTreeSet::from([1]))]);

@@ -5,7 +5,7 @@ import type { RoadClass } from '../../../rust/bridge/settlements';
 import type { Layout } from '../../../rust/bridge/urban';
 import { blockEditKey } from '../../../rust/bridge/urbanBlockEdits';
 import { quarterEditKey } from '../../../rust/bridge/urbanQuarterEdits';
-import type { Settlement, Vec2, World } from '../gen/types';
+import type { Farmstead, Settlement, Vec2, World } from '../gen/types';
 import type { NameEntry, NameKind } from '../gen/names/types';
 import { distToPolyline } from '../gen/core/geom';
 import { areaWithHoles, pointInRing } from '../gen/geo/poly';
@@ -214,6 +214,10 @@ export function entityNameEntry(world: World, entity: Entity): NameEntry | undef
     const key = (entity.kind === 'road' ? world.roads?.[entity.index] : world.terrain.rivers[entity.index])?.nameKey;
     if (key) return world.names?.entries.find(entry => kinds.includes(entry.kind) && entry.entityKey === key);
   }
+  if (entity.kind === 'farm') {
+    const own = farmNameEntry(world, world.landuse?.farmsteads[entity.index]);
+    if (own) return own;
+  }
   const roof = entity.kind === 'building' && entity.town && entity.hit ? roofNames(world, entity.town, entity.hit) : undefined;
   if (roof) return world.names?.entries.find(entry => entry.id === roof.label);
   let best: { entry: NameEntry; distance: number } | undefined;
@@ -226,6 +230,12 @@ export function entityNameEntry(world: World, entity: Entity): NameEntry | undef
     if (distance < (best?.distance ?? Infinity)) best = { entry, distance };
   }
   return best?.entry;
+}
+
+/** The name of a farm, wherever it was moved to: by its key, else by the place it was named at. */
+export function farmNameEntry(world: World, farm: Farmstead | undefined): NameEntry | undefined {
+  const key = (farm as { nameKey?: string } | undefined)?.nameKey;
+  return farm && world.names?.entries.find(entry => entry.kind === 'farm' && (key ? entry.entityKey === key : entry.anchor.x === farm.pos.x && entry.anchor.y === farm.pos.y));
 }
 
 /** The names of one roof of an engine town. A house and its outbuildings are one building of the engine: its name goes to
@@ -272,7 +282,7 @@ export function entityFacts(entity: Entity, input: EntityFactsInput): EntityFact
       title = placeName(town.key)!;
       name = { id: `settlement:${town.key}`, town: town.key };
       add('Population', populationText(town.population, input.reachedPopulation(town.key, town.population), { t: translate, locale: numberLocale() }));
-      add('Culture', translate(own.culture));
+      add('Culture', own.culture && translate(urbanCultureLabel(own.culture)));
       add('Site', translate(town.archetype));
       if (config && !['auto', 'settlement'].includes(config.intent)) add('Role', humanise(config.intent));
       add('Period', humanise(config?.period));
@@ -296,7 +306,7 @@ export function entityFacts(entity: Entity, input: EntityFactsInput): EntityFact
         district = layout?.structure?.districts.find(d => quarter !== undefined && d.quarters.includes(quarter)),
         use = chosenUse(entity, input, layout);
       title ||= `${type} ${entity.index + 1}`;
-      add('Culture', translate(own.culture));
+      add('Culture', own.culture && translate(urbanCultureLabel(own.culture)));
       if (use) add('Role', translate(use));
       else if (district?.role) add('Role', roleName(district.role, true));
       add('Zone', humanise(own.zone));

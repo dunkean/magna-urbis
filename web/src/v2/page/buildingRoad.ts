@@ -37,20 +37,20 @@ const remember = (choice: BuildingRoad): void => {
   }
 };
 
-/** The nearest point of the road network, streets included. */
-export function nearestRoad(world: World, from: Vec2): Vec2 | undefined {
+/** The nearest point of the road network, streets included; `ways`: others that lead there (the drives of farms). */
+export function nearestRoad(world: World, from: Vec2, ways: readonly Polyline[] = []): Vec2 | undefined {
   let best: Vec2 | undefined,
     near = Infinity;
-  for (const road of world.roads ?? []) {
-    if (road.path.length < 2) continue;
-    const hit = nearestOnPolyline(road.path, from);
+  for (const path of [...(world.roads ?? []).map(road => road.path), ...ways]) {
+    if (path.length < 2) continue;
+    const hit = nearestOnPolyline(path, from);
     if (hit.distance < near) [best, near] = [{ x: hit.point.x, y: hit.point.y }, hit.distance];
   }
   return best;
 }
 /** The course from a door to the nearest road, ending on the first road met; nothing when no land route exists. */
-export async function wayToRoad(settings: V2Settings, world: World, from: Vec2, cls: 'local' | 'track'): Promise<Polyline | undefined> {
-  const target = nearestRoad(world, from);
+export async function wayToRoad(settings: V2Settings, world: World, from: Vec2, cls: 'local' | 'track', ways: readonly Polyline[] = []): Promise<Polyline | undefined> {
+  const target = nearestRoad(world, from, ways);
   if (!target) return undefined;
   if (Math.hypot(target.x - from.x, target.y - from.y) < 3) return [from, target];
   try {
