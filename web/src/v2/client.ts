@@ -12,7 +12,7 @@ import { createViewer, type Viewer } from '../ui/viewer';
 import type { World } from '../gen/types';
 import type { V2Settings, V2Progress, V2TownStage, V2WorkerRequest, V2ResourceRequest, V2TownPreviewRequest, V2WorkerResponse, V2RetainedNamesRequest, V2PrepareRequest } from './contracts';
 import type { ResourcePayload } from '../../../rust/bridge/resources';
-import { generationWorldInput } from './workerWorld';
+import { generationWorldInput, retainWorld, type RetainedWorld } from './workerWorld';
 import { restoreWorldResult, type TownBatch } from './worldResult';
 import { packWorldLanduse, unpackWorldLanduse } from './landusePack';
 import { packWorldPartitions, unpackWorldPartitions } from './urbanPack';
@@ -110,7 +110,7 @@ export class StudioClient {
   /** The renderer set() in flight, if any. */
   private mapSetting?: Promise<void>;
   private exporting?: Promise<Blob>;
-  private retained?: { id: number; world: World };
+  private retained?: RetainedWorld;
   readonly viewer: Viewer;
   constructor(
     private canvas: HTMLCanvasElement,
@@ -162,6 +162,7 @@ export class StudioClient {
         const { id, send } = owner.retry;
         owner.retry = undefined;
         if (this.retained?.id === id) this.retained = undefined;
+        else if (this.retained?.base?.id === id) this.retained = { id: this.retained.id, world: this.retained.world };
         try {
           send();
         } catch (error) {
@@ -218,7 +219,7 @@ export class StudioClient {
         this.pending = null;
         try {
           const world = this.interned(p, m);
-          this.retained = { id: m.id, world };
+          this.retained = retainWorld(this.retained, m.id, world, p.local?.base);
           p.resolve(world);
         } catch (error) {
           this.retained = undefined;
@@ -411,10 +412,12 @@ export class StudioClient {
     const retained = this.retained;
     if (retained?.world !== previous) return;
     this.engine.postMessage({ type: 'retained-names', id: retained.id, names: named.names } satisfies V2RetainedNamesRequest);
-    this.retained = { id: retained.id, world: named };
+    this.retained = { ...retained, world: named };
   }
-  /** Imported projects replace the old worker source; release its heavyweight archives. */
-  invalidateRetained(): void {
+  /** Imported projects replace the old worker source; release its heavyweight archives. Nothing to release when `next`, the
+   * map an undo or a redo puts back, is one the worker holds: the next edit starts from it. */
+  invalidateRetained(next?: World): void {
+    if (next && (this.retained?.world === next || this.retained?.base?.world === next)) return;
     this.retained = undefined;
     this.engine.postMessage({ type: 'release' });
   }

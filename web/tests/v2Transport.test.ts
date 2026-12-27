@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { WorkerWorld, generationWorldInput } from '../src/v2/workerWorld';
+import { WorkerWorld, generationWorldInput, retainWorld } from '../src/v2/workerWorld';
 import { renderProjection, arrayBufferBytes } from '../src/v2/renderProjection';
 import { sameDisplay } from '../src/v2/displayState';
 import { defaultSettings } from '../src/v2/settings';
@@ -33,6 +33,25 @@ describe('V2 bounded worker state and render transport', () => {
     state.clear();
     expect(() => state.resolve(2, undefined)).toThrow();
     expect(state.resolve(undefined, undefined)).toBeUndefined();
+  });
+  it('keeps the world an edit was made from, for the edit that follows an undo', () => {
+    const [first, edited, other] = [{}, {}, {}] as World[],
+      worker = new WorkerWorld();
+    worker.retain(1, first);
+    worker.retain(2, edited, first);
+    const page = retainWorld({ id: 1, world: first }, 2, edited, first);
+    expect(generationWorldInput('town', first, page)).toEqual({ retainedWorldId: 1 });
+    expect(worker.resolve(1, undefined)).toBe(first);
+    // Undone, then edited otherwise: the edit that was undone goes.
+    worker.retain(3, other, first);
+    const next = retainWorld(page, 3, other, first);
+    expect(next).toEqual({ id: 3, world: other, base: { id: 1, world: first } });
+    expect(generationWorldInput('town', edited, next)).toEqual({ world: edited });
+    expect(worker.resolve(1, undefined)).toBe(first);
+    expect(() => worker.resolve(2, undefined)).toThrow(/expired/);
+    // Any other run starts afresh.
+    worker.retain(4, edited);
+    expect(() => worker.resolve(1, undefined)).toThrow(/expired/);
   });
   it('updates only the retained worker names before the next scoped edit', () => {
     const worker = new WorkerWorld();

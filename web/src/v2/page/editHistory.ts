@@ -292,7 +292,7 @@ export function installEditHistory(state: PageState, actions: PageActions): Edit
     state.world = world;
     state.smallPlaceRecipe = target.smallPlaceRecipe;
     state.selectedTown = target.selectedTown;
-    state.client.invalidateRetained();
+    state.client.invalidateRetained(pristine ?? world);
     actions.touchRecipe();
     await actions.syncControls();
     if (world) {

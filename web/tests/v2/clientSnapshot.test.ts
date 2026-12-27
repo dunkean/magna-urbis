@@ -64,6 +64,17 @@ describe('worker snapshot recovery', () => {
     await expect(run).resolves.toBe(result);
     expect(client.retained).toEqual({ id: 2, world: result });
   });
+  it('keeps the engine as it is when an undo puts back a map it holds', () => {
+    const { client, world, messages } = setup();
+    const edited = { ...world };
+    client.retained = { id: 2, world: edited, base: { id: 1, world } };
+    client.invalidateRetained(world);
+    client.invalidateRetained(edited);
+    expect(messages).toHaveLength(0);
+    client.invalidateRetained({ ...world });
+    expect(messages).toEqual([{ type: 'release' }]);
+    expect(client.retained).toBeUndefined();
+  });
   it('never retries ordinary errors or loops on a second failure', async () => {
     for (const expired of [false, true]) {
       const { client, world, settings, messages, reply } = setup();

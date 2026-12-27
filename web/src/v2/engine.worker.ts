@@ -172,7 +172,7 @@ scope.onmessage = ({ data: request }: MessageEvent<V2WorkerRequest | V2ResourceR
         if (trace) trace.sent = traceTime();
         scope.postMessage({ id, type: 'local-result', delta, wasm, ...(heavy ? { heavy } : {}), ...(trace ? { trace } : {}) } satisfies V2WorkerResponse, transfer);
         if (heavy) retained.clear();
-        else retained.retain(id, world);
+        else retained.retain(id, world, local.base);
         return;
       }
       // The WASM mode this worker actually runs (window.magnaWasmThreads on the page).
