@@ -15,7 +15,7 @@ import init from '../pkg/wasm/magna_urbis_wasm.js';
 import { TerrainEngine, erosion_defaults, set_erosion_tuning, adoptSingleWasm, loadCoreWasm, onCoreWasmReset, recoverCoreWasm, wantsWasmThreads } from './wasmRuntime';
 import wasmUrl from '../pkg/wasm/magna_urbis_wasm_bg.wasm?url&inline';
 import { GpuTerrainSampler, prepareGpu, generateGpuNoise, gpuContext, GPU_RELIEFS, GPU_GENERATION_RELIEFS } from './terrainGpu';
-import { generateGpuTerrain, erodeGpuCoast, planGpuErosion, releaseGpuTerrainCheckpoints, type ErosionProfile } from './terrainErosion';
+import { generateGpuTerrain, erodeGpuCoast, planGpuErosion, prepareGpuErosion, releaseGpuTerrainCheckpoints, type ErosionProfile } from './terrainErosion';
 import { applyPhasorCpu } from './terrainPhasorField';
 import { COMPACT_RELIEFS, compactBudget, compactProfile, COMPACT_VERSION, type PhasorSettings } from './terrainPhasor';
 import { PreparedHydrology, applyHydrologySurface, lakesOff, riverAreaFor, type HydrologyData, type HydrologySettings } from './hydrology';
@@ -27,7 +27,7 @@ import { applyDelta, applyFractalDetail, fitNeuralSurface, type FractalDetail, n
 import type { ConditioningResult } from '../../web/src/ui/reliefConditioning';
 import type { VectorWater } from '../../web/src/ui/vectorWater';
 import { conditionRelief, computeVectorWater, conditionAndWater } from './waterNative';
-import { browserNeural, neuralModule, releaseNeuralBrowser } from './neuralBrowser';
+import { browserNeural, neuralModule, prepareNeuralBrowser, releaseNeuralBrowser } from './neuralBrowser';
 import type { ExecutionRuntime } from '../../web/src/ui/executionProfile';
 import { prepareNativeTerrain, sampleNativeTerrain } from './nativeTerrain';
 import { NativeReliefEngine, type UnderdarkCarve } from './nativeRelief';
@@ -452,11 +452,20 @@ function loadRuntime(progress?: TerrainProgressCallback): Promise<unknown> {
     } else await adoptSingleWasm(() => loadTerrainRuntime(wasmUrl, module => init({ module_or_path: module }), progress));
   })());
 }
-/** Start loading the Rust/WASM runtime (and its thread pool) before the first request needs it. */
-export function prewarmTerrainRuntime(): void {
-  loadRuntime().catch(() => {
+/** What the first generation would wait for: the Rust/WASM runtime, then the GPU shaders of the relief or, with
+ * `neuralAssets`, the neural weights this browser already holds (their identity is returned). Every part is shared with a
+ * generation started meanwhile; a failure here is left for that generation to meet and report. */
+export async function prepareTerrain(options: { gpu: boolean; neuralAssets?: string }): Promise<string | undefined> {
+  const runtime = loadRuntime().catch(() => {
     ready = undefined;
   });
+  if (options.neuralAssets) return prepareNeuralBrowser(options.neuralAssets).catch(() => undefined);
+  const context = options.gpu ? await gpuContext() : undefined;
+  if (context && !context.lost) {
+    void prepareGpu('gpu-f32', 'hills').catch(() => undefined);
+    await prepareGpuErosion(context).catch(() => undefined);
+  }
+  await runtime;
 }
 /**
  * `onRelief`: GPU overviews whose waters must be computed first receive the

@@ -25,6 +25,7 @@
 - A farm moved by hand keeps its name, joins the drive of a neighbouring farm when that is nearer, and is no longer put down across one.
 - Adding blocks or lots to a selection goes on when an area already held is clicked again.
 - The cards name a culture in plain words everywhere.
+- The first map comes sooner: on a computer, the page gets the engine, its shaders and the neural models already saved in the browser ready while you choose your settings. Nothing is downloaded for it.
 
 ## Alpha 0.3.28
 

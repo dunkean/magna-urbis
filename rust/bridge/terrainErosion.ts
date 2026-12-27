@@ -221,6 +221,13 @@ function erosionPlan(settings: TerrainSettings, sourceN: number, relief: string,
 }
 const REGIONAL_RELIEFS = ['hills', 'mountains', 'mixed', 'high-mountains', 'valley', 'canyon'];
 /** Sizes of a procedural run on this device, and why it cannot run there if so. Allocates nothing. */
+/** Shaders of an uncommon relief or recipe: compiled when one asks for them. */
+const UNCOMMON: readonly Entry[] = ['compactInitialize', 'compactReconstruct', 'generationUnitScale', 'generationKeepDatum', 'volcanicInitial', 'canyonSeed', 'canyonSpread', 'canyonApply'];
+/** Compile the shaders of the ordinary reliefs and of their coasts before the first generation, which joins what is under way. */
+export async function prepareGpuErosion(state: Context): Promise<void> {
+  await pipelines(state.device, new Set<Entry>([...ENTRIES.filter(entry => !UNCOMMON.includes(entry)), 'generationCut', 'generationRegionalRead']), new Set([0, 1, 2, 3]));
+}
+
 export function planGpuErosion(state: Context, settings: TerrainSettings): GenerationWork & { error?: string } {
   const sourceN = sourceDefinition(settings).n,
     compact = isCompactProcedural(settings);

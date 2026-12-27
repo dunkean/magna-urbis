@@ -272,6 +272,8 @@ export function mountMapControls(namingHost: HTMLElement, exportHost: HTMLElemen
   exportHost.append(exportButton);
   let keys = '',
     inputs: { key: string; input: HTMLInputElement }[] = [];
+  // Held here: the new interface moves it out of this form.
+  const profileField = formHost.querySelector<HTMLSelectElement>('#map-naming-profile');
   function sync(): void {
     const scopeValue = scope.value || 'all';
     scope.replaceChildren(new Option(translate(copy('Common defaults', 'Réglages communs')), 'all'), new Option(translate(copy('Regional landscape', 'Paysage régional')), 'region'));
@@ -280,8 +282,9 @@ export function mountMapControls(namingHost: HTMLElement, exportHost: HTMLElemen
     scope.disabled = b.busy();
     form.sync();
     cultureForm.sync();
-    formHost.querySelector<HTMLSelectElement>('#map-naming-profile')!.disabled = b.busy() || !!b.getSettings().naming?.toponymCulture;
-    formHost.querySelector<HTMLSelectElement>('#map-naming-profile')!.closest<HTMLElement>('label')!.hidden = !!b.getSettings().naming?.toponymCulture;
+    if (profileField) profileField.disabled = b.busy() || !!b.getSettings().naming?.toponymCulture;
+    const profileRow = profileField?.closest<HTMLElement>('label');
+    if (profileRow) profileRow.hidden = !!b.getSettings().naming?.toponymCulture;
     const cityKey = scope.value.startsWith('city:') ? scope.value.slice(5) : 'main',
       place = b.getWorld()?.settlements?.find(s => s.key === cityKey);
     const selected = resolveToponymProfile(place?.culture ?? b.getSettings().options.culture, b.getSettings().naming?.toponymCulture ? namingPolicy(b.getSettings().naming).profile : (policy().profile ?? b.getSettings().naming?.profile));

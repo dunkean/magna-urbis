@@ -10,7 +10,7 @@ import { internGenerationProducts } from './terrainIntern';
 import { internLocalEdit } from './localEditIntern';
 import { createViewer, type Viewer } from '../ui/viewer';
 import type { World } from '../gen/types';
-import type { V2Settings, V2Progress, V2TownStage, V2WorkerRequest, V2ResourceRequest, V2TownPreviewRequest, V2WorkerResponse, V2RetainedNamesRequest } from './contracts';
+import type { V2Settings, V2Progress, V2TownStage, V2WorkerRequest, V2ResourceRequest, V2TownPreviewRequest, V2WorkerResponse, V2RetainedNamesRequest, V2PrepareRequest } from './contracts';
 import type { ResourcePayload } from '../../../rust/bridge/resources';
 import { generationWorldInput } from './workerWorld';
 import { restoreWorldResult, type TownBatch } from './worldResult';
@@ -33,7 +33,7 @@ import { publishWasmThreads, requestedWasmThreadCount, wasmWorkerFailed, wasmWor
 import { loadRenderGeometry, renderGeometryReady } from '../../../rust/bridge/renderGeometry';
 import { mapPresentation } from './mapPresentation';
 import { ensureDesktopNeuralServer } from './desktopNeural';
-import { prepareBrowserNeuralDownload } from './neuralDownload';
+import { noteVerifiedNeural, prepareBrowserNeuralDownload } from './neuralDownload';
 import { browserRuntimeSettings, engineIdentityOf, runtimeForRun, RuntimeFallbackState, type ServiceCapabilities } from './runtimeChoices';
 import { markNativeUnavailable } from '../../../rust/bridge/nativeAvailability';
 import type { LocalEditRunTrace } from './localEditTrace';
@@ -154,6 +154,7 @@ export class StudioClient {
   }
   private attachEngine(): void {
     this.engine.onmessage = ({ data: m }: MessageEvent<V2WorkerResponse>) => {
+      if (m.type === 'prepared') return noteVerifiedNeural(m.neural);
       const pending = this.pending;
       const lazy = this.resourceRequests.get(m.id);
       const owner = lazy ?? (pending?.id === m.id ? pending : undefined);
@@ -334,6 +335,16 @@ export class StudioClient {
         }
       });
     });
+  }
+  /** The browser engine loads what the first map of `settings` would wait for; nothing when another engine will make it. */
+  async prepareEngine(settings: V2Settings): Promise<void> {
+    await this.capabilitiesReady?.();
+    const capabilities = this.runtimeCapabilities?.(),
+      { runtime } = (await runtimeForRun(settings, capabilities, 'terrain')).settings;
+    if (this.pending || (runtime?.backend ?? 'rust') !== 'rust') return;
+    const gpu = runtime?.compute !== 'cpu' && !!capabilities?.webgpu,
+      neural = gpu && runtime?.source === 'neural-wasm';
+    this.engine.postMessage({ type: 'prepare', gpu, ...(neural ? { neuralAssets: new URL(runtime?.neuralAssets ?? './neural/', document.baseURI).href } : {}) } satisfies V2PrepareRequest);
   }
   cancel(): void {
     this.neuralDownload?.abort();

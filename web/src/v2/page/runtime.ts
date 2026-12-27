@@ -57,6 +57,7 @@ export function createRuntimeActions(state: PageState, actions: PageActions) {
       const capabilities = backendStatus();
       if (!ready) actions.openNeuralModelsSettings();
       else if (!state.nativeNeuralManager && source === 'neural-wasm' && capabilities.checked && !capabilities.webgpu) actions.openExecutionSettings();
+      else if (!handheldDevice()) void state.client.prepareEngine(state.settings).catch(() => undefined);
     } catch {
       if (revision === state.neuralSelectionRevision && state.settings.runtime?.source === source && !state.busy) actions.openNeuralModelsSettings();
     } finally {

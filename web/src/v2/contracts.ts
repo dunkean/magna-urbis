@@ -239,7 +239,16 @@ export interface V2RetainedNamesRequest {
   id: number;
   names: World['names'];
 }
+/** Before the first run: load what it would wait for (no `id`, never a generation). */
+export interface V2PrepareRequest {
+  type: 'prepare';
+  gpu: boolean;
+  /** Address of the neural engine whose saved weights go to the graphics card. */
+  neuralAssets?: string;
+}
 export type V2WorkerResponse =
+  /** The neural weights of this identity are verified and loaded. */
+  | { id: -1; type: 'prepared'; neural: string }
   | { id: number; type: 'town-preview'; payload: import('./townPreview').TownSketch }
   | { id: number; type: 'progress'; progress: V2Progress }
   | { id: number; type: 'resources'; payload?: import('../../../rust/bridge/resources').ResourcePayload }

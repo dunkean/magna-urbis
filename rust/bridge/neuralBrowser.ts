@@ -1,5 +1,5 @@
 /** Lazy browser runtime. Models remain external to the ordinary TS application. */
-import { loadNeuralManifest, obtainNeuralModel, NEURAL_MODEL_NAMES, type NeuralManifest } from './neuralModels';
+import { hasStoredNeuralModels, loadNeuralManifest, neuralIdentity, obtainNeuralModel, NEURAL_MODEL_NAMES, type NeuralManifest } from './neuralModels';
 import { obtainNeuralRuntime } from './neuralRuntime';
 interface NeuralOutput {
   heights: Float32Array;
@@ -21,6 +21,8 @@ let moduleUrl = '',
 let engineUrl = '',
   engineReady: Promise<NeuralEngine> | undefined;
 let modelIdentity = '';
+/** The engine being loaded was not asked for by a generation: its failure is not the generation's. */
+let ahead = false;
 
 export function neuralModule(assets: string, manifest?: NeuralManifest): Promise<NeuralModule> {
   if (new URL(assets).protocol === 'file:') return Promise.reject(new Error('Open the site through http://127.0.0.1:5174/v2.html: neural runtime assets require HTTP or HTTPS.'));
@@ -61,10 +63,20 @@ export async function releaseNeuralBrowser(): Promise<void> {
   engineUrl = '';
 }
 
-export async function browserNeural(assets: string, params: URLSearchParams, sketch: unknown, progress?: (text: string) => void) {
-  if (!globalThis.navigator?.gpu) throw new Error('Neuronal WASM requires WebGPU on HTTPS or localhost.');
+/** The weights this browser already holds go to the graphics card before the first generation; nothing is downloaded.
+ * Returns the identity of the weights, all verified, or undefined when they are not all here. */
+export async function prepareNeuralBrowser(assets: string): Promise<string | undefined> {
+  if (!globalThis.navigator?.gpu || engineReady || !(await hasStoredNeuralModels(assets))) return;
   const { manifest } = await loadNeuralManifest(assets);
-  const identity = [manifest.runtimeSha256, ...NEURAL_MODEL_NAMES.map(name => manifest.models[name].sha256)].join(':');
+  if (!engineReady) {
+    ahead = true;
+    await neuralEngine(assets, manifest, undefined, true);
+  }
+  return neuralIdentity(manifest);
+}
+
+async function neuralEngine(assets: string, manifest: NeuralManifest, progress?: (text: string) => void, storedOnly = false): Promise<NeuralEngine> {
+  const identity = `${manifest.runtimeSha256}:${neuralIdentity(manifest)}`;
   if (engineUrl !== assets + identity || !engineReady) {
     await releaseNeuralBrowser();
     engineUrl = assets + identity;
@@ -75,7 +87,7 @@ export async function browserNeural(assets: string, params: URLSearchParams, ske
       for (const name of NEURAL_MODEL_NAMES) {
         const entry = manifest.models[name];
         progress?.(`Neuronal WASM · ${name} · ${(entry.bytes / 1e6).toFixed(1)} Mo`);
-        models.push(await obtainNeuralModel(assets, manifest, name, { onStorageFailure: () => progress?.('Neural model storage unavailable; weights will need to be downloaded again.') }));
+        models.push(await obtainNeuralModel(assets, manifest, name, { storedOnly, onStorageFailure: () => progress?.('Neural model storage unavailable; weights will need to be downloaded again.') }));
       }
       progress?.('Neuronal WASM · transfert des poids vers le GPU');
       return module.NeuralRelief.create(models[0], models[1], models[2]);
@@ -84,7 +96,18 @@ export async function browserNeural(assets: string, params: URLSearchParams, ske
       throw error;
     });
   }
-  const engine = await engineReady;
+  return engineReady;
+}
+
+export async function browserNeural(assets: string, params: URLSearchParams, sketch: unknown, progress?: (text: string) => void) {
+  if (!globalThis.navigator?.gpu) throw new Error('Neuronal WASM requires WebGPU on HTTPS or localhost.');
+  const { manifest } = await loadNeuralManifest(assets);
+  const joined = ahead;
+  ahead = false;
+  const engine = await neuralEngine(assets, manifest, progress).catch(error => {
+    if (!joined) throw error;
+    return neuralEngine(assets, manifest, progress);
+  });
   progress?.('Neuronal WASM · calcul coarse → base → decoder');
   const output = await engine.generate_json(JSON.stringify(Object.fromEntries(params)), sketch ? JSON.stringify(sketch) : '');
   try {

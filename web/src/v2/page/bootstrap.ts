@@ -142,6 +142,9 @@ export async function mountPageBoot(state: PageState, actions: PageActions): Pro
     }
     if (!saved) startAutosave();
     else saveAutosaveNow();
+    // The first map does not wait for the engine, its shaders or its saved neural weights. A phone or a modest machine
+    // spends that work only when a map is asked for.
+    if (machine.tier === 'capable' && !machine.handheld && !document.hidden) setTimeout(() => void state.client.prepareEngine(state.settings).catch(() => undefined), 300);
   })();
   mountNewButton($('#import-open'), () => keepShownMap(state));
   mountRecentMaps(state, actions);

@@ -91,6 +91,9 @@ export async function loadNeuralManifest(assets: string, signal?: AbortSignal): 
   }
 }
 
+/** What a set of verified weights is: the digests of its files. */
+export const neuralIdentity = (manifest: NeuralManifest): string => NEURAL_MODEL_NAMES.map(name => manifest.models[name].sha256).join(':');
+
 export function neuralModelUrl(assets: string, entry: NeuralModelEntry): string {
   const url = new URL(`models/${entry.file}`, assets);
   url.searchParams.set('sha256', entry.sha256);
@@ -165,7 +168,7 @@ export async function obtainNeuralModel(
   assets: string,
   manifest: NeuralManifest,
   name: NeuralModelName,
-  options: { signal?: AbortSignal; requireStorage?: boolean; onProgress?: (event: ModelTransfer) => void; onStorageFailure?: () => void } = {},
+  options: { signal?: AbortSignal; requireStorage?: boolean; onProgress?: (event: ModelTransfer) => void; onStorageFailure?: () => void; storedOnly?: boolean } = {},
 ): Promise<Uint8Array<ArrayBuffer>> {
   const { signal, onProgress } = options,
     entry = manifest.models[name],
@@ -182,6 +185,7 @@ export async function obtainNeuralModel(
     if (valid) return bytes;
     await cache?.delete(stored.url);
   }
+  if (options.storedOnly) throw new NeuralModelError('storage', `The ${name} weights are not in this browser.`);
   const bytes = new Uint8Array(entry.bytes);
   let received = 0;
   for (const part of entry.chunks ?? [entry]) {

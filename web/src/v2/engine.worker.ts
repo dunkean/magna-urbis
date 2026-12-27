@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 import { generateTerrain, planRegion, rerouteRegion, finishSurroundings, generateTowns, generateTown, generateTownStage, updateRoadTowns, updateLocalTown, clearTerrainPreviews, namesRenamedAfterActions } from './engine';
-import type { V2WorkerRequest, V2WorkerResponse, V2ResourceRequest, V2TownPreviewRequest, V2RetainedNamesRequest, ProgressCallback } from './contracts';
+import type { V2WorkerRequest, V2WorkerResponse, V2ResourceRequest, V2TownPreviewRequest, V2RetainedNamesRequest, V2PrepareRequest, ProgressCallback } from './contracts';
 import { ExpiredWorkerWorld, WorkerWorld } from './workerWorld';
 import { packResultTerrain, sendTownBatches } from './worldResult';
 import { renameLocalTown, renameMap } from './mapNaming';
@@ -23,7 +23,16 @@ const failure = (error: unknown) => ({ error: error instanceof Error ? error.mes
 // Results are named after generation, so the town stage can skip its own names pass.
 namesRenamedAfterActions();
 const traceTime = (): number => performance.timeOrigin + performance.now();
-scope.onmessage = ({ data: request }: MessageEvent<V2WorkerRequest | V2ResourceRequest | V2TownPreviewRequest | V2RetainedNamesRequest | { type: 'release' | 'release-urban-lanes' }>) => {
+scope.onmessage = ({ data: request }: MessageEvent<V2WorkerRequest | V2ResourceRequest | V2TownPreviewRequest | V2RetainedNamesRequest | V2PrepareRequest | { type: 'release' | 'release-urban-lanes' }>) => {
+  // Outside the queue: a run sent meanwhile starts at once and joins what is being loaded.
+  if ('type' in request && request.type === 'prepare') {
+    void import('../../../rust/bridge/terrain')
+      .then(({ prepareTerrain }) => prepareTerrain(request))
+      .then(neural => neural && scope.postMessage({ id: -1, type: 'prepared', neural } satisfies V2WorkerResponse))
+      .then(() => Promise.all([import('./region'), import('./rustUrban')]))
+      .catch(() => undefined);
+    return;
+  }
   if ('type' in request && request.type === 'retained-names') {
     queue = queue.then(() => retained.updateNames(request.id, request.names));
     return;

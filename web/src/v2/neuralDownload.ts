@@ -1,4 +1,4 @@
-import { loadNeuralManifest, obtainNeuralModel, listStoredNeuralModels, NEURAL_MODEL_NAMES, NeuralModelError } from '../../../rust/bridge/neuralModels';
+import { loadNeuralManifest, obtainNeuralModel, listStoredNeuralModels, neuralIdentity, NEURAL_MODEL_NAMES, NeuralModelError } from '../../../rust/bridge/neuralModels';
 import { obtainNeuralRuntime } from '../../../rust/bridge/neuralRuntime';
 import { setText, getLanguage, numberLocale } from './i18n';
 import { desktopReleasesUrl, getLatestDesktopRelease } from './desktopUpdates';
@@ -11,6 +11,10 @@ import { PATIENT_GPU_MS, requestWebGpuAdapter } from '../../../rust/bridge/webGp
 export const NEURAL_NOTICE_KEY = 'magna-urbis-browser-neural-consent-v1';
 /** Sent on window when a generation has stored the models: an open model panel reads its list again. */
 export const NEURAL_MODELS_STORED = 'magna-urbis-neural-models-stored';
+
+/** Weights whose every byte was checked since this page opened, here or in the engine: only their presence is read again. */
+const verified = new Set<string>();
+export const noteVerifiedNeural = (identity: string): void => void verified.add(identity);
 
 /** Called only from a requested download/generation, including the settings download buttons. `stored`: every model is
  * already saved (checked after WebGPU, before any notice), so the first-download notice (size, desktop advice) is skipped. */
@@ -109,6 +113,10 @@ export async function prepareBrowserNeuralDownload(assets: string, signal: Abort
   progress({ stage: 'neural-download', label: 'Verifying neural models…', completed: 0, total: 0 });
   try {
     const { manifest } = loaded ?? (await loadNeuralManifest(assets, signal));
+    if (verified.has(neuralIdentity(manifest))) {
+      const saved = await listStoredNeuralModels(assets, manifest);
+      if (NEURAL_MODEL_NAMES.every(name => saved.some(model => model.current && model.name === name))) return;
+    }
     await obtainNeuralRuntime(assets, manifest, signal);
     const total = NEURAL_MODEL_NAMES.reduce((sum, name) => sum + manifest.models[name].bytes, 0);
     let completed = 0;
@@ -126,6 +134,7 @@ export async function prepareBrowserNeuralDownload(assets: string, signal: Abort
       });
       completed += manifest.models[name].bytes;
     }
+    noteVerifiedNeural(neuralIdentity(manifest));
     window.dispatchEvent(new Event(NEURAL_MODELS_STORED));
   } catch (error) {
     signal.throwIfAborted();
