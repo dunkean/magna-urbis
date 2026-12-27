@@ -472,6 +472,8 @@ export class StudioClient {
   }
   /** Set while everything is generated again: the first map with another relief is shown whole. */
   expectsNewLand = false;
+  /** The map given to the last `show` was to be shown whole and has not been yet: a newer one, given meanwhile, is. */
+  private wholeViewOwed = false;
   async show(world: World, keepView = false, requested?: RenderReadiness): Promise<void> {
     if (this.exporting) await this.exporting.catch(() => {});
     const nextRequest = requested ?? new RenderReadiness('2d');
@@ -485,7 +487,8 @@ export class StudioClient {
     // Another land asked for as a whole is shown whole: from close by, one saw the bare ground where the town had been.
     const newLand = this.expectsNewLand && this.world?.stats['v2.terrainKey'] !== world.stats['v2.terrainKey'];
     if (newLand) this.expectsNewLand = false;
-    else if (this.world && this.world.seed === world.seed && !mapChanged) keepView = true;
+    else if (this.world && this.world.seed === world.seed && !mapChanged) keepView = !this.wholeViewOwed;
+    this.wholeViewOwed = !keepView || mapChanged;
     const newWorld = this.world !== world;
     if (newWorld) {
       this.mapMiniRevision = -1;
@@ -542,6 +545,7 @@ export class StudioClient {
     }
     if (activate || newWorld) this.viewer.contentChanged(world.mapSize, !activate && keepView && !mapChanged, undefined, world.options.mapDimensions ? mapBounds(world) : undefined);
     else this.viewer.invalidate();
+    this.wholeViewOwed = false;
   }
   private drawMap(frame: FrameRequest): { mini?: HTMLCanvasElement; ms: number; band: number; scale: number } {
     const started = performance.now();

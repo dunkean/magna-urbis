@@ -257,20 +257,34 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
         unkept = key && action === 'town' ? nativeCityRecords(result)?.[key]?.unkeptEdits?.filter(id => !told.has(id)).length : undefined;
       if (unkept) actions.toast(translate('Changes that do not fit their lot, left aside: {count}').replace('{count}', String(unkept)));
       reportProtectedConflicts(actions, edited.conflicts);
-      if (!history) await displayedOrHidden(state.client.show(state.world, action === 'town' || action === 'towns'));
+      const shownWorld = state.world,
+        shown = history ? undefined : displayedOrHidden(state.client.show(shownWorld, action === 'town' || action === 'towns')),
+        reveal = (): void => {
+          state.canvas.hidden = false;
+          $('#empty-map').hidden = true;
+        };
+      // The engine starts the next stage while this one's map is prepared. If that stage ends first, its map is the one revealed.
+      const overlapped = drawnBehind && !localEdit;
+      if (overlapped)
+        pendingDisplay = shown!.then(() => {
+          if (state.world === shownWorld) reveal();
+          return displayedOrHidden(state.client.displaySettled());
+        });
+      else {
+        await shown;
+        // A newer show (preference redraw, appearance change) took the map meanwhile: the display waits stay correct
+        // because displaySettled always follows the renderer's last revision.
+        reveal();
+      }
       trace?.phase('showEnd');
-      // A newer show (preference redraw, appearance change) took the map meanwhile: the display waits stay correct
-      // because displaySettled always follows the renderer's last revision.
-      state.canvas.hidden = false;
-      $('#empty-map').hidden = true;
       // A local edit reopens its inspector below: the open one is not closed in between.
       actions.updateWorld(localEdit);
       trace?.phase('worldUiEnd');
       // The town-name spinners complement this card: generation owns it until the new picture is presented. A local
       // edit's revision is already set in the renderer: navigation, inspection and the next edit do not wait for its
       // progressive display (tiles, volumes, shadows); captures still wait for the exact end (`displaySettled`).
-      if (drawnBehind) pendingDisplay = displayedOrHidden(state.client.displaySettled());
-      else {
+      if (localEdit) pendingDisplay = displayedOrHidden(state.client.displaySettled());
+      else if (!overlapped) {
         if (!history) await displayedOrHidden(state.client.displaySettled());
         performance.measure('v2:show', { start: showStart });
         trace?.phase('displayWaitEnd');

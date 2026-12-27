@@ -103,23 +103,31 @@ export function patchByteLevel(prev: Uint8Array, side: number, level: Uint8Array
 }
 
 function* byteMipLevels(rgba: Uint8Array, size: number): Generator<Uint8Array | undefined> {
-  let prev = rgba;
+  // Whole texels are read below: their bytes must start on a word.
+  let prev = rgba.byteOffset % 4 ? rgba.slice() : rgba;
   yield prev;
   for (let side = size; side >= 2; side = Math.floor(side / 2)) {
     const next = Math.floor(side / 2);
     const level = new Uint8Array(next * next * 4);
     const { lo, hi, weight, midpoints } = levelAxis(side);
     const rows = Math.max(1, Math.floor(MIP_TEXELS / next));
-    const stride = side * 4;
+    const texels = new Uint32Array(prev.buffer, prev.byteOffset, side * side),
+      halved = new Uint32Array(level.buffer);
     let out = 0;
     for (let y = 0; y < next; y++) {
       const top = lo[y] * side;
       const bottom = hi[y] * side;
       if (midpoints) {
-        // All byte interpolations are exact at halves and quarters in f32. Add two to round the sum / 4.
-        for (let left = top, end = top + stride; left < end; left += 8) {
-          const lower = left + stride;
-          for (let c = 0; c < 4; c++) level[out++] = (prev[left + c] + prev[left + c + 4] + prev[lower + c] + prev[lower + c + 4] + 2) >> 2;
+        // All byte interpolations are exact at halves and quarters in f32. Add two to round the sum / 4: two channels
+        // at a time, each in its own sixteen bits.
+        for (let left = y * 2 * side, end = left + side, at = y * next; left < end; left += 2) {
+          const a = texels[left],
+            b = texels[left + 1],
+            d = texels[left + side],
+            e = texels[left + side + 1];
+          const even = (a & 0xff00ff) + (b & 0xff00ff) + (d & 0xff00ff) + (e & 0xff00ff) + 0x20002,
+            odd = ((a >>> 8) & 0xff00ff) + ((b >>> 8) & 0xff00ff) + ((d >>> 8) & 0xff00ff) + ((e >>> 8) & 0xff00ff) + 0x20002;
+          halved[at++] = ((even >>> 2) & 0xff00ff) | (((odd >>> 2) & 0xff00ff) << 8);
         }
       } else {
         const v = weight[y];
