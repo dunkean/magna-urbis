@@ -707,6 +707,9 @@ input[type='checkbox'] {
   padding: 0.4rem 0.8rem;
   text-align: center;
 }
+.fallback-notice button {
+  pointer-events: auto;
+}
 .map-tools {
   position: absolute;
   left: 22px;

@@ -1,5 +1,6 @@
 ## Alpha 0.3.29
 
+- When the browser takes the graphics card away, the simplified map comes back to the full one by itself, or with its new button.
 - Fix maps that could no longer be made after a road was drawn by hand on another, larger map: every generation stopped on "A road needs two distinct points", and placing the settlements answered that nobody lives there. A road that has no place on the new map is left out.
 - The small 3D view of a building shows what the form will put on the lot (use, culture, roof, model…) before it is applied, and says at once when it does not fit.
 - After a road or a wall is finished, the map stays flat and the same tool stays in hand.

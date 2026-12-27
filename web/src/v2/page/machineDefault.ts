@@ -84,7 +84,8 @@ export function mountMachineDefault(state: PageState, actions: PageActions, choi
   };
   const apply = (next: MachineDecision): void => {
     // A handheld that starts at Economy for its GPU family gets no notice: Settings › Performance shows its level.
-    const quiet = next.reason === 'preference' || (next.handheld && next.reason === 'resources');
+    // Without a compositor the simplified map says so itself, with the way back (display/minimalFallback.ts).
+    const quiet = next.reason === 'preference' || next.reason === 'compositor' || (next.handheld && next.reason === 'resources');
     const key = !quiet && (next.level === 'minimal' || next.level === 'economy') ? `${next.level}|${next.reason}` : undefined;
     if (key !== noticed) {
       noticed = key;

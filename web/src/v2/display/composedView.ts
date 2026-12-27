@@ -358,11 +358,18 @@ export class ComposedView {
     this.refuse();
   }
 
+  /** After the simplified view: the next frame starts a compositor from nothing. */
+  startAgain(): void {
+    this.restartCompositor();
+    clearTimeout(this.retryTimer);
+    this.refusedUntil = this.refusals = 0;
+  }
   /** Notes a refusal and schedules the frame of the next try. */
   private refuse(): void {
-    const wait = COMPOSITOR_RETRY_MS[this.refusals++];
-    this.refusedUntil = wait === undefined ? Infinity : performance.now() + wait;
-    if (wait !== undefined) this.retryTimer = setTimeout(this.map.compose, wait + 50);
+    // Never for good: a card that comes back finds the map waiting for it.
+    const wait = COMPOSITOR_RETRY_MS[Math.min(this.refusals++, COMPOSITOR_RETRY_MS.length - 1)];
+    this.refusedUntil = performance.now() + wait;
+    this.retryTimer = setTimeout(this.map.compose, wait + 50);
     reportMachineCompositor(false);
   }
   private syncLayers(live: LiveCompositor): void {

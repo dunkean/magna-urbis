@@ -17,9 +17,15 @@ import { PALETTES } from '../../render/styles';
 import { reportDrawnLabels } from '../drawnLabels';
 
 const message = 'WebGL2 is unavailable. Showing the simplified Canvas 2D map.';
-registerMessages({ [message]: { en: message, fr: 'WebGL2 est indisponible. Affichage de la carte simplifiée en Canvas 2D.' } });
-
-function createFallbackSurface(host: HTMLElement) {
+const again = 'Back to the full map';
+const refused = 'The browser still refuses the graphics card. Close all its windows and open it again.';
+registerMessages({
+  [message]: { en: message, fr: 'WebGL2 est indisponible. Affichage de la carte simplifiée en Canvas 2D.' },
+  [again]: { en: again, fr: 'Revenir à la carte complète' },
+  [refused]: { en: refused, fr: 'Le navigateur refuse encore la carte graphique. Fermez toutes ses fenêtres, puis rouvrez-le.' },
+});
+/** `retry` true: the graphics card answers again, and the full map takes over. */
+function createFallbackSurface(host: HTMLElement, retry?: () => boolean) {
   const canvas = document.createElement('canvas');
   const notice = document.createElement('div');
   canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%';
@@ -27,11 +33,29 @@ function createFallbackSurface(host: HTMLElement) {
   // Placed by the page's layout (ui.css, phoneLayout.css .fallback-notice) clear of its map controls and panels.
   notice.className = 'glass fallback-notice';
   notice.setAttribute('role', 'status');
+  const said = document.createElement('span'),
+    back = document.createElement('button');
+  let shown = message;
+  const write = (): void => {
+    const current = document.documentElement.lang,
+      language = isLanguage(current) ? current : undefined,
+      text = translate(shown, language),
+      label = translate(again, language);
+    if (said.textContent !== text) said.textContent = text;
+    if (back.textContent !== label) back.textContent = label;
+  };
+  back.type = 'button';
+  // The notice lies on the map: a press here is not one on the ground below.
+  for (const kind of ['pointerdown', 'pointerup', 'click', 'dblclick']) back.addEventListener(kind, event => event.stopPropagation());
+  back.onclick = () => {
+    if (retry?.()) return;
+    shown = refused;
+    write();
+  };
+  notice.append(said, ...(retry ? [' ', back] : []));
   return {
     draw(w: number, h: number, dpr: number, paint: (ctx: CanvasRenderingContext2D) => void): void {
-      const current = document.documentElement.lang;
-      const text = translate(message, isLanguage(current) ? current : undefined);
-      if (notice.textContent !== text) notice.textContent = text;
+      write();
       if (!canvas.parentNode) host.append(canvas, notice);
       dpr = Math.min(dpr, 1.5);
       const width = Math.max(1, Math.round(w * dpr)),
@@ -44,6 +68,7 @@ function createFallbackSurface(host: HTMLElement) {
       paint(ctx);
     },
     leave(): void {
+      shown = message;
       canvas.remove();
       notice.remove();
       canvas.width = canvas.height = 0;
@@ -103,8 +128,8 @@ export class MinimalFallback {
   private readonly roofColors = new Map<string, Path2D>();
   private readonly wallWorks: Path2D[] = [];
 
-  constructor(host: HTMLElement) {
-    this.surface = createFallbackSurface(host);
+  constructor(host: HTMLElement, retry?: () => boolean) {
+    this.surface = createFallbackSurface(host, retry);
   }
 
   setWeather({ snow = 0, seaIce = 0, freshIce = 0 }: { snow?: number; seaIce?: number; freshIce?: number }, palette?: { paper: string; sea: string; water: string; roof: string; contour?: string; plan?: FallbackPlan }): void {

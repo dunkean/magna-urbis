@@ -3,6 +3,7 @@ import type { TerrainData } from '../../../../rust/bridge/terrain';
 import { noteFallbackFrame } from '../../render/live/liveStats';
 import type { ResolvedAppearance } from '../../render/appearanceRecipe';
 import { screenToWorld, type View } from '../../render/view';
+import { hardwareWebgl, WEBGL_BACK_EVENT } from '../../render/softwareGl';
 import { isTilted } from '../../render/world/camera';
 import { getViewDepth } from '../../render/world/viewDepth';
 import type { ExportFrame } from '../../render/live/readback';
@@ -13,10 +14,12 @@ import { handheldDevice } from '../../../../rust/bridge/deviceClass';
 import { ComposedView, GROUND_WARMING, type MapPick } from './composedView';
 import type { AppearanceListener, DisplayParts, DrawnFrame, ViewFrame, ViewStatus } from './contract';
 import { MinimalFallback } from './minimalFallback';
+import { reportMachineCompositor } from '../machineTier';
 import type { MapState } from './mapState';
 import type { DisplayReadiness } from './readiness';
 import { sameFrame, ViewMotion } from './viewMotion';
 
+const WEBGL_WATCH_MS = 20_000;
 /** Which view presented the last frame. */
 type Presenter = 'none' | 'composed' | 'fallback';
 
@@ -52,6 +55,8 @@ export class MapView implements AppearanceListener, ViewStatus {
   private readonly motion = new ViewMotion();
   private readonly composed: ComposedView;
   private fallback?: MinimalFallback;
+  private watch?: ReturnType<typeof setInterval>;
+  private returns = 0;
   private presenter: Presenter = 'none';
   /** The last compositor frame stays at its original camera while the appearance passes run. */
   private frozen?: FrozenPicture;
@@ -99,6 +104,26 @@ export class MapView implements AppearanceListener, ViewStatus {
       const frame = this.motion.frame;
       if (frame && !this.map.disposed && this.composed.backgroundWork()) this.draw(frame.view, frame.w, frame.h, frame.dpr);
     }, HIDDEN_FRAME_MS);
+  }
+
+  /** Leaves the simplified view as soon as the browser gives a hardware context again. */
+  private backToWebgl(): boolean {
+    const { map } = this;
+    if (map.disposed || !map.webglUnavailable || !hardwareWebgl()) return false;
+    clearInterval(this.watch);
+    this.watch = undefined;
+    map.webglUnavailable = false;
+    this.composed.startAgain();
+    reportMachineCompositor(true);
+    // What the map draws from was not prepared meanwhile: the page shows it again.
+    window.dispatchEvent(new Event(WEBGL_BACK_EVENT));
+    return true;
+  }
+  /** The browser is asked again now and then. A card that fails again and again is left to the button of the notice. */
+  private watchForWebgl(): void {
+    if (this.watch !== undefined || this.returns >= 3) return;
+    this.returns++;
+    this.watch = setInterval(() => !document.hidden && this.backToWebgl(), WEBGL_WATCH_MS);
   }
 
   draw(view: View, w: number, h: number, dpr: number): void {
@@ -162,7 +187,8 @@ export class MapView implements AppearanceListener, ViewStatus {
     this.composed.standBy(false);
     this.motion.restDone();
     noteFallbackFrame(blocked);
-    (this.fallback ??= new MinimalFallback(this.element)).drawScene(map.scene, view, w, h, dpr, map.settings!, map.resolved!, map.exportLayers.labels !== false);
+    this.watchForWebgl();
+    (this.fallback ??= new MinimalFallback(this.element, () => this.backToWebgl())).drawScene(map.scene, view, w, h, dpr, map.settings!, map.resolved!, map.exportLayers.labels !== false);
     this.releaseFrozen();
     this.notePresented(now);
     this.readiness.noteCovered();
@@ -382,6 +408,7 @@ export class MapView implements AppearanceListener, ViewStatus {
     this.motion.restDone();
     this.releaseCapture();
     this.releaseFrozen();
+    clearInterval(this.watch);
     this.fallback?.leave();
     this.composed.leave();
     this.composed.dispose();

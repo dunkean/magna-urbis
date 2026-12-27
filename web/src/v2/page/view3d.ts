@@ -8,6 +8,7 @@
  * of the toolbar holds the navigation (worldNavigation.ts), the modelled trees (worldTrees.ts) and the PNG of the view
  * (in the Advanced panel's header in the top view).
  */
+import { WEBGL_BACK_EVENT } from '../../render/softwareGl';
 import type { PageActions, PageState } from './contract';
 import { insertHTML, registerMessages, setText, setDynamicText, translate } from '../i18n';
 import { liveStats } from '../../render/live/liveStats';
@@ -103,6 +104,7 @@ export function completeTerrainPreview(state: PageState, actions: PageActions): 
 }
 
 export function mountView3d(state: PageState, actions: PageActions): void {
+  window.addEventListener(WEBGL_BACK_EVENT, () => state.world && void state.client.show(state.world, true).catch(actions.reportAppearanceError));
   insertHTML($('.style-control'), 'beforeend', '<button id="view3d" type="button" aria-pressed="false">3D</button><button id="capture-view" type="button">PNG</button>');
 
   insertHTML($('#map-style'), 'afterend', '<button id="preview-close" type="button" class="quiet small" hidden></button>');

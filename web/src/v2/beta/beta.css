@@ -2313,6 +2313,22 @@ body.beta-ui .bt-root :is(.v2-road-session, .v2-wall-session) {
 body.beta-ui .v2-road-session {
   bottom: calc(var(--bt-dock) + 100px);
 }
+/* The simplified map says so under the bars, where its button can be pressed. */
+body.beta-ui .fallback-notice {
+  top: 100px;
+  right: 20px;
+  left: 20px;
+  z-index: 3;
+}
+/* Above the tools, between the scale and the view: no card or panel opens there. */
+@media (min-width: 1100px) {
+  body.beta-ui .fallback-notice {
+    top: auto;
+    right: 500px;
+    bottom: calc(var(--bt-dock) + 14px);
+    left: 270px;
+  }
+}
 body.beta-ui #machine-notice {
   top: 100px;
   bottom: auto !important;
