@@ -119,11 +119,13 @@ try {
       .filter(name => !builtAssets.has(name) && RETAINED.test(name))
       .map(name => ({ name, since: Number.isFinite(leftSince[name]) ? leftSince[name] : now, bytes: statSync(join(site, 'assets', name)).size }))
       .filter(({ since }) => now - since < ASSET_RETENTION_DAYS * 86400000)
-      // The last build left first: its pages are the ones still open.
-      .sort((a, b) => b.since - a.since);
+      // The last build left first, its pages are the ones still open; then the small files, so that a few large ones that
+      // do not fit cost no other script.
+      .sort((a, b) => b.since - a.since || a.bytes - b.bytes);
     let kept = 0;
     for (const { name, since, bytes } of left) {
-      if ((kept += bytes) > RETAINED_BYTES) break;
+      if (kept + bytes > RETAINED_BYTES) continue;
+      kept += bytes;
       retained[name] = since;
       renameSync(join(site, 'assets', name), join(retainedDir, name));
     }
