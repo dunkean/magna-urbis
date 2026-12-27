@@ -72,6 +72,61 @@ static BLOCK_CUTS: crate::urban::probe_cache::Memo<std::sync::Arc<StoredCut>> =
 static FREE_WITNESSES: crate::urban::probe_cache::Memo<Option<Shape>> =
     crate::urban::probe_cache::Memo::new();
 
+/// The cuts of the last published cadastres. An edit cuts the town it edits
+/// again, and most of its blocks come out as they were: unlike the probe memo,
+/// these outlive the request. A run keeps the cuts it used, nothing older.
+static PUBLISHED: std::sync::Mutex<Vec<(String, std::sync::Arc<CutTable>)>> = std::sync::Mutex::new(Vec::new());
+type CutTable = std::collections::HashMap<std::sync::Arc<crate::urban::probe_cache::Key>, std::sync::Arc<StoredCut>>;
+/// Published runs kept, and those of one town: its plan and the one an edit
+/// left, which undo or the next edit asks for again.
+const KEPT_RUNS: usize = 4;
+const KEPT_RUNS_OF_A_TOWN: usize = 2;
+/// A larger town is cut again: its cuts would weigh too much for a phone.
+const KEPT_BLOCKS: usize = 1500;
+
+/// The cuts one published run finds and leaves.
+pub(super) struct PublishedCuts {
+    town: String,
+    before: Vec<std::sync::Arc<CutTable>>,
+    now: std::sync::Mutex<CutTable>,
+}
+impl PublishedCuts {
+    pub(super) fn open(layout: &Layout) -> Option<Self> {
+        if layout.blocks.len() > KEPT_BLOCKS || !crate::urban::probe_cache::allowed() {
+            return None;
+        }
+        let kept = PUBLISHED.lock().unwrap_or_else(|e| e.into_inner());
+        let before = kept.iter().rev().filter(|(town, _)| *town == layout.key).map(|(_, cuts)| cuts.clone()).collect();
+        Some(Self { town: layout.key.clone(), before, now: Default::default() })
+    }
+    fn get(&self, key: &crate::urban::probe_cache::Key) -> Option<std::sync::Arc<StoredCut>> {
+        let (key, cut) = self.before.iter().find_map(|cuts| cuts.get_key_value(key))?;
+        self.put(key.clone(), cut.clone());
+        crate::urban::probe_cache::count_hit();
+        Some(cut.clone())
+    }
+    fn put(&self, key: std::sync::Arc<crate::urban::probe_cache::Key>, cut: std::sync::Arc<StoredCut>) {
+        self.now.lock().unwrap_or_else(|e| e.into_inner()).insert(key, cut);
+    }
+    pub(super) fn close(self) {
+        let cuts = self.now.into_inner().unwrap_or_else(|e| e.into_inner());
+        let mut kept = PUBLISHED.lock().unwrap_or_else(|e| e.into_inner());
+        let mut same = 0;
+        for i in (0..kept.len()).rev() {
+            if kept[i].0 == self.town {
+                same += 1;
+                if same >= KEPT_RUNS_OF_A_TOWN {
+                    kept.remove(i);
+                }
+            }
+        }
+        if kept.len() >= KEPT_RUNS {
+            kept.remove(0);
+        }
+        kept.push((self.town, std::sync::Arc::new(cuts)));
+    }
+}
+
 fn free_witness_key(
     shape: &Shape,
     served: &[(Point, Point)],
@@ -167,6 +222,11 @@ impl ProbeInputs<'_> {
         // period, operator, zone, morphology), so the probe options and the
         // request's equivalent spelling share their cuts.
         k.str(self.seed).str(&layout.key).bool(self.cfg.street_aligned_homes);
+        // The lots are named after the place where the town was drawn.
+        match layout.config.as_ref().and_then(|c| c.moved) {
+            Some(moved) => k.bool(true).point(moved),
+            None => k.bool(false),
+        };
         k.shape(&block.shape).str(&block.kind).str(&block.zone).point(block.axis).usize(block.quarter);
         match block.phase {
             Some(p) => k.bool(true).usize(p),
@@ -228,7 +288,7 @@ impl StoredCut {
                 .chain(p.access.as_mut().and_then(|a| a.street.as_mut()))
         })
     }
-    fn store(key: crate::urban::probe_cache::Key, streets: Vec<usize>, cut: &BlockCut, bi: usize, coverage: Option<Coverage>) {
+    fn store(key: crate::urban::probe_cache::Key, streets: Vec<usize>, cut: &BlockCut, bi: usize, coverage: Option<Coverage>, published: Option<&PublishedCuts>) {
         // The block number is not part of the key: it must be recoverable from
         // the cut (every lot's `block`, the warnings' prefix) to be renumbered.
         if cut.parcels.iter().any(|p| p.block != bi)
@@ -245,7 +305,11 @@ impl StoredCut {
         if let Some(c) = coverage {
             let _ = stored.coverage.set(c);
         }
-        BLOCK_CUTS.put(key, std::sync::Arc::new(stored));
+        let stored = std::sync::Arc::new(stored);
+        if let Some(published) = published {
+            published.put(std::sync::Arc::new(key.clone()), stored.clone());
+        }
+        BLOCK_CUTS.put(key, stored);
     }
     /// The cut renumbered onto the current block and streets (same key, so same
     /// street count).
@@ -278,6 +342,7 @@ pub(super) fn cut_with_memo(
     inputs: ProbeInputs<'_>,
     memoise: bool,
     covered: bool,
+    published: Option<&PublishedCuts>,
     run: impl FnOnce() -> BlockCut,
 ) -> BlockCut {
     let bi = inputs.bi;
@@ -285,7 +350,7 @@ pub(super) fn cut_with_memo(
     let probe = memoise.then(|| inputs.key());
     let mut replayed = None;
     if let Some((key, streets)) = &probe {
-        if let Some(hit) = BLOCK_CUTS.get(key) && let Some(mut cut) = hit.replay(streets, bi) {
+        if let Some(hit) = published.and_then(|p| p.get(key)).or_else(|| BLOCK_CUTS.get(key)) && let Some(mut cut) = hit.replay(streets, bi) {
             MEMO_HITS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             if !crate::urban::probe_cache::verify() {
                 if covered {
@@ -307,7 +372,7 @@ pub(super) fn cut_with_memo(
     }
     let coverage = (covered && cut.uncovered.is_some()).then(|| Coverage::of(&cut.parcels, block));
     if let Some((key, streets)) = probe {
-        StoredCut::store(key, streets, &cut, bi, coverage);
+        StoredCut::store(key, streets, &cut, bi, coverage, published);
     }
     if let Some(c) = coverage {
         c.apply(&mut cut, bi);

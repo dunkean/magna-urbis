@@ -123,9 +123,13 @@ fn generate_cut(
     let preparation = Preparation::new(layout, cfg, morph, pressures, &root)?;
     laps.lap("prepare");
     // Each block forks from its geometric identity. Merge the cuts in block order.
+    let published = covered.then(|| cadastre::PublishedCuts::open(layout)).flatten();
     let blocks = super::par::map(&layout.blocks, |bi, block| {
-        cut_block(seed, &preparation, &network.fronts[bi], &root, bi, block, covered)
+        cut_block(seed, &preparation, &network.fronts[bi], &root, bi, block, covered, published.as_ref())
     });
+    if let Some(published) = published {
+        published.close();
+    }
     laps.lap("blocks");
     if std::env::var("URBAN_PROFILE").is_ok() {
         cadastre::profile_memo();

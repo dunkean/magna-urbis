@@ -2,7 +2,7 @@
 
 use super::{camp, contacts, families, organic, tidy};
 use super::block_preparation::{Preparation, PreparedBlock};
-use super::cadastre::{BlockCut, ProbeInputs, cut_with_memo};
+use super::cadastre::{BlockCut, ProbeInputs, PublishedCuts, cut_with_memo};
 use super::consolidation::merge_lots;
 use super::contacts::{Front, contact_records, frontage};
 use super::court_pairs::{COURT_PAIR_SHARE, pair_courts};
@@ -26,6 +26,7 @@ pub(super) fn cut_block(
     bi: usize,
     block: &Block,
     covered: bool,
+    published: Option<&PublishedCuts>,
 ) -> BlockCut {
     let Preparation { layout, cfg, culture, plan, .. } = *preparation;
     let mut out = BlockCut::default();
@@ -77,14 +78,14 @@ pub(super) fn cut_block(
             && !layout.config.as_ref().is_some_and(|c| c.overrides.quarters.contains_key(&block.quarter.to_string())));
     // A cross-cultural split reads both cultures' architecture profiles,
     // beyond the single block recipe in the ordinary probe key.
-    let memoise = incoming.is_none() && crate::urban::probe_cache::enabled() && !(operator.as_str() == "culture" && camp::enabled(morph));
+    let memoise = incoming.is_none() && (published.is_some() || crate::urban::probe_cache::enabled()) && !(operator.as_str() == "culture" && camp::enabled(morph));
     let inputs = ProbeInputs {
         seed, cfg, layout, fronts: block_fronts, bi, block, block_id: &block_id,
         fork_label: &fork_label, culture, block_culture, period, route_op,
         operator, zone, dense_souk: *dense_souk, occupation: *occupation,
         morph, faces, plan, borrowed: *borrowed,
     };
-    cut_with_memo(inputs, memoise, covered, || {
+    cut_with_memo(inputs, memoise, covered, published, || {
         cut_regular(preparation, &prepared, block, bi, &block_id, root, &fork_label, block_fronts, incoming.map(String::as_str))
     })
 }

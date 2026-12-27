@@ -9,7 +9,8 @@
 //! a recomputation would give; nothing is keyed by a lossy hash.
 //!
 //! The memo is live only inside a `Scope` (opened by `generate_quarters`) and
-//! is emptied when the last open scope closes, so nothing outlives a request.
+//! is emptied when the last open scope closes, so nothing outlives a request
+//! but the block cuts of the last published cadastres (`parcels::cadastre`).
 //! `URBAN_VERIFY_MEMO=1` recomputes cadastral hits and fails on a mismatch.
 //! `URBAN_NO_PROBE_CACHE=1` disables it (debug, and the equivalence test).
 use super::{Point, Shape};
@@ -25,13 +26,18 @@ fn disabled_by_env() -> bool {
     std::env::var("URBAN_NO_PROBE_CACHE").is_ok_and(|v| v.trim() == "1")
 }
 
+/// Whether results may be kept at all (`URBAN_NO_PROBE_CACHE`).
+pub(super) fn allowed() -> bool {
+    !FORCED_OFF.load(Ordering::SeqCst) && !disabled_by_env()
+}
+
 /// Keeps the memo live while it exists; the last one to drop empties it.
 pub(crate) struct Scope {
     on: bool,
 }
 impl Scope {
     pub(crate) fn open() -> Self {
-        let on = !FORCED_OFF.load(Ordering::SeqCst) && !disabled_by_env();
+        let on = allowed();
         if on {
             ACTIVE.fetch_add(1, Ordering::SeqCst);
         }
@@ -61,6 +67,10 @@ pub(super) fn verify() -> bool {
 
 #[cfg(test)]
 static HITS: AtomicUsize = AtomicUsize::new(0);
+pub(super) fn count_hit() {
+    #[cfg(test)]
+    HITS.fetch_add(1, Ordering::SeqCst);
+}
 
 /// A memo table: exact input bytes to a stored value.
 pub(crate) struct Memo<V> {
@@ -78,9 +88,8 @@ impl<V: Clone> Memo<V> {
             return None;
         }
         let hit = self.lock().as_ref().and_then(|m| m.get(&key.0).cloned());
-        #[cfg(test)]
         if hit.is_some() {
-            HITS.fetch_add(1, Ordering::SeqCst);
+            count_hit();
         }
         hit
     }
@@ -109,7 +118,7 @@ impl<V: Clone> Memo<V> {
 }
 
 /// Exact, unambiguous byte encoding of memo inputs.
-#[derive(PartialEq, Eq)]
+#[derive(PartialEq, Eq, Hash, Clone)]
 pub(crate) struct Key(Vec<u8>);
 impl Key {
     pub(crate) fn new(tag: &str) -> Self {
@@ -208,6 +217,23 @@ mod tests {
             assert!(super::HITS.load(Ordering::SeqCst) > hits, "{culture}: the memo was not used");
             let plain = town(culture, population, false);
             assert!(memo == plain, "{culture}: memoised probes changed the output");
+
+            // An edit of the town takes the cuts its last cadastre left, and gives what a fresh cut gives.
+            let (mut layouts, _): (Vec<super::super::Layout>, serde_json::Value) = serde_json::from_str(&memo).unwrap();
+            let config = ParcelConfig::default();
+            let cut = |layouts: &[super::super::Layout], memo: bool| {
+                super::FORCED_OFF.store(!memo, Ordering::SeqCst);
+                let parts = generate_parcels("memo", layouts, &config);
+                super::FORCED_OFF.store(false, Ordering::SeqCst);
+                serde_json::to_string(&parts.unwrap()).unwrap()
+            };
+            cut(&layouts, true);
+            layouts[0].blocks.remove(1);
+            let blocks = layouts[0].blocks.len();
+            let hits = super::HITS.load(Ordering::SeqCst);
+            let edited = cut(&layouts, true);
+            assert!(super::HITS.load(Ordering::SeqCst) > hits, "{culture}: no cut was kept for {blocks} blocks");
+            assert!(edited == cut(&layouts, false), "{culture}: the kept cuts changed the output");
         }
     }
 }
