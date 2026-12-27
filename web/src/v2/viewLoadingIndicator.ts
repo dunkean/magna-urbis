@@ -1,4 +1,5 @@
 /** Visible feedback follows the viewport's ability to present the camera. */
+import { onPageLeft } from './pageLeft';
 import { insertHTML, registerMessages, setText } from './i18n';
 import { ViewLoadingTracker, type ViewJob } from './viewLoading';
 
@@ -47,15 +48,11 @@ export function mountViewLoadingIndicator(canvas: HTMLElement): ViewLoadingTrack
   };
   const observer = new MutationObserver(sync);
   observer.observe(canvas, { attributes: true, attributeFilter: ['data-view-activity'] });
-  canvas.ownerDocument.defaultView?.addEventListener(
-    'beforeunload',
-    () => {
-      observer.disconnect();
-      clearTimeout(showTimer);
-      tracker.dispose();
-    },
-    { once: true },
-  );
+  onPageLeft(() => {
+    observer.disconnect();
+    clearTimeout(showTimer);
+    tracker.dispose();
+  });
   sync();
   return tracker;
 }

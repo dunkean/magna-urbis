@@ -133,6 +133,8 @@ export interface DisplayParts {
 export interface AppearanceListener {
   /** The passes are about to change the products: the picture on screen is kept as it is until they end. */
   beginAppearanceChange(holdPicture: boolean): void;
+  /** The map and its look are set, their passes run: what a top view stands on the ground may be made meanwhile. */
+  prepareVolumes(): void;
   endAppearanceChange(): void;
   /** The new appearance passes have installed their products. */
   contentChanged(before?: ResolvedAppearance): void;

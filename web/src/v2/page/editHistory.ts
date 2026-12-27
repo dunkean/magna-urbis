@@ -18,6 +18,7 @@
  * focused text control (it undoes its text), an open dialog, and any editor that handled them first (road, river,
  * outline and wall sessions keep their own history and mark the event handled).
  */
+import { onPageLeft } from '../pageLeft';
 import type { PageActions, PageState } from './contract';
 import type { World } from '../../gen/types';
 import type { V2Settings } from '../contracts';
@@ -463,13 +464,9 @@ export function mountEditHistory(state: PageState): void {
     }, 0);
   };
   window.addEventListener('keydown', onKey);
-  window.addEventListener(
-    'beforeunload',
-    () => {
-      unlisten();
-      unlistenLanguage();
-      window.removeEventListener('keydown', onKey);
-    },
-    { once: true },
-  );
+  onPageLeft(() => {
+    unlisten();
+    unlistenLanguage();
+    window.removeEventListener('keydown', onKey);
+  });
 }

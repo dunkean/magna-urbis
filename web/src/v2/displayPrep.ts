@@ -43,47 +43,54 @@ interface DisplayJobs {
 }
 export type DisplayPrepRequest = { [K in keyof DisplayJobs]: { id: number; kind: K; input: DisplayJobs[K]['input'] } }[keyof DisplayJobs];
 type Reply = { id: number; result?: unknown; error?: string; ms: number };
-let worker: Worker | undefined,
-  serial = 0,
-  workerEpoch = 1;
+interface Lane {
+  worker?: Worker;
+  epoch: number;
+  readonly pending: Map<number, { resolve: (result: unknown) => void; reject: (error: Error) => void; kind: string }>;
+  readonly registered: WeakMap<LandUseLayer, LanduseRegistration>;
+}
+const lane = (): Lane => ({ epoch: 1, pending: new Map(), registered: new WeakMap() });
+/** The holdings detail follows from the land use alone: with cores to spare it is made beside the occupation and its merge. */
+const main = lane(),
+  holdings = (globalThis.navigator?.hardwareConcurrency ?? 0) >= 6 ? lane() : main;
+let serial = 0;
 export interface WorkerOccupation {
   landuseRevision: number;
   revision: number;
   epoch: number;
 }
-export const displayWorkerEpoch = (): number => workerEpoch;
-const pending = new Map<number, { resolve: (result: unknown) => void; reject: (error: Error) => void; kind: string }>();
-function failed(error: Error): void {
-  worker?.terminate();
-  worker = undefined;
-  workerEpoch++;
-  for (const job of pending.values()) job.reject(error);
-  pending.clear();
+export const displayWorkerEpoch = (): number => main.epoch;
+function failed(at: Lane, error: Error): void {
+  at.worker?.terminate();
+  at.worker = undefined;
+  at.epoch++;
+  for (const job of at.pending.values()) job.reject(error);
+  at.pending.clear();
 }
-/** One persistent numeric preparation lane per realm; no WASM thread pool per product/style. */
-export function runDisplayJob<K extends keyof DisplayJobs>(kind: K, input: DisplayJobs[K]['input'], transfer: Transferable[] = []): Promise<DisplayJobs[K]['output']> {
+/** One or two persistent numeric preparation lanes per realm; no WASM thread pool per product/style. */
+export function runDisplayJob<K extends keyof DisplayJobs>(kind: K, input: DisplayJobs[K]['input'], transfer: Transferable[] = [], at = main): Promise<DisplayJobs[K]['output']> {
   return new Promise((resolve, reject) => {
     try {
-      if (!worker) {
-        worker = new Worker(new URL('./occupation.worker.ts', import.meta.url), { type: 'module', name: 'magna-display-prep threads=off' });
+      if (!at.worker) {
+        const worker = (at.worker = new Worker(new URL('./occupation.worker.ts', import.meta.url), { type: 'module', name: 'magna-display-prep threads=off' }));
         worker.onmessage = ({ data }: MessageEvent<Reply>) => {
-          const job = pending.get(data.id);
+          const job = at.pending.get(data.id);
           if (!job) return;
-          pending.delete(data.id);
+          at.pending.delete(data.id);
           const end = performance.now();
           performance.measure(`displayprep:${job.kind}:worker`, { start: Math.max(0, end - data.ms), end });
           if (data.error) job.reject(new Error(data.error));
           else job.resolve(data.result);
         };
-        worker.onerror = event => failed(new Error(event.message || 'Display preparation worker failed.'));
-        worker.onmessageerror = () => failed(new Error('Display preparation reply could not be decoded.'));
+        worker.onerror = event => failed(at, new Error(event.message || 'Display preparation worker failed.'));
+        worker.onmessageerror = () => failed(at, new Error('Display preparation reply could not be decoded.'));
       }
       const id = ++serial;
-      pending.set(id, { resolve: resolve as (result: unknown) => void, reject, kind });
+      at.pending.set(id, { resolve: resolve as (result: unknown) => void, reject, kind });
       try {
-        measureDisplayProduct(`${kind}:post`, () => worker!.postMessage({ id, kind, input }, transfer));
+        measureDisplayProduct(`${kind}:post`, () => at.worker!.postMessage({ id, kind, input }, transfer));
       } catch (error) {
-        pending.delete(id);
+        at.pending.delete(id);
         reject(error);
       }
     } catch (error) {
@@ -96,26 +103,34 @@ interface LanduseRegistration {
   epoch: number;
   ready: Promise<void>;
 }
-const registeredLanduse = new WeakMap<LandUseLayer, LanduseRegistration>();
-const releases = new FinalizationRegistry<{ revision: number; epoch: number }>(ref => {
-  if (worker && ref.epoch === workerEpoch) void runDisplayJob('release', { revision: ref.revision }).catch(() => {});
+const releases = new FinalizationRegistry<{ revision: number; epoch: number; at: Lane }>(({ revision, epoch, at }) => {
+  if (at.worker && epoch === at.epoch) void runDisplayJob('release', { revision }, [], at).catch(() => {});
 });
 /** Pack/register once per immutable land-use revision and worker lifetime. Other requests send only IDs. */
-export function registerDisplayLanduse(landuse: LandUseLayer): LanduseRegistration {
-  const found = registeredLanduse.get(landuse);
-  if (found?.epoch === workerEpoch) return found;
+export function registerDisplayLanduse(landuse: LandUseLayer, at = main): LanduseRegistration {
+  const found = at.registered.get(landuse);
+  if (found?.epoch === at.epoch) return found;
   const revision = productRevision(landuse),
-    epoch = workerEpoch;
+    epoch = at.epoch;
   const packed = measureDisplayProduct('landuse-pack', () => packOccupationLanduse(landuse));
   performance.mark('displayprep:landuse:register', { detail: { revision, coordinateBytes: packed.coordinates.byteLength, rings: packed.lengths.length } });
-  const ready = runDisplayJob('register', { revision, packed }, [packed.lengths.buffer, packed.coordinates.buffer]);
+  const ready = runDisplayJob('register', { revision, packed }, [packed.lengths.buffer, packed.coordinates.buffer], at);
   const entry = { revision, epoch, ready };
-  registeredLanduse.set(landuse, entry);
-  releases.register(landuse, { revision, epoch });
+  at.registered.set(landuse, entry);
+  releases.register(landuse, { revision, epoch, at });
   void ready.catch(() => {
-    if (registeredLanduse.get(landuse) === entry) registeredLanduse.delete(landuse);
+    if (at.registered.get(landuse) === entry) at.registered.delete(landuse);
   });
   return entry;
+}
+/** The holdings of a land use, crops of the nearest place's culture. Alone in the only lane, it follows `occupation`: its
+ * subscribers post their dependent merge first (a task boundary keeps that order on a slowed page). */
+export function prepareLandDetail(landuse: LandUseLayer, cultures: LandCultures | undefined, occupation?: Promise<unknown>): Promise<LandDetail | undefined> {
+  const turn = occupation && holdings === main ? occupation.then(() => new Promise<void>(resolve => setTimeout(resolve, 0))) : Promise.resolve();
+  return turn.then(() => {
+    const { ready, revision } = registerDisplayLanduse(landuse, holdings);
+    return ready.then(() => runDisplayJob('detail', { landuseRevision: revision, cultures }, [], holdings));
+  });
 }
 interface PreparedTerrain {
   version: number;

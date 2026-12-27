@@ -1,3 +1,4 @@
+import { onPageLeft } from './pageLeft';
 import { registerMessages, setText, setDynamicText, translate } from './i18n';
 import './desktopModules.css';
 import modelCatalog from '../../../rust/models/neural-earth/catalog.json';
@@ -261,6 +262,6 @@ export function mountDesktopModules(host: HTMLElement, onServicesChanged?: () =>
       void refresh();
     }
   });
-  window.addEventListener('beforeunload', () => clearTimeout(timer), { once: true });
+  onPageLeft(() => clearTimeout(timer));
   void refresh();
 }

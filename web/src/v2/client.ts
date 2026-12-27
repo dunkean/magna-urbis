@@ -663,6 +663,10 @@ export class StudioClient {
   displaySettled(signal?: AbortSignal): Promise<void> {
     return this.mapActive && this.map ? this.map.settled(signal) : Promise.resolve();
   }
+  /** Everything the view shows is on screen (`MapRenderer.covered`). */
+  displayCovered(): Promise<void> {
+    return this.mapActive && this.map ? this.map.covered() : Promise.resolve();
+  }
   initialBakePending(): boolean {
     return !!this.mapActive && !!this.map?.initialBakePending();
   }

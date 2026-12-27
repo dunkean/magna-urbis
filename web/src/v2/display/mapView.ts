@@ -264,6 +264,9 @@ export class MapView implements AppearanceListener, ViewStatus {
     map.preparing = true;
     this.composed.syncWork();
   }
+  prepareVolumes(): void {
+    if (!this.exporting && this.presenter === 'composed') this.composed.prepareVolumes();
+  }
   endAppearanceChange(): void {
     if (this.exporting) return;
     const map = this.map;

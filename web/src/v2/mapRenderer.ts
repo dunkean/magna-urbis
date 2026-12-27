@@ -215,6 +215,17 @@ export class MapRenderer {
   settled(signal?: AbortSignal): Promise<void> {
     return this.readiness.settled(signal);
   }
+  /** Resolves once everything the view shows is on screen: what only prepares a tilt or a closer view may still be owed.
+   * Rejects with the failure of the display. */
+  async covered(): Promise<void> {
+    const { map } = this;
+    while (!map.disposed) {
+      const failure = this.readiness.failure();
+      if (failure) throw failure;
+      if (map.webglUnavailable || (map.request?.has('first-covered-frame') && this.viewActivity() === 'idle')) return;
+      await nextFrame();
+    }
+  }
   /** The last frame on screen (the "frame drawn" signal of the test API): read-only. */
   frameState(): FrameState {
     return this.readiness.frameState();

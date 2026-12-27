@@ -156,7 +156,10 @@ export class AppearancePasses {
         cartography: after(() => cartography.cartographyPass()),
         overlays: after(() => cartography.overlaysPass()),
         semantic: after(() => cartography.semanticPass()),
-        city: after(() => town.cityPass()),
+        city: after(async () => {
+          await town.cityPass();
+          view.prepareVolumes();
+        }),
       };
       let ran: PassName[];
       if (r.target === 'view2d' && !Object.keys(layers).length) {

@@ -16,7 +16,7 @@ import { buildingOccupationShapes, forestOccupation, forestOccupationRegion, pac
 import { changedClearings, localOccupationRegions, sameHoldings, type EditRect } from './localEditRegion';
 import type { Building3dScene } from '../render/urbanBuildingGeometry';
 import { landDetail, withLandDetail, worldLandCultures } from '../ui/landDetail';
-import { retainTerrainDisplayPreparation, runDisplayJob, registerDisplayLanduse, displayWorkerEpoch, type WorkerOccupation } from './displayPrep';
+import { prepareLandDetail, retainTerrainDisplayPreparation, runDisplayJob, registerDisplayLanduse, displayWorkerEpoch, type WorkerOccupation } from './displayPrep';
 import { productOwner, productRevision } from '../render/displayProduct';
 import { forestCorridors, streetCorridors, type ForestCorridor } from '../render/forestRoom';
 import { layoutStreetPavements } from '../render/roadPavement';
@@ -191,9 +191,8 @@ function regionalOccupation(world: World, entry: OccupationEntry): boolean {
     // An edited field or wood: the occupied ground is made again there only, the holdings by the worker.
     const landuse = forestHoldings(world),
       cultures = worldLandCultures(world),
-      registered = registerDisplayLanduse(landuse),
       coverage = { ...occupation, ways, detail: undefined },
-      detail = registered.ready.then(() => runDisplayJob('detail', { landuseRevision: registered.revision, cultures })).catch(() => landDetail(landuse, cultures));
+      detail = prepareLandDetail(landuse, cultures).catch(() => landDetail(landuse, cultures));
     entry.parts = { occupation: Promise.resolve(coverage), detail };
     void detail.then(value => {
       entry.whole = { ...coverage, detail: value };
@@ -251,15 +250,9 @@ export function v2ForestOccupationParts(world: World): OccupationParts {
         return result;
       })
       .catch(() => forestOccupation(landuse, undefined, undefined, ways, fortificationClearings(nativeCitiesOf(world).flatMap(city => city.layouts ?? []))));
-    // Let every occupation subscriber post its dependent merge before sending optional detail.
-    // A main-thread task boundary preserves that order even when the page is CPU-throttled.
     // Holdings take the crops of the culture of the nearest place.
     const cultures = worldLandCultures(world);
-    const detail = occupation
-      .then(() => new Promise<void>(resolve => setTimeout(resolve, 0)))
-      .then(() => registered.ready)
-      .then(() => runDisplayJob('detail', { landuseRevision: registered.revision, cultures }))
-      .catch(() => landDetail(landuse, cultures));
+    const detail = prepareLandDetail(landuse, cultures, occupation).catch(() => landDetail(landuse, cultures));
     const parts = (entry.parts = { occupation, detail });
     void Promise.all([occupation, detail]).then(
       ([o, d]) => {

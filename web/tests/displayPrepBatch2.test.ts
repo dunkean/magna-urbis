@@ -104,15 +104,21 @@ describe('worker-retained occupation inputs', () => {
     await vi.advanceTimersByTimeAsync(16);
     expect(order).toEqual(['occupation', 'merge', 'detail']);
   });
-  it('registers once across presentations and uses reference-only occupation/detail/merge requests', async () => {
+  it('registers once by worker across presentations and uses reference-only occupation/detail/merge requests', async () => {
     const requests: DisplayPrepRequest[] = [],
       processor = new OccupationPreparation(),
       queue = new OccupationQueue();
+    const workers: DisplayPrepRequest['kind'][][] = [];
     class FakeWorker {
+      kinds: DisplayPrepRequest['kind'][] = [];
+      constructor() {
+        workers.push(this.kinds);
+      }
       onmessage?: (event: { data: { id: number; result: unknown; ms: number } }) => void;
       postMessage(request: DisplayPrepRequest, transfer: Transferable[] = []): void {
         const data = structuredClone(request, { transfer });
         requests.push(data);
+        this.kinds.push(data.kind);
         queue.enqueue(data.kind, async () => {
           let result: unknown;
           switch (data.kind) {
@@ -149,11 +155,18 @@ describe('worker-retained occupation inputs', () => {
     await Promise.all([merge, parts.detail]);
     expect(v2ForestOccupationParts({ ...world }).occupation).toBe(parts.occupation);
     await registerDisplayLanduse(landuse).ready;
-    expect(requests.map(r => r.kind)).toEqual(['register', 'occupation', 'merge', 'detail']);
+    // The detail has its own worker on a machine with cores to spare, else its turn after the merge.
+    expect(workers).toEqual(
+      workers.length > 1
+        ? [
+            ['register', 'occupation', 'merge'],
+            ['register', 'detail'],
+          ]
+        : [['register', 'occupation', 'merge', 'detail']],
+    );
     const mergeRequest = requests.find(r => r.kind === 'merge')!;
     expect(mergeRequest.kind === 'merge' && mergeRequest.input.source).toBeUndefined();
     expect(mergeRequest.kind === 'merge' && mergeRequest.input.retained).toBeTruthy();
-    expect(requests.filter(r => r.kind === 'register')).toHaveLength(1);
     expect(landuse.areas[0].poly).toEqual(ring);
   });
 });

@@ -1,3 +1,4 @@
+import { onPageLeft } from './pageLeft';
 import { registerMessages, translate, setText, setDynamicText } from './i18n';
 import { loopbackServer } from './platform';
 
@@ -145,14 +146,10 @@ export function mountDesktopNeural(host: HTMLElement): boolean {
   panel.addEventListener('toggle', () => {
     if (panel.open) void refresh();
   });
-  window.addEventListener(
-    'beforeunload',
-    () => {
-      disposed = true;
-      clearTimeout(timer);
-    },
-    { once: true },
-  );
+  onPageLeft(() => {
+    disposed = true;
+    clearTimeout(timer);
+  });
   void refresh();
   return true;
 }

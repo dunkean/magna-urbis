@@ -11,6 +11,7 @@
 // Module evaluation order. These modules inject a stylesheet, or register messages or listeners, when they load: they
 // load in this order so the CSS cascade (a later sheet wins at equal specificity) and the message table (a later
 // registration of the same text wins) stay as they are. A new styled or self-registering module joins this list.
+import { onPageLeft } from './pageLeft';
 import './i18n';
 import './ui.css';
 import './editing.css';
@@ -100,13 +101,13 @@ mountBackgroundPlaces(state, actions);
 mountToolbar(state, actions);
 mountProjectFiles(state, actions);
 mountExports(state, actions);
-// Its beforeunload listener disposes the controls mounted above.
+// Once the page is left, it disposes the controls mounted above.
 mountPageDisposal(state, actions);
 // Quality and Detail are browser choices: one redraw when the effective value changes, and the project stays clean.
 const unlistenQuality = onDisplayQualityChange(({ changed }) => {
   if (changed && state.world) actions.scheduleAppearance(true);
 });
-window.addEventListener('beforeunload', unlistenQuality, { once: true });
+onPageLeft(unlistenQuality);
 // Mounted after every form it syncs; it also runs initializeLanguage once every language listener exists.
 mountPreferences(state, actions);
 startJournal(String(import.meta.env.VITE_BUILD_COMMIT ?? 'local'));

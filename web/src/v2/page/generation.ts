@@ -99,7 +99,7 @@ function reportProtectedConflicts(actions: PageActions, conflicts: BuildingEditC
 }
 
 export function createGenerationActions(state: PageState, actions: PageActions) {
-  /** E15: local edits unlock before the progressive display ends; the latest run owns the follow-up work. */
+  /** E15: a run unlocks the page before the progressive display ends; the latest run owns the follow-up work. */
   const displayFollowUp = createDisplayFollowUp();
   function smallPlaceRecipeKey(): string {
     return cityStageValidityKeys(state.settings, state.pristine, JSON.stringify(['all', []])).get('city-houses')!;
@@ -280,12 +280,14 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
       // A local edit reopens its inspector below: the open one is not closed in between.
       actions.updateWorld(localEdit);
       trace?.phase('worldUiEnd');
-      // The town-name spinners complement this card: generation owns it until the new picture is presented. A local
+      // The town-name spinners complement this card: generation owns it until the view shows the new map whole. A local
       // edit's revision is already set in the renderer: navigation, inspection and the next edit do not wait for its
-      // progressive display (tiles, volumes, shadows); captures still wait for the exact end (`displaySettled`).
-      if (localEdit) pendingDisplay = displayedOrHidden(state.client.displaySettled());
-      else if (!overlapped) {
-        if (!history) await displayedOrHidden(state.client.displaySettled());
+      // tiles. What prepares another view (volumes, shadows) finishes behind; captures still wait for the exact end
+      // (`displaySettled`).
+      if (!history) {
+        if (!localEdit && !overlapped) await displayedOrHidden(state.client.displayCovered());
+        pendingDisplay ??= displayedOrHidden(state.client.displaySettled());
+      } else {
         performance.measure('v2:show', { start: showStart });
         trace?.phase('displayWaitEnd');
       }

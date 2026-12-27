@@ -26,8 +26,9 @@
 - Adding blocks or lots to a selection goes on when an area already held is clicked again.
 - The cards name a culture in plain words everywhere.
 - The first map comes sooner: on a computer, the page gets the engine, its shaders and the neural models already saved in the browser ready while you choose your settings. Nothing is downloaded for it.
-- "Generate everything" is about a quarter faster: the towns and roads are computed while the relief is being drawn.
+- "Generate everything" is about a third faster: the towns and roads are computed while the relief is being drawn, and the page is free as soon as the whole map shows.
 - Walled towns are planned faster, and more springs outside the walls get their fountain or wash-house.
+- Staying on the page after its closing question no longer leaves it with empty panels.
 
 ## Alpha 0.3.28
 

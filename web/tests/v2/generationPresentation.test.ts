@@ -38,7 +38,7 @@ function generation() {
     canvas: { hidden: true },
     smallPlaces: { stop: vi.fn(), start: vi.fn() },
     // `renderRequest` is read in generate()'s finally block since 78f9ea22a (Client.renderRequest).
-    client: { run: vi.fn(async () => world), show: vi.fn(async () => {}), displaySettled: vi.fn(() => display.promise), renderRequest: vi.fn(() => undefined) },
+    client: { run: vi.fn(async () => world), show: vi.fn(async () => {}), displayCovered: vi.fn(() => display.promise), displaySettled: vi.fn(async () => {}), renderRequest: vi.fn(() => undefined) },
   };
   const actions = {
     setBusy: vi.fn((value: boolean) => {
@@ -58,7 +58,7 @@ function generation() {
 
 it('keeps the generation card busy alongside town-name presentation while the map frame finishes', async () => {
   const g = generation();
-  await vi.waitFor(() => expect(g.state.client.displaySettled).toHaveBeenCalledOnce());
+  await vi.waitFor(() => expect(g.state.client.displayCovered).toHaveBeenCalledOnce());
   expect(g.actions.updateWorld).toHaveBeenCalledOnce(); // Publishes the names and their first-display spinners.
   expect(g.state.busy).toBe(true);
   expect(g.state.chain.endRun).not.toHaveBeenCalled();
@@ -67,12 +67,12 @@ it('keeps the generation card busy alongside town-name presentation while the ma
   expect(await g.run).toBe(true);
   expect(g.state.busy).toBe(false);
   expect(g.state.chain.endRun).toHaveBeenCalledWith(true);
-  expect(g.state.smallPlaces.start).toHaveBeenCalledOnce();
+  await vi.waitFor(() => expect(g.state.smallPlaces.start).toHaveBeenCalledOnce());
 });
 
 it('releases the generation card and reports an error if the new display cannot finish', async () => {
   const g = generation();
-  await vi.waitFor(() => expect(g.state.client.displaySettled).toHaveBeenCalledOnce());
+  await vi.waitFor(() => expect(g.state.client.displayCovered).toHaveBeenCalledOnce());
   g.display.reject(new Error('Display failed'));
   expect(await g.run).toBe(false);
   expect(g.actions.reportGenerationFailure).toHaveBeenCalledWith('Display failed');

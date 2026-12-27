@@ -295,6 +295,10 @@ export class ComposedView {
     return live;
   }
 
+  /** The volumes of a top view that draws them: composed beside the passes, not after them. */
+  prepareVolumes(): void {
+    if (this.volumeBuildings && !this.tilted) this.volumes.refresh();
+  }
   /** Why this frame cannot be composed (undefined: it can). Creates the compositor and its layers on the way. */
   blocked(view: View, w: number, h: number, dpr: number): string | undefined {
     const map = this.map,

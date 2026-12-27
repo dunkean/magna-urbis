@@ -138,6 +138,8 @@ function mergeGrid(source: ForestOccupation | undefined, shapes: readonly Occupa
     y = Math.floor(y0 / cell) * cell - RANGE * cell;
   return { x, y, cell, n };
 }
+/** `v` rounded into a byte. */
+const byte = (v: number): number => (v <= 0 ? 0 : v >= 255 ? 255 : (v + 0.5) | 0);
 /** The merged texels of the square of `n` texels of `cell` metres at (x, y): the source reprojected, the shapes over it. */
 function mergeTexels(source: ForestOccupation | undefined, shapes: readonly OccupationShape[], x: number, y: number, cell: number, n: number): Uint8Array {
   const cls = new Uint8Array(n * n),
@@ -148,12 +150,26 @@ function mergeTexels(source: ForestOccupation | undefined, shapes: readonly Occu
   if (source) {
     // Reproject distances bilinearly, in metres. Thresholding them and running another cell distance transform
     // destroyed the polygon edge whenever accepted buildings caused the occupation grid to be resized.
-    // The four taps are unrolled with the row terms hoisted (2.4 M texels per merge); each sum is rounded to
-    // single precision as the accumulation in the Float32Array was, so the bytes are the same.
+    // The column terms are the same on every row, and most texels lie where the four taps agree (a saturated distance).
     const sn = source.n,
       last = sn - 1,
       data = source.rgba,
-      f = Math.fround;
+      texels = new Uint32Array(data.byteOffset % 4 ? data.slice().buffer : data.buffer, data.byteOffset % 4 ? 0 : data.byteOffset, sn * sn),
+      scale = source.width / sn / cell,
+      left = new Int32Array(n),
+      right = new Int32Array(n),
+      nearest = new Int32Array(n).fill(-1),
+      share = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      const gx = ((x + (i + 0.5) * cell - source.x) / source.width) * sn,
+        sx = Math.floor(gx),
+        bx = Math.floor(gx - 0.5);
+      if (sx < 0 || sx >= sn) continue;
+      nearest[i] = sx;
+      left[i] = Math.max(0, Math.min(last, bx));
+      right[i] = Math.max(0, Math.min(last, bx + 1));
+      share[i] = gx - 0.5 - bx;
+    }
     for (let j = 0; j < n; j++) {
       const gy = ((y + (j + 0.5) * cell - source.y) / source.width) * sn,
         sy = Math.floor(gy);
@@ -163,27 +179,36 @@ function mergeTexels(source: ForestOccupation | undefined, shapes: readonly Occu
       const r0 = Math.max(0, Math.min(last, by)) * sn,
         r1 = Math.max(0, Math.min(last, by + 1)) * sn;
       for (let i = 0; i < n; i++) {
-        const gx = ((x + (i + 0.5) * cell - source.x) / source.width) * sn,
-          sx = Math.floor(gx);
-        if (sx < 0 || sx >= sn) continue;
-        const index = j * n + i;
+        const sx = nearest[i];
+        if (sx < 0) continue;
+        const index = j * n + i,
+          t00 = r0 + left[i],
+          t01 = r0 + right[i],
+          t10 = r1 + left[i],
+          t11 = r1 + right[i],
+          k00 = t00 * 4;
         cls[index] = data[(sy * sn + sx) * 4 + 2];
-        const bx = Math.floor(gx - 0.5),
-          fx = gx - 0.5 - bx,
-          c0 = Math.max(0, Math.min(last, bx)),
-          c1 = Math.max(0, Math.min(last, bx + 1));
-        const k00 = (r0 + c0) * 4,
-          k01 = (r0 + c1) * 4,
-          k10 = (r1 + c0) * 4,
-          k11 = (r1 + c1) * 4;
-        const w00 = ((1 - fx) * (1 - fy) * source.width) / sn / cell,
-          w01 = (fx * (1 - fy) * source.width) / sn / cell;
-        const w10 = ((1 - fx) * fy * source.width) / sn / cell,
-          w11 = (fx * fy * source.width) / sn / cell;
-        dOpen[index] = f(f(f(f(((data[k00] - 128) / 16) * w00) + ((data[k01] - 128) / 16) * w01) + ((data[k10] - 128) / 16) * w10) + ((data[k11] - 128) / 16) * w11);
-        const rootDistance = (data[k00 + 3] - 128) * w00 + (data[k01 + 3] - 128) * w01 + (data[k10 + 3] - 128) * w10 + (data[k11 + 3] - 128) * w11;
-        rgba[index * 4 + 3] = Math.max(0, Math.min(255, Math.round(128 + rootDistance)));
-        dForest[index] = f(f(f(f(((data[k00 + 1] - 128) / 16) * w00) + ((data[k01 + 1] - 128) / 16) * w01) + ((data[k10 + 1] - 128) / 16) * w10) + ((data[k11 + 1] - 128) / 16) * w11);
+        let open: number, forest: number, root: number;
+        if (texels[t00] === texels[t01] && texels[t00] === texels[t10] && texels[t00] === texels[t11]) {
+          open = (data[k00] - 128) * scale;
+          forest = (data[k00 + 1] - 128) * scale;
+          root = (data[k00 + 3] - 128) * scale;
+        } else {
+          const fx = share[i],
+            k01 = t01 * 4,
+            k10 = t10 * 4,
+            k11 = t11 * 4,
+            w00 = (1 - fx) * (1 - fy) * scale,
+            w01 = fx * (1 - fy) * scale,
+            w10 = (1 - fx) * fy * scale,
+            w11 = fx * fy * scale;
+          open = (data[k00] - 128) * w00 + (data[k01] - 128) * w01 + (data[k10] - 128) * w10 + (data[k11] - 128) * w11;
+          forest = (data[k00 + 1] - 128) * w00 + (data[k01 + 1] - 128) * w01 + (data[k10 + 1] - 128) * w10 + (data[k11 + 1] - 128) * w11;
+          root = (data[k00 + 3] - 128) * w00 + (data[k01 + 3] - 128) * w01 + (data[k10 + 3] - 128) * w10 + (data[k11 + 3] - 128) * w11;
+        }
+        dOpen[index] = open / 16;
+        dForest[index] = forest / 16;
+        rgba[index * 4 + 3] = byte(128 + root);
       }
     }
   }
@@ -244,15 +269,13 @@ function mergeTexels(source: ForestOccupation | undefined, shapes: readonly Occu
   const ways = source?.ways?.length ? corridorDistance(source.ways, x, y, cell, n) : undefined;
   // Conservative class cells still exclude roots from thin walls; the visible ground follows actual polygons.
   const built = forestClearingRaster(shapes, x, y, cell, n);
-  for (let i = 0; i < n * n; i++) {
-    const at = i * 4;
-    dOpen[i] = Math.max(dOpen[i], built[i] / cell);
-    dForest[i] = Math.min(dForest[i], -built[i] / cell);
-    rgba[at] = Math.max(0, Math.min(255, Math.round(128 + 16 * dOpen[i])));
-    rgba[at + 1] = Math.max(0, Math.min(255, Math.round(128 + 16 * dForest[i])));
+  for (let i = 0, at = 0; i < n * n; i++, at += 4) {
+    const house = built[i] / cell;
+    rgba[at] = byte(128 + 16 * (dOpen[i] > house ? dOpen[i] : house));
+    rgba[at + 1] = byte(128 + 16 * (dForest[i] < -house ? dForest[i] : -house));
     rgba[at + 2] = cls[i];
-    if (cleared) rgba[at + 3] = Math.min(rgba[at + 3], Math.max(0, Math.round(128 - (16 * cleared[i]) / cell)));
-    if (ways) rgba[at + 3] = Math.min(rgba[at + 3], Math.max(0, 128 - Math.round(16 * ways[i])));
+    if (cleared) rgba[at + 3] = Math.min(rgba[at + 3], byte(128 - (16 * cleared[i]) / cell));
+    if (ways) rgba[at + 3] = Math.min(rgba[at + 3], byte(128 - 16 * ways[i]));
   }
   return rgba;
 }
