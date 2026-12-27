@@ -178,8 +178,10 @@ function regionalOccupation(world: World, entry: OccupationEntry): boolean {
   if (held.entry.networkKey !== entry.networkKey && !sameLand) return false;
   const ways = v2Corridors(world),
     clearings = fortificationClearings(nativeCitiesOf(world).flatMap(city => city.layouts ?? []));
-  // A road or a street moved: on the same holdings the occupation follows from the ways and the clearings alone.
-  const rects = held.entry.networkKey === entry.networkKey ? localOccupationRegions(held.world, world) : previous.ways && changedClearings({ ways: previous.ways, clearings: previous.clearings ?? [] }, { ways, clearings }, world.mapSize);
+  // On the same holdings the occupation follows from the ways and the clearings alone: the houses are merged after it.
+  const local = held.entry.networkKey === entry.networkKey ? localOccupationRegions(held.world, world) : undefined;
+  if (held.entry.networkKey === entry.networkKey && !local) return false;
+  const rects = (sameLand && previous.ways && changedClearings({ ways: previous.ways, clearings: previous.clearings ?? [] }, { ways, clearings }, world.mapSize)) || local;
   if (!rects) return false;
   const occupation = rects.length ? forestOccupationRegion(previous, forestHoldings(world), rects, ways, clearings) : previous;
   if (!occupation) return false;

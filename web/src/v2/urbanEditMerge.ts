@@ -280,6 +280,17 @@ export function alignQuarterEdit(previous: RustTownSnapshot, fresh: RustTownSnap
       blocks.set(id, next);
       keptBlocks[next] = old.blocks[id];
     });
+  // The blocks of the quarter that the edit leaves where they were: their lots are read in the new indices.
+  const inside = (layout: Layout) => layout.blocks.flatMap((block, i) => (selected.has(block.quarter) ? [i] : [])),
+    was = inside(old),
+    is = inside(now),
+    held = new Map<number, number>();
+  if (!reshaped && was.length === is.length)
+    was.forEach((id, i) => {
+      if (!near(blockGeometry(old.blocks[id]), blockGeometry(now.blocks[is[i]]))) return;
+      held.set(id, is[i]);
+      if (exact(old.blocks[id], now.blocks[is[i]])) keptBlocks[is[i]] = old.blocks[id];
+    });
   // The splice removes local roads and appends new ones. Its retained streets have their
   // original paths/widths; duplicate paths consume distinct slots in their original order.
   const streetKey = (s: Layout['streets'][number]) => JSON.stringify([s.rank, s.role, s.path.map(p => [Math.round(p.x * 1000), Math.round(p.y * 1000)]), s.widths.map(w => Math.round(w * 1000))]);
@@ -309,7 +320,9 @@ export function alignQuarterEdit(previous: RustTownSnapshot, fresh: RustTownSnap
     if (!selected.has(i) && !reshaped) throw new Error('The quarter edit changed a neighbouring outline.');
     return q;
   });
-  const layouts = [{ ...now, streets: keptStreets, blocks: keptBlocks, quarters }];
+  // The walls stand as they did: their volumes and their moat are not made again.
+  const enclosures = now.enclosures?.map((wall, i) => (exact(old.enclosures?.[i], wall) ? old.enclosures![i] : wall));
+  const layouts = [{ ...now, streets: keptStreets, blocks: keptBlocks, quarters, ...(enclosures && { enclosures }) }];
   const oldLots = new Set<string>();
   const cache = new Map<Partition[], Partition[]>();
   const align = (list: Partition[] | undefined): Partition[] | undefined => {
@@ -318,11 +331,12 @@ export function alignQuarterEdit(previous: RustTownSnapshot, fresh: RustTownSnap
     if (cached) return cached;
     const result = list.map(p => {
       const parcels = p.parcels.map(lot => {
-        const block = blocks.get(lot.block);
+        let block = blocks.get(lot.block);
         if (block === undefined) {
+          // This record is removed by id, unless the new one is the same. Its former block index is never compared to new ones.
           if (lot.id) oldLots.add(lot.id);
-          // This record is removed by id. Never compare its former block index to new indices.
-          return { ...lot, block: -1 };
+          block = held.get(lot.block);
+          if (block === undefined || [lot.access?.street, ...(lot.contacts ?? []).map(c => c.street)].some(id => id != null && !streets.has(id))) return { ...lot, block: -1 };
         }
         const access = lot.access?.street != null && street(lot.access.street) !== lot.access.street ? { ...lot.access, street: street(lot.access.street) } : lot.access;
         const contacts = lot.contacts?.some(c => street(c.street) !== c.street) ? lot.contacts.map(c => ({ ...c, street: street(c.street) })) : lot.contacts;
