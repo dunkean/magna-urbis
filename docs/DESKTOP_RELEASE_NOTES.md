@@ -27,6 +27,7 @@
 - The cards name a culture in plain words everywhere.
 - The first map comes sooner: on a computer, the page gets the engine, its shaders and the neural models already saved in the browser ready while you choose your settings. Nothing is downloaded for it.
 - "Generate everything" is about a quarter faster: the towns and roads are computed while the relief is being drawn.
+- Walled towns are planned faster, and more springs outside the walls get their fountain or wash-house.
 
 ## Alpha 0.3.28
 

@@ -200,9 +200,13 @@ fn first_routed(layout: &Layout, surface: Surface<'_>, grade: f64, trials: &[Tri
     });
     routes.into_iter().enumerate().find_map(|(i,path)|path.map(|path|(i,path)))
 }
+/// The ground inside each enclosure. A path from a door to a street beyond one crosses its wall.
+fn enclosed(layout: &Layout) -> Vec<Shape> {
+    layout.enclosures.iter().filter(|e|e.path.len()>2).map(|e|Shape{outer:e.path.clone(),holes:vec![]}).collect()
+}
 /// `forbidden`: what a site may not overlap near the sources (street ribbons,
-/// enclosure reserves, the sites already placed); `reserve` keeps it.
-fn find(layout: &Layout, forbidden: &[Shape], near: &mut Near<'_>, source: Point, archetype: &str, surface: Surface<'_>, cfg: &LayoutConfig, budget: &mut usize) -> Option<SpringSite> {
+/// enclosure reserves, the sites already placed); `reserve` keeps it, as it does `enclosed`.
+fn find(layout: &Layout, forbidden: &[Shape], enclosed: &[Shape], near: &mut Near<'_>, source: Point, archetype: &str, surface: Surface<'_>, cfg: &LayoutConfig, budget: &mut usize) -> Option<SpringSite> {
     let a=act::archetype(archetype)?;
     let look=act::data().looks.get(a.look.as_deref()?)?;
     let (w,d)=(look.footprint.w[0],look.footprint.d[0]);
@@ -227,10 +231,11 @@ fn find(layout: &Layout, forbidden: &[Shape], near: &mut Near<'_>, source: Point
                 let angle=(goal.y-c.y).atan2(goal.x-c.x)-std::f64::consts::FRAC_PI_2;
                 let u=Point{x:angle.cos(),y:angle.sin()};
                 let shape=rectangle(c,u,w,d);
-                let reserve=rectangle(c,u,w+2.,d+2.);
-                if !dry(surface,&reserve) || forbidden.iter().any(|s|overlaps(&reserve,s)) {continue;}
                 let front=[shape.outer[2],shape.outer[3]];
                 let door=Point{x:(front[0].x+front[1].x)/2.,y:(front[0].y+front[1].y)/2.};
+                if enclosed.iter().any(|s|g::contains(s,door)!=g::contains(s,goal)) {continue;}
+                let reserve=rectangle(c,u,w+2.,d+2.);
+                if !dry(surface,&reserve) || forbidden.iter().any(|s|overlaps(&reserve,s)) {continue;}
                 let pad=distance(door,goal).max(20.)*0.3+12.;
                 let bounds=(door.x.min(goal.x)-pad,door.y.min(goal.y)-pad,door.x.max(goal.x)+pad,door.y.max(goal.y)+pad);
                 // No search left for this placement: the round in hand holds the last ones.
@@ -296,6 +301,7 @@ pub(super) fn reserve(layout: &mut Layout, town: &Site, surface: Surface<'_>, cf
     }).fold(0.,f64::max);
     let zones=unique.iter().map(|s|{let m=r.max_offset_m+extent+1.;(s.x-m,s.y-m,s.x+m,s.y+m)}).collect::<Vec<_>>();
     let mut ground:Option<Vec<Shape>>=None;
+    let enclosed=enclosed(layout);
     for (i,source) in unique.into_iter().enumerate() {
         let mut budget=ROUTE_BUDGET;
         let found=if preferences.is_empty() {None} else {
@@ -303,7 +309,7 @@ pub(super) fn reserve(layout: &mut Layout, town: &Site, surface: Surface<'_>, cf
                 .filter(|s|{let b=g::bbox(s);zones.iter().any(|&z|g::boxes_meet(b,z))}).cloned()
                 .chain(layout.streets.iter().flat_map(|s|local_ribbons(&s.path,&s.widths,&zones))).collect());
             let mut near=Near::new(layout,source);
-            preferences.iter().find_map(|id|find(layout,forbidden,&mut near,source,id,surface,cfg,&mut budget))
+            preferences.iter().find_map(|id|find(layout,forbidden,&enclosed,&mut near,source,id,surface,cfg,&mut budget))
         };
         let Some(mut water)=found else {
             layout.warnings.push(warnings::spring_site_missing(source.x, source.y, r.max_offset_m));

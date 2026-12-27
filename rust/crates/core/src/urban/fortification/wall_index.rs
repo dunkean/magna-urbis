@@ -189,7 +189,7 @@ impl Near {
 /// A moat run as the streets meet it: the land inside its outer lip (an open run with its berm, from
 /// the curtain) and that lip.
 pub(super) struct Band {
-    fill: Shape,
+    fill: g::ContainmentIndex,
     bbox: Box2,
     lip: Near,
 }
@@ -201,6 +201,7 @@ pub(super) struct Curtain {
     /// The closed curtain path and its ring (first vertex not repeated).
     pub path: Vec<Point>,
     pub ring: Shape,
+    inside: g::ContainmentIndex,
     /// Half the curtain ribbon of its kind, and that or half the built curtain, the wider.
     pub half: f64,
     pub body_half: f64,
@@ -213,10 +214,12 @@ pub(super) struct Curtain {
 impl Curtain {
     pub(super) fn new(enclosure: usize, e: &Enclosure, queries: usize) -> Self {
         let half = ribbon_half(&e.kind);
+        let ring = g::normalized(Shape { outer: e.path[..e.path.len() - 1].to_vec(), holes: vec![] });
         Curtain {
             enclosure,
             path: e.path.clone(),
-            ring: g::normalized(Shape { outer: e.path[..e.path.len() - 1].to_vec(), holes: vec![] }),
+            inside: g::ContainmentIndex::new(&ring),
+            ring,
             half,
             body_half: half.max(e.curtain_width_m * 0.5),
             runs: e.moat.iter().flat_map(|m| m.runs.iter()).filter(|r| r.inner.len() >= 3).cloned().collect(),
@@ -237,7 +240,7 @@ impl Curtain {
     }
     /// Inside the ring.
     pub(super) fn contains(&self, p: Point) -> bool {
-        g::contains(&self.ring, p)
+        self.inside.contains(p)
     }
     /// The moat runs (with at least three inner points) as the streets meet them.
     pub(super) fn bands(&self) -> &[Band] {
@@ -252,14 +255,14 @@ impl Curtain {
                     if r.closed {
                         lip.push(r.outer[0]);
                     }
-                    Band { fill, bbox, lip: Near::new(&lip, 8.0) }
+                    Band { fill: g::ContainmentIndex::new(&fill), bbox, lip: Near::new(&lip, 8.0) }
                 })
                 .collect()
         })
     }
     /// In the berm or the ditch of a run (or inside the circuit a closed run surrounds).
     pub(super) fn in_fill(&self, p: Point) -> bool {
-        self.bands().iter().any(|b| p.x >= b.bbox.0 && p.x <= b.bbox.2 && p.y >= b.bbox.1 && p.y <= b.bbox.3 && g::contains(&b.fill, p))
+        self.bands().iter().any(|b| p.x >= b.bbox.0 && p.x <= b.bbox.2 && p.y >= b.bbox.1 && p.y <= b.bbox.3 && b.fill.contains(p))
     }
     /// Distance (m) to the nearest outer lip, infinite beyond 8 m.
     pub(super) fn lip_gap(&self, p: Point) -> f64 {

@@ -710,6 +710,10 @@ export function mountTerrainControls(root: HTMLElement, bindings: TerrainControl
   bindTree(root);
   /** The fields by path: another panel may borrow one (beta/loan) while this one is brought up to date. */
   const fields = new Map<string, HTMLElement>();
+  const generationCompute = root.querySelector<HTMLSelectElement>('[data-setting-path="terrain.generationCompute"]');
+  const computePreference = root.querySelector<HTMLSelectElement>('#terrain-compute');
+  const reliefSelect = root.querySelector<HTMLSelectElement>('[data-setting-path="terrain.relief"]');
+  const reliefField = reliefSelect?.closest<HTMLElement>('[data-field-path]');
   const hideField = (path: string, hidden: boolean): void => {
     const element = root.querySelector<HTMLElement>(`[data-field-path="${path}"]`) ?? fields.get(path);
     if (!element) return;
@@ -842,7 +846,6 @@ export function mountTerrainControls(root: HTMLElement, bindings: TerrainControl
     const shape = compassMode === 'archipelago' ? ui.archipelago : compassMode === 'peninsula' ? ui.peninsula : ui.island;
     setText(coastOption.badge, traceActive ? ui.traced : mask === 0 ? ui.none : mask === 255 ? shape : `${coastDirections.filter((_, index) => mask & (1 << index)).length} / 8`);
     const compact = !isNeural && get('terrain.procedural.preset') === 'compact';
-    const generationCompute = root.querySelector<HTMLSelectElement>('[data-setting-path="terrain.generationCompute"]');
     if (generationCompute) for (const option of Array.from(generationCompute.options)) option.disabled = compact && !!option.value && !['cpu', 'gpu-erosion', 'native'].includes(option.value);
     procedural.hidden = isNeural || isClassic || settings.terrain?.sketch?.processing === 'surface' || (!!settings.options.importedHeight && settings.terrain?.sketch?.processing !== 'erosion');
     compactHelp.hidden = procedural.hidden;
@@ -861,23 +864,21 @@ export function mountTerrainControls(root: HTMLElement, bindings: TerrainControl
     setText(waterOption.badge, waterEngine === 'vector' ? ui.vector : ui.rust);
     rustWater.hidden = isClassic || waterEngine === 'vector';
     vectorWater.hidden = isClassic || waterEngine !== 'vector';
-    const computePreference = root.querySelector<HTMLSelectElement>('#terrain-compute')!;
-    computePreference.disabled = isClassic || (bindings.disabled?.() ?? false);
+    if (computePreference) computePreference.disabled = isClassic || (bindings.disabled?.() ?? false);
     const mode = get('terrain.neuralTuning.reliefMode');
     hideField('terrain.neuralTuning.reliefScale', mode !== 'scale');
     hideField('terrain.neuralTuning.reliefFixed', mode !== 'fixed');
     const relief = get('terrain.relief');
     hideField('terrain.mountainMix', symbolic || (relief !== 'mixed' && !(get('terrain.environment') === 'mixed' && ['plateau', 'volcano', 'caldera'].includes(String(relief)))));
     hideField('terrain.environment', symbolic || !['plateau', 'volcano', 'caldera'].includes(String(relief)));
-    const reliefSelect = root.querySelector<HTMLSelectElement>('[data-setting-path="terrain.relief"]')!;
-    reliefSelect.closest<HTMLElement>('[data-field-path]')!.hidden = symbolic || settings.terrain?.sketch?.processing === 'surface' || isClassic;
+    if (reliefField) reliefField.hidden = symbolic || settings.terrain?.sketch?.processing === 'surface' || isClassic;
     hideField('options.relief', symbolic || !isClassic);
     scale.closest<HTMLElement>('[data-field-path]')!.hidden = isNeural || importedSurface || isClassic;
     hideField('terrain.islandMode', importedSurface || symbolic || isClassic);
     hideField('terrain.climate', isClassic);
     hideField('options.biome', !isClassic);
     const method = isNeural ? 'neural' : compact ? 'compact' : 'procedural';
-    for (const option of Array.from(reliefSelect.options)) option.disabled = !terrainReliefAvailable(option.value, method);
+    for (const option of Array.from(reliefSelect?.options ?? [])) option.disabled = !terrainReliefAvailable(option.value, method);
   }
   void loadTerrainControlDefaults()
     .then(reader => {
