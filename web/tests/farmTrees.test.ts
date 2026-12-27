@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Farmstead } from '../src/gen/types';
+import { city3dFarmBuildings, city3dFarmSources } from '../src/render/city3d/display';
 import { FarmTreeIndex, farmTrees } from '../src/render/farmTrees';
 import { TREE_STRIDE, type TreeInputs } from '../src/render/terrain3dTrees';
 import { PaintedTreePlacement } from '../src/render/world/paintedTrees3d';
@@ -7,7 +8,7 @@ import { TREES_BLOCK } from '../src/render/world/treesBlocks';
 import { TreeContent } from '../src/render/world/treesContent';
 import { TreeRootCache } from '../src/render/vegetation/rootCache';
 
-const farm = (x: number, y: number): Farmstead => ({ trees: Array.from({ length: 12 }, (_, i) => ({ x: x + 8 * (i % 4), y: y + 8 * Math.floor(i / 4) })) }) as unknown as Farmstead;
+const farm = (x: number, y: number): Farmstead => ({ pos: { x, y }, trees: Array.from({ length: 12 }, (_, i) => ({ x: x + 8 * (i % 4), y: y + 8 * Math.floor(i / 4) })) }) as unknown as Farmstead;
 // The second farm straddles a block limit.
 const farms = [farm(20, 20), farm(TREES_BLOCK - 10, 30)];
 
@@ -27,7 +28,29 @@ function roots(source: TreeInputs): string[] {
   }
   return out.sort();
 }
-const painted = farms.flatMap(farmTrees).map(t => [t.x, t.y, t.radius].map(Math.fround).join());
+const painted = farms.flatMap(f => farmTrees(f)).map(t => [t.x, t.y, t.radius].map(Math.fround).join());
+
+it('keeps the volumes of the other farms when one is removed or moved', () => {
+  const at = (x: number): Farmstead => {
+    const box = [{ x, y: 0 }, { x: x + 10, y: 0 }, { x: x + 10, y: 8 }, { x, y: 8 }]; // prettier-ignore
+    return { pos: { x, y: 0 }, yard: box, buildings: [box], drive: [] } as unknown as Farmstead;
+  };
+  const list = [at(0), at(100), at(200)],
+    ground = {},
+    volumes = new WeakMap(),
+    show = (farms: Farmstead[]) =>
+      city3dFarmBuildings(
+        city3dFarmSources(farms, undefined, () => 3, ground),
+        { heightAt: () => 3 },
+        volumes,
+      );
+  const first = show(list),
+    edited = show([at(40), list[2]]);
+  expect(first).toHaveLength(3);
+  expect(edited).toHaveLength(2);
+  expect(edited[1]).toBe(first[2]);
+  expect(edited[0].id).not.toBe(first[0].id);
+});
 
 describe('farm trees', () => {
   it('stand once each on their painted crowns, over any ground, in the physical and the brushed looks', () => {

@@ -911,6 +911,7 @@ export async function generateRustTown(
   const programmeKeyOf = (parcels: string | undefined): string => (programmeSeed === seed ? parcels! : fingerprint([parcels, programmeSeed]));
   const programmeKey = history?.uses.length ? fingerprint([programmeKeyOf(parcelKey), history.uses]) : programmeKeyOf(parcelKey);
   const siteBaseKey = fingerprint([programmeKey, buildingSeed]);
+  const houseSettingsKey = fingerprint([config.houses, houseSeed]);
   const buildingEdits = Object.fromEntries(
     Object.entries(settings.urban?.buildings ?? {})
       .filter(([id]) => id.startsWith(`${key}/`))
@@ -954,30 +955,36 @@ export async function generateRustTown(
     snapshot.requests = snapshot.sites = snapshot.siteQuery = undefined;
     snapshot.scene = snapshot.capacityBasis = undefined;
   };
+  /** Why an edit of a retained town rebuilt all of it, for the counters of the edit. */
+  let wholeTown: string | undefined;
+  const whole = (reason: string): undefined => void (wholeTown = reason);
   // Parcel/block override edits of a retained town: only the blocks they touch or reshape are recut, programmed and built.
   const scopedBlockEdit = async (): Promise<{ requests: number } | undefined> => {
     const partitions = snapshot.programmePartitions ?? snapshot.partitions;
-    if (!previous || !partitions || snapshot.parcelKey === parcelKey || snapshot.parcelBaseKey !== parcelBaseKey) return;
-    if (stageIndex >= 2 && snapshot.programmeKey !== programmeKeyOf(snapshot.parcelKey)) return;
+    if (!previous || !partitions || snapshot.parcelKey === parcelKey) return;
+    if (snapshot.parcelBaseKey !== parcelBaseKey) return whole('other parcel settings');
+    if (stageIndex >= 2 && snapshot.programmeKey !== programmeKeyOf(snapshot.parcelKey)) return whole('other programme');
     const { parcelEditBlocks, quarterEditBlocks, unionBlocks, blockCount, scopedBlockSettings, structuralBlockEdits, changedBlocks } = editScope;
     // Structural block edits: only the blocks around them are prepared (no lot cut elsewhere), then the reshaped blocks rebuilt.
     let layouts = snapshot.layouts;
     const [structureBefore, structureAfter] = [snapshot.parcelEdits?.blocks, config.parcels.overrides?.blocks];
     if (fingerprint(structuralBlockEdits(structureBefore)) !== fingerprint(structuralBlockEdits(structureAfter))) {
       const preparation = layouts.length === 1 ? editScope.preparationInput(layouts[0], [structureBefore, structureAfter]) : undefined;
-      if (!preparation) return;
+      if (!preparation) return whole('block not found');
       report('urban-parcels', 'Rust · reshaping the edited blocks…', 1);
       const cut = required<Partition[]>(await request('parcels', { seed: parcelSeed, layouts: [preparation.layout], parcelConfig: config.parcels }), 'partitions')[0];
       layouts = [editScope.preparedLayout(layouts[0], preparation, cut?.prepared)];
     }
     const blocks = unionBlocks(changedBlocks(snapshot.layouts, layouts), parcelEditBlocks(layouts, partitions, snapshot.parcelEdits, config.parcels.overrides), quarterEditBlocks(layouts, snapshot.quarterZones, quarterZones));
-    if (!blocks) return;
+    if (!blocks) return whole('lot not found');
     if (stageIndex >= 3) {
-      if (!snapshot.scene || !snapshot.sites || snapshot.siteBaseKey !== fingerprint([snapshot.programmeKey, buildingSeed]) || previous.houseSettingsKey !== fingerprint([config.houses, houseSeed])) return;
-      if (architecture !== 'silhouette' && !snapshot.requests) return;
+      if (!snapshot.scene || !snapshot.sites) return whole('no buildings kept');
+      if (snapshot.siteBaseKey !== fingerprint([snapshot.programmeKey, buildingSeed])) return whole('other sites');
+      if (previous.houseSettingsKey !== houseSettingsKey) return whole('other house settings');
+      if (architecture !== 'silhouette' && !snapshot.requests) return whole('no placement requests kept');
       // The architecture scopes that changed with the edit must lie in the regenerated blocks.
       const styled = editScope.styleEditScope(snapshot.layouts, partitions, snapshot.sites, { profile: snapshot.siteProfile, quarterHouses: snapshot.siteQuarterHouses, seeds: snapshot.siteSeeds }, { profile: architectureSettings, quarterHouses, seeds: siteSeeds })?.blocks;
-      if (!styled || [...styled].some(([layout, set]) => [...set].some(block => !blocks.get(layout)?.has(block)))) return;
+      if (!styled || [...styled].some(([layout, set]) => [...set].some(block => !blocks.get(layout)?.has(block)))) return whole('styles outside the edit');
     }
     let requests = 0;
     if (blockCount(blocks)) {
@@ -1252,7 +1259,7 @@ export async function generateRustTown(
     const buildingKey = fingerprint(houseSeed === seed ? [architecture, requestKey, config.houses, relevantOverrides] : [architecture, requestKey, config.houses, relevantOverrides, houseSeed]);
     if (architecture === 'silhouette' && (!snapshot.scene || snapshot.buildingKey !== buildingKey)) {
       report('urban-buildings', 'Rust · city volumes…', 4);
-      const reuseScene = (previous?.requestKey === requestKey || styleOnlyChange || !!scopedEdit) && snapshot.scene && previous?.houseSettingsKey === fingerprint([config.houses, houseSeed]);
+      const reuseScene = (previous?.requestKey === requestKey || styleOnlyChange || !!scopedEdit) && snapshot.scene && previous?.houseSettingsKey === houseSettingsKey;
       // A retained scene takes the volumes of its reset lots only: only their sites are projected.
       const resetParcels = reuseScene ? new Set(sites.filter(site => changedOverrides.has(site.id)).map(site => site.parcel_id)) : undefined;
       const sourceScene = siteVisualScene(resetParcels ? sites.filter(site => resetParcels.has(site.parcel_id)) : sites);
@@ -1292,7 +1299,7 @@ export async function generateRustTown(
       snapshot.scene = scene;
       snapshot.houseBaseline = undefined;
       snapshot.lastBuildingRequests = edited.length + changedStyles.size + (scopedEdit?.requests ?? 0);
-      snapshot.houseSettingsKey = fingerprint([config.houses, houseSeed]);
+      snapshot.houseSettingsKey = houseSettingsKey;
       snapshot.partitions = snapshot.programmePartitions ?? snapshot.partitions;
       snapshot.houseOverrides = structuredClone(relevantOverrides);
       snapshot.buildingKey = buildingKey;
@@ -1304,8 +1311,7 @@ export async function generateRustTown(
     } else if (!snapshot.scene || snapshot.buildingKey !== buildingKey) {
       report('urban-buildings', 'Chargement du moteur Rust des maisons…', 4);
       const { planUrbanBuildings } = await import('../../../rust/bridge/architecture');
-      const houseSettingsKey = fingerprint(houseSeed === seed ? config.houses : [config.houses, houseSeed]),
-        baselineKey = fingerprint([requestKey, houseSettingsKey]);
+      const baselineKey = fingerprint([requestKey, houseSettingsKey]);
       const reuseBaseline = !!snapshot.scene && (snapshot.houseBaseline?.key === baselineKey || ((previous?.requestKey === requestKey || styleOnlyChange || !!scopedEdit) && snapshot.houseSettingsKey === houseSettingsKey));
       // A saved detailed scene can outlive both its full placement requests and its native session.
       // Recover complete inputs only for houses that need planning. Keep a partial set out of the town cache.
@@ -1546,7 +1552,7 @@ export async function generateRustTown(
       [`v2.urbanStage:${key}`]: target,
       [`v2.urbanRefusals:${key}`]: stageIndex >= 3 ? (snapshot.scene?.refusals.length ?? 0) : 0,
       [`v2.housesRegenerated:${key}`]: stageIndex >= 3 ? (snapshot.lastBuildingRequests ?? 0) : 0,
-      ...(scopeNote ? { [`v2.localEditScope:${key}`]: scopeNote } : {}),
+      ...(scopeNote || wholeTown ? { [`v2.localEditScope:${key}`]: [scopeNote, wholeTown && `whole town rebuilt: ${wholeTown}`].filter(Boolean).join(', ') } : {}),
       ...(capacityMode ? { [`v2.builtCapacityMode:${key}`]: capacityMode } : {}),
       [`v2.urbanWarnings:${key}`]: [...new Set(snapshot.warnings)].join(' | '),
       ...(wasmMode ? { [`v2.urbanWasm:${key}`]: wasmMode } : {}),

@@ -196,65 +196,122 @@ const PLANTED: Readonly<Record<string, { site: TreeSite; chance: number; per100:
 };
 const ringArea = (ring: readonly Point[]): number => Math.abs(ring.reduce((sum, p, i) => sum + p.x * ring[(i + 1) % ring.length].y - ring[(i + 1) % ring.length].x * p.y, 0)) / 2;
 
-/** Yard, park and square crowns rooted in open space within the retained parcels, with the culture of their layout. */
-export function* yardCanopySteps(parcels: readonly CityParcel[], buildings: readonly Pick<PlacedBuilding, 'footprint' | 'roof_footprint'>[], radiusScale: number, layouts: readonly Pick<Layout, 'culture'>[]): Generator<void, CanopyTree[]> {
-  const roofs = new Bins<Shape>(16);
-  const bounds = (ring: readonly Point[]) => {
-    const xs = ring.map(p => p.x),
-      ys = ring.map(p => p.y);
-    return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] as const;
-  };
-  for (let i = 0; i < buildings.length; i++) {
-    if (i > 0 && i % 128 === 0) yield;
-    const b = buildings[i];
-    for (const shape of b.roof_footprint.length ? b.roof_footprint : b.footprint) if (shape.outer.length > 2) roofs.add(shape, ...bounds(shape.outer));
+interface YardGrove {
+  use: string;
+  culture: string;
+  trees: readonly CanopyTree[];
+}
+type YardBuilding = Pick<PlacedBuilding, 'footprint' | 'roof_footprint'>;
+interface YardGroves {
+  scale: number;
+  buildings: ReadonlySet<YardBuilding>;
+  /** The trees of each planted lot, by its shape: an edit gives back the shapes it left alone. */
+  lots: WeakMap<CityParcel['shape'], YardGrove>;
+}
+/** The last yard trees made round each building. */
+const yardGroves = new WeakMap<YardBuilding, YardGroves[]>();
+type Bounds = readonly [number, number, number, number];
+const ringBounds = (ring: readonly Point[]): Bounds => {
+  let x0 = Infinity,
+    y0 = Infinity,
+    x1 = -Infinity,
+    y1 = -Infinity;
+  for (const p of ring) {
+    if (p.x < x0) x0 = p.x;
+    if (p.x > x1) x1 = p.x;
+    if (p.y < y0) y0 = p.y;
+    if (p.y > y1) y1 = p.y;
   }
-  const trees: CanopyTree[] = [];
-  for (let i = 0; i < parcels.length; i++) {
-    if (i > 0 && i % 64 === 0) yield;
-    const {
-      shape: { outer, holes },
-      id,
-      use,
-      layout,
-    } = parcels[i];
-    const planted = PLANTED[use];
-    if (outer.length < 3 || !planted) continue;
-    const [x0, y0, x1, y1] = bounds(outer);
-    const seed = id ? hashText(id) : Math.floor(hash2(x0, y0, 71) * 0xffffffff);
-    if (hash2(x0, y0, seed) > planted.chance) continue;
+  return [x0, y0, x1, y1];
+};
+const roofsOf = (b: YardBuilding): readonly Shape[] => (b.roof_footprint.length ? b.roof_footprint : b.footprint);
+const boundsMeet = (a: Bounds, b: Bounds, reach: number): boolean => a[0] - reach <= b[2] && b[0] - reach <= a[2] && a[1] - reach <= b[3] && b[1] - reach <= a[3];
+
+/** Yard, park and square crowns rooted in open space within the retained parcels, with the culture of their layout. The
+ * trees of a lot depend on its shape and the roofs over it: after an edit, the lots no changed roof reaches keep theirs. */
+export function* yardCanopySteps(parcels: readonly CityParcel[], buildings: readonly Pick<PlacedBuilding, 'footprint' | 'roof_footprint'>[], radiusScale: number, layouts: readonly Pick<Layout, 'culture'>[]): Generator<void, CanopyTree[]> {
+  // A crown (1.36 to 2.15 m, times the scale) stands clear of the roofs around it.
+  const reach = 2.15 * Math.max(1, radiusScale) + 0.28;
+  let held: YardGroves | undefined;
+  for (let i = 0; !held && i < buildings.length; i++) held = yardGroves.get(buildings[i])?.find(groves => groves.scale === radiusScale);
+  const now = new Set<YardBuilding>(buildings),
+    changed: Bounds[] = [];
+  if (held) for (const list of [buildings.filter(b => !held.buildings.has(b)), [...held.buildings].filter(b => !now.has(b))]) for (const b of list) for (const shape of roofsOf(b)) changed.push(ringBounds(shape.outer));
+  const lots: YardGroves['lots'] = new WeakMap(),
+    groves: (readonly CanopyTree[])[] = [],
+    todo: { at: number; parcel: CityParcel; box: Bounds; culture: string }[] = [];
+  for (const parcel of parcels) {
+    const { shape, use, layout } = parcel;
+    if (shape.outer.length < 3 || !PLANTED[use]) continue;
     const culture = layouts[layout]?.culture ?? '',
-      count = Math.max(1, Math.min(planted.most, Math.round((ringArea(outer) / 100) * planted.per100))),
-      first = trees.length;
-    for (let k = 0; k < count; k++) {
-      const salt = seed + 97 * k;
-      const radius = 1.36 + 0.79 * hash2(x1, y1, salt + 2);
-      let tree: CanopyTree | undefined;
-      for (let attempt = 0; attempt < 10; attempt++) {
-        const base = attempt < 6 ? radius : radius * 0.82;
-        const wanted = base * radiusScale;
-        const x = x0 + (x1 - x0) * hash2(x0, y0, salt + 4 + 2 * attempt);
-        const y = y0 + (y1 - y0) * hash2(x0, y0, salt + 5 + 2 * attempt);
-        if (!pointInRing(outer, x, y) || holes.some(hole => pointInRing(hole, x, y))) continue;
-        let r = Math.min(wanted, edgeDistance(outer, x, y) / 0.82);
-        for (const hole of holes) r = Math.min(r, edgeDistance(hole, x, y) / 0.84);
-        // Crowns of one park touch at most, they never stack.
-        for (let j = first; j < trees.length; j++) r = Math.min(r, Math.hypot(trees[j].x - x, trees[j].y - y) - trees[j].r * 0.8);
-        if (r < base) continue;
-        const clear = r + 0.28;
-        for (const shape of roofs.near(x - clear, y - clear, x + clear, y + clear)) {
-          const hole = shape.holes.find(ring => pointInRing(ring, x, y));
-          const distance = hole ? edgeDistance(hole, x, y) : pointInRing(shape.outer, x, y) ? 0 : edgeDistance(shape.outer, x, y);
-          r = Math.min(r, distance - 0.28);
-          if (r < base) break;
-        }
-        if (r < base) continue;
-        // Keep the largest safe crown where a roof or parcel edge limits the requested size.
-        if (!tree || r > tree.r) tree = { x, y, r, h: 1.05 + base * 0.73, trunk: 0.16, seed: salt >>> 0, lobes: [], culture, site: planted.site };
-        if (r === wanted) break;
-      }
-      if (tree) trees.push(tree);
+      was = held?.lots.get(shape),
+      box = ringBounds(shape.outer);
+    if (was && was.use === use && was.culture === culture && !changed.some(roof => boundsMeet(box, roof, reach))) {
+      groves.push(was.trees);
+      lots.set(shape, was);
+    } else {
+      todo.push({ at: groves.length, parcel, box, culture });
+      groves.push([]);
     }
+  }
+  const roofs = new Bins<Shape>(16);
+  if (todo.length) {
+    const area = todo.reduce<Bounds>((all, { box }) => [Math.min(all[0], box[0]), Math.min(all[1], box[1]), Math.max(all[2], box[2]), Math.max(all[3], box[3])], [Infinity, Infinity, -Infinity, -Infinity]);
+    for (let i = 0; i < buildings.length; i++) {
+      if (i > 0 && i % 128 === 0) yield;
+      for (const shape of roofsOf(buildings[i])) {
+        if (shape.outer.length < 3) continue;
+        const box = ringBounds(shape.outer);
+        if (boundsMeet(area, box, reach)) roofs.add(shape, ...box);
+      }
+    }
+  }
+  for (let i = 0; i < todo.length; i++) {
+    if (i > 0 && i % 64 === 0) yield;
+    const { at, parcel, box, culture } = todo[i],
+      trees = yardLotTrees(parcel, box, culture, radiusScale, roofs);
+    groves[at] = trees;
+    lots.set(parcel.shape, { use: parcel.use, culture, trees });
+  }
+  const made: YardGroves = { scale: radiusScale, buildings: now, lots };
+  for (const b of buildings) yardGroves.set(b, [made, ...(yardGroves.get(b) ?? []).filter(groves => groves.scale !== radiusScale).slice(0, 1)]);
+  return groves.flat();
+}
+
+function yardLotTrees({ shape: { outer, holes }, id, use }: CityParcel, [x0, y0, x1, y1]: Bounds, culture: string, radiusScale: number, roofs: Bins<Shape>): CanopyTree[] {
+  const trees: CanopyTree[] = [],
+    planted = PLANTED[use],
+    seed = id ? hashText(id) : Math.floor(hash2(x0, y0, 71) * 0xffffffff);
+  if (hash2(x0, y0, seed) > planted.chance) return trees;
+  const count = Math.max(1, Math.min(planted.most, Math.round((ringArea(outer) / 100) * planted.per100)));
+  for (let k = 0; k < count; k++) {
+    const salt = seed + 97 * k;
+    const radius = 1.36 + 0.79 * hash2(x1, y1, salt + 2);
+    let tree: CanopyTree | undefined;
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const base = attempt < 6 ? radius : radius * 0.82;
+      const wanted = base * radiusScale;
+      const x = x0 + (x1 - x0) * hash2(x0, y0, salt + 4 + 2 * attempt);
+      const y = y0 + (y1 - y0) * hash2(x0, y0, salt + 5 + 2 * attempt);
+      if (!pointInRing(outer, x, y) || holes.some(hole => pointInRing(hole, x, y))) continue;
+      let r = Math.min(wanted, edgeDistance(outer, x, y) / 0.82);
+      for (const hole of holes) r = Math.min(r, edgeDistance(hole, x, y) / 0.84);
+      // Crowns of one park touch at most, they never stack.
+      for (let j = 0; j < trees.length; j++) r = Math.min(r, Math.hypot(trees[j].x - x, trees[j].y - y) - trees[j].r * 0.8);
+      if (r < base) continue;
+      const clear = r + 0.28;
+      for (const shape of roofs.near(x - clear, y - clear, x + clear, y + clear)) {
+        const hole = shape.holes.find(ring => pointInRing(ring, x, y));
+        const distance = hole ? edgeDistance(hole, x, y) : pointInRing(shape.outer, x, y) ? 0 : edgeDistance(shape.outer, x, y);
+        r = Math.min(r, distance - 0.28);
+        if (r < base) break;
+      }
+      if (r < base) continue;
+      // Keep the largest safe crown where a roof or parcel edge limits the requested size.
+      if (!tree || r > tree.r) tree = { x, y, r, h: 1.05 + base * 0.73, trunk: 0.16, seed: salt >>> 0, lobes: [], culture, site: planted.site };
+      if (r === wanted) break;
+    }
+    if (tree) trees.push(tree);
   }
   return trees;
 }

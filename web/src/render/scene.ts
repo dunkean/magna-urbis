@@ -478,7 +478,7 @@ export function buildScene(world0: World, tileSize = TILE_SIZE, build: SceneBuil
       );
       addPoly('farm-pens', [...farmPlots(fms, 'pen'), ...farmPlots(fms, 'threshing-floor')]);
       addPoly('farm-ponds', farmPlots(fms, 'pond'));
-      addPoly('farm-trees', treePolys(fms.flatMap(farmTrees)));
+      addPoly('farm-trees', treePolys(fms.flatMap(farm => farmTrees(farm))));
       addPoly(
         'farm-buildings',
         fms.flatMap(f => f.buildings),

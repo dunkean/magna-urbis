@@ -1,7 +1,9 @@
 ## Alpha 0.3.29
 
 - The first town preview of a visit in Azgaar's Fantasy Map Generator appears half a second sooner on a home connection: it starts with a little over half of the engine, and the rest comes while the town is made. The town is the same.
-- A changed house appears about a third sooner in a large town: the names, the drawing and the colours of the other houses are kept, and so are the fences when the house keeps its outline.
+- A changed house appears about twice as soon in a large town: the names, the drawing, the colours, the fences and the garden trees of the other houses are kept.
+- A farm or another isolated building that is removed or moved leaves the rest of the countryside as it is: only the ground, the trees and the volumes around it are made again, about a third sooner.
+- With detailed houses, merging two lots or changing a block makes the houses of that block again, no longer those of the whole town: a merge is ready several times sooner.
 
 ## Alpha 0.3.28
 

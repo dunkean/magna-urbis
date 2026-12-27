@@ -209,8 +209,11 @@ export function createPlacesActions(state: PageState, actions: PageActions) {
     state.editingTools.sync();
     state.mapControls.sync();
     if (!keepInspector) actions.disposeInspectorForms();
-    state.regionControls.sync();
-    state.terrainControls.sync();
+    // During an edit, setBusy reads them again when it ends.
+    if (!keepInspector || !state.busy) {
+      state.regionControls.sync();
+      state.terrainControls.sync();
+    }
     const towns =
       world?.settlements?.map(place => ({
         ...place,

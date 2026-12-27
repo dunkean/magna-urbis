@@ -5,7 +5,7 @@
  * the same way and uploaded as explicit levels read with texelFetch.
  */
 import type { MaterialRaster, MaterialSource } from './source';
-import { heightPatch, type GridRect } from '../heightPatch';
+import { bytePatch, heightPatch, type GridRect } from '../heightPatch';
 import { FORMAT_BYTES, type GpuFormat } from '../gpu/allocation';
 import { allocateBakeTexture, beginCheckedBatch, checkBatch, releaseBakeTexture, type BakeTexture } from './storage';
 import type { AnyGroundBakeContext, GroundInput, AnyGroundModule, GroundTextureData, GroundUniformValue } from './module';
@@ -36,6 +36,17 @@ function* heightMipLevels(controls: Float32Array, size: number): Generator<Float
   }
 }
 
+/** Makes again the texels of a height level that read the cells `rect` of the finer level; returns which these are. */
+function patchHeightLevel(finer: Float32Array, side: number, level: Float32Array, { x0, y0, x1, y1 }: GridRect): GridRect {
+  const rect = { x0: x0 >> 1, y0: y0 >> 1, x1: x1 >> 1, y1: y1 >> 1 };
+  for (let y = rect.y0; y <= rect.y1; y++)
+    for (let x = rect.x0; x <= rect.x1; x++) {
+      const j = 2 * (y * side + x);
+      level[(y * side) / 2 + x] = (finer[j] + finer[j + 1] + finer[j + side] + finer[j + side + 1]) * 0.25;
+    }
+  return rect;
+}
+
 export function heightMipCount(size: number): number {
   let count = 0;
   for (let n = size; n > 1 && n % 2 === 0; n /= 2) count++;
@@ -51,25 +62,53 @@ function collectLevels<T extends ArrayBufferView>(levels: Iterable<T | undefined
   return [...levels].filter(level => level !== undefined);
 }
 
+const mix = (a: number, b: number, t: number): number => f(a + f(f(b - a) * t));
+/** Which texels of a level of `side` texels each texel of the next one is read between; `midpoints`: halfway everywhere. */
+function levelAxis(side: number): { lo: Int32Array; hi: Int32Array; weight: Float32Array; midpoints: boolean } {
+  const next = Math.floor(side / 2),
+    lo = new Int32Array(next),
+    hi = new Int32Array(next),
+    weight = new Float32Array(next);
+  let midpoints = side === next * 2;
+  for (let i = 0; i < next; i++) {
+    const p = Math.min(Math.max(f(f(f(f(i + 0.5) / next) * side) - 0.5), 0), side - 1);
+    const base = Math.trunc(p);
+    lo[i] = base * 4;
+    hi[i] = Math.min(base + 1, side - 1) * 4;
+    weight[i] = p - base;
+    midpoints &&= p === 2 * i + 0.5;
+  }
+  return { lo, hi, weight, midpoints };
+}
+/** Makes again the texels of `level` that read the cells `rect` of the finer level `prev`; returns which these are. */
+export function patchByteLevel(prev: Uint8Array, side: number, level: Uint8Array, rect: GridRect): GridRect {
+  const { lo, hi, weight } = levelAxis(side),
+    next = lo.length,
+    range = (from: number, to: number): [number, number] => {
+      let a = 0,
+        b = next - 1;
+      while (a < next && hi[a] < from * 4) a++;
+      while (b >= 0 && lo[b] > to * 4) b--;
+      return [a, b];
+    },
+    [x0, x1] = range(rect.x0, rect.x1),
+    [y0, y1] = range(rect.y0, rect.y1);
+  for (let y = y0; y <= y1; y++)
+    for (let x = x0; x <= x1; x++) {
+      const top = lo[y] * side,
+        bottom = hi[y] * side;
+      for (let c = 0; c < 4; c++) level[(y * next + x) * 4 + c] = Math.round(mix(mix(prev[top + lo[x] + c], prev[top + hi[x] + c], weight[x]), mix(prev[bottom + lo[x] + c], prev[bottom + hi[x] + c], weight[x]), weight[y]));
+    }
+  return { x0, y0, x1, y1 };
+}
+
 function* byteMipLevels(rgba: Uint8Array, size: number): Generator<Uint8Array | undefined> {
   let prev = rgba;
   yield prev;
   for (let side = size; side >= 2; side = Math.floor(side / 2)) {
     const next = Math.floor(side / 2);
     const level = new Uint8Array(next * next * 4);
-    const lo = new Int32Array(next);
-    const hi = new Int32Array(next);
-    const weight = new Float32Array(next);
-    let midpoints = side === next * 2;
-    for (let i = 0; i < next; i++) {
-      const p = Math.min(Math.max(f(f(f(f(i + 0.5) / next) * side) - 0.5), 0), side - 1);
-      const base = Math.trunc(p);
-      lo[i] = base * 4;
-      hi[i] = Math.min(base + 1, side - 1) * 4;
-      weight[i] = p - base;
-      midpoints &&= p === 2 * i + 0.5;
-    }
-    const mix = (a: number, b: number, t: number): number => f(a + f(f(b - a) * t));
+    const { lo, hi, weight, midpoints } = levelAxis(side);
     const rows = Math.max(1, Math.floor(MIP_TEXELS / next));
     const stride = side * 4;
     let out = 0;
@@ -184,12 +223,17 @@ export function groundDifference(before: GroundGeometry, after: GroundGeometry):
 }
 
 type Grid = MaterialRaster<Float32Array | Uint8Array>;
+/** Where two states of a grid differ, when that is known or quickly read. */
+const gridPatch = (before: unknown, after: unknown, n: number): GridRect | undefined => {
+  if (before instanceof Float32Array && after instanceof Float32Array) return heightPatch(before, after);
+  return before instanceof Uint8Array && after instanceof Uint8Array ? bytePatch(before, after, n) : undefined;
+};
 function differingCells(before: Grid, after: Grid, tolerance: number, mark: (x0: number, y0: number, x1: number, y1: number) => void): void {
   const { n, x, y, width } = after,
     cell = width / n,
     step = Math.max(1, Math.floor(n / SQUARES)),
     // A noted stroke of a brush says where to look.
-    noted = before.data instanceof Float32Array && after.data instanceof Float32Array ? heightPatch(before.data, after.data) : undefined,
+    noted = gridPatch(before.data, after.data, n),
     { x0, y0, x1, y1 } = noted ?? { x0: 0, y0: 0, x1: n - 1, y1: n - 1 },
     // Bytes are compared four at a time.
     words = !tolerance && after.data.byteLength % (4 * n * n) === 0 && !(before.data.byteOffset % 4) && !(after.data.byteOffset % 4),
@@ -321,8 +365,8 @@ interface Resident {
   from: GroundInput | ArrayBufferView | ImageBitmap;
   layout: string;
   input?: GroundInput;
-  /** The mips of an edited height grid, kept to redo only what the next edit covers. */
-  levels?: Float32Array[];
+  /** The mips of an edited grid, kept to redo only what the next edit covers. */
+  levels?: (Float32Array | Uint8Array)[];
   used: number;
 }
 
@@ -436,10 +480,10 @@ export class GroundInputs {
       pending.textures.set(name, held);
       return;
     }
-    const edit = input === 'height' && held?.layout === key && held.from instanceof Float32Array && from instanceof Float32Array ? heightPatch(held.from, from) : undefined;
-    if (held && edit) {
+    const edit = input && held?.layout === key ? gridPatch(held.from, from, width) : undefined;
+    if (held && edit && (input === 'height' || 2 * (edit.x1 - edit.x0 + 1) * (edit.y1 - edit.y0 + 1) < width * height)) {
       // The grid of the held texture is locally edited: its own texels move, no other revision draws from it afterwards.
-      this.patchHeights(held, from as Float32Array, width, edit);
+      this.patchGrid(held, from as Float32Array | Uint8Array, format, width, levels, edit);
       pending.textures.set(name, held);
       yield true;
       return;
@@ -483,30 +527,27 @@ export class GroundInputs {
     pending.textures.set(name, { texture, from, layout: key, input, used: 0 });
   }
 
-  private patchHeights(held: Resident, data: Float32Array, n: number, edit: GridRect): void {
+  private patchGrid(held: Resident, data: Float32Array | Uint8Array, format: Format, n: number, count: number, edit: GridRect): void {
     const gl = this.gl,
-      levels = held.levels ? [data, ...held.levels.slice(1)] : heightLevels(data, n);
-    let { x0, y0, x1, y1 } = edit;
-    for (let level = 0, side = n; level < levels.length; level++, side /= 2) {
-      const values = levels[level];
-      if (level) {
-        x0 >>= 1;
-        y0 >>= 1;
-        x1 >>= 1;
-        y1 >>= 1;
-        const finer = levels[level - 1],
-          n2 = side * 2;
-        for (let y = y0; y <= y1; y++)
-          for (let x = x0; x <= x1; x++) {
-            const j = 2 * (y * n2 + x);
-            values[y * side + x] = (finer[j] + finer[j + 1] + finer[j + n2] + finer[j + n2 + 1]) * 0.25;
-          }
+      { format: layout, type, channels } = glFormat(gl, format),
+      made = (): (Float32Array | Uint8Array)[] => (count === 1 ? [data] : data instanceof Float32Array ? heightLevels(data, n) : byteLevels(data, n)),
+      levels = held.levels ? [data, ...held.levels.slice(1)] : made();
+    let rect = edit;
+    for (let level = 0; level < levels.length && rect.x0 <= rect.x1 && rect.y0 <= rect.y1; level++) {
+      const values = levels[level],
+        finer = levels[level - 1],
+        side = Math.max(1, n >> level);
+      if (level) rect = finer instanceof Float32Array ? patchHeightLevel(finer, n >> (level - 1), values as Float32Array, rect) : patchByteLevel(finer, n >> (level - 1), values as Uint8Array, rect);
+      const { x0, y0 } = rect,
+        w = rect.x1 - x0 + 1,
+        h = rect.y1 - y0 + 1,
+        pixels = data instanceof Float32Array ? new Float32Array(w * h * channels) : new Uint8Array(w * h * channels);
+      if (w <= 0 || h <= 0) break;
+      for (let y = 0; y < h; y++) {
+        const from = ((y0 + y) * side + x0) * channels;
+        pixels.set(values.subarray(from, from + w * channels), y * w * channels);
       }
-      const w = x1 - x0 + 1,
-        h = y1 - y0 + 1,
-        pixels = new Float32Array(w * h);
-      for (let y = 0; y < h; y++) pixels.set(values.subarray((y0 + y) * side + x0, (y0 + y) * side + x0 + w), y * w);
-      this.submitUpload(held.texture.handle, () => gl.texSubImage2D(gl.TEXTURE_2D, level, x0, y0, w, h, gl.RED, gl.FLOAT, pixels));
+      this.submitUpload(held.texture.handle, () => gl.texSubImage2D(gl.TEXTURE_2D, level, x0, y0, w, h, layout, type, pixels));
     }
     held.levels = levels;
     held.from = data;

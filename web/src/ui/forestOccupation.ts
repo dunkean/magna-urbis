@@ -8,6 +8,7 @@ import type { Building3dScene } from '../render/urbanBuildingGeometry';
 import { buildingOccupationSurfaces } from './urbanBuildingProjection';
 import { farmClearings, type ForestCorridor } from '../render/forestRoom';
 import { measureDisplayProduct, productRevision } from '../render/displayProduct';
+import { notePatch, unionRect } from '../render/heightPatch';
 import { occupationKind } from '../render/style/landClasses';
 
 export { fillRings };
@@ -256,12 +257,21 @@ function mergeTexels(source: ForestOccupation | undefined, shapes: readonly Occu
   return rgba;
 }
 function mergedOccupation(source: ForestOccupation | undefined, x: number, y: number, cell: number, n: number, rgba: Uint8Array): ForestOccupation {
-  return { x, y, width: n * cell, n, rgba, detail: source?.detail, ways: source?.ways, clearings: source?.clearings, key: mergedKey(source, x, y, cell, n, rgba) };
+  return { x, y, width: n * cell, n, rgba, detail: source?.detail, ways: source?.ways, clearings: source?.clearings, key: mergedKey(source, x, y, cell, n, texelsHash(rgba)) };
 }
-/** The key of a merged raster from its bytes: a regional merge with the same bytes as a whole merge has its key. */
-function mergedKey(source: ForestOccupation | undefined, x: number, y: number, cell: number, n: number, rgba: Uint8Array): string {
-  let hash = 0x811c9dc5;
-  for (let at = 0; at < rgba.length; at += 4) hash = Math.imul(hash ^ rgba[at + 2] ^ rgba[at] ^ rgba[at + 3], 0x01000193);
+/** A texel's share of the hash of a raster. The shares add up, so an edit changes the hash by its own texels alone. */
+function texelHash(index: number, word: number): number {
+  const h = Math.imul(word ^ Math.imul(index + 1, 0x9e3779b1), 0x85ebca6b);
+  return Math.imul(h ^ (h >>> 15), 0xc2b2ae35);
+}
+function texelsHash(rgba: Uint8Array): number {
+  const words = new Uint32Array(rgba.buffer, rgba.byteOffset, rgba.byteLength >> 2);
+  let hash = 0;
+  for (let i = 0; i < words.length; i++) hash = (hash + texelHash(i, words[i])) | 0;
+  return hash;
+}
+/** The key of a merged raster from the hash of its bytes: a regional merge with the same bytes as a whole merge has its key. */
+function mergedKey(source: ForestOccupation | undefined, x: number, y: number, cell: number, n: number, hash: number): string {
   return `built-occ:${source?.key ?? ''}:${x}:${y}:${n * cell}:${n}:${hash >>> 0}`;
 }
 
@@ -290,11 +300,13 @@ function regionWindows(rects: readonly OccupationRect[], x: number, y: number, c
 }
 /** Keep the previous pixels and key if a regional pass produced the same bytes; otherwise the key of the whole raster
  * with these bytes (`keyOf`), so a regional and a whole pass of the same inputs share their caches. */
-function patchOccupationWindows(previous: ForestOccupation, windows: ReturnType<typeof regionWindows>, raster: (w: ReturnType<typeof regionWindows>[number]) => Uint8Array, keyOf: (rgba: Uint8Array) => string): Pick<ForestOccupation, 'rgba' | 'key' | 'dirty'> {
+function patchOccupationWindows(previous: ForestOccupation, windows: ReturnType<typeof regionWindows>, raster: (w: ReturnType<typeof regionWindows>[number]) => Uint8Array, keyOf: (hash: number) => string): Pick<ForestOccupation, 'rgba' | 'key' | 'dirty'> {
   const n = previous.n,
     rects: NonNullable<ForestOccupation['dirty']>['rects'][number][] = [];
   let rgba = previous.rgba;
-  let words = new Uint32Array(rgba.buffer, rgba.byteOffset, rgba.byteLength / 4);
+  let words = new Uint32Array(rgba.buffer, rgba.byteOffset, rgba.byteLength / 4),
+    hash = Number(previous.key.slice(previous.key.lastIndexOf(':') + 1));
+  if (!Number.isInteger(hash)) hash = texelsHash(rgba);
   for (const w of windows) {
     const sub = raster(w),
       samples = new Uint32Array(sub.buffer, sub.byteOffset, sub.byteLength / 4);
@@ -311,6 +323,7 @@ function patchOccupationWindows(previous: ForestOccupation, windows: ReturnType<
           rgba = rgba.slice();
           words = new Uint32Array(rgba.buffer);
         }
+        hash = (hash + texelHash(at, word) - texelHash(at, words[at])) | 0;
         words[at] = word;
         minX = Math.min(minX, i);
         maxX = Math.max(maxX, i);
@@ -319,7 +332,9 @@ function patchOccupationWindows(previous: ForestOccupation, windows: ReturnType<
       }
     if (minX <= maxX) rects.push({ x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 });
   }
-  return { rgba, key: rects.length ? keyOf(rgba) : previous.key, dirty: { base: previous.key, rects } };
+  // The ground textures follow the edit: only these texels are sent to the graphics card again.
+  if (rects.length) notePatch(previous.rgba, rgba, rects.map(r => ({ x0: r.x, y0: r.y, x1: r.x + r.width - 1, y1: r.y + r.height - 1 })).reduce(unionRect));
+  return { rgba, key: rects.length ? keyOf(hash) : previous.key, dirty: { base: previous.key, rects } };
 }
 const grownRects = (rects: readonly OccupationRect[], d: number): OccupationRect[] => rects.map(r => ({ x0: r.x0 - d, y0: r.y0 - d, x1: r.x1 + d, y1: r.y1 + d }));
 
@@ -336,7 +351,7 @@ export function withOccupationShapesRegion(previous: ForestOccupation, source: F
       previous,
       windows,
       w => mergeTexels(source, shapes, x + w.oi * cell, y + w.oj * cell, cell, w.side),
-      rgba => mergedKey(source, x, y, cell, n, rgba),
+      hash => mergedKey(source, x, y, cell, n, hash),
     );
     return { ...previous, ...patch, detail: source?.detail, ways: source?.ways, clearings: source?.clearings };
   });
@@ -366,7 +381,7 @@ export function forestOccupationRegion(previous: ForestOccupation, landuse: Land
       previous,
       windows,
       w => occupationTexels(plan, x + w.oi * cell, y + w.oj * cell, w.side),
-      rgba => occupationKey(plan, rgba),
+      hash => occupationKey(plan, hash),
     );
     return { ...previous, ...patch, clearings: plan.clearings, ways: plan.ways };
   });
@@ -553,14 +568,12 @@ function occupationTexels(plan: OccupationPlan, x: number, y: number, n: number)
 }
 function occupationResult(plan: OccupationPlan, rgba: Uint8Array): ForestOccupation {
   const { x, y, cell, n, clearings, ways } = plan;
-  return { x, y, width: n * cell, n, rgba, clearings, ways, key: occupationKey(plan, rgba) };
+  return { x, y, width: n * cell, n, rgba, clearings, ways, key: occupationKey(plan, texelsHash(rgba)) };
 }
 /** The key of an occupation raster from its grid and bytes: a regional pass with the same bytes has the whole key. */
-function occupationKey(plan: OccupationPlan, rgba: Uint8Array): string {
+function occupationKey(plan: OccupationPlan, hash: number): string {
   const { x, y, cell, n } = plan;
-  let hash = 0x811c9dc5;
-  for (const word of new Uint32Array(rgba.buffer, rgba.byteOffset, rgba.byteLength >> 2)) hash = Math.imul(hash ^ word, 0x01000193);
-  return `occ:${x}:${y}:${n * cell}:${n}:${(hash >>> 0).toString(36)}`;
+  return `occ:${x}:${y}:${n * cell}:${n}:${hash >>> 0}`;
 }
 
 /** The part of segment a-b inside the square [0, size]² (Liang-Barsky); undefined outside it. */

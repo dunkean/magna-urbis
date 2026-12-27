@@ -27,6 +27,8 @@ export interface Yard {
 export type YardBoundary = LotEnclosure & { fenceStyle?: 'plank' | 'wattle'; culture?: string; height?: number };
 export interface YardGeometry {
   enclosures: YardBoundary[];
+  /** The parcel whose lot speaks for the yard of each enclosure. */
+  owners: number[];
   yards: Yard[];
   pairs: number;
   /** the deliberate gaps of a yard loop: gates, and with `open` a street front the culture leaves unfenced */ gates: { a: Point; b: Point; open?: boolean }[];
@@ -234,7 +236,8 @@ const parcelGraphs = new WeakMap<CityScene['layouts'], { input: Float64Array; gr
 /** The snap and T-junction pass reads just the ordered owners and their XY rings, including the
  * ground-clipped rings. Store the coordinates verbatim so a change smaller than the snap tolerance
  * also rebuilds the graph. Each live layout list retains only its last graph. */
-function retainedBoundaryGraph(layouts: CityScene['layouts'], rings: readonly ParcelRing[]): ParcelGraph {
+function retainedBoundaryGraph(layouts: CityScene['layouts'], rings: readonly ParcelRing[], retain: boolean): ParcelGraph {
+  if (!retain) return boundaryGraph(rings);
   const input = new Float64Array(rings.reduce((size, { ring }) => size + 2 + 2 * ring.length, 0));
   let at = 0;
   for (const { owner, ring } of rings) {
@@ -478,9 +481,10 @@ interface Piece {
  * in the country, where each house keeps a closed yard with its gate. A culture with `inset` > 0 fences each lot on its own
  * ring inside the limit, with no shared chain and a small gap between neighbours.
  * Linear: bins for footprints, streets and lanes; no boolean operation.
+ * `part`: the houses are some blocks of the town (yardUpdate.ts), whose parcel graph is not the one to keep.
  */
-export function buildYardEnclosures(scene: CityScene, houses: readonly YardHouse[]): YardGeometry {
-  const result: YardGeometry = { enclosures: [], yards: [], pairs: 0, gates: [], stats: {} };
+export function buildYardEnclosures(scene: CityScene, houses: readonly YardHouse[], part = false): YardGeometry {
+  const result: YardGeometry = { enclosures: [], owners: [], yards: [], pairs: 0, gates: [], stats: {} };
   const note = (zone: string, why: string): void => {
     const k = `${zone}/${why}`;
     result.stats[k] = (result.stats[k] ?? 0) + 1;
@@ -632,7 +636,10 @@ export function buildYardEnclosures(scene: CityScene, houses: readonly YardHouse
     const flush = (): void => {
       let len = 0;
       for (let i = 1; i < run.length; i++) len += length(minus(run[i], run[i - 1]));
-      if (len >= SPUR) result.enclosures.push({ path: run, ...styleOf(lot, 'side') });
+      if (len >= SPUR) {
+        result.enclosures.push({ path: run, ...styleOf(lot, 'side') });
+        result.owners.push(pi);
+      }
       run = [];
     };
     for (let i = 1; i < loop.length; i++) {
@@ -656,7 +663,7 @@ export function buildYardEnclosures(scene: CityScene, houses: readonly YardHouse
   scene.parcels.forEach((p, pi) => {
     if (p.use !== 'reserve' && blocks.has(`${p.layout}/${p.block}`)) for (const s of ringsOf(p)) for (const ring of [s.outer, ...s.holes]) if (ring.length >= 3) rings.push({ owner: pi, ring });
   });
-  const { edges, nodes } = retainedBoundaryGraph(scene.layouts, rings);
+  const { edges, nodes } = retainedBoundaryGraph(scene.layouts, rings, !part);
   // ---- yards: clusters, then merges along the longest shared limit
   const parent = new Map<number, number>();
   const find = (i: number): number => {
@@ -1183,6 +1190,11 @@ export function buildYardEnclosures(scene: CityScene, houses: readonly YardHouse
   }
   // ---- emission: linked pieces make one polyline
   let run: YardBoundary | undefined;
+  const emit = (enclosure: YardBoundary, s: Piece): YardBoundary => {
+    result.enclosures.push(enclosure);
+    result.owners.push(yards.get(s.yard)!.lot!.pi);
+    return enclosure;
+  };
   pieces.forEach((s, i) => {
     if (!keep[i]) {
       run = undefined;
@@ -1190,51 +1202,15 @@ export function buildYardEnclosures(scene: CityScene, houses: readonly YardHouse
     }
     const gate = gateAt.get(i);
     if (!run || !s.link || run.side !== s.side) {
-      run = { path: [s.a], ...styleOf(yards.get(s.yard)!.lot!, s.side) };
-      result.enclosures.push(run);
+      run = emit({ path: [s.a], ...styleOf(yards.get(s.yard)!.lot!, s.side) }, s);
     }
     if (gate) {
       run.path.push(gate[0]);
-      run = { ...run, path: [gate[1]] };
-      result.enclosures.push(run);
+      run = emit({ ...run, path: [gate[1]] }, s);
     }
     run.path.push(s.b);
   });
   return result;
-}
-
-const YARDS = new WeakMap<CityScene, object>();
-/** The yards last derived for a plan's parcels, with the houses they stand round. */
-const LAST_YARDS = new WeakMap<object, { layouts: object; houses: readonly YardHouse[]; result: YardGeometry }>();
-/** Whether two records of one house shape the same yard: a new roof, storey or colour leaves every fence where it is. */
-const sameYardHouse = (a: YardHouse | undefined, b: YardHouse): boolean => {
-  if (a === b) return true;
-  const inputs = (house: YardHouse): string => JSON.stringify([house.parcel_id, house.farm, house.enclosure, house.cluster, house.programme?.farmstead, house.footprint]);
-  return !!a && inputs(a) === inputs(b);
-};
-function yardsOf(scene: CityScene, houses: readonly YardHouse[]): YardGeometry {
-  const held = LAST_YARDS.get(scene.parcels);
-  if (held && held.layouts === scene.layouts && held.houses.length === houses.length) {
-    const kept = new Set(held.houses),
-      fresh = houses.filter(house => !kept.delete(house));
-    // An edited house moves to the end of its town: the records that left are found by their lot.
-    const gone = new Map([...kept].map(house => [house.parcel_id, house]));
-    if (gone.size === fresh.length && fresh.every(house => sameYardHouse(gone.get(house.parcel_id), house))) {
-      held.houses = houses;
-      return held.result;
-    }
-  }
-  const result = buildYardEnclosures(scene, houses);
-  LAST_YARDS.set(scene.parcels, { layouts: scene.layouts, houses, result });
-  return result;
-}
-/** Source identity changes only with retained buildings, not on camera/colour updates. */
-export function updateYardEnclosures(scene: CityScene, source: object, houses: () => readonly YardHouse[]): void {
-  if (YARDS.get(scene) === source) return;
-  const result = yardsOf(scene, houses());
-  scene.lotEnclosures = scene.fixedLotEnclosures?.length ? [...scene.fixedLotEnclosures, ...result.enclosures] : result.enclosures;
-  scene.lotYards = result.yards;
-  YARDS.set(scene, source);
 }
 
 /** House-yard boundaries; culture weights/materials come from Rust's enclosure table, their look from yardStyle. */

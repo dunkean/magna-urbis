@@ -90,10 +90,14 @@ function arrayDifference(old: unknown[], next: unknown[], transfer: Transfer, si
   const items: [number, number, Patch][] = [];
   const siteRecords: unknown[] = [];
   let identities: Map<unknown, number> | undefined;
-  let ids: Map<unknown, number> | undefined;
+  // A building of several bodies has as many records with its id: the second one is the second one before the edit.
+  let ids: Map<unknown, number[]> | undefined;
+  const met = new Map<unknown, number>();
   const find = (value: unknown, i: number): number => {
+    const id = idOf(value),
+      rank = met.get(id) ?? 0;
+    met.set(id, rank + 1);
     if (i < old.length && Object.is(old[i], value)) return i;
-    const id = idOf(value);
     if (id === undefined && (typeof value !== 'object' || value === null)) return i < old.length ? i : -1;
     if (i < old.length && idOf(old[i]) === id && (!id || old.length === next.length)) return i;
     identities ??= new Map(old.map((entry, at) => [entry, at]));
@@ -103,12 +107,13 @@ function arrayDifference(old: unknown[], next: unknown[], transfer: Transfer, si
     if (!ids) {
       ids = new Map();
       old.forEach((entry, at) => {
-        const key = idOf(entry);
-        // Some projections have more than one component with the same building ID.
-        ids!.set(key, ids!.has(key) ? -1 : at);
+        const key = idOf(entry),
+          same = ids!.get(key);
+        if (same) same.push(at);
+        else ids!.set(key, [at]);
       });
     }
-    return ids.get(id) ?? -1;
+    return ids.get(id)?.[rank] ?? -1;
   };
   for (let i = 0; i < next.length; i++) {
     const value = next[i],

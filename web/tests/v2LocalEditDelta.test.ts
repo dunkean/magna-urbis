@@ -324,6 +324,20 @@ it('splices a local reply into page objects and transfers only the new records o
   expect(received.rects).toEqual([{ x0: 191, y0: 76, x1: 271, y1: 136 }]);
 });
 
+it('keeps every body of the untouched houses when the edit removes a house', () => {
+  const { world } = fixture();
+  const urban = { ...world.urban!, buildings: ['a', 'a', 'gone', 'b', 'b', 'b', 'c'].map((nativeId, i) => ({ nativeId, poly: ring(200 + 20 * i) })) } as unknown as UrbanLayer;
+  const place = (w: World, layer: UrbanLayer): World => ({ ...w, urban: layer, settlements: w.settlements!.map(town => (town.key === 'main' ? { ...town, urban: layer } : town)) });
+  const previous = place(world, urban),
+    page = structuredClone(previous),
+    // The engine projects the town anew: equal records, other objects.
+    next = place(world, { ...urban, buildings: structuredClone(urban.buildings.filter((_, i) => i !== 2)) });
+  const sent = packLocalEdit(previous, next, 'main');
+  const restored = internLocalEdit(page, structuredClone(sent.delta, { transfer: sent.transfer })).urban!.buildings;
+  expect(restored).toEqual(next.urban!.buildings);
+  expect(restored.every(building => page.urban!.buildings.includes(building))).toBe(true);
+});
+
 it('transfers a fresh native site buffer and projects its unedited silhouettes on the page', () => {
   const { world } = fixture();
   const old = nativeCityRecords(world)!;

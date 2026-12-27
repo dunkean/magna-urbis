@@ -139,12 +139,16 @@ export function createStatusActions(state: PageState, actions: PageActions) {
       clearInterval(state.elapsedTimer);
       state.elapsedTimer = undefined;
     }
-    state.terrainControls.sync();
-    state.regionControls.sync();
+    // The panels a local edit makes inert are read again once, when it ends.
+    const heavy = !value || !edit;
+    if (heavy) {
+      state.terrainControls.sync();
+      state.regionControls.sync();
+    }
     state.inspectorForms.forEach(form => form.sync());
     if (!value) actions.syncUrbanBackend();
     $<HTMLButtonElement>('#cancel-job').disabled = false;
-    actions.syncCitySelection();
+    if (heavy) actions.syncCitySelection();
     state.mapControls.sync();
     actions.syncNameOrigins();
     state.riverEditor.sync();

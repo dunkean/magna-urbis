@@ -11,6 +11,7 @@ import { blockLamps, hearthLit, parcelLamps, streetLamps } from '../render/cityN
 import { buildCityScene } from '../render/city/model/scene';
 import { buildYardEnclosures, type YardHouse } from '../render/cityLotEnclosures';
 import { farmEnclosureKind } from '../render/farms';
+import { farmId } from '../render/farmTrees';
 import { traceYardRuns, type YardRun } from '../render/yardStyle';
 import type { Rect4 } from '../render/view';
 import type { ExportRect } from '../ui/exportCropGeometry';
@@ -240,12 +241,12 @@ function buildingsNear(world: World, frame: Rect4): Built[] {
     town.buildings.forEach((building, i) => {
       if (boxNear(building.poly, frame, MARGIN)) add(builtOf(`town:${i}`, [{ outer: building.poly, holes: building.courtyards ?? [] }], [], ''));
     });
-  for (const [index, farm] of (world.landuse?.farmsteads ?? []).entries()) {
+  for (const farm of world.landuse?.farmsteads ?? []) {
     if (!boxNear(farm.lot ?? farm.yard, frame, MARGIN)) continue;
     const parts = farm.parts?.length ? farm.parts : farm.buildings.map(poly => ({ poly, use: 'house', passage: false })),
       yard = farm.entry ?? farm.pos;
     parts.forEach((part, i) => {
-      if (part.poly.length > 2) add(builtOf(`farm:${index}:${i}`, [{ outer: part.poly, holes: [] }], part.passage && farm.gate ? [farm.gate, yard] : [yard], part.use));
+      if (part.poly.length > 2) add(builtOf(`${farmId(farm)}:${i}`, [{ outer: part.poly, holes: [] }], part.passage && farm.gate ? [farm.gate, yard] : [yard], part.use));
     });
   }
   return out;

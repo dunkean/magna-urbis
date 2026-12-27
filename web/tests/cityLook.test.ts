@@ -312,6 +312,24 @@ it('enlarges Painted map garden crowns and caps their size under tight roof clea
   expect(courtyard.r).toBeLessThan(enlarged.r);
 });
 
+it('plants again the lots beside a changed house only, as the whole town would', () => {
+  const lots = Array.from({ length: 60 }, (_, i) => ({ id: `lot-${i}`, layout: 0, use: 'garden', shape: { outer: ring((i % 10) * 30, Math.floor(i / 10) * 30, 28, 28), holes: [] } })) as unknown as Parameters<typeof yardCanopySteps>[0];
+  const house = (i: number, size = 9) => ({ footprint: [], roof_footprint: [{ outer: ring((i % 10) * 30 + 10, Math.floor(i / 10) * 30 + 10, size, size), holes: [] }] });
+  const grow = (parcels: typeof lots, buildings: Parameters<typeof yardCanopySteps>[1]) => {
+    const steps = yardCanopySteps(parcels, buildings, 1.4, [{ culture: 'medina' }]);
+    for (let step = steps.next(); ; step = steps.next()) if (step.done) return step.value;
+  };
+  const before = lots.map((_, i) => house(i)),
+    first = grow(lots, before),
+    after = before.map((b, i) => (i === 33 ? house(33, 16) : b)).filter((_, i) => i !== 7),
+    local = grow(lots, after);
+  // Copies of the records and lots share nothing with the towns above: this one is planted whole.
+  expect(local).toEqual(grow(structuredClone(lots), structuredClone(after)));
+  expect(local).not.toEqual(first);
+  const kept = new Set(first);
+  expect(local.filter(tree => !kept.has(tree)).length).toBeLessThan(first.length / 6);
+});
+
 it('stands a modelled town tree on every flat crown, of the kind its stamp shows', () => {
   const trees = Array.from({ length: 40 }, (_, seed) => ({ x: 10 + seed, y: 20, r: 2, h: 2, trunk: 0.16, seed, lobes: [], culture: 'medina', site: 'yard' as const }));
   const yards = new TreeYards([{ trees, dwellings: [], walkways: [], stairs: [], altitude: 0 }], 'desert');

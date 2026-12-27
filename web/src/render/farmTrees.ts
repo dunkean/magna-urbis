@@ -24,8 +24,13 @@ export const unit = (a: number, b: number, salt: number): number => {
   return (((h ^ (h >>> 13)) >>> 8) & 0xffff) / 0xffff;
 };
 
-/** The trees of farm number `farm` of the map. Neither a grid nor one size: each stands a little off its mark. */
-export const farmTrees = (farmstead: Pick<Farmstead, 'trees'>, farm: number): FarmTree[] =>
+type Place = Pick<Farmstead, 'pos'>;
+/** A farm is known by its place, never by its rank on the map: the others keep their look, their trees and their volumes when one is removed. */
+export const farmId = ({ pos }: Place): string => `farm:${Math.round(pos.x * 10)},${Math.round(pos.y * 10)}`;
+export const farmSeed = ({ pos }: Place): number => Math.imul(Math.round(pos.x * 10), 0x9e3779b1) ^ Math.imul(Math.round(pos.y * 10), 0x85ebca6b);
+
+/** The trees of a farm. Neither a grid nor one size: each stands a little off its mark. */
+export const farmTrees = (farmstead: Pick<Farmstead, 'trees' | 'pos'>, farm = farmSeed(farmstead)): FarmTree[] =>
   (farmstead.trees ?? []).map((mark, tree) => ({ x: mark.x + 1.2 * (unit(farm, tree, 2) - 0.5), y: mark.y + 1.2 * (unit(farm, tree, 3) - 0.5), radius: 1.7 + 1.2 * unit(farm, tree, 1), tint: unit(farm, tree, 4), shape: unit(farm, tree, 5) }));
 
 /** The farm trees of a map, by block. */
@@ -35,8 +40,8 @@ export class FarmTreeIndex {
   constructor(farmsteads: readonly Farmstead[]) {
     let hash = 0x811c9dc5,
       count = 0;
-    farmsteads.forEach((farmstead, farm) => {
-      for (const tree of farmTrees(farmstead, farm)) {
+    for (const farmstead of farmsteads)
+      for (const tree of farmTrees(farmstead)) {
         const key = Math.floor(tree.y / CELL) * 65536 + Math.floor(tree.x / CELL),
           cell = this.cells.get(key);
         if (cell) cell.push(tree);
@@ -44,7 +49,6 @@ export class FarmTreeIndex {
         for (const value of [tree.x, tree.y, tree.radius]) hash = Math.imul(hash ^ Math.round(value * 100), 0x01000193);
         count++;
       }
-    });
     this.key = `${count}:${hash >>> 0}`;
   }
 

@@ -221,7 +221,7 @@ export class WorldVolumes {
   /** A private view of the relief that seats the next town while the viewer still draws the published ground: it shares
    * the immutable natural grid and its sampler, with its own shaped ground until the job publishes its scene. */
   private seating?: { source: TerrainHeights; relief: TerrainHeights };
-  private meshReuse?: { heights: TerrainHeights; terraces: boolean; levelled: boolean; underdark: boolean; buildings: City3dReuse; extras: Map<string, Building3dVisual>; farms: Map<string, Building3dVisual> };
+  private meshReuse?: { heights: TerrainHeights; terraces: boolean; levelled: boolean; underdark: boolean; buildings: City3dReuse; farmMeshes: WeakMap<PlacedBuilding, Building3dVisual>; extras: Map<string, Building3dVisual>; farms: Map<string, Building3dVisual> };
   private reuseFor(heights: TerrainHeights, terraces: boolean, levelled: boolean, underdark: boolean, moved?: { from: TerrainHeights; buildings: readonly PlacedBuilding[] }): NonNullable<WorldVolumes['meshReuse']> {
     const held = this.meshReuse;
     // The relief brush moved the ground of these buildings only.
@@ -230,7 +230,7 @@ export class WorldVolumes {
       for (const building of moved.buildings) held.buildings.delete(building);
     }
     if (held && held.heights === heights && held.terraces === terraces && held.levelled === levelled && held.underdark === underdark) return held;
-    return (this.meshReuse = { heights, terraces, levelled, underdark, buildings: new WeakMap(), extras: new Map(), farms: new Map() });
+    return (this.meshReuse = { heights, terraces, levelled, underdark, buildings: new WeakMap(), farmMeshes: new WeakMap(), extras: new Map(), farms: new Map() });
   }
   /** Intern the extras against their last composition. The wall and yard producers give their meshes back while the ground
    * tiles they read are the same ones: only those made again are compared. Farms are composed in an earlier slice. */
@@ -629,7 +629,7 @@ export class WorldVolumes {
       countWork('volumes.compose');
       // The buildings' floors are set on the natural ground, and the ground is shaped to them. The caves keep their own.
       const ground = { at: naturalAt, cut: !r.underdark, blockAt: blockOutlines(layouts) },
-        farms = city3dFarmSources(next.farms, next.placeholders, naturalAt);
+        farms = city3dFarmSources(next.farms, next.placeholders, naturalAt, heights);
       yield;
       let shape: GroundShape | undefined;
       // A local edit of the town, the relief or the roads, on the same ground options, shapes the ground again only where it changed.
@@ -672,7 +672,7 @@ export class WorldVolumes {
       const moved = brushed ? { from: held.inputs.heights, buildings: (source && !('projection' in source) ? source.buildings : []).filter(b => meetsRects(buildingBounds(b, REGION_LOT_REACH), region)) } : undefined;
       const reuse = this.reuseFor(heights, r.city.terraces, levelled, !!r.underdark, moved);
       const display = yield* city3dBuildingsSteps(source, { heightAt, ground, terraces: r.city.terraces }, reuse.buildings);
-      meshes = { inputs: next, terraces: r.city.terraces, levelled, city: next.city, shape, display, farms: city3dFarmBuildings(farms, { heightAt, ground }).map(this.compareVolumes('farms', reuse)), scenes: new Map() };
+      meshes = { inputs: next, terraces: r.city.terraces, levelled, city: next.city, shape, display, farms: city3dFarmBuildings(farms, { heightAt, ground }, reuse.farmMeshes).map(this.compareVolumes('farms', reuse)), scenes: new Map() };
     }
     const display = meshes!.display;
     yield;

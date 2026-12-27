@@ -23,7 +23,7 @@ import type { LiveCityEnv, LiveLayer } from '../render/live/contract';
 import { createLiveCityLayer } from '../render/city/live/townLayer';
 import type { LiveCityLayer, LiveCityTowns } from '../render/city/live/contract';
 import { countWork } from '../render/workCount';
-import { updateYardEnclosures } from '../render/cityLotEnclosures';
+import { updateYardEnclosures } from '../render/yardUpdate';
 import { shapeBox, SpatialBins } from '../render/city/model/geometry';
 
 export interface NativeCityMap {

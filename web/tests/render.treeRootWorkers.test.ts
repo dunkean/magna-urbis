@@ -85,6 +85,7 @@ function wood() {
     water,
     farms: new FarmTreeIndex([
       {
+        pos: { x: 700, y: 700 },
         trees: [
           { x: 700, y: 700 },
           { x: 706, y: 701 },

@@ -12,6 +12,7 @@ import { settlementKeyOf } from './mapLabels';
 import { roleLabel } from '../render/cityRoles';
 import { readMassing } from '../render/cityMassing';
 import { polygonArea } from '../gen/core/geom';
+import { farmId } from '../render/farmTrees';
 
 type Shape = { outer: readonly Vec2[]; holes?: readonly (readonly Vec2[])[] };
 interface Feature {
@@ -196,11 +197,11 @@ export function mapMetadata(world: World, area: ExportRect, layers: Partial<Expo
     const activities = activityScene(world);
     if (activities) addBuildings(undefined, activities.buildings);
     activitySitesOf(world).forEach((site, i) => add({ id: `activity:${site.id ?? i}`, kind: 'activity', type: site.kind, settlement: site.parent, position: { x: site.x, y: site.y }, footprint: site.buildings.map(b => ({ outer: b.ring })) }));
-    for (const [i, farm] of (world.landuse?.farmsteads ?? []).entries()) {
+    for (const farm of world.landuse?.farmsteads ?? []) {
       const id = namedKey('farm', farm, [farm.pos]);
       add({ id, kind: 'farm', type: farm.type ?? 'farmstead', position: farm.pos, footprint: (farm.lot ? [farm.lot] : farm.buildings).map(outer => ({ outer })) });
       const parts = farm.parts?.length ? farm.parts : farm.buildings.map(poly => ({ poly, use: 'house' }));
-      for (const [j, part] of parts.entries()) add({ id: `${id}:building:${j}`, kind: 'building', type: part.use, sourceId: `farm:${i}:${j}`, footprint: [{ outer: part.poly }] });
+      for (const [j, part] of parts.entries()) add({ id: `${id}:building:${j}`, kind: 'building', type: part.use, sourceId: `${farmId(farm)}:${j}`, footprint: [{ outer: part.poly }] });
     }
   }
   // Older projects and imported plans can have urban geometry without a native placement batch.

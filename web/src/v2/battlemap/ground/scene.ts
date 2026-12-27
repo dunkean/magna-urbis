@@ -5,7 +5,7 @@ import type { Building3dVisual } from '../../../render/urbanBuildingGeometry';
 import type { ExportRect } from '../../../ui/exportCropGeometry';
 import { captureScene } from '../captureScene';
 import type { Domain, Ring } from '../scene';
-import { farmTrees } from '../../../render/farmTrees';
+import { farmId, farmTrees } from '../../../render/farmTrees';
 import { activityScene } from '../../activitySites';
 import { withOpenHouses, type OpenHouse } from '../../interiors/battle';
 import { battleObjects, type BattleDoor, type BattleLight, type BattleLine } from '../../vttScene';
@@ -71,12 +71,12 @@ export async function battleScene(world: World, settings: V2Settings, rect: Expo
     for (const partition of town.programmePartitions ?? town.partitions ?? []) for (const { use, shape } of partition.parcels) if ((use === 'market' || use === 'place') && near(shape.outer)) scene.markets.push([flat(shape.outer), ...shape.holes.map(flat)]);
   }
   for (const building of activityScene(world)?.buildings ?? []) house(building);
-  for (const [index, farm] of (world.landuse?.farmsteads ?? []).entries()) {
+  for (const farm of world.landuse?.farmsteads ?? []) {
     if (!near([farm.pos], 200)) continue;
     for (const plot of farm.plots ?? []) if (plot.kind === 'pond' && near(plot.poly)) scene.waters.push([flat(plot.poly)]);
-    for (const tree of farmTrees(farm, index)) if (near([tree])) scene.orchard.push([tree.x, tree.y, tree.radius, tree.shape]);
+    for (const tree of farmTrees(farm)) if (near([tree])) scene.orchard.push([tree.x, tree.y, tree.radius, tree.shape]);
     for (const poly of farm.buildings) if (near(poly)) scene.sheds.push([flat(poly)]);
-    farm.buildings.forEach((poly, i) => near(poly) && scene.houses.push({ id: `farm:${index}:${i}`, rings: [flat(poly)], role: farm.parts?.[i]?.use ?? 'farm', use: 'farm' }));
+    farm.buildings.forEach((poly, i) => near(poly) && scene.houses.push({ id: `${farmId(farm)}:${i}`, rings: [flat(poly)], role: farm.parts?.[i]?.use ?? 'farm', use: 'farm' }));
     if (near(farm.drive)) scene.ways.push({ path: farm.drive, half: 1.6, street: false });
   }
   for (const road of world.roads ?? []) if (!road.urban && near(road.path)) scene.ways.push({ path: road.path, half: road.width / 2, street: road.kind === 'major' });

@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { isDeepStrictEqual } from 'node:util';
 import * as work from '../src/render/workCount';
 import { buildCityScene } from '../src/render/cityCanvas';
-import { buildYardEnclosures, updateYardEnclosures, type YardHouse } from '../src/render/cityLotEnclosures';
+import { buildYardEnclosures, type YardHouse } from '../src/render/cityLotEnclosures';
+import { updateYardEnclosures } from '../src/render/yardUpdate';
 import { city3dLotEnclosures } from '../src/render/city3d/yards';
 import { yardRuns, yardStyle } from '../src/render/yardStyle';
 import { UrbanBuildingPass, type Batch } from '../src/render/city3d/buildingPass';
@@ -123,6 +124,81 @@ describe('house yards', () => {
     expect(moved.lotEnclosures).not.toBe(first.lotEnclosures);
     expect(moved.lotEnclosures).toEqual(whole.enclosures);
     expect(moved.lotYards).toEqual(whole.yards);
+  });
+
+  it('traces again the blocks beside an edit only, and finds the fences of the whole town', () => {
+    const SIDE = 11,
+      HOUSES = SIDE * SIDE * 10;
+    const town = (merged: ReadonlySet<number>, lane: number) => {
+      const blocks: unknown[] = [],
+        streets: unknown[] = [],
+        parcels: unknown[] = [];
+      for (let by = 0; by < SIDE; by++)
+        for (let bx = 0; bx < SIDE; bx++) {
+          const x0 = bx * 102,
+            y0 = by * 63,
+            b = blocks.length;
+          blocks.push({ shape: rect(x0, y0, 100, 60), quarter: 0, kind: 'block', zone: bx % 3 ? 'faubourg' : 'core', axis: { x: 1, y: 0 } });
+          // Lanes: one bank of two keeps its fence.
+          streets.push({ path: [{ x: x0 - 2, y: y0 - 1.5 }, { x: x0 + 102, y: y0 - 1.5 }], widths: [b === 60 ? lane : 2.8, b === 60 ? lane : 2.8], rank: 1, role: 'lane' }); // prettier-ignore
+          for (let i = 0; i < 10; i++) {
+            const n = b * 10 + i,
+              px = x0 + (i % 5) * 20,
+              py = i < 5 ? y0 : y0 + 30;
+            if (merged.has(n - 1)) continue;
+            const w = merged.has(n) ? 40 : 20;
+            parcels.push({ id: `p${n}`, block: b, use: 'plot', shape: rect(px, py, w, 30), front: [{ x: px, y: py }, { x: px + w, y: py }], axis: { x: 1, y: 0 }, rank: 1 }); // prettier-ignore
+          }
+        }
+      const layout = { key: 'part', culture: 'norse-ringfort', center: { x: 0, y: 0 }, quarters: [], warnings: [], enclosures: [], blocks, streets } as unknown as Layout;
+      return buildCityScene([layout], [{ key: 'part', warnings: [], enclosure: { plot: 1, field: 0, material: 'hedge', fieldMaterial: 'hedge', front: 1, side: 1, back: 1 }, parcels } as unknown as Partition]);
+    };
+    const updates = vi.spyOn(work, 'countWork'),
+      count = (): number => updates.mock.calls.filter(([name]) => name === 'town.yardsUpdated').length;
+    const house = (n: number, grow = 0): YardHouse => {
+      const px = (Math.floor(n / 10) % SIDE) * 102 + (n % 5) * 20,
+        py = Math.floor(n / (10 * SIDE)) * 63 + (n % 10 < 5 ? 0 : 30);
+      return { parcel_id: `p${n}`, footprint: [rect(px + 3 + (n % 4) - grow, py + 2, 9 + 2 * grow, 8 + grow)] };
+    };
+    const merged = new Set<number>();
+    let lane = 2.8,
+      scene = town(merged, lane),
+      houses = Array.from({ length: HOUSES }, (_, n) => house(n));
+    const check = (): void => {
+      const shown = { ...scene };
+      updateYardEnclosures(shown, {}, () => houses);
+      const whole = buildYardEnclosures({ ...scene, layouts: [...scene.layouts] }, houses),
+        all = (list: readonly unknown[]): string[] => list.map(item => JSON.stringify(item)).sort();
+      expect(all(shown.lotEnclosures!)).toEqual(all(whole.enclosures));
+      expect(all(shown.lotYards!)).toEqual(all(whole.yards));
+    };
+    try {
+      check();
+      expect(count()).toBe(0);
+      const without = (gone: (n: number) => boolean): YardHouse[] => houses.filter(h => !gone(Number(h.parcel_id.slice(1))));
+      // A wider house on its own fence, a house taken away, two lots made one, a block emptied, a lane widened to a street.
+      const edits = [
+        () => (houses = [...without(n => n === 243), house(243, 4)]),
+        () => (houses = without(n => n === 100)),
+        () => {
+          merged.add(311);
+          scene = town(merged, lane);
+          houses = without(n => n === 312);
+        },
+        () => (houses = without(n => Math.floor(n / 10) === 40)),
+        () => {
+          lane = 5;
+          scene = town(merged, lane);
+        },
+      ];
+      edits.forEach((edit, i) => {
+        edit();
+        check();
+        expect(count()).toBe(i + 1);
+      });
+    } finally {
+      updates.mockRestore();
+    }
   });
 
   it('partition the block: neighbours share one line, no strip between them', () => {

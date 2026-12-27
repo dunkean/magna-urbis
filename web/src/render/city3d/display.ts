@@ -70,14 +70,20 @@ export function city3dStructures(
 }
 
 /** Farm buildings and the stand-in houses of places still waiting for their plan, as placed buildings on the natural ground. */
-export const city3dFarmSources = (farmsteads: readonly Farmstead[] | undefined, placeholders: readonly PlacedBuilding[] | undefined, naturalAt: City3dHeight | undefined): PlacedBuilding[] => [
-  ...(farmsteads?.length ? farmPlacedBuildings(farmsteads, naturalAt ?? (() => 0)) : []),
+export const city3dFarmSources = (farmsteads: readonly Farmstead[] | undefined, placeholders: readonly PlacedBuilding[] | undefined, naturalAt: City3dHeight | undefined, ground?: object): PlacedBuilding[] => [
+  ...(farmsteads?.length ? farmPlacedBuildings(farmsteads, naturalAt ?? (() => 0), true, ground) : []),
   ...(placeholders ?? []),
 ];
 
 /** Those buildings as meshes like every other one: the massing-to-mesh code, materials, classes, tint and snow of the
  * towns, each on the terrain under its own footprint. */
-export const city3dFarmBuildings = (buildings: PlacedBuilding[], options: City3dSceneOptions): Building3dVisual[] => (buildings.length ? city3dScene({ schema_version: '1', generator_version: 'silhouette', buildings, refusals: [], open_spaces: [] }, options).buildings : []);
+export function city3dFarmBuildings(buildings: PlacedBuilding[], options: City3dSceneOptions, reuse?: WeakMap<PlacedBuilding, Building3dVisual>): Building3dVisual[] {
+  const fresh = reuse ? buildings.filter(b => !reuse.has(b)) : buildings,
+    made = fresh.length ? city3dScene({ schema_version: '1', generator_version: 'silhouette', buildings: fresh, refusals: [], open_spaces: [] }, options).buildings : [];
+  if (!reuse) return made;
+  fresh.forEach((b, i) => reuse.set(b, made[i]));
+  return buildings.map(b => reuse.get(b)!);
+}
 
 /** Buildings seated between two steps of city3dPadSteps. */
 const SEATS_PER_STEP = 48;

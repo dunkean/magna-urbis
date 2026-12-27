@@ -8,7 +8,8 @@ import { drawCityWaterways } from '../../cityWaterways';
 import type { Point, Shape } from '../../../../../rust/bridge/urban';
 import { buildingColors } from '../../urbanBuildingStyle';
 import { layerPattern, materialImagesNow, placeLayer, wallStoneLayer } from '../../buildingMaterials';
-import { drawLotEnclosures, updateYardEnclosures } from '../../cityLotEnclosures'; // enclosures hook (cityLotEnclosures.ts)
+import { drawLotEnclosures } from '../../cityLotEnclosures'; // enclosures hook (cityLotEnclosures.ts)
+import { updateYardEnclosures } from '../../yardUpdate';
 import { cityWallDetails, drawCityWallGround, drawCityWalls } from '../../cityWalls'; // walls hook (cityWalls.ts)
 import { roadGrain, roadPaint, roadVergePaint, trafficPaint } from '../../roadStyle';
 import { wheelPaths } from '../streetTraffic';
