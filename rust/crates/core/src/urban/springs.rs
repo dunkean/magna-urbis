@@ -275,6 +275,12 @@ pub(super) fn reserve(layout: &mut Layout, town: &Site, surface: Surface<'_>, cf
         if unique.len()>=r.max_sites {break;}
         if !unique.iter().any(|&p|distance(source,p)<1.) {unique.push(source);}
     }
+    // A local redraw takes only the ground of its quarters: a town whose springs all rise elsewhere keeps them as they are.
+    let near=|p:&Point|cfg.redrawn.iter().any(|q|{
+        let b=g::bbox(q); let m=r.max_offset_m;
+        g::boxes_meet((b.0-m,b.1-m,b.2+m,b.3+m),(p.x,p.y,p.x,p.y))
+    });
+    if !cfg.redrawn.is_empty() && !unique.iter().any(near) {return false;}
     let family=act::family_of(&layout.culture).map(|(f,_)|f).unwrap_or("");
     let preferences=r.families.get(family).unwrap_or(&r.default).iter().chain(&r.default)
         .filter(|id|r.types.get(*id).is_some_and(|t|town.population>=t.min_population)

@@ -337,6 +337,10 @@ pub struct LayoutConfig {
     /// Internal trial of compact, separately served groups on a steep site.
     #[serde(skip)]
     pub hillside_groups: usize,
+    /// Outlines of the quarters a local redraw takes from this plan (empty: the whole plan is wanted). The works
+    /// that stand elsewhere in town are not looked for (`springs::reserve`). Internal, never serialized.
+    #[serde(skip)]
+    pub redrawn: std::sync::Arc<Vec<super::Shape>>,
 }
 impl Default for LayoutConfig {
     fn default() -> Self {
@@ -448,6 +452,7 @@ impl Default for LayoutConfig {
             moved: None,
             quarter_edits: None,
             retained_quarter_plan: None,
+            redrawn: Default::default(),
             growth_base: None,
             growth_circuit: None,
             growth_clearance: None,

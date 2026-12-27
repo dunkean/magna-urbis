@@ -31,13 +31,20 @@ use std::sync::{Arc, OnceLock};
 /// once derived here is also the surface every cached drawing receives.
 pub(super) struct TownGrowth<'a> {
     surface: Surface<'a>,
+    /// What tells this ground from another between two requests (`plan_memo::ground`, and whether the town stands on
+    /// its stilt ground); `None` keeps nothing.
+    pub(super) kept: Option<(u64, bool)>,
     shoreline: OnceLock<Option<geography::Geography>>,
     windows: probe_cache::Memo<Arc<growth::Preparation>>,
 }
 
 impl<'a> TownGrowth<'a> {
     pub(super) fn new(surface: Surface<'a>) -> Self {
-        Self { surface, shoreline: OnceLock::new(), windows: probe_cache::Memo::new() }
+        Self { surface, kept: None, shoreline: OnceLock::new(), windows: probe_cache::Memo::new() }
+    }
+
+    pub(super) fn kept(self, kept: Option<(u64, bool)>) -> Self {
+        Self { kept, ..self }
     }
 
     fn drawn_surface(&self) -> Surface<'_> {
@@ -56,6 +63,14 @@ pub(super) enum GrowthGround<'a> {
 }
 
 impl<'a> GrowthGround<'a> {
+    /// The mark of the ground between two requests (`TownGrowth::kept`).
+    pub(super) fn kept(self) -> Option<(u64, bool)> {
+        match self {
+            #[cfg(test)]
+            Self::Direct(_) => None,
+            Self::Town(town) => town.kept,
+        }
+    }
     pub(super) fn surface(self) -> Surface<'a> {
         match self {
             #[cfg(test)]

@@ -59,7 +59,7 @@ pub(in crate::urban) fn ground(surface: &Surface<'_>) -> Option<u64> {
 }
 
 /// The key of the plan of `site`; `None` when the memo is off or an input does not serialise.
-pub(super) fn key(ground: Option<u64>, seed: &str, site: &Site, sites: &[Site], config: &LayoutConfig, roads: &[Street]) -> Option<Vec<u8>> {
+pub(in crate::urban) fn key(ground: Option<u64>, seed: &str, site: &Site, sites: &[Site], config: &LayoutConfig, roads: &[Street]) -> Option<Vec<u8>> {
     let ground = ground?;
     let site_bytes = |s: &Site| serde_json::to_vec(&(&s.key, &s.name, s.population, &s.culture, s.center, s.radius.to_bits(), &s.neighbours));
     let mut key = Vec::with_capacity(8192);

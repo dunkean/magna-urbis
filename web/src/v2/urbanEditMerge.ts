@@ -160,7 +160,7 @@ export function retainedQuarterPlan(previous: RustTownSnapshot, before: TownEdit
   return { layout: source, quarters, keepStreets: [...keep] };
 }
 
-/** Deep equality, numbers within `eps` (1 mm for geometry checks, 0 for identity reuse). */
+/** Deep equality, numbers within `eps` (1 mm for geometry checks, a micrometre for identity reuse). */
 function near(a: unknown, b: unknown, eps = 1e-3): boolean {
   if (a === b) return true;
   if (typeof a === 'number' && typeof b === 'number') return Math.abs(a - b) <= eps;
@@ -179,7 +179,41 @@ function near(a: unknown, b: unknown, eps = 1e-3): boolean {
     ky = Object.keys(y).filter(k => y[k] !== undefined);
   return kx.length === ky.length && kx.every(k => near(x[k], y[k], eps));
 }
-const exact = (a: unknown, b: unknown): boolean => near(a, b, 0);
+/** One element read twice from the engine: its numbers can differ by a rounding of their last digits. */
+const exact = (a: unknown, b: unknown): boolean => near(a, b, 1e-6);
+
+/** Whether the run differs from the previous one by what some quarters are used for, and by nothing else. */
+export function onlyUseChanged(before: TownEditState, after: TownEditState): boolean {
+  const same = (a: Record<string, string>, b: Record<string, string>): boolean => !changed(a, b).length,
+    rest = (print: string | undefined): string => stable({ ...(print ? (JSON.parse(print) as Record<string, unknown>) : {}), role: undefined });
+  return before.rest === after.rest && same(before.blocks, after.blocks) && same(before.parcels, after.parcels) && same(before.buildings, after.buildings) && changed(before.quarters, after.quarters).every(id => rest(before.quarters[id]) === rest(after.quarters[id]));
+}
+
+/** Largest change of the wealth of a quarter that leaves its houses as they are. */
+const SAME_WEALTH = 0.15;
+type DrawnSite = NonNullable<RustTownSnapshot['sites']>[number];
+/** The houses of a quarter given another use (`onlyUseChanged`), as they stood when their lot, their culture, their role,
+ * their storeys, roofs and walls stay: every use has its own wealth, and the least change of it moves the eaves and the
+ * walls of all the houses by some centimetres. They take the use and the wealth of the quarter. */
+export function withKeptLooks(previous: RustTownSnapshot, fresh: RustTownSnapshot): DrawnSite[] {
+  type Use = { role?: string; wealth?: number; district_role?: string; households?: number; massing?: { floors?: number; roof?: string; wall?: string }[] };
+  const use = (site: DrawnSite): Use => (site.programme ?? {}) as Use,
+    form = (site: DrawnSite): string => stable([site.function, site.culture, site.preview, use(site).role, use(site).massing?.map(m => [m.floors, m.roof, m.wall])]),
+    sites = fresh.sites ?? [],
+    asked = new Set(sites.map(site => site.parcel_id)),
+    lots = (town: RustTownSnapshot): Map<string, unknown> => new Map((town.partitions ?? []).flatMap(p => p.parcels.flatMap(({ id, shape }) => (id && asked.has(id) ? [[id, shape] as const] : [])))),
+    was = lots(previous),
+    now = lots(fresh),
+    before = new Map<string, DrawnSite | undefined>();
+  for (const site of previous.sites ?? []) if (asked.has(site.parcel_id)) before.set(site.id, before.has(site.id) ? undefined : site);
+  return sites.map(site => {
+    const old = before.get(site.id);
+    if (!old || !use(old).massing || form(old) !== form(site) || !near(was.get(site.parcel_id), now.get(site.parcel_id), 0.01)) return site;
+    const { wealth, district_role, households } = use(site);
+    if (!(Math.abs((use(old).wealth ?? 0.5) - (wealth ?? 0.5)) <= SAME_WEALTH)) return site;
+    return { ...old, offset: site.offset, programme: { ...old.programme, district_role, wealth, households } as DrawnSite['programme'] };
+  });
+}
 
 /** `old` with the items of the target groups taken from `next`, in place (first position of their group), new target
  * groups appended; items outside the target keep their `old` objects, and a target item equal to its predecessor

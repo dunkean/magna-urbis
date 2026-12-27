@@ -80,24 +80,30 @@ export class GroundShape {
     shape.base = previous;
     return shape;
   }
-  /** Puts node (i, j) of the map's grid back on the natural ground, in the blocks that already hold it. */
-  private reset(i: number, j: number): void {
-    const bx = Math.floor(i / CELLS),
-      by = Math.floor(j / CELLS);
-    for (let y = j === by * CELLS ? by - 1 : by; y <= by; y++)
-      for (let x = i === bx * CELLS ? bx - 1 : bx; x <= bx; x++) {
-        if (x < 0 || y < 0 || x >= this.side || y >= this.side) continue;
-        const layer = this.index[y * this.side + x];
-        if (layer < 0) continue;
-        const at = (j - y * CELLS) * SHAPE_SIDE + i - x * CELLS;
-        if (!this.ground[layer][at] && !this.drawn[layer][at]) continue;
-        this.own(layer);
-        this.ground[layer][at] = this.drawn[layer][at] = 0;
-      }
-  }
-  /** The nodes of a rectangle put back on the natural ground: only the blocks that hold some are visited. */
+  /** The nodes of a rectangle put back on the natural ground, row by row in the blocks that hold some. A node on the edge
+   * of a block is held by its neighbour too, which is visited as well. */
   resetRect(i0: number, i1: number, j0: number, j1: number): void {
-    this.heldNodes(i0, i1, j0, j1, CELLS, (i, j) => this.reset(i, j));
+    for (let by = Math.max(0, Math.floor((j0 - 1) / CELLS)); by < this.side && by * CELLS <= j1; by++)
+      for (let bx = Math.max(0, Math.floor((i0 - 1) / CELLS)); bx < this.side && bx * CELLS <= i1; bx++) {
+        const layer = this.index[by * this.side + bx];
+        if (layer < 0) continue;
+        const x0 = Math.max(0, i0 - bx * CELLS),
+          x1 = Math.min(CELLS, i1 - bx * CELLS);
+        for (let y = Math.max(0, j0 - by * CELLS); y <= Math.min(CELLS, j1 - by * CELLS); y++) {
+          const from = y * SHAPE_SIDE + x0,
+            end = y * SHAPE_SIDE + x1 + 1;
+          let ground = this.ground[layer],
+            drawn = this.drawn[layer],
+            at = from;
+          while (at < end && !ground[at] && !drawn[at]) at++;
+          if (at >= end) continue;
+          this.own(layer);
+          ground = this.ground[layer];
+          drawn = this.drawn[layer];
+          ground.fill(0, at, end);
+          drawn.fill(0, at, end);
+        }
+      }
   }
   resetSqueezeRect(i0: number, i1: number, j0: number, j1: number): void {
     if (this.squeezed) this.heldNodes(i0, i1, j0, j1, SQUEEZE_CELLS, (i, j) => this.resetSqueeze(i, j));
@@ -293,7 +299,10 @@ export function* groundShapeRegionSteps(previous: GroundShape, rects: readonly S
     yield;
   }
   const inside = (i: number, j: number): boolean => rects.some(r => i * SHAPE_STEP >= r.x0 && i * SHAPE_STEP <= r.x1 && j * SHAPE_STEP >= r.y0 && j * SHAPE_STEP <= r.y1);
-  const all = [...towns];
+  const all = [...towns],
+    spans = rects.map(span),
+    bounds = { i0: Math.min(last + 1, ...spans.map(s => s.i0)), i1: Math.max(-1, ...spans.map(s => s.i1)), j0: Math.min(last + 1, ...spans.map(s => s.j0)), j1: Math.max(-1, ...spans.map(s => s.j1)) },
+    columns = Math.max(0, bounds.i1 - bounds.i0 + 1);
   for (const { lots, streets = [] } of all) {
     const platforms = new UrbanGroundShape([], natural);
     let added = 0;
@@ -307,23 +316,25 @@ export function* groundShapeRegionSteps(previous: GroundShape, rects: readonly S
         platforms.add(lot);
         if (++added % LOTS_PER_STEP === 0) yield;
       }
-    const seen = new Set<number>();
+    // The nodes still to shape: rectangles and boxes overlap, and each node is shaped once.
+    const waiting = new Uint8Array(columns * Math.max(0, bounds.j1 - bounds.j0 + 1));
+    for (const rect of rects) {
+      const { i0, i1, j0, j1 } = span(rect);
+      if (i0 <= i1) for (let j = j0; j <= j1; j++) waiting.fill(1, (j - bounds.j0) * columns + i0 - bounds.i0, (j - bounds.j0) * columns + i1 - bounds.i0 + 1);
+    }
     let shaped = 0;
     for (const box of platforms.boxes()) {
-      for (const rect of rects) {
-        if (box.x1 < rect.x0 || box.x0 > rect.x1 || box.y1 < rect.y0 || box.y0 > rect.y1) continue;
-        const { i0, i1, j0, j1 } = span({ x0: Math.max(box.x0, rect.x0), y0: Math.max(box.y0, rect.y0), x1: Math.min(box.x1, rect.x1), y1: Math.min(box.y1, rect.y1) });
-        for (let j = j0; j <= j1; j++)
-          for (let i = i0; i <= i1; i++) {
-            const node = j * (last + 1) + i;
-            if (seen.has(node)) continue;
-            seen.add(node);
-            const x = i * SHAPE_STEP,
-              y = j * SHAPE_STEP,
-              height = natural(x, y);
-            shape.level(i, j, platforms.shape(x, y, height) - height);
-          }
-      }
+      const { i0, i1, j0, j1 } = span(box);
+      for (let j = Math.max(j0, bounds.j0); j <= Math.min(j1, bounds.j1); j++)
+        for (let i = Math.max(i0, bounds.i0); i <= Math.min(i1, bounds.i1); i++) {
+          const node = (j - bounds.j0) * columns + i - bounds.i0;
+          if (!waiting[node]) continue;
+          waiting[node] = 0;
+          const x = i * SHAPE_STEP,
+            y = j * SHAPE_STEP,
+            height = natural(x, y);
+          shape.level(i, j, platforms.shape(x, y, height) - height);
+        }
       if (++shaped % LOTS_PER_STEP === 0) yield;
     }
   }

@@ -14,7 +14,7 @@ import type { LotEnclosure } from '../../../rust/bridge/urban';
 import type { ResolvedAppearance } from '../render/appearanceRecipe';
 import { mergePlanGeometrySteps, type PlanMerge } from '../render/city/gl/mergePlan';
 import { buildingTiers, groupBuildings, type BuildingSet } from '../render/city/gl/buildingSet';
-import { localTownRegions, reliefPatch } from './localEditRegion';
+import { dealtQuarterRects, localTownRegions, reliefPatch } from './localEditRegion';
 import type { CellRect } from '../render/city/gl/pages';
 import { nativeCityRecords, nativeTerrainOf } from './nativeProducts';
 import { drawnNativeCities } from './nativeSceneEdits';
@@ -408,7 +408,7 @@ export function createNativeCityMap(world: World, prepared?: PreparedCities): Na
       const held = previous && liveBindings.get(previous);
       const rects = held && !held.layer.disposed && held.gl === context ? localTownRegions(held.world, world) : undefined;
       if (held && !held.layer.disposed && held.gl === context && (rects || (nativeTerrainOf(held.world) ?? held.world.terrain) === (nativeTerrainOf(world) ?? world.terrain) || reliefPatch(held.world, world))) {
-        if (rects && held.activities === activities) towns.uploadOptions!.edit = { previous: held.revision, rects: [...rects, ...paintedRects(held.paints, paints)] };
+        if (rects && held.activities === activities) towns.uploadOptions!.edit = { previous: held.revision, rects: [...rects, ...dealtQuarterRects(held.world, world), ...paintedRects(held.paints, paints)] };
         held.world = world;
         held.revision = towns.uploadOptions!.revision!;
         held.paints = paints;

@@ -4,7 +4,7 @@ use super::blocks::{carve_blocks, repair_unserved_blocks};
 use super::capacity::borrowed_quarters;
 use super::cut::cut_quarters;
 use super::frontage::extend_frontage;
-use super::initial_plan::{InitialPlan, initial_plan};
+use super::initial_plan::{InitialPlan, kept_initial_plan};
 use super::service::serve_quarters;
 use super::squares::squares;
 use super::street_finish::{finish_connections, finish_streets};
@@ -62,7 +62,7 @@ pub(super) fn generate_once(
         archetype,
         radius,
         angle,
-    } = initial_plan(seed, site, cfg, m, ground, roads, &rng)?;
+    } = kept_initial_plan(seed, site, cfg, m, ground, roads, &rng)?;
     lap("composition.plan");
     if cfg.placement == "center"
         && let Some(w) = serve_quarters(

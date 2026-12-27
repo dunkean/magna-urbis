@@ -1170,6 +1170,11 @@ export async function generateRustTown(
             fullRequests.filter(request => selected.has(request.parcel_id)),
           );
       }
+      if (aligned && previous?.sites && previousEditState && snapshot.sites && architecture === 'silhouette' && editMerge.onlyUseChanged(previousEditState, editState)) {
+        const fullRequests = wasmSiteRequests.get(snapshot.sites);
+        snapshot.sites = editMerge.withKeptLooks(previous, snapshot);
+        if (fullRequests) wasmSiteRequests.set(snapshot.sites, fullRequests);
+      }
       snapshot.requestKey = requestKey;
       snapshot.siteProfile = architectureSettings;
       snapshot.siteQuarterHouses = quarterHouses;

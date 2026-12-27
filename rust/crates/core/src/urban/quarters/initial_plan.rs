@@ -6,8 +6,11 @@ use crate::urban::{
     Enclosure, GrowthPhase, LayoutConfig, Morph, Point, Quarter, Shape, Site, Street, Surface,
     UrbanStructure, composition, footprint::GrowthGround, geometry as g, macroplan,
 };
+use crate::urban::pipeline::plan_memo;
 use std::f64::consts::TAU;
+use std::sync::{Arc, Mutex};
 
+#[derive(Clone)]
 pub(super) struct InitialPlan {
     pub(super) quarters: Vec<Quarter>,
     pub(super) streets: Vec<Street>,
@@ -21,7 +24,66 @@ pub(super) struct InitialPlan {
     pub(super) angle: f64,
 }
 
-pub(super) fn initial_plan(
+/// The plans of the last towns, for the edits that follow. The most recent use is last.
+static KEPT: Mutex<Vec<(Vec<u8>, Arc<InitialPlan>)>> = Mutex::new(Vec::new());
+const KEPT_ENTRIES: usize = 16;
+
+/// `initial_plan`, kept between requests. The land, the walls and the armature of a town are drawn before any quarter
+/// is cut and read none of the quarter edits, so these are left out of the key: another edit of a quarter, or the
+/// first one after the town was drawn, takes the plan from here. Everything else it reads is in the key
+/// (`plan_memo::key`); `URBAN_NO_PLAN_MEMO=1` turns it off, `URBAN_VERIFY_MEMO=1` draws the plan again to compare.
+pub(super) fn kept_initial_plan(
+    seed: &str, site: &Site, cfg: &LayoutConfig, m: &Morph, ground: GrowthGround<'_>, roads: &[Street], rng: &Rng,
+) -> Result<InitialPlan, String> {
+    let draw = |cfg: &LayoutConfig| initial_plan(seed, site, cfg, m, ground, roads, rng);
+    // A historical extension reads drawing hints its configuration does not serialise.
+    let growing = cfg.growth_base.is_some() || cfg.growth_circuit.is_some() || cfg.growth_clearance.is_some() || !cfg.growth_routes.is_empty();
+    let Some((digest, stilt)) = ground.kept().filter(|_| !growing) else { return draw(cfg) };
+    let mut plain = cfg.clone();
+    plain.overrides.quarters.clear();
+    let Some(mut key) = plan_memo::key(Some(digest), seed, site, &[], &plain, roads) else { return draw(cfg) };
+    key.push(u8::from(stilt));
+    key.extend(serde_json::to_vec(&m.value).map_err(|e| e.to_string())?);
+    let hit = {
+        let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+        kept.iter().position(|(k, _)| *k == key).map(|at| {
+            let entry = kept.remove(at);
+            let plan = Arc::clone(&entry.1);
+            kept.push(entry);
+            plan
+        })
+    };
+    if let Some(plan) = hit {
+        if std::env::var("URBAN_VERIFY_MEMO").is_ok() {
+            assert!(draw(cfg)?.print() == plan.print(), "the kept plan of a town must be the plan drawn again");
+        }
+        return Ok((*plan).clone());
+    }
+    let plan = draw(&plain)?;
+    let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+    kept.retain(|(k, _)| *k != key);
+    if kept.len() == KEPT_ENTRIES {
+        kept.remove(0);
+    }
+    kept.push((key, Arc::new(plan.clone())));
+    Ok(plan)
+}
+
+#[cfg(test)]
+pub(in crate::urban) fn clear_kept_plans() {
+    KEPT.lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
+impl InitialPlan {
+    fn print(&self) -> Vec<u8> {
+        serde_json::to_vec(&(
+            &self.quarters, &self.streets, &self.enclosures, &self.warnings, &self.phases, &self.structure,
+            self.nucleus_radius, &self.archetype, self.radius, self.angle,
+        )).expect("serialisable plan")
+    }
+}
+
+fn initial_plan(
     seed: &str,
     site: &Site,
     cfg: &LayoutConfig,

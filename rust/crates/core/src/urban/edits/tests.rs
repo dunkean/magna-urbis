@@ -350,6 +350,43 @@ fn quarter_reroll_preserves_the_displayed_neighbourhood() {
     assert!(output.config.unwrap().retained_quarter_plan.is_none());
 }
 
+/// A new use moves nothing: the streets, the blocks and the outlines of the whole town stay, the other quarters keep
+/// their blocks as they are, and going back to the automatic use moves nothing either.
+#[test]
+fn a_new_use_keeps_the_streets_and_blocks_of_the_quarter() {
+    let base = town(&LayoutConfig::default());
+    let q = busiest(&base);
+    let used = |layout: Layout, role: Option<&str>| {
+        let mut config = role.map_or_else(LayoutConfig::default, |r| with_quarter(q, QuarterOverride { role: Some(r.into()), ..Default::default() }));
+        config.retained_quarter_plan = Some(Box::new(super::super::config::RetainedQuarterPlan { layout, quarters: vec![q], keep_streets: vec![] }));
+        town(&config)
+    };
+    let shapes = |l: &Layout| l.blocks.iter().map(|b| json(&(&b.shape, b.quarter))).collect::<Vec<_>>();
+    let streets = |l: &Layout| l.streets.iter().map(|s| json(&s.path)).collect::<Vec<_>>();
+    let district = |l: &Layout| l.structure.as_ref().unwrap().districts.iter().find(|d| d.quarters.contains(&q)).unwrap().role.clone();
+    let craft = used(base.clone(), Some("craft"));
+    assert_eq!(district(&craft), "craft");
+    assert_eq!(shapes(&craft), shapes(&base));
+    assert_eq!(streets(&craft), streets(&base));
+    assert_eq!(json(&craft.quarters), json(&base.quarters));
+    assert_eq!(blocks_of(&craft, |i| i != q), blocks_of(&base, |i| i != q));
+    let back = used(craft, None);
+    assert_eq!(shapes(&back), shapes(&base));
+    assert_eq!(streets(&back), streets(&base));
+}
+
+/// The plan kept between two requests is the plan drawn again, whatever the quarter edit.
+#[test]
+fn a_quarter_edit_on_the_kept_plan_equals_the_edit_drawn_from_scratch() {
+    use super::super::quarters::clear_kept_plans;
+    let base = town(&LayoutConfig::default());
+    let edited = with_quarter(busiest(&base), QuarterOverride { density: Some(1.8), ..Default::default() });
+    let kept = json(&town(&edited));
+    clear_kept_plans();
+    super::super::pipeline::plan_memo::clear();
+    assert_eq!(json(&town(&edited)), kept);
+}
+
 /// A quarter pulled on the displayed town: its new outline is drawn, the blocks it covers are trimmed, and every other
 /// block of the neighbours and every street their lots use stay as they are.
 #[test]

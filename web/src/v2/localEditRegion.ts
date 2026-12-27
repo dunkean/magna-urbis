@@ -336,7 +336,7 @@ function townChanges(a: RustTownSnapshot | undefined, b: RustTownSnapshot | unde
       const old = oldById.get(item.id);
       if (old && gone.has(old)) {
         gone.delete(old);
-        if (sameContent(old, item) && sameContent(item, old)) continue;
+        if (sameLook(old, item)) continue;
         const box = union(buildingBox(old), buildingBox(item));
         pushBox(box, out);
         // Same occupation surfaces: a roof, storey, material or variant change. Volumes redraw, the ground keeps.
@@ -367,6 +367,37 @@ function townChanges(a: RustTownSnapshot | undefined, b: RustTownSnapshot | unde
     changedGeometry(parcels(a), parcels(b), parcel => [parcel.use, parcel.shape], out);
     for (let i = start; i < out.length; i++) occupation.push(out[i]);
   }
+}
+
+/** The quarters whose use or wealth changed: the plan tints the earth of their blocks by them, nothing else of what
+ * stands there is drawn from them. */
+export function dealtQuarterRects(previous: World, next: World): EditRect[] {
+  const before = nativeCityRecords(previous),
+    after = nativeCityRecords(next),
+    out: EditRect[] = [];
+  const dealt = (layout: RustTownSnapshot['layouts'][number] | undefined): Map<number, string> => new Map((layout?.structure?.districts ?? []).flatMap(d => d.quarters.map(q => [q, JSON.stringify([d.role, d.wealth, d.label])] as const)));
+  for (const [key, town] of Object.entries(after ?? {}))
+    town.layouts?.forEach((layout, i) => {
+      const old = before?.[key]?.layouts?.[i];
+      if (!old || old.structure?.districts === layout.structure?.districts) return;
+      const was = dealt(old);
+      for (const [q, use] of dealt(layout)) if (was.get(q) !== use) pushBox(pointsBox(layout.quarters[q]?.shape), out);
+    });
+  return out;
+}
+
+/** Whether two records of one building are drawn alike: the use and the wealth of its quarter are read on its card, not
+ * on the map, once the engine has drawn its volumes. */
+function sameLook(a: Building, b: Building): boolean {
+  const drawn = (building: Building): Building => {
+    const programme = (building as Building & { programme?: Record<string, unknown> }).programme;
+    if (!programme?.massing) return building;
+    const { district_role: _role, wealth: _wealth, ...rest } = programme;
+    return { ...building, programme: rest } as Building;
+  };
+  const x = drawn(a),
+    y = drawn(b);
+  return sameContent(x, y) && sameContent(y, x);
 }
 
 /** Whether two records of one building occupy the same ground (forestOccupation.ts buildingOccupationShapes reads only

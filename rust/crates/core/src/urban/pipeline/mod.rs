@@ -117,12 +117,13 @@ pub(super) fn lay_out(
         Some(undrawn) => lay_out(seed, site, sites, &undrawn, surface, roads, ground)?.enclosures.into_iter().filter_map(|e| e.urban_garrison).collect(),
         None => vec![],
     };
-    with_town(seed, site, sites, config, surface, roads, kept_garrisons, |town| {
+    with_town(seed, site, sites, config, surface, roads, ground, kept_garrisons, |town| {
         let mut layout = match key.as_deref().and_then(plan_memo::get) {
             Some(layout) => layout,
             None => {
                 let layout = plan_town(town)?;
-                if let Some(key) = key {
+                // A plan drawn for a local redraw lacks the works standing elsewhere (`LayoutConfig::redrawn`).
+                if let Some(key) = key.filter(|_| config.redrawn.is_empty()) {
                     plan_memo::put(key, &layout);
                 }
                 layout
@@ -142,11 +143,12 @@ pub(super) fn growth_drawing(
 ) -> Result<Layout, String> {
     let mut roads = roads.to_vec();
     super::network::bridge_water(&mut roads, surface, config.max_street_grade);
-    with_town(seed, site, std::slice::from_ref(site), config, surface, &roads, vec![], plan::growth_drawing)
+    with_town(seed, site, std::slice::from_ref(site), config, surface, &roads, None, vec![], plan::growth_drawing)
 }
 
 fn with_town(
     seed: &str, site: &Site, sites: &[Site], config: &LayoutConfig, surface: Surface<'_>, roads: &[Street],
+    ground: Option<u64>,
     kept_garrisons: Vec<crate::urban::types::GarrisonSite>,
     draw: impl FnOnce(&Town<'_>) -> Result<Layout, String>,
 ) -> Result<Layout, String> {
@@ -196,7 +198,7 @@ fn with_town(
         surface: planning,
         block_terrain: super::programme::BlockTerrain::new(planning),
         physical: surface,
-        footprint_growth: super::footprint::TownGrowth::new(planning),
+        footprint_growth: super::footprint::TownGrowth::new(planning).kept(ground.map(|g| (g, stilt.is_some()))),
         quarter_retry: super::quarters::RetryMemo::default(),
         finished_retry: plan::FinishedRetry::default(),
         roads,

@@ -29,4 +29,6 @@ pub(super) use capacity::{Drawing, RetryMemo, generate_on, probe_quarter};
 pub(super) use capacity::generate;
 pub(super) use frames::outline_frame;
 #[cfg(test)]
+pub(super) use initial_plan::clear_kept_plans;
+#[cfg(test)]
 pub(super) use frames::enclosure_frame;

@@ -191,12 +191,34 @@ fn seat_quarter(plan: &mut Layout, q: usize, ground: &Shape, seated: &mut BTreeS
     seated.insert(q);
 }
 
+/// The settings of quarter `q` that its streets and blocks read: a use, a wealth or a house style moves none of them.
+fn drawn_settings(config: Option<&LayoutConfig>, q: usize) -> QuarterOverride {
+    let edit = config.and_then(|c| c.overrides.quarters.get(&q.to_string())).cloned().unwrap_or_default();
+    QuarterOverride { role: None, wealth: None, house_config: None, building_culture: None, ..edit }
+}
+fn removed(config: &LayoutConfig, q: usize) -> bool {
+    config.overrides.quarters.get(&q.to_string()).is_some_and(|o| o.deleted == Some(true))
+}
+/// Whether the edit leaves the streets and blocks of quarter `q` as the retained town has them.
+fn keeps_ground(retained: &super::super::config::RetainedQuarterPlan, config: &LayoutConfig, q: usize) -> bool {
+    drawn_settings(retained.layout.config.as_ref(), q) == drawn_settings(Some(config), q)
+}
+/// The ground a retained town needs a new drawing of: the edited quarters whose streets and blocks change, in the
+/// outline they had and the one they take. A removed quarter needs none.
+pub(in crate::urban) fn redrawn_outlines(retained: &super::super::config::RetainedQuarterPlan, config: &LayoutConfig) -> Vec<Shape> {
+    retained.quarters.iter().filter(|&&q| !removed(config, q) && !keeps_ground(retained, config, q))
+        .flat_map(|&q| retained.layout.quarters.get(q).map(|old| old.shape.clone()).into_iter()
+            .chain(config.overrides.quarters.get(&q.to_string()).and_then(|o| o.shape.clone())))
+        .collect()
+}
+
 /// Use the same morphology and clipping as a full regeneration, but splice the
 /// selected interiors onto the *displayed* neighbourhood (including previous edits).
 /// Recompute the district and reservation inputs against those actual block/street indices.
+/// `variant` is the town drawn with the edit; none when no edited quarter needs it (`redrawn_outlines`).
 pub(in crate::urban) fn redraw_retained(
     retained: &super::super::config::RetainedQuarterPlan,
-    mut variant: Layout,
+    variant: Option<Layout>,
     config: &LayoutConfig,
     population: u32,
     surface: Surface<'_>,
@@ -205,15 +227,22 @@ pub(in crate::urban) fn redraw_retained(
     let held = restored.as_ref().unwrap_or(&retained.layout);
     let mut base = super::super::shanty::formal_layout(held).into_owned();
     if let Some(s) = base.structure.as_mut() { s.quarter_baseline = None; }
+    let mut variant = variant.unwrap_or_else(|| base.clone());
     let outline = |c: Option<&LayoutConfig>, q: usize| c.and_then(|c| c.overrides.quarters.get(&q.to_string())).and_then(|o| o.shape.clone());
     let mut edits = BTreeMap::new();
     let mut seated = BTreeSet::new();
+    // Quarters whose streets and blocks stay: only what the programme sets on them is decided again.
+    let mut kept = BTreeSet::new();
     for &q in &retained.quarters {
         let old = base.quarters.get(q).ok_or("The selected quarter is missing from the retained town.")?;
         // A removed quarter takes nothing from the variant plan, which may have dropped its outline with its land.
-        if config.overrides.quarters.get(&q.to_string()).is_some_and(|o| o.deleted == Some(true)) {
+        if removed(config, q) {
             variant.quarters.get_mut(q).ok_or("The regenerated plan lost the selected quarter.")?.shape = old.shape.clone();
             edits.insert(q, QuarterEdit { deleted: true, salt: false, shape: false });
+            continue;
+        }
+        if keeps_ground(retained, config, q) {
+            kept.insert(q);
             continue;
         }
         seat_quarter(&mut variant, q, outline(Some(config), q).as_ref().unwrap_or(&old.shape), &mut seated);
@@ -251,15 +280,21 @@ pub(in crate::urban) fn redraw_retained(
     }
     let keep = retained.keep_streets.iter().copied().collect();
     let mut warnings = vec![];
-    let Splice { mut layout, origin, .. } = splice(&base, Some(&variant), &edits, &keep, &mut warnings);
-    for &q in &retained.quarters {
+    let Splice { mut layout, mut origin, .. } = splice(&base, Some(&variant), &edits, &keep, &mut warnings);
+    for (block, origin) in layout.blocks.iter_mut().zip(&mut origin) {
+        if kept.contains(&block.quarter) {
+            *origin = None;
+            if block.kind == "reserve:programme" { block.kind = "block".into(); }
+        }
+    }
+    for &q in retained.quarters.iter().filter(|q| !kept.contains(q)) {
         if let Some(phase) = variant.phases.get(variant.quarters[q].phase)
             && let Some(index) = layout.phases.iter().position(|p| same_phase(p, phase)) {
             layout.quarters[q].phase = index;
         }
         layout.quarters[q].zone = variant.quarters[q].zone.clone();
     }
-    let keep_districts = edits.keys().all(|q| {
+    let keep_districts = retained.quarters.iter().all(|q| {
         let id = q.to_string();
         let before = base.config.as_ref().and_then(|c| c.overrides.quarters.get(&id));
         let after = config.overrides.quarters.get(&id);

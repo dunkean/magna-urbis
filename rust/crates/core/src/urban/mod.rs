@@ -183,8 +183,19 @@ fn plan_quarters(
             return Err("The selected quarters do not belong to the retained settlement.".into());
         }
         let config = LayoutConfig { retained_quarter_plan: None, ..config.clone() };
-        let mut variant = plan_quarters(seed, sites, &config, surface, roads)?;
-        return Ok(vec![edits::redraw_retained(retained, variant.remove(0), &config, site.population, surface)?]);
+        // Only an edit of the streets and blocks draws the town again; a new use or wealth keeps them.
+        let variant = match edits::redrawn_outlines(retained, &config) {
+            outlines if outlines.is_empty() => {
+                pipeline::validate(&config, surface, roads, sites)?;
+                edits::validate_quarters(&config)?;
+                None
+            }
+            outlines => {
+                let drawn = LayoutConfig { redrawn: std::sync::Arc::new(outlines), ..config.clone() };
+                Some(plan_quarters(seed, sites, &drawn, surface, roads)?.remove(0))
+            }
+        };
+        return Ok(vec![edits::redraw_retained(retained, variant, &config, site.population, surface)?]);
     }
     pipeline::validate(config, surface, roads, sites)?;
     // Repeated programme/cadastre probes share exact sub-results (`probe_cache`).
