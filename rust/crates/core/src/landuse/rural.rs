@@ -1434,7 +1434,7 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
             .grow(3.0 * cell + WAMP)
         })
         .reduce(|a, b| bbox(&[p(a.x0, a.y0), p(a.x1, a.y1), p(b.x0, b.y0), p(b.x1, b.y1)]))
-        .map(|focus| ground::tile_water(&water_geo, focus))
+        .map(|focus| ground::joined_water(&water_geo, focus))
         .unwrap_or_default();
     let lake_index = bo::cut_index(&lakes);
     let pieces = par::map(&(1..KINDS.len() as u8).collect::<Vec<_>>(), |&k| {
@@ -1508,8 +1508,7 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
                 }
             }
             // Every class meets roads and water along their drawn geometry, never along raster cells.
-            result = bo::clear_roads(&result, &road_cuts, &road_index, &mut failures);
-            result = ground::exclude_lakes(result, &lakes, &lake_index);
+            result = bo::cut_both(result, (&road_cuts, &road_index), (&lakes, &lake_index), &mut failures);
             (result, failures, clip_dropped)
         });
         let (mut rs, mut failures, mut clip_dropped) = (vec![], 0.0, 0.0);

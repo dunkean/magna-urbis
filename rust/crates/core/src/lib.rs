@@ -10,6 +10,7 @@ pub mod render_geometry;
 pub mod resources;
 pub mod settlements;
 pub mod site;
+mod slices;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod threads;
 pub mod urban;

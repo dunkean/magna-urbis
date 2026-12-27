@@ -1,7 +1,8 @@
 //! Render-side geometry of the V2 map, ported from the TypeScript renderer
 //! (`web/src/render`): the city ground clipped by the physical water
-//! (`city_ground`), the signed coastal distance fields (`coast`) and the
-//! multi-level contour lines (`contours`). The WASM bindings live in
+//! (`city_ground`), the signed coastal distance fields (`coast`), the
+//! multi-level contour lines (`contours`) and the occupation raster of the
+//! ground and the trees (`occupation`). The WASM bindings live in
 //! `rust/crates/wasm/src/render_geometry.rs`, the TS client in
 //! `rust/bridge/renderGeometry.ts`.
 //!
@@ -12,6 +13,7 @@
 pub mod city_ground;
 pub mod coast;
 pub mod contours;
+pub mod occupation;
 
 /// An open ring of `[x, y]` points.
 pub type Ring = Vec<[f64; 2]>;

@@ -397,11 +397,16 @@ fn site_room_on(f: &Fields, i: usize, pop: u32, need: f64, terraces: bool) -> f6
             if f.land_part[j] != part || f.r.water[j] != 0 || f.slope[j] as f64 >= grade || f.place_hab(j) < 1.0 {
                 continue;
             }
-            let d = f.pos(j).distance(p);
+            let q = f.pos(j);
+            let d2 = (q.x - p.x).powi(2) + (q.y - p.y).powi(2);
             let rise = if terraces { 1.0 } else { ROOM_RISE };
-            if d <= reach && (f.r.height[j] as f64 - h0).abs() <= rise * d + ROOM_RISE_FREE {
+            if d2 <= reach * reach && (f.r.height[j] as f64 - h0).abs() <= rise * d2.sqrt() + ROOM_RISE_FREE {
                 room += cell2;
             }
+        }
+        // Twice the need is all a site gains from its room.
+        if room >= 2.0 * need {
+            break;
         }
     }
     room
@@ -413,21 +418,19 @@ fn grade_factor(grade: f64) -> f64 {
 }
 /// Slope-weighted cost-distance (m) from the `source` cells over the `open` cells, 8 neighbours.
 /// Unreached cells stay at infinity.
-fn cost_distance(f: &Fields, source: impl Fn(usize) -> bool, open: impl Fn(usize) -> bool) -> Vec<f32> {
-    use std::cmp::Reverse;
-    use std::collections::BinaryHeap;
+fn cost_distance(f: &Fields, source: &(dyn Fn(usize) -> bool + Sync), open: impl Fn(usize) -> bool) -> Vec<f32> {
     let n = f.r.n;
     let mut d = vec![f32::INFINITY; n * n];
-    let mut heap = BinaryHeap::new();
+    let mut queue = crate::slices::Slices::new(f.cell);
     for i in 0..n * n {
         if open(i) && source(i) {
             d[i] = 0.0;
-            heap.push(Reverse((0u32, i)));
+            queue.push(0.0, i as u32);
         }
     }
     const STEPS: [(isize, isize); 8] = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)];
-    while let Some(Reverse((bits, i))) = heap.pop() {
-        let di = f32::from_bits(bits);
+    while let Some((cost, i)) = queue.pop() {
+        let (di, i) = (cost as f32, i as usize);
         if di > d[i] {
             continue;
         }
@@ -438,7 +441,7 @@ fn cost_distance(f: &Fields, source: impl Fn(usize) -> bool, open: impl Fn(usize
                 continue;
             }
             let j = yy as usize * n + xx as usize;
-            if !open(j) {
+            if d[j] <= di || !open(j) {
                 continue;
             }
             let len = if dx != 0 && dy != 0 { f.cell * std::f64::consts::SQRT_2 } else { f.cell };
@@ -446,8 +449,7 @@ fn cost_distance(f: &Fields, source: impl Fn(usize) -> bool, open: impl Fn(usize
             let nd = (di as f64 + len * grade_factor(grade)) as f32;
             if nd < d[j] {
                 d[j] = nd;
-                // Non-negative floats order as their bits.
-                heap.push(Reverse((nd.to_bits(), j)));
+                queue.push(nd as f64, j as u32);
             }
         }
     }
@@ -487,13 +489,14 @@ impl LandMasses {
             let (x, y) = (i % n, i / n);
             (x > 0 && water(i - 1)) || (x + 1 < n && water(i + 1)) || (y > 0 && water(i - n)) || (y + 1 < n && water(i + n))
         };
-        let sea = cost_distance(f, |i| f.r.water[i] == 0 && next_to(i, &|j| f.r.water[j] == 1 || lake(j)), open);
-        let river = cost_distance(f, |i| f.r.water[i] == 0 && next_to(i, &|j| f.r.water[j] == 3 && f.r.river_width[j] >= 4.5), open);
-        let access = if f.cave.is_some() {
-            vec![0.0; n * n]
-        } else {
-            cost_distance(f, |i| f.r.water[i] == 0 && (i % n == 0 || i / n == 0 || i % n == n - 1 || i / n == n - 1), open)
-        };
+        let shore = |i: usize| f.r.water[i] == 0 && next_to(i, &|j| f.r.water[j] == 1 || lake(j));
+        let bank = |i: usize| f.r.water[i] == 0 && next_to(i, &|j| f.r.water[j] == 3 && f.r.river_width[j] >= 4.5);
+        let entry = |i: usize| f.r.water[i] == 0 && (i % n == 0 || i / n == 0 || i % n == n - 1 || i / n == n - 1);
+        let sources: [&(dyn Fn(usize) -> bool + Sync); 3] = [&shore, &bank, &entry];
+        let wanted = if f.cave.is_some() { 2 } else { 3 };
+        let mut costs = crate::urban::par::map(&sources[..wanted], |_, source| cost_distance(f, source, open)).into_iter();
+        let (sea, river) = (costs.next().unwrap(), costs.next().unwrap());
+        let access = costs.next().unwrap_or_else(|| vec![0.0; n * n]);
         let reachable = (0..n * n).any(|i| f.r.water[i] == 0 && access[i].is_finite());
         Self { total, largest, mainland, access, reachable, sea, river }
     }

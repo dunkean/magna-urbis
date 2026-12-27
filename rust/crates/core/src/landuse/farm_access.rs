@@ -39,6 +39,9 @@ pub(super) struct FarmAccess {
     prev: Vec<u32>,
     stamp: Vec<u32>,
     epoch: u32,
+    /// Least cost from each cell to a dry network cell (none is entered over water) over the bare ground, lots and yards
+    /// left out, once a wide search asked for it: it leads the searches, and refuses at once the farms whose nearest road is out of their budget.
+    away: Vec<f32>,
 }
 
 /// Network lines in a uniform grid over the raster: the nearest point of a line without scanning every road and
@@ -114,6 +117,15 @@ impl Lines {
     }
 }
 
+const SIDES: [(isize, isize); 8] = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)];
+
+/// Cost of a track from the cell `i` to its neighbour `j`; None on a scarp.
+fn step_cost(height: &[f32], i: usize, j: usize, cell: f64, diagonal: bool) -> Option<f32> {
+    let len = if diagonal { cell * std::f64::consts::SQRT_2 } else { cell };
+    let grade = height.get(j).zip(height.get(i)).map_or(0.0, |(a, b)| (*a as f64 - *b as f64).abs() / len);
+    (grade <= MAX_GRADE).then(|| (len * (1.0 + (grade / EASY_GRADE).powi(2))) as f32)
+}
+
 impl FarmAccess {
     /// `roads`: every road and street polyline with its width (m).
     pub(super) fn new<'a>(
@@ -145,22 +157,61 @@ impl FarmAccess {
             prev: vec![],
             stamp: vec![],
             epoch: 0,
+            away: vec![],
+        }
+    }
+
+    /// Lowers `away` around the network cells `from`.
+    fn spread(&mut self, height: &[f32], water: &[u8], from: Vec<u32>) {
+        let (w, h, cell) = (self.w, self.h, self.cell);
+        let mut queue = crate::slices::Slices::new(cell);
+        for i in from.into_iter().filter(|&i| !Self::wet(water, i as usize)) {
+            self.away[i as usize] = 0.0;
+            queue.push(0.0, i);
+        }
+        while let Some((c, i)) = queue.pop() {
+            let (c, i) = (c as f32, i as usize);
+            if c > self.away[i] {
+                continue;
+            }
+            let (x, y) = (i % w, i / w);
+            for (dx, dy) in SIDES {
+                let (nx, ny) = (x.wrapping_add_signed(dx), y.wrapping_add_signed(dy));
+                if nx >= w || ny >= h {
+                    continue;
+                }
+                let j = ny * w + nx;
+                let closed = |k: usize| Self::wet(water, k) && self.goal[k] == 0;
+                if self.away[j] <= c || closed(j) || (dx != 0 && dy != 0 && (closed(y * w + nx) || closed(ny * w + x))) {
+                    continue;
+                }
+                let Some(step) = step_cost(height, i, j, cell, dx != 0 && dy != 0) else { continue };
+                if c + step < self.away[j] {
+                    self.away[j] = c + step;
+                    queue.push((c + step) as f64, j as u32);
+                }
+            }
         }
     }
 
     /// A placed farm: its lot is closed to later drives, its drive (when it has one) joins the network.
-    pub(super) fn add_farm(&mut self, lot: &[Point], drive: &[Point]) {
+    pub(super) fn add_farm(&mut self, height: &[f32], water: &[u8], lot: &[Point], drive: &[Point]) {
         if lot.len() >= 3 {
             super::raster::rasterize(&[lot.to_vec()], self.w, self.h, self.cell, &mut self.lots);
         }
         if drive.len() >= 2 && dist(drive[0], drive[drive.len() - 1]) > 0.5 {
             let goal = &mut self.goal;
+            let mut joined = vec![];
             near_line(drive, self.w, self.h, self.cell, 0.75 * self.cell, |i| {
                 if goal[i] == 0 {
                     goal[i] = DRIVE;
+                    joined.push(i as u32);
                 }
             });
             self.drives.push(drive);
+            if !self.away.is_empty() {
+                self.spread(height, water, joined);
+            }
         }
     }
 
@@ -195,6 +246,12 @@ impl FarmAccess {
         range: f64,
         bend: f64,
     ) -> Option<Vec<Point>> {
+        // Worth it once the ground searched around a farm is a fair part of the map.
+        if self.away.is_empty() && (range * 1.25).powi(2) * 16.0 > (self.w * self.h) as f64 * self.cell * self.cell {
+            self.away = vec![f32::INFINITY; self.w * self.h];
+            let network = (0..self.goal.len()).filter(|&i| self.goal[i] != 0).map(|i| i as u32).collect();
+            self.spread(height, water, network);
+        }
         let mut path = self
             .search(height, water, from, own, range)
             .or_else(|| self.search(height, water, from, &[], range))?;
@@ -282,13 +339,17 @@ impl FarmAccess {
         let blocked = |i: usize, me: &Self| {
             Self::wet(water, i) || me.lots[i] != 0 || (!own.is_empty() && contains(own, me.at(i)))
         };
+        let left = |i: usize, me: &Self| me.away.get(i).copied().unwrap_or(0.0);
+        if left(start, self) > budget {
+            return None;
+        }
         let mut heap = BinaryHeap::new();
         self.cost[start] = 0.0;
         self.prev[start] = u32::MAX;
         self.stamp[start] = epoch;
-        heap.push(Reverse((0_u32, start as u32)));
+        heap.push(Reverse((left(start, self).to_bits(), 0_u32, start as u32)));
         let mut reached = None;
-        while let Some(Reverse((bits, i))) = heap.pop() {
+        while let Some(Reverse((total, bits, i))) = heap.pop() {
             let i = i as usize;
             let c = f32::from_bits(bits);
             if c > self.cost[i] {
@@ -305,20 +366,11 @@ impl FarmAccess {
                     break;
                 }
             }
-            if c > budget {
+            if f32::from_bits(total) > budget {
                 break;
             }
             let (x, y) = ((i % self.w) as isize, (i / self.w) as isize);
-            for (dx, dy) in [
-                (1, 0),
-                (-1, 0),
-                (0, 1),
-                (0, -1),
-                (1, 1),
-                (1, -1),
-                (-1, 1),
-                (-1, -1),
-            ] {
+            for (dx, dy) in SIDES {
                 let (nx, ny) = (x + dx, y + dy);
                 if nx < 0 || ny < 0 || nx >= w || ny >= h {
                     continue;
@@ -345,24 +397,13 @@ impl FarmAccess {
                 if dist(self.at(j), from) > window {
                     continue;
                 }
-                let len = if dx != 0 && dy != 0 {
-                    cell * std::f64::consts::SQRT_2
-                } else {
-                    cell
-                };
-                let grade = height
-                    .get(j)
-                    .zip(height.get(i))
-                    .map_or(0.0, |(a, b)| (*a as f64 - *b as f64).abs() / len);
-                if grade > MAX_GRADE {
-                    continue;
-                }
-                let next = c + (len * (1.0 + (grade / EASY_GRADE).powi(2))) as f32;
+                let Some(step) = step_cost(height, i, j, cell, dx != 0 && dy != 0) else { continue };
+                let next = c + step;
                 if self.stamp[j] != epoch || next < self.cost[j] {
                     self.stamp[j] = epoch;
                     self.cost[j] = next;
                     self.prev[j] = i as u32;
-                    heap.push(Reverse((next.to_bits(), j as u32)));
+                    heap.push(Reverse(((next + left(j, self)).to_bits(), next.to_bits(), j as u32)));
                 }
             }
         }
@@ -633,7 +674,7 @@ mod tests {
         let first = access
             .route(&height, &water, p(455.0, 305.0), &[], 1500.0, 0.0)
             .unwrap();
-        access.add_farm(&[], &first);
+        access.add_farm(&height, &water, &[], &first);
         let second = access
             .route(&height, &water, p(455.0, 365.0), &[], 1500.0, 0.0)
             .unwrap();

@@ -13,7 +13,7 @@ use serde::Deserialize;
 use serde_json::json;
 use std::cell::OnceCell;
 use std::cmp::Ordering;
-use std::collections::{BinaryHeap, HashMap};
+use std::collections::HashMap;
 
 pub const BIG_RIVER_W: f64 = 4.5;
 const ARCHETYPES: [&str; 12] = [
@@ -598,51 +598,37 @@ fn sort_f64(v: &mut [f64]) {
     v.sort_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
 }
 
-#[derive(PartialEq)]
-struct HeapItem(f64, usize);
-impl Eq for HeapItem {}
-impl Ord for HeapItem {
-    fn cmp(&self, o: &Self) -> Ordering {
-        o.0.partial_cmp(&self.0).unwrap_or(Ordering::Equal).then(o.1.cmp(&self.1))
-    }
-}
-impl PartialOrd for HeapItem {
-    fn partial_cmp(&self, o: &Self) -> Option<Ordering> {
-        Some(self.cmp(o))
-    }
-}
-
 const D8: [(i64, i64); 8] = [(1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1)];
 
 /// Travel cost from `start` over passability classes (0 blocked, 1 land, 2 brook, 3 bridgeable river).
 pub(crate) fn travel_cost(n: usize, cell: f64, start: usize, pass: &[u8], h: &[f32]) -> Vec<f32> {
-    let total = n * n;
-    let mut d = vec![f64::INFINITY; total];
-    let mut heap = BinaryHeap::new();
+    let mut d = vec![f64::INFINITY; n * n];
+    let mut queue = crate::slices::Slices::new(cell);
     d[start] = 0.0;
-    heap.push(HeapItem(0.0, start));
-    while let Some(HeapItem(key, c)) = heap.pop() {
+    queue.push(0.0, start as u32);
+    while let Some((key, c)) = queue.pop() {
+        let c = c as usize;
         if key > d[c] {
             continue;
         }
-        let (cx, cy) = ((c % n) as i64, (c / n) as i64);
-        for (k, (dx, dy)) in D8.iter().enumerate() {
-            let (nx, ny) = (cx + dx, cy + dy);
-            if nx < 0 || ny < 0 || nx >= n as i64 || ny >= n as i64 {
+        let (cx, cy) = (c % n, c / n);
+        let (hc, crossing) = (h[c] as f64, pass[c] >= 2);
+        for (k, &(dx, dy)) in D8.iter().enumerate() {
+            let (nx, ny) = (cx.wrapping_add_signed(dx as isize), cy.wrapping_add_signed(dy as isize));
+            if nx >= n || ny >= n {
                 continue;
             }
-            let nb = ny as usize * n + nx as usize;
-            let dd = if k % 2 == 0 { 1.0 } else { std::f64::consts::SQRT_2 };
+            let nb = ny * n + nx;
             let pt = pass[nb];
-            if pt == 0 {
+            if pt == 0 || d[nb] <= key {
                 continue;
             }
-            let g = if pt >= 2 || pass[c] >= 2 { 0.0 } else { (h[nb] as f64 - h[c] as f64).abs() / (dd * cell) };
-            let sc = dd * cell * (1.0 + 100.0 * g * g) * (if pt == 1 { 1.0 } else if pt == 2 { 4.0 } else { 3.0 });
-            let nd = key + sc;
+            let step = if k % 2 == 0 { cell } else { std::f64::consts::SQRT_2 * cell };
+            let g = if pt >= 2 || crossing { 0.0 } else { (h[nb] as f64 - hc).abs() / step };
+            let nd = key + step * (1.0 + 100.0 * g * g) * (if pt == 1 { 1.0 } else if pt == 2 { 4.0 } else { 3.0 });
             if nd < d[nb] {
                 d[nb] = nd;
-                heap.push(HeapItem(nd, nb));
+                queue.push(nd, nb as u32);
             }
         }
     }

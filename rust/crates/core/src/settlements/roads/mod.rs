@@ -694,12 +694,11 @@ pub(super) fn route(
             m as f32
         })
         .collect();
-    let wobble_noise = (0..size)
-        .map(|i| {
-            let p = f.pos(i);
-            noise.fbm(p.x / 220.0, p.y / 220.0, 2) as f32
-        })
-        .collect();
+    let wobble_noise = crate::urban::par::range(f.r.n, |y| {
+        let row = (0..f.r.n).map(|x| f.pos(y * f.r.n + x)).map(|p| noise.fbm(p.x / 220.0, p.y / 220.0, 2) as f32);
+        row.collect::<Vec<_>>()
+    })
+    .concat();
     let mut settled = vec![false; size];
     for s in sites {
         let rad = if s.radius > 0.0 {

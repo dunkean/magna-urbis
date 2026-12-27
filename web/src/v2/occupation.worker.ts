@@ -46,12 +46,14 @@ ctx.onmessage = ({ data }: MessageEvent<DisplayPrepRequest>) => {
           occupation.release(data.input.revision);
           break;
         case 'occupation':
+          await loadRenderGeometry();
           result = occupation.occupation(data.input.landuseRevision, data.input.revision, data.input.corridors, data.input.clearings);
           break;
         case 'detail':
           result = occupation.detail(data.input.landuseRevision, data.input.cultures);
           break;
         case 'merge':
+          await loadRenderGeometry();
           result = occupation.merge(data.input.shapes, data.input.source, data.input.retained);
           break;
         // Forest retains its beach/base caches for slider edits; never detach those cached planes.

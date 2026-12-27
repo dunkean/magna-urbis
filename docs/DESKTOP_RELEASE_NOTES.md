@@ -28,6 +28,7 @@
 - The first map comes sooner: on a computer, the page gets the engine, its shaders and the neural models already saved in the browser ready while you choose your settings. Nothing is downloaded for it.
 - "Generate everything" is about a third faster: the towns and roads are computed while the relief is being drawn, and the page is free as soon as the whole map shows.
 - Walled towns are planned faster, and more springs outside the walls get their fountain or wash-house.
+- Places, roads, fields and woods are computed faster, and the ground under a new town shows sooner. Isolated farms look for their road the short way round.
 - Staying on the page after its closing question no longer leaves it with empty panels.
 
 ## Alpha 0.3.28

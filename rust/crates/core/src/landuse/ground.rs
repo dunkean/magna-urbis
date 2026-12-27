@@ -1,4 +1,5 @@
 use super::hash::{HashMap, HashSet};
+use std::collections::BTreeMap;
 use super::{
     boolean::{self as bo, Op},
     geom::*,
@@ -612,6 +613,8 @@ pub(super) fn nest(mut rings: Vec<Polygon>) -> Vec<Region> {
 /// Side (m) of the square tiles the water domains are cut into: a river crossing the map is one long polygon whose box
 /// meets every holding; tiled, each holding is cut only by the water pieces next to it.
 const WATER_TILE: f64 = 1000.0;
+/// Side (m) of the squares whose water pieces are joined before they cut the land.
+const WATER_JOIN: f64 = 180.0;
 /// The drawn water, the one water authority of the land use: every class is cut by it, so no field, meadow or wood is
 /// ever drawn on a river, lake or sea. Sources, all as drawn by the map:
 /// - `terrain.water`: closed water domains, one even-odd ring group each (sea, lakes, river banks; the V2 sends the
@@ -712,6 +715,19 @@ pub(crate) fn tile_water(water: &[Region], focus: Box2) -> Vec<Region> {
     .flatten()
     .filter(|r| r.outer.len() >= 3)
     .collect()
+}
+/// The drawn water within `focus` ready to cut the land: the pieces of `tile_water` joined by squares of
+/// `WATER_JOIN`. A river is a quad and a round joint per vertex, on top of its drawn domain: overlapping by thousands,
+/// they weighed on the cut of every class.
+pub(crate) fn joined_water(water: &[Region], focus: Box2) -> Vec<Region> {
+    let mut squares: BTreeMap<(i64, i64), Vec<Region>> = BTreeMap::new();
+    for r in tile_water(water, focus) {
+        let b = bbox(&r.outer);
+        let at = |a: f64, b: f64| ((a + b) / 2.0 / WATER_JOIN).floor() as i64;
+        squares.entry((at(b.y0, b.y1), at(b.x0, b.x1))).or_default().push(r);
+    }
+    let squares: Vec<_> = squares.into_values().collect();
+    par::map(&squares, |rs| if rs.len() == 1 { rs.clone() } else { bo::safe(&rs[..1], &rs[1..], Op::Union) }).into_iter().flatten().collect()
 }
 /// A block of water tiles, as tile indices: columns `i0..i1`, rows `j0..j1`.
 #[derive(Clone, Copy)]

@@ -359,7 +359,7 @@ impl Builder<'_> {
         };
         // A hamlet's farms join the access network once the whole hamlet stands (it may be dropped).
         if !matches!(drive, Drive::Lane(_)) {
-            self.access.add_farm(&lot, &line);
+            self.access.add_farm(&input.height, &input.water, &lot, &line);
         }
         g["drive"] = serde_json::to_value(line).unwrap();
         g["type"] = pl.lf.type_.clone().into();
@@ -520,7 +520,7 @@ pub(crate) fn add_for_demand<'a>(
             build.lots.push((c, 30.0));
         }
         // New tracks go round the farms already drawn and may join their drives.
-        build.access.add_farm(&poly(&f["lot"]), &poly(&f["drive"]));
+        build.access.add_farm(&input.height, &input.water, &poly(&f["lot"]), &poly(&f["drive"]));
     }
     let fr = rr.fork("demand-farm");
     let mut built = Vec::with_capacity(sites.len());
@@ -911,7 +911,7 @@ pub(crate) fn generate<'a>(
                 tags.push("hamlet".into());
                 build.farms[k]["tags"] = tags.into();
                 let (lot, drive) = (poly(&build.farms[k]["lot"]), poly(&build.farms[k]["drive"]));
-                build.access.add_farm(&lot, &drive);
+                build.access.add_farm(&input.height, &input.water, &lot, &drive);
             }
             made += 1;
         }

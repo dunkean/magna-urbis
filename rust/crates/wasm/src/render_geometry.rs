@@ -3,7 +3,7 @@
 //! (single-thread package on the main thread and in the render workers).
 //! Shapes travel as the flat f64 lists of `render_geometry::read_shapes`.
 
-use magna_urbis_core::render_geometry::{city_ground, coast, contours, read_shapes, write_shapes};
+use magna_urbis_core::render_geometry::{city_ground, coast, contours, occupation, read_shapes, write_shapes};
 use wasm_bindgen::prelude::*;
 
 /// Canal pieces of a city's vector water: each group (a "shape" of the input
@@ -57,4 +57,17 @@ pub fn render_contour_levels(field: &[f32], w: usize, h: usize, levels: &[f64], 
         }
     }
     out
+}
+
+/// The occupation texels (RGBA) of a land use on a square of `n` texels of `cell` metres at (`x`, `y`).
+#[wasm_bindgen]
+pub fn render_occupation(x: f64, y: f64, cell: f64, n: usize, data: &[f64]) -> Vec<u8> {
+    occupation::occupation_texels(occupation::Grid { x, y, cell, n }, data)
+}
+
+/// The same texels with a town over them. `grids`: x, y, cell and n of the result, then of `source` (empty without one).
+#[wasm_bindgen]
+pub fn render_occupation_merge(grids: &[f64], source: &[u8], data: &[f64]) -> Vec<u8> {
+    let grid = |g: &[f64]| occupation::Grid { x: g[0], y: g[1], cell: g[2], n: g[3] as usize };
+    occupation::merged_texels(grid(&grids[..4]), source, grid(&grids[4..]), data)
 }

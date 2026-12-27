@@ -1,7 +1,7 @@
 import type { Polygon } from '../gen/core/geom';
 import type { LandArea, LandUseLayer, World } from '../gen/types';
 import type { ForestOccupation, LandDetail } from '../../../rust/bridge/terrainForest';
-import { fillRings } from './forestOccupation';
+import { fillRings, rasterSide } from './forestOccupation';
 import { cultureEra } from '../gen/options';
 import { orchardAxis, rowAngleByte, rowDirection } from '../render/orchardRows';
 import { LAND_CLASSES, ROW_LEVEL_SHIFT, fungalStageLevel, isLandClass, rowSpacingLevel, rowSpacingOfLevel, type LandClass } from '../render/style/landClasses';
@@ -277,7 +277,7 @@ function buildLandDetail(landuse: LandUseLayer, cultures: LandCultures | undefin
   if (!(maxX > minX && maxY > minY)) return undefined;
   const side = Math.max(maxX - minX, maxY - minY),
     cell = Math.max(minCell, side / (maxN - 4)),
-    n = Math.min(maxN, Math.ceil(side / cell) + 4);
+    n = rasterSide(Math.ceil(side / cell) + 4, maxN);
   const x = (Math.floor(minX / cell) - 2) * cell,
     y = (Math.floor(minY / cell) - 2) * cell;
   const R = edgeRange(cell);

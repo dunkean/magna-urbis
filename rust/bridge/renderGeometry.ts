@@ -1,6 +1,6 @@
 // Render-side geometry in Rust (magna_urbis_core::render_geometry, WASM exports in
 // rust/crates/wasm/src/render_geometry.rs): city ground clipping, coastal distance
-// fields and contour lines. The renderer calls them synchronously, so every realm
+// fields, contour lines and the occupation raster of the ground and the trees. The renderer calls them synchronously, so every realm
 // that draws loads the single-thread package first (`loadRenderGeometry`, started on
 // import; V2 awaits it before generating and drawing). Never the threads package:
 // these kernels are serial and the main thread cannot block on a rayon pool.
@@ -11,6 +11,8 @@ interface RenderGeometryWasm {
   render_city_canals(groups: Float64Array): Float64Array;
   render_city_ground_clip(n: number, width: number, water: Uint8Array, canals: Float64Array, subjects: Float64Array): Float64Array;
   render_coast_distances(height: Float32Array, n: number, cell: number, band: number): Float32Array;
+  render_occupation(x: number, y: number, cell: number, n: number, data: Float64Array): Uint8Array;
+  render_occupation_merge(grids: Float64Array, source: Uint8Array, data: Float64Array): Uint8Array;
   render_contour_levels(field: Float32Array, w: number, h: number, levels: Float64Array, cell: number, ox: number, oy: number): Float64Array;
 }
 
@@ -157,4 +159,66 @@ export function contourLevels(field: Float32Array, w: number, h: number, levels:
     out.push(paths);
   }
   return out;
+}
+
+/** A square of `n` texels of `cell` metres whose corner is at (x, y). */
+export interface TexelGrid {
+  x: number;
+  y: number;
+  cell: number;
+  n: number;
+}
+/** A way with its half width, one for all or one per point. */
+type Corridor = { path: readonly Point[]; half: number | ArrayLike<number> };
+/** Flat corridor list: [corridors, (points, (x, y, half)...)*]. */
+function writeCorridors(corridors: readonly Corridor[]): Float64Array {
+  const out = new Float64Array(corridors.reduce((size, c) => size + 1 + 3 * c.path.length, 1));
+  let at = 0;
+  out[at++] = corridors.length;
+  for (const { path, half } of corridors) {
+    out[at++] = path.length;
+    path.forEach((p, i) => {
+      out[at++] = p.x;
+      out[at++] = p.y;
+      out[at++] = typeof half === 'number' ? half : half[i];
+    });
+  }
+  return out;
+}
+function joined(parts: readonly Float64Array[]): Float64Array {
+  const out = new Float64Array(parts.reduce((size, part) => size + part.length, 0));
+  let at = 0;
+  for (const part of parts) {
+    out.set(part, at);
+    at += part.length;
+  }
+  return out;
+}
+/** What the occupation raster of a land use is made of; each shape is its outer ring, then its holes. */
+export interface OccupationInput {
+  areas: readonly { rings: readonly Ring[]; cls: number; forest: boolean }[];
+  farms: readonly Ring[];
+  clearings: readonly (readonly Ring[])[];
+  reserves: readonly Ring[];
+  ways: readonly Corridor[];
+  covered: readonly Corridor[];
+  lanes: readonly Corridor[];
+}
+export const packOccupation = (input: OccupationInput): Float64Array =>
+  joined([
+    Float64Array.from([input.areas.length, ...input.areas.flatMap(a => [a.cls, a.forest ? 1 : 0])]),
+    writeShapes(input.areas.map(a => a.rings)),
+    writeShapes(input.farms.map(ring => [ring])),
+    writeShapes(input.clearings),
+    writeShapes(input.reserves.map(ring => [ring])),
+    writeCorridors(input.ways),
+    writeCorridors(input.covered),
+    writeCorridors(input.lanes),
+  ]);
+/** The RGBA texels of a packed occupation on a grid. */
+export const occupationTexels = (grid: TexelGrid, packed: Float64Array): Uint8Array => core().render_occupation(grid.x, grid.y, grid.cell, grid.n, packed);
+/** The texels of `source` on a grid with footprints over them; `clearings` and `ways` are the source's own. */
+export function mergedOccupationTexels(grid: TexelGrid, source: (TexelGrid & { rgba: Uint8Array }) | undefined, shapes: readonly (readonly Ring[])[], clearings: readonly (readonly Ring[])[], ways: readonly Corridor[]): Uint8Array {
+  const from = source ?? grid;
+  return core().render_occupation_merge(Float64Array.of(grid.x, grid.y, grid.cell, grid.n, from.x, from.y, from.cell, from.n), source?.rgba ?? new Uint8Array(), joined([writeShapes(shapes), writeShapes(clearings), writeCorridors(ways)]));
 }

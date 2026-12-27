@@ -351,50 +351,48 @@ pub fn generate_natural_cover(input: &Input) -> Result<Layer, String> {
     let flood = floodplain_meadow(input, w, h, cell);
     let profile = profile::Biome::of(&input.biome, s(&input.options["climate"]));
     let mut classes = vec![0_u8; n];
-    for y in 0..h {
-        for x in 0..w {
-            let i = y * w + x;
-            if input.water[i] != 0 {
-                continue;
-            }
-            let n = noise.fbm(
-                (x as f64 + 0.5) * cell / 720.0,
-                (y as f64 + 0.5) * cell / 720.0,
-                3,
-            );
-            let sl = input.slope[i] as f64;
-            let d = d_water[i] as f64;
-            let wet = d < 100.0 && sl < 0.055;
-            let low = d < 250.0 && sl < 0.09;
-            // No settlement works this land: it is wild. Only natural cover is classed (woods, coastal marsh and the
-            // floodplain meadow of real rivers); the rest stays unclassified (0), never commons, pasture or meadow.
-            let mut k = if profile.underground {
-                if low && n > -0.2 { 7 } else { 8 }
-            } else if wet && input.height[i] as f64 - input.sea_level < 8.0 && n > -0.2 {
-                7
-            } else if flood[i] {
-                2
-            } else {
-                match profile.natural_wood {
-                    Some(r) if sl <= r.max_slope && (r.within_water.is_infinite() || d < r.within_water) && (sl > r.steep_above || n > r.noise_above) => 4,
-                    _ => 0,
-                }
-            };
-            // Underdark: no trees grow without light; the climate forest field does not apply.
-            if !input.natural_forest.is_empty() && !profile.underground {
-                if k == 4 {
-                    k = 0;
-                }
-                if input.natural_forest[i] as f64 >= 0.22 && k != 7 {
-                    k = 4;
-                }
-            }
-            classes[i] = k;
+    par::for_each(&mut classes, |i, class| {
+        let (x, y) = (i % w, i / w);
+        if input.water[i] != 0 {
+            return;
         }
-    }
+        let n = noise.fbm(
+            (x as f64 + 0.5) * cell / 720.0,
+            (y as f64 + 0.5) * cell / 720.0,
+            3,
+        );
+        let sl = input.slope[i] as f64;
+        let d = d_water[i] as f64;
+        let wet = d < 100.0 && sl < 0.055;
+        let low = d < 250.0 && sl < 0.09;
+        // No settlement works this land: it is wild. Only natural cover is classed (woods, coastal marsh and the
+        // floodplain meadow of real rivers); the rest stays unclassified (0), never commons, pasture or meadow.
+        let mut k = if profile.underground {
+            if low && n > -0.2 { 7 } else { 8 }
+        } else if wet && input.height[i] as f64 - input.sea_level < 8.0 && n > -0.2 {
+            7
+        } else if flood[i] {
+            2
+        } else {
+            match profile.natural_wood {
+                Some(r) if sl <= r.max_slope && (r.within_water.is_infinite() || d < r.within_water) && (sl > r.steep_above || n > r.noise_above) => 4,
+                _ => 0,
+            }
+        };
+        // Underdark: no trees grow without light; the climate forest field does not apply.
+        if !input.natural_forest.is_empty() && !profile.underground {
+            if k == 4 {
+                k = 0;
+            }
+            if input.natural_forest[i] as f64 >= 0.22 && k != 7 {
+                k = 4;
+            }
+        }
+        *class = k;
+    });
     let mut layer = Layer::default();
     // The drawn water (rivers with their widths, lakes, water domains) is cut out of every natural class.
-    let lakes = ground::tile_water(
+    let lakes = ground::joined_water(
         &ground::water_regions(input),
         geom::bbox(&[geom::p(0.0, 0.0), geom::p(w as f64 * cell, h as f64 * cell)]),
     );
@@ -407,9 +405,8 @@ pub fn generate_natural_cover(input: &Input) -> Result<Layer, String> {
                 .map(|&c| if c == k { 1.0 } else { 0.0 })
                 .collect();
             let traced = vectorize(&mask, w, h, cell, 1200.0_f64.max(2.2 * cell * cell), win);
-            for r in ground::exclude_lakes(traced, &lakes, &lake_index) {
-                areas.push(Area::new(KINDS[k as usize], r));
-            }
+            let cut = par::map(&traced, |r| ground::exclude_lakes(vec![r.clone()], &lakes, &lake_index));
+            areas.extend(cut.into_iter().flatten().map(|r| Area::new(KINDS[k as usize], r)));
         }
         areas
     });

@@ -14,6 +14,7 @@
 use super::super::Point;
 use super::super::grid::Fields;
 use super::profile::Profile;
+use crate::slices::Slices;
 use std::collections::BTreeMap;
 
 /// Moves in opposite pairs: `DIRS[d ^ 1]` is the reverse of `DIRS[d]`.
@@ -265,6 +266,9 @@ pub(super) struct Search {
     /// beside × straight`), with the epoch it was computed in: a cell is entered from up to
     /// 24 moves × 8 headings, its cost depends only on the query and the network.
     cell_cost: Vec<(u32, f64)>,
+    /// Least cost left from each cell to the goals, turns left out (see [`Slot`] for the stamps).
+    left: Vec<(u32, f64)>,
+    back: Slices,
 }
 impl Search {
     pub fn new(size: usize) -> Self {
@@ -275,6 +279,8 @@ impl Search {
             epoch: 0,
             queue: Queue { v: Vec::new() },
             cell_cost: vec![(0, 0.0); size],
+            left: vec![(0, 0.0); size],
+            back: Slices::new(1.0),
         }
     }
 }
@@ -432,6 +438,8 @@ fn dig_masks(f: &Fields) -> &[u32] {
     })
 }
 
+/// Every move of [`DIRS`].
+const ALL: u32 = (1 << DIRS.len()) - 1;
 /// First index of the long moves in [`DIRS`].
 const LONG: usize = 8;
 /// [`line_grade`] of every long move from every cell, `[cell * 16 + d - LONG]`.
@@ -495,6 +503,7 @@ impl Search {
             self.slots.fill(Slot::default());
             self.goal.fill(0);
             self.cell_cost.fill((0, 0.0));
+            self.left.fill((0, 0.0));
             self.epoch = 1;
         }
         let e = self.epoch;
@@ -526,45 +535,16 @@ impl Search {
             let p = f.pos(i);
             ((p.x - q.origin.x) * axis.1 - (p.y - q.origin.y) * axis.0).abs() / axis_len <= corridor
         };
-        let mut bounds = (n, n, 0, 0);
         let mut any = false;
         for &g in q.goals {
             if inside(g) {
                 self.goal[g] = e;
                 any = true;
-                bounds.0 = bounds.0.min(g % n);
-                bounds.1 = bounds.1.min(g / n);
-                bounds.2 = bounds.2.max(g % n);
-                bounds.3 = bounds.3.max(g / n);
             }
         }
         if !any {
             return None;
         }
-        // Heuristic rate just above the cost of following an existing road: much faster than a
-        // strictly admissible bound, yet never so high that a route skips a trunk it should share
-        // (a higher rate pulls routes straight at the goal, alongside the roads already there).
-        // With no road yet there is nothing to share, so the full ground cost applies.
-        let h_rate = if net.dirs.iter().any(|&d| d != 0) {
-            costs.discount.max(0.3) + 0.15
-        } else {
-            0.9
-        };
-        let heuristic = |i: usize| {
-            let x = i % n;
-            let y = i / n;
-            let dx = bounds.0.saturating_sub(x).max(x.saturating_sub(bounds.2)) as f64;
-            let dy = bounds.1.saturating_sub(y).max(y.saturating_sub(bounds.3)) as f64;
-            // Whole cell counts: one zero axis gives the other exactly, as `hypot` does.
-            let len = if dx == 0.0 {
-                dy
-            } else if dy == 0.0 {
-                dx
-            } else {
-                dx.hypot(dy)
-            };
-            f.cell * len * h_rate
-        };
         let line = (q.target.x - q.origin.x, q.target.y - q.origin.y);
         let line_len = line.0.hypot(line.1);
         let straight_scale = 0.1 * line_len + 3.0 * f.cell;
@@ -604,6 +584,126 @@ impl Search {
         let moves = if dig { dig_masks(f) } else { move_masks(f, q.profile.causeway) };
         let per = DIRS.len() - LONG;
 
+        let slope = |grade: f64| {
+            let excess = (grade / gmax - 1.0).max(0.0);
+            1.0 + gw * (5.0 * grade + 80.0 * grade * grade + 40.0 * excess + 300.0 * excess * excess)
+        };
+        let penalty = |j: usize| {
+            if f.r.water[j] == 3 && !river_penalty.is_empty() {
+                river_penalty.get(&f.r.river_ids[j]).copied().unwrap_or(1.0)
+            } else {
+                1.0
+            }
+        };
+        // Cost per metre of entering `j` off the roads, on the flat; None over water too wide for this class: a new
+        // crossing stays within the bridge of the road's class (`BRIDGE_SPAN`).
+        let cell_cost = &mut self.cell_cost;
+        let mut enter = |j: usize| -> Option<f64> {
+            if f.r.water[j] == 3 && f64::from(f.r.river_width[j]) > max_span {
+                return None;
+            }
+            if dig && super::tunnelling::rock(f, j) {
+                return Some(q.dig);
+            }
+            if cell_cost[j].0 == e {
+                return Some(cell_cost[j].1);
+            }
+            let ground = match f.r.water[j] {
+                3 => (if f.r.river_width[j] > 3.7 { 30.0 } else { 40.0 }) * river_base,
+                2 => 20.0 * costs.crossing_cost,
+                _ => costs.land[j] as f64,
+            };
+            // Meandering fades on steep ground, where the grade rules the line: noise there
+            // would bunch switchbacks into its cheap patches.
+            let flat = f.flat[j];
+            let meander = (1.0 + wobble * flat * costs.noise[j] as f64).max(0.5);
+            let beside = if net.settled[j] || net.on_road(j) {
+                1.0
+            } else {
+                1.0 + costs.near * f64::from(net.near[j]) * 0.5
+            };
+            let straight = if q.profile.straightness > 0.0 && line_len > 0.0 {
+                let p = f.pos(j);
+                let perp = ((p.x - q.origin.x) * line.1 - (p.y - q.origin.y) * line.0).abs() / line_len;
+                1.0 + q.profile.straightness * (perp / straight_scale).min(5.0)
+            } else {
+                1.0
+            };
+            let value = ground * meander * beside * straight * penalty(j);
+            cell_cost[j] = (e, value);
+            Some(value)
+        };
+        // Cost per metre of an existing road move (with its bridge, if any), on the flat.
+        let follow = |i: usize, j: usize| costs.discount * if f.r.water[i] != 0 || f.r.water[j] != 0 { 2.0 } else { 1.0 } * penalty(j);
+        // Grade of the move `d` from `i` to `j`, the same both ways. Over water the road height is the bridge deck or
+        // causeway (see `deck_height`); a dug floor is laid at its own grade (bounded between the mouths after the
+        // search).
+        let grade = |i: usize, j: usize, d: usize| {
+            if dig && (super::tunnelling::rock(f, i) || super::tunnelling::rock(f, j)) {
+                0.0
+            } else if d >= LONG {
+                long[i * per + d - LONG] as f64
+            } else {
+                (f.route_height[i] - f.route_height[j]).abs() as f64 / dist[d]
+            }
+        };
+
+        // The cost left to the goals, spread back from them over the cells until it reaches the start: one state per
+        // cell instead of eight, and it leads the search below straight along the good routes. A start it never
+        // reaches has no route at all.
+        // No move is cheaper: a road followed on the flat, or open ground in a cheap patch of the meander noise.
+        let back = &mut self.back;
+        back.restart(f.cell * costs.discount.clamp(0.05, 0.5));
+        for &g in q.goals {
+            if self.goal[g] == e && self.left[g].0 != open {
+                self.left[g] = (open, 0.0);
+                back.push(0.0, g as u32);
+            }
+        }
+        let near_start = |x: isize, y: isize| (x - sx as isize).abs() <= 3 && (y - sy as isize).abs() <= 3;
+        let reach = loop {
+            let (here, j) = back.pop()?;
+            let j = j as usize;
+            if self.left[j].0 == closed {
+                continue;
+            }
+            self.left[j].0 = closed;
+            if j == q.start {
+                break back.floor().min(here);
+            }
+            let (x, y) = ((j % n) as isize, (j / n) as isize);
+            let entering = enter(j);
+            let roads = net.dirs[j];
+            // Every move is open both ways, but out of a start on closed ground.
+            let mut mask = if near_start(x, y) { ALL } else { moves[j] };
+            while mask != 0 {
+                let back_d = mask.trailing_zeros() as usize;
+                mask &= mask - 1;
+                let (dx, dy) = DIRS[back_d];
+                let (xx, yy) = (x + dx, y + dy);
+                if xx < 0 || yy < 0 || xx >= n as isize || yy >= n as isize {
+                    continue;
+                }
+                let i = yy as usize * n + xx as usize;
+                if self.left[i].0 == closed || !inside(i) || (moves[j] & (1 << back_d) == 0 && (i != q.start || moves[i] & (1 << (back_d ^ 1)) == 0)) {
+                    continue;
+                }
+                let metre = if roads & (1 << back_d) != 0 {
+                    follow(i, j)
+                } else if let Some(cost) = entering {
+                    cost
+                } else {
+                    continue;
+                };
+                let cost = here + dist[back_d] * slope(grade(j, i, back_d)) * metre;
+                if self.left[i].0 != open || cost < self.left[i].1 {
+                    self.left[i] = (open, cost);
+                    back.push(cost, i as u32);
+                }
+            }
+        };
+        let left = &self.left;
+        let heuristic = |i: usize| if left[i].0 == closed { left[i].1 } else { reach };
         let queue = &mut self.queue;
         queue.v.clear();
         let first = q.start * HEADINGS;
@@ -644,8 +744,6 @@ impl Search {
             // Turn limit and passability (which includes the map bounds) as one mask.
             let mut mask = allowed[usize::from(free)][came_index] & moves[i];
             let road_dirs = net.dirs[i];
-            let wet_i = f.r.water[i] != 0;
-            let height_i = f.route_height[i];
             while mask != 0 {
                 let d = mask.trailing_zeros() as usize;
                 mask &= mask - 1;
@@ -656,75 +754,22 @@ impl Search {
                 if self.slots[next].stamp == closed || !inside(j) {
                     continue;
                 }
-                // A new crossing stays within the bridge of the road's class (`BRIDGE_SPAN`).
-                if !road && f.r.water[j] == 3 && f64::from(f.r.river_width[j]) > max_span {
+                let metre = if road {
+                    follow(i, j)
+                } else if let Some(cost) = enter(j) {
+                    cost
+                } else {
                     continue;
-                }
-                let dist = dist[d];
-                let wet = wet_i || f.r.water[j] != 0;
-                // A dug floor is laid at its own grade (bounded between the mouths after the search).
-                let rock_i = dig && super::tunnelling::rock(f, i);
-                let rock_j = dig && super::tunnelling::rock(f, j);
-                // Over water the road height is the bridge deck or causeway (see `deck_height`).
-                let grade = if rock_i || rock_j {
-                    0.0
-                } else if d >= LONG {
-                    long[i * per + d - LONG] as f64
-                } else {
-                    (height_i - f.route_height[j]).abs() as f64 / dist
                 };
-                let excess = (grade / gmax - 1.0).max(0.0);
-                let slope = 1.0
-                    + gw * (5.0 * grade
-                        + 80.0 * grade * grade
-                        + 40.0 * excess
-                        + 300.0 * excess * excess);
-                let turn = if road {
+                let turn = if road || came == NO_VIA {
                     0.0
                 } else {
-                    let angle = if came == NO_VIA { 0.0 } else { turns.angle[came as usize][d] };
+                    let angle = turns.angle[came as usize][d];
                     // A dug tunnel is surveyed: straight reaches, bends at stations.
-                    turn_cost * steep * (angle / 45.0).powi(2) * if rock_i && rock_j { 4.0 } else { 1.0 }
+                    let dug = dig && super::tunnelling::rock(f, i) && super::tunnelling::rock(f, j);
+                    turn_cost * steep * (angle / 45.0).powi(2) * if dug { 4.0 } else { 1.0 }
                 };
-                let mut m = if road {
-                    // An existing road move (with its bridge, if any).
-                    costs.discount * if wet { 2.0 } else { 1.0 }
-                } else if rock_j {
-                    q.dig
-                } else if self.cell_cost[j].0 == e {
-                    self.cell_cost[j].1
-                } else {
-                    let ground = match f.r.water[j] {
-                        3 => (if f.r.river_width[j] > 3.7 { 30.0 } else { 40.0 }) * river_base,
-                        2 => 20.0 * costs.crossing_cost,
-                        _ => costs.land[j] as f64,
-                    };
-                    // Meandering fades on steep ground, where the grade rules the line: noise there
-                    // would bunch switchbacks into its cheap patches.
-                    let flat = f.flat[j];
-                    let meander = (1.0 + wobble * flat * costs.noise[j] as f64).max(0.5);
-                    let beside = if net.settled[j] || net.on_road(j) {
-                        1.0
-                    } else {
-                        1.0 + costs.near * f64::from(net.near[j]) * 0.5
-                    };
-                    let straight = if q.profile.straightness > 0.0 && line_len > 0.0 {
-                        let p = f.pos(j);
-                        let perp = ((p.x - q.origin.x) * line.1 - (p.y - q.origin.y) * line.0)
-                            .abs()
-                            / line_len;
-                        1.0 + q.profile.straightness * (perp / straight_scale).min(5.0)
-                    } else {
-                        1.0
-                    };
-                    let value = ground * meander * beside * straight;
-                    self.cell_cost[j] = (e, value);
-                    value
-                };
-                if f.r.water[j] == 3 && !river_penalty.is_empty() {
-                    m *= river_penalty.get(&f.r.river_ids[j]).copied().unwrap_or(1.0);
-                }
-                let cost = here + dist * slope * m + turn;
+                let cost = here + dist[d] * slope(grade(i, j, d)) * metre + turn;
                 let slot = &mut self.slots[next];
                 if slot.stamp != open || cost < slot.d {
                     slot.stamp = open;

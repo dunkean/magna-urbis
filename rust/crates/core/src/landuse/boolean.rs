@@ -454,6 +454,21 @@ pub fn clear_roads(a: &[Region], cuts: &[Region], index: &BoxIndex, failures: &m
         })
         .collect()
 }
+/// `regions` less the roads then the water, in one overlay for a region that meets both: a wood of tens of thousands of
+/// vertices was rebuilt whole for each.
+pub(crate) fn cut_both(regions: Vec<Region>, roads: (&[Region], &BoxIndex), water: (&[Region], &BoxIndex), failures: &mut f64) -> Vec<Region> {
+    regions
+        .into_iter()
+        .flat_map(|r| {
+            let mut near = cuts_overlapping(&r, water.0, water.1);
+            if near.is_empty() {
+                return clear_roads(&[r], roads.0, roads.1, failures);
+            }
+            near.extend(cuts_touching(&r, roads.0, roads.1));
+            safe(&[r], &near, Op::Difference)
+        })
+        .collect()
+}
 #[cfg(test)]
 mod band_tests {
     use super::*;
