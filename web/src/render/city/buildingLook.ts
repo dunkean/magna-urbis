@@ -8,6 +8,7 @@
  */
 import { cityPaletteLook } from '../style/cityPalette';
 import type { CityBuilding, CityLod, CityPalette, CityRoofs, CityView } from './model/contract';
+import { paintedMassing, type BuildingPaints } from './model/paint';
 import type { RenderColors } from '../customColors';
 import { COVER_GRAINS, coverGrainFrame, roofGrain } from '../buildingMaterials';
 import { planFaceLight, roofLight } from '../cityMassing';
@@ -264,6 +265,8 @@ export function roofPanGrain(f: RoofFrame, roofs: CityRoofs, k: number, ground: 
 export interface VolumeTownLook {
   readonly frame: RoofFrame;
   item(id: string): CityBuilding | undefined;
+  /** What its houses are painted: with another set, the houses that changed are painted again. */
+  readonly paints?: BuildingPaints;
 }
 /** A roof face in volume as one pan of the top view: its volume's massing (render/city3d/materials.ts MassingLook) and
  * its normal (map frame, z up). */
@@ -292,6 +295,7 @@ export function volumeRoofPaint(f: RoofFrame, item: CityBuilding, pan: VolumePan
     const color = planShade(role, 0.6 * roofLight(pan.normal, f.sun));
     return { color: f.night ? nightRoof(color, true) : color, gain: 0, family: 0 };
   }
+  pan = paintedMassing(item.paint, pan);
   onePan.light[0] = roofLight(pan.normal, f.sun);
   onePan.cover[0] = pan.cover;
   onePan.wall[0] = pan.wall;
@@ -305,6 +309,7 @@ export function volumeRoofPaint(f: RoofFrame, item: CityBuilding, pan: VolumePan
 /** The wall colour of that volume as the top view tints it (the wall base under the pans). */
 export const volumeWallColor = (f: RoofFrame, item: CityBuilding, pan: Omit<VolumePan, 'normal'>): string => {
   const role = footprintRole(f, item);
+  pan = paintedMassing(item.paint, pan);
   return role ? mix(role, '#fffaf0', 0.55) : tintedWall(planBuildingColors(item, f.palette, pan.cover, pan.wall, pan.tone).wall, pan.tint, f.palette, pan.wall);
 };
 

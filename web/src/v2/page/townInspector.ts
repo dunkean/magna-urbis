@@ -33,6 +33,7 @@ import { mountSelectionParents } from './selectionParents';
 import { townOutline } from '../entityPick';
 import { mountTownHistoryFields, mountTownMetadataPanel } from './townGrowthPanel';
 import { mountTimelineButton } from './townTimeline';
+import { mountPaletteSection, paletteTarget } from './paletteSection';
 import { townBuildingCount, clearTownGrowth, GROWTH_ENGINE_ERROR, GROWTH_STREET_SEED_ERROR, setTownGrowth, townGrowthEditIssue } from '../townGrowth';
 
 registerMessages({
@@ -453,6 +454,9 @@ export function createTownInspector(state: PageState, actions: PageActions) {
         );
       }
     }
+    const colours = document.createElement('div');
+    pending.after(colours);
+    state.inspectorForms.push(mountPaletteSection(colours, state, actions, paletteTarget(state, key, 'settlement')));
     const localOverrides = state.settings.urban?.local?.[key];
     editRemovedWalls($('#inspector'), state, actions, key);
     const deletedEntries = [

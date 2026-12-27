@@ -1,0 +1,208 @@
+/**
+ * Named palettes of roof and wall colours and materials, and where the user applies them: a town, a quarter, a block,
+ * a lot or one house, the closest one winning. A palette is a self-contained object: a name and its swatches.
+ *
+ * Display only. No engine request and no generation key reads them; `buildingPaints` turns them into the paint of each
+ * house, which the town items carry to every view (render/city/model/paint.ts).
+ */
+import type { World } from '../gen/types';
+import type { Layout } from '../../../rust/bridge/urban';
+import { blockEditKey } from '../../../rust/bridge/urbanBlockEdits';
+import { quarterEditKey } from '../../../rust/bridge/urbanQuarterEdits';
+import { buildingPaintHash } from '../render/buildingPalette';
+import { COVERS, WALLS } from '../render/city3d/materials';
+import type { BuildingPaint, BuildingPaints } from '../render/city/model/paint';
+import { nativeCityRecords } from './nativeProducts';
+
+/** One colour of a palette. A material alone has its natural colour; a colour alone keeps the material of the house. */
+export interface PaletteSwatch {
+  material?: string;
+  /** "#rrggbb". */
+  color?: string;
+  /** How many houses take it, against the other swatches (1). */
+  share?: number;
+}
+/** An empty list leaves the roofs, or the walls, to the culture. */
+export interface BuildingPalette {
+  id: string;
+  name: string;
+  roofs: PaletteSwatch[];
+  walls: PaletteSwatch[];
+}
+export type PaletteLevel = 'town' | 'quarters' | 'blocks' | 'parcels' | 'buildings';
+/** Palette ids by place. `CULTURE_COLOURS` stops the inheritance: the house keeps the colours of its culture. */
+export interface TownPalettes extends Partial<Record<Exclude<PaletteLevel, 'town'>, Record<string, string>>> {
+  town?: string;
+}
+export interface PaletteSettings {
+  library: BuildingPalette[];
+  towns: Record<string, TownPalettes>;
+}
+export interface PaletteTarget {
+  town: string;
+  level: PaletteLevel;
+  /** Of the quarter, block, lot or house. */
+  id?: string;
+}
+export const CULTURE_COLOURS = 'culture';
+
+const materials = (of: Record<string, unknown>, ...not: string[]): string[] => Object.keys(of).filter(name => !not.includes(name));
+export const ROOF_MATERIALS = materials(COVERS, 'snow', 'ruin', 'fungal');
+export const WALL_MATERIALS = materials(WALLS, 'wood');
+
+const swatches = (...list: [material: string, color: string, share?: number][]): PaletteSwatch[] => list.map(([material, color, share]) => ({ material, color, ...(share ? { share } : {}) }));
+const preset = (id: string, name: string, roofs: PaletteSwatch[], walls: PaletteSwatch[]): BuildingPalette => ({ id: `preset:${id}`, name, roofs, walls });
+/** Ready-made palettes; their names are texts of the page. */
+export const PRESET_PALETTES: readonly BuildingPalette[] = [
+  preset('terracotta', 'Terracotta and lime', swatches(['tile', '#b5694a', 3], ['tile', '#a0563c', 2], ['tile', '#c27f5c']), swatches(['plaster', '#ece2cc', 3], ['plaster', '#dfcda8', 2], ['plaster', '#d9b596'])),
+  preset('slate', 'Slate and granite', swatches(['slate', '#59636c', 3], ['slate', '#6b757c', 2], ['slate', '#4a525a']), swatches(['stone', '#a9a69c', 3], ['stone', '#928f88', 2], ['plaster', '#d8d4c8'])),
+  preset('thatch', 'Thatch and cob', swatches(['thatch', '#b89f6a', 3], ['thatch', '#9c875d', 2], ['reed', '#8a7b5c']), swatches(['earth', '#cdb48a', 3], ['wattle', '#b99a72', 2], ['plaster', '#e4d8bd'])),
+  preset('baltic', 'Baltic brick', swatches(['tile', '#9a4a38', 3], ['tile', '#7e3b30', 2], ['slate', '#56595c']), swatches(['brick', '#a65744', 4], ['brick', '#8a4538', 2], ['plaster', '#e3d6b8'])),
+  preset('island', 'Whitewash and blue roofs', swatches(['plaster', '#3f74a8', 2], ['plaster', '#5a90bd'], ['plaster', '#efece2', 3]), swatches(['plaster', '#f5f2ea', 4], ['plaster', '#e6ecef'])),
+  preset('medina', 'Ochre medina', swatches(['earth', '#c69a68', 3], ['earth', '#b58353', 2], ['plaster', '#d9bd92']), swatches(['earth', '#c98f5e', 3], ['earth', '#b87549', 2], ['plaster', '#dfb98a'])),
+  preset('fishing', 'Painted timber harbour', swatches(['shingle', '#5b5a55', 2], ['slate', '#474d52', 2], ['turf', '#76834f']), swatches(['timber', '#a23b2e', 3], ['timber', '#d6a441', 2], ['timber', '#e9e4d6', 2], ['timber', '#4f7488'])),
+  preset('copper', 'Copper and pale stone', swatches(['metal', '#6fa08c', 3], ['metal', '#86b09c', 2], ['lead', '#737d80']), swatches(['ashlar', '#ddd2b8', 3], ['ashlar', '#cbbd9f', 2])),
+];
+
+export const findPalette = (settings: PaletteSettings | undefined, id: string | undefined): BuildingPalette | undefined => (id === undefined ? undefined : (settings?.library.find(palette => palette.id === id) ?? PRESET_PALETTES.find(palette => palette.id === id)));
+export const assignedPalette = (settings: PaletteSettings | undefined, { town, level, id }: PaletteTarget): string | undefined => {
+  const own = settings?.towns[town];
+  return level === 'town' ? own?.town : own?.[level]?.[id ?? ''];
+};
+
+// ---------------------------------------------------------------- changes: each returns new settings (the painted houses are kept by identity)
+const EMPTY: PaletteSettings = { library: [], towns: {} };
+/** `palette`: an id, or nothing to inherit. */
+export function assignPalette(settings: PaletteSettings = EMPTY, { town, level, id }: PaletteTarget, palette?: string): PaletteSettings {
+  const next: TownPalettes = { ...settings.towns[town] };
+  if (level === 'town') next.town = palette;
+  else {
+    const { [id ?? '']: _, ...others } = next[level] ?? {};
+    next[level] = palette === undefined ? others : { ...others, [id ?? '']: palette };
+    if (!Object.keys(next[level]!).length) delete next[level];
+  }
+  if (next.town === undefined) delete next.town;
+  const { [town]: _, ...towns } = settings.towns;
+  return { ...settings, towns: Object.keys(next).length ? { ...towns, [town]: next } : towns };
+}
+export function savePalette(settings: PaletteSettings = EMPTY, palette: BuildingPalette): PaletteSettings {
+  const known = settings.library.some(each => each.id === palette.id);
+  return { ...settings, library: known ? settings.library.map(each => (each.id === palette.id ? palette : each)) : [...settings.library, palette] };
+}
+/** Where it was applied inherits again. */
+export function removePalette(settings: PaletteSettings = EMPTY, palette: string): PaletteSettings {
+  let next: PaletteSettings = { ...settings, library: settings.library.filter(each => each.id !== palette) };
+  for (const [town, { town: own, ...levels }] of Object.entries(settings.towns)) {
+    if (own === palette) next = assignPalette(next, { town, level: 'town' });
+    for (const [level, places] of Object.entries(levels)) for (const [id, applied] of Object.entries(places)) if (applied === palette) next = assignPalette(next, { town, level: level as PaletteLevel, id });
+  }
+  return next;
+}
+
+// ---------------------------------------------------------------- the paint of each house
+/** An even draw between 0 and 1 from the house's id alone: the same in every view and after any edit elsewhere. */
+function draw(id: string): number {
+  let h = buildingPaintHash(id);
+  h = Math.imul(h ^ (h >>> 16), 0x21f0aaad);
+  h = Math.imul(h ^ (h >>> 15), 0x735a2d97);
+  return ((h ^ (h >>> 15)) >>> 0) / 0x100000000;
+}
+function pick(list: readonly PaletteSwatch[], id: string): PaletteSwatch | undefined {
+  let left = draw(id) * list.reduce((sum, swatch) => sum + (swatch.share ?? 1), 0);
+  return list.find(swatch => (left -= swatch.share ?? 1) < 0) ?? list.at(-1);
+}
+/** One object per paint: the views compare paints by identity. */
+const paints = new Map<string, BuildingPaint>();
+export function housePaint(palette: BuildingPalette, building: string): BuildingPaint | undefined {
+  const roof = pick(palette.roofs, building + '/roof'),
+    wall = pick(palette.walls, building + '/wall'),
+    paint: BuildingPaint = { cover: roof?.material, roof: roof?.color, wall: wall?.material, wallColor: wall?.color },
+    key = JSON.stringify([paint.cover, paint.roof, paint.wall, paint.wallColor]);
+  if (!Object.values(paint).some(Boolean)) return undefined;
+  let held = paints.get(key);
+  if (!held) paints.set(key, (held = paint));
+  return held;
+}
+
+export const quarterPaletteId = (layout: Layout, index: number): string => quarterEditKey(layout, index);
+export const blockPaletteId = (layout: Layout, index: number): string => blockEditKey(layout, index) ?? String(index);
+/** The places that hold `target`, the closest first: what it inherits from. */
+export function palettePath(world: World | undefined, { town, level, id }: PaletteTarget): PaletteTarget[] {
+  const city = nativeCityRecords(world)?.[town],
+    layout = city?.layouts[0],
+    path: PaletteTarget[] = [],
+    lot = level === 'buildings' ? city?.scene?.buildings.find(building => building.id === id)?.parcel_id : id;
+  if (level === 'buildings' && lot) path.push({ town, level: 'parcels', id: lot });
+  const block = level === 'buildings' || level === 'parcels' ? city?.partitions?.[0]?.parcels.find(parcel => parcel.id === lot)?.block : level === 'blocks' ? layout?.blocks.findIndex((_, i) => blockPaletteId(layout, i) === id) : undefined,
+    quarter = block === undefined ? undefined : layout?.blocks[block]?.quarter;
+  if (layout && block !== undefined && level !== 'blocks' && layout.blocks[block]) path.push({ town, level: 'blocks', id: blockPaletteId(layout, block) });
+  if (layout && quarter !== undefined) path.push({ town, level: 'quarters', id: quarterPaletteId(layout, quarter) });
+  if (level !== 'town') path.push({ town, level: 'town' });
+  return path;
+}
+/** The palette `target` shows without one of its own. */
+export function inheritedPalette(world: World | undefined, settings: PaletteSettings | undefined, target: PaletteTarget): BuildingPalette | undefined {
+  for (const place of palettePath(world, target)) {
+    const id = assignedPalette(settings, place),
+      palette = findPalette(settings, id);
+    if (palette || id === CULTURE_COLOURS) return palette;
+  }
+  return undefined;
+}
+
+const made = new WeakMap<World, { settings: PaletteSettings | undefined; paints: BuildingPaints | undefined }>();
+/** The paint of every painted house of the map, by building id: house > lot > block > quarter > town > culture. */
+export function buildingPaints(world: World, settings: PaletteSettings | undefined): BuildingPaints | undefined {
+  const held = made.get(world);
+  if (held && held.settings === settings) return held.paints;
+  const result = new Map<string, BuildingPaint>();
+  for (const [key, own] of Object.entries(settings?.towns ?? {})) {
+    const city = nativeCityRecords(world)?.[key];
+    if (!city?.scene) continue;
+    const layout = city.layouts[0],
+      blockOf = new Map(city.partitions?.[0]?.parcels.map(parcel => [parcel.id, parcel.block])),
+      // What each block hands down, asked once per block.
+      blocks = new Map<number | undefined, string | undefined>();
+    const fromBlock = (index: number | undefined): string | undefined => {
+      if (!blocks.has(index)) {
+        const block = index === undefined ? undefined : layout?.blocks[index],
+          known = (level: 'quarters' | 'blocks', id: () => string): string | undefined => (own[level] && block ? applied(own[level][id()]) : undefined);
+        blocks.set(index, known('blocks', () => blockPaletteId(layout, index!)) ?? known('quarters', () => quarterPaletteId(layout, block!.quarter)) ?? applied(own.town));
+      }
+      return blocks.get(index);
+    };
+    // A palette that no longer exists is no choice.
+    const applied = (id: string | undefined): string | undefined => (id === CULTURE_COLOURS || findPalette(settings, id) ? id : undefined);
+    for (const { id, parcel_id } of city.scene.buildings) {
+      const palette = findPalette(settings, applied(own.buildings?.[id]) ?? applied(own.parcels?.[parcel_id]) ?? fromBlock(blockOf.get(parcel_id))),
+        paint = palette && housePaint(palette, id);
+      if (paint) result.set(id, paint);
+    }
+  }
+  const shown = result.size ? result : undefined;
+  made.set(world, { settings, paints: shown });
+  return shown;
+}
+
+// ---------------------------------------------------------------- a project file
+const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
+const text = (value: unknown, longest: number): value is string => typeof value === 'string' && value.length > 0 && value.length <= longest;
+const idMap = (value: unknown): boolean => value === undefined || (record(value) && Object.values(value).every(id => text(id, 80)));
+export const PALETTE_NAME_LENGTH = 60;
+export function validPalettes(value: unknown): value is PaletteSettings {
+  if (!record(value) || !Array.isArray(value.library) || value.library.length > 500 || !record(value.towns)) return false;
+  const list = (swatches: unknown, known: readonly string[]): boolean =>
+    Array.isArray(swatches) &&
+    swatches.length <= 24 &&
+    swatches.every(
+      swatch =>
+        record(swatch) &&
+        (swatch.material === undefined || known.includes(swatch.material as string)) &&
+        (swatch.color === undefined || (typeof swatch.color === 'string' && /^#[0-9a-f]{6}$/i.test(swatch.color))) &&
+        (swatch.share === undefined || (Number.isInteger(swatch.share) && (swatch.share as number) >= 1 && (swatch.share as number) <= 99)),
+    );
+  return (
+    value.library.every(palette => record(palette) && text(palette.id, 80) && text(palette.name, PALETTE_NAME_LENGTH) && list(palette.roofs, ROOF_MATERIALS) && list(palette.walls, WALL_MATERIALS)) &&
+    Object.values(value.towns).every(town => record(town) && (town.town === undefined || text(town.town, 80)) && [town.quarters, town.blocks, town.parcels, town.buildings].every(idMap))
+  );
+}

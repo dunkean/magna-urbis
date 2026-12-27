@@ -1053,6 +1053,24 @@ body.beta-ui .v2-shape-handles :is(.handle.turn, .handle.whole) {
   filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px #fff) drop-shadow(0 0 2px #fff);
 }
 
+/* The colours of the houses stand on the card; the page's form holds the same choice. */
+body.beta-ui #inspector .palette-section {
+  display: none;
+}
+.bt-root .bt-card-parts .palette-section {
+  margin: 10px 0 0;
+}
+.bt-root .palette-section h4 {
+  font: 400 19px/1.2 var(--bt-serif);
+}
+body.beta-ui .bt-root .palette-section button {
+  padding: 5px 10px;
+  border: 1px solid var(--bt-line2);
+  background: var(--bt-paper);
+}
+body.beta-ui .bt-root .palette-row button {
+  padding: 0;
+}
 /* What an area becomes: first in its card; the page's form and sheet hold the same choice. */
 body.beta-ui :is(#inspector, #entity-sheet) .area-use {
   display: none;

@@ -170,6 +170,7 @@ export class AppearancePasses {
       ground.prepareMaterial();
       startVectors();
       await vectors;
+      if (!ran.includes('city')) town.repaint();
       map.stats.passes = ran;
       view.contentChanged(previous.resolved);
     } catch (error) {

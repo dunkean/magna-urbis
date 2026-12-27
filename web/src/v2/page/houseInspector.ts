@@ -31,6 +31,7 @@ import { besideWater } from '../areaUse';
 import { buildingVolumeId } from './worldPicking';
 import { pickBuilding, PICKED_EVENT } from './buildingWindow';
 import { mountCultureScopeActions } from '../cultureScopeActions';
+import { mountPaletteSection, paletteTarget } from './paletteSection';
 import type { CultureEditScope } from '../cultureScopeEdit';
 
 registerMessages({ 'Sets the storeys that reach this height. Regenerate building applies it.': { en: 'Sets the storeys that reach this height. Regenerate building applies it.', fr: 'Règle le nombre d’étages qui atteint cette hauteur. Régénérer le bâtiment l’applique.' } });
@@ -351,6 +352,7 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
         }
       };
     }
+    state.inspectorForms.push(mountPaletteSection($('#building-inspector'), state, actions, paletteTarget(state, hit.settlement, 'building', hit.index)));
     mountHouseEditTools($('#building-inspector'), state, actions, hit);
     mountHouseGroupTools($('#building-inspector'), state, actions, hit);
     organizeInspector($('#building-inspector'));

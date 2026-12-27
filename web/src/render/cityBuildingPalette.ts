@@ -1,6 +1,7 @@
 /** Map treatment of the shared final sRGB colours; no independent lot jitter. */
 import { cityPaletteLook } from './style/cityPalette';
-import { buildingPaintHash, buildingTint, type PaletteRgb } from './buildingPalette';
+import { buildingPaintHash, type PaletteRgb } from './buildingPalette';
+import { paintedTint } from './city/model/paint';
 import { mapGroundSnow } from './seasonPalette';
 import { snowRoofTint } from './roofSnow';
 import type { Rgb01 } from './roofContrast';
@@ -48,7 +49,7 @@ export function planBuildingColors(b: CityBuilding, palette: CityPalette, cover 
   if (!cache) tints.set(b, (cache = new Map()));
   const cached = cache.get(key);
   if (cached) return cached;
-  const colors = buildingTint(b.material?.culture ?? b.building.culture?.culture ?? '', wall, cover, tone, role);
+  const colors = paintedTint(b.paint, b.material?.culture ?? b.building.culture?.culture ?? '', wall, cover, tone, role);
   const look = cityPaletteLook(palette);
   const paint = !b.landmark && look.roofPaint;
   let roof = paint ? paintedRoof(colors.roof, paint, buildingPaintHash(b.id)) : mapTint(colors.roof, palette);

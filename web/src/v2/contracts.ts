@@ -143,6 +143,8 @@ export interface V2Settings {
   tracing?: import('./beta/tracing/model').TracingSheet;
   /** The floor plan chosen for a building, when it is not its first one: how many times another was asked (interiors/). */
   interiors?: Record<string, number>;
+  /** The user's roof and wall palettes and where they are applied (buildingPalettes.ts). Display only: kept out of `urban`, whose changes mean a town to build again. */
+  palettes?: import('./buildingPalettes').PaletteSettings;
   options: Options;
   extent: 'auto' | number;
   /** Legacy recipe field. Regional demography now owns population and settlement counts. */

@@ -75,7 +75,7 @@ export interface EditHistoryControl {
   /** One page edit (building edits) as a transaction: held out of the autosave, one undo entry when `run` resolves,
    * the committed recipe and map restored when it throws (the error is rethrown). */
   edit<R>(label: string, run: () => Promise<R>): Promise<R>;
-  /** A change of the notes or of the tracing paper: one undo entry, which gives back these alone, without a redraw. */
+  /** A change of the notes, of the tracing paper or of the building palettes: one undo entry, which gives back these alone, without a run. */
   note(label: string, change: () => void, coalesce?: string): void;
 }
 
@@ -252,15 +252,17 @@ export function installEditHistory(state: PageState, actions: PageActions): Edit
     notify();
   }
   /** The map stays as it is, with whatever else has changed since. */
-  function restoreNotes({ pins, tracing }: V2Settings): void {
+  function restoreNotes({ pins, tracing, palettes }: V2Settings): void {
     for (const [key, value] of [
       ['pins', pins],
       ['tracing', tracing],
+      ['palettes', palettes],
     ] as const)
       if (value) Object.assign(state.settings, { [key]: cloneRecipe(value) });
       else delete state.settings[key];
     history.replaceHead(snapshot());
     actions.touchRecipe();
+    actions.scheduleAppearance(true);
     notify();
   }
 

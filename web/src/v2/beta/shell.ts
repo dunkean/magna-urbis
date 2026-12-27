@@ -14,7 +14,7 @@ import { chooseInterface } from './choice';
 import { mountCard } from './card';
 import { monthName } from '../sceneControls';
 import { button, enter, line, make, painted, press, query, rose, setPlain, setText, setTitle, square, words } from './dom';
-import { LAYERS_GROUP, mountAreaParts, mountLandParts } from './landParts';
+import { LAYERS_GROUP, mountAreaParts, mountLandParts, mountPaletteParts } from './landParts';
 import { lightSheet } from './lightSheet';
 import { mountHover } from './hover';
 import { mountFinder, type Answer } from './finder';
@@ -110,6 +110,7 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
 
   mountLandParts(state, actions);
   mountAreaParts(state);
+  mountPaletteParts(state, actions);
   const settings = mountSettings(state, actions, loan, () => sync()),
     tools = mountTools(
       state,

@@ -8,6 +8,7 @@ import { mountConstructionLayers } from '../constructionLayers';
 import { landShapes, mountLandShape } from '../landShapes';
 import { mountFarmEdit } from '../page/farmEdit';
 import { areaId, mountAreaUse } from '../page/shapeTools';
+import { mountPaletteSection, paletteTarget, type PaletteKind } from '../page/paletteSection';
 import { cardPart, lookGroup, toolTray } from './slots';
 
 export const LAYERS_GROUP = 'Construction layers';
@@ -20,6 +21,11 @@ export function mountAreaParts(state: PageState): void {
         id = town && areaId(state, town, kind, index);
       return id ? mountAreaUse(host, state, { town, kind, id, index }) : undefined;
     });
+}
+/** The roof and wall colours of a town, an area or a house, on its card. */
+export function mountPaletteParts(state: PageState, actions: PageActions): void {
+  for (const kind of ['settlement', 'quarter', 'block', 'parcel', 'building'] as PaletteKind[])
+    cardPart(kind, (host, { town, chain }) => mountPaletteSection(host, state, actions, town === undefined ? undefined : paletteTarget(state, town, kind, chain[0].hit?.index ?? chain[0].index)).dispose);
 }
 export function mountLandParts(state: PageState, actions: PageActions): void {
   cardPart('land', (host, { chain }) => {

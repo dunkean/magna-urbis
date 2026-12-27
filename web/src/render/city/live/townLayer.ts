@@ -674,9 +674,13 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       const isolated = l.base.buildingsVisible || l.lamps ? (resident.towns.isolatedBounds?.() ?? NO_BOUNDS) : NO_BOUNDS;
       const next: DrapeKey = ['city', resident.plan, l.base.buildingsVisible ? resident.buildings : undefined, isolated, ...paint, l.trees ? yardsOf(l) : undefined, l.lamps ? towns.houses() : undefined, ...(l.base.layers?.lotEnclosures !== false ? (yardsFor ?? []) : [])];
       const previous = drapePicture;
-      if (previous && previous.key.length === next.length && next.every((value, i) => Object.is(value, previous.key[i]))) return previous.key;
       const publication = resident.towns.uploadOptions,
         edit = publication?.edit;
+      if (previous && previous.key.length === next.length && next.every((value, i) => Object.is(value, previous.key[i]))) {
+        // Houses painted under the volumes that stand for them: the plan's picture is also that of the new revision.
+        previous.townRevision = publication?.revision;
+        return previous.key;
+      }
       const sameBounds = previous?.plan === resident.plan && previous.isolated === isolated;
       const currentBoxes = sameBounds ? previous.boxes : [...townPaintBoxes(resident.plan), ...isolated.map(b => ({ minX: b.minX - TOWN_PAINT_REACH, minY: b.minY - TOWN_PAINT_REACH, maxX: b.maxX + TOWN_PAINT_REACH, maxY: b.maxY + TOWN_PAINT_REACH }))];
       // The geometry and its dependent yard paint share the edit bounds already used to upload the town.

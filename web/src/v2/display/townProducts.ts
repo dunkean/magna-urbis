@@ -5,6 +5,7 @@ import type { CityScene } from '../../render/city/model/contract';
 import type { Town } from './contract';
 import type { MapState } from './mapState';
 import { activityScene } from '../activitySites';
+import { buildingPaints } from '../buildingPalettes';
 
 export class TownProducts implements Town {
   city?: NativeCityMap;
@@ -15,8 +16,14 @@ export class TownProducts implements Town {
     // Interactive views request roof detail as they need it, so switching to another town presentation keeps the same map.
     const world = this.map.world!;
     const next = this.map.scene?.cities.length || activityScene(world) ? await createNativeCityMapAsync(world, !this.map.planarTown && this.map.resolved?.target === 'view2d', this.streetFilter) : undefined;
+    next?.paint(this.paints());
     this.city?.dispose();
     this.city = next;
+  }
+  private readonly paints = () => buildingPaints(this.map.world!, this.map.settings?.palettes);
+  /** The user's roof and wall colours on the towns already built: no pass runs for them. */
+  repaint(): void {
+    this.city?.paint(this.paints());
   }
 
   private cityVisibility?: { layers: Partial<ExportLayers>; shown: Partial<ExportLayers> };

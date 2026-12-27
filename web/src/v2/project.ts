@@ -13,6 +13,7 @@ import { sourceDefinition, terrainCapability } from '../../../rust/bridge/terrai
 import { projectJsonChunks } from './projectJson';
 import { validateAppearance } from './appearance';
 import { validTracing } from './beta/tracing/model';
+import { validPalettes } from './buildingPalettes';
 import { validateSceneClock } from './sceneClock';
 import { NAME_FAMILIES } from '../gen/names/types';
 import { TOPONYM_PROFILES } from '../gen/names/profiles';
@@ -130,6 +131,7 @@ export function validateSettings(value: unknown): asserts value is V2Settings {
   if (value.scene !== undefined) validateSceneClock(value.scene);
   if (value.tracing !== undefined && !validTracing(value.tracing)) throw new Error('Calque invalide.');
   if (value.interiors !== undefined && (!isRecord(value.interiors) || !Object.values(value.interiors).every(draw => Number.isSafeInteger(draw) && (draw as number) >= 0))) throw new Error('Plans intérieurs invalides.');
+  if (value.palettes !== undefined && !validPalettes(value.palettes)) throw new Error('Palettes invalides.');
   if (value.pins !== undefined) {
     if (!Array.isArray(value.pins)) throw new Error('Épingles invalides.');
     for (const pin of value.pins) {

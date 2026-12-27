@@ -3,6 +3,7 @@ import { localeCoasts } from './localeCoasts';
 import localeBattlemaps from './localeBattlemaps.json';
 import localeInteriors from './localeInteriors.json';
 import localePanels from './localePanels.json';
+import localePalettes from './localePalettes.json';
 import { localeExtraAsia } from './localeExtraAsia';
 import { localeExtraArRu } from './localeExtraArRu';
 import { localeNaming } from './localeNaming';
@@ -8714,6 +8715,7 @@ for(const [language,messages] of Object.entries(localeExtraFill))Object.assign(l
 for(const [language,messages] of Object.entries(localeBattlemaps))Object.assign(localeMessages[language as keyof typeof localeMessages],messages);
 for(const [language,messages] of Object.entries(localeInteriors))Object.assign(localeMessages[language as keyof typeof localeMessages],messages);
 for(const [language,messages] of Object.entries(localePanels))Object.assign(localeMessages[language as keyof typeof localeMessages],messages);
+for(const [language,messages] of Object.entries(localePalettes))Object.assign(localeMessages[language as keyof typeof localeMessages],messages);
 for(const [language,messages] of Object.entries(localeExtraCultures))Object.assign(localeMessages[language as keyof typeof localeMessages],messages);
 for (const [index, language] of (['es', 'pt', 'zh', 'ar', 'ru', 'ja'] as const).entries()) {
   for (const row of neuralDownloadMessages) localeMessages[language][row[0]] = row[index + 2];

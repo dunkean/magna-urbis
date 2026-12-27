@@ -31,6 +31,7 @@ import { $, esc } from './dom';
 import { areaRings, besideWater, quarterNear } from '../areaUse';
 import { mountAreaUse, shapeToolsOf } from './shapeTools';
 import { mountCultureScopeActions } from '../cultureScopeActions';
+import { mountPaletteSection, paletteTarget } from './paletteSection';
 import { mergeQuarters, planQuarterMerge, quarterMergeOf, renameQuarterMerge, syncQuarterMerge, unmergeQuarters, QUARTER_CHOICE_FIELDS, type QuarterCandidate, type QuarterChoiceField } from '../quarterMerge';
 
 registerMessages({
@@ -923,6 +924,9 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
         $('#subdivision-actions').before(use);
         mountAreaUse(use, state, { town: settlement.key, kind, id: nativeId, index: item.index });
       }
+      const colours = document.createElement('div');
+      controls.after(colours);
+      state.inspectorForms.push(mountPaletteSection(colours, state, actions, paletteTarget(state, settlement.key, kind, item.index)));
       let areaTools: { changed(): void } | undefined;
       const allocation = kind === 'parcel' ? native?.programmePartitions?.[0]?.programme?.allocations.find(a => a.parcelId === nativeId) : undefined;
       mountMergeActions(kind);

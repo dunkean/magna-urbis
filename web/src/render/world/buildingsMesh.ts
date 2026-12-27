@@ -21,7 +21,8 @@ import { boundaryOf } from '../craftedBoundaries';
 import { craftedMageCity } from '../craftedMageCity';
 import { includeCraftedMassing } from '../craftedMassingBounds';
 import { roofCourseDirection, roofGrain, coverLayer, wallLayer, layerExtent, MATERIALS, type CoverGrain } from '../buildingMaterials';
-import { buildingPaintHash, buildingTint } from '../buildingPalette';
+import { buildingPaintHash } from '../buildingPalette';
+import { paintedTint } from '../city/model/paint';
 import { roofPlaneLight, type RoofSun } from '../roofPlaneLight';
 import { buildingHeat, nightSnow, roofSnowShare, snowRoofTint } from '../roofSnow';
 import { roofSnowGrade } from '../cityBuildingPalette';
@@ -430,7 +431,7 @@ function faceLook(ink: BuildingInk, face: FaceOf, raw: string, aperture: 'door' 
         const material = (s: string): string => /(?:^|[:/_-])(timber|wood|brick|stone|earth|plaster|bamboo|wattle|hide|coral|tile|slate|thatch|reed|palm|shingle|bark|turf|felt|snow|metal|lead)(?:$|[:/_-])/.exec(s)?.[1] ?? '';
         const w = material(face.materials.coating || face.materials.infill),
           r = material(face.materials.cladding);
-        const t = buildingTint(culture, w, r, ink.tone, ink.role + (/tower|minaret|stone/.test(id) ? ' monument' : ''));
+        const t = paintedTint(item?.paint, culture, w, r, ink.tone, ink.role + (/tower|minaret|stone/.test(id) ? ' monument' : ''));
         c = face.surface === 'roof' ? t.roof : t.wall;
       }
     }
@@ -458,7 +459,8 @@ function faceLook(ink: BuildingInk, face: FaceOf, raw: string, aperture: 'door' 
   // A face painted by the town look takes the grain family of its pan (the top view's grain marks, COVER_GRAIN_GLSL).
   const textured = !!appearance.textured && appearance.roof !== 'crafted',
     solid = ink.house && (appearance.roof === 'minimal' || (appearance.roof === 'flat' && face.surface === 'roof'));
-  const cls = !textured && !solid && face.surface !== 'yard' && appearance.style === 'cartographic' && appearance.diagnostic === 'none' ? (townRoof ? townRoof.family : materialClass(id, face.normal, culture)) : 0;
+  const cls =
+    !textured && !solid && face.surface !== 'yard' && appearance.style === 'cartographic' && appearance.diagnostic === 'none' ? (townRoof ? townRoof.family : materialClass(townWall && item!.paint?.wall ? `city3d:wall:${item!.paint.wall}` : id, face.normal, culture)) : 0;
   return { color: c, townRoof, cls };
 }
 /** Code 35 + class marks a house roof for the world plan shader (planRoofs), up to class 28. */

@@ -214,7 +214,9 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
     let next = tables.get(appearanceKey);
     if (next) {
       tables.delete(appearanceKey);
-      next.paint = paint;
+      // Houses painted since: the faces of those alone change.
+      if (next.paint.look?.paints !== paint.look?.paints) next.carry(paint);
+      else next.paint = paint;
     } else if (carried?.key === appearanceKey) {
       next = carried;
       carried = undefined;
@@ -442,7 +444,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
       shape = meshKey(nextAppearance);
     const isNight = ambienceLook(nextAppearance.ambience).moonlight;
     night = isNight ? ((nextAppearance.lightsOn ?? isNight) ? 1 : 2) : 0;
-    if (!dirty && nextScene === scene && nextHeights === heights && key === appearanceKey && shape === shapeKey && (nextScene || !adopting || options.composing?.())) {
+    if (!dirty && nextScene === scene && nextHeights === heights && key === appearanceKey && nextLook?.paints === look?.paints && shape === shapeKey && (nextScene || !adopting || options.composing?.())) {
       appearance = nextAppearance;
       look = nextLook;
       return;

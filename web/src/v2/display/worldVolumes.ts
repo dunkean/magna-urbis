@@ -250,7 +250,7 @@ export class WorldVolumes {
   /** Displayed water cover of the map the trees keep off, one function per world (the trees compare it by identity). */
   /** The top view's town look the volumes take, and what it was made for (the town map, the look on screen, the
    * ground tones and the season its colours read, the roof frame input). */
-  private lookOf?: { stamp: string; key: string; city: unknown; resolved?: ResolvedAppearance; look?: VolumeTownLook };
+  private lookOf?: { stamp: string; key: string; city: unknown; paints: unknown; resolved?: ResolvedAppearance; look?: VolumeTownLook };
   /** The composition in progress, and its idle callback. */
   private job?: Generator<void, void>;
   private jobStarted = 0;
@@ -570,7 +570,7 @@ export class WorldVolumes {
       resolved = this.map.resolved,
       stamp = roofSeasonKey(),
       of = this.lookOf;
-    if (of && of.city === city && of.resolved === resolved && of.stamp === stamp) return of.look;
+    if (of && of.city === city && of.paints === city?.paints && of.resolved === resolved && of.stamp === stamp) return of.look;
     let input: Parameters<typeof roofFrame>[0] | undefined;
     if (city && resolved) {
       const a = cityBuildingAppearance(resolved),
@@ -591,8 +591,8 @@ export class WorldVolumes {
     }
     // Another style with the same roof frame keeps the look object: the buildings layer keeps its meshes.
     const key = JSON.stringify(input ?? null);
-    const look = of && of.city === city && of.stamp === stamp && of.key === key ? of.look : input && city ? { frame: roofFrame(input), item: (id: string) => city.building(id) } : undefined;
-    this.lookOf = { stamp, key, city, resolved, look };
+    const look = of && of.city === city && of.paints === city?.paints && of.stamp === stamp && of.key === key ? of.look : input && city ? { frame: roofFrame(input), item: (id: string) => city.building(id), paints: city.paints } : undefined;
+    this.lookOf = { stamp, key, city, paints: city?.paints, resolved, look };
     return look;
   }
 

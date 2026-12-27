@@ -182,6 +182,8 @@ export interface CityBuilding {
   parcel?: number;
   building: PlacedBuilding;
   material?: { culture: string; wall: string; cover: string; tone: number; /** Wall colour the building asks for ("#rrggbb"). */ tint?: string };
+  /** What the user painted it (paint.ts); `material` already holds it. */
+  paint?: import('./paint').BuildingPaint;
   path?: Path2D;
   footprintPath?: Path2D;
 }

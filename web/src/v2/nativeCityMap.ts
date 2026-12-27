@@ -1,10 +1,11 @@
 /** Retained towns for the V2 compositor. */
 import type { World } from '../gen/types';
 import type { ExportLayers } from '../render/exportLayers';
-import { buildCityBuildings } from '../render/city/model/buildings';
+import { buildCityBuildings, snowLevelsOf } from '../render/city/model/buildings';
 import { keepCityBuildings, reuseCityBuildings } from '../render/city/model/buildingsReuse';
 import { buildCityScene, cityGroundSubjects } from '../render/city/model/scene';
 import type { Box, CityBuilding, CityBuildings, CityLayers, CityScene } from '../render/city/model/contract';
+import { paintBuildings, type BuildingPaints } from '../render/city/model/paint';
 import { DEFAULT_LAYERS } from '../render/city/gl/styleTables';
 import { LiveCrownCells, yardCanopySteps, type CityCanopy } from '../render/cityGrove';
 import { usesNativeHouseRenderer } from '../render/cityContract';
@@ -14,6 +15,7 @@ import type { ResolvedAppearance } from '../render/appearanceRecipe';
 import { mergePlanGeometrySteps, type PlanMerge } from '../render/city/gl/mergePlan';
 import { buildingTiers, groupBuildings, type BuildingSet } from '../render/city/gl/buildingSet';
 import { localTownRegions, reliefPatch } from './localEditRegion';
+import type { CellRect } from '../render/city/gl/pages';
 import { nativeCitiesOf, nativeCityRecords, nativeTerrainOf } from './nativeProducts';
 import { cityGroundOf, type RustTownSnapshot } from './rustUrban';
 import { buildCityBuildingsParallel, clipCityGroundAhead, releaseCityBuildingWorkers } from '../render/cityBuildingsParallel';
@@ -35,6 +37,9 @@ export interface NativeCityMap {
   yardTreeSteps(yardScale: number): Generator<void, readonly CityCanopy[]>;
   /** The town item of a building (by id) as this map draws it: the tilted view's volumes take its look from it. */
   building(id: string): CityBuilding | undefined;
+  /** The colours and materials the user gave its houses, and their change: only the houses that differ are drawn again. */
+  readonly paints: BuildingPaints | undefined;
+  paint(next: BuildingPaints | undefined): void;
   /** The live town layer uses the compositor's shared WebGL2 context and retains
    * meshes drawn while the view moves. Undefined without towns. Disposed with this map at the latest. */
   createLiveLayer(gl: WebGL2RenderingContext, env: LiveCityEnv, previous?: LiveLayer): LiveCityLayer | undefined;
@@ -91,6 +96,8 @@ interface PreparedCities {
   deferRoofs?: boolean;
   streetFilter?: (street: Pick<CityScene['streets'][number], 'role'>) => boolean;
 }
+/** Above this many houses painted at once, one box holds them all. */
+const PAINT_RECTS = 64;
 const largeTown = (city: ReturnType<typeof nativeCitiesOf>[number]): boolean => !usesNativeHouseRenderer(city.scene) && (city.scene?.buildings.length ?? 0) > LARGE_TOWN_BUILDINGS;
 const plansByLayouts = new WeakMap<RustTownSnapshot['layouts'], { partitions: RustTownSnapshot['partitions']; ground: object | undefined; plan: CityScene }>();
 function preparedPlan(city: RustTownSnapshot, raster: ReturnType<typeof cityGroundOf> | undefined) {
@@ -168,6 +175,9 @@ const preparedSites = new WeakMap<object, { roofs: boolean; plan: CityScene; bas
 interface LiveBinding {
   gl: WebGL2RenderingContext;
   world: World;
+  /** What the layer was last given: its revision and the paint of its houses. */
+  revision: number;
+  paints?: BuildingPaints;
   activities?: object;
   planMerge?: PlanMerge;
   crownCells?: { revision: number; towns: Map<string, LiveCrownCells> };
@@ -175,14 +185,8 @@ interface LiveBinding {
   owner: Set<LiveCityLayer>;
 }
 const liveBindings = new WeakMap<LiveLayer, LiveBinding>();
-const objectIds = new WeakMap<object, number>();
-let objectSeq = 0;
-const idOf = (value: object | undefined): number => {
-  if (!value) return 0;
-  let id = objectIds.get(value);
-  if (!id) objectIds.set(value, (id = ++objectSeq));
-  return id;
-};
+/** Of the towns handed to a layer. */
+let revisions = 0;
 export function createNativeCityMap(world: World, prepared?: PreparedCities): NativeCityMap {
   countWork('town.map');
   let disposed = false;
@@ -239,6 +243,35 @@ export function createNativeCityMap(world: World, prepared?: PreparedCities): Na
       ...(visibility.water !== false && appearance.composition.networks.water.visible ? {} : { waterways: false }),
     };
   };
+  let paints: BuildingPaints | undefined,
+    painted = new WeakMap<CityBuildings, CityBuildings>();
+  /** The buildings as they are drawn. The towns of `entries` stay unpainted: they are kept from one map to the next. */
+  const shown = (buildings: CityBuildings): CityBuildings => {
+    if (!paints?.size) return buildings;
+    let view = painted.get(buildings);
+    if (!view) {
+      painted.set(buildings, (view = paintBuildings(buildings, paints)));
+      const tier = buildingTiers.get(buildings),
+        snow = snowLevelsOf.get(buildings.items);
+      if (tier) buildingTiers.set(view, tier);
+      if (snow) snowLevelsOf.set(view.items, snow);
+    }
+    return view;
+  };
+  /** The boxes of the buildings painted differently. */
+  function paintedRects(before: BuildingPaints | undefined, next: BuildingPaints | undefined): CellRect[] {
+    const rects: CellRect[] = [];
+    if (before === next) return rects;
+    for (const entry of entries) {
+      const { items, bins } = entry.large?.base ?? entry.buildings;
+      items.forEach((item, i) => {
+        if (before?.get(item.id) === next?.get(item.id)) return;
+        const b = bins.boxes[i];
+        rects.push({ x0: b.minX, y0: b.minY, x1: b.maxX, y1: b.maxY });
+      });
+    }
+    return rects.length <= PAINT_RECTS ? rects : [rects.reduce((all, r) => ({ x0: Math.min(all.x0, r.x0), y0: Math.min(all.y0, r.y0), x1: Math.max(all.x1, r.x1), y1: Math.max(all.y1, r.y1) }))];
+  }
   const liveLayers = new Set<LiveCityLayer>();
   let liveTier: { parts: (CityBuildings | undefined)[]; merged: BuildingSet } | undefined, liveRefused: ReadonlySet<string> | undefined;
   const liveParts = (parts: readonly (CityBuildings | undefined)[]) => entries.map((entry, i) => ({ plan: entry.plan, buildings: parts[i] }));
@@ -274,7 +307,7 @@ export function createNativeCityMap(world: World, prepared?: PreparedCities): Na
   }
   /** Both building tiers share the merged plan and its derived enclosures. */
   let volumePlan: CityScene | undefined;
-  let liveBinding: LiveBinding | undefined;
+  let liveBinding: LiveBinding | undefined, liveTowns: LiveCityTowns | undefined;
   function* liveSceneSteps(planOnly = false, view?: { viewport: Box; metresPerPixel: number }): Generator<void, { plan: CityScene; buildings?: BuildingSet }> {
     yield* lotEnclosureSteps();
     if (!volumePlan) {
@@ -288,21 +321,21 @@ export function createNativeCityMap(world: World, prepared?: PreparedCities): Na
     }
     if (planOnly) return { plan: volumePlan };
     if (view) return { plan: volumePlan, buildings: liveBuildings(view.viewport, view.metresPerPixel) };
-    const parts = entries.map(entry => entry.buildings);
+    const parts = entries.map(entry => shown(entry.buildings));
     if (!sameParts(parts)) liveTier = { parts, merged: groupBuildings(liveParts(parts)) };
     return { plan: volumePlan, buildings: liveTier!.merged };
   }
   /** Satellite overview silhouettes use the whole town's buildings. */
   let liveFarTowns: { plan: CityScene; buildings: CityBuildings }[] | undefined;
-  const farTowns = () => (liveFarTowns ??= entries.filter(entry => !entry.housePlans).map(entry => ({ plan: entry.plan, buildings: entry.large?.base ?? entry.buildings })));
+  const farTowns = () => (liveFarTowns ??= entries.filter(entry => !entry.housePlans).map(entry => ({ plan: entry.plan, buildings: shown(entry.large?.base ?? entry.buildings) })));
   /** Every town's whole buildings, for the live layer's night lights. */
   let liveHouses: CityBuildings[] | undefined;
-  const houses = () => (liveHouses ??= entries.map(entry => entry.large?.base ?? entry.buildings));
+  const houses = () => (liveHouses ??= entries.map(entry => shown(entry.large?.base ?? entry.buildings)));
   /** The buildings of a resting view for the live layer: each large town's tier for that view (largeTownBuildings), the
    * others as they are. Builds a detail tier on this thread when the view needs one, as the exact draw does. */
   function liveBuildings(viewport: Box, mpp: number): BuildingSet | undefined {
     if (disposed) return undefined;
-    return liveMerged(entries.map(entry => (entry.large ? largeTownBuildings(entry, viewport, mpp) : entry.buildings)));
+    return liveMerged(entries.map(entry => shown(entry.large ? largeTownBuildings(entry, viewport, mpp) : entry.buildings)));
   }
   return {
     scenes: () => textScenes,
@@ -310,17 +343,35 @@ export function createNativeCityMap(world: World, prepared?: PreparedCities): Na
     yardTreeSteps,
     building(id) {
       for (const entry of entries) {
-        const buildings = entry.large?.base ?? entry.buildings,
+        const buildings = shown(entry.large?.base ?? entry.buildings),
           index = buildings.byId.get(id);
         if (index !== undefined) return buildings.items[index];
       }
       return undefined;
     },
+    get paints() {
+      return paints;
+    },
+    paint(next) {
+      const rects = paintedRects(paints, next);
+      if (!rects.length) return;
+      paints = next;
+      painted = new WeakMap();
+      liveTier = liveFarTowns = liveHouses = undefined;
+      const held = liveBinding;
+      if (!liveTowns || !held || held.layer.disposed || held.world !== world) return;
+      const previous = held.revision;
+      held.revision = ++revisions;
+      held.paints = next;
+      if (held.crownCells?.revision === previous) held.crownCells.revision = held.revision;
+      liveTowns.uploadOptions = { revision: held.revision, edit: { previous, rects } };
+      held.layer.retarget(liveTowns);
+    },
     createLiveLayer(context, env, previous) {
       if (disposed || !entries.length) return undefined;
       let canopies: CityCanopy[] | undefined;
       const towns: LiveCityTowns = {
-        uploadOptions: { revision: idOf(world) },
+        uploadOptions: { revision: ++revisions },
         sceneSteps: liveSceneSteps,
         isolatedBounds: () => isolatedBounds,
         enclosures: () => entries.map(entry => entry.plan.lotEnclosures),
@@ -356,8 +407,10 @@ export function createNativeCityMap(world: World, prepared?: PreparedCities): Na
       const held = previous && liveBindings.get(previous);
       const rects = held && !held.layer.disposed && held.gl === context ? localTownRegions(held.world, world) : undefined;
       if (held && !held.layer.disposed && held.gl === context && (rects || (nativeTerrainOf(held.world) ?? held.world.terrain) === (nativeTerrainOf(world) ?? world.terrain) || reliefPatch(held.world, world))) {
-        if (rects && held.activities === activities) towns.uploadOptions!.edit = { previous: idOf(held.world), rects };
+        if (rects && held.activities === activities) towns.uploadOptions!.edit = { previous: held.revision, rects: [...rects, ...paintedRects(held.paints, paints)] };
         held.world = world;
+        held.revision = towns.uploadOptions!.revision!;
+        held.paints = paints;
         held.activities = activities;
         held.owner.delete(held.layer);
         held.owner = liveLayers;
@@ -365,10 +418,11 @@ export function createNativeCityMap(world: World, prepared?: PreparedCities): Na
         liveBinding = held;
       } else {
         const layer = createLiveCityLayer(context, env, towns);
-        liveBinding = { gl: context, world, activities, layer, owner: liveLayers };
+        liveBinding = { gl: context, world, revision: towns.uploadOptions!.revision!, paints, activities, layer, owner: liveLayers };
         liveBindings.set(layer, liveBinding);
       }
       liveLayers.add(liveBinding.layer);
+      liveTowns = towns;
       return liveBinding.layer;
     },
     dispose() {

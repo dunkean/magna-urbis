@@ -1,0 +1,72 @@
+/* Roof and wall colours of the selected place: page/paletteSection.ts. */
+.palette-section {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0;
+  min-width: 0;
+}
+.palette-section :is(h4, h5, p) {
+  margin: 0;
+}
+.palette-section select,
+.palette-name input {
+  width: 100%;
+  min-width: 0;
+}
+.palette-chips {
+  display: flex;
+  height: 18px;
+  border-radius: 3px;
+  overflow: hidden;
+}
+.palette-chips[hidden] {
+  display: none;
+}
+.palette-chip {
+  flex: 1 1 0;
+}
+.palette-chip-roofs + .palette-chip-walls {
+  margin-left: 6px;
+}
+.palette-editor summary {
+  cursor: pointer;
+  padding: 4px 0;
+}
+.palette-editor[open] {
+  display: grid;
+  gap: 6px;
+}
+.palette-editor h5 {
+  margin-top: 6px;
+  font-size: 12px;
+}
+.palette-editor > button {
+  justify-self: start;
+}
+.palette-row {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) 52px 32px;
+  align-items: center;
+  gap: 6px;
+}
+.palette-row input {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+.palette-row input[type='color'] {
+  height: 32px;
+  padding: 2px;
+}
+.palette-row button {
+  width: 100%;
+  min-height: 32px;
+  margin: 0;
+  padding: 0;
+}
+.palette-name {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}

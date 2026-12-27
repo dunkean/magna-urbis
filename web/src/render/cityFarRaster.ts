@@ -160,7 +160,7 @@ function buildRaster(scene: CityScene, b: CityBuildings, look: FarTownLook, key:
     // Neighbourhoods age together: a block takes one of three shades.
     const parcel = item.parcel === undefined ? undefined : scene.parcels[item.parcel],
       shade = Math.floor((parcel ? hash(parcel.layout + 1, parcel.block) : hash(i, 7)) * 3);
-    const tk = `${item.material?.culture}|${item.material?.cover}|${item.material?.wall}|${Math.round((item.material?.tone ?? 0.5) * 20)}|${item.role}|${item.family}|${item.landmark}|${Math.round((item.age ?? 0.5) * 8)}|${shade}`;
+    const tk = `${item.material?.culture}|${item.material?.cover}|${item.material?.wall}|${Math.round((item.material?.tone ?? 0.5) * 20)}|${item.role}|${item.family}|${item.landmark}|${Math.round((item.age ?? 0.5) * 8)}|${shade}|${item.paint?.roof}|${item.paint?.wallColor}`;
     let group = groups.get(tk);
     if (!group) {
       const m = 1 + BLOCK_MOTTLE * (shade - 1),
