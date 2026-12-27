@@ -55,7 +55,7 @@ export interface RustTownSnapshot {
   declineCounts?: import('./townDecline').TownDeclineState['counts'];
   parcelKey?: string;
   /** `parcelKey` without the parcel/block overrides, and the runtime overrides the retained cadastre applied: an
-   * override-only change regenerates just the blocks it touches (`parcelEditBlocks`). */
+   * block override change regenerates just the blocks it touches (`scopedBlockEdit`). */
   parcelBaseKey?: string;
   parcelEdits?: ParcelConfig['overrides'];
   programmeKey?: string;
@@ -969,6 +969,10 @@ export async function generateRustTown(
     if (snapshot.parcelBaseKey !== parcelBaseKey) return whole('other parcel settings');
     if (stageIndex >= 2 && snapshot.programmeKey !== programmeKeyOf(snapshot.parcelKey)) return whole('other programme');
     const { parcelEditBlocks, quarterEditBlocks, unionBlocks, blockCount, scopedBlockSettings, structuralBlockEdits, changedBlocks } = editScope;
+    // Cut alone, a block has the population of its share of the town: a small town's block came out with other lots, the
+    // edited one among the missing. The town's own cut is kept (parcels/cadastre.rs), so the whole town costs little more.
+    const lots = parcelEditBlocks(snapshot.layouts, partitions, { parcels: snapshot.parcelEdits?.parcels }, { parcels: config.parcels.overrides?.parcels });
+    if (!lots || blockCount(lots)) return whole('a lot');
     // Structural block edits: only the blocks around them are prepared (no lot cut elsewhere), then the reshaped blocks rebuilt.
     let layouts = snapshot.layouts;
     const [structureBefore, structureAfter] = [snapshot.parcelEdits?.blocks, config.parcels.overrides?.blocks];

@@ -603,6 +603,27 @@ describe('immutable retained native stages', () => {
     await generateRustTown(world, settings, 'main');
     expect(native.run.mock.calls.map(call => call[0].kind)).toContain('programme');
   });
+  it('gives one lot another use within the cut of its whole town', async () => {
+    const { world, settings } = fixture(),
+      run = native.run.getMockImplementation()!;
+    native.run.mockImplementation(async request => {
+      if (request.kind === 'quarters') {
+        const layout = (await run(request)).layouts[0];
+        return { layouts: [{ ...layout, config: request.layoutConfig, blocks: [0, 1].map(i => ({ shape: square(i * 20), quarter: 0, kind: 'block' })) }] };
+      }
+      if (request.kind === 'parcels') return { partitions: [{ key: 'main', parcels: ['p0', 'p1'].map((id, block) => ({ id, block, use: 'plot', shape: square(block * 20) })), warnings: [] }] };
+      return run(request);
+    });
+    const town = await generateRustTown(world, settings, 'main', undefined, 'programme');
+    world.debug = { v2RustCities: { main: town.snapshot } };
+    settings.urban!.local = { ...settings.urban!.local, main: { ...settings.urban!.local?.main, parcels: { overrides: { parcels: { p0: { role: 'defence.tower' } } } } } };
+    native.run.mockClear();
+    await generateRustTown(world, settings, 'main', undefined, 'programme');
+    // A block cut alone, with the people of its share of the town, gave a small town other lots: the edited one was gone.
+    const cut = native.run.mock.calls.map(call => call[0]).filter(request => request.kind === 'parcels');
+    expect(cut).toHaveLength(1);
+    expect(cut[0].layouts![0].blocks).toHaveLength(2);
+  });
   it('sends the neighbours only when there are some, and regenerates a town only when their claims change', async () => {
     const plain = fixture(),
       alone = await generateRustTown(plain.world, plain.settings, 'main');

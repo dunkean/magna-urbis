@@ -15,6 +15,7 @@
 - A changed house appears about twice as soon in a large town: the names, the drawing, the colours, the fences and the garden trees of the other houses are kept.
 - A quarter that is removed or changes its use is redrawn sooner: the streets, blocks, buildings and roof colours it leaves alone are recognised and kept.
 - An edit of a quarter cuts into lots again only the blocks it changes.
+- Fix the use of a house or lot in a small town: turning a house into a tower, a bathhouse or any other building was refused every time ("House edit refused").
 - An edit made right after an undo starts sooner.
 - Towns are generated and edited faster in the browser: the uses of the lots are worked out once instead of twice.
 - The panels no longer slow down an edit: a change in one of them restyled the whole page.
