@@ -1120,6 +1120,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
       // How far each block lies from the point aimed at: the order of the levels built ahead (BuildingBlockCache.aim).
       if (frame && !switching) cache.aim(frame.camera.target[0], frame.camera.target[1], tick);
       // The coarsest level of every block is built ahead in the top view as well: a pan lands on buildings.
+      cache.coverFirst = !(held?.edit !== undefined && started - held.edit < EDIT_HOLD_MS && frame && !frame.moving);
       const more =
         !switching &&
         cache.work(deadline, tick, paint, seat!, () => {

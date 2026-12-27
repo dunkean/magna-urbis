@@ -102,6 +102,8 @@ export interface BuildingSlot {
   /** Squared ground distance from the point the camera looks at, whether or not the frame sees the block: the order of
    * the levels built ahead (BuildingBlockCache.work). Absent: slot order. */
   reach?: number;
+  /** Built without its coarsest level first (`coverFirst`): that level is still to make ahead. */
+  owed?: boolean;
 }
 
 /** Blocks waiting for a level, lowest (rank, order, slot index) first: a binary heap whose entries are checked against
@@ -267,6 +269,9 @@ export class BuildingBlockCache {
    * (`ahead`: ranks 1, 3 and 3.5), made again only when the frame's requests or the point aimed at change (`requested`,
    * `aim`): a frame at a still camera after a level was built keeps them. A level built, set aside or evicted pushes its
    * block again. */
+  /** A bare block in view gets its coarsest level before the one the frame asked for. Off while the previous picture of
+   * an edited town stands in for its blocks: nobody would see that level, and it doubled the meshing of an edit. */
+  coverFirst = true;
   private readonly front = new JobQueue();
   private readonly ahead = new JobQueue();
   private frontStale = true;
@@ -764,7 +769,7 @@ export class BuildingBlockCache {
     if (slot.seen !== tick || !slot.need) return -1;
     const coarsest = slot.block.levels - 1;
     this.keyOrder = slot.priority ?? slot.depth;
-    if (!slot.levels.some(Boolean)) {
+    if (this.coverFirst && !slot.levels.some(Boolean)) {
       this.keyLevel = coarsest;
       return 0;
     }
@@ -779,9 +784,12 @@ export class BuildingBlockCache {
   /** The rank of a bare block the frame does not ask for (1: in the neighbourhood; 3: farther; 3.5: lot boundaries),
    * with `keyLevel` and `keyOrder`; -1 for any other block. */
   private aheadKey(slot: BuildingSlot, tick: number): number {
-    if ((slot.seen === tick && slot.need) || slot.levels.some(Boolean)) return -1;
-    this.keyLevel = slot.block.levels - 1;
+    const coarsest = slot.block.levels - 1,
+      bare = !slot.levels.some(Boolean);
+    if (bare ? slot.seen === tick && slot.need : !slot.owed || slot.levels[coarsest]) return -1;
+    this.keyLevel = coarsest;
     this.keyOrder = slot.reach ?? Infinity;
+    if (!bare) return 3;
     return slot.block.yard ? 3.5 : this.keyOrder <= this.neighbourhood ? 1 : 3;
   }
   /** A block's levels or job changed: its entry for what it wants now. */
@@ -881,6 +889,7 @@ export class BuildingBlockCache {
           level = queue.headLevel,
           tier = queue.headRank;
         queue.pop();
+        if (tier === 2.5 && !next.levels.some(Boolean)) next.owed = true;
         const held = this.resumed(next, level, paint, seat),
           job = (this.pending = held ?? this.startJob(next, level));
         job.overview = tier === 1 || tier >= 3;
