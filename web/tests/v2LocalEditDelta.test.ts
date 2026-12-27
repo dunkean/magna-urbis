@@ -338,6 +338,27 @@ it('keeps every body of the untouched houses when the edit removes a house', () 
   expect(restored.every(building => page.urban!.buildings.includes(building))).toBe(true);
 });
 
+it('keeps the records without an id that a removal shifts, and one object for a plan held under two names', () => {
+  const { world } = fixture();
+  const street = (x: number) => ({ role: 'local', rank: 2, path: ring(x), widths: [3, 3, 3, 3] });
+  const place = (from: World, xs: number[]): World => {
+    const next = structuredClone(from),
+      snapshot = nativeCityRecords(next)!.main as unknown as Record<string, unknown>;
+    next.urban!.streets = xs.map(street) as unknown as UrbanLayer['streets'];
+    snapshot.layouts = snapshot.compositionLayouts = [{ key: 'main', streets: xs.map(street), quarters: [], blocks: [], warnings: [] }];
+    next.settlements!.find(town => town.key === 'main')!.urban = next.urban;
+    return next;
+  };
+  const previous = place(world, [200, 230, 260, 290]),
+    page = structuredClone(previous),
+    sent = packLocalEdit(previous, place(world, [200, 260, 290]), 'main');
+  const restored = internLocalEdit(page, structuredClone(sent.delta, { transfer: sent.transfer }));
+  expect(restored.urban!.streets.map(s => page.urban!.streets.indexOf(s))).toEqual([0, 2, 3]);
+  const plan = nativeCityRecords(restored)!.main as unknown as Record<string, { streets: unknown[] }[]>;
+  expect(plan.layouts[0].streets).toEqual([200, 260, 290].map(street));
+  expect(plan.compositionLayouts[0]).toBe(plan.layouts[0]);
+});
+
 it('transfers a fresh native site buffer and projects its unedited silhouettes on the page', () => {
   const { world } = fixture();
   const old = nativeCityRecords(world)!;

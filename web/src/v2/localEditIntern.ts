@@ -45,8 +45,22 @@ function products(world: World, key: string, mainUrban: LocalEditDelta['mainUrba
 }
 
 const plain = (value: unknown): value is Record<string, unknown> => !!value && Object.getPrototypeOf(value) === Object.prototype;
-const idOf = (value: unknown): unknown => (plain(value) ? (value.id ?? value.nativeId ?? value.key) : undefined);
-type Transfer = { buffers: ArrayBuffer[]; copies: Map<ArrayBuffer, ArrayBuffer> };
+const isPoint = (value: unknown): value is { x: number; y: number } => plain(value) && typeof value.x === 'number' && typeof value.y === 'number';
+/** What tells a record of a list from the others when its rank changes: its id, or its outline (streets, blocks and
+ * volumes have none: the length and the ends of their line). */
+function idOf(value: unknown): unknown {
+  if (typeof value === 'string') return value;
+  const record = plain(value) ? value : undefined,
+    id = record?.id ?? record?.nativeId ?? record?.key ?? record?.parcelId;
+  if (id !== undefined) return id;
+  const line = Array.isArray(value) ? value : (record?.outer ?? record?.path ?? record?.poly ?? (record?.shape as { outer?: unknown } | undefined)?.outer);
+  if (!Array.isArray(line)) return;
+  const first: unknown = line[0],
+    last: unknown = line.at(-1);
+  if (isPoint(first) && isPoint(last)) return `${line.length}:${first.x}:${first.y}:${last.x}:${last.y}`;
+}
+/** `done`: the patch of each pair already compared. A town holds the same plan under several names. */
+type Transfer = { buffers: ArrayBuffer[]; copies: Map<ArrayBuffer, ArrayBuffer>; done: Map<unknown, Map<unknown, Patch | undefined>> };
 function copyPack(source: ArrayBuffer, transfer: Transfer): ArrayBuffer {
   let copy = transfer.copies.get(source);
   if (!copy) {
@@ -59,6 +73,13 @@ function copyPack(source: ArrayBuffer, transfer: Transfer): ArrayBuffer {
 
 function difference(old: unknown, next: unknown, transfer: Transfer, field?: string): Patch | undefined {
   if (Object.is(old, next)) return;
+  if (typeof next !== 'object' || !next || field === 'sites' || field === 'snapshot') return compare(old, next, transfer, field);
+  let done = transfer.done.get(next);
+  if (!done) transfer.done.set(next, (done = new Map()));
+  if (!done.has(old)) done.set(old, compare(old, next, transfer, field));
+  return done.get(old);
+}
+function compare(old: unknown, next: unknown, transfer: Transfer, field?: string): Patch | undefined {
   if (ArrayBuffer.isView(old) && ArrayBuffer.isView(next) && sameContent(old, next)) return;
   if (Array.isArray(next)) {
     if (field === 'sites') {
@@ -66,6 +87,8 @@ function difference(old: unknown, next: unknown, transfer: Transfer, field?: str
       // A retained site list is patched record by record; a whole pack is sent only for a new list.
       if (source && (!Array.isArray(old) || !old.length)) return { sites: copyPack(source, transfer) };
     }
+    // A line or a list of numbers is one value: a patch by point weighs more than the points.
+    if (typeof next[0] === 'number' || isPoint(next[0])) return Array.isArray(old) && sameContent(old, next) ? undefined : { value: next };
     const pack = packOf(next as Partition[]);
     if (pack) return { partitions: copyPack(pack, transfer) };
     if (Array.isArray(old) || field === 'sites') return arrayDifference(Array.isArray(old) ? old : [], next, transfer, field === 'sites');
@@ -113,7 +136,8 @@ function arrayDifference(old: unknown[], next: unknown[], transfer: Transfer, si
         else ids!.set(key, [at]);
       });
     }
-    return ids.get(id)?.[rank] ?? -1;
+    // A record redrawn where it was: what it holds unchanged is kept.
+    return ids.get(id)?.[rank] ?? (old.length === next.length ? i : -1);
   };
   for (let i = 0; i < next.length; i++) {
     const value = next[i],
@@ -137,14 +161,22 @@ function arrayDifference(old: unknown[], next: unknown[], transfer: Transfer, si
   return { length: next.length, kept, items, ...(bytes ? { siteRecords: bytes } : {}) };
 }
 
-function materialise(old: unknown, patch: Patch): unknown {
+/** `made`: what a patch met twice gave the first time, so that the names of one plan keep naming the same object. */
+function materialise(old: unknown, patch: Patch, made: Map<Patch, { old: unknown; value: unknown }>): unknown {
+  const met = made.get(patch);
+  if (met && Object.is(met.old, old)) return met.value;
+  const value = applied(old, patch, made);
+  made.set(patch, { old, value });
+  return value;
+}
+function applied(old: unknown, patch: Patch, made: Map<Patch, { old: unknown; value: unknown }>): unknown {
   if ('value' in patch) return patch.value;
   if ('partitions' in patch) return partitionsFromPack(patch.partitions);
   if ('sites' in patch) return decodeCitySiteVisuals(patch.sites);
   if ('fields' in patch) {
     const result = { ...(old as object | undefined) } as Record<string, unknown>;
     for (const key of patch.removed) delete result[key];
-    for (const [key, child] of patch.fields) Object.defineProperty(result, key, { value: materialise(result[key], child), writable: true, enumerable: true, configurable: true });
+    for (const [key, child] of patch.fields) Object.defineProperty(result, key, { value: materialise(result[key], child, made), writable: true, enumerable: true, configurable: true });
     return result;
   }
   const before = Array.isArray(old) ? old : [],
@@ -155,7 +187,7 @@ function materialise(old: unknown, patch: Patch): unknown {
   }
   const sites = patch.siteRecords ? (JSON.parse(new TextDecoder().decode(patch.siteRecords)) as unknown[]) : undefined;
   let site = 0;
-  for (const [at, from, child] of patch.items) result[at] = sites && from < 0 ? sites[site++] : materialise(before[from], child);
+  for (const [at, from, child] of patch.items) result[at] = sites && from < 0 ? sites[site++] : materialise(before[from], child, made);
   return result;
 }
 
@@ -166,7 +198,7 @@ export function packLocalEdit(previous: World, next: World, key: string): { delt
   const snapshot = nativeCityRecords(next)?.[key],
     sites = snapshot?.sites;
   const sceneFromSites = !!(snapshot?.scene && sites && sites !== nativeCityRecords(previous)?.[key]?.sites && siteVisualsPackOf(sites) && siteVisualSceneSource(snapshot.scene) === sites);
-  const transfer: Transfer = { buffers: [], copies: new Map() };
+  const transfer: Transfer = { buffers: [], copies: new Map(), done: new Map() };
   const patch = difference(products(previous, key, mainUrban, sceneFromSites), products(next, key, mainUrban, sceneFromSites), transfer);
   const { rects, occupation: occupationRects } = editedTownScopes(previous, next, key);
   return { delta: { key, products: patch, mainUrban, sceneFromSites, rects, occupationRects }, transfer: transfer.buffers };
@@ -174,7 +206,7 @@ export function packLocalEdit(previous: World, next: World, key: string): { delt
 
 export function internLocalEdit(previous: World, delta: LocalEditDelta): World {
   const base = products(previous, delta.key, delta.mainUrban, delta.sceneFromSites);
-  const changed = delta.products ? (materialise(base, delta.products) as Products) : base;
+  const changed = delta.products ? (materialise(base, delta.products, new Map()) as Products) : base;
   const { key } = delta;
   if (delta.sceneFromSites && changed.snapshot?.sites) changed.snapshot.scene = siteVisualScene(changed.snapshot.sites);
   let debug = previous.debug;
