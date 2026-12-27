@@ -1,7 +1,7 @@
 //! Town programme preparation before cadastral subdivision.
 
 use crate::urban::{Layout, Surface, culture::mapping, geometry::area, roles, warnings};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::{ProgrammeContext, UrbanProgramme, demand::initial_demands, environment::{BlockTerrain, measure},
     reservations::reserve_blocks};
@@ -13,12 +13,13 @@ enum Scope {
 }
 
 pub fn prepare(layout: &mut Layout, population: u32, context: &ProgrammeContext, surface: Surface<'_>) -> Result<(), String> {
-    prepare_inner(layout, population, context, surface, None, Scope::Town { reconcile_walls: true })
+    prepare_inner(layout, population, context, surface, None, Scope::Town { reconcile_walls: true }, &BTreeMap::new())
 }
 
-/// The retained town already owns its port quarters and built circuits.
-pub(in crate::urban) fn prepare_retained(layout: &mut Layout, population: u32, context: &ProgrammeContext, surface: Surface<'_>, keep_districts: bool) -> Result<(), String> {
-    prepare_inner(layout, population, context, surface, None, Scope::Quarter { keep_districts })
+/// The retained town already owns its port quarters and built circuits. `redrawn`: the quarters whose blocks are new, and the
+/// share of them the institutions of the town may take.
+pub(in crate::urban) fn prepare_retained(layout: &mut Layout, population: u32, context: &ProgrammeContext, surface: Surface<'_>, keep_districts: bool, redrawn: &BTreeMap<usize, f64>) -> Result<(), String> {
+    prepare_inner(layout, population, context, surface, None, Scope::Quarter { keep_districts }, redrawn)
 }
 
 pub(in crate::urban) fn prepare_with_terrain(
@@ -27,7 +28,7 @@ pub(in crate::urban) fn prepare_with_terrain(
     context: &ProgrammeContext,
     terrain: &BlockTerrain<'_>,
 ) -> Result<(), String> {
-    prepare_inner(layout, population, context, terrain.surface, Some(terrain), Scope::Town { reconcile_walls: true })
+    prepare_inner(layout, population, context, terrain.surface, Some(terrain), Scope::Town { reconcile_walls: true }, &BTreeMap::new())
 }
 
 fn prepare_inner(
@@ -37,6 +38,7 @@ fn prepare_inner(
     surface: Surface<'_>,
     terrain: Option<&BlockTerrain<'_>>,
     scope: Scope,
+    redrawn: &BTreeMap<usize, f64>,
 ) -> Result<(), String> {
     if !(context.intent == "settlement" || roles::is_isolated(&context.intent))
         || roles::state(&context.state).is_none()
@@ -159,7 +161,7 @@ fn prepare_inner(
     // their enclosure changes the block reserve. No stale block indices survive.
     if matches!(scope, Scope::Town { reconcile_walls: true }) && let Some(cfg) = layout.config.clone()
         && crate::urban::fortification::port_walls(layout, &cfg, surface) {
-        return prepare_inner(layout, population, context, surface, terrain, Scope::Town { reconcile_walls: false });
+        return prepare_inner(layout, population, context, surface, terrain, Scope::Town { reconcile_walls: false }, redrawn);
     }
     lap("districts");
     for (e, d) in environment.iter_mut().zip(block_district) {
@@ -185,6 +187,7 @@ fn prepare_inner(
         &mut warnings,
         isolated,
         navigable,
+        redrawn,
     );
     lap("reservations");
     if let Some(structure) = &mut layout.structure {

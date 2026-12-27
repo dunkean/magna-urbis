@@ -412,7 +412,7 @@ pub(super) fn grow(
         )?;
     }
     access::summarize(&mut layout, &cfg);
-    programme::prepare_retained(&mut layout, site.population, &cfg.programme, surface, false)?;
+    programme::prepare_retained(&mut layout, site.population, &cfg.programme, surface, false, &Default::default())?;
     keep_reservations(&mut layout, &prior);
     dense.retain(|&i| layout.blocks[i].kind == "block");
     infill_cultures.retain(|&i, _| layout.blocks[i].kind == "block");

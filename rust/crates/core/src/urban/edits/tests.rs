@@ -375,6 +375,20 @@ fn a_new_use_keeps_the_streets_and_blocks_of_the_quarter() {
     assert_eq!(streets(&back), streets(&base));
 }
 
+/// A quarter that takes another culture stays a quarter of houses: its blocks may become few and large, and the hall and
+/// the common of the town leave most of them.
+#[test]
+fn a_new_culture_leaves_most_of_the_quarter_to_its_houses() {
+    let base = town(&LayoutConfig::default());
+    let q = busiest(&base);
+    let mut config = with_quarter(q, QuarterOverride { culture: Some("chinese".into()), ..Default::default() });
+    config.retained_quarter_plan = Some(Box::new(super::super::config::RetainedQuarterPlan { layout: base, quarters: vec![q], keep_streets: vec![] }));
+    let edited = town(&config);
+    let land = |kinds: &[&str]| edited.blocks.iter().filter(|b| b.quarter == q && kinds.contains(&b.kind.as_str())).map(|b| g::area(&b.shape)).sum::<f64>();
+    let (held, all) = (land(&["reserve:programme"]), land(&["reserve:programme", "block"]));
+    assert!(all > 0.0 && held <= all / 3.0 + 1.0, "{held} of {all} m2 held by institutions");
+}
+
 /// The plan kept between two requests is the plan drawn again, whatever the quarter edit.
 #[test]
 fn a_quarter_edit_on_the_kept_plan_equals_the_edit_drawn_from_scratch() {

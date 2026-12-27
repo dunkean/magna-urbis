@@ -82,6 +82,7 @@ pub(super) fn reserve_blocks(
     warnings: &mut Vec<String>,
     isolated: bool,
     navigable: bool,
+    redrawn: &std::collections::BTreeMap<usize, f64>,
 ) -> Vec<Reservation> {
     let district_roles: Vec<String> = layout.structure.as_ref().map_or_else(Vec::new, |s| {
         s.districts.iter().map(|d| d.role.clone()).collect()
@@ -346,6 +347,16 @@ pub(super) fn reserve_blocks(
                 ))
             }))?;
             let a = areas[bi];
+            // The institutions of the town leave most of a quarter drawn again to its houses: another culture may cut it
+            // in a few large blocks, and a hall and a common would take half of it.
+            if !isolated && !d.explicit && b.kind == "block" && let Some(share) = redrawn.get(&b.quarter) {
+                let land = |held: bool| layout_ref.blocks.iter().enumerate()
+                    .filter(|(_, o)| o.quarter == b.quarter && (if held { o.kind == "reserve:programme" } else { o.kind == "block" || o.kind == "reserve:programme" }))
+                    .map(|(i, _)| areas[i]).sum::<f64>();
+                if land(true) + a > share * land(false) {
+                    return None;
+                }
+            }
             let minimum = if d.function == "common" || shared_door {
                 profile.min_access_width
             } else {

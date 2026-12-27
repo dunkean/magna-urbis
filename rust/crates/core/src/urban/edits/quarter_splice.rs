@@ -212,6 +212,21 @@ pub(in crate::urban) fn redrawn_outlines(retained: &super::super::config::Retain
         .collect()
 }
 
+/// The share of the blocks of quarter `q` that the institutions of the town may hold once it is drawn again: a third, or
+/// what they held. Another culture may cut the quarter in a few large blocks, and they would take them all.
+fn institution_share(l: &Layout, q: usize) -> f64 {
+    let (held, land) = institution_land(l, q, |b| l.blocks[b].kind == "reserve:programme");
+    (held / land.max(1.0)).max(1.0 / 3.0)
+}
+/// The area of the blocks of quarter `q` that institutions hold, and that of all its built blocks.
+fn institution_land(l: &Layout, q: usize, holds: impl Fn(usize) -> bool) -> (f64, f64) {
+    l.blocks.iter().enumerate().filter(|(_, b)| b.quarter == q && (b.kind == "block" || b.kind == "reserve:programme"))
+        .fold((0.0, 0.0), |(held, land), (i, b)| {
+            let a = g::area(&b.shape);
+            (held + if holds(i) { a } else { 0.0 }, land + a)
+        })
+}
+
 /// Use the same morphology and clipping as a full regeneration, but splice the
 /// selected interiors onto the *displayed* neighbourhood (including previous edits).
 /// Recompute the district and reservation inputs against those actual block/street indices.
@@ -304,7 +319,8 @@ pub(in crate::urban) fn redraw_retained(
     let cfg = layout.config.get_or_insert_with(Default::default);
     cfg.overrides = config.overrides.clone();
     let mapping = FreezeInputs::new(&layout, &base, &origin);
-    super::super::programme::prepare_retained(&mut layout, population, &config.programme, surface, keep_districts)?;
+    let redrawn = retained.quarters.iter().copied().filter(|q| !kept.contains(q)).map(|q| (q, institution_share(&base, q))).collect();
+    super::super::programme::prepare_retained(&mut layout, population, &config.programme, surface, keep_districts, &redrawn)?;
     let (origin, streets, kinds) = mapping.remap(&layout, &base);
     // An explicit role/wealth edit can move a unique town-wide role. Keep
     // those assignments and let the caller update both ends of the transfer.
@@ -672,8 +688,9 @@ fn splice(
 /// A service reserved in a kept block stays there. A service displaced from an
 /// edited quarter takes the splice programme's choice when it is a new block;
 /// otherwise it stays in its quarter, on the new block most like its old one
-/// (same kind, most overlap, then area) that fronts a street. Only a service
-/// whose quarter has no such block left (deleted) is sited on lots.
+/// (same kind, most overlap, then area) that fronts a street and leaves the
+/// houses their share (`institution_share`). Only a service whose quarter has
+/// no such block left is sited on lots.
 fn freeze(
     s: &mut Layout,
     l0: &Layout,
@@ -743,12 +760,15 @@ fn freeze(
                 displaced += 1;
                 continue;
             };
+            let (held, land) = institution_land(s, b0.quarter, |b| reserved.contains(&b));
+            let room = institution_share(l0, b0.quarter) * land - held;
             let best = s
                 .blocks
                 .iter()
                 .enumerate()
                 .filter(|(b, nb)| {
                     origin[*b].is_none() && nb.quarter == b0.quarter && !reserved.contains(b)
+                        && (nb.kind != "block" || g::area(&nb.shape) <= room)
                 })
                 .filter_map(|(b, nb)| {
                     let contacts = super::super::parcels::block_contacts(&nb.shape, s);
