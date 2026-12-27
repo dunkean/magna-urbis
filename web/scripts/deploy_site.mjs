@@ -1,6 +1,6 @@
 /** Publish a committed source snapshot to V1, V2, or a V2 preview folder. */
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,8 +20,11 @@ const target = targets[version];
 const app = version === 'v1' ? 'v1' : 'v2';
 // The Debug grid gallery (gallery/v2) is published separately by web/scripts/sheets/publish_gallery.mjs.
 const preserved = new Set(['.git', 'gallery', 'scientific', ...(version === 'v2' ? [] : ['next', 'test'])]);
-// V2 publishes only the current bundle. V1 keeps its existing cache window.
-const ASSET_RETENTION_DAYS = version === 'v1' ? 3 : 0;
+// A page opened before a publication still loads the lazy scripts of its own build. V2 keeps only its scripts and styles,
+// under a size: GitHub Pages stops publishing a site much over 1.2 GB.
+const ASSET_RETENTION_DAYS = version === 'v1' ? 3 : 2;
+const RETAINED = version === 'v1' ? /./ : /\.(js|css)$/;
+const RETAINED_BYTES = version === 'v1' ? Infinity : 90e6;
 function run(command, args, cwd = root, capture = false) {
   const result = spawnSync(command, args, {
     cwd,
@@ -112,10 +115,15 @@ try {
     const builtAssets = new Set(readdirSync(join(artifact, 'assets')));
     const now = Date.now();
     mkdirSync(retainedDir, { recursive: true });
-    for (const name of existsSync(join(site, 'assets')) ? readdirSync(join(site, 'assets')) : []) {
-      if (builtAssets.has(name)) continue;
-      const since = Number.isFinite(leftSince[name]) ? leftSince[name] : now;
-      if (now - since >= ASSET_RETENTION_DAYS * 86400000) continue;
+    const left = (existsSync(join(site, 'assets')) ? readdirSync(join(site, 'assets')) : [])
+      .filter(name => !builtAssets.has(name) && RETAINED.test(name))
+      .map(name => ({ name, since: Number.isFinite(leftSince[name]) ? leftSince[name] : now, bytes: statSync(join(site, 'assets', name)).size }))
+      .filter(({ since }) => now - since < ASSET_RETENTION_DAYS * 86400000)
+      // The last build left first: its pages are the ones still open.
+      .sort((a, b) => b.since - a.since);
+    let kept = 0;
+    for (const { name, since, bytes } of left) {
+      if ((kept += bytes) > RETAINED_BYTES) break;
       retained[name] = since;
       renameSync(join(site, 'assets', name), join(retainedDir, name));
     }

@@ -16,7 +16,7 @@ import { SETTLEMENT_VARIANTS, type SettlementVariant } from '../../../../rust/br
 import { urbanChoiceNames } from '../urbanControlSchema';
 import { populationText, populationShortfallText } from '../../render/cityPopulation';
 import { emptyTownWarningKeys, isNeighbourWarning, nameNeighbourWarning } from '../townNeighbours';
-import { buildingAt, townUrban } from '../edits';
+import { buildingAt, townUrban, sameBody } from '../edits';
 import { TownFirstDisplay } from '../townFirstDisplay';
 import type { StageFamily } from '../stageRegistry';
 import { $, esc } from './dom';
@@ -181,7 +181,11 @@ export function createPlacesActions(state: PageState, actions: PageActions) {
       if (area && area.key === key && scope === area.kind) return actions.inspectSubdivision(area.kind, area.point, key, area.id) || actions.inspectSubdivision(area.kind, area.point, key);
       if (house && house.settlement === key && scope === 'house') {
         const ring = house.building.poly,
-          hit = buildingAt(world, { x: ring.reduce((sum, p) => sum + p.x, 0) / ring.length, y: ring.reduce((sum, p) => sum + p.y, 0) / ring.length });
+          id = (house.building as { nativeId?: string }).nativeId,
+          buildings = townUrban(world, key)?.buildings ?? [],
+          // The house itself, wherever it now stands; without an identity, what stands there.
+          index = id ? sameBody(buildings, house.building, building => (building as { nativeId?: string }).nativeId === id) : -1,
+          hit = index >= 0 ? { settlement: key, index, building: buildings[index] } : buildingAt(world, { x: ring.reduce((sum, p) => sum + p.x, 0) / ring.length, y: ring.reduce((sum, p) => sum + p.y, 0) / ring.length });
         if (hit?.settlement !== key) return false;
         actions.showBuilding(hit);
         return true;

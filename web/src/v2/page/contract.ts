@@ -254,7 +254,8 @@ export interface PageActions {
   inspectEntity(point: { x: number; y: number }, picked?: NonNullable<ReturnType<typeof buildingAt>>, metresPerPixel?: number): void;
   refreshEntitySheet(): void;
   // projects
-  loadProject(project: { settings: V2Settings; mods: unknown[]; world?: World }): Promise<void>;
+  /** `rebuilds`: the caller generates the map of this recipe next. */
+  loadProject(project: { settings: V2Settings; mods: unknown[]; world?: World }, rebuilds?: boolean): Promise<void>;
   // exports
   download(blob: Blob, name: string): void;
   syncExportOptions(): void;

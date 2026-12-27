@@ -136,4 +136,46 @@ describe('building picking', () => {
     expect(far?.building.id).toBe('city3d-harbour:0:0');
     expect(far?.piece?.outer[0]).toEqual({ x: 2099, y: 1699 });
   });
+
+  it('leaves the ground inside a long bank and beside a slanted house to what lies there', () => {
+    const heights = relief(),
+      raw = (x: number, y: number): number => heights.heightAt(x, y) / heights.exaggeration;
+    // The bank of a moat on three sides of the town, as one shape.
+    const bank = {
+      outer: [
+        [1800, 1800],
+        [2200, 1800],
+        [2200, 2200],
+        [2196, 2200],
+        [2196, 1804],
+        [1804, 1804],
+        [1804, 2200],
+        [1800, 2200],
+      ].map(([x, y]) => ({ x, y })),
+      holes: [],
+    };
+    const scene = city3dBuildings(houses([[2000, 2000]]), { heightAt: raw })!,
+      [quay] = city3dQuays([{ culture: 'european-organic', structure: { quays: [{ kind: 'cargo', material: 'timber', deck_z_m: 60, shape: bank }] } } as never], raw);
+    const grouping = new BlockGrouping({ ...scene, buildings: [...scene.buildings, quay] }, heights, heights.exaggeration);
+    expect(grouping.step(Infinity)).toBe(true);
+    for (const yaw of [0, 0.7, 2.4])
+      for (const pitch of [0.4, 1]) {
+        const view: View = { cx: 2000, cy: 2000, scale: 3, pitch, yaw },
+          pose = poseCamera(createCameraPose(), view, H, heights),
+          ray = new Float64Array(3),
+          pixel: [number, number] = [0, 0];
+        const pickAt = (x: number, y: number) => {
+          screenProjection(view, W, H, heights).project(x, y, pixel);
+          pixelRay(pose, pixel[0], pixel[1], W, H, ray);
+          return pickBuilding(grouping.blocks, pose.eye, ray, pose.rise, heights, heights.exaggeration, Infinity, () => true)?.building.id;
+        };
+        expect(pickAt(2000, 2000)).toBe('house-0');
+        for (const [x, y] of [
+          [1900, 1900],
+          [2100, 2050],
+          [1950, 2100],
+        ])
+          expect(pickAt(x, y), `${x},${y} at ${yaw}/${pitch}`).toBeUndefined();
+      }
+  });
 });

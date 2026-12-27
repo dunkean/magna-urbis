@@ -29,7 +29,7 @@ import { holdMapId, keepShownMap } from './recentMaps';
 import { adoptPicture } from '../beta/tracing/picture';
 
 export function createProjectsActions(state: PageState, actions: PageActions) {
-  async function loadProject(project: { settings: V2Settings; mods: unknown[]; world?: World }): Promise<void> {
+  async function loadProject(project: { settings: V2Settings; mods: unknown[]; world?: World }, rebuilds = false): Promise<void> {
     await leaveLinkedTown(state, actions);
     if (state.world) {
       await keepShownMap(state);
@@ -66,7 +66,7 @@ export function createProjectsActions(state: PageState, actions: PageActions) {
       $('#empty-map').hidden = false;
       actions.updateWorld();
       setHTML($('#settlement-list'), '<p class="hint">Create the region to restore this recipe’s settlements.</p>');
-      actions.toast('Recipe loaded. Create the region to rebuild it.');
+      if (!rebuilds) actions.toast('Recipe loaded. Create the region to rebuild it.');
     }
   }
 
@@ -210,7 +210,7 @@ export function mountProjectFiles(state: PageState, actions: PageActions): void 
       if (state.busy) return;
       actions.setBusy(true);
       try {
-        await actions.loadProject(recipe);
+        await actions.loadProject(recipe, true);
         actions.log(source ? 'Import: Azgaar FMG' : 'Import: generation code');
         if (recipe.reliefMissing) actions.toast('This code was shared from an imported or hand-drawn relief: load its heightmap or project to get the same land.');
       } finally {

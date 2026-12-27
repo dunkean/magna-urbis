@@ -649,10 +649,10 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
     }
   };
   const loadProject = actions.loadProject;
-  actions.loadProject = async project => {
+  actions.loadProject = async (project, rebuilds) => {
     opening = true;
     try {
-      await loadProject(project);
+      await loadProject(project, rebuilds);
     } finally {
       requestAnimationFrame(() => requestAnimationFrame(() => (opening = false)));
     }

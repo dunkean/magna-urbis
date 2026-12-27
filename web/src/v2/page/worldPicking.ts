@@ -42,6 +42,9 @@ function townBuildingsById(world: World): Map<string, TownBuilding> {
 /** A point well inside a footprint (its pole of inaccessibility), even for an L or a ring. */
 const inside = (outer: Vec2[], holes: Vec2[][] = []): Vec2 => inscribed(outer, holes, 0.25).c;
 
+/** Beyond this (m) the middle of a clicked piece no longer says where the click was. */
+const PIECE_REACH = 40;
+
 /** What the map shows under the CSS pixel (sx, sy) of a `w` x `h` map. Every volume stops the ray; its town building is
  * the one with its id, else the one whose footprint holds the volume's (a volume of another id over a town lot).
  * Undefined when the pixel shows no ground. */
@@ -55,7 +58,11 @@ export function pickOnMap(state: PageState, sx: number, sy: number, w: number, h
     metresPerPixel = picked.metresPerPixel;
   if (!volume) return { point, metresPerPixel };
   const shape = picked.piece ?? volume.footprint.find(polygon => polygon.outer.length >= 3),
-    under = shape ? inside(shape.outer, shape.holes) : point,
-    building = townBuildingsById(world).get(volume.id) ?? buildingAt(world, under) ?? undefined;
+    middle = shape ? inside(shape.outer, shape.holes) : point,
+    // A run of wall or the bank of a moat goes on far from the click: the place meant is where it was clicked.
+    under = Math.hypot(middle.x - point.x, middle.y - point.y) > PIECE_REACH ? point : middle,
+    at = buildingAt(world, middle) ?? undefined,
+    // One volume may hold several houses of the plan: the one under the clicked piece, not the first of them.
+    building = at && buildingVolumeId(at.building) === volume.id ? at : (townBuildingsById(world).get(volume.id) ?? at);
   return { point, building, site: building ? inside(building.building.poly, building.building.courtyards) : under, metresPerPixel };
 }

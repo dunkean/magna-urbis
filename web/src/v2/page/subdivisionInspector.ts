@@ -168,7 +168,8 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
     }
     if (!ok) {
       state.inspectorForms.forEach(form => form.sync());
-      if (!thrown) actions.toast(failure, true);
+      // The run has said why it stopped; one the user cancelled needs no word.
+      if (!thrown && !state.cancelled && !state.lastRunError) actions.toast(failure, true);
     }
     return ok;
   }

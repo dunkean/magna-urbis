@@ -21,6 +21,7 @@ import { productOwner, productRevision } from '../render/displayProduct';
 import { forestCorridors, streetCorridors, type ForestCorridor } from '../render/forestRoom';
 import { layoutStreetPavements } from '../render/roadPavement';
 import { nativeCitiesOf } from './nativeProducts';
+import { drawnNativeCities } from './nativeSceneEdits';
 import { seedSubset } from '../../../rust/bridge/generationSeed';
 import { executionRuntime } from '../ui/executionProfile';
 import { activityScene } from './activitySites';
@@ -329,7 +330,7 @@ function occupationChanges(older: { world: World; entry: BuildingOccupation }, w
 /** Ground, standing trees and exported meshes share the retained occupation and its in-flight preparation. */
 export function v2BuildingOccupation(world: World): BuildingOccupation {
   const activities = activityScene(world)?.buildings;
-  const buildings = [...nativeCitiesOf(world).map(city => city.scene?.buildings), activities];
+  const buildings = [...drawnNativeCities(world).map(city => city.scene?.buildings), activities];
   const baseEntry = occupationEntry(world);
   const base = `${productRevision(baseEntry)}:${productRevision(activities)}`;
   const key = JSON.stringify([productRevision(baseEntry), buildings.map(productRevision)]);

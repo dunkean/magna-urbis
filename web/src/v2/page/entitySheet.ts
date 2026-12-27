@@ -14,7 +14,10 @@ import type { NetworkFeatureTarget } from '../networkEditor';
 import { entityFacts, entityLabel, type EntityFacts, type EntityFactsInput } from '../entityFacts';
 import { lineIcon } from '../editorIcons';
 import { onLanguageChange, registerMessages, translate } from '../i18n';
-import { renameToponym, TOPONYM_MAX_LENGTH } from '../toponymOverrides';
+import { nextToponymVisibility, renameToponym, setToponymVisibility, TOPONYM_MAX_LENGTH, toponymVisibility } from '../toponymOverrides';
+import { settlementKeyOf } from '../mapLabels';
+import { drawnLabelIds } from '../drawnLabels';
+import { settingsComposition } from '../appearance';
 import { onUnitsChange } from '../units';
 import { showPlanView } from './editingToolbar';
 import { buildingVolumeId } from './worldPicking';
@@ -41,8 +44,8 @@ registerMessages(
       Rename: 'Renommer',
       Edit: 'Modifier',
       Centre: 'Centrer',
-      'Add pin': 'Ajouter une épingle',
-      'Pin added. The map code carries its place and title, never a secret.': 'Épingle ajoutée. Le code de la carte porte sa place et son titre, jamais un secret.',
+      'Show the name on the map': 'Afficher le nom sur la carte',
+      'Hide the name on the map': 'Masquer le nom sur la carte',
       'Redraw this place or area differently': 'Redessiner ce lieu ou cette zone autrement',
       'This street is not in the editable road network yet. Build the towns first.': 'Cette rue n’est pas encore dans le réseau modifiable. Construisez d’abord les villes.',
       Redraw: 'Redessiner',
@@ -135,8 +138,9 @@ export function entityEditors(state: PageState, actions: PageActions): EntityEdi
   };
 }
 
-/** `heading` becomes a name field. An unnamed entity starts empty: the typed name goes to the label that names it. */
-export function renameEntity(state: PageState, actions: PageActions, heading: HTMLElement, entity: Entity, facts: EntityFacts, done: () => void): void {
+/** `heading` becomes a name field. An unnamed entity starts empty: the typed name goes to the label that names it.
+ * `show`: the typed name is asked for on the map, whatever the room there. */
+export function renameEntity(state: PageState, actions: PageActions, heading: HTMLElement, entity: Entity, facts: EntityFacts, done: () => void, show = false): void {
   const name = facts.name!,
     current = name.unnamed ? '' : facts.title;
   const field = document.createElement('input');
@@ -154,6 +158,7 @@ export function renameEntity(state: PageState, actions: PageActions, heading: HT
       // An author label bound to the entity (a block) stands inside it.
       const edit = name.id.startsWith('free:') ? state.settings.naming?.labels?.[name.id] : undefined;
       if (edit && !edit.anchor && entity.rings[0]?.length) edit.anchor = inscribed(entity.rings[0], entity.rings.slice(1)).c;
+      if (show) nameSwitch(state, actions, name).set(true);
       void actions.redrawNames();
     }
     done();
@@ -184,10 +189,23 @@ export function centreOnEntity(state: PageState, entity: Entity, room = 0.5 * Ma
   // A tilted camera stays tilted; a walk or a flight returns to the orbit there.
   state.client.viewer.setView({ cx: focus.x, cy: focus.y, scale: fit, pitch: view.eye === undefined ? view.pitch : 1, yaw: view.yaw });
 }
-export function pinEntity(state: PageState, actions: PageActions, entity: Entity): void {
-  (state.settings.pins ??= []).push({ x: Math.round(entity.point.x), y: Math.round(entity.point.y) });
-  actions.touchRecipe();
-  actions.toast('Pin added. The map code carries its place and title, never a secret.');
+/** Whether the map writes the name of an entity (its choice, else what the last frame drew), and the change of it. */
+export function nameSwitch(state: PageState, actions: PageActions, name: NonNullable<EntityFacts['name']>): { shown(): boolean; set(shown: boolean): void; toggle(): void } {
+  // A town is named by its place; its label on the map has the id of its name entry.
+  const label = (name.town && state.world?.names?.entries.find(entry => settlementKeyOf(entry) === name.town)?.id) || name.id,
+    shown = (): boolean => nextToponymVisibility(toponymVisibility(state.settings, label), drawnLabelIds()?.has(label)) === 'hide',
+    set = (next: boolean): void => {
+      setToponymVisibility(state.settings, { id: label, kind: name.kind }, next ? 'show' : 'hide');
+      if (next && !settingsComposition(state.settings).text.visible) actions.writeRecipe('text.visible', true);
+    };
+  return {
+    shown,
+    set,
+    toggle() {
+      set(!shown());
+      void actions.redrawNames('labels');
+    },
+  };
 }
 
 export function createEntitySheet(state: PageState, actions: PageActions) {
@@ -242,6 +260,16 @@ export function createEntitySheet(state: PageState, actions: PageActions) {
     pickBuilding(state, entity?.kind === 'building' ? (entity.hit ?? null) : null);
     if (entity) state.selectionOutline.set(entity.rings, entityLabel(entity, input()), entity.hit && buildingVolumeId(entity.hit.building));
     shapeToolsOf(state)?.select(entity && selectionOfEntity(state, entity));
+  }
+  /** Shows or hides the name of the entity on the map. */
+  function nameButton(name: NonNullable<EntityFacts['name']>): HTMLButtonElement {
+    const names = nameSwitch(state, actions, name),
+      label = (): string => (names.shown() ? 'Hide the name on the map' : 'Show the name on the map'),
+      item = button(label(), () => {
+        names.toggle();
+        item.textContent = item.title = translate(label());
+      });
+    return item;
   }
   function button(label: string, run: () => void, title = label): HTMLButtonElement {
     const node = document.createElement('button');
@@ -335,7 +363,7 @@ export function createEntitySheet(state: PageState, actions: PageActions) {
     if (entity.hit || entity.kind === 'settlement') bar.append(button(say('Frame a battle'), battle));
     bar.append(
       button('Centre', () => centreOnEntity(state, entity)),
-      button('Add pin', () => pinEntity(state, actions, entity)),
+      ...(facts.name && !facts.name.unnamed ? [nameButton(facts.name)] : []),
     );
     // The card of the new interface has its own view of the building.
     house.show(document.body.classList.contains('beta-ui') ? undefined : insideOf(state, entity), state.settings.interiors);

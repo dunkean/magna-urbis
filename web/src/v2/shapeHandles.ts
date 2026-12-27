@@ -422,7 +422,13 @@ export function createShapeHandles(host: ShapeHandlesHost): ShapeHandles & { des
     note.hidden = !at;
     if (at) {
       note.textContent = translate(refusal!.text);
-      note.style.transform = `translate(${Math.max(8, Math.min(w - 260, out[0] - 120)).toFixed(0)}px, ${Math.max(8, Math.min(h - 60, out[1] + 18)).toFixed(0)}px)`;
+      // The card of the new interface covers a side of the map: the reason stays in what it leaves free.
+      const card = document.querySelector('.bt-card:not([hidden])')?.getBoundingClientRect(),
+        map = card && host.map.getBoundingClientRect(),
+        beside = card && map && card.left - map.left > 280,
+        right = beside ? card.left - map.left : w,
+        bottom = card && map && !beside ? Math.max(68, card.top - map.top) : h;
+      note.style.transform = `translate(${Math.max(8, Math.min(right - 260, out[0] - 120)).toFixed(0)}px, ${Math.max(8, Math.min(bottom - 60, out[1] + 18)).toFixed(0)}px)`;
     }
   }
   const queue = (): void => {
@@ -596,7 +602,9 @@ export function createShapeHandles(host: ShapeHandlesHost): ShapeHandles & { des
     pull();
     const done = held;
     release();
-    swallow = true;
+    // A press on the middle of a side that pulled nothing selects what stands there; on a corner it may be half of a
+    // double click, which removes it.
+    swallow = done.moved || done.grip.part === 'point';
     if (done.moved) {
       tapped = undefined;
       void apply(done.shape, done.points, done.grip.part, done.from);

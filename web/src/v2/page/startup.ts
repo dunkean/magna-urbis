@@ -5,36 +5,17 @@
 import { registerMessages } from '../i18n';
 import { DEMOGRAPHIC_CLASSES } from '../../../../rust/bridge/settlementDemography';
 import { showBrowserAdvice } from '../../ui/browserAdvice';
+import { forgetNewBuild, openNewBuild } from '../newBuild';
 import { projectFileMessages } from '../projectFileMessages';
 
 export function mountPageStartup(): void {
   showBrowserAdvice();
 
-  // A redeploy replaces the hashed chunks: a page opened before it fails to load a lazy module ("Failed to fetch
-  // dynamically imported module"). Reload once to pick up the new build instead of breaking the view.
+  // A publication replaced the scripts this page still had to load: it opens again on the new build (newBuild.ts).
   window.addEventListener('vite:preloadError', event => {
-    let reloaded = false;
-    try {
-      reloaded = sessionStorage.getItem('magna-chunk-reload') === '1';
-      sessionStorage.setItem('magna-chunk-reload', '1');
-    } catch {
-      /* storage blocked */
-    }
-    if (reloaded) return;
-    event.preventDefault();
-    location.reload();
+    if (openNewBuild()) event.preventDefault();
   });
-
-  // Forget the guard once the fresh page has run a while, so a later redeploy is handled again (never a reload loop).
-  window.addEventListener('load', () =>
-    setTimeout(() => {
-      try {
-        sessionStorage.removeItem('magna-chunk-reload');
-      } catch {
-        /* storage blocked */
-      }
-    }, 60_000),
-  );
+  window.addEventListener('load', () => setTimeout(forgetNewBuild, 60_000));
 
   for (const cls of DEMOGRAPHIC_CLASSES) registerMessages({ [cls.id]: { en: cls.label, fr: cls.labelFr } });
 

@@ -5,7 +5,8 @@ import type { ExportRect } from '../ui/exportCropGeometry';
 import type { ExportLayers } from '../render/exportLayers';
 import { activityScene, activitySitesOf } from './activitySites';
 import { nativeBuildingNameId } from './nativeNames';
-import { nativeCityRecords, nativeCitiesOf, townReachedPopulation } from './nativeProducts';
+import { nativeCityRecords, townReachedPopulation } from './nativeProducts';
+import { drawnNativeCities } from './nativeSceneEdits';
 import type { V2Settings } from './contracts';
 import { computedTownActivities, townMetadata } from './townGrowth';
 import { settlementKeyOf } from './mapLabels';
@@ -156,7 +157,7 @@ export function mapMetadata(world: World, area: ExportRect, layers: Partial<Expo
     features.push({ ...record, name: names.get(record.id) ?? record.name ?? null, ...(entered ? { entered } : {}), ...(Object.keys(derived).length ? { computed: derived } : {}) });
   };
   const allNative = nativeCityRecords(world) ?? {};
-  const displayedNative = new Map(nativeCitiesOf(world).flatMap(city => city.layouts.map(layout => [layout.key, city] as const)));
+  const displayedNative = new Map(drawnNativeCities(world).flatMap(city => city.layouts.map(layout => [layout.key, city] as const)));
   if (layers.city !== false) {
     for (const place of world.settlements ?? []) add({ id: `settlement:${place.key}`, kind: 'settlement', type: place.cls, name: place.name, position: place.core ?? place.center, ...(place.extent?.length ? { footprint: [{ outer: place.extent }] } : {}) });
     const addBuildings = (city: string | undefined, buildings: PlacementBatch['buildings']): void => {

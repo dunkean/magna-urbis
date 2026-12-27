@@ -1065,18 +1065,31 @@
   "ko": "동작",
   "pl": "Akcja"
  },
- "Add pin": {
-  "fr": "Ajouter une épingle",
-  "es": "Añadir chincheta",
-  "pt": "Adicionar alfinete",
-  "zh": "添加图钉",
-  "ar": "إضافة دبوس",
-  "ru": "Добавить метку",
-  "ja": "ピンを追加",
-  "de": "Pin hinzufügen",
-  "it": "Aggiungi segnaposto",
-  "ko": "핀 추가",
-  "pl": "Dodaj pinezkę"
+ "Hide the name on the map": {
+  "fr": "Masquer le nom sur la carte",
+  "es": "Ocultar el nombre en el mapa",
+  "pt": "Ocultar o nome no mapa",
+  "zh": "在地图上隐藏名称",
+  "ar": "إخفاء الاسم على الخريطة",
+  "ru": "Скрыть название на карте",
+  "ja": "地図上の名前を隠す",
+  "de": "Namen auf der Karte ausblenden",
+  "it": "Nascondi il nome sulla mappa",
+  "ko": "지도에서 이름 숨기기",
+  "pl": "Ukryj nazwę na mapie"
+ },
+ "Show the name on the map": {
+  "fr": "Afficher le nom sur la carte",
+  "es": "Mostrar el nombre en el mapa",
+  "pt": "Mostrar o nome no mapa",
+  "zh": "在地图上显示名称",
+  "ar": "إظهار الاسم على الخريطة",
+  "ru": "Показать название на карте",
+  "ja": "地図に名前を表示",
+  "de": "Namen auf der Karte anzeigen",
+  "it": "Mostra il nome sulla mappa",
+  "ko": "지도에 이름 표시",
+  "pl": "Pokaż nazwę na mapie"
  },
  "All land settings": {
   "fr": "Tous les réglages du terrain",
@@ -4406,18 +4419,18 @@
   "ko": "지역 도로는 정착지와 함께 만들어지며, 도시와 도시를 잇고 지도 밖으로 이어집니다. 다시 만들어도 정착지와 직접 그린 도로는 그대로 남습니다.",
   "pl": "Drogi regionalne powstają wraz z miejscami, od miasta do miasta i poza mapę. Ponowne wytyczenie zachowuje miejsca i drogi narysowane przez Ciebie."
  },
- "Earlier changes that no longer fit their lot, left aside: {count}": {
-  "fr": "Modifications précédentes qui ne tiennent plus sur leur parcelle, laissées de côté : {count}",
-  "es": "Cambios anteriores que ya no caben en su parcela, dejados aparte: {count}",
-  "pt": "Alterações anteriores que já não cabem no seu lote, postas de lado: {count}",
-  "zh": "不再适合其地块、已搁置的先前修改：{count}",
-  "ar": "تعديلات سابقة لم تعد تناسب قطعها، تُركت جانبًا: {count}",
-  "ru": "Прежние изменения, которые больше не помещаются на своём участке и отложены: {count}",
-  "ja": "区画に合わなくなり、見送られた以前の変更：{count}",
-  "de": "Frühere Änderungen, die nicht mehr auf ihr Grundstück passen und beiseitegelassen wurden: {count}",
-  "it": "Modifiche precedenti che non stanno più nel loro lotto, lasciate da parte: {count}",
-  "ko": "필지에 더 이상 맞지 않아 제외된 이전 변경: {count}",
-  "pl": "Wcześniejsze zmiany, które nie mieszczą się już na swojej działce i zostały pominięte: {count}"
+ "Changes that do not fit their lot, left aside: {count}": {
+  "fr": "Modifications qui ne tiennent pas sur leur parcelle, laissées de côté : {count}",
+  "es": "Cambios que no caben en su parcela, dejados aparte: {count}",
+  "pt": "Alterações que não cabem no seu lote, postas de lado: {count}",
+  "zh": "不适合其地块、已搁置的修改：{count}",
+  "ar": "تعديلات لا تناسب قطعها، تُركت جانبًا: {count}",
+  "ru": "Изменения, которые не помещаются на своём участке и отложены: {count}",
+  "ja": "区画に合わず、見送られた変更：{count}",
+  "de": "Änderungen, die nicht auf ihr Grundstück passen und beiseitegelassen wurden: {count}",
+  "it": "Modifiche che non stanno nel loro lotto, lasciate da parte: {count}",
+  "ko": "필지에 맞지 않아 제외된 변경: {count}",
+  "pl": "Zmiany, które nie mieszczą się na swojej działce i zostały pominięte: {count}"
  },
  "Camera": {
   "fr": "Caméra",

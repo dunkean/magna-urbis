@@ -8,7 +8,7 @@
  * `mountAreaUse(host, …)` puts the choice of what a quarter or a block becomes in any card.
  */
 import type { PageActions, PageState } from './contract';
-import type { Vec2, World } from '../../gen/types';
+import type { UrbanBuilding, Vec2, World } from '../../gen/types';
 import type { Layout, Shape } from '../../../../rust/bridge/urban';
 import type { V2Settings } from '../contracts';
 import type { Entity, TownHit } from '../entityPick';
@@ -18,8 +18,8 @@ import { quarterEditKey } from '../../../../rust/bridge/urbanQuarterEdits';
 import { registerMessages, translate } from '../i18n';
 import { createShapeHandles, type HandleActions, type HandleDrag, type HandleShape, type ShapeHandles } from '../shapeHandles';
 import { followBoundary, heldInside, SHARED_GAP } from '../shapeBoundary';
-import { limitedTransform, pulledHouse, shownAxis } from '../houseShape';
-import { isIdentityTransform, transformBuilding } from '../buildingPlacement';
+import { houseFrame, limitedTransform, pulledHouse, shownAxis } from '../houseShape';
+import { bodyTransform, composeTransforms, isIdentityTransform, transformBuilding, type BuildingTransform } from '../buildingPlacement';
 import { previewBuildingPlacement, townUrban } from '../edits';
 import { controlledContour, editableContours, settingsForContourEdit, type ContourKind, type ContourTarget } from '../contourEdits';
 import { contourProblem } from '../contourGeometry';
@@ -31,7 +31,7 @@ import { overrideEntries } from '../subdivisionGroup';
 import { editFeedback, type EditScope } from '../editFeedback';
 import { registerTexts } from '../editTexts';
 import { nativeCityRecords } from '../nativeProducts';
-import { commitHouseEdit, houseEditTarget, houseIndexOf, houseTransformEdit, withHouseTransform, type HouseEditTarget } from './houseEditTools';
+import { commitHouseEdit, houseEditTarget, houseIndexOf, houseParts, houseTransformEdit, withBodyTransforms, type HouseEditTarget } from './houseEditTools';
 import { commitWallShape } from './wallEditor';
 import { outlineResult, runTownEdit } from './mapEditing';
 import { editHistoryOf } from './editHistory';
@@ -254,15 +254,27 @@ export function mountShapeTools(state: PageState, actions: PageActions): ShapeTo
       axis = shownAxis(target.source.poly, previous),
       turned = previous?.angle ?? 0;
     // Generated houses can already touch a wing or stand over their lot line: only what the edit adds is refused.
-    const present = previewBuildingPlacement(state.world, hit.settlement, hit.index, building);
+    const parts = houseParts(state, hit),
+      frame = houseFrame(
+        parts.map(part => part.building),
+        axis + turned,
+      ),
+      bodies = parts.map(part => part.index),
+      placed = (body: UrbanBuilding, index: number) => previewBuildingPlacement(state.world!, hit.settlement, index, body, undefined, bodies),
+      present = parts.map(part => placed(part.building, part.index)),
+      ownPart = (next: BuildingTransform, body: UrbanBuilding) => (parts.length > 1 ? bodyTransform(next, previous, frame, body.poly) : next);
     const candidate = (drag: HandleDrag) => {
-      const next = pulledHouse(building.poly, drag.points, drag.part, axis, turned),
-        report = previewBuildingPlacement(state.world!, hit.settlement, hit.index, transformBuilding(building, next)),
-        refusal = report?.collisions.some(i => !present?.collisions.includes(i)) ? 'The house would stand on another building.' : report?.insideLot === false && present?.insideLot !== false ? 'The house would leave its lot.' : undefined;
+      const next = pulledHouse(frame, drag.points, drag.part, axis, turned),
+        reports = parts.map(part => placed(transformBuilding(part.target.source, composeTransforms(houseTransformEdit(state, part.target)?.transform, ownPart(next, part.building))), part.index)),
+        refusal = reports.some((report, i) => report?.collisions.some(other => !present[i]?.collisions.includes(other)))
+          ? 'The house would stand on another building.'
+          : reports.some((report, i) => report?.insideLot === false && present[i]?.insideLot !== false)
+            ? 'The house would leave its lot.'
+            : undefined;
       return { next, refusal };
     };
     show(
-      { id: `house:${hit.settlement}:${hit.index}`, points: building.poly, closed: true, mode: 'box', axis: ((axis + turned) * Math.PI) / 180 },
+      { id: `house:${hit.settlement}:${hit.index}`, points: frame, closed: true, mode: 'box', axis: ((axis + turned) * Math.PI) / 180 },
       {
         move: drag => {
           handles.preview([], !!candidate(drag).refusal);
@@ -271,12 +283,12 @@ export function mountShapeTools(state: PageState, actions: PageActions): ShapeTo
           const { next, refusal } = candidate(drag);
           if (isIdentityTransform(next)) return;
           if (refusal) return refusal;
-          return commitHouse(target, hit, next, drag.part);
+          return commitHouse(target, hit, next, drag.part, held => parts.map(part => ({ target: part.target, next: ownPart(held, part.building) })));
         },
       },
     );
   }
-  async function commitHouse(target: HouseEditTarget, hit: TownHit, next: ReturnType<typeof pulledHouse>, part: HandleDrag['part']): Promise<string | undefined> {
+  async function commitHouse(target: HouseEditTarget, hit: TownHit, next: BuildingTransform, part: HandleDrag['part'], split: (next: BuildingTransform) => Parameters<typeof withBodyTransforms>[1]): Promise<string | undefined> {
     if (state.busy) return 'Wait for the current generation to finish.';
     const inspector = !$('#inspector').hidden && $('#inspector').dataset.scope === 'house';
     // Sizes stay within what the project file accepts.
@@ -284,7 +296,7 @@ export function mountShapeTools(state: PageState, actions: PageActions): ShapeTo
       held = limitedTransform(before, next);
     if (next.stretch && held.stretch) next = { ...next, stretch: { ...next.stretch, along: held.stretch.along / (before?.stretch?.along ?? 1), across: held.stretch.across / (before?.stretch?.across ?? 1) } };
     try {
-      const world = await editFeedback.update('building', () => commitHouseEdit(state, actions, withHouseTransform(state, target, next), part === 'whole' ? 'Move a house' : part === 'turn' ? 'Turn a house' : 'Resize a house')),
+      const world = await editFeedback.update('building', () => commitHouseEdit(state, actions, withBodyTransforms(state, split(next)), part === 'whole' ? 'Move a house' : part === 'turn' ? 'Turn a house' : 'Resize a house')),
         index = world && houseIndexOf(world, target),
         building = index !== undefined ? townUrban(world!, hit.settlement)?.buildings[index] : undefined;
       if (index === undefined || !building) return;

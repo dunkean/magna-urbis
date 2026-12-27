@@ -19,6 +19,7 @@ import { displayWorld } from '../../render/displayWorld';
 import { withRuralDetails, type RuralRenderOptions } from '../../render/ruralDetails';
 import { buildingOccupationShapes } from '../../ui/forestOccupation';
 import { nativeCitiesOf } from '../nativeProducts';
+import { drawnNativeCities } from '../nativeSceneEdits';
 import { activityScene } from '../activitySites';
 import { climatePalette } from '../../render/biomes';
 import type { Palette } from '../../render/styles';
@@ -44,7 +45,7 @@ import type { ForestField, ForestOccupation } from '../../../../rust/bridge/terr
 /** The overlay decorations (tree marks, brushes) follow the map, not a town's own variations: rerolling a town must not reshuffle every wood. */
 const displaySeed = (seed: string): string => seedSubset(seed, key => !key.startsWith('city/'));
 /** Building footprints and activity yards: the woods clear around them (the cartography buildingClearings hook). */
-const clearingBuildings = (world: World) => [...nativeCitiesOf(world).flatMap(city => city.scene?.buildings ?? []), ...(activityScene(world)?.buildings ?? [])];
+const clearingBuildings = (world: World) => [...drawnNativeCities(world).flatMap(city => city.scene?.buildings ?? []), ...(activityScene(world)?.buildings ?? [])];
 /** Reach of the overlay products derived from a changed shape (forest wash fringe 140 m, lone trees 120 m, clearings, sprites). */
 const DERIVED_REACH = 220;
 /** The palette of the overlay (no frame of its own, no drawing grid without decor), one object per resolved palette. */

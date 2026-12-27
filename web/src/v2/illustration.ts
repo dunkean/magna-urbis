@@ -6,7 +6,7 @@ import type { World } from '../gen/types';
 import type { View } from '../render/view';
 import { illustrationContext, type IllustrationCamera } from '../ui/illustrationContext';
 import type { V2Settings } from './contracts';
-import { nativeCitiesOf } from './nativeProducts';
+import { drawnNativeCities } from './nativeSceneEdits';
 import { numberLocale, onLanguageChange, registerMessages, translate } from './i18n';
 import { windowText } from './illustrationWords';
 import { loopbackServer } from './platform';
@@ -122,7 +122,7 @@ export function mountV2Illustration(options: V2IllustrationOptions) {
       const settings = options.getSettings(),
         { element, view: whole } = options.getViewport(),
         { view, width: seen, height: tall } = options.getVisible?.() ?? { view: whole, width: element.clientWidth, height: element.clientHeight };
-      const scenes = nativeCitiesOf(world)
+      const scenes = drawnNativeCities(world)
         .map(city => city.scene)
         .filter(scene => scene !== undefined);
       const facts = {

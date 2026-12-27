@@ -8,7 +8,7 @@ import type { PageActions, PageState } from './contract';
 import type { UrbanBuilding, World } from '../../gen/types';
 import { registerMessages, setHTML, translate } from '../i18n';
 import { getDistanceUnit, unitFactor } from '../units';
-import { applyBuildingEdits, buildingOrigin, generatedTownUrban, isBuildingEdit, previewBuildingPlacement, sameSourceBuilding, sourceBuildingOf, townUrban, type BuildingEdit } from '../edits';
+import { applyBuildingEdits, buildingOrigin, generatedTownUrban, houseBodies, isBuildingEdit, previewBuildingPlacement, sameSourceBuilding, sourceBuildingOf, townUrban, type BuildingEdit } from '../edits';
 import { composeTransforms, suggestPlacement, transformBuilding, type BuildingTransform } from '../buildingPlacement';
 import { buildingVolumeId } from './worldPicking';
 import { esc } from './dom';
@@ -83,6 +83,19 @@ export function withHouseTransform(state: PageState, target: HouseEditTarget, ne
   const edit: BuildingEdit = { type: 'building', op: 'transform', ...target.edit, patch: {}, transform };
   return [...state.mods, edit];
 }
+/** The same for a house of several bodies: each takes its own part of the move. */
+export function withBodyTransforms(state: PageState, parts: readonly { target: HouseEditTarget; next: BuildingTransform }[]): unknown[] {
+  return parts.reduce<unknown[]>((mods, { target, next }) => withHouseTransform({ ...state, mods }, target, next), state.mods);
+}
+/** The bodies of the house of `hit` and what an edit of each must name; `hit` first. */
+export function houseParts(state: PageState, hit: Hit): { index: number; building: UrbanBuilding; target: HouseEditTarget }[] {
+  const buildings = (state.world && townUrban(state.world, hit.settlement)?.buildings) ?? [];
+  return (state.world ? houseBodies(state.world, hit.settlement, hit.index) : []).flatMap(index => {
+    const building = buildings[index],
+      target = building && houseEditTarget(state, { settlement: hit.settlement, index, building });
+    return target ? [{ index, building, target }] : [];
+  });
+}
 /** Where the edited house (or copy) stands in a displayed world. */
 export function houseIndexOf(world: World, target: HouseEditTarget): number | undefined {
   const index = (townUrban(world, target.edit.settlement)?.buildings ?? []).findIndex(b => {
@@ -102,7 +115,8 @@ export function parcelEditScope(state: PageState, settlement: string, parcelId: 
       .filter(Boolean),
   );
   const edited = state.mods.filter(isBuildingEdit).filter(m => m.settlement === settlement && m.nativeId && ids.has(m.nativeId));
-  const keys = new Set(edited.filter(m => m.op !== 'protect' && m.op !== 'copy').map(m => m.nativeId));
+  // A move and a change of storeys or roof follow the new house (followRebuiltHouses).
+  const keys = new Set(edited.filter(m => m.op === 'delete' || (m.patch as Partial<UrbanBuilding> | undefined)?.poly).map(m => m.nativeId));
   const protectedKeys = new Set(edited.filter(m => m.op === 'protect').map(m => m.nativeId));
   return { count: ids.size, customized: keys.size, unprotected: [...keys].filter(k => !protectedKeys.has(k)).length };
 }
@@ -267,12 +281,13 @@ export function mountHouseEditTools(host: HTMLElement, state: PageState, actions
         state.mods.filter(m => m !== copyEdit),
         t('Copy removed.'),
       );
-    const edit: BuildingEdit = { type: 'building', op: 'delete', ...target.edit, patch: {}, keep: { ...target.source } };
-    commit([...state.mods.filter(m => !(own(m) && m.op === 'delete')), edit], t('House deleted.'), undefined, {
+    const gone = houseParts(state, hit).map(({ target }): BuildingEdit => ({ type: 'building', op: 'delete', ...target.edit, patch: {}, keep: { ...target.source } })),
+      taken = new Set<unknown>(gone);
+    commit([...state.mods.filter(m => !(isBuildingEdit(m) && m.op === 'delete' && gone.some(edit => sameSourceBuilding(m, edit)))), ...gone], t('House deleted.'), undefined, {
       label: t('Restore'),
       run: () =>
         commit(
-          state.mods.filter(m => m !== edit),
+          state.mods.filter(m => !taken.has(m)),
           t('House restored.'),
           findSource,
         ),

@@ -1,7 +1,7 @@
 import type { World, UrbanBuilding, UrbanLayer, Settlement, Vec2 } from '../gen/types';
 import { pointInRing } from '../gen/geo/poly';
 import { buildingCandidates } from './buildingPicker';
-import { checkPlacement, footprintsOverlap, ringCentroid, transformBuilding, validateTransform, type BuildingTransform } from './buildingPlacement';
+import { bodyTransform, checkPlacement, footprintsOverlap, ringCentroid, transformBuilding, validateTransform, type BuildingTransform } from './buildingPlacement';
 import { emptyNativeSceneEdits, setNativeSceneEdits, type NativeSceneEdits } from './nativeSceneEdits';
 
 const nativeIdOf = (b: UrbanBuilding | undefined): string | undefined => (b as (UrbanBuilding & { nativeId?: string }) | undefined)?.nativeId;
@@ -102,6 +102,45 @@ export function sameBody<T extends UrbanBuilding>(buildings: readonly T[], befor
     if (d < distance) [best, distance] = [i, d];
   });
   return best;
+}
+/** The edits after a run that built houses again on their lots: one given to a house whose outline changed follows the
+ * house of the same lot place. A removal does not: new houses were asked for. */
+export function followRebuiltHouses(mods: unknown[], before: World, after: World): unknown[] {
+  const idOf = (b: UrbanBuilding) => (b as UrbanBuilding & { nativeId?: string }).nativeId;
+  const sameMove = (a: BuildingEdit, b: BuildingEdit): boolean => a.op === 'transform' && b.op === 'transform' && a.settlement === b.settlement && a.nativeId === b.nativeId,
+    done = new Set<unknown>();
+  let changed = false;
+  const next = mods.flatMap((m): unknown[] => {
+    if (done.has(m)) return [];
+    if (!isBuildingEdit(m) || !m.nativeId || (m.op !== 'transform' && m.op !== 'patch') || (m.patch as Partial<UrbanBuilding> | undefined)?.poly) return [m];
+    const old = generatedTownUrban(before, m.settlement)?.buildings,
+      now = generatedTownUrban(after, m.settlement)?.buildings;
+    if (!old || !now || old === now || now.some(b => idOf(b) === m.nativeId && buildingSignature(b) === m.signature)) return [m];
+    const from = old.find(b => idOf(b) === m.nativeId && buildingSignature(b) === m.signature);
+    if (!from) return [m];
+    const on = (index: number, transform = m.transform): BuildingEdit => ({ ...m, index, signature: buildingSignature(now[index]), ...(transform && { transform }) });
+    // A house moved with all its bodies moves with all those of the new one, whatever their number.
+    const moves = mods.filter((other): other is BuildingEdit => isBuildingEdit(other) && sameMove(m, other));
+    if (m.transform && moves.length >= old.filter(b => idOf(b) === m.nativeId).length) {
+      const bodies = now.flatMap((b, i) => (idOf(b) === m.nativeId ? [i] : []));
+      if (!bodies.length) return [m];
+      moves.forEach(move => done.add(move));
+      changed = true;
+      return bodies.map(i => on(i, bodyTransform(m.transform!, undefined, from.poly, now[i].poly)));
+    }
+    const index = sameBody(now, from, b => idOf(b) === m.nativeId);
+    if (index < 0) return [m];
+    changed = true;
+    return [on(index)];
+  });
+  return changed ? next : mods;
+}
+/** The bodies of the house shown at `index` (a hall and its wings share one id): their indices, that one first. A copy is one body. */
+export function houseBodies(world: World, settlement: string, index: number): number[] {
+  const buildings = townUrban(world, settlement)?.buildings ?? [],
+    id = (buildings[index] as (UrbanBuilding & { nativeId?: string }) | undefined)?.nativeId;
+  if (!id || origins.get(buildings[index])?.copyId) return [index];
+  return [index, ...buildings.flatMap((b, i) => (i !== index && (b as UrbanBuilding & { nativeId?: string }).nativeId === id && !origins.get(b)?.copyId ? [i] : []))];
 }
 export function townUrban(w: World, key: string): UrbanLayer | undefined {
   const place = w.settlements?.find(s => s.key === key);
@@ -259,7 +298,7 @@ export function applyBuildingEdits(source: World, edits: unknown[]): { world: Wo
         const id = nativeIdOf(building) ?? edit.nativeId;
         if (id) {
           const moves = town.native.moves.get(id) ?? [];
-          moves.push({ t, pivot: ringCentroid(building.poly) });
+          moves.push({ t, pivot: ringCentroid(building.poly), body: index });
           town.native.moves.set(id, moves);
         }
       } else if (edit.op === 'copy') {
@@ -355,12 +394,13 @@ export function sourceBuildingOf(pristine: World, world: World, settlement: stri
 }
 
 /** Checks one building edit before it is retained: collisions and lot boundary, computed on the displayed town. */
-export function previewBuildingPlacement(world: World, settlement: string, worldIndex: number | undefined, candidate: UrbanBuilding, lotOf?: UrbanBuilding) {
+/** `beside`: other bodies of the same house, which move with it. */
+export function previewBuildingPlacement(world: World, settlement: string, worldIndex: number | undefined, candidate: UrbanBuilding, lotOf?: UrbanBuilding, beside: readonly number[] = []) {
   const layer = townUrban(world, settlement);
   if (!layer) return undefined;
   const reference = lotOf ?? (worldIndex !== undefined ? layer.buildings[worldIndex] : undefined);
   const lot = reference ? lotIndex(layer, reference) : undefined;
-  return checkPlacement(layer, candidate, worldIndex === undefined ? [] : [worldIndex], lot);
+  return checkPlacement(layer, candidate, worldIndex === undefined ? beside : [worldIndex, ...beside], lot);
 }
 function lotIndex(layer: UrbanLayer, b: UrbanBuilding): number | undefined {
   if (b.parcel !== undefined && layer.parcels?.[b.parcel]) return b.parcel;

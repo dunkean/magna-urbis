@@ -9,7 +9,7 @@ import { farmId, farmTrees } from '../../../render/farmTrees';
 import { activityScene } from '../../activitySites';
 import { withOpenHouses, type OpenHouse } from '../../interiors/battle';
 import { battleObjects, type BattleDoor, type BattleLight, type BattleLine } from '../../vttScene';
-import { nativeCitiesOf } from '../../nativeProducts';
+import { drawnNativeCities } from '../../nativeSceneEdits';
 
 type Points = readonly { x: number; y: number }[];
 export interface Way {
@@ -64,7 +64,7 @@ export async function battleScene(world: World, settings: V2Settings, rect: Expo
     // One entry per wing: courts stay open, wings overlap.
     rings.forEach((part, i) => scene.houses.push({ id: `${building.id}/${i}`, rings: part, role: programme?.role ?? '', use: building.function ?? '' }));
   };
-  for (const town of nativeCitiesOf(world)) {
+  for (const town of drawnNativeCities(world)) {
     for (const building of town.scene?.buildings ?? []) house(building);
     for (const layout of town.layouts) for (const { path, widths } of layout.streets) if (near(path)) scene.ways.push({ path, half: Math.max(...widths) / 2, street: true });
     for (const layout of town.layouts) for (const { shape } of [...(layout.structure?.furniture ?? []), ...(layout.structure?.quays ?? [])]) if (near(shape.outer)) scene.fixtures.push(flat(shape.outer));

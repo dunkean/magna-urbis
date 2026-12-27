@@ -11,7 +11,8 @@ import type { World } from '../gen/types';
 import { buildingOccupationSurfaces } from '../ui/urbanBuildingProjection';
 import { productOwner } from '../render/displayProduct';
 import { heightPatch, patchBetween } from '../render/heightPatch';
-import { nativeCityRecords, nativeTerrainOf } from './nativeProducts';
+import { nativeCitiesOf, nativeCityRecords, nativeTerrainOf } from './nativeProducts';
+import { drawnNativeCities } from './nativeSceneEdits';
 import { sameContent } from './terrainIntern';
 import type { RustTownSnapshot } from './rustUrban';
 
@@ -149,9 +150,13 @@ function regions(previous: World, next: World): LocalEditScopes {
     after = nativeCityRecords(next);
   if (!before && !after) return previous.urban === next.urban && previous.settlements === next.settlements ? NONE : WHOLE;
   const wire = after && received.get(after);
-  if (wire && wire.previous === before) return wire.scopes;
   const boxes: EditRect[] = [],
     occupation: EditRect[] = [];
+  handEdits(previous, next, boxes, occupation);
+  if (wire && wire.previous === before) {
+    const { scopes } = wire;
+    return !boxes.length || !scopes.rects ? scopes : scopesOf([...scopes.rects, ...boxes], [...(scopes.occupation ?? scopes.rects), ...occupation], next.mapSize);
+  }
   for (const town of new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})])) {
     const a = before?.[town],
       b = after?.[town];
@@ -163,6 +168,36 @@ function regions(previous: World, next: World): LocalEditScopes {
 function scopesOf(boxes: EditRect[], occupation: EditRect[], mapSize: number): LocalEditScopes {
   const rects = boundedRegions(boxes, mapSize);
   return { rects, occupation: rects ? boundedRegions(occupation, mapSize) : undefined };
+}
+
+/** The houses of a map changed by hand (moved, removed, copied, reshaped): the generated ones no longer drawn (`-`) and
+ * the drawn ones that were not generated (`+`), by id. */
+function editedHouses(world: World): Map<string, Building> {
+  const out = new Map<string, Building>(),
+    drawn = drawnNativeCities(world);
+  nativeCitiesOf(world).forEach((city, i) => {
+    if (drawn[i] === city) return;
+    const before = city.scene?.buildings ?? [],
+      after = drawn[i].scene?.buildings ?? [],
+      generated = new Set(before),
+      shown = new Set(after);
+    for (const item of before) if (!shown.has(item)) out.set(`${i}-${item.id}`, item);
+    for (const item of after) if (!generated.has(item)) out.set(`${i}+${item.id}`, item);
+  });
+  return out;
+}
+/** The boxes of the houses changed by hand between two maps: the towns' own records never see those edits. */
+function handEdits(previous: World, next: World, out: EditRect[], occupation: EditRect[]): void {
+  const before = editedHouses(previous),
+    after = editedHouses(next);
+  for (const key of new Set([...before.keys(), ...after.keys()])) {
+    const a = before.get(key),
+      b = after.get(key);
+    if (a === b || (a && b && sameContent(a, b) && sameContent(b, a))) continue;
+    const box = union(a && buildingBox(a), b && buildingBox(b));
+    pushBox(box, out);
+    if (!a || !b || !sameOccupation(a, b)) pushBox(box, occupation);
+  }
 }
 
 /** Where a noted edit of the land use (page/landEditing.ts) changed it. */

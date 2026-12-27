@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { applyBuildingEdits, buildingOrigin, buildingSignature, sourceBuildingOf, previewBuildingPlacement, type BuildingEdit } from '../src/v2/edits';
-import { buildingsInRing, checkPlacement, footprintsOverlap, rectangleRing, ringCentroid, suggestPlacement, summarizeGroup, transformBuilding } from '../src/v2/buildingPlacement';
+import { applyBuildingEdits, followRebuiltHouses, houseBodies, buildingOrigin, buildingSignature, sourceBuildingOf, previewBuildingPlacement, type BuildingEdit } from '../src/v2/edits';
+import { bodyTransform, buildingsInRing, checkPlacement, composeTransforms, footprintsOverlap, rectangleRing, ringCentroid, suggestPlacement, summarizeGroup, transformBuilding } from '../src/v2/buildingPlacement';
+import { houseFrame, pulledHouse } from '../src/v2/houseShape';
 import type { UrbanBuilding, World } from '../src/gen/types';
 
 const square = (x: number, y: number, s = 10) => [
@@ -164,5 +165,58 @@ describe('isolated building edits', () => {
       b = applyBuildingEdits(w, mods).world.urban!.buildings;
     expect(a.map(x => x.poly)).toEqual(b.map(x => x.poly));
     expect(a).toHaveLength(3);
+  });
+});
+
+describe('a house of several bodies and a rebuilt house', () => {
+  const named = (b: UrbanBuilding, nativeId: string) => Object.assign(b, { nativeId });
+  it('pulls every body with the frame of the house, turned and resized earlier or not', () => {
+    const bodies = [house(0), { ...house(10), poly: square(10, 0, 4) }],
+      rotate = (points: { x: number; y: number }[], degrees: number, by: number) => {
+        const c = ringCentroid(points),
+          a = (degrees * Math.PI) / 180;
+        return points.map(p => ({ x: c.x + (p.x - c.x) * Math.cos(a) - (p.y - c.y) * Math.sin(a) + by, y: c.y + (p.x - c.x) * Math.sin(a) + (p.y - c.y) * Math.cos(a) }));
+      },
+      frame = houseFrame(bodies, 0),
+      turn = pulledHouse(frame, rotate(frame, 90, 5), 'turn', 0, 0),
+      turned = bodies.map(body => transformBuilding(body, bodyTransform(turn, undefined, frame, body.poly)));
+    expect(turn.angle).toBeCloseTo(90);
+    // The frame 14 by 10 turned about its centre (7, 5) and moved 5 m east: both bodies still fill it.
+    const xs = turned.flatMap(body => body.poly.map(p => p.x)),
+      ys = turned.flatMap(body => body.poly.map(p => p.y));
+    expect([Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)].map(v => Math.round(v * 1000) / 1000 + 0)).toEqual([7, 17, -2, 12]);
+    // The same resize after the turn, along the walls of the generated house.
+    const frame2 = houseFrame(turned, 90),
+      stretch = { dx: 0, dy: 0, angle: 0, stretch: { along: 2, across: 1, axis: 0 } },
+      // Moves fold into one transform of the generated body, as the retained edit does.
+      wide = bodies.map((body, i) => transformBuilding(body, composeTransforms(bodyTransform(turn, undefined, frame, body.poly), bodyTransform(stretch, turn, frame2, turned[i].poly)))),
+      wys = wide.flatMap(body => body.poly.map(p => p.y));
+    expect(Math.max(...wys) - Math.min(...wys)).toBeCloseTo(28);
+  });
+  it('lists the bodies of one house, and keeps a move when its lot is built again', () => {
+    const w = lotOfThree(),
+      [a, b, c] = w.urban!.buildings;
+    named(a, 'n1');
+    named(b, 'n1');
+    named(c, 'n2');
+    expect(houseBodies(w, 'main', 1)).toEqual([1, 0]);
+    expect(houseBodies(w, 'main', 2)).toEqual([2]);
+    const again = lotOfThree();
+    again.urban!.buildings = [named(house(0), 'n1'), named({ ...house(10), poly: square(11, 0, 8) }, 'n1'), named(house(20), 'n2')];
+    const move = edit(w, 1, { nativeId: 'n1', op: 'transform', transform: { dx: 0, dy: 30, angle: 0 } }),
+      gone = edit(w, 1, { nativeId: 'n1', op: 'delete' }),
+      kept = followRebuiltHouses([move, gone], w, again);
+    expect(kept[1]).toBe(gone);
+    // One body of two was moved: the same one follows.
+    const result = applyBuildingEdits(again, kept.slice(0, 1));
+    expect(result.skipped).toBe(0);
+    expect(result.world.urban!.buildings.map(body => body.poly[0].y)).toEqual([0, 30, 0]);
+    // The whole house was moved: so are all the bodies of the new one.
+    const whole = followRebuiltHouses([move, edit(w, 0, { nativeId: 'n1', op: 'transform', transform: { dx: 0, dy: 30, angle: 0 } })], w, again);
+    again.urban!.buildings.push(named({ ...house(40), poly: square(3, 12, 4) }, 'n1'));
+    const three = followRebuiltHouses([move, edit(w, 0, { nativeId: 'n1', op: 'transform', transform: { dx: 0, dy: 30, angle: 0 } })], w, again);
+    expect(applyBuildingEdits(again, whole).skipped).toBe(0);
+    expect(applyBuildingEdits(again, three).world.urban!.buildings.map(body => body.poly[0].y)).toEqual([30, 30, 0, 42]);
+    expect(followRebuiltHouses([move], w, w)[0]).toBe(move);
   });
 });

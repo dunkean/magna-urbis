@@ -22,6 +22,7 @@ import { recentMapCards, replaceMap } from '../page/recentMaps';
 import { mountTownPlacer, type PlacementIssue } from '../simple/townPlacer';
 import { button, enter, legend, line, make, painted, press, query, setPlain, setText, setTitle, square, words, type LineIcon } from './dom';
 import type { Loan } from './loan';
+import { PICK_LEVELS, pickLevel, setPickLevel } from './level';
 import { fillTray, onSlotsChange, type ToolId } from './slots';
 import { askNotes } from './notes/ask';
 import { askTracing } from './tracing/ask';
@@ -668,9 +669,27 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
       others,
     ];
   }
+  /** A click takes what stands there, or always one level of a town. */
+  function levels(): HTMLElement {
+    const box = make('div', 'bt-segments bt-levels');
+    setTitle(box, 'Selection level');
+    box.setAttribute('role', 'group');
+    for (const [value, label] of PICK_LEVELS) {
+      const item = button(label, () => {
+        setPickLevel(value);
+        sync();
+      });
+      item.dataset.level = value;
+      box.append(item);
+    }
+    refresh.push(() => {
+      for (const item of Array.from(box.children)) item.setAttribute('aria-pressed', String((item as HTMLElement).dataset.level === pickLevel()));
+    });
+    return box;
+  }
   const TRAYS: Record<ToolId | 'new', () => Node[]> = {
     hand: () => [],
-    select: () => [],
+    select: () => (selecting ? [levels()] : []),
     new: () => [],
     ground: () => [
       brushes(

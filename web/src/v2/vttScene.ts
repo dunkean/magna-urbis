@@ -16,7 +16,7 @@ import { traceYardRuns, type YardRun } from '../render/yardStyle';
 import type { Rect4 } from '../render/view';
 import type { ExportRect } from '../ui/exportCropGeometry';
 import { activityScene } from './activitySites';
-import { nativeCitiesOf } from './nativeProducts';
+import { drawnNativeCities } from './nativeSceneEdits';
 
 /** A closed door in a wall: its two jambs. */
 export interface BattleDoor {
@@ -230,7 +230,7 @@ function builtOf(id: string, footprint: readonly Shape[], entrances: Point[], us
 function buildingsNear(world: World, frame: Rect4): Built[] {
   const out: Built[] = [],
     add = (built: Built | undefined): void => void (built && out.push(built));
-  for (const buildings of [...nativeCitiesOf(world).map(town => town.scene?.buildings ?? []), activityScene(world)?.buildings ?? []])
+  for (const buildings of [...drawnNativeCities(world).map(town => town.scene?.buildings ?? []), activityScene(world)?.buildings ?? []])
     for (const building of buildings) {
       if (building.function === 'open_space' || !building.footprint.some(s => boxNear(s.outer, frame, MARGIN))) continue;
       const role = (building as { programme?: { role?: string | null } }).programme?.role ?? '';
@@ -254,7 +254,7 @@ function buildingsNear(world: World, frame: Rect4): Built[] {
 
 /** The town plans drawn without a native layout. */
 export function drawnTowns(world: World): NonNullable<World['urban']>[] {
-  const native = new Set(nativeCitiesOf(world).flatMap(town => town.layouts.map(layout => layout.key))),
+  const native = new Set(drawnNativeCities(world).flatMap(town => town.layouts.map(layout => layout.key))),
     towns = new Set((world.settlements ?? []).filter(place => !native.has(place.key)).flatMap(place => (place.urban ? [place.urban] : [])));
   if (!native.has('main') && world.urban) towns.add(world.urban);
   return [...towns];
@@ -290,7 +290,7 @@ function waterOf(world: World, frame: Rect4): (p: Point) => boolean {
   const { coastline = [], islands = [], lakes = [], rivers = [] } = world.terrain ?? {},
     sea = [...coastline, ...islands].filter(ring => ring.length > 2),
     still = lakes.filter(ring => boxNear(ring, frame, MARGIN)),
-    canals = nativeCitiesOf(world).flatMap(town => town.layouts.flatMap(layout => (layout.structure?.waterways ?? []).map(w => w.shape))),
+    canals = drawnNativeCities(world).flatMap(town => town.layouts.flatMap(layout => (layout.structure?.waterways ?? []).map(w => w.shape))),
     reaches: [Point, Point, number][] = [];
   for (const river of rivers)
     for (let i = 1; i < river.path.length; i++) {
@@ -308,7 +308,7 @@ function lowLines(world: World, frame: Rect4): { low: BattleLine[]; high: Battle
     high: BattleLine[] = [],
     near = (points: readonly Point[]): boolean => boxNear(points, frame, 0),
     wet = waterOf(world, frame);
-  for (const town of nativeCitiesOf(world)) {
+  for (const town of drawnNativeCities(world)) {
     const { runs } = yardsNear(town, frame);
     for (const { path, closed, source } of runs) if (near(path)) (source.material === 'wall' && (source.height ?? 0) >= EYE_LEVEL ? high : low).push({ points: path, closed });
     for (const { streets, structure } of town.layouts) {
@@ -350,7 +350,7 @@ function lowLines(world: World, frame: Rect4): { low: BattleLine[]; high: Battle
   return { low, high };
 }
 
-type Town = ReturnType<typeof nativeCitiesOf>[number];
+type Town = ReturnType<typeof drawnNativeCities>[number];
 const plans = new WeakMap<Town, ReturnType<typeof buildCityScene>>();
 function planOf(town: Town): ReturnType<typeof buildCityScene> {
   let plan = plans.get(town);
@@ -370,7 +370,7 @@ function yardsNear(town: Town, frame: Rect4): { runs: YardRun[] } {
 export function townWalls(world: World): { walls: BattleLine[]; gates: [Point, Point][] } {
   const walls: BattleLine[] = [],
     gates: [Point, Point][] = [];
-  for (const town of nativeCitiesOf(world))
+  for (const town of drawnNativeCities(world))
     for (const layout of town.layouts)
       for (const enclosure of layout.enclosures ?? []) {
         const plan = enclosureSightLines(enclosure);
@@ -433,7 +433,7 @@ export function battleObjects(world: World, rect: ExportRect): BattleObjects {
     light('gate', { x: b.x - nx, y: b.y - ny });
   }
   // The lanterns and fires the map shows at night.
-  for (const town of nativeCitiesOf(world)) {
+  for (const town of drawnNativeCities(world)) {
     if (!town.layouts.some(layout => layout.streets.some(street => boxNear(street.path, frame, MARGIN)))) continue;
     const plan = planOf(town),
       camp = (layout: number): boolean => hearthLit(plan.layouts[layout]?.culture),

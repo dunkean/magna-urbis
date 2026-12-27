@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { applyBuildingEdits, buildingSignature, type BuildingEdit } from '../src/v2/edits';
 import { changedSceneBuildings, copyBuildingId, editedNativeCities, transformPlacedBuilding, withoutPieces } from '../src/v2/nativeSceneEdits';
+import { localOccupationRegions } from '../src/v2/localEditRegion';
 import { city3dScene } from '../src/render/city3d/scene';
 import type { UrbanBuilding, World } from '../src/gen/types';
 import type { PlacedBuilding, PlacementBatch } from '../../rust/bridge/urbanArchitecture';
@@ -56,6 +57,21 @@ const shownScene = (world: World): PlacementBatch => {
 };
 
 describe('native 3D scene follows building edits', () => {
+  it('makes the ground again where a house stood and where it stands, and nowhere for a new roof', () => {
+    const a = placed('a', 0),
+      b = placed('b', 400),
+      { world } = nativeTown([a, b]);
+    Object.assign(world, { mapSize: 1000, stats: {} });
+    const moved = applyBuildingEdits(world, [edit(project(a), 0, { op: 'transform', transform: { dx: 60, dy: 0, angle: 0 } })]).world,
+      rects = localOccupationRegions(world, moved)!,
+      made = (x: number): boolean => rects.some(r => r.x0 <= x && x <= r.x1);
+    expect([made(5), made(65), made(405)]).toEqual([true, true, false]);
+    // Moved again: the same edits elsewhere are no change of their own.
+    const again = applyBuildingEdits(world, [edit(project(a), 0, { op: 'transform', transform: { dx: 60, dy: 0, angle: 0 } })]).world;
+    expect(localOccupationRegions(moved, again)).toEqual([]);
+    const roofed = applyBuildingEdits(world, [edit(project(a), 0, { op: 'patch', patch: { roof: 'flat' } })]).world;
+    expect(localOccupationRegions(world, roofed)).toEqual([]);
+  });
   it('moves and rotates the whole native model with its 2D footprint, keeps the retained plan and the others', () => {
     const a = placed('a', 0),
       b = placed('b', 40);

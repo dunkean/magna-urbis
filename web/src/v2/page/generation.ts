@@ -13,7 +13,7 @@ import type { UrbanBuilding, World } from '../../gen/types';
 import type { Action } from '../client';
 import type { TownGrowth, V2TownStage } from '../contracts';
 import { forcedUseRefusal } from '../urbanEditOptions';
-import { applyBuildingEdits, sameBody, townUrban, buildingSignature, type BuildingEditConflict } from '../edits';
+import { applyBuildingEdits, followRebuiltHouses, sameBody, townUrban, buildingSignature, type BuildingEditConflict } from '../edits';
 import { stagesForAction } from '../stageRegistry';
 import { effectiveRegion } from '../regionSettings';
 import { cityStageValidityKeys } from '../stageValidity';
@@ -206,7 +206,9 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
       }
       trace?.phase('engineEnd');
       if (state.cancelled) return false;
-      checkHistoricalEdits(state.world, base, result, state.mods, localEdit);
+      // A moved house stays where it was put when its lot builds it again.
+      const mods = localEdit && state.pristine ? followRebuiltHouses(state.mods, state.pristine, result) : state.mods;
+      checkHistoricalEdits(state.world, base, result, mods, localEdit);
       if (history?.source) checkFmgOrigins(base, result, history.recipes);
       trace?.world(base, result);
       if (terrainStage && terrainStage !== 'cover-climate') {
@@ -215,7 +217,7 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
       state.labelBaseline = undefined;
       if (!localEdit) applyLabelEdits(result, state.settings.naming?.labels);
       applyRpgPins(result, state.settings.naming);
-      const edited = applyBuildingEdits(result, state.mods);
+      const edited = applyBuildingEdits(result, mods);
       setText($('#progress-label'), 'Drawing the map…');
       actions.showProgressSettlement();
       $<HTMLButtonElement>('#cancel-job').disabled = true;
@@ -240,6 +242,7 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
       }
       state.pristine = result;
       state.world = edited.world;
+      state.mods = mods;
       if (history) {
         // This revision is the recipe just rendered. Keep detecting any
         // independent changes made while it was running.
@@ -252,7 +255,7 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
       // A house changed by hand earlier, on a lot this edit has reshaped: the edit went on without it.
       const told = new Set(key && nativeCityRecords(base)?.[key]?.unkeptEdits),
         unkept = key && action === 'town' ? nativeCityRecords(result)?.[key]?.unkeptEdits?.filter(id => !told.has(id)).length : undefined;
-      if (unkept) actions.toast(translate('Earlier changes that no longer fit their lot, left aside: {count}').replace('{count}', String(unkept)));
+      if (unkept) actions.toast(translate('Changes that do not fit their lot, left aside: {count}').replace('{count}', String(unkept)));
       reportProtectedConflicts(actions, edited.conflicts);
       if (!history) await displayedOrHidden(state.client.show(state.world, action === 'town' || action === 'towns'));
       trace?.phase('showEnd');

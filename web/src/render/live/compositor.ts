@@ -55,6 +55,9 @@ const WORK_BACKGROUND_MS = 12,
   BACKGROUND_POLL_MS = 50,
   /** A background task shorter than this that queued nothing for the graphics process did no work. */
   BACKGROUND_WORKED_MS = 1;
+/** A fence still silent after this is given up; the next ones are, after the second, until one is heard again. */
+const FENCE_PATIENCE_MS = 1500;
+const FENCE_SILENT_MS = 100;
 const GROUP_BUCKET = 64;
 /** A live group grows by this margin while the view moves, so a zoom does not reallocate at every bucket; at rest a
  * group holding more than `GROUP_SHRINK` times the largest area its frame asked is reallocated to that area. */
@@ -399,7 +402,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
    * fence reports a frame or more late (several on a loaded CPU, where the graphics process is starved), and one slice
    * per round trip left the tiles of a pan a frame or more apart. Each slice keeps its own budget, so a frame still
    * gets at most one slice of work and the pile is two slices at most. The poll never waits. */
-  const fences: { fence: GpuFence; frame: number }[] = [];
+  const fences: { fence: GpuFence; frame: number; at: number }[] = [];
   /** Frames presented; the same and the page's frames at rest, for the in-flight rule above. */
   let presented = 0,
     ticks = 0;
@@ -407,6 +410,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     submitted = false,
     /** The last slice asked for was admitted (false: it waited behind a fence and ran nothing). */
     admitted = false;
+  let fencePatience = FENCE_PATIENCE_MS;
   const releaseFences = (): void => {
     for (const { fence } of fences) deleteFence(gl, fence);
     fences.length = 0;
@@ -423,7 +427,8 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     if (workFailure || lost || disposed || gl.isContextLost()) return 'unavailable';
     while (fences.length) {
       const state = pollFence(gl, fences[0].fence);
-      if (state === 'pending') break;
+      // The fence only paces the preparation: one the driver never tells about (seen on Vulkan) must not end it for good.
+      if (state === 'pending' && performance.now() - fences[0].at < fencePatience) break;
       if (state === 'failed') {
         failWork('GPU preparation fence failed.');
         return 'unavailable';
@@ -432,6 +437,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
         releaseFences();
         return 'unavailable';
       }
+      fencePatience = state === 'pending' ? FENCE_SILENT_MS : FENCE_PATIENCE_MS;
       deleteFence(gl, fences.shift()!.fence);
     }
     if (fences.length === 2 || fences[0]?.frame === ticks) return 'pending';
@@ -470,7 +476,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       if (!gl.isContextLost()) failWork('Could not insert a GPU preparation fence.');
       return;
     }
-    fences.push({ fence, frame: ticks });
+    fences.push({ fence, frame: ticks, at: performance.now() });
     wakePage();
     idleErrors.schedule();
   };

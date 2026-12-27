@@ -366,7 +366,7 @@ body.beta-ui .bt-root :is(.bt-quiet, .bt-chips button) {
 }
 body.beta-ui .bt-root .bt-name {
   display: flex;
-  max-width: 100%;
+  max-width: calc(100% + 8px);
   width: fit-content;
   min-height: 28px;
   padding: 0 4px;
@@ -2037,6 +2037,11 @@ body.beta-ui .bt-root .bt-segments button {
   background: none;
   white-space: nowrap;
 }
+.bt-levels {
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
 .bt-index {
   display: grid;
   gap: 1px;
@@ -2311,7 +2316,7 @@ body.beta-ui .v2-road-session {
 body.beta-ui #machine-notice {
   top: 100px;
   bottom: auto !important;
-  z-index: 25 !important;
+  z-index: 50 !important;
 }
 /* Season, day and light: written out, with their numbers. */
 .bt-scene > .scene-controls {

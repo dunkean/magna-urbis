@@ -54,6 +54,7 @@ import { RURAL_DETAIL_OPTIONS, type RuralRenderOptions } from '../render/ruralDe
 //                                                     // cold link and first draw per program, world pass and per-pass/tile GPU ms,
 //                                                     // the three planes of the first `dump` tiles (base64 RGBA8)
 //
+//   __v2Test.pick(sx, sy)                             // what a click at that CSS pixel of #map takes: { ground, volume?, at, entities }
 //   __v2Test.shapes()                                 // the handles of the selection (page/shapeTools.ts): select, drop, setUse
 //
 // Wall shape tool (wallShapeEditor.ts), on the 2D map:
@@ -109,6 +110,8 @@ export interface V2TestBindings {
   /** Resolves when the background build of small places has nothing left to do. */
   smallPlacesSettled?(): Promise<void>;
   getViewer(): { getView(): View; setView(view: View): void; setNavigation(mode: 'orbit' | 'walk' | 'fly'): void; navigation(): 'orbit' | 'walk' | 'fly' };
+  /** What a click at this CSS pixel of the map would take, without clicking (the page's own picking). */
+  pick?(sx: number, sy: number): unknown;
   /** A promise when the hold needs later frames: await it before the screenshot. */
   prepareCapture?(): void | Promise<void>;
   /** Rerolls one town's composition seed and rebuilds that town alone (the "Build town" path). */
@@ -607,6 +610,8 @@ export function mountV2TestHook(bindings: V2TestBindings): void {
     },
     /** Hold the settled presentation for a review-sheet screenshot. */
     prepareCapture: () => bindings.prepareCapture?.(),
+    /** What a click at this CSS pixel of the map would take, without clicking: the volume met, the ground point, the entities. */
+    pick: (sx: number, sy: number) => bindings.pick?.(sx, sy),
     /** The map's camera, its tilt included (centre, scale, pitch, yaw, navigation). */
     camera3d: () => {
       const view = bindings.getViewer().getView();

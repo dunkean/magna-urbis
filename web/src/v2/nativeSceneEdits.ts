@@ -14,11 +14,14 @@ import { pointInRing } from '../gen/geo/poly';
 import { ringCentroid, transformMatrix, type BuildingTransform } from './buildingPlacement';
 import type { MassingPiece } from '../render/cityMassing';
 import { patchedPiece } from './plainMassing';
+import { nativeCitiesOf, nativeCityRecords } from './nativeProducts';
 
 /** One rigid move, as edits.ts applied it to the 2D footprint: `t` about `pivot`. */
 export interface NativeMove {
   t: BuildingTransform;
   pivot: Vec2;
+  /** The body of the house it was given to. */
+  body?: number;
 }
 /** The building edits of one town, by native building id (rustTownProjection.ts `nativeId`). */
 export interface NativeSceneEdits {
@@ -180,11 +183,13 @@ export function withoutPieces(building: PlacedBuilding, rings: readonly Polygon[
     : kept;
 }
 
+/** Whether its model is one piece, whatever the number of bodies on the map. */
+const movesWhole = (building: PlacedBuilding): boolean => (massingOf(building)?.length ?? 0) < 2 || !!building.volumes.length;
 /** The transform applied to the native building. The map edits one footprint piece at a time: with city volumes of
  * several pieces, only the piece standing at the pivot follows; a retained plan is one body. */
 function moveNative(building: PlacedBuilding, { t, pivot }: NativeMove): PlacedBuilding {
   const massing = massingOf(building);
-  if (!massing || massing.length < 2 || building.volumes.length) return transformPlacedBuilding(building, t, pivot);
+  if (!massing || movesWhole(building)) return transformPlacedBuilding(building, t, pivot);
   const at = building.footprint.findIndex(piece => {
     const c = ringCentroid(piece.outer);
     return Math.hypot(c.x - pivot.x, c.y - pivot.y) < 0.05;
@@ -246,7 +251,8 @@ export function standInPlacedBuilding(shown: UrbanBuilding, id: string, template
   return out;
 }
 
-const moveAll = (building: PlacedBuilding, moves: readonly NativeMove[] | undefined): PlacedBuilding => (moves ?? []).reduce(moveNative, building);
+/** A model of one piece takes the moves of one body: the others were given the same. */
+const moveAll = (building: PlacedBuilding, moves: readonly NativeMove[] = []): PlacedBuilding => (movesWhole(building) ? moves.filter(move => move.body === moves[0].body) : moves).reduce(moveNative, building);
 export const copyBuildingId = (sourceId: string, copyId: string): string => `${sourceId}~copy~${copyId}`;
 
 /** The native scene of town `town` with its building edits. Unchanged buildings are the scene's own objects. */
@@ -315,6 +321,10 @@ export function editedNativeCities(world: World | undefined, cities: readonly Ru
   });
   return changed ? out : cities;
 }
+
+/** The native towns of `world` with the houses moved, removed, copied or reshaped by hand: what the map shows, for the
+ * ground under them, the exports and the battlemaps. */
+export const drawnNativeCities = (world: World | undefined): readonly RustTownSnapshot[] => editedNativeCities(world, nativeCitiesOf(world), nativeCityRecords(world));
 
 /** Buildings present in one list of town scenes and not in the other (object identity): where the ground under the
  * towns must be shaped again after a building edit. */

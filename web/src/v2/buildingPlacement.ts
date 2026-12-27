@@ -67,6 +67,20 @@ export function transformMatrix(t: BuildingTransform): [number, number, number, 
   return [c * xx - s * xy, c * xy - s * yy, s * xx + c * xy, s * xy + c * yy];
 }
 
+/** The transform of one body when the frame of its house takes `next`: the same turn and sizes, about the frame's centre. */
+export function bodyTransform(next: BuildingTransform, previous: BuildingTransform | undefined, frame: readonly Vec2[], body: readonly Vec2[]): BuildingTransform {
+  const from = ringCentroid(frame as Vec2[]),
+    at = ringCentroid(body as Vec2[]),
+    x = at.x - from.x,
+    y = at.y - from.y,
+    [a, b, c, d] = transformMatrix(composeTransforms(previous, next)),
+    [e, f, g, h] = transformMatrix(previous ?? { dx: 0, dy: 0, angle: 0 }),
+    det = e * h - f * g,
+    // What the frame does to a point already placed by `previous`.
+    u = (h * x - f * y) / det,
+    v = (e * y - g * x) / det;
+  return { ...next, dx: next.dx + a * u + b * v - x, dy: next.dy + c * u + d * v - y };
+}
 /** Area-weighted centroid; vertex mean for degenerate rings. */
 export function ringCentroid(ring: Polygon): Vec2 {
   let a = 0,

@@ -1,5 +1,15 @@
 ## Alpha 0.3.29
 
+- The Select tool says what a click takes: anything, the town, the quarter, the block, the lot or the house. A click on a street takes the block or the lot beside it.
+- In 3D, a click takes the house or the lot under the pointer: slanted houses and the banks of a moat no longer catch the clicks made beside them.
+- The ground follows a house moved, copied or removed by hand, on the map as in battlemaps, illustrations and exports.
+- A building of several parts (a castle, a town hall and its wings) is moved, turned, resized and deleted as one.
+- A moved house stays where it was put when it is made again, and undo keeps its card open.
+- A change to a block or a quarter is no longer refused because one of its lots is too small: that lot keeps its house, and the reason of a refusal is shown.
+- The card of an object has a button that shows or hides its name on the map, in place of the pin.
+- A page left open while a new version is published keeps working, and opens again with its map when it needs to.
+- On some graphics drivers the map could wait for ever on "Drawing the map…": it now goes on.
+- Importing a real place takes the first place found by the search, and a new land is shown whole even when the view was close.
 - Roofs and walls take the colours and materials you choose: select a town, a quarter, a block, a lot or a house, then pick a ready-made palette under "Roof and wall colours" or make your own, with a name, and use it elsewhere. The town is not built again, and undo works.
 - The first town preview of a visit in Azgaar's Fantasy Map Generator appears half a second sooner on a home connection: it starts with a little over half of the engine, and the rest comes while the town is made. The town is the same.
 - A changed house appears about twice as soon in a large town: the names, the drawing, the colours, the fences and the garden trees of the other houses are kept.

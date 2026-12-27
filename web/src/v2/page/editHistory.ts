@@ -376,11 +376,11 @@ export function installEditHistory(state: PageState, actions: PageActions): Edit
   const redrawNames = actions.redrawNames;
   actions.redrawNames = mode => (state.busy ? redrawNames(mode) : transaction('Names', () => redrawNames(mode), { hold: true, coalesce: 'names' }));
   const loadProject = actions.loadProject;
-  actions.loadProject = async project => {
+  actions.loadProject = async (project, rebuilds) => {
     cancelAbsorb();
     depth++;
     try {
-      await loadProject(project);
+      await loadProject(project, rebuilds);
     } finally {
       depth--;
       // Another project: the states of the previous one never come back, even after a half-failed load.

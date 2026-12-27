@@ -16,7 +16,7 @@ import { resolveSettingsAppearance } from '../appearance';
 import { displayTerrainSettings } from '../displayBiome';
 import { materialConfiguration } from '../display/materialInputs';
 import { exportRoots, exportTreeInputs } from '../exportTrees';
-import { nativeCitiesOf } from '../nativeProducts';
+import { drawnNativeCities } from '../nativeSceneEdits';
 import { renderScene } from '../renderScene';
 import { chimneyPoint, clipDomain, emptyScene, frameContains, ringArea, roundPoint as r2, type BattlemapScene, type Domain, type Frame, type Ring, type SceneBuilding, type OpenedHouses } from './scene';
 
@@ -59,7 +59,7 @@ export async function captureScene(world: World, settings: V2Settings, frame: Fr
   const crops: Domain[] = [],
     scene = { ...emptyScene(frame), crops },
     look = resolveSettingsAppearance(settings, world, 'export'),
-    towns = nativeCitiesOf(world),
+    towns = drawnNativeCities(world),
     inside = (x: number, y: number, pad = MARGIN) => frameContains(frame, x, y, pad);
 
   const configuration = materialConfiguration(renderScene(world, settings).terrain, displayTerrainSettings(settings, world.mapSize), look, world, towns, true, '');

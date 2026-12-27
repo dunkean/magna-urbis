@@ -1222,14 +1222,16 @@ export async function generateRustTown(
       return !!previousEditState && standing('buildings', site.id) && standing('parcels', site.parcel_id) && standing('blocks', visual && siteBlock(snapshot.layouts, visual)) && standing('quarters', visual && siteQuarter(snapshot.layouts, visual));
     };
     const unkept = new Set<string>();
-    /** The lots `requests` gave no building to, when only earlier edits asked for them; throws for the edit being made. */
+    /** Whether the edit being made names this house or its lot, not only the block or quarter around it. */
+    const namedHouse = (site: { id: string; parcel_id: string }): boolean => !previousEditState || !standing('buildings', site.id) || !standing('parcels', site.parcel_id);
+    /** The lots `requests` gave no building to: they keep what they had. Throws when the edit being made named one of them, or
+     * when none of the lots of its block or quarter could take it. */
     const unbuiltLots = (scene: PlacementBatch, requests: readonly Pick<PlacementRequest, 'id' | 'parcel_id'>[]): Set<string> => {
       const built = new Set(scene.buildings.map(building => building.parcel_id)),
         missing = requests.filter(request => !built.has(request.parcel_id));
-      requireHouseEditSuccess(
-        scene,
-        missing.filter(request => !earlierHouse(request)),
-      );
+      const asked = requests.filter(request => !earlierHouse(request)),
+        refused = missing.filter(request => !earlierHouse(request));
+      if (refused.length === asked.length || refused.some(namedHouse)) requireHouseEditSuccess(scene, refused);
       missing.forEach(request => unkept.add(request.id));
       return new Set(missing.map(request => request.parcel_id));
     };
@@ -1245,7 +1247,7 @@ export async function generateRustTown(
           if (!Object.keys(shape).length) return [];
           if (isMassingEdit(shape)) {
             if (!massingEditApplied(request.programme, shape)) {
-              if (!earlierHouse(request)) throw new Error('The edit failed to preserve the existing footprint. Choose a different roof or number of storeys.');
+              if (!earlierHouse(request) && namedHouse(request)) throw new Error('The edit failed to preserve the existing footprint. Choose a different roof or number of storeys.');
               unkept.add(request.id);
             }
             return [];

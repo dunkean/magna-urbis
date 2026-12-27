@@ -11,7 +11,8 @@ import { houseMaterialColor } from '../../../rust/bridge/houseRender';
 import { blockOutlines, groundShapeLots } from '../ui/urbanGroundShape';
 import { UrbanGroundCuts } from '../ui/urbanGroundCuts';
 import type { ExportRect } from '../ui/exportCropGeometry';
-import { nativeCitiesOf, nativeTerrainOf } from './nativeProducts';
+import { nativeTerrainOf } from './nativeProducts';
+import { drawnNativeCities } from './nativeSceneEdits';
 import { activityScene } from './activitySites';
 import { combineV2NativeScenes, withV2ActivityScene } from './urban3d';
 import { townRoadStreets } from './rustUrban';
@@ -170,7 +171,7 @@ export async function mapMesh(world: World, area: ExportRect, resolution: number
   const data = native?.field?.data ?? native?.height ?? grid.data;
   const terrain = new TerrainHeights(data, n, world.mapSize, -Infinity, 1);
   const natural = (x: number, y: number) => terrain.naturalAt(x, y);
-  const cities = layers.city === false ? [] : nativeCitiesOf(world);
+  const cities = layers.city === false ? [] : drawnNativeCities(world);
   const layouts = cities.flatMap(city => city.layouts);
   const source = withV2ActivityScene(combineV2NativeScenes(cities), layers.city === false ? undefined : activityScene(world));
   const local = source && { ...source, buildings: source.buildings.filter(building => nearArea(building, area)) };

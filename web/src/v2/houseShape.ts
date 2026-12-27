@@ -50,6 +50,18 @@ export function pulledHouse(shown: readonly Vec2[], pulled: readonly Vec2[], par
   }
   return out;
 }
+/** The frame of a house on the map: its footprint, or the box of all its bodies along its walls (`axis`, degrees). */
+export function houseFrame(bodies: readonly UrbanBuilding[], axis: number): Vec2[] {
+  if (bodies.length < 2) return bodies[0].poly;
+  const angle = (axis * Math.PI) / 180,
+    u = { x: Math.cos(angle), y: Math.sin(angle) },
+    points = bodies.flatMap(body => body.poly),
+    along = points.map(p => p.x * u.x + p.y * u.y),
+    across = points.map(p => p.y * u.x - p.x * u.y),
+    [a, b, c, d] = [Math.min(...along), Math.max(...along), Math.min(...across), Math.max(...across)],
+    corner = (s: number, t: number): Vec2 => ({ x: s * u.x - t * u.y, y: s * u.y + t * u.x });
+  return [corner(a, c), corner(b, c), corner(b, d), corner(a, d)];
+}
 /** The transform kept within the sizes a retained edit accepts. */
 export function limitedTransform(first: BuildingTransform | undefined, next: BuildingTransform): BuildingTransform {
   const out = composeTransforms(first, next);

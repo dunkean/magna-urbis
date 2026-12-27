@@ -12,12 +12,15 @@ import { mountMachineDefault, mountPerformancePolicy, persistedSettings, repairM
 import { reloadPreviousMapAtStartup, startupPlan } from '../startup';
 import { handheldDevice } from '../../../../rust/bridge/deviceClass';
 import { note } from '../deviceJournal';
+import { openedForNewBuild } from '../newBuild';
 import { acceptResume, offerResume } from '../resumeOffer';
 import { COMPACT_QUERY } from './phoneLayout';
 import { projectWorld } from '../project';
 import { nativeCityRecords } from '../nativeProducts';
 import { blockAddress } from '../../../../rust/bridge/urbanBlockEdits';
 import { shapeToolsOf } from './shapeTools';
+import { pickOnMap } from './worldPicking';
+import { entitiesAt } from '../entityPick';
 import { currentMapId, holdMapId, keepRecentMap, keepShownMap, mapName, mapPicture, mountRecentMaps } from './recentMaps';
 
 const RESUME_OFFER = 'Your last map can be rebuilt.',
@@ -60,7 +63,7 @@ export async function mountPageBoot(state: PageState, actions: PageActions): Pro
     await state.cityCodeSharing.restoreFromLocation();
     const explicit = new URLSearchParams(location.hash.slice(1)).has('city') || new URLSearchParams(location.search).get('test') === '1';
     const previous = explicit ? undefined : await takeAutosave();
-    const plan = startupPlan(state.settings, previous, { explicit, restore: reloadPreviousMapAtStartup(), handheld: handheldDevice(), now: Date.now() });
+    const plan = startupPlan(state.settings, previous, { explicit, restore: openedForNewBuild() || reloadPreviousMapAtStartup(), handheld: handheldDevice(), now: Date.now() });
     const saved = plan.mode === 'restore' ? plan.saved : undefined;
     note('startup', `${plan.mode}${previous ? ` · autosave ${previous.savedAt ? Math.round((Date.now() - previous.savedAt) / 1000) + ' s old' : 'undated'}${previous.view ? ' with a map' : ''}` : ''}`);
     // Until the restored map is drawn, the autosave keeps its view and map: a tab discarded again meanwhile still resumes it.
@@ -131,7 +134,7 @@ export async function mountPageBoot(state: PageState, actions: PageActions): Pro
       };
       // The stored preference rebuilds at once. A handheld without it restored the recipe only: the generation waits
       // for the user's tap (resumeOffer.ts; the phone layout shows it on the empty map).
-      if (reloadPreviousMapAtStartup() !== undefined) await rebuild();
+      if (openedForNewBuild() || reloadPreviousMapAtStartup() !== undefined) await rebuild();
       else {
         offerResume(() => void rebuild());
         if (!matchMedia(COMPACT_QUERY).matches) actions.toast(RESUME_OFFER, false, { label: RESUME, run: acceptResume });
@@ -177,6 +180,13 @@ function mountTestHook(mount: typeof import('../testHook').mountV2TestHook, stat
     smallPlacesSettled: () => state.smallPlaces?.settled() ?? Promise.resolve(),
     getViewer: () => state.client.viewer,
     prepareCapture: () => state.client.prepareViewportCapture(),
+    pick: (sx, sy) => {
+      const { clientWidth: w, clientHeight: h } = $('#map'),
+        picked = state.world && pickOnMap(state, sx, sy, w, h);
+      if (!picked) return undefined;
+      const at = picked.site ?? picked.point;
+      return { ground: state.client.groundAt(sx, sy, w, h), volume: state.client.pickAt(sx, sy, w, h)?.building?.id, at, entities: entitiesAt(state.world!, at, 6 * picked.metresPerPixel, picked.building).map(({ kind, town, index }) => ({ kind, town, index })) };
+    },
     rerollTown: key => void actions.rerollCityStep('composition', [key]),
     displaySettled: signal => state.client.displaySettled(signal),
     runStage: (id, reroll) => {

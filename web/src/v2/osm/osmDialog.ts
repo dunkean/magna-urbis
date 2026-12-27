@@ -520,10 +520,13 @@ export function mountOsmImport(state: PageState, actions: PageActions): void {
       if (cache.size >= 24) cache.delete(cache.keys().next().value!);
       cache.set(key, places);
       if (!places.length) return feedback('No place found. Try a more specific name or enter the coordinates.');
+      // The first place found is taken at once: an import right after a search is the place that was typed.
       resultField.replaceChildren(new Option(translate('Choose a place from the results.'), ''), ...places.map(({ properties: p }, i) => new Option([...new Set([p.name, p.city, p.county, p.state, p.country].filter(Boolean))].join(', '), String(i))));
       resultRow.hidden = false;
       feedback();
       resultField.disabled = false;
+      resultField.value = '0';
+      resultField.dispatchEvent(new Event('change'));
       resultField.focus();
     });
   };

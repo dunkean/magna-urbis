@@ -1,18 +1,19 @@
 /**
  * The card of the selected object, beside it on the map: its address (house, lot, block, quarter, town, map), its name
- * and key facts, a few settings and its usual actions (cardParts.ts). The page's own form and sheet stay whole, borrowed
+ * (shown on the map or not) and key facts, a few settings and its usual actions (cardParts.ts). The page's own form and sheet stay whole, borrowed
  * and folded, under Advanced. Other modules add parts through slots.ts.
  */
 import type { PageActions, PageState } from '../page/contract';
 import type { LandArea, Vec2 } from '../../gen/types';
 import { entitiesAt, townOutline, type Entity, type EntityKind, type TownHit } from '../entityPick';
-import { areaOf, entityFacts, entityLabel, isPlaced, surface } from '../entityFacts';
-import { centreOnEntity, EMPTY_PICK_EVENT, entityEditor, entityEditors, pinEntity, renameEntity, SHEET_EVENT } from '../page/entitySheet';
+import { sameBody, townUrban } from '../edits';
+import { areaOf, type EntityFacts, entityFacts, entityLabel, isPlaced, surface } from '../entityFacts';
+import { centreOnEntity, EMPTY_PICK_EVENT, entityEditor, entityEditors, nameSwitch, renameEntity, SHEET_EVENT } from '../page/entitySheet';
 import { selectionOfEntity, shapeToolsOf } from '../page/shapeTools';
 import { landTypeOf } from '../landEdits';
 import { LAND_TYPE_LABELS, landAt as areaAt, landShapes } from '../landShapes';
 import { cardAction, cardRow, CARDS, PLACED, rowCaption, type CardAction } from './cardParts';
-import { button, line, make, painted, press, query, setPlain, setText, square, words } from './dom';
+import { button, line, make, painted, press, query, setPlain, setText, setTitle, square, words } from './dom';
 import type { Loan } from './loan';
 import type { SettingsPanel } from './settings';
 import { placeCopy } from './duplicate';
@@ -21,6 +22,9 @@ import { houseAt } from '../interiors/card';
 import { canOpen, insideOf, openInteriorOf } from '../interiors/open';
 import { HouseShow } from '../interiors/show';
 import { onLanguageChange } from '../i18n';
+import { inscribed, pointInRing } from '../../gen/geo/poly';
+import { onPickLevel, pickLevel } from './level';
+import { onDrawnLabelsChange } from '../drawnLabels';
 import { fillCard, onSlotsChange, type ToolId } from './slots';
 
 /** The kinds the page has a form for; the others show their facts. */
@@ -181,6 +185,29 @@ export function mountCard(
     if (!action.opens || source?.getAttribute('aria-pressed') !== 'true') source?.click();
   }
 
+  /** Whether the map writes the name of the object, and the way to change it. */
+  let paintEye: (() => void) | undefined;
+  function nameEye(tools: HTMLElement, title: HTMLElement, entity: Entity, facts: EntityFacts): () => void {
+    const name = nameSwitch(state, actions, facts.name!),
+      eye = make('button', 'bt-sq'),
+      paint = (): void => {
+        const shown = !facts.name!.unnamed && name.shown();
+        eye.replaceChildren(line(shown ? 'eye' : 'eye-off'));
+        eye.setAttribute('aria-pressed', String(shown));
+        setTitle(eye, shown ? 'Hide the name on the map' : 'Show the name on the map');
+      };
+    // An object without a name gets one first: there is nothing to show yet.
+    eye.onclick = () => {
+      if (facts.name!.unnamed) return renameEntity(state, actions, title, entity, facts, drawShort, true);
+      name.toggle();
+      paint();
+    };
+    paint();
+    tools.append(eye);
+    return paint;
+  }
+  onDrawnLabelsChange(() => active() && chain.length && paintEye?.());
+
   function drawShort(): void {
     const [entity] = chain;
     if (!entity || !state.world) return;
@@ -208,10 +235,8 @@ export function mountCard(
     );
     names.append(title, summary);
     if (facts?.name) tools.append(square('pencil', facts.name.unnamed ? 'Name it' : 'Rename', () => renameEntity(state, actions, title, entity, facts, drawShort)));
-    tools.append(
-      square('fit', 'Centre', () => centre(entity)),
-      square('pin', 'Add pin', () => pinEntity(state, actions, entity)),
-    );
+    tools.append(square('fit', 'Centre', () => centre(entity)));
+    paintEye = facts?.name && nameEye(tools, title, entity, facts);
     heading.append(painted(def.icon), names, tools);
     lead.replaceChildren(heading);
     const nodes: Node[] = [];
@@ -376,6 +401,15 @@ export function mountCard(
     drawShort();
     unfold(open);
   }
+  /** The house of the card in the displayed world, by its own identity, when it no longer covers the point it was picked at. */
+  function movedHouse({ hit, town, point }: Entity): { point: Vec2; hit: TownHit } | undefined {
+    const id = (hit?.building as { nativeId?: string } | undefined)?.nativeId,
+      buildings = town !== undefined && state.world ? townUrban(state.world, town)?.buildings : undefined;
+    if (!hit || !id || !buildings) return undefined;
+    const index = sameBody(buildings, hit.building, building => (building as { nativeId?: string }).nativeId === id);
+    if (index < 0 || pointInRing(buildings[index].poly, point)) return undefined;
+    return { point: inscribed(buildings[index].poly, buildings[index].courtyards ?? []).c, hit: { settlement: hit.settlement, index, building: buildings[index] } };
+  }
   /** The displayed world changed: the same object, found again where it was. */
   function follow(): void {
     world = state.world;
@@ -385,8 +419,11 @@ export function mountCard(
     const shapes = landShapes(state, actions);
     if (shown.kind === LAND && shapes.active() && shapes.emptied()) return;
     if (shown.kind === LAND && shapes.active() && shapes.selected()) return drawShort();
-    // Its boundary may have been pulled across the point it was picked at.
-    const next = chainAt(shown.kind, shapeToolsOf(state)?.anchor(shown) ?? shown.point, shown.town, shown.kind === 'building' && state.selectedBuilding?.settlement === shown.town ? (state.selectedBuilding ?? undefined) : undefined);
+    // Its boundary may have been pulled across the point it was picked at, and a house moved away from it.
+    const moved = shown.kind === 'building' ? movedHouse(shown) : undefined,
+      next = moved
+        ? chainAt('building', moved.point, shown.town, moved.hit)
+        : chainAt(shown.kind, shapeToolsOf(state)?.anchor(shown) ?? shown.point, shown.town, shown.kind === 'building' && state.selectedBuilding?.settlement === shown.town ? (state.selectedBuilding ?? undefined) : undefined);
     if (!next.length) return close();
     unapplied.delete(held());
     chain = next;
@@ -413,12 +450,31 @@ export function mountCard(
     closed();
   }
 
+  /** The click taken at the level asked: a quarter, a block… wherever in it; elsewhere what was clicked. */
+  function atLevel(picked: readonly Entity[]): readonly Entity[] {
+    const wanted = inHand() === 'select' ? pickLevel() : '',
+      [first] = picked;
+    if (!wanted || first.kind === wanted || first.town === undefined) return picked;
+    // A click on the street takes the block, the lot or the house beside it.
+    for (const reach of [0, 3, 7, 12])
+      for (let i = 0; i < (reach ? 8 : 1); i++) {
+        const angle = (i * Math.PI) / 4,
+          next = chainAt(wanted, { x: first.point.x + reach * Math.cos(angle), y: first.point.y + reach * Math.sin(angle) }, first.town);
+        if (next.length) return next;
+      }
+    return picked;
+  }
+  onPickLevel(() => {
+    if (!active() || !chain.length || chain[0].town === undefined) return;
+    const next = atLevel(chain);
+    if (next[0].kind !== chain[0].kind) show(next);
+  });
   onLanguageChange(() => active() && chain.length && redraw());
   window.addEventListener(SHEET_EVENT, event => {
     if (!active() || opening) return;
     const picked = (event as CustomEvent<readonly Entity[]>).detail;
     // After the sheet has finished drawing itself.
-    if (picked.length) queueMicrotask(() => show(picked));
+    if (picked.length) queueMicrotask(() => show(atLevel(picked)));
     else
       queueMicrotask(() => {
         if (chain.length && chain[0].kind !== LAND && !FORMS.has(chain[0].kind)) close();

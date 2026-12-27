@@ -37,6 +37,7 @@ import { prepareBrowserNeuralDownload } from './neuralDownload';
 import { browserRuntimeSettings, engineIdentityOf, runtimeForRun, RuntimeFallbackState, type ServiceCapabilities } from './runtimeChoices';
 import { markNativeUnavailable } from '../../../rust/bridge/nativeAvailability';
 import type { LocalEditRunTrace } from './localEditTrace';
+import { missingScript, openNewBuild } from './newBuild';
 
 /** Delay of the miniature after a new live frame (its first frame must not wait for it). */
 const MINI_DELAY_MS = 350;
@@ -178,6 +179,8 @@ export class StudioClient {
         return;
       }
       if ('wasm' in m) publishWasmThreads(m.wasm);
+      // The engine lacks a script that a publication removed: no other try can succeed on this page.
+      if (m.type === 'error' && missingScript(m.error)) openNewBuild();
       if (lazy) {
         this.resourceRequests.delete(m.id);
         if (m.type === 'resources') lazy.resolve?.(m.payload);
@@ -456,6 +459,8 @@ export class StudioClient {
     }
     await this.show(world, true);
   }
+  /** Set while everything is generated again: the first map with another relief is shown whole. */
+  expectsNewLand = false;
   async show(world: World, keepView = false, requested?: RenderReadiness): Promise<void> {
     if (this.exporting) await this.exporting.catch(() => {});
     const nextRequest = requested ?? new RenderReadiness('2d');
@@ -466,7 +471,10 @@ export class StudioClient {
       superseded = (): boolean => showRequest !== this.showRequest;
     const mapChanged = this.world?.mapSize !== world.mapSize;
     // The same map again (another stage of its generation, an edit, a redraw): the camera stays where the user put it.
-    if (this.world && this.world.seed === world.seed && !mapChanged) keepView = true;
+    // Another land asked for as a whole is shown whole: from close by, one saw the bare ground where the town had been.
+    const newLand = this.expectsNewLand && this.world?.stats['v2.terrainKey'] !== world.stats['v2.terrainKey'];
+    if (newLand) this.expectsNewLand = false;
+    else if (this.world && this.world.seed === world.seed && !mapChanged) keepView = true;
     const newWorld = this.world !== world;
     if (newWorld) {
       this.mapMiniRevision = -1;
