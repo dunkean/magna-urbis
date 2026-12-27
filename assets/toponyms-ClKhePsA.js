@@ -1,4 +1,4 @@
-import{R as p}from"./rng-BpBZxawk.js";import{aw as z,ax as L}from"./osm.worker-_zDodFOz.js";/*! polygon-clipping 0.15.7
+import{R as p}from"./rng-BpBZxawk.js";import{aw as z,ax as L}from"./osm.worker-B0HP8xce.js";/*! polygon-clipping 0.15.7
 The MIT License (MIT)
 
 Copyright (c) 2018 Mike Fogel <mike@fogel.ca> - covers everything not specially attributed to others below.
