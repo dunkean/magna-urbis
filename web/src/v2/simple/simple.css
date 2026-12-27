@@ -606,9 +606,6 @@ body.simple-ui .toast {
   fill: #e0573a2e;
   stroke: #ff9d86;
 }
-#simple-enter {
-  white-space: nowrap;
-}
 .simple-menu button[aria-pressed='true'] {
   color: var(--gold);
 }

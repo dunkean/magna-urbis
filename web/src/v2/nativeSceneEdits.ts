@@ -322,6 +322,12 @@ export function editedNativeCities(world: World | undefined, cities: readonly Ru
   return changed ? out : cities;
 }
 
+/** A scene of town `key` that is not on the map yet, with the edits made by hand on the houses of the town. */
+export function withHandEdits(world: World, key: string, scene: PlacementBatch): PlacementBatch {
+  const edits = nativeSceneEditsOf(townLayer(world, key));
+  return edits ? applyNativeSceneEdits(scene, edits, key) : scene;
+}
+
 /** The native towns of `world` with the houses moved, removed, copied or reshaped by hand: what the map shows, for the
  * ground under them, the exports and the battlemaps. */
 export const drawnNativeCities = (world: World | undefined): readonly RustTownSnapshot[] => editedNativeCities(world, nativeCitiesOf(world), nativeCityRecords(world));

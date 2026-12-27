@@ -119,6 +119,23 @@
   cursor: grab;
   touch-action: none;
 }
+.interior-show .interior-show-said {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  right: 6px;
+  width: fit-content;
+  margin: 0;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: #2b241ae0;
+  color: #fff;
+  font-size: 12px;
+  pointer-events: none;
+}
+.interior-show .interior-show-said.refused {
+  background: #96401f;
+}
 .interior-show-storeys {
   position: absolute;
   inset: auto 6px 6px;

@@ -19,8 +19,10 @@ import type { SettingsPanel } from './settings';
 import { placeCopy } from './duplicate';
 import { frameBattle } from '../page/exportFrame';
 import { houseAt } from '../interiors/card';
-import { canOpen, insideOf, openInteriorOf } from '../interiors/open';
+import { canOpen, insideOf, insideOfPreview, openInteriorOf } from '../interiors/open';
 import { HouseShow } from '../interiors/show';
+import { M } from '../interiors/messages';
+import { HOUSE_PREVIEW_EVENT, housePreview } from '../page/housePreview';
 import { onLanguageChange } from '../i18n';
 import { inscribed, pointInRing } from '../../gen/geo/poly';
 import { onPickLevel, pickLevel } from './level';
@@ -187,7 +189,8 @@ export function mountCard(
 
   /** Whether the map writes the name of the object, and the way to change it. */
   let paintEye: (() => void) | undefined;
-  function nameEye(tools: HTMLElement, title: HTMLElement, entity: Entity, facts: EntityFacts): () => void {
+  /** The eye beside the title, and on the card of a building the same choice in words. */
+  function nameEye(tools: HTMLElement, title: HTMLElement, entity: Entity, facts: EntityFacts, option: HTMLElement): () => void {
     const name = nameSwitch(state, actions, facts.name!),
       eye = make('button', 'bt-sq'),
       paint = (): void => {
@@ -195,9 +198,10 @@ export function mountCard(
         eye.replaceChildren(line(shown ? 'eye' : 'eye-off'));
         eye.setAttribute('aria-pressed', String(shown));
         setTitle(eye, shown ? 'Hide the name on the map' : 'Show the name on the map');
+        option.setAttribute('aria-checked', String(shown));
       };
     // An object without a name gets one first: there is nothing to show yet.
-    eye.onclick = () => {
+    eye.onclick = option.onclick = () => {
       if (facts.name!.unnamed) return renameEntity(state, actions, title, entity, facts, drawShort, true);
       name.toggle();
       paint();
@@ -236,10 +240,18 @@ export function mountCard(
     names.append(title, summary);
     if (facts?.name) tools.append(square('pencil', facts.name.unnamed ? 'Name it' : 'Rename', () => renameEntity(state, actions, title, entity, facts, drawShort)));
     tools.append(square('fit', 'Centre', () => centre(entity)));
-    paintEye = facts?.name && nameEye(tools, title, entity, facts);
+    const option = make('button', 'bt-switch');
+    paintEye = facts?.name && nameEye(tools, title, entity, facts, option);
     heading.append(painted(def.icon), names, tools);
     lead.replaceChildren(heading);
     const nodes: Node[] = [];
+    if (facts?.name && entity.kind === 'building') {
+      const box = make('div', 'bt-row');
+      option.setAttribute('role', 'switch');
+      option.setAttribute('aria-label', words('Show the name on the map'));
+      box.append(make('span', 'bt-row-name', 'Show the name on the map'), option);
+      nodes.push(box);
+    }
     if (hasForm)
       for (const row of def.rows ?? []) {
         const node = cardRow(row, () => {
@@ -396,11 +408,19 @@ export function mountCard(
     if (BECOMES.has(chain[0].kind)) short.before(parts);
     else short.after(parts);
     empty = fillCard(parts, { kind: chain[0].kind, town: chain[0].town, chain });
-    house.show(insideOf(state, chain[0]), state.settings.interiors);
+    drawHouse();
     drawPath();
     drawShort();
     unfold(open);
   }
+  /** The house of the map, or the one its changed settings will put there. */
+  function drawHouse(): void {
+    const hit = chain[0].kind === 'building' ? state.selectedBuilding : undefined,
+      next = housePreview(state, hit);
+    house.show((next?.scene && insideOfPreview(state, hit!.settlement, next.scene)) ?? insideOf(state, chain[0]), state.settings.interiors);
+    house.say(next && (next.refusal ?? words(next.waiting ? M.previewWait : M.previewReady)), !!next?.refusal);
+  }
+  window.addEventListener(HOUSE_PREVIEW_EVENT, () => active() && chain.length && drawHouse());
   /** The house of the card in the displayed world, by its own identity, when it no longer covers the point it was picked at. */
   function movedHouse({ hit, town, point }: Entity): { point: Vec2; hit: TownHit } | undefined {
     const id = (hit?.building as { nativeId?: string } | undefined)?.nativeId,

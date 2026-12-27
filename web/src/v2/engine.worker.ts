@@ -1,6 +1,7 @@
 /// <reference lib="webworker" />
-import { generateTerrain, planRegion, rerouteRegion, finishSurroundings, generateTowns, generateTown, generateTownStage, updateRoadTowns, updateLocalTown, clearTerrainPreviews, namesRenamedAfterActions } from './engine';
-import type { V2WorkerRequest, V2WorkerResponse, V2ResourceRequest, V2TownPreviewRequest, V2RetainedNamesRequest, V2PrepareRequest, ProgressCallback } from './contracts';
+import { generateTerrain, planRegion, rerouteRegion, finishSurroundings, generateTowns, generateTown, generateTownStage, updateRoadTowns, updateLocalTown, computeLocalTown, clearTerrainPreviews, namesRenamedAfterActions } from './engine';
+import type { V2WorkerRequest, V2WorkerResponse, V2ResourceRequest, V2TownPreviewRequest, V2HousePreviewRequest, V2RetainedNamesRequest, V2PrepareRequest, ProgressCallback } from './contracts';
+import type { World } from '../gen/types';
 import { ExpiredWorkerWorld, WorkerWorld } from './workerWorld';
 import { packResultTerrain, sendTownBatches } from './worldResult';
 import { renameLocalTown, renameMap } from './mapNaming';
@@ -18,12 +19,19 @@ const scope = self as unknown as DedicatedWorkerGlobalScope;
 // Serialize actions; the procedural cores retain per-thread scratch buffers.
 let queue = Promise.resolve();
 const retained = new WorkerWorld();
-const resolveInput = (request: V2WorkerRequest | V2ResourceRequest | V2TownPreviewRequest) => retained.resolve(request.retainedWorldId, unpackWorldPartitions(unpackWorldLanduse(request.world)));
+/** The last house preview: the run that applies the same settings to the same map takes its town, once. */
+let previewed: { world: World; key: string; settings: string; town: Awaited<ReturnType<typeof computeLocalTown>> } | undefined;
+function takePreviewed(world: World, key: string, settings: V2Settings): NonNullable<typeof previewed>['town'] | undefined {
+  const held = previewed;
+  previewed = undefined;
+  return held && held.world === world && held.key === key && held.settings === JSON.stringify(settings) ? held.town : undefined;
+}
+const resolveInput = (request: V2WorkerRequest | V2ResourceRequest | V2TownPreviewRequest | V2HousePreviewRequest) => retained.resolve(request.retainedWorldId, unpackWorldPartitions(unpackWorldLanduse(request.world)));
 const failure = (error: unknown) => ({ error: error instanceof Error ? error.message : String(error), ...(error instanceof ExpiredWorkerWorld ? { expiredWorldId: error.id } : {}) });
 // Results are named after generation, so the town stage can skip its own names pass.
 namesRenamedAfterActions();
 const traceTime = (): number => performance.timeOrigin + performance.now();
-scope.onmessage = ({ data: request }: MessageEvent<V2WorkerRequest | V2ResourceRequest | V2TownPreviewRequest | V2RetainedNamesRequest | V2PrepareRequest | { type: 'release' | 'release-urban-lanes' }>) => {
+scope.onmessage = ({ data: request }: MessageEvent<V2WorkerRequest | V2ResourceRequest | V2TownPreviewRequest | V2HousePreviewRequest | V2RetainedNamesRequest | V2PrepareRequest | { type: 'release' | 'release-urban-lanes' }>) => {
   // Outside the queue: a run sent meanwhile starts at once and joins what is being loaded.
   if ('type' in request && request.type === 'prepare') {
     void import('../../../rust/bridge/terrain')
@@ -35,6 +43,29 @@ scope.onmessage = ({ data: request }: MessageEvent<V2WorkerRequest | V2ResourceR
   }
   if ('type' in request && request.type === 'retained-names') {
     queue = queue.then(() => retained.updateNames(request.id, request.names));
+    return;
+  }
+  if ('type' in request && request.type === 'house-preview') {
+    const { id, settings, key, parcel } = request;
+    queue = queue.then(async () => {
+      try {
+        previewed = undefined;
+        const world = resolveInput(request);
+        if (!world) throw new Error('No map to process.');
+        // A map just opened comes whole: kept for the next preview and for the run that applies it.
+        if (request.world) retained.retain(id, world);
+        const town = await retryNativeStage(
+          settings,
+          effective => computeLocalTown(world, effective, key),
+          () => {},
+        );
+        previewed = { world, key, settings: JSON.stringify(settings), town };
+        const { plan_archives: _archives, ...scene } = town.snapshot.scene!;
+        scope.postMessage({ id, type: 'house-preview', payload: { ...scene, buildings: scene.buildings.filter(building => building.parcel_id === parcel), refusals: [], open_spaces: [] } } satisfies V2WorkerResponse);
+      } catch (error) {
+        scope.postMessage({ id, type: 'error', ...failure(error) } satisfies V2WorkerResponse);
+      }
+    });
     return;
   }
   if ('type' in request && (request.type === 'resources' || request.type === 'town-preview')) {
@@ -136,10 +167,11 @@ scope.onmessage = ({ data: request }: MessageEvent<V2WorkerRequest | V2ResourceR
       else if (action === 'towns' || action === 'all') world = await stage(effective => generateTowns(world!, effective, progress, action === 'towns' ? request.keys : undefined, action === 'towns' ? request.townStage : undefined, !!request.keepUrbanLanes));
       if (action === 'town') {
         if (!request.key) throw new Error('Choose a settlement.');
+        const computed = request.localEdit && !request.captureRequests ? takePreviewed(world, request.key, settings) : undefined;
         if (trace) trace.computing = traceTime();
         try {
           world = await stage(effective =>
-            request.localEdit ? updateLocalTown(world!, effective, request.key!, progress) : request.townStage ? generateTownStage(world!, effective, request.key!, request.townStage, progress) : generateTown(world!, effective, request.key!, progress),
+            request.localEdit ? updateLocalTown(world!, effective, request.key!, progress, computed) : request.townStage ? generateTownStage(world!, effective, request.key!, request.townStage, progress) : generateTown(world!, effective, request.key!, progress),
           );
         } finally {
           if (trace) trace.computed = traceTime();

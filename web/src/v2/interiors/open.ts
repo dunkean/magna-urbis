@@ -11,7 +11,7 @@ import { resolveSettingsAppearance } from '../appearance';
 import type { Entity } from '../entityPick';
 import { refreshedBuildingPick } from '../page/buildingWindow';
 import type { World } from '../../gen/types';
-import { hasInterior, houseAt, loneAt, loneBuildings, placedAt, placedHouse, roleOf, shownScene, type House } from './card';
+import { hasInterior, houseAt, houseOf, loneAt, loneBuildings, placedAt, placedHouse, roleOf, shownScene, type House } from './card';
 import { M } from './messages';
 
 /** From the click on a gate to the middle of its passage (m). */
@@ -48,9 +48,19 @@ export interface Inside {
   facade: string;
   /** The building alone, for the view with its roof. */
   outside?: { scene: Building3dScene; appearance: UrbanBuildingAppearance };
+  /** Nobody goes into it: it is only seen from outside. */
+  closed?: boolean;
 }
 function insideHouse(state: PageState, house: House, scene?: PlacementBatch, building = scene?.buildings[0]): Inside {
   return { house, facade: facadeOf(building, building?.culture.culture ?? state.settings.options.culture), outside: scene && { scene: city3dScene(scene), appearance: buildingAppearance(state) } };
+}
+/** A building of town `key` that is not on the map yet (`scene`: that building alone). */
+export function insideOfPreview(state: PageState, key: string, scene: PlacementBatch): Inside | undefined {
+  const [building] = scene.buildings,
+    others = (state.world && shownScene(state.world, key)?.buildings.filter(other => other.parcel_id !== building.parcel_id)) ?? [],
+    open = placedHouse(building, others),
+    house = open ?? houseOf(building, roleOf(building));
+  return house && { ...insideHouse(state, house, scene), closed: !open };
 }
 /** `scene`: the house alone, for the view with its roof. */
 export async function openHouse(state: PageState, actions: PageActions, house: House, title: string, scene?: PlacementBatch, battle?: () => void, building?: PlacedBuilding): Promise<void> {

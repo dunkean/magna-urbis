@@ -1,5 +1,11 @@
 ## Alpha 0.3.29
 
+- Fix maps that could no longer be made after a road was drawn by hand on another, larger map: every generation stopped on "A road needs two distinct points", and placing the settlements answered that nobody lives there. A road that has no place on the new map is left out.
+- The small 3D view of a building shows what the form will put on the lot (use, culture, roof, model…) before it is applied, and says at once when it does not fit.
+- After a road or a wall is finished, the map stays flat and the same tool stays in hand.
+- The card of a building has an option in plain words to show its name on the map.
+- The slider of a new town goes up to a million people, instead of 50,000.
+- Two interfaces are offered, the new one and the full one: the simple one is no longer in the menus.
 - The Select tool says what a click takes: anything, the town, the quarter, the block, the lot or the house. A click on a street takes the block or the lot beside it.
 - In 3D, a click takes the house or the lot under the pointer: slanted houses and the banks of a moat no longer catch the clicks made beside them.
 - The ground follows a house moved, copied or removed by hand, on the map as in battlemaps, illustrations and exports.

@@ -744,9 +744,17 @@ export function endRoadAtCrossing(world: World, index: number, crossing: number,
   return splitRoadWithGap(world, index, piece(first), piece(second));
 }
 
+/** Whether a saved road can be laid on a map of this size. One drawn on a larger map lies outside: brought back to the
+ * edge, its points would all be the same. */
+function fitsMap(path: readonly Vec2[], mapSize: number): boolean {
+  const inside = (v: number): boolean => v >= -1 && v <= mapSize + 1;
+  return path.length <= MAX_ROAD_POINTS && path.every(p => inside(p.x) && inside(p.y)) && path.some(p => !samePoint(path[0], p, 1e-2));
+}
 // ---------------------------------------------------------------------------------------------------------------
 // Apply all regional replacements in one graph transaction. Junction IDs belong to the newly generated graph.
-export function replaceRoadPieces(world: World, remove: number[], pieces: readonly (import('./roadOverrides').RoadPiece & { source: string })[]): World {
+export function replaceRoadPieces(world: World, remove: number[], saved: readonly (import('./roadOverrides').RoadPiece & { source: string })[]): World {
+  // A road that has no place here is left out: it must not refuse the whole map.
+  const pieces = saved.filter(p => fitsMap(p.path, world.mapSize));
   if (!remove.length && !pieces.length) return world;
   const d = draft(world);
   if (!d.output && regionOf(world) && !world.roads?.length && pieces.length) {

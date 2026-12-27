@@ -13,7 +13,8 @@ describe('new interface: which one is shown', () => {
   const kept = (value: string | null) => ({ getItem: () => value });
   it('follows the address, then the remembered choice', () => {
     expect(wantedInterface('?ui=beta', kept('simple'))).toBe('beta');
-    expect(wantedInterface('', kept('simple'))).toBe('simple');
+    expect(wantedInterface('', kept('simple'))).toBe('beta');
+    expect(wantedInterface('?ui=simple', kept('full'))).toBe('simple');
     expect(wantedInterface('', kept('beta'))).toBe('beta');
     expect(wantedInterface('?ui=other', kept('full'))).toBe('beta');
     expect(wantedInterface('', kept('full'))).toBe('full');

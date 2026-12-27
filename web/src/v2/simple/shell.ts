@@ -125,7 +125,7 @@ function make<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', tex
   return element;
 }
 /** Population of a slider position 0..100, and back: equal steps multiply the town. */
-const POPULATION_TOP = 50000;
+const POPULATION_TOP = 1_000_000;
 const populationAt = (position: number): number => {
   const raw = ADDED_SETTLEMENT_POPULATION.min * (POPULATION_TOP / ADDED_SETTLEMENT_POPULATION.min) ** (position / 100),
     unit = 10 ** Math.max(0, Math.floor(Math.log10(raw)) - 1);
@@ -996,12 +996,9 @@ export function mountSimpleInterface(state: PageState, actions: PageActions): vo
     event.preventDefault();
     choose(chosen.id);
   });
-  const enterSimple = make('button', '', 'Simple interface');
-  enterSimple.id = 'simple-enter';
   onLanguageChange(() => {
     root.querySelectorAll('[data-l10n-keep]').forEach(element => written.has(element) && setText(element, written.get(element)!));
     root.querySelectorAll<HTMLElement>('[data-simple-title]').forEach(element => setTitle(element, element.dataset.simpleTitle!));
-    setText(enterSimple, 'Simple interface');
     setText(enterBeta, 'New interface');
     if (languages.options.length) languages.innerHTML = '';
     render(true);
@@ -1043,11 +1040,10 @@ export function mountSimpleInterface(state: PageState, actions: PageActions): vo
     cancelStandalonePlacement();
     choose('place');
   };
-  enterSimple.onclick = () => chooseInterface('simple');
   const enterBeta = make('button', '', 'New interface');
   enterBeta.id = 'beta-enter';
   enterBeta.onclick = () => chooseInterface('beta');
-  query('.project-actions')!.before(enterSimple, enterBeta);
+  query('.project-actions')!.before(enterBeta);
   const wanted = (): boolean => wantedInterface() === 'simple';
   compact.addEventListener('change', () => {
     show(wanted());

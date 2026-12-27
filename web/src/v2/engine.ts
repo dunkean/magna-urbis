@@ -1024,21 +1024,34 @@ export async function generateTownStage(regionWorld: World, settings: V2Settings
 
 /** Edits inside one built town (outline, quarter, block, parcel, building) stay inside it: neither the neighbouring
  * towns nor the countryside are replanned, and the terrain and land use are kept. */
-export async function updateLocalTown(source: World, settings: V2Settings, key: string, onProgress?: ProgressCallback): Promise<World> {
+export async function updateLocalTown(source: World, settings: V2Settings, key: string, onProgress?: ProgressCallback, computed?: LocalTown): Promise<World> {
   validateSettings(settings);
   assertRegion(source);
   settings = settingsOnRetainedTerrain(source, settings);
+  const world = localWorld(source, key);
+  await buildTown(world, settings, key, onProgress, { localEdit: retainedStage(source, key) }, computed && Promise.resolve(computed));
+  // The native engine only refreshes the cached city ground metadata on the terrain copy.
+  return { ...world, terrain: source.terrain, landuse: source.landuse };
+}
+type LocalTown = Awaited<ReturnType<typeof import('./rustUrban').generateRustTown>>;
+/** What `updateLocalTown` would build, without a new map: shown first, then given back to it (`computed`). */
+export async function computeLocalTown(source: World, settings: V2Settings, key: string): Promise<LocalTown> {
+  validateSettings(settings);
+  assertRegion(source);
+  const { generateRustTown } = await import('./rustUrban');
+  return generateRustTown(localWorld(source, key), settingsOnRetainedTerrain(source, settings), key, undefined, { localEdit: retainedStage(source, key) });
+}
+const retainedStage = (source: World, key: string): V2TownStage => (source.debug?.v2RustCities as Record<string, import('./rustUrban').RustTownSnapshot> | undefined)?.[key]?.stage ?? 'buildings';
+/** The map of an edit of town `key`: what the edit writes is its own, the rest is shared with `source`. */
+function localWorld(source: World, key: string): World {
   const cities = source.debug?.v2RustCities as Record<string, import('./rustUrban').RustTownSnapshot> | undefined;
-  const world: World = {
+  return {
     ...source,
     terrain: { ...source.terrain },
     settlements: source.settlements?.map(place => (place.key === key ? { ...place } : place)),
     stats: { ...source.stats },
     debug: { ...source.debug, v2TownBridges: { ...(source.debug?.v2TownBridges as object) }, ...(cities ? { v2RustCities: { ...cities } } : {}) },
   };
-  await buildTown(world, settings, key, onProgress, { localEdit: cities?.[key]?.stage ?? 'buildings' });
-  // The native engine only refreshes the cached city ground metadata on the terrain copy.
-  return { ...world, terrain: source.terrain, landuse: source.landuse };
 }
 
 export { serializeProject, parseProject, validateSettings } from './project';

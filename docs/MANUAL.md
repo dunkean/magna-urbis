@@ -2,7 +2,7 @@
 
 This manual describes the interface that opens by default. [Getting started](GETTING_STARTED.md) is the ten-minute tour, and the [FAQ](FAQ.md) answers questions about hardware, saving and the licence. The first half explains the tools. The second half lists every setting of the generation, grouped as in the app, with the sentence the app shows for it.
 
-The menu opens from the name of the map, top left. It also holds **Full interface** and **Simple interface**. All of them work on the same map and the same project.
+The menu opens from the name of the map, top left. It also holds **Full interface**. Both work on the same map and the same project.
 
 ## The screen
 

@@ -9,6 +9,8 @@ export const M = copy({
   openHelp: ['Take the roof off: the rooms of each storey, in 3D and in plan.', 'Enlever le toit : les pièces de chaque étage, en 3D et en plan.'],
   turn: ['Drag to turn, right-drag to move, scroll to zoom.', 'Glissez pour tourner, clic droit pour déplacer, molette pour zoomer.'],
   plan: ['Plan of the storey, front door at the bottom.', 'Plan de l’étage, porte d’entrée en bas.'],
+  previewWait: ['Preview: computing…', 'Aperçu : calcul en cours…'],
+  previewReady: ['Preview: not on the map yet', 'Aperçu : pas encore sur la carte'],
   roof: ['With its roof', 'Avec le toit'],
   names: ['Room names', 'Noms des pièces'],
   squares: ['Squares', 'Quadrillage'],

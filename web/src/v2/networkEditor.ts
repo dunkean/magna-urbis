@@ -745,6 +745,8 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
     }
   }
   /** Finish is one undoable action; the preceding gestures remain individually undoable. */
+  /** The roads were finished, not given up: the interface may keep the tool in hand. */
+  const finished = (): void => void window.dispatchEvent(new CustomEvent('v2-plan-finished', { detail: 'road' }));
   async function validateSession(): Promise<boolean> {
     if (working || host.busy?.()) return false;
     if (current === 'draw' && draft.length) {
@@ -759,6 +761,7 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
       redoStack.length = 0;
       clearSession();
       stop();
+      finished();
       return true;
     }
     const baseline = sessionBefore!;
@@ -802,6 +805,7 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
       host.changed?.();
       host.toast?.(String(next.stats['v2.roadEditReport'] ?? translate(T.complete)));
       stop();
+      finished();
       return true;
     } catch (error) {
       fail(error);

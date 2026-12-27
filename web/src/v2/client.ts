@@ -10,7 +10,8 @@ import { internGenerationProducts } from './terrainIntern';
 import { internLocalEdit } from './localEditIntern';
 import { createViewer, type Viewer } from '../ui/viewer';
 import type { World } from '../gen/types';
-import type { V2Settings, V2Progress, V2TownStage, V2WorkerRequest, V2ResourceRequest, V2TownPreviewRequest, V2WorkerResponse, V2RetainedNamesRequest, V2PrepareRequest } from './contracts';
+import type { PlacementBatch } from '../../../rust/bridge/urbanArchitecture';
+import type { V2Settings, V2Progress, V2TownStage, V2WorkerRequest, V2ResourceRequest, V2TownPreviewRequest, V2HousePreviewRequest, V2WorkerResponse, V2RetainedNamesRequest, V2PrepareRequest } from './contracts';
 import type { ResourcePayload } from '../../../rust/bridge/resources';
 import { generationWorldInput, retainWorld, type RetainedWorld } from './workerWorld';
 import { restoreWorldResult, type TownBatch } from './worldResult';
@@ -75,7 +76,10 @@ export class StudioClient {
   private pending: (WorldRetry & { id: number; base?: World; batches?: TownBatch[]; resolve: (world: World) => void; reject: (error: Error) => void; progress?: (p: V2Progress) => void; local?: { base: World; key: string }; trace?: LocalEditRunTrace }) | null = null;
   private neuralDownload?: AbortController;
   /** Lazy resource payload requests (worker message `resources`), and the payload of the last terrain. */
-  private resourceRequests = new Map<number, WorldRetry & { reject: (error: Error) => void; resolve?: (payload: ResourcePayload | undefined) => void; preview?: (payload: TownSketch) => void }>();
+  private resourceRequests = new Map<
+    number,
+    WorldRetry & { reject: (error: Error) => void; resolve?: (payload: ResourcePayload | undefined) => void; preview?: (payload: TownSketch) => void; house?: (payload: PlacementBatch) => void; /** The map sent whole, which the worker keeps. */ sent?: World }
+  >();
   private resourceCache?: { key: string; payload: Promise<ResourcePayload | undefined> };
   private world: World | null = null;
   private appearanceSettings?: V2Settings;
@@ -137,11 +141,12 @@ export class StudioClient {
     return internGenerationProducts(this.world, unpackWorldPartitions(unpackWorldLanduse(world)));
   }
   /** Resend only the original request's world. A queued resource read can outlive that world's token. */
-  private postWorld(request: V2WorkerRequest | V2ResourceRequest | V2TownPreviewRequest, world: World | undefined, owner: WorldRetry, trace?: LocalEditRunTrace): void {
+  private postWorld(request: V2WorkerRequest | V2ResourceRequest | V2TownPreviewRequest | V2HousePreviewRequest, world: World | undefined, owner: WorldRetry & { sent?: World }, trace?: LocalEditRunTrace): void {
     const resources = 'type' in request && request.type === 'resources';
     const action = 'type' in request ? (resources ? 'region' : 'town') : request.action;
     const input = generationWorldInput(action, world, this.retained);
     const send = () => {
+      owner.sent = world;
       const land = packWorldLanduse(resources && world ? townlessWorld(world) : world);
       const packed = packWorldPartitions(land.world);
       trace?.phase('workerSent');
@@ -185,7 +190,9 @@ export class StudioClient {
       if (m.type === 'error' && missingScript(m.error)) openNewBuild();
       if (lazy) {
         this.resourceRequests.delete(m.id);
-        if (m.type === 'resources') lazy.resolve?.(m.payload);
+        if (lazy.house && lazy.sent) this.retained = { id: m.id, world: lazy.sent };
+        if (m.type === 'house-preview') lazy.house?.(m.payload);
+        else if (m.type === 'resources') lazy.resolve?.(m.payload);
         else if (m.type === 'town-preview') lazy.preview?.(m.payload);
         else if (m.type === 'error') lazy.reject(new Error(m.error));
         return;
@@ -372,6 +379,23 @@ export class StudioClient {
       this.resourceRequests.set(id, owner);
       try {
         this.postWorld({ type: 'town-preview', id, settings, key }, world, owner);
+      } catch (error) {
+        this.resourceRequests.delete(id);
+        reject(error);
+      }
+    });
+  }
+  /** The buildings of lot `parcel` of town `key` with `settings`, as an edit of `world` would leave them; nothing on the map changes. */
+  async previewHouse(world: World, settings: V2Settings, key: string, parcel: string): Promise<PlacementBatch> {
+    await this.capabilitiesReady?.();
+    // The settings of the run that follows, so that it takes this result.
+    const effective = (await runtimeForRun(settings, this.runtimeCapabilities?.(), 'town')).settings,
+      id = ++this.id;
+    return new Promise((house, reject) => {
+      const owner = { house, reject, retry: undefined };
+      this.resourceRequests.set(id, owner);
+      try {
+        this.postWorld({ type: 'house-preview', id, settings: effective, key, parcel }, world, owner);
       } catch (error) {
         this.resourceRequests.delete(id);
         reject(error);

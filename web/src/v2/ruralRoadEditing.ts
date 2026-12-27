@@ -12,12 +12,14 @@ export function editableRuralRoads(source: World): World {
   if (found) return found;
   const landuse = source.landuse;
   const drives = (landuse?.farmsteads ?? []).flatMap((farm, index) => (farm.drive?.length >= 2 && farm.drive.some(p => Math.hypot(p.x - farm.drive[0].x, p.y - farm.drive[0].y) > 0.1) ? [{ path: farm.drive, index }] : []));
-  const ways = (landuse?.ways ?? []).filter(path => path.length >= 2);
+  // Nothing to edit on a lane without length: it stays in the land use.
+  const long = (path: Polyline): boolean => path.some(p => Math.hypot(p.x - path[0].x, p.y - path[0].y) > 0.01),
+    ways = (landuse?.ways ?? []).filter(long);
   if (!drives.length && !ways.length) {
     cached.set(source, source);
     return source;
   }
-  let world: World = { ...source, landuse: { ...landuse!, farmsteads: landuse!.farmsteads.map(f => ({ ...f })), ways: [] } };
+  let world: World = { ...source, landuse: { ...landuse!, farmsteads: landuse!.farmsteads.map(f => ({ ...f })), ways: landuse!.ways?.filter(path => !long(path)) ?? [] } };
   const integrate = (path: Polyline, width: number) => {
     const existing = world.roads?.findIndex(r => samePath(r.path, path) || samePath(r.path, [...path].reverse())) ?? -1;
     if (existing >= 0) return existing;

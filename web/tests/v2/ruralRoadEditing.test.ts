@@ -90,4 +90,23 @@ describe('small rural paths in the road editor', () => {
     expect(rebuilt.landuse!.farmsteads[0].drive).toEqual([]);
     expect(rebuilt.landuse!.ways).toEqual(source.landuse!.ways);
   });
+
+  it('leaves out the saved roads that have no place on the map made since', () => {
+    const p = (x: number, y: number) => ({ x, y }),
+      piece = (...path: { x: number; y: number }[]) => [{ path, width: 4, cls: 'local' as const }],
+      map = fixture(),
+      // Drawn on a larger map (both ends come back to the same corner of this one), without length, and one that fits.
+      rebuilt = replayRegionalRoads(map, { routes: { 'draw:far': piece(p(900, 900), p(1200, 1100)), 'draw:dot': piece(p(60, 90), p(60, 90)), 'draw:here': piece(p(60, 90), p(90, 120)) } });
+    expect(rebuilt.roads!.map(road => road.editorSource).filter(Boolean)).toEqual(['draw:here']);
+  });
+
+  it('opens the road tool on a map that has a lane without length', () => {
+    const map = fixture(),
+      dot = [
+        { x: 30, y: 30 },
+        { x: 30, y: 30 },
+      ];
+    map.landuse!.ways!.push(dot);
+    expect(editableRuralRoads(map).landuse!.ways).toEqual([dot]);
+  });
 });

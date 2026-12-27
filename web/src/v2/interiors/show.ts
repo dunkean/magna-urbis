@@ -21,6 +21,7 @@ export class HouseShow {
   private readonly shell = document.createElement('canvas');
   private readonly rooms = document.createElement('canvas');
   private readonly storeys = document.createElement('div');
+  private readonly said = document.createElement('p');
   private turntable?: BuildingTurntable;
   private view?: HouseView;
   private inside?: Inside;
@@ -35,8 +36,18 @@ export class HouseShow {
     this.element.hidden = true;
     this.storeys.className = 'interior-show-storeys';
     this.rooms.tabIndex = 0;
-    this.element.append(this.shell, this.rooms, this.storeys);
+    this.said.className = 'interior-show-said';
+    this.said.setAttribute('role', 'status');
+    this.said.hidden = true;
+    this.element.append(this.shell, this.rooms, this.storeys, this.said);
     this.offLanguage = onLanguageChange(() => this.name());
+  }
+
+  /** A word over the view: the building shown is not on the map yet, or why it cannot be. */
+  say(text = '', refused = false): void {
+    if (this.said.textContent !== text) this.said.textContent = text;
+    this.said.hidden = !text;
+    this.said.classList.toggle('refused', refused);
   }
 
   /** `inside`: the building to show; undefined hides the view and stops it. `draws`: the layout chosen for each house. */
@@ -65,9 +76,9 @@ export class HouseShow {
         this.turntable ??= new BuildingTurntable(this.shell, failed);
         this.turntable.show(inside.outside.scene, inside.outside.appearance);
       }
-      const plan = await interiorPlan(inside.house.card, draw);
+      const plan = inside.closed ? undefined : await interiorPlan(inside.house.card, draw);
       if (mine !== this.asked) return;
-      this.plan = plan.fallback !== 2 && plan.storeys[0]?.rooms.length ? plan : undefined;
+      this.plan = plan && plan.fallback !== 2 && plan.storeys[0]?.rooms.length ? plan : undefined;
       if (!this.plan && !inside.outside) return failed();
       this.view ??= new HouseView(this.rooms, () => {}, failed);
       this.level = Math.min(this.level, (this.plan?.storeys.length ?? 0) - 1);

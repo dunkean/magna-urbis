@@ -79,7 +79,7 @@ const LAND: [string, string, string][] = [
   ['clear', 'Clear', '#fbf8f0'],
 ];
 const ISSUES: Record<PlacementIssue, string> = { outside: 'Outside the map', water: 'In the water', town: 'Too close to another town' };
-const POPULATION_TOP = 50000;
+const POPULATION_TOP = 1_000_000;
 const populationAt = (position: number): number => {
   const raw = ADDED_SETTLEMENT_POPULATION.min * (POPULATION_TOP / ADDED_SETTLEMENT_POPULATION.min) ** (position / 100),
     unit = 10 ** Math.max(0, Math.floor(Math.log10(raw)) - 1);
@@ -162,6 +162,8 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     choosing = false,
     /** The brush an undo took out of the hand, given back once the map is there. */
     resume: 'relief' | 'water' | 'land' | undefined,
+    /** The tool whose drawing was just finished: it stays in hand for the next one. */
+    retake: 'road' | 'wall' | undefined,
     /** The shortcuts of the trays are shown. */
     unfolded = false,
     refresh: (() => void)[] = [],
@@ -645,8 +647,8 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
         () => !!state.world,
         () => !!state.world && !settings.waiting('land') && (!places() || !!settings.waiting('places')),
         async () => {
-          await RUN.places.run(actions);
-          if (state.world && !places()) actions.toast(words('Nobody lives here: give the map some people to place.'));
+          // A run that failed or was stopped has said why.
+          if ((await RUN.places.run(actions)) && state.world && !places()) actions.toast(words('Nobody lives here: give the map some people to place.'));
         },
         ...mirrored('People', '[data-demographic-field="population"] input'),
         cultures(
@@ -938,7 +940,7 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     choosing = true;
     try {
       if (id !== current) closeCard();
-      resume = undefined;
+      resume = retake = undefined;
       leave();
       current = id;
       draw();
@@ -1002,6 +1004,7 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
       resume = undefined;
       brush(mode, zone(mode)!.value);
     }
+    if (retake && !state.busy) return choose(retake);
     // The brush was put down (Escape): back to the shapes.
     if (current === 'land' && painting && !choosing && !state.busy && query('#zone-layer-tool [data-zone-mode="land"]')?.getAttribute('aria-pressed') !== 'true') return pickLand();
     document.body.dataset.betaUse = current;
@@ -1025,9 +1028,15 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     () => active() && current === 'wall',
     () => choose('select'),
   );
-  // Roads finished or given up: the pointer is back, a click opens a card again.
+  // Finished: the same tool is taken again, once the towns the drawing changed are there.
+  window.addEventListener('v2-plan-finished', event => {
+    if (!active()) return;
+    retake = (event as CustomEvent<'road' | 'wall'>).detail;
+    setTimeout(sync);
+  });
+  // Roads given up: the pointer is back, a click opens a card again.
   const roads = query('.v2-road-session');
-  if (roads) new MutationObserver(() => roads.hidden && active() && current === 'road' && choose('select')).observe(roads, { attributes: true, attributeFilter: ['hidden'] });
+  if (roads) new MutationObserver(() => roads.hidden && active() && current === 'road' && !retake && choose('select')).observe(roads, { attributes: true, attributeFilter: ['hidden'] });
   window.addEventListener('v2-edit-mode', event => {
     if (!active() || choosing) return;
     const token = (event as CustomEvent<string>).detail;

@@ -19,6 +19,7 @@ import { compatibleBuildingTypes, floorsForHeight, polygonArea } from '../urbanE
 import { editableMassingBodies, massingRoofs, siteQuarter, siteBlock } from '../../../../rust/bridge/urbanHouseEdits';
 import type { PlacementRequest, PlacedBuilding } from '../../../../rust/bridge/urbanArchitecture';
 import { buildingAt, townUrban, buildingSignature, validateBuildingPatch, isBuildingEdit, sameSourceBuilding, type BuildingEdit } from '../edits';
+import { followHouse, withHouseEdit } from './housePreview';
 import { commitHouseEdit, confirmParcelScope, houseEditTarget, mountHouseEditTools, parcelEditScope } from './houseEditTools';
 import { mountHouseGroupTools } from './houseGroupTools';
 import { mountUrbanControls, writeUrbanControl, type UrbanControlScope } from '../urbanControls';
@@ -45,10 +46,12 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
       shown = state.selectedBuilding;
     if (hit && shown && (hit.settlement !== shown.settlement || hit.index !== shown.index)) showBuilding(hit);
   });
+  window.addEventListener('v2-recipe-change', () => followHouse(state));
   function showBuilding(hit: NonNullable<ReturnType<typeof buildingAt>>): void {
     actions.openInspector(hit.settlement, 'house');
     state.selectedBuilding = hit;
     pickBuilding(state, hit);
+    followHouse(state);
     const b = hit.building;
     state.selectionOutline.set([b.poly, ...(b.courtyards ?? [])], undefined, buildingVolumeId(b));
     shapeToolsOf(state)?.select({ kind: 'building', hit });
@@ -132,7 +135,7 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
           actions.toast('Wait for the current generation to finish.', true);
           return;
         }
-        const next = { ...state.settings, urban: { ...state.settings.urban, backend: state.settings.urban?.backend ?? state.settings.runtime?.backend ?? ('rust' as const), buildings: { ...state.settings.urban?.buildings, [scopedId]: value } } };
+        const next = withHouseEdit(state.settings, scopedId, value);
         validateSettings(next);
         state.settings = next;
         actions.touchRecipe();

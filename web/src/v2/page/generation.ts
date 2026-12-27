@@ -12,7 +12,8 @@ import { settlementDisplayName } from '../mapPresentation';
 import type { UrbanBuilding, World } from '../../gen/types';
 import type { Action } from '../client';
 import type { TownGrowth, V2TownStage } from '../contracts';
-import { forcedUseRefusal } from '../urbanEditOptions';
+import { editRefusal } from '../urbanEditOptions';
+import { runBase } from './housePreview';
 import { applyBuildingEdits, followRebuiltHouses, sameBody, townUrban, buildingSignature, type BuildingEditConflict } from '../edits';
 import { stagesForAction } from '../stageRegistry';
 import { effectiveRegion } from '../regionSettings';
@@ -175,7 +176,7 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
     try {
       const retainedSelection = state.selectedBuilding ? { ...state.selectedBuilding } : undefined,
         retainedSubdivision = state.selectedSubdivision;
-      const base = state.previewBase?.pristine ?? state.previewBase?.world ?? state.pristine ?? state.world;
+      const base = runBase(state);
       // A local edit comes back with the objects of `base` it did not change (localEditIntern.ts): the display redoes that town only.
       trace?.phase('engineStart');
       // Stage the recipe separately. A failed or cancelled run must leave
@@ -335,11 +336,9 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
         const message = e instanceof Error ? e.message : String(e);
         state.lastRunError = message;
         actions.log(`Failed: ${message}`);
-        if (message.startsWith('plan_refused:')) actions.toast('This model does not fit the parcel. The previous building is retained.', true);
-        else if (message.includes('forced_use_refused:')) {
-          const [, cause, role] = message.slice(message.indexOf('forced_use_refused:')).split(':');
-          actions.toast(forcedUseRefusal(cause, role)!, true);
-        } else void actions.reportGenerationFailure(message);
+        const refusal = editRefusal(message);
+        if (refusal) actions.toast(refusal, true);
+        else void actions.reportGenerationFailure(message);
       }
     } finally {
       state.chain.endRun(completed);

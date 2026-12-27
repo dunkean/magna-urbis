@@ -1,4 +1,5 @@
-/** Which face of the page is shown: the full interface, the simple one, or the new one (`?ui=full|simple|beta`). The new one unless told otherwise. */
+/** Which face of the page is shown: the full interface or the new one (`?ui=full|beta`). The new one unless told otherwise.
+ * The simple one is no longer offered: only the address `?ui=simple` opens it. */
 export type Interface = 'full' | 'simple' | 'beta';
 
 const STORAGE_KEY = 'magna-urbis-interface';
@@ -12,7 +13,8 @@ export function wantedInterface(search = location.search, storage: Pick<Storage,
   const usual = asked.has('test') ? 'full' : 'beta';
   if (asked.get('ui')) return known(asked.get('ui')) ?? usual;
   try {
-    return known(storage?.getItem(STORAGE_KEY) ?? null) ?? usual;
+    const kept = known(storage?.getItem(STORAGE_KEY) ?? null);
+    return kept && kept !== 'simple' ? kept : usual;
   } catch {
     return usual;
   }

@@ -406,12 +406,15 @@ export function mountWallShapeEditor(host: WallShapeEditorHost) {
     layer.replaceChildren();
     syncUI();
   }
+  /** The wall was finished, not given up: the interface may keep the tool in hand. */
+  const finished = (): void => void window.dispatchEvent(new CustomEvent('v2-plan-finished', { detail: 'wall' }));
   async function commit(): Promise<boolean> {
     if (!open || !target || !draft || host.busy() || confirming || committing) return false;
     if (!changed()) {
       say(T.unchanged);
       stop();
       window.dispatchEvent(new CustomEvent('v2-edit-mode', { detail: 'navigate' }));
+      finished();
       return false;
     }
     const chosen = target,
@@ -457,6 +460,7 @@ export function mountWallShapeEditor(host: WallShapeEditorHost) {
         if (applied) stop();
         window.dispatchEvent(new CustomEvent('v2-edit-mode', { detail: applied ? 'navigate' : 'walls' }));
       }
+      if (applied) finished();
       return applied;
     } catch (e) {
       host.toast(e instanceof Error ? e.message : String(e), true);

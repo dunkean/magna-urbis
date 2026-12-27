@@ -211,7 +211,6 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
     group(
       ...themes,
       item('Full interface', () => chooseInterface('full')),
-      item('Simple interface', () => chooseInterface('simple')),
       languages,
     ),
   );

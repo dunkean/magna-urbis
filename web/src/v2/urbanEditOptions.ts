@@ -136,6 +136,15 @@ export function forcedUseRefusal(cause: string | undefined, role: string): strin
   return translate(template).replace('{type}', label);
 }
 
+/** Why the engine refused an edit, worded for the person; undefined for any other failure. */
+export function editRefusal(message: string): string | undefined {
+  if (message.startsWith('plan_refused:')) return translate('This model does not fit the parcel. The previous building is retained.');
+  const at = message.indexOf('forced_use_refused:');
+  if (at < 0) return undefined;
+  const [, cause, role] = message.slice(at).split(':');
+  return forcedUseRefusal(cause, role);
+}
+
 export function polygonArea(shape: { outer: readonly Vec2[]; holes?: readonly (readonly Vec2[])[] }): number {
   return Math.max(0, netPolygonArea(shape.outer, shape.holes));
 }

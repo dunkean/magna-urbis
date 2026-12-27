@@ -30,6 +30,7 @@ import { houseModelLabel, houseVariantLabel } from '../houseCatalogueNames';
 import { urbanCultureLabel } from '../urbanLabelNames';
 import { urbanRoleChoices } from '../urbanRoleNames';
 import { architecturePacksOf } from '../activitySites';
+import { HOUSE_PREVIEW_EVENT, housePreview } from './housePreview';
 import type { BuildingTurntable } from '../buildingPreview';
 import { BuildingPreviewDetails } from '../buildingPreviewDetail';
 import { drawBuildingPlan, type BuildingPlan } from '../buildingPreviewPlan';
@@ -322,6 +323,7 @@ export function mountBuildingWindow(state: PageState, actions: PageActions): voi
     }
   };
   window.addEventListener('v2-recipe-change', () => open?.refresh());
+  window.addEventListener(HOUSE_PREVIEW_EVENT, () => open?.follow());
 }
 
 function openWindow(state: PageState, actions: PageActions, details: BuildingPreviewDetails, placing: boolean, closed: () => void): { follow(): void; refresh(): void; close(): void; place(): void } {
@@ -827,9 +829,12 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
     const world = state.world;
     if (!world || !alive) return;
     const b = hit.building as RetainedBuilding;
-    const batch = shownScene(world, hit.settlement),
+    // The changes of its form that are not on the map yet are shown first.
+    const next = housePreview(state, hit),
+      batch = next?.scene ?? shownScene(world, hit.settlement),
+      said = next && (next.refusal ?? translate(next.waiting ? INSIDE.previewWait : INSIDE.previewReady)),
       oldHit = inspected?.entity?.hit;
-    if (oldHit?.building === hit.building && oldHit.settlement === hit.settlement && oldHit.index === hit.index && inspectedBatch === batch && inspectedWorld === world) {
+    if (oldHit?.building === hit.building && oldHit.settlement === hit.settlement && oldHit.index === hit.index && inspectedBatch === batch && inspectedWorld === world && inspected?.note === said) {
       render();
       return;
     }
@@ -837,7 +842,7 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
     if (oldHit?.building !== hit.building) body.scrollTop = 0;
     inspectedWorld = world;
     inspectedBatch = batch;
-    const placed = placedAt(batch, b),
+    const placed = next?.scene?.buildings[0] ?? placedAt(batch, b),
       nativeDetail = placed && city3dKind(placed) !== 'silhouette',
       urban = townUrban(world, hit.settlement),
       volume = placed ? undefined : cityVolumePreview(b, `${hit.settlement}:${hit.index}`, urban?.culture ?? state.settings.options.culture),
@@ -854,7 +859,7 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
       runtime: source,
       detail: placed && details.get(placed, source),
       plan: { ...plan, parcel: buildingParcel(world, hit) },
-      note: placed || volume ? undefined : translate('This building has no 3D volume.'),
+      note: placed || volume ? said : translate('This building has no 3D volume.'),
     };
     inspected = shown;
     render();

@@ -233,6 +233,12 @@ export interface V2TownPreviewRequest extends Omit<V2ResourceRequest, 'type'> {
   type: 'town-preview';
   key: string;
 }
+/** The buildings of one lot as an edit of its town would leave them; the map is not changed. */
+export interface V2HousePreviewRequest extends Omit<V2ResourceRequest, 'type'> {
+  type: 'house-preview';
+  key: string;
+  parcel: string;
+}
 /** A rename on the page: the worker's retained snapshot takes the new names and keeps its geometry addressable. */
 export interface V2RetainedNamesRequest {
   type: 'retained-names';
@@ -250,6 +256,7 @@ export type V2WorkerResponse =
   /** The neural weights of this identity are verified and loaded. */
   | { id: -1; type: 'prepared'; neural: string }
   | { id: number; type: 'town-preview'; payload: import('./townPreview').TownSketch }
+  | { id: number; type: 'house-preview'; payload: import('../../../rust/bridge/urbanArchitecture').PlacementBatch }
   | { id: number; type: 'progress'; progress: V2Progress }
   | { id: number; type: 'resources'; payload?: import('../../../rust/bridge/resources').ResourcePayload }
   /** `heavy`: the town packs moved with the result exceed HEAVY_RESULT_BYTES (urbanPack.ts); the page replaces this worker
