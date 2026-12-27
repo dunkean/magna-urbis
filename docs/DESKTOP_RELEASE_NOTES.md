@@ -13,7 +13,7 @@
 - Roofs and walls take the colours and materials you choose: select a town, a quarter, a block, a lot or a house, then pick a ready-made palette under "Roof and wall colours" or make your own, with a name, and use it elsewhere. The town is not built again, and undo works.
 - The first town preview of a visit in Azgaar's Fantasy Map Generator appears half a second sooner on a home connection: it starts with a little over half of the engine, and the rest comes while the town is made. The town is the same.
 - A changed house appears about twice as soon in a large town: the names, the drawing, the colours, the fences and the garden trees of the other houses are kept.
-- A quarter that is removed or changes its use gives the hand back a little sooner: the streets, blocks and buildings it leaves alone are recognised and kept.
+- A quarter that is removed or changes its use is redrawn sooner: the streets, blocks, buildings and roof colours it leaves alone are recognised and kept.
 - A quarter given another use keeps its streets, its blocks and its houses: only the buildings that change are drawn again. This change and the removal of a quarter are ready sooner.
 - A farm or another isolated building that is removed or moved leaves the rest of the countryside as it is: only the ground, the trees and the volumes around it are made again, about a third sooner.
 - With detailed houses, merging two lots or changing a block makes the houses of that block again, no longer those of the whole town: a merge is ready several times sooner.

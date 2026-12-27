@@ -2,9 +2,11 @@ import type { Vertex3 } from '../../../rust/bridge/housesContract';
 import type { HistoricalBuildingCondition } from '../../../rust/bridge/urbanArchitecture';
 import type { PaletteRgb } from './buildingPalette';
 
-/** The altitude the snow of a town is read at, to ten centimetres: one house changed does not move it, nor the paint of
- * every other roof. */
-export const snowLine = (mean: number): number => Math.round(mean * 10) / 10;
+/** Step (m) of the altitude the snow of a town is read at: a twentieth of the climb from bare to white roofs at most. */
+const SNOW_STEP = 5;
+/** The altitude the snow of a town is read at: a house or a quarter changed rarely moves it, nor then the paint of every
+ * other roof. */
+export const snowLine = (mean: number): number => Math.round(mean / SNOW_STEP) * SNOW_STEP;
 
 /** Retained parcel identities start with their owning layout. Sample one mean
  * altitude for the whole town, rather than changing snow at each house. */

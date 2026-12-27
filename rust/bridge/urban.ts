@@ -444,6 +444,8 @@ export interface UrbanResponse {
 /** `terrainSent`: called once a native request's terrain upload is done, before the engine computes. */
 export interface UrbanRunHooks {
   terrainSent?: () => void;
+  /** An edit of the town on screen: its result is not looked up nor kept in the browser's disk cache. */
+  transient?: boolean;
 }
 export interface UrbanEngine {
   run(request: UrbanRequest, hooks?: UrbanRunHooks): UrbanResponse | Promise<UrbanResponse>;
@@ -912,7 +914,7 @@ export async function createUrbanEngine(runtime?: ExecutionRuntime): Promise<Urb
   const rememberLayouts = (layouts: Layout[]): void => {
     if (layouts.length) layoutSources.set(layouts[0], layouts);
   };
-  const runCached = async (request: UrbanRequest): Promise<UrbanResponse> => {
+  const runCached = async (request: UrbanRequest, transient = false): Promise<UrbanResponse> => {
     if (request.raster && request.raster !== pendingRaster?.raster) pendingRaster = { raster: request.raster };
     const selection = pendingRaster,
       raster = selection?.raster;
@@ -929,7 +931,7 @@ export async function createUrbanEngine(runtime?: ExecutionRuntime): Promise<Urb
     };
     let key: string | undefined;
     // The normal town chain retains its building sites with the snapshot.
-    if (raster && request.kind !== 'buildingSites') {
+    if (raster && !transient && request.kind !== 'buildingSites') {
       try {
         let layoutsDigest: string | undefined;
         if (request.kind !== 'quarters' && !request.layouts && request.layoutsId !== undefined) {
@@ -1032,7 +1034,7 @@ export async function createUrbanEngine(runtime?: ExecutionRuntime): Promise<Urb
           );
         return (requiresProgrammeFunctions(request) ? requireLocalProgrammeFunctions(request.runtime, request).then(run) : run()).catch(error => ({ id: request.id, error: String(error) }));
       }
-      return runCached(request);
+      return runCached(request, hooks?.transient);
     },
   };
 }

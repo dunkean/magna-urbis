@@ -644,6 +644,8 @@ export function slotLooks(slots: BuildingColorSlots, from: number, to: number, p
 export const BARE_EDGES = 16384;
 
 const seatOut = new Float64Array(2);
+/** The roof ink of a building by detail: an edit makes the block of 256 m around it again, with the houses it kept. */
+const edgeMasks = new WeakMap<Building3dVisual, Map<string, Uint8Array>>();
 /** The vertex groups of `buildings` around `origin` (map metres), at one level of detail: `overview` (capped bodies),
  * `featureLod` (small structural features dropped), `yardLevel` (lot boundaries as ribbons). */
 export function buildingBatches(
@@ -873,8 +875,17 @@ export function buildingBatches(
       const triangles: BuildingTriangle[] = [];
       eachBuildingTriangle(building, face => triangles.push(face), overview, featureLod, yardLevel, paint.yardStrips, detailed, !!(slots || roofFittings) && house);
       // The world view inks living surfaces too; its look table leaves the crowns bare in the styles without that ink (slotLooks).
-      const masks = roofEdgeMasks(triangles, wall, !!slots && house, !!slots && house);
-      triangles.forEach((face, i) => paintTriangle(face, masks[i]));
+      const ink = (): Uint8Array => roofEdgeMasks(triangles, wall, !!slots && house, !!slots && house);
+      let masks: Uint8Array | undefined;
+      // The meshes of the world view alone: their detail is one of a few, not a scale.
+      if (slots && !featureLod) {
+        let kept = edgeMasks.get(building);
+        if (!kept) edgeMasks.set(building, (kept = new Map()));
+        const detail = `${overview}|${detailed}`;
+        masks = kept.get(detail);
+        if (!masks) kept.set(detail, (masks = ink()));
+      } else masks = ink();
+      for (let i = 0; i < triangles.length; i++) paintTriangle(triangles[i], masks[i]);
     } else eachBuildingTriangle(building, paintTriangle, overview, featureLod, yardLevel, paint.yardStrips, detailed);
     if (litWalls.length) lightWalls(litWalls, tower ? [] : litOpenings, overview || tower ? (h >>> 16) % 32 : undefined, !!craftedHouse && !tower, !!slots);
   }

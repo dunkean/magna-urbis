@@ -9,6 +9,17 @@ import { cityPaletteLook } from '../style/cityPalette';
 
 const sameMaterials = (a: BuildingPaint['materials'], b: BuildingPaint['materials']): boolean => a === b || (a.length === b.length && a.every((material, i) => material === b[i]));
 
+/** Whether two sources of a slot paint the same: a town item copied because the lots before its own left the town
+ * (city/model/buildingsReuse.ts) differs by the rank of its lot alone, which no colour reads. */
+function samePaint(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || !a || !b) return false;
+  const [was, now] = [a, b] as Record<string, unknown>[];
+  for (const key in now) if (key !== 'parcel' && now[key] !== was[key]) return false;
+  for (const key in was) if (!(key in now)) return false;
+  return true;
+}
+
 /** Slots filled between two looks at the clock. */
 const FILL_CHUNK = 512;
 
@@ -101,7 +112,7 @@ export class BuildingLookTable {
   /** Paints a carried table again until `deadline`, for the few buildings the town looks at differently after the edit;
    * true once every slot was seen. The rows that changed go with the next upload. */
   repaint(slots: BuildingColorSlots, deadline: number): boolean {
-    let last: ColorSlot['building'] | undefined, source: unknown, snow: number | undefined;
+    let last: ColorSlot['building'] | undefined, source: unknown, snow: number | undefined, matched: unknown;
     /** The first slot from `at` on whose paint holds (or does not). */
     const seek = (at: number, end: number, held: boolean): number => {
       for (; at < end; at++) {
@@ -110,8 +121,18 @@ export class BuildingLookTable {
           last = building;
           source = this.sourceOf(building);
           snow = this.paint.snowAltitudes.get(building.id);
+          matched = source;
         }
-        if ((!building || (at in this.sources && this.sources[at] === source && this.snowLines[at] === snow)) === held) break;
+        let holds = !building;
+        if (building && at in this.sources && this.snowLines[at] === snow) {
+          const painted = this.sources[at];
+          holds = painted === matched || samePaint(painted, source);
+          if (holds) {
+            matched = painted;
+            this.sources[at] = source;
+          }
+        }
+        if (holds === held) break;
       }
       return at;
     };

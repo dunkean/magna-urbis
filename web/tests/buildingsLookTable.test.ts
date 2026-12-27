@@ -93,7 +93,11 @@ describe('look tables of the tilted town', () => {
     expect(table.repaint(slots, Infinity)).toBe(true);
     expect(table.stale).toBe(false);
     expect(table.data.every(v => v === 0.5)).toBe(true);
-    table.carry(worldPaint(scene, plain, grouping.altitudes, look({ ...items[0] }), slots));
+    // Its lot has another rank once a quarter left: the same paint.
+    table.carry(worldPaint(scene, plain, grouping.altitudes, look({ ...items[0], parcel: 7 }), slots));
+    expect(table.repaint(slots, Infinity)).toBe(true);
+    expect(table.stale).toBe(false);
+    table.carry(worldPaint(scene, plain, grouping.altitudes, look({ ...items[0], material: { ...items[0].material! } }), slots));
     expect(table.repaint(slots, Infinity)).toBe(true);
     expect(table.stale).toBe(true);
     expect(table.data.slice(0, slots.length * 4)).toEqual(shown.slice(0, slots.length * 4));

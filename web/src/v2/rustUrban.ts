@@ -675,7 +675,7 @@ export async function generateRustTown(
     extras = plain;
     capture(plain);
     try {
-      const pending = engine.run({ id: 1, kind, seed, runtime, ...(raster ? { raster } : {}), ...input } as Parameters<UrbanEngine['run']>[0], { terrainSent: resumed });
+      const pending = engine.run({ id: 1, kind, seed, runtime, ...(raster ? { raster } : {}), ...input } as Parameters<UrbanEngine['run']>[0], { terrainSent: resumed, transient: typeof through === 'object' });
       // The WASM engine takes the raster as soon as it is called: the other towns go on at once (a failure resets the key below).
       if (raster && backend !== 'native' && primed) {
         retained.terrainKey = terrainKey;
