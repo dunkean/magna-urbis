@@ -936,6 +936,9 @@ export async function generateRustTown(
   // programme rerun needs the cadastre again (the engine then holds the programme), so it recuts the parcels.
   const structuralBlocks = Object.values(config.parcels.overrides?.blocks ?? {}).some(e => e.shape || e.parts || e.deleted === true);
   const heldCadastre = backend === 'native' && stageIndex >= 2 && !structuralBlocks && !history?.uses.length;
+  /** The lots just cut in the browser. The cut ends by allocating their uses: allocated again, they came out the same, after
+   * a second trip through the engine and back. */
+  let allocated: Partition[] | undefined;
   const cadastre = async (handle: boolean): Promise<void> => {
     report('urban-parcels', 'Rust · découpage des parcelles et accès cadastraux…', 1);
     const response = await request('parcels', { seed: parcelSeed, layouts: snapshot.layouts, parcelConfig: config.parcels, ...(handle ? { reply: 'handle' } : {}) });
@@ -945,6 +948,7 @@ export async function generateRustTown(
         const p = snapshot.partitions!.find(p => p.key === l.key);
         return p ? partitionLayout(l, p) : l;
       });
+    if (backend !== 'native' && snapshot.partitions.every(p => p.programme && !p.prepared)) allocated = snapshot.partitions;
     snapshot.cadastralPartitions = snapshot.partitions;
     snapshot.programmePartitions = undefined;
     snapshot.parcelKey = parcelKey;
@@ -1031,12 +1035,14 @@ export async function generateRustTown(
       const partitions = snapshot.cadastralPartitions ?? snapshot.partitions;
       return request('programme', { seed: programmeSeed, layouts: snapshot.layouts, partitions: dated ? partitions!.map(p => ({ ...p, config: dated.config })) : partitions, parcelConfig: config.parcels });
     };
-    let response = await programme();
-    if (response.error?.includes('[held_partitions]')) {
-      await cadastre(false);
-      response = await programme();
+    if (dated || !allocated || allocated !== snapshot.partitions) {
+      let response = await programme();
+      if (response.error?.includes('[held_partitions]')) {
+        await cadastre(false);
+        response = await programme();
+      }
+      snapshot.partitions = required<Partition[]>(response, 'partitions');
     }
-    snapshot.partitions = required<Partition[]>(response, 'partitions');
     if (snapshot.cadastralPartitions && heldPartitions.has(snapshot.cadastralPartitions)) snapshot.cadastralPartitions = undefined;
     if (dated)
       for (const [id, role] of dated.roles) {

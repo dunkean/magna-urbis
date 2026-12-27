@@ -584,6 +584,25 @@ describe('immutable retained native stages', () => {
     expect(hit.snapshot.programmePartitions).toBe(town.snapshot.programmePartitions);
     expect(hit.snapshot.cadastralPartitions).toBe(town.snapshot.cadastralPartitions);
   });
+  it('takes the uses the lot cutting allocated, and asks for them again when only the programme changes', async () => {
+    const plain = fixture(),
+      reference = await generateRustTown(plain.world, plain.settings, 'main');
+    const run = native.run.getMockImplementation()!;
+    // The browser engine: its cut lots carry the programme.
+    native.run.mockImplementation(async request => (request.kind === 'parcels' ? { ...(await run(request)), partitions: reference.snapshot.programmePartitions } : run(request)));
+    native.run.mockClear();
+    const { world, settings } = fixture(),
+      town = await generateRustTown(world, settings, 'main');
+    expect(native.run.mock.calls.map(call => call[0].kind)).not.toContain('programme');
+    expect(town.snapshot.programmePartitions).toBe(town.snapshot.cadastralPartitions);
+    expect(town.urban).toEqual(reference.urban);
+    world.debug = { v2RustCities: { main: town.snapshot } };
+    settings.urban!.local ??= {};
+    settings.urban!.local.main = { ...settings.urban!.local.main, seeds: { ...settings.urban!.local.main?.seeds, programme: 'other' } };
+    native.run.mockClear();
+    await generateRustTown(world, settings, 'main');
+    expect(native.run.mock.calls.map(call => call[0].kind)).toContain('programme');
+  });
   it('sends the neighbours only when there are some, and regenerates a town only when their claims change', async () => {
     const plain = fixture(),
       alone = await generateRustTown(plain.world, plain.settings, 'main');
