@@ -75,6 +75,8 @@ export interface WorldBuildingsLayer extends VolumeLayer {
   /** Issues the link while the scene and other layers prepare. */
   prepareProgram(): void;
   presented(): boolean;
+  /** The blocks or levels the last frame asked for are still being made. */
+  awaited(): boolean;
   /** The building first met by the ray from `origin` along `direction` (map metres, z as drawn) before `limit`, among
    * those `accept` takes; undefined before the town is grouped into blocks. CPU only, for a click. */
   pick(origin: ArrayLike<number>, direction: ArrayLike<number>, rise: number, limit: number, accept: (building: Building3dVisual) => boolean): BuildingPick | undefined;
@@ -1049,6 +1051,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
       return !options.topView?.();
     },
     prepareProgram,
+    awaited: () => !!grouping || cache.awaited(),
     presented: () => presented && presentedScene === options.scene() && (!!presentedScene || !options.composing?.()),
     ready: () => !drawFailure,
     failure: () => drawFailure,

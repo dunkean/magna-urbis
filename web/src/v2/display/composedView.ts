@@ -536,6 +536,11 @@ export class ComposedView {
     return this.liveCity.presented(tilted) && (tilted ? !!stats.drape?.tiles && !stats.drape.pending : !!stats.layers.city?.ready);
   }
 
+  /** The building volumes the frozen picture waits for are still being made: a composite now would show nothing new. */
+  volumesUnderWay(): boolean {
+    return (this.tilted || this.volumeBuildings) && this.shows('buildings') && (this.volumes.pending() || (!!this.live?.layerPending('buildings') && !!this.buildings?.awaited()));
+  }
+
   visibleVectorPending(): boolean {
     const stats = liveStats();
     if (!this.live?.active() || this.motion.phase() !== 'resting') return false;

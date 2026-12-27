@@ -384,6 +384,10 @@ export class BuildingBlockCache {
     this.requestCount = -1;
     this.aimX = this.aimY = NaN;
   }
+  /** A level the last frame asked for is not built yet; the levels built ahead of the view do not count. */
+  awaited(): boolean {
+    return this.front.size > 0 || (!!this.pending && !this.pending.overview);
+  }
   /** The blocks the frame's selection saw (`seen` at `tick`), after it set their `need`, `priority` and `depth`. The
    * queue of the frame's levels is made again only when they differ from the last selection's. */
   requested(visible: readonly BuildingSlot[], count: number, tick: number): void {

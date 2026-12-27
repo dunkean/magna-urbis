@@ -19,6 +19,7 @@
 - A town founded by hand clears the forest and the fields it stands on, instead of rising among the trees.
 - The shadow of a house moved, deleted or changed by hand follows the house.
 - A block made a market is an open square with stalls and its monument; a block made a square is open ground without stalls; a garden is planted. The three used to look the same, and choosing another use puts the houses back.
+- An edited quarter, block or house shows about a quarter sooner: the new picture no longer waits between two steps of its drawing.
 - A quarter given another culture stays a quarter of houses: the hall, the market or the cathedral of the town no longer take all of its large blocks.
 - Merging two lots leaves the rest of the block alone: its other lots and houses were sometimes joined together.
 - A farm moved by hand keeps its name, joins the drive of a neighbouring farm when that is nearer, and is no longer put down across one.

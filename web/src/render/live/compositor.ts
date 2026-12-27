@@ -55,6 +55,10 @@ const WORK_BACKGROUND_MS = 12,
   BACKGROUND_POLL_MS = 50,
   /** A background task shorter than this that queued nothing for the graphics process did no work. */
   BACKGROUND_WORKED_MS = 1;
+/** Preparation slices the GPU may have in flight. A still view that waits for its picture takes more: with two, the
+ * building meshes of an edited town spent half of their time waiting for a graphics card that had nothing to do. */
+const MAX_FENCES = 2,
+  AWAITED_FENCES = 4;
 /** A fence still silent after this is given up; the next ones are, after the second, until one is heard again. */
 const FENCE_PATIENCE_MS = 1500;
 const FENCE_SILENT_MS = 100;
@@ -423,6 +427,8 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     for (const name of LIVE_LAYER_ORDER) stats.pending[name] = false;
     options.invalidate();
   };
+  /** The view is still and waits for its picture: no gesture nor animation is at stake between two slices. */
+  const awaited = (): boolean => frameValid && !frame.moving && options.visiblePending();
   const admitWork = (): 'ready' | 'pending' | 'unavailable' => {
     if (workFailure || lost || disposed || gl.isContextLost()) return 'unavailable';
     while (fences.length) {
@@ -440,7 +446,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       fencePatience = state === 'pending' ? FENCE_SILENT_MS : FENCE_PATIENCE_MS;
       deleteFence(gl, fences.shift()!.fence);
     }
-    if (fences.length === 2 || fences[0]?.frame === ticks) return 'pending';
+    if (fences.length >= (awaited() ? AWAITED_FENCES : MAX_FENCES) || fences[fences.length - 1]?.frame === ticks) return 'pending';
     submitted = false;
     return 'ready';
   };
@@ -678,7 +684,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
   };
   const restWorkBudget = (): number => (options.visiblePending() ? WORK_VISIBLE_MS : WORK_REST_MS);
   const onWorkFrame = (): void => {
-    workFrame = undefined;
+    workFrame = workTimer = undefined;
     if (lost || disposed || paused || workFailure) return;
     // Prepare between input frames even if the viewer did not request another draw.
     const moving = frameValid && frame.moving;
@@ -709,7 +715,10 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
   const schedule = (): void => {
     if (workFrame !== undefined || workTask !== undefined || workTimer !== undefined || lost || disposed || paused || workFailure) return;
     if (!hiddenPage() || options.backgroundWork?.() === false) {
-      workFrame = requestAnimationFrame(onWorkFrame);
+      // The browser may show few frames while a town is made again: the slices of an awaited picture follow each other
+      // without them, input between two.
+      if (awaited()) workTimer = setTimeout(onWorkFrame, 0);
+      else workFrame = requestAnimationFrame(onWorkFrame);
       return;
     }
     // Timers of a hidden page are held to about one a second; a posted task is not.

@@ -708,6 +708,14 @@ export function mountTerrainControls(root: HTMLElement, bindings: TerrainControl
   root.append(sketchHost);
   sketchControls = mountTerrainSketchControls(sketchHost, { ...bindings, onChange: change });
   bindTree(root);
+  /** The fields by path: another panel may borrow one (beta/loan) while this one is brought up to date. */
+  const fields = new Map<string, HTMLElement>();
+  const hideField = (path: string, hidden: boolean): void => {
+    const element = root.querySelector<HTMLElement>(`[data-field-path="${path}"]`) ?? fields.get(path);
+    if (!element) return;
+    fields.set(path, element);
+    element.hidden = hidden;
+  };
   function sync(): void {
     const nativePixels = heightmapPixels(bindings.getSettings());
     const currentCapability = terrainCapability({ ...effectiveTerrainSettings(bindings.getSettings(), adaptedExtent(bindings.getSettings())), backend: bindings.getSettings().runtime?.backend });
@@ -839,8 +847,8 @@ export function mountTerrainControls(root: HTMLElement, bindings: TerrainControl
     procedural.hidden = isNeural || isClassic || settings.terrain?.sketch?.processing === 'surface' || (!!settings.options.importedHeight && settings.terrain?.sketch?.processing !== 'erosion');
     compactHelp.hidden = procedural.hidden;
     erosion.hidden = procedural.hidden;
-    root.querySelector<HTMLElement>('[data-field-path="terrain.phasor.quality"]')!.hidden = !compact;
-    root.querySelector<HTMLElement>('[data-field-path="terrain.phasor.intensity"]')!.hidden = !get('terrain.procedural.enabled.phasor');
+    hideField('terrain.phasor.quality', !compact);
+    hideField('terrain.phasor.intensity', !get('terrain.procedural.enabled.phasor'));
     neural.hidden = !isNeural || isClassic;
     neuralNote.hidden = !isNeural || isClassic;
     const pythonModels = get('runtime.source') === 'neural-python';
@@ -856,18 +864,18 @@ export function mountTerrainControls(root: HTMLElement, bindings: TerrainControl
     const computePreference = root.querySelector<HTMLSelectElement>('#terrain-compute')!;
     computePreference.disabled = isClassic || (bindings.disabled?.() ?? false);
     const mode = get('terrain.neuralTuning.reliefMode');
-    root.querySelector<HTMLElement>('[data-field-path="terrain.neuralTuning.reliefScale"]')!.hidden = mode !== 'scale';
-    root.querySelector<HTMLElement>('[data-field-path="terrain.neuralTuning.reliefFixed"]')!.hidden = mode !== 'fixed';
+    hideField('terrain.neuralTuning.reliefScale', mode !== 'scale');
+    hideField('terrain.neuralTuning.reliefFixed', mode !== 'fixed');
     const relief = get('terrain.relief');
-    root.querySelector<HTMLElement>('[data-field-path="terrain.mountainMix"]')!.hidden = symbolic || (relief !== 'mixed' && !(get('terrain.environment') === 'mixed' && ['plateau', 'volcano', 'caldera'].includes(String(relief))));
-    root.querySelector<HTMLElement>('[data-field-path="terrain.environment"]')!.hidden = symbolic || !['plateau', 'volcano', 'caldera'].includes(String(relief));
+    hideField('terrain.mountainMix', symbolic || (relief !== 'mixed' && !(get('terrain.environment') === 'mixed' && ['plateau', 'volcano', 'caldera'].includes(String(relief)))));
+    hideField('terrain.environment', symbolic || !['plateau', 'volcano', 'caldera'].includes(String(relief)));
     const reliefSelect = root.querySelector<HTMLSelectElement>('[data-setting-path="terrain.relief"]')!;
     reliefSelect.closest<HTMLElement>('[data-field-path]')!.hidden = symbolic || settings.terrain?.sketch?.processing === 'surface' || isClassic;
-    root.querySelector<HTMLElement>('[data-field-path="options.relief"]')!.hidden = symbolic || !isClassic;
+    hideField('options.relief', symbolic || !isClassic);
     scale.closest<HTMLElement>('[data-field-path]')!.hidden = isNeural || importedSurface || isClassic;
-    root.querySelector<HTMLElement>('[data-field-path="terrain.islandMode"]')!.hidden = importedSurface || symbolic || isClassic;
-    root.querySelector<HTMLElement>('[data-field-path="terrain.climate"]')!.hidden = isClassic;
-    root.querySelector<HTMLElement>('[data-field-path="options.biome"]')!.hidden = !isClassic;
+    hideField('terrain.islandMode', importedSurface || symbolic || isClassic);
+    hideField('terrain.climate', isClassic);
+    hideField('options.biome', !isClassic);
     const method = isNeural ? 'neural' : compact ? 'compact' : 'procedural';
     for (const option of Array.from(reliefSelect.options)) option.disabled = !terrainReliefAvailable(option.value, method);
   }

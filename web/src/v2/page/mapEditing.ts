@@ -4,6 +4,7 @@
  * mover. Each edit
  * replaces the displayed world through `applyDirectMapEdit`.
  */
+import { beginLocalEditTrace } from '../localEditTrace';
 import { byHand } from '../cityCode';
 import type { PageActions, PageState } from './contract';
 import { getLanguage, numberLocale, registerMessages, translate } from '../i18n';
@@ -167,12 +168,16 @@ export async function runTownEdit(state: PageState, actions: PageActions, edit: 
   if (state.busy || !state.world || state.previewBase) throw new Error(DIRECT_EDIT_BUSY);
   validateSettings(edit.settings);
   const before = state.pristine ?? state.world;
+  const trace = beginLocalEditTrace?.({ action: 'town', town: edit.town });
   actions.setBusy(true, true);
+  trace?.phase('accepted');
   let updated: World,
     settings = edit.settings;
-  const run = (base: World): Promise<World> => state.client.run('town', settings, base, edit.town, undefined, undefined, undefined, undefined, actions.updateProgress, false, undefined, true);
+  const run = (base: World): Promise<World> => state.client.run('town', settings, base, edit.town, undefined, undefined, undefined, undefined, actions.updateProgress, false, undefined, true, trace);
   try {
     await state.smallPlaces?.stop();
+    trace?.phase('queueStopped');
+    trace?.phase('engineStart');
     updated = await run(before);
     const next = edit.then?.(updated);
     if (next) {
@@ -180,19 +185,31 @@ export async function runTownEdit(state: PageState, actions: PageActions, edit: 
       settings = next;
       updated = await run(updated);
     }
+    trace?.phase('engineEnd');
+  } catch (error) {
+    trace?.finish('refused', String(error));
+    throw error;
   } finally {
     actions.setBusy(false);
   }
   const refusal = edit.check?.(updated, before);
-  if (refusal) return refusal;
+  if (refusal) {
+    trace?.finish('refused', refusal);
+    return refusal;
+  }
+  trace?.world(before, updated);
   const commit = async (): Promise<void> => {
     state.settings = settings;
     state.labelBaseline = undefined;
     state.pristine = updated;
     state.world = applyBuildingEdits(updated, state.mods).world;
+    trace?.phase('showStart');
     await state.client.show(state.world, true);
+    trace?.phase('showEnd');
     actions.touchRecipe();
     actions.updateWorld();
+    trace?.phase('worldUiEnd');
+    trace?.finish('done');
   };
   const history = editHistoryOf(state);
   await (history ? history.edit(edit.label, commit) : commit());

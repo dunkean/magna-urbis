@@ -30,12 +30,18 @@ interface FrozenPicture {
   treesChanged: boolean;
   /** When the first frame after the passes found the replacement town incomplete. */
   townWaited?: number;
+  /** When a composite was last drawn behind the frozen picture, and the timer of the next one. */
+  drawn?: number;
+  next?: ReturnType<typeof setTimeout>;
 }
 
 /** How long the frozen picture waits for the complete building volumes of the replacement town. A large town at the
  * crafted detail meshes for much longer: past this the view shows the volumes as they are, the replaced ones first,
  * then each block as it is built, and the districts appear without a camera move. */
 const TOWN_VOLUMES_HOLD_MS = 2500;
+/** Behind the frozen picture nobody sees a composite, and each one costs the volumes a frame: while they are being made
+ * it is drawn at this interval, only to hand the compositor what arrived. */
+const FROZEN_FRAME_MS = 400;
 /** The frame of a hidden page on a computer (frameRequested). Browsers hold the timers of a hidden page to about one
  * a second: the frame only hands the compositor what arrived, its preparation runs in its own tasks. */
 const HIDDEN_FRAME_MS = 200;
@@ -109,6 +115,7 @@ export class MapView implements AppearanceListener, ViewStatus {
       revision = map.frameRevision,
       depth = getViewDepth();
     if (!moved && !this.frozen && this.presenter === 'composed' && this.presented && !this.presented.moving && this.presentedRevision === revision && this.presentedDepth === depth && sameFrame(this.presented, view, w, h, dpr)) return;
+    if (!moved && this.waitsBehindFrozen(view, w, h, dpr, now)) return;
     const blocked = this.composed.blocked(view, w, h, dpr);
     map.stats.live = blocked ?? 'compositor';
     if (!blocked) {
@@ -160,6 +167,21 @@ export class MapView implements AppearanceListener, ViewStatus {
     this.notePresented(now);
     this.readiness.noteCovered();
     this.readiness.notePresented();
+  }
+  /** The frozen picture is on screen for this camera and the volumes it waits for are under way: no composite is due. */
+  private waitsBehindFrozen(view: View, w: number, h: number, dpr: number, now: number): boolean {
+    const frozen = this.frozen;
+    if (!frozen || frozen.townWaited === undefined || now - frozen.townWaited >= TOWN_VOLUMES_HOLD_MS || !sameFrame(this.presented, view, w, h, dpr) || !this.composed.volumesUnderWay()) return false;
+    const left = FROZEN_FRAME_MS - (now - (frozen.drawn ?? frozen.townWaited));
+    if (left <= 0) {
+      frozen.drawn = now;
+      return false;
+    }
+    frozen.next ??= setTimeout(() => {
+      frozen.next = undefined;
+      if (this.frozen === frozen) this.map.compose();
+    }, left);
+    return true;
   }
   /** Notes the view in charge, and tells the viewer through the element whether it draws a tilted camera. */
   private present(presenter: Presenter): void {

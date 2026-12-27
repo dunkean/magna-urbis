@@ -48,6 +48,9 @@ vi.mock('../../src/v2/display/composedView', async importOriginal => {
     townPresented() {
       return true;
     }
+    volumesUnderWay() {
+      return false;
+    }
     frozenSources() {
       return [new CanvasOrContainer()];
     }
