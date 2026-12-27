@@ -170,6 +170,7 @@ export function mountEditingTools(api: {
     if (!recover.hidden) setText(recover, 'Close preview');
     inspect.disabled = selectTool.disabled = !selectable;
     selectTool.setAttribute('aria-pressed', String(inspect.checked));
+    showSelecting();
     target.disabled = !selectable;
     const road = !!api.roadSession?.(),
       roadsInContext = mode.startsWith('network:roads') || mode === 'navigate';
@@ -179,6 +180,10 @@ export function mountEditingTools(api: {
     finishRiver.hidden = mode !== 'network:rivers';
   }
 
+  /** Without the selection tool no outline is shown (editing.css). */
+  function showSelecting(): void {
+    document.body.classList.toggle('v2-not-selecting', !inspect.checked);
+  }
   const changeMode = (next: string) => window.dispatchEvent(new CustomEvent('v2-edit-mode', { detail: next }));
   function show(next: string): void {
     mode = next;
@@ -257,6 +262,7 @@ export function mountEditingTools(api: {
   selectTool.onclick = () => setSelecting(!inspect.checked);
   window.addEventListener('v2-edit-mode', event => {
     const token = (event as CustomEvent<string>).detail;
+    showSelecting();
     if (stickySelection(token, inspect.checked)) return;
     if (token === '3d' && (mode === 'labels' || activeCategory(mode, section) === 'zones')) return;
     // Keep the category open when the view changes. The view status supplies the next action.

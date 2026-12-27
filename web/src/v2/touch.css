@@ -149,13 +149,13 @@
     vertical-align: middle;
     margin-inline-start: 4px;
   }
-  .parameter-field:has(> .parameter-help-toggle) > .parameter-caption {
+  .parameter-field.has-help > .parameter-caption {
     grid-column: 1;
     grid-row: 1;
   }
   /* Grid rows only (stageChain.css): keep the caption's text clear of the "?" that overlays its cell. */
-  :is(.stage-body, .family-general, .family-method) .parameter-field:has(> .parameter-help-toggle) > .parameter-caption,
-  .parameter-field:has(> .parameter-slider):has(> .parameter-help-toggle) > .parameter-caption {
+  :is(.stage-body, .family-general, .family-method) .parameter-field.has-help > .parameter-caption,
+  .parameter-field.has-slider.has-help > .parameter-caption {
     padding-inline-end: 30px;
   }
   /* The toolbar's quick fields hide every help line: no "?" there. */

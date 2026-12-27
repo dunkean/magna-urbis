@@ -17,6 +17,7 @@
 - An edit of a quarter cuts into lots again only the blocks it changes.
 - An edit made right after an undo starts sooner.
 - Towns are generated and edited faster in the browser: the uses of the lots are worked out once instead of twice.
+- The panels no longer slow down an edit: a change in one of them restyled the whole page.
 - A quarter given another use keeps its streets, its blocks and its houses: only the buildings that change are drawn again. This change and the removal of a quarter are ready sooner.
 - A farm or another isolated building that is removed or moved leaves the rest of the countryside as it is: only the ground, the trees and the volumes around it are made again, about a third sooner.
 - With detailed houses, merging two lots or changing a block makes the houses of that block again, no longer those of the whole town: a merge is ready several times sooner.

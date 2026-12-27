@@ -275,7 +275,7 @@
   #app:has(#sidebar:not(.mobile-closed), #entity-sheet:not([hidden])) > #mobile-toggle {
     visibility: hidden;
   }
-  body:has(#app #sidebar:not(.mobile-closed), #app #entity-sheet:not([hidden])) > #machine-notice {
+  #app:has(#sidebar:not(.mobile-closed), #entity-sheet:not([hidden])) ~ #machine-notice {
     visibility: hidden;
   }
 

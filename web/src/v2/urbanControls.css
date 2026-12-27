@@ -92,7 +92,7 @@
 .v2-urban-controls .parameter-field.urban-parameter-row > :is(.parameter-help, .parameter-automatic-choice) {
   grid-column: 2 / -1;
 }
-.v2-urban-controls .parameter-field.urban-parameter-row:has(> .parameter-help-toggle) > .parameter-caption {
+.v2-urban-controls .parameter-field.urban-parameter-row.has-help > .parameter-caption {
   padding-inline-end: 30px;
 }
 .v2-urban-controls :is(.urban-control-section, .urban-advanced) .urban-parameter-row + .urban-parameter-row {

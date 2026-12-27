@@ -876,10 +876,10 @@ body.beta-ui .bt-root .bt-overview-open {
   display: none;
 }
 /* Beside the panel of the tool in hand, which stands over the same corner. */
-body.beta-ui:has(.bt-side:not([hidden])) .bt-overview {
+body.beta-ui .bt-root:has(> .bt-side:not([hidden])) .bt-overview {
   left: 352px;
 }
-body.beta-ui:has(.bt-side.bt-generation:not([hidden])) .bt-overview {
+body.beta-ui .bt-root:has(> .bt-side.bt-generation:not([hidden])) .bt-overview {
   left: 384px;
 }
 .bt-overview #minimap {
@@ -2270,21 +2270,21 @@ body.beta-settings :is(.bt-view, .bt-seasons) {
   }
 }
 /* Beside a docked window the map is narrow: the open tray or card takes the corner of the scale. */
-body.beta-settings:has(:is(.bt-tray, .bt-side, #beta-card):not([hidden])) .bt-scale {
+body.beta-settings .bt-root:has(> :is(.bt-side, #beta-card):not([hidden]), > .bt-dock > .bt-tray:not([hidden])) .bt-scale {
   display: none;
 }
-body.beta-stacked:has(.bt-side:not([hidden])) .bt-scale {
+body.beta-stacked .bt-root:has(> .bt-side:not([hidden])) .bt-scale {
   display: none;
 }
 @media (max-width: 1360px), (max-height: 820px) {
   /* The panel of a tool reaches the corner of the scale. */
-  body.beta-ui:has(.bt-side:not([hidden])) .bt-scale {
+  body.beta-ui .bt-root:has(> .bt-side:not([hidden])) .bt-scale {
     display: none;
   }
 }
 @media (max-width: 1360px) {
   /* No room for both: the window's own buttons stay in reach, the bars come back with its close. */
-  body.beta-ui:has(.building-window:not([hidden])) :is(.bt-top, .bt-dock) {
+  body.beta-ui #app:has(> main > .map-area > .building-window:not([hidden])) :is(.bt-top, .bt-dock) {
     display: none;
   }
 }
@@ -2296,7 +2296,7 @@ body.beta-stacked:has(.bt-side:not([hidden])) .bt-scale {
 }
 @media (max-width: 900px) {
   body.beta-ui .building-window.building-window-placing,
-  body.beta-ui:has(.building-window:not([hidden])) .bt-title {
+  body.beta-ui #app:has(> main > .map-area > .building-window:not([hidden])) .bt-title {
     display: none;
   }
 }

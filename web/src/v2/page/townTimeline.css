@@ -123,7 +123,7 @@
 .growth-preview-tools [aria-expanded='false']::after {
   content: ' ▾';
 }
-.growth-preview-tools:has([aria-expanded='false']) > :not([aria-expanded]) {
+.growth-preview-tools > [aria-expanded='false'] ~ * {
   display: none;
 }
 #town-history-preview {

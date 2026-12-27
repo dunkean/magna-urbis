@@ -1587,7 +1587,7 @@ textarea[spellcheck='false'],
 html[dir='rtl'] .header-caption {
   letter-spacing: normal;
 }
-.family-general > .parameter-field:has(> .parameter-slider) {
+.family-general > .parameter-field.has-slider {
   grid-template-columns: minmax(80px, 1fr) minmax(50px, 1fr) 80px;
 }
 @media (max-width: 1500px) {

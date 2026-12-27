@@ -87,6 +87,8 @@ function mountHelpToggle(label: HTMLLabelElement, caption: HTMLElement, input: H
   // A button is labelable: without `for`, the first one in the label would become its control instead of the input.
   label.htmlFor = input.id;
   caption.after(toggle);
+  // Classes, not `:has()`: rules that look inside every field restyled the whole page at each change of it.
+  label.classList.add('has-help');
   const onToggle = (event: Event) => {
     event.preventDefault();
     help.hidden = !help.hidden;
@@ -173,6 +175,7 @@ export function mountParameterForm(root: HTMLElement, fields: readonly Parameter
       slider.dataset.sliderPath = field.path;
       if (field.help) slider.setAttribute('aria-describedby', `${input.id}-help`);
       label.append(slider);
+      label.classList.add('has-slider');
     }
     let reset: HTMLButtonElement | undefined;
     if (field.type === 'color') {
