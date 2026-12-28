@@ -355,6 +355,9 @@ interface BuildingInk {
   glass?: Vec3;
   /** The paint of its joinery, read for its first opening. */
   front?: FrontPaint;
+  /** The colours of its plain door and windows. */
+  entry?: Vec3;
+  light?: Vec3;
   /** The last roof face painted by the town look (the triangles of one face come in a row, with the same normal and slots). */
   lastNormal?: BuildingTriangle['normal'];
   lastSlots?: BuildingTriangle['materials'];
@@ -469,7 +472,8 @@ function faceLook(ink: BuildingInk, face: FaceOf, raw: string, aperture: Apertur
   else if (aperture === 'window') c = ink.glass ??= rgb(frontGlass(building.id));
   else if (aperture && appearance.style === 'cartographic' && appearance.diagnostic === 'none') {
     const front = (ink.front ??= frontPaint(building.id, culture));
-    return { color: rgb('#' + (aperture === 'entry' ? front.door : shuttered(front, ink.role) ? front.shutter! : front.jamb)), cls: 1 };
+    const color = aperture === 'entry' ? (ink.entry ??= rgb('#' + front.door)) : (ink.light ??= rgb('#' + (shuttered(front, ink.role) ? front.shutter! : front.jamb)));
+    return { color, cls: 1 };
   }
   // Flat-colour program only: the material class rides on the normal's length (see materialGrain).
   // A face painted by the town look takes the grain family of its pan (the top view's grain marks, COVER_GRAIN_GLSL).
@@ -745,15 +749,23 @@ export function buildingBatches(
       // The other details keep one flat rectangle per opening: its place on the rectangle and its style go with each vertex.
       let opening: { points: BuildingTriangle['points']; end: boolean[]; low: number; style: number } | undefined;
       if (slots && house && !craftedHouse && inhabited && appearance.roof !== 'minimal' && (id === 'city3d:wall:opening' || id === 'city3d:wall:lit') && Math.abs(face.normal[2]) < 0.02) {
-        const at = face.points.map(p => alongWall(p[0], p[1], face.normal)),
-          left = Math.min(...at),
-          wide = Math.max(...at) - left,
-          low = Math.min(...face.points.map(p => p[2]));
+        let left = Infinity,
+          right = -Infinity,
+          low = Infinity;
+        for (const p of face.points) {
+          const at = p[1] * face.normal[0] - p[0] * face.normal[1];
+          if (at < left) left = at;
+          if (at > right) right = at;
+          if (p[2] < low) low = p[2];
+        }
+        const level = Math.hypot(face.normal[0], face.normal[1]) || 1,
+          middle = (left + right) / 2,
+          wide = (right - left) / level;
         if (wide > 0.45 && wide < 3) {
           const door = !!face.entrance || low <= (face.ground?.[0] ?? ground) + 0.3,
             leaves = !door && shuttered((front ??= frontPaint(building.id, culture)), role),
-            end = at.map(v => v > left + wide / 2),
-            flat = (leaves ? LEAF_SHARE * wide : 0) / (Math.hypot(face.normal[0], face.normal[1]) || 1);
+            end = face.points.map(p => p[1] * face.normal[0] - p[0] * face.normal[1] > middle),
+            flat = leaves ? (LEAF_SHARE * wide) / level : 0;
           const points = leaves ? (face.points.map((p, i) => [p[0] - (end[i] ? 1 : -1) * flat * face.normal[1], p[1] + (end[i] ? 1 : -1) * flat * face.normal[0], p[2]]) as BuildingTriangle['points']) : face.points;
           opening = { points, end, low, style: openingStyle(building.id, door, leaves) };
         }

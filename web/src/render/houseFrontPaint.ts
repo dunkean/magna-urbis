@@ -31,9 +31,13 @@ const PROPORTIONS: readonly (readonly [number, number])[] = [
 const GAPS = [1, 0.9, 1.18, 1, 1.4];
 /** The building of a volume id (`<building>:<piece>:<volume>`, or `<building>:city3d:<piece>:<volume>`). */
 const ownerOf = (id: string): string => id.replace(/(:city3d)?:\d+:\d+$/, '');
+let lastId = '',
+  lastSeed = hash('');
+/** The openings of a house come in a row: its name is read once for all of them. */
+const seedOf = (id: string): number => (id === lastId ? lastSeed : ((lastSeed = hash(ownerOf(id))), (lastId = id), lastSeed));
 /** An even draw: neighbouring ids differ only by their last character. */
 const mixed = (id: string, salt: number): number => {
-  let h = Math.imul(hash(ownerOf(id)) ^ Math.imul(salt, 0x9e3779b1), 0x85ebca6b);
+  let h = Math.imul(seedOf(id) ^ Math.imul(salt, 0x9e3779b1), 0x85ebca6b);
   h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
   return (h ^ (h >>> 16)) >>> 0;
 };
