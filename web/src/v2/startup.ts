@@ -139,7 +139,12 @@ export function startupPlan(
   const resume = options.handheld === true && saved?.view !== undefined && age >= 0 && age < RESUME_WINDOW_MS;
   if ((options.restore ?? resume) && saved) return { mode: 'restore', saved };
   const settings = randomInitialSettings(saved?.settings ?? current, options.random);
-  // The tracing paper goes with its map, among the recent ones.
-  if (saved?.world) delete settings.tracing;
+  // The tracing paper, the notes, the pins and the title go with their map, among the recent ones.
+  if (saved?.world) {
+    delete settings.tracing;
+    delete settings.pins;
+    delete settings.naming?.rpgPins;
+    delete settings.naming?.title;
+  }
   return { mode: 'fresh', settings };
 }

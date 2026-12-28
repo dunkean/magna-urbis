@@ -132,3 +132,11 @@ it('defaults previous-map restoration to unset and persists only the explicit lo
   setReloadPreviousMapAtStartup(false);
   expect(reloadPreviousMapAtStartup()).toBe(false);
 });
+
+it('leaves the notes, pins and title with the map they were written on', () => {
+  const settings = { ...defaultSettings(), pins: [{ x: 10, y: 20, text: 'Moon quarter' }], naming: { title: 'Old map', rpgPins: [{ id: 'a', kind: 'quest', text: 'Quest', x: 1, y: 2 }] } },
+    start = (world?: object) => startupPlan(defaultSettings(), { settings, mods: [], world } as never, { explicit: false, restore: undefined }) as { settings: ReturnType<typeof defaultSettings> };
+  const next = start({}).settings;
+  expect([next.pins, next.naming?.rpgPins, next.naming?.title]).toEqual([undefined, undefined, undefined]);
+  expect(start().settings.pins).toEqual(settings.pins);
+});
