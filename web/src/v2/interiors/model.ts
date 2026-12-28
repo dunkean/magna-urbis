@@ -4,7 +4,7 @@ import { surfaceTriangles } from '../../render/urbanBuildingGeometry';
 import { OPEN_HOUSE_STRIDE } from '../../render/world/openHousesLayer';
 import { polygonArea } from '../../gen/core/geom';
 import type { House } from './card';
-import { PARTITION, type InteriorPlan, type PlanStorey, type Point } from './contract';
+import { type InteriorPlan, type PlanStorey, type Point } from './contract';
 import { axisOf } from './draw';
 import { FLOOR_LOOKS, floorOf } from './floors';
 import { fittingLook, isLivedIn, pillow, shrunk } from './furniture';
@@ -80,6 +80,11 @@ export function stairRun({ foot, head, outline }: Stair) {
 }
 
 interface BuiltStorey {
+  selectedRoom?: number;
+  facade?: Rgb;
+  wallPattern?: number;
+  lining?: Rgb;
+  liningPattern?: number;
   height: number;
   slab: Surface;
   /** Floor away from the wells of the arriving stairs, by room. */
@@ -125,7 +130,7 @@ export function houseModel({ card, eaves }: House, plan: InteriorPlan, shown: nu
     for (let i = 2; i < points.length; i++) for (const k of [0, i - 1, i]) out.push(points[k][0] - centre.x, points[k][1], points[k][2] - centre.y, ...normal, ...colour, uv?.[k][0] ?? 0, uv?.[k][1] ?? 0, pattern);
   };
   /** A block on a ring of the map, from one height to another. Without `ends`, a stretch of wall (`band`) has its two long sides only. */
-  const block = (ring: readonly Point[], low: number, high: number, colour: Rgb, top: Rgb | null = colour, outside?: { towards: Point; colour: Rgb; pattern?: number }, ends = true, inner = false, recess = 0): void => {
+  const block = (ring: readonly Point[], low: number, high: number, colour: Rgb, top: Rgb | null = colour, outside?: { towards: Point; colour: Rgb; pattern?: number }, ends = true, inner = false, recess = 0, liningPattern = 0): void => {
     if (high - low < 1e-3) return;
     const turn = (polygonArea(ring) > 0 ? 1 : -1) * (inner ? -1 : 1);
     ring.forEach((a, i) => {
@@ -136,8 +141,9 @@ export function houseModel({ card, eaves }: House, plan: InteriorPlan, shown: nu
       const point = (p: Point, height: number): V3 => [p.x - n[0] * recess, height, p.y - n[2] * recess],
         points = [point(a, low), point(b, low), point(b, high), point(a, high)],
         exterior = outside && n[0] * outside.towards.x + n[2] * outside.towards.y > 0.9 ? outside : undefined,
-        uv = exterior?.pattern ? points.map(([x, h, z]) => [x * -n[2] + z * n[0], h] as const) : undefined;
-      face(points, n, exterior?.colour ?? colour, uv, exterior?.pattern);
+        pattern = exterior ? exterior.pattern : liningPattern,
+        uv = pattern ? points.map(([x, h, z]) => [x * -n[2] + z * n[0], h] as const) : undefined;
+      face(points, n, exterior?.colour ?? colour, uv, pattern);
     });
     if (!top) return;
     for (const points of surfaceTriangles([{ outer: [...ring], holes: [] }]))
@@ -204,10 +210,11 @@ export function houseModel({ card, eaves }: House, plan: InteriorPlan, shown: nu
           );
       }
     }
-    for (const [i, { kind, outline }] of storey.rooms.entries()) {
-      const [colour, look] = floorOf(plan.culture, kind),
+    for (const [i, { kind, outline, floor }] of storey.rooms.entries()) {
+      const [colour, look] = floorOf(plan.culture, kind, floor),
         u = axisOf(outline),
-        hue = rgb(colour);
+        baseHue = rgb(colour),
+        hue: Rgb = open && level?.selectedRoom === i ? [baseHue[0] * 0.35, baseHue[1] * 0.35 + 0.45, baseHue[2] * 0.35 + 0.4] : baseHue;
       if (open || level)
         for (const points of surfaceTriangles(level?.floors[i] ?? [{ outer: outline, holes: [] }]))
           face(
@@ -221,18 +228,19 @@ export function houseModel({ card, eaves }: House, plan: InteriorPlan, shown: nu
     for (const wall of walls) {
       // Nobody sees the rooms of a closed storey.
       if (!level && !open && !wall.outer) continue;
-      const [t0, t1] = wall.outer ? [0, wall.thick] : [-PARTITION / 2, PARTITION / 2],
-        outside = wall.outer ? { towards: { x: -wall.inward.x, y: -wall.inward.y }, colour: facade, pattern: built?.wallPattern } : undefined,
+      const [t0, t1] = wall.outer ? [0, wall.thick] : [-wall.thick / 2, wall.thick / 2],
+        outside = wall.outer ? { towards: { x: -wall.inward.x, y: -wall.inward.y }, colour: level?.facade ?? facade, pattern: level?.wallPattern ?? built?.wallPattern } : undefined,
         // Under a storey the head of a wall is out of sight.
         cut = open || level ? WALL_CUT : null,
         low = level ? base : s ? base - SLAB : 0,
-        part = (from: number, to: number, y0: number, y1: number, head = cut): void => block(band(wall, from, to, t0, t1), y0, Math.min(y1, top), PLASTER, head, outside, false);
+        lining = level?.lining ?? PLASTER,
+        part = (from: number, to: number, y0: number, y1: number, head = cut): void => block(band(wall, from, to, t0, t1), y0, Math.min(y1, top), lining, head, outside, !!wall.loose, false, 0, level?.liningPattern);
       for (const [from, to] of stretches(wall, () => true)) part(from, to, low, top);
       for (const { from, to, door } of wall.openings) {
         // The ends of a stretch of wall show in its openings alone: elsewhere they would shine through the joints.
         const foot = base + (door ? UNDER : SILL),
           high = Math.min(top, base + LINTEL);
-        part(from, to, low, foot, door ? cut : PLASTER);
+        part(from, to, low, foot, door ? cut : lining);
         if (high > foot && to > from) {
           for (const [s, way] of [
             [from, 1],
@@ -247,7 +255,7 @@ export function houseModel({ card, eaves }: House, plan: InteriorPlan, shown: nu
                 [p.x, high, p.y],
               ],
               [wall.along.x * way, 0, wall.along.y * way],
-              PLASTER,
+              lining,
             );
           }
           if (!door) {

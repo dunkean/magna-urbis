@@ -6,9 +6,10 @@ import { surfaceTriangles } from '../../render/urbanBuildingGeometry';
 import { familyOf, isSite, mainUse } from '../interiors/families';
 import { houseModel, rgb, stairRun, STRIDE, type HouseConstruction, type HouseModel } from '../interiors/model';
 import { HouseView } from '../interiors/view';
-import { combine, exposed, has } from './geometry';
+import { roofSurfaces } from './roofLayer';
+import { combine, has } from './geometry';
 import { roofPatches, type RoofTradition } from './sceneRoof';
-import type { Design, InteriorPlan, PlanStorey, Point, Shape } from './types';
+import type { Design, InteriorPlan, PlanStorey, Point, Shape, Level } from './types';
 
 const traditions: Record<string, { traits?: { tradition?: RoofTradition } }> = { ...historicalStyles.cultures, ...modernStyles.cultures } as Record<string, { traits?: { tradition?: RoofTradition } }>;
 
@@ -22,7 +23,8 @@ const tint = (c: Colour, by: number): Colour => [c[0] * by, c[1] * by, c[2] * by
 const wallPattern: Readonly<Record<string, number>> = { timber: 9, wood: 10, brick: 14, stone: 2, coral: 2, concrete: 6, ashlar: 2, earth: 3, bamboo: 10, wattle: 3, glass: 6, steel: 12 };
 const roofPattern: Readonly<Record<string, number>> = { tile: 11, slate: 13, shingle: 13, thatch: 1, reed: 1, palm: 1, bamboo: 1, turf: 3, bark: 1, earth: 3, zinc: 12, lead: 12, metal: 12, stone: 2, bitumen: 3 };
 
-function finishOf(d: Design, culture: string, tradition: RoofTradition) {
+function finishOf(d: Design, culture: string, base: RoofTradition, level?: Level) {
+  const tradition = { ...base, wall: level?.wallMaterial ?? base.wall, cover: level?.coverMaterial ?? base.cover };
   const identity = cultureIdentity(culture);
   const tone = ((d.seed >>> 0) % 4096) / 4095;
   const { wall, roof } = buildingTint(culture, tradition.wall, tradition.cover, tone, d.role);
@@ -36,6 +38,8 @@ function finishOf(d: Design, culture: string, tradition: RoofTradition) {
   return {
     facade,
     cover,
+    lining: level?.innerMaterial ? linear(buildingTint(culture, level.innerMaterial, tradition.cover, tone, d.role).wall) : undefined,
+    liningPattern: level?.innerMaterial ? (wallPattern[level.innerMaterial] ?? 0) : undefined,
     frame,
     glass,
     front: culture === 'medina' ? accent : tint(wood, 1.18),
@@ -89,37 +93,41 @@ function construction(d: Design, plan: InteriorPlan, footprints: Shape[][], fini
 }
 
 /** Mesh creation is independent of the canvas so its architectural geometry can be checked directly. */
-export function atelierModel(d: Design, plan: InteriorPlan, cut: number): HouseModel {
+export function atelierModel(d: Design, plan: InteriorPlan, cut: number, selectedRoom?: number): HouseModel {
   const culture = d.culture === 'maghreb' ? 'medina' : d.culture === 'medieval-england' ? 'european-organic' : d.culture,
     tradition = traditionOf(culture),
-    finish = finishOf(d, culture, tradition),
+    finishes = d.levels.map(l => finishOf(d, culture, tradition, l)),
+    finish = finishes[0],
     footprints = d.levels.map(level => combine(level.parts, [], 'union')),
     storeys = d.levels.map((_, s) => storeyAt(d, plan, s, footprints[s])),
     slice = cut < 0 ? -1 : Math.min(Math.max(0, d.levels.length - 1), cut),
     built = construction(d, { ...plan, storeys }, footprints, finish),
     house = { card: { id: 'atelier', role: d.role, culture, entrance: d.entrance ?? { x: 0, y: 0 }, neighbours: [], bodies: footprints.flatMap(foot => foot.map(({ outer }) => ({ outline: outer, floors: 1 }))) }, footprint: footprints[0] ?? [], eaves: [] },
-    walls = houseModel(house, { ...plan, culture, storeys }, slice, finish.facade, false, false, built);
+    constructionLevels = built.storeys.map((level, i) => {
+      const { facade, wallPattern, lining, liningPattern } = finishes[i];
+      return { ...level, facade, wallPattern, lining, liningPattern, selectedRoom: i === slice ? selectedRoom : undefined };
+    }),
+    walls = houseModel(house, { ...plan, culture, storeys }, slice, finish.facade, false, false, { ...built, storeys: constructionLevels });
   const roof: number[] = [];
   let eave = 0.15;
-  if (slice < 0) {
-    for (const [s, level] of d.levels.entries()) {
-      eave += built.storeys[s].height;
-      if (storeys[s].wall === 0) continue;
-      for (const part of exposed(level, d.levels[s + 1]))
-        for (const { points, normal, kind } of roofPatches(part, eave, tradition)) {
-          const [nx, ny, nz] = normal,
-            colour = kind === 'gable' ? finish.facade : kind === 'edge' ? tint(finish.cover, 0.55) : finish.cover,
-            pattern = kind === 'gable' ? finish.wallPattern : kind === 'cover' ? finish.roofPattern : 0,
-            across = Math.hypot(nx, ny) > 1e-8 ? { x: -ny / Math.hypot(nx, ny), y: nx / Math.hypot(nx, ny) } : { x: 1, y: 0 };
-          for (let i = 2; i < points.length; i++)
-            for (const k of [0, i - 1, i]) {
-              const { x, y, z } = points[k],
-                u = x * across.x + y * across.y,
-                v = kind === 'gable' ? z : (y * across.x - x * across.y) * nz + Math.hypot(nx, ny) * z;
-              roof.push(x - walls.centre.x, z, y - walls.centre.y, nx, nz, ny, ...colour, u, v, pattern);
-            }
-        }
-    }
+  for (const [s, finish] of finishes.entries()) {
+    if (slice >= 0 && s >= slice) break;
+    eave += built.storeys[s].height;
+    if (storeys[s].wall === 0) continue;
+    for (const part of roofSurfaces(d, s))
+      for (const { points, normal, kind } of roofPatches(part, eave, tradition)) {
+        const [nx, ny, nz] = normal,
+          colour = kind === 'gable' ? finish.facade : kind === 'edge' ? tint(finish.cover, 0.55) : finish.cover,
+          pattern = kind === 'gable' ? finish.wallPattern : kind === 'cover' ? finish.roofPattern : 0,
+          across = Math.hypot(nx, ny) > 1e-8 ? { x: -ny / Math.hypot(nx, ny), y: nx / Math.hypot(nx, ny) } : { x: 1, y: 0 };
+        for (let i = 2; i < points.length; i++)
+          for (const k of [0, i - 1, i]) {
+            const { x, y, z } = points[k],
+              u = x * across.x + y * across.y,
+              v = kind === 'gable' ? z : (y * across.x - x * across.y) * nz + Math.hypot(nx, ny) * z;
+            roof.push(x - walls.centre.x, z, y - walls.centre.y, nx, nz, ny, ...colour, u, v, pattern);
+          }
+      }
   }
   const data = new Float32Array(walls.data.length + roof.length);
   data.set(walls.data);
@@ -129,13 +137,13 @@ export function atelierModel(d: Design, plan: InteriorPlan, cut: number): HouseM
   return { ...walls, data, count: data.length / STRIDE, floor: (high - 0.4) / 2 - 0.6, bounds: [-0.4, high] };
 }
 
-export function createScene(canvas: HTMLCanvasElement, drawn: (project: (p: Point, height: number) => [number, number]) => void = () => {}): { update(d: Design, plan: InteriorPlan, cut: number): void; destroy(): void; reset(): void } {
+export function createScene(canvas: HTMLCanvasElement, drawn: (project: (p: Point, height: number) => [number, number]) => void = () => {}): { update(d: Design, plan: InteriorPlan, cut: number, selectedRoom?: number): void; destroy(): void; reset(): void } {
   const view = new HouseView(canvas, drawn, () => {});
   if (!canvas.hasAttribute('tabindex')) canvas.tabIndex = 0;
   let fresh = true;
   return {
-    update(d, plan, cut) {
-      view.show(atelierModel(d, plan, cut), fresh);
+    update(d, plan, cut, selectedRoom) {
+      view.show(atelierModel(d, plan, cut, selectedRoom), fresh);
       fresh = false;
     },
     destroy: () => view.dispose(),

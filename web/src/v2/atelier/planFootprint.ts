@@ -12,12 +12,12 @@ export const size = (pieces: Shape[]): number => pieces.reduce((sum, s) => sum +
 // Solver cuts are floating point. Snapping each room separately to the editor grid
 // would create hairline gaps along oblique walls and at T-junctions.
 type Geom = ReturnType<typeof toGeom>;
-export function clip(a: Shape[], b: Shape[], op: 'intersection' | 'difference' | 'xor'): Shape[] {
+export function clip(a: Shape[], b: Shape[], op: 'intersection' | 'difference' | 'xor' | 'union'): Shape[] {
   const operation = polygonClipping[op] as (a: Geom, b: Geom) => Geom;
   return fromGeom(operation(toGeom(a), toGeom(b)), Number.MIN_VALUE, false, true);
 }
 
-function ranges(s: Shape): Shape[] {
+export function ranges(s: Shape): Shape[] {
   if (!s.holes.length) return [s];
   const h = s.holes[0];
   const { minX, minY, maxX, maxY } = bbox(s.outer);
@@ -43,6 +43,10 @@ function ranges(s: Shape): Shape[] {
 export function footprint({ parts }: Level) {
   const land = parts.length ? combine(parts, [], 'union') : [];
   const wings = Math.abs(size(parts) - size(land)) < 1e-7 ? parts : land;
+  return footprintOf(land, wings);
+}
+
+export function footprintOf(land: Shape[], wings = land) {
   const bodies = wings.flatMap(ranges).map(({ outer }) => outer);
   // The longest exterior wall, never a seam between two bodies or a courtyard.
   const walls = land.flatMap(({ outer }) =>

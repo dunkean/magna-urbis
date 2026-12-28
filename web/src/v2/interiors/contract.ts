@@ -99,6 +99,7 @@ export interface PlanFitting {
   outline: Point[];
 }
 export interface PlanRoom {
+  floor?: import('./floors').FloorLook;
   kind: RoomUse;
   body: number;
   outline: Point[];
@@ -132,6 +133,8 @@ export interface PlanStorey {
   grounds?: PlanFitting[];
   /** Thickness (m) of its outer walls, when it is not OUTER_WALL. */
   wall?: number;
+  partition?: number;
+  looseWalls?: { a: Point; b: Point }[];
 }
 export interface InteriorPlan {
   storeys: PlanStorey[];

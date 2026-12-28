@@ -1,3 +1,5 @@
+import { WALLS, COVERS } from '../../render/city3d/materials';
+import { FLOOR_LOOKS } from '../interiors/floors';
 import groups from '../../../../rust/crates/interiors/src/families.json';
 import services from '../../../../rust/crates/core/src/urban/services.json';
 import { urbanRoleChoices } from '../urbanRoleNames';
@@ -54,3 +56,47 @@ export const fittings = {
   statue: 'Statue',
   throne: t('Trône', 'Throne'),
 };
+
+const frenchNames: Choices = {
+  boards: 'Parquet',
+  stones: 'Dalles',
+  earth: 'Terre',
+  tiles: 'Carrelage',
+  mats: 'Tatamis',
+  plates: 'Plaques',
+  smooth: 'Lisse',
+  woven: 'Tapis',
+  timber: 'Colombage',
+  wood: 'Bois',
+  brick: 'Brique',
+  stone: 'Pierre',
+  plaster: 'Enduit',
+  bamboo: 'Bambou',
+  wattle: 'Torchis',
+  hide: 'Peau',
+  coral: 'Corail',
+  concrete: 'Béton',
+  glass: 'Verre',
+  steel: 'Acier',
+  ashlar: 'Pierre de taille',
+  tile: 'Tuile',
+  slate: 'Ardoise',
+  thatch: 'Chaume',
+  reed: 'Roseaux',
+  palm: 'Palmes',
+  shingle: 'Bardeaux',
+  bark: 'Écorce',
+  turf: 'Gazon',
+  felt: 'Feutre',
+  snow: 'Neige',
+  metal: 'Métal',
+  lead: 'Plomb',
+  fungal: 'Champignon',
+  ruin: 'Ruines',
+  zinc: 'Zinc',
+  bitumen: 'Bitume',
+};
+const finishes = (keys: readonly string[]) => ({ auto: t('Selon le style', 'From style'), ...sort(keys.map(k => [k, fr ? (frenchNames[k] ?? human(k)) : human(k)])) });
+export const wallChoices = finishes(Object.keys(WALLS)),
+  coverChoices = finishes(Object.keys(COVERS)),
+  floorChoices = finishes(FLOOR_LOOKS);

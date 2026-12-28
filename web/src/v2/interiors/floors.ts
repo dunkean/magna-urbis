@@ -110,7 +110,10 @@ const SETS: readonly (readonly [string, FloorSet])[] = [
 const BY_CULTURE = new Map(SETS.flatMap(([cultures, set]) => cultures.split(' ').map(culture => [culture, set] as const)));
 
 /** The floor of a room; without a culture, that of an old European house. */
-export function floorOf(culture: string | undefined, kind: RoomUse): Floor {
+export function floorOf(culture: string | undefined, kind: RoomUse, override?: FloorLook): Floor {
+  if (override) {
+    for (const set of BY_CULTURE.values()) for (const floor of Object.values(set)) if (floor?.[1] === override) return floor;
+  }
   const set = BY_CULTURE.get(culture ?? '');
   if (kind !== 'ground' && kind !== 'court' && set) return set[PART[kind]] ?? set.main;
   const [, colour, look] = ROOM_LOOK[kind];

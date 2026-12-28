@@ -5,10 +5,11 @@ import { inscribed, obb } from '../../gen/geo/poly';
 import type { FittingKind, InteriorCard, RoomUse } from '../interiors/contract';
 import { familyOf, isSite, mainUse } from '../interiors/families';
 import { interiorPlan } from '../interiors/plans';
-import { area } from './geometry';
-import { clip, contained, fits, footprint, shape, type Footprint } from './planFootprint';
+import { area, combine } from './geometry';
+import { clip, contained, fits, footprint, footprintOf, shape, type Footprint } from './planFootprint';
 import { openings } from './planOpenings';
 import { link, reserve } from './planStairs';
+import { extension, joinExtension, losses } from './preserve';
 import type { Design, InteriorPlan, PlanStorey, Point, Proposal } from './types';
 
 const empty = (): PlanStorey => ({ rooms: [], windows: [], doors: [], hearths: [], stairs: [] });
@@ -121,23 +122,25 @@ export async function propose(d: Design): Promise<Proposal> {
   const warnings: string[] = [];
   const recipe = familyOf(d.role),
     site = isSite(recipe);
+  const saved = d.levels.map(l => l.fixed ?? l.layout);
+  if (d.levels.every((l, i) => !l.extend && (saved[i] || !l.parts.length))) {
+    const storeys = saved.map(s => (s ? structuredClone(s) : empty()));
+    return { plan: { recipe, culture: d.culture, storeys, attic: false, fallback: 0, faults: [] }, warnings };
+  }
   const maps = d.levels.map(footprint);
   const jobs = requests(d, maps, site);
   const cache = new Map<string, Promise<InteriorPlan>>();
-  const solve = async ({ card, index }: Request, i: number, seed: number): Promise<Choice | undefined> => {
+  const solve = async ({ card, index }: Request, i: number, seed: number, map: Footprint): Promise<Choice | undefined> => {
     const key = `${card.id}/${seed}`;
     try {
       if (!cache.has(key)) cache.set(key, interiorPlan(card, seed));
-      return select(await cache.get(key)!, index, maps[i], i);
+      return select(await cache.get(key)!, index, map, i);
     } catch {
       return undefined;
     }
   };
-  const generate = async (i: number, seed: number): Promise<Choice> => {
-    const level = d.levels[i],
-      map = maps[i],
-      job = jobs[i];
-    if (level.fixed || !map.land.length) return { storey: level.fixed ? structuredClone(level.fixed) : empty(), recipe, fallback: 0, faults: [] };
+  const generate = async (i: number, seed: number, map = maps[i], job = jobs[i]): Promise<Choice> => {
+    const level = d.levels[i];
     // Imported coordinates can span kilometres. MU sizes rooms by metres and
     // tests their walls pairwise. Avoid unbounded subdivision on such cards.
     const buildingScale = (card: InteriorCard) =>
@@ -148,7 +151,7 @@ export async function propose(d: Design): Promise<Proposal> {
           return Math.max(maxX - minX, maxY - minY) <= 300;
         }));
     if (buildingScale(job.card)) {
-      const chosen = await solve(job, i, seed);
+      const chosen = await solve(job, i, seed, map);
       if (chosen && !chosen.simplified) return chosen;
       if (chosen?.simplified) {
         const adjusted = simple(map, recipe, i, d.seed + seed, job.card.entrance);
@@ -159,7 +162,7 @@ export async function propose(d: Design): Promise<Proposal> {
     }
     const card = { ...job.card, id: `${job.card.id}/upper/${i}`, bodies: map.bodies.map(outline => ({ outline, floors: 2, eave: 2 * level.height })) };
     if (job.index > 0 && buildingScale(card)) {
-      const own = await solve({ card, index: 1 }, i, seed);
+      const own = await solve({ card, index: 1 }, i, seed, map);
       if (own && !own.simplified) return own;
     }
     const choice = simple(map, recipe, i, d.seed + seed, job.card.entrance);
@@ -169,12 +172,41 @@ export async function propose(d: Design): Promise<Proposal> {
 
   // The unvaried draw owns vertical circulation. Changing one seed can never
   // move a staircase, a partition or a piece of furniture on another level.
-  const choices = await Promise.all(d.levels.map((_, i) => generate(i, 0)));
+  const relink = new Set<number>();
+  const needsBaseline = (i: number) => [i - 1, i + 1].some(j => !saved[j] && maps[j]?.land.length);
+  const choices = await Promise.all(
+    d.levels.map(async (level, i): Promise<Choice> => {
+      const source = saved[i];
+      if (!source && maps[i].land.length) return generate(i, needsBaseline(i) ? 0 : level.seed);
+      const storey = source ? structuredClone(source) : empty();
+      const kept = { storey, recipe, fallback: 0, faults: [] };
+      if (!level.extend || !source) return kept;
+      relink.add(i);
+      relink.add(i + 1);
+      // Generate the unoccupied wing as a separate card. Its virtual ground
+      // floor gives it the correct programme even on a high setback.
+      const wing = footprintOf(extension(storey, combine(level.extend, maps[i].land, 'intersection')));
+      if (!wing.land.length) {
+        joinExtension(storey);
+        return kept;
+      }
+      const index = i && !site ? 1 : 0;
+      const floors = index + 1;
+      const card = { ...jobs[i].card, id: `${jobs[i].card.id}/wing/${i}`, bodies: wing.bodies.map(outline => ({ outline, floors, eave: floors * level.height })), entrance: wing.entrance! };
+      const addition = await generate(i, level.seed, wing, { card, index });
+      joinExtension(storey, addition.storey);
+      return { ...addition, storey };
+    }),
+  );
   const storeys = choices.map(c => c.storey);
-  link(storeys, d.levels, maps, warnings);
+  link(storeys, d.levels, maps, warnings, relink);
   for (const [i, level] of d.levels.entries()) {
-    if (level.fixed || !maps[i].land.length) continue;
-    if (level.seed) {
+    const original = saved[i];
+    if ((original && !level.extend) || !maps[i].land.length) {
+      if (original) losses(original, storeys[i], i, warnings);
+      continue;
+    }
+    if (level.seed && !original && needsBaseline(i)) {
       const changed = await generate(i, level.seed);
       changed.storey.stairs = [];
       for (const flight of storeys[i].stairs) reserve(changed.storey, flight);
@@ -183,6 +215,7 @@ export async function propose(d: Design): Promise<Proposal> {
     }
     if (choices[i].simplified) warnings.push(`Niveau ${i} — ${choices[i].simplified}`);
     openings(storeys[i], level, i, jobs[i].card.entrance, !!d.entrance, !!choices[i].simplified && !['vault', 'tomb'].includes(recipe), warnings);
+    if (original) losses(original, storeys[i], i, warnings);
   }
   const plan: InteriorPlan = { recipe: choices.find(c => c.storey.rooms.length)?.recipe ?? recipe, culture: d.culture, storeys, attic: false, fallback: Math.max(0, ...choices.map(c => c.fallback)), faults: choices.flatMap(c => c.faults) };
   return { plan, warnings: [...new Set(warnings)] };

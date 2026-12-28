@@ -147,10 +147,26 @@ body:has(.atelier) {
 .atelier .modes {
   grid-area: modes;
   justify-content: stretch;
-  padding: 10px 14px;
+  padding: 8px;
+  gap: 4px;
 }
 .atelier .modes button {
+  padding-inline: 4px;
   flex: 1;
+}
+.atelier .chosen-room {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border-left: 3px solid #65d8cc;
+  background: #263c40;
+}
+.atelier .chosen-room h2 {
+  margin-top: 0;
+  color: #a6eee6;
+}
+.atelier .viewport-tools [hidden] {
+  display: none;
 }
 .atelier .views {
   grid-area: views;

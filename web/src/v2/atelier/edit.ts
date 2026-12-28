@@ -86,7 +86,7 @@ interface WallMove {
 }
 
 /** Preserve existing openings through topology changes, then recover their room indexes from the wall the plan actually draws. */
-function redraw(storey: PlanStorey, rooms: PlanRoom[], refuse: Refuse, joined?: [number, number], moved?: WallMove): PlanStorey {
+export function redraw(storey: PlanStorey, rooms: PlanRoom[], refuse: Refuse, joined?: [number, number], moved?: WallMove): PlanStorey {
   const changed: PlanStorey = { ...storey, rooms, doors: [], windows: [] },
     walls = withoutOpenings(changed),
     before = withoutOpenings(storey);

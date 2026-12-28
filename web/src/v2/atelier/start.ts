@@ -8,11 +8,22 @@ import services from '../../../../rust/crates/core/src/urban/services.json';
 import { familyOf, isSite } from '../interiors/families';
 import { editPlan } from './edit';
 import { setFacade } from './facade';
-import { area, combine, transform, validateDesign } from './geometry';
+import { roomAt } from './editGeometry';
+import { insideRing } from '../interiors/walls';
+import { drawWall } from './looseWalls';
+import { distToSeg } from '../../gen/geo/poly';
+import { OUTER_WALL, PARTITION, type PlanStorey } from '../interiors/contract';
+import type { FloorLook } from '../interiors/floors';
+import { drawSurface, type Drawing } from './surfaces';
+import { wallChoices, coverChoices, floorChoices } from './catalogue';
+import { prepareLayouts } from './preserve';
+import { members, mergeRoofs, splitRoofs } from './roofLayer';
+import { uid } from './document';
+import { area, transform, validateDesign } from './geometry';
 import { Journal, draftKey, example, level, part, readDesign, transferKey, type Snapshot } from './document';
 import { t, fr, uses, cultures, rooms, roofs, fittings } from './catalogue';
 import { el, row, icon, button, field, select, number, commands } from './controls';
-import type { Design, InteriorPlan, Operation, Part, Shape, Roof, Level } from './types';
+import type { Design, InteriorPlan, Part, Shape, Roof, Level, Point } from './types';
 import type { Tool, EditOptions } from './tools';
 
 const root = el('main', 'atelier');
@@ -128,11 +139,15 @@ const current = () => journal.now,
   chosen = () => floor().parts.find(p => p.id === current().selected);
 let plan: InteriorPlan | undefined,
   tool: Tool = 'select',
-  operation: Operation | 'add' = 'add',
+  operation: Drawing = 'add',
   cut = false,
   snap = 0.5,
   labels = true,
   layout = false,
+  selectedRoom: number | undefined,
+  roofMode = false,
+  roofSelection: string[] = [],
+  ghostAbove = true,
   busy = false;
 let options: EditOptions = { room: 'hall', furniture: 'table', width: 1, angle: 0, french: fr };
 let facadeCount = 3,
@@ -144,8 +159,43 @@ lift.hidden = true;
 viewBox.append(lift);
 let raising: { start: number; height: number; current: number; px: number; level: Level } | undefined;
 let pixelsPerMetre = 30;
+let projectRoom: ((p: Point, height: number) => [number, number]) | undefined;
+let pickStart: PointerEvent | undefined;
+function pickRoom(id: number) {
+  selectedRoom = id < 0 ? undefined : id;
+  panel.scrollTop = 0;
+  refresh();
+}
+volume.addEventListener('pointerdown', e => {
+  pickStart = tool === 'pickRoom' && cut && e.isPrimary && e.button === 0 ? e : undefined;
+});
+volume.addEventListener('pointermove', e => {
+  if (pickStart && Math.hypot(e.clientX - pickStart.clientX, e.clientY - pickStart.clientY) > 4) pickStart = undefined;
+});
+volume.addEventListener('pointerup', e => {
+  const project = projectRoom;
+  if (!project || !plan || !pickStart || pickStart.pointerId !== e.pointerId || tool !== 'pickRoom' || !cut) return;
+  pickStart = undefined;
+  const rect = volume.getBoundingClientRect();
+  const at = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  const height = doc()
+    .levels.slice(0, current().level)
+    .reduce((sum, l) => sum + l.height, 0.15);
+  pickRoom(
+    plan.storeys[current().level].rooms.findIndex(({ outline }) =>
+      insideRing(
+        outline.map(p => {
+          const [x, y] = project(p, height);
+          return { x, y };
+        }),
+        at,
+      ),
+    ),
+  );
+});
 safely(() => {
   scene = createScene(volume, project => {
+    projectRoom = project;
     const l = floor(),
       parts = chosen() ? [chosen()!] : l.parts;
     const height = raising?.current ?? l.height;
@@ -158,7 +208,7 @@ safely(() => {
       .map(p => ({ p, at: project(p, top) }))
       .filter(a => a.at.every(Number.isFinite));
     const anchor = corners.sort((a, b) => b.at[0] - a.at[0])[0];
-    if (!anchor || layout || busy || plan?.storeys[current().level]?.wall === 0) {
+    if (!anchor || layout || roofMode || busy || plan?.storeys[current().level]?.wall === 0) {
       lift.hidden = true;
       return;
     }
@@ -203,8 +253,12 @@ lift.onkeydown = e => {
 };
 if (!scene) viewBox.append(el('p', 'no3d', t('Aperçu 3D indisponible. Le plan reste modifiable.', '3D unavailable. You can still edit the plan.')));
 const board = createBoard(planCanvas, {
-  select(id) {
-    current().selected = id;
+  select(id, additive) {
+    if (roofMode) {
+      const ids = id ? roofMembers([id]) : [];
+      roofSelection = additive && id ? (roofSelection.includes(id) ? roofSelection.filter(x => !ids.includes(x)) : [...roofSelection, ...ids]) : ids;
+      current().selected = roofSelection[0];
+    } else current().selected = id;
     refresh();
   },
   draw(shape) {
@@ -219,37 +273,80 @@ const board = createBoard(planCanvas, {
     setTool('select');
   },
   edit(kind, from, to) {
-    if (!plan || busy) return;
-    safely(() => {
-      const previous = plan!;
-      const revised = kind === 'window' && wholeFacade ? setFacade(previous, current().level, from, facadeCount, options.width, fr) : editPlan(previous, current().level, kind, from, to, options);
-      update(d =>
-        revised.storeys.forEach((s, i) => {
-          if (JSON.stringify(s) !== JSON.stringify(previous.storeys[i])) d.levels[i].fixed = s;
-        }),
-      );
-    });
+    if (!plan || busy) return false;
+    const i = current().level,
+      previous = plan,
+      storey = previous.storeys[i];
+    if (kind === 'pickRoom') {
+      pickRoom(roomAt(storey.rooms, from));
+      return true;
+    }
+    try {
+      const loose = floor().looseWalls ?? [];
+      if (kind === 'erase') {
+        const hit = loose.findIndex(w => distToSeg(from, w.a, w.b) <= Math.max(0.13, (storey.partition ?? PARTITION) / 2));
+        if (hit >= 0)
+          return update((_, l) => {
+            l.looseWalls!.splice(hit, 1);
+          });
+      }
+      const wall = kind === 'drawWall' ? drawWall(previous, i, loose, from, to, fr) : undefined;
+      const revised = wall?.plan ?? (kind === 'window' && wholeFacade ? setFacade(previous, i, from, facadeCount, options.width, fr) : editPlan(previous, i, kind, from, to, options));
+      selectedRoom = undefined;
+      return update((d, l) => {
+        if (wall) l.looseWalls = wall.walls;
+        revised.storeys.forEach((s, j) => {
+          if ((wall && i === j) || JSON.stringify(s) !== JSON.stringify(previous.storeys[j])) d.levels[j].fixed = undecorate(d.levels[j], s);
+        });
+      });
+    } catch (e) {
+      tell(e);
+      return false;
+    }
   },
   hint(text) {
     help.textContent = text || commands[tool][1];
   },
 });
 const title = (i: number) => (i === 0 ? t('RDC', 'Ground') : t('Étage ', 'Floor ') + i);
-function update(fn: (d: Design, l: Level, s: Snapshot) => void) {
-  safely(() => {
+// Store only the underlying MU layout. Thickness and unfinished partitions
+// belong to the level and are shared by both renderers.
+function undecorate(l: Level, s: PlanStorey): PlanStorey {
+  const { partition, looseWalls, ...clean } = s;
+  if (l.wallThickness !== undefined && clean.wall !== 0) clean.wall = (l.fixed ?? l.layout)?.wall;
+  return clean;
+}
+function displayPlan(value: InteriorPlan): InteriorPlan {
+  return {
+    ...value,
+    storeys: value.storeys.map((s, i) => {
+      const l = doc().levels[i];
+      return { ...s, ...(l.wallThickness !== undefined && s.wall !== 0 ? { wall: l.wallThickness } : {}), ...(l.partitionThickness ? { partition: l.partitionThickness } : {}), ...(l.looseWalls?.length ? { looseWalls: l.looseWalls } : {}) };
+    }),
+  };
+}
+function update(fn: (d: Design, l: Level, s: Snapshot) => void): boolean {
+  try {
     const next = structuredClone(current());
     fn(next.design, next.design.levels[next.level], next);
     next.design = validateDesign(next.design);
-    if (JSON.stringify(next.design) === JSON.stringify(doc())) return;
+    const notes = prepareLayouts(doc(), next.design);
+    if (JSON.stringify(next.design) === JSON.stringify(doc())) return true;
     journal.commit(next);
-    changed();
-  });
+    changed(false, notes);
+    return true;
+  } catch (e) {
+    tell(e);
+    refresh();
+    return false;
+  }
 }
-function changed(fit = false) {
+function changed(fit = false, notes: string[] = []) {
   lift.hidden = true;
   board.cancel();
   plan = undefined;
-  warning.textContent = '';
+  warning.textContent = notes.join(' ');
+  roofSelection = roofSelection.filter(id => floor().parts.some(p => p.id === id));
   busy = true;
   safely(() => storage.setItem(draftKey, JSON.stringify(doc())));
   refresh();
@@ -258,9 +355,16 @@ function changed(fit = false) {
     .compute(propose)
     .then(value => {
       if (!value) return;
-      plan = value.plan;
+      value.plan.storeys.forEach((storey, i) => {
+        const l = doc().levels[i];
+        if (!l.fixed) l.layout = storey;
+        else if (l.extend) l.fixed = storey;
+        delete l.extend;
+      });
+      plan = displayPlan(value.plan);
+      safely(() => storage.setItem(draftKey, JSON.stringify(doc())));
       busy = false;
-      warning.textContent = [...new Set(value.warnings)].join(' ');
+      warning.textContent = [...new Set([...notes, ...value.warnings])].join(' ');
       refresh();
       if (fit) scene?.reset();
     })
@@ -271,11 +375,17 @@ function changed(fit = false) {
     });
 }
 function travel(back: boolean) {
-  if (journal.travel(back)) changed();
+  if (journal.travel(back)) {
+    selectedRoom = undefined;
+    roofSelection = roofMode && current().selected ? roofMembers([current().selected!]) : [];
+    changed();
+  }
 }
 function replace(d: Design) {
   journal.commit({ design: d, level: 0, selected: d.levels[0].parts[0]?.id });
-  layout = false;
+  layout = roofMode = false;
+  roofSelection = [];
+  selectedRoom = undefined;
   tool = 'select';
   operation = 'add';
   cut = false;
@@ -283,48 +393,30 @@ function replace(d: Design) {
 }
 function setTool(next: Tool) {
   board.cancel();
+  if (next !== 'pickRoom') selectedRoom = undefined;
   tool = next;
   refresh();
 }
-function unlocked() {
-  if (!floor().fixed) return true;
-  tell(t('Plan protégé. Déverrouillez le niveau pour redessiner son contour.', 'Locked layout. Unlock this floor before changing its outline.'));
-  return false;
-}
-function addShape(shape: Shape) {
-  if (!unlocked()) return;
+function addShape(shape: Shape, moving?: Part) {
   update((_, l, s) => {
-    const parts = l.parts;
-    if (operation === 'add' || !parts.length) {
-      if (parts.length && combine(parts, [shape], 'intersection').some(a => area(a) > 0.001)) throw Error(t('Les surfaces se chevauchent. Choisissez Union ou Retrait.', 'Overlapping outlines. Choose Union or Subtract.'));
-      const p = part(shape);
-      parts.push(p);
-      s.selected = p.id;
-    } else {
-      const picked = chosen();
-      const targets = picked ? [picked] : parts;
-      const result = combine(targets, [shape], operation);
-      if (!result.length) throw Error(t('Cette opération effacerait toute la sélection.', 'This would remove the selection.'));
-      const created = result.map((a, i) => ({ ...part(a, picked), ...(i === 0 && picked ? { id: picked.id } : {}) }));
-      const others = picked ? parts.filter(p => p.id !== picked.id) : [];
-      if (others.length && combine(others, created, 'intersection').some(a => area(a) > 0.001)) throw Error(t('La sélection empiète sur un autre volume.', 'Another volume overlaps the selection.'));
-      l.parts = [...others, ...created];
-      s.selected = created[0].id;
-    }
+    const result = drawSurface(
+      l.parts.filter(p => p.id !== moving?.id),
+      shape,
+      moving ? 'add' : operation,
+      s.selected,
+      moving,
+    );
+    if (!result) throw Error(t('Vérifiez le recouvrement et la surface restante.', 'Check the overlap and remaining area.'));
+    l.parts = result.parts;
+    s.selected = result.selected;
   });
 }
 function changeShape(id: string, shape: Shape) {
-  if (!unlocked()) return;
-  update((_, l) => {
-    const others = l.parts.filter(p => p.id !== id);
-    if (others.length && combine(others, [shape], 'intersection').some(a => area(a) > 0.001)) throw Error(t('Deux volumes se chevauchent.', 'Volumes overlap.'));
-    const p = l.parts.find(p => p.id === id)!;
-    p.outer = shape.outer;
-    p.holes = shape.holes;
-  });
+  const moving = floor().parts.find(p => p.id === id);
+  if (moving) addShape(shape, moving);
 }
 function remove() {
-  if (layout || !chosen() || !unlocked()) return;
+  if (layout || roofMode || !chosen()) return;
   update((_, l, s) => {
     l.parts = l.parts.filter(p => p.id !== s.selected);
     s.selected = undefined;
@@ -335,16 +427,27 @@ function go(i: number) {
   current().level = i;
   current().selected = doc().levels[i].parts[0]?.id;
   if (layout) cut = true;
+  selectedRoom = undefined;
+  roofSelection = roofMode && current().selected ? roofMembers([current().selected!]) : [];
   refresh();
 }
 function ascend(copy: 'empty' | 'selected' | 'all') {
   update((d, l, s) => {
     const parts = (copy === 'empty' ? [] : copy === 'selected' ? l.parts.filter(p => p.id === s.selected) : l.parts).map(p => part(p, p));
     const upper = level(parts, l.height);
+    if (copy === 'all') {
+      Object.assign(upper, { ...l, id: upper.id, parts, fixed: undefined, layout: structuredClone(l.fixed ?? l.layout) });
+      if (upper.layout) {
+        upper.layout.doors = upper.layout.doors.filter(d => d.rooms[1] !== null);
+        upper.layout.stairs = [];
+      }
+    }
     d.levels.splice(++s.level, 0, upper);
     s.selected = parts[0]?.id;
   });
-  layout = false;
+  layout = roofMode = false;
+  roofSelection = [];
+  selectedRoom = undefined;
   tool = 'select';
   operation = 'add';
   cut = false;
@@ -358,9 +461,13 @@ function deleteLevel() {
     s.selected = d.levels[s.level].parts[0]?.id;
   });
 }
+function roofMembers(ids: string[]) {
+  return members(floor(), ids).map(p => p.id);
+}
 function changeRoof(patch: Partial<Part>) {
   update((_, l, s) => {
-    for (const p of l.parts) if (!s.selected || s.selected === p.id) Object.assign(p, patch);
+    const ids = roofMode ? roofSelection : s.selected ? roofMembers([s.selected]) : [];
+    for (const p of l.parts) if (!ids.length || ids.includes(p.id)) Object.assign(p, patch);
   });
 }
 function libraryList() {
@@ -408,18 +515,23 @@ libraryList();
 
 const toolset: Tool[][] = [
   ['select', 'rectangle', 'circle', 'polygon', 'entrance'],
-  ['room', 'split', 'merge', 'wall', 'door', 'window', 'furniture', 'stairs', 'move', 'erase'],
+  ['pickRoom', 'drawWall', 'room', 'split', 'merge', 'wall', 'door', 'window', 'furniture', 'stairs', 'move', 'erase'],
 ];
-function changeMode(inside: boolean) {
+function changeMode(inside: boolean, roofs = false) {
+  selectedRoom = undefined;
+  roofMode = roofs;
+  panel.scrollTop = 0;
+  roofSelection = roofs && current().selected ? roofMembers([current().selected!]) : [];
   layout = inside;
   cut = inside;
-  setTool(inside ? 'room' : 'select');
+  setTool(inside ? 'pickRoom' : 'select');
 }
 const exterior = button(t('Volumes', 'Volumes'), () => changeMode(false)),
   interior = button(t('Intérieur', 'Interior'), () => changeMode(true));
-mode.append(exterior, interior);
-const operations = { add: t('Nouvelle forme', 'New shape'), union: 'Union', difference: t('Retrait', 'Subtract'), intersection: 'Intersection' };
-const op = select(t('Tracé', 'Drawing'), operations, operation as typeof operation | Operation, v => {
+const roofTab = button(t('Toits', 'Roofs'), () => changeMode(false, true));
+mode.append(exterior, interior, roofTab);
+const operations = { add: t('Fusion auto', 'Auto merge'), overlay: t('Découper et garder', 'Inset'), union: 'Union', difference: t('Retrait', 'Subtract'), intersection: 'Intersection' };
+const op = select(t('Tracé', 'Drawing'), operations, operation as Drawing, v => {
   operation = v;
   refresh();
 });
@@ -432,7 +544,11 @@ const labelButton = button(t('Noms', 'Names'), () => {
   labels = !labels;
   refresh();
 });
-paperTools.append(home, labelButton);
+const upperButton = button(t('Étage supérieur', 'Floor above'), () => {
+  ghostAbove = !ghostAbove;
+  refresh();
+});
+paperTools.append(home, labelButton, upperButton);
 modelTools.append(
   cutButton,
   icon('fit', t('Recentrer la vue 3D', 'Reset 3D view'), () => scene?.reset()),
@@ -441,6 +557,45 @@ const usage = select(t('Fonction', 'Use'), uses, doc().role, v => update(d => (d
 const culture = select(t('Architecture', 'Architecture'), cultures, doc().culture, v => update(d => (d.culture = v)));
 function heading(s: string) {
   return el('h2', '', s);
+}
+function showRoom() {
+  const index = selectedRoom;
+  if (index === undefined || !plan) return;
+  const storey = plan.storeys[current().level],
+    room = storey?.rooms[index];
+  if (!room) return;
+  const assign = (patch: Partial<typeof room>) =>
+    update((_, l) => {
+      l.fixed = structuredClone(undecorate(l, storey));
+      Object.assign(l.fixed.rooms[index], patch);
+    });
+  const group = el('section', 'chosen-room');
+  group.append(
+    heading(t('Pièce choisie', 'Selected room') + ' · ' + room.area.toFixed(1) + ' m²'),
+    select(t('Pièce', 'Room'), rooms(plan), room.kind, kind => assign({ kind })),
+    select<FloorLook | 'auto'>(t('Sol', 'Flooring'), floorChoices, room.floor ?? 'auto', value => assign({ floor: value === 'auto' ? undefined : value })),
+  );
+  panel.prepend(group);
+}
+function showMaterials(l: Level) {
+  const material = (key: 'wallMaterial' | 'innerMaterial' | 'coverMaterial', label: string) =>
+    select<string>(label, key === 'coverMaterial' ? coverChoices : wallChoices, l[key] ?? 'auto', v =>
+      update((_, l) => {
+        l[key] = v === 'auto' ? undefined : v;
+      }),
+    );
+  const storey = l.fixed ?? l.layout;
+  if (storey?.wall === 0) return;
+  panel.append(heading(t('Parois et textures', 'Walls and finishes')));
+  panel.append(
+    row(
+      number(t('Murs (cm)', 'Walls (cm)'), Math.round((l.wallThickness ?? storey?.wall ?? OUTER_WALL) * 100), 8, 150, 1, v => update((_, l) => (l.wallThickness = v / 100))),
+      number(t('Cloisons (cm)', 'Partitions (cm)'), Math.round((l.partitionThickness ?? PARTITION) * 100), 4, 80, 1, v => update((_, l) => (l.partitionThickness = v / 100))),
+    ),
+    material('wallMaterial', t('Façade', 'Exterior')),
+    material('innerMaterial', t('Parois intérieures', 'Interior walls')),
+    material('coverMaterial', t('Couverture', 'Roof finish')),
+  );
 }
 function renderPanel() {
   const scroll = panel.scrollTop,
@@ -456,7 +611,7 @@ function renderPanel() {
   const again = button(t('Relancer les plans', 'Reroll all layouts'), () => update(d => d.seed++), false, t('Nouveau plan pour tous les niveaux automatiques', 'New plan for every automatic floor'));
   again.disabled = doc().levels.every(x => !!x.fixed);
   panel.replaceChildren(heading(t('Bâtiment', 'Building')), usage, culture);
-  if (!layout && Object.hasOwn(services.labels, doc().role) && !isSite(familyOf(doc().role))) {
+  if (!layout && !roofMode && Object.hasOwn(services.labels, doc().role) && !isSite(familyOf(doc().role))) {
     const create = button(proposing ? t('Calcul…', 'Working…') : t('Proposer des volumes', 'Suggest volumes'), () => void suggest());
     create.disabled = proposing;
     const lot = el('details'),
@@ -475,8 +630,11 @@ function renderPanel() {
     l.fixed ? t('Déverrouiller', 'Unlock') : t('Verrouiller', 'Lock'),
     () => {
       if (l.fixed) {
-        if (confirm(t('Revenir au plan automatique pour cet étage ? Vous pourrez annuler.', 'Return to an automatic layout on this floor? You can undo this.'))) update((_, l) => delete l.fixed);
-      } else if (plan) update((_, l) => (l.fixed = plan!.storeys[current().level]));
+        update((_, l) => {
+          l.layout = l.fixed;
+          delete l.fixed;
+        });
+      } else if (plan) update((_, l) => (l.fixed = undecorate(l, plan!.storeys[current().level])));
     },
     !!l.fixed,
   );
@@ -507,8 +665,8 @@ function renderPanel() {
     panel.append(el('small', '', commands[tool][1]), el('small', '', t('Une modification protège le plan de cet étage.', 'Editing locks this floor’s layout.')));
   } else if (l.parts.length) {
     const ref = p ?? l.parts[0];
-    panel.append(heading(p ? t('Surface choisie', 'Selected surface') : t('Toutes les surfaces', 'All surfaces')));
-    if (p) {
+    panel.append(heading(roofMode && roofSelection.length > 1 ? roofSelection.length + t(' surfaces choisies', ' selected surfaces') : p ? t('Surface choisie', 'Selected surface') : t('Toutes les surfaces', 'All surfaces')));
+    if (p && !roofMode) {
       const adjust = (angle = 0, scale = 1, mirror = false) => safely(() => changeShape(p.id, transform(p, { x: 0, y: 0 }, angle, scale, mirror)));
       panel.append(
         row(
@@ -546,7 +704,9 @@ function renderPanel() {
       ),
     );
   }
+  if (l.parts.length) showMaterials(l);
   if (doc().levels.length > 1) panel.append(button(t('Supprimer le niveau', 'Delete floor'), deleteLevel));
+  if (layout && tool === 'pickRoom') showRoom();
   panel.prepend(warning);
   panel.scrollTop = scroll;
 }
@@ -554,8 +714,11 @@ function refresh() {
   if (document.activeElement !== name) name.value = doc().name;
   undo.disabled = !journal.undoable;
   redo.disabled = !journal.redoable;
-  exterior.setAttribute('aria-pressed', String(!layout));
+  exterior.setAttribute('aria-pressed', String(!layout && !roofMode));
   interior.setAttribute('aria-pressed', String(layout));
+  roofTab.setAttribute('aria-pressed', String(roofMode));
+  upperButton.hidden = !doc().levels[current().level + 1];
+  upperButton.setAttribute('aria-pressed', String(ghostAbove));
   tools.replaceChildren(
     ...toolset[Number(layout)].map(k => {
       const b = icon(k, commands[k][0], () => setTool(k), tool === k);
@@ -563,11 +726,26 @@ function refresh() {
       return b;
     }),
   );
-  if (!layout) {
+  if (roofMode) {
+    const merge = button(t('Fusionner les toits', 'Merge roofs'), () => update((_, l) => mergeRoofs(l, roofSelection, uid())));
+    merge.disabled = roofSelection.length < 2;
+    const split = button(t('Séparer', 'Separate'), () => update((_, l) => splitRoofs(l, roofSelection)));
+    split.disabled = !floor().parts.some(p => p.roofGroup && roofSelection.includes(p.id));
+    tools.replaceChildren(
+      button(t('Tout sélectionner', 'Select all'), () => {
+        roofSelection = floor().parts.map(p => p.id);
+        current().selected = roofSelection[0];
+        refresh();
+      }),
+      merge,
+      split,
+      el('small', '', t('Maj + clic pour ajouter un toit', 'Shift-click to add a roof')),
+    );
+  } else if (!layout) {
     op.querySelector('select')!.value = operation;
     tools.append(op, grid);
   }
-  help.textContent = commands[tool][1];
+  help.textContent = roofMode ? t('Sélectionnez les surfaces à couvrir sur le plan.', 'Select surfaces to cover on the plan.') : commands[tool][1];
   floors.replaceChildren(
     ...doc().levels.map((l, i) => button(title(i) + (l.fixed ? ' ◆' : ''), () => go(i), i === current().level)),
     button(t('+ Vide', '+ Empty'), () => ascend('empty')),
@@ -579,11 +757,11 @@ function refresh() {
   cutButton.setAttribute('aria-pressed', String(cut));
   info.textContent = (chosen() ? area(chosen()!) : floor().parts.reduce((s, p) => s + area(p), 0)).toFixed(1) + ' m²';
   progress.textContent = busy ? t('Calcul du plan…', 'Planning…') : '';
-  board.update({ design: doc(), level: current().level, selected: current().selected, plan, tool, snap, labels, french: fr });
+  board.update({ design: doc(), level: current().level, selected: current().selected, selectedRoom, ghostAbove, roofMode, roofSelection, plan, tool, snap, labels, french: fr });
   const empty = !doc().levels.some(l => l.parts.length);
   volume.style.visibility = empty ? 'hidden' : '';
   if (empty) progress.textContent = t('Tracez votre première forme sur le plan.', 'Draw your first shape on the plan.');
-  if (plan && !empty) safely(() => scene?.update(doc(), plan!, cut ? current().level : -1));
+  if (plan && !empty) safely(() => scene?.update(doc(), plan!, cut ? current().level : -1, selectedRoom));
 }
 document.addEventListener('keydown', e => {
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
@@ -597,7 +775,7 @@ document.addEventListener('keydown', e => {
       e.preventDefault();
       travel(key === 'z' && !e.shiftKey);
     }
-  } else if (key === 'escape') setTool(layout ? 'move' : 'select');
+  } else if (key === 'escape') setTool(layout ? 'pickRoom' : 'select');
   else if (key === 'delete') remove();
 });
 window.addEventListener('pagehide', e => {
@@ -620,7 +798,7 @@ if (new URLSearchParams(location.search).get('test') === '1') {
         await new Promise(requestAnimationFrame);
         if (!plan) throw Error(warning.textContent ?? 'No plan');
       },
-      atelier: () => structuredClone({ design: doc(), plan, warning: warning.textContent, scene: !!scene, active: current().level }),
+      atelier: () => structuredClone({ design: doc(), plan, warning: warning.textContent, scene: !!scene, selectedRoom, roofSelection, ghostAbove, active: current().level }),
     },
   });
 }

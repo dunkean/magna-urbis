@@ -1,3 +1,8 @@
+## Alpha 0.3.30
+
+- The building workshop keeps rooms and furniture when you edit a building. Draw overlapping outlines, join roofs and trace the floor above.
+- Select rooms in plan and see them in the 3D cutaway. Draw walls and set wall thickness, floor finishes, facades and roof materials.
+
 ## Alpha 0.3.29
 
 - The standalone building workshop lets you draw and raise floors, cut courtyards, preview roofs and edit suggested rooms, openings and furniture in plan and 3D. Open a copy from Floor plans or save an editable building file.

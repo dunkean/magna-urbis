@@ -2,12 +2,16 @@ import type { RoomUse, FittingKind } from '../interiors/contract';
 import type { Design, InteriorPlan, Point, Shape } from './types';
 
 export type DrawTool = 'select' | 'rectangle' | 'circle' | 'polygon' | 'entrance';
-export type EditTool = 'room' | 'split' | 'merge' | 'wall' | 'door' | 'window' | 'furniture' | 'stairs' | 'erase' | 'move';
+export type EditTool = 'drawWall' | 'pickRoom' | 'room' | 'split' | 'merge' | 'wall' | 'door' | 'window' | 'furniture' | 'stairs' | 'erase' | 'move';
 export type Tool = DrawTool | EditTool;
 export interface BoardState {
   design: Design;
   plan?: InteriorPlan;
   level: number;
+  selectedRoom?: number;
+  ghostAbove?: boolean;
+  roofMode?: boolean;
+  roofSelection?: string[];
   selected?: string;
   tool: Tool;
   snap: number;
@@ -15,11 +19,11 @@ export interface BoardState {
   french: boolean;
 }
 export interface BoardEvents {
-  select(id?: string): void;
+  select(id?: string, additive?: boolean): void;
   draw(shape: Shape): void;
   change(id: string, shape: Shape): void;
   entrance(at: Point): void;
-  edit(tool: EditTool, from: Point, to: Point): void;
+  edit(tool: EditTool, from: Point, to: Point): boolean | void;
   hint(text: string): void;
 }
 export interface Board {

@@ -1,7 +1,7 @@
 /** A storey seen from above, in map metres: floors, walls, doors, windows, stairs and hearths. */
 import { floorOf, type FloorLook } from './floors';
 import { ROOM_LOOK } from './rooms';
-import { OUTER_WALL, PARTITION, type InteriorPlan, type PlanDoor, type PlanRoom, type PlanStorey, type Point } from './contract';
+import { OUTER_WALL, type InteriorPlan, type PlanDoor, type PlanRoom, type PlanStorey, type Point } from './contract';
 import { fittingLook, paintFurniture } from './furniture';
 import { alongWall, insideRing, isArch, stretches, wallsOf, type Wall } from './walls';
 
@@ -129,9 +129,9 @@ export function paintStorey(ctx: Ctx, plan: InteriorPlan, index: number, { floor
   ctx.lineCap = 'butt';
   const look = fittingLook(plan);
   paintFurniture(ctx, look, storey.grounds);
-  for (const { kind, outline } of storey.rooms) {
+  for (const { kind, outline, floor: override } of storey.rooms) {
     const [flat] = ROOM_LOOK[kind],
-      [real, floor] = floorOf(plan.culture, kind);
+      [real, floor] = floorOf(plan.culture, kind, override);
     ctx.beginPath();
     trace(ctx, outline);
     ctx.fillStyle = floors ? real : flat;
@@ -182,7 +182,7 @@ export function paintStorey(ctx: Ctx, plan: InteriorPlan, index: number, { floor
         return at > -0.05 && at < length + 0.05 && Math.abs((p.x - a.x) * inward.x + (p.y - a.y) * inward.y) < 0.05;
       })
         ? 0
-        : PARTITION / 2;
+        : wall.thick / 2;
     };
   ctx.strokeStyle = INK;
   for (const wall of walls) {

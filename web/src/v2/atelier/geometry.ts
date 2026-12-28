@@ -1,3 +1,7 @@
+import { ROOM_LOOK } from '../interiors/rooms';
+import { FITTINGS as ROOM_FITTINGS } from '../interiors/furniture';
+import { FLOOR_LOOKS } from '../interiors/floors';
+import { WALLS, COVERS } from '../../render/city3d/materials';
 import { BOOL_GRID, fromGeom, toGeom } from '../../gen/geo/bool';
 import { disk } from '../../gen/geo/offset';
 import { pointInRing } from '../../gen/geo/poly';
@@ -240,86 +244,8 @@ export function transform(s: Shape, delta: Point, angle = 0, scale = 1, mirror =
 
 const ROOFS: readonly Roof[] = ['auto', 'flat', 'gable', 'hip', 'cone', 'none', 'pyramid', 'dome', 'tent', 'ring', 'barrel', 'shed'];
 const WINDOWS: readonly Level['windows'][] = ['auto', 'none', 'more'];
-const ROOM_USES: readonly RoomUse[] = [
-  'hall',
-  'parlour',
-  'passage',
-  'kitchen',
-  'buttery',
-  'store',
-  'shop',
-  'workshop',
-  'host',
-  'stable',
-  'tack',
-  'gateway',
-  'brewhouse',
-  'privy',
-  'landing',
-  'gallery',
-  'chamber',
-  'dormitory',
-  'closet',
-  'servants',
-  'lumber',
-  'loft',
-  'choir',
-  'porch',
-  'tower',
-  'stage',
-  'cell',
-  'court',
-  'ground',
-];
-const FITTINGS: readonly FittingKind[] = [
-  'dais',
-  'stage',
-  'sand',
-  'rug',
-  'pool',
-  'pillar',
-  'altar',
-  'pulpit',
-  'niche',
-  'statue',
-  'font',
-  'bench',
-  'tier',
-  'table',
-  'desk',
-  'shelf',
-  'counter',
-  'throne',
-  'bed',
-  'crates',
-  'stall',
-  'millstone',
-  'fire',
-  'bell',
-  'chest',
-  'barrel',
-  'stool',
-  'workbench',
-  'tree',
-  'rail',
-  'trough',
-  'hay',
-  'logs',
-  'stone',
-  'rubble',
-  'grave',
-  'furnace',
-  'stokemouth',
-  'pump',
-  'crop',
-  'tread',
-  'landingslab',
-  'upperstep',
-  'lowerstep',
-  'rope',
-  'path',
-  'pier',
-];
+const ROOM_USES = Object.keys(ROOM_LOOK) as RoomUse[];
+const FITTINGS = Object.keys(ROOM_FITTINGS) as FittingKind[];
 
 function invalid(path: string, reason: string): never {
   throw new Error(`${path}: ${reason}`);
@@ -375,7 +301,7 @@ function readFixed(value: unknown, path: string, reserve: (count: number, path: 
     const points = openRing(list(value, at, RING_LIMIT, point));
     reserve(points.length, at);
     // MU room and fitting outlines may have adjoining vertices that round to the same point.
-    const outline = snapRing(points, true);
+    const outline = simpleRing(points) ? points : snapRing(points, true);
     if (!simpleRing(outline)) invalid(at, 'invalid fixed plan outline');
     return outline;
   };
@@ -384,7 +310,7 @@ function readFixed(value: unknown, path: string, reserve: (count: number, path: 
     if (along.x === 0 && along.y === 0) invalid(`${at}.along`, 'expected a nonzero direction');
     const width = number(opening.width, `${at}.width`, 0, COORDINATE_LIMIT);
     if (width === 0) invalid(`${at}.width`, 'expected a positive width');
-    return { at: snapPoint(point(opening.at, `${at}.at`)), along, width };
+    return { at: point(opening.at, `${at}.at`), along, width };
   };
   let roomVertices = 0;
   const rooms = list(storey.rooms, `${path}.rooms`, 256, (entry, at) => {
@@ -392,7 +318,14 @@ function readFixed(value: unknown, path: string, reserve: (count: number, path: 
     const outline = readOutline(room.outline, `${at}.outline`);
     roomVertices += outline.length;
     if (roomVertices > 4096) invalid(at, 'too many room outline vertices');
-    return { kind: choice(room.kind, `${at}.kind`, ROOM_USES), body: index(room.body, `${at}.body`), outline, area: number(room.area, `${at}.area`, 0, 4 * COORDINATE_LIMIT ** 2), ...(room.zone === undefined ? {} : { zone: index(room.zone, `${at}.zone`) }) };
+    return {
+      ...(room.floor === undefined ? {} : { floor: choice(room.floor, at + '.floor', FLOOR_LOOKS) }),
+      kind: choice(room.kind, `${at}.kind`, ROOM_USES),
+      body: index(room.body, `${at}.body`),
+      outline,
+      area: number(room.area, `${at}.area`, 0, 4 * COORDINATE_LIMIT ** 2),
+      ...(room.zone === undefined ? {} : { zone: index(room.zone, `${at}.zone`) }),
+    };
   });
   const doors = list<PlanStorey['doors'][number]>(storey.doors, `${path}.doors`, 512, (entry, at) => {
     const door = record(entry, at);
@@ -409,7 +342,7 @@ function readFixed(value: unknown, path: string, reserve: (count: number, path: 
   });
   const stairs = list(storey.stairs, `${path}.stairs`, 128, (entry, at) => {
     const stair = record(entry, at);
-    return { outline: readOutline(stair.outline, `${at}.outline`), foot: snapPoint(point(stair.foot, `${at}.foot`)), head: snapPoint(point(stair.head, `${at}.head`)) };
+    return { outline: readOutline(stair.outline, `${at}.outline`), foot: point(stair.foot, `${at}.foot`), head: point(stair.head, `${at}.head`) };
   });
   const hearths = list(storey.hearths, `${path}.hearths`, 128, (entry, at) => ({ outline: readOutline(record(entry, at).outline, `${at}.outline`) }));
   const fitting = (entry: unknown, at: string): PlanFitting => {
@@ -443,7 +376,7 @@ export function validateDesign(value: unknown): Design {
     const level = record(entry, path);
     const id = uniqueId(level.id, `${path}.id`, levelIds);
     const partIds = new Set<string>();
-    const parts = list<Part>(level.parts, `${path}.parts`, PART_LIMIT, (entry, at) => {
+    const readShape = (entry: unknown, at: string): Shape => {
       const part = record(entry, at);
       const readRing = (value: unknown, at: string): Point[] => openRing(list(value, at, RING_LIMIT, point));
       const outer = readRing(part.outer, `${at}.outer`);
@@ -452,9 +385,14 @@ export function validateDesign(value: unknown): Design {
       if (count > PART_VERTEX_LIMIT) invalid(at, 'too many footprint vertices in one part');
       vertices += count;
       if (vertices > DESIGN_VERTEX_LIMIT) invalid(at, 'too many footprint vertices');
+      return normalise({ outer, holes }, at);
+    };
+    const parts = list<Part>(level.parts, `${path}.parts`, PART_LIMIT, (entry, at) => {
+      const part = record(entry, at);
       return {
-        ...normalise({ outer, holes }, at),
+        ...readShape(part, at),
         id: uniqueId(part.id, `${at}.id`, partIds),
+        ...(part.roofGroup === undefined ? {} : { roofGroup: text(part.roofGroup, at + '.roofGroup', 128) }),
         roof: choice(part.roof, `${at}.roof`, ROOFS),
         pitch: number(part.pitch, `${at}.pitch`, 0, 80),
         turn: number(part.turn, `${at}.turn`, -3600, 3600),
@@ -467,6 +405,21 @@ export function validateDesign(value: unknown): Design {
       height: snap(number(level.height, `${path}.height`, 2.2, 15)),
       seed: index(level.seed, `${path}.seed`),
       windows: choice(level.windows, `${path}.windows`, WINDOWS),
+      ...(level.extend === undefined ? {} : { extend: list(level.extend, path + '.extend', PART_LIMIT, readShape) }),
+      ...(level.layout === undefined || level.fixed !== undefined ? {} : { layout: readFixed(level.layout, path + '.layout', reserveFixed) }),
+      ...(level.wallThickness === undefined ? {} : { wallThickness: number(level.wallThickness, path + '.wallThickness', 0.08, 1.5) }),
+      ...(level.partitionThickness === undefined ? {} : { partitionThickness: number(level.partitionThickness, path + '.partitionThickness', 0.04, 0.8) }),
+      ...(level.wallMaterial === undefined ? {} : { wallMaterial: choice(level.wallMaterial, path + '.wallMaterial', Object.keys(WALLS)) }),
+      ...(level.innerMaterial === undefined ? {} : { innerMaterial: choice(level.innerMaterial, path + '.innerMaterial', Object.keys(WALLS)) }),
+      ...(level.coverMaterial === undefined ? {} : { coverMaterial: choice(level.coverMaterial, path + '.coverMaterial', Object.keys(COVERS)) }),
+      ...(level.looseWalls === undefined
+        ? {}
+        : {
+            looseWalls: list(level.looseWalls, path + '.looseWalls', 512, (value, at) => {
+              const wall = record(value, at);
+              return { a: point(wall.a, at + '.a'), b: point(wall.b, at + '.b') };
+            }),
+          }),
       ...(level.fixed === undefined ? {} : { fixed: readFixed(level.fixed, `${path}.fixed`, reserveFixed) }),
     };
   });

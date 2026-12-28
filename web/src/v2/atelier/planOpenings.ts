@@ -3,6 +3,7 @@
 import { dist, dot, polygonContains, sub } from '../../gen/core/geom';
 import { alongWall, stretches, wallsOf, type Wall } from '../interiors/walls';
 import type { PlanDoor } from '../interiors/contract';
+import { isDoor, items, nearestWall, openingAt, withoutOpenings } from './editGeometry';
 import { near } from './planStairs';
 import type { Level, PlanStorey, Point } from './types';
 
@@ -10,7 +11,7 @@ const roomAt = (s: PlanStorey, p: Point): number => s.rooms.findIndex(room => po
 const roomBy = (s: PlanStorey, w: Wall, side = 1): number => roomAt(s, alongWall(w, w.length / 2, side * 0.01));
 const clear = (s: PlanStorey, at: Point, margin: number): boolean => ![...s.stairs, ...s.hearths].some(item => near(item.outline, at, margin));
 
-function entrance(s: PlanStorey, toward: Point, explicit: boolean): void {
+export function entrance(s: PlanStorey, toward: Point, explicit: boolean, preserve = false): void {
   const front = s.doors.find(d => d.front);
   if (front && (!explicit || dist(front.at, toward) < 0.25)) return;
   let best: PlanDoor | undefined;
@@ -21,10 +22,13 @@ function entrance(s: PlanStorey, toward: Point, explicit: boolean): void {
     const width = Math.min(front?.width ?? 1.1, w.length * 0.82);
     const inset = Math.min(w.length / 2, width / 2 + 0.25);
     const along = Math.max(inset, Math.min(w.length - inset, dot(sub(toward, w.a), w.along)));
-    const at = alongWall(w, along);
-    if (room < 0 || dist(at, toward) >= closest || !clear(s, at, width / 2 + 0.5)) continue;
-    best = { at, along: w.along, width, rooms: [room, null], front: true };
-    closest = dist(at, toward);
+    for (const pos of preserve ? [along, inset, w.length / 2, w.length - inset] : [along]) {
+      const at = alongWall(w, pos);
+      if (room < 0 || dist(at, toward) >= closest || !clear(s, at, width / 2 + 0.5)) continue;
+      if (preserve && s.furniture?.some(item => near(item.outline, at, 1))) continue;
+      best = { at, along: w.along, width, rooms: [room, null], front: true };
+      closest = dist(at, toward);
+    }
   }
   if (!best) return;
   // Keep the old approach as a side door when the new entrance is in another wing.
@@ -38,7 +42,7 @@ function entrance(s: PlanStorey, toward: Point, explicit: boolean): void {
 
 /** Repair access after replacing a ground entrance with stairs or discarding a
  * partition. Connected zones are already open and require no extra doors. */
-function connect(s: PlanStorey, ground: boolean): boolean {
+function connect(s: PlanStorey, ground: boolean, preserve: boolean): boolean {
   const group = s.rooms.map((_, i) => i);
   const join = (i: number, j: number): void => {
     const from = group[j],
@@ -69,10 +73,11 @@ function connect(s: PlanStorey, ground: boolean): boolean {
       b = roomBy(s, w, -1);
     if (a < 0 || b < 0 || group[a] === group[b] || (served(a) && served(b))) continue;
     const width = Math.min(w.length - 0.25, 0.9);
-    const at = [w.length / 2, 0.7, w.length - 0.7]
+    const positions = [w.length / 2, 0.7, w.length - 0.7, w.length / 3, (2 * w.length) / 3]
       .filter(v => v >= width / 2 && v <= w.length - width / 2)
       .map(v => alongWall(w, v))
-      .find(p => clear(s, p, 0.9));
+      .filter(p => clear(s, p, 0.9));
+    const at = positions.find(p => !s.furniture?.some(item => near(item.outline, p, 0.9))) ?? (preserve ? undefined : positions[0]);
     if (!at) continue;
     s.doors.push({ at, along: w.along, width, rooms: [a, b], front: false });
     if (s.furniture) s.furniture = s.furniture.filter(item => !near(item.outline, at, 0.9));
@@ -84,8 +89,8 @@ function connect(s: PlanStorey, ground: boolean): boolean {
       if (!w.outer || w.length < 0.4) continue;
       const room = roomBy(s, w);
       if (room < 0 || served(room)) continue;
-      const at = alongWall(w, w.length / 2);
-      if (!clear(s, at, 0.9)) continue;
+      const at = [0.5, 0.25, 0.75].map(t => alongWall(w, w.length * t)).find((p, index) => (!index || w.length >= 2.4) && clear(s, p, 0.9) && (!preserve || !s.furniture?.some(item => near(item.outline, p, 1))));
+      if (!at) continue;
       s.doors.push({ at, along: w.along, width: Math.min(1, w.length * 0.75), rooms: [room, null], front: !roots.length });
       s.windows = s.windows.filter(o => dist(o.at, at) > o.width / 2 + 0.7);
       if (s.furniture) s.furniture = s.furniture.filter(item => !near(item.outline, at, 1));
@@ -111,11 +116,34 @@ function addWindows(s: PlanStorey, pitch: number): void {
 }
 
 export function openings(s: PlanStorey, level: Level, i: number, toward: Point, explicit: boolean, simplified: boolean, warnings: string[]): void {
-  if (level.fixed || !s.rooms.length) return;
+  if (!s.rooms.length) return;
   if (i) s.doors = s.doors.filter(d => d.rooms[1] !== null);
   if (s.wall === 0) return;
-  if (!i) entrance(s, toward, explicit);
-  if (!connect(s, !i) && (!i || s.stairs.length)) warnings.push(`Niveau ${i} — une partie du plan reste sans accès intérieur.`);
-  if (level.windows === 'none') s.windows = [];
-  else if (level.windows === 'more' || simplified) addWindows(s, level.windows === 'more' ? 2.4 : 4.5);
+  const preserve = !!(level.fixed || level.layout);
+  if (!i) entrance(s, toward, explicit, preserve);
+  if (!connect(s, !i, preserve) && (!i || s.stairs.length)) warnings.push(`Niveau ${i} — une partie du plan reste sans accès intérieur.`);
+  if (level.windows !== 'auto') setWindows(s, level.windows);
+  else if (simplified) addWindows(s, 4.5);
+}
+
+export function setWindows(s: PlanStorey, mode: Level['windows']): void {
+  if (mode !== 'more') s.windows = [];
+  if (mode !== 'none') addWindows(s, mode === 'more' ? 2.4 : 4.5);
+}
+
+/** Reattach openings after a cut or extension. A door on the former facade
+ * becomes a passage into the wing. A window needs an exposed wall. */
+export function rehang(s: PlanStorey): void {
+  const walls = withoutOpenings(s);
+  const old = items(s);
+  s.windows = [];
+  s.doors = [];
+  for (const o of old) {
+    const found = nearestWall(walls, o.at, w => (isDoor(o) ? o.rooms[1] === null || !w.outer : w.outer) && Math.abs(dot(o.along, w.along)) > 0.98, 0.08);
+    if (!found || Math.min(found.along, found.wall.length - found.along) < o.width / 2 - 0.02) continue;
+    const placed = openingAt(o, s.rooms, found.wall, found.along);
+    if (!placed) continue;
+    if (isDoor(placed)) s.doors.push(placed);
+    else s.windows.push(placed);
+  }
 }

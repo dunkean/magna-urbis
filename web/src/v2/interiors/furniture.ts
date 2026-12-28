@@ -12,7 +12,7 @@ interface Look {
   /** On the line of the walls: as dark as they are. */
   stone?: boolean;
 }
-const FITTINGS: Readonly<Record<FittingKind, Look>> = {
+export const FITTINGS: Readonly<Record<FittingKind, Look>> = {
   tree: { colour: '#477842', height: 3.2, inner: ['#84a353', 0.66] },
   rail: { colour: '#735237', height: 0.88, ribs: 1.6 },
   trough: { colour: '#80664b', height: 0.62, inner: ['#69adbd', 0.81] },

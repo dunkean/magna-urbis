@@ -11,6 +11,7 @@ export interface Part extends Shape {
   pitch: number;
   turn: number;
   /** Additional clear height in metres above the level, only on exposed surfaces. */
+  roofGroup?: string;
   extra?: number;
 }
 export interface Level {
@@ -19,6 +20,15 @@ export interface Level {
   parts: Part[];
   seed: number;
   windows: 'auto' | 'none' | 'more';
+  layout?: PlanStorey;
+  /** Footprint awaiting rooms while a proposal is in flight. */
+  extend?: Shape[];
+  wallThickness?: number;
+  partitionThickness?: number;
+  looseWalls?: { a: Point; b: Point }[];
+  wallMaterial?: string;
+  innerMaterial?: string;
+  coverMaterial?: string;
   fixed?: PlanStorey;
 }
 export interface Design {

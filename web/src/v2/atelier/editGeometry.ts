@@ -128,4 +128,4 @@ export function overlaps(a: Point[], b: Point[]): boolean {
   return combine([shapeOf(a)], [shapeOf(b)], 'intersection').some(shape => area(shape) > 0.005);
 }
 
-export const withoutOpenings = (storey: PlanStorey): Wall[] => wallsOf({ ...storey, doors: [], windows: [] });
+export const withoutOpenings = (storey: PlanStorey): Wall[] => wallsOf({ ...storey, looseWalls: undefined, doors: [], windows: [] });

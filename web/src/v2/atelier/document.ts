@@ -3,7 +3,16 @@ import type { InteriorCard } from '../interiors/contract';
 import { combine, rectangle, validateDesign } from './geometry';
 
 export const uid = () => crypto.randomUUID();
-export const part = (s: Shape, from?: Part): Part => ({ id: uid(), roof: from?.roof ?? 'auto', pitch: from?.pitch ?? 0, turn: from?.turn ?? 0, ...(from?.extra ? { extra: from.extra } : {}), outer: s.outer, holes: s.holes });
+export const part = (s: Shape, from?: Part): Part => ({
+  id: uid(),
+  roof: from?.roof ?? 'auto',
+  pitch: from?.pitch ?? 0,
+  turn: from?.turn ?? 0,
+  ...(from?.roofGroup ? { roofGroup: from.roofGroup } : {}),
+  ...(from?.extra ? { extra: from.extra } : {}),
+  outer: s.outer,
+  holes: s.holes,
+});
 export const level = (parts: Part[] = [], height = 3.2): Level => ({ id: uid(), height, parts, seed: 0, windows: 'auto' });
 export function example(french: boolean, empty = false): Design {
   const shape = rectangle({ x: -8, y: -5 }, { x: 8, y: 5 });
@@ -11,7 +20,7 @@ export function example(french: boolean, empty = false): Design {
 }
 
 // Plans use map metres. Translate every position together, never the tangent vectors on the openings.
-function localStorey(source: PlanStorey, move: (p: Point) => Point): PlanStorey {
+export function localStorey(source: PlanStorey, move: (p: Point) => Point): PlanStorey {
   const s = structuredClone(source);
   for (const list of [s.rooms, s.furniture, s.grounds, s.hearths, s.stairs]) for (const item of list ?? []) item.outline = item.outline.map(move);
   for (const stair of s.stairs) {

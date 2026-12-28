@@ -138,7 +138,7 @@ describe('Atelier footprint geometry', () => {
 });
 
 describe('Atelier design import', () => {
-  it('copies a version 1 design with a fixed storey and rounds only metric positions and height', () => {
+  it('snaps the design grid but preserves the exact positions of openings in an accepted plan', () => {
     const input = design();
     input.entrance = { x: 0.3377, y: -1 };
     input.levels[0].height = 3.2501;
@@ -147,7 +147,7 @@ describe('Atelier design import', () => {
     const imported = validateDesign(input);
     expect(imported.entrance).toEqual({ x: 0.338, y: -1 });
     expect(imported.levels[0].height).toBe(3.25);
-    expect(imported.levels[0].fixed).toEqual(fixed());
+    expect(imported.levels[0].fixed).toEqual(input.levels[0].fixed);
     expect(imported.levels[0].fixed?.rooms[0].outline[0]).not.toBe(input.levels[0].fixed.rooms[0].outline[0]);
     expect(input.levels[0].fixed.doors[0].at.x).toBe(2.0004);
   });

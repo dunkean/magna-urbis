@@ -18,6 +18,7 @@ export interface Wall {
   inward: Point;
   /** On the outline of the building: its thickness lies inside. A partition is astride its line. */
   outer: boolean;
+  loose?: boolean;
   thick: number;
   openings: Opening[];
 }
@@ -43,7 +44,7 @@ export function wallsOf(storey: PlanStorey): Wall[] {
       shared: [number, number][] = [],
       put = (from: number, to: number, outer: boolean): void => {
         const at = (s: number): Point => ({ x: a.x + along.x * s, y: a.y + along.y * s });
-        if (to - from > 0.02) walls.push({ a: at(from), b: at(to), length: to - from, along, inward: edge.inward, outer, thick: outer ? (storey.wall ?? OUTER_WALL) : PARTITION, openings: [] });
+        if (to - from > 0.02) walls.push({ a: at(from), b: at(to), length: to - from, along, inward: edge.inward, outer, thick: outer ? (storey.wall ?? OUTER_WALL) : (storey.partition ?? PARTITION), openings: [] });
       };
     for (const other of edges) {
       if (other.room === room) continue;
@@ -84,6 +85,12 @@ export function wallsOf(storey: PlanStorey): Wall[] {
   for (const door of storey.doors) hang(door.at, door.width, door.rooms[1] !== null, { door });
   for (const window of storey.windows) hang(window.at, window.width, false, { window });
   for (const wall of walls) wall.openings.sort((p, q) => p.from - q.from);
+  for (const { a, b } of storey.looseWalls ?? []) {
+    const length = Math.hypot(b.x - a.x, b.y - a.y);
+    if (length < 0.001) continue;
+    const along = { x: (b.x - a.x) / length, y: (b.y - a.y) / length };
+    walls.push({ a, b, length, along, inward: { x: -along.y, y: along.x }, outer: false, loose: true, thick: storey.partition ?? PARTITION, openings: [] });
+  }
   return walls;
 }
 /** The full stretches of a wall, between the openings that `cut` it. */

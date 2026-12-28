@@ -49,14 +49,14 @@ function between(low: PlanStorey, high: PlanStorey, component: Shape): Flight | 
     .sort((a, b) => area(b) - area(a))
     .slice(0, 32)
     .map(({ outer }) => ({ outer, box: obb(outer), pole: inscribed(outer, [], 0.1, 2.5).c }));
+  let best: Flight | undefined;
+  let cost = Infinity;
   for (const [length, width] of [
     [3, 1],
     [2.3, 0.95],
     [1.5, 0.75],
     [0.85, 0.65],
   ]) {
-    let best: Flight | undefined;
-    let cost = Infinity;
     for (const { outer, box, pole } of candidates)
       for (const u of [box.u, box.v]) {
         const v = perp(u);
@@ -73,8 +73,8 @@ function between(low: PlanStorey, high: PlanStorey, component: Shape): Flight | 
           if (lost < cost) [best, cost] = [f, lost];
         }
       }
-    if (best) return best;
   }
+  return best;
 }
 
 /** An edited neighbour or a reroll must keep the original stair. If a replacement
@@ -98,20 +98,23 @@ export function reserve(s: PlanStorey, f: Flight): void {
   s.stairs.push(structuredClone(f));
 }
 
-export function link(storeys: PlanStorey[], levels: Level[], footprints: Footprint[], warnings: string[]): void {
+export function link(storeys: PlanStorey[], levels: Level[], footprints: Footprint[], warnings: string[], relink = new Set<number>(), offset = 0): void {
   const suggested = storeys.map(s => s.stairs);
+  const saved = levels.map(l => !!(l.fixed || l.layout));
   // A stair serving only the implicit MU attic must not appear on the plan.
   storeys.forEach((s, i) => {
-    if (!levels[i].fixed) s.stairs = [];
+    if (!saved[i]) s.stairs = [];
   });
   for (let i = 1; i < storeys.length; i++) {
+    // A cached pair is authoritative, even if a staircase was deliberately erased.
+    if (saved[i - 1] && saved[i] && !relink.has(i)) continue;
     const a = storeys[i - 1],
       b = storeys[i];
     if (a.wall === 0 || b.wall === 0 || !b.rooms.length) continue;
     const fixedA = levels[i - 1].fixed,
       fixedB = levels[i].fixed;
     const common = (fixedB ? suggested[i] : suggested[i - 1]).filter(f => (fixedB ? suggested[i - 1] : suggested[i]).some(t => sameFlight(t, f)));
-    const candidates = fixedA && fixedB ? common : fixedA ? [...common, ...a.stairs] : fixedB ? [...common, ...b.stairs] : [...common, ...a.stairs, ...suggested[i - 1], ...suggested[i]];
+    const candidates = fixedA && fixedB ? common : fixedA ? [...common, ...a.stairs] : fixedB ? [...common, ...b.stairs] : [...common, ...a.stairs, ...b.stairs, ...suggested[i - 1], ...suggested[i]];
     for (const component of footprints[i].land) {
       let served = false;
       const connect = (f: Flight, native = false) => {
@@ -130,14 +133,17 @@ export function link(storeys: PlanStorey[], levels: Level[], footprints: Footpri
         if (served && !native) break;
         if (!has(component, f.head) || !footprints[i - 1].land.some(s => has(s, f.foot)) || !contained(f.outline, [component]) || !contained(f.outline, footprints[i - 1].land)) continue;
         if ([a, b].some(s => s.stairs.some(t => !sameFlight(f, t) && crosses(f.outline, t.outline)))) continue;
-        if (!native && !fixedA && !fixedB && ![a, b].every(s => s.stairs.some(t => sameFlight(t, f)) || (free(s, f) && s.rooms.some(r => inside(f, r.outline))))) continue;
+        // A new draw adapts to the neighbour's existing flight. Never open
+        // a partition or displace furniture in a saved room for a suggestion.
+        const anchored = (saved[i - 1] && a.stairs.includes(f)) || (saved[i] && b.stairs.includes(f));
+        if (!native && ![a, b].every((s, j) => s.stairs.some(t => sameFlight(t, f)) || (anchored && !saved[i - 1 + j]) || (free(s, f) && s.rooms.some(r => inside(f, r.outline)) && (!saved[i - 1 + j] || !s.furniture?.some(item => blocked(f, item.outline)))))) continue;
         connect(f, native);
       }
       if (!served && !fixedA && !fixedB) {
         const stairs = between(a, b, component);
         if (stairs) connect(stairs);
       }
-      if (!served) warnings.push(`Niveaux ${i - 1} et ${i} — ${fixedA || fixedB ? 'aucun escalier compatible avec le plan corrigé.' : 'pas de place commune pour un escalier et ses paliers.'}`);
+      if (!served) warnings.push(`Niveaux ${offset + i - 1} et ${offset + i} — ${fixedA || fixedB ? 'aucun escalier compatible avec le plan corrigé.' : 'pas de place commune pour un escalier et ses paliers.'}`);
     }
   }
 }
