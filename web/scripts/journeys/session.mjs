@@ -169,14 +169,17 @@ function readFacts() {
 
 function markControls(selector) {
   document.querySelectorAll('[data-journey]').forEach(node => delete node.dataset.journey);
-  return [...document.querySelectorAll(selector)]
-    .filter(node => node.getClientRects().length && !node.closest('[hidden]'))
-    .map((node, mark) => {
-      node.dataset.journey = mark;
-      const row = node.closest('.bt-row, label, .field, .control-row, .v2-field')?.innerText?.trim().split('\n')[0],
-        own = /^(BUTTON|SUMMARY)$/.test(node.tagName) && (node.innerText.trim() || node.getAttribute('aria-label') || node.title);
-      return { mark, tag: node.tagName, type: node.type, off: !!node.disabled || !!node.closest('[inert]'), name: (own || row || node.getAttribute('aria-label') || node.id || '?').replace(/\s+/g, ' ').slice(0, 50) };
-    });
+  return (
+    [...document.querySelectorAll(selector)]
+      // What a folded part holds still has a size: the browser says whether it is seen.
+      .filter(node => node.getClientRects().length && node.checkVisibility() && !node.closest('[hidden]'))
+      .map((node, mark) => {
+        node.dataset.journey = mark;
+        const row = node.closest('.bt-row, label, .field, .control-row, .v2-field')?.innerText?.trim().split('\n')[0],
+          own = /^(BUTTON|SUMMARY)$/.test(node.tagName) && (node.innerText.trim() || node.getAttribute('aria-label') || node.title);
+        return { mark, tag: node.tagName, type: node.type, off: !!node.disabled || !!node.closest('[inert]'), name: (own || row || node.getAttribute('aria-label') || node.id || '?').replace(/\s+/g, ' ').slice(0, 50) };
+      })
+  );
 }
 
 /** Hash of every part of the map and of its first town, numbers rounded to 2 cm. */
