@@ -41,7 +41,9 @@ export type RoomUse =
   | 'porch'
   | 'tower'
   | 'stage'
-  | 'cell';
+  | 'cell'
+  | 'court'
+  | 'ground';
 /** What stands in the rooms (rust/crates/interiors: halls.rs, furnish.rs). */
 export type FittingKind =
   | 'dais'
@@ -71,7 +73,27 @@ export type FittingKind =
   | 'chest'
   | 'barrel'
   | 'stool'
-  | 'workbench';
+  | 'workbench'
+  | 'tree'
+  | 'rail'
+  | 'trough'
+  | 'hay'
+  | 'logs'
+  | 'rack'
+  | 'stone'
+  | 'rubble'
+  | 'grave'
+  | 'furnace'
+  | 'stokemouth'
+  | 'pump'
+  | 'crop'
+  | 'tread'
+  | 'landingslab'
+  | 'upperstep'
+  | 'lowerstep'
+  | 'rope'
+  | 'path'
+  | 'pier';
 export interface PlanFitting {
   kind: FittingKind;
   outline: Point[];
@@ -114,36 +136,7 @@ export interface PlanStorey {
 export interface InteriorPlan {
   storeys: PlanStorey[];
   /** The table of rooms it follows (rust/crates/interiors: halls.rs, recipes.rs, then plain.rs). */
-  recipe:
-    | 'inn'
-    | 'tavern'
-    | 'house'
-    | 'shop'
-    | 'craft'
-    | 'mansion'
-    | 'farm'
-    | 'public'
-    | 'worship'
-    | 'stable'
-    | 'store'
-    | 'lodging'
-    | 'baths'
-    | 'fort'
-    | 'watch'
-    | 'palace'
-    | 'arena'
-    | 'market'
-    | 'works'
-    | 'church'
-    | 'mosque'
-    | 'temple'
-    | 'school'
-    | 'prison'
-    | 'theatre'
-    | 'library'
-    | 'barracks'
-    | 'hospital'
-    | 'mill';
+  recipe: keyof (typeof import('../../../../rust/crates/interiors/src/families.json'))['buildings'] | keyof (typeof import('../../../../rust/crates/interiors/src/families.json'))['sites'] | 'worship';
   /** The last storey is under the roof. */
   attic: boolean;
   /** 2: no plan. */

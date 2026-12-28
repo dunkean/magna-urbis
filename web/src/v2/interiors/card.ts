@@ -4,6 +4,7 @@ import type { PlacedBuilding, PlacementBatch } from '../../../../rust/bridge/urb
 import { polygonArea, polygonContains } from '../../gen/core/geom';
 import { readMassing } from '../../render/cityMassing';
 import { orientedBox } from '../../render/city3d/roofGeometry';
+import { farmId } from '../../render/farmTrees';
 import { farmPlacedBuildings, placeholderPlacedBuildings } from '../../render/farmRoofs';
 import { activityScene } from '../activitySites';
 import { nativeCityRecords } from '../nativeProducts';
@@ -11,14 +12,12 @@ import { editedNativeCities } from '../nativeSceneEdits';
 import { townUrban } from '../edits';
 import { ringCentroid } from '../buildingPlacement';
 import type { TownHit } from '../entityPick';
-import { rampartBuildings } from './ramparts';
+import { isRoofless, rampartBuildings } from './ramparts';
 import type { InteriorCard, Point } from './contract';
+import { surfaceTriangles } from '../../render/urbanBuildingGeometry';
+import { familyOf, isSite } from './families';
 
-/** What nobody goes into: ruins, kilns, tombs and mounds, open grounds and landings, wells, single stones, fences. */
-const CLOSED = /\.(ruin|abandoned|\w*kiln|charcoal|barrow|cairn|memorial|megalith|monument|arch|stepwell|tank|ghat|quarry|grove|stupa|ushnu|saltworks|ferry|wayside|furnish|forum|pen|paddock|fence|well|platform)$/;
-export const hasInterior = (role: string): boolean => !!role && !CLOSED.test(role);
-
-export type Home = Pick<PlacedBuilding, 'id' | 'footprint' | 'entrance'> & { programme?: unknown; cartographic?: PlacedBuilding['cartographic']; culture?: { culture: string } };
+export type Home = Pick<PlacedBuilding, 'id' | 'footprint'> & { entrance?: Point; programme?: unknown; cartographic?: PlacedBuilding['cartographic']; culture?: { culture: string } };
 /** A building to open: what the planner reads, and the heights its walls are drawn with. */
 export interface House {
   card: InteriorCard;
@@ -76,23 +75,30 @@ export function houseOf(home: Home, role: string, neighbours: Point[][] = [], fl
   const massing = readMassing(home.programme, home.footprint, home.id),
     bodies: InteriorCard['bodies'] = [],
     eaves: number[] = [];
-  home.footprint.forEach(({ outer, holes }, i) => {
+  home.footprint.forEach(({ outer, holes = [] }, i) => {
     if (outer.length < 3) return;
     const levels = Math.max(1, Math.round(massing?.[i]?.floors ?? floors)),
       eave = massing?.[i]?.eave_m ?? height ?? levels * 2.8,
       court = [...holes].sort((a, b) => Math.abs(polygonArea(b)) - Math.abs(polygonArea(a)))[0];
-    for (const outline of court && Math.abs(polygonArea(court)) > 4 ? ranges(outer, court) : [outer]) {
+    let parts = court ? ranges(outer, court) : [outer];
+    // Preserve narrow ranges, oblique courts and additional holes exactly.
+    if (court) {
+      const area = Math.abs(polygonArea(outer)) - holes.reduce((sum, hole) => sum + Math.abs(polygonArea(hole)), 0);
+      if (holes.length > 1 || !parts.length || Math.abs(parts.reduce((sum, p) => sum + Math.abs(polygonArea(p)), 0) - area) > 0.001) parts = surfaceTriangles([{ outer, holes }]).map(triangle => [...triangle]);
+    }
+    for (const outline of parts) {
       bodies.push({ outline: outline.map(({ x, y }) => ({ x, y })), floors: levels, eave: massing?.[i]?.eave_m ?? height });
       eaves.push(Math.max(2.2 * levels, eave));
     }
   });
   if (!bodies.length) return;
   const entrance =
-    home.entrance ??
-    doorstep(
-      bodies.map(body => body.outline),
-      neighbours,
-    );
+    home.entrance && Number.isFinite(home.entrance.x) && Number.isFinite(home.entrance.y)
+      ? home.entrance
+      : doorstep(
+          bodies.map(body => body.outline),
+          neighbours,
+        );
   return { card: { id: home.id, role, culture: home.culture?.culture, bodies, entrance: { x: entrance.x, y: entrance.y }, neighbours }, eaves, footprint: home.footprint };
 }
 
@@ -102,20 +108,48 @@ const around = (rings: readonly Point[][], others: Iterable<readonly Point[]>): 
   return [...others].filter(ring => ring.length > 2 && boxes.some(box => meet(box, boxOf(ring), 1)) && !rings.some(own => polygonContains(ring as Point[], ringCentroid(own)))).map(ring => ring.map(({ x, y }) => ({ x, y })));
 };
 
-/** The use of a farm building or of a lone site of the countryside, in the words of the towns. */
-const rural = (use: string): string => (/house|dwell|cottage|hall|lodge|manor/.test(use) ? 'dwelling.farm' : /stable|byre|cow|sty|sheep/.test(use) ? 'commerce.stable' : /barn|granary|shed|store|dovecote|loft/.test(use) ? 'storage.barn' : `rural.${use || 'workshop'}`);
+const byFunction = (purpose?: string): string => {
+  switch (purpose) {
+    case 'house':
+    case 'domestic':
+      return 'dwelling.house';
+    case 'mixed':
+      return 'dwelling.shop';
+    case 'workshop':
+      return 'craft.workshop';
+    case 'outbuilding':
+    case 'warehouse':
+      return 'storage.barn';
+    case 'open_space':
+      return 'open.common';
+    case 'religious':
+      return 'worship.temple';
+    case 'defensive':
+      return 'defence.tower';
+    case 'market':
+      return 'commerce.market';
+    default:
+      return purpose?.includes('.') ? purpose : 'civic.hall';
+  }
+};
 interface Described {
   /** `use`: of a building of a real town, which has no programme of ours. */
-  programme?: { role?: string | null; use?: string };
+  programme?: { role?: string | null; use?: string; archetype?: string; state?: string };
   sitePart?: { use?: string; installation?: boolean };
   function?: string;
+  variant_id?: string;
 }
 export function roleOf(building: object): string {
-  const { programme, sitePart, function: purpose } = building as Described;
-  // A heap, a rack or a kiln has no room.
-  if (sitePart) return sitePart.installation ? '' : rural(sitePart.use ?? '');
-  return programme?.role || (programme?.use ?? (purpose === 'domestic' ? 'dwelling.house' : ''));
+  const { programme, sitePart, function: purpose, variant_id } = building as Described;
+  if (programme?.state === 'ruined' || programme?.state === 'abandoned') return 'ruin';
+  if (programme?.role?.endsWith('.ruin') || programme?.role?.endsWith('.abandoned')) return programme.role;
+  const use = sitePart?.use || (programme?.role === 'craft.activity' && programme.archetype) || (['platform', 'threshing-floor', 'fence', 'wall', 'hedge', 'bank'].includes(variant_id ?? '') ? variant_id : undefined);
+  if (use) return use.includes('.') ? use : 'rural.' + use;
+  return programme?.role || programme?.use || (programme?.use === '' ? 'rural.wall' : byFunction(purpose));
 }
+
+/** Only an actual roof may be replaced on the map or battlemap. */
+export const hasRoof = (b: PlacedBuilding): boolean => b.function !== 'open_space' && !isRoofless(b) && !(b as Described).sitePart?.installation && !isSite(familyOf(roleOf(b)));
 
 const lone = new WeakMap<object, { key: unknown[]; list: PlacedBuilding[] }>();
 /** The buildings that are not on the lots of a town: farms, mills and other sites, the houses that stand for a place not built yet, the towers and gates of the walls. */
@@ -124,13 +158,14 @@ export function loneBuildings(world: World): PlacedBuilding[] {
     key = [farms, activityScene(world), placeholderPlacedBuildings(world), nativeCityRecords(world)],
     held = lone.get(world);
   if (held && key.every((part, i) => part === held.key[i])) return held.list;
-  const list = [...(farms?.length ? farmPlacedBuildings(farms, () => 0) : []), ...((key[1] as PlacementBatch | undefined)?.buildings ?? []), ...((key[2] as PlacedBuilding[] | undefined) ?? []), ...rampartBuildings(world)];
+  const ruins = new Set(farms?.filter(f => f.tags?.includes('ruin')).map(farmId));
+  const farmParts = farms?.length ? farmPlacedBuildings(farms, () => 0) : [];
+  // The standalone ruin flag lives on the farm record, outside the massing.
+  for (const part of farmParts) if (ruins.has(part.parcel_id)) Object.assign(part, { sitePart: { use: 'ruin' } });
+  const list: PlacedBuilding[] = [...farmParts, ...((key[1] as PlacementBatch | undefined)?.buildings ?? []), ...((key[2] as PlacedBuilding[] | undefined) ?? []), ...rampartBuildings(world)];
   lone.set(world, { key, list });
   return list;
 }
-/** The building outside the towns that stands on a point. */
-export const loneAt = (world: World, p: Point): PlacedBuilding | undefined => loneBuildings(world).find(building => building.footprint.some(({ outer }) => polygonContains(outer, p)));
-
 /** The buildings of a town as the map shows them: with the houses moved, copied, resized or given other storeys. */
 export function shownScene(world: World, town: string): PlacementBatch | undefined {
   const records = nativeCityRecords(world),
@@ -151,32 +186,29 @@ export function placedAt(scene: PlacementBatch | undefined, b: TownHit['building
   );
 }
 
-/** The building of a town under a click; undefined for a use without rooms yet. */
+/** The building of a town under a click. */
 export function houseAt(world: World, hit: TownHit): House | undefined {
   const b = hit.building as TownHit['building'] & { nativeId?: string },
     height = b.height && b.roof !== 'flat' ? b.height * 0.65 : b.height,
     scene = shownScene(world, hit.settlement),
     placed = placedAt(scene, b);
   if (placed) return placedHouse(placed, scene!.buildings, b.storeys, height);
-  // Imported towns say little of a building: a house, unless it is a shed.
-  const role = b.kind === 'house' || b.kind === 'domestic' ? 'dwelling.house' : b.kind === 'mixed' ? 'dwelling.shop' : b.kind === 'workshop' ? 'craft.workshop' : 'civic.hall';
-  if (!hasInterior(role)) return;
+  const role = b.historicalCondition === 'ruined' || b.historicalCondition === 'partial-ruin' ? 'ruin' : b.arch?.includes('.') ? b.arch : b.kind.includes('.') ? b.kind : b.roof === 'none' ? 'open.common' : byFunction(b.kind);
   const footprint = [{ outer: b.poly, holes: b.courtyards ?? [] }],
     neighbours = around(
       [b.poly],
       (townUrban(world, hit.settlement)?.buildings ?? []).filter(other => other !== b).map(other => other.poly),
     );
-  return houseOf({ id: `${hit.settlement}:${hit.index}`, footprint, entrance: undefined as unknown as Point, culture: { culture: world.settlements?.find(place => place.key === hit.settlement)?.culture ?? '' } }, role, neighbours, b.storeys ?? 1, height);
+  return houseOf({ id: `${hit.settlement}:${hit.index}`, footprint, entrance: undefined, culture: { culture: world.settlements?.find(place => place.key === hit.settlement)?.culture ?? '' } }, role, neighbours, b.storeys ?? 1, height);
 }
 /** `others`: the buildings of the same town. `floors` and `height` (m, of the walls) serve a building that does not say its own. */
 export function placedHouse(placed: PlacedBuilding, others: readonly PlacedBuilding[], floors?: number, height?: number): House | undefined {
   const role = roleOf(placed);
-  if (!hasInterior(role)) return;
   const rings = placed.footprint.map(shape => shape.outer),
     walls = function* () {
       for (const other of others) if (other !== placed && other.function !== 'open_space') for (const shape of other.footprint) yield shape.outer;
     };
   // The import knows no door.
   const doorless = (placed as Described).programme?.use !== undefined;
-  return houseOf(doorless ? { ...placed, entrance: undefined as unknown as Point } : placed, role, around(rings, walls()), floors, height);
+  return houseOf(doorless ? { ...placed, entrance: undefined } : placed, role, around(rings, walls()), floors, height);
 }

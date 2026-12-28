@@ -25,8 +25,10 @@ import { urbanRoleChoices } from '../urbanRoleNames';
 import { HOUSE_PREVIEW_EVENT, housePreview } from './housePreview';
 import type { BuildingTurntable } from '../buildingPreview';
 import { drawBuildingPlan, type BuildingPlan } from '../buildingPreviewPlan';
-import { hasInterior, houseAt, houseOf, placedAt, roleOf, shownScene, type House } from '../interiors/card';
-import { buildingAppearance, openHouse } from '../interiors/open';
+import { houseAt, houseOf, placedAt, placedHouse, roleOf, shownScene, type House } from '../interiors/card';
+import { aloneAt, buildingAppearance, compound, displayScene, openHouse, openInteriorOf } from '../interiors/open';
+import { paintPlanCanvas } from '../interiors/sheet';
+import { planForDisplay } from '../interiors/plans';
 import { M as INSIDE } from '../interiors/messages';
 import { $ } from './dom';
 import { farmPlacedBuildings } from '../../render/farmRoofs';
@@ -98,11 +100,16 @@ const LOT_CENTRE = 4096;
 const FORM_KEY = 'building-window',
   FORM_ID = 'generated';
 const FUNCTION_NAMES: Record<ArchitectureFunction, string> = { domestic: 'Domestic', mixed: 'Domestic and shop', workshop: 'Craft', warehouse: 'Storage', collective: 'Collective', open_space: 'Unbuilt' };
+const loneSelection = new WeakMap<PageState, Entity>();
 /** The building the map selection holds (entity sheet pick, refresh and close; house inspector), null once cleared. One
  * page state, read by the window when it opens and followed while it is open. */
-export function pickBuilding(state: PageState, hit: TownHit | null): void {
+export function pickBuilding(state: PageState, hit: TownHit | null, entity?: Entity): void {
   const previous = state.pickedBuilding;
-  if (previous === hit || (previous && hit && previous.settlement === hit.settlement && previous.index === hit.index && previous.building === hit.building)) return;
+  const lone = !hit && entity && ['farm', 'isolated', 'tower', 'gate'].includes(entity.kind) ? entity : undefined;
+  const changed = loneSelection.get(state) !== lone;
+  if (lone) loneSelection.set(state, lone);
+  else loneSelection.delete(state);
+  if (!changed && (previous === hit || (previous && hit && previous.settlement === hit.settlement && previous.index === hit.index && previous.building === hit.building))) return;
   state.pickedBuilding = hit;
   window.dispatchEvent(new Event(PICKED_EVENT));
 }
@@ -224,6 +231,9 @@ interface Shown {
   /** The inputs a generated building was made from (standalone placement records them). */
   castle?: StandaloneBuilding;
   ruins?: ReturnType<typeof city3dScene>;
+  brokenScene?: PlacementBatch;
+  house?: House;
+  brokenHouse?: House;
   made?: StandaloneBuilding;
 }
 
@@ -286,7 +296,8 @@ function openWindow(state: PageState, actions: PageActions, placing: boolean, cl
     <p class="hint building-window-loading" role="status" hidden>Loading 3D preview…</p>
     <button type="button" class="quiet small building-window-spin" aria-pressed="true" hidden>❚❚</button>
   </div>
-  <canvas class="building-window-plan" aria-label="Plan seen from above: footprint, roof outline, ridges and lot." title="Plan seen from above: footprint, roof outline, ridges and lot." hidden></canvas>
+  <div class="building-window-plans"><canvas class="building-window-plan" aria-label="Plan seen from above: footprint, roof outline, ridges and lot." title="Plan seen from above: footprint, roof outline, ridges and lot." hidden></canvas>
+  <canvas class="building-window-plan building-window-floor" hidden></canvas></div>
 </div>
 <button type="button" class="small building-window-inside" hidden></button>
 <p class="hint building-window-note" role="status" data-l10n-keep hidden></p>
@@ -307,6 +318,7 @@ function openWindow(state: PageState, actions: PageActions, placing: boolean, cl
     note = q<HTMLElement>('.building-window-note'),
     facts = q<HTMLElement>('.building-window-facts'),
     planCanvas = q<HTMLCanvasElement>('.building-window-plan'),
+    floorCanvas = q<HTMLCanvasElement>('.building-window-floor'),
     run = q<HTMLButtonElement>('.building-window-run'),
     spin = q<HTMLButtonElement>('.building-window-spin');
   let viewCanvas = q<HTMLCanvasElement>('.building-window-3d canvas'),
@@ -383,7 +395,7 @@ function openWindow(state: PageState, actions: PageActions, placing: boolean, cl
   };
 
   const runtime = (): ExecutionRuntime | undefined => ((state.settings.urban?.backend ?? state.settings.runtime?.backend) === 'native' ? { profile: 'local', server: state.settings.runtime?.localServer ?? 'http://127.0.0.1:8791' } : undefined);
-  let mode: 'generate' | 'inspect' = !placing && currentPick(state) ? 'inspect' : 'generate',
+  let mode: 'generate' | 'inspect' = !placing && (currentPick(state) || loneSelection.has(state)) ? 'inspect' : 'generate',
     generated: Shown | undefined,
     inspected: Shown | undefined,
     inspectedWorld = state.world,
@@ -463,7 +475,16 @@ function openWindow(state: PageState, actions: PageActions, placing: boolean, cl
       facts.append(term, detail);
     }
     facts.hidden = !facts.childElementCount;
-    const scene = shown?.scene;
+    const broken = mode === 'generate' && ruin.checked;
+    if (broken && shown?.scene && !shown.brokenScene) {
+      const draft = draftOf('standalone-preview');
+      if (draft) {
+        draft.center = { x: LOT_CENTRE, y: LOT_CENTRE };
+        draft.angle = 0;
+        shown.brokenScene = { ...shown.scene, buildings: farmPlacedBuildings([standaloneFarmstead(draft)], () => 0) };
+      }
+    }
+    const scene = broken ? shown?.brokenScene : shown?.scene;
     view3d.hidden = !scene || !!turntableError;
     viewCanvas.hidden = !turntable;
     spin.hidden = !turntable;
@@ -472,8 +493,7 @@ function openWindow(state: PageState, actions: PageActions, placing: boolean, cl
     views.hidden = view3d.hidden && planCanvas.hidden;
     previewError.hidden = !scene || !turntableError;
     previewError.querySelector('p')!.textContent = previewError.hidden ? '' : translate('3D preview unavailable: {error}').replace('{error}', translate(turntableError));
-    const broken = mode === 'generate' && ruin.checked;
-    insideButton.hidden = broken || !insideRole(shown);
+    insideButton.hidden = !scene?.buildings.length;
     insideButton.textContent = translate(INSIDE.open);
     insideButton.title = translate(INSIDE.openHelp);
     const message = shown?.note;
@@ -481,21 +501,11 @@ function openWindow(state: PageState, actions: PageActions, placing: boolean, cl
     note.textContent = message ?? '';
     updateSpin();
     drawPlan();
+    drawFloor();
     if (turntable) {
       try {
-        if (broken && scene && shown) {
-          if (!shown.ruins) {
-            const draft = draftOf('standalone-preview');
-            if (draft) {
-              draft.center = { x: LOT_CENTRE, y: LOT_CENTRE };
-              draft.angle = 0;
-              const buildings = farmPlacedBuildings([standaloneFarmstead(draft)], () => 0);
-              shown.ruins = city3dScene({ schema_version: '1', generator_version: 'silhouette', buildings, refusals: [], open_spaces: [] });
-            }
-          }
-        } else if (scene && shown && !shown.display) {
-          shown.display = { scene: city3dScene(scene) };
-        }
+        if (broken && scene && shown) shown.ruins ??= displayScene(scene);
+        else if (scene && shown && !shown.display) shown.display = { scene: displayScene(scene) };
         turntable.show(broken ? shown?.ruins : shown?.display?.scene, buildingAppearance(state), shown);
       } catch (error) {
         showPreviewError(error);
@@ -770,25 +780,45 @@ function openWindow(state: PageState, actions: PageActions, placing: boolean, cl
     render();
   }
 
-  /** The use of the shown building, when it has rooms. */
-  function insideRole(shown: Shown | undefined): string | undefined {
-    const building = shown?.scene?.buildings[0],
-      role = shown?.made?.role ?? (building && roleOf(building)) ?? '';
-    return building && !shown?.castle && hasInterior(role) ? role : undefined;
+  function shownHouse(shown: Shown, broken: boolean): House | undefined {
+    if (shown.entity?.hit && state.world) {
+      const { hit } = shown.entity,
+        preview = housePreview(state, hit)?.scene?.buildings[0];
+      return (shown.house ??= preview ? placedHouse(preview, shownScene(state.world, hit.settlement)?.buildings.filter(other => other.parcel_id !== preview.parcel_id) ?? []) : houseAt(state.world, hit));
+    }
+    if (!broken && shown.house) return shown.house;
+    if (broken && shown.brokenHouse) return shown.brokenHouse;
+    const made = shown.made ?? shown.castle,
+      scene = broken ? shown.brokenScene : shown.scene;
+    if (!made || !scene?.buildings.length) return;
+    const building = scene.buildings.length > 1 ? compound(scene.buildings, shown.plan?.entrance) : scene.buildings[0];
+    const role = broken ? 'ruin' : made.role || roleOf(building);
+    return (shown[broken ? 'brokenHouse' : 'house'] = houseOf({ ...building, id: 'generated:' + made.seed }, role, [], made.storeys ?? 1, made.height));
   }
+  let floorRequest = 0;
+  function drawFloor(): void {
+    const mine = ++floorRequest,
+      shown = active(),
+      house = shown && shownHouse(shown, mode === 'generate' && ruin.checked);
+    floorCanvas.hidden = !house;
+    if (!house) return;
+    floorCanvas.title = translate(INSIDE.open);
+    floorCanvas.setAttribute('aria-label', translate(INSIDE.plan));
+    void planForDisplay(house.card, state.settings.interiors?.[house.card.id] ?? 0).then(plan => {
+      if (alive && mine === floorRequest) paintPlanCanvas(floorCanvas, house.card, plan, 0);
+    });
+  }
+  floorCanvas.onclick = () => insideButton.click();
   insideButton.onclick = () => {
     const shown = active(),
-      scene = shown?.scene,
-      role = insideRole(shown),
-      building = scene?.buildings[0];
-    if (!shown || !scene || !building || !role) return;
-    let house: House | undefined;
-    if (shown.entity?.hit && state.world) house = houseAt(state.world, shown.entity.hit);
-    else {
-      const { floors, heightM } = describeUrbanBuilding(building).geometry;
-      house = houseOf({ ...building, id: `generated:${shown.made!.seed}` }, role, [], floors ?? 1, heightM ? heightM * 0.65 : undefined);
+      title = q('#building-window-title').textContent || translate(INSIDE.open);
+    if (!shown) return;
+    if (shown.entity) {
+      openInteriorOf(state, actions, shown.entity, title);
+      return;
     }
-    if (house) void openHouse(state, actions, house, q('#building-window-title').textContent || translate(INSIDE.open), scene);
+    const house = shownHouse(shown, ruin.checked);
+    if (house) void openHouse(state, actions, house, title, ruin.checked ? shown.brokenScene : shown.scene);
   };
 
   root.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach(tab => {
@@ -847,7 +877,10 @@ function openWindow(state: PageState, actions: PageActions, placing: boolean, cl
     render();
   });
   const offUnits = onUnitsChange(render);
-  const planResize = new ResizeObserver(drawPlan);
+  const planResize = new ResizeObserver(() => {
+    drawPlan();
+    drawFloor();
+  });
   planResize.observe(planCanvas);
   function close(): void {
     if (!alive) return;
@@ -911,6 +944,17 @@ function openWindow(state: PageState, actions: PageActions, placing: boolean, cl
       inspect(hit);
       return;
     }
+    const entity = loneSelection.get(state),
+      alone = entity && state.world && aloneAt(state.world, entity);
+    if (entity && alone) {
+      cancelGeneration();
+      mode = 'inspect';
+      inspectedWorld = state.world;
+      inspectedBatch = alone.scene;
+      inspected = { entity, scene: alone.scene, house: placedHouse(alone.home, []), plan: { footprint: alone.home.footprint, entrance: alone.home.entrance, function: alone.home.function } };
+      render();
+      return;
+    }
     inspected = undefined;
     inspectedWorld = state.world;
     inspectedBatch = undefined;
@@ -935,8 +979,7 @@ function openWindow(state: PageState, actions: PageActions, placing: boolean, cl
   mountForm();
   fillRoles();
   sizeLot();
-  const picked = currentPick(state);
-  if (picked && mode === 'inspect') inspect(picked);
+  if (mode === 'inspect') follow();
   else void generate();
   return { follow, refresh, close, place: () => turnTo('generate') };
 }

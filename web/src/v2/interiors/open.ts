@@ -9,10 +9,16 @@ import { readMassing } from '../../render/cityMassing';
 import { buildingTint } from '../../render/buildingPalette';
 import { resolveSettingsAppearance } from '../appearance';
 import type { Entity } from '../entityPick';
-import { refreshedBuildingPick } from '../page/buildingWindow';
+import { cityVolumePreview, refreshedBuildingPick } from '../page/buildingWindow';
 import type { World } from '../../gen/types';
-import { hasInterior, houseAt, houseOf, loneAt, loneBuildings, placedAt, placedHouse, roleOf, shownScene, type House } from './card';
-import { M } from './messages';
+import { houseAt, loneBuildings, placedAt, placedHouse, roleOf, shownScene, type House } from './card';
+import { housePreview } from '../page/housePreview';
+import { activityScene, activitySitesOf } from '../activitySites';
+import { farmId } from '../../render/farmTrees';
+import { polygonContains } from '../../gen/core/geom';
+import { ringCentroid } from '../buildingPlacement';
+import { familyOf, isSite } from './families';
+import { rampart, rampartScene } from './ramparts';
 
 /** From the click on a gate to the middle of its passage (m). */
 const GATE_REACH = 25;
@@ -48,19 +54,18 @@ export interface Inside {
   facade: string;
   /** The building alone, for the view with its roof. */
   outside?: { scene: Building3dScene; appearance: UrbanBuildingAppearance };
-  /** Nobody goes into it: it is only seen from outside. */
-  closed?: boolean;
 }
+export const displayScene = (scene: PlacementBatch): PlacementBatch => (scene.buildings.length === 1 && rampartScene(scene.buildings[0])) || city3dScene(scene);
 function insideHouse(state: PageState, house: House, scene?: PlacementBatch, building = scene?.buildings[0]): Inside {
-  return { house, facade: facadeOf(building, building?.culture.culture ?? state.settings.options.culture), outside: scene && { scene: city3dScene(scene), appearance: buildingAppearance(state) } };
+  return { house, facade: facadeOf(building, building?.culture.culture ?? state.settings.options.culture), outside: scene && { scene: displayScene(scene), appearance: buildingAppearance(state) } };
 }
 /** A building of town `key` that is not on the map yet (`scene`: that building alone). */
 export function insideOfPreview(state: PageState, key: string, scene: PlacementBatch): Inside | undefined {
-  const [building] = scene.buildings,
-    others = (state.world && shownScene(state.world, key)?.buildings.filter(other => other.parcel_id !== building.parcel_id)) ?? [],
-    open = placedHouse(building, others),
-    house = open ?? houseOf(building, roleOf(building));
-  return house && { ...insideHouse(state, house, scene), closed: !open };
+  const [building] = scene.buildings;
+  if (!building) return;
+  const others = (state.world && shownScene(state.world, key)?.buildings.filter(other => other.parcel_id !== building.parcel_id)) ?? [],
+    house = placedHouse(building, others);
+  return house && insideHouse(state, house, scene);
 }
 /** `scene`: the house alone, for the view with its roof. */
 export async function openHouse(state: PageState, actions: PageActions, house: House, title: string, scene?: PlacementBatch, battle?: () => void, building?: PlacedBuilding): Promise<void> {
@@ -71,43 +76,93 @@ export async function openHouse(state: PageState, actions: PageActions, house: H
     actions.toast(String(error instanceof Error ? error.message : error), true);
   }
 }
-/** The lone building of a click. The passage of a gate stands for its gatehouse, whose entrance is in its middle. */
-function aloneAt(world: World, { kind, point }: Entity): PlacedBuilding | undefined {
+const single = (buildings: PlacedBuilding[]): PlacementBatch => ({ schema_version: '1', generator_version: 'silhouette', buildings, refusals: [], open_spaces: [] });
+
+/** A farm lot can hold several buildings. A standalone building can itself have several pieces. */
+export function aloneAt(world: World, entity: Entity): { scene: PlacementBatch; home: PlacedBuilding } | undefined {
+  const { kind, point, index } = entity;
   if (!['farm', 'isolated', 'tower', 'gate'].includes(kind)) return;
-  const under = loneAt(world, point);
-  if (under || kind !== 'gate') return under;
-  const far = (gate: PlacedBuilding): number => Math.hypot(gate.entrance.x - point.x, gate.entrance.y - point.y),
-    [near] = loneBuildings(world)
-      .filter(building => roleOf(building) === 'defence.gate' && far(building) < GATE_REACH)
-      .sort((a, b) => far(a) - far(b));
-  return near;
+  const list = loneBuildings(world);
+  const under = (b: PlacedBuilding): boolean => b.footprint.some(({ outer, holes }) => polygonContains(outer, point) && !holes?.some(h => polygonContains(h, point)));
+  const distance = (b: PlacedBuilding, p = point): number => {
+    const c = ringCentroid(b.footprint[0].outer);
+    return Math.hypot(c.x - p.x, c.y - p.y);
+  };
+  if (kind === 'tower' || kind === 'gate') {
+    const centre = entity.rings[0]?.length ? ringCentroid(entity.rings[0]) : point;
+    const far = (b: PlacedBuilding): number => (kind === 'tower' ? distance(b, centre) : Math.hypot(b.entrance.x - centre.x, b.entrance.y - centre.y));
+    let home = list.filter(b => b.id.startsWith('city3d-wall:') && roleOf(b) === 'defence.' + kind && (under(b) || far(b) < GATE_REACH)).sort((a, b) => far(a) - far(b))[0];
+    if (!home && entity.rings[0]?.length >= 3) {
+      const wall = world.settlements?.find(t => t.key === entity.town);
+      home = rampart([entity.town, index, kind, centre.x, centre.y].join('/'), 'defence.' + kind, wall?.culture ?? '', [{ outer: entity.rings[0], holes: entity.rings.slice(1) }], centre, kind === 'tower' ? 10 : 7);
+    }
+    return home && { home, scene: single([home]) };
+  }
+  const farm = kind === 'farm' ? world.landuse?.farmsteads?.[index] : undefined,
+    site = kind === 'isolated' ? activitySitesOf(world)[index] : undefined,
+    id = farm ? farmId(farm) : site?.id,
+    parts = id ? list.filter(b => b.parcel_id === id) : list.filter(under);
+  if (site) {
+    // An imported site can mix surveyed outlines and readable massing. Never
+    // substitute an adjacent workshop for the clicked installation.
+    const selected = site.buildings.findIndex(b => polygonContains(b.ring, point));
+    const k = selected < 0 && !parts.length ? 0 : selected;
+    const record = site.buildings[k],
+      key = site.id + '/' + k;
+    if (record && !parts.some(b => b.id === key)) {
+      const installation = isSite(familyOf(record.archetype));
+      const scene = cityVolumePreview({ poly: record.ring, kind: 'workshop', roof: installation ? 'none' : undefined }, key, site.culture)?.scene;
+      if (scene) {
+        const home = Object.assign(scene.buildings[0], { sitePart: { use: record.archetype, installation } });
+        return { scene, home };
+      }
+    }
+  }
+  if (!parts.length) return;
+  if (farm?.tags?.includes('standalone')) {
+    const home = compound(parts, farm.entry);
+    return { scene: single(parts), home };
+  }
+  const plot = farm?.plots?.findIndex(p => ['pen', 'paddock'].includes(p.kind) && polygonContains(p.poly, point)) ?? -1;
+  if (farm && plot >= 0) {
+    const rails = parts.filter(b => b.id.startsWith(id + ':fence:' + plot + ':'));
+    if (rails.length) return { scene: single(rails), home: { ...rails[0], footprint: [{ outer: farm.plots![plot].poly, holes: [] }] } };
+  }
+  const home = parts.find(under) ?? parts.reduce((a, b) => (distance(a) < distance(b) ? a : b));
+  const batch = site && activityScene(world);
+  return { home, scene: batch ? { ...batch, buildings: [home] } : single([home]) };
 }
-/** What has rooms to show: a building of a town, or the farm, the lone building or the tower of the walls under the click. */
-export const canOpen = (world: World, entity: Entity): boolean => {
-  if (entity.hit) return !!houseAt(world, entity.hit);
-  const alone = aloneAt(world, entity);
-  return !!alone && hasInterior(roleOf(alone));
-};
-/** The building of a click as it stands now; undefined when nobody goes into it. */
+
+/** Standalone map parts are silhouette records of a single generated building. */
+export function compound(parts: PlacedBuilding[], entrance?: House['card']['entrance']): PlacedBuilding {
+  return { ...parts[0], footprint: parts.flatMap(b => b.footprint), entrance: entrance ?? parts[0].entrance, programme: { massing: parts.flatMap(b => readMassing((b as { programme?: unknown }).programme, b.footprint, b.id) ?? []) } } as PlacedBuilding;
+}
+export const canOpen = (world: World, entity: Entity): boolean => (entity.hit ? !!houseAt(world, entity.hit) : !!aloneAt(world, entity));
 export function insideOf(state: PageState, entity: Entity): Inside | undefined {
   const { world } = state;
-  if (!world || !canOpen(world, entity)) return;
-  const alone = entity.hit ? undefined : aloneAt(world, entity),
-    // An edit may have replaced the one that was clicked.
-    hit = (entity.hit && refreshedBuildingPick(world, entity.hit)) ?? entity.hit,
-    house = hit ? houseAt(world, hit) : alone && placedHouse(alone, loneBuildings(world));
+  if (!world) return;
+  if (!entity.hit) {
+    const alone = aloneAt(world, entity);
+    if (!alone) return;
+    const house = placedHouse(
+      alone.home,
+      loneBuildings(world).filter(b => !alone.scene.buildings.includes(b)),
+    );
+    return house && insideHouse(state, house, alone.scene);
+  }
+  const hit = refreshedBuildingPick(world, entity.hit) ?? entity.hit;
+  const next = housePreview(state, hit)?.scene;
+  if (next) return insideOfPreview(state, hit.settlement, next);
+  const house = houseAt(world, hit);
   if (!house) return;
-  const batch = hit ? shownScene(world, hit.settlement) : undefined,
-    placed = hit && placedAt(batch, hit.building);
-  return insideHouse(state, house, batch && placed && roleOf(placed) ? { ...batch, buildings: [placed] } : undefined, alone);
+  const batch = shownScene(world, hit.settlement),
+    placed = placedAt(batch, hit.building);
+  const scene = batch && placed ? { ...batch, buildings: [placed] } : cityVolumePreview(hit.building, house.card.id, house.card.culture || state.settings.options.culture)?.scene;
+  return insideHouse(state, house, scene);
 }
-/** Opens the building of a click; false when nobody goes into it. */
 export function openInteriorOf(state: PageState, actions: PageActions, entity: Entity, title: string, battle?: () => void): boolean {
   const inside = insideOf(state, entity);
-  if (!inside) {
-    actions.toast(M.unplanned, true);
-    return false;
-  }
+  if (!inside) return false;
   void import('./window').then(({ openInterior }) => openInterior(state, actions, { ...inside, title, battle })).catch(error => actions.toast(String(error instanceof Error ? error.message : error), true));
   return true;
 }

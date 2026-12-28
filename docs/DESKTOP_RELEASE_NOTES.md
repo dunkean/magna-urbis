@@ -1,5 +1,9 @@
 ## Alpha 0.3.29
 
+- Every selectable building has a 3D view and a plan, including farms, isolated sites, gates, towers and imported buildings. Floor plans follow the preview before you apply a change.
+- Open sites show what stands there, from the steps of a well to the trees of a sacred grove. They stay in place when you take the roofs off.
+- A difficult footprint keeps its outline, entrance and use, and the exterior remains visible while the plan loads.
+
 - Neighbouring houses no longer look alike from the street: each is built in one of the ways of its region (timber frame, plaster, stone, brick, wood, earth…), with its own windows, door, frames and shutters, as fast as before.
 - There is one kind of house: the "compact" and "detailed" modes are gone. Every house keeps its plan, its roof and its rooms, and takes its materials from the former detailed houses.
 - The level of detail (low, medium, high, extra) has its own buttons under the styles in Look. The colours of the houses (of the style, coloured, ink) now act in every style that draws them, and are kept with the style; the buttons that changed nothing are gone.

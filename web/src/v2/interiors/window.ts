@@ -15,7 +15,7 @@ import type { InteriorPlan } from './contract';
 import { heart, named } from './draw';
 import { M } from './messages';
 import { houseModel, rgb, type HouseModel } from './model';
-import { interiorPlan } from './plans';
+import { planForDisplay } from './plans';
 import { storeyName } from './rooms';
 import { layOf, nameRoom, paintSheet, storeySheet } from './sheet';
 import { HouseView } from './view';
@@ -119,7 +119,7 @@ export function openInterior(state: PageState, actions: PageActions, { house, ti
       return item;
     };
     // From the roof down, as one opens the house.
-    storeys.replaceChildren(...(outside ? [chip(M.roof, ROOF)] : []), ...plan.storeys.map((_, i) => chip(storeyName(plan!, i), i)).reverse());
+    storeys.replaceChildren(...(outside ? [chip(M.exterior, ROOF)] : []), ...plan.storeys.map((_, i) => chip(storeyName(plan!, i), i)).reverse());
   }
   const index = (): number => (level === ROOF ? 0 : level);
   function paint(): void {
@@ -152,6 +152,7 @@ export function openInterior(state: PageState, actions: PageActions, { house, ti
     drawStoreys();
     paint();
     const roofed = level === ROOF && !!outside;
+    solid.hidden = false;
     if (roofed) void showRoof();
     else if (turntable && view && !shell.hidden) {
       const { yaw, pitch } = turntable.orbit;
@@ -165,7 +166,10 @@ export function openInterior(state: PageState, actions: PageActions, { house, ti
       model = houseModel(house, plan, level, rgb(facade));
       view.show(model, fresh);
     } catch {
-      solid.hidden = true;
+      if (outside) {
+        level = ROOF;
+        render(false);
+      } else solid.hidden = true;
       tell(translate(M.no3d), true);
     }
   }
@@ -188,16 +192,16 @@ export function openInterior(state: PageState, actions: PageActions, { house, ti
     tell(translate(M.drawing));
     another.disabled = picture.disabled = table.disabled = true;
     try {
-      const next = await interiorPlan(card, draw());
+      const next = await planForDisplay(card, draw());
       if (mine !== asked || !alive) return;
-      if (next.fallback === 2 || !next.storeys[0]?.rooms.length) throw new Error(translate(M.none));
       const fresh = !plan,
         { width, height } = layOf(card, next);
       plan = next;
       views.classList.toggle('is-long', width > 1.7 * height);
       level = Math.min(level, plan.storeys.length - 1);
       tell(next.faults.length ? translate(M.tight) : '');
-      another.disabled = picture.disabled = table.disabled = false;
+      another.disabled = plan.storeys[0].wall === 0;
+      picture.disabled = table.disabled = false;
       render(fresh);
     } catch (error) {
       if (mine !== asked || !alive) return;

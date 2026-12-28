@@ -22,7 +22,7 @@ import { onUnitsChange } from '../units';
 import { showPlanView } from './editingToolbar';
 import { buildingVolumeId } from './worldPicking';
 import { pickBuilding, PICKED_EVENT } from './buildingWindow';
-import { houseAt } from '../interiors/card';
+import { HOUSE_PREVIEW_EVENT } from './housePreview';
 import { canOpen, insideOf, openInteriorOf } from '../interiors/open';
 import { HouseShow } from '../interiors/show';
 import { say } from '../simple/messages';
@@ -215,6 +215,9 @@ export function createEntitySheet(state: PageState, actions: PageActions) {
     tolerance = 0;
   /** The building in 3D, storey by storey. */
   const house = new HouseShow();
+  window.addEventListener(HOUSE_PREVIEW_EVENT, () => {
+    if (chain[0]?.hit && !sheet?.hidden && !document.body.classList.contains('beta-ui')) house.show(insideOf(state, chain[0]), state.settings.interiors);
+  });
   const input = (): EntityFactsInput => ({ world: state.world!, settings: state.settings, reachedPopulation: actions.reachedPopulation }),
     editors = entityEditors(state, actions);
 
@@ -257,7 +260,7 @@ export function createEntitySheet(state: PageState, actions: PageActions) {
   /** Outlines the shown entity and makes it the page's picked building (or clears that pick). */
   function outline(): void {
     const [entity] = chain;
-    pickBuilding(state, entity?.kind === 'building' ? (entity.hit ?? null) : null);
+    pickBuilding(state, entity?.kind === 'building' ? (entity.hit ?? null) : null, entity);
     if (entity) state.selectionOutline.set(entity.rings, entityLabel(entity, input()), entity.hit && buildingVolumeId(entity.hit.building));
     shapeToolsOf(state)?.select(entity && selectionOfEntity(state, entity));
   }

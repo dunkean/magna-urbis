@@ -120,11 +120,11 @@ export function houseModel({ card, eaves }: House, plan: InteriorPlan, shown: nu
   if (!onMap) for (const ring of card.neighbours) if (ring.every(p => Math.hypot(p.x - centre.x, p.y - centre.y) < reach)) block(ring, 0, 0.5, BESIDE);
 
   // What has no rooms stays shut beside them.
-  card.bodies.forEach(({ outline }, i) => isPlanned(outline, plan) || block(outline, 0, Math.min(eaves[i], floorAt(shown) + CUT), BESIDE, COVER));
+  if (plan.storeys[0].wall !== 0) card.bodies.forEach(({ outline }, i) => isPlanned(outline, plan) || block(outline, 0, Math.min(eaves[i], floorAt(shown) + CUT), BESIDE, COVER));
   // A terrace ends a step under the floor it bears.
   for (const { kind, outline } of plan.storeys[0].grounds ?? []) {
     const { colour, height, inner } = lookOf(kind),
-      high = kind === 'stage' ? height : 0.12;
+      high = kind === 'stage' || kind === 'altar' ? height : 0.12;
     block(outline, 0, high, STONE, rgb(colour));
     if (inner) block(shrunk(outline, inner[1]), high, high + 0.01, rgb(inner[0]));
   }
@@ -235,6 +235,25 @@ export function houseModel({ card, eaves }: House, plan: InteriorPlan, shown: nu
         hue = rgb(colour),
         lid = kind === 'bed' ? pillow(outline) : inner && shrunk(outline, inner[1]);
       // A stall is a manger and its two sides; what is round is wider at its foot.
+      if (kind === 'tree') {
+        block(shrunk(outline, 0.19), base, base + 1.6, WOOD);
+        block(outline, base + 1.18, base + 2.42, hue);
+        block(shrunk(outline, 0.72), base + 2.42, base + height, rgb(inner![0]));
+        continue;
+      }
+      if (kind === 'rail') {
+        const [a, b, , d] = outline;
+        const across = Math.hypot(b.x - a.x, b.y - a.y) > Math.hypot(d.x - a.x, d.y - a.y);
+        for (const y of [0.35, 0.74]) block(outline, base + y, base + y + 0.1, hue);
+        for (const end of [0, 1]) {
+          const side = across ? [a, d] : [a, b],
+            to = across ? b : d;
+          const post = (p: Point, t: number) => ({ x: p.x + (to.x - a.x) * t, y: p.y + (to.y - a.y) * t });
+          const u = end ? 0.94 : 0;
+          block([post(side[0], u), post(side[0], u + 0.06), post(side[1], u + 0.06), post(side[1], u)], base, base + height, hue);
+        }
+        continue;
+      }
       if (kind === 'stall') {
         const [a, b, c, d] = outline,
           side = (p: Point, q: Point): Point[] => {

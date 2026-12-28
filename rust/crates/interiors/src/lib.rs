@@ -16,6 +16,8 @@ mod plain;
 mod programme;
 mod recipes;
 mod solve;
+mod sites;
+mod families;
 
 pub use check::Fault;
 pub use geometry::Point;
@@ -29,6 +31,7 @@ pub struct Card {
     pub role: String,
     pub bodies: Vec<Body>,
     /// Where people come from: the front door is on the wall nearest to it.
+    #[serde(default)]
     pub entrance: Point,
     /// Walls of other buildings: no window or door opens against them.
     pub neighbours: Vec<Vec<Point>>,
@@ -90,6 +93,8 @@ pub enum Use {
     Tower,
     Stage,
     Cell,
+    Ground,
+    Court,
 }
 
 /// What stands in the rooms, drawn on the plan and in 3D.
@@ -126,6 +131,26 @@ pub enum Item {
     Barrel,
     Stool,
     Workbench,
+    Tree,
+    Rail,
+    Trough,
+    Hay,
+    Logs,
+    Rack,
+    Stone,
+    Rubble,
+    Grave,
+    Furnace,
+    Stokemouth,
+    Pump,
+    Crop,
+    Tread,
+    LandingSlab,
+    UpperStep,
+    LowerStep,
+    Rope,
+    Path,
+    Pier,
 }
 impl Item {
     pub fn is_flat(self) -> bool {
@@ -206,7 +231,7 @@ pub struct Plan {
     /// The last storey is under the roof.
     pub attic: bool,
     pub skew: Skew,
-    /// 0: rooms of full size; 1: some a little smaller; 2: no plan.
+    /// 0 for full size, 1 for a compact plan.
     pub fallback: u8,
     pub score: f64,
     pub faults: Vec<Fault>,
@@ -214,7 +239,35 @@ pub struct Plan {
 
 /// Rooms, stairs, hearths, doors, windows and furniture of a building. The same card and seed give the same plan.
 pub fn plan(card: &Card, seed: &str) -> Plan {
+    use geometry::{contains, edges, lerp, signed_area, tidy, to_segment};
+    let (name, site) = families::of(&card.role).unwrap_or(("public", false));
+    if site {
+        return sites::plan(card, name, true);
+    }
+    // A very thin part has no room for a partition. Avoid the quadratic adjacency
+    // search for fields of disconnected bodies and keep their original indices.
+    let simple = || sites::plan(card, name, false);
+    if card.bodies.len() > 32 || card.bodies.iter().any(|b| {
+        let ring = tidy(&b.outline);
+        ring.len() < 3 || signed_area(&ring) < 1.5 || cut::Frame::of(&ring).depth() < 1.1
+    }) {
+        return simple();
+    }
     let mut plan = solve::plan(card, seed);
+    // A straight cut through a re-entrant corner can bridge empty ground.
+    // Reject the cut, never the building.
+    let fits = |r: &Room| {
+        let Some(body) = card.bodies.get(r.body) else { return false };
+        let within = |p| contains(&body.outline, p) || edges(&body.outline).any(|(a,b)| to_segment(p,a,b) < 1e-5);
+        r.outline.len() >= 3 && signed_area(&r.outline).abs() > 1e-8 &&
+            edges(&r.outline).all(|(a,b)| within(a) && within(lerp(a,b,0.5)))
+    };
+    if plan.storeys.is_empty() || plan.storeys.iter().any(|s| s.rooms.is_empty() || !s.rooms.iter().all(fits)) {
+        return simple();
+    }
+    if !plan.storeys[0].doors.iter().any(|d| d.front) {
+        return simple();
+    }
     furnish::complete(card, &mut plan);
     plan
 }
@@ -237,6 +290,67 @@ mod tests {
         // Body on the street, kitchen and wing behind it, as `monuments/utility.rs` draws them; a neighbour on the left.
         let bodies = vec![body(0.0, 0.0, 12.0, 8.5, 2), body(0.0, 8.5, 5.0, 7.0, 1), body(5.0, 8.5, 5.0, 3.0, 1)];
         Card { id: "tavern".into(), role: "commerce.tavern".into(), bodies, entrance: at(6.0, -2.0), neighbours: vec![vec![at(-8.0, 0.0), at(0.0, 0.0), at(0.0, 12.0), at(-8.0, 12.0)]] }
+    }
+
+    #[test]
+    fn every_role_has_a_named_plan_within_its_site() {
+        use geometry::{contains, edges, lerp, to_segment};
+        use serde_json::Value;
+        let services: Value = serde_json::from_str(include_str!("../../core/src/urban/services.json")).unwrap();
+        let activities: Value = serde_json::from_str(include_str!("../../core/src/urban/activities.json")).unwrap();
+        let catalogue: Value = serde_json::from_str(include_str!("../../core/src/urban/catalogue.json")).unwrap();
+        let mut roles = std::collections::BTreeSet::new();
+        fn collect(v: &Value, roles: &mut std::collections::BTreeSet<String>) {
+            match v {
+                Value::Object(map) => {
+                    if let Some(role) = v["role"].as_str() { roles.insert(role.to_owned()); }
+                    for value in map.values() { collect(value, roles); }
+                }
+                Value::Array(values) => for value in values { collect(value, roles); },
+                _ => {}
+            }
+        }
+        collect(&services, &mut roles);
+        collect(&activities, &mut roles);
+        roles.extend(services["labels"].as_object().unwrap().keys().cloned());
+        roles.extend(catalogue["farmstead"]["buildings"].as_object().unwrap().keys().map(|k| format!("rural.{k}")));
+        roles.extend(activities["archetypes"].as_array().unwrap().iter().map(|v| format!("rural.{}",v["id"].as_str().unwrap())));
+        roles.extend(["defence.gate", "defence.tower", "defence.castle.european", "rural.house", "rural.paddock", "rural.pen", "rural.fence", "rural.platform", "rural.threshing-floor", "rural.hedge", "rural.bank", "rural.lean-to", "rural.cultivation", "rural.room", "rural.covered-yard", "rural.wall", "dwelling.house.abandoned"].map(String::from));
+        let rect = |x,y,w,h| body(x,y,w,h,1);
+        let polygon = |points: &[(f64,f64)]| Body { outline: points.iter().map(|&(x,y)| at(x,y)).collect(), floors: 1, eave: None };
+        let discs = (0..10).map(|k| {
+            let a = f64::from(k)*std::f64::consts::TAU/10.;
+            let outline = (0..12).map(|i| {
+                let b = f64::from(i)*std::f64::consts::TAU/12.;
+                at(9.*a.cos()+1.6*b.cos(),9.*a.sin()+1.6*b.sin())
+            }).collect();
+            Body { outline, floors: 1, eave: None }
+        }).collect();
+        let shapes = [
+            vec![rect(0.,0.,12.,8.)],
+            vec![polygon(&[(0.,0.),(11.,0.),(11.,5.),(5.,5.),(5.,9.),(0.,9.)])],
+            vec![rect(0.,0.,14.,4.),rect(0.,10.,14.,4.),rect(0.,4.,4.,6.),rect(10.,4.,4.,6.)],
+            discs, vec![rect(0.,0.,2.,2.)], vec![rect(0.,0.,12.,0.22)],
+            vec![polygon(&[(0.,0.),(12.,0.),(12.,8.),(8.,8.),(7.,3.),(4.,4.),(3.,9.),(0.,9.)])],
+        ];
+        for role in roles {
+            let (_, site) = families::of(&role).unwrap_or_else(|| panic!("unclassified {role}"));
+            for (i,bodies) in shapes.iter().enumerate() {
+                let card = Card {id: "all".into(), role: role.clone(), bodies: bodies.clone(), entrance: at(3.,-1.), neighbours: vec![]};
+                let p = plan(&card,"0");
+                assert!(p.fallback < 2 && !p.recipe.is_empty() && !p.storeys.is_empty(), "{role} shape {i}");
+                assert!(p.storeys[0].doors.iter().any(|d| d.front), "{role} shape {i}");
+                for floor in p.storeys {
+                    assert!(!floor.rooms.is_empty(), "{role} shape {i}");
+                    if site { assert!(floor.windows.is_empty() && floor.wall == Some(0.)); }
+                    for room in floor.rooms {
+                        let ring = &bodies[room.body].outline;
+                        let inside = |p| contains(ring,p) || edges(ring).any(|(a,b)| to_segment(p,a,b)<1e-5);
+                        assert!(room.area>0. && room.outline.len()>=3 && edges(&room.outline).all(|(a,b)| inside(a) && inside(lerp(a,b,0.5))), "{role} shape {i}: {:?}", room.kind);
+                    }
+                }
+            }
+        }
     }
 
     #[test]

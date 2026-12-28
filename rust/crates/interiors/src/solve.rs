@@ -415,7 +415,7 @@ fn merit(plan: &Plan, recipe: &Recipe) -> f64 {
                 Use::Brewhouse | Use::Servants => 3.0 * size - long,
                 Use::Gallery | Use::Landing | Use::Passage => -0.25 * r.area,
                 Use::Stable | Use::Loft | Use::Lumber | Use::Gateway => 0.0,
-                Use::Choir | Use::Porch | Use::Tower | Use::Stage | Use::Cell => 0.0,
+                Use::Ground | Use::Court | Use::Choir | Use::Porch | Use::Tower | Use::Stage | Use::Cell => 0.0,
             };
         }
     }

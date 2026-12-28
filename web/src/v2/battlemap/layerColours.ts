@@ -25,6 +25,8 @@ export const COLOURS = {
 } as const;
 export type RoomFamily = 'living' | 'sleeping' | 'work' | 'keeping';
 export const ROOM_FAMILY: Record<RoomUse, RoomFamily> = {
+  ground: 'work',
+  court: 'living',
   hall: 'living',
   parlour: 'living',
   passage: 'living',

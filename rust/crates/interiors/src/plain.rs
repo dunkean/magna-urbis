@@ -160,6 +160,9 @@ fn divide(piece: &Piece, door: Point, rng: &mut Rng) -> Vec<(Part, Vec<Point>)> 
         }
     }
     out.retain(|(_, ring)| ring.len() > 2 && signed_area(ring) > 1.2);
+    if !matches!(out.first(), Some((Part::Stairs, _))) {
+        return vec![(Part::Stairs, piece.ring.clone())];
+    }
     out
 }
 
@@ -198,10 +201,43 @@ pub fn flight(ring: &[Point], frame: &Frame, front: Point, wall: f64) -> Option<
     None
 }
 
+/// The principal use survives even when there is only room for the outline.
+pub fn lead(name: &str) -> Use {
+    match name {
+        "store" | "vault" | "tomb" => Store,
+        "stable" => Stable,
+        "shop" | "market" => Shop,
+        "craft" | "works" | "mill" | "power" | "growing" | "wash" | "waterTower" => Workshop,
+        "kitchen" => Kitchen,
+        "gate" => Gateway,
+        "latrine" => Privy,
+        "hospital" | "barracks" => Dormitory,
+        _ => Hall,
+    }
+}
+pub fn special(name: &str) -> bool {
+    matches!(name, "power" | "growing" | "waterTower" | "wash" | "tomb" | "vault" | "kitchen" | "office" | "gate" | "latrine" | "works" | "station")
+}
+fn for_role(role: &str) -> Kind {
+    if let Some((name, _)) = crate::families::of(role) {
+        let main = lead(name);
+        return match name {
+            "house" | "mansion" | "farm" | "habitat" => kind(name, main, HOUSE.ground, HOUSE.upper),
+            "office" => kind(name, main, &[Closet, Parlour, Closet], &[Closet, Parlour]),
+            "station" => kind(name, main, &[Closet, Store, Workshop], &[Closet, Store]),
+            "gate" => kind(name, main, &[Hall, Store], &[Hall, Store]),
+            "inn" | "tavern" | "lodging" => kind(name, main, &[Kitchen, Store, Chamber], &[Chamber]),
+            "shop" | "craft" => kind(name, main, &[Store, Hall, Kitchen], &[Chamber, Store]),
+            _ => kind(name, main, &[], &[]),
+        };
+    }
+    let k = KINDS.iter().find(|(words, _)| words.iter().any(|w| role.contains(w))).map_or(&HOUSE, |k| &k.1);
+    kind(k.name,k.main,k.ground,k.upper)
+}
+
 pub fn plan(card: &Card, seed: &str) -> Plan {
     let mut rng = Rng::new(&format!("{}/{seed}/plain", card.id));
-    let home = ["dwelling.", "housing.", "rural.ger", "rural.hut"].iter().any(|w| card.role.starts_with(w));
-    let kind = KINDS.iter().filter(|_| !home).find(|(words, _)| words.iter().any(|w| card.role.contains(w))).map_or(&HOUSE, |k| &k.1);
+    let kind = for_role(&card.role);
     let bodies: Vec<Vec<Point>> = card.bodies.iter().map(|b| tidy(&b.outline)).collect();
     let mut pieces: Vec<Piece> = vec![];
     for (body, ring) in bodies.iter().enumerate().filter(|(_, r)| r.len() > 2 && signed_area(r) > 0.8) {
@@ -262,13 +298,13 @@ pub fn plan(card: &Card, seed: &str) -> Plan {
         }) };
         let doors = doors::tree(&spaces, &borders, &fixed, entry, s == 0);
         // A building for the public shows what it is for; `furnish` sees to the rooms of a house.
-        let furniture: Vec<Fitting> = if kind.name == "house" && !round { vec![] } else {
+        let furniture: Vec<Fitting> = if special(kind.name) || kind.name == "house" && !round { vec![] } else {
             let zones: Vec<(usize, &[Point])> = spaces.iter().enumerate().map(|(i, s)| (i + 1, s.ring.as_slice())).collect();
             let things = spaces.iter().enumerate().flat_map(|(i, s)| furniture(s.kind, &s.ring, OUTER_WALL).into_iter().map(move |(item, outline)| (i + 1, item, outline)));
             fit(things, &zones, &borders, &doors, &fixed.flights, OUTER_WALL)
         };
         storeys.push(Storey {
-            windows: doors::windows(&spaces, &borders, &doors, &fixed),
+            windows: if matches!(kind.name, "vault" | "tomb") { vec![] } else { doors::windows(&spaces, &borders, &doors, &fixed) },
             rooms: spaces.iter().map(|s| Room { kind: s.kind, body: s.body, outline: s.ring.clone(), area: s.area, zone: None }).collect(),
             stairs: pieces.iter().zip(&flights).filter(|(p, _)| p.floors > s).filter_map(|(_, f)| f.as_ref()).map(|f| Stair { outline: f.outline.clone(), foot: f.foot, head: f.head }).collect(),
             hearths: vec![],
@@ -278,9 +314,5 @@ pub fn plan(card: &Card, seed: &str) -> Plan {
             wall: None,
         });
     }
-    let fallback = if storeys.is_empty() { 2 } else { 1 };
-    if storeys.is_empty() {
-        storeys.push(Storey::default());
-    }
-    Plan { storeys, recipe: kind.name, attic: false, skew: Skew::Axis, fallback, score: 0.0, faults: vec![] }
+    Plan { storeys, recipe: kind.name, attic: false, skew: Skew::Axis, fallback: 1, score: 0.0, faults: vec![] }
 }

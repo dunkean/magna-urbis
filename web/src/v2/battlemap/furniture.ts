@@ -10,6 +10,8 @@ import { centre, inside, spot, type Place, type PlacedHouse } from './place';
 
 /** The first things of a list matter most: a small room holds only those. */
 const ROOMS: Record<RoomUse, string> = {
+  ground: '',
+  court: '',
   hall: 'a large table with benches near the hearth, a dresser with dishes, a chest, a cloak rack',
   parlour: 'a small table with two chairs, a cushioned bench, a cupboard, a rug',
   passage: '',

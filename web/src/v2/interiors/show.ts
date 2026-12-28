@@ -1,12 +1,13 @@
 /** The building of a card, in 3D and turning: whole with its roof, or opened at one of its storeys. Nothing is loaded or
- * drawn before a card shows it, and one pair of canvases serves every card. */
+ * drawn before a card shows it, and one set of canvases serves every card. */
 import type { BuildingTurntable } from '../buildingPreview';
 import { onLanguageChange, translate } from '../i18n';
 import type { Inside } from './open';
 import type { InteriorPlan } from './contract';
 import { M } from './messages';
 import { houseModel, rgb } from './model';
-import { interiorPlan } from './plans';
+import { paintPlanCanvas } from './sheet';
+import { planForDisplay } from './plans';
 import { storeyName } from './rooms';
 import type { HouseView } from './view';
 import './interiors.css';
@@ -19,6 +20,10 @@ const WAIT_MS = 160;
 export class HouseShow {
   readonly element = document.createElement('div');
   private readonly shell = document.createElement('canvas');
+  private readonly paper = document.createElement('canvas');
+  private readonly resize = new ResizeObserver(() => this.paint());
+  private flat = false;
+  private exterior = false;
   private readonly rooms = document.createElement('canvas');
   private readonly storeys = document.createElement('div');
   private readonly said = document.createElement('p');
@@ -39,8 +44,13 @@ export class HouseShow {
     this.said.className = 'interior-show-said';
     this.said.setAttribute('role', 'status');
     this.said.hidden = true;
-    this.element.append(this.shell, this.rooms, this.storeys, this.said);
-    this.offLanguage = onLanguageChange(() => this.name());
+    this.paper.hidden = this.rooms.hidden = true;
+    this.element.append(this.shell, this.rooms, this.paper, this.storeys, this.said);
+    this.resize.observe(this.paper);
+    this.offLanguage = onLanguageChange(() => {
+      this.name();
+      this.paint();
+    });
   }
 
   /** A word over the view: the building shown is not on the map yet, or why it cannot be. */
@@ -60,33 +70,73 @@ export class HouseShow {
       return;
     }
     const same = this.inside?.house.card.id === inside.house.card.id;
-    if (!same) this.level = ROOF;
+    if (!same) {
+      this.level = ROOF;
+      this.flat = false;
+      this.plan = undefined;
+      this.storeys.replaceChildren();
+      this.rooms.hidden = this.paper.hidden = this.shell.hidden = true;
+    }
     this.element.hidden = false;
     this.timer = window.setTimeout(() => void this.load(inside, draws[inside.house.card.id] ?? 0, mine), same ? 0 : WAIT_MS);
   }
 
   private async load(inside: Inside, draw: number, mine: number): Promise<void> {
-    const old = this.inside?.house.card.id;
-    try {
-      const [{ BuildingTurntable }, { HouseView }] = await Promise.all([import('../buildingPreview'), import('./view')]);
-      if (mine !== this.asked) return;
-      this.inside = inside;
-      const failed = (): void => void (this.element.hidden = true);
-      if (inside.outside) {
-        this.turntable ??= new BuildingTurntable(this.shell, failed);
+    const fresh = this.inside?.house.card.id !== inside.house.card.id;
+    this.inside = inside;
+    this.exterior = false;
+    const pending = planForDisplay(inside.house.card, draw);
+    if (inside.outside) {
+      try {
+        const { BuildingTurntable } = await import('../buildingPreview');
+        if (mine !== this.asked) return;
+        this.turntable ??= new BuildingTurntable(this.shell, () => {
+          this.exterior = false;
+          this.showPaper();
+        });
         this.turntable.show(inside.outside.scene, inside.outside.appearance);
+        this.exterior = true;
+        if (!this.flat && this.level === ROOF) this.open(ROOF, fresh);
+      } catch {
+        // The plan canvas is independent of WebGL.
       }
-      const plan = inside.closed ? undefined : await interiorPlan(inside.house.card, draw);
-      if (mine !== this.asked) return;
-      this.plan = plan && plan.fallback !== 2 && plan.storeys[0]?.rooms.length ? plan : undefined;
-      if (!this.plan && !inside.outside) return failed();
-      this.view ??= new HouseView(this.rooms, () => {}, failed);
-      this.level = Math.min(this.level, (this.plan?.storeys.length ?? 0) - 1);
-      if (!inside.outside) this.level = Math.max(0, this.level);
-      this.open(this.level, old !== inside.house.card.id);
-    } catch {
-      if (mine === this.asked) this.element.hidden = true;
     }
+    const plan = await pending;
+    if (mine !== this.asked) return;
+    this.plan = plan;
+    if (this.flat) {
+      this.level = Math.min(this.level, plan.storeys.length - 1);
+      return this.showPaper();
+    }
+    try {
+      const { HouseView } = await import('./view');
+      if (mine !== this.asked) return;
+      this.view ??= new HouseView(
+        this.rooms,
+        () => {},
+        () => this.showPaper(),
+      );
+      this.open(Math.max(this.exterior ? ROOF : 0, Math.min(this.level, plan.storeys.length - 1)), fresh);
+    } catch {
+      if (mine === this.asked) {
+        if (this.exterior) this.open(ROOF, fresh);
+        else this.showPaper();
+      }
+    }
+  }
+
+  private paint(): void {
+    if (this.inside && this.plan && this.flat) paintPlanCanvas(this.paper, this.inside.house.card, this.plan, Math.max(0, this.level));
+  }
+  private showPaper(): void {
+    if (!this.plan) return;
+    this.flat = true;
+    this.shell.hidden = this.rooms.hidden = true;
+    this.paper.hidden = false;
+    this.turntable?.setSpinning(false);
+    if (this.view) this.view.spinning = false;
+    this.paint();
+    this.name();
   }
 
   private open(level: number, fresh: boolean): void {
@@ -95,6 +145,9 @@ export class HouseShow {
     const roofed = level === ROOF,
       from = this.shell.hidden ? view?.orbit : turntable?.orbit;
     this.level = level;
+    this.flat = false;
+    this.paper.hidden = true;
+    if (!roofed && !view) return this.showPaper();
     this.shell.hidden = !roofed;
     this.rooms.hidden = roofed;
     turntable?.setSpinning(roofed);
@@ -102,7 +155,11 @@ export class HouseShow {
     if (roofed) {
       if (from && turntable && !fresh) turntable.orbit = from;
     } else if (view && plan) {
-      view.show(houseModel(inside.house, plan, level, rgb(inside.facade)), fresh);
+      try {
+        view.show(houseModel(inside.house, plan, level, rgb(inside.facade)), fresh);
+      } catch {
+        return this.showPaper();
+      }
       if (from && !fresh) view.orbit.yaw = from.yaw;
     }
     this.name();
@@ -114,16 +171,17 @@ export class HouseShow {
         const item = document.createElement('button');
         item.type = 'button';
         item.textContent = translate(name);
-        item.setAttribute('aria-pressed', String(level === this.level));
-        item.onclick = () => this.open(level, false);
+        item.setAttribute('aria-pressed', String(level === -2 ? this.flat : !this.flat && level === this.level));
+        item.onclick = () => (level === -2 ? this.showPaper() : this.open(level, false));
         return item;
       };
-    this.storeys.replaceChildren(...(inside?.outside ? [chip(M.roof, ROOF)] : []), ...(plan?.storeys.map((_, i) => chip(storeyName(plan, i), i)).reverse() ?? []));
+    this.storeys.replaceChildren(...(inside && this.exterior ? [chip(M.exterior, ROOF)] : []), ...(plan ? [chip(M.planTab, -2)] : []), ...(plan?.storeys.map((_, i) => chip(storeyName(plan, i), i)).reverse() ?? []));
   }
 
   dispose(): void {
     clearTimeout(this.timer);
     this.asked++;
+    this.resize.disconnect();
     this.offLanguage();
     this.turntable?.dispose();
     this.view?.dispose();

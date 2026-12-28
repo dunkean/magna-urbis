@@ -71,7 +71,7 @@ The pencil renames, the pin adds a note for your game.
 
 ## Inside the houses
 
-**Floor plans** on the card of a house, a church, a keep or a gatehouse opens its rooms storey by storey, with doors, stairs, hearths and furniture. The plan can be saved as a picture or for a virtual tabletop.
+Every building card offers **Exterior**, **Plan** and a cutaway view. Choose **Floor plans** to see the model and the plan side by side, including changes you are previewing. Houses open storey by storey. Open sites show their features, such as a landing, a well or a ring of trees. The plan can be saved as a picture or for a virtual tabletop.
 
 **Roofs off** in the view bar takes the roofs off on the map itself: zoom in to see the rooms. Tabletop scenes framed in that state are exported open too.
 

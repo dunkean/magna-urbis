@@ -91,7 +91,7 @@
 .building-window-views:has(> .building-window-3d[hidden]) {
   grid-template-columns: min(100%, 180px);
 }
-.building-window-views:has(> .building-window-plan[hidden]) {
+.building-window-views:has(.building-window-plan[hidden]:first-child) {
   grid-template-columns: minmax(0, 1fr);
 }
 .building-window-loading {
@@ -116,6 +116,14 @@
   min-width: 28px;
   padding: 3px 6px;
   font-size: 10px;
+}
+.building-window-plans {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+}
+.building-window-floor {
+  cursor: zoom-in;
 }
 .building-window-plan {
   display: block;

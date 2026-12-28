@@ -18,8 +18,7 @@ import type { Loan } from './loan';
 import type { SettingsPanel } from './settings';
 import { placeCopy } from './duplicate';
 import { frameBattle } from '../page/exportFrame';
-import { houseAt } from '../interiors/card';
-import { canOpen, insideOf, insideOfPreview, openInteriorOf } from '../interiors/open';
+import { canOpen, insideOf, openInteriorOf } from '../interiors/open';
 import { HouseShow } from '../interiors/show';
 import { M } from '../interiors/messages';
 import { HOUSE_PREVIEW_EVENT, housePreview } from '../page/housePreview';
@@ -407,7 +406,7 @@ export function mountCard(
   function drawHouse(): void {
     const hit = chain[0].kind === 'building' ? state.selectedBuilding : undefined,
       next = housePreview(state, hit);
-    house.show((next?.scene && insideOfPreview(state, hit!.settlement, next.scene)) ?? insideOf(state, chain[0]), state.settings.interiors);
+    house.show(insideOf(state, chain[0]), state.settings.interiors);
     house.say(next && (next.refusal ?? words(next.waiting ? M.previewWait : M.previewReady)), !!next?.refusal);
   }
   window.addEventListener(HOUSE_PREVIEW_EVENT, () => active() && chain.length && drawHouse());

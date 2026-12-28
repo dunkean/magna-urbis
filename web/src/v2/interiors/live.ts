@@ -11,7 +11,7 @@ import type { OpenedHouses } from '../battlemap/scene';
 import { onLanguageChange, translate } from '../i18n';
 import { nativeCityRecords } from '../nativeProducts';
 import { formatDistance, getDistanceUnit, onUnitsChange } from '../units';
-import { hasInterior, loneBuildings, placedHouse, roleOf, shownScene } from './card';
+import { hasRoof, loneBuildings, placedHouse, shownScene } from './card';
 import type { Point } from './contract';
 import { M } from './messages';
 import { houseModel, rgb } from './model';
@@ -174,7 +174,7 @@ export function mountLiveRoofs(state: PageState, actions: PageActions): LiveRoof
       turned = tilted || !!view.yaw,
       around = near(view.cx, view.cy, reach + BESIDE),
       seen = ({ at, away }: Near): boolean => away < reach && (turned || (Math.abs(at.x - view.cx) < wide + 25 && Math.abs(at.y - view.cy) < high + 25)),
-      found = around.filter(one => seen(one) && hasInterior(roleOf(one.building))).slice(0, MOST),
+      found = around.filter(one => seen(one) && hasRoof(one.building)).slice(0, MOST),
       ready = new Map<string, OpenHouseMesh>(),
       asked: { one: Near; draw: number; bare: boolean; key: string; kept: Map<string, OpenHouseMesh | null> }[] = [];
     let telling = 0;
@@ -202,7 +202,7 @@ export function mountLiveRoofs(state: PageState, actions: PageActions): LiveRoof
           house = placedHouse(building, beside),
           plan = house && (await interiorPlan(house.card, job.draw).catch(() => undefined));
         if (own !== turn) return;
-        if (!plan || plan.fallback > 1 || !plan.storeys[0]?.rooms.length) job.kept.set(job.key, null);
+        if (!plan || plan.storeys[0]?.wall === 0 || plan.fallback > 1 || !plan.storeys[0]?.rooms.length) job.kept.set(job.key, null);
         else {
           const level = Math.min(storey, plan.storeys.length - 1),
             model = houseModel(house, plan, level, rgb(facadeOf(building)), true, job.bare),

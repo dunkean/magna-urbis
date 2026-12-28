@@ -217,7 +217,12 @@ pub fn plan(card: &Card, seed: &str) -> Option<Plan> {
     if role.starts_with("dwelling.") || role.starts_with("housing.") {
         return None;
     }
-    let &(_, name, family, ground, upper) = FAMILIES.iter().find(|l| l.0.iter().any(|w| role.contains(w)))?;
+    let &(_, name, family, ground, upper) = match crate::families::of(role) {
+        Some(("monastery", _)) => FAMILIES.iter().find(|line| line.0.contains(&"monastery")),
+        Some(("works", _)) => None,
+        Some((recipe, _)) => FAMILIES.iter().find(|line| line.1 == recipe),
+        None => FAMILIES.iter().find(|line| line.0.iter().any(|w| role.contains(w))),
+    }?;
     let mut rng = Rng::new(&format!("{}/{seed}/halls", card.id));
     let mut parts: Vec<Part> = vec![];
     let mut low: Vec<Part> = vec![];

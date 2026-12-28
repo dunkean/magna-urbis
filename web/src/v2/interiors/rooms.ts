@@ -4,6 +4,8 @@ import type { InteriorPlan, RoomUse } from './contract';
 
 /** On the plan, on a battlemap, and what one walks on in an old European house (floors.ts has the other cultures). */
 export const ROOM_LOOK: Record<RoomUse, readonly [string, string, 'boards' | 'stones' | 'earth']> = {
+  ground: ['#c1b58b', '#999364', 'earth'],
+  court: ['#d9cdb7', '#aa9b85', 'stones'],
   hall: ['#e6be80', '#a58a68', 'stones'],
   parlour: ['#e0b096', '#a9774a', 'boards'],
   passage: ['#ded6c2', '#9c9282', 'stones'],
@@ -33,6 +35,8 @@ export const ROOM_LOOK: Record<RoomUse, readonly [string, string, 'boards' | 'st
   cell: ['#c9c6b2', '#8d8576', 'stones'],
 };
 const NAMES: Record<RoomUse, readonly [string, string]> = {
+  ground: ['Grounds', 'Terrain'],
+  court: ['Court', 'Cour'],
   hall: ['Hall', 'Salle'],
   parlour: ['Parlour', 'Petit salon'],
   passage: ['Hallway', 'Couloir'],
@@ -61,8 +65,62 @@ const NAMES: Record<RoomUse, readonly [string, string]> = {
   stage: ['Stage', 'Scène'],
   cell: ['Cell', 'Cellule'],
 };
+const SITE_NAMES: Partial<Record<InteriorPlan['recipe'], readonly [string, string]>> = {
+  ruin: ['Ruins', 'Vestiges'],
+  grove: ['Sacred grove', 'Bosquet sacré'],
+  moot: ['Assembly ground', 'Lieu d’assemblée'],
+  garden: ['Garden beds', 'Planches de culture'],
+  common: ['Open ground', 'Terrain découvert'],
+  cemetery: ['Burial ground', 'Sépultures'],
+  pen: ['Livestock pen', 'Enclos à bétail'],
+  fence: ['Fence', 'Clôture'],
+  platform: ['Platform', 'Plateforme'],
+  terrace: ['Sacred terrace', 'Terrasse sacrée'],
+  shrine: ['Shrine', 'Oratoire'],
+  monument: ['Monument', 'Monument'],
+  barrow: ['Burial chamber', 'Chambre funéraire'],
+  stupa: ['Ambulatory', 'Déambulatoire'],
+  arch: ['Archway', 'Passage sous l’arc'],
+  forum: ['Market court', 'Cour du marché'],
+  plaza: ['Paved square', 'Place pavée'],
+  arena: ['Arena', 'Arène'],
+  pit: ['Fighting pit', 'Fosse de combat'],
+  basin: ['Basin', 'Bassin'],
+  stepwell: ['Stepwell', 'Puits à degrés'],
+  ghat: ['Riverside steps', 'Degrés du fleuve'],
+  well: ['Wellhead', 'Margelle'],
+  kiln: ['Firing chamber', 'Chambre de cuisson'],
+  charcoal: ['Charcoal clamp', 'Meule à charbon'],
+  pyre: ['Funeral pyre', 'Bûcher funéraire'],
+  quarry: ['Working face', 'Front de taille'],
+  salt: ['Drying pans', 'Bassins de séchage'],
+  landing: ['Boat landing', 'Débarcadère'],
+  shipyard: ['Slipway', 'Cale de construction'],
+  ropewalk: ['Ropewalk', 'Corderie'],
+  stack: ['Stockpile', 'Tas de matériaux'],
+  hay: ['Haystack', 'Meule de foin'],
+  rack: ['Drying racks', 'Séchoirs'],
+  apiary: ['Apiary', 'Rucher'],
+  channel: ['Water channel', 'Canal'],
+  crossing: ['Crossing', 'Traversée'],
+  steps: ['Steps', 'Marches'],
+  tunnel: ['Underground passage', 'Passage souterrain'],
+  cache: ['Storage pit', 'Fosse de stockage'],
+  trap: ['Trap', 'Piège'],
+};
 /** What a room is called in one kind of building only. */
 const OWN: Partial<Record<InteriorPlan['recipe'], Partial<Record<RoomUse, readonly [string, string]>>>> = {
+  office: { hall: ['Office', 'Bureau'], closet: ['Office', 'Bureau'], parlour: ['Meeting room', 'Salle de réunion'] },
+  gate: { hall: ['Guard room', 'Salle des gardes'] },
+  monastery: { hall: ['Nave', 'Nef'], closet: ['Sacristy', 'Sacristie'] },
+  tomb: { store: ['Burial chamber', 'Chambre funéraire'] },
+  power: { workshop: ['Generator hall', 'Salle des machines'] },
+  waterTower: { workshop: ['Water reservoir', 'Réservoir d’eau'] },
+  growing: { workshop: ['Growing beds', 'Bacs de culture'] },
+  vault: { store: ['Strongroom', 'Salle des coffres'] },
+  wash: { workshop: ['Washing vats', 'Cuves de lavage'] },
+  habitat: { hall: ['Living quarters', 'Quartiers d’habitation'] },
+  station: { hall: ['Service hall', 'Hall de service'] },
   inn: { hall: ['Common room', 'Salle commune'], host: ['Innkeeper’s room', 'Chambre de l’aubergiste'], closet: ['Linen room', 'Lingerie'] },
   tavern: { hall: ['Common room', 'Salle commune'], host: ['Innkeeper’s room', 'Chambre de l’aubergiste'], closet: ['Linen room', 'Lingerie'] },
   shop: { servants: ['Apprentices', 'Apprentis'] },
@@ -89,9 +147,9 @@ const OWN: Partial<Record<InteriorPlan['recipe'], Partial<Record<RoomUse, readon
   arena: { hall: ['Seats', 'Gradins'] },
   market: { shop: ['Stalls', 'Étals'], closet: ['Office', 'Bureau'] },
 };
-registerMessages(Object.fromEntries([...Object.values(NAMES), ...Object.values(OWN).flatMap(own => Object.values(own))].map(([en, fr]) => [en, { en, fr }])));
+registerMessages(Object.fromEntries([...Object.values(NAMES), ...Object.values(SITE_NAMES), ...Object.values(OWN).flatMap(own => Object.values(own))].map(([en, fr]) => [en, { en, fr }])));
 /** In English: the page translates it. */
-export const roomName = (plan: InteriorPlan, kind: RoomUse): string => (OWN[plan.recipe]?.[kind] ?? NAMES[kind])[0];
+export const roomName = (plan: InteriorPlan, kind: RoomUse): string => (SITE_NAMES[plan.recipe] ?? OWN[plan.recipe]?.[kind] ?? NAMES[kind])[0];
 
 const FLOORS = ['Ground floor', 'First floor', 'Second floor', 'Third floor', 'Fourth floor'];
 registerMessages({
@@ -102,4 +160,4 @@ registerMessages({
   'Fourth floor': { en: 'Fourth floor', fr: 'Quatrième étage' },
   'Under the roof': { en: 'Under the roof', fr: 'Sous le toit' },
 });
-export const storeyName = (plan: InteriorPlan, index: number): string => (plan.attic && index === plan.storeys.length - 1 ? 'Under the roof' : (FLOORS[index] ?? FLOORS[FLOORS.length - 1]));
+export const storeyName = (plan: InteriorPlan, index: number): string => SITE_NAMES[plan.recipe]?.[0] ?? (plan.attic && index === plan.storeys.length - 1 ? 'Under the roof' : (FLOORS[index] ?? FLOORS[FLOORS.length - 1]));

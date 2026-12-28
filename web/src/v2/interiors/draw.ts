@@ -137,7 +137,7 @@ export function paintStorey(ctx: Ctx, plan: InteriorPlan, index: number, { floor
     ctx.fillStyle = floors ? real : flat;
     ctx.fill();
     // The floors of two rooms meet under the wall.
-    ctx.strokeStyle = ctx.fillStyle;
+    ctx.strokeStyle = storey.wall === 0 ? '#6c634a' : ctx.fillStyle;
     ctx.lineWidth = 0.04;
     ctx.stroke();
     if (floors) paintFloor(ctx, outline, floor);
@@ -246,7 +246,17 @@ export function paintStorey(ctx: Ctx, plan: InteriorPlan, index: number, { floor
     ctx.lineWidth = 0.06;
     ctx.stroke();
   }
-  if (leaves) for (const door of storey.doors) doorLeaf(ctx, storey, door);
+  if (storey.wall === 0) {
+    // Mark the approach without drawing a swinging door in the open.
+    for (const { at, along, width } of storey.doors) {
+      ctx.beginPath();
+      ctx.moveTo(at.x - (along.x * width) / 2, at.y - (along.y * width) / 2);
+      ctx.lineTo(at.x + (along.x * width) / 2, at.y + (along.y * width) / 2);
+      ctx.strokeStyle = '#a43e1d';
+      ctx.lineWidth = 0.18;
+      ctx.stroke();
+    }
+  } else if (leaves) for (const door of storey.doors) doorLeaf(ctx, storey, door);
   ctx.restore();
 }
 

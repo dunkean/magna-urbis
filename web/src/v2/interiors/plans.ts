@@ -1,4 +1,6 @@
 /** The floor plan of a building, drawn once by a worker and kept: the same building and draw always give the same plan. */
+import { polygonArea } from '../../gen/core/geom';
+import { familyOf, isSite, mainUse } from './families';
 import type { InteriorCard, InteriorPlan } from './contract';
 
 /** Few workers: the plans of a battlemap come together, and the machine keeps its breath. */
@@ -34,8 +36,12 @@ function hire(): Hand {
     if (!job) return;
     jobs.delete(data.job);
     hand.waiting--;
-    if (data.plan) job.resolve(JSON.parse(data.plan) as InteriorPlan);
-    else job.reject(new Error(data.error));
+    try {
+      if (!data.plan) throw new Error(data.error);
+      job.resolve(JSON.parse(data.plan) as InteriorPlan);
+    } catch (error) {
+      job.reject(error instanceof Error ? error : new Error(String(error)));
+    }
     // Nothing asked for a while: the memory goes back.
     clearTimeout(resting);
     if (!jobs.size) resting = setTimeout(() => [...hands].forEach(idle => drop(idle)), 60000);
@@ -63,4 +69,31 @@ export function interiorPlan(card: InteriorCard, draw = 0): Promise<InteriorPlan
   plan.catch(() => kept.delete(key));
   if (kept.size > KEPT) kept.delete(kept.keys().next().value!);
   return plan;
+}
+
+/** The card and window stay usable even if the WASM worker is interrupted. */
+export async function planForDisplay(card: InteriorCard, draw: number): Promise<InteriorPlan> {
+  try {
+    const plan = await interiorPlan(card, draw);
+    if (plan.fallback !== 2 && plan.storeys.length && plan.storeys.every(s => s.rooms.length)) return plan;
+  } catch {
+    // Keep the worker error out of the cache so a later visit can retry.
+  }
+  const recipe = familyOf(card.role),
+    open = isSite(recipe),
+    kind = mainUse(recipe);
+  const rooms = card.bodies.map(({ outline }, body) => ({ kind, body, outline, area: Math.abs(polygonArea(outline)), zone: open ? 1 : undefined }));
+  const doors = rooms
+    .map(({ outline }, body) => {
+      const edges = outline.map((a, i) => {
+        const b = outline[(i + 1) % outline.length],
+          length = Math.hypot(b.x - a.x, b.y - a.y) || 1,
+          at = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+        return { at, along: { x: (b.x - a.x) / length, y: (b.y - a.y) / length }, width: Math.min(1, length * 0.6), rooms: [body, null] as [number, null], front: false, distance: Math.hypot(at.x - card.entrance.x, at.y - card.entrance.y) };
+      });
+      return edges.reduce((a, b) => (a.distance < b.distance ? a : b));
+    })
+    .sort((a, b) => a.distance - b.distance);
+  doors[0].front = true;
+  return { recipe, culture: card.culture, attic: false, fallback: 1, faults: [], storeys: [{ rooms, doors: open ? doors.slice(0, 1) : doors, windows: [], stairs: [], hearths: [], wall: open ? 0 : undefined }] };
 }

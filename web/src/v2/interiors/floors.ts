@@ -17,6 +17,8 @@ interface FloorSet {
   work: Floor;
 }
 const PART: Record<RoomUse, keyof FloorSet> = {
+  ground: 'work',
+  court: 'ways',
   hall: 'main',
   shop: 'main',
   passage: 'ways',
@@ -110,7 +112,7 @@ const BY_CULTURE = new Map(SETS.flatMap(([cultures, set]) => cultures.split(' ')
 /** The floor of a room; without a culture, that of an old European house. */
 export function floorOf(culture: string | undefined, kind: RoomUse): Floor {
   const set = BY_CULTURE.get(culture ?? '');
-  if (set) return set[PART[kind]] ?? set.main;
+  if (kind !== 'ground' && kind !== 'court' && set) return set[PART[kind]] ?? set.main;
   const [, colour, look] = ROOM_LOOK[kind];
   return [colour, look];
 }

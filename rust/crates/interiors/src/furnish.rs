@@ -40,6 +40,17 @@ use Wish::*;
 fn list(kind: Use, area: f64, recipe: &str, role: &str, fire: bool, sleeps: bool) -> Vec<Ask> {
     let few = |per: f64, most: usize| ((area / per) as usize).clamp(1, most);
     let warm = |mut asks: Vec<Ask>| { if !fire { asks.insert(0, Side(Fire, 1.3, 0.8, Corner, 1)); } asks };
+    match (recipe,kind) {
+        ("power", Use::Workshop) => return vec![Side(Pump, 2.0, 1.4, Row, few(10., 8)), Side(Desk, 1.4, 0.6, Light, 2)],
+        ("waterTower", Use::Workshop) => return vec![Side(Pool, 2.4, 1.6, Row, few(12., 6)), Side(Pump, 1.0, 0.8, Row, 1)],
+        ("growing", Use::Workshop) => return vec![Side(Crop, 2.4, 0.9, Row, few(4., 20)), Side(Trough, 1.2, 0.6, Corner, 2)],
+        ("wash", Use::Workshop) => return vec![Side(Trough, 1.8, 0.9, Row, few(6., 10)), Side(Rack, 2., 0.6, Row, 3)],
+        ("tomb", _) => return vec![Side(Grave, 2., 0.9, Row, few(9., 10)), Side(Altar, 1.4, 0.6, Corner, 1)],
+        ("vault", _) => return vec![Side(Chest, 1.2, 0.7, Row, few(4., 12)), Side(Shelf, 1.5, 0.6, Row, 4)],
+        ("office", Use::Hall | Use::Closet | Use::Parlour) => return vec![Side(Desk, 1.6, 0.8, Light, few(5., 9)), Side(Shelf, 1.4, 0.5, Row, 3)],
+        ("gate", Use::Gateway) => return vec![Side(Rack, 1.5, 0.45, Row, 2)],
+        _ => {}
+    }
     match kind {
         Use::Hall if matches!(recipe, "inn" | "tavern" | "lodging") => vec![Side(Counter, 2.4, 0.65, Row, 1), Side(Barrel, 0.7, 0.7, Row, few(16.0, 3)), Board(2.2, 0.85, Some(Bench), few(9.0, 8)), Side(Bench, 1.4, 0.4, Warm, 1), Side(Shelf, 1.4, 0.4, Corner, 1), Board(0.9, 0.9, Some(Stool), 2)],
         Use::Hall if sleeps => warm(vec![Side(Bed, 1.9, 1.3, Corner, 1), Board(1.5, 0.8, Some(Bench), 1), Side(Chest, 0.9, 0.5, ByBed, 1), Side(Shelf, 1.1, 0.4, Corner, 1), Side(Bed, 1.8, 0.9, Corner, few(18.0, 3)), Board(0.8, 0.7, Some(Stool), 1), Side(Barrel, 0.6, 0.6, Corner, 1)]),
@@ -72,7 +83,7 @@ fn list(kind: Use, area: f64, recipe: &str, role: &str, fire: bool, sleeps: bool
         Use::Landing | Use::Gallery | Use::Passage => vec![Side(Chest, 0.9, 0.45, Corner, few(14.0, 3))],
         Use::Cell => vec![Side(Bed, 1.9, 0.8, Corner, 1), Side(Stool, 0.35, 0.35, Corner, 1)],
         Use::Tower => vec![Side(Chest, 0.9, 0.5, Corner, 1), Side(Barrel, 0.6, 0.6, Corner, 1)],
-        Use::Choir | Use::Porch | Use::Stage => vec![],
+        Use::Ground | Use::Court | Use::Choir | Use::Porch | Use::Stage => vec![],
     }
 }
 
@@ -180,7 +191,7 @@ pub fn complete(card: &Card, plan: &mut Plan) {
         let mut found = vec![];
         for (i, room) in storey.rooms.iter().enumerate() {
             // An open space is laid out by its own plan; a round room has its fire in the middle.
-            if room.zone.is_some() || is_round(&room.outline) || storey.furniture.iter().any(|f| contains(&room.outline, centre(&f.outline))) {
+            if room.zone.is_some() || is_round(&room.outline) && !crate::plain::special(recipe) || storey.furniture.iter().any(|f| contains(&room.outline, centre(&f.outline))) {
                 continue;
             }
             let sleeps = !slept && room.kind == Use::Hall;

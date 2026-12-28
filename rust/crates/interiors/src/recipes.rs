@@ -208,6 +208,18 @@ const FARM: Recipe = Recipe {
 
 /// The table of a role of the town, `None` for a building without one yet. `area`: its floor on the ground (m²).
 pub fn of(role: &str, area: f64) -> Option<&'static Recipe> {
+    if let Some((family, _)) = crate::families::of(role) {
+        return match family {
+            "inn" => Some(&INN),
+            "tavern" => Some(&TAVERN),
+            "mansion" if area > 130.0 => Some(&MANSION),
+            "house" | "mansion" => Some(&HOUSE),
+            "farm" => Some(&FARM),
+            "shop" => Some(&SHOP),
+            "craft" => Some(&CRAFT),
+            _ => None,
+        };
+    }
     let has = |names: &[&str]| names.iter().any(|n| role.contains(n));
     Some(if has(&["inn"]) {
         &INN

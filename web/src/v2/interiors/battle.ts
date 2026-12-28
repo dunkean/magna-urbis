@@ -7,7 +7,7 @@ import { nativeCitiesOf, nativeCityRecords } from '../nativeProducts';
 import { editedNativeCities } from '../nativeSceneEdits';
 import type { TableScene } from '../uvtt';
 import { rect4, WALKED, type BattleLine, type BattleObjects } from '../vttScene';
-import { loneBuildings, placedHouse, type House } from './card';
+import { hasRoof, loneBuildings, placedHouse, type House } from './card';
 import { OUTER_WALL, type InteriorPlan, type Point } from './contract';
 import { paintStorey } from './draw';
 import { widened } from './model';
@@ -25,7 +25,7 @@ export async function openHouses(world: World, rect: ExportRect, draws: Readonly
   if (Math.max(rect.width, rect.height) > WALKED) return [];
   const frame = rect4(rect),
     inside = (ring: readonly Point[]): boolean => ring.some(p => p.x > frame.minX && p.x < frame.maxX && p.y > frame.minY && p.y < frame.maxY),
-    inFrame = (list: readonly PlacedBuilding[]): (House | undefined)[] => list.filter(b => b.function !== 'open_space' && b.footprint.some(s => inside(s.outer))).map(b => placedHouse(b, list)),
+    inFrame = (list: readonly PlacedBuilding[]): (House | undefined)[] => list.filter(b => b.footprint.some(s => inside(s.outer)) && hasRoof(b)).map(b => placedHouse(b, list)),
     houses = [...editedNativeCities(world, nativeCitiesOf(world), nativeCityRecords(world)).map(({ scene }) => scene?.buildings ?? []), loneBuildings(world)].flatMap(inFrame).filter(house => !!house);
   let done = 0;
   progress(0, houses.length);
@@ -36,7 +36,7 @@ export async function openHouses(world: World, rect: ExportRect, draws: Readonly
         .finally(() => progress(++done, houses.length)),
     ),
   );
-  return houses.flatMap((house, i) => (plans[i] && plans[i].fallback < 2 && plans[i].storeys[0].rooms.length ? [{ house, plan: plans[i] }] : []));
+  return houses.flatMap((house, i) => (plans[i] && plans[i].storeys[0]?.wall !== 0 && plans[i].fallback < 2 && plans[i].storeys[0].rooms.length ? [{ house, plan: plans[i] }] : []));
 }
 
 /** The doors of the opened houses are those of their plans, and their outline no longer hides anything. */

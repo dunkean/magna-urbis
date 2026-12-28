@@ -20,7 +20,7 @@ export function obstacles(storey: PlanStorey, ground: boolean): { walls: Segment
   }
   const middle = (ring: readonly Point[]): Point => ({ x: ring.reduce((s, p) => s + p.x, 0) / ring.length, y: ring.reduce((s, p) => s + p.y, 0) / ring.length });
   // What is as high as a wall stops the sight like one.
-  for (const { kind, outline } of storey.furniture ?? []) if (kind === 'pillar' || kind === 'statue') walls.push(...outline.map((a, i): Segment => [a, outline[(i + 1) % outline.length]]));
+  for (const { kind, outline } of storey.furniture ?? []) if (['pillar', 'statue', 'pier', 'furnace', 'stone', 'rail', 'rubble'].includes(kind)) walls.push(...outline.map((a, i): Segment => [a, outline[(i + 1) % outline.length]]));
   const fires = [...(ground ? storey.hearths : []), ...(storey.furniture ?? []).filter(({ kind }) => kind === 'fire')];
   return { walls, doors, fires: fires.map(({ outline }) => middle(outline)) };
 }
@@ -210,4 +210,16 @@ export function storeySheet(card: InteriorCard, plan: InteriorPlan, index: numbe
       };
     },
   };
+}
+
+/** A small, labelled plan for the building card. */
+export function paintPlanCanvas(canvas: HTMLCanvasElement, card: InteriorCard, plan: InteriorPlan, level: number): void {
+  const dpr = Math.min(2, window.devicePixelRatio || 1),
+    width = Math.round(canvas.clientWidth * dpr),
+    height = Math.round(canvas.clientHeight * dpr);
+  if (!width || !height) return;
+  Object.assign(canvas, { width, height });
+  const lay = layOf(card, plan, 0.5),
+    scale = Math.min(width / lay.width, height / lay.height);
+  paintSheet(canvas.getContext('2d')!, card, plan, level, lay, scale, (width - lay.width * scale) / 2, (height - lay.height * scale) / 2, { names: true, paper: '#f3ead6' });
 }

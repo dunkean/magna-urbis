@@ -151,7 +151,7 @@ fn hosts(kind: Use) -> &'static [Use] {
         Lumber => &[Landing, Lumber, Servants],
         Loft => &[],
         // Only in the plans of `halls`, whose doors are those of `tree`.
-        Choir | Porch | Tower | Stage | Cell => &[],
+        Ground | Court | Choir | Porch | Tower | Stage | Cell => &[],
     }
 }
 

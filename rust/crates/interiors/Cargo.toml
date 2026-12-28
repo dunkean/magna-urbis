@@ -8,8 +8,6 @@ publish.workspace = true
 [dependencies]
 magna-urbis-random = { path = "../random" }
 serde = { version = "1", features = ["derive"] }
-
-[dev-dependencies]
 serde_json = "1"
 
 # The same plans timed in WebAssembly: web/out/interiors/wasm.mjs.
