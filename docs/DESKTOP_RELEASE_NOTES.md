@@ -81,6 +81,8 @@
 - Places, roads, fields and woods are computed faster, and the ground under a new town shows sooner. Isolated farms look for their road the short way round.
 - Staying on the page after its closing question no longer leaves it with empty panels.
 
+The experimental Apple Silicon DMG is signed ad hoc and distributed without Apple notarization. Native neural GPU inference has not been verified on a physical Mac for this version. The published Windows portable app was opened with a fresh profile, drew a complete map in 2D and 3D, and its neural engine generated terrain with the published models on an RTX 3090. The Linux packages were built and checked by GitHub Actions only.
+
 ## Alpha 0.3.28
 
 - The town preview of Azgaar's Fantasy Map Generator appears 15 to 20% sooner, for the same town as the full page.
