@@ -1,5 +1,9 @@
 ## Alpha 0.3.30
 
+- The building workshop plans rooms across the whole building and furnishes each room by use. Change one room, pin or rotate its furniture and redraw the rest.
+- Explore new layouts for boarding schools, churches with a rectory, palaces, fortresses and mausoleums. Pick a wing in 3D, copy it in mirror image or repeat a range of floors.
+- Extend a wing independently, change the finish of a single roof or apply materials to all storeys. Interior floor cuts follow irregular stairwells and courtyards.
+
 - Browse editable castle, church and other building variants, generate a new building for any use, or apply a style to your current footprint. Add your own models for one culture or all cultures in the workshop.
 - Import existing buildings, pick drawing operations in the toolbar and edit roofs on exposed surfaces. Roof profiles now follow recessed wings and courtyards.
 

@@ -221,11 +221,11 @@ function furnish(s: PlanStorey, ring: Point[], kind: FittingKind, rows: boolean)
   } else piece(0, 0, long, wide);
 }
 
-/** The wall walk and the through gate have a fixed purpose. Never send these
- * through a solver that may divide them into apartments or skip them. */
-export const dedicated = (map: Footprint, body: number) => ['rampart', 'gate'].includes(map.programs[body] ?? '');
+/** A wall walk or gate has a fixed purpose. An unmarked wing beside an
+ * explicit nave needs partitions, not the continuation of an open church. */
+export const dedicated = (map: Footprint, body: number, recipe: Recipe, level: number) => ['rampart', 'gate'].includes(map.programs[body] ?? '') || ((recipe === 'church' || recipe === 'monastery') && !map.programs[body] && (level > 0 || map.programs.includes('nave')));
 
-export function programme(map: Footprint, recipe: Recipe, level: number, seed: number, toward: Point, include = map.bodies.map((_, i) => i)): PlanStorey {
+export function programme(map: Footprint, recipe: Recipe, level: number, seed: number, toward: Point, include = map.bodies.map((_, i) => i), annex = false): PlanStorey {
   const s: PlanStorey = { rooms: [], windows: [], doors: [], hearths: [], stairs: [] };
   const open = isSite(recipe);
   const church = recipe === 'church' || recipe === 'monastery';
@@ -245,10 +245,11 @@ export function programme(map: Footprint, recipe: Recipe, level: number, seed: n
       if (hint === 'porch') return ['porch'];
       if (hint === 'choir') return ['choir'];
       if (hint === 'nave' && (hasChoir || body !== main)) return ['hall'];
-      if (body !== main && !hint) {
-        if (church) return recipe === 'monastery' ? ['cell', 'cell'] : ['closet'];
-        if (recipe === 'fort') return [level ? 'tower' : 'store'];
+      if (church && !hint && (annex || body !== main || dedicated(map, body, recipe, level))) {
+        if (level) return recipe === 'monastery' ? ['dormitory', 'cell', 'cell'] : ['chamber', 'chamber', 'closet'];
+        return recipe === 'monastery' ? ['parlour', 'kitchen', 'cell'] : ['kitchen', 'chamber', 'closet'];
       }
+      if (body !== main && !hint && recipe === 'fort') return level ? ['dormitory', 'chamber'] : ['store', 'kitchen'];
       return programmes[recipe]?.[level ? 1 : 0] ?? [mainUse(recipe)];
     };
     const uses = kinds();

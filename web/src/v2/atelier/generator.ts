@@ -166,10 +166,10 @@ export function createGenerator(doc: () => Design, load: (build: () => Promise<D
     hint.textContent = pending ? t('En cours · ', 'Editing · ') + titleOf(doc().role) + ' / ' + (cultures[doc().culture] ?? doc().culture) : '';
     for (const node of Array.from(bar.querySelectorAll('button, select, input'))) (node as HTMLButtonElement).disabled = disabled;
   }
-  async function build(id = role, kind = variant) {
-    if (kind.startsWith(copyKey)) return instantiate(localStorage, kind, id, culture, seed);
+  async function build(id = role, kind = variant, draw = seed) {
+    if (kind.startsWith(copyKey)) return instantiate(localStorage, kind, id, culture, draw);
     const [w, h] = autoLot || id !== role ? recommendedLot(id, culture, kind) : [width, depth];
-    const input = { ...doc(), role: id, culture, seed: seed - 1, variant: kind, lot: { width: w, depth: h, wealth }, generationNote: undefined };
+    const input = { ...doc(), role: id, culture, seed: draw - 1, programmeSeed: undefined, variant: kind, lot: { width: w, depth: h, wealth }, generationNote: undefined };
     const result = await townDesign(input, w, h, kind, wealth);
     return validateDesign({ ...result, name: titleOf(result.role) + ' · ' + result.seed, lot: result.lot ?? input.lot });
   }

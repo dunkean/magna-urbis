@@ -95,10 +95,15 @@ export type FittingKind =
   | 'path'
   | 'pier';
 export interface PlanFitting {
+  /** Kept when the workshop refurnishes this room. */
+  pinned?: boolean;
   kind: FittingKind;
   outline: Point[];
 }
 export interface PlanRoom {
+  /** Specialist use within a MU room category, with a local furniture draw. */
+  purpose?: string;
+  furnishingSeed?: number;
   floor?: import('./floors').FloorLook;
   kind: RoomUse;
   body: number;

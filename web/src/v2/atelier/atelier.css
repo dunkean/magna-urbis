@@ -547,6 +547,23 @@ body:has(.atelier) {
   margin-top: 3px;
   padding-top: 0;
 }
+.atelier .body-copy {
+  border-block: 1px solid #84785f44;
+  padding: 7px 0;
+}
+.atelier .body-copy summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: #155e58;
+}
+.atelier .body-copy .row {
+  margin-top: 6px;
+}
+.atelier .body-copy input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  accent-color: #16776f;
+}
 .atelier .scope + .chosen-room h2 {
   border: 0;
   padding: 0;

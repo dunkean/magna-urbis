@@ -9,6 +9,7 @@ export interface BoardState {
   plan?: InteriorPlan;
   level: number;
   selectedRoom?: number;
+  selectedItem?: number;
   ghostAbove?: boolean;
   roofMode?: boolean;
   roofSelection?: string[];
@@ -34,6 +35,7 @@ export interface Board {
 }
 export interface EditOptions {
   room: RoomUse;
+  purpose?: string;
   furniture: FittingKind;
   width: number;
   angle: number;

@@ -7,24 +7,30 @@ import { createScene } from './scene';
 import { propose } from './propose';
 import { createGenerator } from './generator';
 import { exposedIds, roofLevel, setProfile } from './roofTarget';
-import { drawingButtons, profileButtons } from './toolstrip';
+import { drawingButtons, profileButtons, repeatLevelsButton } from './toolstrip';
 import { editPlan } from './edit';
 import { setFacade } from './facade';
 import { roomAt } from './editGeometry';
 import { insideRing } from '../interiors/walls';
+import { connect } from './planOpenings';
 import { drawWall } from './looseWalls';
 import { distToSeg } from '../../gen/geo/poly';
 import { OUTER_WALL, PARTITION, type PlanStorey } from '../interiors/contract';
 import type { FloorLook } from '../interiors/floors';
+import { duplicateBody } from './duplicateBody';
+import { allocateProgramme, hasProgramme } from './programmeEngine';
+import { duplicateFloor, raiseVolume, repeatFloors, volumeLift } from './volumes';
 import { drawSurface, type Drawing } from './surfaces';
 import { wallChoices, coverChoices, floorChoices } from './catalogue';
 import { prepareLayouts } from './preserve';
 import { members, mergeRoofs, splitRoofs } from './roofLayer';
 import { uid } from './document';
-import { area, transform, validateDesign } from './geometry';
-import { Journal, draftKey, example, level, part, readDesign, transferKey, type Snapshot } from './document';
-import { t, fr, rooms, roofs, fittings } from './catalogue';
-import { el, row, icon, button, select, number, commands } from './controls';
+import { area, LEVEL_LIMIT, transform, validateDesign } from './geometry';
+import { Journal, draftKey, example, level, readDesign, transferKey, type Snapshot } from './document';
+import { t, fr, roofs, fittings } from './catalogue';
+import { clearRoom, functionsOf, refurnish, roomUse, turnItem } from './roomEdit';
+import { inRoom, lightenRoom } from './roomFurnish';
+import { el, row, icon, button, field, select, number, commands } from './controls';
 import type { Design, InteriorPlan, Part, Shape, Roof, Level, Point } from './types';
 import type { Tool, EditOptions } from './tools';
 
@@ -165,30 +171,49 @@ let facadeCount = 3,
   wholeFacade = false;
 let scene: ReturnType<typeof createScene> | undefined;
 const lift = el('button', 'lift');
-lift.title = t('Glissez verticalement pour régler la hauteur du niveau', 'Drag vertically to set the floor height');
+lift.type = 'button';
 lift.hidden = true;
 viewBox.append(lift);
-let raising: { start: number; height: number; current: number; px: number; level: Level } | undefined;
+let raising: { start: number; height: number; current: number; px: number; level: Level; part?: string } | undefined;
+let liftBody: string | undefined;
 let pixelsPerMetre = 30;
 let projectRoom: ((p: Point, height: number) => [number, number]) | undefined;
 let pickStart: PointerEvent | undefined;
-function pickRoom(id: number) {
+let selectedItem: number | undefined;
+function pickRoom(id: number, item?: number) {
+  selectedItem = item;
   selectedRoom = id < 0 ? undefined : id;
   panel.scrollTop = 0;
   refresh();
 }
 volume.addEventListener('pointerdown', e => {
-  pickStart = tool === 'pickRoom' && cut && e.isPrimary && e.button === 0 ? e : undefined;
+  pickStart = ((tool === 'pickRoom' && cut) || (tool === 'select' && !cut)) && e.isPrimary && e.button === 0 ? e : undefined;
 });
 volume.addEventListener('pointermove', e => {
   if (pickStart && Math.hypot(e.clientX - pickStart.clientX, e.clientY - pickStart.clientY) > 4) pickStart = undefined;
 });
 volume.addEventListener('pointerup', e => {
   const project = projectRoom;
-  if (!project || !plan || !pickStart || pickStart.pointerId !== e.pointerId || tool !== 'pickRoom' || !cut) return;
+  if (!project || !plan || !pickStart || pickStart.pointerId !== e.pointerId || busy) return;
   pickStart = undefined;
   const rect = volume.getBoundingClientRect();
   const at = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  if (tool === 'select' && !cut) {
+    const hit = scene?.pick(at, roofMode);
+    if (!hit) return;
+    const additive = e.shiftKey && hit.level === current().level;
+    current().level = hit.level;
+    current().selected = hit.id;
+    if (roofMode) {
+      const ids = roofMembers([hit.id]);
+      roofSelection = additive ? (roofSelection.includes(hit.id) ? roofSelection.filter(x => !ids.includes(x)) : [...roofSelection, ...ids]) : ids;
+      current().selected = roofSelection[0];
+    }
+    panel.scrollTop = 0;
+    refresh();
+    return;
+  }
+  if (tool !== 'pickRoom' || !cut) return;
   const height = doc()
     .levels.slice(0, current().level)
     .reduce((sum, l) => sum + l.height, 0.15);
@@ -207,19 +232,26 @@ volume.addEventListener('pointerup', e => {
 safely(() => {
   scene = createScene(volume, project => {
     projectRoom = project;
-    const l = floor(),
-      parts = chosen() ? [chosen()!] : l.parts;
-    const height = raising?.current ?? l.height;
-    const top =
-      doc()
-        .levels.slice(0, current().level)
-        .reduce((s, l) => s + l.height, 0.15) + height;
-    const corners = parts
-      .flatMap(p => p.outer)
-      .map(p => ({ p, at: project(p, top) }))
-      .filter(a => a.at.every(Number.isFinite));
+    if (layout || roofMode || cut || busy || plan?.storeys[current().level]?.wall === 0) {
+      lift.hidden = true;
+      return;
+    }
+    const l = floor();
+    const target = volumeLift(doc(), current().level, current().selected);
+    if (!target) {
+      lift.hidden = true;
+      return;
+    }
+    liftBody = target.part;
+    const body = l.parts.find(p => p.id === liftBody);
+    const height = raising?.current ?? (body ? (body.extra ?? 0) : l.height);
+    const eave = doc()
+      .levels.slice(0, current().level)
+      .reduce((sum, level) => sum + level.height, 0.15);
+    const top = eave + (body ? l.height + height : height + (l.parts[0].extra ?? 0));
+    const corners = target.points.map(p => ({ p, at: project(p, top) })).filter(a => a.at.every(Number.isFinite));
     const anchor = corners.sort((a, b) => b.at[0] - a.at[0])[0];
-    if (!anchor || layout || roofMode || busy || plan?.storeys[current().level]?.wall === 0) {
+    if (!anchor) {
       lift.hidden = true;
       return;
     }
@@ -227,28 +259,49 @@ safely(() => {
     pixelsPerMetre = Math.max(15, Math.abs(y - project(anchor.p, top - 1)[1]));
     lift.style.left = Math.max(4, Math.min(volume.clientWidth - 80, x + 6)) + 'px';
     lift.style.top = Math.max(50, Math.min(volume.clientHeight - 44, y - 16)) + 'px';
-    lift.textContent = '↕ ' + height.toFixed(1) + ' m';
+    lift.title = body ? t('Glissez verticalement pour surélever ce corps', 'Drag vertically to extend these walls') : t('Glissez verticalement pour régler la hauteur du niveau', 'Drag vertically to set the floor height');
+    lift.textContent = (body ? '↕ +' : '↕ ') + height.toFixed(1) + ' m';
     lift.hidden = false;
   });
 });
+function liftHeight(l: Level, id?: string): number {
+  return id ? (l.parts.find(p => p.id === id)?.extra ?? 0) : l.height;
+}
+function setLiftHeight(l: Level, height: number, id?: string): void {
+  if (!id) {
+    l.height = height;
+    return;
+  }
+  const body = l.parts.find(p => p.id === id);
+  if (!body) return;
+  if (height) body.extra = height;
+  else delete body.extra;
+}
+function clampLiftHeight(height: number, id?: string): number {
+  return Math.min(id ? 60 : 15, Math.max(id ? 0 : 2.2, Math.round(height * 10) / 10));
+}
 lift.onpointerdown = e => {
   if (!plan || busy || e.button !== 0) return;
   lift.setPointerCapture(e.pointerId);
-  const height = floor().height;
-  raising = { start: e.clientY, height, current: height, level: floor(), px: pixelsPerMetre };
+  const height = liftHeight(floor(), liftBody);
+  raising = { start: e.clientY, height, current: height, level: floor(), part: liftBody, px: pixelsPerMetre };
 };
 lift.onpointermove = e => {
-  if (!raising || !scene || !plan || raising.level !== floor()) return;
-  const h = Math.min(15, Math.max(2.2, Math.round((raising.height + (raising.start - e.clientY) / raising.px) * 10) / 10));
-  if (h === raising.current) return;
-  raising.current = h;
-  const preview = { ...doc(), levels: doc().levels.map(l => (l === floor() ? { ...l, height: h } : l)) };
+  const drag = raising;
+  if (!drag || !scene || !plan || drag.level !== floor()) return;
+  const h = clampLiftHeight(drag.height + (drag.start - e.clientY) / drag.px, drag.part);
+  if (h === drag.current) return;
+  drag.current = h;
+  const preview = { ...doc(), levels: [...doc().levels] };
+  const raised = structuredClone(drag.level);
+  setLiftHeight(raised, h, drag.part);
+  preview.levels[current().level] = raised;
   scene.update(preview, plan, cut ? current().level : -1);
 };
 lift.onpointerup = () => {
   const drag = raising;
   raising = undefined;
-  if (drag?.level === floor()) update((_, l) => (l.height = drag.current));
+  if (drag?.level === floor() && drag.current !== drag.height) update((_, l) => setLiftHeight(l, drag.current, drag.part));
 };
 lift.onlostpointercapture = () => {
   if (raising) {
@@ -257,10 +310,11 @@ lift.onlostpointercapture = () => {
   }
 };
 lift.onkeydown = e => {
-  if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-    e.preventDefault();
-    update((_, l) => (l.height = Math.min(15, Math.max(2.2, Math.round((l.height + (e.key === 'ArrowUp' ? 0.1 : -0.1)) * 10) / 10))));
-  }
+  if (busy || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+  e.preventDefault();
+  const id = liftBody;
+  const h = clampLiftHeight(liftHeight(floor(), id) + (e.key === 'ArrowUp' ? 0.1 : -0.1), id);
+  update((_, l) => setLiftHeight(l, h, id));
 };
 if (!scene) viewBox.append(el('p', 'no3d', t('Aperçu 3D indisponible. Le plan reste modifiable.', '3D unavailable. You can still edit the plan.')));
 const board = createBoard(planCanvas, {
@@ -289,7 +343,9 @@ const board = createBoard(planCanvas, {
       previous = plan,
       storey = previous.storeys[i];
     if (kind === 'pickRoom') {
-      pickRoom(roomAt(storey.rooms, from));
+      const index = roomAt(storey.rooms, from);
+      const item = storey.furniture?.reduce((picked, f, i) => (insideRing(f.outline, from) ? i : picked), -1);
+      pickRoom(index, item !== undefined && item >= 0 ? item : undefined);
       return true;
     }
     try {
@@ -303,13 +359,27 @@ const board = createBoard(planCanvas, {
       }
       const wall = kind === 'drawWall' ? drawWall(previous, i, loose, from, to, fr) : undefined;
       const revised = wall?.plan ?? (kind === 'window' && wholeFacade ? setFacade(previous, i, from, facadeCount, options.width, fr) : editPlan(previous, i, kind, from, to, options));
-      selectedRoom = undefined;
+      const notes: string[] = [];
+      if (revised.storeys[i].rooms.length > storey.rooms.length) {
+        // Reuse MU's access repair without creating a new exterior door or deleting any fitting.
+        const split = (revised.storeys[i] = structuredClone(revised.storeys[i]));
+        if (!connect(split, i === 0, true, true)) notes.push(t('Vérifiez les accès après la division. Ajoutez une porte ou un escalier.', 'Check access after splitting. Add a door or stairs.'));
+        selectedItem = undefined;
+      }
+      if (kind === 'room') {
+        revised.storeys[i] = structuredClone(revised.storeys[i]);
+        notes.push(...refurnish(revised.storeys[i], roomAt(storey.rooms, from), doc().seed + i));
+      }
+      if (revised.storeys[i].rooms.length > storey.rooms.length) {
+        selectedRoom = revised.storeys[i].rooms.length - 1;
+        tool = 'pickRoom';
+      } else selectedRoom = undefined;
       return update((d, l) => {
         if (wall) l.looseWalls = wall.walls;
         revised.storeys.forEach((s, j) => {
           if ((wall && i === j) || JSON.stringify(s) !== JSON.stringify(previous.storeys[j])) d.levels[j].fixed = undecorate(d.levels[j], s);
         });
-      });
+      }, notes);
     } catch (e) {
       tell(e);
       return false;
@@ -336,7 +406,7 @@ function displayPlan(value: InteriorPlan): InteriorPlan {
     }),
   };
 }
-function update(fn: (d: Design, l: Level, s: Snapshot) => void): boolean {
+function update(fn: (d: Design, l: Level, s: Snapshot) => void, messages: string[] = []): boolean {
   try {
     const next = structuredClone(current());
     fn(next.design, next.design.levels[next.level], next);
@@ -344,7 +414,7 @@ function update(fn: (d: Design, l: Level, s: Snapshot) => void): boolean {
     const notes = prepareLayouts(doc(), next.design);
     if (JSON.stringify(next.design) === JSON.stringify(doc())) return true;
     journal.commit(next);
-    changed(false, notes);
+    changed(false, [...messages, ...notes]);
     return true;
   } catch (e) {
     tell(e);
@@ -428,14 +498,11 @@ function setTool(next: Tool) {
 }
 function addShape(shape: Shape, moving?: Part) {
   update((_, l, s) => {
-    const result = drawSurface(
-      l.parts.filter(p => p.id !== moving?.id),
-      shape,
-      moving ? 'add' : operation,
-      s.selected,
-      moving,
-    );
-    if (!result) throw Error(t('Vérifiez le recouvrement et la surface restante.', 'Check the overlap and remaining area.'));
+    const op = moving ? 'add' : operation;
+    const result = drawSurface(l.parts, shape, op, s.selected, moving);
+    if (!result) {
+      throw Error(op === 'add' ? t('La surface est entièrement occupée par les autres corps.', 'The other bodies already cover the entire surface.') : t('Vérifiez le recouvrement et la surface restante.', 'Check the overlap and remaining area.'));
+    }
     l.parts = result.parts;
     s.selected = result.selected;
   });
@@ -462,19 +529,22 @@ function go(i: number) {
   refresh();
 }
 function ascend(copy: 'empty' | 'selected' | 'all') {
-  update((d, l, s) => {
-    const parts = (copy === 'empty' ? [] : copy === 'selected' ? l.parts.filter(p => p.id === s.selected) : l.parts).map(p => part(p, p));
-    const upper = level(parts, l.height);
-    if (copy === 'all') {
-      Object.assign(upper, { ...l, id: upper.id, parts, fixed: undefined, layout: structuredClone(l.fixed ?? l.layout) });
-      if (upper.layout) {
-        upper.layout.doors = upper.layout.doors.filter(d => d.rooms[1] !== null);
-        upper.layout.stairs = [];
+  if (
+    !update((d, l, s) => {
+      if (copy === 'selected') {
+        s.selected = raiseVolume(d, s.level, s.selected).id;
+        s.level++;
+        return;
       }
-    }
-    d.levels.splice(++s.level, 0, upper);
-    s.selected = parts[0]?.id;
-  });
+      const upper = copy === 'all' ? duplicateFloor(l) : level([], l.height);
+      d.levels.splice(++s.level, 0, upper);
+      s.selected = upper.parts[0]?.id;
+    })
+  )
+    return;
+  resetVolumeTools();
+}
+function resetVolumeTools() {
   layout = roofMode = false;
   roofSelection = [];
   selectedRoom = undefined;
@@ -482,6 +552,58 @@ function ascend(copy: 'empty' | 'selected' | 'all') {
   operation = 'add';
   cut = false;
   refresh();
+}
+function openRepeatFloors() {
+  const picker = el('dialog', 'models picker');
+  const label = t('Répéter les niveaux', 'Repeat floors');
+  picker.setAttribute('aria-label', label);
+  const choices = doc().levels.map((_, i) => title(i));
+  const first = el('select');
+  const last = el('select');
+  for (const control of [first, last]) {
+    choices.forEach((text, i) => control.add(new Option(text, String(i))));
+    control.value = String(current().level);
+  }
+  const count = el('input');
+  Object.assign(count, { type: 'number', min: 1, step: 1, value: '1', required: true });
+  const apply = button(t('Répéter au sommet', 'Repeat above building'), () => {
+    if (!count.reportValidity()) return;
+    if (
+      !update((d, _, s) => {
+        s.level = repeatFloors(d, +first.value, +last.value, count.valueAsNumber);
+        s.selected = d.levels[s.level].parts[0]?.id;
+      })
+    )
+      return;
+    picker.close();
+    resetVolumeTools();
+  });
+  const updateRange = () => {
+    const size = +last.value - +first.value + 1;
+    const max = Math.floor((LEVEL_LIMIT - doc().levels.length) / size);
+    count.max = String(max);
+    apply.disabled = max < 1;
+  };
+  first.onchange = () => {
+    if (+first.value > +last.value) last.value = first.value;
+    updateRange();
+  };
+  last.onchange = () => {
+    if (+last.value < +first.value) first.value = last.value;
+    updateRange();
+  };
+  updateRange();
+  picker.append(
+    row(
+      heading(label),
+      button(t('Fermer', 'Close'), () => picker.close()),
+    ),
+    row(field(t('Premier niveau', 'First floor'), first), field(t('Dernier niveau', 'Last floor'), last)),
+    row(field(t('Répétitions', 'Repetitions'), count), apply),
+  );
+  picker.onclose = () => picker.remove();
+  root.append(picker);
+  picker.showModal();
 }
 function deleteLevel() {
   if (doc().levels.length < 2 || !confirm(t('Supprimer ce niveau et son plan ?', 'Delete this floor and its layout?'))) return;
@@ -684,26 +806,106 @@ function showRoom() {
   const storey = plan.storeys[current().level],
     room = storey?.rooms[index];
   if (!room) return;
-  const assign = (patch: Partial<typeof room>) =>
+  const revise = (apply: (s: PlanStorey) => void) => {
     update((_, l) => {
-      l.fixed = structuredClone(undecorate(l, storey));
-      Object.assign(l.fixed.rooms[index], patch);
+      const copy = structuredClone(storey);
+      apply(copy);
+      l.fixed = undecorate(l, copy);
     });
+  };
+  const populate = (id?: string) => {
+    const notes: string[] = [];
+    selectedItem = undefined;
+    update((d, l, s) => {
+      const copy = structuredClone(storey);
+      if (id) Object.assign(copy.rooms[index], roomUse(id));
+      notes.push(...refurnish(copy, index, d.seed + s.level));
+      l.fixed = undecorate(l, copy);
+    }, notes);
+  };
   const group = el('section', 'chosen-room');
   group.append(
     heading(t('Pièce choisie', 'Selected room') + ' · ' + room.area.toFixed(1) + ' m²'),
-    select(t('Pièce', 'Room'), rooms(plan), room.kind, kind => assign({ kind })),
-    select<FloorLook | 'auto'>(t('Sol', 'Flooring'), floorChoices, room.floor ?? 'auto', value => assign({ floor: value === 'auto' ? undefined : value })),
+    select<string>(t('Pièce', 'Room'), functionsOf(plan), room.purpose ?? room.kind, populate),
+    select<FloorLook | 'auto'>(t('Sol', 'Flooring'), floorChoices, room.floor ?? 'auto', value => revise(s => (s.rooms[index].floor = value === 'auto' ? undefined : value))),
   );
-  panel.append(group);
-}
-function showMaterials(l: Level) {
-  const material = (key: 'wallMaterial' | 'innerMaterial' | 'coverMaterial', label: string) =>
-    select<string>(label, key === 'coverMaterial' ? coverChoices : wallChoices, l[key] ?? 'auto', v =>
-      update((_, l) => {
-        l[key] = v === 'auto' ? undefined : v;
+  const contents = (storey.furniture ?? []).flatMap((f, i) => (inRoom(storey, index, f) ? [i] : []));
+  const id = selectedItem;
+  const item = id === undefined ? undefined : storey.furniture?.[id];
+  group.append(
+    heading(t('Mobilier', 'Furniture') + ' · ' + contents.length),
+    row(
+      button(t('Remeubler', 'Refurnish'), () => populate()),
+      button(
+        t('Alléger', 'Thin out'),
+        () =>
+          revise(s => {
+            if (!lightenRoom(s, index, room.furnishingSeed ?? doc().seed)) throw Error(t('Il ne reste que les équipements indispensables ou protégés.', 'Only required or protected items remain.'));
+            selectedItem = undefined;
+          }),
+        false,
+        t('Retirer un meuble facultatif au hasard', 'Remove one optional item at random'),
+      ),
+      button(t('Vider', 'Clear'), () =>
+        revise(s => {
+          selectedItem = undefined;
+          clearRoom(s, index);
+        }),
+      ),
+    ),
+    el('small', '', t('Les objets épinglés restent en place. Cliquez sur un objet du plan pour le modifier.', 'Pinned items stay in place. Click an item in the plan to edit it.')),
+  );
+  if (contents.length) {
+    const labels: Record<string, string> = { '-1': t('Choisir un objet', 'Pick an item') };
+    contents.forEach((i, j) => {
+      const f = storey.furniture![i];
+      labels[i] = j + 1 + ' · ' + ((fittings as Record<string, string>)[f.kind] ?? f.kind) + (f.pinned ? ' ◆' : '');
+    });
+    group.append(
+      select<string>(t('Objet', 'Item'), labels, String(id !== undefined && contents.includes(id) ? id : -1), value => {
+        selectedItem = +value >= 0 ? +value : undefined;
+        refresh();
       }),
     );
+  }
+  if (id !== undefined && item && contents.includes(id)) {
+    group.append(
+      row(
+        button(item.pinned ? t('Détacher', 'Unpin') : t('Épingler', 'Pin'), () => revise(s => (s.furniture![id].pinned = !item.pinned)), !!item.pinned),
+        button(t('Retirer', 'Remove'), () =>
+          revise(s => {
+            s.furniture!.splice(id, 1);
+            selectedItem = undefined;
+          }),
+        ),
+      ),
+      row(
+        ...[15, 90].map(angle => button('↻ ' + angle + '°', () => revise(s => turnItem(s, index, s.furniture![id], (angle * Math.PI) / 180)))),
+        button(t('Déplacer', 'Move'), () => setTool('move')),
+      ),
+    );
+  }
+  panel.append(group);
+}
+let materialScope: 'level' | 'all' = 'level';
+function showMaterials(l: Level) {
+  const material = (key: 'wallMaterial' | 'innerMaterial' | 'coverMaterial', label: string) => {
+    const choices = key === 'coverMaterial' ? coverChoices : wallChoices;
+    const mixed = (materialScope === 'all' ? doc().levels : [l]).some(target => target[key] !== l[key] || (key === 'coverMaterial' && target.parts.some(p => p.coverMaterial !== undefined && p.coverMaterial !== l[key])));
+    return select<string>(
+      label,
+      mixed ? { mixed: t('Textures différentes', 'Mixed finishes'), ...choices } : choices,
+      mixed ? 'mixed' : (l[key] ?? 'auto'),
+      v =>
+        v !== 'mixed' &&
+        update((d, l) => {
+          for (const target of materialScope === 'all' ? d.levels : [l]) {
+            target[key] = v === 'auto' ? undefined : v;
+            if (key === 'coverMaterial') for (const part of target.parts) delete part.coverMaterial;
+          }
+        }),
+    );
+  };
   const storey = l.fixed ?? l.layout;
   if (storey?.wall === 0) return;
   panel.append(heading(t('Parois et textures', 'Walls and finishes')));
@@ -712,11 +914,75 @@ function showMaterials(l: Level) {
       number(t('Murs (cm)', 'Walls (cm)'), Math.round((l.wallThickness ?? storey?.wall ?? OUTER_WALL) * 100), 8, 150, 1, v => update((_, l) => (l.wallThickness = v / 100))),
       number(t('Cloisons (cm)', 'Partitions (cm)'), Math.round((l.partitionThickness ?? PARTITION) * 100), 4, 80, 1, v => update((_, l) => (l.partitionThickness = v / 100))),
     ),
+    select<typeof materialScope>(t('Appliquer les textures', 'Apply finishes'), { level: t('Ce niveau', 'This floor'), all: t('Tous les niveaux', 'All floors') }, materialScope, v => {
+      materialScope = v;
+      renderPanel();
+    }),
     material('wallMaterial', t('Façade', 'Exterior')),
     material('innerMaterial', t('Parois intérieures', 'Interior walls')),
     material('coverMaterial', t('Couverture', 'Roof finish')),
   );
 }
+let copyGap = 0,
+  copyMirror = false;
+function duplicateControls(id: string) {
+  const box = el('details', 'body-copy');
+  const mirror = el('input');
+  mirror.type = 'checkbox';
+  mirror.checked = copyMirror;
+  mirror.onchange = () => (copyMirror = mirror.checked);
+  const actions = row();
+  for (const [side, label] of [
+    ['left', '←'],
+    ['up', '↑'],
+    ['down', '↓'],
+    ['right', '→'],
+  ] as const)
+    actions.append(
+      button(
+        label,
+        () => {
+          if (
+            update((d, _, s) => {
+              s.selected = duplicateBody(d, s.level, id, side, copyGap, copyMirror);
+            })
+          )
+            board.fit();
+        },
+        false,
+        t('Copier vers ', 'Copy towards ') + label,
+      ),
+    );
+  box.append(
+    el('summary', '', t('Dupliquer cette aile', 'Copy this wing')),
+    row(
+      number(t('Écart (m)', 'Gap (m)'), copyGap, 0, 500, 0.5, v => (copyGap = v)),
+      field(t('En miroir', 'Mirror copy'), mirror),
+    ),
+    actions,
+  );
+  return box;
+}
+
+function redistribute() {
+  if (!plan || busy) return;
+  const notes: string[] = [];
+  update(d => {
+    const floors = d.levels.map(l => l.fixed ?? l.layout!);
+    d.programmeSeed = ((d.programmeSeed ?? d.seed) + 1) >>> 0;
+    notes.push(
+      ...allocateProgramme(
+        d.role,
+        floors,
+        d.programmeSeed,
+        d.levels.map(l => l.fixed?.rooms.length ?? 0),
+        d.levels.map(l => l.seed),
+        d.variant,
+      ),
+    );
+  }, notes);
+}
+
 function renderPanel() {
   const scroll = panel.scrollTop,
     l = floor(),
@@ -779,9 +1045,13 @@ function renderPanel() {
         panel.append(number(t('Surélévation (m)', 'Extra height (m)'), ref.extra ?? 0, 0, 60, 0.1, extra => changeRoof({ extra })));
       }
       panel.append(
+        ...(p ? [select<string>(t('Couverture de la sélection', 'Selected roof finish'), { ...coverChoices, auto: t('Hériter du niveau', 'Inherit floor finish') }, p.coverMaterial ?? 'auto', value => changeRoof({ coverMaterial: value === 'auto' ? undefined : value }))] : []),
         select<string>(t('Couverture du niveau', 'Floor roof finish'), coverChoices, l.coverMaterial ?? 'auto', value => {
           cut = false;
-          update((_, l) => (l.coverMaterial = value === 'auto' ? undefined : value));
+          update((_, l) => {
+            l.coverMaterial = value === 'auto' ? undefined : value;
+            for (const part of l.parts) delete part.coverMaterial;
+          });
         }),
       );
     }
@@ -804,7 +1074,14 @@ function renderPanel() {
   if (layout) {
     if (tool === 'pickRoom') showRoom();
     if (selectedRoom === undefined) panel.append(heading(commands[tool][0]));
-    if (tool === 'room' && plan) panel.append(select(t('Pièce', 'Room'), rooms(plan), options.room, v => (options.room = v)));
+    if (tool === 'room' && plan)
+      panel.append(
+        select(t('Pièce', 'Room'), functionsOf(plan), options.purpose ?? options.room, v => {
+          const use = roomUse(v);
+          options.room = use.kind;
+          options.purpose = use.purpose;
+        }),
+      );
     if (tool === 'furniture') panel.append(select(t('Objet', 'Object'), fittings, options.furniture, v => (options.furniture = v)));
     if (tool === 'door' || tool === 'window') panel.append(number(t('Largeur (m)', 'Width (m)'), options.width, 0.4, 4, 0.1, v => (options.width = v)));
     if (tool === 'window') {
@@ -834,6 +1111,7 @@ function renderPanel() {
           button('+ 10 %', () => adjust(0, 1.1)),
           button(t('Monter', 'Raise'), () => ascend('selected')),
         ),
+        duplicateControls(p.id),
       );
     }
     panel.append(number(t('Surélévation hors étage (m)', 'Extra wall height (m)'), ref.extra ?? 0, 0, 60, 0.1, extra => changeRoof({ extra })));
@@ -842,6 +1120,11 @@ function renderPanel() {
     panel.append(heading(t('Plan du niveau', 'Floor layout')), row(roll, lock));
     if (l.fixed) panel.append(el('small', '', t('Plan protégé des relances.', 'Layout protected from rerolls.')));
     else panel.append(select(t('Fenêtres', 'Windows'), { auto: t('Automatiques', 'Automatic'), more: t('Plus nombreuses', 'More'), none: t('Aucune', 'None') }, l.windows, v => update((_, l) => (l.windows = v))));
+    if (hasProgramme(doc().role, doc().variant)) {
+      const draw = button(t('Redistribuer les fonctions', 'Reassign room uses'), redistribute, false, t('Conserver les cloisons et les niveaux protégés.', 'Keep partitions and locked floors.'));
+      draw.disabled = again.disabled || busy || !plan || doc().levels.some(l => !l.fixed && !l.layout);
+      panel.append(draw);
+    }
     panel.append(again);
     showMaterials(l);
   }
@@ -882,6 +1165,7 @@ function refresh() {
         else refresh();
       }),
       grid,
+      repeatLevelsButton(openRepeatFloors, doc().levels.length >= LEVEL_LIMIT || busy || proposing),
     );
   } else if (tool === 'drawWall' || tool === 'split') tools.append(grid);
   help.textContent = roofMode ? t('Sélectionnez les surfaces à couvrir sur le plan.', 'Select surfaces to cover on the plan.') : commands[tool][1];
@@ -896,7 +1180,7 @@ function refresh() {
   cutButton.setAttribute('aria-pressed', String(cut));
   info.textContent = (chosen() ? area(chosen()!) : floor().parts.reduce((s, p) => s + area(p), 0)).toFixed(1) + ' m²';
   progress.textContent = proposing ? t('Création du bâtiment…', 'Generating building…') : busy ? t('Calcul du plan…', 'Planning…') : '';
-  board.update({ design: doc(), level: current().level, selected: current().selected, selectedRoom, ghostAbove, roofMode, roofSelection, plan, tool, snap, labels, french: fr });
+  board.update({ design: doc(), level: current().level, selected: current().selected, selectedRoom, selectedItem, ghostAbove, roofMode, roofSelection, plan, tool, snap, labels, french: fr });
   const empty = !doc().levels.some(l => l.parts.length);
   volume.style.visibility = empty ? 'hidden' : '';
   if (empty && !proposing) progress.textContent = t('Tracez votre première forme sur le plan.', 'Draw your first shape on the plan.');
@@ -938,17 +1222,25 @@ if (new URLSearchParams(location.search).get('test') === '1') {
         await new Promise(requestAnimationFrame);
         if (!plan) throw Error(warning.textContent ?? 'No plan');
       },
-      async atelierProbe(role: string, variant = 'auto', interiors = false) {
-        const d = await generator.build(role, variant);
+      async atelierProbe(role: string, variant = 'auto', interiors = false, draw?: number) {
+        const d = await generator.build(role, variant, draw);
         if (interiors) {
           const result = await propose(d);
           result.plan.storeys.forEach((s, i) => (d.levels[i].layout = s));
           validateDesign(d);
-          return { recipe: result.plan.recipe, rooms: result.plan.storeys.map(s => s.rooms.length), warnings: result.warnings, note: d.generationNote };
+          return {
+            recipe: result.plan.recipe,
+            rooms: result.plan.storeys.map(s => s.rooms.length),
+            warnings: result.warnings,
+            note: d.generationNote,
+            uses: result.plan.storeys.flatMap(s => s.rooms.map(r => r.purpose ?? r.kind)),
+            furniture: result.plan.storeys.flatMap(s => s.furniture?.map(f => f.kind) ?? []),
+            parts: d.levels.map(l => l.parts.length),
+          };
         }
         return { levels: d.levels.length, parts: d.levels[0]?.parts.length, note: d.generationNote };
       },
-      atelier: () => structuredClone({ design: doc(), plan, warning: warning.textContent, scene: !!scene, selectedRoom, roofSelection, ghostAbove, active: current().level }),
+      atelier: () => structuredClone({ design: doc(), plan, warning: warning.textContent, scene: !!scene, selected: current().selected, selectedRoom, selectedItem, roofSelection, ghostAbove, active: current().level }),
     },
   });
 }

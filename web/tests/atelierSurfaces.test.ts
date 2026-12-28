@@ -12,7 +12,7 @@ describe('workshop editing', () => {
     const a = part(rect(0, 0, 4, 4)),
       b = part(rect(6, 0, 4, 4)),
       other = part(rect(20, 0, 4, 4));
-    const result = drawSurface([a, b, other], rect(3, 0, 4, 2), 'add', b.id)!;
+    const result = drawSurface([a, b, other], rect(3, 0, 4, 2), 'union', b.id)!;
     expect(result.parts).toHaveLength(2);
     expect(result.parts).toContain(other);
     expect(result.selected).toBe(b.id);

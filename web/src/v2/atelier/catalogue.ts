@@ -55,6 +55,20 @@ export const fittings = {
   workbench: t('Établi', 'Workbench'),
   statue: 'Statue',
   throne: t('Trône', 'Throne'),
+  fire: t('Foyer', 'Fire'),
+  pulpit: t('Chaire', 'Pulpit'),
+  font: t('Fonts baptismaux', 'Font'),
+  bell: t('Cloche', 'Bell'),
+  rack: t('Râtelier', 'Rack'),
+  stall: t('Stalle', 'Stall'),
+  trough: t('Auge', 'Trough'),
+  hay: t('Foin', 'Hay'),
+  logs: t('Bûches', 'Logs'),
+  furnace: t('Four', 'Furnace'),
+  pump: t('Pompe', 'Pump'),
+  millstone: t('Meule', 'Millstone'),
+  grave: t('Tombe', 'Grave'),
+  pool: t('Bassin', 'Pool'),
 };
 
 const frenchNames: Choices = {

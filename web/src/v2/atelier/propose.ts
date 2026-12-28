@@ -8,6 +8,7 @@ import { area, combine, valid } from './geometry';
 import { clip, size, contained, fits, footprint, footprintOf, shape, type Footprint } from './planFootprint';
 import { openings } from './planOpenings';
 import { dedicated, programme } from './planProgramme';
+import { allocateProgramme } from './programmeEngine';
 import { link, reserve } from './planStairs';
 import { extension, joinExtension, losses } from './preserve';
 import type { Design, InteriorPlan, PlanStorey, Point, Proposal } from './types';
@@ -20,6 +21,7 @@ type Choice = { storey: PlanStorey; recipe: InteriorPlan['recipe']; fallback: nu
  * upper wing with a new outline needs its own request. Give it a virtual ground
  * floor so the first real level gets the programme of an upper storey. */
 function requests(d: Design, maps: Footprint[], site: boolean): Request[] {
+  const recipe = familyOf(d.role);
   const keys = maps.map(m =>
     m.bodies.map(ring => {
       // A user may redraw the same wing from a different corner.
@@ -42,9 +44,9 @@ function requests(d: Design, maps: Footprint[], site: boolean): Request[] {
         }
         return { outline, floors, eave };
       })
-      .filter((_, j) => !dedicated(maps[start], j));
+      .filter((_, j) => !dedicated(maps[start], j, recipe, start));
     const card: InteriorCard = { id: `atelier/${d.culture}/${d.seed}/${start}`, role: d.role, culture: d.culture, bodies, entrance: d.entrance ?? maps[start].entrance ?? { x: 0, y: 0 }, neighbours: [] };
-    const planned = keys[start].filter((_, j) => !dedicated(maps[start], j));
+    const planned = keys[start].filter((_, j) => !dedicated(maps[start], j, recipe, start));
     for (let k = start; k < end; k++) out.push({ card, index: k - start + pad, bodyIds: planned.map(key => keys[k].indexOf(key)) });
     start = end;
   }
@@ -93,7 +95,7 @@ function select(plan: InteriorPlan, index: number, map: Footprint, i: number, to
     const covered = [...storey.rooms, ...(storey.grounds ?? [])].map(r => shape(r.outline));
     const missing = map.bodies.flatMap((ring, j) => (size(clip([shape(ring)], covered, 'intersection')) < 1e-7 ? [j] : []));
     if (!missing.length) return;
-    partial = missing.some(j => !dedicated(map, j));
+    partial = missing.some(j => !dedicated(map, j, plan.recipe, i));
     joinExtension(storey, programme(map, plan.recipe, i, seed, toward, missing));
     if (!fits(storey, map.land)) return;
   }
@@ -143,9 +145,9 @@ export async function propose(d: Design): Promise<Proposal> {
       const chosen = await solve(job, i, seed, map);
       if (chosen) return chosen;
     }
-    const card = { ...job.card, id: `${job.card.id}/upper/${i}`, bodies: map.bodies.map((outline, j) => ({ outline, floors: 2, eave: 2 * (level.height + map.heights[j]) })).filter((_, j) => !dedicated(map, j)) };
+    const card = { ...job.card, id: `${job.card.id}/upper/${i}`, bodies: map.bodies.map((outline, j) => ({ outline, floors: 2, eave: 2 * (level.height + map.heights[j]) })).filter((_, j) => !dedicated(map, j, recipe, i)) };
     if (job.index > 0 && buildingScale(card)) {
-      const bodyIds = map.bodies.flatMap((_, j) => (dedicated(map, j) ? [] : [j]));
+      const bodyIds = map.bodies.flatMap((_, j) => (dedicated(map, j, recipe, i) ? [] : [j]));
       const own = await solve({ card, index: 1, bodyIds }, i, seed, map);
       if (own) return own;
     }
@@ -177,7 +179,8 @@ export async function propose(d: Design): Promise<Proposal> {
       const index = i && !site ? 1 : 0;
       const floors = index + 1;
       const card = { ...jobs[i].card, id: `${jobs[i].card.id}/wing/${i}`, bodies: wing.bodies.map(outline => ({ outline, floors, eave: floors * level.height })), entrance: wing.entrance! };
-      const addition = await generate(i, level.seed, wing, { card, index });
+      // Extend the presbytery without creating a second nave and altar.
+      const addition: Choice = recipe === 'church' || recipe === 'monastery' ? { ...kept, storey: programme(wing, recipe, i, d.seed + level.seed, card.entrance, undefined, true) } : await generate(i, level.seed, wing, { card, index });
       joinExtension(storey, addition.storey);
       return { ...addition, storey };
     }),
@@ -202,6 +205,17 @@ export async function propose(d: Design): Promise<Proposal> {
     if (!original && d.role.startsWith('defence.')) for (const w of storeys[i].windows) w.width = Math.min(w.width, 0.4);
     if (original) losses(original, storeys[i], i, warnings);
   }
+  if (!site)
+    warnings.push(
+      ...allocateProgramme(
+        d.role,
+        storeys,
+        d.seed,
+        saved.map(s => s?.rooms.length ?? 0),
+        d.levels.map(l => l.seed),
+        d.variant,
+      ),
+    );
   const plan: InteriorPlan = { recipe: choices.find(c => c.storey.rooms.length)?.recipe ?? recipe, culture: d.culture, storeys, attic: false, fallback: Math.max(0, ...choices.map(c => c.fallback)), faults: choices.flatMap(c => c.faults) };
   return { plan, warnings: [...new Set(warnings)] };
 }

@@ -3,7 +3,8 @@ import { distToSeg } from '../../gen/geo/poly';
 import { lpoly, polyInside, splitByChord } from '../../gen/geo/split';
 import { OUTER_WALL, PARTITION, type PlanDoor, type PlanRoom, type PlanWindow } from '../interiors/contract';
 import { alongWall, insideRing, wallsOf, type Wall } from '../interiors/walls';
-import { area, combine } from './geometry';
+import { area } from './geometry';
+import { clip } from './planFootprint';
 import type { PlanStorey, Point } from './types';
 
 export const delta = (a: Point, b: Point): Point => ({ x: a.x - b.x, y: a.y - b.y });
@@ -56,7 +57,7 @@ export function splitOutline(outline: Point[], origin: Point, axis: Point, probe
 }
 
 export const jointOutline = (a: PlanRoom, b: PlanRoom): Point[] | undefined => {
-  const joined = combine([shapeOf(a.outline), shapeOf(b.outline)], [], 'union');
+  const joined = clip([shapeOf(a.outline), shapeOf(b.outline)], [], 'union');
   if (joined.length === 1 && !joined[0].holes.length) return joined[0].outer;
 };
 
@@ -111,7 +112,7 @@ export function fits(storey: PlanStorey, outline: Point[]): boolean {
   if (storey.rooms.some(room => polyInside(room.outline, outline))) return true;
   const zones = new Map<number, Point[][]>();
   for (const { outline: ring, zone } of storey.rooms) if (zone !== undefined) zones.set(zone, [...(zones.get(zone) ?? []), ring]);
-  const covered = (rings: Point[][]): boolean => combine([shapeOf(outline)], rings.map(shapeOf), 'difference').every(shape => area(shape) < 0.0001);
+  const covered = (rings: Point[][]): boolean => clip([shapeOf(outline)], rings.map(shapeOf), 'difference').every(shape => area(shape) < 0.0001);
   if (!storey.rooms.length && storey.wall === 0) return covered(storey.grounds?.map(x => x.outline) ?? []);
   return [...zones.values()].some(rings => rings.length > 1 && covered(rings));
 }
@@ -125,7 +126,7 @@ export function overlaps(a: Point[], b: Point[]): boolean {
     })
   )
     return false;
-  return combine([shapeOf(a)], [shapeOf(b)], 'intersection').some(shape => area(shape) > 0.005);
+  return clip([shapeOf(a)], [shapeOf(b)], 'intersection').some(shape => area(shape) > 0.005);
 }
 
 export const withoutOpenings = (storey: PlanStorey): Wall[] => wallsOf({ ...storey, looseWalls: undefined, doors: [], windows: [] });

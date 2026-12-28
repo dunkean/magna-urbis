@@ -21,7 +21,7 @@ export function mergeRoofs(level: Level, ids: string[], group: string): void {
   if (combine(parts, [], 'union').length !== 1) throw Error(t('Les toitures doivent partager un bord. Un angle seul ne suffit pas.', 'Roofs must share an edge. A corner alone is not enough.'));
 
   const { roof, pitch, turn } = first;
-  for (const p of parts) Object.assign(p, { roofGroup: group, roof, pitch, turn });
+  for (const p of parts) Object.assign(p, { roofGroup: group, roof, pitch, turn, coverMaterial: first.coverMaterial });
 }
 
 export function splitRoofs(level: Level, ids: string[]): void {

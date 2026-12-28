@@ -73,7 +73,7 @@ function throughGate(s: PlanStorey): void {
 
 /** Repair access after replacing a ground entrance with stairs or discarding a
  * partition. Connected zones are already open and require no extra doors. */
-function connect(s: PlanStorey, ground: boolean, preserve: boolean): boolean {
+export function connect(s: PlanStorey, ground: boolean, preserve: boolean, internalOnly = false): boolean {
   const group = s.rooms.map((_, i) => i);
   const join = (i: number, j: number): void => {
     const from = group[j],
@@ -118,7 +118,7 @@ function connect(s: PlanStorey, ground: boolean, preserve: boolean): boolean {
     join(a, b);
   }
   // An isolated ground-floor annex can have its own entrance.
-  if (ground)
+  if (ground && !internalOnly)
     for (const w of walls) {
       if (!w.outer || w.length < 0.4) continue;
       const room = roomBy(s, w);

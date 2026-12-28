@@ -8,14 +8,24 @@ Ouvrir `v2.html?atelier=1&lang=fr`. L’exemple initial est une auberge à deux 
 
 1. Choisir **Modèles** pour parcourir les édifices complexes. La galerie montre les emprises réelles de MU dans la culture choisie. Cliquer sur un aperçu pour ouvrir le bâtiment, ou sur **Variantes** pour comparer les formes apparentées. Le bouton **Générer le bâtiment** crée une nouvelle proposition. Cliquer sur les dimensions pour préciser largeur, profondeur, richesse et graine. Les changements de fonction et d’architecture restent en attente jusqu’à la génération ou **Garder les volumes**. Cette dernière commande conserve le dessin et renouvelle les intérieurs automatiques en cas de changement de fonction. Ctrl+Z restaure le bâtiment précédent. Pour dessiner librement, choisir **Bibliothèque → Nouveau · vide**.
 2. Tracer un rectangle entre deux coins ou un cercle depuis son centre. Pour un polygone, cliquer sur les sommets puis appuyer sur Entrée. Échap annule le geste. La molette zoome. Le bouton droit déplace le plan, Alt suspend l’aimantation.
-3. Sélectionner la forme puis choisir **Retrait** et tracer un second contour à l’intérieur pour creuser une cour. **Fusion auto** réunit les surfaces chevauchées. **Découper et garder** crée une surface indépendante dans le contour pour surélever une partie ou lui donner un autre toit. Les opérations portent sur les surfaces touchées.
-4. Tirer la poignée verticale de la maquette ou saisir une hauteur. **Monter** reprend la surface sélectionnée à l’étage suivant. **Dupliquer** reprend les surfaces, les pièces et le mobilier. Les liaisons verticales sont ajustées. Pour hausser les murs d’une seule aile sans ajouter de plancher, sélectionner cette surface et régler sa surélévation. Choisir la couverture sur chaque partie exposée. La pente 0 du mode automatique reprend la tradition locale.
+3. Sélectionner la forme puis choisir **Retrait** et tracer un second contour à l’intérieur pour creuser une cour. **Ajouter** conserve le dessin existant et découpe le nouveau volume sur la place libre. Il garde sa propre toiture, même si les deux volumes se touchent. **Superposer** donne la priorité au nouveau contour. **Union** réunit les formes touchées. Les opérations portent sur les surfaces touchées.
+4. Tirer la poignée verticale de la maquette ou saisir une hauteur. Cliquer une façade ou un toit dans la maquette permet de retrouver son étage et son contour. **Monter** prolonge la surface sélectionnée à l’étage suivant sans décaler ses voisins. **Dupliquer cette aile** permet de choisir un écart et une direction de copie, avec ou sans symétrie. Si un plan traverse plusieurs ailes, MU aménage la copie séparément. **Répéter les niveaux** ajoute la plage choisie au sommet du bâtiment. **Dupliquer** reprend les surfaces, les pièces et le mobilier. Les liaisons verticales sont ajustées. Pour hausser les murs d’une seule aile sans ajouter de plancher, sélectionner cette surface et régler sa surélévation. Choisir la couverture sur chaque partie exposée. La pente 0 du mode automatique reprend la tradition locale.
 5. En mode **Intérieur**, choisir une pièce et lui attribuer une fonction, tracer une cloison, tirer une séparation droite ou glisser entre deux pièces à réunir. L’outil **Fenêtre** permet de fixer un nombre de baies sur toute une façade. Un escalier doit tenir sur les deux niveaux.
 6. Chaque correction protège le plan du niveau concerné. Le déverrouillage conserve la disposition et autorise une nouvelle proposition. Un changement de fonction du bâtiment ou une relance remplace les plans non protégés. Ctrl+Z et Ctrl+Y parcourent l’historique. **Garder une copie** conserve un modèle dans la bibliothèque de ce navigateur.
 
 7. **Étage supérieur** montre en bleu les volumes et cloisons au-dessus du niveau actif. Dans **Toits**, sélectionner les surfaces de même hauteur avec Maj + clic, puis **Fusionner les toits**. **Séparer** rend chaque pan indépendant. Les retraits automatiques créent des terrasses.
-8. Dans **Intérieur**, cliquer une pièce pour la voir en coupe et régler le sol. **Tracer un mur** accepte un glissement ou une suite de clics. Entrée termine la chaîne. Les segments de mur qui rejoignent deux bords séparent la pièce. Utiliser une jonction explicite aux croisements. Une boucle isolée au centre reste un ensemble de murs. Les réglages de parois et de couverture concernent le niveau.
+8. Dans **Intérieur**, cliquer une pièce pour la voir en coupe et régler le sol. **Tracer un mur** accepte un glissement ou une suite de clics. Entrée termine la chaîne. Les segments de mur qui rejoignent deux bords séparent la pièce. Utiliser une jonction explicite aux croisements. Une boucle isolée au centre reste un ensemble de murs. **Appliquer les textures** vise le niveau ou tous les niveaux. Une couverture générale remplace les exceptions locales. **Toits → Couverture de la sélection** crée une exception pour le pan ou le groupe choisi.
 9. Un agrandissement complète le plan autour des pièces conservées. Les éléments qui ne tiennent plus après une coupe peuvent disparaître. Annuler le geste pour les récupérer.
+
+## Distribuer les pièces et le mobilier
+
+Dans **Fonction**, choisir une académie, une église paroissiale, un palais, un fort ou un mausolée. Dans **Variante**, essayer le campus avec dortoirs, l’église et son presbytère, les cours et pavillons, la basse-cour ou les galeries. Ces ensembles demandent au moins 32 × 36 m. Sur une parcelle compatible, le mode automatique les tire dans 55 % des cas pour les fonctions éligibles. Les autres tirages utilisent les formes urbaines de MU.
+
+- **Redistribuer les fonctions** conserve les murs, les accès et les étages verrouillés. **Relancer les plans** renouvelle aussi le découpage intérieur des étages automatiques. Utiliser l’une de ces commandes pour essayer le nouveau programme sur une ancienne maquette.
+- Le programme compte les pièces déjà attribuées dans tout le bâtiment. Il réserve les fonctions prioritaires, puis pondère les autres selon la surface, le niveau, la fréquentation probable et les liaisons par porte. Les affectations restent des propositions. Une petite annexe peut manquer de place pour les fonctions secondaires.
+- **Intérieur → Pièce** affecte un usage et installe le mobilier correspondant. **Remeubler** relance uniquement cette pièce. **Alléger** enlève un élément facultatif au hasard. **Vider** garde uniquement les objets épinglés.
+- Cliquer un objet sur le plan ou le choisir dans la liste. On peut le faire pivoter, l’épingler ou le retirer. Pour le déplacer, utiliser **Déplacer** et le faire glisser. Un objet ajouté à la main, déplacé ou tourné est automatiquement épinglé. Une coupe qui détruit son support peut toujours le supprimer.
+- Le moteur Rust de MU fournit le plan initial. Le programme et les interventions locales opèrent sur les pièces de ce plan dans l’atelier autonome. Les sites ouverts et certaines installations techniques conservent leurs recettes spécialisées. La carte ne tire pas encore ces bâtiments.
 
 ## Réutiliser un bâtiment
 
@@ -73,3 +83,31 @@ Plan horizontal de dessin à gauche, volume synchronisé à droite, inspecteur a
 Encre #252722, schiste #343934, ivoire #eee6d4, cuivre #dfb46c, sélection #16776f, fond de maquette #c9c4b8. Titres Georgia et commandes en police système comme le démarrage V2. Pas de tableau de bord. Le plan meublé et la maquette de la même auberge occupent le premier écran. Pour coller au travail par niveaux, la coupe et les niveaux restent visibles même quand l’inspecteur défile.
 
 Le catalogue est alimenté par les identifiants de MU, y compris les fonctions et sites spécialisés. Le générateur Rust des intérieurs reste prioritaire. Toute approximation signalée par le solveur doit rester visible.
+
+## Contrôle du 29 décembre 2026
+
+Le programme est appliqué après les cloisons, accès et escaliers de MU. Les pièces protégées comptent dans les quotas. Une annexe neuve est meublée indépendamment du plan accepté. Le premier essai sur les cinq maquettes produisait encore huit infirmeries à Poudlard et treize armureries à Édimbourg. Les limites s’appliquent désormais aussi aux pièces candidates qui conservent leur ancienne fonction.
+
+### Séries reproductibles
+
+Dans le navigateur de test de V2, lancer `web/scripts/v2_atelier_check.mjs` avec `MU_ATELIER_SERIES=200` et la base de la prévisualisation. Chaque variante passe par le générateur, le worker des plans et la validation du document. La série mesure les intérieurs sans dessiner mille scènes. Un test géométrique séparé contrôle 200 autres tirages par variante sur une même parcelle de 52 × 64 m. Les graines 1 à 200 servent aux deux séries.
+
+| Variante | Plans avec mobilier | Suites distinctes de nombres de volumes par étage | Alerte de mobilier requis |
+| --- | ---: | ---: | ---: |
+| Campus et dortoirs | 200 | 11 | 1 |
+| Église et presbytère | 200 | 38 | 1 |
+| Palais à cours | 200 | 35 | 1 |
+| Fort à basse-cour | 200 | 42 | 0 |
+| Mausolée à galeries | 200 | 6 | 0 |
+
+Les 200 campus ont des classes, un dortoir, une bibliothèque, une cuisine, un réfectoire et au moins un lit. Les 200 églises ont chacune un autel, au moins un lit et une cuisine. Les nombres de volumes ne mesurent ni la variété complète des silhouettes ni la qualité de la circulation. Le contrôle des accès relève les avertissements du planificateur et ne simule pas un piéton qui se déplace entre les meubles.
+
+### Retour sur les cinq dessins
+
+- **Poudlard** passe de 670 bureaux sans lit à 207 bureaux et 184 lits, avec une infirmerie, une bibliothèque et un grand réfectoire. Les petites surfaces résiduelles et le découpage simplifié du premier étage demandent encore une reprise.
+- **Mont-Saint-Michel** passe de quatre autels à un sanctuaire, avec une chambre et une cuisine. Le plan signale le manque de place pour la sacristie.
+- **Chambord** conserve une seule salle du trône, une bibliothèque et une cuisine pour les deux niveaux.
+- **Édimbourg** conserve une armurerie et des quartiers d’habitation. Les deux anciens fichiers difficiles à afficher, Édimbourg et Chambord, ont été rouverts en coupe.
+- **Taj Mahal** garde un accès intérieur incomplet à l’étage et une pièce trop petite pour son équipement. Les cinq dessins de référence ont été relancés sans retouche manuelle du mobilier.
+
+Les cinq références et cinq nouveaux modèles ont été exportés puis réimportés dans l’éditeur. Les prochains contrôles concernent les parcours entre étages et annexes après modification manuelle, les fragments trop petits pour une fonction, l’ordre des meubles dans les grandes salles et la diversité des galeries de mausolées. Une campagne de ville entière demandera de mesurer les ressources consommées dans le moteur de carte avant de décider quand générer et mettre en cache ces plans.

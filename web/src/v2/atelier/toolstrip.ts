@@ -4,8 +4,8 @@ import type { Drawing } from './surfaces';
 import type { Roof } from './types';
 
 const operations: Record<Drawing, [string, string, string]> = {
-  add: [t('Fusion auto', 'Auto merge'), 'M3 3h12v6h6v12H9v-6H3z M6 9h6m-3-3v6', t('Réunit les contours qui se chevauchent.', 'Join overlapping outlines.')],
-  overlay: [t('Découper et garder', 'Inset'), 'M3 3h12v6H9v6H3z M9 9h12v12H9z', t('Dessine une partie indépendante.', 'Draw an independent part.')],
+  add: [t('Ajouter', 'Add'), 'M3 3h12v6h6v12H9v-6H3z M6 9h6m-3-3v6', t('Ajoute un corps sur la surface libre.', 'Add a body in the unoccupied area.')],
+  overlay: [t('Superposer', 'Overlay'), 'M3 3h12v6H9v6H3z M9 9h12v12H9z', t('Garde le nouveau corps entier et découpe ceux qu’il recouvre.', 'Keep the new body whole and cut the bodies it overlaps.')],
   union: ['Union', 'M3 3h12v6h6v12H9v-6H3z', t('Réunit les formes touchées.', 'Unite touched shapes.')],
   difference: [t('Retrait', 'Subtract'), 'M3 3h12v6H9v6H3z M13 16h8', t('Creuse le volume ou découpe une cour.', 'Cut a courtyard or recess.')],
   intersection: ['Intersection', 'M3 3h12v12H3z M9 9h12v12H9z M9 12l3-3m-2 6 5-5m-2 5 2-2', t('Conserve la partie commune.', 'Keep the common area.')],
@@ -39,6 +39,13 @@ export function drawingButtons(selection: Drawing, onChoose: (key: Drawing) => v
     b.dataset.operation = k;
     return b;
   });
+}
+export function repeatLevelsButton(action: () => void, disabled: boolean) {
+  const name = t('Répéter les niveaux', 'Repeat floors');
+  const b = toolButton(name, 'M3 16h18v5H3z M3 9h18v5H3z M6 6V3h12v3', action, false);
+  b.disabled = disabled;
+  b.dataset.action = 'repeat-floors';
+  return b;
 }
 export function profileButtons(selected: Roof | undefined, onChoose: (key: Roof) => void) {
   return (Object.keys(profiles) as Roof[]).map(k => {

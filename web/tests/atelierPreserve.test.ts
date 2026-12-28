@@ -86,7 +86,8 @@ describe('Atelier keeps the accepted layout', () => {
     expect(worker).toHaveBeenCalledTimes(1);
     expect(worker.mock.calls[0][0].bodies[0].outline.every(p => p.x >= 12)).toBe(true);
     expect(s.rooms.map(r => r.kind)).toEqual(['parlour', 'kitchen', 'chamber']);
-    expect(s.furniture).toEqual(d.levels[0].fixed!.furniture);
+    expect(s.furniture!.slice(0, 2)).toEqual(d.levels[0].fixed!.furniture);
+    expect(s.furniture!.slice(2).some(f => f.kind === 'bed' && f.outline.every(p => p.x >= 12))).toBe(true);
     expect(s.windows.some(w => w.at.x === 12 && w.at.y === 5)).toBe(false);
     expect(s.doors.some(o => o.rooms.includes(2) && o.rooms.includes(1))).toBe(true);
     expect(fits(s, footprint(next.levels[0]).land)).toBe(true);
@@ -103,7 +104,10 @@ describe('Atelier keeps the accepted layout', () => {
     prepareLayouts(d, next);
     const { plan } = await propose(validateDesign(next));
     const s = plan.storeys[0];
-    expect(s.furniture).toEqual(accepted.furniture);
+    // The existing bed stays in place. Only the new wing may receive additional furniture.
+    const old = accepted.furniture!.length;
+    expect(s.furniture!.slice(0, old)).toEqual(accepted.furniture);
+    expect(s.furniture!.slice(old).every(f => f.outline.every(p => p.x >= 12))).toBe(true);
     expect(s.rooms.at(-1)?.outline.every(p => p.x >= 12)).toBe(true);
     expect(s.doors.some(o => o.rooms[0] === 2 && o.rooms[1] === null)).toBe(true);
     expect(validateDesign({ ...next, levels: [{ ...next.levels[0], layout: s, extend: undefined }] }).levels[0].layout).toEqual(s);

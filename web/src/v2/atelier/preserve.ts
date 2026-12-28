@@ -178,8 +178,13 @@ export function prepareLayouts(before: Design, next: Design): string[] {
         // Difference the two footprints on the same grid. Adjacent MU rooms
         // can differ by a few ulps and leave a false sliver inside an old wing.
         const accepted = old.extend ? combine(prior, old.extend, 'difference') : prior;
-        const additions = combine(land, accepted, 'difference');
-        const added = additions.length > 0;
+        const addedLand = combine(land, accepted, 'difference');
+        const added = addedLand.length > 0;
+        // A copied wing may already have a complete copied layout. Rehang its openings
+        // as for any geometry change, but never ask MU to plan the same floor twice.
+        const copied = plan.rooms.length > (saved(old)?.rooms.length ?? 0);
+        const covered = copied ? [...plan.rooms, ...(plan.grounds ?? [])].map(r => shape(r.outline)) : [];
+        const additions = copied ? addedLand.filter(piece => size(clip([piece], covered, 'difference')) > 1e-7) : addedLand;
         if (cut || added) {
           changed.add(i);
           const was = structuredClone(plan);
@@ -187,7 +192,7 @@ export function prepareLayouts(before: Design, next: Design): string[] {
             crop(plan, land);
             cutWalls(level, land);
           }
-          if (added) level.extend = additions;
+          if (additions.length) level.extend = additions;
           else delete level.extend;
           if (!level.extend && land.length) openings(plan, level, i, next.entrance ?? approach!, !!next.entrance, false, warnings);
           losses(was, plan, i, warnings);

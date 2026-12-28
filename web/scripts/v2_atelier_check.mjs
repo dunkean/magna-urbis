@@ -102,6 +102,7 @@ try {
   const picked = await read();
   assert.notEqual(picked.selectedRoom, undefined);
   await show('selected');
+  await choose('Appliquer les textures', 'all');
   await choose('Parois intérieures', 'brick');
   await read();
   await choose('Façade', 'stone');
@@ -111,6 +112,7 @@ try {
   await thickness.press('Enter');
   const decorated = await read();
   assert.equal(decorated.plan.storeys[0].wall, 0.55);
+  assert(decorated.design.levels.every(l => l.innerMaterial === 'brick' && l.wallMaterial === 'stone'));
   assert.deepEqual(decorated.plan.storeys[0].furniture, initial.plan.storeys[0].furniture);
   await show('thick');
   await click('Verrouiller');
@@ -128,17 +130,22 @@ try {
   assert.equal(rectangle.design.levels[0].parts.length, 1);
   await drag(0.7, 0.47, 0.91, 0.61);
   const expanded = await read();
-  assert.equal(expanded.design.levels[0].parts.length, 1);
-  assert(expanded.design.levels[0].parts[0].outer.length >= 6);
+  assert.equal(expanded.design.levels[0].parts.length, 2);
+  assert.deepEqual(expanded.design.levels[0].parts[0], rectangle.design.levels[0].parts[0]);
   assert(expanded.plan.storeys[0].rooms.length >= rectangle.plan.storeys[0].rooms.length);
   assert.deepEqual(expanded.plan.storeys[0].furniture?.slice(0, rectangle.plan.storeys[0].furniture?.length), rectangle.plan.storeys[0].furniture);
   await show('extension');
   await page.keyboard.press('Control+z');
   assert.deepEqual((await read()).plan.storeys, rectangle.plan.storeys);
-  await click('Découper et garder');
+  await click('Superposer');
   await drag(0.7, 0.47, 0.91, 0.61);
   assert.equal((await read()).design.levels[0].parts.length, 2);
   await click('Toits');
+  await choose('Couverture de la sélection', 'slate');
+  const covers = (await read()).design.levels[0].parts.map(p => p.coverMaterial);
+  assert.equal(covers.filter(x => x === 'slate').length, 1);
+  await page.keyboard.press('Control+z');
+  await read();
   await click('Tout sélectionner');
   await click('Fusionner les toits');
   const merged = await read();
@@ -187,6 +194,17 @@ try {
   await drag(0.5, 0.5, 0.5, 0.5);
   assert.notEqual((await read()).selectedRoom, undefined);
   await choose('Pièce', 'workshop');
+  const workshop = (await read()).plan.storeys[0];
+  const bench = workshop.furniture.findIndex(i => i.kind === 'workbench');
+  assert(bench >= 0);
+  await choose('Objet', String(bench));
+  await click('Épingler');
+  await read();
+  await click('Remeubler');
+  assert((await read()).plan.storeys[0].furniture.some(i => i.pinned && i.kind === 'workbench'));
+  await click('Vider');
+  assert.deepEqual((await read()).plan.storeys[0].furniture, [{ ...workshop.furniture[bench], pinned: true }]);
+  await click('Remeubler');
   await read();
   await choose('Sol', 'tiles');
   const edited = await read();
@@ -246,6 +264,60 @@ try {
   await page.reload();
   await page.waitForFunction(() => window.__v2Test?.atelier);
   assert.deepEqual((await read()).plan.storeys, clone.plan.storeys);
+  // Exercise the real worker and document validator without drawing 1,000 WebGL scenes.
+  if (process.env.MU_ATELIER_SERIES) {
+    const n = Number(process.env.MU_ATELIER_SERIES);
+    for (const [role, variant] of [
+      ['civic.academy', 'campus.dormitories'],
+      ['worship.parish', 'church.rectory'],
+      ['elite.palace', 'palace.courts'],
+      ['defence.fort', 'fort.bailey'],
+      ['funerary.mausoleum', 'tomb.galleries'],
+    ]) {
+      const start = Date.now();
+      const result = await page.evaluate(
+        async ({ role, variant, n }) => {
+          const failures = [],
+            patterns = new Set(),
+            totals = {};
+          const add = (name, yes) => {
+            if (yes) totals[name] = (totals[name] ?? 0) + 1;
+          };
+          for (let seed = 1; seed <= n; seed++) {
+            try {
+              const { uses, furniture, parts, warnings } = await window.__v2Test.atelierProbe(role, variant, true, seed);
+              if (!uses.length) throw Error('Empty plan');
+              patterns.add(parts.join('/'));
+              add(
+                'access',
+                warnings.some(w => /sans accès|aucune entrée|escalier|palier/.test(w)),
+              );
+              add(
+                'missingFitting',
+                warnings.some(w => w.includes('mobilier requis')),
+              );
+              add(
+                'compact',
+                warnings.some(w => w.includes('Programme réduit')),
+              );
+              add('multipleKitchens', uses.filter(x => x === 'kitchen').length > 1);
+              add('oneAltar', furniture.filter(x => x === 'altar').length === 1);
+              add('equipped', furniture.length > 0);
+              add('residential', furniture.includes('bed') && uses.includes('kitchen'));
+              add('school', ['classroom', 'library', 'refectory', 'dormitory', 'kitchen'].every(x => uses.includes(x)) && furniture.includes('bed'));
+            } catch (e) {
+              failures.push([seed, String(e)]);
+            }
+          }
+          return { patterns: patterns.size, totals, failures };
+        },
+        { role, variant, n },
+      );
+      console.log('series', variant, n, (Date.now() - start) / 1000, JSON.stringify(result));
+      assert.deepEqual(result.failures, []);
+      assert.equal(result.totals.equipped, n);
+    }
+  }
   if (process.env.MU_ATELIER_CATALOGUE) {
     const catalogue = await page.evaluate(async () => {
       const roles = Array.from(document.querySelector('.generator label select').options, o => o.value);

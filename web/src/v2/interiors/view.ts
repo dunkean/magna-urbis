@@ -99,7 +99,7 @@ export class HouseView {
   /** `drawn`: after each picture, with what puts a point of the map on it (CSS pixels). */
   constructor(
     readonly canvas: HTMLCanvasElement,
-    private readonly drawn: (project: (p: Point, height: number) => [number, number]) => void,
+    private readonly drawn: (project: (p: Point, height: number) => [number, number], camera: Float32Array) => void,
     lost: () => void,
   ) {
     const gl = canvas.getContext('webgl2', { antialias: true, premultipliedAlpha: true });
@@ -321,7 +321,7 @@ export class HouseView {
       const v = [p.x - model.centre.x, height, p.y - model.centre.y, 1],
         c = [0, 1, 3].map(r => v.reduce((sum, value, k) => sum + value * view[k * 4 + r], 0));
       return [((c[0] / c[2] + 1) / 2) * canvas.clientWidth, ((1 - c[1] / c[2]) / 2) * canvas.clientHeight];
-    });
+    }, view);
   }
   dispose(): void {
     this.abort.abort();

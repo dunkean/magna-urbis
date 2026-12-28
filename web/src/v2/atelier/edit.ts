@@ -1,3 +1,4 @@
+import { canPlace, inRoom } from './roomFurnish';
 import { distToSeg } from '../../gen/geo/poly';
 import type { FittingKind, PlanDoor, PlanFitting, PlanRoom, PlanWindow } from '../interiors/contract';
 import { alongWall, insideRing, type Wall } from '../interiors/walls';
@@ -114,9 +115,11 @@ export function redraw(storey: PlanStorey, rooms: PlanRoom[], refuse: Refuse, jo
   return { ...changed, rooms: recalculate(changed, walls) };
 }
 
-function checkFurnishing(storey: PlanStorey, item: PlanFitting, refuse: Refuse): void {
+function checkFurnishing(storey: PlanStorey, item: PlanFitting, refuse: Refuse, original?: PlanFitting): void {
   if (!fits(storey, item.outline)) refuse('The fitting must fit inside the room.', 'Le mobilier doit tenir dans la pièce.');
   if (!THIN.has(item.kind) && [...storey.stairs, ...storey.hearths].some(other => overlaps(item.outline, other.outline))) refuse('The fitting overlaps a stair or hearth.', 'Le mobilier chevauche un escalier ou un foyer.');
+  const room = storey.rooms.findIndex((_, i) => inRoom(storey, i, item));
+  if (room >= 0 && !canPlace(storey, room, item, original)) refuse('Keep furniture clear of walls, openings and other objects.', 'Dégagez les murs, les ouvertures et les autres objets.');
 }
 
 function checkStair(storey: PlanStorey, item: Stair, refuse: Refuse): void {
@@ -144,7 +147,7 @@ export function editPlan(plan: InteriorPlan, level: number, tool: EditTool, from
 
   if (tool === 'room') {
     if (a < 0) refuse('Select a room inside the level.', 'Sélectionnez une pièce dans ce niveau.');
-    rooms[a] = { ...rooms[a], kind: opts.room };
+    rooms[a] = { ...rooms[a], kind: opts.room, purpose: opts.purpose };
     return write({ ...storey, rooms });
   }
 
@@ -214,7 +217,7 @@ export function editPlan(plan: InteriorPlan, level: number, tool: EditTool, from
       axis = { x: Math.cos(angle), y: Math.sin(angle) };
     if (tool === 'furniture') {
       const [length, width] = SIZE[opts.furniture] ?? [0.85, 0.85],
-        item = { kind: opts.furniture, outline: rect(from, axis, length, width) };
+        item = { kind: opts.furniture, pinned: true, outline: rect(from, axis, length, width) };
       checkFurnishing(storey, item, refuse);
       return write({ ...storey, furniture: [...(storey.furniture ?? []), item] });
     }
@@ -239,8 +242,8 @@ export function editPlan(plan: InteriorPlan, level: number, tool: EditTool, from
     const item = picked.item,
       furniture = (storey.furniture ?? []).filter(x => x !== item);
     if (tool === 'move') {
-      const moved = { ...item, outline: item.outline.map(p => step(p, by)) };
-      checkFurnishing(storey, moved, refuse);
+      const moved = { ...item, pinned: true, outline: item.outline.map(p => step(p, by)) };
+      checkFurnishing(storey, moved, refuse, item);
       const slot = storey.furniture?.indexOf(item) ?? 0;
       furniture.splice(slot, 0, moved);
     }

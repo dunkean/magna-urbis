@@ -10,7 +10,7 @@ import type { FittingKind, PlanFitting, RoomUse } from '../interiors/contract';
 import type { Design, Level, Operation, Part, PlanStorey, Point, Roof, Shape } from './types';
 
 const COORDINATE_LIMIT = 10_000;
-const LEVEL_LIMIT = 32;
+export const LEVEL_LIMIT = 32;
 const PART_LIMIT = 64;
 const HOLE_LIMIT = 32;
 const RING_LIMIT = 512;
@@ -319,6 +319,8 @@ function readFixed(value: unknown, path: string, reserve: (count: number, path: 
     roomVertices += outline.length;
     if (roomVertices > 4096) invalid(at, 'too many room outline vertices');
     return {
+      ...(room.purpose === undefined ? {} : { purpose: text(room.purpose, at + '.purpose', 64) }),
+      ...(room.furnishingSeed === undefined ? {} : { furnishingSeed: index(room.furnishingSeed, at + '.furnishingSeed', 0xffffffff) }),
       ...(room.floor === undefined ? {} : { floor: choice(room.floor, at + '.floor', FLOOR_LOOKS) }),
       kind: choice(room.kind, `${at}.kind`, ROOM_USES),
       body: index(room.body, `${at}.body`),
@@ -347,7 +349,8 @@ function readFixed(value: unknown, path: string, reserve: (count: number, path: 
   const hearths = list(storey.hearths, `${path}.hearths`, 128, (entry, at) => ({ outline: readOutline(record(entry, at).outline, `${at}.outline`) }));
   const fitting = (entry: unknown, at: string): PlanFitting => {
     const item = record(entry, at);
-    return { kind: choice(item.kind, `${at}.kind`, FITTINGS), outline: readOutline(item.outline, `${at}.outline`) };
+    if (item.pinned !== undefined && typeof item.pinned !== 'boolean') invalid(at + '.pinned', 'expected a boolean');
+    return { ...(item.pinned ? { pinned: true } : {}), kind: choice(item.kind, `${at}.kind`, FITTINGS), outline: readOutline(item.outline, `${at}.outline`) };
   };
   return {
     rooms,
@@ -392,6 +395,7 @@ export function validateDesign(value: unknown): Design {
       return {
         ...readShape(part, at),
         id: uniqueId(part.id, `${at}.id`, partIds),
+        ...(part.coverMaterial === undefined ? {} : { coverMaterial: choice(part.coverMaterial, at + '.coverMaterial', Object.keys(COVERS)) }),
         ...(part.roofGroup === undefined ? {} : { roofGroup: text(part.roofGroup, at + '.roofGroup', 128) }),
         ...(part.program === undefined ? {} : { program: choice(part.program, at + '.program', ['rampart', 'tower', 'keep', 'gate', 'nave', 'choir', 'porch'] as const) }),
         roof: choice(part.roof, `${at}.roof`, ROOFS),
@@ -434,6 +438,7 @@ export function validateDesign(value: unknown): Design {
     ...(design.generationNote === undefined ? {} : { generationNote: text(design.generationNote, 'Design.generationNote', 2048) }),
     role: text(design.role, 'Design.role', 128),
     culture: text(design.culture, 'Design.culture', 128),
+    ...(design.programmeSeed === undefined ? {} : { programmeSeed: index(design.programmeSeed, 'Design.programmeSeed') }),
     seed: index(design.seed, 'Design.seed'),
     levels,
     ...(design.entrance === undefined ? {} : { entrance: snapPoint(point(design.entrance, 'Design.entrance')) }),

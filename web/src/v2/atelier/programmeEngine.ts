@@ -1,0 +1,414 @@
+/** Assign functions to an entire building after MU has determined its walls,
+ * circulation and openings. The allocator operates on a private plan copy.
+ * The catalogue key stays the MU family, with a few role-specific programmes.
+ * A purpose refines, but never replaces, a MU room kind. */
+import { polygonCentroid, polygonContains } from '../../gen/core/geom';
+import { Rng } from '../../gen/core/rng';
+import type { FittingKind, InteriorPlan, PlanRoom, PlanStorey, RoomUse } from '../interiors/contract';
+import { familyOf } from '../interiors/families';
+import { furnishRoom } from './roomFurnish';
+
+export const purposeKinds = {
+  burial: 'store',
+  classroom: 'parlour',
+  library: 'parlour',
+  refectory: 'hall',
+  sanctuary: 'choir',
+  nave: 'hall',
+  sacristy: 'closet',
+  armoury: 'store',
+  guardroom: 'hall',
+  throne: 'hall',
+  office: 'parlour',
+  infirmary: 'dormitory',
+  archive: 'store',
+  laboratory: 'workshop',
+  bath: 'hall',
+  prayer: 'hall',
+  reception: 'hall',
+} as const satisfies Record<string, RoomUse>;
+type Purpose = keyof typeof purposeKinds;
+type Use = RoomUse | Purpose;
+type Weights = Partial<Record<Use, number>>;
+type Programme = { priorities: Use[]; weights: Weights };
+const programme = (priorities: Use[], weights: Weights): Programme => ({ priorities, weights });
+const residential = programme(['hall', 'chamber'], { chamber: 7, kitchen: 6, parlour: 2, buttery: 1, closet: 2 });
+const boarding = programme(['classroom', 'dormitory', 'kitchen', 'refectory', 'library'], { classroom: 7, dormitory: 8, laboratory: 3, chamber: 3, office: 2, infirmary: 2, store: 2, buttery: 1 });
+
+// Priorities are minima in order of importance. Draw the other rooms from
+// relative weights, subject to building-wide ceilings (including saved rooms).
+// Single-use installations and open sites retain their dedicated MU recipes.
+const programmes: Partial<Record<InteriorPlan['recipe'], Programme>> = {
+  house: residential,
+  farm: programme(['hall', 'stable', 'chamber'], { chamber: 5, kitchen: 6, buttery: 2, store: 5, workshop: 2, loft: 2 }),
+  mansion: programme(['hall', 'host', 'kitchen', 'parlour'], { chamber: 6, servants: 4, parlour: 3, buttery: 2, closet: 1, library: 1 }),
+  shop: programme(['shop', 'store'], { shop: 3, workshop: 3, store: 4, chamber: 5, servants: 1 }),
+  inn: programme(['hall', 'chamber', 'kitchen', 'buttery'], { chamber: 12, dormitory: 3, host: 2, stable: 2, closet: 1, store: 2 }),
+  tavern: programme(['hall', 'brewhouse', 'kitchen'], { hall: 4, store: 4, host: 3, buttery: 2, chamber: 1 }),
+  lodging: programme(['hall', 'chamber', 'kitchen'], { chamber: 12, dormitory: 3, parlour: 2, closet: 1, store: 2 }),
+  craft: programme(['workshop', 'store'], { workshop: 5, store: 3, shop: 4, chamber: 3, servants: 2 }),
+  works: programme(['workshop', 'store'], { workshop: 8, store: 6, office: 1 }),
+  mill: programme(['workshop', 'store'], { store: 6, loft: 3, chamber: 2 }),
+  store: programme(['store'], { store: 9, loft: 3, office: 1 }),
+  stable: programme(['stable', 'tack'], { stable: 8, store: 4, loft: 6, tack: 1 }),
+  watch: programme(['guardroom'], { chamber: 3, store: 4, armoury: 2, dormitory: 2 }),
+  fort: programme(['hall', 'guardroom', 'dormitory', 'armoury', 'kitchen', 'refectory'], { guardroom: 3, dormitory: 6, chamber: 5, host: 2, armoury: 2, stable: 1, infirmary: 1, buttery: 2, office: 1 }),
+  barracks: programme(['dormitory', 'guardroom', 'armoury', 'refectory', 'kitchen'], { dormitory: 10, chamber: 3, armoury: 2, infirmary: 1, buttery: 2 }),
+  palace: programme(['throne', 'chamber', 'kitchen', 'host', 'servants', 'refectory'], { chamber: 6, parlour: 5, servants: 4, guardroom: 2, library: 1, office: 2, buttery: 2, bath: 1 }),
+  public: programme(['hall', 'office', 'archive'], { office: 5, archive: 2, parlour: 4, reception: 1 }),
+  library: programme(['hall', 'archive'], { library: 7, archive: 3, office: 2, closet: 1 }),
+  hospital: programme(['infirmary', 'reception', 'kitchen'], { infirmary: 8, chamber: 4, office: 2, store: 2, laboratory: 1 }),
+  school: programme(['classroom', 'office', 'library'], { classroom: 9, laboratory: 2, office: 1, store: 2, refectory: 1 }),
+  prison: programme(['guardroom', 'cell'], { cell: 14, parlour: 1, guardroom: 1, kitchen: 1, infirmary: 1 }),
+  church: programme(['sanctuary', 'chamber', 'kitchen', 'sacristy'], { chamber: 6, parlour: 3, office: 2, archive: 1, buttery: 2 }),
+  monastery: programme(['sanctuary', 'dormitory', 'refectory', 'kitchen', 'sacristy'], { cell: 9, chamber: 2, library: 2, infirmary: 1, store: 2, buttery: 1 }),
+  mosque: programme(['prayer'], { bath: 3, library: 1, office: 1, store: 2 }),
+  temple: programme(['sanctuary'], { sacristy: 2, store: 5, office: 1, chamber: 2 }),
+  tomb: programme(['burial'], { prayer: 4, archive: 2, guardroom: 1, sacristy: 2, gallery: 5 }),
+  market: programme(['shop', 'store'], { shop: 10, store: 4, office: 1 }),
+  office: programme(['office', 'reception', 'parlour'], { office: 8, parlour: 3, archive: 2 }),
+  habitat: programme(['hall', 'chamber', 'kitchen'], { chamber: 8, hall: 3, store: 1, parlour: 2 }),
+  station: programme(['reception', 'office'], { hall: 4, store: 3, office: 2, workshop: 1 }),
+  kitchen: programme(['kitchen', 'buttery'], { store: 5, buttery: 3, refectory: 3 }),
+  power: programme(['workshop'], { workshop: 6, store: 3, office: 1 }),
+  growing: programme(['workshop'], { workshop: 8, store: 4 }),
+  wash: programme(['workshop'], { workshop: 6, store: 4 }),
+  vault: programme(['store'], { store: 6, guardroom: 2, office: 1 }),
+  gate: programme(['guardroom'], { guardroom: 4, armoury: 2, store: 2 }),
+};
+
+function profile(role: string, family: InteriorPlan['recipe'], variant?: string): Programme | undefined {
+  if (family === 'school' && (variant === 'campus.dormitories' || /academy|university|madrasa|calmecac/.test(role))) return boarding;
+  if (family === 'lodging' && /caravanserai|funduq/.test(role)) return programme(['hall', 'stable', 'chamber', 'store', 'kitchen'], { chamber: 6, store: 5, dormitory: 3, stable: 2, tack: 1 });
+  if (role === 'civic.fire-station') return programme(['workshop', 'dormitory', 'office'], { workshop: 4, store: 3, dormitory: 2, kitchen: 1 });
+  if (role === 'defence.arsenal' || role === 'arsenal') return programme(['armoury', 'guardroom'], { armoury: 9, workshop: 3, office: 1 });
+  if (family === 'craft' && /brewery/.test(role)) return programme(['brewhouse', 'store'], { brewhouse: 6, store: 4, shop: 1, chamber: 2 });
+  if (/alchem/.test(role)) return programme(['laboratory', 'store'], { laboratory: 5, library: 2, store: 3, chamber: 1 });
+  return programmes[family];
+}
+
+export const hasProgramme = (role: string, variant?: string) => !!profile(role, familyOf(role), variant);
+const limits: Weights = { burial: 1, sanctuary: 1, prayer: 1, sacristy: 1, kitchen: 1, refectory: 1, throne: 1, reception: 1, host: 1, stable: 2 };
+const minima: Weights = { stable: 10, classroom: 9, dormitory: 10, refectory: 10, library: 7, kitchen: 5, chamber: 5, host: 6, infirmary: 9, laboratory: 7 };
+const isPurpose = (use: string): use is Purpose => Object.hasOwn(purposeKinds, use);
+const kindOf = (use: Use) => (isPurpose(use) ? purposeKinds[use] : use);
+const circulation = new Set<RoomUse>(['passage', 'landing', 'gallery', 'gateway', 'tower', 'porch', 'court', 'ground', 'stage', 'privy']);
+const front = new Set<Use>(['hall', 'reception', 'shop', 'guardroom', 'throne', 'classroom', 'prayer', 'sanctuary']);
+const service = new Set<Use>(['kitchen', 'stable', 'workshop', 'armoury', 'store', 'tack', 'brewhouse', 'buttery', 'refectory']);
+const privateUse = new Set<Use>(['chamber', 'servants', 'cell', 'host', 'dormitory', 'loft']);
+const spacious = new Set<Use>(['classroom', 'hall', 'refectory', 'dormitory', 'infirmary', 'library', 'throne', 'shop', 'workshop', 'stable', 'prayer', 'sanctuary']);
+const equipment: Record<Purpose, FittingKind> = {
+  burial: 'grave',
+  classroom: 'desk',
+  library: 'shelf',
+  refectory: 'table',
+  sanctuary: 'altar',
+  nave: 'bench',
+  sacristy: 'shelf',
+  armoury: 'rack',
+  guardroom: 'table',
+  throne: 'throne',
+  office: 'desk',
+  infirmary: 'bed',
+  archive: 'shelf',
+  laboratory: 'workbench',
+  bath: 'pool',
+  prayer: 'rug',
+  reception: 'counter',
+};
+
+interface Space {
+  s: PlanStorey;
+  index: number;
+  floor: number;
+  room: PlanRoom;
+  existing: Use;
+  items: Set<FittingKind>;
+  furnitureCount: number;
+  access: number;
+  neighbours: PlanRoom[];
+  annex: boolean;
+  saved: boolean;
+  seed: number;
+}
+
+function readUse(room: PlanRoom, family: InteriorPlan['recipe'], items: Set<FittingKind>): Use {
+  if (room.purpose && isPurpose(room.purpose)) return room.purpose;
+  if (family === 'tomb' && room.kind === 'store' && items.has('grave')) return 'burial';
+  if (room.kind === 'choir') return 'sanctuary';
+  if (room.kind === 'hall') {
+    if (family === 'school') return 'classroom';
+    if (family === 'palace' && items.has('throne')) return 'throne';
+    if (family === 'mosque') return 'prayer';
+    if (family === 'temple') return 'sanctuary';
+    if (family === 'church' || family === 'monastery') return 'nave';
+    if (['watch', 'gate', 'barracks', 'prison'].includes(family)) return 'guardroom';
+  }
+  if (room.kind === 'closet' && (family === 'church' || family === 'monastery')) return 'sacristy';
+  if (room.kind === 'dormitory' && family === 'hospital') return 'infirmary';
+  if (room.kind === 'store' && ['barracks', 'fort'].includes(family)) return 'armoury';
+  if (room.kind === 'store' && ['library', 'public'].includes(family)) return 'archive';
+  return room.kind;
+}
+
+// A direct doorway matters more than proximity through a wall. Read live
+// room uses so the refectory follows a kitchen selected in the same pass.
+const related: Partial<Record<Use, Use[]>> = {
+  refectory: ['kitchen', 'buttery'],
+  kitchen: ['refectory', 'buttery', 'store'],
+  buttery: ['kitchen', 'refectory'],
+  library: ['classroom', 'archive', 'office'],
+  archive: ['library', 'office'],
+  laboratory: ['classroom', 'library'],
+  chamber: ['parlour', 'closet', 'chamber'],
+  dormitory: ['dormitory', 'infirmary'],
+  infirmary: ['dormitory'],
+  armoury: ['guardroom', 'gateway'],
+  guardroom: ['gateway', 'armoury'],
+  tack: ['stable'],
+  sacristy: ['nave', 'sanctuary'],
+};
+function score(space: Space, use: Use) {
+  const { existing, floor, access, annex, room, items } = space;
+  if (room.area < (minima[use] ?? 2) || (floor && use === 'stable')) return -Infinity;
+  if (use === 'burial') return Math.log2(Math.max(room.area, 1)) * 2;
+  const native = existing === use;
+  let value = native ? (items.size ? 4 : 2) : 0;
+  const near = related[use];
+  if (near && space.neighbours.some(r => near.includes((r.purpose ?? r.kind) as Use))) value += 3;
+  if (isPurpose(use) && items.has(equipment[use])) value += 1;
+  if (front.has(use)) value += (floor ? -2 : 2) + access - Number(annex);
+  if (service.has(use)) value += (floor ? -2 : 1) + Number(annex) - access / 2;
+  if ((use === 'chamber' || use === 'host') && room.area > 65) value -= Math.min(7, (room.area - 65) / 30);
+  if (privateUse.has(use)) value += (floor ? 2 : 0) - 1.5 * access;
+  if (spacious.has(use)) value += Math.min(4, Math.log2(Math.max(1, room.area / 8)));
+  else if (use === 'closet' || use === 'buttery' || use === 'office') value -= Math.min(3, room.area / 18);
+  return value;
+}
+
+function inventory(s: PlanStorey, floor: number, protectedCount: number, family: InteriorPlan['recipe'], rng: Rng): Space[] {
+  const fixtures = s.rooms.map(() => new Set<FittingKind>());
+  const furnitureCount = s.rooms.map(() => 0);
+  for (const piece of s.furniture ?? []) {
+    const center = polygonCentroid(piece.outline);
+    const index = s.rooms.findIndex(room => polygonContains(room.outline, center));
+    if (index >= 0) {
+      fixtures[index].add(piece.kind);
+      furnitureCount[index]++;
+    }
+  }
+  const access = s.rooms.map(() => 0);
+  const neighbours = s.rooms.map((): PlanRoom[] => []);
+  for (const door of s.doors) {
+    const [a, b] = door.rooms;
+    if (b !== null) {
+      neighbours[a].push(s.rooms[b]);
+      neighbours[b].push(s.rooms[a]);
+    }
+    for (const i of door.rooms) if (i !== null) access[i] += door.front ? 4 : 1;
+  }
+  for (const flight of s.stairs) {
+    const i = s.rooms.findIndex(room => polygonContains(room.outline, floor ? flight.head : flight.foot));
+    if (i >= 0) access[i] += 2;
+  }
+  const sizes = new Map<number, number>();
+  for (const room of s.rooms) sizes.set(room.body, (sizes.get(room.body) ?? 0) + room.area);
+  const largest = Math.max(...sizes.values());
+  return s.rooms.map((room, index) => ({
+    room,
+    index,
+    s,
+    floor,
+    items: fixtures[index],
+    furnitureCount: furnitureCount[index],
+    neighbours: neighbours[index],
+    access: Math.min(4, Math.max(0, access[index] - 1)),
+    annex: sizes.get(room.body)! < largest || (protectedCount > 0 && index >= protectedCount),
+    existing: readUse(room, family, fixtures[index]),
+    saved: index < protectedCount,
+    seed: rng.next(),
+  }));
+}
+
+const names: Partial<Record<Use, string>> = {
+  burial: 'chambre funéraire',
+  classroom: 'salle de classe',
+  dormitory: 'dortoir',
+  kitchen: 'cuisine',
+  refectory: 'réfectoire',
+  library: 'bibliothèque',
+  chamber: 'chambre',
+  hall: 'salle',
+  throne: 'salle du trône',
+  host: 'appartements',
+  servants: 'logement du personnel',
+  guardroom: 'salle des gardes',
+  armoury: 'armurerie',
+  sanctuary: 'sanctuaire',
+  sacristy: 'sacristie',
+  prayer: 'salle de prière',
+  cell: 'cellule',
+  infirmary: 'infirmerie',
+  stable: 'écurie',
+  tack: 'sellerie',
+  store: 'réserve',
+  reception: 'accueil',
+  shop: 'boutique',
+  workshop: 'atelier',
+  office: 'bureau',
+  archive: 'archives',
+  laboratory: 'laboratoire',
+  parlour: 'salon',
+  buttery: 'office',
+  brewhouse: 'brasserie',
+};
+
+/** Saved rooms occupy the first N slots in each storey, including when
+ * joinExtension appends a wing. Count those rooms, never change them.
+ * Complexity after inventory is O(rooms × functions), independent of lot size. */
+export function allocateProgramme(role: string, storeys: PlanStorey[], seed: number, protectedCounts: number[], levelSeeds: number[], variant?: string): string[] {
+  const family = familyOf(role);
+  const p = profile(role, family, variant);
+  if (!p) return [];
+  const rng = new Rng('programme/' + role + '/' + seed);
+  const spaces = storeys.flatMap((s, i) => inventory(s, i, protectedCounts[i] ?? 0, family, rng.fork(i + '/' + levelSeeds[i])));
+  // A hospital can have many wards. A school, palace or barracks generally
+  // needs one infirmary. Apply ceilings to retained native candidates as well
+  // as to new draws, or repeated wings would bypass them.
+  const ceilings: Weights = {
+    ...limits,
+    infirmary: family === 'hospital' ? Infinity : 1,
+    library: family === 'library' ? Infinity : 1,
+    armoury: role.includes('arsenal') ? Infinity : Math.max(1, Math.ceil(spaces.length / 48)),
+    bath: family === 'baths' ? Infinity : 2,
+    archive: family === 'library' || family === 'office' ? Infinity : 2,
+    laboratory: family === 'school' ? Math.max(1, Math.ceil(spaces.length / 15)) : Infinity,
+    classroom: p === boarding ? Math.max(1, Math.ceil(spaces.length * 0.23)) : Infinity,
+  };
+  const counts: Weights = {};
+  const count = (use: Use) => counts[use] ?? 0;
+  const add = (use: Use) => (counts[use] = count(use) + 1);
+  const pending = new Set<Space>();
+  const changed = new Set<Space>();
+  const warnings: string[] = [];
+  const church = family === 'church' || family === 'monastery';
+  // A single-room chapel has no separate choir. A chancel may also span
+  // several open polygons, only one of which owns the principal altar.
+  const sacred = spaces.filter(x => x.existing === 'sanctuary' || (church && x.existing === 'nave'));
+  const rank = (x: Space) => (x.saved ? 16 : 0) + (x.existing === 'sanctuary' ? 8 : 0) + (!x.floor ? 4 : 0) + (x.items.has('altar') ? 2 : 0) + Math.min(1, x.room.area / 100);
+  const sanctuary = sacred.reduce<Space | undefined>((a, x) => (!a || rank(x) > rank(a) ? x : a), undefined);
+  // Halls can return several independent nave/choir pairs with the same body
+  // number. A secondary open zone is one room, even when MU split its floor
+  // into several polygons. Allocate on the largest polygon and keep the rest
+  // clear of extra altars, fonts and other furnishings from its old use.
+  const secondary = new Map<number, Map<number, Space>>();
+  if (church)
+    for (const x of sacred) {
+      const zone = x.room.zone;
+      if (zone === undefined || (x.s === sanctuary?.s && zone === sanctuary.room.zone)) continue;
+      const zones = secondary.get(x.floor) ?? new Map<number, Space>();
+      secondary.set(x.floor, zones);
+      if ((zones.get(zone)?.room.area ?? -1) < x.room.area) zones.set(zone, x);
+    }
+  const continuations = new Map<Space, Space>();
+  for (const x of spaces) {
+    const { room, existing, saved } = x;
+    const sameNave = sanctuary && room.zone !== undefined && room.zone === sanctuary.room.zone && x.s === sanctuary.s;
+    if (x === sanctuary) {
+      if (!saved) room.purpose = 'sanctuary';
+      add('sanctuary');
+    } else if (saved || circulation.has(room.kind)) add(existing);
+    else if (church && (existing === 'nave' || existing === 'sanctuary') && (sameNave || (!x.floor && !x.annex && room.zone === undefined && sanctuary?.room.zone === undefined))) {
+      room.kind = 'hall';
+      room.purpose = 'nave';
+      add('nave');
+    } else if (room.zone !== undefined && secondary.get(x.floor)?.has(room.zone)) {
+      const owner = secondary.get(x.floor)!.get(room.zone)!;
+      if (owner === x) pending.add(x);
+      else continuations.set(x, owner);
+    } else if ((room.zone !== undefined && !church && family !== 'tomb' && family !== 'temple' && family !== 'mosque') || x.items.has('millstone') || x.items.has('bell') || (x.items.has('fire') && existing === 'kitchen' && !count('kitchen')) || x.items.has('furnace')) {
+      // Retain an open ensemble or fixed plant as planned by MU.
+      if (isPurpose(existing)) room.purpose = existing;
+      add(existing);
+    } else pending.add(x);
+  }
+
+  function assign(space: Space, use: Use) {
+    const { room, existing } = space;
+    add(use);
+    pending.delete(space);
+    if (use !== existing) {
+      changed.add(space);
+      room.kind = kindOf(use);
+    }
+    if (isPurpose(use)) room.purpose = use;
+    else delete room.purpose;
+  }
+
+  const missing: string[] = [];
+  // A domestic parlour can serve as the common room in a small house.
+  if (family === 'house' && count('parlour')) add('hall');
+  const priorities = [...p.priorities];
+  // In a boarding school with a distinct great hall, reserve it for communal
+  // dining. On tiny lots the first usable classroom still has priority.
+  if (p === boarding && pending.size >= 6 && !count('refectory')) {
+    const greatHall = [...pending].filter(x => !x.floor && x.room.area >= 100 && x.room.kind === 'hall').sort((a, b) => b.room.area - a.room.area)[0];
+    if (greatHall) assign(greatHall, 'refectory');
+  }
+  if (family === 'house' && spaces.length >= 3) priorities.push('kitchen');
+  for (const use of priorities) {
+    if (count(use)) continue;
+    let best: Space | undefined,
+      top = -Infinity;
+    for (const space of pending) {
+      const value = score(space, use) + rng.range(0, 1.5);
+      if (value > top) [best, top] = [space, value];
+    }
+    if (best) assign(best, use);
+    else if (family !== 'house' && !(family === 'church' && !spaces.some(x => x.annex && !circulation.has(x.room.kind)))) missing.push(names[use] ?? use);
+  }
+  if (missing.length) warnings.unshift('Programme réduit, pièces disponibles trop petites ou insuffisantes pour ' + missing.join(', ') + '.');
+
+  // Weighted sampling without building a list of every room/function pair.
+  // A small preference for a compatible existing fit keeps good plans stable.
+  const options = Object.entries(p.weights) as [Use, number][];
+  for (const x of pending) {
+    if (x.items.size && p.weights[x.existing] && Number.isFinite(score(x, x.existing)) && count(x.existing) < (ceilings[x.existing] ?? Infinity)) {
+      assign(x, x.existing);
+      continue;
+    }
+    const draw = new Rng(x.seed);
+    let total = 0,
+      chosen: Use | undefined;
+    for (const [use, weight] of options) {
+      if (count(use) >= (ceilings[use] ?? Infinity)) continue;
+      const value = score(x, use);
+      if (!Number.isFinite(value)) continue;
+      const mass = (weight * Math.exp(value / 2.5)) / Math.sqrt(1 + count(use));
+      total += mass;
+      if (draw.float() * total < mass) chosen = use;
+    }
+    if (chosen) assign(x, chosen);
+    else if (x.room.area < 2 && x.existing === 'hall') assign(x, 'passage');
+  }
+  for (const [x, owner] of continuations) {
+    x.room.kind = owner.room.kind;
+    x.room.purpose = owner.room.purpose;
+    if (x.s.furniture) x.s.furniture = x.s.furniture.filter(f => f.pinned || !polygonContains(x.room.outline, polygonCentroid(f.outline)));
+  }
+  // Openings can displace an essential fitting even when the room retained
+  // its function. Preserve complete MU sets, including the open nave.
+  for (const x of spaces) {
+    const { room, items, index, s } = x;
+    if (x.saved || continuations.has(x) || (circulation.has(room.kind) && !changed.has(x))) continue;
+    const purpose = room.purpose;
+    const missingFixture = purpose && isPurpose(purpose) && purpose !== 'nave' && !items.has(equipment[purpose]);
+    const missingBed = ['chamber', 'dormitory', 'servants', 'cell'].includes(room.kind) && !items.has('bed');
+    const missingKitchen = room.kind === 'kitchen' && (!items.has('table') || (!items.has('fire') && !s.hearths.some(h => polygonContains(room.outline, polygonCentroid(h.outline)))));
+    const crowded = (purpose === 'burial' && x.furnitureCount > 5) || (purpose === 'classroom' && (x.furnitureCount > 30 || !items.has('bench')));
+    if (changed.has(x) || (room.purpose === 'nave' && items.has('altar')) || !items.size || missingFixture || missingBed || missingKitchen || crowded) {
+      for (const warning of furnishRoom(s, index, x.seed)) warnings.push('Niveau ' + x.floor + ' — ' + warning);
+    }
+  }
+  return warnings;
+}

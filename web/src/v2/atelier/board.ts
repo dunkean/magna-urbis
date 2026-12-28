@@ -1,9 +1,7 @@
 import { BOOL_GRID } from '../../gen/geo/bool';
-import { distToSeg } from '../../gen/geo/poly';
 import { locate } from '../../gen/geo/split';
-import { translate } from '../i18n';
 import { heart, named, paintStorey } from '../interiors/draw';
-import { roomName } from '../interiors/rooms';
+import { roomLabel } from './roomLabels';
 import { wallsOf, type Wall } from '../interiors/walls';
 import { delta, roomAt, shapeOf, step } from './editGeometry';
 import { roofSurfaces as roofsAt } from './roofLayer';
@@ -92,7 +90,8 @@ function metricStep(atLeast: number): number {
 function activePlan(state: BoardState | undefined): { plan: InteriorPlan; index: number } | undefined {
   if (!state) return;
   if (state.plan?.storeys[state.level]) return { plan: state.plan, index: state.level };
-  const fixed = state.design.levels[state.level]?.fixed;
+  const level = state.design.levels[state.level];
+  const fixed = level?.fixed ?? level?.layout;
   if (fixed) return { plan: { storeys: [fixed], recipe: 'house', attic: false, fallback: 0, faults: [], culture: state.design.culture }, index: 0 };
 }
 
@@ -401,20 +400,21 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents): Boa
 
     if (state?.roofMode) {
       for (const part of parts()) outline(part, '#84785f85', 1, '#84785f14', [5, 4]);
-      drawRoofs();
       drawUpperFloor();
+      drawRoofs();
       scaleBar();
       return;
     }
 
     const below = (state?.level ?? 0) - 1;
     for (const part of state?.design.levels[below]?.parts ?? []) outline(part, '#84785f73', 1, undefined, [4, 5]);
-    const current = selected();
     const moving = gesture?.kind === 'select' ? gesture : undefined;
+    const current = moving?.moved && moving.moving ? moving.moving : selected();
     floorPlan();
     for (const part of parts()) {
       if (part !== current) outline(part, '#706254', 1.25, renderPlan ? undefined : '#fffaf253');
     }
+    drawUpperFloor();
     if (current) {
       const shape = moving?.preview ?? current;
       if (moving?.preview) outline(current, '#16776f65', 1, undefined, [4, 4]);
@@ -426,8 +426,9 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents): Boa
     }
     const room = renderPlan && state?.selectedRoom !== undefined ? renderPlan.plan.storeys[renderPlan.index].rooms[state.selectedRoom] : undefined;
     if (room) outline(shapeOf(room.outline), TEAL, 2.75, '#16776f33');
-    drawUpperFloor();
     drawRoomLabels();
+    const item = room && renderPlan && state?.selectedItem !== undefined ? renderPlan.plan.storeys[renderPlan.index].furniture?.[state.selectedItem] : undefined;
+    if (item) outline(shapeOf(item.outline), '#aa4b14', 2.5, '#ffc45c55');
     if (state?.design.entrance && state.level === 0) {
       const door = renderPlan?.plan.storeys[0]?.doors.find(d => d.front);
       entranceMark(door?.at ?? state.design.entrance);
@@ -498,12 +499,22 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents): Boa
   }
 
   function hitAt(at: Point): Part | undefined {
-    const threshold = 5 / scale;
     const currentParts = parts();
     for (let i = currentParts.length - 1; i >= 0; i--) {
-      const part = currentParts[i];
-      if (has(part, at) || rings(part).some(ring => ring.some((a, i) => distToSeg(at, a, ring[(i + 1) % ring.length]) <= threshold))) return part;
+      if (has(currentParts[i], at)) return currentParts[i];
     }
+    let closest = 5 / scale;
+    let hit: Part | undefined;
+    for (const part of currentParts) {
+      for (const ring of rings(part)) {
+        const { d } = locate(ring, at);
+        if (d < closest || (d === closest && part.id === state?.selected)) {
+          hit = part;
+          closest = d;
+        }
+      }
+    }
+    return hit;
   }
 
   function hitRoof(at: Point): string | undefined {
@@ -564,7 +575,7 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents): Boa
       const current = selected();
       const handle = handleAt(raw, current);
       const hit = handle ? current : hitAt(raw);
-      gesture = { ...base, kind: 'select', hit, moving: hit === current ? current : undefined, handle, from: raw };
+      gesture = { ...base, kind: 'select', hit, moving: hit, handle, from: raw };
     } else if (tool === 'rectangle' || tool === 'circle') {
       const start = snapped(raw, event.altKey);
       gesture = { ...base, kind: 'shape', tool, from: start, to: start };
@@ -782,7 +793,7 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents): Boa
       useTextures = false;
       const currentLevel = next.design.levels[next.level];
       const upperLevel = next.design.levels[next.level + 1];
-      const upperPlan = next.plan?.storeys[next.level + 1] ?? upperLevel?.fixed;
+      const upperPlan = next.plan?.storeys[next.level + 1] ?? upperLevel?.fixed ?? upperLevel?.layout;
       upperWalls = upperPlan && next.ghostAbove ? wallsOf(upperPlan) : [];
       roofSurfaces = [];
       if (currentLevel && next.roofMode) {
@@ -800,7 +811,7 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents): Boa
           textureArea += (max.x - min.x) ** 2 + (max.y - min.y) ** 2;
         }
         useTextures = textureArea < 1500;
-        if (next.labels) roomLabels = named(storey).map(room => ({ text: translate(roomName(plan, room.kind), next.french ? 'fr' : 'en'), at: heart(room.outline), area: room.area, ...bounds(room.outline) }));
+        if (next.labels) roomLabels = named(storey).map(room => ({ text: roomLabel(plan, room, next.french), at: heart(room.outline), area: room.area, ...bounds(room.outline) }));
       }
       sendHint();
       setCursor(hover?.raw);

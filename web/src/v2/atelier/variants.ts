@@ -10,7 +10,21 @@ import { buildingTypeOf, cultureRoles } from '../urbanEditOptions';
 import { urbanRoleChoices } from '../urbanRoleNames';
 
 type Variant = { id: string; fr: string; en: string };
+// Explicit choices preserve the selected role. Keep local specialisations such
+// as chapels, yurts and fortified keeps out of the random large-lot draw.
+const compounds = {
+  'campus.dormitories': { names: ['Campus avec dortoirs', 'Campus with dormitories'], roles: ['school', 'civic.academy', 'civic.school', 'civic.university'], lot: [46, 54] },
+  'church.rectory': { names: ['Église et presbytère', 'Church and rectory'], roles: ['church', 'worship.parish', 'worship.church', 'worship.cathedral'], lot: [42, 56] },
+  'palace.courts': { names: ['Palais à cours et pavillons', 'Palace with courts and pavilions'], roles: ['palace', 'elite.palace', 'civic.palace', 'lore.palace'], lot: [52, 62] },
+  'fort.bailey': { names: ['Fort à basse-cour', 'Fort with bailey'], roles: ['fort', 'defence.fort', 'defence.fortress', 'defence.castle'], lot: [52, 64] },
+  'tomb.galleries': { names: ['Mausolée à galeries', 'Mausoleum with galleries'], roles: ['tomb', 'mausoleum', 'funerary.mausoleum'], lot: [38, 42] },
+} satisfies Record<string, { names: [string, string]; roles: string[]; lot: [number, number] }>;
+export type ComplexVariant = keyof typeof compounds;
+export function complexVariant(role: string): ComplexVariant | undefined {
+  return (Object.keys(compounds) as ComplexVariant[]).find(id => compounds[id].roles.includes(role));
+}
 const custom: Record<string, [string, string]> = {
+  ...Object.fromEntries(Object.entries(compounds).map(([id, value]) => [id, value.names])),
   auto: ['Automatique', 'Automatic'],
   [CASTLE]: ['Château européen', 'European castle'],
   'worship.church': ['Église à nef unique', 'Single-nave church'],
@@ -112,6 +126,8 @@ export function variantsFor(role: string, culture: string): Variant[] {
   if (isSite(family)) related.push('site.rect', 'site.round');
   else if (family === 'watch' || (family !== 'gate' && townForm(role, culture) === 'defence.tower')) related.push('tower.round', 'tower.square');
   else if (related.length < 2) related.push('lot.long', 'lot.wide');
+  const extra = complexVariant(role);
+  if (extra) related.unshift(extra);
   return [...new Set(['auto', ...related])].map(option);
 }
 
@@ -164,6 +180,8 @@ const sizes: Record<string, Lot> = {
 };
 
 export function recommendedLot(role: string, culture: string, variant = 'auto'): Lot {
+  const extra = complexVariant(role);
+  if (extra && (variant === extra || variant === 'auto')) return [...compounds[extra].lot];
   role = variantRole(role, variant);
   const form = townForm(role, culture) ?? role;
   if (form === 'worship.parish' && role.includes('chapel')) return [12, 26];

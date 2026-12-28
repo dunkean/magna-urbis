@@ -7,7 +7,8 @@ import { familyOf, isSite } from '../interiors/families';
 import { CASTLE, castlePart, castlePlan } from '../standaloneCastle';
 import { area, circle, combine, polygon, rectangle, valid } from './geometry';
 import { level, part } from './document';
-import { minimumLot, townForm, variantRole, variantsFor } from './variants';
+import { complexForm } from './complexForms';
+import { complexVariant, minimumLot, townForm, variantRole, variantsFor } from './variants';
 import type { Design, Level, Part } from './types';
 
 type Body = FreePlotBuilding['parts'][number];
@@ -252,7 +253,9 @@ export async function townDesign(d: Design, width: number, depth: number, varian
   const key = 'atelier-' + seed + '/' + role + '/' + variant;
   const rng = new Rng(key);
   const notes: string[] = [];
-  const [minW, minD] = minimumLot(form ?? role);
+  const compound = complexVariant(role);
+  const roomy = width >= 32 && depth >= 36;
+  const [minW, minD] = roomy && variant === compound ? [32, 36] : minimumLot(form ?? role);
   const bound = (x: number, min: number) => (Number.isFinite(x) ? Math.min(200, Math.max(min, x)) : min);
   const lot = { width: bound(width, minW), depth: bound(depth, minD), wealth: Number.isFinite(wealth) ? Math.max(0, Math.min(1, wealth)) : 0.55 };
   if (lot.width !== width || lot.depth !== depth) notes.push('Parcelle ajustée à ' + lot.width + ' × ' + lot.depth + ' m pour cette forme.');
@@ -264,6 +267,17 @@ export async function townDesign(d: Design, width: number, depth: number, varian
     return result(b.levels, b.entrance);
   };
   if (form === CASTLE) return castle();
+
+  if (compound && (variant === compound || variant === 'auto')) {
+    if (roomy) {
+      // Preserve MU's automatic draw on part of the lots. A separate stream
+      // keeps that branch unchanged for a given seed.
+      if (variant === compound || rng.fork('compound').chance(0.55)) {
+        const { levels, entrance } = complexForm(compound, width, depth, rng, lot.wealth);
+        return result(levels, entrance);
+      }
+    } else if (variant === compound) notes.push('Parcelle trop petite pour cet ensemble (32 × 36 m minimum). Forme compacte retenue.');
+  }
   if (variant === 'lot.long') width = Math.max(minW, width * 0.68);
   if (variant === 'lot.wide') depth = Math.max(minD, depth * 0.65);
   if (family === 'gate') return result(gate(width, depth, rng));
