@@ -1,0 +1,37 @@
+import type { RoomUse, FittingKind } from '../interiors/contract';
+import type { Design, InteriorPlan, Point, Shape } from './types';
+
+export type DrawTool = 'select' | 'rectangle' | 'circle' | 'polygon' | 'entrance';
+export type EditTool = 'room' | 'split' | 'merge' | 'wall' | 'door' | 'window' | 'furniture' | 'stairs' | 'erase' | 'move';
+export type Tool = DrawTool | EditTool;
+export interface BoardState {
+  design: Design;
+  plan?: InteriorPlan;
+  level: number;
+  selected?: string;
+  tool: Tool;
+  snap: number;
+  labels: boolean;
+  french: boolean;
+}
+export interface BoardEvents {
+  select(id?: string): void;
+  draw(shape: Shape): void;
+  change(id: string, shape: Shape): void;
+  entrance(at: Point): void;
+  edit(tool: EditTool, from: Point, to: Point): void;
+  hint(text: string): void;
+}
+export interface Board {
+  update(state: BoardState): void;
+  fit(): void;
+  cancel(): void;
+  destroy(): void;
+}
+export interface EditOptions {
+  room: RoomUse;
+  furniture: FittingKind;
+  width: number;
+  angle: number;
+  french: boolean;
+}

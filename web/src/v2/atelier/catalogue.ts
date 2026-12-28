@@ -1,0 +1,56 @@
+import groups from '../../../../rust/crates/interiors/src/families.json';
+import services from '../../../../rust/crates/core/src/urban/services.json';
+import { urbanRoleChoices } from '../urbanRoleNames';
+import { urbanCultureNames } from '../urbanLabelNames';
+import { getLanguage, translate } from '../i18n';
+import { ROOM_LOOK, roomName } from '../interiors/rooms';
+import type { InteriorPlan } from './types';
+import type { RoomUse } from '../interiors/contract';
+
+export const fr = getLanguage() === 'fr';
+export const t = (french: string, english: string) => (fr ? french : english);
+export type Choices = Record<string, string>;
+const human = (id: string) => id.replace(/[._-]/g, ' ').replace(/^./, c => c.toUpperCase());
+const sort = (pairs: [string, string][]) => Object.fromEntries(pairs.sort((a, b) => a[1].localeCompare(b[1], getLanguage()))) as Choices;
+const names = new Map(urbanRoleChoices().map(c => [c.value, translate(c.label)]));
+const roles = new Set([
+  ...names.keys(),
+  ...Object.values(groups.buildings).flat(),
+  ...Object.values(groups.sites).flat(),
+  ...[...Object.values(services.families).flat(), ...Object.values(services.cultureServices).flat(), ...services.harbour, ...services.rural, ...Object.values(services.isolated)].map(s => s.role),
+]);
+export const uses = sort([...roles].map(id => [id, names.get(id) ?? human(id)]));
+export const cultures = sort([...new Set([...Object.keys(urbanCultureNames), ...Object.keys(services.cultures), ...Object.keys(services.cultureServices)])].map(id => [id, urbanCultureNames[id]?.[fr ? 1 : 0] ?? human(id)]));
+export const rooms = (plan: InteriorPlan) => sort(Object.keys(ROOM_LOOK).map(id => [id, translate(roomName(plan, id as RoomUse))]));
+export const roofs = {
+  auto: t('Selon le style', 'From style'),
+  gable: t('Deux pans', 'Gable'),
+  hip: t('Croupe', 'Hip'),
+  cone: t('Conique', 'Cone'),
+  pyramid: t('Pavillon', 'Pyramid'),
+  shed: t('Appentis', 'Shed'),
+  dome: t('Dôme', 'Dome'),
+  barrel: t('Berceau', 'Barrel'),
+  ring: t('Annulaire', 'Ring'),
+  tent: t('Tente', 'Tent'),
+  flat: t('Terrasse', 'Flat'),
+  none: t('Sans toiture', 'No roof'),
+};
+export const fittings = {
+  table: 'Table',
+  bed: t('Lit', 'Bed'),
+  bench: t('Banc', 'Bench'),
+  shelf: t('Étagère', 'Shelf'),
+  chest: t('Coffre', 'Chest'),
+  desk: t('Bureau', 'Desk'),
+  stool: t('Tabouret', 'Stool'),
+  counter: t('Comptoir', 'Counter'),
+  barrel: t('Tonneau', 'Barrel'),
+  rug: t('Tapis', 'Rug'),
+  pillar: t('Pilier', 'Pillar'),
+  altar: t('Autel', 'Altar'),
+  crates: t('Caisses', 'Crates'),
+  workbench: t('Établi', 'Workbench'),
+  statue: 'Statue',
+  throne: t('Trône', 'Throne'),
+};

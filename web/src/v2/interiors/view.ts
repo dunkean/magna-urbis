@@ -15,8 +15,32 @@ const FRAGMENT = `#version 300 es
 precision highp float; precision highp sampler2DShadow;
 in vec3 vn, vc, vs, vf, vp; uniform sampler2DShadow shade; uniform vec3 light; uniform float edge; out vec4 o;
 ${FLOOR_PATTERN_GLSL}
+vec3 surfacePattern(vec3 c,vec3 f){
+  vec2 a=fwidth(f.xy); float k=floor(f.z+.5);
+  if(k==9.){
+    vec2 p=f.xy;
+    float beam=max(floorLine(p.x/1.65,1.65,a.x*2.),floorLine(p.y/2.6,2.6,a.y*2.));
+    float brace=min(abs(fract(p.x/1.65)-fract(p.y/2.6)),abs(fract(p.x/1.65)+fract(p.y/2.6)-1.));
+    beam=max(beam,(1.-smoothstep(.017,.045,brace))*(1.-smoothstep(.035,.22,max(a.x,a.y))));
+    return c*mix(1.,.26,beam);
+  }
+  if(k==10.) return floorPattern(c,vec3(f.yx,1.));
+  if(k==11.){
+    float rib=.87+.26*smoothstep(-.8,.85,sin(f.x*31.4));
+    rib=mix(rib,1.,smoothstep(.025,.16,a.x));
+    float row=floor(f.y/.34);
+    return c*rib*(.91+.18*floorTone(vec2(floor(f.x/.20),row),.20,max(a.x,a.y)))*(1.-.33*floorLine(f.y/.34,.34,a.y));
+  }
+  if(k==12.){
+    float seam=floorLine(f.x/.62,.62,a.x), row=floor(f.x/.62);
+    return c*(.91+.15*floorTone(vec2(row,7.),.62,a.x))*(1.-.32*seam);
+  }
+  if(k==13.) return floorPattern(c,vec3(f.xy*vec2(2.6,2.3),2.));
+  if(k==14.) return floorPattern(c,vec3(f.xy*vec2(3.2,3.8),2.));
+  return floorPattern(c,f);
+}
 void main(){
-  vec3 c=floorPattern(vc,vf);
+  vec3 c=surfacePattern(vc,vf);
   if(vf.z>19.5){ o=vec4(pow(c*1.5,vec3(1./2.2)),1.); return; }
   float lit=0.; for(int i=-1;i<=1;i++) for(int j=-1;j<=1;j++) lit+=texture(shade,vec3(vs.xy+vec2(i,j)/${SHADOW}.*1.3,vs.z-.0012));
   lit/=9.; vec3 n=normalize(vn); float d=max(0.,dot(n,light));
@@ -65,6 +89,7 @@ export class HouseView {
   private model?: HouseModel;
   private aim: [number, number] = [0, 0];
   private shaded = false;
+  private needsFit = false;
   private frame = 0;
   /** Fingers and buttons on the picture, by pointer. */
   private readonly held = new Map<number, { x: number; y: number }>();
@@ -201,13 +226,17 @@ export class HouseView {
     const { gl } = this;
     this.model = model;
     this.shaded = false;
-    if (face) {
-      Object.assign(this.orbit, { yaw: model.facing + 0.3, pitch: 0.95, zoom: 1 });
-      this.aim = [0, 0];
-      this.fit();
-    }
+    if (face) this.reset();
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
     gl.bufferData(gl.ARRAY_BUFFER, model.data, gl.STATIC_DRAW);
+    this.request();
+  }
+  reset(): void {
+    if (!this.model) return;
+    Object.assign(this.orbit, { yaw: this.model.facing + 0.3, pitch: 0.95, zoom: 1 });
+    this.aim = [0, 0];
+    this.needsFit = !this.canvas.clientWidth || !this.canvas.clientHeight;
+    if (!this.needsFit) this.fit();
     this.request();
   }
   request(): void {
@@ -215,18 +244,21 @@ export class HouseView {
   }
   private distance(): number {
     const { clientWidth: w, clientHeight: h } = this.canvas,
-      half = Math.atan(Math.tan(FOV / 2) * Math.min(1, w / Math.max(1, h)));
-    return ((this.model!.radius + 1) / Math.sin(half)) * 0.8 * this.orbit.zoom;
+      half = Math.atan(Math.tan(FOV / 2) * Math.min(1, w / Math.max(1, h))),
+      { radius, bounds } = this.model!,
+      size = bounds ? Math.hypot(radius, (bounds[1] - bounds[0]) / 2) : radius;
+    return ((size + 1) / Math.sin(half)) * 0.8 * this.orbit.zoom;
   }
   /** Steps back just enough to see the whole house. */
   private fit(): void {
     const { yaw, pitch } = this.orbit,
-      { corners, centre, floor } = this.model!,
+      { corners, centre, floor, bounds } = this.model!,
+      vertical = bounds ? bounds.map(y => y - floor - 0.6) : [-floor - 0.6, 1.4],
       tall = Math.tan(FOV / 2) * 0.86,
       wide = (tall * this.canvas.clientWidth) / Math.max(1, this.canvas.clientHeight);
     let least = 0;
     for (const p of corners)
-      for (const y of [-floor - 0.6, 1.4]) {
+      for (const y of vertical) {
         const [x, z] = [p.x - centre.x, p.y - centre.y],
           near = x * Math.sin(yaw) + z * Math.cos(yaw);
         least = Math.max(least, near * Math.cos(pitch) + y * Math.sin(pitch) + Math.max(Math.abs(x * Math.cos(yaw) - z * Math.sin(yaw)) / wide, Math.abs(y * Math.cos(pitch) - near * Math.sin(pitch)) / tall));
@@ -238,6 +270,10 @@ export class HouseView {
       dpr = Math.min(2, devicePixelRatio || 1),
       [w, h] = [Math.round(canvas.clientWidth * dpr), Math.round(canvas.clientHeight * dpr)];
     if (!model || !w || !h || gl.isContextLost()) return;
+    if (this.needsFit) {
+      this.needsFit = false;
+      this.fit();
+    }
     if (canvas.width !== w || canvas.height !== h) Object.assign(canvas, { width: w, height: h });
     if (this.turning && !this.held.size) {
       if (this.last) this.orbit.yaw += Math.min(0.1, (time - this.last) / 1000) * SPIN;
@@ -247,8 +283,11 @@ export class HouseView {
     const { yaw, pitch } = this.orbit,
       edge = model.radius + 7,
       light = unit([-0.5, 1.05, 0.38]),
-      wide = 1 / (edge + 1),
-      sun = look([light[0] * 60, light[1] * 60, light[2] * 60], [0, 0, 0], [wide, 0, 0, 0, 0, wide, 0, 0, 0, 0, -2 / 110, 0, 0, 0, -1 - 10 / 110, 1]);
+      height = model.bounds ? Math.max(0, model.bounds[1]) : 0,
+      wide = 1 / (edge + 1 + height * 0.51),
+      reach = Math.max(60, edge + height + 10),
+      depth = reach * 2 - 10,
+      sun = look([light[0] * reach, light[1] * reach, light[2] * reach], [0, 0, 0], [wide, 0, 0, 0, 0, wide, 0, 0, 0, 0, -2 / depth, 0, 0, 0, -1 - 10 / depth, 1]);
     gl.bindVertexArray(this.array);
     gl.enable(gl.DEPTH_TEST);
     if (!this.shaded) {
@@ -265,7 +304,8 @@ export class HouseView {
       at: V3 = [this.aim[0], model.floor + 0.6, this.aim[1]],
       eye: V3 = [at[0] + Math.sin(yaw) * Math.cos(pitch) * distance, at[1] + Math.sin(pitch) * distance, at[2] + Math.cos(yaw) * Math.cos(pitch) * distance],
       f = 1 / Math.tan(FOV / 2),
-      [near, far] = [Math.max(0.3, distance - 2 * edge), distance + 2 * edge],
+      extent = 2 * edge + height,
+      [near, far] = [Math.max(0.3, distance - extent), distance + extent],
       view = look(eye, at, [f / (w / h), 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) / (near - far), -1, 0, 0, (2 * far * near) / (near - far), 0]);
     gl.viewport(0, 0, w, h);
     gl.clearColor(0, 0, 0, 0);

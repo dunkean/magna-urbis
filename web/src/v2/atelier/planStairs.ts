@@ -1,0 +1,143 @@
+/** Connect storeys the MU card cannot describe together (setbacks, edits, rerolls). */
+import { add, bbox, dist, perp, polygonContains, scale, sub } from '../../gen/core/geom';
+import { distToRing, inscribed, obb, segSegT } from '../../gen/geo/poly';
+import { OUTER_WALL } from '../interiors/contract';
+import { area, has } from './geometry';
+import { clip, contained, shape, type Footprint } from './planFootprint';
+import type { Level, PlanStorey, Point, Shape } from './types';
+
+type Flight = PlanStorey['stairs'][number];
+export const sameFlight = (a: Flight, b: Flight): boolean => dist(a.foot, b.foot) < 0.002 && dist(a.head, b.head) < 0.002;
+export const near = (ring: Point[], p: Point, margin: number): boolean => polygonContains(ring, p) || distToRing(ring, p) < margin;
+function crosses(a: Point[], b: Point[]): boolean {
+  return polygonContains(a, b[0]) || polygonContains(b, a[0]) || a.some((p, i) => b.some((q, j) => segSegT(p, a[(i + 1) % a.length], q, b[(j + 1) % b.length])));
+}
+
+function blocked(f: Flight, ring: Point[]): boolean {
+  return crosses(f.outline, ring) || near(ring, f.foot, 0.35) || near(ring, f.head, 0.35);
+}
+
+function free(s: PlanStorey, f: Flight): boolean {
+  return !s.hearths.some(h => blocked(f, h.outline)) && !s.stairs.some(t => blocked(f, t.outline) || blocked(t, f.outline)) && !s.doors.some(d => near(f.outline, d.at, 0.45 + d.width / 2));
+}
+
+const inside = (f: Flight, ring: Point[]): boolean => [f.foot, f.head, ...f.outline].every(p => polygonContains(ring, p)) && !ring.some((p, i) => f.outline.some((q, j) => segSegT(p, ring[(i + 1) % ring.length], q, f.outline[(j + 1) % f.outline.length])));
+
+function overlaps(a: Point[], b: Point[]): boolean {
+  const x = bbox(a),
+    y = bbox(b);
+  return x.minX < y.maxX && y.minX < x.maxX && x.minY < y.maxY && y.minY < x.maxY;
+}
+
+/** Fit one flight and both landings inside a room on each floor. Prefer normal
+ * steps, then the steeper compact stairs used for a small tower in MU. */
+function between(low: PlanStorey, high: PlanStorey, component: Shape): Flight | undefined {
+  const spaces: Shape[] = [];
+  for (const a of low.rooms)
+    for (const b of high.rooms) {
+      if (!overlaps(a.outline, b.outline) || !overlaps(component.outer, b.outline)) continue;
+      try {
+        const common = clip([shape(a.outline)], [shape(b.outline)], 'intersection');
+        spaces.push(...common.filter(s => area(s) > 2 && has(component, inscribed(s.outer, [], 0.1, 0.6).c)));
+      } catch {
+        // A numerically ambiguous contact is not a suitable stairwell.
+        continue;
+      }
+    }
+  const clearance = Math.max(low.wall ?? OUTER_WALL, high.wall ?? OUTER_WALL);
+  const candidates = spaces
+    .sort((a, b) => area(b) - area(a))
+    .slice(0, 32)
+    .map(({ outer }) => ({ outer, box: obb(outer), pole: inscribed(outer, [], 0.1, 2.5).c }));
+  for (const [length, width] of [
+    [3, 1],
+    [2.3, 0.95],
+    [1.5, 0.75],
+    [0.85, 0.65],
+  ]) {
+    let best: Flight | undefined;
+    let cost = Infinity;
+    for (const { outer, box, pole } of candidates)
+      for (const u of [box.u, box.v]) {
+        const v = perp(u);
+        const side = (u === box.u ? box.hv : box.hu) - clearance - width / 2 - 0.03;
+        const end = (u === box.u ? box.hu : box.hv) - clearance - length / 2 - 0.7;
+        if (side < 0 || end < 0) continue;
+        const centers = [-side, side, 0].flatMap(y => [0, -end, end].map(x => add(box.c, add(scale(u, x), scale(v, y)))));
+        for (const c of [...centers, pole]) {
+          const at = (i: number, j: number): Point => add(c, add(scale(u, (i * length) / 2), scale(v, (j * width) / 2)));
+          const f = { outline: [at(-1, -1), at(1, -1), at(1, 1), at(-1, 1)], foot: sub(c, scale(u, length / 2 + 0.42)), head: add(c, scale(u, length / 2 + 0.42)) };
+          if (!inside(f, outer) || [...f.outline, f.foot, f.head].some(p => distToRing(outer, p) < clearance) || !free(low, f) || !free(high, f)) continue;
+          const lost = [low, high].reduce((n, s) => n + (s.furniture?.filter(item => blocked(f, item.outline)).length ?? 0), 0);
+          if (!lost) return f;
+          if (lost < cost) [best, cost] = [f, lost];
+        }
+      }
+    if (best) return best;
+  }
+}
+
+/** An edited neighbour or a reroll must keep the original stair. If a replacement
+ * partition cuts it, open the affected rooms into one MU zone on this floor only. */
+export function reserve(s: PlanStorey, f: Flight): void {
+  if (s.stairs.some(t => sameFlight(f, t))) return;
+  if (!s.rooms.some(r => inside(f, r.outline))) {
+    const touched = s.rooms.filter(r => polygonContains(r.outline, f.foot) || polygonContains(r.outline, f.head) || (overlaps(r.outline, f.outline) && crosses(r.outline, f.outline)));
+    if (touched.length > 1) {
+      const zones = new Set(touched.map(r => r.zone).filter(z => z !== undefined));
+      const zone = 1 + Math.max(0, ...s.rooms.map(r => r.zone ?? 0));
+      for (const r of s.rooms) if (touched.includes(r) || (r.zone !== undefined && zones.has(r.zone))) r.zone = zone;
+      s.doors = s.doors.filter(({ rooms: [a, b] }) => b === null || s.rooms[a].zone !== zone || s.rooms[b].zone !== zone);
+    }
+  }
+  // A new draw might put a door directly across an existing stair. The
+  // openings pass will find another passage along an unobstructed partition.
+  s.doors = s.doors.filter(d => !near(f.outline, d.at, 0.12 + d.width / 2));
+  s.hearths = s.hearths.filter(h => !blocked(f, h.outline));
+  if (s.furniture) s.furniture = s.furniture.filter(item => !blocked(f, item.outline));
+  s.stairs.push(structuredClone(f));
+}
+
+export function link(storeys: PlanStorey[], levels: Level[], footprints: Footprint[], warnings: string[]): void {
+  const suggested = storeys.map(s => s.stairs);
+  // A stair serving only the implicit MU attic must not appear on the plan.
+  storeys.forEach((s, i) => {
+    if (!levels[i].fixed) s.stairs = [];
+  });
+  for (let i = 1; i < storeys.length; i++) {
+    const a = storeys[i - 1],
+      b = storeys[i];
+    if (a.wall === 0 || b.wall === 0 || !b.rooms.length) continue;
+    const fixedA = levels[i - 1].fixed,
+      fixedB = levels[i].fixed;
+    const common = (fixedB ? suggested[i] : suggested[i - 1]).filter(f => (fixedB ? suggested[i - 1] : suggested[i]).some(t => sameFlight(t, f)));
+    const candidates = fixedA && fixedB ? common : fixedA ? [...common, ...a.stairs] : fixedB ? [...common, ...b.stairs] : [...common, ...a.stairs, ...suggested[i - 1], ...suggested[i]];
+    for (const component of footprints[i].land) {
+      let served = false;
+      const connect = (f: Flight, native = false) => {
+        for (const [s, fixed] of [
+          [a, fixedA],
+          [b, fixedB],
+        ] as const) {
+          if (fixed || s.stairs.some(t => sameFlight(t, f))) continue;
+          if (native) s.stairs.push(structuredClone(f));
+          else reserve(s, f);
+        }
+        served = true;
+      };
+      for (const f of candidates) {
+        const native = common.includes(f);
+        if (served && !native) break;
+        if (!has(component, f.head) || !footprints[i - 1].land.some(s => has(s, f.foot)) || !contained(f.outline, [component]) || !contained(f.outline, footprints[i - 1].land)) continue;
+        if ([a, b].some(s => s.stairs.some(t => !sameFlight(f, t) && crosses(f.outline, t.outline)))) continue;
+        if (!native && !fixedA && !fixedB && ![a, b].every(s => s.stairs.some(t => sameFlight(t, f)) || (free(s, f) && s.rooms.some(r => inside(f, r.outline))))) continue;
+        connect(f, native);
+      }
+      if (!served && !fixedA && !fixedB) {
+        const stairs = between(a, b, component);
+        if (stairs) connect(stairs);
+      }
+      if (!served) warnings.push(`Niveaux ${i - 1} et ${i} — ${fixedA || fixedB ? 'aucun escalier compatible avec le plan corrigé.' : 'pas de place commune pour un escalier et ses paliers.'}`);
+    }
+  }
+}

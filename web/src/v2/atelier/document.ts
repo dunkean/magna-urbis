@@ -1,0 +1,90 @@
+import type { Design, InteriorPlan, Level, Part, PlanStorey, Point, Proposal, Shape } from './types';
+import type { InteriorCard } from '../interiors/contract';
+import { combine, rectangle, validateDesign } from './geometry';
+
+export const uid = () => crypto.randomUUID();
+export const part = (s: Shape, from?: Part): Part => ({ id: uid(), roof: from?.roof ?? 'auto', pitch: from?.pitch ?? 0, turn: from?.turn ?? 0, ...(from?.extra ? { extra: from.extra } : {}), outer: s.outer, holes: s.holes });
+export const level = (parts: Part[] = [], height = 3.2): Level => ({ id: uid(), height, parts, seed: 0, windows: 'auto' });
+export function example(french: boolean, empty = false): Design {
+  const shape = rectangle({ x: -8, y: -5 }, { x: 8, y: 5 });
+  return { version: 1, name: empty ? (french ? 'Sans titre' : 'Untitled') : french ? 'Auberge du Pont' : 'Bridge Inn', role: 'commerce.inn', culture: 'european-organic', seed: 0, levels: empty ? [level()] : [level([part(shape)], 3.6), level([part(structuredClone(shape))], 3)] };
+}
+
+// Plans use map metres. Translate every position together, never the tangent vectors on the openings.
+function localStorey(source: PlanStorey, move: (p: Point) => Point): PlanStorey {
+  const s = structuredClone(source);
+  for (const list of [s.rooms, s.furniture, s.grounds, s.hearths, s.stairs]) for (const item of list ?? []) item.outline = item.outline.map(move);
+  for (const stair of s.stairs) {
+    stair.foot = move(stair.foot);
+    stair.head = move(stair.head);
+  }
+  for (const item of [...s.doors, ...s.windows]) item.at = move(item.at);
+  return s;
+}
+export function fromPlan(card: InteriorCard, plan: InteriorPlan, name: string): Design {
+  const origin = card.bodies[0].outline[0];
+  const move = (p: Point) => ({ x: p.x - origin.x, y: p.y - origin.y });
+  const levels = plan.storeys.map(s => {
+    const fixed = localStorey(s, move);
+    const parts = combine(
+      fixed.rooms.map(r => ({ outer: r.outline, holes: [] })),
+      [],
+      'union',
+    ).map(shape => part(shape));
+    const b = card.bodies[s.rooms[0]?.body ?? 0];
+    const l = level(parts, b?.eave ? Math.max(2.2, Math.min(15, b.eave / b.floors)) : 3.2);
+    return { ...l, fixed };
+  });
+  return validateDesign({ version: 1, name: name.slice(0, 90), role: card.role, culture: card.culture || 'european-organic', seed: 0, levels, entrance: move(card.entrance) });
+}
+
+export interface Snapshot {
+  design: Design;
+  level: number;
+  selected?: string;
+}
+/** Revisions belong to gestures, including a trip back to an old snapshot. */
+export class Journal {
+  private past: Snapshot[] = [];
+  private future: Snapshot[] = [];
+  private ticket = 0;
+  constructor(public now: Snapshot) {}
+  get undoable() {
+    return !!this.past.length;
+  }
+  get redoable() {
+    return !!this.future.length;
+  }
+  commit(next: Snapshot) {
+    this.past.push(this.now);
+    if (this.past.length > 80) this.past.shift();
+    this.future = [];
+    this.now = next;
+    this.ticket++;
+  }
+  travel(back: boolean) {
+    const [src, dest] = back ? [this.past, this.future] : [this.future, this.past];
+    const next = src.pop();
+    if (!next) return false;
+    dest.push(this.now);
+    this.now = next;
+    this.ticket++;
+    return true;
+  }
+  async compute(generate: (d: Design) => Promise<Proposal>) {
+    const id = ++this.ticket;
+    try {
+      const proposed = await generate(this.now.design);
+      if (id === this.ticket) return proposed;
+    } catch (error) {
+      if (id === this.ticket) throw error;
+    }
+  }
+}
+
+export const draftKey = 'mu-atelier:draft:1';
+export const transferKey = 'mu-atelier:copy:1';
+export function readDesign(text: string): Design {
+  if (text.length > 8_000_000) throw Error('8 MB maximum');
+  return validateDesign(JSON.parse(text));
+}

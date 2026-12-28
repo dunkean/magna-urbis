@@ -1,0 +1,483 @@
+import { BOOL_GRID, fromGeom, toGeom } from '../../gen/geo/bool';
+import { disk } from '../../gen/geo/offset';
+import { pointInRing } from '../../gen/geo/poly';
+import polygonClipping from '../../vendor/polygonClipping';
+import type { FittingKind, PlanFitting, RoomUse } from '../interiors/contract';
+import type { Design, Level, Operation, Part, PlanStorey, Point, Roof, Shape } from './types';
+
+const COORDINATE_LIMIT = 10_000;
+const LEVEL_LIMIT = 32;
+const PART_LIMIT = 64;
+const HOLE_LIMIT = 32;
+const RING_LIMIT = 512;
+const PART_VERTEX_LIMIT = 2_048;
+const DESIGN_VERTEX_LIMIT = 24_576;
+const FIXED_VERTEX_LIMIT = 65_536;
+const UINT32_MAX = 0xffff_ffff;
+const EDGE_EPSILON = 1e-9;
+
+const snap = (value: number): number => Math.round(value * BOOL_GRID) / BOOL_GRID || 0;
+const samePoint = (a: Point, b: Point): boolean => a.x === b.x && a.y === b.y;
+const snapPoint = ({ x, y }: Point): Point => ({ x: snap(x), y: snap(y) });
+const inBounds = (p: Point): boolean => !!p && Number.isFinite(p.x) && Number.isFinite(p.y) && Math.abs(p.x) <= COORDINATE_LIMIT && Math.abs(p.y) <= COORDINATE_LIMIT;
+
+// Measure around a nearby origin to keep sub-metre edges accurate at large offsets.
+function measure(ring: Point[], origin: Point): { twiceArea: number; mx: number; my: number } {
+  let twiceArea = 0;
+  let mx = 0;
+  let my = 0;
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i];
+    const b = ring[(i + 1) % ring.length];
+    const ax = a.x - origin.x;
+    const ay = a.y - origin.y;
+    const bx = b.x - origin.x;
+    const by = b.y - origin.y;
+    const cross = ax * by - ay * bx;
+    twiceArea += cross;
+    mx += (ax + bx) * cross;
+    my += (ay + by) * cross;
+  }
+  return { twiceArea, mx, my };
+}
+
+function turn(a: Point, b: Point, c: Point): number {
+  const x = b.x - a.x;
+  const y = b.y - a.y;
+  const cross = x * (c.y - a.y) - y * (c.x - a.x);
+  return Math.abs(cross) <= EDGE_EPSILON * Math.hypot(x, y) ? 0 : Math.sign(cross);
+}
+
+function withinSegmentBox(p: Point, a: Point, b: Point): boolean {
+  return p.x >= Math.min(a.x, b.x) - EDGE_EPSILON && p.x <= Math.max(a.x, b.x) + EDGE_EPSILON && p.y >= Math.min(a.y, b.y) - EDGE_EPSILON && p.y <= Math.max(a.y, b.y) + EDGE_EPSILON;
+}
+
+function segmentsMeet(a: Point, b: Point, c: Point, d: Point): boolean {
+  if (Math.min(a.x, b.x) > Math.max(c.x, d.x) + EDGE_EPSILON || Math.min(c.x, d.x) > Math.max(a.x, b.x) + EDGE_EPSILON || Math.min(a.y, b.y) > Math.max(c.y, d.y) + EDGE_EPSILON || Math.min(c.y, d.y) > Math.max(a.y, b.y) + EDGE_EPSILON) return false;
+  const ac = turn(a, b, c);
+  const ad = turn(a, b, d);
+  const ca = turn(c, d, a);
+  const cb = turn(c, d, b);
+  return (ac * ad < 0 && ca * cb < 0) || (ac === 0 && withinSegmentBox(c, a, b)) || (ad === 0 && withinSegmentBox(d, a, b)) || (ca === 0 && withinSegmentBox(a, c, d)) || (cb === 0 && withinSegmentBox(b, c, d));
+}
+
+function simpleRing(ring: Point[]): boolean {
+  const size = ring.length;
+  if (size < 3) return false;
+  for (const point of ring) if (!inBounds(point)) return false;
+  if (measure(ring, ring[0]).twiceArea === 0) return false;
+  for (let i = 0; i < size; i++) {
+    const a = ring[i];
+    const b = ring[(i + 1) % size];
+    const c = ring[(i + 2) % size];
+    if (samePoint(a, b)) return false;
+    // Consecutive edges may be collinear when they continue in the same direction.
+    if (turn(a, b, c) === 0 && (b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y) < 0) return false;
+    for (let j = i + 2; j < size; j++) {
+      if (i === 0 && j === size - 1) continue;
+      if (segmentsMeet(a, b, ring[j], ring[(j + 1) % size])) return false;
+    }
+  }
+  return true;
+}
+
+function ringsMeet(a: Point[], b: Point[]): boolean {
+  return a.some((p, i) => b.some((q, j) => segmentsMeet(p, a[(i + 1) % a.length], q, b[(j + 1) % b.length])));
+}
+
+/** Open, simple rings with holes strictly inside the outer ring and disjoint from one another. */
+export function valid(s: Shape): boolean {
+  if (!s || !Array.isArray(s.outer) || !Array.isArray(s.holes) || !simpleRing(s.outer)) return false;
+  for (const [i, hole] of s.holes.entries()) {
+    if (!Array.isArray(hole) || !simpleRing(hole) || !pointInRing(s.outer, hole[0]) || ringsMeet(s.outer, hole)) return false;
+    for (let j = 0; j < i; j++) {
+      const other = s.holes[j];
+      if (ringsMeet(other, hole) || pointInRing(other, hole[0]) || pointInRing(hole, other[0])) return false;
+    }
+  }
+  return true;
+}
+
+/** Net footprint area in square metres. */
+export function area(s: Shape): number {
+  const ringArea = (ring: Point[]): number => (ring.length ? Math.abs(measure(ring, ring[0]).twiceArea) / 2 : 0);
+  return ringArea(s.outer) - s.holes.reduce((total, hole) => total + ringArea(hole), 0);
+}
+
+/** Strict interior membership. Outer and courtyard edges are excluded. */
+export function has(s: Shape, p: Point): boolean {
+  const onEdge = (ring: Point[]): boolean =>
+    ring.some((a, i) => {
+      const b = ring[(i + 1) % ring.length];
+      return withinSegmentBox(p, a, b) && turn(a, b, p) === 0;
+    });
+  return inBounds(p) && pointInRing(s.outer, p) && !onEdge(s.outer) && !s.holes.some(hole => pointInRing(hole, p) || onEdge(hole));
+}
+
+function openRing(points: Point[]): Point[] {
+  return points.length > 1 && samePoint(points[0], points[points.length - 1]) ? points.slice(0, -1) : points;
+}
+
+function snapRing(points: Point[], dropCollapsedEdges = false): Point[] {
+  const result: Point[] = [];
+  for (const point of points) {
+    const p = snapPoint(point);
+    if (!dropCollapsedEdges || !result.length || !samePoint(result[result.length - 1], p)) result.push(p);
+  }
+  return dropCollapsedEdges ? openRing(result) : result;
+}
+
+function positiveRing(ring: Point[]): Point[] {
+  return measure(ring, ring[0]).twiceArea < 0 ? ring.slice().reverse() : ring;
+}
+
+function normalise(shape: Shape, path = 'Footprint'): Shape {
+  if (!valid(shape)) throw new Error(`${path}: invalid footprint geometry`);
+  const result = { outer: snapRing(shape.outer), holes: shape.holes.map(ring => snapRing(ring)) };
+  if (!valid(result)) throw new Error(`${path}: invalid footprint on the millimetre grid`);
+  return { outer: positiveRing(result.outer), holes: result.holes.map(positiveRing) };
+}
+
+export function polygon(points: Point[]): Shape {
+  if (!Array.isArray(points)) throw new Error('Invalid polygon vertices');
+  for (const point of points) if (!inBounds(point)) throw new Error('Invalid polygon vertex');
+  return normalise({ outer: openRing(points), holes: [] });
+}
+
+export function rectangle(a: Point, b: Point): Shape {
+  if (!inBounds(a) || !inBounds(b)) throw new Error('Invalid rectangle corners');
+  const left = Math.min(a.x, b.x);
+  const right = Math.max(a.x, b.x);
+  const top = Math.min(a.y, b.y);
+  const bottom = Math.max(a.y, b.y);
+  return polygon([
+    { x: left, y: top },
+    { x: right, y: top },
+    { x: right, y: bottom },
+    { x: left, y: bottom },
+  ]);
+}
+
+export function circle(center: Point, radius: number, sides = 48): Shape {
+  if (!inBounds(center) || !Number.isFinite(radius) || radius <= 0 || !Number.isInteger(sides) || sides < 3 || sides > RING_LIMIT) {
+    throw new Error('Invalid circle');
+  }
+  return polygon(disk(center, radius, sides));
+}
+
+/** Treat each operand as the union of its parts, including its holes. */
+export function combine(a: Shape[], b: Shape[], op: Operation): Shape[] {
+  // Use MU's clipping engine and ring conversion, without its map-specific short edge cleanup
+  // or minimum area. Integer millimetres keep the existing grid exact through input conversion.
+  const toGrid = (list: Shape[]): ReturnType<typeof toGeom> => toGeom(list.map(shape => normalise(shape))).map(rings => rings.map(ring => ring.map(([x, y]) => [Math.round(x * BOOL_GRID), Math.round(y * BOOL_GRID)])));
+  const left = toGrid(a);
+  const right = toGrid(b);
+  if (!left.length && (op !== 'union' || !right.length)) return [];
+  if (op === 'intersection' && !right.length) return [];
+
+  const clip = polygonClipping[op] as (subject: typeof left, other?: typeof left) => typeof left;
+  const clipped = op === 'union' ? clip([...left, ...right]) : right.length ? clip(left, right) : clip(left);
+  const onGrid = (ring: Point[]): Point[] =>
+    snapRing(
+      ring.map(({ x, y }) => ({ x: x / BOOL_GRID, y: y / BOOL_GRID })),
+      true,
+    );
+  const survivesGrid = (ring: Point[]): boolean => ring.length >= 3 && measure(ring, ring[0]).twiceArea !== 0;
+  return fromGeom(clipped, Number.MIN_VALUE, false, true).flatMap(({ outer, holes }) => {
+    const snappedOuter = onGrid(outer);
+    if (!survivesGrid(snappedOuter)) return [];
+    const snappedHoles = holes.map(onGrid).filter(survivesGrid);
+    const result = { outer: snappedOuter, holes: snappedHoles };
+    if (!valid(result)) throw new Error('Boolean result is invalid on the millimetre grid');
+    return [{ outer: positiveRing(snappedOuter), holes: snappedHoles.map(positiveRing) }];
+  });
+}
+
+/** Cut the footprint of the next level from each roof. Keep the metadata of the source part. */
+export function exposed(level: Level, next?: Level): Part[] {
+  const usedIds = new Set(level.parts.map(part => part.id));
+  return level.parts.flatMap(part => {
+    const pieces = next?.parts.length ? combine([part], next.parts, 'difference') : [normalise(part)];
+    let suffix = 2;
+    return pieces.map((shape, i) => {
+      if (i === 0) return { ...part, ...shape };
+      let id = `${part.id}:${suffix++}`;
+      while (usedIds.has(id)) id = `${part.id}:${suffix++}`;
+      usedIds.add(id);
+      return { ...part, ...shape, id };
+    });
+  });
+}
+
+/** Reflect the local x coordinate, scale, and rotate in screen coordinates around the net area centroid. */
+export function transform(s: Shape, delta: Point, angle = 0, scale = 1, mirror = false): Shape {
+  if (!valid(s) || !inBounds(delta) || !Number.isFinite(angle) || !Number.isFinite(scale) || scale <= 0) {
+    throw new Error('Invalid footprint transform');
+  }
+  const origin = s.outer[0];
+  const outer = measure(s.outer, origin);
+  const orientation = Math.sign(outer.twiceArea);
+  let weight = Math.abs(outer.twiceArea);
+  let mx = outer.mx * orientation;
+  let my = outer.my * orientation;
+  for (const hole of s.holes) {
+    const { twiceArea, mx: hx, my: hy } = measure(hole, origin);
+    weight -= Math.abs(twiceArea);
+    mx -= hx * Math.sign(twiceArea);
+    my -= hy * Math.sign(twiceArea);
+  }
+  const center = { x: origin.x + mx / (3 * weight), y: origin.y + my / (3 * weight) };
+  const theta = ((angle % 360) * Math.PI) / 180;
+  const cos = Math.cos(theta);
+  const sin = Math.sin(theta);
+  const mapPoint = (p: Point): Point => {
+    const x = (p.x - center.x) * scale * (mirror ? -1 : 1);
+    const y = (p.y - center.y) * scale;
+    return { x: center.x + delta.x + x * cos - y * sin, y: center.y + delta.y + x * sin + y * cos };
+  };
+  return normalise({ outer: s.outer.map(mapPoint), holes: s.holes.map(hole => hole.map(mapPoint)) });
+}
+
+const ROOFS: readonly Roof[] = ['auto', 'flat', 'gable', 'hip', 'cone', 'none', 'pyramid', 'dome', 'tent', 'ring', 'barrel', 'shed'];
+const WINDOWS: readonly Level['windows'][] = ['auto', 'none', 'more'];
+const ROOM_USES: readonly RoomUse[] = [
+  'hall',
+  'parlour',
+  'passage',
+  'kitchen',
+  'buttery',
+  'store',
+  'shop',
+  'workshop',
+  'host',
+  'stable',
+  'tack',
+  'gateway',
+  'brewhouse',
+  'privy',
+  'landing',
+  'gallery',
+  'chamber',
+  'dormitory',
+  'closet',
+  'servants',
+  'lumber',
+  'loft',
+  'choir',
+  'porch',
+  'tower',
+  'stage',
+  'cell',
+  'court',
+  'ground',
+];
+const FITTINGS: readonly FittingKind[] = [
+  'dais',
+  'stage',
+  'sand',
+  'rug',
+  'pool',
+  'pillar',
+  'altar',
+  'pulpit',
+  'niche',
+  'statue',
+  'font',
+  'bench',
+  'tier',
+  'table',
+  'desk',
+  'shelf',
+  'counter',
+  'throne',
+  'bed',
+  'crates',
+  'stall',
+  'millstone',
+  'fire',
+  'bell',
+  'chest',
+  'barrel',
+  'stool',
+  'workbench',
+  'tree',
+  'rail',
+  'trough',
+  'hay',
+  'logs',
+  'stone',
+  'rubble',
+  'grave',
+  'furnace',
+  'stokemouth',
+  'pump',
+  'crop',
+  'tread',
+  'landingslab',
+  'upperstep',
+  'lowerstep',
+  'rope',
+  'path',
+  'pier',
+];
+
+function invalid(path: string, reason: string): never {
+  throw new Error(`${path}: ${reason}`);
+}
+
+function record(value: unknown, path: string): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) invalid(path, 'expected an object');
+  return value as Record<string, unknown>;
+}
+
+function list<T>(value: unknown, path: string, limit: number, read: (entry: unknown, path: string) => T): T[] {
+  if (!Array.isArray(value) || value.length > limit) invalid(path, `expected a list with up to ${limit} entries`);
+  return Array.from(value, (entry, i) => read(entry, `${path}[${i}]`));
+}
+
+function text(value: unknown, path: string, limit: number): string {
+  if (typeof value !== 'string' || value.length > limit) invalid(path, `expected text with at most ${limit} characters`);
+  return value;
+}
+
+function number(value: unknown, path: string, min: number, max: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) invalid(path, `expected a number between ${min} and ${max}`);
+  return value;
+}
+
+function index(value: unknown, path: string, max = UINT32_MAX): number {
+  const result = number(value, path, 0, max);
+  if (!Number.isInteger(result)) invalid(path, 'expected an integer');
+  return result;
+}
+
+function choice<T extends string>(value: unknown, path: string, allowed: readonly T[]): T {
+  const result = allowed.find(entry => entry === value);
+  if (result === undefined) invalid(path, 'unknown value');
+  return result;
+}
+
+function point(value: unknown, path: string, limit = COORDINATE_LIMIT): Point {
+  const p = record(value, path);
+  return { x: number(p.x, `${path}.x`, -limit, limit), y: number(p.y, `${path}.y`, -limit, limit) };
+}
+
+function uniqueId(value: unknown, path: string, ids: Set<string>): string {
+  const id = text(value, path, 128);
+  if (!id.trim() || ids.has(id)) invalid(path, 'expected a nonempty, unique ID');
+  ids.add(id);
+  return id;
+}
+
+function readFixed(value: unknown, path: string, reserve: (count: number, path: string) => void): PlanStorey {
+  const storey = record(value, path);
+  const readOutline = (value: unknown, at: string): Point[] => {
+    const points = openRing(list(value, at, RING_LIMIT, point));
+    reserve(points.length, at);
+    // MU room and fitting outlines may have adjoining vertices that round to the same point.
+    const outline = snapRing(points, true);
+    if (!simpleRing(outline)) invalid(at, 'invalid fixed plan outline');
+    return outline;
+  };
+  const readOpening = (opening: Record<string, unknown>, at: string) => {
+    const along = point(opening.along, `${at}.along`, 2);
+    if (along.x === 0 && along.y === 0) invalid(`${at}.along`, 'expected a nonzero direction');
+    const width = number(opening.width, `${at}.width`, 0, COORDINATE_LIMIT);
+    if (width === 0) invalid(`${at}.width`, 'expected a positive width');
+    return { at: snapPoint(point(opening.at, `${at}.at`)), along, width };
+  };
+  let roomVertices = 0;
+  const rooms = list(storey.rooms, `${path}.rooms`, 256, (entry, at) => {
+    const room = record(entry, at);
+    const outline = readOutline(room.outline, `${at}.outline`);
+    roomVertices += outline.length;
+    if (roomVertices > 4096) invalid(at, 'too many room outline vertices');
+    return { kind: choice(room.kind, `${at}.kind`, ROOM_USES), body: index(room.body, `${at}.body`), outline, area: number(room.area, `${at}.area`, 0, 4 * COORDINATE_LIMIT ** 2), ...(room.zone === undefined ? {} : { zone: index(room.zone, `${at}.zone`) }) };
+  });
+  const doors = list<PlanStorey['doors'][number]>(storey.doors, `${path}.doors`, 512, (entry, at) => {
+    const door = record(entry, at);
+    if (!Array.isArray(door.rooms) || door.rooms.length !== 2) invalid(`${at}.rooms`, 'expected a pair of room references');
+    const first = index(door.rooms[0], `${at}.rooms[0]`, rooms.length - 1);
+    const second = door.rooms[1] === null ? null : index(door.rooms[1], `${at}.rooms[1]`, rooms.length - 1);
+    if (first === second) invalid(`${at}.rooms`, 'a door must connect distinct rooms');
+    if (typeof door.front !== 'boolean') invalid(`${at}.front`, 'expected a boolean');
+    return { ...readOpening(door, at), rooms: [first, second], front: door.front };
+  });
+  const windows = list(storey.windows, `${path}.windows`, 1024, (entry, at) => {
+    const window = record(entry, at);
+    return { ...readOpening(window, at), room: index(window.room, `${at}.room`, rooms.length - 1) };
+  });
+  const stairs = list(storey.stairs, `${path}.stairs`, 128, (entry, at) => {
+    const stair = record(entry, at);
+    return { outline: readOutline(stair.outline, `${at}.outline`), foot: snapPoint(point(stair.foot, `${at}.foot`)), head: snapPoint(point(stair.head, `${at}.head`)) };
+  });
+  const hearths = list(storey.hearths, `${path}.hearths`, 128, (entry, at) => ({ outline: readOutline(record(entry, at).outline, `${at}.outline`) }));
+  const fitting = (entry: unknown, at: string): PlanFitting => {
+    const item = record(entry, at);
+    return { kind: choice(item.kind, `${at}.kind`, FITTINGS), outline: readOutline(item.outline, `${at}.outline`) };
+  };
+  return {
+    rooms,
+    doors,
+    windows,
+    stairs,
+    hearths,
+    ...(storey.furniture === undefined ? {} : { furniture: list(storey.furniture, `${path}.furniture`, 1024, fitting) }),
+    ...(storey.grounds === undefined ? {} : { grounds: list(storey.grounds, `${path}.grounds`, 1024, fitting) }),
+    ...(storey.wall === undefined ? {} : { wall: number(storey.wall, `${path}.wall`, 0, 15) }),
+  };
+}
+
+/** Read a version 1 design from untrusted JSON and copy its known fields onto the Atelier grid. */
+export function validateDesign(value: unknown): Design {
+  const design = record(value, 'Design');
+  if (design.version !== 1) invalid('Design.version', 'unsupported design version');
+  let vertices = 0;
+  let fixedVertices = 0;
+  const reserveFixed = (count: number, at: string): void => {
+    fixedVertices += count;
+    if (fixedVertices > FIXED_VERTEX_LIMIT) invalid(at, 'too many fixed plan vertices');
+  };
+  const levelIds = new Set<string>();
+  const levels = list<Level>(design.levels, 'Design.levels', LEVEL_LIMIT, (entry, path) => {
+    const level = record(entry, path);
+    const id = uniqueId(level.id, `${path}.id`, levelIds);
+    const partIds = new Set<string>();
+    const parts = list<Part>(level.parts, `${path}.parts`, PART_LIMIT, (entry, at) => {
+      const part = record(entry, at);
+      const readRing = (value: unknown, at: string): Point[] => openRing(list(value, at, RING_LIMIT, point));
+      const outer = readRing(part.outer, `${at}.outer`);
+      const holes = list(part.holes, `${at}.holes`, HOLE_LIMIT, readRing);
+      const count = outer.length + holes.reduce((total, hole) => total + hole.length, 0);
+      if (count > PART_VERTEX_LIMIT) invalid(at, 'too many footprint vertices in one part');
+      vertices += count;
+      if (vertices > DESIGN_VERTEX_LIMIT) invalid(at, 'too many footprint vertices');
+      return {
+        ...normalise({ outer, holes }, at),
+        id: uniqueId(part.id, `${at}.id`, partIds),
+        roof: choice(part.roof, `${at}.roof`, ROOFS),
+        pitch: number(part.pitch, `${at}.pitch`, 0, 80),
+        turn: number(part.turn, `${at}.turn`, -3600, 3600),
+        ...(part.extra === undefined ? {} : { extra: number(part.extra, at + '.extra', 0, 60) }),
+      };
+    });
+    return {
+      id,
+      parts,
+      height: snap(number(level.height, `${path}.height`, 2.2, 15)),
+      seed: index(level.seed, `${path}.seed`),
+      windows: choice(level.windows, `${path}.windows`, WINDOWS),
+      ...(level.fixed === undefined ? {} : { fixed: readFixed(level.fixed, `${path}.fixed`, reserveFixed) }),
+    };
+  });
+  if (!levels.length) invalid('Design.levels', 'expected at least one level');
+  return {
+    version: 1,
+    name: text(design.name, 'Design.name', 256),
+    role: text(design.role, 'Design.role', 128),
+    culture: text(design.culture, 'Design.culture', 128),
+    seed: index(design.seed, 'Design.seed'),
+    levels,
+    ...(design.entrance === undefined ? {} : { entrance: snapPoint(point(design.entrance, 'Design.entrance')) }),
+  };
+}

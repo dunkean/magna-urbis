@@ -1,0 +1,59 @@
+# Atelier de bâtiments de Magna Urbis
+
+Objectif : dessiner puis élever des formes en mètres sans ouvrir de carte. MU propose automatiquement pièces, circulation, mobilier, baies et couvertures. Les corrections priment. Un même outil doit accepter un plan MU existant. La pose en ville vient ensuite.
+
+## Essayer l’atelier
+
+Ouvrir `v2.html?atelier=1&lang=fr`. L’exemple initial est une auberge à deux niveaux. Pour copier un plan de la carte, ouvrir **Plans intérieurs → Modifier une copie**. La copie a son propre brouillon dans l’onglet. La commande **Enregistrer** conserve le fichier modifiable `.mub.json`.
+
+1. Dans **Bibliothèque**, choisir un nouveau bâtiment vide ou l’exemple. Régler la fonction et l’architecture. **Proposer des volumes** appelle le générateur de parcelles de MU pour les bâtiments compatibles. Cette opération remplace les volumes et reste annulable.
+2. Tracer un rectangle entre deux coins ou un cercle depuis son centre. Pour un polygone, cliquer sur les sommets puis appuyer sur Entrée. Échap annule le geste. La molette zoome. Le bouton droit déplace le plan, Alt suspend l’aimantation.
+3. Sélectionner la forme puis choisir **Retrait** et tracer un second contour à l’intérieur pour creuser une cour. Les opérations portent sur la sélection. Cliquer dans le vide pour les appliquer à l’ensemble du niveau.
+4. Tirer la poignée verticale de la maquette ou saisir une hauteur. **Monter** reprend la surface sélectionnée à l’étage suivant. **Dupliquer** reprend toutes les surfaces. Pour hausser les murs d’une seule aile sans ajouter de plancher, sélectionner cette surface et régler sa surélévation. Choisir la couverture sur chaque partie exposée. La pente 0 du mode automatique reprend la tradition locale.
+5. En mode **Intérieur**, choisir une pièce et lui attribuer une fonction, tracer une cloison, tirer une séparation droite ou glisser entre deux pièces à réunir. L’outil **Fenêtre** permet de fixer un nombre de baies sur toute une façade. Un escalier doit tenir sur les deux niveaux.
+6. Chaque correction protège le plan du niveau concerné. Le déverrouillage revient au calcul automatique. Ctrl+Z et Ctrl+Y parcourent l’historique. **Garder une copie** conserve un modèle dans la bibliothèque de ce navigateur.
+
+## Portée de la première version
+
+Les listes suivent les catalogues MU. La fonction détermine la famille de plan. La culture pilote l’aspect, les sols et la tradition de toiture. Plusieurs fonctions et cultures peuvent partager le même traitement. Les plans sont vérifiés contre les surfaces dessinées. Un plan simplifié est signalé si le solveur échoue, si sa proposition empiète sur le vide ou si un bâtiment dépasse 8 000 m² ou 300 m de portée. Les étages dépassant les capacités d’une recette peuvent reprendre son dernier plan compatible hors combles.
+
+Le format est limité à 32 niveaux, 64 surfaces par niveau et 512 sommets par anneau. La hauteur de plancher à plancher est commune aux surfaces d’un même niveau. La surélévation s’applique uniquement à la partie qui n’est pas recouverte par l’étage suivant. Les raccords complexes, la sauvegarde des corrections dans la ville et le placement de l’édifice restent à traiter.
+
+## Vérification locale
+
+Depuis `web/`, utiliser la V2 déjà lancée, définir `V2_BASE` sur son adresse et exécuter `node scripts/v2_atelier_check.mjs`. Le parcours s’appuie sur le véritable worker du générateur de plans et crée ses captures dans `web/out/atelier/`. Les fichiers `web/tests/atelier*.test.ts` couvrent géométrie, plans, corrections, façades, historique et maquette. Suivre la coordination de build du dépôt.
+
+## Contrat et backlog de livraison
+
+- Vague 1A, géométrie. Document JSON versionné, niveaux ordonnés, emprises avec cours, identifiants stables, hauteurs et toit par emprise, union, intersection, différence, contrôles et validation. Les altitudes cumulent les hauteurs de niveau. Déduire les surfaces à couvrir par différence avec le niveau supérieur.
+- Vague 1B, procédural. Utiliser InteriorCard et le solveur Rust/WASM de MU, par blocs de niveaux compatibles. Respecter emprises et vides, usage, culture, graine, fenêtres et accès. Signaler les limites des replis. Le contrat actuel ne décrit que des corps avec contour et nombre d’étages. Vérifier la couverture avant d’accepter une proposition.
+- Vague 1C, vue 3D. Réemployer le rendu des intérieurs MU, montrer les mêmes portes et fenêtres qu’en plan, dalles, murs, toits par surface, coupe à l’étage, caméra orbitale. Préserver les cours.
+- Vague 2A, dessin. Plan coté, sélection, sommet, translation, rotation, grille et aimantation, rectangle, cercle, polygone. Duplication d’étage et montée. Historiques par geste.
+- Vague 2B, édition des plans. Partir de PlanStorey. Déplacer, scinder ou réunir les pièces, changer leur usage, positionner portes, fenêtres, meubles et escaliers. Contrôler voisinage et renvois, alignement vertical. Préserver un étage corrigé par verrouillage, déverrouillage explicite.
+- Vague 2C, contrôles procéduraux. Relance ciblée, contraintes de façade, gestion des conflits sans perte silencieuse. Partager le même éditeur pour ouvrir une copie de plans actuels.
+- Supervision, assemblage. Entrée autonome dans v2.html, sans initialisation de carte. Historique, sélection de culture et usage, bibliothèque locale et import/export, reprise des plans existants. Revue puis intégration sélective sur main, notes de version, compilation et tests coordonnés par le superviseur seul.
+- Suite, raccordement à la carte. Sauvegarder les plans modifiés dans les projets, respecter les corrections dans les exports, les vues ville et les battlemaps, placer un bâtiment. Séparer cette étape de la livraison autonome.
+- Suite, contraintes avancées. Résoudre des programmes chiffrés, régénérer une pièce ou un meuble isolément sous contraintes, formes de toiture composées complexes via le moteur Rust.
+
+## Recette
+
+1. Partir du vide, dessiner une auberge, monter deux étages, déplacer un sommet, vérifier la génération sans intervention et la coupe.
+2. Creuser une cour, ajouter une tour, contrôler les vides et ouvertures en vue 3D et plan.
+3. Modifier un plan généré et un plan existant, relancer ailleurs, annuler, sauvegarder et rouvrir sans perdre les choix. Tester aussi des calculs asynchrones concurrents et une entrée invalide.
+4. Vérifier le lancement normal de MU, le mode autonome, le rendu local et les tests ciblés sur main. Aucun changement de service partagé.
+
+## Décisions après revue Opus 5.6 high
+
+Préserver séparément le dessin, la proposition et les corrections. Une révision obsolète ne peut modifier le document. Première protection au niveau de l’étage, puis corrections locales identifiées par leur géométrie et avertissement en cas de conflit. Valider les superficies du solveur et les liaisons verticales dès la première vague. Unité de travail en mètres, coordonnées arrondies au millimètre. Inclure cour, tour et retrait parmi les cas de référence.
+## Interface autonome
+
+Plan horizontal de dessin à gauche, volume synchronisé à droite, inspecteur aligné à gauche dans la marge droite. En haut, nom et fichiers. Sous les vues, une coupe navigable par niveau. Sur petit écran, bascule plan et volume. Le geste actif reste près du dessin.
+
+    Nom                      Annuler  Refaire      Ouvrir  Enregistrer
+    Outils de dessin            Coupe / Toiture     Usage et culture
+    Plan coté sur quadrillage   Maquette 3D         Sélection
+    Étages et hauteurs                              Propositions
+
+Encre #252722, schiste #343934, ivoire #eee6d4, cuivre #dfb46c, sélection #16776f, fond de maquette #c9c4b8. Titres Georgia et commandes en police système comme le démarrage V2. Pas de tableau de bord. Le plan meublé et la maquette de la même auberge occupent le premier écran. Pour coller au travail par niveaux, la coupe et les niveaux restent visibles même quand l’inspecteur défile.
+
+Le catalogue est alimenté par les identifiants de MU, y compris les fonctions et sites spécialisés. Le générateur Rust des intérieurs reste prioritaire. Toute approximation signalée par le solveur doit rester visible.

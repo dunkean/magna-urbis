@@ -1,0 +1,707 @@
+import { BOOL_GRID } from '../../gen/geo/bool';
+import { distToSeg } from '../../gen/geo/poly';
+import { translate } from '../i18n';
+import { heart, named, paintStorey } from '../interiors/draw';
+import { roomName } from '../interiors/rooms';
+import { circle, has, polygon, rectangle, transform, valid } from './geometry';
+import type { Board, BoardEvents, BoardState, EditTool, Tool } from './tools';
+import type { InteriorPlan, Part, Point, Shape } from './types';
+
+const PAPER = '#eee6d4';
+const TEAL = '#16776f';
+const INK = '#403b31';
+const FADED = '#84785f';
+const INVALID = '#a34534';
+const HIT_RADIUS = 9;
+const DRAG_THRESHOLD = 3;
+
+const HINTS: Record<Tool, readonly [string, string]> = {
+  select: ['Click to select. Drag the outline or a corner.', 'Cliquez pour sélectionner. Faites glisser le contour ou un sommet.'],
+  rectangle: ['Drag between opposite corners.', 'Tracez entre deux sommets opposés.'],
+  circle: ['Drag from the centre to set the radius.', 'Partez du centre pour définir le rayon.'],
+  polygon: ['Click to add vertices. Click the first vertex or press Enter to close.', 'Ajoutez des sommets. Cliquez sur le premier ou appuyez sur Entrée pour fermer.'],
+  entrance: ['Click to place the entrance.', 'Cliquez pour placer l’entrée.'],
+  room: ['Click to assign a room use.', 'Cliquez pour affecter la fonction à la pièce.'],
+  split: ['Draw a line through the room.', 'Tracez une ligne à travers la pièce.'],
+  merge: ['Drag from one room into the next.', 'Faites glisser d’une pièce à l’autre.'],
+  wall: ['Drag a partition to move it.', 'Faites glisser la cloison à déplacer.'],
+  door: ['Click a wall to add a door.', 'Cliquez sur un mur pour ajouter une porte.'],
+  window: ['Click a wall to add a window.', 'Cliquez sur un mur pour ajouter une fenêtre.'],
+  furniture: ['Click to place furniture.', 'Cliquez pour placer un meuble.'],
+  stairs: ['Drag from the foot to the top of the stairs.', 'Faites glisser du pied vers le haut de l’escalier.'],
+  erase: ['Click an element to erase it.', 'Cliquez sur un élément à effacer.'],
+  move: ['Drag an interior element to move it.', 'Faites glisser un élément pour le déplacer.'],
+};
+
+type Handle = { ring: number; index: number; at: Point };
+type DragBase = { id: number; pixel: Point; moved: boolean };
+type Gesture = DragBase &
+  (
+    | { kind: 'pan'; centre: Point }
+    | { kind: 'select'; hit?: Part; moving?: Part; handle?: Handle; from: Point; preview?: Shape }
+    | { kind: 'shape'; tool: 'rectangle' | 'circle'; from: Point; to: Point; preview?: Shape }
+    | { kind: 'point'; tool: 'polygon' | 'entrance' }
+    | { kind: 'edit'; tool: EditTool; from: Point; to: Point }
+  );
+type Hover = { raw: Point; at: Point; snapped: boolean };
+
+const distance = (a: Point, b: Point): number => Math.hypot(a.x - b.x, a.y - b.y);
+const add = (a: Point, b: Point): Point => ({ x: a.x + b.x, y: a.y + b.y });
+const subtract = (a: Point, b: Point): Point => ({ x: a.x - b.x, y: a.y - b.y });
+const rounded = (p: Point, grid = 1 / BOOL_GRID): Point => ({ x: Math.round(Math.round(p.x / grid) * grid * BOOL_GRID) / BOOL_GRID || 0, y: Math.round(Math.round(p.y / grid) * grid * BOOL_GRID) / BOOL_GRID || 0 });
+const rings = (shape: Shape): Point[][] => [shape.outer, ...shape.holes];
+const vertices = (shape: Shape): Point[] => rings(shape).flat();
+const bounded = (p: Point): boolean => Math.abs(p.x) <= 10_000 && Math.abs(p.y) <= 10_000;
+const isDrawing = (tool: Tool): boolean => tool === 'rectangle' || tool === 'circle' || tool === 'polygon' || tool === 'entrance';
+
+function bounds(points: Point[]): { min: Point; max: Point } {
+  const min = { x: Infinity, y: Infinity };
+  const max = { x: -Infinity, y: -Infinity };
+  for (const p of points) {
+    min.x = Math.min(min.x, p.x);
+    min.y = Math.min(min.y, p.y);
+    max.x = Math.max(max.x, p.x);
+    max.y = Math.max(max.y, p.y);
+  }
+  return { min, max };
+}
+
+function trace(ctx: CanvasRenderingContext2D, ring: Point[], project: (p: Point) => Point, close = true): void {
+  ring.forEach((point, i) => {
+    const { x, y } = project(point);
+    if (i) ctx.lineTo(x, y);
+    else ctx.moveTo(x, y);
+  });
+  if (close && ring.length) ctx.closePath();
+}
+
+function metricStep(atLeast: number): number {
+  const power = 10 ** Math.floor(Math.log10(atLeast));
+  const factor = atLeast / power;
+  return power * (factor <= 1 ? 1 : factor <= 2 ? 2 : factor <= 5 ? 5 : 10);
+}
+
+function activePlan(state: BoardState | undefined): { plan: InteriorPlan; index: number } | undefined {
+  if (!state) return;
+  const fixed = state.design.levels[state.level]?.fixed;
+  if (state.plan) {
+    if (!fixed && !state.plan.storeys[state.level]) return;
+    if (!fixed || fixed === state.plan.storeys[state.level]) return { plan: state.plan, index: state.level };
+    const storeys = state.plan.storeys.slice();
+    storeys[state.level] = fixed;
+    return { plan: { ...state.plan, storeys }, index: state.level };
+  }
+  if (fixed) return { plan: { storeys: [fixed], recipe: 'house', attic: false, fallback: 0, faults: [], culture: state.design.culture }, index: 0 };
+}
+
+export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents): Board {
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('The drafting board needs a 2D canvas');
+  const ctx: CanvasRenderingContext2D = context;
+  const view = canvas.ownerDocument.defaultView ?? window;
+  const abort = new AbortController();
+  const oldTouchAction = canvas.style.touchAction;
+  const oldCursor = canvas.style.cursor;
+  const oldTabIndex = canvas.getAttribute('tabindex');
+  canvas.style.touchAction = 'none';
+  if (canvas.tabIndex < 0) canvas.tabIndex = 0;
+
+  let state: BoardState | undefined;
+  let width = 0;
+  let height = 0;
+  let scale = 1;
+  let centre = { x: 0, y: 0 };
+  let frame: number | undefined;
+  let needsFit = true;
+  let gesture: Gesture | undefined;
+  let draft: Point[] = [];
+  let hover: Hover | undefined;
+  let space = false;
+  let lastHint = '';
+  let renderPlan: ReturnType<typeof activePlan>;
+  let roomLabels: { text: string; at: Point; area: number; min: Point; max: Point }[] = [];
+  let useTextures = false;
+
+  const screen = (p: Point): Point => ({ x: width / 2 + (p.x - centre.x) * scale, y: height / 2 + (p.y - centre.y) * scale });
+  const world = (p: Point): Point => ({ x: centre.x + (p.x - width / 2) / scale, y: centre.y + (p.y - height / 2) / scale });
+  const parts = (): Part[] => state?.design.levels[state.level]?.parts ?? [];
+  const selected = (): Part | undefined => parts().find(part => part.id === state?.selected);
+  const localised = (en: string, fr: string): string => (state?.french ? fr : en);
+  const metres = (value: number): string => `${value.toLocaleString(localised('en', 'fr'), { maximumFractionDigits: 2 })} m`;
+  const sendHint = (message?: string): void => {
+    const current = state && HINTS[state.tool];
+    const next = message ?? (current ? localised(...current) : '');
+    if (next === lastHint) return;
+    lastHint = next;
+    events.hint(next);
+  };
+  const invalidHint = (): void => sendHint(localised('Make a closed outline without crossings.', 'Tracez un contour fermé sans croisement.'));
+
+  function schedule(): void {
+    if (frame !== undefined || abort.signal.aborted) return;
+    frame = view.requestAnimationFrame(paint);
+  }
+
+  function fitCamera(): void {
+    const all = state?.design.levels.flatMap(level => level.parts.flatMap(part => part.outer)) ?? [];
+    if (!all.length && renderPlan) {
+      for (const room of renderPlan.plan.storeys[renderPlan.index].rooms) all.push(...room.outline);
+    }
+    const entrance = state?.design.entrance;
+    if (entrance) all.push(entrance);
+    if (!all.length) {
+      scale = width / 32;
+      centre = { x: 0, y: 0 };
+    } else {
+      const { min, max } = bounds(all);
+      const padding = Math.min(64, width * 0.15, height * 0.15);
+      scale = Math.min((width - padding * 2) / Math.max(4, max.x - min.x), (height - padding * 2) / Math.max(4, max.y - min.y), 320);
+      centre = { x: (min.x + max.x) / 2, y: (min.y + max.y) / 2 };
+    }
+    needsFit = false;
+  }
+
+  function grid(): void {
+    const from = world({ x: 0, y: 0 });
+    const to = world({ x: width, y: height });
+    const step = Math.max(0.1, metricStep(13 / scale));
+    const major = step * 5;
+    const pass = (spacing: number, colour: string): void => {
+      ctx.beginPath();
+      for (let x = Math.ceil(from.x / spacing) * spacing; x < to.x; x += spacing) {
+        const at = Math.round(screen({ x, y: 0 }).x) + 0.5;
+        ctx.moveTo(at, 0);
+        ctx.lineTo(at, height);
+      }
+      for (let y = Math.ceil(from.y / spacing) * spacing; y < to.y; y += spacing) {
+        const at = Math.round(screen({ x: 0, y }).y) + 0.5;
+        ctx.moveTo(0, at);
+        ctx.lineTo(width, at);
+      }
+      ctx.strokeStyle = colour;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    };
+    pass(step, '#77634814');
+    pass(major, '#77634824');
+  }
+
+  function outline(shape: Shape, stroke: string, weight: number, fill?: string, dash: number[] = []): void {
+    ctx.beginPath();
+    for (const ring of rings(shape)) trace(ctx, ring, screen);
+    if (fill) {
+      ctx.fillStyle = fill;
+      ctx.fill('evenodd');
+    }
+    ctx.lineWidth = weight;
+    ctx.strokeStyle = stroke;
+    ctx.setLineDash(dash);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  function segment(a: Point, b: Point, colour: string, weight = 1): void {
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.strokeStyle = colour;
+    ctx.lineWidth = weight;
+    ctx.stroke();
+  }
+
+  function annotation(text: string, at: Point, colour = INK): void {
+    ctx.font = '500 11px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = PAPER;
+    const textWidth = ctx.measureText(text).width;
+    ctx.fillRect(at.x - textWidth / 2 - 4, at.y - 7, textWidth + 8, 14);
+    ctx.fillStyle = colour;
+    ctx.fillText(text, at.x, at.y);
+  }
+
+  function dimension(a: Point, b: Point, offset: Point): void {
+    const length = distance(a, b);
+    if (length * scale < 25) return;
+    const start = add(screen(a), offset);
+    const end = add(screen(b), offset);
+    const tick = { x: 3, y: -4 };
+    segment(start, end, FADED);
+    segment(subtract(start, tick), add(start, tick), FADED);
+    segment(subtract(end, tick), add(end, tick), FADED);
+    annotation(metres(length), { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 });
+  }
+
+  function dimensions(shape: Shape): void {
+    const { min, max } = bounds(shape.outer);
+    dimension(min, { x: max.x, y: min.y }, { x: 0, y: -16 });
+    dimension({ x: max.x, y: min.y }, max, { x: 21, y: 0 });
+  }
+
+  function scaleBar(): void {
+    if (width < 125 || height < 55) return;
+    const length = metricStep(45 / scale);
+    const a = { x: 18, y: height - 19 };
+    const b = { x: a.x + length * scale, y: a.y };
+    segment(a, b, FADED, 1.5);
+    for (const p of [a, b]) segment({ x: p.x, y: p.y - 4 }, { x: p.x, y: p.y + 2 }, FADED);
+    annotation(metres(length), { x: (a.x + b.x) / 2, y: a.y - 11 });
+  }
+
+  function floorPlan(): void {
+    if (!renderPlan) return;
+    ctx.save();
+    ctx.translate(width / 2 - centre.x * scale, height / 2 - centre.y * scale);
+    ctx.scale(scale, scale);
+    paintStorey(ctx, renderPlan.plan, renderPlan.index, { floors: scale >= 12 && useTextures });
+    ctx.restore();
+    for (const label of roomLabels) {
+      const at = screen(label.at);
+      if (at.x < 0 || at.x > width || at.y < 0 || at.y > height || label.area * scale * scale < 450) continue;
+      const fontSize = Math.min(14, Math.max(10, scale * 0.43));
+      ctx.font = `600 ${fontSize}px Georgia, serif`;
+      const available = Math.min((label.max.x - label.min.x) * scale, Math.sqrt(label.area) * scale * 1.5);
+      if (ctx.measureText(label.text).width > available - 6) continue;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.strokeStyle = '#fff6e3d9';
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = 3;
+      ctx.strokeText(label.text, at.x, at.y);
+      ctx.fillStyle = INK;
+      ctx.fillText(label.text, at.x, at.y);
+    }
+  }
+
+  function handles(shape: Shape): void {
+    for (const at of vertices(shape)) {
+      const p = screen(at);
+      ctx.fillStyle = PAPER;
+      ctx.strokeStyle = TEAL;
+      ctx.lineWidth = 1.25;
+      ctx.fillRect(p.x - 3.5, p.y - 3.5, 7, 7);
+      ctx.strokeRect(p.x - 3.5, p.y - 3.5, 7, 7);
+    }
+  }
+
+  function entranceMark(at: Point, preview = false): void {
+    const p = screen(at);
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(Math.PI / 4);
+    ctx.fillStyle = preview ? PAPER : INVALID;
+    ctx.strokeStyle = INVALID;
+    ctx.lineWidth = 1.5;
+    ctx.fillRect(-4, -4, 8, 8);
+    ctx.strokeRect(-4, -4, 8, 8);
+    ctx.restore();
+  }
+
+  function drawPreview(): void {
+    if (gesture?.kind === 'shape' && gesture.preview) {
+      outline(gesture.preview, TEAL, 1.6, '#16776f19', [5, 3]);
+      if (gesture.tool === 'rectangle') dimensions(gesture.preview);
+      else dimension(gesture.from, gesture.to, { x: 0, y: -8 });
+    }
+    if (gesture?.kind === 'edit' && gesture.moved) {
+      const { tool, from, to } = gesture;
+      if (tool === 'room' && from.x !== to.x && from.y !== to.y && bounded(from) && bounded(to)) {
+        const shape = shapeFrom('rectangle', from, to);
+        if (shape) outline(shape, TEAL, 1.6, '#16776f19', [5, 3]);
+      } else if (tool === 'split' || tool === 'merge' || tool === 'wall' || tool === 'move' || tool === 'stairs') {
+        ctx.setLineDash([6, 4]);
+        segment(screen(from), screen(to), TEAL, 1.6);
+        ctx.setLineDash([]);
+        dimension(from, to, { x: 0, y: -9 });
+      }
+    }
+    if (state?.tool === 'polygon' && draft.length) {
+      ctx.beginPath();
+      trace(ctx, draft, screen, false);
+      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = TEAL;
+      ctx.stroke();
+      handles({ outer: draft, holes: [] });
+      if (hover) {
+        const to = distance(draft[0], hover.at) * scale < HIT_RADIUS && draft.length >= 3 ? draft[0] : hover.at;
+        ctx.setLineDash([5, 3]);
+        segment(screen(draft[draft.length - 1]), screen(to), TEAL, 1.4);
+        ctx.setLineDash([]);
+        dimension(draft[draft.length - 1], to, { x: 0, y: -8 });
+      }
+    }
+    if (state?.tool === 'entrance' && hover) entranceMark(hover.at, true);
+    if (hover?.snapped && state?.tool !== 'select' && state?.tool !== 'entrance') {
+      const p = screen(hover.at);
+      segment({ x: p.x - 5, y: p.y }, { x: p.x + 5, y: p.y }, TEAL);
+      segment({ x: p.x, y: p.y - 5 }, { x: p.x, y: p.y + 5 }, TEAL);
+    }
+  }
+
+  function paint(): void {
+    frame = undefined;
+    const box = canvas.getBoundingClientRect();
+    width = box.width;
+    height = box.height;
+    if (!width || !height) return;
+    if (needsFit) fitCamera();
+    const dpr = view.devicePixelRatio || 1;
+    const pixelsWide = Math.max(1, Math.round(width * dpr));
+    const pixelsHigh = Math.max(1, Math.round(height * dpr));
+    if (canvas.width !== pixelsWide) canvas.width = pixelsWide;
+    if (canvas.height !== pixelsHigh) canvas.height = pixelsHigh;
+    ctx.setTransform(pixelsWide / width, 0, 0, pixelsHigh / height, 0, 0);
+    ctx.fillStyle = PAPER;
+    ctx.fillRect(0, 0, width, height);
+    grid();
+
+    const below = (state?.level ?? 0) - 1;
+    for (const part of state?.design.levels[below]?.parts ?? []) outline(part, '#84785f73', 1, undefined, [4, 5]);
+    const current = selected();
+    const moving = gesture?.kind === 'select' ? gesture : undefined;
+    floorPlan();
+    for (const part of parts()) {
+      if (part !== current) outline(part, '#706254', 1.25, renderPlan ? undefined : '#fffaf253');
+    }
+    if (current) {
+      const shape = moving?.preview ?? current;
+      if (moving?.preview) outline(current, '#16776f65', 1, undefined, [4, 4]);
+      outline(shape, TEAL, 2, renderPlan ? '#16776f0d' : '#16776f22');
+      if (state?.tool === 'select') {
+        dimensions(shape);
+        handles(shape);
+      }
+    }
+    if (state?.design.entrance) entranceMark(state.design.entrance);
+    drawPreview();
+    scaleBar();
+  }
+
+  function pixel(event: MouseEvent): Point {
+    const box = canvas.getBoundingClientRect();
+    return { x: event.clientX - box.left, y: event.clientY - box.top };
+  }
+
+  function snapped(at: Point, bypass: boolean, ignored?: Part): Point {
+    if (bypass || !state) return rounded(at);
+    let best: Point | undefined;
+    let closest = HIT_RADIUS / scale;
+    const consider = (candidate: Point): void => {
+      const d = distance(at, candidate);
+      if (d >= closest) return;
+      closest = d;
+      best = candidate;
+    };
+    if (draft.length) consider(draft[0]);
+    for (const part of parts())
+      if (part !== ignored) {
+        for (const p of vertices(part)) consider(p);
+      }
+    if (best) return rounded(best);
+    return rounded(at, state.snap || 1 / BOOL_GRID);
+  }
+
+  function handleAt(at: Point, part?: Part): Handle | undefined {
+    if (!part) return;
+    let best: Handle | undefined;
+    let closest = HIT_RADIUS / scale;
+    rings(part).forEach((ring, ringIndex) =>
+      ring.forEach((p, index) => {
+        const d = distance(at, p);
+        if (d >= closest) return;
+        best = { ring: ringIndex, index, at: p };
+        closest = d;
+      }),
+    );
+    return best;
+  }
+
+  function hitAt(at: Point): Part | undefined {
+    const threshold = 5 / scale;
+    const currentParts = parts();
+    for (let i = currentParts.length - 1; i >= 0; i--) {
+      const part = currentParts[i];
+      if (has(part, at) || rings(part).some(ring => ring.some((a, i) => distToSeg(at, a, ring[(i + 1) % ring.length]) <= threshold))) return part;
+    }
+  }
+
+  function shapeFrom(tool: 'rectangle' | 'circle', from: Point, to: Point): Shape | undefined {
+    try {
+      return tool === 'rectangle' ? rectangle(from, to) : circle(from, distance(from, to));
+    } catch {
+      return undefined;
+    }
+  }
+
+  function moveSelection(drag: Extract<Gesture, { kind: 'select' }>, to: Point, bypass: boolean): Shape | undefined {
+    const part = drag.moving;
+    if (!part) return;
+    const delta = subtract(to, drag.from);
+    if (!drag.handle) {
+      const anchor = part.outer.reduce((best, p) => (distance(p, drag.from) < distance(best, drag.from) ? p : best));
+      const destination = snapped(add(anchor, delta), bypass, part);
+      try {
+        return transform(part, subtract(destination, anchor));
+      } catch {
+        return undefined;
+      }
+    }
+    const handle = drag.handle;
+    const at = snapped(add(handle.at, delta), bypass, part);
+    const next = rings(part).map((ring, i) => ring.map((p, j) => (i === handle.ring && j === handle.index ? at : p)));
+    const shape = { outer: next[0], holes: next.slice(1) };
+    return valid(shape) ? shape : undefined;
+  }
+
+  function setCursor(raw?: Point): void {
+    if (gesture?.kind === 'pan' || (gesture?.kind === 'select' && gesture.moved && gesture.moving)) canvas.style.cursor = 'grabbing';
+    else if (space) canvas.style.cursor = 'grab';
+    else if (state?.tool === 'select') canvas.style.cursor = raw && handleAt(raw, selected()) ? 'move' : raw && hitAt(raw) ? 'pointer' : 'default';
+    else canvas.style.cursor = 'crosshair';
+  }
+
+  function down(event: PointerEvent): void {
+    if (!state || gesture || event.button > 2 || !width || !height) return;
+    const at = pixel(event);
+    const raw = world(at);
+    const base = { id: event.pointerId, pixel: at, moved: false };
+    const tool = state.tool;
+    if (space || event.button !== 0) {
+      gesture = { ...base, kind: 'pan', centre };
+    } else if (tool === 'select') {
+      const current = selected();
+      const handle = handleAt(raw, current);
+      const hit = handle ? current : hitAt(raw);
+      gesture = { ...base, kind: 'select', hit, moving: hit === current ? current : undefined, handle, from: raw };
+    } else if (tool === 'rectangle' || tool === 'circle') {
+      const start = snapped(raw, event.altKey);
+      gesture = { ...base, kind: 'shape', tool, from: start, to: start };
+    } else if (tool === 'polygon' || tool === 'entrance') {
+      gesture = { ...base, kind: 'point', tool };
+    } else {
+      gesture = { ...base, kind: 'edit', tool, from: raw, to: raw };
+    }
+    canvas.focus({ preventScroll: true });
+    canvas.setPointerCapture(event.pointerId);
+    event.preventDefault();
+    sendHint();
+    setCursor(raw);
+    schedule();
+  }
+
+  function advance(event: PointerEvent): Hover {
+    const p = pixel(event);
+    const drag = gesture?.id === event.pointerId ? gesture : undefined;
+    if (drag) {
+      drag.moved ||= distance(p, drag.pixel) >= DRAG_THRESHOLD;
+      if (drag.kind === 'pan') {
+        const delta = subtract(p, drag.pixel);
+        centre = { x: drag.centre.x - delta.x / scale, y: drag.centre.y - delta.y / scale };
+      }
+    }
+    const raw = world(p);
+    const at = state && isDrawing(state.tool) && drag?.kind !== 'pan' ? snapped(raw, event.altKey) : raw;
+    if (drag?.kind === 'shape') {
+      drag.to = at;
+      drag.preview = drag.moved ? shapeFrom(drag.tool, drag.from, at) : undefined;
+    }
+    if (drag?.kind === 'select' && drag.moved) drag.preview = moveSelection(drag, raw, event.altKey);
+    if (drag?.kind === 'edit') drag.to = raw;
+    return { raw, at, snapped: !event.altKey && distance(raw, at) * scale >= 0.5 && distance(raw, at) * scale <= HIT_RADIUS };
+  }
+
+  function closePolygon(): void {
+    if (draft.length < 3) return;
+    let shape: Shape;
+    try {
+      shape = polygon(draft);
+    } catch {
+      invalidHint();
+      return;
+    }
+    draft = [];
+    events.draw(shape);
+    sendHint();
+    schedule();
+  }
+
+  function move(event: PointerEvent): void {
+    if (!state || (gesture && gesture.id !== event.pointerId)) return;
+    hover = advance(event);
+    if (!gesture) sendHint();
+    setCursor(hover.raw);
+    schedule();
+  }
+
+  function release(event: PointerEvent): void {
+    const drag = gesture;
+    if (!drag || drag.id !== event.pointerId) return;
+    const at = advance(event);
+    gesture = undefined;
+    if (canvas.hasPointerCapture(drag.id)) canvas.releasePointerCapture(drag.id);
+    hover = event.pointerType === 'touch' ? undefined : at;
+    setCursor(hover?.raw);
+    if (drag.kind === 'select') {
+      if (!drag.moved) events.select(drag.hit?.id);
+      else if (drag.moving && drag.preview) events.change(drag.moving.id, drag.preview);
+      else if (drag.moving) invalidHint();
+    } else if (drag.kind === 'shape' && drag.moved) {
+      if (drag.preview) events.draw(drag.preview);
+      else invalidHint();
+    } else if (drag.kind === 'point' && !drag.moved && bounded(at.at)) {
+      if (drag.tool === 'entrance') events.entrance(at.at);
+      else if (draft.length >= 3 && distance(at.raw, draft[0]) * scale <= HIT_RADIUS) closePolygon();
+      else if (!draft.length || distance(draft[draft.length - 1], at.at) * scale >= DRAG_THRESHOLD) draft.push(at.at);
+    } else if (drag.kind === 'edit') {
+      events.edit(drag.tool, drag.from, drag.to);
+    }
+    schedule();
+  }
+
+  function cancel(): void {
+    const drag = gesture;
+    gesture = undefined;
+    if (drag && canvas.hasPointerCapture(drag.id)) canvas.releasePointerCapture(drag.id);
+    draft = [];
+    hover = undefined;
+    setCursor();
+    sendHint();
+    schedule();
+  }
+
+  function wheel(event: WheelEvent): void {
+    if (!state || gesture || !width || !height) return;
+    const at = pixel(event);
+    const anchor = world(at);
+    const units = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? height : 1;
+    scale = Math.min(320, Math.max(0.01, scale * Math.exp(-event.deltaY * units * 0.0014)));
+    centre = add(centre, subtract(anchor, world(at)));
+    hover = undefined;
+    event.preventDefault();
+    schedule();
+  }
+
+  function keyDown(event: KeyboardEvent): void {
+    if (event.key === 'Escape') {
+      const active = gesture || draft.length;
+      cancel();
+      if (active) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    } else if (event.key === 'Enter' && state?.tool === 'polygon' && draft.length >= 3) {
+      event.preventDefault();
+      event.stopPropagation();
+      closePolygon();
+    } else if (event.code === 'Space') {
+      space = true;
+      setCursor();
+      event.preventDefault();
+    }
+  }
+
+  const signal = abort.signal;
+  canvas.addEventListener('pointerdown', down, { signal });
+  canvas.addEventListener('pointermove', move, { signal });
+  canvas.addEventListener('pointerup', release, { signal });
+  canvas.addEventListener(
+    'pointercancel',
+    e => {
+      if (gesture?.id === e.pointerId) cancel();
+    },
+    { signal },
+  );
+  canvas.addEventListener(
+    'lostpointercapture',
+    e => {
+      if (gesture?.id === e.pointerId) cancel();
+    },
+    { signal },
+  );
+  canvas.addEventListener(
+    'pointerleave',
+    () => {
+      if (gesture) return;
+      hover = undefined;
+      setCursor();
+      schedule();
+    },
+    { signal },
+  );
+  canvas.addEventListener(
+    'dblclick',
+    event => {
+      if (state?.tool !== 'polygon' || !draft.length) return;
+      event.preventDefault();
+      closePolygon();
+    },
+    { signal },
+  );
+  canvas.addEventListener('contextmenu', event => event.preventDefault(), { signal });
+  canvas.addEventListener('wheel', wheel, { signal, passive: false });
+  canvas.addEventListener('keydown', keyDown, { signal });
+  canvas.addEventListener(
+    'keyup',
+    event => {
+      if (event.code !== 'Space') return;
+      space = false;
+      setCursor(hover?.raw);
+      event.preventDefault();
+    },
+    { signal },
+  );
+  canvas.addEventListener(
+    'blur',
+    () => {
+      space = false;
+      setCursor();
+    },
+    { signal },
+  );
+  view.addEventListener('resize', schedule, { signal });
+  const resize = new ResizeObserver(schedule);
+  resize.observe(canvas);
+  schedule();
+
+  return {
+    update(next) {
+      if (!state) needsFit = true;
+      const interrupted = state && (state.level !== next.level || state.tool !== next.tool || state.selected !== next.selected);
+      state = next;
+      if (interrupted) cancel();
+      renderPlan = activePlan(next);
+      roomLabels = [];
+      useTextures = false;
+      if (renderPlan) {
+        const { plan, index } = renderPlan;
+        const storey = plan.storeys[index];
+        let textureArea = 0;
+        for (const room of storey.rooms) {
+          const { min, max } = bounds(room.outline);
+          // Rotated floor textures can fill the diagonal of the room's bounding box.
+          textureArea += (max.x - min.x) ** 2 + (max.y - min.y) ** 2;
+        }
+        useTextures = textureArea < 1500;
+        if (next.labels) roomLabels = named(storey).map(room => ({ text: translate(roomName(plan, room.kind), next.french ? 'fr' : 'en'), at: heart(room.outline), area: room.area, ...bounds(room.outline) }));
+      }
+      sendHint();
+      setCursor(hover?.raw);
+      schedule();
+    },
+    fit() {
+      needsFit = true;
+      schedule();
+    },
+    cancel,
+    destroy() {
+      abort.abort();
+      resize.disconnect();
+      if (frame !== undefined) view.cancelAnimationFrame(frame);
+      if (gesture && canvas.hasPointerCapture(gesture.id)) canvas.releasePointerCapture(gesture.id);
+      canvas.style.touchAction = oldTouchAction;
+      canvas.style.cursor = oldCursor;
+      if (oldTabIndex === null) canvas.removeAttribute('tabindex');
+      else canvas.setAttribute('tabindex', oldTabIndex);
+    },
+  };
+}

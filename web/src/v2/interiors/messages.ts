@@ -7,6 +7,8 @@ const copy = <T extends Record<string, readonly [string, string]>>(texts: T): { 
 export const M = copy({
   exterior: ['Exterior', 'Extérieur'],
   planTab: ['Plan', 'Plan'],
+  editCopy: ['Edit a copy', 'Modifier une copie'],
+  popup: ['Open the downloaded copy in the workshop.', 'Ouvrez la copie téléchargée dans l’atelier.'],
   open: ['Floor plans', 'Plans intérieurs'],
   openHelp: ['Take the roof off: the rooms of each storey, in 3D and in plan.', 'Enlever le toit : les pièces de chaque étage, en 3D et en plan.'],
   turn: ['Drag to turn, right-drag to move, scroll to zoom.', 'Glissez pour tourner, clic droit pour déplacer, molette pour zoomer.'],

@@ -1,0 +1,427 @@
+body:has(.atelier) {
+  margin: 0;
+  background: #252722;
+  color-scheme: dark;
+  overflow: hidden;
+}
+.atelier {
+  --ink: #252722;
+  --slate: #343934;
+  --paper: #eee6d4;
+  --gold: #dfb46c;
+  --line: #55584d;
+  --quiet: #c0c2b5;
+  font:
+    14px/1.35 system-ui,
+    sans-serif;
+  color: var(--paper);
+  height: 100dvh;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(244px, 19vw, 300px);
+  grid-template-rows: 56px auto minmax(0, 1fr) auto 30px;
+  grid-template-areas: 'head head' 'tools modes' 'views panel' 'floors panel' 'help panel';
+  background: var(--ink);
+  color-scheme: dark;
+}
+.atelier * {
+  box-sizing: border-box;
+}
+.atelier :where(header, .row, .tools, .modes, .floors, .viewport-tools, footer) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.atelier header {
+  grid-area: head;
+  border-bottom: 1px solid var(--line);
+  padding: 8px 14px;
+  gap: 9px;
+}
+.atelier .brand {
+  font:
+    20px Georgia,
+    serif;
+  color: var(--gold);
+  white-space: nowrap;
+  letter-spacing: 0.04em;
+}
+.atelier :is(input, button, select) {
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  font: inherit;
+  color: inherit;
+  min-width: 0;
+  background: var(--slate);
+  padding: 6px 9px;
+  min-height: 33px;
+}
+.atelier :is(button, select) {
+  cursor: pointer;
+}
+.atelier button {
+  white-space: nowrap;
+}
+.atelier .name {
+  border-color: transparent;
+  background: transparent;
+  max-width: 29vw;
+  font-size: 16px;
+  margin-right: auto;
+}
+.atelier .name:focus,
+.atelier .name:hover {
+  border-color: var(--line);
+}
+.atelier .library {
+  max-width: 19vw;
+}
+.atelier button:not(:disabled):hover,
+.atelier select:hover {
+  border-color: var(--gold);
+}
+.atelier button:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+.atelier :focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 1px;
+}
+.atelier button[aria-pressed='true'],
+.atelier button.primary {
+  background: var(--gold);
+  color: var(--ink);
+  border-color: transparent;
+}
+.atelier .icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 6px;
+}
+.atelier .icon svg {
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex: none;
+}
+.atelier .tools {
+  grid-area: tools;
+  padding: 6px 12px;
+  gap: 4px;
+  overflow: auto;
+  min-height: 60px;
+}
+.atelier .tools button {
+  background: transparent;
+  border-color: transparent;
+  flex-direction: column;
+  min-width: 59px;
+  font-size: 12px;
+  padding: 3px 7px;
+}
+.atelier .tools button[aria-pressed='true'] {
+  color: var(--gold);
+  background: #473e30;
+}
+.atelier .tools label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--quiet);
+  font-size: 13px;
+  margin-left: 10px;
+}
+.atelier .tools label:first-of-type {
+  margin-left: auto;
+}
+.atelier .tools select {
+  min-width: 72px;
+  color: var(--paper);
+}
+.atelier .modes {
+  grid-area: modes;
+  justify-content: stretch;
+  padding: 10px 14px;
+}
+.atelier .modes button {
+  flex: 1;
+}
+.atelier .views {
+  grid-area: views;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  min-height: 0;
+  gap: 2px;
+}
+.atelier section {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  background: #eee6d4;
+  overflow: hidden;
+}
+.atelier .model {
+  background: radial-gradient(ellipse at 50% 35%, #e0e0d4, #b7b7ab);
+}
+.atelier canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  outline-offset: -3px;
+}
+.atelier .model canvas {
+  cursor: grab;
+}
+.atelier .model canvas:active {
+  cursor: grabbing;
+}
+.atelier .lift {
+  position: absolute;
+  background: #195c54;
+  border: 1px solid #fff9edaa;
+  color: white;
+  cursor: ns-resize;
+  touch-action: none;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 2px 6px #0002;
+}
+.atelier .viewport-tools {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  gap: 3px;
+}
+.atelier .viewport-tools button,
+.atelier .measure,
+.atelier .waiting:not(:empty) {
+  border-radius: 5px;
+  border: 1px solid #25272233;
+  background: #fffdf1e8;
+  color: var(--ink);
+  font-size: 13px;
+}
+.atelier .viewport-tools button[aria-pressed='true'] {
+  background: var(--slate);
+  color: var(--paper);
+}
+.atelier .measure,
+.atelier .waiting,
+.atelier .no3d {
+  position: absolute;
+  bottom: 10px;
+  left: 10px;
+  max-width: 90%;
+  pointer-events: none;
+  padding: 5px 8px;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.atelier .measure {
+  left: auto;
+  right: 10px;
+}
+.atelier aside {
+  grid-area: panel;
+  overflow: auto;
+  padding: 0 14px 18px;
+  font-size: 13px;
+  scrollbar-width: thin;
+}
+.atelier h2 {
+  color: var(--gold);
+  font:
+    19px Georgia,
+    serif;
+  margin: 18px 0 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.atelier h2:first-child,
+.atelier .warning:empty + h2 {
+  margin-top: 0;
+  padding-top: 5px;
+  border-top: none;
+}
+.atelier aside label {
+  display: block;
+  color: var(--quiet);
+  margin: 8px 0;
+  min-width: 0;
+}
+.atelier aside label span {
+  display: block;
+  margin-bottom: 4px;
+}
+.atelier aside :is(select, input) {
+  width: 100%;
+  color: var(--paper);
+}
+.atelier aside > button {
+  width: 100%;
+  margin: 4px 0;
+}
+.atelier summary {
+  cursor: pointer;
+  color: var(--quiet);
+  padding: 4px 0;
+}
+.atelier .row > * {
+  flex: 1 1 auto;
+  padding-inline: 4px;
+}
+.atelier .row label {
+  flex: 1;
+  padding: 0;
+}
+.atelier aside small {
+  display: block;
+  font-size: 13px;
+  color: var(--quiet);
+  margin: 8px 0;
+}
+.atelier .warning:not(:empty) {
+  border-left: 2px solid var(--gold);
+  color: #efc99b;
+  padding: 3px 8px;
+  margin-top: 12px;
+  overflow-wrap: anywhere;
+}
+.atelier .warning:empty {
+  display: none;
+}
+.atelier .floors {
+  grid-area: floors;
+  padding: 10px 12px;
+  overflow: auto;
+}
+.atelier .floors button {
+  flex: none;
+}
+.atelier footer {
+  grid-area: help;
+  padding: 0 14px 6px;
+  font-size: 13px;
+  color: var(--quiet);
+  overflow: hidden;
+}
+.atelier .notice:not(:empty) {
+  position: absolute;
+  z-index: 4;
+  bottom: 70px;
+  left: 12px;
+  max-width: min(550px, 90%);
+  padding: 10px 15px;
+  background: #282c27;
+  color: #fff4d8;
+  box-shadow: 0 3px 16px #2224;
+  border-radius: 4px;
+  border-left: 3px solid var(--gold);
+}
+.atelier .switch {
+  display: none;
+}
+@media (max-width: 1130px) {
+  .atelier .tools label span {
+    display: none;
+  }
+  .atelier .tools button {
+    min-width: 50px;
+  }
+  .atelier .brand {
+    font-size: 17px;
+  }
+}
+@media (max-width: 940px) {
+  .atelier .views {
+    grid-template-columns: 1fr;
+  }
+  .atelier .switch {
+    display: block;
+  }
+  .atelier:not(.view3d) .model,
+  .atelier.view3d .drawing {
+    display: none;
+  }
+  .atelier .brand,
+  .atelier .tools button span {
+    display: none;
+  }
+  .atelier .tools button {
+    min-width: 34px;
+  }
+}
+@media (max-width: 670px) {
+  .atelier {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 80px 39px 45px minmax(115px, 1fr) 42px minmax(85px, 24dvh) 26px;
+    grid-template-areas: 'head' 'modes' 'tools' 'views' 'floors' 'panel' 'help';
+    font-size: 12px;
+  }
+  .atelier :is(header, .floors, .tools, .modes) {
+    gap: 4px;
+    padding: 3px 6px;
+    min-height: 0;
+  }
+  .atelier header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto minmax(80px, auto);
+    gap: 4px;
+  }
+  .atelier header .library {
+    grid-column: span 2;
+    max-width: none;
+  }
+  .atelier header .name {
+    max-width: none;
+    width: 100%;
+    min-width: 0;
+  }
+  .atelier header .switch {
+    min-width: 50px;
+  }
+  .atelier .tools .icon {
+    min-width: 30px;
+  }
+  .atelier .tools label {
+    margin-left: 0;
+  }
+  .atelier .tools select {
+    min-width: 0;
+    max-width: 92px;
+    padding-inline: 3px;
+  }
+  .atelier aside {
+    background: #2b302b;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    align-content: start;
+    align-items: center;
+    gap: 4px 10px;
+    padding: 5px 10px 20px;
+  }
+  .atelier aside :is(h2, .warning, small) {
+    grid-column: 1/-1;
+    margin: 4px 0;
+    padding-top: 2px;
+  }
+  .atelier aside h2 {
+    font-size: 16px;
+  }
+  .atelier aside label {
+    margin: 2px 0;
+  }
+  .atelier .row {
+    grid-column: 1/-1;
+  }
+  .atelier footer {
+    font-size: 11px;
+    padding: 0 6px;
+  }
+}

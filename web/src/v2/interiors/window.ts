@@ -95,11 +95,34 @@ export function openInterior(state: PageState, actions: PageActions, { house, ti
       actions.touchRecipe();
       void load();
     }),
+    copy = button(M.editCopy, () => void editCopy()),
     picture = button(M.picture, () => void save('png')),
     table = button(M.table, () => void save('dd2vtt'));
   another.title = translate(M.anotherHelp);
   table.title = translate(M.tableHelp);
-  bar.append(toggle(M.names, 'names'), toggle(M.squares, 'squares'), another, picture, table);
+  bar.append(toggle(M.names, 'names'), toggle(M.squares, 'squares'), another, copy, picture, table);
+  async function editCopy(): Promise<void> {
+    if (!plan) return;
+    const snapshot = plan;
+    const tab = window.open('about:blank', '_blank');
+    try {
+      const { fromPlan, transferKey } = await import('../atelier/document');
+      const json = JSON.stringify(fromPlan(card, snapshot, title));
+      if (!tab || tab.closed) {
+        saveFile(new Blob([json], { type: 'application/json' }), fileName(title) + '.mub.json');
+        return tell(translate(M.popup), true);
+      }
+      tab.sessionStorage.setItem(transferKey, json);
+      tab.opener = null;
+      const url = new URL(location.pathname, location.href);
+      url.searchParams.set('atelier', '1');
+      url.searchParams.set('lang', document.documentElement.lang);
+      tab.location.replace(url.href);
+    } catch (error) {
+      tab?.close();
+      tell(String(error), true);
+    }
+  }
   if (battle)
     bar.append(
       button(M.battle, () => {
@@ -190,7 +213,7 @@ export function openInterior(state: PageState, actions: PageActions, { house, ti
   async function load(): Promise<void> {
     const mine = ++asked;
     tell(translate(M.drawing));
-    another.disabled = picture.disabled = table.disabled = true;
+    copy.disabled = another.disabled = picture.disabled = table.disabled = true;
     try {
       const next = await planForDisplay(card, draw());
       if (mine !== asked || !alive) return;
@@ -201,7 +224,7 @@ export function openInterior(state: PageState, actions: PageActions, { house, ti
       level = Math.min(level, plan.storeys.length - 1);
       tell(next.faults.length ? translate(M.tight) : '');
       another.disabled = plan.storeys[0].wall === 0;
-      picture.disabled = table.disabled = false;
+      copy.disabled = picture.disabled = table.disabled = false;
       render(fresh);
     } catch (error) {
       if (mine !== asked || !alive) return;

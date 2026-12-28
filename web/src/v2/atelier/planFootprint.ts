@@ -1,0 +1,83 @@
+/** A MU body/room has a single ring. Keep the drawn wings when they are disjoint,
+ * dissolve overlaps, and give the solver adjoining ranges around each courtyard. */
+import { bbox, dist, lerp, polygonArea } from '../../gen/core/geom';
+import { fromGeom, toGeom } from '../../gen/geo/bool';
+import polygonClipping from '../../vendor/polygonClipping';
+import { area, combine, valid } from './geometry';
+import type { Level, PlanStorey, Point, Shape } from './types';
+
+export const shape = (outer: Point[]): Shape => ({ outer, holes: [] });
+export const size = (pieces: Shape[]): number => pieces.reduce((sum, s) => sum + area(s), 0);
+
+// Solver cuts are floating point. Snapping each room separately to the editor grid
+// would create hairline gaps along oblique walls and at T-junctions.
+type Geom = ReturnType<typeof toGeom>;
+export function clip(a: Shape[], b: Shape[], op: 'intersection' | 'difference' | 'xor'): Shape[] {
+  const operation = polygonClipping[op] as (a: Geom, b: Geom) => Geom;
+  return fromGeom(operation(toGeom(a), toGeom(b)), Number.MIN_VALUE, false, true);
+}
+
+function ranges(s: Shape): Shape[] {
+  if (!s.holes.length) return [s];
+  const h = s.holes[0];
+  const { minX, minY, maxX, maxY } = bbox(s.outer);
+  const hole = bbox(h);
+  // Four ranges for a rectangular court. For a curved or oblique court a cut
+  // through the middle avoids slivers at tangencies. Each cut opens at least one hole.
+  const square = h.length === 4 && h.every((p, i) => p.x === h[(i + 1) % 4].x || p.y === h[(i + 1) % 4].y);
+  const cuts = square ? [hole.minX, hole.maxX] : [(hole.minX + hole.maxX) / 2];
+  return [...cuts, maxX].flatMap((right, i) => {
+    const left = cuts[i - 1] ?? minX;
+    const strip = shape([
+      { x: left, y: minY },
+      { x: right, y: minY },
+      { x: right, y: maxY },
+      { x: left, y: maxY },
+    ]);
+    const pieces = clip([s], [strip], 'intersection');
+    if (pieces.some(p => p.holes.length >= s.holes.length)) throw new Error('Impossible de découper la cour.');
+    return pieces.flatMap(ranges);
+  });
+}
+
+export function footprint({ parts }: Level) {
+  const land = parts.length ? combine(parts, [], 'union') : [];
+  const wings = Math.abs(size(parts) - size(land)) < 1e-7 ? parts : land;
+  const bodies = wings.flatMap(ranges).map(({ outer }) => outer);
+  // The longest exterior wall, never a seam between two bodies or a courtyard.
+  const walls = land.flatMap(({ outer }) =>
+    outer.map((a, i) => {
+      const b = outer[(i + 1) % outer.length];
+      return { at: lerp(a, b, 0.5), length: dist(a, b) };
+    }),
+  );
+  const entrance = walls.sort((a, b) => b.length - a.length)[0]?.at;
+  return { land, bodies, entrance };
+}
+
+export type Footprint = ReturnType<typeof footprint>;
+
+/** Compare actual polygons (including the voids), not just the sum of room areas.
+ * Sites and halls can deliberately lay a terrace, basin or stage instead of rooms. */
+export function fits(storey: PlanStorey, land: Shape[]): boolean {
+  const rooms = storey.rooms.map(room => shape(room.outline));
+  if (!rooms.length || !rooms.every(valid)) return false;
+  const grounds = (storey.grounds ?? []).map(item => shape(item.outline));
+  const tolerance = 1e-6 * Math.max(1, rooms.length);
+  const covered = [...rooms, ...grounds];
+  if (size(clip(covered, land, 'xor')) > tolerance) return false;
+  // Even when their union is correct, rooms must not overlap one another.
+  const net = grounds.length ? size(clip(rooms, land, 'intersection')) : size(land);
+  return size(rooms) <= net + tolerance;
+}
+
+/** Never draw a bridge across an explicitly cut void, even for an arena or a pool. */
+export function contained(outline: Point[], land: Shape[]): boolean {
+  if (!land.length || !(Math.abs(polygonArea(outline)) > 1e-8)) return false;
+  try {
+    return size(clip([shape(outline)], land, 'difference')) < 1e-7;
+  } catch {
+    // Drop an unrepresentable fitting rather than the rest of the building.
+    return false;
+  }
+}
