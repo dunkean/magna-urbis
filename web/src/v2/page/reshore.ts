@@ -7,6 +7,11 @@ import { startEditProgress } from './editProgress';
 import { displayedOrHidden } from './visibility';
 import { editHistoryOf } from './editHistory';
 import { byHand } from '../cityCode';
+import { chooseAction } from '../actionDialog';
+import { refreshRiverCrossings } from '../networkEdits';
+import { recordRoadOverrides, withRoadSources } from '../roadOverrides';
+import { withRoadRouter } from '../townRoads';
+import { divertRoads, floodedRoads } from '../sculpt/shoreRoads';
 import { keepNames } from '../sculpt/keepNames';
 import { keepRivers } from '../sculpt/keepRivers';
 import { heldGround } from '../sculpt/locks';
@@ -18,6 +23,7 @@ const REFUSED = 'The stroke was undone: the roads or towns it touches could not 
 const INLAND = 'The sea does not reach here: a lake was made.';
 const HELD = 'Towns and farms stay dry: paint beside them, or move the town first.';
 const REDRAWN = 'Redrawn for the new shore: {towns}';
+const CUT = 'Roads with no way around the water were cut at the shore or removed.';
 registerMessages({ [LABEL]: { en: LABEL, fr: 'Calcul des rives et des rivières…' }, [REFUSED]: { en: REFUSED, fr: 'Trait annulé : les routes ou les villes touchées n’ont pas pu être recalculées.' }, 'Land and water': { en: 'Land and water', fr: 'Terre et eau' } });
 
 const brushNames: Record<ShorePaint, string> = { sea: 'Sea', land: 'Land', lake: 'Lake' };
@@ -41,7 +47,12 @@ export async function paintShoreOnMap(state: PageState, actions: PageActions, ki
 async function applyStroke(state: PageState, actions: PageActions, before: World, asked: ShorePaint, path: readonly Vec2[], radius: number, work: ReturnType<typeof startEditProgress>): Promise<boolean> {
   state.cancelled = false;
   actions.setBusy(true, true);
-  let kept: ReturnType<typeof keepTowns>, settings: typeof state.settings, kind: ShorePaint, held: boolean, wet: World;
+  let kept: ReturnType<typeof keepTowns>,
+    settings: typeof state.settings,
+    kind: ShorePaint,
+    held: boolean,
+    wet: World,
+    cut = false;
   try {
     // Let the card paint before sampling the relief.
     await displayedOrHidden(new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
@@ -60,24 +71,47 @@ async function applyStroke(state: PageState, actions: PageActions, before: World
     const after = await state.client.run('terrain', settings, undefined);
     if (state.cancelled || state.world !== before) return true;
     kept = keepTowns(before, after, settings);
-    wet = await keepRivers(before, kept.world, settings);
+    const terrain = kept.world.terrain;
+    const crossed = refreshRiverCrossings({ ...kept.world, terrain: before.terrain }, terrain);
+    wet = await keepRivers(before, crossed, settings);
     if (state.cancelled || state.world !== before) return true;
-    work.afterTerrain(Number(kept.roads) + kept.towns.length + 1);
+    const named = keepNames(before, wet, settings);
+    wet = named.world;
+    settings.naming = named.naming;
+    const flooded = kind === 'land' ? [] : floodedRoads(before, wet);
+    work.afterTerrain(Number(!!flooded.length) + kept.towns.length + 1);
+    if (flooded.length) {
+      work.next('Roads');
+      const choice = await chooseAction({
+        id: 'shore-roads',
+        title: 'Roads',
+        message: 'Water now covers part of the road network. Reroute the affected roads around it?',
+        cancelValue: 'keep',
+        choices: [
+          { value: 'keep', label: 'Keep roads as they are' },
+          { value: 'reroute', label: 'Reroute roads', primary: true },
+        ],
+      });
+      if (state.cancelled || state.world !== before) return true;
+      if (choice.value === 'reroute') {
+        const source = withRoadSources(wet);
+        const result = await withRoadRouter(settings, route => divertRoads(source, flooded, route), true);
+        if (state.cancelled || state.world !== before) return true;
+        wet = result.world;
+        cut = result.cut;
+        settings.roadOverrides = recordRoadOverrides(settings.roadOverrides, source, wet);
+      }
+    }
   } catch (error) {
     if (state.cancelled) return true;
     throw error;
   } finally {
     actions.setBusy(false, true);
   }
-  const named = keepNames(before, wet, settings);
   // One stroke, one undo step: the roads and towns made again after it belong to it.
   await editHistoryOf(state)!.edit('Land and water', async () => {
-    state.settings = { ...settings, naming: named.naming };
-    await actions.applyDirectMapEdit(byHand(named.world));
-    if (kept.roads) {
-      work.next('Roads');
-      if (!(await actions.generate('roads'))) throw new Error(translate(REFUSED));
-    }
+    state.settings = settings;
+    await actions.applyDirectMapEdit(byHand(wet));
     for (const town of kept.towns) {
       work.next(settlementDisplayName(state.world!, town, state.settings) ?? town, true);
       if (!(await actions.generate('town', town, undefined, undefined, undefined, undefined, false, true))) throw new Error(translate(REFUSED));
@@ -89,6 +123,7 @@ async function applyStroke(state: PageState, actions: PageActions, before: World
   work.complete();
   const redrawn = kept.towns.map(key => settlementDisplayName(state.world!, key, state.settings) ?? key),
     told = [...(held ? [translate(HELD)] : []), ...(kind !== asked ? [translate(INLAND)] : []), ...(redrawn.length ? [translate(REDRAWN).replace('{towns}', redrawn.join(', '))] : [])];
+  if (cut) told.unshift(translate(CUT));
   if (told.length) actions.toast(told.join('\n'));
   return true;
 }

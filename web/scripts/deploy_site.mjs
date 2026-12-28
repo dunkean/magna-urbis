@@ -20,10 +20,10 @@ const target = targets[version];
 const app = version === 'v1' ? 'v1' : 'v2';
 // The Debug grid gallery (gallery/v2) is published separately by web/scripts/sheets/publish_gallery.mjs.
 const preserved = new Set(['.git', 'gallery', 'scientific', ...(version === 'v2' ? [] : ['next', 'test'])]);
-// A page opened before a publication still loads the lazy scripts of its own build. V2 keeps only its scripts and styles,
+// A page opened before a publication still loads the lazy scripts and engines of its own build. V2 keeps only those and its styles,
 // under a size: GitHub Pages stops publishing a site much over 1.2 GB.
 const ASSET_RETENTION_DAYS = version === 'v1' ? 3 : 2;
-const RETAINED = version === 'v1' ? /./ : /\.(js|css)$/;
+const RETAINED = version === 'v1' ? /./ : /\.(js|css|wasm)$/;
 const RETAINED_BYTES = version === 'v1' ? Infinity : 90e6;
 function run(command, args, cwd = root, capture = false) {
   const result = spawnSync(command, args, {

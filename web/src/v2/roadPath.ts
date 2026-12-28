@@ -7,7 +7,8 @@ import type { RoadClass, RoadConfig, RoadOutput, SettlementRaster } from '../../
 import type { Rect4 } from '../render/view';
 import { roadGeometry, sameRoadPoint, type RoadGeometry } from './roadControlModel';
 
-const noRoute = () => new Error('No road route could be found between these points.');
+export const NO_ROAD_ROUTE = 'No road route could be found between these points.';
+const noRoute = () => new Error(NO_ROAD_ROUTE);
 const distance = (a: Vec2, b: Vec2) => Math.hypot(a.x - b.x, a.y - b.y);
 function cosine(a: Vec2, b: Vec2, c: Vec2): number {
   return ((b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y)) / (distance(a, b) * distance(b, c) || 1);
@@ -31,13 +32,15 @@ for (let y = -2; y <= 2; y++) for (let x = -2; x <= 2; x++) if (Math.max(Math.ab
 type Node = { p: Vec2; id: number; cell: number; links?: Set<Node> };
 type Visit = { node: Node; cost: number; from?: Visit; pinned?: boolean };
 
-export function traceRoad(raster: SettlementRaster, roads: RoadConfig, cls: RoadClass, controls: readonly Vec2[], tunnels: readonly RoadOutput['segments'][number][], existing: readonly Polyline[], bounds?: Rect4, variant = 0): RoadGeometry {
+type RoadRaster = Pick<SettlementRaster, 'n' | 'width' | 'height' | 'water' | 'waterLevel' | 'riverWidth' | 'rock'>;
+/** A shore detour must also clear the water between samples, even where causeways are customary. */
+export function traceRoad(raster: RoadRaster, roads: RoadConfig, cls: RoadClass, controls: readonly Vec2[], tunnels: readonly RoadOutput['segments'][number][], existing: readonly Polyline[], bounds?: Rect4, variant = 0, clear?: (path: Polyline) => boolean): RoadGeometry {
   const { n, width, height, water, riverWidth, rock } = raster,
     step = width / n,
     rank = ['highway', 'main', 'local', 'track', 'trail'].indexOf(cls),
     span = [400, 300, 200, 100, 40][rank],
     grade = (roads.maxGrade || 0.1) * [1, 1, 1.2, 1.5, 2.2][rank],
-    turn = Math.min(step * 2, [120, 90, 60, 35, 15][rank]);
+    turn = Math.min(step * (clear ? 6 : 2), [120, 90, 60, 35, 15][rank]);
   const coord = (x: number) => Math.min(n - 1, Math.max(0, Math.floor(x / step))),
     cellOf = (p: Vec2) => coord(p.y) * n + coord(p.x),
     inside = (p: Vec2) => p.x >= (bounds?.minX ?? 0) && p.x <= (bounds?.maxX ?? width) && p.y >= (bounds?.minY ?? 0) && p.y <= (bounds?.maxY ?? width),
@@ -51,7 +54,7 @@ export function traceRoad(raster: SettlementRaster, roads: RoadConfig, cls: Road
     if (rock?.[cell]) return false;
     if (water[cell] === 3) return riverWidth[cell] <= span;
     // A causeway through a shallow lake, where the culture builds them.
-    if (water[cell] === 2) return roads.culture === 'mesoamerican' && raster.waterLevel[cell] - height[cell] > 0 && raster.waterLevel[cell] - height[cell] <= 8;
+    if (water[cell] === 2) return !clear && roads.culture === 'mesoamerican' && raster.waterLevel[cell] - height[cell] > 0 && raster.waterLevel[cell] - height[cell] <= 8;
     return !water[cell];
   }
 
@@ -231,6 +234,7 @@ export function traceRoad(raster: SettlementRaster, roads: RoadConfig, cls: Road
       const offer = (b: Node, follows = false, over?: readonly number[]): void => {
         const length = distance(a.p, b.p);
         if (b === a || !inside(b.p)) return;
+        if (clear && (a === start || b === target) && !clear([a.p, b.p])) return;
         const dot = previous && length > 0 ? cosine(previous, a.p, b.p) : 1;
         // A road never turns back on itself between two points.
         if (dot < -1e-6 && b !== target) return;
@@ -283,7 +287,7 @@ export function traceRoad(raster: SettlementRaster, roads: RoadConfig, cls: Road
         kept = 0;
       for (let k = 0; k < count; k++) made += k < count - 1 && (!passable(cellOf(line[k].p)) || water[cellOf(line[k].p)]) ? Infinity : price(k ? line[k - 1].p : a, line[k].p);
       for (let k = from + 1; k <= to; k++) kept += price(leg[k - 1].p, leg[k].p);
-      if (made <= kept * 1.04) return line;
+      if (made <= kept * 1.04 && (!clear || clear([a, b]))) return line;
       const half = (from + to) >> 1;
       return [...straighten(from, half), ...straighten(half, to)];
     };
@@ -341,7 +345,10 @@ export function traceRoad(raster: SettlementRaster, roads: RoadConfig, cls: Road
     out.push(points[points.length - 1]);
     return out.filter((p, i) => !i || !sameRoadPoint(p, out[i - 1]));
   }
-  const path = legs.flatMap((leg, i) => smooth(leg).slice(i ? 1 : 0));
+  const path = legs.flatMap((leg, i) => {
+    const rounded = smooth(leg);
+    return (clear && !clear(rounded) ? leg.map(v => v.p) : rounded).slice(i ? 1 : 0);
+  });
   // The road bends gently at a point it passes; a point it comes back from stays a corner.
   const passed = new Set(controls.slice(1, -1)),
     line = path.flatMap((p, i) => {

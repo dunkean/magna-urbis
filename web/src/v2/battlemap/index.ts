@@ -16,7 +16,7 @@ export async function openBattlemaps(): Promise<OpenBattlemaps> {
 
 const OUTLINE_MS = 6000;
 /** Frames `frame` in the map seen straight down, and outlines it for a few seconds. */
-export function frameOnMap(frame: Frame, element: HTMLElement, viewer: { getView(): View; setView(view: View): void; onCamera(listener: (view: View) => void): () => void }): void {
+export function frameOnMap(frame: Frame, element: HTMLElement, viewer: { getView(): View; setView(view: View): void }): void {
   const box = document.createElement('div'),
     layer = document.createElement('div'),
     { clientWidth: w, clientHeight: h } = element;
@@ -24,16 +24,17 @@ export function frameOnMap(frame: Frame, element: HTMLElement, viewer: { getView
   layer.className = 'battlemap-frame-host';
   layer.dataset.illustrationExclude = '';
   box.className = 'battlemap-frame';
-  const place = ({ cx, cy, scale, pitch = 0, yaw = 0 }: View): void => {
+  const place = (): void => {
+    const { cx, cy, scale, pitch = 0, yaw = 0 } = viewer.getView();
     layer.hidden = !!(pitch || yaw);
     Object.assign(box.style, { left: `${(frame.x0 - cx) * scale + w / 2}px`, top: `${(frame.y0 - cy) * scale + h / 2}px`, width: `${frame.width * scale}px`, height: `${frame.height * scale}px` });
   };
   layer.append(box);
   element.append(layer);
-  place(viewer.getView());
-  const release = viewer.onCamera(place);
+  place();
+  element.addEventListener('v2-map-view', place);
   setTimeout(() => {
-    release();
+    element.removeEventListener('v2-map-view', place);
     layer.remove();
   }, OUTLINE_MS);
 }

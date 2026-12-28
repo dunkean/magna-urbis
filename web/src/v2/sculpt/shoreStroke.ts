@@ -148,8 +148,6 @@ export interface Reshored {
   world: World;
   /** Towns whose ground or shore the new water changed: `world` holds them without what lets a local edit keep a plan. */
   towns: string[];
-  /** A road now runs into water. */
-  roads: boolean;
 }
 
 /** `before` standing on the terrain of `after`, the same map generated again with its new relief. */
@@ -195,5 +193,5 @@ export function keepTowns(before: World, after: World, settings: V2Settings): Re
     debug = cities && towns.length ? { ...before.debug, v2RustCities: { ...cities, ...Object.fromEntries(towns.filter(key => cities[key]).map(key => [key, { ...cities[key], compositionKey: undefined, editState: undefined }])) } } : before.debug;
   const stats = { ...before.stats };
   for (const [name, value] of Object.entries(after.stats)) if (!/^(v2\.stage|v2\.cache|v2\.persisted|ms\.)/.test(name)) stats[name] = value;
-  return { world: acceptPlacementEdit({ ...before, ...(debug && { debug }), terrain: after.terrain, landuse, stats }, settings, true), towns, roads: (before.roads ?? []).some(road => road.path.some(isFlooded)) };
+  return { world: acceptPlacementEdit({ ...before, ...(debug && { debug }), terrain: after.terrain, landuse, stats }, settings, true), towns };
 }

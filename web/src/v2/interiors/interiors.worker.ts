@@ -7,6 +7,12 @@ self.onmessage = async (event: MessageEvent<{ job: number; card: string; seed: s
   const { job, card, seed } = event.data;
   try {
     await (ready ??= init({ module_or_path: wasmUrl }));
+  } catch (error) {
+    // Asked again with the next building.
+    ready = undefined;
+    return self.postMessage({ job, error: String(error instanceof Error ? error.message : error), missing: true });
+  }
+  try {
     self.postMessage({ job, plan: interior_plan_json(card, seed) });
   } catch (error) {
     self.postMessage({ job, error: String(error instanceof Error ? error.message : error) });

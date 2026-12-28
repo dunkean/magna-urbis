@@ -2,7 +2,7 @@ import { createRoadRouter } from './roadRoute';
 import type { World, Vec2 } from '../gen/types';
 import type { V2Settings } from './contracts';
 import type { RoadClass } from '../../../rust/bridge/settlements';
-type RouteRequest = { type?: 'route'; id: number; world: World; settings: V2Settings; points: Vec2[]; cls?: RoadClass; terrainToken?: string; variant?: number; exclude?: number };
+type RouteRequest = { type?: 'route'; id: number; world: World; settings: V2Settings; points: Vec2[]; cls?: RoadClass; terrainToken?: string; variant?: number; exclude?: number; shore?: boolean };
 type Request = (Omit<RouteRequest, 'world'> & { world?: World }) | { type: 'cancel'; id: number } | { type: 'dispose' };
 const router = createRoadRouter();
 let pending: RouteRequest | undefined,
@@ -27,7 +27,9 @@ async function drain(): Promise<void> {
       current = request.id;
       cancelled = false;
       try {
-        const result = await router.route(request.world, request.settings, request.points, request.cls, request.terrainToken, request.variant, request.exclude);
+        const result = request.shore
+          ? (await import('./sculpt/shoreRoads')).traceShoreLeg(request.world, request.settings, request.points, request.cls!)
+          : await router.route(request.world, request.settings, request.points, request.cls, request.terrainToken, request.variant, request.exclude);
         if (!cancelled && !disposing) self.postMessage({ id: request.id, ...result });
       } catch (error) {
         if (!cancelled && !disposing) self.postMessage({ id: request.id, error: error instanceof Error ? error.message : String(error) });

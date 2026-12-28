@@ -2859,18 +2859,18 @@
   "ko": "여기에는 메모가 없습니다.",
   "pl": "Brak notatek."
  },
- "No note yet. Press M over the map, or right-click it.": {
-  "fr": "Pas encore de note. Appuyez sur M au-dessus de la carte, ou faites un clic droit dessus.",
-  "es": "Aún no hay notas. Pulsa M sobre el mapa o haz clic derecho en él.",
-  "pt": "Ainda não há notas. Prima M sobre o mapa ou clique nele com o botão direito.",
-  "zh": "还没有笔记。将指针移到地图上按 M，或右键点击地图。",
-  "ar": "لا توجد ملاحظات بعد. اضغط M فوق الخريطة أو انقر عليها بالزر الأيمن.",
-  "ru": "Заметок пока нет. Нажмите M над картой или щёлкните по ней правой кнопкой.",
-  "ja": "メモはまだありません。地図の上で M キーを押すか、右クリックしてください。",
-  "de": "Noch keine Notiz. Drücken Sie M über der Karte oder klicken Sie mit der rechten Maustaste.",
-  "it": "Ancora nessuna nota. Premi M sulla mappa o fai clic con il tasto destro.",
-  "ko": "아직 메모가 없습니다. 지도 위에서 M 키를 누르거나 오른쪽 클릭하세요.",
-  "pl": "Nie ma jeszcze notatek. Naciśnij M nad mapą lub kliknij ją prawym przyciskiem."
+ "No note yet. Press M over the map.": {
+  "fr": "Pas encore de note. Appuyez sur M au-dessus de la carte.",
+  "es": "Aún no hay notas. Pulsa M sobre el mapa.",
+  "pt": "Ainda não há notas. Prima M sobre o mapa.",
+  "zh": "还没有笔记。将指针移到地图上按 M。",
+  "ar": "لا توجد ملاحظات بعد. اضغط M فوق الخريطة.",
+  "ru": "Заметок пока нет. Нажмите M над картой.",
+  "ja": "メモはまだありません。地図の上で M キーを押してください。",
+  "de": "Noch keine Notiz. Drücken Sie M über der Karte.",
+  "it": "Ancora nessuna nota. Premi M sulla mappa.",
+  "ko": "아직 메모가 없습니다. 지도 위에서 M 키를 누르세요.",
+  "pl": "Nie ma jeszcze notatek. Naciśnij M nad mapą."
  },
  "Go there. Drag, or Alt and an arrow, to change the order": {
   "fr": "Y aller. Glissez, ou Alt et une flèche, pour changer l’ordre",

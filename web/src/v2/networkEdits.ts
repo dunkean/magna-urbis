@@ -210,7 +210,7 @@ interface WaterSampler {
   index(p: Vec2): number;
 }
 const samplers = new WeakMap<object, WaterSampler>();
-function waterSampler(terrain: TerrainLayer): WaterSampler {
+export function waterSampler(terrain: TerrainLayer): WaterSampler {
   const cached = samplers.get(terrain.water);
   if (cached) return cached;
   const grid = terrain.height,
@@ -1117,9 +1117,12 @@ function stillWet(terrain: TerrainLayer, cleared: Uint8Array, path: Polyline): b
 }
 /** Re-evaluate the road alignments in place against the new banks. */
 export function refreshRiverCrossings(world: World, terrain: NativeTerrainLayer): World {
-  const water = terrain.v2NativeTerrain!.water!;
-  const clearance = drawnRiverClearance(water);
-  const crossings = (path: Polyline, cls: RoadClass) => snapRoadCrossings([{ path, class: cls, crossings: roadCrossings(terrain, path, cls) }], clearance, 1.5 * terrain.height.cell).flatMap(segment => segment.crossings);
+  const water = terrain.v2NativeTerrain?.water;
+  const clearance = water && drawnRiverClearance(water);
+  const crossings = (path: Polyline, cls: RoadClass) => {
+    const runs = roadCrossings(terrain, path, cls);
+    return clearance ? snapRoadCrossings([{ path, class: cls, crossings: runs }], clearance, 1.5 * terrain.height.cell).flatMap(segment => segment.crossings) : runs;
+  };
   const source = regionOf(world);
   const regional = source?.roads;
   const debug = { ...world.debug };
@@ -1144,7 +1147,7 @@ export function refreshRiverCrossings(world: World, terrain: NativeTerrainLayer)
     const group = retained.filter(b => {
       if (!stillWet(terrain, changed, [b.a, b.b])) return false;
       const mid = { x: (b.a.x + b.b.x) / 2, y: (b.a.y + b.b.y) / 2 };
-      return !beforeClearance || beforeClearance(mid.x, mid.y) > 0 || clearance(mid.x, mid.y) <= 0;
+      return !beforeClearance || beforeClearance(mid.x, mid.y) > 0 || (!!clearance && clearance(mid.x, mid.y) <= 0);
     });
     const layouts = snapshots?.[key]?.layouts;
     const streets = layouts?.flatMap(layout => layout.streets.map(s => ({ path: s.path, width: s.widths.reduce((a, b) => a + b, 0) / Math.max(1, s.widths.length), rank: s.rank }))) ?? world.settlements?.find(s => s.key === key)?.urban?.streets ?? [];
@@ -1276,7 +1279,7 @@ export function addRiver(world: World, points: Polyline, width: number, options:
     const nearest = (previous: Float32Array) => Float32Array.from(previous, (d, i) => Math.min(d, distance[i]));
     site = { ...site, fields: { ...fields, riverMask, dWater: fields.dWater && nearest(fields.dWater), dMain: river.main && fields.dMain ? nearest(fields.dMain) : fields.dMain } };
   }
-  return { ...world, terrain, site, stats: { ...world.stats, [WATER_EDIT_REVISION]: Number(world.stats[WATER_EDIT_REVISION] ?? 0) + 1 } };
+  return refreshRiverCrossings({ ...world, site, stats: { ...world.stats, [WATER_EDIT_REVISION]: Number(world.stats[WATER_EDIT_REVISION] ?? 0) + 1 } }, terrain);
 }
 /**
  * Delete one river with all of its upstream tributaries (by stream `joins`/`host`, optionally through lakes), its

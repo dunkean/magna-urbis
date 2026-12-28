@@ -1,5 +1,5 @@
 /**
- * The game master's notes: sealed notes on the map (M, right-click, Drop a note) and the session book. Nothing is drawn
+ * The game master's notes: sealed notes on the map (M, Drop a note) and the session book. Nothing is drawn
  * nor listened to per frame until one of them is used.
  */
 import type { PageActions, PageState } from '../../page/contract';
@@ -81,7 +81,7 @@ export function mountNotes(state: PageState, actions: PageActions, host: Host): 
     map.classList.remove('bt-n-placing');
   }
 
-  // ---- the ways to a note: the next click, the right button, the M key
+  // ---- the ways to a note: the next click, the M key
   const spot = (event: MouseEvent): { x: number; y: number } => {
     const box = map.getBoundingClientRect();
     return { x: event.clientX - box.left, y: event.clientY - box.top };
@@ -94,17 +94,11 @@ export function mountNotes(state: PageState, actions: PageActions, host: Host): 
     pointer.inside = true;
   });
   canvas.addEventListener('pointerleave', () => (pointer.inside = false));
-  const still = (event: MouseEvent, which: number): boolean => !!pressed && pressed.button === which && Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) <= STILL_PX;
-  canvas.addEventListener('pointerup', event => {
-    // A right drag turns the camera; a right click that did not move drops a note.
-    if (!on || event.button !== 2 || !still(event, 2) || !['select', 'building', 'name'].includes(host.tool())) return;
-    const { x, y } = spot(event);
-    drop(x, y);
-  });
+  const still = (event: MouseEvent): boolean => !!pressed && !pressed.button && Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) <= STILL_PX;
   map.addEventListener(
     'click',
     event => {
-      if (!on || !placing || event.target !== canvas || !still(event, 0)) return;
+      if (!on || !placing || event.target !== canvas || !still(event)) return;
       event.stopPropagation();
       const { x, y } = spot(event);
       drop(x, y);

@@ -199,7 +199,7 @@ export async function connectPlace(world: World, key: string, count: number, cls
 }
 
 /** Routes over the current terrain with the road editor's engine worker, kept for the length of one edit. */
-export async function withRoadRouter<T>(settings: V2Settings, run: (route: RouteLeg) => Promise<T>): Promise<T> {
+export async function withRoadRouter<T>(settings: V2Settings, run: (route: RouteLeg) => Promise<T>, shore = false): Promise<T> {
   const worker = new RoadRouteWorker(runtimeWorkerOptions(wasmWorkerOptions('v2-road-route'))),
     waiting = new Map<number, { resolve(geometry: RoadGeometry): void; reject(error: Error): void }>();
   let id = 0;
@@ -219,7 +219,8 @@ export async function withRoadRouter<T>(settings: V2Settings, run: (route: Route
       (world, points, cls) =>
         new Promise((resolve, reject) => {
           waiting.set(++id, { resolve, reject });
-          worker.postMessage({ type: 'route', id, world: { terrain: world.terrain, mapSize: world.mapSize, seed: world.seed, options: world.options, stats: world.stats }, settings, points, cls, terrainToken: 'edit' });
+          const snapshot = shore && id > 1 ? undefined : { terrain: world.terrain, mapSize: world.mapSize, seed: world.seed, options: world.options, stats: world.stats };
+          worker.postMessage({ type: 'route', id, world: snapshot, settings, points, cls, terrainToken: 'edit', shore });
         }),
     );
   } finally {

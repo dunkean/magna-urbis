@@ -172,7 +172,7 @@ export function mountBook(desk: Desk, open: (index: number) => void, place: () =
     field.setAttribute('aria-label', field.placeholder);
     for (const item of Array.from(filters.children)) item.setAttribute('aria-pressed', String((item as HTMLElement).dataset.value === filter));
     empty.hidden = found.length > 0;
-    setText(empty, pins.length ? 'No note here.' : 'No note yet. Press M over the map, or right-click it.');
+    setText(empty, pins.length ? 'No note here.' : 'No note yet. Press M over the map.');
     if (key === built) return;
     built = key;
     list.replaceChildren(...found.map(index => row(pins[index], index)));

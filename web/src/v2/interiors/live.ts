@@ -16,7 +16,7 @@ import type { Point } from './contract';
 import { M } from './messages';
 import { houseModel, rgb } from './model';
 import { facadeOf } from './open';
-import { planForDisplay } from './plans';
+import { planForDisplay, plansMissing } from './plans';
 import './live.css';
 
 /** Pixels per metre from which the roofs come off, under which they are back, and the view a first press goes to. */
@@ -163,9 +163,12 @@ export function mountLiveRoofs(state: PageState, actions: PageActions): LiveRoof
     const view = viewer.getView(),
       own = ++turn,
       was = open;
-    open = !!state.world && view.scale >= (open ? FAR : NEAR);
+    open = viewer.navigation() !== 'walk' && !!state.world && view.scale >= (open ? FAR : NEAR);
     if (was !== open) label();
-    if (!open) return show([]);
+    if (!open) {
+      waiting = 0;
+      return show([]);
+    }
     const [wide, high] = [map.clientWidth / 2 / view.scale, map.clientHeight / 2 / view.scale],
       tilted = isTilted(view),
       reach = tilted ? Math.min(depth, Math.hypot(wide, high) * 4) : Math.min(depth, Math.hypot(wide, high) + 12),
@@ -218,6 +221,13 @@ export function mountLiveRoofs(state: PageState, actions: PageActions): LiveRoof
           spent = performance.now();
         }
         if (own !== turn) return;
+        // Better its roof than a bare room.
+        if (plan && plansMissing()) {
+          asked.length = waiting = 0;
+          busy();
+          actions.toast(translate(M.noPlans));
+          return;
+        }
         if (!plan || plan.storeys[0].wall === 0) job.kept.set(job.key, null);
         else {
           const level = Math.min(storey, plan.storeys.length - 1),
@@ -238,9 +248,10 @@ export function mountLiveRoofs(state: PageState, actions: PageActions): LiveRoof
   }
   let meshKey = 0;
   function show(houses: OpenHouseMesh[]): void {
-    if (houses.length === shown.length && houses.every((house, i) => house === shown[i])) return;
+    const same = houses.length === shown.length && houses.every((house, i) => house === shown[i]);
     shown = houses;
     busy();
+    if (same) return;
     state.client.openHouses(houses);
   }
   /** For the tests and the reader of the screen: the plans still being drawn. */
@@ -261,7 +272,16 @@ export function mountLiveRoofs(state: PageState, actions: PageActions): LiveRoof
     release?.();
     release = undefined;
     if (on) {
-      release = viewer.onCamera(later);
+      // The camera tells its turns alone; the map tells every move, and another world.
+      const turned = viewer.onCamera(() => (viewer.navigation() === 'walk' ? look() : later())),
+        moved = (): void => {
+          if (viewer.navigation() !== 'walk') later();
+        };
+      map.addEventListener('v2-map-view', moved);
+      release = () => {
+        turned();
+        map.removeEventListener('v2-map-view', moved);
+      };
       const view = viewer.getView();
       // From afar there is no room to see: the view comes down on the building nearest to its middle.
       if (view.scale < NEAR) {

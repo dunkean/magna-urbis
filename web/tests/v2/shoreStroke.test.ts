@@ -5,6 +5,8 @@ import { applyTerrainModification, validateTerrainModification } from '../../../
 import { keepNames } from '../../src/v2/sculpt/keepNames';
 import { courseToShore } from '../../src/v2/riverManualEdits';
 import { keepTowns, paintShore, shoreKind } from '../../src/v2/sculpt/shoreStroke';
+import { divertRoads, floodedRoads, traceShoreLeg } from '../../src/v2/sculpt/shoreRoads';
+import { defaultSettings } from '../../src/v2/settings';
 
 const N = 128,
   CELL = 10;
@@ -33,6 +35,26 @@ const reliefAfter = (w: World, kind: 'sea' | 'land' | 'lake', path = line, befor
 };
 
 describe('sea, land and lake brush', () => {
+  it('detours a sparse road between dry approaches only for newly covered lake or sea cells', async () => {
+    const before = world();
+    const path = [305, 405, 905, 1005].map(x => ({ x, y: 605 }));
+    before.roads = [{ path, kind: 'minor', width: 4.5 }];
+    const water = before.terrain.water.slice();
+    const wet = { ...before, terrain: { ...before.terrain, water } };
+    water[at(655, 605)] = 3;
+    expect(floodedRoads(before, wet)).toEqual([]);
+    for (let y = 500; y < 700; y += CELL) for (let x = 550; x < 750; x += CELL) water[at(x, y)] = 2;
+    expect(floodedRoads(wet, wet)).toEqual([]);
+    const hit = floodedRoads(before, wet);
+    expect(hit).toEqual([{ index: 0, spans: [{ from: 245, to: 445 }] }]);
+    const result = await divertRoads(wet, hit, async (w, points, cls) => traceShoreLeg(w, defaultSettings(), points, cls));
+    expect(result.cut).toBe(false);
+    expect(result.world.roads![0]).toMatchObject({ kind: 'minor', width: 4.5 });
+    const routed = result.world.roads![0].path;
+    expect([...routed.slice(0, 2), ...routed.slice(-2)]).toEqual(path);
+    expect(floodedRoads(before, result.world)).toEqual([]);
+    expect(before.roads[0].path).toHaveLength(4);
+  });
   it('stops a drawn river at the new shore, and leaves one that only crosses a lake whole', () => {
     const river = [0, 100, 200].map(x => ({ x, y: 0 }));
     const drowned = courseToShore(river, p => p.x >= 150);

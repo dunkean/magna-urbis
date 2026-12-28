@@ -446,6 +446,9 @@ export function mountZoneLayerTool(api: ZoneLayerToolApi): { refresh(): void } {
       // Another map took the place of the one it was drawn on.
       if (!world || world.seed !== stroke.world.seed || world.mapSize !== stroke.world.mapSize || (next === stroke && world !== stroke.world)) break;
       await applyStroke({ ...next, world });
+      // The next drag may still be down when this edit replaces the map, before it joins the queue.
+      const after = api.getWorld();
+      if (painting?.world === world && after?.seed === world.seed && after.mapSize === world.mapSize) painting.world = after;
     }
     waiting.length = 0;
   }

@@ -17,7 +17,11 @@ const hands: Hand[] = [],
   jobs = new Map<number, { resolve: (plan: InteriorPlan) => void; reject: (error: Error) => void; hand: Hand }>(),
   kept = new Map<string, Promise<InteriorPlan>>();
 let last = 0,
+  missing = false,
   resting: ReturnType<typeof setTimeout> | undefined;
+
+/** The module that draws the plans could not be loaded: a page older than the site, or no network. */
+export const plansMissing = (): boolean => missing;
 
 function drop(hand: Hand, error?: Error): void {
   hand.worker.terminate();
@@ -31,7 +35,8 @@ function drop(hand: Hand, error?: Error): void {
 function hire(): Hand {
   const worker = new Worker(new URL('./interiors.worker.ts', import.meta.url), { type: 'module', name: 'magna-interiors' }),
     hand: Hand = { worker, waiting: 0 };
-  worker.onmessage = ({ data }: MessageEvent<{ job: number; plan?: string; error?: string }>) => {
+  worker.onmessage = ({ data }: MessageEvent<{ job: number; plan?: string; error?: string; missing?: boolean }>) => {
+    missing = !!data.missing;
     const job = jobs.get(data.job);
     if (!job) return;
     jobs.delete(data.job);
@@ -46,12 +51,15 @@ function hire(): Hand {
     clearTimeout(resting);
     if (!jobs.size) resting = setTimeout(() => [...hands].forEach(idle => drop(idle)), 60000);
   };
-  worker.onerror = event => drop(hand, new Error(event.message || 'The floor plan module could not be loaded.'));
+  worker.onerror = event => {
+    missing = true;
+    drop(hand, new Error(event.message || 'The floor plan module could not be loaded.'));
+  };
   hands.push(hand);
   return hand;
 }
 /** `draw`: 0 for the plan of the building, 1 and more for others of the same building. */
-export function interiorPlan(card: InteriorCard, draw = 0): Promise<InteriorPlan> {
+export function interiorPlan(card: InteriorCard, draw = 0, keep = true): Promise<InteriorPlan> {
   const { culture, ...asked } = card,
     text = JSON.stringify(asked),
     key = `${draw}/${culture ?? ''}/${text}`,
@@ -65,6 +73,7 @@ export function interiorPlan(card: InteriorCard, draw = 0): Promise<InteriorPlan
     jobs.set(job, { resolve: plan => resolve({ ...plan, culture, ...(isTent(card) && { storeys: plan.storeys.map(storey => ({ ...storey, windows: [] })) }) }), reject, hand: free });
     free.worker.postMessage({ job, card: text, seed: String(draw) });
   });
+  if (!keep) return plan;
   kept.set(key, plan);
   plan.catch(() => kept.delete(key));
   if (kept.size > KEPT) kept.delete(kept.keys().next().value!);
