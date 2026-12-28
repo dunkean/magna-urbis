@@ -31,7 +31,7 @@ function overlaps(a: Point[], b: Point[]): boolean {
 
 /** Fit one flight and both landings inside a room on each floor. Prefer normal
  * steps, then the steeper compact stairs used for a small tower in MU. */
-function between(low: PlanStorey, high: PlanStorey, component: Shape): Flight | undefined {
+function between(low: PlanStorey, high: PlanStorey, component: Shape, protectLow: boolean, protectHigh: boolean): Flight | undefined {
   const spaces: Shape[] = [];
   for (const a of low.rooms)
     for (const b of high.rooms) {
@@ -58,7 +58,7 @@ function between(low: PlanStorey, high: PlanStorey, component: Shape): Flight | 
     [0.85, 0.65],
   ]) {
     for (const { outer, box, pole } of candidates)
-      for (const u of [box.u, box.v]) {
+      for (const u of [box.u, perp(box.u)]) {
         const v = perp(u);
         const side = (u === box.u ? box.hv : box.hu) - clearance - width / 2 - 0.03;
         const end = (u === box.u ? box.hu : box.hv) - clearance - length / 2 - 0.7;
@@ -68,6 +68,7 @@ function between(low: PlanStorey, high: PlanStorey, component: Shape): Flight | 
           const at = (i: number, j: number): Point => add(c, add(scale(u, (i * length) / 2), scale(v, (j * width) / 2)));
           const f = { outline: [at(-1, -1), at(1, -1), at(1, 1), at(-1, 1)], foot: sub(c, scale(u, length / 2 + 0.42)), head: add(c, scale(u, length / 2 + 0.42)) };
           if (!inside(f, outer) || [...f.outline, f.foot, f.head].some(p => distToRing(outer, p) < clearance) || !free(low, f) || !free(high, f)) continue;
+          if ((protectLow && low.furniture?.some(item => blocked(f, item.outline))) || (protectHigh && high.furniture?.some(item => blocked(f, item.outline)))) continue;
           const lost = [low, high].reduce((n, s) => n + (s.furniture?.filter(item => blocked(f, item.outline)).length ?? 0), 0);
           if (!lost) return f;
           if (lost < cost) [best, cost] = [f, lost];
@@ -131,8 +132,11 @@ export function link(storeys: PlanStorey[], levels: Level[], footprints: Footpri
       for (const f of candidates) {
         const native = common.includes(f);
         if (served && !native) break;
-        if (!has(component, f.head) || !footprints[i - 1].land.some(s => has(s, f.foot)) || !contained(f.outline, [component]) || !contained(f.outline, footprints[i - 1].land)) continue;
+        if (!has(component, f.head) || !has(component, f.foot) || !footprints[i - 1].land.some(s => has(s, f.foot) && has(s, f.head)) || !contained(f.outline, [component]) || !contained(f.outline, footprints[i - 1].land)) continue;
         if ([a, b].some(s => s.stairs.some(t => !sameFlight(f, t) && crosses(f.outline, t.outline)))) continue;
+        // A shared native flight can belong to a discarded room or pass over
+        // a terrace. Its matching position alone does not ensure a landing.
+        if (native && (!a.rooms.some(r => polygonContains(r.outline, f.foot)) || !b.rooms.some(r => polygonContains(r.outline, f.head)))) continue;
         // A new draw adapts to the neighbour's existing flight. Never open
         // a partition or displace furniture in a saved room for a suggestion.
         const anchored = (saved[i - 1] && a.stairs.includes(f)) || (saved[i] && b.stairs.includes(f));
@@ -140,7 +144,7 @@ export function link(storeys: PlanStorey[], levels: Level[], footprints: Footpri
         connect(f, native);
       }
       if (!served && !fixedA && !fixedB) {
-        const stairs = between(a, b, component);
+        const stairs = between(a, b, component, saved[i - 1], saved[i]);
         if (stairs) connect(stairs);
       }
       if (!served) warnings.push(`Niveaux ${offset + i - 1} et ${offset + i} — ${fixedA || fixedB ? 'aucun escalier compatible avec le plan corrigé.' : 'pas de place commune pour un escalier et ses paliers.'}`);

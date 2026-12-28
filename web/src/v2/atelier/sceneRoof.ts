@@ -1,4 +1,5 @@
-import { dist, dot, lerp as interpolate, perp, polygonArea, sub } from '../../gen/core/geom';
+import { cross, dist, dot, lerp as interpolate, perp, polygonArea, sub } from '../../gen/core/geom';
+import { disk } from '../../gen/geo/offset';
 import { cleanRing, distToRing, orientPos, perimeter } from '../../gen/geo/poly';
 import { isConvex } from '../../gen/geo/split';
 import { insetRing, orientedBox } from '../../render/city3d/roofGeometry';
@@ -6,9 +7,10 @@ import { loftRidges, volumeRoof, type MassingRoof } from '../../render/cityMassi
 import { newellNormal } from '../../render/faceNormal';
 import { surfaceTriangles } from '../../render/urbanBuildingGeometry';
 import type { Vertex3 } from '../../../../rust/bridge/housesContract';
-import { has } from './geometry';
+import { area, has } from './geometry';
+import { clip } from './planFootprint';
 import type { RoofSurface } from './roofLayer';
-import type { Part, Point } from './types';
+import type { Part, Point, Shape } from './types';
 
 interface RoofPatch {
   points: Vertex3[];
@@ -87,8 +89,69 @@ function wingPans(ring: Point[], cap: number, slope: number): Vertex3[][] | unde
     if (!crown) return;
     pans.push(...crown);
   }
-  if (Math.abs(pans.reduce((sum, pan) => sum + polygonArea(pan), 0) - polygonArea(ring)) > 1e-5) return;
+  const outline = { outer: ring, holes: [] };
+  const covered = clip(
+    [outline],
+    pans.map(outer => ({ outer, holes: [] })),
+    'intersection',
+  );
+  const panArea = pans.reduce((sum, pan) => sum + polygonArea(pan), 0);
+  if (Math.abs(panArea - area(outline)) > 1e-5 || Math.abs(covered.reduce((sum, shape) => sum + area(shape), 0) - panArea) > 1e-5) return;
   return pans;
+}
+
+/** Cut MU's roof pans against the exposed plan. The same cut points close the
+ * walls where the profile meets a recess, a courtyard or an upper-floor wall. */
+function clippedPans(part: Shape, pans: Vertex3[][], addCover: (points: Vertex3[]) => void): (ring: number, edge: number) => Vertex3[] {
+  const rings = [part.outer, ...part.holes];
+  const edges = rings.map(ring => ring.map((a, i) => ({ a, b: ring[(i + 1) % ring.length], points: [] as Vertex3[] })));
+  const segments = edges.flat().filter(({ a, b }) => dist(a, b) > 1e-7);
+  for (const pan of pans) {
+    const normal = newellNormal(pan);
+    if (!normal || normal[2] < 1e-8) continue;
+    const [nx, ny, nz] = normal;
+    const [origin] = pan;
+    const lift = (p: Point): Vertex3 => at(p, origin.z - (nx * (p.x - origin.x) + ny * (p.y - origin.y)) / nz);
+    for (const piece of clip([part], [{ outer: pan, holes: [] }], 'intersection')) for (const triangle of surfaceTriangles([piece])) addCover(triangle.map(lift));
+    const outline = orientPos(pan);
+    for (const { a, b, points } of segments) {
+      let start = 0;
+      let end = 1;
+      // Intersect the eave segment with the convex pan in plan. Keeping the
+      // original endpoints also preserves collinear vertices cleaned by clipping.
+      for (const [i, p] of outline.entries()) {
+        const direction = sub(outline[(i + 1) % outline.length], p);
+        const da = cross(direction, sub(a, p)),
+          db = cross(direction, sub(b, p));
+        if (da < -1e-8 && db < -1e-8) {
+          end = -1;
+          break;
+        }
+        if (da < -1e-8) start = Math.max(start, da / (da - db));
+        else if (db < -1e-8) end = Math.min(end, da / (da - db));
+        if (start >= end) break;
+      }
+      if (end > start) points.push(lift(interpolate(a, b, start)), lift(interpolate(a, b, end)));
+    }
+  }
+  return (ring, edge) => {
+    const { a, points } = edges[ring][edge];
+    return points.sort((p, q) => dist(a, p) - dist(a, q)).filter((p, i) => !i || dist(p, points[i - 1]) > 1e-7);
+  };
+}
+
+/** A ring has a crown between its continuous perimeter slopes. Split each MU
+ * pan at that height before levelling the crown so its plan stays watertight. */
+function ringCrown(points: Vertex3[], level: number): Vertex3[][] {
+  if (points.every(p => p.z <= level + 1e-8)) return [points];
+  const course = (keep: (p: Vertex3) => boolean, flatten: boolean): Vertex3[] =>
+    points.flatMap((p, i) => {
+      const q = points[(i + 1) % points.length];
+      const kept = keep(p) ? [flatten ? at(p, level) : p] : [];
+      if ((p.z - level) * (q.z - level) < -1e-14) kept.push(at(interpolate(p, q, (level - p.z) / (q.z - p.z)), level));
+      return kept;
+    });
+  return [course(p => p.z <= level, false), course(p => p.z >= level, true)].filter(pan => pan.length >= 3 && Math.abs(polygonArea(pan)) > 1e-8);
 }
 
 /** Roof patches tile only this exposed part. A courtyard is also an eave, so its vertical sides are oriented inwards. */
@@ -114,82 +177,98 @@ export function roofPatches(part: RoofSurface, eave: number, tradition: RoofTrad
     coords = part.outer.map(p => dot(p, across)),
     lo = Math.min(...coords),
     hi = Math.max(...coords),
-    // A shed rises across the entire span. All other pitched profiles peak
-    // within half a span of their eaves. Keep them below an overhead slab.
-    run = (hi - lo) / (roof === 'shed' ? 1 : 2),
-    slope = Math.min(Math.tan((pitch * Math.PI) / 180), (clearance - fascia) / Math.max(run, 1e-7)),
+    span = (hi - lo) / 2,
     mid = (lo + hi) / 2,
-    side = (p: Point): number => dot(p, across) - mid;
+    side = (p: Point): number => dot(p, across) - mid,
+    maxRise = clearance - fascia,
+    pitchSlope = Math.tan((pitch * Math.PI) / 180),
+    slope = Math.min(pitchSlope, maxRise / Math.max(roof === 'shed' ? 2 * span : span, 1e-7));
   const addCover = (points: Vertex3[]): void => {
+    if (points.length < 3 || Math.abs(polygonArea(points)) <= 1e-9) return;
     const normal = newellNormal(points);
     if (normal) patches.push({ points, normal, kind: 'cover' });
+  };
+  const addPlan = (lift: (p: Point) => number): void => {
+    for (const triangle of surfaceTriangles([part])) addCover(triangle.map(p => at(p, lift(p))));
   };
 
   const wings = !convex && !part.holes.length && (roof === 'hip' || (part.roof === 'auto' && roof === 'ring')) ? wingPans(outline, cap, slope) : undefined;
   if (!wings && !part.holes.length && part.roof === 'auto' && roof === 'ring' && tradition.roof === 'gable') roof = 'gable';
   let lifted = (_: Point): number => cap;
+  let sections: number[] = [];
+  let cutEdge: ((ring: number, edge: number) => Vertex3[]) | undefined;
   if (part.roof === 'none') {
     // Keep an open rim on raised, uncovered wings.
   } else if (wings) {
-    wings.forEach(addCover);
+    const peak = Math.max(...wings.flatMap(pan => pan.map(p => p.z))) - cap;
+    const scale = Math.min(1, maxRise / Math.max(peak, 1e-7));
+    for (const pan of wings) addCover(pan.map(p => at(p, cap + (p.z - cap) * scale)));
   } else if (roof === 'flat') {
-    for (const triangle of surfaceTriangles([part])) addCover(triangle.map(p => at(p, cap)));
+    addPlan(lifted);
   } else if (roof === 'shed') {
     lifted = p => cap + (dot(p, across) - lo) * slope;
-    for (const triangle of surfaceTriangles([part])) addCover(triangle.map(p => at(p, lifted(p))));
-  } else if (roof === 'barrel') {
-    // Clip each planar strip separately so a court or a recess stays open.
-    const r = (hi - lo) / 2;
-    lifted = p => cap + slope * Math.sqrt(Math.max(0, r * r - side(p) ** 2));
-    const slices = 16;
+    addPlan(lifted);
+  } else if (roof === 'gable' || roof === 'barrel') {
+    const slices = roof === 'gable' ? 2 : 16;
+    sections = Array.from({ length: slices + 1 }, (_, i) => -span * Math.cos((Math.PI * i) / slices));
+    // Each strip is planar, including where the plan or a courtyard cuts it.
+    const heights = sections.map((x, i) => cap + slope * (roof === 'gable' ? span - Math.abs(x) : span * Math.sin((Math.PI * i) / slices)));
+    const heightInStrip = (x: number, i: number): number => heights[i] + ((heights[i + 1] - heights[i]) * (x - sections[i])) / (sections[i + 1] - sections[i]);
+    lifted = p => {
+      const x = side(p);
+      const end = sections.findIndex(s => s >= x);
+      return heightInStrip(x, end < 0 ? slices - 1 : Math.max(0, end - 1));
+    };
     for (const triangle of surfaceTriangles([part]))
       for (let i = 0; i < slices; i++) {
-        const a = -r * Math.cos((Math.PI * i) / slices),
-          b = -r * Math.cos((Math.PI * (i + 1)) / slices);
         const strip = halfPlane(
-          halfPlane(triangle, p => side(p) - a),
-          p => b - side(p),
+          halfPlane(triangle, p => side(p) - sections[i]),
+          p => sections[i + 1] - side(p),
         );
-        if (strip.length >= 3 && Math.abs(polygonArea(strip)) > 1e-8) addCover(strip.map(p => at(p, lifted(p))));
-      }
-  } else if (roof === 'gable') {
-    lifted = p => cap + Math.max(0, (hi - lo) / 2 - Math.abs(side(p))) * slope;
-    const plans = surfaceTriangles([part]);
-    for (const triangle of plans)
-      for (const sign of [-1, 1]) {
-        const half = halfPlane(triangle, p => sign * side(p));
-        if (half.length >= 3 && Math.abs(polygonArea(half)) > 1e-8) addCover(half.map(p => at(p, lifted(p))));
+        addCover(strip.map(p => at(p, heightInStrip(side(p), i))));
       }
   } else {
-    const us = part.outer.map(p => dot(p, axis)),
-      u0 = Math.min(...us),
-      u1 = Math.max(...us),
-      u = (u0 + u1) / 2,
-      centre = { x: u * axis.x + mid * across.x, y: u * axis.y + mid * across.y },
+    const limits = outline.map(p => dot(p, axis)),
+      u0 = Math.min(...limits),
+      u1 = Math.max(...limits),
       reach = (u1 - u0) / 2,
-      span = (hi - lo) / 2,
-      length = reach >= span ? reach - span : reach * (1 - reach / span) * 0.45,
-      r = roof === 'hip' ? length : 0,
-      ridge: [Point, Point] = [
-        { x: centre.x - r * axis.x, y: centre.y - r * axis.y },
-        { x: centre.x + r * axis.x, y: centre.y + r * axis.y },
-      ];
-    const loft = convex && ridge.every(p => has(part, p)) && (roof === 'hip' || roof === 'cone' || roof === 'pyramid') && loftRidges(part.outer, [ridge], cap, cap + (r ? span : nearestEave(centre, rings)) * slope);
-    if (loft) {
-      for (const { points } of loft) addCover(points);
-    } else {
-      // MU's ring roof handles recesses, setbacks and courts. Its own eave planes
-      // meet inside the outline wherever neighboring parts leave it exposed.
-      const kind = convex && (roof === 'tent' || roof === 'dome') && has(part, centre) ? roof : 'ring';
-      const faces = volumeRoof({ shape: part, floors: 1, eave_m: 0, rise_m: 1, roof: kind, ridges: [], wall: tradition.wall, cover: tradition.cover, tone: 0.5 }, 0, 0);
-      const peaks = faces.flatMap(face => face.points);
-      const crown = peaks.reduce((best, p) => (p.z > best.z ? p : best), at(centre, 0));
-      const rise = nearestEave(crown, rings) * slope;
+      atPlan = (u: number, v: number): Point => ({ x: u * axis.x + v * across.x, y: u * axis.y + v * across.y }),
+      centre = atPlan((u0 + u1) / 2, mid),
+      box = [atPlan(u0, lo), atPlan(u1, lo), atPlan(u1, hi), atPlan(u0, hi)],
+      round = outline.length >= 8 && 4 * Math.PI * polygonArea(outline) > 0.94 * perimeter(outline) ** 2;
+    const unitRoof = (shape: Shape, kind: MassingRoof) => volumeRoof({ shape, floors: 1, eave_m: 0, rise_m: 1, roof: kind, ridges: [], wall: tradition.wall, cover: tradition.cover, tone: 0.5 }, 0, 0);
+    if (roof === 'ring') {
+      const faces = unitRoof(part, roof);
+      const peaks = faces.flatMap(face => face.points).filter(p => p.z > 1 - 1e-6);
+      const rise = Math.min(maxRise, Math.max(0, ...peaks.map(p => nearestEave(p, rings))) * pitchSlope);
+      const band = part.roof === 'ring' ? cap + 0.74 * rise : cap + rise;
       for (const face of faces) {
         if (face.holes?.length) {
           for (const triangle of surfaceTriangles([{ outer: face.points, holes: face.holes }])) addCover(triangle.map(p => at(p, cap)));
-        } else addCover(face.points.map(p => at(p, cap + p.z * rise)));
+        } else {
+          for (const pan of ringCrown(
+            face.points.map(p => at(p, cap + p.z * rise)),
+            band,
+          ))
+            addCover(pan);
+        }
       }
+    } else {
+      const radial = roof === 'cone' || roof === 'dome';
+      const fullOutline = convex && ((radial && round) || roof === 'tent');
+      // Four straight slopes define the pavilion. A circumscribed disk gives
+      // the cone and dome their round courses even on rectangular walls.
+      const panOutline = fullOutline ? outline : radial ? disk(centre, Math.max(...outline.map(p => dist(p, centre))) / Math.cos(Math.PI / 32), 32) : box;
+      const rise = Math.min(maxRise, (fullOutline ? nearestEave(centre, rings) : Math.min(reach, span)) * pitchSlope);
+      const ridgeCentre = (u0 + u1) / 2;
+      const halfRidge = roof === 'hip' ? Math.max(reach - span, 0.18 * reach) : 0;
+      const ridge: [Point, Point] = [atPlan(ridgeCentre - halfRidge, mid), atPlan(ridgeCentre + halfRidge, mid)];
+      const directHip = roof === 'hip' && convex && ridge.every(p => has(part, p)) ? loftRidges(outline, [ridge], cap, cap + rise) : undefined;
+      const pans = roof === 'tent' || roof === 'dome' ? unitRoof({ outer: panOutline, holes: [] }, roof).map(face => face.points.map(p => at(p, cap + rise * p.z))) : ((directHip ?? loftRidges(panOutline, [ridge], cap, cap + rise))?.map(face => face.points) ?? []);
+      if (pans.length) {
+        if (fullOutline || directHip) pans.forEach(addCover);
+        else cutEdge = clippedPans(part, pans, addCover);
+      } else addPlan(lifted);
     }
   }
 
@@ -197,28 +276,25 @@ export function roofPatches(part: RoofSurface, eave: number, tradition: RoofTrad
     const winding = Math.sign(polygonArea(ring)) * (j ? -1 : 1);
     for (const [i, a] of ring.entries()) {
       const b = ring[(i + 1) % ring.length],
-        length = Math.hypot(b.x - a.x, b.y - a.y);
+        length = dist(a, b);
       if (length < 1e-7) continue;
       const normal = [((b.y - a.y) * winding) / length, ((a.x - b.x) * winding) / length, 0] as const;
-      const crossing =
-        roof === 'barrel'
-          ? [
-              a,
-              ...Array.from({ length: 15 }, (_, j) => ((-Math.cos(((j + 1) * Math.PI) / 16) * (hi - lo)) / 2 - side(a)) / (side(b) - side(a)))
-                .filter(t => t > 0 && t < 1)
-                .sort((a, b) => a - b)
-                .map(t => interpolate(a, b, t)),
-              b,
-            ]
-          : roof === 'gable' && side(a) * side(b) < -1e-14
-            ? [a, interpolate(a, b, side(a) / (side(a) - side(b))), b]
-            : [a, b];
-      for (let k = 1; k < crossing.length; k++) {
-        const [p, q] = [crossing[k - 1], crossing[k]],
-          z0 = lifted(p),
-          z1 = lifted(q);
-        if (part.roof !== 'none') patches.push({ points: [at(p, z0 - fascia), at(q, z1 - fascia), at(q, z1), at(p, z0)], normal, kind: 'edge' });
-        if (part.extra || z0 > cap + 1e-7 || z1 > cap + 1e-7) patches.push({ points: [at(p, eave), at(q, eave), at(q, z1 - fascia), at(p, z0 - fascia)], normal, kind: 'gable' });
+      const crossings =
+        cutEdge?.(j, i) ??
+        [
+          a,
+          ...sections
+            .slice(1, -1)
+            .map(x => (x - side(a)) / (side(b) - side(a)))
+            .filter(t => t > 1e-8 && t < 1 - 1e-8)
+            .sort((a, b) => a - b)
+            .map(t => interpolate(a, b, t)),
+          b,
+        ].map(p => at(p, lifted(p)));
+      for (let k = 1; k < crossings.length; k++) {
+        const [p, q] = [crossings[k - 1], crossings[k]];
+        if (part.roof !== 'none') patches.push({ points: [at(p, p.z - fascia), at(q, q.z - fascia), q, p], normal, kind: 'edge' });
+        if (part.extra || p.z > cap + 1e-7 || q.z > cap + 1e-7) patches.push({ points: [at(p, eave), at(q, eave), at(q, q.z - fascia), at(p, p.z - fascia)], normal, kind: 'gable' });
       }
     }
   }

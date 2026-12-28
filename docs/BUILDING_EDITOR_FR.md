@@ -6,7 +6,7 @@ Objectif : dessiner puis élever des formes en mètres sans ouvrir de carte. MU 
 
 Ouvrir `v2.html?atelier=1&lang=fr`. L’exemple initial est une auberge à deux niveaux. Pour copier un plan de la carte, ouvrir **Plans intérieurs → Modifier une copie**. La copie a son propre brouillon dans l’onglet. La commande **Enregistrer** conserve le fichier modifiable `.mub.json`.
 
-1. Dans **Bibliothèque**, choisir un nouveau bâtiment vide ou l’exemple. Régler la fonction et l’architecture. **Proposer des volumes** appelle le générateur de parcelles de MU pour les bâtiments compatibles. Cette opération remplace les volumes et reste annulable.
+1. Choisir **Modèles** pour parcourir les édifices complexes. La galerie montre les emprises réelles de MU dans la culture choisie. Cliquer sur un aperçu pour ouvrir le bâtiment, ou sur **Variantes** pour comparer les formes apparentées. Le bouton **Générer le bâtiment** crée une nouvelle proposition. Cliquer sur les dimensions pour préciser largeur, profondeur, richesse et graine. Les changements de fonction et d’architecture restent en attente jusqu’à la génération ou **Garder les volumes**. Cette dernière commande conserve le dessin et renouvelle les intérieurs automatiques en cas de changement de fonction. Ctrl+Z restaure le bâtiment précédent. Pour dessiner librement, choisir **Bibliothèque → Nouveau · vide**.
 2. Tracer un rectangle entre deux coins ou un cercle depuis son centre. Pour un polygone, cliquer sur les sommets puis appuyer sur Entrée. Échap annule le geste. La molette zoome. Le bouton droit déplace le plan, Alt suspend l’aimantation.
 3. Sélectionner la forme puis choisir **Retrait** et tracer un second contour à l’intérieur pour creuser une cour. **Fusion auto** réunit les surfaces chevauchées. **Découper et garder** crée une surface indépendante dans le contour pour surélever une partie ou lui donner un autre toit. Les opérations portent sur les surfaces touchées.
 4. Tirer la poignée verticale de la maquette ou saisir une hauteur. **Monter** reprend la surface sélectionnée à l’étage suivant. **Dupliquer** reprend les surfaces, les pièces et le mobilier. Les liaisons verticales sont ajustées. Pour hausser les murs d’une seule aile sans ajouter de plancher, sélectionner cette surface et régler sa surélévation. Choisir la couverture sur chaque partie exposée. La pente 0 du mode automatique reprend la tradition locale.
@@ -16,6 +16,16 @@ Ouvrir `v2.html?atelier=1&lang=fr`. L’exemple initial est une auberge à deux 
 7. **Étage supérieur** montre en bleu les volumes et cloisons au-dessus du niveau actif. Dans **Toits**, sélectionner les surfaces de même hauteur avec Maj + clic, puis **Fusionner les toits**. **Séparer** rend chaque pan indépendant. Les retraits automatiques créent des terrasses.
 8. Dans **Intérieur**, cliquer une pièce pour la voir en coupe et régler le sol. **Tracer un mur** accepte un glissement ou une suite de clics. Entrée termine la chaîne. Les segments de mur qui rejoignent deux bords séparent la pièce. Utiliser une jonction explicite aux croisements. Une boucle isolée au centre reste un ensemble de murs. Les réglages de parois et de couverture concernent le niveau.
 9. Un agrandissement complète le plan autour des pièces conservées. Les éléments qui ne tiennent plus après une coupe peuvent disparaître. Annuler le geste pour les récupérer.
+
+## Réutiliser un bâtiment
+
+**Importer** accepte les fichiers `.mub.json`, les plans MU contenant `card` et `plan`, les bâtiments autonomes en JSON et les projets V2 en JSON ou `.muproj`. Pour un projet, rechercher le bâtiment dans la liste. Seuls les bâtiments dont la géométrie est enregistrée sont disponibles. L’atelier convertit les couvertures en profils éditables et peut simplifier les détails de toiture. Un volume sans plan reçoit une proposition d’intérieur.
+
+Les copies de plans depuis la carte restent éditables. Le plan protégé garde ses meubles. Pour modifier la fonction d’un bâtiment dont les plans sont protégés, déverrouiller les étages concernés ou générer un nouveau bâtiment.
+
+**Bibliothèque → Ajouter aux modèles de cette culture** référence la copie locale pour la fonction actuelle. **Ajouter aux modèles de toutes les cultures** la rend aussi disponible sous les autres architectures. **Modèles → Mes modèles** charge une copie indépendante. L’option **Retirer des modèles** conserve le fichier dans la bibliothèque. Ces modèles personnels sont locaux au navigateur. Les villes procédurales ne les utilisent pas encore.
+
+**Toits** vise un étage qui possède une surface exposée. Un clic sur un profil l’applique immédiatement à la sélection. Un étage sans surface exposée présente les autres niveaux disponibles.
 
 ## Portée de l’atelier
 

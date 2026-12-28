@@ -40,10 +40,39 @@ try {
   const summary = s => s.plan.storeys.map(x => [x.rooms.length, x.windows.length, x.doors.length, x.furniture?.length, x.stairs.length]);
   console.log('inn', summary(initial), initial.warning);
   assert(initial.scene);
+  const widths = await page.locator('.generator > label select').evaluateAll(nodes => nodes.map(n => n.clientWidth));
+  assert.equal(widths.length, 3);
+  assert(
+    widths.every(w => w >= 140),
+    'Generation controls must remain legible',
+  );
   assert.equal(initial.plan.storeys.length, 2);
   assert(!/simplifi/.test(initial.warning));
   assert(initial.plan.storeys[0].rooms.length > 1 && initial.plan.storeys[0].windows.length);
   assert(initial.plan.storeys[0].stairs.length);
+  await click('Toits');
+  assert.equal((await read()).active, 1);
+  const pictures = new Set();
+  for (const kind of ['flat', 'gable', 'cone', 'dome', 'hip', 'none', 'barrel', 'shed', 'tent', 'pyramid', 'ring']) {
+    await page.locator('[data-roof="' + kind + '"]').click();
+    const snapshot = await read();
+    assert.equal(snapshot.design.levels[1].parts[0].roof, kind);
+    assert.deepEqual(snapshot.design.levels[0], initial.design.levels[0]);
+    const image = await page.locator('.model canvas').screenshot();
+    pictures.add(image.toString('base64'));
+    assert.equal(
+      await page
+        .locator('.notice')
+        .textContent()
+        .then(s => !s || s.includes('visible')),
+      true,
+    );
+  }
+  assert.equal(pictures.size, 11);
+  await show('profiles');
+  await choose('Bibliothèque locale', 'inn');
+  await read();
+  const baseline = (await read()).design;
   const grip = await page.locator('.lift').boundingBox();
   await page.mouse.move(grip.x + 12, grip.y + 10);
   await page.mouse.down();
@@ -51,7 +80,7 @@ try {
   await page.mouse.up();
   assert((await read()).design.levels[0].height > initial.design.levels[0].height);
   await page.keyboard.press('Control+z');
-  assert.deepEqual((await read()).design, initial.design);
+  assert.deepEqual((await read()).design, baseline);
   assert.deepEqual((await read()).plan.storeys, initial.plan.storeys);
   await click('Étage supérieur');
   assert.equal((await read()).ghostAbove, false);
@@ -106,7 +135,7 @@ try {
   await show('extension');
   await page.keyboard.press('Control+z');
   assert.deepEqual((await read()).plan.storeys, rectangle.plan.storeys);
-  await choose('Tracé', 'overlay');
+  await click('Découper et garder');
   await drag(0.7, 0.47, 0.91, 0.61);
   assert.equal((await read()).design.levels[0].parts.length, 2);
   await click('Toits');
@@ -126,12 +155,13 @@ try {
   await click('Rectangle');
   for (const role of ['worship.parish', 'civic.theatre', 'open.common', 'commerce.inn']) {
     await choose('Fonction', role);
+    await click('Garder les volumes');
     const changed = await read();
     console.log(role, changed.plan.recipe, summary(changed), changed.warning);
     assert(changed.plan.storeys[0].rooms.length);
     if (role === 'open.common') assert.equal(changed.plan.storeys[0].wall, 0);
   }
-  await choose('Tracé', 'difference');
+  await click('Retrait');
   await drag(0.41, 0.44, 0.59, 0.56);
   const court = await read();
   console.log('courtyard', summary(court), court.warning);
@@ -144,7 +174,7 @@ try {
   assert.equal((await read()).design.levels[1].parts[0].holes.length, 1);
   await choose('Architecture', 'japanese-jokamachi');
   await choose('Fonction', 'defence.tower');
-  await click('Proposer des volumes');
+  await click('Générer le bâtiment');
   const tower = await read();
   console.log('tower', summary(tower), tower.warning);
   assert(tower.design.entrance);
@@ -173,6 +203,92 @@ try {
   await page.keyboard.press('Control+z');
   await read();
   await click('Sélection');
+  await choose('Bibliothèque locale', 'inn');
+  const current = await read();
+  await choose('Fonction', 'defence.fort');
+  assert.deepEqual((await read()).design, current.design);
+  await choose('Variante', 'defence.castle.european');
+  await click('Générer le bâtiment');
+  const castle = await read();
+  console.log('castle', castle.design.role, summary(castle), castle.warning, await page.locator('.notice').textContent());
+  assert.equal(castle.design.role, 'defence.castle.european');
+  assert(castle.design.levels.length > 2);
+  assert(castle.design.levels[0].parts.some(p => p.program === 'rampart'));
+  await show('castle');
+  await click('Intérieur');
+  await show('castle-cut');
+  await click('Volumes');
+  await page.keyboard.press('Control+z');
+  assert.deepEqual((await read()).design, current.design);
+  await click('Modèles');
+  await page.locator('.models [data-role="worship.cathedral"]:enabled').waitFor();
+  await page.locator('.models [data-role="defence.tower"]:enabled').waitFor();
+  await show('models');
+  await page.locator('.models [data-role="worship.cathedral"]').first().click();
+  const church = await read();
+  console.log('church', church.design.role, summary(church), church.warning, await page.locator('.notice').textContent());
+  assert.equal(church.design.role, 'worship.cathedral');
+  assert(church.plan.storeys[0].rooms.length > 0);
+  await show('cathedral');
+  await choose('Bibliothèque locale', 'culture');
+  const custom = 'mu-atelier:item:' + church.design.name;
+  const localVariant = page.getByRole('combobox', { name: 'Variante', exact: true });
+  assert(await localVariant.evaluate((node, value) => Array.from(node.options).some(o => o.value === value), custom));
+  await choose('Architecture', 'japanese-jokamachi');
+  assert(!(await localVariant.evaluate((node, value) => Array.from(node.options).some(o => o.value === value), custom)));
+  page.once('dialog', d => d.accept());
+  await choose('Bibliothèque locale', 'all');
+  await choose('Variante', custom);
+  await click('Générer le bâtiment');
+  const clone = await read();
+  assert.equal(clone.design.culture, 'japanese-jokamachi');
+  assert.deepEqual(clone.plan.storeys, church.plan.storeys);
+  await page.reload();
+  await page.waitForFunction(() => window.__v2Test?.atelier);
+  assert.deepEqual((await read()).plan.storeys, clone.plan.storeys);
+  if (process.env.MU_ATELIER_CATALOGUE) {
+    const catalogue = await page.evaluate(async () => {
+      const roles = Array.from(document.querySelector('.generator label select').options, o => o.value);
+      const failures = [],
+        notes = [];
+      for (const role of roles) {
+        try {
+          const r = await window.__v2Test.atelierProbe(role, 'auto', true);
+          if (!r.rooms.length || r.rooms.some(count => !count)) throw Error('empty');
+          if (r.note) notes.push([role, r.note]);
+        } catch (e) {
+          failures.push([role, String(e)]);
+        }
+      }
+      return { total: roles.length, failures, notes };
+    });
+    console.log('catalogue', catalogue.total, catalogue.notes.length, catalogue.failures);
+    const { writeFile } = await import('node:fs/promises');
+    await writeFile('out/atelier/catalogue.json', JSON.stringify(catalogue, null, 2));
+    assert.deepEqual(catalogue.failures, []);
+  }
+  const item = k => ({
+    id: 'standalone-' + k,
+    center: { x: 50, y: 50 },
+    angle: 0,
+    lot: [24, 18],
+    role: 'commerce.inn',
+    seed: 'workshop',
+    culture: 'european-organic',
+    ruin: false,
+    rings: [
+      [
+        { x: 0, y: 0 },
+        { x: 12, y: 0 },
+        { x: 12, y: 8 },
+        { x: 0, y: 8 },
+      ],
+    ],
+    storeys: 2,
+  });
+  await page.locator('input[type=file]').setInputFiles({ name: 'standalone.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ standaloneBuildings: [item(1), item(2)] })) });
+  await page.locator('.picker .model-list button').last().click();
+  assert((await read()).design.name.includes('standalone-2'));
   await page.setViewportSize({ width: 390, height: 844 });
   await show('mobile');
   assert(await page.locator('header').evaluate(el => el.scrollWidth <= el.clientWidth));

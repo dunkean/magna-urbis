@@ -384,6 +384,7 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents): Boa
   function paint(): void {
     frame = undefined;
     const box = canvas.getBoundingClientRect();
+    if (box.width > 0 && box.height > 0 && (box.width < width * 0.8 || box.height < height * 0.8)) needsFit = true;
     width = box.width;
     height = box.height;
     if (!width || !height) return;
@@ -427,7 +428,10 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents): Boa
     if (room) outline(shapeOf(room.outline), TEAL, 2.75, '#16776f33');
     drawUpperFloor();
     drawRoomLabels();
-    if (state?.design.entrance) entranceMark(state.design.entrance);
+    if (state?.design.entrance && state.level === 0) {
+      const door = renderPlan?.plan.storeys[0]?.doors.find(d => d.front);
+      entranceMark(door?.at ?? state.design.entrance);
+    }
     drawPreview();
     scaleBar();
   }

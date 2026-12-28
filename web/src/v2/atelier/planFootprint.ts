@@ -4,7 +4,7 @@ import { bbox, dist, lerp, polygonArea } from '../../gen/core/geom';
 import { fromGeom, toGeom } from '../../gen/geo/bool';
 import polygonClipping from '../../vendor/polygonClipping';
 import { area, combine, valid } from './geometry';
-import type { Level, PlanStorey, Point, Shape } from './types';
+import type { Level, Part, PlanStorey, Point, Shape } from './types';
 
 export const shape = (outer: Point[]): Shape => ({ outer, holes: [] });
 export const size = (pieces: Shape[]): number => pieces.reduce((sum, s) => sum + area(s), 0);
@@ -46,8 +46,11 @@ export function footprint({ parts }: Level) {
   return footprintOf(land, wings);
 }
 
-export function footprintOf(land: Shape[], wings = land) {
-  const bodies = wings.flatMap(ranges).map(({ outer }) => outer);
+export function footprintOf(land: Shape[], wings: (Shape & Pick<Part, 'program' | 'extra'>)[] = land) {
+  const rangesByWing = wings.flatMap(wing => ranges(wing).map(({ outer }) => ({ outer, program: wing.program, extra: wing.extra ?? 0 })));
+  const bodies = rangesByWing.map(r => r.outer);
+  const programs = rangesByWing.map(r => r.program);
+  const heights = rangesByWing.map(r => r.extra);
   // The longest exterior wall, never a seam between two bodies or a courtyard.
   const walls = land.flatMap(({ outer }) =>
     outer.map((a, i) => {
@@ -56,7 +59,7 @@ export function footprintOf(land: Shape[], wings = land) {
     }),
   );
   const entrance = walls.sort((a, b) => b.length - a.length)[0]?.at;
-  return { land, bodies, entrance };
+  return { land, bodies, entrance, programs, heights };
 }
 
 export type Footprint = ReturnType<typeof footprint>;

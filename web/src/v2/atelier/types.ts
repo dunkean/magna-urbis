@@ -11,6 +11,7 @@ export interface Part extends Shape {
   pitch: number;
   turn: number;
   /** Additional clear height in metres above the level, only on exposed surfaces. */
+  program?: 'rampart' | 'tower' | 'keep' | 'gate' | 'nave' | 'choir' | 'porch';
   roofGroup?: string;
   extra?: number;
 }
@@ -36,6 +37,9 @@ export interface Design {
   name: string;
   role: string;
   culture: string;
+  generationNote?: string;
+  variant?: string;
+  lot?: { width: number; depth: number; wealth: number };
   seed: number;
   levels: Level[];
   entrance?: Point;

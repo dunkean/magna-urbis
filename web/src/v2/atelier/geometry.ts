@@ -393,6 +393,7 @@ export function validateDesign(value: unknown): Design {
         ...readShape(part, at),
         id: uniqueId(part.id, `${at}.id`, partIds),
         ...(part.roofGroup === undefined ? {} : { roofGroup: text(part.roofGroup, at + '.roofGroup', 128) }),
+        ...(part.program === undefined ? {} : { program: choice(part.program, at + '.program', ['rampart', 'tower', 'keep', 'gate', 'nave', 'choir', 'porch'] as const) }),
         roof: choice(part.roof, `${at}.roof`, ROOFS),
         pitch: number(part.pitch, `${at}.pitch`, 0, 80),
         turn: number(part.turn, `${at}.turn`, -3600, 3600),
@@ -423,10 +424,14 @@ export function validateDesign(value: unknown): Design {
       ...(level.fixed === undefined ? {} : { fixed: readFixed(level.fixed, `${path}.fixed`, reserveFixed) }),
     };
   });
+  const lot = design.lot === undefined ? undefined : record(design.lot, 'Design.lot');
   if (!levels.length) invalid('Design.levels', 'expected at least one level');
   return {
     version: 1,
     name: text(design.name, 'Design.name', 256),
+    ...(lot ? { lot: { width: number(lot.width, 'Design.lot.width', 4, 200), depth: number(lot.depth, 'Design.lot.depth', 4, 200), wealth: number(lot.wealth, 'Design.lot.wealth', 0, 1) } } : {}),
+    ...(design.variant === undefined ? {} : { variant: text(design.variant, 'Design.variant', 320) }),
+    ...(design.generationNote === undefined ? {} : { generationNote: text(design.generationNote, 'Design.generationNote', 2048) }),
     role: text(design.role, 'Design.role', 128),
     culture: text(design.culture, 'Design.culture', 128),
     seed: index(design.seed, 'Design.seed'),

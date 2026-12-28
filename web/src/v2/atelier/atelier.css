@@ -17,9 +17,9 @@ body:has(.atelier) {
   color: var(--paper);
   height: 100dvh;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(244px, 19vw, 300px);
-  grid-template-rows: 56px auto minmax(0, 1fr) auto 30px;
-  grid-template-areas: 'head head' 'tools modes' 'views panel' 'floors panel' 'help panel';
+  grid-template-columns: minmax(0, 1fr) clamp(270px, 21vw, 328px);
+  grid-template-rows: 50px auto auto minmax(0, 1fr) auto 29px;
+  grid-template-areas: 'head head' 'generator generator' 'tools modes' 'views panel' 'floors panel' 'help panel';
   background: var(--ink);
   color-scheme: dark;
 }
@@ -112,8 +112,8 @@ body:has(.atelier) {
 }
 .atelier .tools {
   grid-area: tools;
-  padding: 6px 12px;
-  gap: 4px;
+  padding: 5px 10px;
+  gap: 2px;
   overflow: auto;
   min-height: 60px;
 }
@@ -121,9 +121,9 @@ body:has(.atelier) {
   background: transparent;
   border-color: transparent;
   flex-direction: column;
-  min-width: 59px;
+  min-width: 52px;
   font-size: 12px;
-  padding: 3px 7px;
+  padding: 4px 6px;
 }
 .atelier .tools button[aria-pressed='true'] {
   color: var(--gold);
@@ -247,6 +247,7 @@ body:has(.atelier) {
   grid-area: panel;
   overflow: auto;
   padding: 0 14px 18px;
+  border-left: 1px solid var(--line);
   font-size: 13px;
   scrollbar-width: thin;
 }
@@ -255,7 +256,7 @@ body:has(.atelier) {
   font:
     19px Georgia,
     serif;
-  margin: 18px 0 12px;
+  margin: 14px 0 9px;
   padding-top: 14px;
   border-top: 1px solid var(--line);
 }
@@ -387,11 +388,11 @@ body:has(.atelier) {
   }
   .atelier header {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto minmax(80px, auto);
+    grid-template-columns: minmax(0, 1fr) auto auto auto auto;
     gap: 4px;
   }
   .atelier header .library {
-    grid-column: span 2;
+    grid-column: span 3;
     max-width: none;
   }
   .atelier header .name {
@@ -433,11 +434,470 @@ body:has(.atelier) {
   .atelier aside label {
     margin: 2px 0;
   }
-  .atelier .row {
+  .atelier .row,
+  .atelier .scope,
+  .atelier .chosen-room {
     grid-column: 1/-1;
   }
   .atelier footer {
     font-size: 11px;
     padding: 0 6px;
   }
+}
+
+.atelier .generator {
+  display: flex;
+  align-items: end;
+  gap: 10px;
+  grid-area: generator;
+  background: #30352f;
+  border-bottom: 1px solid #494e45;
+  padding: 7px 14px 10px;
+  position: relative;
+  z-index: 3;
+}
+.atelier .generator label {
+  display: block;
+  min-width: 0;
+  flex: 1;
+}
+.atelier .generator :is(select, input) {
+  display: block;
+  width: 100%;
+  background: #242823;
+  color: var(--paper);
+}
+.atelier .generator label span {
+  display: block;
+  font-size: 12px;
+  color: #c5cabb;
+  margin-bottom: 3px;
+}
+.atelier .generator .browse {
+  font-size: 15px;
+  color: var(--gold);
+  padding-inline: 15px;
+}
+.atelier .generator .build-model {
+  font-weight: 600;
+  padding-inline: 16px;
+}
+.atelier .generator .lot {
+  position: relative;
+}
+.atelier .generator summary {
+  padding: 7px 10px;
+  white-space: nowrap;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  color: var(--paper);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.atelier .generator .lot-fields {
+  position: absolute;
+  top: calc(100% + 5px);
+  right: 0;
+  width: 256px;
+  background: #30352f;
+  border: 1px solid var(--line);
+  padding: 12px;
+  display: grid;
+  gap: 12px;
+  border-radius: 6px;
+  box-shadow: 0 9px 18px #13191342;
+}
+.atelier .generator .draft-message {
+  position: absolute;
+  top: 6px;
+  right: 15px;
+  color: var(--gold);
+  font-size: 12px;
+  max-width: 302px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.atelier .generator.pending > label span {
+  color: var(--gold);
+}
+.atelier .generator.pending > label select {
+  border-color: #b89a64;
+}
+.atelier .generator-toggle {
+  display: none;
+}
+.atelier .scope {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 0 9px;
+  border-top: 1px solid var(--line);
+  color: var(--quiet);
+  font-variant-numeric: tabular-nums;
+}
+.atelier .scope strong {
+  font:
+    20px Georgia,
+    serif;
+  color: var(--paper);
+}
+.atelier .scope + h2 {
+  border: 0;
+  margin-top: 3px;
+  padding-top: 0;
+}
+.atelier .scope + .chosen-room h2 {
+  border: 0;
+  padding: 0;
+}
+.atelier .chosen-room {
+  gap: 2px;
+}
+.atelier .chosen-room label {
+  margin: 4px 0;
+}
+.atelier .tools .divider {
+  height: 34px;
+  width: 1px;
+  background: var(--line);
+  flex: none;
+  margin: 0 6px;
+}
+.atelier .tools button {
+  flex: none;
+}
+.atelier .tools button:hover {
+  background: #393f38;
+}
+.atelier .tools button[data-operation][aria-pressed='true'] {
+  color: #a7e4da;
+  background: #214642;
+}
+.atelier .tools button[data-operation] svg {
+  stroke-width: 1.55;
+}
+.atelier .tools {
+  scrollbar-width: thin;
+}
+.atelier .modes {
+  border-left: 1px solid var(--line);
+  padding: 10px 12px;
+  gap: 0;
+}
+.atelier .modes button {
+  min-height: 36px;
+  border-radius: 0;
+  font-size: 14px;
+}
+.atelier .modes button:first-child {
+  border-radius: 5px 0 0 5px;
+}
+.atelier .modes button:last-child {
+  border-radius: 0 5px 5px 0;
+}
+.atelier .modes button + button {
+  margin-left: -1px;
+}
+.atelier .modes [aria-pressed='true'] {
+  z-index: 1;
+}
+.atelier .models {
+  width: 1100px;
+  max-width: 94vw;
+  height: min(820px, 88dvh);
+  background: var(--ink);
+  border: 1px solid var(--line);
+  padding: 0;
+  border-radius: 8px;
+  color: var(--paper);
+  grid-template-columns: minmax(210px, 28%) minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  overflow: hidden;
+}
+.atelier .models[open] {
+  display: grid;
+}
+.atelier .models::backdrop {
+  background: #121811a8;
+}
+.atelier .models > .row {
+  grid-column: 1/-1;
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--line);
+}
+.atelier .models h2 {
+  font-size: 22px;
+  border: none;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.atelier .models > .row button {
+  flex: none;
+  padding-inline: 12px;
+}
+.atelier .catalogue {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  gap: 10px;
+  padding: 12px 0 12px 12px;
+  border-right: 1px solid var(--line);
+}
+.atelier .catalogue input {
+  margin-right: 12px;
+  flex-shrink: 0;
+}
+.atelier .model-list {
+  overflow: auto;
+  scrollbar-width: thin;
+  padding-right: 10px;
+}
+.atelier .model-list button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-bottom: 2px;
+}
+.atelier .model-list button:not([aria-pressed='true']) {
+  background: transparent;
+  border-color: transparent;
+}
+.atelier .model-list button:hover:not([aria-pressed='true']) {
+  background: var(--slate);
+}
+.atelier .previews {
+  overflow: auto;
+  padding: 18px;
+}
+.atelier .previews small {
+  display: block;
+  margin: 6px 0;
+  color: var(--quiet);
+}
+.atelier .variant-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+  gap: 10px;
+  margin-top: 16px;
+}
+.atelier .variant-gallery button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  align-self: stretch;
+  padding: 0 0 5px;
+  overflow: hidden;
+}
+.atelier .variant-gallery button svg {
+  display: block;
+  width: 100%;
+  height: 148px;
+  margin-bottom: 8px;
+  stroke: #254943;
+  stroke-width: 1.2;
+  background: var(--paper);
+}
+.atelier .variant-gallery button:hover {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 1px var(--gold);
+}
+.atelier .models .variant-gallery button small {
+  margin: 4px 0;
+}
+@media (max-width: 1300px) {
+  .atelier .tools button {
+    font-size: 11px;
+    min-width: 42px;
+    padding: 4px;
+  }
+  .atelier .generator {
+    gap: 6px;
+  }
+}
+@media (max-width: 1130px) {
+  .atelier .generator {
+    font-size: 12px;
+    padding: 7px 8px 8px;
+  }
+  .atelier .generator .draft-message {
+    max-width: 242px;
+  }
+  .atelier .generator :is(.build-model, .browse) {
+    padding-inline: 7px;
+    font-size: 12px;
+  }
+  .atelier .tools .icon span {
+    display: none;
+  }
+  .atelier .tools .icon {
+    min-width: 35px;
+  }
+  .atelier .tools label span {
+    display: none;
+  }
+  .atelier .generator summary {
+    padding-inline: 6px;
+  }
+}
+@media (max-width: 940px) {
+  .atelier .generator .draft-message {
+    display: none;
+  }
+  .atelier .generator {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    align-items: center;
+  }
+  .atelier .generator > label {
+    grid-row: 1;
+  }
+  .atelier .generator .lot {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .atelier .generator .lot-fields {
+    right: auto;
+    left: 0;
+  }
+  .atelier .generator.pending {
+    grid-template-columns: repeat(4, 1fr);
+  }
+  .atelier .generator.pending > label:first-of-type {
+    grid-column: span 2;
+  }
+  .atelier header {
+    gap: 4px;
+    padding-inline: 6px;
+  }
+}
+@media (max-width: 670px) {
+  .atelier .generator-toggle {
+    display: block;
+  }
+  .atelier .generator {
+    display: none;
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 80px;
+    padding: 10px;
+    box-shadow: 0 12px 15px #16191355;
+  }
+  .atelier .generator.expanded {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .atelier .generator.expanded > label,
+  .atelier .generator.expanded .lot {
+    grid-column: auto;
+    grid-row: auto;
+  }
+  .atelier .generator.expanded .browse {
+    order: 1;
+  }
+  .atelier .generator.expanded .build-model {
+    order: 2;
+  }
+  .atelier .generator.expanded .lot-fields {
+    left: auto;
+    right: 0;
+  }
+  .atelier .generator.pending .build-model {
+    grid-column: 1/-1;
+  }
+  .atelier .modes {
+    padding: 2px 6px;
+    gap: 0;
+  }
+  .atelier .modes button {
+    min-height: 32px;
+  }
+  .atelier .tools .icon {
+    min-width: 30px;
+  }
+  .atelier .models {
+    grid-template-columns: 38% 1fr;
+    font-size: 12px;
+  }
+  .atelier .models .catalogue,
+  .atelier .models .previews {
+    padding: 6px;
+  }
+  .atelier .models h2 {
+    font-size: 16px;
+  }
+  .atelier .generator .lot-fields {
+    max-width: 90vw;
+  }
+  .atelier .models .catalogue input {
+    margin: 0;
+  }
+  .atelier .models .model-list {
+    padding: 0;
+  }
+  .atelier .models .model-list button {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .atelier .models .variant-gallery button svg {
+    height: 100px;
+  }
+  .atelier .scope {
+    padding-top: 2px;
+  }
+}
+
+.atelier .model-option {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.atelier .model-option button:first-child {
+  flex: 1;
+}
+.atelier .model-option button + button {
+  font-size: 12px;
+  padding: 4px;
+  background: transparent;
+  color: var(--quiet);
+  border-color: transparent;
+}
+.atelier .models .variant-gallery button.more {
+  grid-column: 1/-1;
+  color: var(--gold);
+  padding: 10px;
+}
+.atelier .models.loading .variant-gallery {
+  opacity: 0.55;
+  pointer-events: none;
+}
+.atelier .models.loading .previews {
+  cursor: progress;
+}
+.atelier .models .catalogue > button {
+  margin-right: 12px;
+  white-space: normal;
+  flex: none;
+}
+.atelier .models.picker[open] {
+  display: flex;
+  flex-direction: column;
+  max-width: 560px;
+  height: auto;
+  gap: 12px;
+  padding: 12px;
+}
+.atelier .models.picker .model-list {
+  min-height: 0;
+}
+.atelier .models.picker > .row {
+  padding-inline: 0;
+}
+.atelier .models.picker > .row,
+.atelier .models.picker > input {
+  flex: none;
 }

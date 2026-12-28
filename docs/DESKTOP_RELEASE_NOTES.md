@@ -1,5 +1,8 @@
 ## Alpha 0.3.30
 
+- Browse editable castle, church and other building variants, generate a new building for any use, or apply a style to your current footprint. Add your own models for one culture or all cultures in the workshop.
+- Import existing buildings, pick drawing operations in the toolbar and edit roofs on exposed surfaces. Roof profiles now follow recessed wings and courtyards.
+
 - The building workshop keeps rooms and furniture when you edit a building. Draw overlapping outlines, join roofs and trace the floor above.
 - Select rooms in plan and see them in the 3D cutaway. Draw walls and set wall thickness, floor finishes, facades and roof materials.
 

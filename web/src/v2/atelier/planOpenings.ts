@@ -1,6 +1,7 @@
 /** Keep the MU openings wherever possible. A detached upper storey has no street
  * door. A simplified plan still needs a way through every shared wall on its route. */
 import { dist, dot, polygonContains, sub } from '../../gen/core/geom';
+import { distToRing } from '../../gen/geo/poly';
 import { alongWall, stretches, wallsOf, type Wall } from '../interiors/walls';
 import type { PlanDoor } from '../interiors/contract';
 import { isDoor, items, nearestWall, openingAt, withoutOpenings } from './editGeometry';
@@ -14,23 +15,36 @@ const clear = (s: PlanStorey, at: Point, margin: number): boolean => ![...s.stai
 export function entrance(s: PlanStorey, toward: Point, explicit: boolean, preserve = false): void {
   const front = s.doors.find(d => d.front);
   if (front && (!explicit || dist(front.at, toward) < 0.25)) return;
+  const gateway = s.rooms.some(r => r.kind === 'gateway');
+  const occupied = s.rooms.some(r => r.kind !== 'passage');
   let best: PlanDoor | undefined;
   let closest = front ? dist(front.at, toward) - 0.1 : Infinity;
   for (const w of wallsOf(s)) {
     if (!w.outer || w.length < 0.4) continue;
     const room = roomBy(s, w);
-    const width = Math.min(front?.width ?? 1.1, w.length * 0.82);
+    if (room < 0 || (occupied && s.rooms[room].kind === 'passage') || (gateway && s.rooms[room].kind !== 'gateway')) continue;
+    const width = Math.min(gateway ? 3.2 : (front?.width ?? 1.1), w.length * 0.82);
     const inset = Math.min(w.length / 2, width / 2 + 0.25);
     const along = Math.max(inset, Math.min(w.length - inset, dot(sub(toward, w.a), w.along)));
-    for (const pos of preserve ? [along, inset, w.length / 2, w.length - inset] : [along]) {
+    for (const pos of [along, inset, w.length / 2, w.length - inset]) {
       const at = alongWall(w, pos);
-      if (room < 0 || dist(at, toward) >= closest || !clear(s, at, width / 2 + 0.5)) continue;
-      if (preserve && s.furniture?.some(item => near(item.outline, at, 1))) continue;
+      if (dist(at, toward) >= closest || !clear(s, at, width / 2 + 0.5)) continue;
+      if (s.furniture?.some(item => near(item.outline, at, 1))) continue;
       best = { at, along: w.along, width, rooms: [room, null], front: true };
       closest = dist(at, toward);
     }
   }
-  if (!best) return;
+  if (!best) {
+    if (!front && !preserve && s.furniture?.length) {
+      // No clear doorway exists. Displace only what blocks the final choice.
+      const items = s.furniture;
+      s.furniture = [];
+      entrance(s, toward, explicit, true);
+      const placed = s.doors.find(d => d.front);
+      s.furniture = placed ? items.filter(item => !near(item.outline, placed.at, 1)) : items;
+    }
+    return;
+  }
   // Keep the old approach as a side door when the new entrance is in another wing.
   const apart = (o: { at: Point; width: number }) => dist(o.at, best!.at) > (o.width + best!.width) / 2 + 0.2;
   s.windows = s.windows.filter(apart);
@@ -38,6 +52,23 @@ export function entrance(s: PlanStorey, toward: Point, explicit: boolean, preser
   if (front) front.front = false;
   s.doors.push(best);
   if (s.furniture) s.furniture = s.furniture.filter(item => !near(item.outline, best!.at, 1));
+}
+
+/** A carriageway needs a second opening onto the inner court. */
+function throughGate(s: PlanStorey): void {
+  const front = s.doors.find(d => d.front);
+  if (!front || s.rooms[front.rooms[0]]?.kind !== 'gateway') return;
+  const walls = wallsOf(s).filter(w => w.outer && roomBy(s, w) === front.rooms[0]);
+  const entry = walls.find(w => w.openings.some(o => o.door === front));
+  if (!entry) return;
+  const exits = walls.filter(w => w.length > 1 && dot(w.inward, entry.inward) < -0.75);
+  const exit = exits.sort((a, b) => b.length - a.length)[0];
+  if (!exit || exit.openings.some(o => o.door)) return;
+  const width = Math.min(front.width, exit.length * 0.82);
+  const at = alongWall(exit, exit.length / 2);
+  if (!clear(s, at, width / 2 + 0.3)) return;
+  s.windows = s.windows.filter(w => dist(w.at, at) > (w.width + width) / 2 + 0.2);
+  s.doors.push({ at, along: exit.along, width, rooms: [front.rooms[0], null], front: false });
 }
 
 /** Repair access after replacing a ground entrance with stairs or discarding a
@@ -52,12 +83,15 @@ function connect(s: PlanStorey, ground: boolean, preserve: boolean): boolean {
         if (g === from) group[k] = to;
       });
   };
-  s.rooms.forEach(({ zone }, i) => {
-    if (zone !== undefined)
-      join(
-        s.rooms.findIndex(r => r.zone === zone),
-        i,
-      );
+  s.rooms.forEach(({ zone, outline }, i) => {
+    if (zone === undefined) return;
+    // A cut may have separated two pieces of the same originally open zone.
+    for (let j = 0; j < i; j++) {
+      const other = s.rooms[j];
+      if (other.zone !== zone) continue;
+      const touches = (a: Point[], b: Point[]) => a.filter(p => distToRing(b, p) < 0.001).length >= 2;
+      if (touches(outline, other.outline) || touches(other.outline, outline)) join(i, j);
+    }
   });
   for (const {
     rooms: [a, b],
@@ -88,7 +122,7 @@ function connect(s: PlanStorey, ground: boolean, preserve: boolean): boolean {
     for (const w of walls) {
       if (!w.outer || w.length < 0.4) continue;
       const room = roomBy(s, w);
-      if (room < 0 || served(room)) continue;
+      if (room < 0 || served(room) || s.rooms[room].kind === 'passage') continue;
       const at = [0.5, 0.25, 0.75].map(t => alongWall(w, w.length * t)).find((p, index) => (!index || w.length >= 2.4) && clear(s, p, 0.9) && (!preserve || !s.furniture?.some(item => near(item.outline, p, 1))));
       if (!at) continue;
       s.doors.push({ at, along: w.along, width: Math.min(1, w.length * 0.75), rooms: [room, null], front: !roots.length });
@@ -99,11 +133,11 @@ function connect(s: PlanStorey, ground: boolean, preserve: boolean): boolean {
   return group.every((_, i) => served(i));
 }
 
-function addWindows(s: PlanStorey, pitch: number): void {
+function addWindows(s: PlanStorey, pitch: number, firstRoom = 0): void {
   for (const w of wallsOf(s)) {
     if (!w.outer) continue;
     const room = roomBy(s, w);
-    if (room < 0) continue;
+    if (room < firstRoom || ['gateway', 'passage'].includes(s.rooms[room].kind)) continue;
     for (const [a, b] of stretches(w, () => true)) {
       if (b - a < 1.45) continue;
       const count = Math.max(1, Math.floor((b - a) / pitch));
@@ -120,10 +154,20 @@ export function openings(s: PlanStorey, level: Level, i: number, toward: Point, 
   if (i) s.doors = s.doors.filter(d => d.rooms[1] !== null);
   if (s.wall === 0) return;
   const preserve = !!(level.fixed || level.layout);
-  if (!i) entrance(s, toward, explicit, preserve);
+  if (!i) {
+    const gate = !preserve && level.parts.some(p => p.program === 'gate');
+    if (gate) for (const d of s.doors) d.front = false;
+    entrance(s, toward, explicit, preserve);
+    if (!preserve && (gate || simplified)) throughGate(s);
+  }
   if (!connect(s, !i, preserve) && (!i || s.stairs.length)) warnings.push(`Niveau ${i} — une partie du plan reste sans accès intérieur.`);
-  if (level.windows !== 'auto') setWindows(s, level.windows);
-  else if (simplified) addWindows(s, 4.5);
+  if (!i && !s.doors.some(d => d.front)) warnings.push('Niveau 0 — aucune entrée principale dégagée.');
+  // Persisted walls already have their window choices. A simplified addition
+  // or 'more windows' on the new wing must not re-space the accepted facade.
+  const firstRoom = (level.fixed ?? level.layout)?.rooms.length ?? 0;
+  if (level.windows === 'none') s.windows = s.windows.filter(w => w.room < firstRoom);
+  else if (level.windows === 'more') addWindows(s, 2.4, firstRoom);
+  else if (simplified) addWindows(s, 4.5, firstRoom);
 }
 
 export function setWindows(s: PlanStorey, mode: Level['windows']): void {

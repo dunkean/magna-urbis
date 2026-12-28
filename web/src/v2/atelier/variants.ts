@@ -1,0 +1,177 @@
+/** The planner knows many more names (farm buildings, isolated sites, etc.)
+ * than the free-plot endpoint. Select a town form without losing the original
+ * programme sent to the interior worker. */
+import groups from '../../../../rust/crates/interiors/src/families.json';
+import modern from '../../../../rust/crates/core/src/urban/forms/styles_modern.json';
+import services from '../../../../rust/crates/core/src/urban/services.json';
+import { familyOf, isSite } from '../interiors/families';
+import { CASTLE, CASTLE_MIN } from '../standaloneCastle';
+import { buildingTypeOf, cultureRoles } from '../urbanEditOptions';
+import { urbanRoleChoices } from '../urbanRoleNames';
+
+type Variant = { id: string; fr: string; en: string };
+const custom: Record<string, [string, string]> = {
+  auto: ['Automatique', 'Automatic'],
+  [CASTLE]: ['Château européen', 'European castle'],
+  'worship.church': ['Église à nef unique', 'Single-nave church'],
+  'site.rect': ['Enclos rectangulaire', 'Rectangular site'],
+  'site.round': ['Enclos ovale', 'Oval site'],
+  'tower.round': ['Tour ronde', 'Round tower'],
+  'tower.square': ['Tour carrée', 'Square tower'],
+  'lot.long': ['Parcelle profonde', 'Deep lot'],
+  'lot.wide': ['Large façade', 'Wide frontage'],
+};
+const names = new Map(urbanRoleChoices().map(({ value, label }) => [value, label]));
+const labels: Record<string, string> = services.labels;
+function option(id: string): Variant {
+  const [fr, en] = custom[id] ?? [labels[id], names.get(id)!];
+  return { id, fr, en };
+}
+
+// Rust free_plot.rs accepts only services.labels and excludes open spaces.
+// The planner's groups are also the authority for related workshop variants.
+const familyForms = { ...groups.buildings, ...groups.sites } as Record<string, string[]>;
+const defaults: Record<string, string> = {
+  house: 'dwelling.house',
+  farm: 'dwelling.farm',
+  shop: 'dwelling.shop',
+  works: 'craft.workshop',
+  store: 'storage.barn',
+  fort: 'defence.fort',
+  watch: 'defence.tower',
+  public: 'civic.hall',
+  school: 'civic.school',
+  office: 'commerce.office-block',
+  craft: 'craft.workshop',
+  kitchen: 'craft.bakery',
+  wash: 'craft.fullonica',
+  latrine: 'civic.bathhouse',
+  temple: 'worship.temple',
+  market: 'commerce.market.hall',
+  palace: 'elite.palace',
+  baths: 'civic.bathhouse',
+  tomb: 'funerary.mausoleum',
+  gate: 'defence.tower',
+};
+const aliases: Record<string, string> = {
+  'worship.church': 'worship.parish',
+  'defence.castle.european': CASTLE,
+  garrison_keep: 'defence.keep',
+  chapel_nave: 'worship.chapel',
+  pilgrim_chapel: 'worship.chapel',
+  cemetery_chapel: 'worship.chapel',
+  'rural.chapel.cemetery': 'worship.chapel',
+  'rural.chapel.pilgrim': 'worship.chapel',
+  pagoda: 'worship.pagoda',
+  'rural.sawmill': 'craft.sawmill',
+  mechanical_sawmill: 'craft.sawmill',
+  mine_smithy: 'craft.smithy',
+  farrier_shop: 'craft.smithy',
+  potter_workshop: 'craft.potter',
+  weaving_house: 'craft.weaver',
+  boat_house: 'craft.boatshed',
+  canoe_house: 'craft.boatshed',
+  customs_house: 'civic.customs',
+  minaret: 'defence.tower',
+  arcane_alchemy_tower: 'civic.wizard-tower',
+  'pigeon-tower': 'defence.tower',
+  dovecote: 'defence.tower',
+  'rural.dovecote': 'defence.tower',
+  'rural.windmill': 'defence.tower',
+  wind_gristmill: 'defence.tower',
+  silo: 'storage.elevator',
+  longhouse: 'civic.longhall',
+  monastic_dormitory: 'defence.barracks',
+  road_hospice: 'civic.hospital',
+  court_house: 'civic.courthouse',
+};
+function buildable(role: string, culture: string) {
+  return names.has(role) && !['common', 'market', 'open_space'].includes(buildingTypeOf(culture, role).function);
+}
+
+export function townForm(role: string, culture: string): string | undefined {
+  const family = familyOf(role);
+  if ((role === 'worship.chapel' || aliases[role] === 'worship.chapel') && !Object.hasOwn(modern.cultures, culture)) return 'worship.parish';
+  if (aliases[role]) return aliases[role];
+  if ((role.includes('.') || role === 'dwelling' || role === 'housing') && buildable(role, culture)) return role;
+  if (isSite(family)) return undefined;
+  const equivalent = familyForms[family]?.find(id => id.endsWith('.' + role) && buildable(id, culture));
+  return equivalent ?? defaults[family] ?? familyForms[family]?.find(id => buildable(id, culture));
+}
+
+export function variantsFor(role: string, culture: string): Variant[] {
+  const family = familyOf(role);
+  const local = new Set(cultureRoles(culture));
+  const related = (familyForms[family] ?? []).filter(id => id.includes('.') && (custom[id] || buildable(id, culture)));
+  // A role can intentionally switch programmes when an explicit relative
+  // is chosen. Keep the current form first, then the local culture's forms.
+  if (family === 'house') related.push('dwelling.farm', 'dwelling.mansion');
+  if (role === 'worship') related.push('worship.parish', 'worship.cathedral', 'worship.monastery', 'worship.masjid');
+  const rank = (id: string) => (id === role ? 0 : local.has(id) ? 1 : 2);
+  related.sort((a, b) => rank(a) - rank(b));
+  if (isSite(family)) related.push('site.rect', 'site.round');
+  else if (family === 'watch' || (family !== 'gate' && townForm(role, culture) === 'defence.tower')) related.push('tower.round', 'tower.square');
+  else if (related.length < 2) related.push('lot.long', 'lot.wide');
+  return [...new Set(['auto', ...related])].map(option);
+}
+
+export function variantRole(role: string, variant: string) {
+  return names.has(variant) || variant === CASTLE || variant === 'worship.church' ? variant : role;
+}
+
+type Lot = [number, number];
+const minimum: Record<string, Lot> = {
+  [CASTLE]: [CASTLE_MIN, CASTLE_MIN],
+  'defence.keep': [10, 10],
+  'defence.castle': [30, 34],
+  'defence.fort': [22, 24],
+  'defence.kasbah': [24, 26],
+  'defence.fortress': [40, 44],
+  'defence.tower': [8, 8],
+  'worship.parish': [12, 26],
+  'worship.cathedral': [26, 48],
+  'worship.monastery': [26, 26],
+  'worship.masjid': [14, 14],
+  'worship.mosque.friday': [24, 24],
+  'worship.temple.major': [24, 28],
+  'dwelling.farm': [20, 24],
+  'commerce.inn': [18, 19],
+  'commerce.caravanserai': [22, 22],
+  'civic.university': [22, 24],
+  'elite.palace': [22, 24],
+};
+export const minimumLot = (id: string): Lot => minimum[id] ?? [8, 8];
+const sizes: Record<string, Lot> = {
+  [CASTLE]: [52, 64],
+  'defence.castle': [44, 54],
+  'defence.keep': [18, 22],
+  'defence.fort': [32, 38],
+  'defence.kasbah': [38, 42],
+  'defence.fortress': [60, 74],
+  'defence.tower': [14, 16],
+  'worship.church': [12, 28],
+  'worship.parish': [24, 40],
+  'worship.cathedral': [40, 72],
+  'worship.chapel': [12, 22],
+  'worship.monastery': [40, 46],
+  'worship.masjid': [20, 20],
+  'worship.mosque.friday': [40, 44],
+  'dwelling.farm': [32, 40],
+  'dwelling.mansion': [26, 30],
+  'dwelling.courtyard': [22, 24],
+  'dwelling.compound': [24, 28],
+  'commerce.inn': [26, 30],
+};
+
+export function recommendedLot(role: string, culture: string, variant = 'auto'): Lot {
+  role = variantRole(role, variant);
+  const form = townForm(role, culture) ?? role;
+  if (form === 'worship.parish' && role.includes('chapel')) return [12, 26];
+  if (sizes[role] || sizes[form]) return [...(sizes[role] ?? sizes[form])];
+  if (form === 'dwelling' || form.startsWith('dwelling.')) return [12, 18];
+  const [w, d] = minimumLot(form);
+  // Same two-storey allowance as the standalone building window, bounded
+  // to a lot on which the workshop's interior planner can detail the rooms.
+  const side = Math.min(68, Math.sqrt(0.8 * (buildingTypeOf(culture, form).area ?? 600)));
+  return [Math.max(10, w, Math.round(side)), Math.max(16, d, Math.round(side * 1.3))];
+}

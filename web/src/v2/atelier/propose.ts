@@ -1,19 +1,19 @@
 /** The atelier asks the same worker as MU's building window. The editable design owns
  * the number of storeys and their footprints, including empty ones. */
-import { add, bbox, polygonCentroid, scale } from '../../gen/core/geom';
-import { inscribed, obb } from '../../gen/geo/poly';
-import type { FittingKind, InteriorCard, RoomUse } from '../interiors/contract';
+import { bbox } from '../../gen/core/geom';
+import type { InteriorCard } from '../interiors/contract';
 import { familyOf, isSite, mainUse } from '../interiors/families';
 import { interiorPlan } from '../interiors/plans';
-import { area, combine } from './geometry';
-import { clip, contained, fits, footprint, footprintOf, shape, type Footprint } from './planFootprint';
+import { area, combine, valid } from './geometry';
+import { clip, size, contained, fits, footprint, footprintOf, shape, type Footprint } from './planFootprint';
 import { openings } from './planOpenings';
+import { dedicated, programme } from './planProgramme';
 import { link, reserve } from './planStairs';
 import { extension, joinExtension, losses } from './preserve';
 import type { Design, InteriorPlan, PlanStorey, Point, Proposal } from './types';
 
 const empty = (): PlanStorey => ({ rooms: [], windows: [], doors: [], hearths: [], stairs: [] });
-type Request = { card: InteriorCard; index: number };
+type Request = { card: InteriorCard; index: number; bodyIds?: number[] };
 type Choice = { storey: PlanStorey; recipe: InteriorPlan['recipe']; fallback: number; faults: unknown[]; simplified?: string };
 
 /** A single request for all floors expressible by MU's per-body height. An
@@ -32,17 +32,20 @@ function requests(d: Design, maps: Footprint[], site: boolean): Request[] {
     let end = start + 1;
     while (!site && end < maps.length && keys[end].length && keys[end].every(key => keys[end - 1].includes(key))) end++;
     const pad = start && !site ? 1 : 0;
-    const bodies = maps[start].bodies.map((outline, j) => {
-      let floors = pad,
-        eave = pad * d.levels[start].height;
-      for (let k = start; k < end && keys[k].includes(keys[start][j]); k++) {
-        floors++;
-        eave += d.levels[k].height;
-      }
-      return { outline, floors, eave };
-    });
+    const bodies = maps[start].bodies
+      .map((outline, j) => {
+        let floors = pad,
+          eave = pad * d.levels[start].height;
+        for (let k = start; k < end && keys[k].includes(keys[start][j]); k++) {
+          floors++;
+          eave += d.levels[k].height + maps[k].heights[keys[k].indexOf(keys[start][j])];
+        }
+        return { outline, floors, eave };
+      })
+      .filter((_, j) => !dedicated(maps[start], j));
     const card: InteriorCard = { id: `atelier/${d.culture}/${d.seed}/${start}`, role: d.role, culture: d.culture, bodies, entrance: d.entrance ?? maps[start].entrance ?? { x: 0, y: 0 }, neighbours: [] };
-    for (let k = start; k < end; k++) out.push({ card, index: k - start + pad });
+    const planned = keys[start].filter((_, j) => !dedicated(maps[start], j));
+    for (let k = start; k < end; k++) out.push({ card, index: k - start + pad, bodyIds: planned.map(key => keys[k].indexOf(key)) });
     start = end;
   }
   return out;
@@ -51,71 +54,56 @@ function requests(d: Design, maps: Footprint[], site: boolean): Request[] {
 /** MU caps houses at three floors and great halls at four. Repeat the last
  * compatible upper floor beyond that, never a surplus attic. For a setback
  * whose shared plan is incompatible, request its own upper floor instead. */
-function select(plan: InteriorPlan, index: number, map: Footprint, i: number): Choice | undefined {
+function select(plan: InteriorPlan, index: number, map: Footprint, i: number, toward: Point, seed: number, bodyIds?: number[]): Choice | undefined {
   if (plan.fallback === 2) return;
   const last = Math.max(0, plan.storeys.length - (plan.attic ? 2 : 1));
   const source = Math.min(index, last);
-  if (!plan.storeys[source]) return;
+  if (!plan.storeys[source] || (index && !source && plan.fallback === 1)) return;
   // Worker results are cached and often reused for several storeys. Nothing in
   // a proposal or a later editor operation may mutate a cached plan.
   const storey = structuredClone(plan.storeys[source]);
-  const inBounds = ({ outline }: { outline: Point[] }) => contained(outline, map.land);
+  if (bodyIds)
+    for (const room of storey.rooms) {
+      const current = bodyIds[room.body];
+      if (current !== undefined && current >= 0) room.body = current;
+    }
+  // A separate gate block already owns the carriageway. The two flanking
+  // lodges from MU's gate recipe are guard rooms, including on upper floors.
+  if (map.programs.includes('gate'))
+    for (const room of storey.rooms) {
+      if (room.kind === 'gateway') room.kind = 'hall';
+    }
+  const inBounds = ({ outline }: { outline: Point[] }) => valid(shape(outline)) && contained(outline, map.land);
   if (storey.grounds) storey.grounds = storey.grounds.filter(inBounds);
-  if (!fits(storey, map.land)) return;
+  if (!storey.rooms.length || storey.rooms.some(r => !valid(shape(r.outline)))) return;
+  // Match the editor's saved-layout limits. A very large hall can otherwise
+  // be shown once and become impossible to reopen or edit on the next gesture.
+  if (storey.rooms.length > 256 || storey.rooms.reduce((n, r) => n + r.outline.length, 0) > 4096 || (storey.furniture?.length ?? 0) > 1024 || storey.windows.length > 1024 || storey.doors.length > 512) return;
+  storey.stairs = storey.stairs.filter(inBounds);
+  // halls.rs and plain.rs normally return fallback=1 even on a complete,
+  // furnished plan. Only the bare sites.rs shell lacks real room planning.
+  const bare =
+    plan.fallback === 1 && !!storey.wall && storey.wall <= 0.3 && !storey.furniture?.length && !storey.windows.length && !storey.stairs.length && !storey.hearths.length && storey.rooms.every(r => r.kind === mainUse(plan.recipe)) && storey.doors.every(d => d.rooms[1] === null);
+  if (bare) return;
+  // Halls can omit a narrow wing or a tower whose stairs did not fit. Retain
+  // the complete furnished ranges, adding only wholly unplanned bodies. An
+  // overrun, overlap, partial room or bridge across a courtyard still fails.
+  let partial = false;
+  if (!fits(storey, map.land)) {
+    const covered = [...storey.rooms, ...(storey.grounds ?? [])].map(r => shape(r.outline));
+    const missing = map.bodies.flatMap((ring, j) => (size(clip([shape(ring)], covered, 'intersection')) < 1e-7 ? [j] : []));
+    if (!missing.length) return;
+    partial = missing.some(j => !dedicated(map, j));
+    joinExtension(storey, programme(map, plan.recipe, i, seed, toward, missing));
+    if (!fits(storey, map.land)) return;
+  }
   if (storey.furniture) storey.furniture = storey.furniture.filter(inBounds);
   storey.hearths = storey.hearths.filter(inBounds);
   const faults = plan.faults.flatMap(fault => {
     if (fault && typeof fault === 'object' && 'storey' in fault) return fault.storey === source ? [{ ...fault, storey: i }] : [];
     return i ? [] : [fault];
   });
-  // halls.rs and plain.rs normally return fallback=1 even on a complete,
-  // furnished plan. Only the bare sites.rs shell lacks real room planning.
-  const bare =
-    plan.fallback === 1 && !!storey.wall && storey.wall <= 0.3 && !storey.furniture?.length && !storey.windows.length && !storey.stairs.length && !storey.hearths.length && storey.rooms.every(r => r.kind === mainUse(plan.recipe)) && storey.doors.every(d => d.rooms[1] === null);
-  return { storey, recipe: plan.recipe, fallback: plan.fallback, faults, simplified: bare ? 'aménagement simplifié pour cette emprise.' : undefined };
-}
-
-/** Last resort for an unavailable worker or an incompatible cut. The rooms
- * keep the exact ranges. A spacious dwelling still gets a service room. */
-function simple(map: Footprint, recipe: InteriorPlan['recipe'], i: number, seed: number, entrance: Point): Choice {
-  const storey = empty();
-  const site = isSite(recipe);
-  const domestic = ['house', 'farm', 'mansion', 'inn', 'tavern', 'shop', 'lodging'].includes(recipe);
-  if (site) storey.wall = 0;
-  map.bodies.forEach((outer, body) => {
-    const s = shape(outer);
-    const { minX, minY, maxX, maxY } = bbox(outer);
-    let rooms = [s];
-    if (domestic && area(s) > 40 && outer.length <= 8 && Math.min(maxX - minX, maxY - minY) > 3) {
-      const t = 0.55 + ((seed * 37 + body * 19) % 17) / 100;
-      const wide = maxX - minX >= maxY - minY;
-      const x = wide ? minX + t * (maxX - minX) : maxX;
-      const y = wide ? maxY : minY + t * (maxY - minY);
-      const slice = [
-        shape([
-          { x: minX, y: minY },
-          { x, y: minY },
-          { x, y },
-          { x: minX, y },
-        ]),
-      ];
-      const cut = [...clip([s], slice, 'intersection'), ...clip([s], slice, 'difference')];
-      const distance = (p: Point) => Math.hypot(p.x - entrance.x, p.y - entrance.y);
-      if (cut.length === 2 && cut.every(r => area(r) > 8)) rooms = cut.sort((a, b) => distance(polygonCentroid(a.outer)) - distance(polygonCentroid(b.outer)));
-    }
-    rooms.forEach((room, j) => {
-      const outline = room.outer;
-      const kind: RoomUse = domestic && i ? (j ? 'chamber' : 'landing') : j ? 'kitchen' : mainUse(recipe);
-      storey.rooms.push({ kind, body, outline, area: area(room), ...(site && { zone: 1 }) });
-      const { c, r } = inscribed(outline, [], 0.1, 2);
-      if (r < 1.5 || kind === 'landing') return;
-      const { u, v } = obb(outline);
-      const item: FittingKind = site ? 'stone' : kind === 'chamber' || kind === 'dormitory' ? 'bed' : kind === 'shop' ? 'counter' : kind === 'store' ? 'crates' : kind === 'workshop' ? 'workbench' : kind === 'stable' ? 'hay' : 'table';
-      const at = (a: number, b: number) => add(c, add(scale(u, a), scale(v, b)));
-      (storey.furniture ??= []).push({ kind: item, outline: [at(-0.9, -0.45), at(0.9, -0.45), at(0.9, 0.45), at(-0.9, 0.45)] });
-    });
-  });
-  return { storey, recipe, fallback: 1, faults: [], simplified: 'plan simplifié pour respecter le contour dessiné.' };
+  return { storey, recipe: plan.recipe, fallback: plan.fallback, faults, simplified: partial ? 'aménagement simplifié des seules ailes absentes du plan MU.' : undefined };
 }
 
 export async function propose(d: Design): Promise<Proposal> {
@@ -130,11 +118,12 @@ export async function propose(d: Design): Promise<Proposal> {
   const maps = d.levels.map(footprint);
   const jobs = requests(d, maps, site);
   const cache = new Map<string, Promise<InteriorPlan>>();
-  const solve = async ({ card, index }: Request, i: number, seed: number, map: Footprint): Promise<Choice | undefined> => {
+  const solve = async ({ card, index, bodyIds }: Request, i: number, seed: number, map: Footprint): Promise<Choice | undefined> => {
+    if (!card.bodies.length) return;
     const key = `${card.id}/${seed}`;
     try {
       if (!cache.has(key)) cache.set(key, interiorPlan(card, seed));
-      return select(await cache.get(key)!, index, map, i);
+      return select(await cache.get(key)!, index, map, i, card.entrance, d.seed + seed, bodyIds);
     } catch {
       return undefined;
     }
@@ -152,22 +141,17 @@ export async function propose(d: Design): Promise<Proposal> {
         }));
     if (buildingScale(job.card)) {
       const chosen = await solve(job, i, seed, map);
-      if (chosen && !chosen.simplified) return chosen;
-      if (chosen?.simplified) {
-        const adjusted = simple(map, recipe, i, d.seed + seed, job.card.entrance);
-        adjusted.storey.wall = chosen.storey.wall;
-        adjusted.simplified = chosen.simplified;
-        return adjusted;
-      }
+      if (chosen) return chosen;
     }
-    const card = { ...job.card, id: `${job.card.id}/upper/${i}`, bodies: map.bodies.map(outline => ({ outline, floors: 2, eave: 2 * level.height })) };
+    const card = { ...job.card, id: `${job.card.id}/upper/${i}`, bodies: map.bodies.map((outline, j) => ({ outline, floors: 2, eave: 2 * (level.height + map.heights[j]) })).filter((_, j) => !dedicated(map, j)) };
     if (job.index > 0 && buildingScale(card)) {
-      const own = await solve({ card, index: 1 }, i, seed, map);
-      if (own && !own.simplified) return own;
+      const bodyIds = map.bodies.flatMap((_, j) => (dedicated(map, j) ? [] : [j]));
+      const own = await solve({ card, index: 1, bodyIds }, i, seed, map);
+      if (own) return own;
     }
-    const choice = simple(map, recipe, i, d.seed + seed, job.card.entrance);
-    if (!buildingScale(card)) choice.simplified = 'très grande emprise, aménagement simplifié.';
-    return choice;
+    const storey = programme(map, recipe, i, d.seed + seed, job.card.entrance);
+    const simplified = !buildingScale(card) ? 'très grande emprise, aménagement simplifié.' : 'plan simplifié pour respecter le contour dessiné.';
+    return { storey, recipe, fallback: 1, faults: [], simplified };
   };
 
   // The unvaried draw owns vertical circulation. Changing one seed can never
@@ -215,6 +199,7 @@ export async function propose(d: Design): Promise<Proposal> {
     }
     if (choices[i].simplified) warnings.push(`Niveau ${i} — ${choices[i].simplified}`);
     openings(storeys[i], level, i, jobs[i].card.entrance, !!d.entrance, !!choices[i].simplified && !['vault', 'tomb'].includes(recipe), warnings);
+    if (!original && d.role.startsWith('defence.')) for (const w of storeys[i].windows) w.width = Math.min(w.width, 0.4);
     if (original) losses(original, storeys[i], i, warnings);
   }
   const plan: InteriorPlan = { recipe: choices.find(c => c.storey.rooms.length)?.recipe ?? recipe, culture: d.culture, storeys, attic: false, fallback: Math.max(0, ...choices.map(c => c.fallback)), faults: choices.flatMap(c => c.faults) };
