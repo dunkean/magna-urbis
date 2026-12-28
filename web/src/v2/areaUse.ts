@@ -131,6 +131,11 @@ const buildable = (layout: Layout, blocks: readonly number[]): number[] => {
   const source = inputBlocks(layout);
   return blocks.filter(i => ['block', 'reserve', 'deleted'].includes(layout.blocks[i].kind) || ['block', 'reserve'].includes(source[i]?.kind));
 };
+/** An area held whole by a great building of the programme (a castle, a cathedral): no other use can take its ground. */
+export function heldByProgramme(layout: Layout, kind: UsableArea, index: number): boolean {
+  const blocks = kind === 'block' ? [index] : blocksOfQuarter(layout, index);
+  return blocks.length > 0 && blocks.every(i => layout.blocks[i]?.kind.startsWith('reserve:') || layout.programme?.reservations?.some(r => r.block === i));
+}
 /** The blocks of a quarter, by index. */
 export const blocksOfQuarter = (layout: Layout, quarter: number): number[] => layout.blocks.flatMap((block, i) => (block.quarter === quarter ? [i] : []));
 /** A quarter turned to nothing: the engine removed its blocks and inner streets, its outline stays. */
@@ -237,7 +242,7 @@ export function settingsWithAreaUse(settings: V2Settings, world: World | undefin
     // The outline an earlier use gave to an unbuilt block, not one the person drew.
     if (generated && kept.shape && blockEditId(layout, { holes: [], ...kept.shape }) === blockEditId(layout, generated.shape)) delete kept.shape;
     // Its own outline makes the engine take the use for the whole block: open ground, or a square or a market in place of houses.
-    if (generated && (generated.kind === 'reserve' || use.role === 'open.plaza' || use.role === 'commerce.market') && (use.role || use.operator) && !kept.shape && !kept.parts) kept.shape = structuredClone(generated.shape);
+    if (generated && (generated.kind === 'reserve' || generated.kind === 'place' || use.role === 'open.plaza' || use.role === 'commerce.market') && (use.role || use.operator) && !kept.shape && !kept.parts) kept.shape = structuredClone(generated.shape);
     const entry = { ...kept, ...use };
     if (Object.keys(entry).length) entries[id] = entry;
     else delete entries[id];

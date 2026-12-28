@@ -264,6 +264,20 @@ fn a_built_block_becomes_a_square_a_market_or_a_garden() {
 }
 
 #[test]
+fn a_square_of_the_plan_becomes_houses_or_a_garden_and_comes_back() {
+    let mut layout = strip();
+    layout.blocks[1].kind = "place".into();
+    let asked = |operator: Option<&str>| {
+        let o = BlockOverride { shape: operator.map(|_| layout.blocks[1].shape.clone()), operator: operator.map(Into::into), ..Default::default() };
+        let lots = cut(&layout, &with_block("1", o)).parcels.into_iter().filter(|x| x.block == 1).map(|x| x.use_kind);
+        lots.collect::<Vec<_>>()
+    };
+    assert!(asked(Some("culture")).iter().any(|x| x == "plot"));
+    assert_eq!(asked(Some("garden")), ["garden"]);
+    assert_eq!(asked(None), ["place"]);
+}
+
+#[test]
 fn a_market_asked_for_takes_stalls_that_leave_with_it() {
     let mut layout = strip();
     layout.structure = Some(Default::default());

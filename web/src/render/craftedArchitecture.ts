@@ -6,13 +6,15 @@ import { craftedCrown } from './craftedCrown';
 import { craftedRoofFitting } from './craftedRoofFitting';
 import { craftedTidal } from './craftedTidal';
 import { hash } from './city3d/massing';
-import { frontPaint } from './houseFrontPaint';
+import { frontPaint, frontTimber } from './houseFrontPaint';
+import { wallFrame } from './houseFrontTimber';
+import { plasteredTimber } from './houseWallArt';
 
 type Quad = (a: BuildingVector, b: BuildingVector, c: BuildingVector, d: BuildingVector, material: string) => void;
 const finish = (name: string, hex: string) => 'city3d:detail:' + name + '@' + hex;
 
 /** Frames follow the four corners of the existing opening, including the lean on a battered wall. */
-function joinery(points: Vertex3[], outward: number, culture: string, volume: OverviewVolume, quad: Quad, entry = false, hoodRoom = 0, porch?: Vertex3, use?: SiteUse): void {
+function joinery(points: Vertex3[], outward: number, culture: string, volume: OverviewVolume, quad: Quad, entry = false, hoodRoom = 0, porch?: Vertex3, use?: SiteUse, infill = false): void {
   const [a, b, c, d] = points,
     w = Math.hypot(b.x - a.x, b.y - a.y),
     h = d.z - a.z;
@@ -55,6 +57,7 @@ function joinery(points: Vertex3[], outward: number, culture: string, volume: Ov
   const beam = (u0: number, u1: number, v0: number, v1: number, depth: number, mat: string): void => {
     quad(at(u0, v0, depth), at(u1, v0, depth), at(u1, v1, depth), at(u0, v1, depth), mat);
     quad(at(u0, v1, depth), at(u1, v1, depth), at(u1, v1, -0.018), at(u0, v1, -0.018), mat);
+    if (infill) return;
     quad(at(u0, v0, -0.018), at(u0, v0, depth), at(u0, v1, depth), at(u0, v1, -0.018), mat);
     quad(at(u1, v0, depth), at(u1, v0, -0.018), at(u1, v1, -0.018), at(u1, v1, depth), mat);
   };
@@ -152,8 +155,10 @@ function gableFrame(pts: Vertex3[], normal: BuildingVector, quad: Quad): void {
   const ux = (b.x - a.x) / width,
     uy = (b.y - a.y) / width;
   const at = (s: number, z: number, d: number): BuildingVector => [a.x + ux * s + normal[0] * d, a.y + uy * s + normal[1] * d, a.z + z];
-  const wood = finish('gable-timber', '775b46'),
-    apex = (top.x - a.x) * ux + (top.y - a.y) * uy;
+  const wood = finish('gable-timber', '604431'),
+    apex = (top.x - a.x) * ux + (top.y - a.y) * uy,
+    span = Math.min(apex, width - apex);
+  if (span < 0.25) return;
   const beam = (s0: number, z0: number, s1: number, z1: number, r: number): void => {
     const len = Math.hypot(s1 - s0, z1 - z0),
       dx = (-(z1 - z0) / len) * r,
@@ -163,10 +168,7 @@ function gableFrame(pts: Vertex3[], normal: BuildingVector, quad: Quad): void {
   };
   beam(0.04, 0.01, width - 0.04, 0.01, 0.09);
   beam(apex, 0.1, apex, height - 0.12, 0.085);
-  if (width > 4.5) {
-    beam(width * 0.12, 0.12, apex - 0.09, height * 0.55, 0.065);
-    beam(width * 0.88, 0.12, apex + 0.09, height * 0.55, 0.065);
-  }
+  if (span > 1.4) for (const side of [-1, 1]) beam(apex + side * span * 0.76, 0.08, apex + side * 0.075, height * 0.55, 0.065);
 }
 
 interface RoofEdge {
@@ -208,7 +210,7 @@ function windowHoodRoom(pts: Vertex3[], openings: Vertex3[][], volume: OverviewV
 }
 
 /** Only the boundary of the roof covering receives a fascia. A ridge is shared by two inclined pans. */
-function roofEdges(volume: OverviewVolume, culture: string, quad: Quad): void {
+function roofEdges(volume: OverviewVolume, framed: boolean, quad: Quad): void {
   if (!volume.overview_roof_faces) return;
   const mesh = volume.roof_mesh,
     edges = new Map<string, RoofEdge>();
@@ -216,7 +218,7 @@ function roofEdges(volume: OverviewVolume, culture: string, quad: Quad): void {
   let highest = -Infinity;
   for (let i = start; i < end; i++) {
     const f = mesh.faces[i];
-    if (f.kind === 'gable' && f.material === volume.materials.coating && /european-organic|tudor|norse|germanic|franconian/.test(culture) && /plaster|wood|timber|wattle/.test(f.material))
+    if (framed && f.kind === 'gable' && f.material === volume.materials.coating)
       gableFrame(
         f.vertices.map(k => mesh.vertices[k]),
         f.normal,
@@ -301,6 +303,9 @@ export function craftedArchitecture(volume: OverviewVolume, culture: string, emi
     }, 0) >= 0
       ? 1
       : -1;
+  const infill = volume.envelope === 'walled' && volume.role !== 'minor' && volume.materials.coating.startsWith('city3d:wall:timber') && plasteredTimber.has(culture),
+    frame = infill ? frontTimber(volume.id) : undefined;
+  if (frame) wallFrame(volume, frame, winding, quad);
   const regional = culture === 'venetian-lagoon' || culture === 'byzantine-greek';
   const openings = regional ? mesh.faces.filter(f => (f.material === OPENING || f.material === LIT_WINDOW) && f.vertices.length === 4).map(f => ({ f, points: f.vertices.map(i => mesh.vertices[i]) })) : [];
   const selected = new Map<OverviewVolume['roof_mesh']['faces'][number], number>();
@@ -326,9 +331,10 @@ export function craftedArchitecture(volume: OverviewVolume, culture: string, emi
         selected.get(face),
         porch,
         use,
+        infill,
       );
   }
-  roofEdges(volume, culture, quad);
+  roofEdges(volume, !!frame, quad);
   craftedCrown(volume, culture, quad);
   if (culture === 'merfolk-tidal') craftedTidal(volume, emit);
   if (!hasRoofRoom) craftedRoofFitting(volume, culture, quad);

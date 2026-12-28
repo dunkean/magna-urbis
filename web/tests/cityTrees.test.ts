@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { TREE_FAMILIES, treeDwelling, treeCrownFaces } from '../src/render/cityTrees';
+import { TREE_FAMILIES, lightCrowns, treeDwelling, treeCrownFaces } from '../src/render/cityTrees';
+import { craftedElvenTree, farElvenTree } from '../src/render/craftedElvenTree';
 import { buildingRoof, pieceTop, pieceVolumes, readMassing, type MassingPiece } from '../src/render/cityMassing';
 import { silhouetteBuilding } from '../src/render/city3d/silhouette';
 import { surfaceArea } from '../src/render/city3d/roofGeometry';
@@ -78,6 +79,30 @@ describe('tree dwellings', () => {
     expect(triangles).toBeGreaterThan(200);
     expect(new Set(mesh.faces.map(f => f.material)).size).toBeLessThanOrEqual(6); // four crown tones, trunk, canopy
     expect(mesh.faces.every(f => /@[0-9a-f]{6}$/.test(f.material))).toBe(true);
+  });
+  it('keeps the trunk, lower boughs and their foliage together at each mesh budget', () => {
+    const b = source('lot-17'),
+      base = b.ground_z_m,
+      tree = trees[17],
+      lower = lightCrowns(tree).slice(1, -1);
+    expect(lower.length).toBeGreaterThanOrEqual(2);
+    for (const light of [false, true]) {
+      const model = { ...tree, light };
+      const far = farElvenTree(model, base, light);
+      expect(far.faces.reduce((sum, f) => sum + f.vertices.length - 2, 0)).toBeLessThan(90);
+      for (const mesh of [silhouetteBuilding(b, undefined, undefined, light).volumes[0].roof_mesh, craftedElvenTree(model, base), far]) {
+        const parts = (kind: string) => mesh.faces.filter(f => f.material?.startsWith('city3d:tree:' + kind)).flatMap(f => f.vertices.map(i => mesh.vertices[i]));
+        const wood = parts('trunk'),
+          leaves = parts('crown');
+        expect(Math.min(...wood.map(p => p.z))).toBeLessThanOrEqual(base);
+        expect(Math.max(...leaves.map(p => p.z))).toBeGreaterThan(base + tree.height);
+        for (const c of lower) {
+          expect(c.z).toBeLessThan(tree.height * 0.85);
+          expect(wood.some(p => p.x === c.x && p.y === c.y && p.z > base + c.z && p.z < base + c.z + c.height)).toBe(true);
+          expect(leaves.some(p => p.z < base + c.z && Math.hypot(p.x - c.x, p.y - c.y) <= Math.max(c.rx, c.ry))).toBe(true);
+        }
+      }
+    }
   });
   it('uses the building id for older massing and preserves an explicit lot seed', () => {
     const b = source('explicit'),

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { World } from '../../src/gen/types';
-import type { SettlementRequest } from '../../../rust/bridge/settlements';
+import type { SettlementRaster, SettlementRequest } from '../../../rust/bridge/settlements';
 import { defaultSettings } from '../../src/v2/settings';
 import { createRoadRouter } from '../../src/v2/roadRoute';
 
@@ -35,8 +35,11 @@ vi.mock('../../../rust/bridge/settlementEngine', () => ({
     return engine;
   }),
 }));
-vi.mock('../../src/v2/region', () => ({ resampleRegionalRaster: (r: object, n: number) => ({ ...r, n }) }));
-vi.mock('../../src/v2/rustUrban', () => ({ rustSettlementRaster: () => ({ width: 6400, n: 64 }) }));
+vi.mock('../../src/v2/region', () => ({
+  // Cave rock on none of its cells: the engine is asked for its tunnels at each route.
+  resampleRegionalRaster: (r: SettlementRaster, n: number) => ({ ...r, n, height: new Float32Array(n * n), water: new Uint8Array(n * n), rock: new Uint8Array(n * n) }),
+}));
+vi.mock('../../src/v2/rustUrban', () => ({ rustSettlementRaster: () => ({ width: 6400, n: 64, height: new Float32Array(4096), water: new Uint8Array(4096) }) }));
 
 const points = [
   { x: 1000, y: 1000 },
@@ -48,6 +51,24 @@ beforeEach(() => {
 });
 
 describe('retained editor road terrain', () => {
+  it('reuses an exact preview only while the network, excluded road and routing options match', async () => {
+    const router = createRoadRouter(),
+      settings = defaultSettings(),
+      w = world();
+    settings.region = { resolution: 64 };
+    w.roads = [{ path: points, width: 4, kind: 'minor' }];
+    const solve = (exclude?: number) => router.route(w, settings, structuredClone(points), 'local', 'terrain', 0, exclude);
+    const preview = await solve(0);
+    expect(await solve(0)).toEqual(preview);
+    expect(held.engines[0].requests).toHaveLength(1);
+    await solve();
+    w.roads = [];
+    await solve();
+    settings.region.roads = { gradeWeight: 3 };
+    await solve();
+    expect(held.engines[0].requests).toHaveLength(4);
+    await router.dispose();
+  });
   it('varies the seed and terrain cost trade-off while preserving hard slope limits and reusing terrain', async () => {
     const router = createRoadRouter(),
       settings = defaultSettings(),
@@ -75,8 +96,8 @@ describe('retained editor road terrain', () => {
     await router.route(w, settings, points, 'local', 'terrain-1');
     await router.route(structuredClone(w), settings, [...points, { x: 3000, y: 1000 }], 'track', 'terrain-1');
     expect(held.engines).toHaveLength(1);
-    expect(held.engines[0].requests).toHaveLength(3);
-    expect(held.engines[0].requests.map(r => !!r.raster)).toEqual([true, false, false]);
+    expect(held.engines[0].requests.map(r => r.sites?.length)).toEqual([2, 3]);
+    expect(held.engines[0].requests.map(r => !!r.raster)).toEqual([true, false]);
     await router.dispose();
     expect(held.engines[0].dispose).toHaveBeenCalledOnce();
   });

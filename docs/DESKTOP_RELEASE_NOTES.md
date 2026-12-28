@@ -2,6 +2,19 @@
 
 - The standalone building workshop lets you draw and raise floors, cut courtyards, preview roofs and edit suggested rooms, openings and furniture in plan and 3D. Open a copy from Floor plans or save an editable building file.
 
+- A road is drawn in one go, from its start to its end through the points you place: no loop, no doubled stretch. It takes the roads and bridges already there, and undo removes it with what it changed in the town.
+- A square turned into housing, crafts or a garden is now built over: it stayed as it was, without a word. Ground kept for a great building or a public place says so.
+- A large field drawn or painted by hand is divided into parcels with their own crops, instead of one stain of a single colour.
+- The progress of a change stays until its houses are in sight, and the picture no longer waits for ever on "Drawing the map…" until you move the map.
+- The map is no longer black while a new land is drawn for the first time: its relief shows at once.
+- Roads and streets become sharp sooner when you zoom in a tilted view of the atlas or the painted map.
+- Elven tree houses have their lower branches and leaves again, and the crowns of orchard trees stand on their trunks.
+- Fewer timber-framed houses: the ground floor is plain on most of them, and the timbers are symmetrical and follow the doors and windows.
+- The Names panel is simpler: it lists the names of the view, finds any other as you type, and a click anywhere on a written name opens it. The settings for all names have their own place.
+- The panel of a new building shows the building that will be placed, with its plan; "Another building" gives a different one each time.
+- The month can be chosen in the Season box and in Look, by its name or with the slider.
+- While a placed town is being built, the tools wait: a second town can no longer be started on top of the first. The Cancel button gives the map back as it was.
+- A part of the editor that fails to load is asked for again by itself; after an update of the site, the message says what to do and your map is kept.
 - Every selectable building has a 3D view and a plan, including farms, isolated sites, gates, towers and imported buildings. Floor plans follow the preview before you apply a change.
 - When a town has no 3D placement data, saved floor plan choices stay with the same footprint and use even if the buildings change order.
 - Open sites show what stands there, from the steps of a well to the trees of a sacred grove. They stay in place when you take the roofs off.

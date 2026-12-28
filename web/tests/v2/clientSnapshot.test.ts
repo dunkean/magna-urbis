@@ -6,7 +6,12 @@ import { StudioClient } from '../../src/v2/client';
 import { defaultSettings } from '../../src/v2/settings';
 import { packResultTerrain, sendTownBatches } from '../../src/v2/worldResult';
 
-vi.mock('../../src/v2/engine.worker?worker', () => ({ default: class {} }));
+vi.mock('../../src/v2/engine.worker?worker', () => ({
+  default: class {
+    postMessage = vi.fn();
+    terminate = vi.fn();
+  },
+}));
 vi.mock('../../src/v2/mapRenderer', () => ({}));
 vi.mock('../../src/render/cityBuildingsParallel', () => ({ prewarmCityBuildingWorkers() {} }));
 vi.mock('../../src/v2/runtimeChoices', async importOriginal => ({ ...(await importOriginal<typeof import('../../src/v2/runtimeChoices')>()), runtimeForRun: async (settings: unknown) => ({ settings, notes: [] }) }));
@@ -18,7 +23,7 @@ function setup() {
   const settings = defaultSettings();
   const world = { stats: {}, seed: 'temperate', mapSize: 100000, terrain: {}, urban: { buildings: [] }, landuse: { areas: Array.from({ length: 64 }, (_, x) => ({ poly: [{ x, y: 1 }] })) }, settlements: [{ key: 'main' }, { key: 'village' }] } as unknown as World;
   const messages: V2WorkerRequest[] = [];
-  const engine = { postMessage: (request: V2WorkerRequest, transfer: ArrayBuffer[] = []) => messages.push(structuredClone(request, { transfer })), onmessage: undefined as unknown as (e: { data: V2WorkerResponse }) => void };
+  const engine = { terminate: vi.fn(), postMessage: (request: V2WorkerRequest, transfer: ArrayBuffer[] = []) => messages.push(structuredClone(request, { transfer })), onmessage: undefined as unknown as (e: { data: V2WorkerResponse }) => void };
   const client = Object.assign(Object.create(StudioClient.prototype), { engine, retained: { id: 1, world }, id: 1, resourceRequests: new Map(), appearanceSettings: settings, recordRuntime() {} });
   client.attachEngine();
   const reply = (data: V2WorkerResponse) => engine.onmessage({ data });
@@ -26,6 +31,29 @@ function setup() {
 }
 
 describe('worker snapshot recovery', () => {
+  it('replays a missing edit script in a fresh worker with the full map and stops after one retry', async () => {
+    const { client, world, settings, messages, reply } = setup();
+    const run = client.run('town', settings, world, 'main');
+    await vi.waitFor(() => expect(messages).toHaveLength(1));
+    expect(messages[0].retainedWorldId).toBe(1);
+    vi.stubGlobal('window', { location: new URL('http://localhost/') });
+    vi.stubGlobal('navigator', { onLine: false });
+    vi.stubGlobal('requestIdleCallback', vi.fn());
+    const first = client.engine;
+    const failure = { id: 2, type: 'error' as const, error: 'Failed to fetch dynamically imported module: https://example.org/edit.js' };
+    reply({ ...failure });
+    expect(first.terminate).toHaveBeenCalledOnce();
+    const replacement = client.engine;
+    const [request] = replacement.postMessage.mock.calls[0];
+    expect(request).toMatchObject({ action: 'town', key: 'main', id: 2 });
+    expect(request.retainedWorldId).toBeUndefined();
+    expect(unpackWorldLanduse(request.world)).toEqual(world);
+    replacement.onmessage({ data: { ...failure } });
+    await expect(run).rejects.toThrow(/connection|connexion/i);
+    expect(client.engine).toBe(replacement);
+    expect(client.pending).toBeNull();
+  });
+
   it('joins town batches with their snapshots and reuses only unchanged terrain from the requested map', async () => {
     const { client, world, settings, messages, reply } = setup();
     world.terrain.water = new Uint8Array([0, 1]);

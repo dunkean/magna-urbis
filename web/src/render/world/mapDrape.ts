@@ -599,9 +599,9 @@ export class MapDrape {
       try {
         for (let steps = 0; ; steps++) {
           const t = performance.now();
-          // During motion one complete tile can use the slice. Splitting every cheap source into its own frame
-          // kept roads and walls on the coarse picture for several frames even when their tile fit the budget.
-          if (steps > deferrals && (baked >= (tilted && !frame.moving ? TILES_PER_SLICE : 1) || t >= deadline)) {
+          // Several tiles a slice while the view moves too, within its time: at one a frame, the roads and the streets of a
+          // zoom stayed blurred until well after its end.
+          if (steps > deferrals && (baked >= (tilted ? TILES_PER_SLICE : 1) || t >= deadline)) {
             pending = !!this.baking || next() || pyramid.deferred.size > 0;
             break;
           }

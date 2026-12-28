@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Farmstead, LandArea, World } from '../../src/gen/types';
-import { areaOf, landEditsMissing, landEditsOf, stripsOver, validateLandEdits, withLandEdits, type LandEdit } from '../../src/v2/landEdits';
+import { areaOf, fieldParcels, landEditsMissing, landEditsOf, stripsOver, validateLandEdits, withLandEdits, type LandEdit } from '../../src/v2/landEdits';
 import { bentRing, closedOver, crossesItself, landAt } from '../../src/v2/landShapes';
 import { basinsOf, townGround } from '../../src/v2/constructionLayers';
 import { recordTownRoads, replayRegionalRoads, roadOverridesOn, townRoadSource, withoutTownRoads } from '../../src/v2/roadOverrides';
@@ -80,6 +80,17 @@ describe('land edits', () => {
     expect(landAt(drawn, { x: 650, y: 650 })).toBeUndefined();
     expect(landAt(drawn, { x: 500, y: 500 })).toBeUndefined();
     expect(landAt(drawn, { x: 550, y: 700 })?.kind).toBe('meadow');
+  });
+  it('work a wide drawn field as parcels of their own crop, and keep a small one whole', () => {
+    const wide = areaOf('field', box(0, 0, 600, 400)),
+      parcels = fieldParcels(wide);
+    expect(parcels.length).toBeGreaterThan(12);
+    expect(size(parcels)).toBeCloseTo(240000, 0);
+    expect(new Set(parcels.map(p => p.rank)).size).toBeGreaterThan(8);
+    expect(fieldParcels(areaOf('field', box(0, 0, 600, 400)))).toEqual(parcels);
+    expect(fieldParcels(areaOf('field', box(0, 0, 100, 80)))).toHaveLength(1);
+    const on = withLandEdits(world(), [edit(1, { area: areaOf('field', box(100, 400, 500, 900)) })]);
+    expect(on.landuse!.areas.filter(a => a.hand === 'land-1').length).toBeGreaterThan(6);
   });
   it('move and remove a farm, and put it back', () => {
     const w = world(),

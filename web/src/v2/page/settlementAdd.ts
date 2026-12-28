@@ -15,15 +15,16 @@ import { acceptPlacementEdit, addSettlement, discardCustomSettlements, insertSet
 import { writeUrbanControl } from '../urbanControls';
 import { recordTownRoads } from '../roadOverrides';
 import { connectPlace, roadsOfPlace, withRoadRouter } from '../townRoads';
+import { startEditProgress } from './editProgress';
 import { editHistoryOf } from './editHistory';
 import { editFeedback } from '../editFeedback';
 import { settlementDisplayName } from '../mapPresentation';
-import { options } from './dom';
 import { mountBuildingPlaceSearch } from './buildingPlaceSearch';
 
 const NO_ROAD = 'Settlement added without a road: no land route leads to another town or to the edge of the map.';
 const ROAD_TO_EDGE = 'Settlement added. Its road leaves the map: no other town can be reached by land.';
 registerMessages({
+  'Building the new settlement…': { en: 'Building the new settlement…', fr: 'Construction du nouveau lieu…' },
   'Add settlement': { en: 'Add settlement', fr: 'Ajouter un lieu' },
   'Connecting the new settlement to the roads…': { en: 'Connecting the new settlement to the roads…', fr: 'Raccordement du nouveau lieu aux routes…' },
   Inhabitants: { en: 'Inhabitants', fr: 'Habitants' },
@@ -90,18 +91,30 @@ export function appendRemoveCustomSettlement(state: PageState, actions: PageActi
   host.append(button);
 }
 
+// A refused run has already reported its reason. Reject the whole edit so history restores the map and recipe.
+const refused = Symbol();
+
 /** Adds the settlement at `point`, joins it to the roads and builds it. */
 export async function placeSettlement(state: PageState, actions: PageActions, choice: SettlementChoice, point: Vec2): Promise<void> {
   const world = state.world,
     history = editHistoryOf(state);
-  if (!world || state.busy) return;
-  // The place, its roads and its streets leave together with one undo.
-  if (history && extendable(state, world)) await history.edit('Settlement added', () => place(state, actions, world, choice, point));
-  else await place(state, actions, world, choice, point);
+  if (!world || state.previewBase || state.busy || history?.pending()) return;
+  const first = !extendable(state, world);
+  const connect = !first && choice.connect && state.settings.region?.roads !== null;
+  const work = first || connect ? startEditProgress(state, 'Add settlement', first ? 'Place and connect' : 'Connecting the new settlement to the roads…', 2) : undefined;
+  const run = () => place(state, actions, world, choice, point, first, connect, work);
+  try {
+    if (history) await history.edit('Settlement added', run);
+    else await run();
+  } catch (error) {
+    if (error !== refused) throw error;
+  } finally {
+    work?.finish();
+  }
 }
 /** A placement to extend, or a map without places: its roads were made before them, or its last place was removed. */
 const extendable = (state: PageState, world: World): boolean => (world.settlements?.length ? !!world.site : world.stats['v2.stage'] === 'region' && (!!state.settings.region?.roads?.land || (!!world.settlements && world.stats['v2.placementKey'] !== undefined)));
-async function place(state: PageState, actions: PageActions, world: World, choice: SettlementChoice, point: Vec2): Promise<void> {
+async function place(state: PageState, actions: PageActions, world: World, choice: SettlementChoice, point: Vec2, first: boolean, connect: boolean, work?: ReturnType<typeof startEditProgress>): Promise<void> {
   const key = addSettlement(state.settings, world, { ...choice, position: point });
   // As the settlement inspector's culture field: the town's own culture replaces an inherited cultural template.
   const rust = (state.settings.urban?.backend ?? state.settings.runtime?.backend) !== 'typescript';
@@ -110,38 +123,49 @@ async function place(state: PageState, actions: PageActions, world: World, choic
     if (rust) writeUrbanControl(state.settings, { kind: 'settlement', key }, 'layout.culture', choice.culture);
   };
   ownCulture();
-  if (!extendable(state, world)) {
+  if (first) {
     // With no placement to extend, the custom place joins the initial placement.
     actions.touchRecipe();
-    if (!(await actions.generate('region', undefined, undefined, undefined, undefined, undefined, true)) || !state.world?.settlements?.some(town => town.key === key)) return;
+    if (!(await actions.generate('region', undefined, undefined, undefined, undefined, undefined, true)) || !state.world?.settlements?.some(town => town.key === key)) throw refused;
     // The first placement starts the towns' own settings again.
     ownCulture();
-    await actions.generate('town', key);
+    work?.next('Building the new settlement…');
+    if (!(await actions.generate('town', key))) throw refused;
     return;
   }
-  let next = insertSettlement(world, state.settings, key),
+  let next = insertSettlement(state.pristine ?? world, state.settings, key),
     message = '';
-  if (choice.connect && state.settings.region?.roads !== null) {
-    actions.toast('Connecting the new settlement to the roads…');
+  if (connect) {
+    const cancel = document.getElementById('cancel-job')!;
+    const stop = new AbortController();
+    const stopped = new Promise<never>((_, reject) => cancel.addEventListener('click', () => reject(refused), { signal: stop.signal }));
+    state.cancelled = false;
+    actions.setBusy(true, false, true);
     const cls = state.settings.region?.roads?.level === 'primitive' ? 'track' : choice.population >= 5000 ? 'main' : 'local';
-    const connected = await editFeedback.update('roads', () => withRoadRouter(state.settings, route => connectPlace(next, key, roadsOfPlace(choice.population), cls, route)));
-    if (state.world !== world) {
-      // Another map meanwhile: the place does not join it.
-      state.settings.region!.customPlaces = state.settings.region!.customPlaces?.filter(own => own.key !== key);
-      return;
-    }
+    const connected = await editFeedback
+      .update('roads', () => Promise.race([withRoadRouter(state.settings, route => connectPlace(next, key, roadsOfPlace(choice.population), cls, route)), stopped]))
+      .finally(() => {
+        stop.abort();
+        if (state.busy) actions.setBusy(false);
+      });
+    if (state.cancelled || state.world !== world) throw refused;
     next = connected.world;
     const roads = recordTownRoads(state.settings.roadOverrides, next, key);
     if (roads) state.settings.roadOverrides = roads;
     if (!connected.reached.length) message = NO_ROAD;
     else if (world.settlements?.length && connected.reached.every(leads => leads === 'edge')) message = ROAD_TO_EDGE;
   }
-  await editFeedback.update('town', async () => {
-    // The automatic places of a map that never had a placement are still to come.
-    await actions.applyDirectMapEdit(world.stats['v2.placementKey'] === undefined ? next : acceptPlacementEdit(next, state.settings, true));
-    // The countryside makes room for it: not a local edit of a town that stands.
-    await actions.generate('town', key);
-  });
+  // Stage the placement as the run's input. Only the completed town replaces the displayed map.
+  const before = state.pristine;
+  const input = world.stats['v2.placementKey'] === undefined ? next : acceptPlacementEdit(next, state.settings, true);
+  state.pristine = input;
+  try {
+    actions.touchRecipe();
+    work?.next('Building the new settlement…');
+    if (!(await editFeedback.update('town', () => actions.generate('town', key)))) throw refused;
+  } finally {
+    if (state.pristine === input) state.pristine = before;
+  }
   if (message) actions.toast(message);
 }
 

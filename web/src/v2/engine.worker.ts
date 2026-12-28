@@ -31,7 +31,12 @@ const failure = (error: unknown) => ({ error: error instanceof Error ? error.mes
 // Results are named after generation, so the town stage can skip its own names pass.
 namesRenamedAfterActions();
 const traceTime = (): number => performance.timeOrigin + performance.now();
-scope.onmessage = ({ data: request }: MessageEvent<V2WorkerRequest | V2ResourceRequest | V2TownPreviewRequest | V2HousePreviewRequest | V2RetainedNamesRequest | V2PrepareRequest | { type: 'release' | 'release-urban-lanes' }>) => {
+scope.onmessage = ({ data: request }: MessageEvent<V2WorkerRequest | V2ResourceRequest | V2TownPreviewRequest | V2HousePreviewRequest | V2RetainedNamesRequest | V2PrepareRequest | { type: 'release' | 'release-urban-lanes' | 'warm-edits' }>) => {
+  if ('type' in request && request.type === 'warm-edits') {
+    // Never hold up a run for a speculative import. A failed module is retried in a fresh worker on demand.
+    void queue.then(() => Promise.allSettled([import('./urbanRoadRebuild'), import('./roadTownAccess'), import('./urbanRoadEditing'), import('./urbanEditScope'), import('./urbanEditMerge')]));
+    return;
+  }
   // Outside the queue: a run sent meanwhile starts at once and joins what is being loaded.
   if ('type' in request && request.type === 'prepare') {
     void import('../../../rust/bridge/terrain')
@@ -113,12 +118,11 @@ scope.onmessage = ({ data: request }: MessageEvent<V2WorkerRequest | V2ResourceR
   }
   if ('type' in request) {
     queue = queue.then(async () => {
-      await (await import('./rustUrban')).releaseUrbanLanes();
+      await import('./rustUrban').then(module => module.releaseUrbanLanes()).catch(() => undefined);
       if (request.type === 'release') {
         retained.clear();
         clearTerrainPreviews();
-        const { releaseTerrainCheckpoints } = await import('../../../rust/bridge/terrain');
-        releaseTerrainCheckpoints();
+        await import('../../../rust/bridge/terrain').then(module => module.releaseTerrainCheckpoints()).catch(() => undefined);
       }
     });
     return;
@@ -225,7 +229,8 @@ scope.onmessage = ({ data: request }: MessageEvent<V2WorkerRequest | V2ResourceR
       else retained.retain(id, world);
     } catch (error) {
       sendCaptured();
-      await (await import('./rustUrban')).releaseUrbanLanes();
+      // A missing engine chunk must not also break cleanup and strand the queue.
+      await import('./rustUrban').then(module => module.releaseUrbanLanes()).catch(() => undefined);
       const wasm = wasmThreadsInfo();
       if (trace) trace.sent = traceTime();
       send({ id, type: 'error', ...failure(error), wasm, ...(trace ? { trace } : {}) });

@@ -329,6 +329,7 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     } finally {
       choosing = false;
     }
+    sideBody.scrollTop = 0;
   }
   /** A tool that has no tray ends with its panel; the others get their tray back. */
   function closeSide(): void {
@@ -905,7 +906,7 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
         advanced('building'),
       ];
     },
-    name: () => [block('', make('p', 'bt-note', 'Click a name on the map to edit it.')), advanced('name')],
+    name: () => [advanced('name')],
     more: () => [advanced('more')],
   };
   /** The width slider of the page counts metres over a wide range: equal steps of ours multiply the width. */
@@ -942,6 +943,7 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
   }
   /** The whole chain, from the first step whose settings changed. */
   async function everything(): Promise<void> {
+    if (state.busy) return;
     revive(state.settings);
     const first = firstPendingGeneration(state.settings, state.pristine ?? state.world, actions.cityTargets());
     if (!first) return actions.toast(words('Nothing has changed since this map. For another land, press the dice.'));
@@ -1031,7 +1033,7 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     sync();
   }
   function choose(id: ToolId | 'new', changeTown?: string): void {
-    if (state.busy && id !== 'select' && id !== 'new') return;
+    if (state.busy && id !== 'select') return;
     choosing = true;
     try {
       if (id !== current) closeCard();
@@ -1083,6 +1085,12 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
   }
   function sync(): void {
     if (!active()) return;
+    buttons.forEach((item, i) => {
+      const locked = state.busy && item.dataset.betaTool !== 'select' && item.dataset.betaTool !== 'hand';
+      if (item.disabled === locked) return;
+      item.disabled = locked;
+      setTitle(item, locked ? 'Wait until the map is drawn.' : TOOLS[i].label);
+    });
     if (sourceBefore && !settings.isOpen() && !state.busy) {
       const back = sourceBefore;
       sourceBefore = undefined;
@@ -1231,7 +1239,8 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     side,
     picks: () => (current === 'land' ? (painting || shapes.drawing() ? undefined : 'land') : picking() && query('#select-tool')?.getAttribute('aria-pressed') === 'true' ? 'all' : undefined),
     entries() {
-      const out = TOOLS.filter(tool => tool.id !== 'more').map(tool => ({ label: words(tool.label), where: words('Tool'), run: () => take(tool.id) }));
+      const out = TOOLS.filter((tool, i) => tool.id !== 'more' && !buttons[i].disabled).map(tool => ({ label: words(tool.label), where: words('Tool'), run: () => take(tool.id) }));
+      if (state.busy) return out;
       const kinds = (tool: ToolId, list: readonly (readonly [string, string, ...unknown[]])[], use: (value: string) => void): void => {
         for (const [value, label] of list) out.push({ label: words(label), where: words(TOOLS.find(each => each.id === tool)!.label), run: () => (choose(tool), use(value)) });
       };

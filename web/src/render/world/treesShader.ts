@@ -181,6 +181,8 @@ void main(){
   vec2 dir,offset=vec2(0.),phase=vec2(cos(treeShape.w),sin(treeShape.w));
   vec3 normal;
   bool trunk;
+  // The tufts of a fruit tree leave its crown open below: its stem goes on up to their middle.
+  float collar=(int(treeColor.w+.5)&${TREE_FRUIT})!=0?mix(bottom,h,.5):bottom;
   if(uSegments<0){
     vec2 limb=mat2(phase.x,phase.y,-phase.y,phase.x)*meshVertex.xz;
     if(uSegments==-2)limb+=uFacing.xy*meshVertex.w;
@@ -191,7 +193,7 @@ void main(){
     trunk=id<4;
     float side=(id%2==0)?-1.:1.;
     dir=uFacing.xy*side;
-    if(trunk){y=id<2?-.25:bottom;width=id<2?stem*1.18:stem*.78;}
+    if(trunk){y=id<2?-.25:collar;width=id<2?stem*1.18:stem*.78;}
     else {
       float band=float((id-4)/2)-1.;
       u=band<0.?0.:band>0.?1.:spire?.18:parasol?.68:.45;
@@ -204,7 +206,7 @@ void main(){
   }else{
     trunk=id<0;
     dir=mat2(phase.x,phase.y,-phase.y,phase.x)*meshVertex.zw;
-    if(trunk){y=id==-2?-.25:id==-3?mix(bottom,h,.25):bottom;width=id==-2?stem*1.3:stem*.78;}
+    if(trunk){y=id==-2?-.25:id==-3?max(collar,mix(bottom,h,.25)):collar;width=id==-2?stem*1.3:stem*.78;}
     else {
       int k=id;
       // The middle mesh has just two rim rings. Its lower rim is the skirt of the fir.

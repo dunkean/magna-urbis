@@ -118,7 +118,7 @@ export async function rebuildTownRoadAccesses(source: World, settings: V2Setting
   const run: AccessRoute =
     route ??
     (async (w, s, points) => {
-      const result = await router!.route(w, s, points, 'local');
+      const result = await router!.between(w, s, points[0], points[1], undefined, 'local');
       return { path: result.path, crossings: result.segments.flatMap(s => s.crossings) };
     });
   const cities = { ...citiesOf(source) },

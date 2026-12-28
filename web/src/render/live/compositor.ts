@@ -36,6 +36,8 @@ const WORK_MOVING_MS = 3,
   WORK_DRAPE_WARM_MS = 3;
 /** Share of a work slice the ground may take while another layer still has work (it is first and would starve them). */
 const GROUND_SHARE = 0.6;
+/** Share of a slice for the map drape while it still has tiles to paint: it goes first. */
+const DRAPE_SHARE = 0.5;
 /** At rest, the building volumes the view shows may mesh until this long after their slice began, whatever the slice
  * of the other layers: meshing is main-thread work that queues little for the graphics process, and the districts of a
  * large town at the crafted detail took minutes at a few milliseconds a frame. The extension is theirs alone. */
@@ -601,8 +603,9 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       othersPending = false;
     const tilted = presentedDrape.camera.tilted;
     const coarseDrape = tilted && !drape.tiles.pageCount();
-    const drapeFirst = tilted && (coarseDrape || drapeWaited);
-    if (drapeFirst && drapeWork(budgetMs, refine || coarseDrape)) pending = true;
+    // The streets on the ground come before the finer houses: a blurred street shows, a wall without its windows hardly does.
+    const drapeFirst = tilted && (coarseDrape || drapeWaited || drapePending);
+    if (drapeFirst && drapeWork(coarseDrape || drapeWaited ? budgetMs : budgetMs * DRAPE_SHARE, refine || coarseDrape)) pending = true;
     for (let i = 1; i < LIVE_LAYER_ORDER.length; i++) othersPending ||= !!stats.pending[LIVE_LAYER_ORDER[i]];
     // In the top view the volumes only prepare a later tilt: they take what the picture on screen leaves.
     let shownPending = !!last && !last.camera.tilted && (options.restPending() || options.visiblePending());

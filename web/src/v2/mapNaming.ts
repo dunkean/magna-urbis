@@ -125,12 +125,17 @@ function nameMap(source: World, settings: V2Settings, language: Language, local?
   const placement = settings.region?.placement;
   if (placement?.main?.name) manual.set('main', placement.main.name);
   for (const spec of placement?.list ?? []) if (spec.name) manual.set(spec.key, spec.name);
+  const mainKey = source.settlements?.find(place => place.main)?.key;
+  // A deliberate reroll replaces the original placement name until reset. A later typed name still wins.
+  for (const key of manual.keys()) {
+    const id = `settlement:${key === mainKey ? 'main' : key}`;
+    if (settings.naming?.variations?.[`feature:${id}`] || settings.naming?.features?.[id]?.profile) manual.delete(key);
+  }
   for (const [key, name] of Object.entries(settings.naming?.places ?? {})) {
     const cleaned = cleanSettlementName(name);
     if (cleaned) manual.set(key, cleaned);
   }
   // The generator knows the main place as `main`, whatever its key (a place added on an empty map).
-  const mainKey = source.settlements?.find(place => place.main)?.key;
   const mainName = mainKey && manual.get(mainKey);
   if (mainName) manual.set('main', mainName);
   const oldPlace = local?.previous.settlements?.find(place => place.key === local.key);
@@ -262,9 +267,9 @@ function nameMap(source: World, settings: V2Settings, language: Language, local?
     if (kept(entry)) continue;
     const override = settings.naming?.features?.[entry.id] ?? (settings.naming?.variations?.[`feature:${entry.id}`] ? {} : undefined);
     if (!override || entry.id.startsWith('urban:') || entry.manual || (entry.reference?.form === 'name' && manual.has(entry.reference.key))) continue;
-    const city = entry.cityKey ?? 'main';
+    const city = entry.reference?.form === 'name' ? entry.reference.key : (entry.cityKey ?? 'main');
     const place = settlements?.find(s => s.key === city),
-      natural = isNatural(entry.kind),
+      natural = isNatural(entry.kind) && !entry.id.startsWith('settlement:'),
       policy = namingPolicy(settings.naming, natural ? undefined : city, entry.id, entry.parentKey);
     if (isTerrainToponymKind(entry.kind)) {
       entry.parts = terrainToponym(namingView, entry.kind, entry.id, entry.anchor, policy);

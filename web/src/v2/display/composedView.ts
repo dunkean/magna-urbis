@@ -239,6 +239,10 @@ export class ComposedView {
   walkCollisions(): Terrain3dCollisions | undefined {
     return this.map.exportLayers.city !== false ? this.volumes.walkCollisions() : undefined;
   }
+  /** The compositor's canvas is in the page. */
+  get shown(): boolean {
+    return this.onPage;
+  }
   /** The last frame was drawn with a tilted camera, or as one (posed). */
   get tilted(): boolean {
     return this.pitch !== 0 || this.yaw !== 0 || !!this.lens || this.standing;
@@ -677,7 +681,7 @@ export class ComposedView {
     // A presented frame ends a series of refusals: a later loss gets every retry again.
     if (drawn) {
       this.refusals = 0;
-      reportDrawnLabels(this.frameNames);
+      reportDrawnLabels(this.frameNames, this.parts.cartography.renderer?.liveText());
     }
     if (traceStyle) this.paintedGroundWoods = ground.ownsPaperWoods();
     // The rivers are in this frame: the vector water raster, or the GPU ground's own once the tiles of the view are baked

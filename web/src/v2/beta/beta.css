@@ -820,13 +820,14 @@ body.beta-ui .bt-root .bt-seasons .bt-month {
   min-width: 0;
   margin: 3px 0 0;
 }
-.bt-seasons output {
+body.beta-ui .bt-root .bt-seasons select {
   grid-column: 1 / -1;
+  width: 100%;
+  min-width: 0;
   font-size: 13px;
+  padding: 2px 6px;
   text-align: center;
-}
-.bt-seasons output::first-letter {
-  text-transform: uppercase;
+  text-transform: capitalize;
 }
 body.beta-ui .bt-root .bt-seasons > button[aria-pressed='true'] {
   background: var(--bt-blue2);
@@ -1895,48 +1896,23 @@ body.beta-ui [data-building-road-question] {
 body.beta-ui .building-window {
   z-index: 40;
   inset: 9px 9px 9px auto;
-  width: min(690px, 100vw - 18px);
+  width: min(430px, 100vw - 18px);
   max-width: none;
   height: auto;
   max-height: none;
-  padding: 18px 26px;
+  padding: clamp(10px, 3vw, 18px);
   border: 1px solid var(--bt-line);
   border-radius: 0;
   background: var(--bt-paper);
 }
 
-/* What it is, then its place on the map, then how it is made. */
-body.beta-ui .building-window-body {
-  display: flex;
-  flex-direction: column;
-}
-body.beta-ui .building-window-body > * {
-  flex-shrink: 0;
-}
-body.beta-ui .building-window-generate:not([hidden]) {
-  display: contents;
-}
-body.beta-ui .building-window-generate > :is([for='building-window-role'], #building-window-role) {
-  order: 1;
-}
-body.beta-ui .building-window-place {
-  order: 2;
-  border-top: 0;
-}
-body.beta-ui .building-window-place > h3 {
-  display: none;
-}
-body.beta-ui .building-window-generate > *,
-body.beta-ui .building-window-body > :is(.building-window-facts, .building-window-inspect) {
-  order: 3;
-}
 body.beta-ui .building-window-place-run:not(:disabled) {
   min-height: 40px;
   border-color: var(--bt-blue);
   background: var(--bt-blue);
   color: var(--bt-onblue);
 }
-body.beta-ui .building-window-run.primary {
+body.beta-ui .building-window-run {
   border: 1px solid var(--bt-line);
   background: none;
   color: var(--bt-ink);
@@ -2393,6 +2369,15 @@ body.beta-ui .bt-scene .scene-season-icons {
 }
 body.beta-ui .bt-scene :is(.scene-caption, .scene-direction-caption, output) {
   font-size: 14px;
+}
+body.beta-ui .bt-scene #scene-month {
+  align-self: center;
+  min-width: 0;
+  width: 100%;
+  text-transform: capitalize;
+}
+body.beta-ui .bt-scene .scene-season {
+  grid-template-columns: minmax(0, 1fr);
 }
 body.beta-ui .bt-scene input[type='range'] {
   width: 100%;

@@ -17,7 +17,6 @@ type Finish =
   | 'lime'
   | 'whitewash'
   | 'clay'
-  | 'timberInfill'
   | 'boards'
   | 'logs'
   | 'oiledWood'
@@ -80,7 +79,6 @@ finishes('duergar-hold', { rubble: 'slate', steel: 'iron' });
 finishes('drow-enclave', { rubble: 'obsidian' });
 finishes('medina persian al-andalus hadhrami-tower roman-core byzantine-greek', { lime: 'whitewash', brick: 'handBrick' });
 finishes('sahel ksar-oasis hausa-kano native-pueblo egyptian-planned', { earth: 'clay' });
-finishes('european-organic bastide halfling garden-city', { lime: 'timberInfill' });
 finishes('newar ottoman chinese korean japanese-jokamachi vietnamese-citadel javanese-courts', { boards: 'oiledWood', brick: 'handBrick' });
 finishes('norse-ringfort barbarian-norse slavic-gord russian-kremlin', { boards: 'logs' });
 finishes('goblin-warren orcish lizardfolk-swamp', { boards: 'salvagedWood' });
@@ -89,8 +87,12 @@ finishes('dystopian-brutalism modernist-functionalist', { concrete: 'boardConcre
 finishes('dieselpunk post-apocalyptic-ruins', { boards: 'salvagedWood', steel: 'iron', door: 'metalDoor', window: 'metalWindow' });
 finishes('cyberpunk futuristic-space-colony corporate-arcology atompunk-retrofuturist solarpunk global-high-rise gulf-contemporary chinese-megacity korean-high-rise japanese-contemporary', { steel: 'enamel', door: 'metalDoor', window: 'metalWindow' });
 
+/** Infill and rendered-over frames have the same finish. Exposed members follow the openings. */
+export const plasteredTimber = new Set('european-organic bastide hanseatic flemish-cloth-town rynek-town halfling garden-city gnomish wizard-city'.split(' '));
+
 /** The atlas shares a finish across cultures wherever the material works the same way. */
 export function houseWallStyle(culture: string, material: string): Finish {
+  if (material === 'timber' && plasteredTimber.has(culture)) return 'lime';
   const base = MATERIALS[material] ?? 'lime';
   return regional.get(culture)?.[base] ?? base;
 }
@@ -242,22 +244,13 @@ function wood(style: Finish, f: Fields): Sample {
 }
 
 function mineral(style: Finish, f: Fields): Sample {
-  const lime = style === 'whitewash' || style === 'lime' || style === 'timberInfill';
+  const lime = style === 'whitewash' || style === 'lime';
   return (u, v, p) => {
     const dragged = f.noise(u, v + 0.012 * p.cloud, 16, 32, 3);
     const bloom = f.noise(u, v, 8, 4, 5);
     const chalk = Math.max(0, bloom * 0.65 + p.cloud * 0.65 - 0.16);
     p.r += (lime ? 2 : 5) * dragged;
     p.b -= (lime ? 2 : 4) * dragged;
-    if (style === 'timberInfill') {
-      // Two full-height uprights. Openings and horizontal members belong to the mesh.
-      const stud = seam(u * 2 + dragged * 0.004);
-      if (stud < 0.031) {
-        p.r += 8;
-        p.b -= 9;
-        return 136 + f.noise(u, v, 128, 4, 2) * 13 + unit(stud / 0.007) * 7;
-      }
-    }
     const aggregate = lime ? 0 : Math.max(0, p.speckle - 0.35) * (style === 'clay' ? 6 : 14);
     return (style === 'whitewash' ? 217 : 211) + p.cloud * 7 + dragged * (lime ? 4 : 7) + chalk * 12 + p.speckle * 4 - aggregate;
   };

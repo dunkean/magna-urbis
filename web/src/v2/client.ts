@@ -38,7 +38,7 @@ import { noteVerifiedNeural, prepareBrowserNeuralDownload } from './neuralDownlo
 import { browserRuntimeSettings, engineIdentityOf, runtimeForRun, RuntimeFallbackState, type ServiceCapabilities } from './runtimeChoices';
 import { markNativeUnavailable } from '../../../rust/bridge/nativeAvailability';
 import type { LocalEditRunTrace } from './localEditTrace';
-import { missingScript, openNewBuild } from './newBuild';
+import { missingScript, openNewBuild, scriptMessage, whenIdle } from './newBuild';
 
 /** Delay of the miniature after a new live frame (its first frame must not wait for it). */
 const MINI_DELAY_MS = 350;
@@ -51,7 +51,7 @@ const CAPTURE_WAIT_MS = 20000;
 export type Action = 'terrain' | 'region' | 'roads' | 'towns' | 'town' | 'settlements' | 'all';
 
 type TownSketch = import('./townPreview').TownSketch;
-type WorldRetry = { retry?: { id: number; send: () => void } };
+type WorldRetry = { retry?: { id?: number; send: () => void; replayed?: boolean } };
 
 /** Delay between replacing the engine worker after a heavy result and unpacking it: the terminated worker's heap is released. */
 const HEAVY_RELEASE_MS = 1000;
@@ -71,6 +71,7 @@ export class StudioClient {
   onEngineReset?: () => void;
   // The worker name carries `?threads=`; after a worker death, the single-thread package.
   private engine = studioEngineWorker();
+  private failedEngine?: Worker;
   private id = 0;
   /** `local`: a local edit of town `key` made from `base` (`internLocalEdit` keeps the unchanged objects of `base`). */
   private pending: (WorldRetry & { id: number; base?: World; batches?: TownBatch[]; resolve: (world: World) => void; reject: (error: Error) => void; progress?: (p: V2Progress) => void; local?: { base: World; key: string }; trace?: LocalEditRunTrace }) | null = null;
@@ -142,6 +143,11 @@ export class StudioClient {
   }
   /** Resend only the original request's world. A queued resource read can outlive that world's token. */
   private postWorld(request: V2WorkerRequest | V2ResourceRequest | V2TownPreviewRequest | V2HousePreviewRequest, world: World | undefined, owner: WorldRetry & { sent?: World }, trace?: LocalEditRunTrace): void {
+    if (this.engine === this.failedEngine) {
+      this.engine = studioEngineWorker();
+      this.failedEngine = undefined;
+      this.attachEngine(true);
+    }
     const resources = 'type' in request && request.type === 'resources';
     const action = 'type' in request ? (resources ? 'region' : 'town') : request.action;
     const input = generationWorldInput(action, world, this.retained);
@@ -152,20 +158,63 @@ export class StudioClient {
       trace?.phase('workerSent');
       this.engine.postMessage({ ...request, world: packed.world }, [...land.transfer, ...packed.transfer]);
     };
-    if (input.retainedWorldId !== undefined) owner.retry = { id: input.retainedWorldId, send };
-    else if (input.world) return send();
+    owner.retry = { id: input.retainedWorldId, send: input.world || input.retainedWorldId !== undefined ? send : () => this.engine.postMessage(request) };
+    if (input.world) return send();
     trace?.phase('workerSent');
     this.engine.postMessage({ ...request, ...input });
   }
-  private attachEngine(): void {
+  /** Module failures can stay cached for a worker's lifetime. Replay each outstanding request once, with its own map. */
+  private retryScripts(): void {
+    this.retained = undefined;
+    this.engine.terminate();
+    try {
+      this.engine = studioEngineWorker();
+      this.attachEngine(true);
+    } catch {
+      return this.scriptFailure();
+    }
+    if (this.pending) this.pending.batches = undefined;
+    const requests: [number, WorldRetry & { reject(error: Error): void }][] = [...this.resourceRequests];
+    if (this.pending) requests.push([this.pending.id, this.pending]);
+    for (const [id, owner] of requests) {
+      if (!owner.retry) continue;
+      owner.retry.id = undefined;
+      owner.retry.replayed = true;
+      try {
+        owner.retry.send();
+      } catch (error) {
+        this.resourceRequests.delete(id);
+        if (id === this.pending?.id) this.pending = null;
+        owner.reject(error instanceof Error ? error : new Error(String(error)));
+      }
+    }
+  }
+  private scriptFailure(): void {
+    this.engine.terminate();
+    this.failedEngine = this.engine;
+    this.retained = undefined;
+    const error = new Error(scriptMessage());
+    this.failResources(error);
+    this.pending?.reject(error);
+    this.pending = null;
+    openNewBuild();
+  }
+  private attachEngine(recovering = false): void {
+    const engine = this.engine;
+    if (typeof window !== 'undefined')
+      whenIdle(() => {
+        if (this.engine === engine && this.failedEngine !== engine) engine.postMessage({ type: 'warm-edits' });
+      });
     this.engine.onmessage = ({ data: m }: MessageEvent<V2WorkerResponse>) => {
+      if (engine !== this.engine) return;
+      recovering = false;
       if (m.type === 'prepared') return noteVerifiedNeural(m.neural);
       const pending = this.pending;
       const lazy = this.resourceRequests.get(m.id);
       const owner = lazy ?? (pending?.id === m.id ? pending : undefined);
-      if (m.type === 'error' && owner?.retry && owner.retry.id === m.expiredWorldId) {
+      if (m.type === 'error' && m.expiredWorldId !== undefined && owner?.retry?.id === m.expiredWorldId) {
         const { id, send } = owner.retry;
-        owner.retry = undefined;
+        owner.retry.id = undefined;
         if (this.retained?.id === id) this.retained = undefined;
         else if (this.retained?.base?.id === id) this.retained = { id: this.retained.id, world: this.retained.world };
         try {
@@ -186,11 +235,14 @@ export class StudioClient {
         return;
       }
       if ('wasm' in m) publishWasmThreads(m.wasm);
-      // The engine lacks a script that a publication removed: no other try can succeed on this page.
-      if (m.type === 'error' && missingScript(m.error)) openNewBuild();
+      if (m.type === 'error' && owner && missingScript(m.error)) {
+        if (owner.retry && !owner.retry.replayed) return this.retryScripts();
+        openNewBuild();
+        m.error = scriptMessage();
+      }
       if (lazy) {
         this.resourceRequests.delete(m.id);
-        if (lazy.house && lazy.sent) this.retained = { id: m.id, world: lazy.sent };
+        if (m.type === 'house-preview' && lazy.house && lazy.sent) this.retained = { id: m.id, world: lazy.sent };
         if (m.type === 'house-preview') lazy.house?.(m.payload);
         else if (m.type === 'resources') lazy.resolve?.(m.payload);
         else if (m.type === 'town-preview') lazy.preview?.(m.payload);
@@ -239,6 +291,11 @@ export class StudioClient {
       }
     };
     this.engine.onerror = e => {
+      if (engine !== this.engine) return;
+      if (recovering || missingScript(e.message)) {
+        if (!recovering && !this.pending?.retry?.replayed && (this.pending?.retry || this.resourceRequests.size)) return this.retryScripts();
+        return this.scriptFailure();
+      }
       this.failResources(new Error(e.message || 'engine worker error'));
       wasmWorkerFailed(e.message || 'engine worker error');
       this.pending?.reject(new Error(e.message || 'Le moteur de génération a été interrompu.'));
@@ -559,6 +616,19 @@ export class StudioClient {
     this.viewer.setRelief(() => this.map?.relief());
     this.viewer.setWalkCollisions(() => this.map?.walkCollisions());
     this.map.resourceSource = w => this.resources(w);
+    if (!this.mapActive) {
+      // The first picture takes a second or more to prepare: the relief is there meanwhile, not a black page.
+      const first = this.map,
+        shown = world;
+      this.viewer.setDirectSource({
+        element: first.element,
+        draw: ({ view, w, h }) => {
+          first.showRelief(shown, view, w, h);
+          return { ms: 0, band: 0, scale: view.scale };
+        },
+      });
+      this.viewer.contentChanged(world.mapSize, false, undefined, world.options.mapDimensions ? mapBounds(world) : undefined);
+    }
     // One renderer set() at a time: two interleaved sets (style switch + language redraw) share the renderer's passes and
     // could leave the older look on screen. A newer show() waits for the one in flight; a superseded one gives up.
     while (this.mapSetting || this.exporting) {

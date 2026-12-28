@@ -1,10 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { frontPaint, frontRhythm, openingStyle } from '../src/render/houseFrontPaint';
+import { frontPaint, frontRhythm, frontTimber, openingStyle } from '../src/render/houseFrontPaint';
+import { houseWallStyle } from '../src/render/houseWallArt';
 import { cityPaletteLook, joineryTones } from '../src/render/style/cityPalette';
 
 const street = Array.from({ length: 200 }, (_, i) => `building-${i}`);
 
 describe('fronts of houses', () => {
+  it('renders over most timber frames and rarely exposes the ground floor', () => {
+    const framed = street.filter(id => frontTimber(id));
+    const full = framed.filter(id => frontTimber(id) === 'full');
+    expect(framed.length).toBeLessThan(street.length / 2);
+    expect(full.length).toBeGreaterThan(0);
+    expect(full.length).toBeLessThan(framed.length / 4);
+    for (const id of street) expect(frontTimber(id + ':city3d:2:1')).toBe(frontTimber(id));
+    expect(houseWallStyle('european-organic', 'timber')).toBe('lime');
+    expect(houseWallStyle('bastide', 'plaster')).toBe('lime');
+    expect(houseWallStyle('norse-ringfort', 'wood')).toBe('logs');
+  });
   it('varies the openings and the paint of neighbours, and keeps those of one house on all its bodies', () => {
     const look = (id: string) => JSON.stringify([frontRhythm(id), frontPaint(id, 'european-organic')]);
     expect(new Set(street.map(look)).size).toBeGreaterThan(190);

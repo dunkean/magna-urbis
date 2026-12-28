@@ -24,7 +24,7 @@ import { previewBuildingPlacement, townUrban } from '../edits';
 import { controlledContour, editableContours, settingsForContourEdit, type ContourKind, type ContourTarget } from '../contourEdits';
 import { contourProblem } from '../contourGeometry';
 import { canDrawCurtain, editableWalls, insertVertex, moveVertex, removeVertex, wallShapeRefusal, wallShapeTarget, type WallShape, type WallShapeTarget } from '../wallShape';
-import { areaRings, AREA_USES, areaUseOf, emptiedQuarter, harbourAllowed, holdsBuilding, needsBlocks, openUse, settingsWithAreaUse, unbuiltBlock, unbuiltQuarter, type AreaRef, type AreaUse } from '../areaUse';
+import { areaRings, AREA_USES, areaUseOf, emptiedQuarter, harbourAllowed, heldByProgramme, holdsBuilding, needsBlocks, openUse, settingsWithAreaUse, unbuiltBlock, unbuiltQuarter, type AreaRef, type AreaUse } from '../areaUse';
 import { compatibleBuildingTypes, polygonArea } from '../urbanEditOptions';
 import { urbanRoleChoices } from '../urbanRoleNames';
 import { overrideEntries } from '../subdivisionGroup';
@@ -42,6 +42,7 @@ const NO_STREET = 'No street reaches this ground, so no house can stand here. Dr
 const TOO_SMALL = 'No building fits on this ground: it is too small or too narrow. It can be a garden or a square.';
 /** The least ground a house lot takes, in m². */
 const LEAST_GROUND = 100;
+const HELD = 'The town keeps this ground for a great building or a public place: its use cannot change.';
 const NOT_THERE = 'The quarter cannot be drawn in this outline. Pull another point, or pull it less far.';
 
 const LOT_GONE = 'A lot whose content you chose would lose its place there. Pull the outline less far, or give that lot back the content of its culture first.';
@@ -58,6 +59,7 @@ const TEXTS = [
   'The edit could not be applied; the previous state is kept.',
   NO_STREET,
   TOO_SMALL,
+  HELD,
   NOT_THERE,
   LOT_GONE,
   NOT_BUILT,
@@ -534,6 +536,8 @@ export function mountShapeTools(state: PageState, actions: PageActions): ShapeTo
 
   // ---------------------------------------------------------------------------------------------- uses
   async function setUse(area: AreaRef, use: AreaUse | { role: string }): Promise<string | undefined> {
+    const plan = layoutOf(state.world, area.town);
+    if (plan && heldByProgramme(plan, area.kind, area.index)) return HELD;
     const again = area.kind === 'quarter' && needsBlocks(use) && emptiedQuarter(layoutOf(state.world, area.town), area.index),
       settings = settingsWithAreaUse(state.settings, state.world, area, again ? 'automatic' : use);
     if (!settings) return 'The edit could not be applied; the previous state is kept.';

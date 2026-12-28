@@ -53,7 +53,7 @@ function fits(building: PlacedBuilding, v: OverviewVolume, host: Point[], f: Fit
 
 /** Measure the same quads the renderer uses for the leaf and glass. Their first
  * edge is the sill, including the source's four-centimetre reveal. */
-function facadeOpenings(v: OverviewVolume) {
+export function facadeOpenings(v: OverviewVolume) {
   return (v.roof_mesh?.faces ?? []).flatMap(face => {
     const marked = !!(face as { entrance?: true }).entrance;
     if (face.vertices.length !== 4 || (!marked && face.material !== OPENING && face.material !== LIT_WINDOW && face.material !== 'city3d:wall:wood@393126')) return [];
@@ -62,6 +62,20 @@ function facadeOpenings(v: OverviewVolume) {
     if (width < 0.15 || Math.abs(a.z - b.z) > 0.06 || Math.abs(c.z - d.z) > 0.06 || c.z - a.z < 0.25) return [];
     return [{ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, bottom: a.z, top: c.z, width, ux: (b.x - a.x) / width, uy: (b.y - a.y) / width, door: marked || (Math.abs(a.z - v.z_m) < 0.17 && c.z - a.z > 0.55) }];
   });
+}
+
+export function facadeEdge(a: Point, b: Point, winding: number) {
+  const len = Math.hypot(b.x - a.x, b.y - a.y) || 0.001,
+    ux = (b.x - a.x) / len,
+    uy = (b.y - a.y) / len,
+    nx = winding * uy,
+    ny = -winding * ux;
+  const along = (p: Point) => (p.x - a.x) * ux + (p.y - a.y) * uy;
+  const onEdge = (p: ReturnType<typeof facadeOpenings>[number]) => {
+    const s = along(p);
+    return Math.abs(ux * p.ux + uy * p.uy) > 0.985 && s >= -0.02 && s <= len + 0.02 && Math.abs((p.x - a.x) * nx + (p.y - a.y) * ny - 0.04) < 0.13;
+  };
+  return { len, ux, uy, nx, ny, along, onEdge };
 }
 
 function frontage(building: PlacedBuilding, v: OverviewVolume, seed: number, dwelling: boolean): Fit | undefined {
@@ -85,15 +99,7 @@ function frontage(building: PlacedBuilding, v: OverviewVolume, seed: number, dwe
   const edges = ring
     .map((a, i) => {
       const b = ring[(i + 1) % ring.length],
-        len = Math.hypot(b.x - a.x, b.y - a.y) || 0.001,
-        ux = (b.x - a.x) / len,
-        uy = (b.y - a.y) / len;
-      const nx = winding * uy,
-        ny = -winding * ux;
-      const onEdge = (p: (typeof openings)[number]) => {
-        const along = (p.x - a.x) * ux + (p.y - a.y) * uy;
-        return Math.abs(ux * p.ux + uy * p.uy) > 0.985 && along >= -0.02 && along <= len + 0.02 && Math.abs((p.x - a.x) * nx + (p.y - a.y) * ny - 0.04) < 0.13;
-      };
+        { len, ux, uy, nx, ny, onEdge } = facadeEdge(a, b, winding);
       const door = doors.find(onEdge);
       const aim = door ?? target;
       const station = (aim.x - a.x) * ux + (aim.y - a.y) * uy;

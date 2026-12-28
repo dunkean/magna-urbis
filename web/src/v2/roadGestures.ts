@@ -52,20 +52,6 @@ export function translatedRoadSegment(world: World, road: number, segment: numbe
     return entryForControl(world, road, i) >= 0 ? roadBorderPoint(moved, world) : clampRoadPoint(moved, world);
   });
 }
-/** Inserting an unchanged waypoint preserves the existing routed path exactly. */
-export function insertRoadControlGeometry(world: World, index: number, point: Vec2): { geometry: ReturnType<typeof roadGeometry>; index: number } {
-  const g = editableRoadGeometry(world.roads![index], world.mapSize),
-    hit = nearestOnPolyline(g.path, point);
-  const existing = g.controls.findIndex(p => Math.hypot(p.x - hit.point.x, p.y - hit.point.y) < 1e-5);
-  if (existing >= 0) return { geometry: g, index: existing };
-  let at = 1;
-  while (at < g.controlIndices.length - 1 && g.controlIndices[at] <= hit.segment) at++;
-  const path = g.path.slice(),
-    controls = g.controls.slice();
-  if (!path.some(p => Math.hypot(p.x - hit.point.x, p.y - hit.point.y) < 1e-5)) path.splice(hit.segment + 1, 0, hit.point);
-  controls.splice(at, 0, hit.point);
-  return { geometry: roadGeometry(path, controls), index: at };
-}
 export function deleteRoadControlSegment(world: World, index: number, segment: number): World {
   const g = editableRoadGeometry(world.roads![index], world.mapSize),
     last = g.controls.length - 1;

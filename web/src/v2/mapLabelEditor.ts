@@ -3,7 +3,7 @@ import type { NameEntry } from '../gen/names/types';
 import { nameLevel } from '../render/textLayer';
 import type { View } from '../render/view';
 import { screenProjection, type ScreenProjection } from '../render/world/camera';
-import { screenLabelDistance, screenOf } from './labelPicking';
+import { screenBoxDistance, screenLabelDistance, screenOf } from './labelPicking';
 import type { V2Settings } from './contracts';
 import { onLanguageChange, translate, registerMessages, numberLocale } from './i18n';
 import { mapPresentation } from './mapPresentation';
@@ -15,7 +15,8 @@ import { presentName } from '../gen/names/displayNames';
 import { renameParts } from '../gen/names/rename';
 import type { NamePresentation } from '../gen/names/types';
 import { editorButtonIcon, lineIcon } from './editorIcons';
-import { drawnLabelIds, onDrawnLabelsChange } from './drawnLabels';
+import { drawnLabelIds, onDrawnLabelsChange, writtenBoxes } from './drawnLabels';
+import { mountNameOriginControls } from './nameOriginControls';
 import { mountParameterForm } from './parameterForm';
 import { CULTURE_LABELS } from '../gen/options';
 import { mountRpgPinEditor } from './rpgPinEditor';
@@ -34,7 +35,13 @@ const T = {
   towns: copy('Town names', 'Noms des villes'),
   townsHint: copy('Leave empty to keep the generated name.', 'Laisser vide pour garder le nom généré.'),
   noTowns: copy('Generate a map to name its towns.', 'Générez une carte pour nommer ses villes.'),
-  idle: copy('Select a name below or click one on the map.', 'Sélectionnez un nom ci-dessous ou cliquez dessus sur la carte.'),
+  idle: copy('Click a name on the map or choose one from the list to edit it.', 'Cliquez sur un nom de la carte ou choisissez-le dans la liste pour le modifier.'),
+  global: copy('Settings for all names', 'Réglages de tous les noms'),
+  options: copy('More filters and bulk actions', 'Autres filtres et actions groupées'),
+  change: copy('Select another name', 'Choisir un autre nom'),
+  rename: copy('Rename', 'Renommer'),
+  origin: copy('Name origin', 'Origine du nom'),
+  originHelp: copy('The map-wide culture sets the origin of all names.', 'La culture de la carte détermine l’origine de tous les noms.'),
   creating: copy('Click on the map where the new label goes. Esc cancels.', 'Cliquez sur la carte à l’endroit du nouveau label. Échap pour annuler.'),
   moving: copy('Click on the map where this label goes. Esc cancels.', 'Cliquez sur la carte à la nouvelle place du label. Échap pour annuler.'),
   add: copy('+ Add a label', '+ Ajouter un label'),
@@ -46,7 +53,7 @@ const T = {
   cancelMove: copy('Cancel move', 'Annuler le déplacement'),
   hide: copy('Hide', 'Masquer'),
   show: copy('Always show', 'Toujours afficher'),
-  other: copy('Other name', 'Autre nom'),
+  other: copy('New name', 'Nouveau nom'),
   resetName: copy('Reset name', 'Réinitialiser le nom'),
   resetAnchor: copy('Reset anchor', 'Réinitialiser l’ancre'),
   resetStyle: copy('Reset typography', 'Réinitialiser la typographie'),
@@ -58,23 +65,13 @@ const T = {
   metadata: copy('Description and activity', 'Description et activité'),
   calculated: copy('Calculated activity: {activity}', 'Activité calculée : {activity}'),
   population: copy('Calculated population: {population}', 'Population calculée : {population}'),
-  colour: copy('Colour', 'Couleur'),
-  bold: copy('Bold', 'Gras'),
-  italic: copy('Italic', 'Italique'),
-  profile: copy('Name profile', 'Profil du nom'),
   inherit: copy('Inherit from the district or town', 'Hériter du quartier ou de la ville'),
   list: copy('All names', 'Tous les noms'),
+  inView: copy('Names in this view', 'Noms de cette vue'),
   typeFilter: copy('Filter by object type', 'Filtrer par type d’objet'),
   search: copy('Search names', 'Rechercher un nom'),
   none: copy('No name matches.', 'Aucun nom ne correspond.'),
-  nothing: copy('Nothing selected.', 'Aucune sélection.'),
-  browse: copy('Browse place names', 'Parcourir les toponymes'),
-  browseHint: copy(
-    'Edit an object name or a free label in the list. Use the eye to show or hide the name and the selected label’s controls to return to Auto or move its anchor.',
-    'Modifiez le nom d’un objet ou le texte d’une étiquette libre dans la liste. L’œil affiche ou masque le nom. La fiche de la sélection permet de revenir à Auto ou de déplacer l’ancre.',
-  ),
-  // Translations in editingMessages.ts.
-  openEditor: 'Select it on the map and open its editor',
+  openEditor: copy('Edit this object', 'Modifier cet objet'),
   restoreNamed: copy('Restore the generated name ({name})', 'Rétablir le nom généré ({name})'),
   unnamed: copy('Unnamed · type a name', 'Sans nom · saisir un nom'),
   culture: copy('Toponym culture', 'Culture des toponymes'),
@@ -102,12 +99,15 @@ const VISIBILITIES: readonly ToponymVisibility[] = ['auto', 'show', 'hide'];
 const VISIBILITY_NAME: Record<ToponymVisibility, string> = { auto: T.automatic, show: T.forced, hide: T.hiddenChoice };
 const VISIBILITY_ACTION: Record<ToponymVisibility, string> = { auto: T.automatic, show: T.show, hide: T.hide };
 const FILTERS: [string, string, (c: LabelCandidate) => boolean][] = [
+  ['view', T.inView, c => drawnLabelIds()?.has(c.id) ?? true],
   ['all', T.list, () => true],
   ['places', copy('Towns and villages', 'Villes et villages'), c => ['town', 'village', 'farm'].includes(c.kind)],
   ['districts', copy('Districts', 'Quartiers'), c => ['quarter', 'district'].includes(c.kind)],
   ['streets', copy('Streets and roads', 'Rues et routes'), c => ['street', 'road', 'bridge'].includes(c.kind)],
+  ['water', copy('Waters', 'Eaux'), c => ['river', 'lake', 'sea', 'cove'].includes(c.kind)],
+  ['relief', copy('Landforms', 'Reliefs'), c => ['hill', 'peak', 'island'].includes(c.kind)],
+  ['nature', copy('Woods and fields', 'Bois et champs'), c => ['forest', 'field'].includes(c.kind)],
   ['landmarks', copy('Buildings, parcels and landmarks', 'Bâtiments, parcelles et monuments'), c => ['gate', 'castle', 'church', 'square', 'building', 'parcel'].includes(c.kind) && !c.id.startsWith('free:')],
-  ['nature', copy('Water, nature and fields', 'Eau, nature et champs'), c => ['river', 'lake', 'sea', 'forest', 'hill', 'peak', 'island', 'cove', 'field'].includes(c.kind)],
   ['free', copy('My labels', 'Mes labels'), c => c.id.startsWith('free:')],
   ['unnamed', copy('Unnamed objects', 'Objets sans nom'), c => !c.text],
 ];
@@ -142,6 +142,21 @@ const KIND_NAMES: Record<string, string> = {
 /** Caverns and tunnels are named as relief ('hill') entries; their role tells them apart. */
 const kindName = (c: LabelCandidate, role?: string): string => translate(c.id.startsWith('free:') ? KIND_NAMES.free : role === 'terrain.cavern' ? KIND_NAMES.cavern : role?.startsWith('terrain.tunnel.') ? KIND_NAMES.tunnel : (KIND_NAMES[c.kind] ?? KIND_NAMES.building));
 const PICK_PX = 28;
+const folded = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase();
+
+export function labelGroups(candidates: readonly LabelCandidate[], filter: string, term: string, kind: (c: LabelCandidate) => string, accepts: (c: LabelCandidate) => boolean) {
+  const test = FILTERS.find(f => f[0] === filter)?.[2] ?? FILTERS[0][2];
+  const wanted = folded(term.trim());
+  const groups = new Map<string, LabelCandidate[]>();
+  for (const [id] of FILTERS) groups.set(id, []);
+  for (const c of candidates) {
+    if (!test(c) || !accepts(c) || (wanted && !folded(`${c.text || c.id} ${kind(c)}`).includes(wanted))) continue;
+    const group = !c.text ? 'unnamed' : (FILTERS.find(([id, , matches]) => id !== 'all' && id !== 'view' && matches(c))?.[0] ?? 'landmarks');
+    groups.get(group)!.push(c);
+  }
+  for (const group of groups.values()) group.sort((a, b) => a.text.localeCompare(b.text));
+  return groups;
+}
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] => {
   const node = document.createElement(tag);
@@ -194,7 +209,7 @@ export function queueNameRedraw(isBusy: () => boolean) {
   };
 }
 
-/** Names panel: towns first, then the name picked on the map; the full list stays one click away. */
+/** The result list and a map click select the same card. */
 export function mountMapLabelEditor(
   host: HTMLElement,
   api: {
@@ -258,7 +273,13 @@ export function mountMapLabelEditor(
     resetName = button(),
     resetAnchor = button(),
     remove = button();
-  actions.append(resetName, move, resetAnchor, other, remove);
+  const editObject = button(),
+    chooseAnother = button('map-label-choose'),
+    selectedName = el('strong', 'map-label-selected'),
+    originHelp = el('small', 'hint');
+  selectedName.setAttribute('aria-live', 'polite');
+  actions.append(other, move, resetName, resetAnchor, remove);
+  viewActions.append(editObject);
   const styleBox = el('details', 'map-label-style'),
     styleTitle = el('summary');
   const profile = el('select');
@@ -273,7 +294,7 @@ export function mountMapLabelEditor(
   const resetStyle = button();
   styleBox.append(styleTitle);
   const typography = mountLabelTypography(styleBox, style => write({ style }));
-  styleBox.append(resetStyle, profileField);
+  styleBox.append(resetStyle);
   const metadata = el('details', 'map-label-metadata'),
     metadataTitle = el('summary'),
     description = el('textarea'),
@@ -283,12 +304,15 @@ export function mountMapLabelEditor(
   const calculatedActivity = el('small', 'hint'),
     calculatedPopulation = el('small', 'hint');
   metadata.append(metadataTitle, labelField(T.description, description), labelField(T.activity, activity), calculatedActivity, calculatedPopulation);
-  const empty = el('p', 'hint');
-  card.append(cardHead, nameField, genericRow, visibility, viewActions, actions, styleBox, metadata);
+  card.append(chooseAnother, cardHead, selectedName, nameField, genericRow, actions, visibility, profileField, originHelp, viewActions, styleBox, metadata);
   // Full list.
   const listBox = el('section', 'map-label-list'),
-    listTitle = el('h3'),
-    browseHint = el('p', 'hint');
+    extra = el('details'),
+    extraTitle = el('summary'),
+    global = el('details', 'map-label-global'),
+    globalTitle = el('summary'),
+    origins = el('div'),
+    groups = el('div', 'name-category-choices');
   const filter = el('select'),
     placeFilter = el('select'),
     visibilityFilter = el('select'),
@@ -297,7 +321,7 @@ export function mountMapLabelEditor(
     count = el('small', 'hint');
   search.type = 'search';
   const filters = el('div', 'map-label-filters');
-  filters.append(filter, placeFilter, visibilityFilter);
+  filters.append(placeFilter, visibilityFilter);
   const bulk = el('div', 'map-label-bulk'),
     bulkCaption = el('span');
   bulk.append(bulkCaption);
@@ -307,7 +331,8 @@ export function mountMapLabelEditor(
     previous = button(),
     next = button();
   pager.append(previous, count, next);
-  listBox.append(listTitle, browseHint, search, filters, bulk, list, pager);
+  extra.append(extraTitle, filters, bulk);
+  listBox.append(search, filter, list, pager, extra);
   // Map-wide toponym culture (same setting as the map naming stage): names-only, applied at once.
   const cultureHost = el('div', 'map-label-culture');
   const cultureForm = mountParameterForm(cultureHost, [{ path: 'toponymCulture', id: 'labels-toponym-culture', type: 'select', label: T.culture, optional: true, emptyLabel: T.ownCulture, options: CULTURE_LABELS.map(([value, label]) => ({ value, label })) }], {
@@ -325,7 +350,12 @@ export function mountMapLabelEditor(
     pickText = el('span');
   pickButton.append(lineIcon('crosshair'), pickText);
   pickButton.id = 'map-label-pick';
-  box.append(cultureHost, pickButton, status, listBox, empty, card, add, towns);
+  groups.id = 'label-categories';
+  global.append(globalTitle, groups, cultureHost, origins);
+  const tools = el('div', 'map-label-actions');
+  tools.append(add);
+  extra.append(pickButton);
+  box.append(status, card, listBox, tools, global, towns);
   const applyNames = document.getElementById('map-names-apply');
   // The page marks the editor inert during world edits and the stage button busy during a name redraw.
   const redraw = queueNameRedraw(() => box.inert || applyNames?.getAttribute('aria-busy') === 'true');
@@ -335,7 +365,13 @@ export function mountMapLabelEditor(
   const changed = (): void => redraw.request(api.onChange);
   const renamed = (): void => redraw.request(api.onNames ?? api.onChange);
   const categoryHost = el('div');
-  cultureHost.after(categoryHost);
+  groups.after(categoryHost);
+  let originForm: ReturnType<typeof mountNameOriginControls> | undefined;
+  global.ontoggle = () => {
+    if (!global.open) return;
+    originForm ??= mountNameOriginControls(origins, 'labels-map', { getSettings: api.getSettings, busy: () => box.inert, changed: renamed });
+    originForm.sync();
+  };
   const categoryTypography = mountCategoryTypography(categoryHost, { getSettings: api.getSettings, onChange: changed });
   const marker = el('div', 'map-label-marker');
   marker.hidden = true;
@@ -357,7 +393,7 @@ export function mountMapLabelEditor(
   let townInputs: { key: string; input: HTMLInputElement }[] = [];
   let page = 0,
     matches: LabelCandidate[] = [];
-  const rows: { candidate: LabelCandidate; eye: HTMLButtonElement; state: HTMLElement }[] = [];
+  const rows: { candidate: LabelCandidate; eye: HTMLButtonElement }[] = [];
   const PAGE_SIZE = 100;
   const settings = api.getSettings;
   const edits = (): Record<string, LabelEdit> => {
@@ -418,12 +454,15 @@ export function mountMapLabelEditor(
     enableLayer.textContent = translate(T.enableLayer);
     styleTitle.textContent = translate('Label typography');
     metadataTitle.textContent = translate(T.metadata);
-    profileText.textContent = translate(T.profile);
+    profileText.textContent = translate(T.origin);
+    originHelp.textContent = translate(T.originHelp);
+    editObject.textContent = translate(T.openEditor);
+    chooseAnother.textContent = translate(T.change);
+    extraTitle.textContent = translate(T.options);
+    globalTitle.textContent = translate(T.global);
     const profileValue = profile.value;
     profile.replaceChildren(new Option(translate(T.inherit), ''), ...TOPONYM_PROFILES.map(p => new Option(translate(nameProfileLabels[p.id] ?? p.id.replaceAll('-', ' ')), p.id)));
     profile.value = profileValue;
-    listTitle.textContent = translate(T.browse);
-    browseHint.textContent = translate(T.browseHint);
     search.placeholder = translate(T.search);
     search.setAttribute('aria-label', search.placeholder);
     filter.setAttribute('aria-label', translate(T.typeFilter));
@@ -436,10 +475,9 @@ export function mountMapLabelEditor(
     next.textContent = translate(T.next);
     bulkCaption.textContent = translate(T.applyMatches);
     bulkButtons.forEach((b, i) => (b.textContent = translate(VISIBILITY_ACTION[VISIBILITIES[i]])));
-    const filterValue = filter.value || 'all';
+    const filterValue = filter.value || 'view';
     filter.replaceChildren(...FILTERS.map(([id, text]) => new Option(translate(text), id)));
     filter.value = filterValue;
-    empty.textContent = translate(T.nothing);
   }
 
   function syncTowns(): void {
@@ -466,7 +504,10 @@ export function mountMapLabelEditor(
         };
         town.onfocus = () => {
           const entry = [...entries.values()].find(e => settlementKeyOf(e) === place.key);
-          if (entry) select(entry.id, false);
+          if (entry) {
+            selected = entry.id;
+            fields();
+          }
         };
         townRows.append(town);
         townInputs.push({ key: place.key, input: town });
@@ -481,43 +522,21 @@ export function mountMapLabelEditor(
   }
 
   function populate(): void {
-    const term = search.value.trim().toLocaleLowerCase(),
-      test = FILTERS.find(f => f[0] === filter.value)?.[2] ?? FILTERS[0][2];
-    const active = document.activeElement instanceof HTMLElement && list.contains(document.activeElement) ? document.activeElement : undefined;
-    const activeId = active?.closest<HTMLElement>('[data-label-id]')?.dataset.labelId;
-    const typing = active instanceof HTMLInputElement && active.value !== active.defaultValue ? { value: active.value, start: active.selectionStart, end: active.selectionEnd } : undefined;
     list.replaceChildren();
     rows.length = 0;
-    matches = [];
-    // What has a name first: the unnamed houses of a town would fill the first pages.
-    const sorted = candidates.filter(test).sort((a, b) => Number(!a.text) - Number(!b.text) || kindOf(a).localeCompare(kindOf(b)) || a.text.localeCompare(b.text));
-    for (const c of sorted) {
-      const caption = `${c.text || c.id} — ${kindOf(c)}`;
-      if (term && !caption.toLocaleLowerCase().includes(term)) continue;
-      if (placeFilter.value && candidatePlace(c) !== placeFilter.value) continue;
-      if (visibilityFilter.value !== 'all' && visibilityFilter.value !== toponymVisibility(settings(), c.id)) continue;
-      matches.push(c);
-    }
+    // What is typed is looked for on the whole map.
+    const shown = filter.value === 'view' && search.value.trim() ? 'all' : filter.value;
+    const groups = labelGroups(candidates, shown, search.value, kindOf, c => (!placeFilter.value || candidatePlace(c) === placeFilter.value) && (visibilityFilter.value === 'all' || visibilityFilter.value === toponymVisibility(settings(), c.id)));
+    matches = [...groups.values()].flat();
     page = Math.min(page, Math.max(0, Math.ceil(matches.length / PAGE_SIZE) - 1));
-    let group = '';
-    for (const c of matches.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE)) {
-      const name = kindOf(c);
-      if (name !== group) {
-        group = name;
-        list.append(el('h4', 'map-label-group', name));
-      }
-      list.append(resultRow(c, name));
-    }
-    if (activeId && active?.dataset.labelAction) {
-      const replacement = list.querySelector<HTMLElement>(`[data-label-id="${CSS.escape(activeId)}"] [data-label-action="${active.dataset.labelAction}"]`);
-      if (replacement instanceof HTMLInputElement) {
-        replacement.focus({ preventScroll: true });
-        if (typing) {
-          replacement.value = typing.value;
-          replacement.setSelectionRange(typing.start, typing.end);
-        }
-      } else if (replacement instanceof HTMLButtonElement && !replacement.disabled) replacement.focus({ preventScroll: true });
-      else if (visibilityFilter.value !== 'all') visibilityFilter.focus({ preventScroll: true });
+    let offset = 0;
+    for (const [id, title] of FILTERS) {
+      const group = groups.get(id)!;
+      const visible = group.slice(Math.max(0, page * PAGE_SIZE - offset), Math.max(0, (page + 1) * PAGE_SIZE - offset));
+      offset += group.length;
+      if (!visible.length) continue;
+      list.append(el('h4', 'map-label-group', translate(title)));
+      for (const c of visible) list.append(resultRow(c, kindOf(c)));
     }
     count.textContent = matches.length
       ? translate(T.page)
@@ -525,92 +544,31 @@ export function mountMapLabelEditor(
           .replace('{to}', String(Math.min(matches.length, (page + 1) * PAGE_SIZE)))
           .replace('{total}', String(matches.length))
       : translate(T.none);
+    previous.hidden = next.hidden = matches.length <= PAGE_SIZE;
     previous.disabled = page === 0;
     next.disabled = (page + 1) * PAGE_SIZE >= matches.length;
-    bulkButtons.forEach(b => (b.disabled = !matches.length));
+    bulk.hidden = !matches.length;
   }
 
   function resultRow(c: LabelCandidate, kind: string): HTMLElement {
     const row = el('div', 'map-label-result');
     row.dataset.labelId = c.id;
-    row.classList.toggle('is-selected', selected === c.id);
-    const target = targetOf(c);
-    const field = el('input', 'map-label-name');
-    field.dataset.labelAction = 'text';
-    field.type = 'text';
-    field.maxLength = TOPONYM_MAX_LENGTH;
-    field.defaultValue = c.text;
-    field.spellcheck = false;
-    if (!c.text) field.placeholder = translate(T.unnamed);
-    field.title = `${c.text || translate(T.unnamed)} · ${kind}`;
-    field.setAttribute('aria-label', `${translate(target.kind === 'free' ? T.text : T.objectName)} · ${c.text || kind}`);
-    field.onfocus = () => {
-      if (selected !== c.id) highlight(c.id);
-    };
-    field.onchange = () => {
-      if (field.value.trim() !== c.text) commitName(c, field.value);
-      field.value = c.text;
-      field.defaultValue = c.text;
-    };
-    field.onkeydown = e => {
-      if (e.key === 'Enter') field.blur();
-      else if (e.key === 'Escape') {
-        field.value = c.text;
-        field.blur();
-        e.stopPropagation();
-      }
-    };
+    const field = button('map-label-name');
+    const town = candidatePlace(c);
+    const place = town && !targetOf(c).town ? places.get(town) : undefined;
+    field.append(el('span', '', c.text || translate(T.unnamed)), el('small', 'hint', [kind, place].filter(Boolean).join(' · ')));
+    field.onclick = () => select(c.id);
     const eye = button('map-label-icon map-label-eye');
     eye.dataset.labelAction = 'visibility';
-    const rowState = el('span', 'map-label-row-state hint');
-    paintRow({ candidate: c, eye, state: rowState });
+    paintRow({ candidate: c, eye });
     eye.onclick = () => {
-      setToponymVisibility(settings(), target, eyeAction(c));
-      highlight(c.id);
+      setToponymVisibility(settings(), targetOf(c), eyeAction(c));
       if (visibilityFilter.value !== 'all') populate();
+      else paintRow({ candidate: c, eye });
       changed();
     };
-    const restore = button('map-label-icon map-label-reset');
-    restore.dataset.labelAction = 'reset-name';
-    restore.append(lineIcon('reset'));
-    restore.disabled = !hasToponymOverride(settings(), target);
-    const generated = settings().naming?.features?.[c.id] || settings().naming?.variations?.[`feature:${c.id}`] ? undefined : generatedName(c.id);
-    restore.title = generated && !restore.disabled ? translate(T.restoreNamed).replace('{name}', generated) : translate(T.resetName);
-    restore.setAttribute('aria-label', restore.title);
-    restore.onclick = () => {
-      highlight(c.id);
-      resetToponymName(settings(), target);
-      fields();
-      if (restore === document.activeElement) field.focus();
-      restore.disabled = true;
-      renamed();
-    };
-    const center = button('map-label-icon');
-    center.dataset.labelAction = 'center';
-    center.append(lineIcon('crosshair'));
-    center.title = translate(T.center);
-    center.setAttribute('aria-label', `${center.title} · ${c.text || kind}`);
-    center.disabled = !api.focus;
-    center.onclick = () => {
-      highlight(c.id);
-      api.focus?.(anchorOf(c));
-    };
-    row.append(field, eye, restore, center);
-    const open = editorOf(c);
-    if (open) {
-      const edit = button('map-label-icon map-label-edit');
-      edit.dataset.labelAction = 'open-editor';
-      edit.append(lineIcon('pencil'));
-      edit.title = translate(T.openEditor);
-      edit.setAttribute('aria-label', edit.title);
-      edit.onclick = () => {
-        highlight(c.id);
-        open();
-      };
-      row.append(edit);
-    }
-    row.append(rowState);
-    rows.push({ candidate: c, eye, state: rowState });
+    row.append(field, eye);
+    rows.push({ candidate: c, eye });
     return row;
   }
   /** The editor of the object a name belongs to, found by the object's identity (its label may stand elsewhere). */
@@ -630,7 +588,7 @@ export function mountMapLabelEditor(
   function eyeAction(c: LabelCandidate): 'show' | 'hide' {
     return nextToponymVisibility(toponymVisibility(settings(), c.id), drawnLabelIds()?.has(c.id));
   }
-  function paintRow({ candidate: c, eye, state }: (typeof rows)[number]): void {
+  function paintRow({ candidate: c, eye }: (typeof rows)[number]): void {
     const drawn = drawnLabelIds()?.has(c.id);
     const preference = toponymVisibility(settings(), c.id);
     const icon = preference === 'hide' ? 'hidden' : drawn ? 'shown' : 'undrawn';
@@ -638,9 +596,8 @@ export function mountMapLabelEditor(
       eye.dataset.eye = icon;
       eye.replaceChildren(lineIcon(preference === 'hide' ? 'eye-off' : 'eye'));
     }
-    eye.disabled = !c.text.trim();
+    eye.hidden = !c.text.trim();
     const description = [VISIBILITY_NAME[preference], c.text.trim() ? (drawn === undefined ? T.waiting : drawn ? T.drawn : T.undrawn) : T.unnamed].map(key => translate(key)).join(' · ');
-    if (state.textContent !== description) state.textContent = description;
     const title = `${translate(VISIBILITY_ACTION[eyeAction(c)])} · ${description}`;
     if (eye.title !== title) {
       eye.title = title;
@@ -659,22 +616,16 @@ export function mountMapLabelEditor(
     if (state.textContent !== next) state.textContent = next;
     centerLabel.hidden = !api.focus;
     enableLayer.hidden = !api.enableTextLayer || layerOn;
-    viewActions.hidden = centerLabel.hidden && enableLayer.hidden;
+    viewActions.hidden = centerLabel.hidden && enableLayer.hidden && editObject.hidden;
   }
   onDrawnLabelsChange(() => {
     if (!open) return;
     const c = current();
     if (c) paintViewState(c);
-    rows.forEach(paintRow);
+    else if (filter.value === 'view' && !search.value.trim()) populate();
+    else rows.forEach(paintRow);
   });
-  /** Select without rebuilding the list, so the field the user clicked keeps its focus and caret. */
-  function highlight(id: string): void {
-    selected = id;
-    if (picking === 'place') setPicking('select');
-    for (const row of Array.from(list.querySelectorAll<HTMLElement>('.map-label-result'))) row.classList.toggle('is-selected', row.dataset.labelId === id);
-    fields();
-  }
-
+  const places = new Map<string, string>();
   function candidatePlace(c: LabelCandidate): string {
     const entry = entries.get(c.id);
     const parts = c.id.split(':');
@@ -694,20 +645,23 @@ export function mountMapLabelEditor(
   }
   function fields(): void {
     const c = current(),
-      edit = edits()[selected],
+      edit = settings().naming?.labels?.[selected],
       entry = entries.get(selected);
     card.hidden = !c;
-    empty.hidden = !!c;
+    listBox.hidden = !!c;
     rpg.selectionChanged();
     track();
-    if (!c) {
-      return;
-    }
+    if (!c) return;
     const town = entry ? settlementKeyOf(entry) : undefined;
-    kind.textContent = kindOf(c);
+    const place = !town ? places.get(candidatePlace(c)) : undefined;
+    kind.textContent = [kindOf(c), place].filter(Boolean).join(' · ');
+    selectedName.textContent = c.text || translate(T.unnamed);
+    const openEditor = editorOf(c);
+    editObject.hidden = !openEditor;
+    editObject.onclick = openEditor ?? null;
     const free = c.id.startsWith('free:');
     const caption = translate(free ? T.text : T.objectName);
-    nameText.textContent = caption;
+    nameText.textContent = translate(T.rename);
     input.placeholder = c.text ? caption : translate(T.unnamed);
     if (document.activeElement !== input || input.value === input.defaultValue) {
       input.value = town ? (settings().naming?.places?.[town] ?? entry?.text ?? '') : (edit?.text ?? c.text);
@@ -717,8 +671,10 @@ export function mountMapLabelEditor(
     const canKeepGeneric = !town && !!originalParts && !originalParts.opaque && entry?.kind !== 'town' && entry?.kind !== 'village';
     genericRow.hidden = !canKeepGeneric;
     generic.checked = edit?.mode === 'proper';
-    other.hidden = !entry?.parts || !!entry.manual || !!town;
-    profileField.hidden = !entry?.parts || !!town;
+    const generated = !free && !!entry?.parts && (!entry.reference || !!town) && !c.id.startsWith('osm:');
+    other.hidden = !generated;
+    profileField.hidden = !generated || !!settings().naming?.toponymCulture;
+    originHelp.hidden = !generated || !settings().naming?.toponymCulture;
     profile.value = settings().naming?.features?.[selected]?.profile ?? '';
     typography.sync(edit?.style, input.value, settings().naming?.labelTypography?.[nameLevel(free ? 'free' : c.kind)] ?? {});
     if (document.activeElement !== description) description.value = edit?.description ?? '';
@@ -729,31 +685,38 @@ export function mountMapLabelEditor(
     const population = town ? api.getWorld()?.settlements?.find(place => place.key === town)?.population : undefined;
     calculatedPopulation.hidden = population === undefined;
     if (population !== undefined) calculatedPopulation.textContent = translate(T.population).replace('{population}', population.toLocaleString(numberLocale()));
-    resetName.hidden = free;
-    resetName.disabled = !hasToponymOverride(settings(), targetOf(c));
-    resetAnchor.hidden = free;
-    resetAnchor.disabled = !edit?.anchor;
-    resetStyle.disabled = !edit?.style;
+    resetName.hidden = free || !hasToponymOverride(settings(), targetOf(c));
+    const original = settings().naming?.features?.[c.id] || settings().naming?.variations?.[`feature:${c.id}`] ? undefined : generatedName(c.id);
+    resetName.title = original ? translate(T.restoreNamed).replace('{name}', original) : translate(T.resetName);
+    resetAnchor.hidden = free || !edit?.anchor;
+    resetStyle.hidden = !edit?.style;
     remove.hidden = !free;
     const preference = toponymVisibility(settings(), c.id);
+    visibility.hidden = !c.text.trim();
     visibilityButtons.forEach((b, i) => {
-      b.disabled = !c.text.trim();
       b.setAttribute('aria-pressed', String(preference === VISIBILITIES[i]));
     });
     paintViewState(c);
-    rows.forEach(paintRow);
   }
 
-  function select(id: string, focus = true): void {
+  function select(id: string, focus = false): void {
     selected = id;
-    if (picking === 'place') setPicking('select');
-    populate();
+    setPicking('select');
     fields();
-    if (focus) {
-      input.focus();
-      input.select();
+    if (!selected) populate();
+    else {
+      card.scrollIntoView({ block: 'start' });
+      if (focus) {
+        input.focus();
+        input.select();
+      } else selectedName.focus({ preventScroll: true });
     }
   }
+  selectedName.tabIndex = -1;
+  chooseAnother.onclick = () => {
+    select('');
+    search.focus();
+  };
 
   function write(patch: Partial<LabelEdit>): void {
     const c = current();
@@ -792,29 +755,6 @@ export function mountMapLabelEditor(
     selectTool.setAttribute('aria-pressed', String(on && open));
     setPicking(picking);
   }
-  /** Show a name's row whatever the current filters or page, with its field focused for editing. */
-  function reveal(id: string): void {
-    filter.value = 'all';
-    placeFilter.value = '';
-    visibilityFilter.value = 'all';
-    search.value = '';
-    selected = id;
-    page = 0;
-    populate();
-    const index = matches.findIndex(c => c.id === id);
-    if (index >= PAGE_SIZE) {
-      page = Math.floor(index / PAGE_SIZE);
-      populate();
-    }
-    fields();
-    const field = list.querySelector<HTMLInputElement>(`[data-label-id="${CSS.escape(id)}"] .map-label-name`);
-    if (field) {
-      field.scrollIntoView({ block: 'center' });
-      field.focus({ preventScroll: true });
-      field.select();
-    }
-  }
-
   // Name, camera, layout and recipe changes share at most one marker refresh per frame.
   function track(): void {
     if (!open || !current()) {
@@ -854,7 +794,8 @@ export function mountMapLabelEditor(
     // (a ground distance would be wrong in perspective). Without a projection the top-view ground distance stands.
     const rect = api.map && view ? api.map.getBoundingClientRect() : undefined,
       projection = view && rect ? (api.projection?.() ?? screenProjection(view, rect.width, rect.height)) : undefined,
-      click = projection ? screenOf(projection, point) : undefined;
+      click = projection ? screenOf(projection, point) : undefined,
+      written = writtenBoxes();
     let best: LabelCandidate | undefined,
       distance = click ? PICK_PX : limit;
     for (const c of candidates) {
@@ -863,7 +804,11 @@ export function mountMapLabelEditor(
       // Picking reads what the map shows: a label counts only where it is drawn.
       if (edit?.hidden || (drawn && !drawn.has(c.id))) continue;
       const anchor = edit?.anchor ?? c.anchor;
-      const d = click && projection ? screenLabelDistance(projection, click, anchor, edit?.anchor ? undefined : c.path) : Math.min(Math.hypot(anchor.x - point.x, anchor.y - point.y), edit?.anchor ? Infinity : pathDistance(c.path, point));
+      const box = written.get(c.id);
+      const d =
+        click && projection
+          ? Math.min(screenLabelDistance(projection, click, anchor, edit?.anchor ? undefined : c.path), box ? screenBoxDistance(projection, click, anchor, box) : Infinity)
+          : Math.min(Math.hypot(anchor.x - point.x, anchor.y - point.y), edit?.anchor ? Infinity : pathDistance(c.path, point));
       // Author labels win ties: they are what the user just placed.
       const score = d * (c.id.startsWith('free:') ? 0.7 : 1);
       if (score < distance) {
@@ -901,7 +846,7 @@ export function mountMapLabelEditor(
     setPicking('select');
     filter.value = 'all';
     search.value = '';
-    select(id);
+    select(id, true);
     changed();
   }
 
@@ -942,15 +887,25 @@ export function mountMapLabelEditor(
         const c = current();
         if (!c || toponymVisibility(settings(), c.id) === VISIBILITIES[i]) return;
         setToponymVisibility(settings(), targetOf(c), VISIBILITIES[i]);
-        if (visibilityFilter.value !== 'all') populate();
         fields();
         changed();
       }),
   );
-  other.onclick = () => {
+  function clearTypedName(c: LabelCandidate): void {
     const s = settings();
-    s.naming ??= {};
-    varyNames(s.naming, `feature:${selected}`);
+    const target = targetOf(c);
+    if (target.town && s.naming?.places) delete s.naming.places[target.town];
+    const edit = s.naming?.labels?.[selected];
+    if (edit) {
+      delete edit.text;
+      delete edit.mode;
+    }
+  }
+  other.onclick = () => {
+    const c = current();
+    if (!c) return;
+    clearTypedName(c);
+    varyNames((settings().naming ??= {}), `feature:${selected}`);
     renamed();
   };
   resetName.onclick = () => {
@@ -979,11 +934,20 @@ export function mountMapLabelEditor(
     changed();
   };
   profile.onchange = () => {
+    const c = current();
+    if (!c) return;
+    clearTypedName(c);
     const s = settings();
     s.naming ??= {};
     s.naming.features ??= {};
     if (profile.value) s.naming.features[selected] = { ...s.naming.features[selected], profile: profile.value };
-    else delete s.naming.features[selected];
+    else {
+      const feature = s.naming.features[selected];
+      if (feature) {
+        delete feature.profile;
+        if (!Object.keys(feature).length) delete s.naming.features[selected];
+      }
+    }
     renamed();
   };
   add.onclick = () => {
@@ -1059,16 +1023,19 @@ export function mountMapLabelEditor(
     entries = new Map((shown?.names?.entries ?? []).map(e => [e.id, e]));
     candidates = shown ? labelCandidates(shown) : [];
     const place = placeFilter.value;
-    placeFilter.replaceChildren(new Option(translate(T.allPlaces), ''), ...(world?.settlements ?? []).map(p => new Option(p.name || p.key, p.key)));
+    places.clear();
+    for (const p of world?.settlements ?? []) places.set(p.key, p.name || p.key);
+    placeFilter.replaceChildren(new Option(translate(T.allPlaces), ''), ...Array.from(places, ([key, label]) => new Option(label, key)));
     if (Array.from(placeFilter.options).some(o => o.value === place)) placeFilter.value = place;
     // Free labels without text are still selectable until the user types one.
     for (const [id, edit] of Object.entries(settings().naming?.labels ?? {})) if (id.startsWith('free:') && !candidates.some(c => c.id === id) && edit.anchor) candidates.push({ id, kind: 'free', text: edit.text ?? '', anchor: edit.anchor });
     if (selected && !candidates.some(c => c.id === selected)) selected = '';
     cultureForm.sync();
+    if (global.open) originForm?.sync();
     categoryTypography.sync();
     rpg.sync();
     syncTowns();
-    populate();
+    if (!selected) populate();
     fields();
   }
   onLanguageChange(() => {
@@ -1094,7 +1061,6 @@ export function mountMapLabelEditor(
         visibilityFilter.value = 'all';
         search.value = '';
         select(entry.id);
-        card.scrollIntoView({ block: 'nearest' });
       }
     },
     pick(point) {
@@ -1109,24 +1075,9 @@ export function mountMapLabelEditor(
         write({ anchor: { x: point.x, y: point.y } });
         return;
       }
-      if (!pickOn) {
-        const hit = nearest(point);
-        if (hit) select(hit.id);
-        else {
-          selected = '';
-          populate();
-          fields();
-        }
-        return;
-      }
-      const hit = nearest(point, true);
-      if (!hit) {
-        selected = '';
-        populate();
-        fields();
-        return;
-      }
-      reveal(hit.id);
+      const hit = nearest(point, pickOn);
+      select(hit?.id ?? '');
+      if (!hit || !pickOn) return;
       const entry = entries.get(hit.id),
         town = entry ? settlementKeyOf(entry) : undefined;
       if (town) api.onPlace?.(town);

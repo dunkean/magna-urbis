@@ -49,12 +49,12 @@ try {
   });
   assert(target, 'the imported fixture has a named river recorded in the name bank');
   const row = labels.locator(`[data-label-id=${JSON.stringify(target.id)}]`);
-  const field = row.locator('[data-label-action="text"]');
+  const field = row.locator('.map-label-name');
   const search = labels.getByRole('searchbox', { name: 'Search names' });
   const card = labels.locator('.map-label-card');
   const activeName = card.getByRole('textbox', { name: 'Object name', exact: true });
   const visibility = card.getByRole('group', { name: 'Name visibility' });
-  const rowState = row.locator('.map-label-row-state');
+  const eye = row.locator('[data-label-action="visibility"]');
   await search.fill(target.text, controlTimeout);
   await field.focus(controlTimeout);
   const enableText = card.getByRole('button', { name: 'Enable the text layer', exact: true });
@@ -162,7 +162,7 @@ try {
     assert(!shotBefore.equals(shotAfter), `${viewName}: the map pixels around the name changed`);
     await search.fill(text, controlTimeout);
     assert.equal(await field.inputValue(controlTimeout), text);
-    assert.match(await rowState.textContent(controlTimeout), /Forced · Drawn in this view/);
+    assert.match(await eye.getAttribute('title', controlTimeout), /Forced · Drawn in this view/);
     report.views[viewName] = { id: target.id, text, ms, before, after };
   }
 
@@ -180,11 +180,11 @@ try {
   const hidden = await state();
   assertPresented(hidden, tilted);
   assert.equal(hidden.request, report.views.tilted.after.request);
-  assert.match(await rowState.textContent(controlTimeout), /Hidden · Not drawn in this view/);
+  assert.match(await eye.getAttribute('title', controlTimeout), /Hidden · Not drawn in this view/);
   await visibility.getByRole('button', { name: 'Always show', exact: true }).click(controlTimeout);
   await page.waitForFunction(id => window.__muNames.drawn().includes(id), target.id);
   await settleV2(page);
-  assert.match(await rowState.textContent(controlTimeout), /Forced · Drawn in this view/);
+  assert.match(await eye.getAttribute('title', controlTimeout), /Forced · Drawn in this view/);
   await page.evaluate(camera => window.__v2Test.setCamera3d(camera), top);
   await settleV2(page);
   assert(await labels.isVisible(), 'returning to 2D keeps the Names panel open');

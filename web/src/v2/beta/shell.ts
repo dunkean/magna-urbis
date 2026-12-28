@@ -12,7 +12,6 @@ import { COMPACT_QUERY } from '../page/phoneLayout';
 import { onLanguageChange, translate } from '../i18n';
 import { chooseInterface } from './choice';
 import { mountCard } from './card';
-import { monthName } from '../sceneControls';
 import { button, enter, line, make, painted, press, query, rose, setPlain, setText, setTitle, square, words } from './dom';
 import { LAYERS_GROUP, mountAreaParts, mountLandParts, mountPaletteParts } from './landParts';
 import { lightSheet } from './lightSheet';
@@ -183,18 +182,21 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
     box.append(...items);
     return box;
   };
+  const mapActions = [
+    item('New map', () => tools.choose('new')),
+    item('Start from an empty page', () => press('#autosave-new')),
+    item('Open', () => press('#import-open')),
+    item('Open a code', () => press('#city-code-import')),
+    item('Import a real place', () => press('#osm-open')),
+    item('Azgaar map', () => press('#city-code-open')),
+    item('Crop map', () => press('#extent-open')),
+  ];
   menu.append(
+    group(...mapActions),
     group(
-      item('New map', () => tools.choose('new')),
-      item('Start from an empty page', () => press('#autosave-new')),
-      item('Open', () => press('#import-open')),
       item('Save map', () => press('#save-map')),
       item('Copy the code of this map', () => press('#city-code-chip-copy')),
       item('Copy for debugging', () => press('#city-code-chip-debug')),
-      item('Open a code', () => press('#city-code-import')),
-      item('Import a real place', () => press('#osm-open')),
-      item('Azgaar map', () => press('#city-code-open')),
-      item('Crop map', () => press('#extent-open')),
     ),
     group(
       item('Export', () => press('#export-open')),
@@ -246,7 +248,7 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
     if (!wanted) return rows;
     const row = (label: string, where: string, run: () => void): void => void rows.push({ label, where, run });
     for (const thing of named(wanted, 8)) row(thing.label, [words(thing.kind), thing.town].filter(Boolean).join(' · '), thing.go);
-    for (const action of Array.from(menu.querySelectorAll('button'))) if (fold(action.textContent ?? '').includes(wanted)) row(action.textContent!, words('Action'), () => action.click());
+    for (const action of Array.from(menu.querySelectorAll('button'))) if (!action.disabled && fold(action.textContent ?? '').includes(wanted)) row(action.textContent!, words('Action'), () => action.click());
     const noted = [...tracing.find(wanted), ...notes.find(wanted)];
     rows.push(...noted, ...[...tools.entries(), ...lookEntries()].filter(({ label }) => fold(label).includes(wanted) && !noted.some(each => each.label === label)));
     // One setting stands in several places: two of them are enough here, the panel's own search has them all.
@@ -264,7 +266,7 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
       source = query<HTMLSelectElement>('#map-style');
     return [
       ...Array.from(source?.options ?? []).map(option => ({ label: option.textContent ?? '', where: words('Style'), run: () => enter(source, option.value) })),
-      ...['Style', 'Level of detail', 'House colours', 'Season and light', 'Layers', LAYERS_GROUP].map(label => ({ label: words(label), where, run: () => settings.open('look', '') })),
+      ...['Style', 'Level of detail', 'House colours', 'Season and light', 'Month', 'Layers', LAYERS_GROUP].map(label => ({ label: words(label), where, run: () => settings.open('look', '') })),
       { label: words('Overview'), where: words('Map'), run: () => overview(true) },
     ];
   }
@@ -367,14 +369,15 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
     square('fit', 'Fit map', () => press('#fit-map')),
   );
 
-  // The four seasons, always at hand: the pictures of the season control press it.
+  // The quick bar and the Look panel share the scene controls.
   const seasons = make('div', 'bt-pane bt-seasons'),
     SEASON = (step: number): string => `.scene-season-icons [data-season="${step}"]`,
     seasonButtons = (['Winter', 'Spring', 'Summer', 'Autumn'] as const).map((name, i) => {
-      const item = square('fit', name, () => press(SEASON(i * 3 + 1))),
+      const item = make('button', 'bt-sq'),
         picture = make('img');
       picture.alt = '';
       picture.draggable = false;
+      setTitle(item, name);
       picture.src = query<HTMLImageElement>(`${SEASON(i * 3 + 1)} img`)?.src ?? '';
       item.replaceChildren(picture);
       return item;
@@ -382,21 +385,10 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
   seasons.setAttribute('role', 'group');
   // Any of the twelve months, under the pictures.
   const month = make('input', 'bt-month'),
-    monthSaid = make('output');
+    monthMenu = make('select');
   Object.assign(month, { type: 'range', min: '0', max: '11', step: '1' });
-  month.oninput = () => {
-    const source = query<HTMLInputElement>('#scene-season');
-    if (!source) return;
-    source.value = month.value;
-    source.dispatchEvent(new Event('input', { bubbles: true }));
-    sayMonth();
-  };
-  const sayMonth = (): void => {
-    if (!month.matches(':active')) month.value = query<HTMLInputElement>('#scene-season')?.value ?? '1';
-    setPlain(monthSaid, monthName(Number(month.value)));
-    month.setAttribute('aria-valuetext', monthSaid.textContent!);
-  };
-  seasons.append(...seasonButtons, month, monthSaid);
+  state.sceneControls.bindMonths(month, monthMenu, seasonButtons);
+  seasons.append(...seasonButtons, month, monthMenu);
   view.append(folding('view', 'the view bar', [view, seasons]));
 
   // Everything is measured before anything is written: a height inherited by the whole page makes the next measure restyle it.
@@ -514,7 +506,7 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
     tools.dock,
     compact,
     () => on,
-    () => ['new', 'more', 'road', 'wall', 'name', 'water', 'ground'].includes(tools.current()),
+    () => ['new', 'more', 'road', 'wall', 'water', 'ground'].includes(tools.current()),
   );
   const hover = mountHover(state, () => (on ? tools.picks() : undefined));
 
@@ -559,6 +551,10 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
     // On a phone the map is watched while it is made; with nothing made, its settings come back.
     if (ran !== state.busy) {
       ran = state.busy;
+      for (const action of mapActions) {
+        action.disabled = ran;
+        action.title = ran ? words('Wait until the map is drawn.') : '';
+      }
       if (compact.matches && tools.current() === 'new') sheets.lower(ran || !!state.world);
     }
     if (settings.isOpen()) {
@@ -615,8 +611,6 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
     roofs.setAttribute('aria-pressed', String(!!liveRoofsOf(state)?.on));
     seasons.setAttribute('aria-label', words('Season'));
     month.setAttribute('aria-label', words('Month'));
-    sayMonth();
-    seasonButtons.forEach((item, i) => item.setAttribute('aria-pressed', query(SEASON(i * 3 + 1))?.getAttribute('aria-pressed') ?? 'false'));
     THEMES.forEach(([name], i) => themes[i].setAttribute('aria-pressed', String(theme.theme() === name)));
     setText(findText, 'Find a setting, a place, an action');
     field.placeholder = findText.textContent!;

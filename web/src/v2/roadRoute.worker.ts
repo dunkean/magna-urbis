@@ -2,10 +2,11 @@ import { createRoadRouter } from './roadRoute';
 import type { World, Vec2 } from '../gen/types';
 import type { V2Settings } from './contracts';
 import type { RoadClass } from '../../../rust/bridge/settlements';
-type RouteRequest = { type?: 'route'; id: number; world: World; settings: V2Settings; points: Vec2[]; cls?: RoadClass; terrainToken?: string; variant?: number };
-type Request = RouteRequest | { type: 'cancel'; id: number } | { type: 'dispose' };
+type RouteRequest = { type?: 'route'; id: number; world: World; settings: V2Settings; points: Vec2[]; cls?: RoadClass; terrainToken?: string; variant?: number; exclude?: number };
+type Request = (Omit<RouteRequest, 'world'> & { world?: World }) | { type: 'cancel'; id: number } | { type: 'dispose' };
 const router = createRoadRouter();
 let pending: RouteRequest | undefined,
+  snapshot: World | undefined,
   running = false,
   current: number | undefined,
   cancelled = false,
@@ -26,11 +27,8 @@ async function drain(): Promise<void> {
       current = request.id;
       cancelled = false;
       try {
-        const result = await router.route(request.world, request.settings, request.points, request.cls, request.terrainToken, request.variant);
-        if (!cancelled && !disposing) {
-          const segment = result.segments[0];
-          self.postMessage({ id: request.id, ...result, cls: segment?.class, width: segment?.width });
-        }
+        const result = await router.route(request.world, request.settings, request.points, request.cls, request.terrainToken, request.variant, request.exclude);
+        if (!cancelled && !disposing) self.postMessage({ id: request.id, ...result });
       } catch (error) {
         if (!cancelled && !disposing) self.postMessage({ id: request.id, error: error instanceof Error ? error.message : String(error) });
       } finally {
@@ -56,6 +54,9 @@ self.onmessage = ({ data }: MessageEvent<Request>) => {
     return;
   }
   if (disposing) return;
-  pending = data;
+  // Keep the map even if the request carrying it is superseded before it starts.
+  snapshot = data.world ?? snapshot;
+  if (!snapshot) return self.postMessage({ id: data.id, error: 'The map changed. Select the road again.' });
+  pending = { ...data, world: snapshot };
   if (!running) void drain();
 };

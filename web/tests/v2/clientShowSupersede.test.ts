@@ -61,11 +61,11 @@ describe('StudioClient.show', () => {
     expect(bench.looks).toEqual(['satellite']); // the newer set waits for the one in flight
     bench.releases[0]();
     await satellite;
-    expect(viewer.setDirectSource).not.toHaveBeenCalled();
+    // The relief alone is shown so far: the superseded look never takes the view.
+    expect(state.mapActive).toBe(false);
     await vi.waitFor(() => expect(bench.looks).toEqual(['satellite', 'parchment']));
     bench.releases[1]();
     await parchment;
-    expect(viewer.setDirectSource).toHaveBeenCalledTimes(1);
     expect(state.mapActive).toBe(true);
     expect(state.canvas).toMatchObject({ dataset: { viewActivity: 'idle' } });
   });

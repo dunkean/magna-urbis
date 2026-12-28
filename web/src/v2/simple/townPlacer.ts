@@ -90,7 +90,7 @@ export function mountTownPlacer(api: TownPlacerApi): TownPlacer {
     frame = active ? requestAnimationFrame(follow) : 0;
   }
   function start(): void {
-    if (active) return;
+    if (active || api.busy()) return;
     active = true;
     placed = false;
     at = undefined;
@@ -107,9 +107,7 @@ export function mountTownPlacer(api: TownPlacerApi): TownPlacer {
   function build(): void {
     if (!active || !placed || !at || api.busy() || issue()) return;
     const point = at;
-    placed = false;
-    at = undefined;
-    redraw();
+    stop();
     api.build(point);
     api.changed();
   }
@@ -117,7 +115,7 @@ export function mountTownPlacer(api: TownPlacerApi): TownPlacer {
   api.map.addEventListener(
     'pointerdown',
     e => {
-      if (!active || e.target !== api.canvas || e.button !== 0) return;
+      if (!active || api.busy() || e.target !== api.canvas || e.button !== 0) return;
       const from = pointOf(e);
       if (!from) return;
       const inside = placed && !!at && Math.hypot(from.x - at.x, from.y - at.y) <= extentRadius(api.population());
@@ -133,7 +131,7 @@ export function mountTownPlacer(api: TownPlacerApi): TownPlacer {
   api.map.addEventListener(
     'pointermove',
     e => {
-      if (!active || e.target !== api.canvas) return;
+      if (!active || api.busy() || e.target !== api.canvas) return;
       const point = pointOf(e);
       if (!point) return;
       if (press?.inside) {
@@ -150,6 +148,7 @@ export function mountTownPlacer(api: TownPlacerApi): TownPlacer {
     'pointerup',
     e => {
       if (!active || !press || press.id !== e.pointerId) return;
+      if (api.busy()) return stop();
       const { inside, x, y } = press,
         click = Math.hypot(e.clientX - x, e.clientY - y) <= CLICK_SLOP_PX;
       press = undefined;
@@ -172,5 +171,5 @@ export function mountTownPlacer(api: TownPlacerApi): TownPlacer {
     at = undefined;
     redraw();
   });
-  return { start, stop, redraw, issue, ready: () => active && placed && !issue(), build };
+  return { start, stop, redraw, issue, ready: () => active && placed && !api.busy() && !issue(), build };
 }

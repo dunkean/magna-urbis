@@ -1,6 +1,66 @@
-.map-label-editor .map-label-card[hidden],
-.map-label-editor .map-label-view-actions[hidden] {
-  display: none;
+.map-label-editor [hidden] {
+  display: none !important;
+}
+
+.map-label-editor,
+.map-label-editor .map-label-list,
+.map-label-editor .map-label-card,
+.map-label-editor .map-label-filters {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+
+.map-label-editor .map-label-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+}
+
+.map-label-editor .map-label-card,
+.map-label-editor .map-label-global,
+.map-label-editor .map-label-actions > button,
+.map-label-editor .map-label-card-head > * {
+  min-width: 0;
+  white-space: normal;
+}
+
+.map-label-editor .map-label-card,
+.map-label-editor .map-label-list {
+  scroll-margin-block: 48px;
+}
+
+.map-label-selected {
+  color: var(--gold);
+  font-size: 1.25em;
+}
+
+.map-label-editor .map-label-results {
+  max-height: min(40dvh, 420px);
+  scroll-padding-top: 32px;
+}
+
+.map-label-editor .map-label-name {
+  display: grid;
+  justify-items: start;
+  min-width: 0;
+  white-space: normal;
+  text-align: left;
+  font-size: 13px !important;
+}
+
+.map-label-editor .map-label-icon {
+  width: 36px;
+  height: 36px;
+}
+
+.map-label-editor .name-category-choices {
+  grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr));
+  margin-block: 8px;
+}
+
+.map-label-editor .name-category-choices > :first-child {
+  grid-column: 1 / -1;
+  font-weight: 600;
 }
 
 .map-label-card > .map-label-field {
@@ -14,12 +74,7 @@
 }
 
 .map-label-editor .map-label-result {
-  grid-template-columns: minmax(0, 1fr) repeat(4, 26px);
-}
-
-.map-label-result .map-label-row-state {
-  grid-column: 1 / -1;
-  padding-inline: 7px;
+  grid-template-columns: minmax(0, 1fr) 36px;
 }
 
 .map-label-metadata,

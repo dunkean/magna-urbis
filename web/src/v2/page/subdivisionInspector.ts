@@ -59,6 +59,7 @@ registerMessages({
   'This area cannot be edited locally.': { en: 'This area cannot be edited locally.', fr: 'Cette zone ne peut pas être modifiée localement.' },
   'Merged {n} areas into one.': { en: 'Merged {n} areas into one.', fr: '{n} zones fusionnées en une seule.' },
   'The merge was refused or interrupted. Nothing was changed.': { en: 'The merge was refused or interrupted. Nothing was changed.', fr: 'La fusion a été refusée ou interrompue. Rien n’a été modifié.' },
+  'There is no house here: first choose housing or crafts for this ground.': { en: 'There is no house here: first choose housing or crafts for this ground.', fr: 'Il n’y a pas de maison ici : choisissez d’abord habitat ou artisanat pour ce terrain.' },
   'The regeneration failed. The previous settings are restored.': { en: 'The regeneration failed. The previous settings are restored.', fr: 'La régénération a échoué. Les réglages précédents sont rétablis.' },
   'Quarters cannot be merged. Merge their blocks or parcels instead.': { en: 'Quarters cannot be merged. Merge their blocks or parcels instead.', fr: 'Les quartiers ne peuvent pas être fusionnés. Fusionnez plutôt leurs îlots ou leurs parcelles.' },
   'Pick blocks of the same quarter.': { en: 'Pick blocks of the same quarter.', fr: 'Choisissez des îlots du même quartier.' },
@@ -882,6 +883,7 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
             actions.toast('Wait for the current generation to finish.', true);
             return;
           }
+          if (!children.requests.length) return actions.toast('There is no house here: first choose housing or crafts for this ground.');
           const next = structuredClone(state.settings);
           rerollSubdivisionBuildings(next, settlement.key, children);
           runEdit(settlement.key, next);

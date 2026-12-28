@@ -3,7 +3,7 @@
  * Without --only: every journey. Pictures of the failures and summary.json go to out/journeys. Exit 1 when a step failed. */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { runJourney } from './journeys/session.mjs';
-import { CARDS, TOOLS, card, chain, culture, first, tool } from './journeys/journeys.mjs';
+import { CARDS, TOOLS, card, chain, culture, first, square, tool } from './journeys/journeys.mjs';
 
 const option = (name, fallback) => {
   const at = process.argv.indexOf('--' + name);
@@ -14,6 +14,7 @@ const url = option('url', 'http://127.0.0.1:5180'),
   journeys = {
     first: { body: first, town: false },
     culture: { body: culture, town: false },
+    square: { body: square },
     ...Object.fromEntries(CARDS.map(level => [`card:${level}`, { body: card(level) }])),
     ...Object.fromEntries(TOOLS.map(id => [`tool:${id}`, { body: tool(id) }])),
     ...Object.fromEntries(['water', 'ground', 'land'].map(id => [`tool3d:${id}`, { body: tool(id, 0.8) }])),

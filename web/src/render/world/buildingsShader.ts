@@ -82,6 +82,8 @@ vec3 materialGrain(vec3 color,float cls,vec3 N,vec3 p,float fp){
   // k: course joint, column joint, unit tone, soft term; run: scale (m) of the soft term along x and y; bond: shift of
   // every other course (broken bond), none where ribs, canes, seams or posts run through.
   int c=int(cls+.5);
+  // A framed house stands on a plastered ground floor: its posts and braces begin at the storey above.
+  if(c==20&&q.y<2.8)c=19;
   vec4 cw=vec4(.2,.4,.2,.12),k=vec4(.035,.012,.035,0.);vec2 run=vec2(1.);float bond=.5;                          // plain clay tiles: courses
   if(c==2){bond=0.;cw=vec4(.2,.4,.15,.35);k=vec4(.012,.035,.035,0.);}                                       // half-round tiles: ribs
   else if(c==3){bond=0.;cw=vec4(.2,.4,.12,.35);k=vec4(.006,.04,.012,0.);}                                   // glazed tiles: even ribs
@@ -134,7 +136,9 @@ vec3 materialGrain(vec3 color,float cls,vec3 N,vec3 p,float fp){
   // From the street, the joints of masonry and boards are plain to see, and the posts, rails and braces of a frame are dark.
   if((c>20&&c<24)||c==29)g*=1.+.9*(1.-smoothstep(.03,.15,fp));
   if(c==20&&fp<.5){
-    float brace=grainHash(floor(u)+3.3),slant=brace<.35?abs(f.x-f.y):brace>.75?abs(1.-f.x-f.y):1.;
+    // Braces come in mirrored pairs of bays, alike along a storey: one drawn at random in each bay read as a scribble.
+    float brace=grainHash(vec2(floor(u.x*.125),row)+3.3),mirrored=mod(u.x,2.)<1.?f.x:1.-f.x;
+    float slant=brace<.25?abs(mirrored-f.y):brace<.5?abs(1.-mirrored-f.y):1.;
     vec3 far=abs(vec3(f.x<.5?f.x:1.-f.x,f.y<.5?f.y:1.-f.y,slant))*vec3(cw.xy,.85*cw.x);
     vec3 beam=1.-smoothstep(vec3(.07)-.5*fp,vec3(.07)+.5*fp,far);
     color=mix(color,color*vec3(.47,.4,.34),.85*max(beam.x,max(beam.y,beam.z))*(1.-smoothstep(.12,.45,fp)));

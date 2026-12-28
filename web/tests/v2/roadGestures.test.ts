@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { World } from '../../src/gen/types';
-import { editableRoadIndex, identifyRoads, insertRoadControlGeometry, roadControlSegment, translatedRoadSegment, deleteRoadControlSegment } from '../../src/v2/roadGestures';
-import { addRoadEntries, commitRoutedRoads, connectedRoadControls, cutRoadControl, roadOutput, roadExitReports } from '../../src/v2/roadEditing';
+import { editableRoadIndex, identifyRoads, roadControlSegment, translatedRoadSegment, deleteRoadControlSegment } from '../../src/v2/roadGestures';
+import { addRoadEntries, commitRoutedRoads, connectedRoadControls, cutRoadControl, insertRoadWaypoint, roadOutput, roadExitReports } from '../../src/v2/roadEditing';
 import { editableRoadGeometry, roadGeometry } from '../../src/v2/roadControlModel';
 import { editableUrbanRoads, syncUrbanRoadEdits } from '../../src/v2/urbanRoadEditing';
 import { addRoad, deleteRoad } from '../../src/v2/networkEdits';
@@ -29,6 +29,14 @@ function fixture(): World {
   } as unknown as World);
 }
 describe('road point, segment and line gestures', () => {
+  it('adds one road at a sampled T without repeating the junction on either side', () => {
+    const w = fixture(),
+      controls = [p(200, 200), p(210, 300), p(230, 350)];
+    const { world, road } = addRoad(w, controls, { controls, snap: 1e-5, editorSource: 'draw:T' });
+    expect(world.roads!.filter(r => r.editorSource === 'draw:T')).toHaveLength(1);
+    expect(editableRoadGeometry(world.roads![road!], w.mapSize).controls).toEqual(controls);
+    for (const r of world.roads!) expect(r.path.some((q, i) => i && q.x === r.path[i - 1].x && q.y === r.path[i - 1].y)).toBe(false);
+  });
   it('selects the matching piece after the editable graph splits and renumbers a displayed road', () => {
     const displayed = fixture(),
       [road, crossing] = displayed.roads!,
@@ -46,8 +54,8 @@ describe('road point, segment and line gestures', () => {
   });
   it('adds a constraint without changing the routed shape or losing the selected line identity', () => {
     const w = fixture(),
-      added = insertRoadControlGeometry(w, 0, p(250, 200)),
-      next = commitRoutedRoads(w, [{ index: 0, geometry: added.geometry }]);
+      added = insertRoadWaypoint(editableRoadGeometry(w.roads![0], w.mapSize), p(250, 200)),
+      next = commitRoutedRoads(w, [{ index: 0, geometry: roadGeometry(added.controls, added.controls) }]);
     expect(added.index).toBe(2);
     expect(next.roads![0].controls).toContainEqual(p(250, 200));
     expect(next.roads![0].editorId).toBe(w.roads![0].editorId);
@@ -129,8 +137,9 @@ describe('road point, segment and line gestures', () => {
     };
     const before = identifyRoads(editableUrbanRoads(w)),
       index = before.roads!.findIndex(r => r.urban),
-      g = insertRoadControlGeometry(before, index, p(250, 210));
-    const next = identifyRoads(syncUrbanRoadEdits(commitRoutedRoads(before, [{ index, geometry: g.geometry }]), before));
+      g = editableRoadGeometry(before.roads![index], w.mapSize),
+      added = insertRoadWaypoint(g, p(250, 210));
+    const next = identifyRoads(syncUrbanRoadEdits(commitRoutedRoads(before, [{ index, geometry: roadGeometry(g.path, added.controls) }]), before));
     const owned = next.roads!.filter(r => r.urban);
     expect(owned).toHaveLength(1);
     expect(owned[0].editorId).toBe(before.roads![index].editorId);

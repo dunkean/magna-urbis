@@ -1,4 +1,6 @@
 import type { V2Settings } from './contracts';
+import { compositionFields } from '../ui/compositionControls';
+import { mountParameterForm, readSettingPath } from './parameterForm';
 import { currentComposition, writeAppearanceControl } from './renderControls';
 import { NAME_LEVELS, TEXT_AMOUNTS, nameLevelValue, type NameLevel, type TextGroup } from '../render/textLayer';
 import { registerMessages, setText, translate, onLanguageChange } from './i18n';
@@ -16,6 +18,7 @@ export const NAME_CATEGORY_TITLES: Record<NameLevel, [string, string]> = {
   pins: ['Personal pins', 'Repères personnels'],
 };
 const copies = {
+  'Show names on the map': 'Afficher les noms sur la carte',
   'Names shown on the map': 'Noms affichés sur la carte',
   'Settlement icons and population at a distance': 'Icônes et population des localités au dézoom',
   'Icon style': 'Style des icônes',
@@ -61,27 +64,65 @@ export function mountNameVisibilityControls(panel: HTMLElement, api: { getSettin
   choices.className = 'name-category-choices';
   card.append(choices);
   const remembered: Partial<Record<NameLevel, number>> = {},
-    inputs = new Map<NameLevel, HTMLInputElement>();
+    inputs = new Map<HTMLInputElement, NameLevel>();
+  const editor = document.getElementById('label-categories');
+  let appearance: ReturnType<typeof mountParameterForm> | undefined;
+  const visible = document.createElement('input');
+  if (editor) {
+    const label = document.createElement('label'),
+      text = document.createElement('span');
+    visible.type = 'checkbox';
+    setText(text, 'Show names on the map');
+    label.append(visible, text);
+    editor.append(label);
+    const style = document.createElement('div');
+    editor.after(style);
+    appearance = mountParameterForm(
+      style,
+      ['size', 'look'].map(path => ({ ...compositionFields[`composition.text.${path}`], path, id: `labels-map-${path}` })),
+      {
+        getValue: path => readSettingPath(currentComposition(api.getSettings()).text, path),
+        setValue: (path, value) => {
+          writeAppearanceControl(api.getSettings(), `appearance.composition.text.${path}`, value);
+          api.onChange();
+        },
+      },
+    );
+    visible.onchange = () => {
+      writeAppearanceControl(api.getSettings(), 'appearance.composition.text.visible', visible.checked);
+      api.onChange();
+      sync();
+    };
+  }
   const groups: Record<NameLevel, TextGroup[]> = { places: ['places', 'countryside'], rivers: ['water'], water: ['water'], nature: ['nature'], districts: ['city'], streets: ['city', 'countryside'], landmarks: ['landmarks'], buildings: ['landmarks'], pins: ['pins'] };
-  for (const key of NAME_LEVELS) {
+  function category(host: HTMLElement, key: NameLevel): void {
     const label = document.createElement('label'),
       input = document.createElement('input'),
       text = document.createElement('span');
     input.type = 'checkbox';
-    input.dataset.nameCategory = key;
+    if (host === choices) input.dataset.nameCategory = key;
+    else input.dataset.labelCategory = key;
     setText(text, NAME_CATEGORY_TITLES[key][0]);
     label.append(input, text);
-    choices.append(label);
-    inputs.set(key, input);
+    host.append(label);
+    inputs.set(input, key);
     input.onchange = () => {
       const settings = api.getSettings(),
-        current = nameLevelValue(currentComposition(settings).text, key);
+        layer = currentComposition(settings).text,
+        current = nameLevelValue(layer, key);
       if (current > 0) remembered[key] = current;
       writeAppearanceControl(settings, `appearance.composition.text.levels.${key}`, input.checked ? (remembered[key] ?? 60) : 0);
-      if (input.checked) for (const group of groups[key]) writeAppearanceControl(settings, `appearance.composition.text.groups.${group}`, true);
+      if (input.checked) {
+        if (!layer.visible) writeAppearanceControl(settings, 'appearance.composition.text.visible', true);
+        for (const group of groups[key]) if (!layer.groups[group]) writeAppearanceControl(settings, `appearance.composition.text.groups.${group}`, true);
+      }
       api.onChange();
       sync();
     };
+  }
+  for (const key of NAME_LEVELS) {
+    category(choices, key);
+    if (editor) category(editor, key);
   }
   const markers = document.createElement('input'),
     markerRow = document.createElement('label'),
@@ -137,7 +178,9 @@ export function mountNameVisibilityControls(panel: HTMLElement, api: { getSettin
     iconRow.hidden = !markers.checked;
     detail.value = String(index);
     setText(value, ['Essential', 'Normal', 'Detailed', 'All'][index]);
-    for (const [key, input] of inputs) input.checked = nameLevelValue(text, key) > 0 && groups[key].some(group => text.groups[group]);
+    visible.checked = text.visible;
+    appearance?.sync();
+    for (const [input, key] of inputs) input.checked = nameLevelValue(text, key) > 0 && groups[key].some(group => text.groups[group]);
   }
   onLanguageChange(sync);
   sync();

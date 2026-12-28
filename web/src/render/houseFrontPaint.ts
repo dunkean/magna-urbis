@@ -48,6 +48,12 @@ export function frontRhythm(id: string): FrontRhythm {
   return { wide, tall, gap: pick(GAPS, id, 2), attic: mixed(id, 3) % 3 ? 1 : 0.72, paired: mixed(id, 4) % 5 === 0 };
 }
 
+/** Of each twenty timber houses, seven show the upper frame and one shows it down to the sill. */
+export function frontTimber(id: string): 'upper' | 'full' | undefined {
+  const draw = mixed(id, 14) % 20;
+  return draw === 0 ? 'full' : draw < 8 ? 'upper' : undefined;
+}
+
 interface Colours {
   jamb: readonly string[];
   head: readonly string[];

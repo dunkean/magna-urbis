@@ -70,7 +70,7 @@ import { pickRadius } from './pickRadius';
 import { handheldDevice } from '../../../rust/bridge/deviceClass';
 import { editableRuralRoads } from './ruralRoadEditing';
 import { editableUrbanRoads, syncUrbanRoadEdits, adoptUrbanRoad } from './urbanRoadEditing';
-import { editableRoadIndex, identifyRoads, roadControlSegment, translatedRoadSegment, insertRoadControlGeometry, deleteRoadControlSegment } from './roadGestures';
+import { editableRoadIndex, identifyRoads, roadControlSegment, translatedRoadSegment, deleteRoadControlSegment } from './roadGestures';
 import { nativeTerrainLayer } from './nativeProducts';
 
 export type NetworkTool = 'off' | 'roads' | 'draw' | 'rivers' | 'riverDraw' | 'addRiver';
@@ -460,6 +460,7 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
     previewRequest: number | undefined,
     cutPreview = false;
   let routeWorker: Worker | undefined,
+    routeWorld: World | undefined,
     nextRouteRequest = 0,
     nextTerrainToken = 0;
   const terrainTokens = new WeakMap<object, number>();
@@ -523,7 +524,7 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
     if (junctionCache?.world !== w) junctionCache = { world: w, points: junctionPoints(w) };
     return junctionCache.points;
   };
-  /** Where a draft end would attach (same priority as networkEdits.attachEnd), for the cursor indicator only. */
+  /** Resolve the attachment before routing. Zoom changes must not move either end on commit. */
   function snapTarget(w: World, p: Vec2): Vec2 | undefined {
     const snap = SNAP_PX / scale();
     let best: Vec2 | undefined,
@@ -533,6 +534,14 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
       if (d <= distance) {
         distance = d;
         best = j.point;
+      }
+    }
+    if (best) return best;
+    for (const town of w.settlements ?? []) {
+      const d = Math.hypot(town.center.x - p.x, town.center.y - p.y);
+      if (d <= distance) {
+        distance = d;
+        best = junctions(w).find(j => j.site === town.key)?.point ?? town.center;
       }
     }
     if (best) return best;
@@ -744,7 +753,6 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
       render();
     }
   }
-  /** Finish is one undoable action; the preceding gestures remain individually undoable. */
   /** The roads were finished, not given up: the interface may keep the tool in hand. */
   const finished = (): void => void window.dispatchEvent(new CustomEvent('v2-plan-finished', { detail: 'road' }));
   async function validateSession(): Promise<boolean> {
@@ -795,9 +803,13 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
       const next = editable(updated);
       // No town to redo: the map already shows the roads, and finishing is no step of the undo.
       if (next.roads !== currentWorld.roads || next.urban !== currentWorld.urban || next.settlements !== currentWorld.settlements || next.landuse !== currentWorld.landuse || next.debug !== currentWorld.debug) {
-        const before = historyState(currentWorld);
+        const last = undoStack.at(-1),
+          combine = last && undoStack.length > sessionHistoryStart && last.after.shown === host.getWorld();
+        const before = combine ? last.before : historyState(currentWorld);
         await host.setWorld(next);
         knownWorld = next;
+        // The town update belongs to the gesture that finished the road.
+        if (combine) undoStack.pop();
         undoStack.push({ before, after: historyState(next), validated: true, session: { before: baseline, start: sessionHistoryStart } });
       }
       redoStack.length = 0;
@@ -880,6 +892,7 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
   }
   function getRouteWorker(): Worker {
     if (routeWorker) return routeWorker;
+    routeWorld = undefined;
     const worker = (routeWorker = new RoadRouteWorker(runtimeWorkerOptions(wasmWorkerOptions('v2-road-route'))));
     worker.onmessage = ({ data }) => {
       if (data.type === 'disposed') {
@@ -898,6 +911,7 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
   function disposeRouteWorker(): void {
     const worker = routeWorker;
     routeWorker = undefined;
+    routeWorld = undefined;
     if (!worker) return;
     const requests = [...routeCallbacks].filter(([, request]) => request.worker === worker);
     for (const [id] of requests) routeCallbacks.delete(id);
@@ -912,7 +926,7 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
     };
     worker.postMessage({ type: 'dispose' });
   }
-  function postRoute(w: World, settings: V2Settings, points: Polyline, cls: RoadClass, done: (data: RoadGeometry) => void, failed: (error: Error) => void, variant = 0): number {
+  function postRoute(w: World, settings: V2Settings, points: Polyline, cls: RoadClass, done: (data: RoadGeometry) => void, failed: (error: Error) => void, variant = 0, exclude?: number): number {
     const worker = getRouteWorker(),
       id = ++nextRouteRequest;
     let token = terrainTokens.get(w.terrain);
@@ -922,14 +936,16 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
     }
     routeCallbacks.set(id, { worker, done, failed });
     try {
-      worker.postMessage({ type: 'route', id, terrainToken: String(token), world: { terrain: w.terrain, mapSize: w.mapSize, seed: w.seed, options: w.options, stats: w.stats }, settings, points, cls, variant });
+      const snapshot = routeWorld === w ? undefined : { terrain: w.terrain, mapSize: w.mapSize, seed: w.seed, options: w.options, stats: w.stats, roads: w.roads?.map(({ path }) => ({ path })) };
+      worker.postMessage({ type: 'route', id, terrainToken: String(token), world: snapshot, settings, points, cls, variant, exclude });
+      routeWorld = w;
     } catch (error) {
       routeCallbacks.delete(id);
       queueMicrotask(() => failed(error instanceof Error ? error : new Error(String(error))));
     }
     return id;
   }
-  function requestRoute(w: World, points: Polyline, cls: RoadClass, variant = 0): Promise<RoadGeometry> {
+  function requestRoute(w: World, points: Polyline, cls: RoadClass, variant = 0, exclude?: number): Promise<RoadGeometry> {
     const settings = host.getSettings?.();
     if (!settings) return Promise.reject(new Error('Road settings unavailable.'));
     return new Promise((resolve, reject) => {
@@ -950,6 +966,7 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
           reject(error);
         },
         variant,
+        exclude,
       );
       cancelRouting = () => {
         cancelRouteRequest(id);
@@ -965,39 +982,44 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
     if (!w || !settings || working) return;
     const editing = current === 'roads' && drag?.moved ? drag : undefined;
     if (!editing && (!draft.length || current !== 'draw')) return;
-    const target = cursor && (insideRoadMap(cursor, w) ? (snapTarget(w, cursor) ?? cursor) : roadBorderPoint(cursor, w));
-    const points = editing ? editing.controls : target && !sameRoadPoint(target, draft.at(-1)!) ? [...draft, target] : draft.slice();
-    if (points.length < 2) return;
     const token = previewToken,
       tool = current,
       cls = editing ? roadClassOf(w, editing.road) : drawClass,
       variant = editing ? (w.roads![editing.road].routingVariant ?? 0) : drawVariant;
-    previewTimer = setTimeout(() => {
-      if (token !== previewToken || world() !== w || current !== tool) return;
-      previewRequest = postRoute(
-        w,
-        settings,
-        points,
-        cls,
-        data => {
-          if (token !== previewToken || world() !== w || current !== tool) return;
-          previewRequest = undefined;
-          previewError = false;
-          preview = data;
-          drawOverlay();
-        },
-        () => {
-          if (token !== previewToken) return;
-          previewRequest = undefined;
-          previewError = true;
-          drawOverlay();
-        },
-        variant,
-      );
-    }, 120);
+    previewTimer = setTimeout(
+      () => {
+        if (token !== previewToken || world() !== w || current !== tool) return;
+        const target = !editing && cursor && (insideRoadMap(cursor, w) ? (snapTarget(w, cursor) ?? cursor) : roadBorderPoint(cursor, w));
+        const points = editing ? editing.controls : target && !sameRoadPoint(target, draft.at(-1)!) ? [...draft, target] : draft;
+        if (points.length < 2) return;
+        previewRequest = postRoute(
+          w,
+          settings,
+          points,
+          cls,
+          data => {
+            if (token !== previewToken || world() !== w || current !== tool) return;
+            previewRequest = undefined;
+            previewError = false;
+            preview = data;
+            drawOverlay();
+          },
+          () => {
+            if (token !== previewToken || world() !== w || current !== tool) return;
+            previewRequest = undefined;
+            previewError = true;
+            drawOverlay();
+          },
+          variant,
+          editing?.road,
+        );
+      },
+      editing || cursor ? 120 : 0,
+    );
   }
-  async function rerouteControls(index: number, controls: Polyline, after?: () => void, cls?: RoadClass, reroll = false): Promise<void> {
-    const w = world();
+  async function rerouteControls(index: number, controls: Polyline, after?: () => void, cls?: RoadClass, reroll = false, trimmed?: World): Promise<void> {
+    const source = world(),
+      w = trimmed ?? source;
     if (!w || working || host.busy?.()) return;
     pendingControls = { road: index, controls };
     working = true;
@@ -1012,7 +1034,8 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
         const original = w.roads![change.index],
           first = original.routingVariant ?? 0;
         for (let attempt = reroll && change.index === index ? 1 : 0; attempt <= (reroll && change.index === index ? 6 : 0); attempt++) {
-          geometry = await requestRoute(w, change.controls, change.index === index && cls ? cls : roadClassOf(w, change.index), first + attempt);
+          geometry = await requestRoute(w, change.controls, change.index === index && cls ? cls : roadClassOf(w, change.index), first + attempt, change.index);
+          if (world() !== source || current !== 'roads') return;
           if (!reroll || change.index !== index || geometry.path.length !== original.path.length || geometry.path.some((p, i) => !sameRoadPoint(p, original.path[i]))) break;
         }
         if (reroll && change.index === index && geometry!.path.length === original.path.length && geometry!.path.every((p, i) => sameRoadPoint(p, original.path[i]))) {
@@ -1021,7 +1044,6 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
         }
         edits.push({ index: change.index, geometry: geometry! });
       }
-      if (world() !== w || current !== 'roads') return;
       let next = commitRoutedRoads(w, edits);
       if (cls) {
         next = setRoadClass(next, index, cls).world;
@@ -1073,6 +1095,7 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
     host.planView?.();
     window.dispatchEvent(new CustomEvent('v2-edit-mode', { detail: modeToken }));
     clearHold();
+    cancelRouting?.();
     cancelPreview();
     current = tool;
     knownWorld = world();
@@ -1243,7 +1266,7 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
     try {
       const geometry = await requestRoute(w, points, drawClass, drawVariant);
       if (world() !== w || current !== 'draw') return;
-      const result = addRoad(w, geometry.path, { editorSource: 'draw:' + crypto.randomUUID(), snap: SNAP_PX / scale(), cls: drawClass, controls: geometry.controls, routingVariant: drawVariant });
+      const result = addRoad(w, geometry.path, { editorSource: 'draw:' + crypto.randomUUID(), snap: 1e-5, cls: drawClass, controls: geometry.controls, routingVariant: drawVariant });
       const ends = ([0, 1] as const).filter(end => {
         const p = end ? points.at(-1)! : points[0];
         return !insideRoadMap(p, w, 1e-5);
@@ -1678,6 +1701,7 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
     }
     if (!drag || event.pointerId !== drag.pointer) return;
     clearHold();
+    if (event.type === 'pointercancel') cancelPreview();
     const done = drag,
       index = done.road;
     drag = undefined;
@@ -1780,7 +1804,14 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
       }
       const outside = !insideRoadMap(p, w),
         point = outside ? roadBorderPoint(p, w) : (snapTarget(w, p) ?? p);
-      if (last && sameRoadPoint(last, point)) return;
+      if (last && sameRoadPoint(last, point)) {
+        if (draft.length >= 2) void finishDraft();
+        return;
+      }
+      if (draft.some(q => sameRoadPoint(q, point))) {
+        announce(T.noRoute);
+        return;
+      }
       draft.push(point);
       cursor = undefined;
       queuePreview();
@@ -1873,21 +1904,17 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
     if (index === undefined || !w.roads?.[index]) return;
     selected = index;
     const geometry = editableRoadGeometry(w.roads![selected], w.mapSize),
-      inserted = insertRoadControlGeometry(w, selected, p),
+      inserted = insertRoadWaypoint(geometry, p),
       road = selected;
-    activeVertex = inserted.index;
     activeSegment = -1;
     cutPreview = false;
-    if (inserted.geometry.controls.length !== geometry.controls.length)
-      void edit(
-        source => commitRoutedRoads(source, [{ index: road, geometry: inserted.geometry }]),
-        translate(T.pointAdded),
-        () => {
-          activeVertex = inserted.index;
-          activeSegment = -1;
-        },
-      );
+    if (inserted.controls.length !== geometry.controls.length)
+      void rerouteControls(road, inserted.controls, () => {
+        activeVertex = inserted.index;
+        announce(T.pointAdded);
+      });
     else {
+      activeVertex = inserted.index;
       drawOverlay();
       render();
     }
@@ -1978,26 +2005,22 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
       vertex = activeVertex;
     if (!w || !w.roads?.[road]) return;
     const geometry = editableRoadGeometry(w.roads[road], w.mapSize);
-    if (vertex < 0) return;
-    if (vertex === 0 || vertex === geometry.controls.length - 1) {
-      void edit(
-        source => deleteRoadControlSegment(source, road, vertex === 0 ? 0 : geometry.controls.length - 2),
-        translate(T.pointRemoved),
-        () => {
-          activeVertex = -1;
-          activeSegment = -1;
-        },
-      );
-      return;
-    }
+    if (vertex < 0 || working || host.busy?.()) return;
+    const removed = () => {
+      activeVertex = -1;
+      activeSegment = -1;
+      announce(T.pointRemoved);
+    };
+    if (geometry.controls.length === 2) return void edit(source => deleteRoadControlSegment(source, road, 0), translate(T.pointRemoved), removed);
+    // Detach a removed end before routing, so its neighbours keep their junction.
+    const trimmed = vertex === 0 || vertex === geometry.controls.length - 1 ? deleteRoadControlSegment(w, road, vertex === 0 ? 0 : vertex - 1) : undefined;
     void rerouteControls(
       road,
       geometry.controls.filter((_, i) => i !== vertex),
-      () => {
-        activeVertex = -1;
-        activeSegment = -1;
-        announce(T.pointRemoved);
-      },
+      removed,
+      undefined,
+      false,
+      trimmed,
     );
   }
   async function cutActiveVertex(): Promise<void> {

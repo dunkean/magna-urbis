@@ -303,6 +303,45 @@ const BRUSHES = { ground: /^(Raise|Lower|Dig|Smooth|Level|Roughen|Original groun
   IN_TRAY = '.bt-tray button, .bt-side button';
 
 /** Every control of a tool with a gesture on the map, undone after; the tool must stay in hand. */
+/** A square of the plan turned into housing carries houses, and undo gives the square back. */
+export async function square(journey) {
+  const { page, step, town, look, tool, idle, wait, undo, record } = journey,
+    at = await town((world, town, urban) => {
+      const layout = Object.values(world.debug?.v2RustCities ?? {})[0]?.layouts[0],
+        ring = layout?.blocks.filter(block => block.kind === 'place').sort((a, b) => b.shape.outer.length - a.shape.outer.length)[0]?.shape.outer;
+      return ring && { x: ring.reduce((sum, p) => sum + p.x / ring.length, 0), y: ring.reduce((sum, p) => sum + p.y / ring.length, 0) };
+    });
+  if (!at) return record('square', 'none in this town', []);
+  const squares = () => page.evaluate(() => Object.values(window.__v2Test.world().debug?.v2RustCities ?? {})[0].layouts[0].blocks.filter(block => block.kind === 'place').length),
+    before = await squares();
+  await step(
+    'a square becomes housing',
+    async () => {
+      await tool('select');
+      await page
+        .locator('.bt-levels button', { hasText: /^Block$/ })
+        .first()
+        .click({ timeout: 2500 });
+      await look(at, 3);
+      await page.mouse.move(327, 418);
+      await page.mouse.click(330, 420);
+      await wait(500);
+      await idle();
+      await page
+        .locator('#beta-card button', { hasText: /^Housing$/ })
+        .first()
+        .click({ timeout: 4000 });
+    },
+    {
+      judge: async ({ notes }) => {
+        if ((await squares()) !== before - 1) notes.push('THE SQUARE STAYS');
+        await undo();
+        if ((await squares()) !== before) notes.push('UNDO DOES NOT GIVE THE SQUARE BACK');
+      },
+    },
+  );
+}
+
 export const tool =
   (id, pitch = 0) =>
   async journey => {
@@ -360,6 +399,25 @@ export const tool =
             [700, 380],
             [820, 440],
           ]),
+        { changes: true },
+      );
+    if (id === 'road')
+      await attempt(
+        'a road through turning points',
+        async () => {
+          const paths = () => page.evaluate(() => window.__v2Test.world().roads.map(road => road.path)),
+            old = new Set((await paths()).map(path => JSON.stringify(path)));
+          const said = await drawRoad(journey, [
+            [480, 260],
+            [860, 320],
+            [500, 430],
+          ]);
+          const side = (a, b, c) => Math.sign((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x));
+          for (const path of (await paths()).filter(path => !old.has(JSON.stringify(path))))
+            for (let i = 1; i < path.length; i++)
+              for (let j = i + 2; j < path.length; j++) if (side(path[i - 1], path[i], path[j - 1]) * side(path[i - 1], path[i], path[j]) < 0 && side(path[j - 1], path[j], path[i - 1]) * side(path[j - 1], path[j], path[i]) < 0) throw new Error('the road crosses itself');
+          return said;
+        },
         { changes: true },
       );
     if (['town', 'building', 'name'].includes(id)) await attempt('click on the map', click);

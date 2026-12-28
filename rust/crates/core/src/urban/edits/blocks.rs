@@ -195,7 +195,9 @@ pub(crate) fn prepare<'a>(input: &'a Layout, cfg: &'a ParcelConfig) -> Prepared<
             .programme
             .as_ref()
             .is_some_and(|p| p.reservations.iter().any(|r| r.block == i));
-        if !matches!(old.kind.as_str(), "block" | "reserve") || reserved {
+        // A square of the plan is built over once houses, workshops or a garden are asked for on it.
+        let built_over = old.kind == "place" && (o.operator.is_some() || o.role.is_some()) && !public_place(o);
+        if !(matches!(old.kind.as_str(), "block" | "reserve") || built_over) || reserved {
             ignore("the block hosts a service or a public space", &mut warnings);
             continue;
         }
@@ -217,9 +219,9 @@ pub(crate) fn prepare<'a>(input: &'a Layout, cfg: &'a ParcelConfig) -> Prepared<
         let blockers = obstacles(&l, i, reach);
         let result = match (&o.shape, &o.parts) {
             (_, Some(parts)) => split(&old.shape, parts, &region, &blockers),
-            // A use within the block's own outline: nothing to redraw. Open ground becomes a block, a built one a square or a market.
+            // A use within the block's own outline: nothing to redraw. Open ground and a square become a block, a built one a square or a market.
             (Some(shape), None) => match reshape(&old.shape, shape, &region, &blockers) {
-                Err(SAME_OUTLINE) if old.kind == "reserve" && (o.operator.is_some() || o.role.is_some()) || public_place(o) => Ok(vec![old.shape.clone()]),
+                Err(SAME_OUTLINE) if built_over || old.kind == "reserve" && (o.operator.is_some() || o.role.is_some()) || public_place(o) => Ok(vec![old.shape.clone()]),
                 other => other.map(|s| vec![s]),
             },
             _ => continue,

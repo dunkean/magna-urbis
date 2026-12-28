@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { applyLabelEdits, labelCandidates } from '../src/v2/mapLabels';
 import type { World } from '../src/gen/types';
-import { queueNameRedraw } from '../src/v2/mapLabelEditor';
+import { labelGroups, queueNameRedraw } from '../src/v2/mapLabelEditor';
 import { drawnLabelIds, onDrawnLabelsChange, reportDrawnLabels } from '../src/v2/drawnLabels';
 import { nextToponymVisibility, toggleToponymVisibility, toponymVisibility } from '../src/v2/toponymOverrides';
 import { defaultSettings } from '../src/v2/settings';
@@ -10,6 +10,21 @@ import { PALETTES } from '../src/render/styles';
 import { defaultText } from '../src/render/textLayer';
 
 describe('authored map labels', () => {
+  it('groups the list by named feature and finds accented names without accents', () => {
+    const labels = (['town', 'quarter', 'street', 'river', 'peak', 'building'] as const).map((kind, i) => ({ id: kind, kind, anchor: { x: 0, y: 0 }, text: ['Aubrac', 'Quais', 'Rue du blé', 'Bléone', 'Crête', ''][i] }));
+    const grouped = (term: string, filter = 'all') =>
+      labelGroups(
+        labels,
+        filter,
+        term,
+        c => c.kind,
+        () => true,
+      );
+    expect([...grouped('')].filter(([, group]) => group.length).map(([id]) => id)).toEqual(['places', 'districts', 'streets', 'water', 'relief', 'unnamed']);
+    expect([...grouped('BLE').values()].flat().map(c => c.text)).toEqual(['Rue du blé', 'Bléone']);
+    expect([...grouped('ble', 'water').values()].flat()).toEqual([labels[3]]);
+  });
+
   it('updates the stored eye state off-screen and redraws once the edit is idle', async () => {
     const settings = defaultSettings();
     const target = { id: 'river:off-screen', kind: 'river' };

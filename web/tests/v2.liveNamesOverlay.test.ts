@@ -6,7 +6,7 @@ import type { CartographyContext } from '../src/render/cartography/context';
 import { PALETTES } from '../src/render/styles';
 import { screenProjection, type ScreenProjection } from '../src/render/world/camera';
 import { onlyNamesChanged, sameMapGeometry, withNamesOf } from '../src/v2/namesOnlyWorld';
-import { screenLabelDistance, screenOf } from '../src/v2/labelPicking';
+import { screenBoxDistance, screenLabelDistance, screenOf } from '../src/v2/labelPicking';
 import { renameMap, retainUnchangedProducts } from '../src/v2/mapNaming';
 import { defaultSettings } from '../src/v2/settings';
 import { DEFAULTS } from '../src/gen/options';
@@ -211,6 +211,9 @@ describe('label picking in screen space', () => {
     const click = screenOf(projection, { x: 1020, y: 1000 })!;
     expect(click[0]).toBeCloseTo(410);
     expect(screenLabelDistance(projection, click, { x: 1000, y: 1000 })).toBeCloseTo(10);
+    // The letters stand beside the anchor: a click on them is on the name.
+    expect(screenBoxDistance(projection, [470, 304], { x: 1000, y: 1000 }, { x0: 8, y0: -7, x1: 90, y1: 7 })).toBe(0);
+    expect(screenBoxDistance(projection, [510, 300], { x: 1000, y: 1000 }, { x0: 8, y0: -7, x1: 90, y1: 7 })).toBeCloseTo(20);
     // Along a path: the distance to the projected segment.
     expect(
       screenLabelDistance(projection, click, { x: 0, y: 0 }, [

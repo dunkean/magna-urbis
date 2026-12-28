@@ -191,9 +191,31 @@
 .building-window-place-status.error {
   color: var(--danger, #b3261e);
 }
-.building-window-run {
-  width: 100%;
+.building-window-buttons {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
   margin-top: 10px;
+}
+.building-window-buttons button {
+  white-space: normal;
+  min-height: 40px;
+  overflow-wrap: anywhere;
+}
+.building-window-generate details {
+  margin: 8px 0;
+}
+.building-window-generate summary {
+  cursor: pointer;
+}
+.building-window-form .parameter-field {
+  min-width: 0;
+}
+.building-window-views {
+  align-items: start;
+}
+.building-window-plan {
+  min-width: 0;
 }
 @media (max-width: 800px), (pointer: coarse) and (max-height: 500px) {
   .building-window {
@@ -204,11 +226,14 @@
     width: auto;
     max-height: min(75%, calc(100% - 24px));
   }
+  .building-window.building-window-placing {
+    display: none;
+  }
   .building-window-head {
     cursor: auto;
     touch-action: auto;
   }
   .building-window-3d {
-    height: clamp(120px, 32dvh, 200px);
+    height: clamp(120px, 26dvh, 200px);
   }
 }

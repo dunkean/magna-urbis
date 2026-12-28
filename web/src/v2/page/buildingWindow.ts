@@ -3,10 +3,13 @@
  * inspected (the building selected on the map), with its name and key data, a slowly turning 3D view and its plan.
  */
 import type { PageActions, PageState } from './contract';
-import type { HouseConfig, Point, Polygon } from '../../../../rust/bridge/housesContract';
+import type { Point, Polygon } from '../../../../rust/bridge/housesContract';
 import type { ArchitectureFunction, ArchitectureProgramme, PlacementBatch } from '../../../../rust/bridge/urbanArchitecture';
 import type { ExecutionRuntime } from '../../ui/executionProfile';
-import { mergeHouseEdits, type HouseEditConfig } from '../../../../rust/bridge/urbanHouseEdits';
+import type { FreePlotRequest } from '../../../../rust/bridge/urbanFreePlot';
+import { Rng } from '../../gen/core/rng';
+import { mountParameterForm, readSettingPath, writeSettingPath } from '../parameterForm';
+import { loadEditScript } from '../newBuild';
 import { insertHTML, numberLocale, onLanguageChange, registerMessages, translate } from '../i18n';
 import { displayUnit, formatDistance, getDistanceUnit, onUnitsChange, unitFactor } from '../units';
 import { describeUrbanBuilding } from '../../render/buildingInspection';
@@ -18,8 +21,8 @@ import { buildingSignature, sameBody, townUrban } from '../edits';
 import { buildingParcel, entityFacts } from '../entityFacts';
 import type { Entity, TownHit } from '../entityPick';
 import { buildingTypeOf, compatibleBuildingTypes } from '../urbanEditOptions';
-import { mountUrbanControls, catalogueChoiceLabel, type UrbanControls } from '../urbanControls';
-import { houseControlDefaults } from '../urbanControlSchema';
+import { localFields, catalogueChoiceLabel } from '../urbanControls';
+import { urbanCultureChoices, urbanField } from '../urbanControlSchema';
 import { urbanCultureLabel } from '../urbanLabelNames';
 import { urbanRoleChoices } from '../urbanRoleNames';
 import { HOUSE_PREVIEW_EVENT, housePreview } from './housePreview';
@@ -51,7 +54,10 @@ registerMessages(
       'Lot width (m)': 'Largeur du lot (m)',
       'Lot depth (m)': 'Profondeur du lot (m)',
       'Building seed': 'Graine du bâtiment',
-      'Generate the building': 'Générer le bâtiment',
+      'Another building': 'Un autre bâtiment',
+      'Lot, seed and architecture': 'Parcelle, graine et architecture',
+      'Leave the dimensions empty to vary the lot with the seed.': 'Laissez les dimensions vides pour faire varier la parcelle avec la graine.',
+      'Choose a spot outside the towns.': 'Choisissez un emplacement hors des villes.',
       'Generating the building…': 'Génération du bâtiment…',
       'Loading 3D preview…': 'Chargement de l’aperçu 3D…',
       'A watchtower needs at least 8 m on each side.': 'Une tour de guet exige au moins 8 m de chaque côté.',
@@ -97,8 +103,6 @@ const ICON =
 export const PICKED_EVENT = 'v2-building-picked';
 /** The lot of a generated building is centred here (map metres): every coordinate stays positive. */
 const LOT_CENTRE = 4096;
-const FORM_KEY = 'building-window',
-  FORM_ID = 'generated';
 const FUNCTION_NAMES: Record<ArchitectureFunction, string> = { domestic: 'Domestic', mixed: 'Domestic and shop', workshop: 'Craft', warehouse: 'Storage', collective: 'Collective', open_space: 'Unbuilt' };
 const loneSelection = new WeakMap<PageState, Entity>();
 /** The building the map selection holds (entity sheet pick, refresh and close; house inspector), null once cleared. One
@@ -154,11 +158,11 @@ function lotOf(culture: string, role: string): [number, number] {
 }
 const INSPECTED_SKIP = new Set(['Culture', 'Building type', 'Floors', 'Height', 'Footprint', 'Architecture pack', 'Function']);
 const roleLabel = (role: string): string => (role === CASTLE ? translate('European castle') : translate(urbanRoleChoices().find(choice => choice.value === role)?.label ?? role));
-const rectangle = (width: number, depth: number): Polygon => {
-  const x0 = LOT_CENTRE - width / 2,
-    x1 = LOT_CENTRE + width / 2,
-    y0 = LOT_CENTRE - depth / 2,
-    y1 = LOT_CENTRE + depth / 2;
+const rectangle = (width: number, depth: number, center = { x: LOT_CENTRE, y: LOT_CENTRE }): Polygon => {
+  const x0 = center.x - width / 2,
+    x1 = center.x + width / 2,
+    y0 = center.y - depth / 2,
+    y1 = center.y + depth / 2;
   return {
     outer: [
       { x: x0, y: y0 },
@@ -170,10 +174,24 @@ const rectangle = (width: number, depth: number): Polygon => {
   };
 };
 
-function freshSeed(previous: string): string {
-  const seed = Math.floor(Math.random() * 36 ** 8)
-    .toString(36)
-    .padStart(8, '0');
+export function buildingDefaults(culture: string, role: string, seed: string) {
+  const rng = new Rng(seed).fork('lot');
+  const [width, depth] = lotOf(culture, role);
+  return { width: Math.min(200, Math.round(width * rng.range(0.85, 1.35))), depth: Math.min(200, Math.round(depth * rng.range(0.9, 1.3))), wealth: rng.range(0.2, 0.9) };
+}
+
+// Pick a noticeably different automatic lot before asking the engine for a single new building.
+function freshSeed(culture: string, role: string, previous: string): string {
+  const before = buildingDefaults(culture, role, previous);
+  let seed = previous;
+  for (let i = 0; i < 8; i++) {
+    seed = Math.floor(Math.random() * 36 ** 8)
+      .toString(36)
+      .padStart(8, '0');
+    if (seed === previous) continue;
+    const next = buildingDefaults(culture, role, seed);
+    if ((next.width !== before.width || next.depth !== before.depth) && Math.abs(next.wealth - before.wealth) > 0.2) return seed;
+  }
   return seed === previous ? `${seed}-1` : seed;
 }
 
@@ -228,13 +246,27 @@ interface Shown {
   display?: { scene: ReturnType<typeof city3dScene> };
   plan?: BuildingPlan;
   note?: string;
-  /** The inputs a generated building was made from (standalone placement records them). */
-  castle?: StandaloneBuilding;
   ruins?: ReturnType<typeof city3dScene>;
   brokenScene?: PlacementBatch;
   house?: House;
   brokenHouse?: House;
   made?: StandaloneBuilding;
+  pack?: string;
+}
+
+// Use the very same parts, roofs and local coordinates that a placed building contributes to the map.
+export function standalonePreview(made: StandaloneBuilding, fn: ArchitectureFunction): { scene: PlacementBatch; plan: BuildingPlan } {
+  const farm = standaloneFarmstead(made),
+    buildings = farmPlacedBuildings([farm], () => 0),
+    footprint = buildings.flatMap(b => b.footprint),
+    ridges = (farm.parts ?? [])
+      .flatMap(p => (p.massing as MassingPiece[] | undefined) ?? [])
+      .flatMap(p => p.volumes?.flatMap(v => v.ridges) ?? p.ridges)
+      .map(([x, y, x1, y1]): [Point, Point] => [
+        { x, y },
+        { x: x1, y: y1 },
+      ]);
+  return { scene: { schema_version: '1', generator_version: 'silhouette', buildings, refusals: [], open_spaces: [] }, plan: { footprint, roof: footprint, ridges, parcel: rectangle(...made.lot, made.center), entrance: farm.entry, function: fn } };
 }
 
 let openPlacing = (): void => {};
@@ -254,12 +286,23 @@ export function mountBuildingWindow(state: PageState, actions: PageActions): voi
   const show = (placing: boolean): void => {
     open = openWindow(state, actions, placing, () => {
       open = undefined;
+      tool.disabled = state.busy;
       tool.setAttribute('aria-pressed', 'false');
     });
     tool.setAttribute('aria-pressed', 'true');
   };
   tool.onclick = () => (open ? open.close() : show(false));
-  openPlacing = () => (open ? open.place() : show(true));
+  openPlacing = () => {
+    if (state.busy) return;
+    if (open) open.place();
+    else show(true);
+  };
+  const setBusy = actions.setBusy;
+  actions.setBusy = (...args) => {
+    setBusy(...args);
+    tool.disabled = state.busy && !open;
+    open?.syncPlacement();
+  };
   window.addEventListener(PICKED_EVENT, () => {
     if (!refreshing) open?.follow();
   });
@@ -275,10 +318,10 @@ export function mountBuildingWindow(state: PageState, actions: PageActions): voi
     }
   };
   window.addEventListener('v2-recipe-change', () => open?.refresh());
-  window.addEventListener(HOUSE_PREVIEW_EVENT, () => open?.follow());
+  window.addEventListener(HOUSE_PREVIEW_EVENT, () => open?.refresh());
 }
 
-function openWindow(state: PageState, actions: PageActions, placing: boolean, closed: () => void): { follow(): void; refresh(): void; close(): void; place(): void } {
+function openWindow(state: PageState, actions: PageActions, placing: boolean, closed: () => void): { follow(): void; refresh(): void; close(): void; place(): void; syncPlacement(): void } {
   const root = document.createElement('aside');
   root.id = 'building-window';
   root.className = 'building-window glass';
@@ -301,11 +344,11 @@ function openWindow(state: PageState, actions: PageActions, placing: boolean, cl
 </div>
 <button type="button" class="small building-window-inside" hidden></button>
 <p class="hint building-window-note" role="status" data-l10n-keep hidden></p>
-<section class="building-window-generate" hidden><label class="label" for="building-window-role">Building type</label><select id="building-window-role"></select><div class="control-grid"><div><label class="label" for="building-window-width">Lot width (m)</label><input id="building-window-width" type="number" min="4" max="200" step="1"></div><div><label class="label" for="building-window-depth">Lot depth (m)</label><input id="building-window-depth" type="number" min="4" max="200" step="1"></div></div><label class="label" for="building-window-seed">Building seed</label><input id="building-window-seed" type="text" maxlength="200" spellcheck="false"><div class="building-window-form"></div></section>
-<section class="building-window-place" hidden><h3 class="label">Place on the map</h3><label class="checkline"><input id="building-window-ruin" type="checkbox"><span>Ruin</span></label><label class="label" for="building-window-angle">Rotation (°)</label><input id="building-window-angle" type="number" min="-360" max="360" step="15" value="0" title="Turn with R / Shift+R while placing."><button type="button" class="small building-window-place-run" title="Place this building on the map, outside the towns.">Place on the map</button><label class="label" for="building-window-placed">Placed buildings</label><select id="building-window-placed"></select><p class="hint building-window-placed-empty">No building placed yet.</p><div class="building-window-placed-actions"><button type="button" class="small quiet" data-placed="move">Move</button><button type="button" class="small quiet" data-placed="apply">Apply rotation and ruin</button><button type="button" class="small quiet" data-placed="replace">Replace with this building</button><button type="button" class="small quiet" data-placed="delete">Delete</button></div><p class="hint building-window-place-status" role="status" data-l10n-keep hidden></p></section>
+<section class="building-window-generate" hidden><label class="label" for="building-window-culture">Culture</label><select id="building-window-culture"></select><label class="label" for="building-window-role">Building type</label><select id="building-window-role"></select><details><summary>Lot, seed and architecture</summary><p class="hint">Leave the dimensions empty to vary the lot with the seed.</p><div class="control-grid"><div><label class="label" for="building-window-width">Lot width (m)</label><input id="building-window-width" type="number" min="4" max="200" step="1"></div><div><label class="label" for="building-window-depth">Lot depth (m)</label><input id="building-window-depth" type="number" min="4" max="200" step="1"></div></div><label class="label" for="building-window-seed">Building seed</label><input id="building-window-seed" type="text" maxlength="200" spellcheck="false"><div class="building-window-form"></div></details></section>
+<section class="building-window-place" hidden><p class="hint">Choose a spot outside the towns.</p><label class="checkline"><input id="building-window-ruin" type="checkbox"><span>Ruin</span></label><label class="label" for="building-window-angle">Rotation (°)</label><input id="building-window-angle" type="number" min="-360" max="360" step="15" value="0" title="Turn with R / Shift+R while placing."><label class="label" for="building-window-placed">Placed buildings</label><select id="building-window-placed"></select><p class="hint building-window-placed-empty">No building placed yet.</p><div class="building-window-placed-actions"><button type="button" class="small quiet" data-placed="move">Move</button><button type="button" class="small quiet" data-placed="apply">Apply rotation and ruin</button><button type="button" class="small quiet" data-placed="replace">Replace with this building</button><button type="button" class="small quiet" data-placed="delete">Delete</button></div><p class="hint building-window-place-status" role="status" data-l10n-keep hidden></p></section>
 <dl class="local-facts-grid building-window-facts" data-l10n-keep></dl>
 <section class="building-window-inspect" hidden><p class="hint">Select a building on the map with the Select tool to see it here.</p><button type="button" class="small building-window-pick">Select on the map</button></section></div>
-<button type="button" class="primary building-window-run" hidden>Generate the building</button>`,
+<footer class="building-window-buttons" hidden><button type="button" class="building-window-run">Another building</button><button type="button" class="primary building-window-place-run" title="Place this building on the map, outside the towns.">Place on the map</button></footer>`,
   );
   $('.map-area').append(root);
   const q = <T extends HTMLElement>(selector: string): T => root.querySelector<T>(selector)!;
@@ -327,44 +370,38 @@ function openWindow(state: PageState, actions: PageActions, placing: boolean, cl
     previewLoadingTask: Promise<void> | undefined,
     spinning = true;
 
-  // The form edits a private copy of the settings.
-  const scope = () => ({ kind: 'building' as const, key: FORM_KEY, id: FORM_ID, defaults: { culture: state.settings.options.culture } });
-  const scratch = { ...state.settings, urban: { ...state.settings.urban, backend: state.settings.urban?.backend ?? state.settings.runtime?.backend ?? ('rust' as const), buildings: { [`${FORM_KEY}/${FORM_ID}`]: {} as HouseEditConfig } } };
-  const own = (): HouseEditConfig => scratch.urban.buildings[`${FORM_KEY}/${FORM_ID}`] ?? {};
-  const culture = (): string => {
-    const chosen = own().culture;
-    return chosen && chosen !== 'site' ? chosen : state.settings.options.culture;
+  const edit: Partial<Pick<FreePlotRequest, 'wealth' | 'overrides'>> = {};
+  const cultures = q<HTMLSelectElement>('#building-window-culture');
+  const culture = () => cultures.value;
+  const fillCultures = () => {
+    const chosen = culture() || state.settings.options.culture;
+    cultures.replaceChildren(...urbanCultureChoices().map(({ value, label }) => new Option(translate(label), value)));
+    if (Array.from(cultures.options).some(option => option.value === chosen)) cultures.value = chosen;
   };
-  let form: UrbanControls | undefined,
-    formCulture = '';
-  const mountForm = (): void => {
-    form?.dispose();
-    formCulture = culture();
-    form = mountUrbanControls(
-      q('.building-window-form'),
-      () => scratch,
-      () => {
-        // Regroup the roles for the new culture.
-        if (culture() !== formCulture) {
-          mountForm();
-          fillRoles();
-        } else form?.sync();
-        if (mode === 'generate') void generate();
-        else generated = undefined;
+  const fields = localFields({ kind: 'building', key: 'building-window', id: 'generated' }).filter(field => field.path.startsWith('overrides.'));
+  const form = mountParameterForm(
+    q('.building-window-form'),
+    [...fields, urbanField('wealth', 0.5, 'advanced')].map(field => ({ ...field, id: 'building-window-' + field.path.replace('.', '-'), emptyLabel: 'Automatic', placeholder: 'Automatic' })),
+    {
+      getValue: path => readSettingPath(edit, path),
+      setValue: (path, value) => {
+        writeSettingPath(edit, path, value);
+        form.sync();
+        void generate();
       },
-      scope(),
-      { cityVolume: true, extras: [] },
-    );
-  };
+    },
+  );
   const role = q<HTMLSelectElement>('#building-window-role'),
     width = q<HTMLInputElement>('#building-window-width'),
     depth = q<HTMLInputElement>('#building-window-depth'),
     seed = q<HTMLInputElement>('#building-window-seed');
   const fillRoles = (): void => {
-    const current = role.value || 'dwelling';
+    const current = role.value || 'dwelling',
+      chosen = culture();
     role.replaceChildren(new Option(translate('European castle'), CASTLE));
     const groups = new Map<string, HTMLOptGroupElement>();
-    for (const choice of compatibleBuildingTypes({ culture: culture(), fallbackCulture: state.settings.options.culture })) {
+    for (const choice of compatibleBuildingTypes({ culture: chosen, fallbackCulture: state.settings.options.culture })) {
+      if (['common', 'market', 'open_space'].includes(buildingTypeOf(chosen, choice.value).function)) continue;
       const option = new Option(translate(choice.label), choice.value);
       if (!choice.group) role.append(option);
       else {
@@ -380,11 +417,14 @@ function openWindow(state: PageState, actions: PageActions, placing: boolean, cl
     }
     role.value = Array.from(role.options).some(option => option.value === current) ? current : 'dwelling';
   };
-  const sizeLot = (): void => {
-    [width.valueAsNumber, depth.valueAsNumber] = lotOf(culture(), role.value);
+  cultures.onchange = () => {
+    if (edit.overrides) delete edit.overrides.roof;
+    form.sync();
+    fillRoles();
+    void generate();
   };
   role.onchange = () => {
-    sizeLot();
+    width.value = depth.value = '';
     void generate();
   };
   width.onchange = depth.onchange = seed.onchange = () => void generate();
@@ -430,9 +470,9 @@ function openWindow(state: PageState, actions: PageActions, placing: boolean, cl
       catalogue = { packs: [], recipes: [], materials: shown.scene?.materials ?? [] };
     const rows: [string, string | undefined][] = [
       ['Culture', translate(urbanCultureLabel(info.culture.culture))],
-      ['Architecture pack', catalogueChoiceLabel(catalogue, 'pack', info.culture.pack)],
+      ['Architecture pack', catalogueChoiceLabel(catalogue, 'pack', shown.pack ?? info.culture.pack)],
       ['Building type', typeId && roleLabel(typeId)],
-      ['Function', translate(FUNCTION_NAMES[info.function] ?? info.function)],
+      ['Function', translate(FUNCTION_NAMES[(shown.plan?.function as ArchitectureFunction) ?? info.function] ?? info.function)],
       ['Floors', floors == null ? undefined : number(floors)],
       ['Height', height == null ? undefined : metres(height)],
       ['Footprint', surface(g.footprintAreaM2)],
@@ -457,7 +497,7 @@ function openWindow(state: PageState, actions: PageActions, placing: boolean, cl
       return;
     }
     root.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach(tab => tab.setAttribute('aria-selected', String(tab.dataset.mode === mode)));
-    run.hidden = q<HTMLElement>('.building-window-generate').hidden = q<HTMLElement>('.building-window-place').hidden = mode !== 'generate';
+    q<HTMLElement>('.building-window-buttons').hidden = q<HTMLElement>('.building-window-generate').hidden = q<HTMLElement>('.building-window-place').hidden = mode !== 'generate';
     if (mode === 'generate') syncPlacement();
     q<HTMLElement>('.building-window-inspect').hidden = mode !== 'inspect' || !!inspected;
     const shown = active();
@@ -522,7 +562,7 @@ function openWindow(state: PageState, actions: PageActions, placing: boolean, cl
   function drawPlan(): void {
     if (planCanvas.hidden || !alive) return;
     const shown = active();
-    const plan = shown?.plan,
+    const plan = mode === 'generate' && ruin.checked && shown?.plan ? { ...shown.plan, roof: undefined, ridges: undefined } : shown?.plan,
       width = planCanvas.clientWidth,
       height = planCanvas.clientHeight,
       // The generated building is shown turned as it will stand on the map.
@@ -556,17 +596,13 @@ function openWindow(state: PageState, actions: PageActions, placing: boolean, cl
   };
   /** The generated building as a standalone record (no position yet). */
   function draftOf(id = nextStandaloneId(state.settings)): StandaloneBuilding | undefined {
-    const draft = generated?.castle ?? generated?.made;
+    const draft = generated?.made;
     if (!draft) return;
     return { ...draft, id, center: { x: 0, y: 0 }, angle: placementAngle(), ruin: ruin.checked };
   }
-  let settling: ReturnType<typeof setTimeout> | undefined;
   function syncPlacement(): void {
-    clearTimeout(settling);
     // A narrow screen needs the map to place the building on.
     root.classList.toggle('building-window-placing', onMap);
-    // Refreshed in the middle of an edit (a road, an undo): the buttons come back once it is done.
-    if (state.busy && root.isConnected) settling = setTimeout(syncPlacement, 200);
     const list = placedBuildings(),
       current = placedList.value;
     placedList.replaceChildren(...list.map(b => new Option(placedLabel(b), b.id)));
@@ -574,7 +610,11 @@ function openWindow(state: PageState, actions: PageActions, placing: boolean, cl
     placedList.hidden = placedActions.hidden = !list.length;
     placedEmpty.hidden = !!list.length;
     const busy = onMap || state.busy || !state.world;
-    placeButton.disabled = busy || !draftOf('standalone-check');
+    run.disabled = onMap || state.busy || !!generation;
+    q<HTMLElement>('.building-window-generate').inert = onMap || state.busy;
+    q<HTMLElement>('.building-window-place').inert = onMap || state.busy;
+    q<HTMLButtonElement>('[data-mode="generate"]').disabled = onMap || state.busy;
+    placeButton.disabled = busy || !generated?.made;
     placedActions.querySelectorAll<HTMLButtonElement>('button').forEach(button => {
       button.disabled = busy || (button.dataset.placed === 'replace' && !draftOf('standalone-check'));
     });
@@ -610,10 +650,7 @@ function openWindow(state: PageState, actions: PageActions, placing: boolean, cl
     if (!draft) status(translate('Generate a building first.'), true);
     else placeInteractively(draft);
   };
-  function updateRuin(): void {
-    render();
-  }
-  ruin.onchange = updateRuin;
+  ruin.onchange = render;
   angleInput.onchange = () => drawPlan();
   placedList.onchange = () => {
     // The controls edit the selected placed building.
@@ -622,7 +659,7 @@ function openWindow(state: PageState, actions: PageActions, placing: boolean, cl
     angleInput.value = String(b.angle);
     ruin.checked = b.ruin;
     status();
-    updateRuin();
+    render();
   };
   placedActions.querySelectorAll<HTMLButtonElement>('[data-placed]').forEach(button => {
     button.onclick = async () => {
@@ -654,36 +691,35 @@ function openWindow(state: PageState, actions: PageActions, placing: boolean, cl
     cancelGeneration();
     const call = new AbortController();
     generation = call;
-    const [lotWidth, lotDepth] = [width.valueAsNumber, depth.valueAsNumber].map(v => (Number.isFinite(v) ? Math.min(200, Math.max(4, v)) : 12));
-    const lot = rectangle(lotWidth, lotDepth),
-      kind = role.value || 'dwelling',
-      buildingSeed = seed.value || `${state.settings.options.seed}/building`,
-      chosen = culture(),
-      source = runtime(),
-      { culture: _culture, ...edit } = own();
-    width.min = depth.min = String(kind === CASTLE ? CASTLE_MIN : 4);
+    const kind = role.value,
+      chosen = kind === CASTLE ? 'medieval' : culture(),
+      previous = seed.value.trim() || `${state.settings.options.seed}/building`,
+      key = (seed.value = reroll ? freshSeed(chosen, kind, previous) : previous),
+      defaults = buildingDefaults(chosen, kind, key);
+    const dimension = (field: HTMLInputElement, auto: number) => {
+      field.min = String(kind === CASTLE ? CASTLE_MIN : 4);
+      field.placeholder = String(auto);
+      if (!field.value) return auto;
+      return (field.valueAsNumber = Math.min(200, Math.max(4, field.valueAsNumber)));
+    };
+    const lotWidth = dimension(width, defaults.width),
+      lotDepth = dimension(depth, defaults.depth),
+      lot = rectangle(lotWidth, lotDepth);
+    cultures.hidden = q<HTMLElement>('[for="building-window-culture"]').hidden = kind === CASTLE;
     q<HTMLElement>('.building-window-form').hidden = kind === CASTLE;
     if (kind === CASTLE) {
       generation = undefined;
       if (Math.min(lotWidth, lotDepth) < CASTLE_MIN) {
         generated = { note: translate('Castle lots must measure at least 36 m on each side.') };
       } else {
-        seed.value = reroll
-          ? Math.floor(Math.random() * 36 ** 8)
-              .toString(36)
-              .padStart(8, '0')
-          : buildingSeed;
         const size: [number, number] = [lotWidth, lotDepth];
         const castle: StandaloneBuilding = { id: 'standalone-preview', center: { x: LOT_CENTRE, y: LOT_CENTRE }, angle: 0, lot: size, role: CASTLE, culture: 'medieval', ruin: false, seed: seed.value, ...castlePlan(size, seed.value) };
-        const farm = standaloneFarmstead(castle);
-        const buildings = farmPlacedBuildings([farm], () => 0);
         generated = {
-          castle,
+          made: castle,
           get title() {
             return translate('European castle');
           },
-          scene: { schema_version: '1', generator_version: 'silhouette', buildings, refusals: [], open_spaces: [] },
-          plan: { footprint: buildings.flatMap(b => b.footprint), parcel: lot, entrance: farm.entry, function: 'collective' },
+          ...standalonePreview(castle, 'collective'),
         };
       }
       render();
@@ -692,42 +728,13 @@ function openWindow(state: PageState, actions: PageActions, placing: boolean, cl
     generated = { note: translate('Generating the building…'), plan: { footprint: [], parcel: lot } };
     render();
     try {
-      const { urbanFreePlot } = await import('../../../../rust/bridge/urbanFreePlot');
+      const { urbanFreePlot } = await loadEditScript(() => import('../../../../rust/bridge/urbanFreePlot'));
       if (call.signal.aborted) return;
-      const config = mergeHouseEdits(houseControlDefaults(), edit) as HouseConfig;
-      const { roof, floors, roof_pitch_deg, infill, cladding } = config.overrides;
-      const key = reroll ? freshSeed(buildingSeed) : buildingSeed;
-      seed.value = key;
-      const result = await urbanFreePlot({ role: kind, culture: chosen, width: lotWidth, depth: lotDepth, seed: key, wealth: config.wealth, overrides: { roof, floors, roof_pitch_deg, infill, cladding } }, source);
+      const result = await urbanFreePlot({ role: kind, culture: chosen, width: lotWidth, depth: lotDepth, seed: key, wealth: edit.wealth ?? defaults.wealth, overrides: edit.overrides }, runtime());
       if (call.signal.aborted) return;
       const entrance = { x: 0, y: lotDepth / 2 };
       const made = validateStandaloneBuilding({ id: 'standalone-preview', center: { x: LOT_CENTRE, y: LOT_CENTRE }, angle: 0, culture: chosen, role: kind, lot: [lotWidth, lotDepth], seed: key, ruin: false, entrance, ...standaloneVolume(result) });
-      const farm = standaloneFarmstead(made);
-      const parts = farm.parts!;
-      const footprint = parts.map(p => ({ outer: p.poly, holes: p.holes ?? [] }));
-      const massing = parts.map(p => p.massing![0] as MassingPiece);
-      const ridges = massing
-        .flatMap(p => p.volumes?.flatMap(v => v.ridges) ?? p.ridges)
-        .map(([x, y, x1, y1]): [Point, Point] => [
-          { x, y },
-          { x: x1, y: y1 },
-        ]);
-      const programme = { wealth: config.wealth, massing };
-      const scene = siteVisualScene([
-        {
-          id: FORM_ID,
-          parcel_id: FORM_ID,
-          offset: 0,
-          function: result.function,
-          culture: { culture: chosen, pack: result.pack, mode: 'historical_inspired', borrowing: null },
-          programme,
-          surface: footprint,
-          preview: true,
-          ground_z_m: 0,
-          entrance: farm.entry!,
-          access_id: 'street',
-        },
-      ]);
+      const { scene, plan } = standalonePreview(made, result.function);
       generated = {
         get title() {
           return roleLabel(kind);
@@ -735,7 +742,8 @@ function openWindow(state: PageState, actions: PageActions, placing: boolean, cl
         scene,
         made,
         rows: { role: kind },
-        plan: { footprint, roof: footprint, ridges, parcel: lot, entrance: farm.entry, function: result.function },
+        pack: result.pack,
+        plan,
       };
     } catch (error) {
       if (call.signal.aborted) return;
@@ -788,7 +796,7 @@ function openWindow(state: PageState, actions: PageActions, placing: boolean, cl
     }
     if (!broken && shown.house) return shown.house;
     if (broken && shown.brokenHouse) return shown.brokenHouse;
-    const made = shown.made ?? shown.castle,
+    const made = shown.made,
       scene = broken ? shown.brokenScene : shown.scene;
     if (!made || !scene?.buildings.length) return;
     const building = scene.buildings.length > 1 ? compound(scene.buildings, shown.plan?.entrance) : scene.buildings[0];
@@ -873,6 +881,7 @@ function openWindow(state: PageState, actions: PageActions, placing: boolean, cl
   });
 
   const offLanguage = onLanguageChange(() => {
+    fillCultures();
     fillRoles();
     render();
   });
@@ -890,7 +899,7 @@ function openWindow(state: PageState, actions: PageActions, placing: boolean, cl
     offLanguage();
     offUnits();
     planResize.disconnect();
-    form?.dispose();
+    form.dispose();
     turntable?.dispose();
     root.remove();
     closed();
@@ -906,7 +915,7 @@ function openWindow(state: PageState, actions: PageActions, placing: boolean, cl
   }
   function loadPreview(): void {
     if (previewLoadingTask) return;
-    previewLoadingTask = import('../buildingPreview').then(
+    previewLoadingTask = loadEditScript(() => import('../buildingPreview')).then(
       module => {
         previewLoadingTask = undefined;
         if (!alive || !active()?.scene) return;
@@ -961,7 +970,7 @@ function openWindow(state: PageState, actions: PageActions, placing: boolean, cl
     render();
   }
   function refresh(): void {
-    if (mode === 'generate') syncPlacement();
+    if (mode === 'generate') return syncPlacement();
     const previous = inspected?.entity?.hit,
       world = state.world;
     if (previous && world !== inspectedWorld) {
@@ -976,10 +985,9 @@ function openWindow(state: PageState, actions: PageActions, placing: boolean, cl
       else follow();
     } else if (mode === 'inspect') follow();
   }
-  mountForm();
+  fillCultures();
   fillRoles();
-  sizeLot();
   if (mode === 'inspect') follow();
   else void generate();
-  return { follow, refresh, close, place: () => turnTo('generate') };
+  return { follow, refresh, close, syncPlacement, place: () => turnTo('generate') };
 }

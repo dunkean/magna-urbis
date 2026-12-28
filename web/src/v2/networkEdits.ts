@@ -354,8 +354,10 @@ function splitRoad(d: Draft, k: number, hit: PolylineHit): number {
   const road = d.roads[k],
     p = road.path,
     point = { x: hit.point.x, y: hit.point.y };
-  const first = [...p.slice(0, hit.segment + 1), point],
-    second = [point, ...p.slice(hit.segment + 1)];
+  const first = p.slice(0, hit.segment + 1),
+    second = p.slice(hit.segment + 1);
+  if (!samePoint(first.at(-1)!, point)) first.push(point);
+  if (!samePoint(second[0], point)) second.unshift(point);
   const source = !road.urban && !road.editorSource ? { editorSource: roadSource(p) } : {};
   d.roads[k] = { ...road, ...source, path: first, ...(road.controls ? roadPieceGeometry(first, road.controls) : {}) };
   d.roads.push({ ...road, ...source, editorId: road.editorId ? `${road.editorId}:split` : undefined, path: second, ...(road.controls ? roadPieceGeometry(second, road.controls) : {}) });

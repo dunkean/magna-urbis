@@ -23,6 +23,7 @@ import type { ExportFrame } from '../render/live/readback';
 import { GroundProducts } from './display/groundProducts';
 import { MapState } from './display/mapState';
 import { MapView } from './display/mapView';
+import { renderScene } from './renderScene';
 import type { MapPick } from './display/composedView';
 import { Miniature } from './display/miniature';
 import { DisplayReadiness, frameProblems, nextFrame, type FrameState } from './display/readiness';
@@ -55,6 +56,8 @@ export class MapRenderer {
   private readonly view: MapView;
   private readonly miniature: Miniature;
   private lastReadback?: StyleReportInput['readback'];
+  /** The render request whose visible towns were last drawn whole. */
+  private townShown?: number;
   private fmgFrame?: ReturnType<typeof createFmgMapFrame>;
   private fmgFrameWorld?: World;
   private fmgFrameRoadsVisible?: boolean;
@@ -167,6 +170,10 @@ export class MapRenderer {
   }
 
   // --- the view on screen --------------------------------------------------------------------------------------------
+  /** The relief of a first map, while its picture is prepared. */
+  showRelief(world: World, view: View, w: number, h: number): void {
+    this.view.showRelief(renderScene(world).terrain, view, w, h);
+  }
   drawLive(view: View, w: number, h: number, dpr: number): void {
     // A picture in the making draws its own frames (exportStanding).
     if (this.posing) return;
@@ -208,7 +215,13 @@ export class MapRenderer {
   }
   viewActivity(): 'drawing' | 'town' | 'view' | 'idle' {
     if (this.map.preparing) return 'drawing';
-    const activity = this.view.viewportHeld() ? 'drawing' : this.view.visibleTownPending() ? 'town' : this.readiness.initialBakePending() || this.view.visibleVectorPending() ? 'view' : 'idle';
+    const request = this.map.request?.id,
+      town = this.view.visibleTownPending(),
+      held = this.view.viewportHeld();
+    if (!town && !held) this.townShown = request;
+    // The progress of a change lasts until its houses are in sight, not until the first picture that lacks them. Later, the
+    // houses a camera move brings in are only a detail of the view.
+    const activity = held || (town && this.townShown !== request) ? 'drawing' : town ? 'town' : this.readiness.initialBakePending() || this.view.visibleVectorPending() ? 'view' : 'idle';
     return activity !== 'idle' && this.readiness.failure() ? 'idle' : activity;
   }
   /** Resolves once the progressive updates (woods after a town build) are on screen. */

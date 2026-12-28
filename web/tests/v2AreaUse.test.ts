@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { World } from '../src/gen/types';
 import type { V2Settings } from '../src/v2/contracts';
-import { AREA_USES, areaRings, areaUseOf, palaceRole, settingsWithAreaUse, unbuiltQuarter, type AreaRef } from '../src/v2/areaUse';
+import { AREA_USES, areaRings, areaUseOf, heldByProgramme, palaceRole, settingsWithAreaUse, unbuiltQuarter, type AreaRef } from '../src/v2/areaUse';
 import { defaultSettings } from '../src/v2/settings';
 import { entitiesAt } from '../src/v2/entityPick';
 import { blockEditKey } from '../../rust/bridge/urbanBlockEdits';
@@ -58,6 +58,16 @@ function town() {
 const overrides = (settings: V2Settings) => ({ quarters: settings.urban?.local?.main?.layout?.overrides?.quarters ?? {}, blocks: settings.urban?.local?.main?.parcels?.overrides?.blocks ?? {} });
 
 describe('what an area becomes', () => {
+  it('builds over a square of the plan, and says when a great building holds the ground', () => {
+    const { world, layout, area } = town(),
+      square = area('block', 2),
+      next = settingsWithAreaUse(defaultSettings(), world, square, 'housing')!;
+    expect(overrides(next).blocks[square.id]).toMatchObject({ operator: 'culture', shape: { outer: layout.blocks[2].shape.outer } });
+    expect(heldByProgramme(layout as never, 'block', 2)).toBe(false);
+    layout.blocks[4].kind = 'reserve:programme';
+    expect(heldByProgramme(layout as never, 'block', 4)).toBe(true);
+    expect(heldByProgramme(layout as never, 'quarter', 1)).toBe(false);
+  });
   it('reads back every use it writes, on a quarter, a block and an unbuilt quarter', () => {
     const { world, area } = town();
     for (const ref of [area('quarter', 0), area('block', 1), area('quarter', 1), area('block', 3)])

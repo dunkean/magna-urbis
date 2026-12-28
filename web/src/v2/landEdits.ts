@@ -135,6 +135,56 @@ export function areaOf(type: LandType, poly: Polygon, from?: LandArea, holes?: P
   return { ...area, fieldLayout: 'parcel' };
 }
 
+/** A drawn field larger than this (m²) is worked as several parcels, about this wide and this long (m), as the generated ones. */
+const PARCEL_GROUND = 14000,
+  PARCEL_WIDTH = 72,
+  PARCEL_LENGTH = 150,
+  MOST_PARCELS = 400;
+const parcelsOfArea = new WeakMap<LandArea, LandArea[]>();
+/** The parcels of a field drawn by hand: bands along its rows, each cut across at its own places, each part with its own crop.
+ * One crop over a wide stroke made a single flat stain. The same area always gives the same parcels. */
+export function fieldParcels(area: LandArea): LandArea[] {
+  const ground = ringArea(area.poly) - (area.holes ?? []).reduce((sum, hole) => sum + ringArea(hole), 0);
+  if (area.kind !== 'field' || area.strips?.length || ground < PARCEL_GROUND) return [area];
+  const known = parcelsOfArea.get(area);
+  if (known) return known;
+  const angle = area.stripAngle ?? longestSide(area.poly),
+    along = { x: Math.cos(angle), y: Math.sin(angle) },
+    span = (points: Polygon, dx: number, dy: number): [number, number] => points.reduce<[number, number]>(([lo, hi], p) => [Math.min(lo, p.x * dx + p.y * dy), Math.max(hi, p.x * dx + p.y * dy)], [Infinity, -Infinity]),
+    at = (u: number, v: number): Vec2 => ({ x: along.x * u - along.y * v, y: along.y * u + along.x * v }),
+    // Fixed to the ground: the parcels of a field do not depend on the edits made before it.
+    chance = (a: number, b: number): number => {
+      const h = Math.sin((a + area.poly[0].x) * 127.1 + (b + area.poly[0].y) * 311.7) * 43758.5453;
+      return h - Math.floor(h);
+    },
+    larger = Math.max(1, Math.sqrt(ground / (PARCEL_WIDTH * PARCEL_LENGTH * MOST_PARCELS))),
+    [lo, hi] = span(area.poly, -along.y, along.x),
+    [from, to] = span(area.poly, along.x, along.y),
+    bands = Math.max(1, Math.round((hi - lo) / (PARCEL_WIDTH * larger))),
+    out: LandArea[] = [];
+  /** Where part `k` of `n` starts, off its even place by up to a quarter of a part. */
+  const cutAt = (a: number, b: number, k: number, n: number, salt: number): number => (k === 0 ? a - 9 : k === n ? b + 9 : a + ((b - a) * (k + (chance(k, salt) - 0.5) / 2)) / n);
+  for (let k = 0; k < bands; k++) {
+    const v0 = cutAt(lo, hi, k, bands, 0),
+      v1 = cutAt(lo, hi, k + 1, bands, 0),
+      band = tryIntersection({ outer: area.poly, holes: area.holes ?? [] }, { outer: [at(from - 9, v0), at(to + 9, v0), at(to + 9, v1), at(from - 9, v1)], holes: [] });
+    if (band.failed) return [area];
+    for (const piece of band.pieces) {
+      const [u0, u1] = span(piece.outer, along.x, along.y),
+        parts = Math.max(1, Math.round((u1 - u0) / (PARCEL_LENGTH * larger)));
+      for (let i = 0; i < parts; i++) {
+        const a = cutAt(u0, u1, i, parts, k + 1),
+          b = cutAt(u0, u1, i + 1, parts, k + 1),
+          cut = parts === 1 ? { failed: false, pieces: [piece] } : tryIntersection(piece, { outer: [at(a, v0 - 1), at(b, v0 - 1), at(b, v1 + 1), at(a, v1 + 1)], holes: [] });
+        if (cut.failed) return [area];
+        for (const { outer, holes } of cut.pieces) if (ringArea(outer) > 1) out.push({ ...area, stripAngle: angle, poly: outer, holes: holes.length ? holes : undefined, rank: 100000 + Math.floor(chance(k + 0.5, i + 0.25) * 100000) });
+      }
+    }
+  }
+  parcelsOfArea.set(area, out);
+  return out;
+}
+
 const hashes = new WeakMap<LandEdit, number>();
 /** An edit is replaced, never changed: a large wood is read once. */
 function hashOf(edit: LandEdit): number {
@@ -344,7 +394,7 @@ export function withLandEdits(world: World, edits: readonly LandEdit[]): World {
     const [from] = edit.ground,
       own = edit.ground.length === 1 && !edit.wipe ? base.findIndex(one => one.poly.length === from.outer.length && sameShape(from, { outer: one.poly, holes: one.holes ?? [] })) : -1,
       gained = own >= 0 && edit.area ? changedBox(from.outer, edit.area.poly) : undefined;
-    const pieces = edit.area ? cutArea(edit.area, own < 0 ? blocked : gained ? within(blocked, gained) : []) : [],
+    const pieces = edit.area ? (own < 0 ? fieldParcels(edit.area).flatMap(area => cutArea(area, blocked)) : cutArea(edit.area, gained ? within(blocked, gained) : [])) : [],
       over = boxed(edit.area ? [{ outer: edit.area.poly, holes: edit.area.holes ?? [] }] : edit.wipe ? edit.ground : []),
       // The ground an edit frees is generated ground: a shape drawn there since stays.
       cleared = [...boxed(edit.ground), ...over],

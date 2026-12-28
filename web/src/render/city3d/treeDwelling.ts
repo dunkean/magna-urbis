@@ -3,7 +3,7 @@
  * Reads/writes: Reads tree/footprint dimensions and ground; appends faces to the supplied RoofBuilder.
  */
 import type { Point, Vertex3 } from '../../../../rust/bridge/housesContract';
-import { type TreeDwelling } from '../cityTrees';
+import { lightCrowns, type TreeCrown, type TreeDwelling } from '../cityTrees';
 import { RoofBuilder } from './roofGeometry';
 import { featureBox, featureDome } from './features';
 import { OPENING } from './materials';
@@ -21,6 +21,27 @@ const trunkRing = ({ center: c, trunkRadius: tr, lean, light }: TreeDwelling, t:
 /** The foot of the trunk on the ground. */
 export const trunkFoot = (tree: TreeDwelling): Point[] => trunkRing(tree, 0, 1.5);
 
+/** Each bough tapers from inside the leaning trunk to the heart of its own lobe. */
+export function treeBoughs(roof: RoofBuilder, tree: TreeDwelling, crowns: TreeCrown[], base: number, wood: string): void {
+  for (let i = 1; i < crowns.length - 1; i++) {
+    const crown = crowns[i],
+      z = Math.max(tree.height * 0.34, crown.z - crown.height * crown.skirt - tree.height * 0.22),
+      x = tree.center.x + tree.lean.x * (z / tree.height),
+      y = tree.center.y + tree.lean.y * (z / tree.height),
+      dx = crown.x - x,
+      dy = crown.y - y,
+      w = tree.trunkRadius * 0.44,
+      k = w / Math.hypot(dx, dy);
+    const left = { x: x - dy * k, y: y + dx * k, z: base + z },
+      right = { x: x + dy * k, y: y - dx * k, z: base + z },
+      ridge = { x, y, z: base + z + w * 1.4 },
+      tip = { x: crown.x, y: crown.y, z: base + crown.z + crown.height * 0.18 };
+    roof.face([left, right, tip], wood);
+    roof.face([right, ridge, tip], wood);
+    roof.face([ridge, left, tip], wood);
+  }
+}
+
 /** All tree parts enter the existing sector/material batches, including rails. */
 export function treeDetails(roof: RoofBuilder, tree: TreeDwelling, base: number, wood: string, canopy: string): void {
   const { center: c, radius: r, trunkRadius: tr, height: h, lean } = tree;
@@ -33,35 +54,7 @@ export function treeDetails(roof: RoofBuilder, tree: TreeDwelling, base: number,
     }
   };
   for (let i = 1; i < rings.length; i++) loft(rings[i - 1], rings[i], wood);
-  // Limbs from the upper trunk out to the ring lobes.
-  const fork = { x: c.x + lean.x * 0.75, y: c.y + lean.y * 0.75, z: base + h * 0.75 };
-  for (const crown of tree.crowns.slice(1, tree.light ? 3 : -1)) {
-    const end = { x: crown.x, y: crown.y, z: base + crown.z },
-      dx = end.x - fork.x,
-      dy = end.y - fork.y,
-      d = Math.hypot(dx, dy) || 1,
-      w = tr * 0.4,
-      nx = (-dy / d) * w,
-      ny = (dx / d) * w;
-    roof.face(
-      [
-        { x: fork.x + nx, y: fork.y + ny, z: fork.z },
-        { x: fork.x - nx, y: fork.y - ny, z: fork.z },
-        { x: end.x - nx * 0.4, y: end.y - ny * 0.4, z: end.z },
-        { x: end.x + nx * 0.4, y: end.y + ny * 0.4, z: end.z },
-      ],
-      wood,
-    );
-    roof.face(
-      [
-        { x: fork.x, y: fork.y, z: fork.z + w },
-        { x: fork.x + nx, y: fork.y + ny, z: fork.z },
-        { x: end.x + nx * 0.4, y: end.y + ny * 0.4, z: end.z },
-        { x: end.x, y: end.y, z: end.z + w * 0.4 },
-      ],
-      wood,
-    );
-  }
+  treeBoughs(roof, tree, tree.light ? lightCrowns(tree) : tree.crowns, base, wood);
   for (const p of tree.platforms) {
     const z = base + p.height,
       pc = { x: c.x + (lean.x * p.height) / h, y: c.y + (lean.y * p.height) / h },

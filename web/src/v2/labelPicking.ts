@@ -31,6 +31,15 @@ export function screenLabelDistance(projection: ScreenProjection, click: readonl
   return best;
 }
 
+/** Screen distance (CSS pixels) of `click` to a name written in `box`, given from the projection of its anchor; 0 on its letters. */
+export function screenBoxDistance(projection: ScreenProjection, click: readonly [number, number], anchor: PickPoint, box: { x0: number; y0: number; x1: number; y1: number }): number {
+  const at: [number, number] = [0, 0];
+  if (!projection.project(anchor.x, anchor.y, at)) return Infinity;
+  const x = click[0] - at[0],
+    y = click[1] - at[1];
+  return Math.hypot(Math.max(box.x0 - x, 0, x - box.x1), Math.max(box.y0 - y, 0, y - box.y1));
+}
+
 function segmentDistance(x: number, y: number, ax: number, ay: number, bx: number, by: number): number {
   const dx = bx - ax,
     dy = by - ay,

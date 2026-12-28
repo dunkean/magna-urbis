@@ -65,18 +65,22 @@ export function treeDwelling(ring: readonly Point[], eave: number, rise: number,
     cy = center.y + lean.y,
     crowns: TreeCrown[] = [];
   const crown = (x: number, y: number, r: number, z: number, h: number, tone: number, a: number): void => {
-    crowns.push({ x, y, rx: r * (family === 'umbrella' ? 1.12 : family === 'oval' ? 0.8 : 1), ry: r * (family === 'umbrella' ? 0.92 : 1), z, height: Math.max(0.6, h), skirt, lobes: family === 'willow' ? 7 : 5, phase: a, tone });
+    // On broad lots even the weeping branches stop above the entrance gallery.
+    h = Math.max(0.6, h);
+    const drop = Math.max(0, Math.min(skirt, (z - height * 0.48) / h));
+    crowns.push({ x, y, rx: r * (family === 'umbrella' ? 1.12 : family === 'oval' ? 0.8 : 1), ry: r * (family === 'umbrella' ? 0.92 : 1), z, height: h, skirt: drop, lobes: family === 'willow' ? 7 : 5, phase: a, tone });
   };
-  // A broad central mass, an irregular ring of lobes at several heights, and a top lobe.
+  // Alternate high and low boughs. The first gallery faces the first (high) lobe.
   crown(cx, cy, radius * 0.66, height - radius * 0.1, radius * 0.66 * tall, 0.4, phase);
   const count = (family === 'cluster' ? 5 : 4) + Math.floor(draw() * 2);
   for (let i = 0; i < count; i++) {
     const a = phase + (i * Math.PI * 2) / count + (draw() - 0.5) * 0.8,
       d = radius * (0.36 + draw() * 0.2),
-      r = radius * (0.4 + draw() * 0.16);
-    crown(cx + Math.cos(a) * d, cy + Math.sin(a) * d, r, height + radius * (-0.22 + draw() * 0.32), r * tall * (0.85 + draw() * 0.3), 0.12 + draw() * 0.45, a);
+      r = radius * (0.4 + draw() * 0.16),
+      z = i % 2 ? height * (0.7 + draw() * 0.12) : height + radius * (-0.12 + draw() * 0.22);
+    crown(cx + Math.cos(a) * d, cy + Math.sin(a) * d, r, z, r * tall * (0.85 + draw() * 0.3), 0.12 + draw() * 0.45, a);
   }
-  crown(cx - radius * 0.1, cy - radius * 0.12, radius * 0.42, height + radius * 0.4, radius * 0.42 * tall, 1, phase + 1.3);
+  crown(cx - radius * 0.1, cy - radius * 0.12, radius * 0.42, Math.min(height + radius * 0.4, crowns[0].z + crowns[0].height * 0.85), radius * 0.42 * tall, 1, phase + 1.3);
   // Separate colour randomness preserves the geometry/platform random stream.
   for (let i = 0; i < crowns.length; i++) crowns[i].tone = hash(`${i}:crown:${seed}`) / 0xffffffff;
   const platforms: TreePlatform[] = Array.from({ length: 1 + Math.floor(draw() * 3) }, (_, i) => ({
@@ -104,12 +108,12 @@ export function treeDwelling(ring: readonly Point[], eave: number, rise: number,
   });
   return { family, center, radius, height, scale, trunkRadius, lean, crowns, platforms, outline };
 }
-/** Crowns of the light mesh: the central mass, every other lobe of the ring, the top. */
-export const lightCrowns = (tree: TreeDwelling): TreeCrown[] => tree.crowns.filter((_, i) => i === 0 || i === tree.crowns.length - 1 || i % 2 === 1);
+/** The central mass already covers the high boughs at this scale. */
+export const lightCrowns = (tree: TreeDwelling): TreeCrown[] => tree.crowns.filter((_, i) => i % 2 === 0 || i === tree.crowns.length - 1);
 /** Rounded shoulders and a broad top on every family, including the tall oval. */
 export function treeCrownFaces(tree: TreeDwelling, only?: TreeCrown): Vertex3[][] {
   const faces: Vertex3[][] = [],
-    n = tree.light ? 7 : 14;
+    n = tree.light ? 6 : 12;
   for (const c of only ? [only] : tree.light ? lightCrowns(tree) : tree.crowns) {
     const all = [
       [0.78, -c.skirt * c.height],
@@ -125,13 +129,14 @@ export function treeCrownFaces(tree: TreeDwelling, only?: TreeCrown): Vertex3[][
         droop = c.skirt > 0.5 && z < 0 ? 0.72 + 0.28 * Math.cos(c.lobes * a + c.phase) : 1;
       return { x: c.x + Math.cos(a) * c.rx * k * lobe, y: c.y + Math.sin(a) * c.ry * k * lobe, z: c.z + z * droop };
     };
-    for (let j = 1; j < levels.length; j++)
+    const rings = levels.map(([k, z]) => Array.from({ length: n }, (_, i) => at(i, k, z)));
+    faces.push(rings[0]);
+    for (let j = 1; j < rings.length; j++)
       for (let i = 0; i < n; i++) {
-        const [k0, z0] = levels[j - 1],
-          [k1, z1] = levels[j];
-        faces.push([at(i, k0, z0), at(i + 1, k0, z0), at(i + 1, k1, z1), at(i, k1, z1)]);
+        const next = (i + 1) % n;
+        faces.push([rings[j - 1][i], rings[j - 1][next], rings[j][next], rings[j][i]]);
       }
-    faces.push(Array.from({ length: n }, (_, i) => at(i, 0.23, c.height)));
+    faces.push(rings[rings.length - 1]);
   }
   return faces;
 }

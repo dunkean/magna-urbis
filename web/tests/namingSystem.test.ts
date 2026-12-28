@@ -5,6 +5,7 @@ import { Rng } from '../src/gen/core/rng';
 import type { World } from '../src/gen/types';
 import { renameMap, presentMapNames } from '../src/v2/mapNaming';
 import { defaultSettings } from '../src/v2/settings';
+import { regionSpec } from '../src/v2/regionSettings';
 import { resolveToponymProfile, TOPONYM_PROFILES } from '../src/gen/names/profiles';
 import { generateToponymRecord } from '../src/gen/names/toponyms';
 import { varyNames } from '../src/gen/names/policy';
@@ -100,6 +101,24 @@ function settings(culture = 'bastide') {
 }
 
 describe('unified names and durable edits', () => {
+  it('rerolls a named settlement without losing the placement name on reset', () => {
+    const s = settings(),
+      source = fixture();
+    s.region = { ...s.region, placement: { ...s.region?.placement, main: { ...regionSpec(), name: 'Valmont' } } };
+    s.naming = { source: 'invented' };
+    const named = renameMap(source, s, 'fr');
+    expect(named.names!.town).toBe('Valmont');
+    varyNames(s.naming, 'feature:settlement:main');
+    const other = renameMap(named, s, 'fr');
+    expect(other.names!.town).not.toBe('Valmont');
+    expect(other.settlements!.find(p => p.main)?.name).toBe(other.names!.town);
+    s.naming.places = { main: 'Florac' };
+    expect(renameMap(other, s, 'fr').names!.town).toBe('Florac');
+    delete s.naming.places;
+    delete s.naming.variations;
+    expect(renameMap(other, s, 'fr').names!.town).toBe('Valmont');
+  });
+
   it('chooses proper-name origin independently of architecture and localizes the whole generic construction', () => {
     const s = settings('european-organic');
     s.naming = { profile: 'english', source: 'invented', mapLanguage: 'en' };

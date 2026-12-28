@@ -5,17 +5,25 @@
 import { registerMessages } from '../i18n';
 import { DEMOGRAPHIC_CLASSES } from '../../../../rust/bridge/settlementDemography';
 import { showBrowserAdvice } from '../../ui/browserAdvice';
-import { forgetNewBuild, openNewBuild } from '../newBuild';
+import { forgetNewBuild, loadEditScript, openedForNewBuild, pageScriptError, whenIdle } from '../newBuild';
 import { projectFileMessages } from '../projectFileMessages';
 
 export function mountPageStartup(): void {
   showBrowserAdvice();
 
-  // A publication replaced the scripts this page still had to load: it opens again on the new build (newBuild.ts).
-  window.addEventListener('vite:preloadError', event => {
-    if (openNewBuild()) event.preventDefault();
+  window.addEventListener('vite:preloadError', event => pageScriptError((event as Event & { payload: Error }).payload));
+  whenIdle(() => {
+    for (const load of [
+      () => import('../urbanRoadRebuild'),
+      () => import('../urbanEditScope'),
+      () => import('../urbanEditMerge'),
+      () => import('../buildingPreview'),
+      () => import('../../../../rust/bridge/urbanFreePlot'),
+      () => import('../../../../rust/bridge/urbanBuildingSite'),
+    ])
+      void loadEditScript<unknown>(load, true).catch(() => undefined);
   });
-  window.addEventListener('load', () => setTimeout(forgetNewBuild, 60_000));
+  if (openedForNewBuild()) window.addEventListener('load', () => setTimeout(forgetNewBuild, 60_000));
 
   for (const cls of DEMOGRAPHIC_CLASSES) registerMessages({ [cls.id]: { en: cls.label, fr: cls.labelFr } });
 

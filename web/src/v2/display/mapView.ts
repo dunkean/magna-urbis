@@ -17,6 +17,7 @@ import { MinimalFallback } from './minimalFallback';
 import { reportMachineCompositor } from '../machineTier';
 import type { MapState } from './mapState';
 import type { DisplayReadiness } from './readiness';
+import { StandIn } from './standIn';
 import { sameFrame, ViewMotion } from './viewMotion';
 
 const WEBGL_WATCH_MS = 20_000;
@@ -42,6 +43,9 @@ interface FrozenPicture {
  * crafted detail meshes for much longer: past this the view shows the volumes as they are, the replaced ones first,
  * then each block as it is built, and the districts appear without a camera move. */
 const TOWN_VOLUMES_HOLD_MS = 2500;
+/** The frozen picture leaves after this, whatever is still being made: the view then completes in sight, as it does when the
+ * camera moves. A layer that never reported its end kept the old picture, and its progress, until the user moved the map. */
+const FROZEN_HOLD_MS = 6000;
 /** Behind the frozen picture nobody sees a composite, and each one costs the volumes a frame: while they are being made
  * it is drawn at this interval, only to hand the compositor what arrived. */
 const FROZEN_FRAME_MS = 400;
@@ -55,6 +59,8 @@ export class MapView implements AppearanceListener, ViewStatus {
   private readonly motion = new ViewMotion();
   private readonly composed: ComposedView;
   private fallback?: MinimalFallback;
+  private readonly standIn: StandIn;
+  private heldTimer?: ReturnType<typeof setTimeout>;
   private watch?: ReturnType<typeof setInterval>;
   private returns = 0;
   private presenter: Presenter = 'none';
@@ -79,6 +85,7 @@ export class MapView implements AppearanceListener, ViewStatus {
   ) {
     this.element.className = 'viewer-direct';
     this.element.style.cssText = 'position:absolute;inset:0;pointer-events:none;overflow:hidden';
+    this.standIn = new StandIn(this.element);
     this.composed = new ComposedView(map, parts, this.element, this.motion);
     if (handheldDevice()) document.addEventListener('visibilitychange', this.visibilityChanged);
     this.unlisten = () => document.removeEventListener('visibilitychange', this.visibilityChanged);
@@ -156,18 +163,20 @@ export class MapView implements AppearanceListener, ViewStatus {
       }
       if (frozenAtCamera && frozenAtCamera.townWaited === undefined) {
         frozenAtCamera.townWaited = now;
-        // The frame that ends the wait, should no layer ask for one by then.
-        setTimeout(() => this.frozen === frozenAtCamera && map.compose(), TOWN_VOLUMES_HOLD_MS);
       }
-      if (frozenAtCamera && !this.composed.townPresented(view, now - frozenAtCamera.townWaited! < TOWN_VOLUMES_HOLD_MS)) {
+      const held = frozenAtCamera && now - frozenAtCamera.townWaited! < FROZEN_HOLD_MS ? frozenAtCamera : undefined;
+      if (held && !this.composed.townPresented(view, now - held.townWaited! < TOWN_VOLUMES_HOLD_MS)) {
         map.stats.live = 'holding: replacement town';
+        this.askAgain();
         return;
       }
-      if (frozenAtCamera && this.composed.vegetationHandoverPending(frozenAtCamera.groundChanged, frozenAtCamera.treesChanged, frozenAtCamera.standingTrees)) {
+      if (held && this.composed.vegetationHandoverPending(held.groundChanged, held.treesChanged, held.standingTrees)) {
         map.stats.live = 'holding: replacement vegetation';
+        this.askAgain();
         return;
       }
       this.releaseFrozen();
+      this.standIn.hide();
       this.notePresented(now);
       if (!this.presented?.moving) this.readiness.notePresented();
       // Requests raised inside the draw are for the next frame, even when its camera is identical.
@@ -178,6 +187,9 @@ export class MapView implements AppearanceListener, ViewStatus {
     if (blocked === GROUND_WARMING || blocked === 'context lost') {
       map.stats.live = `holding: ${blocked}`;
       this.composed.standBy(true);
+      // The canvas is empty before its first ground, and after the loss of its context.
+      if (!this.frozen && (blocked === 'context lost' || !this.composed.shown)) this.showRelief(map.native, view, w, h);
+      this.askAgain();
       return;
     }
     if (blocked !== 'no hardware WebGL2' || !map.scene) return;
@@ -190,9 +202,20 @@ export class MapView implements AppearanceListener, ViewStatus {
     this.watchForWebgl();
     (this.fallback ??= new MinimalFallback(this.element, () => this.backToWebgl())).drawScene(map.scene, view, w, h, dpr, map.settings!, map.resolved!, map.exportLayers.labels !== false);
     this.releaseFrozen();
+    this.standIn.hide();
     this.notePresented(now);
     this.readiness.noteCovered();
     this.readiness.notePresented();
+  }
+  showRelief(terrain: TerrainData | undefined, view: View, w: number, h: number): void {
+    this.standIn.show(terrain, this.map.world ? this.map.groundPaper : 'transparent', view, w, h);
+  }
+  /** While a picture is held the next frame comes from here too: the layer it waits for may have ended without asking for one. */
+  private askAgain(): void {
+    this.heldTimer ??= setTimeout(() => {
+      this.heldTimer = undefined;
+      if (this.viewportHeld() && !this.map.disposed) this.map.compose();
+    }, FROZEN_FRAME_MS);
   }
   /** The frozen picture is on screen for this camera and the volumes it waits for are under way: no composite is due. */
   private waitsBehindFrozen(view: View, w: number, h: number, dpr: number, now: number): boolean {
@@ -404,6 +427,8 @@ export class MapView implements AppearanceListener, ViewStatus {
   dispose(): void {
     this.unlisten();
     clearTimeout(this.hiddenFrame);
+    clearTimeout(this.heldTimer);
+    this.standIn.hide();
     this.hiddenFrame = undefined;
     this.motion.restDone();
     this.releaseCapture();

@@ -11,6 +11,7 @@ import nightIcon from './assets/scene/night.png';
 import './sceneControls.css';
 
 registerMessages({
+  Month: { en: 'Month', fr: 'Mois' },
   Season: { en: 'Season', fr: 'Saison' },
   Azimuth: { en: 'Azimuth', fr: 'Azimut' },
   Height: { en: 'Height', fr: 'Hauteur' },
@@ -34,6 +35,9 @@ const icon = (src: string) => '<img src="' + src + '" alt="" aria-hidden="true" 
 /** Name of a step of the year (0: December, the first month of winter) in the language of the page. */
 export const monthName = (step: number): string => new Intl.DateTimeFormat(numberLocale(), { month: 'long', timeZone: 'UTC' }).format(Date.UTC(2001, (step + 11) % 12, 1));
 
+export const monthStep = (season: number): number => (Math.round(season * 12) + 1) % 12;
+export const monthSeason = (step: number): number => ((step + 11) % 12) / 12;
+
 export function mountSceneControls(host: HTMLElement, api: { getSettings(): V2Settings; onChange(path: string): void }) {
   setHTML(
     host,
@@ -43,6 +47,7 @@ export function mountSceneControls(host: HTMLElement, api: { getSettings(): V2Se
       '<div class="scene-season-icons">' + SEASONS.map((name, i) => '<button type="button" data-season="' + (i * 3 + 1) + '" aria-label="' + name + '" title="' + name + '">' + icon(icons[i]) + '</button>').join('') + '</div>',
       '<input id="scene-season" type="range" min="0" max="11" step="1" aria-label="Season">',
       '<div class="scene-season-ticks" aria-hidden="true">' + '<i></i>'.repeat(12) + '</div></div>',
+      '<select id="scene-month" aria-label="Month" data-l10n-keep></select>',
       '<div class="scene-daynight" role="group"><button id="scene-day" type="button" aria-label="Day" title="Day" aria-pressed="true">' +
         icon(dayIcon) +
         '</button><button id="scene-night" type="button" aria-label="Night" title="Night" aria-pressed="false">' +
@@ -55,7 +60,6 @@ export function mountSceneControls(host: HTMLElement, api: { getSettings(): V2Se
       '<div class="scene-shadows scene-field"><div class="scene-caption"><label for="scene-strength">Shading strength</label><output id="scene-strength-value" for="scene-strength" data-l10n-keep></output></div><input id="scene-strength" type="range" min="0" max="3" step="0.05"></div>',
     ].join(''),
   );
-  const season = host.querySelector<HTMLInputElement>('#scene-season')!;
   const elevation = host.querySelector<HTMLInputElement>('#scene-elevation')!;
   const strength = host.querySelector<HTMLInputElement>('#scene-strength')!;
   const compass = host.querySelector<HTMLElement>('.scene-compass')!;
@@ -71,9 +75,27 @@ export function mountSceneControls(host: HTMLElement, api: { getSettings(): V2Se
     sync();
     api.onChange('appearance.composition.effects.' + key);
   }
-  const selectSeason = (step: number) => change('season', ((step + 11) % 12) / 12);
-  season.oninput = () => selectSeason(Number(season.value));
-  for (const button of seasonButtons) button.onclick = () => selectSeason(Number(button.dataset.season));
+  const months: ((step: number, season: string) => void)[] = [];
+  function bindMonths(range: HTMLInputElement, menu: HTMLSelectElement, buttons: HTMLButtonElement[]): void {
+    const choose = (step: number) => change('season', monthSeason(step));
+    range.oninput = () => choose(range.valueAsNumber);
+    menu.onchange = () => choose(Number(menu.value));
+    buttons.forEach((button, i) => (button.onclick = () => choose(i * 3 + 1)));
+    let locale = '';
+    months.push((step, season) => {
+      if (locale !== numberLocale()) {
+        locale = numberLocale();
+        menu.setAttribute('aria-label', translate('Month'));
+        menu.replaceChildren(...Array.from({ length: 12 }, (_, i) => new Option(monthName(i), String(i))));
+      }
+      range.value = menu.value = String(step);
+      const label = season + ' · ' + menu.options[step].text;
+      range.title = label;
+      range.setAttribute('aria-valuetext', label);
+      buttons.forEach((button, i) => button.setAttribute('aria-pressed', String(i === Math.floor(step / 3))));
+    });
+    sync();
+  }
   elevation.oninput = () => change('lighting.elevation', Number(elevation.value), true);
   strength.oninput = () => change('lighting.strength', Number(strength.value), true);
   day.onclick = () => change('ambience', 'day', true);
@@ -109,12 +131,10 @@ export function mountSceneControls(host: HTMLElement, api: { getSettings(): V2Se
     const effects = currentComposition(api.getSettings()).effects,
       light = effects.lighting;
     // The annual cycle is centred on winter at 0, spring at .25, summer at .5.
-    const step = (Math.round(effects.season * 12) + 1) % 12;
-    const seasonText = translate(SEASONS[Math.floor(step / 3)]) + ' · ' + monthName(step);
-    season.value = String(step);
-    season.setAttribute('aria-valuetext', seasonText);
-    output('#scene-season-value', seasonText);
-    for (const button of seasonButtons) button.setAttribute('aria-pressed', String(Math.floor(Number(button.dataset.season) / 3) === Math.floor(step / 3)));
+    const step = monthStep(effects.season),
+      name = SEASONS[Math.floor(step / 3)];
+    for (const show of months) show(step, translate(name));
+    output('#scene-season-value', name);
     const underdark = api.getSettings().options.biome === 'underdark';
     for (const [button, label] of [
       [day, underdark ? 'Lights on' : 'Day'],
@@ -143,6 +163,6 @@ export function mountSceneControls(host: HTMLElement, api: { getSettings(): V2Se
   }
   bindTree(host);
   onLanguageChange(sync);
-  sync();
-  return { sync };
+  bindMonths(host.querySelector<HTMLInputElement>('#scene-season')!, host.querySelector<HTMLSelectElement>('#scene-month')!, seasonButtons);
+  return { sync, bindMonths };
 }
