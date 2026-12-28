@@ -129,6 +129,10 @@ export class TreeStamps {
   private seasonKey(yards: readonly CityCanopy[]): string {
     return yards.map(c => treeSeason(c.altitude).key).join(';');
   }
+  /** The drape bakes the same seasonal brushes and their shadows as the top view. */
+  get season(): string | undefined {
+    return this.built?.key;
+  }
   /** Nothing left to build for these trees (an atlas that failed to load builds nothing). */
   ready(yards: readonly CityCanopy[] | undefined, biome: string | undefined, value: number, art: TownTreeAtlas = 'painted'): boolean {
     if (this.failed.has(art)) return true;

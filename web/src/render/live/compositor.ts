@@ -112,7 +112,7 @@ const stats = liveStats();
 
 interface LiveCompositorOptions {
   /** Asks the page for a new animation frame (the viewer's invalidate): the compositor never draws by itself. */
-  invalidate(): void;
+  invalidate(reason?: 'dissolve'): void;
   quality(): 'full' | 'light';
   refineAtRest?(): boolean;
   /** The relief the camera of a tilted frame stands on; undefined: a flat map. Only asked for a tilted view. */
@@ -160,6 +160,8 @@ export interface LiveCompositor {
   advanceLayer(name: LiveLayerName, budgetMs: number): boolean;
   /** Draws one frame. False: nothing was presented (context lost). */
   draw(view: View, cssW: number, cssH: number, dpr: number, moving: boolean): boolean;
+  /** Advance the blend only. The caller has checked that the presented frame is still current. */
+  presentDissolve(): void;
   readPresented(view: View, cssW: number, cssH: number, dpr: number): ImageData | undefined;
   readTile(tile: ExportTile, bytes: Uint8Array, output: { background: boolean; groundOnly: boolean; furniture?: HTMLCanvasElement }): boolean;
   finishReadback(): void;
@@ -1092,6 +1094,17 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
         busy--;
       }
     },
+    presentDissolve() {
+      if (!dissolve.running || lost || disposed) return;
+      const scene = sceneGroup.target();
+      // A readback may have borrowed the scene texture between presentations.
+      if (!sceneShown || !scene || !quad) return options.invalidate();
+      const { width, height } = canvas;
+      resetLiveState(gl, null, width, height);
+      showScene(dissolve.mix(quad, scene.texture, performance.now(), false), width, height);
+      resetLiveState(gl, null, width, height);
+      continueDissolve(false);
+    },
     readPresented(view, cssW, cssH, dpr) {
       if (lost || disposed || !init()) return undefined;
       if (admitRead() !== 'ready') return undefined;
@@ -1251,6 +1264,19 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     gl.blitFramebuffer(...bounds, ...bounds, gl.COLOR_BUFFER_BIT, gl.NEAREST);
   }
 
+  function showScene(picture: WebGLTexture, width: number, height: number): void {
+    resetLiveState(gl, null, width, height);
+    gl.disable(gl.BLEND);
+    quad!.draw(picture, -1, -1, 1, 1, 1);
+  }
+
+  function continueDissolve(owed: boolean): void {
+    stats.dissolving = sceneShown && dissolve.running;
+    // Once the scene is complete, the animation changes only the mix of two retained textures.
+    // A tile arriving in the meantime still requests a full frame through the normal revision.
+    if (stats.dissolving) queueMicrotask(() => options.invalidate(owed ? undefined : 'dissolve'));
+  }
+
   function drawFrame(frame: Frame, view: View, cssW: number, cssH: number, dpr: number, moving: boolean, readback = false): boolean {
     const started = performance.now();
     fillFrame(frame, view, cssW, cssH, dpr, moving, started);
@@ -1282,6 +1308,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     if (!readback) dissolve.begin(view, width, height, started, sceneShown && scene && scene === held ? scene.resolve : undefined);
     sceneShown = !readback && !!scene;
     const target = scene?.fbo ?? null;
+    let owed = false;
     if (traceStyle && !layerTimers && !opProbe) timer.begin(moving);
     opProbe?.frame(moving);
     try {
@@ -1298,10 +1325,8 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       if (scene) {
         layerTimers?.resolve.begin(moving);
         blit(scene.fbo, scene.resolve, [0, 0, width, height]);
-        const picture = readback ? scene.texture : dissolve.mix(quad!, scene.texture, started, moving || drapePending || drapeWaited || Object.values(stats.pending).some(Boolean) || LIVE_LAYER_ORDER.some(name => layers[name]?.changing?.()));
-        resetLiveState(gl, null, width, height);
-        gl.disable(gl.BLEND);
-        quad!.draw(picture, -1, -1, 1, 1, 1);
+        owed = moving || drapePending || drapeWaited || Object.values(stats.pending).some(Boolean) || LIVE_LAYER_ORDER.some(name => layers[name]?.changing?.());
+        showScene(readback ? scene.texture : dissolve.mix(quad!, scene.texture, started, owed), width, height);
         layerTimers?.resolve.end();
       }
     } finally {
@@ -1329,8 +1354,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     }
     stats.active = true;
     // The dissolve needs the next frame: asked after this one, not from inside it.
-    stats.dissolving = !!scene && dissolve.running;
-    if (stats.dissolving) queueMicrotask(options.invalidate);
+    continueDissolve(owed);
     if (traceStyle) stats.drapeLayers = tilted && drape.stats.tiles ? bakedDrapeLayers : undefined;
     if (!workFailure) delete stats.reason;
     stats.frames++;

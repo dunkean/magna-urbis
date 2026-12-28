@@ -175,6 +175,38 @@ const gl = new Proxy({ NO_ERROR: 0, getError: () => 0, FRAMEBUFFER_COMPLETE: 0x8
 });
 
 describe('live town layer across styles', () => {
+  it('keeps the solar drape through an orbit and refreshes it when the casters under volume roofs change', async () => {
+    const plan = { layouts: [], blocks: [], streets: [], walls: [] } as unknown as CityScene;
+    let houses: CityBuildings[] = [];
+    const towns: LiveCityTowns = {
+      *sceneSteps() {
+        return { plan };
+      },
+      layers: a => a.city.layers,
+      farTowns: () => [],
+      houses: () => houses,
+      enclosures: () => [],
+      canopies: () => [],
+      *yardTreeSteps() {
+        return [];
+      },
+      biome: () => undefined,
+      refused: () => new Set(),
+    };
+    const appearance = resolveStyle({ style: 'parchment', composition: presetComposition('satellite') }, { mapStyle: 'parchment' }, { nativeCities: true }, 'view2d');
+    const layer = createLiveCityLayer(gl, { appearance: () => appearance, visibility: () => undefined, volumeBuildings: () => true, invalidate: () => {} }, towns);
+    const frame = { view: { cx: 50, cy: 50, scale: 1 }, width: 64, height: 64, dpr: 1, worldToPixel: [1, 1, 0, 0], camera: { tilted: true }, moving: false, quality: 'full', target: null } as unknown as LiveFrame;
+    for (let i = 0; i < 32 && layer.work!(Infinity, frame); i++) await Promise.resolve();
+    const first = layer.drape!.key(0.5);
+    expect(first).toBeDefined();
+    expect(layer.drape!.key(0.9)).toBe(first);
+    houses = [{ items: [] } as unknown as CityBuildings];
+    const changed = layer.drape!.key(0.9);
+    expect(changed).not.toBe(first);
+    expect(layer.drape!.key(0.5)).toBe(changed);
+    layer.dispose();
+  });
+
   it('builds the plan once and the flat buildings once, whatever the styles switched to and back', async () => {
     const plan = { layouts: [], blocks: [], parcels: [], streets: [], extent: { minX: 0, minY: 0, maxX: 100, maxY: 100 } } as unknown as CityScene,
       buildings = { items: [] } as unknown as CityBuildings;

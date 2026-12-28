@@ -64,6 +64,7 @@ interface Look {
   /** How the houses shade the ground (city/houseShadows.ts). A new sun keeps the look and its tables, and repaints
    * the far rasters and drape tiles. */
   shadows: HouseShadowMode;
+  shadowKey: string;
   /** Options of every frame of this look but the view, the level of detail, the water and the target. */
   base: Omit<CityGlDrawOptions, 'viewport' | 'metresPerPixel'>;
   /** What the look reads of its appearance; another appearance with the same key keeps the prepared tables. Empty: never shared. */
@@ -138,9 +139,6 @@ function townPaintBoxes(plan: CityScene): readonly Rect4[] {
   townBoxes.set(plan, boxes);
   return boxes;
 }
-
-/** What of the shadow mode a painted picture depends on: its kind and, for the sun's pass, the light. */
-const shadowKey = (mode: HouseShadowMode): string => (mode.kind === 'solar' ? JSON.stringify(mode.light) : mode.kind);
 
 export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv, initial: LiveCityTowns): LiveCityLayer {
   countWork('town.liveLayer');
@@ -263,6 +261,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
     // Flat satellite towns fade into a mipmapped roofscape as individual roofs become subpixel.
     const farTown = appearance.target !== 'export' && !planOnlyLook && usesSatelliteTown(appearance) && buildingsVisible && city.view === 'buildings' && buildingAppearance.style !== 'silhouette' && buildingAppearance.diagnostic === 'none';
     const roadPalette = roads.look === 'ink' || roads.look === 'wash' ? seasonalPalette(climatePalette(appearance.palette.mapStyle, towns.biome())) : undefined;
+    const shadows = houseShadowMode(appearance);
     const next: Look = {
       appearance,
       visibility,
@@ -276,7 +275,8 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       trees: buildingsVisible && city.view === 'buildings' && buildingAppearance.diagnostic === 'none' ? cityPaletteLook(city.palette).townTrees : undefined,
       treeArt: GROUND_STYLES[appearance.ground.style].paintedMap?.crownAtlas ?? 'painted',
       lamps: !!buildingAppearance.lightsOn && buildingAppearance.diagnostic === 'none' && (buildingsVisible || layers.streets),
-      shadows: houseShadowMode(appearance),
+      shadows,
+      shadowKey: JSON.stringify(shadows),
       base: {
         view: city.view,
         palette: city.palette,
@@ -318,6 +318,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       look.planOnly = planOnlyLook;
       // Another sun: the same look, its drape tiles and far rasters painted again with the new shadows.
       look.shadows = next.shadows;
+      look.shadowKey = next.shadowKey;
       return look;
     }
     if (!look || look.farTown !== next.farTown || look.base.textured !== next.base.textured || look.trees !== next.trees) warmedLods.clear();
@@ -663,7 +664,9 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
         }
         return ['city'];
       }
-      const paint = [l.key || l, env.water?.(), l.base.buildingsVisible ? shadowKey(l.shadows) : undefined, l.base.buildingsVisible && l.shadows.kind === 'solar' && shadowsUsable(), drapeDugMoats];
+      // The drape receives solar house and wall shadows even when volumes own the roofs (gl/frame.ts).
+      const solar = l.shadows.kind === 'solar';
+      const paint = [l.key || l, env.water?.(), solar || l.base.buildingsVisible ? l.shadowKey : undefined, l.trees && stamps.season, l.trees && treeBiome(l), drapeDugMoats];
       if (!resident || stale || coming || (l.base.buildingsVisible && renderer?.pendingUpload)) {
         // The old key stands only for the picture it was made with: another look waits for the plan as before.
         const kept = drapePicture;
@@ -671,8 +674,17 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
         drapeDeferred = true;
         return kept.key;
       }
-      const isolated = l.base.buildingsVisible || l.lamps ? (resident.towns.isolatedBounds?.() ?? NO_BOUNDS) : NO_BOUNDS;
-      const next: DrapeKey = ['city', resident.plan, l.base.buildingsVisible ? resident.buildings : undefined, isolated, ...paint, l.trees ? yardsOf(l) : undefined, l.lamps ? towns.houses() : undefined, ...(l.base.layers?.lotEnclosures !== false ? (yardsFor ?? []) : [])];
+      const isolated = l.base.buildingsVisible || l.lamps || solar ? (resident.towns.isolatedBounds?.() ?? NO_BOUNDS) : NO_BOUNDS;
+      const next: DrapeKey = [
+        'city',
+        resident.plan,
+        l.base.buildingsVisible ? resident.buildings : undefined,
+        isolated,
+        ...paint,
+        l.trees ? yardsOf(l) : undefined,
+        l.lamps || (solar && shadowsUsable()) ? resident.towns.houses() : undefined,
+        ...(l.base.layers?.lotEnclosures !== false ? (yardsFor ?? []) : []),
+      ];
       const previous = drapePicture;
       const publication = resident.towns.uploadOptions,
         edit = publication?.edit;

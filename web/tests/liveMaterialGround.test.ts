@@ -162,6 +162,34 @@ function fixture(script: Script = {}, material?: MaterialGroundTiles) {
 }
 
 describe('live material ground', () => {
+  it('reuses the lit tiles after zooming away and back, but resolves them again under a new sun', () => {
+    const material = new MaterialTiles({ invalidate: vi.fn(), failed: vi.fn(), milestone: vi.fn() });
+    const { frame, layer, get } = fixture({}, material);
+    const source = { height: { x: 0, y: 0, width: 1024, n: 4, data: new Float32Array(16) } };
+    const configuration: MaterialConfiguration = { recipe: { schemaVersion: 1, kind: 'flat', albedo: [0.2, 0.3, 0.4], height: 0 }, heightEncoding: { min: 0, span: 300 }, waterGeometryKey: '', riverRegime: false };
+    const light = { ...roofSceneSun(DEFAULT_TERRAIN_LIGHTING), exaggeration: 2, night: false, heightMin: 0, heightSpan: 300 };
+    const resolves = () => get('uniform2f').mock.calls.filter(([name]) => name === 'uResolve').length;
+    const settle = (scale: number) => {
+      const view: LiveFrame = { ...frame, view: { cx: 512, cy: 512, scale }, worldToPixel: [scale, scale, 300 - 512 * scale, 300 - 512 * scale] };
+      for (let i = 0; i < 20; i++) {
+        layer.work(100, view);
+        layer.draw(view);
+      }
+    };
+    material.configure(source, configuration, light);
+    settle(3.2);
+    expect(resolves()).toBeGreaterThan(0);
+    settle(0.2);
+    const before = resolves();
+    settle(3.2);
+    expect(resolves()).toBe(before);
+    material.configure(source, configuration, { ...light, strength: light.strength + 0.1 });
+    settle(3.2);
+    expect(resolves()).toBeGreaterThan(before);
+    layer.dispose();
+    material.dispose();
+  });
+
   it.each(['unchanged', 'water', 'terrain', 'pinned overwrite', 'context loss'] as const)('returns from a direct look to the pinned overview after %s', change => {
     const milestone = vi.fn();
     const failed = vi.fn();

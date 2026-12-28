@@ -11,6 +11,7 @@
 - Roads traced by hand and roads to a new town go round cliffs instead of climbing them.
 - A town placed on a blank sheet is joined to the roads and towns already there.
 - Large drawn fields are divided into parcels of varied sizes, shapes and ploughing directions.
+- Shadows and ground lighting are kept when you pan, zoom or turn the view, instead of being drawn again after each movement.
 
 ## Alpha 0.3.29
 

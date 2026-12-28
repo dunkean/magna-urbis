@@ -316,6 +316,7 @@ export function createLiveGroundLayer(
    * and the crown-free tile baked ahead for a square the trees are about to cover. */
   const heldDrapeTiles = new Set<Tile>();
   const drawnTopTiles = new Set<Tile>();
+  const litUse: number[] = [];
   let resolver: ReturnType<typeof createMaterialLightResolver> | undefined;
   /** The relief's long cast shadows for the current terrain and sun, baked from a work slice (sunHorizon.ts). */
   const sunHorizon = createSunHorizon(gl);
@@ -749,7 +750,10 @@ export function createLiveGroundLayer(
           margin = 64 + 4 * Math.max(cell, span / TILE),
           x = tile.ix * span,
           y = tile.iy * span;
-        if (!edit.meets(x - margin, y - margin, x + span + margin, y + span + margin)) tile.generation = generation;
+        if (!edit.meets(x - margin, y - margin, x + span + margin, y + span + margin)) {
+          tile.generation = generation;
+          if (tile.resolved?.generation === from) tile.resolved.generation = generation;
+        }
       }
   }
 
@@ -1646,8 +1650,10 @@ export function createLiveGroundLayer(
   function addItem(x0: number, y0: number, x1: number, y1: number, u0: number, v0: number, u1: number, v1: number, tile: Tile, alpha = 1): void {
     drawnTopTiles.add(tile);
     // Both texture layouts use the same local layer. Keep its lighting choice with the instance and its opacity.
-    const cached = tile.resolved;
-    const colorOffset = cached && cached.key === resolveKey && cached.generation === tile.generation && cached.page === pages.lit[Math.floor(tile.slot / LAYERS)] ? 2 : 0;
+    const cached = tile.resolved,
+      page = Math.floor(tile.slot / LAYERS);
+    litUse[page] = stamp;
+    const colorOffset = cached && cached.key === resolveKey && cached.generation === tile.generation && cached.page === pages.lit[page] ? 2 : 0;
     if (alpha < 1 && fadeCount < MAX_ITEMS) pushItem(fadeItems, fadeCount++, x0, y0, x1, y1, u0, v0, u1, v1, tile.slot, alpha + colorOffset);
     else if (opaqueCount < MAX_ITEMS) pushItem(opaqueItems, opaqueCount++, x0, y0, x1, y1, u0, v0, u1, v1, tile.slot, 1 + colorOffset);
     else itemsOverflowed = true;
@@ -1926,14 +1932,19 @@ export function createLiveGroundLayer(
     }
   }
 
-  /** At rest only the pages the top view draws keep their lit copy (a page holds 16 tiles, most of them off screen after a
-   * few pans). A page drawn again lights its tiles live, as a fresh tile is, until they are resolved again (`resolveTop`,
-   * eight per slice at rest): no tile waits, only the cost per pixel differs meanwhile. */
+  /** The ground share already budgets a lit copy per fine page. Keep them across pans and zooms,
+   * yielding the least recently seen copies first under pressure. */
   function dropUndrawnLit(): void {
     if (!pages.lit.some(Boolean)) return;
-    const drawn = new Set<number>();
-    for (const tile of drawnTopTiles) drawn.add(Math.floor(tile.slot / LAYERS));
-    for (let page = 0; page < pages.lit.length; page++) if (pages.lit[page] && !drawn.has(page)) pages.dropLit(page);
+    const ledger = gpuContext(gl).ledger;
+    const fits = () => pages.bytes() <= GROUND_SHARE * ledger.limit && ledger.fits(pages.pageBytes);
+    if (fits()) return;
+    const cold: number[] = [];
+    for (let page = 0; page < pages.lit.length; page++) if (pages.lit[page] && litUse[page] !== stamp) cold.push(page);
+    for (const page of cold.sort((a, b) => litUse[a] - litUse[b])) {
+      pages.dropLit(page);
+      if (fits()) break;
+    }
   }
 
   /** The direct paper pass draws the top view (directGround.ts): the view need, the lit planes and, when this layer last

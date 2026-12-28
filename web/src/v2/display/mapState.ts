@@ -61,7 +61,7 @@ export class MapState {
   redrawOnly = false;
   /** Bumped whenever the picture at rest is due again; a view compares it with the revision it painted. */
   paintRevision = 0;
-  /** Bumped for every presentation request from the map, including a change confined to retained GPU content. */
+  /** Bumped for every change to the scene, including a change confined to retained GPU content. */
   frameRevision = 0;
   /** The embed can select the Canvas path for its fast satellite button. */
   webglUnavailable = false;
@@ -90,11 +90,11 @@ export class MapState {
     if (!this.inCompositor()) this.paintRevision++;
     this.frame();
   }
-  compose = (): void => {
-    if (!this.disposed) this.frame();
+  compose = (reason?: 'dissolve'): void => {
+    if (!this.disposed) this.frame(reason);
   };
-  private frame(): void {
-    this.frameRevision++;
+  private frame(reason?: 'dissolve'): void {
+    if (reason !== 'dissolve') this.frameRevision++;
     const only = this.redrawOnly;
     this.redrawOnly = true;
     try {

@@ -197,6 +197,9 @@ export class ComposedView {
   inCompositor(): boolean {
     return !!this.live?.busy();
   }
+  presentDissolve(): void {
+    if (liveStats().dissolving) this.live?.presentDissolve();
+  }
   /** The whole-map capture of the ground may stand in for the live ground tiles (composeFrame): it showed the previous ground. */
   relief(): TerrainHeights | undefined {
     const terrain = this.map.native;

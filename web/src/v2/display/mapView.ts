@@ -146,7 +146,7 @@ export class MapView implements AppearanceListener, ViewStatus {
       moved = this.motion.note(view, w, h, dpr, now),
       revision = map.frameRevision,
       depth = getViewDepth();
-    if (!moved && !this.frozen && this.presenter === 'composed' && this.presented && !this.presented.moving && this.presentedRevision === revision && this.presentedDepth === depth && sameFrame(this.presented, view, w, h, dpr)) return;
+    if (!moved && !this.frozen && this.presenter === 'composed' && this.presented && !this.presented.moving && this.presentedRevision === revision && this.presentedDepth === depth && sameFrame(this.presented, view, w, h, dpr)) return this.composed.presentDissolve();
     if (!moved && this.waitsBehindFrozen(view, w, h, dpr, now)) return;
     const blocked = this.composed.blocked(view, w, h, dpr);
     map.stats.live = blocked ?? 'compositor';

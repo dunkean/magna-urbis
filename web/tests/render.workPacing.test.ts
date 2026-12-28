@@ -265,6 +265,31 @@ it('reserves the larger rest slice for a new appearance', () => {
   expect(f.work.mock.calls[1][0]).toBe(14);
 });
 
+it('blends the retained scene without submitting the layers again until another frame is due', async () => {
+  const f = fixture();
+  const draw = vi.fn();
+  f.compositor.setLayer('city', { name: 'city', ready: () => true, draw, dispose() {} });
+  f.compositor.draw(view, 8, 8, 1, true);
+  f.complete();
+  f.time(70);
+  f.compositor.draw(view, 8, 8, 1, false);
+  await Promise.resolve();
+  expect(f.invalidate).toHaveBeenLastCalledWith('dissolve');
+  const blits = f.calls.blitFramebuffer.mock.calls.length;
+  quadDraw.mockClear();
+  f.time(90);
+  f.compositor.presentDissolve();
+  expect(draw).toHaveBeenCalledTimes(2);
+  expect(f.calls.blitFramebuffer).toHaveBeenCalledTimes(blits);
+  expect(quadDraw).toHaveBeenCalledTimes(2);
+  f.time(510);
+  f.compositor.presentDissolve();
+  expect(liveStats().dissolving).toBe(false);
+  expect(draw).toHaveBeenCalledTimes(2);
+  f.compositor.draw({ ...view, cx: 502 }, 8, 8, 1, true);
+  expect(draw).toHaveBeenCalledTimes(3);
+});
+
 it('skips empty groups, retains lamps and applies opacity without affecting overlays', () => {
   const f = fixture();
   f.compositor.setPaused(true);
