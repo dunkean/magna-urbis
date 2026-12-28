@@ -109,7 +109,7 @@ describe('city shape editor', () => {
     expect((layoutWithEdits(defaultLayoutConfig(), edits) as unknown as { overrides: { quarters: unknown } }).overrides.quarters).toEqual(edits.quarters);
     expect((parcelWithEdits(defaultParcelConfig(), edits) as unknown as { overrides: { parcels: unknown } }).overrides.parcels).toEqual(edits.parcels);
     expect(normalizeEdits(JSON.parse(JSON.stringify(edits)))).toEqual(edits);
-    expect(emptyEdits()).toEqual({ quarters: {}, parcels: {}, buildings: {} });
+    expect(emptyEdits()).toEqual({ quarters: {}, parcels: {} });
   });
   it('opens lot outlines without slivers or slits, and packs outlines compactly for links', () => {
     // A lot with a 2 cm edge and a zero-width slit: the editor gets a valid simple ring.

@@ -139,7 +139,7 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
     const requests = [
       ...new Set(
         [
-          ...(native?.sites ?? native?.requests ?? []).filter(site => parcels.has(site.parcel_id)).map(site => site.id),
+          ...(native?.sites ?? []).filter(site => parcels.has(site.parcel_id)).map(site => site.id),
           ...(urban?.buildings ?? []).filter(building => parcels.has((building as UrbanBuilding & { nativeParcelId?: string }).nativeParcelId ?? '')).map(building => (building as UrbanBuilding & { nativeRequestId?: string }).nativeRequestId),
         ].filter((id): id is string => !!id),
       ),
@@ -950,7 +950,7 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
         // The uses of a port are offered to any ground beside the water, in a town that is no port as well.
         navigableAccess: layout?.config?.programme.navigableAccess || besideWater(state.world, [item.shape.outer]),
       });
-      const source = (native?.sites ?? native?.requests ?? []).find(site => parcelIds.has(site.parcel_id));
+      const source = (native?.sites ?? []).find(site => parcelIds.has(site.parcel_id));
       if (source) defaults.houseConfig = { pack: source.culture.pack, mode: source.culture.mode };
       state.inspectorForms.push(
         mountUrbanControls(

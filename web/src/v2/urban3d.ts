@@ -41,41 +41,23 @@ export function combineV2NativeScenes(cities: readonly RustTownSnapshot[]): Plac
     .map(city => city.scene)
     .filter((scene): scene is PlacementBatch => !!scene);
   if (!scenes.length) return undefined;
-  // Towns may use different architectures (city volumes, compact plans, detailed houses). The union header names
-  // the native generator when any town has one: the LOD and detail code skip the silhouette buildings.
-  const generator = (scenes.find(scene => scene.generator_version !== 'silhouette') ?? scenes[0]).generator_version;
-  // A complete single native scene is already the exact union. Preserve its
-  // arrays and compressed archives instead of rebuilding them on every view.
-  if (scenes.length === 1 && scenes[0].materials && scenes[0].plan_archives) return scenes[0];
+  if (scenes.length === 1) return scenes[0];
   const materials = new Map(scenes.flatMap(scene => scene.materials ?? []).map(material => [material.id, material]));
-  const plan_archives: Record<string, string> = {};
-  // A partial scene (cancelled build) may lack archives or arrays; the first archive of an id wins.
-  for (const scene of scenes) for (const [id, archive] of Object.entries(scene.plan_archives ?? {})) plan_archives[id] ??= archive;
   return {
     schema_version: '1',
-    generator_version: generator,
+    generator_version: 'silhouette',
     materials: [...materials.values()],
     buildings: scenes.flatMap(scene => scene.buildings ?? []),
     refusals: scenes.flatMap(scene => scene.refusals ?? []),
     open_spaces: scenes.flatMap(scene => scene.open_spaces ?? []),
-    plan_archives,
   };
 }
 /** The towns' scene plus the activity sites (farms, mills, chapels…) of the region, drawn from their massing. */
 export function withV2ActivityScene(scene: PlacementBatch | undefined, activities: PlacementBatch | undefined): PlacementBatch | undefined {
   if (!activities?.buildings.length) return scene;
   if (!scene) return activities;
-  // Activity buildings planned by the houses crate bring their archive table and the native generator header.
-  const native = (value: PlacementBatch): boolean => value.generator_version.startsWith('architectural-plans-');
   const materials = new Map([...(scene.materials ?? []), ...(activities.materials ?? [])].map(material => [material.id, material]));
-  const plan_archives = { ...activities.plan_archives, ...scene.plan_archives };
-  return {
-    ...scene,
-    generator_version: !native(scene) && native(activities) ? activities.generator_version : scene.generator_version,
-    materials: [...materials.values()],
-    buildings: [...scene.buildings, ...activities.buildings],
-    ...(Object.keys(plan_archives).length ? { plan_archives } : {}),
-  };
+  return { ...scene, materials: [...materials.values()], buildings: [...scene.buildings, ...activities.buildings] };
 }
 /** Display settings for the material ground under the town meshes. */
 export function v2Terrain3dGround(world: World, settings: V2Settings, ground: CityGround): Terrain3dGroundSettings | undefined {

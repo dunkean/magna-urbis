@@ -126,7 +126,6 @@ function withoutLots(snapshot: RustTownSnapshot, ids: ReadonlySet<string>): Rust
     cadastralPartitions: partitions(snapshot.cadastralPartitions),
     programmePartitions: partitions(snapshot.programmePartitions),
     sites: snapshot.sites && own(snapshot.sites),
-    requests: snapshot.requests && own(snapshot.requests),
     scene: snapshot.scene && { ...snapshot.scene, buildings: own(snapshot.scene.buildings), refusals: own(snapshot.scene.refusals), open_spaces: own(snapshot.scene.open_spaces) },
   };
 }
@@ -186,11 +185,8 @@ export async function rebuildTownBlocks(
     cadastralPartitions: fresh && !fresh.cadastralPartitions ? undefined : mergePartitions(previous.cadastralPartitions, fresh?.cadastralPartitions, active),
     programmePartitions: mergePartitions(previous.programmePartitions, fresh?.programmePartitions, active),
     sites: retain(previous.sites, fresh?.sites)?.map((site, offset) => ({ ...site, offset })),
-    requests: retain(previous.requests, fresh?.requests),
     siteQuery: undefined,
     pendingRoadChanges: undefined,
-    houseBaseline: undefined,
-    capacityKey: undefined,
     lastBuildingRequests: fresh?.lastBuildingRequests ?? 0,
     warnings: [...new Set([...previous.warnings, ...(fresh?.warnings ?? [])])],
   };

@@ -74,8 +74,8 @@ async function main() {
   }
   const schedule = () => { clearTimeout(timer); timer = setTimeout(() => void rebuild(), 250); };
   const crateWatch = watch(join(rustDir, 'crates'), { recursive: true }, (_event, file) => {
-    // Neural and house crates are independent of the terrain WASM package.
-    if (file && /\.(rs|toml)$/.test(String(file)) && !/^(neural|houses)/.test(String(file))) schedule();
+    // Neural and interiors crates are independent of the terrain WASM package.
+    if (file && /\.(rs|toml)$/.test(String(file)) && !/^(neural|interiors)/.test(String(file))) schedule();
   });
   const manifestWatch = watch(join(rustDir, 'Cargo.toml'), schedule);
   console.log('V2: http://127.0.0.1:5174/v2.html (Rust WASM auto-rebuild enabled)');

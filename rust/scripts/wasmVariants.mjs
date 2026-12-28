@@ -1,5 +1,5 @@
 // Browser builds of the WASM crates:
-//   pkg/wasm, pkg/houses, pkg/interiors  single thread
+//   pkg/wasm, pkg/interiors  single thread
 //   pkg/wasm-threads-preview  the same in two files, for the town preview (previewEngine.mjs)
 //   pkg/wasm-threads      shared memory + wasm-bindgen-rayon pool (`threads` feature), thread-caching
 //                         allocator, panic=unwind with wasm exception handling. Needs nightly flags:
@@ -20,7 +20,7 @@
 //
 // MAGNA_WASM_OPT=1 runs wasm-opt -O3 (WASM_OPT=<path>, else web/node_modules/binaryen, else PATH).
 // MAGNA_WASM_KEEP_NAMES=1 keeps function names in release WASM for browser profiling.
-import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
@@ -58,7 +58,6 @@ const BASE_FEATURES = ['--enable-bulk-memory', '--enable-nontrapping-float-to-in
   '--enable-mutable-globals', '--enable-reference-types', '--enable-multivalue'];
 const CRATES = {
   wasm: { pkg: 'magna-urbis-wasm', out: { single: 'pkg/wasm', threads: 'pkg/wasm-threads' } },
-  'houses-wasm': { pkg: 'magna-urbis-houses-wasm', out: { single: 'pkg/houses' } },
   'interiors-wasm': { pkg: 'magna-urbis-interiors-wasm', out: { single: 'pkg/interiors' } },
 };
 export const VARIANTS = {
@@ -145,14 +144,15 @@ export async function buildWasmVariant(name, { crate = 'wasm', dev = false } = {
   const variant = VARIANTS[name];
   const { pkg, out } = CRATES[crate];
   const outDir = join(rustDir, out[name]);
+  // Built aside, put in place at the end: a page served from this checkout keeps its engine during the build.
+  const built = `target/pkg-next/${pkg}-${name}`;
+  const nextDir = join(rustDir, built);
   const profile = dev ? 'wasm-dev' : 'release';
   const targetDir = join(targetRoot(), variant.targetDir);
   const claimed = claimFinalCrate(join(targetDir, 'wasm32-unknown-unknown', profile), pkg);
-  rmSync(outDir, { recursive: true, force: true });
-  // Cut from the package this build replaces.
-  if (name === 'threads') rmSync(join(rustDir, 'pkg/wasm-threads-preview'), { recursive: true, force: true });
+  rmSync(nextDir, { recursive: true, force: true });
   const started = performance.now();
-  await run(executable('wasm-pack'), ['build', `crates/${crate}`, '--target', 'web', '--out-dir', join('../..', out[name]),
+  await run(executable('wasm-pack'), ['build', `crates/${crate}`, '--target', 'web', '--out-dir', join('../..', built),
     '--profile', profile, '--no-opt', ...variant.cargo], {
     CARGO_BUILD_JOBS: process.env.CARGO_BUILD_JOBS ?? '-2',
     ...variant.env,
@@ -160,7 +160,7 @@ export async function buildWasmVariant(name, { crate = 'wasm', dev = false } = {
     CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS: variant.rustflags,
   });
   claimed();
-  const wasm = join(outDir, `${pkg.replaceAll('-', '_')}_bg.wasm`);
+  const wasm = join(nextDir, `${pkg.replaceAll('-', '_')}_bg.wasm`);
   const before = statSync(wasm).size;
   const opt = process.env.MAGNA_WASM_OPT === '1' && !dev ? wasmOptCommand() : undefined;
   if (opt) {
@@ -171,6 +171,10 @@ export async function buildWasmVariant(name, { crate = 'wasm', dev = false } = {
   }
   if (!dev && process.env.MAGNA_WASM_KEEP_NAMES !== '1') writeFileSync(wasm, stripWasmNames(readFileSync(wasm)));
   const after = statSync(wasm).size;
+  // Cut from the package this build replaces.
+  if (name === 'threads') rmSync(join(rustDir, 'pkg/wasm-threads-preview'), { recursive: true, force: true });
+  cpSync(nextDir, outDir, { recursive: true, force: true });
+  rmSync(nextDir, { recursive: true, force: true });
   console.log(`${out[name]} (${profile}): ${(before / 1048576).toFixed(1)} MiB${after !== before ? ` -> ${(after / 1048576).toFixed(1)} MiB` : ''} in ${((performance.now() - started) / 1000).toFixed(0)} s`);
 }
 
@@ -185,13 +189,12 @@ export async function buildWasmVariants({ threads = true, dev = false } = {}) {
   }
 }
 
-// node wasmVariants.mjs [single] [threads] [--houses] [--interiors] [--dev]; --interiors without a name builds the floor plans alone
+// node wasmVariants.mjs [single] [threads] [--interiors] [--dev]; --interiors without a name builds the floor plans alone
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
   const dev = args.includes('--dev');
   const names = args.filter(arg => !arg.startsWith('--'));
   const builds = (names.length ? names : ['single', 'threads']).map(name => [name, 'wasm']);
-  if (args.includes('--houses')) builds.push(['single', 'houses-wasm']);
   if (args.includes('--interiors')) builds.splice(names.length ? builds.length : 0, names.length ? 0 : 2, ['single', 'interiors-wasm']);
   (async () => { for (const [name, crate] of builds) await buildWasmVariant(name, { crate, dev }); })()
     .catch(error => { console.error(error.message); process.exitCode = 1; });

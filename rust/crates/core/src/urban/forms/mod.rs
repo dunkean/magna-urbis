@@ -24,6 +24,7 @@
 //! of a style (`styles.json`), so a new style is one data block.
 use super::{Layout, Morph};
 
+pub(super) mod dress;
 pub(super) mod kit;
 pub(super) mod plan;
 pub(super) mod roles;

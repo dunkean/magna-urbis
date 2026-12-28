@@ -3,11 +3,7 @@ import type { Surface } from '../../../rust/bridge/housesContract';
 import { polygonArea } from '../gen/core/geom';
 import { projectUrbanSite, type UrbanSiteVisual } from './urbanSiteStore';
 
-/** City-side programme of one lot (stream B contract, optional). */
 export type CityProgramme = ArchitectureProgramme;
-/** Placement request as emitted by the city: `preview` is the city-side building
- * footprint (stream A contract), `programme` its role. Both are optional and
- * ignored by `houses::PlacementRequest`. */
 export type CityPlacementRequest = PlacementRequest & { preview?: Surface | null; programme?: CityProgramme | null };
 /** A silhouette keeps the lot programme so the map can colour it by role. */
 export type CityBuilding = PlacedBuilding & { programme?: CityProgramme };
@@ -35,8 +31,6 @@ function buildSiteVisualScene(sites: UrbanSiteVisual[]): PlacementBatch {
   const buildings: CityBuilding[] = [],
     open_spaces: PlacementBatch['open_spaces'] = [];
   for (const request of sites) {
-    // A lot the house generator could not take (slope, missing source) keeps its
-    // city building when the city sent its massing.
     const massed = !!(request.programme as { massing?: unknown } | undefined)?.massing && request.preview;
     if (request.function === 'open_space' && !massed) {
       open_spaces.push({ id: request.id, parcel_id: request.parcel_id, surface: request.surface });

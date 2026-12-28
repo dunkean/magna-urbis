@@ -1,17 +1,19 @@
 import { expect, it, vi } from 'vitest';
 import { waitForArchitectureInputs } from '../src/ui/urbanArchitectureInputs';
-import { deferred } from './helpers/urbanBuildingColdTestBackend';
 
 it('does not wake a replaced generation onto newly ready inputs', async () => {
-  const gate = deferred();
+  let resolve!: () => void;
+  const gate = new Promise<void>(done => {
+    resolve = done;
+  });
   let current = true,
     pending = true;
   const dispatch = vi.fn(),
-    run = waitForArchitectureInputs({ current: () => current, pending: () => pending, wait: () => gate.promise }).then(dispatch);
+    run = waitForArchitectureInputs({ current: () => current, pending: () => pending, wait: () => gate }).then(dispatch);
   const rejected = expect(run).rejects.toMatchObject({ name: 'AbortError' });
   current = false;
   pending = false;
-  gate.resolve();
+  resolve();
   await rejected;
   expect(dispatch).not.toHaveBeenCalled();
 });

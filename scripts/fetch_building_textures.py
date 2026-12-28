@@ -21,7 +21,6 @@ from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parents[1]
 LIB = ROOT / "assets/materials/buildings"
-CATALOGUE = ROOT / "rust/crates/houses/data/recipes.json"
 HEADERS = {"User-Agent": "MagnaUrbis-TextureCollection/1.0 (offline asset preparation)"}
 
 
@@ -137,33 +136,21 @@ def collect(selection):
 
 
 def native_coverage(selections):
-    native = json.loads(CATALOGUE.read_text(encoding="utf-8"))
+    # The offline library retains the material IDs and pack inventory it was built for.
+    inventory = json.loads((LIB / "catalog.json").read_text(encoding="utf-8"))
     policy = json.loads((LIB / "selection.json").read_text(encoding="utf-8"))["material_qualifications"]
     coverage = {}
-    for m in native["materials"]:
-        ids = [f'{s["provider"]}-{s["asset_id"]}' for s in selections if m["id"] in s["native_material_ids"]]
-        qualification = policy.get(m["id"], {"status": "direct", "note": "Surface de la même famille ; la géométrie constructive reste à fournir."})
-        coverage[m["id"]] = dict(**qualification, textures=ids)
+    for mid in inventory["material_coverage"]:
+        ids = [f'{s["provider"]}-{s["asset_id"]}' for s in selections if mid in s["native_material_ids"]]
+        qualification = policy.get(mid, {"status": "direct", "note": "Surface de la même famille ; la géométrie constructive reste à fournir."})
+        coverage[mid] = dict(**qualification, textures=ids)
         if not ids and qualification["status"] != "missing":
-            raise ValueError(f"Unaccounted native material: {m['id']}")
-
-    def materials(value):
-        found = set()
-        if isinstance(value, dict):
-            for child in value.values():
-                found.update(materials(child))
-        elif isinstance(value, list):
-            for child in value:
-                found.update(materials(child))
-        elif isinstance(value, str) and value.startswith("MAT-"):
-            found.add(value)
-        return found
+            raise ValueError(f"Unaccounted native material: {mid}")
 
     packs = []
-    for pack in native["packs"]:
-        recipes = [r for r in native["recipes"] if r["pack_id"] == pack["id"]]
-        mids = sorted(materials(recipes))
-        packs.append(dict(pack_id=pack["id"], recipe_count=len(recipes), native_material_ids=mids,
+    for pack in inventory["pack_coverage"]:
+        mids = pack["native_material_ids"]
+        packs.append(dict(pack_id=pack["pack_id"], recipe_count=pack["recipe_count"], native_material_ids=mids,
                           direct=[m for m in mids if coverage[m]["status"] == "direct"],
                           proxy=[m for m in mids if coverage[m]["status"] == "proxy"],
                           missing=[m for m in mids if coverage[m]["status"] == "missing"]))
@@ -223,8 +210,7 @@ def write_readme(catalog):
     for mid, c in catalog["material_coverage"].items():
         lines.append(f'| `{mid}` | {c["status"]} | {", ".join(c["textures"]) or "—"} | {c["note"]} |')
     lines += ["", "## Couverture des 32 packs architecturaux", "",
-              "Inventaire calculé à partir des matériaux de toutes les recettes, variantes et composants "
-              "de `rust/crates/houses/data/recipes.json`, y compris les champs de structure et de cordage. Le détail complet est dans `catalog.json`. "
+              "Inventaire historique des matériaux par pack conservé dans `catalog.json`. "
               "Les nombres comptent des familles de matériaux, pas des styles validés visuellement.", "",
               "| Pack | Recettes | Matières directes | Matières approchées | Matières absentes |",
               "|---|---:|---:|---|---|"]
@@ -255,7 +241,6 @@ def verify(catalog):
     assert len({(e["provider"], e["asset_id"]) for e in catalog["textures"]}) == len(catalog["textures"])
     coverage, packs = native_coverage(catalog["textures"])
     assert coverage == catalog["material_coverage"] and packs == catalog["pack_coverage"], "Native catalogue coverage changed"
-    assert catalog["native_catalogue_sha256"] == hashlib.sha256(CATALOGUE.read_bytes()).hexdigest(), "Native catalogue changed"
     print(f"Verified {len(catalog['textures'])} PBR sets, {count} maps, {total / 1024 ** 2:.1f} MiB; 39 materials / 32 packs.")
 
 
@@ -273,7 +258,7 @@ def main():
         entries = list(pool.map(collect, selections))
     coverage, packs = native_coverage(entries)
     catalog = dict(schema_version=1, purpose="offline collection; not integrated in renderer", resolution="1k",
-                   native_catalogue_sha256=hashlib.sha256(CATALOGUE.read_bytes()).hexdigest(),
+                   native_catalogue_sha256=json.loads(path.read_text(encoding="utf-8"))["native_catalogue_sha256"],
                    material_coverage=coverage, pack_coverage=packs, textures=entries)
     save_json(path, catalog)
     previews(entries)

@@ -4,7 +4,7 @@ import catalogue from '../../rust/crates/core/src/urban/catalogue.json';
 import services from '../../rust/crates/core/src/urban/services.json';
 import type { ActivitySite } from '../../rust/bridge/settlements';
 import type { Farmstead, World } from '../src/gen/types';
-import { activityScene, activitySitesOf, retainsActivityMassing } from '../src/v2/activitySites';
+import { activityScene, activitySitesOf } from '../src/v2/activitySites';
 import { city3dScene } from '../src/render/city3d/scene';
 import { city3dFarmSources } from '../src/render/city3d/display';
 import { inRing } from '../src/render/city3d/roofGeometry';
@@ -25,7 +25,7 @@ function site(buildings: ActivitySite['buildings'], culture = 'european-organic'
   const world = { debug: { v2RustRegion: { placement: { activities: [{ id: 'place', culture, ground: 21, buildings, x: 1, y: 2 }] } } } } as unknown as World;
   return city3dScene(activityScene(world)!).buildings;
 }
-describe('working buildings in detailed architecture', () => {
+describe('working buildings', () => {
   it('renders fittings for every building archetype and the farm and isolated-service catalogues', () => {
     const all = activities.archetypes.filter(a => a.kind === 'building');
     const extra = [...Object.keys(catalogue.farmstead.buildings), ...Object.keys(services.isolated).filter(id => id !== 'activity')];
@@ -144,11 +144,7 @@ describe('working buildings in detailed architecture', () => {
     world.debug!.v2ActivityPlans = { sites, key: 'old', scene: { buildings: [] } };
     expect(activityScene(world)?.buildings.map(b => b.variant_id)).toEqual(['water_mill']);
   });
-  it('keeps authored mill equipment, composite bodies, installations and ruin pieces through native planning', () => {
-    const b = building('wind_gristmill', 'shed');
-    expect(retainsActivityMassing({ ...b, massing: [{ ...mass, volumes: [{ features: [{ kind: 'sails' }] }] }] })).toBe(true);
-    for (const form of ['mill-wheel', 'mill-buck', 'wind_mill', 'headframe', 'ruin-corner', 'shaft-furnace', 'stilt', 'domed']) expect(retainsActivityMassing({ ...b, look: form })).toBe(true);
-    expect(retainsActivityMassing(building('tool_shed', 'shed'))).toBe(false);
+  it('keeps ruin pieces', () => {
     const [ruin] = ruralSiteDetails(site([building('potter_workshop', 'ruin-corner')])[0])!.values();
     expect(ruin.replace).toBe(false);
     expect(ruin.mesh.faces.length).toBeGreaterThan(0);

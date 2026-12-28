@@ -317,7 +317,7 @@ export function mountUrbanStageForms(state: PageState, actions: PageActions): vo
     ['city-parcels', { sections: ['parcels'], extras: [] }],
     ['city-programme', { sections: ['programme'], extras: [] }],
     ['city-buildings', { sections: ['placement'], extras: [] }],
-    ['city-houses', { sections: ['house', 'workshop'], extras: ['mixtures', 'catalogue'] }],
+    ['city-houses', { sections: [], extras: ['mixtures'] }],
   ];
 
   {

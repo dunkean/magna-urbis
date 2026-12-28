@@ -200,7 +200,6 @@ async function generationProof(page, id) {
       cadastre: snap.partitions,
       programme: snap.programmePartitions,
       sites: snap.sites,
-      requests: snap.requests,
       buildingIds: snap.buildingIds,
       buildings: snap.scene?.buildings,
     };

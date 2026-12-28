@@ -1,5 +1,5 @@
 // CPU profiles, worker replies and navigation latency of a native V2 city.
-// From web/: node scripts/city_perf_browser.mjs [--map <decor id>] [--server <engine URL>] [--gpu] [--architecture compact] [--no-buildings]
+// From web/: node scripts/city_perf_browser.mjs [--map <decor id>] [--server <engine URL>] [--gpu] [--no-buildings]
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { capturePage, launchV2Chrome, openV2, prepareV2City, requireCaptureGpu, runV2Stage, settleV2, V2_BASE } from './v2_browser_driver.mjs';
 
@@ -8,9 +8,8 @@ const option = (name, fallback) => (args.includes(`--${name}`) ? args[args.index
 const server = option('server', 'http://127.0.0.1:8791');
 const map = option('map', 'city-01-river-plain-l');
 const out = option('out', 'out/city-perf/browser');
-const architecture = option('architecture', 'silhouette');
 const gpu = args.includes('--gpu');
-const report = { map, server, architecture, gpu, stages: {}, camera: [], errors: [] };
+const report = { map, server, gpu, stages: {}, camera: [], errors: [] };
 mkdirSync(out, { recursive: true });
 const browser = await launchV2Chrome({ gpu, args: ['--enable-precise-memory-info'], viewport: { width: 1500, height: 1000 } });
 try {
@@ -42,7 +41,7 @@ try {
   await cdp.send('Profiler.setSamplingInterval', { interval: 500 });
   await openV2(page, option('url', V2_BASE), { profile: 'local', localServer: server, quality: 'full' });
   if (gpu) report.renderer = await requireCaptureGpu(page);
-  await prepareV2City(page, map, { architecture });
+  await prepareV2City(page, map, {});
   await runV2Stage(page, 'region');
   await runV2Stage(page, 'settlements');
 
@@ -100,11 +99,11 @@ try {
   }
   report.display = await page.evaluate(() => window.__v2Test.display());
   await settleV2(page);
-  await page.locator('#map').screenshot({ path: `${out}/${map}-${architecture}${gpu ? '-gpu' : ''}.png` });
+  await page.locator('#map').screenshot({ path: `${out}/${map}${gpu ? '-gpu' : ''}.png` });
   if (report.errors.length) process.exitCode = 1;
 } finally {
   await browser.close();
-  writeFileSync(`${out}/${map}-${architecture}${gpu ? '-gpu' : ''}.json`, JSON.stringify(report, null, 2));
+  writeFileSync(`${out}/${map}${gpu ? '-gpu' : ''}.json`, JSON.stringify(report, null, 2));
 }
 
 function summarize(profile) {

@@ -4,8 +4,8 @@ import '../src/v2/urbanControls';
 import { urbanField } from '../src/v2/urbanControlSchema';
 import { translate } from '../src/v2/i18n';
 
-const choices = (culture: string, area?: number, architecture = 'silhouette') => compatibleBuildingTypes({ culture, area, architecture });
-const find = (culture: string, area: number | undefined, role: string, architecture?: string) => choices(culture, area, architecture).find(choice => choice.value === role);
+const choices = (culture: string, area?: number) => compatibleBuildingTypes({ culture, area });
+const find = (culture: string, area: number | undefined, role: string) => choices(culture, area).find(choice => choice.value === role);
 describe('contextual urban editor choices', () => {
   it('offers every building type: housing and a garden first, then this culture, then the others', () => {
     const list = choices('european-organic', 150);
@@ -23,7 +23,6 @@ describe('contextual urban editor choices', () => {
     expect(find('european-organic', 6000, 'civic.arena')).toBeDefined();
     expect(find('roman-core', 9000, 'civic.amphitheatre')?.note).toBeUndefined();
     expect(find('wizard-city', 500, 'civic.wizard-tower')?.note).toBeUndefined();
-    expect(find('wizard-city', 500, 'civic.wizard-tower', 'detailed')).toBeDefined();
     const own = choices('elven', 500).filter(choice => choice.group === CULTURE_GROUP);
     expect(own.findIndex(choice => choice.note)).toBe(own.length - own.filter(choice => choice.note).length);
     expect(choices('elven').every(choice => !choice.note)).toBe(true);

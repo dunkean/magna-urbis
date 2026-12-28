@@ -93,7 +93,7 @@ pub fn building(request: Request) -> Result<Value, String> {
     }
     if overrides.as_object().is_some_and(|o| o.values().any(|v| !v.is_null())) {
         let shapes: Vec<_> = parts.iter().map(|(s, _)| s.clone()).collect();
-        massing::apply_edit(&mut pieces, &shapes, &json!({ "overrides": overrides }))?;
+        super::building_sites::edit_volume(&mut pieces, &shapes, &overrides)?;
     }
     let mut floors = 0;
     let mut height = 0.0_f64;
@@ -131,8 +131,13 @@ fn free_plot_uses_the_town_forms_and_roofs() {
         assert!(body["massing"]["eave_m"].as_f64().unwrap() >= 8.0);
         assert!(body["massing"]["volumes"].as_array().unwrap().iter().any(|v| v["roof"] == "pyramid"));
         assert_ne!(tower["parts"], make("craft.mill", culture, Value::Null)["parts"]);
-        let edited = make("dwelling", culture, json!({"floors": 3, "roof": "RF-FLAT"}));
+        let edited = make("dwelling", culture, json!({"floors": 3, "roof": "RF-FLAT", "infill": "stone", "cladding": "earth"}));
         assert_eq!(edited["floors"], 3);
+        let piece = &edited["parts"][0]["massing"];
+        for body in std::iter::once(piece).chain(piece["volumes"].as_array().into_iter().flatten()) {
+            assert_eq!(body["wall"], "stone");
+            assert_eq!(body["cover"], "earth");
+        }
         assert_eq!(edited["parts"][0]["massing"]["roof"], "flat");
     }
     let eu = make("dwelling", "european-organic", Value::Null);

@@ -10,7 +10,6 @@ import type { ActivityGround } from '../render/city/model/contract';
 import { roadSurface } from '../render/roadSurface';
 import { buildingRoof, readMassing } from '../render/cityMassing';
 import type { SiteBuilding } from '../render/siteArchitecture';
-import { cityArchitectureOf } from '../render/cityContract';
 import type { V2Settings } from './contracts';
 import { nativeCityRecords } from './nativeProducts';
 
@@ -154,26 +153,9 @@ function objectGround(b: ActivitySite['buildings'][number]): number | undefined 
   return piece?.object && typeof piece.ground_m === 'number' ? piece.ground_m : undefined;
 }
 const scenes = new WeakMap<readonly ActivitySite[], PlacementBatch>();
-/** Native plans of the activity buildings (compact/detailed architecture), retained on the world by `planActivityArchitecture`. */
-// Earlier native-plan caches could contain a residential plan in place of a mill or kiln.
-const ACTIVITY_PLAN_VERSION = 2;
-interface ActivityPlans {
-  version: typeof ACTIVITY_PLAN_VERSION;
-  sites: readonly ActivitySite[];
-  key: string;
-  scene: PlacementBatch;
-}
-function plansOf(world: World | undefined): ActivityPlans | undefined {
-  const plans = world?.debug?.v2ActivityPlans as ActivityPlans | undefined;
-  return plans?.version === ACTIVITY_PLAN_VERSION ? plans : undefined;
-}
-/** One scene for every activity building, or undefined when there is none.
- * Buildings follow the architecture in use: massing silhouettes, or native house plans when the planning step produced them. */
 export function activityScene(world: World | undefined): PlacementBatch | undefined {
   const sites = activitySitesOf(world);
   if (!sites.length) return undefined;
-  const held = plansOf(world);
-  if (held && held.sites === sites) return held.scene;
   return massingScene(sites);
 }
 function massingScene(sites: readonly ActivitySite[]): PlacementBatch {
@@ -251,105 +233,4 @@ function massingScene(sites: readonly ActivitySite[]): PlacementBatch {
   const scene: PlacementBatch = { schema_version: '1', generator_version: 'activity-sites-1', materials: [...covers].map(material), buildings, refusals: [], open_spaces: [] };
   scenes.set(sites, scene);
   return scene;
-}
-
-const plannableActivityLooks = new Set(['hut', 'shed', 'long_shed', 'barn', 'storehouse', 'hall', 'courtyard_compound', 'farmhouse', 'house', 'longhouse', 'roundhouse', 'ger']);
-export function retainsActivityMassing(b: ActivitySite['buildings'][number]): boolean {
-  if (objectGround(b) !== undefined || !plannableActivityLooks.has(b.look)) return true;
-  const machinery = (volume: { features?: { kind?: string }[] } | null) => volume?.features?.some(f => f.kind === 'sails' || f.kind === 'wheel');
-  return Array.isArray(b.massing) && b.massing.some(piece => machinery(piece) || (Array.isArray(piece?.volumes) && piece.volumes.some(machinery)));
-}
-const DOMESTIC = /farm|hut|house|cabin|hamlet|shelter|lodge|steading|cottage|yurt|tent/,
-  COLLECTIVE = /chapel|shrine|church|temple|hermitage|chantry/;
-const functionOf = (archetype: string): 'domestic' | 'collective' | 'workshop' => (DOMESTIC.test(archetype) ? 'domestic' : COLLECTIVE.test(archetype) ? 'collective' : 'workshop');
-/** The ring scaled about its centroid: the lot given to the house generator around the retained footprint. */
-function enlarged(ring: Point[], k: number): Point[] {
-  const cx = ring.reduce((s, p) => s + p.x, 0) / ring.length,
-    cy = ring.reduce((s, p) => s + p.y, 0) / ring.length;
-  return ring.map(p => ({ x: cx + (p.x - cx) * k, y: cy + (p.y - cy) * k }));
-}
-/** Culture id to house pack, read from the retained towns (requests, else scene buildings). The Rust site stage owns the mapping. */
-export function architecturePacksOf(world: World): Map<string, string> {
-  const byCulture = new Map<string, string>();
-  for (const city of Object.values(nativeCityRecords(world) ?? {}))
-    for (const item of [...(city.sites ?? city.requests ?? []), ...(city.scene?.buildings ?? [])]) if (item.culture?.pack && !byCulture.has(item.culture.culture)) byCulture.set(item.culture.culture, item.culture.pack);
-  return byCulture;
-}
-/**
- * Follow the architecture in use for the isolated buildings: with compact or detailed architecture each activity building
- * is planned by the houses crate (same `plans` call as the towns) on its retained massing footprint. A building the
- * generator refuses, or whose culture has no known pack, keeps its massing. Silhouette architecture clears the plans.
- * Never throws: a failure leaves the massing scene.
- */
-export async function planActivityArchitecture(world: World, settings: V2Settings): Promise<void> {
-  const sites = activitySitesOf(world),
-    architecture = cityArchitectureOf(settings.urban?.architecture);
-  world.debug ??= {};
-  if (!sites.length || architecture === 'silhouette') {
-    delete world.debug.v2ActivityPlans;
-    return;
-  }
-  const byCulture = architecturePacksOf(world);
-  const key = JSON.stringify([architecture, settings.urban?.houses, settings.urban?.backend, [...byCulture]]);
-  const held = plansOf(world);
-  if (held?.sites === sites && held.key === key) return;
-  try {
-    const base = massingScene(sites),
-      massed = new Map(base.buildings.map(b => [b.id, b]));
-    const requests: PlacementRequest[] = [],
-      footprints: Record<string, Surface> = {};
-    for (const site of sites)
-      site.buildings.forEach((b, k) => {
-        const id = `${site.id}/${k}`,
-          pack = byCulture.get(site.culture);
-        // Heaps, kilns and racks keep their massing: the house generator never plans them.
-        if (!pack || !massed.has(id) || b.ring.length < 3 || retainsActivityMassing(b)) return;
-        const lot: Surface = [{ outer: enlarged(b.ring, 1.3), holes: [] }],
-          front = lot[0].outer;
-        footprints[id] = [{ outer: b.ring, holes: [] }];
-        requests.push({
-          id,
-          parcel_id: site.id,
-          cadastral: lot,
-          buildable: lot,
-          reserves: [],
-          roof_domain: lot,
-          accesses: [{ id: `${id}/front`, segment: [front[0], front[1]], kind: 'public', width_m: 1.5 }],
-          party_boundaries: [],
-          neighbors: [],
-          culture: { culture: site.culture, pack, mode: 'historical_inspired', borrowing: null },
-          function: functionOf(b.archetype),
-          seed: `${world.seed}/activity/${id}`,
-          terrain: { origin: { x: site.x, y: site.y }, ground_z_m: site.ground, gradient: [0, 0], water_z_m: null, max_foundation_step_m: 1.5 },
-          parcel_fit: true,
-          programme: { archetype: b.archetype, role: site.template },
-        });
-      });
-    if (!requests.length) {
-      delete world.debug.v2ActivityPlans;
-      return;
-    }
-    const { planUrbanBuildings } = await import('../../../rust/bridge/architecture');
-    const runtime = settings.urban?.backend === 'native' ? { profile: 'local' as const, server: settings.runtime?.localServer ?? 'http://127.0.0.1:8791' } : undefined;
-    const planned = await planUrbanBuildings({ schema_version: '1', requests, settings: { ...settings.urban?.houses, floors: undefined }, footprints } as Parameters<typeof planUrbanBuildings>[0], runtime);
-    const plans = new Map(planned.buildings.filter(b => massed.has(b.id)).map(b => [b.id, b]));
-    if (!plans.size) {
-      delete world.debug.v2ActivityPlans;
-      return;
-    }
-    const materials = new Map([...(base.materials ?? []), ...(planned.materials ?? [])].map(m => [m.id, m]));
-    const buildings = base.buildings.map((b: SiteBuilding) => {
-      const plan = plans.get(b.id);
-      return plan ? { ...plan, sitePart: b.sitePart } : b;
-    });
-    world.debug.v2ActivityPlans = {
-      version: ACTIVITY_PLAN_VERSION,
-      sites,
-      key,
-      scene: { ...base, generator_version: planned.generator_version, materials: [...materials.values()], buildings, ...(planned.plan_archives ? { plan_archives: planned.plan_archives } : {}) },
-    } satisfies ActivityPlans;
-  } catch (error) {
-    delete world.debug.v2ActivityPlans;
-    world.stats['v2.activityArchitecture'] = String(error instanceof Error ? error.message : error);
-  }
 }

@@ -8,6 +8,7 @@ import { RoofBuilder, ringArea, insetRing, ringCentre } from './roofGeometry';
 import { featureDome, featureBox, facadeDoor, facadeQuad } from './features';
 import { OPENING, LIT_WINDOW } from './materials';
 import { hash, CITY3D_LEVEL_M } from './massing';
+import { frontRhythm } from '../houseFrontPaint';
 import type { City3dHeight } from './types';
 
 /** Smallest height of a door, and clear height of an opening over the ground outside, m. */
@@ -218,6 +219,7 @@ export function volumeDetails(roof: RoofBuilder, v: ResolvedVolume, ground: numb
     .filter(e => e.l >= (tent ? 0.9 : 2.2))
     .sort((x, y) => y.l - x.l);
   const h = hash(id),
+    front = frontRhythm(id),
     storey = wall / Math.max(1, v.floors),
     hut = tent || (d.overhang_m ?? 0) > 0 || v.roof === 'cone';
   // Openings at human size (door 1.0 × 2.1 m, window 0.9 × 1.2 m), scaled for giants by the storey and for small folk by `body_scale`.
@@ -257,15 +259,18 @@ export function volumeDetails(roof: RoofBuilder, v: ResolvedVolume, ground: numb
     // Openness (culture data): massive warm-climate walls get fewer, smaller windows, spaced by 1/openness and thinned on the street floor.
     const medina = v.roof === 'flat',
       open = d.openness ?? 1,
-      gap = ((medina ? 3.4 : body ? 2.4 : 2.6) * scale) / open,
+      gap = ((medina ? 3.4 : body ? 2.4 : 2.6) * scale * front.gap * Math.max(1, front.wide)) / open,
       count = Math.floor((e.l - 1) / gap);
-    const ww = (medina ? (body ? 0.7 : 0.4) : body ? 0.9 : 0.85) * scale * (0.7 + 0.3 * open),
-      wh = Math.min((medina ? (body ? 0.9 : 0.55) : body ? 1.2 : 1.1) * scale * (0.8 + 0.2 * open), body ? storey * 0.5 : Infinity);
-    const sill = Math.min((medina ? (body ? 1.4 : 1.8) : body ? 0.9 : 1.0) * scale, body ? storey * 0.32 : Infinity);
+    const ww = (medina ? (body ? 0.7 : 0.4) : body ? 0.9 : 0.85) * scale * (0.7 + 0.3 * open) * front.wide,
+      sill = Math.min((medina ? (body ? 1.4 : 1.8) : body ? 0.9 : 1.0) * scale, body ? storey * 0.32 : Infinity),
+      full = Math.min((medina ? (body ? 0.9 : 0.55) : body ? 1.2 : 1.1) * scale * (0.8 + 0.2 * open) * front.tall, body ? storey * 0.5 : Infinity, Math.max(0.5 * scale, storey - sill - 0.3)),
+      paired = front.paired && count > 1 && !medina;
     for (let f = medina ? 1 : 0; f < v.floors && windows < cap; f++)
       for (let c = 0; c < count && windows < cap; c++) {
-        const s = 0.5 + ((c + 0.5) * (e.l - 1)) / count - ww / 2,
-          z0 = f * storey + sill;
+        const near = paired && (c % 2 || c + 1 < count) ? (c % 2 ? -1 : 1) * Math.max(0, ((e.l - 1) / count - ww - 0.35) / 2) : 0,
+          s = 0.5 + ((c + 0.5) * (e.l - 1)) / count - ww / 2 + near,
+          z0 = f * storey + sill,
+          wh = f > 1 && f === v.floors - 1 ? full * front.attic : full;
         if (z0 + wh > wall - 0.25 || (medina && (h >>> (c + f)) % 3 === 0)) continue;
         if (f === 0 && open < 1 && ((h >>> (c + 7 * k)) % 100) / 100 >= open * open) continue;
         if (f === 0 && !raised && s < doorAt + doorW + 0.3 && s + ww > doorAt - 0.3) continue;

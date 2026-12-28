@@ -1,5 +1,8 @@
-/** The first group of the Look settings: styles as pictures, season and light, the drawing of the towns, the layers, and "My style". */
-import { button, enter, legend, make, press, query, setPlain } from './dom';
+/** The first group of the Look settings: styles as pictures, season and light, the level of detail, the colours of the houses, the layers, and "My style". */
+import { button, enter, legend, make, press, query, setPlain, setTitle } from './dom';
+import { getBuildingDetailPreference, getDisplayQuality, onDisplayQualityChange, setBuildingDetailPreference, setDisplayQualityPreference } from '../../render/displayQuality';
+import { ROOF_MODES } from '../../render/roofMode';
+import { DETAIL_LABELS } from '../page/qualityControl';
 import type { Loan } from './loan';
 import { lookGroups, onSlotsChange } from './slots';
 import minimal from '../simple/assets/style-minimal.webp';
@@ -18,8 +21,28 @@ const PICTURES: Record<string, string> = { minimal, atlas, cadastre, topographic
 
 export function mountLook(loan: Loan, host: HTMLElement) {
   const styles = make('div', 'bt-styles'),
-    slots: Record<'scene' | 'towns' | 'layers' | 'more', HTMLElement> = { scene: make('div', 'bt-scene'), towns: make('div'), layers: make('div', 'bt-layers'), more: make('div') };
-  host.append(legend('Style'), styles, legend('Season and light'), slots.scene, legend('Town drawing'), slots.towns, legend('Layers'), slots.layers, slots.more);
+    detail = make('div', 'bt-segments bt-detail'),
+    towns = make('div'),
+    slots: Record<'scene' | 'quality' | 'towns' | 'layers' | 'more', HTMLElement> = { scene: make('div', 'bt-scene'), quality: make('div', 'bt-quality'), towns: make('div'), layers: make('div', 'bt-layers'), more: make('div') };
+  towns.append(legend('House colours'), slots.towns);
+  host.append(legend('Style'), styles, legend('Level of detail'), detail, slots.quality, towns, legend('Season and light'), slots.scene, legend('Layers'), slots.layers, slots.more);
+  // How much of a building is drawn, in 2D and 3D. The light display draws the lowest: another level asks for the full one.
+  detail.setAttribute('role', 'group');
+  setTitle(detail, 'Level of detail');
+  for (const mode of ROOF_MODES) {
+    const choice = button(DETAIL_LABELS[mode], () => {
+      if (mode !== 'minimal' && getDisplayQuality() === 'light') setDisplayQualityPreference('full');
+      setBuildingDetailPreference(mode);
+      syncDetail();
+    });
+    choice.dataset.detail = mode;
+    detail.append(choice);
+  }
+  function syncDetail(): void {
+    const drawn = getDisplayQuality() === 'light' ? 'minimal' : getBuildingDetailPreference();
+    for (const choice of Array.from(detail.children) as HTMLElement[]) choice.setAttribute('aria-pressed', String(choice.dataset.detail === drawn));
+  }
+  onDisplayQualityChange(syncDetail);
 
   const foot = make('div', 'bt-chips');
   foot.append(
@@ -52,6 +75,8 @@ export function mountLook(loan: Loan, host: HTMLElement) {
 
   let drawn = '';
   function sync(): void {
+    syncDetail();
+    towns.hidden = !!slots.towns.querySelector<HTMLElement>('.city-display-options')?.hidden;
     const source = query<HTMLSelectElement>('#map-style');
     if (!source) return;
     const entries = Array.from(source.options).map(option => [option.value, option.textContent ?? ''] as const),
@@ -88,7 +113,7 @@ export function mountLook(loan: Loan, host: HTMLElement) {
       loan.take(query('#scene-controls'), slots.scene);
       loan.take(query('.city-display-options'), slots.towns);
       loan.take(query('.town-layers'), slots.layers);
-      loan.take(query('.quality-control'), slots.layers);
+      loan.take(query('.quality-control'), slots.quality);
       loan.take(query('.style-view-options'), slots.layers);
     },
   };

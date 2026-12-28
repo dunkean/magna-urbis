@@ -160,7 +160,7 @@ describe('city iframe contract', () => {
     const url = new URL('https://example.org/embed.html?preview=1&population=1');
     url.hash = new URLSearchParams({ burg: JSON.stringify(data) }).toString();
     expect(read(url)).toMatchObject({ population: 2500, river: 'none', coast: 'E', language: 'norse' });
-    expect(cityEmbedSettings(read(url), false)).toMatchObject({ runtime: { backend: 'rust', compute: 'cpu' }, urban: { backend: 'rust', architecture: 'silhouette', through: 'buildings' } });
+    expect(cityEmbedSettings(read(url), false)).toMatchObject({ runtime: { backend: 'rust', compute: 'cpu' }, urban: { backend: 'rust', through: 'buildings' } });
     expect(cityEmbedSettings(read(url), true)).toMatchObject({ runtime: { backend: 'native' }, urban: { backend: 'native' } });
     expect(new URLSearchParams(new URL(cityEmbedEditorUrl(url)).hash.slice(1)).get('city')).toBe(JSON.stringify(data));
   });
@@ -170,7 +170,7 @@ describe('city iframe contract', () => {
     expect(cityEmbedSettings({ ...hints, population: 19_999 }, false).urban?.through).toBe('buildings');
     const city = { ...hints, population: 20_000 };
     expect(cityEmbedSettings(city, false).urban?.through).toBe('layout');
-    expect(cityEmbedSettings(city, false, 'detailed').urban).toMatchObject({ through: 'buildings', architecture: 'silhouette' });
+    expect(cityEmbedSettings(city, false, 'detailed').urban).toMatchObject({ through: 'buildings' });
     // Physical quality follows the studio import, including resolution, erosion and landform scale.
     for (const relief of ['flat', 'hills', 'mountains', 'valley'] as const) {
       const source = { ...hints, relief },

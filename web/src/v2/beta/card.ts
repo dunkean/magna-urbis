@@ -189,8 +189,7 @@ export function mountCard(
 
   /** Whether the map writes the name of the object, and the way to change it. */
   let paintEye: (() => void) | undefined;
-  /** The eye beside the title, and on the card of a building the same choice in words. */
-  function nameEye(tools: HTMLElement, title: HTMLElement, entity: Entity, facts: EntityFacts, option: HTMLElement): () => void {
+  function nameEye(tools: HTMLElement, title: HTMLElement, entity: Entity, facts: EntityFacts): () => void {
     const name = nameSwitch(state, actions, facts.name!),
       eye = make('button', 'bt-sq'),
       paint = (): void => {
@@ -198,10 +197,9 @@ export function mountCard(
         eye.replaceChildren(line(shown ? 'eye' : 'eye-off'));
         eye.setAttribute('aria-pressed', String(shown));
         setTitle(eye, shown ? 'Hide the name on the map' : 'Show the name on the map');
-        option.setAttribute('aria-checked', String(shown));
       };
     // An object without a name gets one first: there is nothing to show yet.
-    eye.onclick = option.onclick = () => {
+    eye.onclick = () => {
       if (facts.name!.unnamed) return renameEntity(state, actions, title, entity, facts, drawShort, true);
       name.toggle();
       paint();
@@ -240,18 +238,10 @@ export function mountCard(
     names.append(title, summary);
     if (facts?.name) tools.append(square('pencil', facts.name.unnamed ? 'Name it' : 'Rename', () => renameEntity(state, actions, title, entity, facts, drawShort)));
     tools.append(square('fit', 'Centre', () => centre(entity)));
-    const option = make('button', 'bt-switch');
-    paintEye = facts?.name && nameEye(tools, title, entity, facts, option);
+    paintEye = facts?.name && nameEye(tools, title, entity, facts);
     heading.append(painted(def.icon), names, tools);
     lead.replaceChildren(heading);
     const nodes: Node[] = [];
-    if (facts?.name && entity.kind === 'building') {
-      const box = make('div', 'bt-row');
-      option.setAttribute('role', 'switch');
-      option.setAttribute('aria-label', words('Show the name on the map'));
-      box.append(make('span', 'bt-row-name', 'Show the name on the map'), option);
-      nodes.push(box);
-    }
     if (hasForm)
       for (const row of def.rows ?? []) {
         const node = cardRow(row, () => {
@@ -510,7 +500,19 @@ export function mountCard(
   });
   // A click elsewhere puts the shape down first: the click then selects what is there.
   let down = [0, 0];
-  window.addEventListener('pointerdown', event => (down = [event.clientX, event.clientY]), true);
+  // The full interface has its own level of selection: left on one, it would answer in place of the level chosen here.
+  const everyLevel = (): void => {
+    const other = query<HTMLSelectElement>('#inspect-target');
+    if (active() && other) other.value = 'any';
+  };
+  window.addEventListener(
+    'pointerdown',
+    event => {
+      down = [event.clientX, event.clientY];
+      everyLevel();
+    },
+    true,
+  );
   window.addEventListener(
     'click',
     event => {

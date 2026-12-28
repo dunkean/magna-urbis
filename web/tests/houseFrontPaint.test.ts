@@ -1,0 +1,35 @@
+import { describe, expect, it } from 'vitest';
+import { frontPaint, frontRhythm, openingStyle } from '../src/render/houseFrontPaint';
+import { cityPaletteLook, joineryTones } from '../src/render/style/cityPalette';
+
+const street = Array.from({ length: 200 }, (_, i) => `building-${i}`);
+
+describe('fronts of houses', () => {
+  it('varies the openings and the paint of neighbours, and keeps those of one house on all its bodies', () => {
+    const look = (id: string) => JSON.stringify([frontRhythm(id), frontPaint(id, 'european-organic')]);
+    expect(new Set(street.map(look)).size).toBeGreaterThan(190);
+    for (const id of street.slice(0, 20)) for (const body of [`${id}:0:0`, `${id}:1:2`, `${id}:city3d:0:1`]) expect(look(body)).toBe(look(id));
+  });
+  it('gives shutters to a part of the European houses only, and none to the windows set two by two', () => {
+    const shuttered = street.filter(id => frontPaint(id, 'european-organic').shutter);
+    expect(shuttered.length).toBeGreaterThan(40);
+    expect(shuttered.length).toBeLessThan(140);
+    expect(shuttered.some(id => frontRhythm(id).paired)).toBe(false);
+    expect(street.some(id => frontPaint(id, 'chinese').shutter || frontPaint(id, 'medina').shutter)).toBe(false);
+  });
+  it('packs the drawing of an opening in 64 values, a door never with shutters', () => {
+    for (const id of street)
+      for (const door of [true, false]) {
+        const style = openingStyle(id, door, true);
+        expect(style).toBeGreaterThanOrEqual(0);
+        expect(style).toBeLessThan(64);
+        expect(style % 2).toBe(door ? 1 : 0);
+        expect(style > 31).toBe(!door);
+      }
+  });
+  it('keeps the natural colours in Satellite and takes the ink of the drawn styles', () => {
+    expect(cityPaletteLook('terrain').naturalMaterials).toBe(true);
+    expect(joineryTones('terrain').share).toBe(0);
+    for (const palette of ['parchment', 'ink', 'copperplate', 'survey', 'painted-map', 'atlas']) expect(joineryTones(palette).share).toBeGreaterThan(0);
+  });
+});

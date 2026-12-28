@@ -9,6 +9,14 @@ const query = (urban: unknown = defaults.cityQuery.urban) => new URLSearchParams
 const settings = (code: string) => JSON.parse(new URLSearchParams(decodeRecipe(code).query).get('urban')!);
 
 describe('MU2 sparse recipes', () => {
+  it.each(['compact', 'detailed'])('ignores the former %s choice without shifting MU2 field ids', architecture => {
+    const urban = { ...defaults.cityQuery.urban, architecture };
+    const city = { ...defaults.cityQuery, urban };
+    const legacy = { ...defaults.cityQuery, urban: { ...urban, architecture: 'silhouette' } };
+    const code = encodeCompact({ stage: 4, city }, { stage: 0, query: defaults.query, city: legacy, terrain: {} }, 'MU2.');
+    expect(settings(code)).toEqual(defaults.cityQuery.urban);
+    expect(encodeRecipe({ stage: 'city', query: query(urban) })).toBe(encodeRecipe({ stage: 'city', query: query() }));
+  });
   it('stores a default city in a few dozen characters and grows with explicit changes', () => {
     const base = encodeRecipe({ stage: 'city', query: query() });
     const changed = structuredClone(defaults.cityQuery.urban);

@@ -7,10 +7,6 @@ type DynamicToolImports = [
   typeof import('../rust/bridge/fantasyPainting').paintingCanvas,
   // scripts/benchmark_compact_terrain.mjs and scripts/check_procedural_stages.mjs
   typeof import('../rust/bridge/terrainCompactErosion').generateCompactTerrain,
-  // scripts/houses_render_check.mjs
-  typeof import('../rust/bridge/houseRender').renderHouseSvg,
-  // rust/scripts/check-house-contract.mjs and rust/scripts/check-house-parity.mjs
-  typeof import('../rust/bridge/housesContract').parseHouseBatch,
 ];
 
 // Knip follows .mjs imports to the implementation. Vitest's TypeScript consumers
@@ -36,7 +32,7 @@ type TestToolDeclarations = [
 export default defineConfig({
   workspaces: {
     '.': {
-      entry: ['rust/scripts/{houses,terrain,check-house-contract,check-house-parity}.mjs'],
+      entry: ['rust/scripts/terrain.mjs'],
       project: ['rust/bridge/**/*.ts!'],
       // House checks import tsx by its path in web/node_modules. volcanicInitial
       // is a shader entry passed to the local require() collector in terrainErosion.ts.

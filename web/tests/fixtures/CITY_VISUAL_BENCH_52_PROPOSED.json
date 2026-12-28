@@ -29,13 +29,13 @@
   "gates": {
     "p0": "D2 progressive integration + A3 lot/body corrections visually reviewed. Run only on a coordinated binary; never rebuild/restart inside this suite.",
     "specialized": "All P0 gates plus B2 low-end/state bridge/UI/runtime capability verified. Report unsupported instead of silent substitution.",
-    "million": "All P0 gates plus explicit resource/time budget after 100k completes. Uses compact base + bounded on-demand detail; never eager native city. Declared decor capacity exceeded."
+    "million": "All P0 gates plus explicit resource/time budget after 100k completes. Declared decor capacity exceeded."
   },
   "mergeRules": [
     "Start from the artifact saved query. Set one list entry key=city, then override culture/population/settlement. Absence of settlement.position deletes any saved position and selects deterministically with the seed.",
     "Deep merge urban nested overrides. Use the explicitly stored quarterSeed, parcelSeed and buildingState.seed verbatim, without adding suffixes; terrain seed stays the recorded decorSeed.",
     "regressionReference identifies frozen native inputs and baseline outputs. Fixture-derived UI cases are not exact input replays: the UI recalculates settlements and roads. Do not claim identical regression geometry without comparing actual input payloads.",
-    "Generate/retain compact plans first for compact and detailed modes. Reuse pairedWith retained plans where available; only change camera/detail mode for the close shot.",
+    "Reuse the paired town plan where available. Only change the camera for the close shot.",
     "Overview is focusCity fitted to applied settlement. Fixed camera is metres; restore view.scale=1/mpp after generation. Save final map viewBox.",
     "Record actual server URL/version/binary timestamp and source revisions in report, never bake a port into shared situation content.",
     "Exactly one primary PNG per entry. Auxiliary before/after, parcel, parchment or 3D captures use separate names and do not inflate the 50 primary views."
@@ -43,15 +43,15 @@
   "auxiliaryContract": {
     "status": "declared_not_executed_runner_support_pending",
     "unit": "Each case.auxiliaryViews entry is one capture, excluded from primaryScreenshots. image is its explicit output filename.",
-    "fields": "id, comparisonGroup, camera, renderView (parcels|buildings), architecture (compact|silhouette), image, countsTowardPrimary=false, purpose, fixtureFeatures",
-    "reuse": "Keep the same retained urban layout/partition and seeds for every entry in a comparisonGroup. Reuse native compact plans; obtain silhouettes from the same urban inputs. Changing layers must not regenerate settlements, roads, quarters or parcels.",
-    "camera": "All three entries of a group use exactly the same fixed world camera. Save actual map viewport/viewBox; a missing former witness after a fix is reported, not silently recentered.",
+    "fields": "id, comparisonGroup, camera, renderView (parcels|buildings), image, countsTowardPrimary=false, purpose, fixtureFeatures",
+    "reuse": "Keep the same retained urban layout/partition and seeds for every entry in a comparisonGroup. Changing layers must not regenerate settlements, roads, quarters or parcels.",
+    "camera": "Both entries of a group use exactly the same fixed world camera. Save actual map viewport/viewBox; a missing former witness after a fix is reported, not silently recentered.",
     "provenance": "fixtureFeatures are baseline identifiers, not promises of stable IDs after geometry changes. The two 100k witness cameras derive from city-visual-audit/01-l/focused-cases.json.",
     "unsupported": "Until the runner implements these captures, prepared/report must record them as pending/unsupported rather than count them as successful or omit them silently."
   },
   "measures": [
     "Runtime version, CPU/RAM/process load snapshot, browser/version, source revisions, exact request/situation and applied camera.",
-    "Terrain ready; settlements, roads, quarters, parcels, buildingSites, first compact response, first visible building paint, complete compact scene timestamps separately.",
+    "Terrain ready; settlements, roads, quarters, parcels, buildingSites, first visible building paint, complete scene timestamps separately.",
     "Per-route request/response bytes, JSON parse/worker-transfer time when observable, archives bytes and peak browser heap where available.",
     "Buildings accepted, refused by code/message, intended open spaces, requested/parcel/actual capacity with unknown kept null.",
     "Recipes, variants, packs, body counts, material IDs and their frequencies; fallback/unsupported culture or functional-profile provenance.",
@@ -188,7 +188,6 @@
           }
         }
       },
-      "architecture": "compact",
       "camera": {
         "kind": "overview"
       },
@@ -203,11 +202,11 @@
         "Ferme isolée : corps habitables et dépendances lisibles sans réseau urbain artificiel.",
         "Capture de bâtiments réellement affichés ; un état vide/refusé doit rester explicite dans le rapport.",
         "Aucune génération native détaillée de toute la ville ; détails limités au visible ou à la sélection.",
-        "Empreintes conservées entre plan compact et détail, cours ouvertes, absence de slivers et de masquage silencieux des refus."
+        "Empreintes conservées entre les vues, cours ouvertes, absence de slivers et de masquage silencieux des refus."
       ],
       "limitations": [
         "Le nom de culture ne prouve pas sa couverture architecturale : relever pack, recette, profil, confiance et refus réels.",
-        "Les plans compacts ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
+        "Les volumes ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
         "Monuments et ateliers spécialisés peuvent rester des aperçus de programme ; ne pas les présenter comme modèles natifs certifiés.",
         "Attendre B2 publié dans le bridge/UI et le binaire utilisé ; un rôle de programme ne garantit pas une géométrie spécialisée."
       ],
@@ -247,7 +246,6 @@
           }
         }
       },
-      "architecture": "compact",
       "camera": {
         "kind": "overview"
       },
@@ -262,11 +260,11 @@
         "Moulin isolé : atelier identifié par craft.mill, accès et relation à une eau courante réelle.",
         "Capture de bâtiments réellement affichés ; un état vide/refusé doit rester explicite dans le rapport.",
         "Aucune génération native détaillée de toute la ville ; détails limités au visible ou à la sélection.",
-        "Empreintes conservées entre plan compact et détail, cours ouvertes, absence de slivers et de masquage silencieux des refus."
+        "Empreintes conservées entre les vues, cours ouvertes, absence de slivers et de masquage silencieux des refus."
       ],
       "limitations": [
         "Le nom de culture ne prouve pas sa couverture architecturale : relever pack, recette, profil, confiance et refus réels.",
-        "Les plans compacts ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
+        "Les volumes ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
         "Monuments et ateliers spécialisés peuvent rester des aperçus de programme ; ne pas les présenter comme modèles natifs certifiés.",
         "Attendre B2 publié dans le bridge/UI et le binaire utilisé ; un rôle de programme ne garantit pas une géométrie spécialisée."
       ],
@@ -305,7 +303,6 @@
           }
         }
       },
-      "architecture": "compact",
       "camera": {
         "kind": "overview"
       },
@@ -320,11 +317,11 @@
         "Hameau boréal : groupes de maisons longues séparés et espace agricole.",
         "Capture de bâtiments réellement affichés ; un état vide/refusé doit rester explicite dans le rapport.",
         "Aucune génération native détaillée de toute la ville ; détails limités au visible ou à la sélection.",
-        "Empreintes conservées entre plan compact et détail, cours ouvertes, absence de slivers et de masquage silencieux des refus."
+        "Empreintes conservées entre les vues, cours ouvertes, absence de slivers et de masquage silencieux des refus."
       ],
       "limitations": [
         "Le nom de culture ne prouve pas sa couverture architecturale : relever pack, recette, profil, confiance et refus réels.",
-        "Les plans compacts ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
+        "Les volumes ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
         "Monuments et ateliers spécialisés peuvent rester des aperçus de programme ; ne pas les présenter comme modèles natifs certifiés."
       ],
       "gate": "p0",
@@ -366,7 +363,6 @@
           }
         }
       },
-      "architecture": "compact",
       "camera": {
         "kind": "overview"
       },
@@ -381,11 +377,11 @@
         "Hameau à maisons rondes : cour centrale et taille des corps lisibles.",
         "Capture de bâtiments réellement affichés ; un état vide/refusé doit rester explicite dans le rapport.",
         "Aucune génération native détaillée de toute la ville ; détails limités au visible ou à la sélection.",
-        "Empreintes conservées entre plan compact et détail, cours ouvertes, absence de slivers et de masquage silencieux des refus."
+        "Empreintes conservées entre les vues, cours ouvertes, absence de slivers et de masquage silencieux des refus."
       ],
       "limitations": [
         "Le nom de culture ne prouve pas sa couverture architecturale : relever pack, recette, profil, confiance et refus réels.",
-        "Les plans compacts ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
+        "Les volumes ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
         "Monuments et ateliers spécialisés peuvent rester des aperçus de programme ; ne pas les présenter comme modèles natifs certifiés."
       ],
       "gate": "p0",
@@ -427,7 +423,6 @@
           }
         }
       },
-      "architecture": "compact",
       "camera": {
         "kind": "overview"
       },
@@ -442,11 +437,11 @@
         "Concessions et espace collectif : séparation des toits arrondis et du vide central.",
         "Capture de bâtiments réellement affichés ; un état vide/refusé doit rester explicite dans le rapport.",
         "Aucune génération native détaillée de toute la ville ; détails limités au visible ou à la sélection.",
-        "Empreintes conservées entre plan compact et détail, cours ouvertes, absence de slivers et de masquage silencieux des refus."
+        "Empreintes conservées entre les vues, cours ouvertes, absence de slivers et de masquage silencieux des refus."
       ],
       "limitations": [
         "Le nom de culture ne prouve pas sa couverture architecturale : relever pack, recette, profil, confiance et refus réels.",
-        "Les plans compacts ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
+        "Les volumes ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
         "Monuments et ateliers spécialisés peuvent rester des aperçus de programme ; ne pas les présenter comme modèles natifs certifiés.",
         "Décor de substitution géographique : mesure de contraste morphologique, pas reconstitution historique ni écologique."
       ],
@@ -485,7 +480,6 @@
           }
         }
       },
-      "architecture": "compact",
       "camera": {
         "kind": "overview"
       },
@@ -500,11 +494,11 @@
         "Village de maisons longues : orientation des corps, accès et espaces entre groupes.",
         "Capture de bâtiments réellement affichés ; un état vide/refusé doit rester explicite dans le rapport.",
         "Aucune génération native détaillée de toute la ville ; détails limités au visible ou à la sélection.",
-        "Empreintes conservées entre plan compact et détail, cours ouvertes, absence de slivers et de masquage silencieux des refus."
+        "Empreintes conservées entre les vues, cours ouvertes, absence de slivers et de masquage silencieux des refus."
       ],
       "limitations": [
         "Le nom de culture ne prouve pas sa couverture architecturale : relever pack, recette, profil, confiance et refus réels.",
-        "Les plans compacts ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
+        "Les volumes ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
         "Monuments et ateliers spécialisés peuvent rester des aperçus de programme ; ne pas les présenter comme modèles natifs certifiés."
       ],
       "gate": "p0",
@@ -546,7 +540,6 @@
           }
         }
       },
-      "architecture": "compact",
       "camera": {
         "kind": "overview"
       },
@@ -561,11 +554,11 @@
         "Volumes compacts en terrasses : conserver retraits et cours sans aplat uniforme.",
         "Capture de bâtiments réellement affichés ; un état vide/refusé doit rester explicite dans le rapport.",
         "Aucune génération native détaillée de toute la ville ; détails limités au visible ou à la sélection.",
-        "Empreintes conservées entre plan compact et détail, cours ouvertes, absence de slivers et de masquage silencieux des refus."
+        "Empreintes conservées entre les vues, cours ouvertes, absence de slivers et de masquage silencieux des refus."
       ],
       "limitations": [
         "Le nom de culture ne prouve pas sa couverture architecturale : relever pack, recette, profil, confiance et refus réels.",
-        "Les plans compacts ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
+        "Les volumes ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
         "Monuments et ateliers spécialisés peuvent rester des aperçus de programme ; ne pas les présenter comme modèles natifs certifiés."
       ],
       "gate": "p0",
@@ -607,7 +600,6 @@
           }
         }
       },
-      "architecture": "compact",
       "camera": {
         "kind": "overview"
       },
@@ -622,11 +614,11 @@
         "Camp de plaine : unités rondes et organisation collective lisibles.",
         "Capture de bâtiments réellement affichés ; un état vide/refusé doit rester explicite dans le rapport.",
         "Aucune génération native détaillée de toute la ville ; détails limités au visible ou à la sélection.",
-        "Empreintes conservées entre plan compact et détail, cours ouvertes, absence de slivers et de masquage silencieux des refus."
+        "Empreintes conservées entre les vues, cours ouvertes, absence de slivers et de masquage silencieux des refus."
       ],
       "limitations": [
         "Le nom de culture ne prouve pas sa couverture architecturale : relever pack, recette, profil, confiance et refus réels.",
-        "Les plans compacts ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
+        "Les volumes ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
         "Monuments et ateliers spécialisés peuvent rester des aperçus de programme ; ne pas les présenter comme modèles natifs certifiés.",
         "Décor de substitution géographique : mesure de contraste morphologique, pas reconstitution historique ni écologique."
       ],
@@ -665,7 +657,6 @@
           }
         }
       },
-      "architecture": "compact",
       "camera": {
         "kind": "overview"
       },
@@ -680,11 +671,11 @@
         "Camp nomade : densité ouverte et variations de taille sans alignements domestiques imposés.",
         "Capture de bâtiments réellement affichés ; un état vide/refusé doit rester explicite dans le rapport.",
         "Aucune génération native détaillée de toute la ville ; détails limités au visible ou à la sélection.",
-        "Empreintes conservées entre plan compact et détail, cours ouvertes, absence de slivers et de masquage silencieux des refus."
+        "Empreintes conservées entre les vues, cours ouvertes, absence de slivers et de masquage silencieux des refus."
       ],
       "limitations": [
         "Le nom de culture ne prouve pas sa couverture architecturale : relever pack, recette, profil, confiance et refus réels.",
-        "Les plans compacts ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
+        "Les volumes ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
         "Monuments et ateliers spécialisés peuvent rester des aperçus de programme ; ne pas les présenter comme modèles natifs certifiés."
       ],
       "gate": "p0",
@@ -722,7 +713,6 @@
           }
         }
       },
-      "architecture": "compact",
       "camera": {
         "kind": "overview"
       },
@@ -737,11 +727,11 @@
         "Hameau fantasy : petites implantations espacées et adaptation à la vallée.",
         "Capture de bâtiments réellement affichés ; un état vide/refusé doit rester explicite dans le rapport.",
         "Aucune génération native détaillée de toute la ville ; détails limités au visible ou à la sélection.",
-        "Empreintes conservées entre plan compact et détail, cours ouvertes, absence de slivers et de masquage silencieux des refus."
+        "Empreintes conservées entre les vues, cours ouvertes, absence de slivers et de masquage silencieux des refus."
       ],
       "limitations": [
         "Le nom de culture ne prouve pas sa couverture architecturale : relever pack, recette, profil, confiance et refus réels.",
-        "Les plans compacts ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
+        "Les volumes ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
         "Monuments et ateliers spécialisés peuvent rester des aperçus de programme ; ne pas les présenter comme modèles natifs certifiés."
       ],
       "gate": "p0",
@@ -783,7 +773,6 @@
           }
         }
       },
-      "architecture": "compact",
       "camera": {
         "kind": "overview"
       },
@@ -798,11 +787,11 @@
         "Bourg sur collines : lots obliques, accès et corps architecturaux sans pointes.",
         "Capture de bâtiments réellement affichés ; un état vide/refusé doit rester explicite dans le rapport.",
         "Aucune génération native détaillée de toute la ville ; détails limités au visible ou à la sélection.",
-        "Empreintes conservées entre plan compact et détail, cours ouvertes, absence de slivers et de masquage silencieux des refus."
+        "Empreintes conservées entre les vues, cours ouvertes, absence de slivers et de masquage silencieux des refus."
       ],
       "limitations": [
         "Le nom de culture ne prouve pas sa couverture architecturale : relever pack, recette, profil, confiance et refus réels.",
-        "Les plans compacts ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
+        "Les volumes ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
         "Monuments et ateliers spécialisés peuvent rester des aperçus de programme ; ne pas les présenter comme modèles natifs certifiés."
       ],
       "gate": "p0",
@@ -845,7 +834,6 @@
           }
         }
       },
-      "architecture": "compact",
       "camera": {
         "kind": "overview"
       },
@@ -860,11 +848,11 @@
         "Port atlantique : fronts bâtis, profondeur des maisons et places distingués.",
         "Capture de bâtiments réellement affichés ; un état vide/refusé doit rester explicite dans le rapport.",
         "Aucune génération native détaillée de toute la ville ; détails limités au visible ou à la sélection.",
-        "Empreintes conservées entre plan compact et détail, cours ouvertes, absence de slivers et de masquage silencieux des refus."
+        "Empreintes conservées entre les vues, cours ouvertes, absence de slivers et de masquage silencieux des refus."
       ],
       "limitations": [
         "Le nom de culture ne prouve pas sa couverture architecturale : relever pack, recette, profil, confiance et refus réels.",
-        "Les plans compacts ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
+        "Les volumes ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
         "Monuments et ateliers spécialisés peuvent rester des aperçus de programme ; ne pas les présenter comme modèles natifs certifiés."
       ],
       "gate": "p0",
@@ -906,7 +894,6 @@
           }
         }
       },
-      "architecture": "compact",
       "camera": {
         "kind": "overview"
       },
@@ -921,11 +908,11 @@
         "Médina : cours ouvertes au ciel, ailes assez épaisses et ruelles accessibles.",
         "Capture de bâtiments réellement affichés ; un état vide/refusé doit rester explicite dans le rapport.",
         "Aucune génération native détaillée de toute la ville ; détails limités au visible ou à la sélection.",
-        "Empreintes conservées entre plan compact et détail, cours ouvertes, absence de slivers et de masquage silencieux des refus."
+        "Empreintes conservées entre les vues, cours ouvertes, absence de slivers et de masquage silencieux des refus."
       ],
       "limitations": [
         "Le nom de culture ne prouve pas sa couverture architecturale : relever pack, recette, profil, confiance et refus réels.",
-        "Les plans compacts ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
+        "Les volumes ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
         "Monuments et ateliers spécialisés peuvent rester des aperçus de programme ; ne pas les présenter comme modèles natifs certifiés."
       ],
       "gate": "p0",
@@ -968,7 +955,6 @@
           }
         }
       },
-      "architecture": "compact",
       "camera": {
         "kind": "overview"
       },
@@ -983,11 +969,11 @@
         "Ville littorale swahilie : concessions et toitures adaptées à son catalogue.",
         "Capture de bâtiments réellement affichés ; un état vide/refusé doit rester explicite dans le rapport.",
         "Aucune génération native détaillée de toute la ville ; détails limités au visible ou à la sélection.",
-        "Empreintes conservées entre plan compact et détail, cours ouvertes, absence de slivers et de masquage silencieux des refus."
+        "Empreintes conservées entre les vues, cours ouvertes, absence de slivers et de masquage silencieux des refus."
       ],
       "limitations": [
         "Le nom de culture ne prouve pas sa couverture architecturale : relever pack, recette, profil, confiance et refus réels.",
-        "Les plans compacts ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
+        "Les volumes ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
         "Monuments et ateliers spécialisés peuvent rester des aperçus de programme ; ne pas les présenter comme modèles natifs certifiés."
       ],
       "gate": "p0",
@@ -1093,7 +1079,6 @@
           "zone": "auto"
         }
       },
-      "architecture": "compact",
       "camera": {
         "kind": "overview"
       },
@@ -1108,11 +1093,11 @@
         "Cas montagneux du corpus : limiter les grands résiduels et préserver cours/corps rectilignes.",
         "Capture de bâtiments réellement affichés ; un état vide/refusé doit rester explicite dans le rapport.",
         "Aucune génération native détaillée de toute la ville ; détails limités au visible ou à la sélection.",
-        "Empreintes conservées entre plan compact et détail, cours ouvertes, absence de slivers et de masquage silencieux des refus."
+        "Empreintes conservées entre les vues, cours ouvertes, absence de slivers et de masquage silencieux des refus."
       ],
       "limitations": [
         "Le nom de culture ne prouve pas sa couverture architecturale : relever pack, recette, profil, confiance et refus réels.",
-        "Les plans compacts ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
+        "Les volumes ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
         "Monuments et ateliers spécialisés peuvent rester des aperçus de programme ; ne pas les présenter comme modèles natifs certifiés.",
         "Cas dérivé des entrées figées du corpus, pas replay UI exact : sites/rayon et routes sont recalculés. Référence native complète dans regressionReference."
       ],
@@ -1148,7 +1133,7 @@
         "uiExactReplay": false,
         "uiDifferences": [
           "The UI recalculates settlements/site radius and roads from the decor situation; frozen request.sites and request.roads are not injected by this manifest.",
-          "Current UI normalization and architecture defaults may differ from the captured native pipeline. Record the actual requests and compare before claiming input identity."
+          "Current UI normalization may differ from the captured native pipeline. Record the actual requests and compare before claiming input identity."
         ],
         "exactComparison": "Replay the referenced quarters input (including sites/roads) and the recorded parcel/buildingSites seeds against the coordinated new runtime. Frozen outputs are the before baseline only; replaying outputs would bypass the urban corrections."
       }
@@ -1180,7 +1165,6 @@
           }
         }
       },
-      "architecture": "compact",
       "camera": {
         "kind": "overview"
       },
@@ -1195,11 +1179,11 @@
         "Île tropicale : cours, enclos et composés à plusieurs corps.",
         "Capture de bâtiments réellement affichés ; un état vide/refusé doit rester explicite dans le rapport.",
         "Aucune génération native détaillée de toute la ville ; détails limités au visible ou à la sélection.",
-        "Empreintes conservées entre plan compact et détail, cours ouvertes, absence de slivers et de masquage silencieux des refus."
+        "Empreintes conservées entre les vues, cours ouvertes, absence de slivers et de masquage silencieux des refus."
       ],
       "limitations": [
         "Le nom de culture ne prouve pas sa couverture architecturale : relever pack, recette, profil, confiance et refus réels.",
-        "Les plans compacts ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
+        "Les volumes ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
         "Monuments et ateliers spécialisés peuvent rester des aperçus de programme ; ne pas les présenter comme modèles natifs certifiés."
       ],
       "gate": "p0",
@@ -1241,7 +1225,6 @@
           }
         }
       },
-      "architecture": "compact",
       "camera": {
         "kind": "overview"
       },
@@ -1256,11 +1239,11 @@
         "Grande implantation humide : trame des quartiers et espaces non bâtis entre composés.",
         "Capture de bâtiments réellement affichés ; un état vide/refusé doit rester explicite dans le rapport.",
         "Aucune génération native détaillée de toute la ville ; détails limités au visible ou à la sélection.",
-        "Empreintes conservées entre plan compact et détail, cours ouvertes, absence de slivers et de masquage silencieux des refus."
+        "Empreintes conservées entre les vues, cours ouvertes, absence de slivers et de masquage silencieux des refus."
       ],
       "limitations": [
         "Le nom de culture ne prouve pas sa couverture architecturale : relever pack, recette, profil, confiance et refus réels.",
-        "Les plans compacts ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
+        "Les volumes ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
         "Monuments et ateliers spécialisés peuvent rester des aperçus de programme ; ne pas les présenter comme modèles natifs certifiés."
       ],
       "gate": "p0",
@@ -1302,7 +1285,6 @@
           }
         }
       },
-      "architecture": "compact",
       "camera": {
         "kind": "overview"
       },
@@ -1317,11 +1299,11 @@
         "Ville forestière dispersée : continuité des accès entre noyaux sur relief.",
         "Capture de bâtiments réellement affichés ; un état vide/refusé doit rester explicite dans le rapport.",
         "Aucune génération native détaillée de toute la ville ; détails limités au visible ou à la sélection.",
-        "Empreintes conservées entre plan compact et détail, cours ouvertes, absence de slivers et de masquage silencieux des refus."
+        "Empreintes conservées entre les vues, cours ouvertes, absence de slivers et de masquage silencieux des refus."
       ],
       "limitations": [
         "Le nom de culture ne prouve pas sa couverture architecturale : relever pack, recette, profil, confiance et refus réels.",
-        "Les plans compacts ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
+        "Les volumes ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
         "Monuments et ateliers spécialisés peuvent rester des aperçus de programme ; ne pas les présenter comme modèles natifs certifiés."
       ],
       "gate": "p0",
@@ -1363,7 +1345,6 @@
           }
         }
       },
-      "architecture": "compact",
       "camera": {
         "kind": "overview"
       },
@@ -1378,11 +1359,11 @@
         "Plateau lacustre : distinction parcelles, espaces publics et accès près de l’eau.",
         "Capture de bâtiments réellement affichés ; un état vide/refusé doit rester explicite dans le rapport.",
         "Aucune génération native détaillée de toute la ville ; détails limités au visible ou à la sélection.",
-        "Empreintes conservées entre plan compact et détail, cours ouvertes, absence de slivers et de masquage silencieux des refus."
+        "Empreintes conservées entre les vues, cours ouvertes, absence de slivers et de masquage silencieux des refus."
       ],
       "limitations": [
         "Le nom de culture ne prouve pas sa couverture architecturale : relever pack, recette, profil, confiance et refus réels.",
-        "Les plans compacts ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
+        "Les volumes ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
         "Monuments et ateliers spécialisés peuvent rester des aperçus de programme ; ne pas les présenter comme modèles natifs certifiés."
       ],
       "gate": "p0",
@@ -1420,7 +1401,6 @@
           }
         }
       },
-      "architecture": "compact",
       "camera": {
         "kind": "overview"
       },
@@ -1435,11 +1415,11 @@
         "Bourg andin : gradins, différences de niveau et escaliers sans corps écrasés.",
         "Capture de bâtiments réellement affichés ; un état vide/refusé doit rester explicite dans le rapport.",
         "Aucune génération native détaillée de toute la ville ; détails limités au visible ou à la sélection.",
-        "Empreintes conservées entre plan compact et détail, cours ouvertes, absence de slivers et de masquage silencieux des refus."
+        "Empreintes conservées entre les vues, cours ouvertes, absence de slivers et de masquage silencieux des refus."
       ],
       "limitations": [
         "Le nom de culture ne prouve pas sa couverture architecturale : relever pack, recette, profil, confiance et refus réels.",
-        "Les plans compacts ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
+        "Les volumes ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
         "Monuments et ateliers spécialisés peuvent rester des aperçus de programme ; ne pas les présenter comme modèles natifs certifiés."
       ],
       "gate": "p0",
@@ -1477,7 +1457,6 @@
           }
         }
       },
-      "architecture": "compact",
       "camera": {
         "kind": "overview"
       },
@@ -1492,11 +1471,11 @@
         "Village de haute montagne : terrasses et gabarits lisibles dans les pentes.",
         "Capture de bâtiments réellement affichés ; un état vide/refusé doit rester explicite dans le rapport.",
         "Aucune génération native détaillée de toute la ville ; détails limités au visible ou à la sélection.",
-        "Empreintes conservées entre plan compact et détail, cours ouvertes, absence de slivers et de masquage silencieux des refus."
+        "Empreintes conservées entre les vues, cours ouvertes, absence de slivers et de masquage silencieux des refus."
       ],
       "limitations": [
         "Le nom de culture ne prouve pas sa couverture architecturale : relever pack, recette, profil, confiance et refus réels.",
-        "Les plans compacts ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
+        "Les volumes ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
         "Monuments et ateliers spécialisés peuvent rester des aperçus de programme ; ne pas les présenter comme modèles natifs certifiés."
       ],
       "gate": "p0",
@@ -1534,7 +1513,6 @@
           }
         }
       },
-      "architecture": "compact",
       "camera": {
         "kind": "overview"
       },
@@ -1549,11 +1527,11 @@
         "Bourg de vallée : places rituelles et fronts continus préservant les ouvertures.",
         "Capture de bâtiments réellement affichés ; un état vide/refusé doit rester explicite dans le rapport.",
         "Aucune génération native détaillée de toute la ville ; détails limités au visible ou à la sélection.",
-        "Empreintes conservées entre plan compact et détail, cours ouvertes, absence de slivers et de masquage silencieux des refus."
+        "Empreintes conservées entre les vues, cours ouvertes, absence de slivers et de masquage silencieux des refus."
       ],
       "limitations": [
         "Le nom de culture ne prouve pas sa couverture architecturale : relever pack, recette, profil, confiance et refus réels.",
-        "Les plans compacts ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
+        "Les volumes ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
         "Monuments et ateliers spécialisés peuvent rester des aperçus de programme ; ne pas les présenter comme modèles natifs certifiés."
       ],
       "gate": "p0",
@@ -1591,7 +1569,6 @@
           }
         }
       },
-      "architecture": "compact",
       "camera": {
         "kind": "overview"
       },
@@ -1606,11 +1583,11 @@
         "Ville coréenne : composés et axes visibles à l’échelle du quartier.",
         "Capture de bâtiments réellement affichés ; un état vide/refusé doit rester explicite dans le rapport.",
         "Aucune génération native détaillée de toute la ville ; détails limités au visible ou à la sélection.",
-        "Empreintes conservées entre plan compact et détail, cours ouvertes, absence de slivers et de masquage silencieux des refus."
+        "Empreintes conservées entre les vues, cours ouvertes, absence de slivers et de masquage silencieux des refus."
       ],
       "limitations": [
         "Le nom de culture ne prouve pas sa couverture architecturale : relever pack, recette, profil, confiance et refus réels.",
-        "Les plans compacts ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
+        "Les volumes ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
         "Monuments et ateliers spécialisés peuvent rester des aperçus de programme ; ne pas les présenter comme modèles natifs certifiés."
       ],
       "gate": "p0",
@@ -1648,7 +1625,6 @@
           }
         }
       },
-      "architecture": "compact",
       "camera": {
         "kind": "overview"
       },
@@ -1663,11 +1639,11 @@
         "Grande ville insulaire : maisons étroites et grands domaines restent distincts.",
         "Capture de bâtiments réellement affichés ; un état vide/refusé doit rester explicite dans le rapport.",
         "Aucune génération native détaillée de toute la ville ; détails limités au visible ou à la sélection.",
-        "Empreintes conservées entre plan compact et détail, cours ouvertes, absence de slivers et de masquage silencieux des refus."
+        "Empreintes conservées entre les vues, cours ouvertes, absence de slivers et de masquage silencieux des refus."
       ],
       "limitations": [
         "Le nom de culture ne prouve pas sa couverture architecturale : relever pack, recette, profil, confiance et refus réels.",
-        "Les plans compacts ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
+        "Les volumes ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
         "Monuments et ateliers spécialisés peuvent rester des aperçus de programme ; ne pas les présenter comme modèles natifs certifiés."
       ],
       "gate": "p0",
@@ -1773,7 +1749,6 @@
           "zone": "auto"
         }
       },
-      "architecture": "compact",
       "camera": {
         "kind": "overview"
       },
@@ -1788,11 +1763,11 @@
         "Régression du corpus 100k : diversité de gabarits, faubourgs et premiers lots visibles rapidement.",
         "Capture de bâtiments réellement affichés ; un état vide/refusé doit rester explicite dans le rapport.",
         "Aucune génération native détaillée de toute la ville ; détails limités au visible ou à la sélection.",
-        "Empreintes conservées entre plan compact et détail, cours ouvertes, absence de slivers et de masquage silencieux des refus."
+        "Empreintes conservées entre les vues, cours ouvertes, absence de slivers et de masquage silencieux des refus."
       ],
       "limitations": [
         "Le nom de culture ne prouve pas sa couverture architecturale : relever pack, recette, profil, confiance et refus réels.",
-        "Les plans compacts ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
+        "Les volumes ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
         "Monuments et ateliers spécialisés peuvent rester des aperçus de programme ; ne pas les présenter comme modèles natifs certifiés.",
         "Cas dérivé des entrées figées du corpus, pas replay UI exact : sites/rayon et routes sont recalculés. Référence native complète dans regressionReference."
       ],
@@ -1828,7 +1803,7 @@
         "uiExactReplay": false,
         "uiDifferences": [
           "The UI recalculates settlements/site radius and roads from the decor situation; frozen request.sites and request.roads are not injected by this manifest.",
-          "Current UI normalization and architecture defaults may differ from the captured native pipeline. Record the actual requests and compare before claiming input identity."
+          "Current UI normalization may differ from the captured native pipeline. Record the actual requests and compare before claiming input identity."
         ],
         "exactComparison": "Replay the referenced quarters input (including sites/roads) and the recorded parcel/buildingSites seeds against the coordinated new runtime. Frozen outputs are the before baseline only; replaying outputs would bypass the urban corrections."
       }
@@ -1865,7 +1840,6 @@
           }
         }
       },
-      "architecture": "detailed",
       "camera": {
         "kind": "overview"
       },
@@ -1880,11 +1854,11 @@
         "Charge 1M sur terrain 16 km : affichage progressif et LOD, avec déficit spatial explicitement rapporté.",
         "Capture de bâtiments réellement affichés ; un état vide/refusé doit rester explicite dans le rapport.",
         "Aucune génération native détaillée de toute la ville ; détails limités au visible ou à la sélection.",
-        "Empreintes conservées entre plan compact et détail, cours ouvertes, absence de slivers et de masquage silencieux des refus."
+        "Empreintes conservées entre les vues, cours ouvertes, absence de slivers et de masquage silencieux des refus."
       ],
       "limitations": [
         "Le nom de culture ne prouve pas sa couverture architecturale : relever pack, recette, profil, confiance et refus réels.",
-        "Les plans compacts ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
+        "Les volumes ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
         "Monuments et ateliers spécialisés peuvent rester des aperçus de programme ; ne pas les présenter comme modèles natifs certifiés.",
         "Population demandée 1M dépasse le maximum 400000 annoncé par ce décor 16 km. Cas de stress explicitement hors capacité déclarée, pas preuve de logement de 1M personnes."
       ],
@@ -1923,7 +1897,6 @@
           }
         }
       },
-      "architecture": "compact",
       "camera": {
         "kind": "overview"
       },
@@ -1938,11 +1911,11 @@
         "Grande ville de vallée aride : cours, places et axes sans uniformiser les volumes.",
         "Capture de bâtiments réellement affichés ; un état vide/refusé doit rester explicite dans le rapport.",
         "Aucune génération native détaillée de toute la ville ; détails limités au visible ou à la sélection.",
-        "Empreintes conservées entre plan compact et détail, cours ouvertes, absence de slivers et de masquage silencieux des refus."
+        "Empreintes conservées entre les vues, cours ouvertes, absence de slivers et de masquage silencieux des refus."
       ],
       "limitations": [
         "Le nom de culture ne prouve pas sa couverture architecturale : relever pack, recette, profil, confiance et refus réels.",
-        "Les plans compacts ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
+        "Les volumes ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
         "Monuments et ateliers spécialisés peuvent rester des aperçus de programme ; ne pas les présenter comme modèles natifs certifiés."
       ],
       "gate": "p0",
@@ -1984,7 +1957,6 @@
           }
         }
       },
-      "architecture": "compact",
       "camera": {
         "kind": "overview"
       },
@@ -1999,11 +1971,11 @@
         "Ville ottomane vallonnée : parcelles obliques et silhouette cohérente des maisons.",
         "Capture de bâtiments réellement affichés ; un état vide/refusé doit rester explicite dans le rapport.",
         "Aucune génération native détaillée de toute la ville ; détails limités au visible ou à la sélection.",
-        "Empreintes conservées entre plan compact et détail, cours ouvertes, absence de slivers et de masquage silencieux des refus."
+        "Empreintes conservées entre les vues, cours ouvertes, absence de slivers et de masquage silencieux des refus."
       ],
       "limitations": [
         "Le nom de culture ne prouve pas sa couverture architecturale : relever pack, recette, profil, confiance et refus réels.",
-        "Les plans compacts ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
+        "Les volumes ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
         "Monuments et ateliers spécialisés peuvent rester des aperçus de programme ; ne pas les présenter comme modèles natifs certifiés."
       ],
       "gate": "p0",
@@ -2041,7 +2013,6 @@
           }
         }
       },
-      "architecture": "compact",
       "camera": {
         "kind": "overview"
       },
@@ -2056,11 +2027,11 @@
         "Bourg sahélien : masses de terre, vides de cour et densité de rive.",
         "Capture de bâtiments réellement affichés ; un état vide/refusé doit rester explicite dans le rapport.",
         "Aucune génération native détaillée de toute la ville ; détails limités au visible ou à la sélection.",
-        "Empreintes conservées entre plan compact et détail, cours ouvertes, absence de slivers et de masquage silencieux des refus."
+        "Empreintes conservées entre les vues, cours ouvertes, absence de slivers et de masquage silencieux des refus."
       ],
       "limitations": [
         "Le nom de culture ne prouve pas sa couverture architecturale : relever pack, recette, profil, confiance et refus réels.",
-        "Les plans compacts ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
+        "Les volumes ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
         "Monuments et ateliers spécialisés peuvent rester des aperçus de programme ; ne pas les présenter comme modèles natifs certifiés."
       ],
       "gate": "p0",
@@ -2098,7 +2069,6 @@
           }
         }
       },
-      "architecture": "compact",
       "camera": {
         "kind": "overview"
       },
@@ -2113,11 +2083,11 @@
         "Trame planifiée fluviale : îlots et maisons étroites sans effets de coupe en éventail.",
         "Capture de bâtiments réellement affichés ; un état vide/refusé doit rester explicite dans le rapport.",
         "Aucune génération native détaillée de toute la ville ; détails limités au visible ou à la sélection.",
-        "Empreintes conservées entre plan compact et détail, cours ouvertes, absence de slivers et de masquage silencieux des refus."
+        "Empreintes conservées entre les vues, cours ouvertes, absence de slivers et de masquage silencieux des refus."
       ],
       "limitations": [
         "Le nom de culture ne prouve pas sa couverture architecturale : relever pack, recette, profil, confiance et refus réels.",
-        "Les plans compacts ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
+        "Les volumes ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
         "Monuments et ateliers spécialisés peuvent rester des aperçus de programme ; ne pas les présenter comme modèles natifs certifiés."
       ],
       "gate": "p0",
@@ -2159,7 +2129,6 @@
           }
         }
       },
-      "architecture": "compact",
       "camera": {
         "kind": "overview"
       },
@@ -2174,11 +2143,11 @@
         "Bourg fortifié aride : relation entre enceinte, noyau et tissus domestiques.",
         "Capture de bâtiments réellement affichés ; un état vide/refusé doit rester explicite dans le rapport.",
         "Aucune génération native détaillée de toute la ville ; détails limités au visible ou à la sélection.",
-        "Empreintes conservées entre plan compact et détail, cours ouvertes, absence de slivers et de masquage silencieux des refus."
+        "Empreintes conservées entre les vues, cours ouvertes, absence de slivers et de masquage silencieux des refus."
       ],
       "limitations": [
         "Le nom de culture ne prouve pas sa couverture architecturale : relever pack, recette, profil, confiance et refus réels.",
-        "Les plans compacts ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
+        "Les volumes ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
         "Monuments et ateliers spécialisés peuvent rester des aperçus de programme ; ne pas les présenter comme modèles natifs certifiés."
       ],
       "gate": "p0",
@@ -2216,7 +2185,6 @@
           }
         }
       },
-      "architecture": "compact",
       "camera": {
         "kind": "overview"
       },
@@ -2231,11 +2199,11 @@
         "Quartiers de cours à grande échelle : préserver les trous des patios jusque dans les tuiles raster.",
         "Capture de bâtiments réellement affichés ; un état vide/refusé doit rester explicite dans le rapport.",
         "Aucune génération native détaillée de toute la ville ; détails limités au visible ou à la sélection.",
-        "Empreintes conservées entre plan compact et détail, cours ouvertes, absence de slivers et de masquage silencieux des refus."
+        "Empreintes conservées entre les vues, cours ouvertes, absence de slivers et de masquage silencieux des refus."
       ],
       "limitations": [
         "Le nom de culture ne prouve pas sa couverture architecturale : relever pack, recette, profil, confiance et refus réels.",
-        "Les plans compacts ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
+        "Les volumes ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
         "Monuments et ateliers spécialisés peuvent rester des aperçus de programme ; ne pas les présenter comme modèles natifs certifiés."
       ],
       "gate": "p0",
@@ -2278,7 +2246,6 @@
           }
         }
       },
-      "architecture": "compact",
       "camera": {
         "kind": "overview"
       },
@@ -2293,11 +2260,11 @@
         "Cité caravanière : cours/composés et réserves fonctionnelles distincts.",
         "Capture de bâtiments réellement affichés ; un état vide/refusé doit rester explicite dans le rapport.",
         "Aucune génération native détaillée de toute la ville ; détails limités au visible ou à la sélection.",
-        "Empreintes conservées entre plan compact et détail, cours ouvertes, absence de slivers et de masquage silencieux des refus."
+        "Empreintes conservées entre les vues, cours ouvertes, absence de slivers et de masquage silencieux des refus."
       ],
       "limitations": [
         "Le nom de culture ne prouve pas sa couverture architecturale : relever pack, recette, profil, confiance et refus réels.",
-        "Les plans compacts ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
+        "Les volumes ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
         "Monuments et ateliers spécialisés peuvent rester des aperçus de programme ; ne pas les présenter comme modèles natifs certifiés.",
         "Décor de substitution géographique : mesure de contraste morphologique, pas reconstitution historique ni écologique."
       ],
@@ -2340,7 +2307,6 @@
           }
         }
       },
-      "architecture": "compact",
       "camera": {
         "kind": "overview"
       },
@@ -2355,11 +2321,11 @@
         "Petit ksar : compacte enceinte et parcelles irrégulières sans ailes en aiguilles.",
         "Capture de bâtiments réellement affichés ; un état vide/refusé doit rester explicite dans le rapport.",
         "Aucune génération native détaillée de toute la ville ; détails limités au visible ou à la sélection.",
-        "Empreintes conservées entre plan compact et détail, cours ouvertes, absence de slivers et de masquage silencieux des refus."
+        "Empreintes conservées entre les vues, cours ouvertes, absence de slivers et de masquage silencieux des refus."
       ],
       "limitations": [
         "Le nom de culture ne prouve pas sa couverture architecturale : relever pack, recette, profil, confiance et refus réels.",
-        "Les plans compacts ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
+        "Les volumes ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
         "Monuments et ateliers spécialisés peuvent rester des aperçus de programme ; ne pas les présenter comme modèles natifs certifiés.",
         "Décor de substitution géographique : mesure de contraste morphologique, pas reconstitution historique ni écologique."
       ],
@@ -2402,7 +2368,6 @@
           }
         }
       },
-      "architecture": "compact",
       "camera": {
         "kind": "overview"
       },
@@ -2417,11 +2382,11 @@
         "Ville de concessions : groupes de corps autour de cours différenciées.",
         "Capture de bâtiments réellement affichés ; un état vide/refusé doit rester explicite dans le rapport.",
         "Aucune génération native détaillée de toute la ville ; détails limités au visible ou à la sélection.",
-        "Empreintes conservées entre plan compact et détail, cours ouvertes, absence de slivers et de masquage silencieux des refus."
+        "Empreintes conservées entre les vues, cours ouvertes, absence de slivers et de masquage silencieux des refus."
       ],
       "limitations": [
         "Le nom de culture ne prouve pas sa couverture architecturale : relever pack, recette, profil, confiance et refus réels.",
-        "Les plans compacts ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
+        "Les volumes ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
         "Monuments et ateliers spécialisés peuvent rester des aperçus de programme ; ne pas les présenter comme modèles natifs certifiés.",
         "Décor de substitution géographique : mesure de contraste morphologique, pas reconstitution historique ni écologique."
       ],
@@ -2464,7 +2429,6 @@
           }
         }
       },
-      "architecture": "compact",
       "camera": {
         "kind": "overview"
       },
@@ -2479,11 +2443,11 @@
         "Ville de trame planifiée : tailles de lots, fronts et accès réguliers.",
         "Capture de bâtiments réellement affichés ; un état vide/refusé doit rester explicite dans le rapport.",
         "Aucune génération native détaillée de toute la ville ; détails limités au visible ou à la sélection.",
-        "Empreintes conservées entre plan compact et détail, cours ouvertes, absence de slivers et de masquage silencieux des refus."
+        "Empreintes conservées entre les vues, cours ouvertes, absence de slivers et de masquage silencieux des refus."
       ],
       "limitations": [
         "Le nom de culture ne prouve pas sa couverture architecturale : relever pack, recette, profil, confiance et refus réels.",
-        "Les plans compacts ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
+        "Les volumes ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
         "Monuments et ateliers spécialisés peuvent rester des aperçus de programme ; ne pas les présenter comme modèles natifs certifiés."
       ],
       "gate": "p0",
@@ -2525,7 +2489,6 @@
           }
         }
       },
-      "architecture": "compact",
       "camera": {
         "kind": "overview"
       },
@@ -2540,11 +2503,11 @@
         "Bastide : place centrale et continuité du front bâti dans une trame régulière.",
         "Capture de bâtiments réellement affichés ; un état vide/refusé doit rester explicite dans le rapport.",
         "Aucune génération native détaillée de toute la ville ; détails limités au visible ou à la sélection.",
-        "Empreintes conservées entre plan compact et détail, cours ouvertes, absence de slivers et de masquage silencieux des refus."
+        "Empreintes conservées entre les vues, cours ouvertes, absence de slivers et de masquage silencieux des refus."
       ],
       "limitations": [
         "Le nom de culture ne prouve pas sa couverture architecturale : relever pack, recette, profil, confiance et refus réels.",
-        "Les plans compacts ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
+        "Les volumes ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
         "Monuments et ateliers spécialisés peuvent rester des aperçus de programme ; ne pas les présenter comme modèles natifs certifiés."
       ],
       "gate": "p0",
@@ -2582,7 +2545,6 @@
           }
         }
       },
-      "architecture": "compact",
       "camera": {
         "kind": "overview"
       },
@@ -2597,11 +2559,11 @@
         "Ville forestière fantasy : dispersions et composés propres à la culture, sans substitution européenne silencieuse.",
         "Capture de bâtiments réellement affichés ; un état vide/refusé doit rester explicite dans le rapport.",
         "Aucune génération native détaillée de toute la ville ; détails limités au visible ou à la sélection.",
-        "Empreintes conservées entre plan compact et détail, cours ouvertes, absence de slivers et de masquage silencieux des refus."
+        "Empreintes conservées entre les vues, cours ouvertes, absence de slivers et de masquage silencieux des refus."
       ],
       "limitations": [
         "Le nom de culture ne prouve pas sa couverture architecturale : relever pack, recette, profil, confiance et refus réels.",
-        "Les plans compacts ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
+        "Les volumes ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
         "Monuments et ateliers spécialisés peuvent rester des aperçus de programme ; ne pas les présenter comme modèles natifs certifiés."
       ],
       "gate": "p0",
@@ -2639,7 +2601,6 @@
           }
         }
       },
-      "architecture": "compact",
       "camera": {
         "kind": "overview"
       },
@@ -2654,11 +2615,11 @@
         "Forteresse de montagne fantasy : corps massifs, terrasses et cheminements.",
         "Capture de bâtiments réellement affichés ; un état vide/refusé doit rester explicite dans le rapport.",
         "Aucune génération native détaillée de toute la ville ; détails limités au visible ou à la sélection.",
-        "Empreintes conservées entre plan compact et détail, cours ouvertes, absence de slivers et de masquage silencieux des refus."
+        "Empreintes conservées entre les vues, cours ouvertes, absence de slivers et de masquage silencieux des refus."
       ],
       "limitations": [
         "Le nom de culture ne prouve pas sa couverture architecturale : relever pack, recette, profil, confiance et refus réels.",
-        "Les plans compacts ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
+        "Les volumes ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
         "Monuments et ateliers spécialisés peuvent rester des aperçus de programme ; ne pas les présenter comme modèles natifs certifiés."
       ],
       "gate": "p0",
@@ -2697,7 +2658,6 @@
           }
         }
       },
-      "architecture": "compact",
       "camera": {
         "kind": "overview"
       },
@@ -2712,11 +2672,11 @@
         "Établissement ruiné : statut ruine, absence d’occupation et géométrie manquante signalées.",
         "Capture de bâtiments réellement affichés ; un état vide/refusé doit rester explicite dans le rapport.",
         "Aucune génération native détaillée de toute la ville ; détails limités au visible ou à la sélection.",
-        "Empreintes conservées entre plan compact et détail, cours ouvertes, absence de slivers et de masquage silencieux des refus."
+        "Empreintes conservées entre les vues, cours ouvertes, absence de slivers et de masquage silencieux des refus."
       ],
       "limitations": [
         "Le nom de culture ne prouve pas sa couverture architecturale : relever pack, recette, profil, confiance et refus réels.",
-        "Les plans compacts ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
+        "Les volumes ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
         "Monuments et ateliers spécialisés peuvent rester des aperçus de programme ; ne pas les présenter comme modèles natifs certifiés.",
         "Attendre B2 publié dans le bridge/UI et le binaire utilisé ; un rôle de programme ne garantit pas une géométrie spécialisée.",
         "Le décor est une montagne de surface : aucun terrain de caverne fourni. Comparaison du tissu fantasy uniquement. Ruine sémantique ≠ maillage effondré."
@@ -2761,7 +2721,6 @@
           }
         }
       },
-      "architecture": "detailed",
       "camera": {
         "kind": "fixed",
         "cx": 2000,
@@ -2779,12 +2738,12 @@
         "Corps et dépendances de la ferme, même implantation.",
         "Capture de bâtiments réellement affichés ; un état vide/refusé doit rester explicite dans le rapport.",
         "Aucune génération native détaillée de toute la ville ; détails limités au visible ou à la sélection.",
-        "Empreintes conservées entre plan compact et détail, cours ouvertes, absence de slivers et de masquage silencieux des refus.",
+        "Empreintes conservées entre les vues, cours ouvertes, absence de slivers et de masquage silencieux des refus.",
         "Mesurer appels physiques simultanés ≤2, caches bornés et refus sans disparition du plan."
       ],
       "limitations": [
         "Le nom de culture ne prouve pas sa couverture architecturale : relever pack, recette, profil, confiance et refus réels.",
-        "Les plans compacts ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
+        "Les volumes ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
         "Monuments et ateliers spécialisés peuvent rester des aperçus de programme ; ne pas les présenter comme modèles natifs certifiés.",
         "Attendre B2 publié dans le bridge/UI et le binaire utilisé ; un rôle de programme ne garantit pas une géométrie spécialisée.",
         "Le centre fixe peut tomber sur une place : enregistrer tout recentrage explicite dans le rapport, ne pas sélectionner discrètement une réussite."
@@ -2829,7 +2788,6 @@
           }
         }
       },
-      "architecture": "detailed",
       "camera": {
         "kind": "fixed",
         "cx": 2000,
@@ -2847,12 +2805,12 @@
         "Corps sur parcelles obliques et angles des toits.",
         "Capture de bâtiments réellement affichés ; un état vide/refusé doit rester explicite dans le rapport.",
         "Aucune génération native détaillée de toute la ville ; détails limités au visible ou à la sélection.",
-        "Empreintes conservées entre plan compact et détail, cours ouvertes, absence de slivers et de masquage silencieux des refus.",
+        "Empreintes conservées entre les vues, cours ouvertes, absence de slivers et de masquage silencieux des refus.",
         "Mesurer appels physiques simultanés ≤2, caches bornés et refus sans disparition du plan."
       ],
       "limitations": [
         "Le nom de culture ne prouve pas sa couverture architecturale : relever pack, recette, profil, confiance et refus réels.",
-        "Les plans compacts ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
+        "Les volumes ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
         "Monuments et ateliers spécialisés peuvent rester des aperçus de programme ; ne pas les présenter comme modèles natifs certifiés.",
         "Le centre fixe peut tomber sur une place : enregistrer tout recentrage explicite dans le rapport, ne pas sélectionner discrètement une réussite."
       ],
@@ -2896,7 +2854,6 @@
           }
         }
       },
-      "architecture": "detailed",
       "camera": {
         "kind": "fixed",
         "cx": 2000,
@@ -2914,12 +2871,12 @@
         "Patios transparents et largeur des ailes.",
         "Capture de bâtiments réellement affichés ; un état vide/refusé doit rester explicite dans le rapport.",
         "Aucune génération native détaillée de toute la ville ; détails limités au visible ou à la sélection.",
-        "Empreintes conservées entre plan compact et détail, cours ouvertes, absence de slivers et de masquage silencieux des refus.",
+        "Empreintes conservées entre les vues, cours ouvertes, absence de slivers et de masquage silencieux des refus.",
         "Mesurer appels physiques simultanés ≤2, caches bornés et refus sans disparition du plan."
       ],
       "limitations": [
         "Le nom de culture ne prouve pas sa couverture architecturale : relever pack, recette, profil, confiance et refus réels.",
-        "Les plans compacts ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
+        "Les volumes ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
         "Monuments et ateliers spécialisés peuvent rester des aperçus de programme ; ne pas les présenter comme modèles natifs certifiés.",
         "Le centre fixe peut tomber sur une place : enregistrer tout recentrage explicite dans le rapport, ne pas sélectionner discrètement une réussite."
       ],
@@ -3027,7 +2984,6 @@
           "zone": "auto"
         }
       },
-      "architecture": "detailed",
       "camera": {
         "kind": "fixed",
         "cx": 2640,
@@ -3045,12 +3001,12 @@
         "Zone montagneuse 2640,2669 du corpus régressif.",
         "Capture de bâtiments réellement affichés ; un état vide/refusé doit rester explicite dans le rapport.",
         "Aucune génération native détaillée de toute la ville ; détails limités au visible ou à la sélection.",
-        "Empreintes conservées entre plan compact et détail, cours ouvertes, absence de slivers et de masquage silencieux des refus.",
+        "Empreintes conservées entre les vues, cours ouvertes, absence de slivers et de masquage silencieux des refus.",
         "Mesurer appels physiques simultanés ≤2, caches bornés et refus sans disparition du plan."
       ],
       "limitations": [
         "Le nom de culture ne prouve pas sa couverture architecturale : relever pack, recette, profil, confiance et refus réels.",
-        "Les plans compacts ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
+        "Les volumes ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
         "Monuments et ateliers spécialisés peuvent rester des aperçus de programme ; ne pas les présenter comme modèles natifs certifiés.",
         "Cas dérivé des entrées figées du corpus, pas replay UI exact : sites/rayon et routes sont recalculés. Référence native complète dans regressionReference.",
         "Le centre fixe peut tomber sur une place : enregistrer tout recentrage explicite dans le rapport, ne pas sélectionner discrètement une réussite."
@@ -3087,7 +3043,7 @@
         "uiExactReplay": false,
         "uiDifferences": [
           "The UI recalculates settlements/site radius and roads from the decor situation; frozen request.sites and request.roads are not injected by this manifest.",
-          "Current UI normalization and architecture defaults may differ from the captured native pipeline. Record the actual requests and compare before claiming input identity."
+          "Current UI normalization may differ from the captured native pipeline. Record the actual requests and compare before claiming input identity."
         ],
         "exactComparison": "Replay the referenced quarters input (including sites/roads) and the recorded parcel/buildingSites seeds against the coordinated new runtime. Frozen outputs are the before baseline only; replaying outputs would bypass the urban corrections."
       },
@@ -3103,7 +3059,6 @@
             "mpp": 0.2
           },
           "renderView": "parcels",
-          "architecture": "compact",
           "image": "44-roman-mountain-close--mountain-core-parcels.png",
           "countsTowardPrimary": false,
           "purpose": "Comparer parcelles, silhouettes et plans natifs au même point montagneux 2640,2669.",
@@ -3119,24 +3074,7 @@
             "mpp": 0.2
           },
           "renderView": "buildings",
-          "architecture": "silhouette",
           "image": "44-roman-mountain-close--mountain-core-silhouettes.png",
-          "countsTowardPrimary": false,
-          "purpose": "Comparer parcelles, silhouettes et plans natifs au même point montagneux 2640,2669.",
-          "fixtureFeatures": []
-        },
-        {
-          "id": "mountain-core-plans",
-          "comparisonGroup": "mountain-core",
-          "camera": {
-            "kind": "fixed",
-            "cx": 2640,
-            "cy": 2669,
-            "mpp": 0.2
-          },
-          "renderView": "buildings",
-          "architecture": "compact",
-          "image": "44-roman-mountain-close--mountain-core-plans.png",
           "countsTowardPrimary": false,
           "purpose": "Comparer parcelles, silhouettes et plans natifs au même point montagneux 2640,2669.",
           "fixtureFeatures": []
@@ -3174,7 +3112,6 @@
           }
         }
       },
-      "architecture": "detailed",
       "camera": {
         "kind": "fixed",
         "cx": 2000,
@@ -3192,12 +3129,12 @@
         "Retraits et cours du composé pueblo.",
         "Capture de bâtiments réellement affichés ; un état vide/refusé doit rester explicite dans le rapport.",
         "Aucune génération native détaillée de toute la ville ; détails limités au visible ou à la sélection.",
-        "Empreintes conservées entre plan compact et détail, cours ouvertes, absence de slivers et de masquage silencieux des refus.",
+        "Empreintes conservées entre les vues, cours ouvertes, absence de slivers et de masquage silencieux des refus.",
         "Mesurer appels physiques simultanés ≤2, caches bornés et refus sans disparition du plan."
       ],
       "limitations": [
         "Le nom de culture ne prouve pas sa couverture architecturale : relever pack, recette, profil, confiance et refus réels.",
-        "Les plans compacts ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
+        "Les volumes ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
         "Monuments et ateliers spécialisés peuvent rester des aperçus de programme ; ne pas les présenter comme modèles natifs certifiés.",
         "Le centre fixe peut tomber sur une place : enregistrer tout recentrage explicite dans le rapport, ne pas sélectionner discrètement une réussite."
       ],
@@ -3241,7 +3178,6 @@
           }
         }
       },
-      "architecture": "detailed",
       "camera": {
         "kind": "fixed",
         "cx": 2000,
@@ -3259,12 +3195,12 @@
         "Accès et vides entre maisons près du plateau lacustre.",
         "Capture de bâtiments réellement affichés ; un état vide/refusé doit rester explicite dans le rapport.",
         "Aucune génération native détaillée de toute la ville ; détails limités au visible ou à la sélection.",
-        "Empreintes conservées entre plan compact et détail, cours ouvertes, absence de slivers et de masquage silencieux des refus.",
+        "Empreintes conservées entre les vues, cours ouvertes, absence de slivers et de masquage silencieux des refus.",
         "Mesurer appels physiques simultanés ≤2, caches bornés et refus sans disparition du plan."
       ],
       "limitations": [
         "Le nom de culture ne prouve pas sa couverture architecturale : relever pack, recette, profil, confiance et refus réels.",
-        "Les plans compacts ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
+        "Les volumes ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
         "Monuments et ateliers spécialisés peuvent rester des aperçus de programme ; ne pas les présenter comme modèles natifs certifiés.",
         "Le centre fixe peut tomber sur une place : enregistrer tout recentrage explicite dans le rapport, ne pas sélectionner discrètement une réussite."
       ],
@@ -3372,7 +3308,6 @@
           "zone": "auto"
         }
       },
-      "architecture": "detailed",
       "camera": {
         "kind": "fixed",
         "cx": 8000,
@@ -3390,12 +3325,12 @@
         "Centre 100k conservé ; les deux défauts connus sont examinés dans les cadrages auxiliaires dédiés.",
         "Capture de bâtiments réellement affichés ; un état vide/refusé doit rester explicite dans le rapport.",
         "Aucune génération native détaillée de toute la ville ; détails limités au visible ou à la sélection.",
-        "Empreintes conservées entre plan compact et détail, cours ouvertes, absence de slivers et de masquage silencieux des refus.",
+        "Empreintes conservées entre les vues, cours ouvertes, absence de slivers et de masquage silencieux des refus.",
         "Mesurer appels physiques simultanés ≤2, caches bornés et refus sans disparition du plan."
       ],
       "limitations": [
         "Le nom de culture ne prouve pas sa couverture architecturale : relever pack, recette, profil, confiance et refus réels.",
-        "Les plans compacts ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
+        "Les volumes ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
         "Monuments et ateliers spécialisés peuvent rester des aperçus de programme ; ne pas les présenter comme modèles natifs certifiés.",
         "Cas dérivé des entrées figées du corpus, pas replay UI exact : sites/rayon et routes sont recalculés. Référence native complète dans regressionReference.",
         "Le centre fixe peut tomber sur une place : enregistrer tout recentrage explicite dans le rapport, ne pas sélectionner discrètement une réussite."
@@ -3432,7 +3367,7 @@
         "uiExactReplay": false,
         "uiDifferences": [
           "The UI recalculates settlements/site radius and roads from the decor situation; frozen request.sites and request.roads are not injected by this manifest.",
-          "Current UI normalization and architecture defaults may differ from the captured native pipeline. Record the actual requests and compare before claiming input identity."
+          "Current UI normalization may differ from the captured native pipeline. Record the actual requests and compare before claiming input identity."
         ],
         "exactComparison": "Replay the referenced quarters input (including sites/roads) and the recorded parcel/buildingSites seeds against the coordinated new runtime. Frozen outputs are the before baseline only; replaying outputs would bypass the urban corrections."
       },
@@ -3448,7 +3383,6 @@
             "mpp": 0.2
           },
           "renderView": "parcels",
-          "architecture": "compact",
           "image": "47-european-100k-close--100k-core-parcels.png",
           "countsTowardPrimary": false,
           "purpose": "Centre 8000,8000 : comparaison des trois couches ; les défauts connus sont hors de ce cadre proche.",
@@ -3464,24 +3398,7 @@
             "mpp": 0.2
           },
           "renderView": "buildings",
-          "architecture": "silhouette",
           "image": "47-european-100k-close--100k-core-silhouettes.png",
-          "countsTowardPrimary": false,
-          "purpose": "Centre 8000,8000 : comparaison des trois couches ; les défauts connus sont hors de ce cadre proche.",
-          "fixtureFeatures": []
-        },
-        {
-          "id": "100k-core-plans",
-          "comparisonGroup": "100k-core",
-          "camera": {
-            "kind": "fixed",
-            "cx": 8000,
-            "cy": 8000,
-            "mpp": 0.2
-          },
-          "renderView": "buildings",
-          "architecture": "compact",
-          "image": "47-european-100k-close--100k-core-plans.png",
           "countsTowardPrimary": false,
           "purpose": "Centre 8000,8000 : comparaison des trois couches ; les défauts connus sont hors de ce cadre proche.",
           "fixtureFeatures": []
@@ -3496,7 +3413,6 @@
             "mpp": 0.15
           },
           "renderView": "parcels",
-          "architecture": "compact",
           "image": "47-european-100k-close--100k-unequal-parcels-parcels.png",
           "countsTowardPrimary": false,
           "purpose": "Paire de parcelles du corpus avec surfaces dans un rapport 9.64 malgré des fronts voisins ; contrôler coupe et occupation.",
@@ -3515,27 +3431,7 @@
             "mpp": 0.15
           },
           "renderView": "buildings",
-          "architecture": "silhouette",
           "image": "47-european-100k-close--100k-unequal-parcels-silhouettes.png",
-          "countsTowardPrimary": false,
-          "purpose": "Paire de parcelles du corpus avec surfaces dans un rapport 9.64 malgré des fronts voisins ; contrôler coupe et occupation.",
-          "fixtureFeatures": [
-            "layout-f9dab5910f08a8a2/block-542abfb6c38433a7/parcel-ce234664c9f06f48",
-            "layout-f9dab5910f08a8a2/block-542abfb6c38433a7/parcel-93465b1bbf73a6fc"
-          ]
-        },
-        {
-          "id": "100k-unequal-parcels-plans",
-          "comparisonGroup": "100k-unequal-parcels",
-          "camera": {
-            "kind": "fixed",
-            "cx": 7290.718129472567,
-            "cy": 7857.327858459841,
-            "mpp": 0.15
-          },
-          "renderView": "buildings",
-          "architecture": "compact",
-          "image": "47-european-100k-close--100k-unequal-parcels-plans.png",
           "countsTowardPrimary": false,
           "purpose": "Paire de parcelles du corpus avec surfaces dans un rapport 9.64 malgré des fronts voisins ; contrôler coupe et occupation.",
           "fixtureFeatures": [
@@ -3553,7 +3449,6 @@
             "mpp": 0.125
           },
           "renderView": "parcels",
-          "architecture": "compact",
           "image": "47-european-100k-close--100k-thin-court-parcels.png",
           "countsTowardPrimary": false,
           "purpose": "Cour du corpus avec aile quasi nulle : vérifier épaisseur des corps, angles et vide du patio sans recadrer vers une autre réussite. Cadrage UI à 0,125 m/px (plafond 8 px/m), distinct du canvas historique à 0,12.",
@@ -3571,26 +3466,7 @@
             "mpp": 0.125
           },
           "renderView": "buildings",
-          "architecture": "silhouette",
           "image": "47-european-100k-close--100k-thin-court-silhouettes.png",
-          "countsTowardPrimary": false,
-          "purpose": "Cour du corpus avec aile quasi nulle : vérifier épaisseur des corps, angles et vide du patio sans recadrer vers une autre réussite. Cadrage UI à 0,125 m/px (plafond 8 px/m), distinct du canvas historique à 0,12.",
-          "fixtureFeatures": [
-            "layout-f9dab5910f08a8a2/block-54f124d26d041f09/parcel-ba8e5a7e8a355e53/building"
-          ]
-        },
-        {
-          "id": "100k-thin-court-plans",
-          "comparisonGroup": "100k-thin-court",
-          "camera": {
-            "kind": "fixed",
-            "cx": 8803.639219873949,
-            "cy": 8132.234449286888,
-            "mpp": 0.125
-          },
-          "renderView": "buildings",
-          "architecture": "compact",
-          "image": "47-european-100k-close--100k-thin-court-plans.png",
           "countsTowardPrimary": false,
           "purpose": "Cour du corpus avec aile quasi nulle : vérifier épaisseur des corps, angles et vide du patio sans recadrer vers une autre réussite. Cadrage UI à 0,125 m/px (plafond 8 px/m), distinct du canvas historique à 0,12.",
           "fixtureFeatures": [
@@ -3631,7 +3507,6 @@
           }
         }
       },
-      "architecture": "detailed",
       "camera": {
         "kind": "fixed",
         "cx": 8000,
@@ -3649,12 +3524,12 @@
         "Cœur 1M : seules les maisons proches sont réalisées ; vérifier mémoire/cache et files bornées.",
         "Capture de bâtiments réellement affichés ; un état vide/refusé doit rester explicite dans le rapport.",
         "Aucune génération native détaillée de toute la ville ; détails limités au visible ou à la sélection.",
-        "Empreintes conservées entre plan compact et détail, cours ouvertes, absence de slivers et de masquage silencieux des refus.",
+        "Empreintes conservées entre les vues, cours ouvertes, absence de slivers et de masquage silencieux des refus.",
         "Mesurer appels physiques simultanés ≤2, caches bornés et refus sans disparition du plan."
       ],
       "limitations": [
         "Le nom de culture ne prouve pas sa couverture architecturale : relever pack, recette, profil, confiance et refus réels.",
-        "Les plans compacts ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
+        "Les volumes ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
         "Monuments et ateliers spécialisés peuvent rester des aperçus de programme ; ne pas les présenter comme modèles natifs certifiés.",
         "Population demandée 1M dépasse le maximum 400000 annoncé par ce décor 16 km. Cas de stress explicitement hors capacité déclarée, pas preuve de logement de 1M personnes.",
         "Le centre fixe peut tomber sur une place : enregistrer tout recentrage explicite dans le rapport, ne pas sélectionner discrètement une réussite."
@@ -3699,7 +3574,6 @@
           }
         }
       },
-      "architecture": "detailed",
       "camera": {
         "kind": "fixed",
         "cx": 2000,
@@ -3717,12 +3591,12 @@
         "Fronts de bastide : continuité et diversité sans rétrécir les maisons en pointes.",
         "Capture de bâtiments réellement affichés ; un état vide/refusé doit rester explicite dans le rapport.",
         "Aucune génération native détaillée de toute la ville ; détails limités au visible ou à la sélection.",
-        "Empreintes conservées entre plan compact et détail, cours ouvertes, absence de slivers et de masquage silencieux des refus.",
+        "Empreintes conservées entre les vues, cours ouvertes, absence de slivers et de masquage silencieux des refus.",
         "Mesurer appels physiques simultanés ≤2, caches bornés et refus sans disparition du plan."
       ],
       "limitations": [
         "Le nom de culture ne prouve pas sa couverture architecturale : relever pack, recette, profil, confiance et refus réels.",
-        "Les plans compacts ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
+        "Les volumes ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
         "Monuments et ateliers spécialisés peuvent rester des aperçus de programme ; ne pas les présenter comme modèles natifs certifiés.",
         "Le centre fixe peut tomber sur une place : enregistrer tout recentrage explicite dans le rapport, ne pas sélectionner discrètement une réussite."
       ],
@@ -3766,7 +3640,6 @@
           }
         }
       },
-      "architecture": "detailed",
       "camera": {
         "kind": "fixed",
         "cx": 8000,
@@ -3784,12 +3657,12 @@
         "Cours et pavillons dans le tissu khmer.",
         "Capture de bâtiments réellement affichés ; un état vide/refusé doit rester explicite dans le rapport.",
         "Aucune génération native détaillée de toute la ville ; détails limités au visible ou à la sélection.",
-        "Empreintes conservées entre plan compact et détail, cours ouvertes, absence de slivers et de masquage silencieux des refus.",
+        "Empreintes conservées entre les vues, cours ouvertes, absence de slivers et de masquage silencieux des refus.",
         "Mesurer appels physiques simultanés ≤2, caches bornés et refus sans disparition du plan."
       ],
       "limitations": [
         "Le nom de culture ne prouve pas sa couverture architecturale : relever pack, recette, profil, confiance et refus réels.",
-        "Les plans compacts ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
+        "Les volumes ne certifient ni intérieurs ni capacité habitée ; conserver une valeur inconnue explicite.",
         "Monuments et ateliers spécialisés peuvent rester des aperçus de programme ; ne pas les présenter comme modèles natifs certifiés.",
         "Le centre fixe peut tomber sur une place : enregistrer tout recentrage explicite dans le rapport, ne pas sélectionner discrètement une réussite."
       ],
@@ -3816,7 +3689,6 @@
           "y": 2668.9433913724934
         }
       },
-      "architecture": "silhouette",
       "camera": {
         "kind": "fixed",
         "cx": 2639.9315590685324,
@@ -3839,7 +3711,7 @@
       },
       "expectations": [
         "Original user URL numeric identity preserved; runtime rebound only by coordinated root run.",
-        "Record observed architecture, parcel_fit, camera and binary SHA; requested identity alone is not a verified capture.",
+        "Record observed parcel_fit, camera and binary SHA; requested identity alone is not a verified capture.",
         "No programme or housed-capacity certificate from silhouettes, counts or footprint tolerance."
       ],
       "limitations": [
@@ -3870,7 +3742,6 @@
           "y": 8000
         }
       },
-      "architecture": "detailed",
       "camera": {
         "kind": "fixed",
         "cx": 8000,
@@ -3893,7 +3764,7 @@
       },
       "expectations": [
         "Original user URL numeric identity preserved; runtime rebound only by coordinated root run.",
-        "Record observed architecture, parcel_fit, camera and binary SHA; requested identity alone is not a verified capture.",
+        "Record observed parcel_fit, camera and binary SHA; requested identity alone is not a verified capture.",
         "No programme or housed-capacity certificate from silhouettes, counts or footprint tolerance."
       ],
       "limitations": [

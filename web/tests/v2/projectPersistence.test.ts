@@ -35,6 +35,36 @@ function editedProject() {
 }
 
 describe('complete project exports', () => {
+  it.each(['compact', 'detailed'])('opens %s projects with the town plan', architecture => {
+    const { world, settings } = editedProject();
+    const legacy = JSON.parse(serializeProject(settings, world));
+    legacy.settings.urban = { architecture, local: { main: { architecture } } };
+    Object.assign(legacy.world.debug.v2RustCities.main, {
+      sites: [
+        {
+          id: 'a',
+          parcel_id: 'p',
+          function: 'domestic',
+          surface: [
+            {
+              outer: [
+                { x: 1, y: 1 },
+                { x: 3, y: 1 },
+                { x: 2, y: 4 },
+              ],
+              holes: [],
+            },
+          ],
+          preview: true,
+        },
+      ],
+      scene: { generator_version: 'architectural-plans-1', buildings: [] },
+    });
+    const project = parseProject(JSON.stringify(legacy));
+    expect(project.settings.urban).toEqual({ local: { main: {} } });
+    expect(project.world?.debug?.v2RustCities).toMatchObject({ main: { scene: { generator_version: 'silhouette', buildings: [{ id: 'a', recipe_id: 'silhouette' }] } } });
+  });
+
   it('round-trips editable rivers, roads, streets, label anchors and pins', async () => {
     const { settings, world, town, manualRiverEdits } = editedProject();
     settings.pins = [

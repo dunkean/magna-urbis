@@ -18,10 +18,10 @@ describe('editor levels', () => {
     expect(paths('quarter').slice(0, 4)).toEqual(['culture', 'tissue', 'zone', 'density']);
     expect(paths('block').slice(0, 3)).toEqual(['culture', 'density', 'operator']);
     expect(paths('parcel').slice(0, 4)).toEqual(['role', 'culture', 'enclosure', 'households']);
-    expect(paths('building').slice(0, 4)).toEqual(['culture', 'recipe', 'overrides.roof', 'overrides.floors']);
-    expect(paths('parcel')).toEqual(expect.arrayContaining(['houseConfig.pack', 'houseConfig.era', 'houseConfig.overrides.variant']));
-    expect(paths('building')).toEqual(expect.arrayContaining(['pack', 'era', 'overrides.overhang_m']));
-    expect(paths('building').filter(path => path === 'recipe')).toHaveLength(1);
+    expect(paths('building').slice(0, 3)).toEqual(['culture', 'overrides.roof', 'overrides.floors']);
+    expect(paths('parcel')).toEqual(expect.arrayContaining(['houseConfig.overrides.roof', 'houseConfig.overrides.floors']));
+    expect(paths('building')).toEqual(expect.arrayContaining(['overrides.infill', 'overrides.cladding', 'overrides.roof_pitch_deg']));
+    expect(paths('building').filter(path => path === 'recipe')).toHaveLength(0);
   });
   it('carries a parcel content choice into the native programme request', () => {
     const config = settings(),
@@ -41,21 +41,20 @@ describe('editor levels', () => {
     expect(types.map(choice => choice.value)).toEqual(expect.arrayContaining(['dwelling', 'open.garden', 'commerce.tavern', 'craft.smithy', 'storage.barn', 'worship.parish', 'civic.arena']));
     expect(compatibleBuildingTypes({ culture: 'site', fallbackCulture: 'european-organic', area: 150 }).find(choice => choice.value === 'commerce.tavern')?.group).toBe('This culture');
   });
-  it('sends a house roof edit to the city-volume request and resets type and roof on a culture change', () => {
+  it('sends a house roof edit to the city-volume request and resets roof on a culture change', () => {
     const config = settings(),
       scope = { kind: 'building', key: 'main', id: 'q0/b2/p5/building', defaults: { pack: 'EUR-MED', overrides: { roof: 'RF-GABLE' } } as never } as const;
     writeUrbanControl(config, scope, 'overrides.roof', 'RF-HIP');
-    writeUrbanControl(config, scope, 'recipe', 'some-recipe');
     const own = config.urban!.buildings!['main/q0/b2/p5/building'];
-    expect(own).toMatchObject({ recipe: 'some-recipe', pack: 'EUR-MED', overrides: { roof: 'RF-HIP' } });
+    expect(own).toMatchObject({ overrides: { roof: 'RF-HIP' } });
     const resolved = resolveRustUrbanControls(config, 'main', config.options);
-    const roofOnly = localArchitectureSettings(resolved.houses, resolved.layout, resolved.parcels, { 'q0/b2/p5/building': { overrides: { roof: 'RF-HIP' } } as never }, true);
+    const roofOnly = localArchitectureSettings(resolved.houses, resolved.layout, resolved.parcels, { 'q0/b2/p5/building': { overrides: { roof: 'RF-HIP' } } as never });
     expect(roofOnly.houses?.massing?.['b:q0/b2/p5/building']).toEqual({ overrides: { roof: 'RF-HIP' } });
     writeUrbanControl(config, scope, 'culture', 'medina');
     expect(config.urban!.buildings!['main/q0/b2/p5/building']).toEqual({ culture: 'medina' });
     expect((urbanEffectiveValues(config, scope) as { culture: string }).culture).toBe('medina');
   });
-  it('names roof systems and house types instead of showing catalogue codes', () => {
+  it('names roof systems instead of showing catalogue codes', () => {
     const catalogue = { packs: [], materials: [], recipes: [] };
     expect(catalogueChoiceLabel(catalogue, 'overrides.roof', 'RF-HIP')).toBe(translate('Hip roof'));
     expect(translate('Hip roof', 'fr')).toBe('Toit à quatre pans');

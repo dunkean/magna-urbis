@@ -25,8 +25,8 @@ function mapTint(c: PaletteRgb, palette: CityPalette): string {
     const grey = c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11;
     // Keep the warm paper/ink cast, but preserve most lot value differences.
     // The old parchment slope (.432) flattened neighbouring roofs into one wash.
-    const { strength, paperMix } = look.roofSepia;
-    return hex(c.map((v, i) => (grey * (1 - paperMix) + paper[i] * paperMix) * strength + ink[i] * (1 - strength) + (v - grey) * 0.34) as PaletteRgb);
+    const { strength, paperMix, hue = 0.34 } = look.roofSepia;
+    return hex(c.map((v, i) => (grey * (1 - paperMix) + paper[i] * paperMix) * strength + ink[i] * (1 - strength) + (v - grey) * hue) as PaletteRgb);
   }
   const wash = look.roofWash ?? 0;
   return hex(c.map((v, i) => v * (1 - wash) + [0.95, 0.92, 0.85][i] * wash) as PaletteRgb);

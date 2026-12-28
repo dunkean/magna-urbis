@@ -63,7 +63,7 @@ export function cultureScopeTown(world: World | undefined, settings: V2Settings,
     quarterCount,
     quarterKey: i => urban?.quarters?.[i]?.nativeId ?? (layout ? quarterEditKey(layout, i) : String(i)),
     parcels,
-    sites: (native?.sites ?? native?.requests ?? []) as { id?: string; parcel_id?: string }[],
+    sites: (native?.sites ?? []) as { id?: string; parcel_id?: string }[],
     buildings: (urban?.buildings ?? []) as { nativeParcelId?: string; nativeRequestId?: string }[],
   };
 }

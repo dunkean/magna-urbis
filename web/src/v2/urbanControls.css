@@ -156,16 +156,6 @@
   border-left: 2px solid var(--accent, #916d37);
   padding-left: 7px;
 }
-.urban-model-switch {
-  display: flex;
-  gap: 8px;
-  font-size: 12px;
-  align-items: center;
-  margin-bottom: 8px;
-}
-.urban-model-switch input {
-  width: auto !important;
-}
 .urban-mix-row,
 .urban-outline-point {
   display: flex;
@@ -263,7 +253,6 @@
   display: none;
 }
 .parameter-caption[title],
-.urban-model-switch span[title],
 .urban-mix-spread span[title],
 #inspector .label[title] {
   cursor: help;

@@ -37,6 +37,9 @@ export const PRESET_IDS: readonly PresetId[] = STYLE_IDS;
 const VEGETATION_LOOKS: readonly VegetationLook[] = ['none', 'symbols', 'painted', 'procedural-canopy'];
 const SEMANTIC_LOOKS: readonly SemanticLook[] = ['off', 'subtle', 'categorical', 'outlines'];
 const SEMANTIC_DEPTHS: readonly SemanticDepth[] = ['surface', 'readable'];
+/** The colours the houses can take in place of the style's own: their materials', or one ink. */
+export const HOUSE_COLOURS = ['atlas', 'ink'] as const;
+export type HouseColours = (typeof HOUSE_COLOURS)[number];
 const BUILDING_LOOKS: readonly BuildingLook[] = ['footprints', 'cartographic-roofs', 'simple-volumes', 'detailed-volumes'];
 export const AMBIENCES: readonly Ambience[] = ['day', 'night'];
 const CONTOUR_DETAILS: readonly ContourDetail[] = ['fixed', 'zoom'];
@@ -78,7 +81,8 @@ export interface CompositionRecipe {
   networks: { roads: { visible: boolean; /** 0.5–1.5: contrast of the roads against their ground. */ emphasis: number }; water: { /** Swell crests and surf along exposed sea coasts on the satellite grounds; absent = COAST_WAVES_DEFAULT. */ waves?: boolean } };
   /** `edges`: ink along roof edges and pans (the painted outline look), at any detail level; the detail level itself is
    * the browser's Quality choice. */
-  buildings: { visible: boolean; look: BuildingLook; edges?: boolean } & Partial<TownPlan>;
+  /** `palette`: the colours of the houses, over those of the style (absent). */
+  buildings: { visible: boolean; look: BuildingLook; edges?: boolean; palette?: HouseColours } & Partial<TownPlan>;
   text: TextSettings;
   annotations: { legend: boolean; cartouche: boolean };
   effects: RenderEffects;
@@ -144,7 +148,7 @@ export function styleOf(c: CompositionRecipe): unknown {
     vegetation: { look: c.vegetation.look, forestTone: c.vegetation.forestTone },
     landuse: { ...c.landuse, classes: Object.fromEntries(LAND_KINDS.map(kind => [kind, c.landuse.classes?.[kind] !== false])) },
     networks: { ...c.networks, water: { ...c.networks.water, waves: c.networks.water.waves ?? COAST_WAVES_DEFAULT } },
-    buildings: { visible: c.buildings.visible, look: c.buildings.look, edges: !!c.buildings.edges, ...townPlanOf(c) },
+    buildings: { visible: c.buildings.visible, look: c.buildings.look, edges: !!c.buildings.edges, palette: c.buildings.palette ?? null, ...townPlanOf(c) },
     text: { ...text, ...c.text, amount: c.text.amount ?? 'normal', groups: { ...text.groups, ...c.text.groups }, levels: { ...text.levels, ...c.text.levels } },
     annotations: c.annotations,
     effects: { ...effects, underdark: { ...UNDERDARK_CAVERN_DEFAULTS, ...Object.fromEntries(Object.entries(underdark ?? {}).filter(([, v]) => v !== undefined && v !== null)) } },
@@ -296,6 +300,7 @@ export function validateComposition(value: unknown): asserts value is Compositio
   flags(buildings, ['visible'], 'buildings');
   for (const layer of TOWN_PLAN_LAYERS) if (buildings[layer] !== undefined && typeof buildings[layer] !== 'boolean') throw new Error(`appearance.composition.buildings.${layer}: expected a boolean.`);
   oneOf(buildings.look, BUILDING_LOOKS, 'buildings.look');
+  if (buildings.palette !== undefined) oneOf(buildings.palette, HOUSE_COLOURS, 'buildings.palette');
   if (buildings.edges !== undefined && typeof buildings.edges !== 'boolean') throw new Error('appearance.composition.buildings.edges: expected a boolean.');
   flags(annotations, ['legend', 'cartouche'], 'annotations');
   flags(text, ['visible'], 'text');

@@ -16,6 +16,7 @@ import { MOONLIGHT_GLSL } from '../materialLook';
 import { ROOF_PLANE_LIGHT_GLSL } from '../roofPlaneLight';
 import { COVER_GRAIN_GLSL } from '../buildingMaterials';
 import { HOUSE_SURFACE_GLSL } from '../houseSurfaceTexture';
+import { LEAF_SHARE } from '../houseFrontPaint';
 
 // Walls darken towards their foot (cheap ambient occlusion over the first 2.4 m); roofs and ground-less
 // works (city walls, bridges: facadePosition.y = -10000) are left as they are.
@@ -130,7 +131,49 @@ vec3 materialGrain(vec3 color,float cls,vec3 N,vec3 p,float fp){
   // Two octaves around six pixels, cross-faded: the tone of groups of units, as fine as the pixel at every distance.
   float level=log2(max(fp,.002)*6.),lo=floor(level);vec2 s=q/w.yz;
   g+=w.x*(1.-min(keepRow,keepColumn))*(1.-smoothstep(.5,1.,fp))*mix(grainNoise(s*exp2(-lo)+cls*3.7),grainNoise(s*exp2(-lo-1.)+cls*9.1),level-lo);
+  // From the street, the joints of masonry and boards are plain to see, and the posts, rails and braces of a frame are dark.
+  if((c>20&&c<24)||c==29)g*=1.+.9*(1.-smoothstep(.03,.15,fp));
+  if(c==20&&fp<.5){
+    float brace=grainHash(floor(u)+3.3),slant=brace<.35?abs(f.x-f.y):brace>.75?abs(1.-f.x-f.y):1.;
+    vec3 far=abs(vec3(f.x<.5?f.x:1.-f.x,f.y<.5?f.y:1.-f.y,slant))*vec3(cw.xy,.85*cw.x);
+    vec3 beam=1.-smoothstep(vec3(.07)-.5*fp,vec3(.07)+.5*fp,far);
+    color=mix(color,color*vec3(.47,.4,.34),.85*max(beam.x,max(beam.y,beam.z))*(1.-smoothstep(.12,.45,fp)));
+  }
   return color*(1.+g);
+}
+`;
+/** The joinery of a plain opening (buildingsMesh.ts `opening`), which is one rectangle: q runs from 0 to 1 over it, and past
+ * both ends over open shutters. `paint` is the door's or the shutters' colour, or the frame's. rgb, then the share of glass. */
+export const OPENING_GLSL = `
+// The two tones of a drawn style (cityPalette.ts joineryTones) and the share of them.
+uniform vec4 uJoineryInk; uniform vec3 uJoineryPaper;
+float openingSpan(float x,float lo,float hi,float w){return smoothstep(lo-w,lo+w,x)*(1.-smoothstep(hi-w,hi+w,x));}
+vec4 openingFront(vec3 paint,vec2 q,float style){
+  vec2 w=max(.6*fwidth(q),vec2(.002));
+  float bars=mod(floor(style*.5),4.),tone=mod(floor(style*.125),4.);
+  vec3 dressed=tone<.5?vec3(.80,.75,.65):tone<1.5?vec3(.40,.31,.23):tone<2.5?vec3(.66,.61,.53):vec3(.55,.43,.31);
+  if(mod(style,2.)>.5){
+    // A leaf of planks with its two ledges, inside the frame.
+    float at=q.x*5.,seam=openingSpan(abs(fract(at)-.5),-1.,.44,2.*w.x);
+    vec3 leaf=paint*mix(1.,mix(.62,1.,seam),1.-smoothstep(.05,.2,w.x))*(.93+.14*grainHash(vec2(floor(at),style)));
+    if(bars<2.)leaf*=1.-.22*max(openingSpan(q.y,.2,.27,w.y),openingSpan(q.y,.68,.75,w.y));
+    return vec4(mix(dressed,leaf,openingSpan(q.x,.09,.91,w.x)*openingSpan(q.y,-1.,.945,w.y)),1.);
+  }
+  bool leaves=style>31.5;
+  vec3 frame=leaves?dressed:paint;
+  // Deep glass: the sky towards its head, the shade of the lintel over it.
+  vec3 glass=mix(vec3(.15,.175,.19),vec3(.36,.42,.46),q.y*q.y)*mix(1.,.6,smoothstep(.78,.93,q.y));
+  float cross_=bars<1.5?openingSpan(q.x,.475,.525,w.x):bars<2.5?max(openingSpan(q.x,.33,.37,w.x),openingSpan(q.x,.63,.67,w.x)):0.;
+  float rail=bars<.5?openingSpan(q.y,.6,.64,w.y):bars>1.5?max(openingSpan(q.y,.35,.385,w.y),openingSpan(q.y,.645,.68,w.y)):0.;
+  float pane=openingSpan(q.x,.1,.9,w.x)*openingSpan(q.y,.085,.925,w.y)*(1.-max(cross_,rail));
+  vec3 rgb=mix(frame,glass,pane);
+  if(leaves){
+    float side=max(1.-smoothstep(-w.x,w.x,q.x),smoothstep(1.-w.x,1.+w.x,q.x));
+    float slat=mix(1.,mix(.8,1.06,openingSpan(fract(q.y*9.),.2,1.,9.*w.y)),1.-smoothstep(.02,.06,w.y));
+    vec3 leaf=paint*slat*mix(.7,1.,openingSpan(q.y,.03,.97,w.y));
+    rgb=mix(rgb,leaf,side);pane*=1.-side;
+  }
+  return vec4(rgb,pane);
 }
 `;
 /** What a flat-coloured face carries on the integer part of its channels (buildingsMesh.ts): `extra` x 1 to 15, its snow;
@@ -311,6 +354,15 @@ void main(){
   float glow=mod(a.y,32.);
   extra=!swatch&&glow>15.5?vec3(glow,floor(a.y/32.),a.z):vec3(ink.a-16.*lookCode,0.,0.);
   if(swatch&&extra.x>.5)houseLayer=0.;
+  // A plain opening: its style and its place on the rectangle (buildingsMesh.ts, opening), in the looks that draw it.
+  bool opening=!swatch&&glow<15.5&&a.z>63.5;
+  if(opening){
+    float style=a.z-64.,leaf=style>31.5?${LEAF_SHARE.toFixed(3)}:0.;
+    extra=vec3(0.,0.,lookCode>.5?a.z:0.);
+    houseUv=vec3(fract(a.x)>.25?1.+leaf:-leaf,a.y-1.,100.);
+    flatCoverDirection=0.;
+    if(code<31.5)code=0.;
+  }
   float painted=floor(code/64.);
   materialClass=code-64.*painted;townGain=painted/15.;
   bool roof=materialClass>=35.;
@@ -380,6 +432,7 @@ uniform vec3 uHaze;
 out vec4 color;
 ${BUILDING_NIGHT_GLSL}
 ${BUILDING_GRAIN_GLSL}
+${OPENING_GLSL}
 ${ROOF_SNOW_GLSL}
 ${COVER_GRAIN_GLSL}
 ${HOUSE_SURFACE_GLSL}
@@ -394,11 +447,13 @@ void main(){
   float fp=length(abs(gx)+abs(gy));
   // Class 32 marks a lit window (no grain of its own).
   bool lit=materialClass>31.5;float cls=lit?0.:materialClass;
+  bool front=houseLayer<.5&&extra.z>63.5&&extra.x<.5;
   vec3 rgb;
   if(houseLayer>.5)rgb=houseSurface(base,houseLayer,N,grainPosition,houseUv);
   else if(townGain>0.&&cls>.5&&cls<18.5)rgb=coverGrainMarks(base,cls,N,grainPosition,townGain,flatCoverDirection);
   else rgb=materialGrain(base,cls,N,grainPosition,fp);
   rgb=mix(rgb,base,planGrainFade);
+  if(front){vec4 opening=openingFront(base,houseUv.xy,extra.z-64.);rgb=mix(opening.rgb,mix(uJoineryInk.rgb,uJoineryPaper,min(1.,1.15*dot(opening.rgb,vec3(.3,.59,.11)))),uJoineryInk.a);lit=lit&&opening.a>.5;}
   if(uCave.x<.5)rgb=storeyWindows(rgb,extra,cls,N,grainPosition,facadePosition.y,fp);
   // Snow over the cover, in the light the cover is in: a face the town look painted carries its night already.
   if(extra.x>.5&&extra.x<15.5&&uCave.x<.5){

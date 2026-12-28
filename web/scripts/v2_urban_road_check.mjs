@@ -50,7 +50,7 @@ world.urban = projectRustTown(snapshot, 1000, 'european-organic');
 world.settlements = [{ ...world.settlements[0], center: layout.center, core: layout.center, radius: 500, extent: layout.quarters[0].shape.outer, urban: world.urban }];
 world.debug.v2RustRegion.placement.settlements = world.settlements.map(t => ({ ...t, urban: undefined }));
 world.stats['v2.terrainKey'] = 'urban-road-flat';
-settings.urban = { backend: 'rust', architecture: 'silhouette', through: 'buildings' };
+settings.urban = { backend: 'rust', through: 'buildings' };
 settings.region.autoBuildPopulation = 0;
 await writeFile(`${out}/urban-streets.json`, serializeProject(settings, world));
 const browser = await launchV2Chrome({ viewport: { width: 1500, height: 1000 } }),

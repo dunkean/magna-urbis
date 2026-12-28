@@ -2131,18 +2131,31 @@
   "ko": "거리 설정",
   "pl": "Ustawienia ulic"
  },
- "Town drawing": {
-  "fr": "Dessin des villes",
-  "es": "Dibujo de ciudades",
-  "pt": "Desenho das cidades",
-  "zh": "城镇绘制",
-  "ar": "رسم المدن",
-  "ru": "Рисунок городов",
-  "ja": "町の描き方",
-  "de": "Stadtzeichnung",
-  "it": "Disegno delle città",
-  "ko": "도시 그리기 방식",
-  "pl": "Rysunek miast"
+ "House colours": {
+  "fr": "Couleurs des maisons",
+  "es": "Colores de las casas",
+  "pt": "Cores das casas",
+  "zh": "房屋颜色",
+  "ar": "ألوان المنازل",
+  "ru": "Цвета домов",
+  "ja": "家の色",
+  "de": "Farben der Häuser",
+  "it": "Colori delle case",
+  "ko": "집 색상",
+  "pl": "Kolory domów"
+ },
+ "Level of detail": {
+  "fr": "Niveau de détail",
+  "es": "Nivel de detalle",
+  "pt": "Nível de detalhe",
+  "zh": "细节程度",
+  "ar": "مستوى التفاصيل",
+  "ru": "Уровень детализации",
+  "ja": "詳細度",
+  "de": "Detailgrad",
+  "it": "Livello di dettaglio",
+  "ko": "세부 수준",
+  "pl": "Poziom szczegółów"
  },
  "Town settings": {
   "fr": "Réglages des villes",

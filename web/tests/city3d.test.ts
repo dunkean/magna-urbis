@@ -52,7 +52,6 @@ describe('city 3D silhouettes', () => {
     const scene = city3dScene(batch, { heightAt: x => 9 + x / 6 });
     const b = scene.buildings[0],
       v = b.volumes[0];
-    expect(scene.kinds.silhouette).toBe(1);
     expect(v.wall_height_m % CITY3D_LEVEL_M).toBe(0);
     expect(v.wall_height_m).toBeGreaterThanOrEqual(2 * CITY3D_LEVEL_M);
     expect(v.foundation.z_min_m).toBeLessThanOrEqual(9 - 0.3 + 1e-9);
@@ -81,27 +80,9 @@ describe('city 3D silhouettes', () => {
     expect(roofArea).toBeCloseTo(72, 4);
   });
 
-  it('keeps courts open and passes native buildings through unchanged', () => {
+  it('keeps courts open', () => {
     const court: Surface = [{ outer: rect(0, 0, 20, 20)[0].outer, holes: [rect(6, 6, 8, 8)[0].outer.slice().reverse()] }];
-    const native = {
-      ...silhouette('n', rect(30, 0, 5, 5), {}),
-      recipe_id: 'native',
-      volumes: [
-        {
-          roof_mesh: {
-            vertices: [
-              { x: 30, y: 0, z: 1 },
-              { x: 35, y: 0, z: 1 },
-              { x: 30, y: 5, z: 2 },
-            ],
-            faces: [{ vertices: [0, 1, 2], normal: [0, 0, 1], material: 'm', kind: 'pan' }],
-          },
-        },
-      ],
-    } as unknown as PlacedBuilding;
-    const scene = city3dScene({ schema_version: '1', generator_version: 'x', buildings: [silhouette('c', court, { role: 'dwelling.courtyard' }), native], refusals: [], open_spaces: [] });
-    expect(scene.buildings[1]).toBe(native);
-    expect(scene.kinds).toEqual({ silhouette: 1, compact: 0, detailed: 1 });
+    const scene = city3dScene({ schema_version: '1', generator_version: 'x', buildings: [silhouette('c', court, { role: 'dwelling.courtyard' })], refusals: [], open_spaces: [] });
     const crown = scene.buildings[0].volumes[0].roof_mesh.faces.filter(f => f.kind === 'slab');
     expect(crown.length).toBeGreaterThan(0);
     // No crown triangle covers the court centre (10, 10).

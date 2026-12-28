@@ -34,7 +34,7 @@ if (cropIndex >= 0) {
   if (![x, y, n].every(Number.isInteger) || x < 0 || y < 0 || n < 3 || x + n > r.n || y + n > r.n) throw new Error('Invalid crop: expected source raster x,y,n.');
   // Do not shift city/vector source coordinates implicitly. Crop is deliberately
   // disallowed when source geometry would otherwise be silently misregistered.
-  if (decor.meta.pipeline?.urban?.buildingState?.scene || decor.meta.pipeline?.urban?.buildingState?.cold) throw new Error('Crop mode only supports terrain captures without retained buildings.');
+  if (decor.meta.pipeline?.urban?.buildingState?.scene) throw new Error('Crop mode only supports terrain captures without retained buildings.');
   const cut = <T extends Float32Array | Int32Array | Uint8Array>(values: T): T => {
     const result = new (values.constructor as { new (length: number): T })(n * n);
     for (let row = 0; row < n; row++) result.set(values.subarray((y + row) * r.n + x, (y + row) * r.n + x + n), row * n);

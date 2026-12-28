@@ -22,8 +22,8 @@ Azgaar imports and iframe previews share the conversion from burg metadata and s
 | `rust/crates/core/` | Resources, settlements, roads and urban generation; re-exports terrain |
 | `rust/crates/random/` | Shared deterministic random generation |
 | `rust/crates/interiors/` | Floor plans of a building: rooms, doors, windows, stairs and hearths from its outline |
-| `rust/crates/houses/` | Building generation |
-| `rust/crates/wasm/`, `rust/crates/houses-wasm/`, `rust/crates/interiors-wasm/` | Browser bindings for the procedural engine, buildings and floor plans |
+| `rust/crates/core/src/urban/massing/` | Town and standalone building volumes |
+| `rust/crates/wasm/`, `rust/crates/interiors-wasm/` | Browser bindings for the procedural engine, buildings and floor plans |
 | `rust/bridge/` | TypeScript adapters to Rust/WASM and native services |
 | `rust/crates/local/` | Native procedural engine service |
 | `rust/desktop-v2/` | Released V2 Tauri application |

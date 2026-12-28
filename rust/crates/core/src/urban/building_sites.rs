@@ -1,5 +1,3 @@
-//! Neutral coarse placement intents. No dependency on the architectural engine:
-//! JSON follows the documented houses placement boundary, without renderer data.
 use crate::urban::warnings;
 use super::geometry::interior_point;
 use super::{Layout, Parcel, Partition, Point, Surface};
@@ -15,6 +13,7 @@ mod hillside;
 mod site_geometry;
 use site_geometry::{access_segments, ground_patch, shared_boundaries, lone_farmhouse, ring_area};
 mod architecture;
+pub(super) use architecture::edit_volume;
 use architecture::{drawn_culture, apply_massing_overrides, inherit_house_config, typical_floors};
 #[path = "feasibility.rs"]
 mod feasibility;

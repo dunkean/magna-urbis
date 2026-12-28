@@ -451,14 +451,12 @@ function mergeScene(old: PlacementBatch | undefined, now: PlacementBatch | undef
   const inTarget = (id: string): boolean => lots.has(id);
   const materials = new Map((old.materials ?? []).map(material => [material.id, material]));
   for (const material of now.materials ?? []) if (!materials.has(material.id)) materials.set(material.id, material);
-  const archives = old.plan_archives || now.plan_archives ? { ...old.plan_archives, ...now.plan_archives } : undefined;
   return {
     ...now,
     buildings: spliceByGroup(old.buildings, now.buildings, b => b.parcel_id, inTarget),
     refusals: spliceByGroup(old.refusals, now.refusals, r => r.parcel_id, inTarget),
     open_spaces: spliceByGroup(old.open_spaces, now.open_spaces, s => s.parcel_id, inTarget),
     materials: [...materials.values()],
-    ...(archives ? { plan_archives: archives } : {}),
   };
 }
 
@@ -516,13 +514,6 @@ export function mergeEditTarget(previous: RustTownSnapshot, fresh: RustTownSnaps
           exact,
         )
       : fresh.sites;
-  const baseline =
-    previous.houseBaseline && fresh.houseBaseline
-      ? {
-          key: fresh.houseBaseline.key,
-          originals: { ...Object.fromEntries(Object.entries(previous.houseBaseline.originals).filter(([, original]) => !lots.has(original.parcelId))), ...Object.fromEntries(Object.entries(fresh.houseBaseline.originals).filter(([, original]) => lots.has(original.parcelId))) },
-        }
-      : fresh.houseBaseline;
   const snapshot: RustTownSnapshot = {
     ...fresh,
     layouts,
@@ -536,17 +527,7 @@ export function mergeEditTarget(previous: RustTownSnapshot, fresh: RustTownSnaps
     sites,
     // Site offsets belong to the engine run that produced them. A merged list keeps its display objects and has no native query.
     siteQuery: sites === fresh.sites ? fresh.siteQuery : undefined,
-    requests:
-      previous.requests && fresh.requests
-        ? spliceByGroup(
-            previous.requests,
-            fresh.requests,
-            request => request.parcel_id,
-            id => lots.has(id),
-          )
-        : fresh.requests,
     scene: mergeScene(previous.scene, fresh.scene, lots),
-    houseBaseline: baseline,
   };
   return { snapshot, lots };
 }

@@ -83,7 +83,7 @@ export function geometryConfigs(layout: LayoutConfig, parcels: ParcelConfig): { 
   if (result.parcels.overrides && !Object.values(result.parcels.overrides).some(entries => Object.keys(entries ?? {}).length)) delete result.parcels.overrides;
   return result;
 }
-export function localArchitectureSettings(settings: PlacementBatchSettings, layout: LayoutConfig, parcels: ParcelConfig, buildings: Record<string, HouseEditConfig>, massing = false): PlacementBatchSettings {
+export function localArchitectureSettings(settings: PlacementBatchSettings, layout: LayoutConfig, parcels: ParcelConfig, buildings: Record<string, HouseEditConfig>): PlacementBatchSettings {
   const single = (culture: string): HouseMix => ({ styles: [{ culture, weight: 1 }], spread: 'lot' });
   const houses = { ...settings.houses, quarters: { ...settings.houses?.quarters }, blocks: { ...settings.houses?.blocks }, parcels: { ...settings.houses?.parcels }, buildings: { ...settings.houses?.buildings }, massing: { ...settings.houses?.massing } };
   for (const [id, edit] of Object.entries(layout.overrides?.quarters ?? {})) {
@@ -96,27 +96,25 @@ export function localArchitectureSettings(settings: PlacementBatchSettings, layo
   }
   for (const [id, edit] of Object.entries(parcels.overrides?.parcels ?? {})) if (edit.culture) houses.parcels[id] = single(edit.culture);
   for (const [id, edit] of Object.entries(buildings)) if (edit.culture) houses.buildings[id] = single(edit.culture);
-  if (massing) {
-    for (const [id, edit] of Object.entries(layout.overrides?.quarters ?? {})) if (isMassingEdit(edit.houseConfig)) houses.massing[`q:${id}`] = edit.houseConfig!;
-    for (const [id, edit] of Object.entries(parcels.overrides?.blocks ?? {})) if (isMassingEdit(edit.houseConfig)) houses.massing[`block:${id}`] = edit.houseConfig!;
-    for (const [id, edit] of Object.entries(parcels.overrides?.parcels ?? {})) if (isMassingEdit(edit.houseConfig)) houses.massing[`p:${id}`] = edit.houseConfig!;
-    for (const [id, { culture: _culture, ...edit }] of Object.entries(buildings)) if (isMassingEdit(edit)) houses.massing[`b:${id}`] = edit;
-  }
+  for (const [id, edit] of Object.entries(layout.overrides?.quarters ?? {})) if (isMassingEdit(edit.houseConfig)) houses.massing[`q:${id}`] = edit.houseConfig!;
+  for (const [id, edit] of Object.entries(parcels.overrides?.blocks ?? {})) if (isMassingEdit(edit.houseConfig)) houses.massing[`block:${id}`] = edit.houseConfig!;
+  for (const [id, edit] of Object.entries(parcels.overrides?.parcels ?? {})) if (isMassingEdit(edit.houseConfig)) houses.massing[`p:${id}`] = edit.houseConfig!;
+  for (const [id, { culture: _culture, ...edit }] of Object.entries(buildings)) if (isMassingEdit(edit)) houses.massing[`b:${id}`] = edit;
   return { ...settings, houses };
 }
-/** Vertical edits of a procedural body retain its native footprint and never invoke Houses placement. */
+/** Roof, material and storey edits preserve the footprint. */
 export function isMassingEdit(patch?: Partial<HouseConfig>): boolean {
   return (
     !!patch &&
-    Object.keys(patch).every(key => key === 'overrides') &&
+    Object.keys(patch).every(key => key === 'overrides' || key === 'seed') &&
     !!patch.overrides &&
     Object.entries(patch.overrides).some(([, value]) => value != null) &&
-    Object.entries(patch.overrides).every(([key, value]) => value == null || ['roof', 'floors', 'roof_pitch_deg'].includes(key))
+    Object.entries(patch.overrides).every(([key, value]) => value == null || ['roof', 'floors', 'roof_pitch_deg', 'infill', 'cladding'].includes(key))
   );
 }
 /** Roof systems the city-volume renderer (urban/massing.rs) can apply to a retained footprint. */
 export const massingRoofs: Record<string, string> = { 'RF-GABLE': 'gable', 'RF-HIP': 'hip', 'RF-FLAT': 'flat', 'RF-DOME': 'dome', 'RF-PYRAMID': 'pyramid', 'RF-CONICAL': 'cone', 'RF-CONE': 'cone', 'RF-SHED': 'shed', 'RF-BARREL': 'barrel' };
-type MassingBody = { minor?: boolean; form?: string; roof?: string; floors?: number; volumes?: MassingBody[] | null };
+type MassingBody = { wall?: string; cover?: string; minor?: boolean; form?: string; roof?: string; floors?: number; volumes?: MassingBody[] | null };
 const massingBody = (value: unknown): value is MassingBody => !!value && typeof value === 'object' && !Array.isArray(value);
 /** Details the native in-place edit keeps as they are (urban/massing/edits.rs `fixed_detail`): minor pieces or volumes
  * (porch, dormer, log pile, bake oven…) and the vault of a snow-house entrance tunnel. */
@@ -137,7 +135,14 @@ export function massingEditApplied(programme: PlacementRequest['programme'], pat
   const roof = patch.overrides?.roof,
     floors = patch.overrides?.floors;
   const shape = roof ? massingRoofs[roof] : undefined;
-  return bodies.length > 0 && (!roof || (!!shape && bodies.some(body => body.roof === shape || (body.roof === 'ring' && ['gable', 'hip', 'shed'].includes(shape))))) && (floors == null || bodies.every(body => body.floors === floors));
+  const { infill, cladding } = patch.overrides ?? {};
+  return (
+    bodies.length > 0 &&
+    (!infill || bodies.every(body => body.wall === infill)) &&
+    (!cladding || bodies.every(body => body.cover === cladding)) &&
+    (!roof || (!!shape && bodies.some(body => body.roof === shape || (body.roof === 'ring' && ['gable', 'hip', 'shed'].includes(shape))))) &&
+    (floors == null || bodies.every(body => body.floors === floors))
+  );
 }
 export function scopedHouseEdit(layout: LayoutConfig, parcels: ParcelConfig, quarter: string | undefined, parcel: string, own?: HouseEditConfig, block?: string): Partial<HouseConfig> {
   const { culture: _culture, ...house } = own ?? {};
@@ -145,11 +150,6 @@ export function scopedHouseEdit(layout: LayoutConfig, parcels: ParcelConfig, qua
   // A scope seed is a stream, so siblings get different houses within the same style.
   if (inherited.seed) inherited.seed = `${inherited.seed}/${parcel}/building`;
   return mergeHouseEdits(inherited, house);
-}
-/** A deliberate new pack chooses its own recipes, rather than retaining a recipe from the old pack. */
-export function applyHouseEdit(request: PlacementRequest, config: HouseConfig): PlacementRequest {
-  const changedPack = config.pack !== request.culture.pack;
-  return { ...request, seed: config.seed, config, ...(changedPack ? { culture: { ...request.culture, pack: config.pack, mode: config.mode, borrowing: null } } : {}), native_minimum_candidates: undefined };
 }
 export function requireHouseEditSuccess(scene: PlacementBatch, requests: readonly Pick<PlacementRequest, 'id' | 'parcel_id'>[]): void {
   const success = new Set(scene.buildings.map(b => b.id));

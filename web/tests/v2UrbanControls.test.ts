@@ -1,8 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { makeOptions } from '../src/gen/options';
-import { defaultHouseConfig } from '../../rust/bridge/houses';
 import { defaultLayoutConfig, defaultParcelConfig, normalizeLayoutConfig, normalizeParcelConfig, PROGRAMME_FUNCTIONS } from '../../rust/bridge/urbanConfig';
-import { houseControlDefaults, morphologyTemplate, scalarLeaves, urbanCatalogue, urbanControlFields, urbanSectionOrder, workshopControlDefaults } from '../src/v2/urbanControlSchema';
+import { houseControlDefaults, morphologyTemplate, scalarLeaves, urbanCatalogue, urbanControlFields, urbanSectionOrder } from '../src/v2/urbanControlSchema';
 import { localFields, urbanEffectiveValues, urbanInheritedValues, urbanScopeValues, writeUrbanControl } from '../src/v2/urbanControls';
 import { mountUrbanParameterForm, readSettingPath } from '../src/v2/parameterForm';
 import { resolveRustUrbanControls } from '../src/v2/rustUrban';
@@ -127,31 +126,24 @@ describe('V2 native city inspector parity and scoped persistence', () => {
     const contract = {
       layout: { ...layout, params: morphologyTemplate('quarters'), siteArchetype: '', programme: { ...layout.programme, template: '', resources: '', lore: '', state: 'thriving', decay: null, functions: Object.fromEntries(PROGRAMME_FUNCTIONS.map(key => [key, 0])) } },
       parcels: { ...defaultParcelConfig(), params: morphologyTemplate('parcels'), streetAlignedHomes: false, denserSmallholdings: false, plotEnclosure: null, fieldEnclosure: null, enclosureMaterial: '' },
-      houses: { culture: '', parcel_fit: true, floors: 1, typology: 'common', house_config: { ...defaultHouseConfig(), workshop: { ...workshopControlDefaults(), support: { kind: 'ground', material: null, height_m: [0, 0] } } } },
+      houses: { culture: '' },
     };
     for (const field of urbanControlFields()) expect(readSettingPath(contract, field.path), field.path).not.toBeUndefined();
     expect(localFields(global).map(field => field.path)).not.toContain('layout.gateVillages');
   });
-  it('orders settlement-wide choices first and puts site-specific and exact model overrides later', () => {
-    expect(urbanSectionOrder.slice(0, 11)).toEqual(['layout', 'footprint', 'streets', 'parcels', 'growth', 'fortifications', 'programme', 'ports', 'placement', 'house', 'workshop']);
+  it('orders settlement-wide choices first and puts site-specific  later', () => {
+    expect(urbanSectionOrder.slice(0, 9)).toEqual(['layout', 'footprint', 'streets', 'parcels', 'growth', 'fortifications', 'programme', 'ports', 'placement']);
     const fields = localFields(global),
       paths = fields.map(field => field.path);
-    expect([...new Set(fields.map(field => field.section))]).toEqual(urbanSectionOrder.slice(0, 11));
+    expect([...new Set(fields.map(field => field.section))]).toEqual(urbanSectionOrder.slice(0, 9));
     for (const [earlier, later] of [
       ['layout.settlementForm', 'layout.count'],
       ['layout.footprint.family', 'layout.footprint.gapSize'],
       ['layout.tissue', 'layout.roadMouths'],
       ['parcels.operator', 'parcels.params.lotMergeChance'],
       ['layout.fortification', 'layout.wallTowerSpacing'],
-      ['houses.house_config.recipe', 'houses.house_config.overrides.cladding'],
     ])
       expect(paths.indexOf(earlier), earlier).toBeLessThan(paths.indexOf(later));
-  });
-  it('writes project architecture where city generation reads it even with a settlement selected', () => {
-    const config = settings();
-    writeUrbanControl(config, { kind: 'settlement', key: 'east' }, 'architecture', 'detailed');
-    expect(config.urban?.architecture).toBe('detailed');
-    expect(config.urban?.local?.east?.architecture).toBeUndefined();
   });
   it('uses the specialised form on the principal settlement while other places use their own forms', () => {
     const config = settings();
@@ -192,11 +184,6 @@ describe('V2 native city inspector parity and scoped persistence', () => {
         ).toBe(true);
     expect(paths.has('layout.footprint.gapSize')).toBe(true);
     expect(paths.has('layout.programme.functions.port')).toBe(true);
-    expect(paths.has('houses.house_config.overrides.roof_pitch_deg')).toBe(true);
-    expect(paths.has('houses.house_config.workshop.support.height_m.1')).toBe(true);
-  });
-  it('does not load houses WASM for source defaults and keeps them identical to the shared native bridge', () => {
-    expect(houseControlDefaults()).toEqual(defaultHouseConfig());
   });
   it('changes a range endpoint without creating sparse arrays, resets to the selected preset and preserves all other endpoints', () => {
     const config = settings(),
@@ -237,7 +224,7 @@ describe('V2 native city inspector parity and scoped persistence', () => {
     expect(wall({ walls: 'double', wallStyle: 'bastioned' })).toEqual(['culture', 'bastioned']);
     expect(wall({ walls: 'single' })).toEqual(['wall', 'auto']);
   });
-  it('passes advanced geometry, functions, zones, parcel and exact house settings into the real runtime configuration unchanged', () => {
+  it('passes advanced geometry, functions, zones, parcel  into the real runtime configuration unchanged', () => {
     const config = settings(),
       local = { kind: 'settlement', key: 'main' } as const;
     const fields: [string, unknown][] = [
@@ -249,8 +236,6 @@ describe('V2 native city inspector parity and scoped persistence', () => {
       ['layout.phaseOverrides.faubourg.tissue', 'organic'],
       ['parcels.zoneOperators.faubourg', 'frontage'],
       ['parcels.params.frontage.core.1', 17],
-      ['houses.parcel_fit', false],
-      ['houses.house_config.overrides.roof', 'RF-GABLE'],
     ];
     for (const [path, value] of fields) writeUrbanControl(config, local, path, value);
     const resolved = resolveRustUrbanControls(config, 'main', config.options);
@@ -262,8 +247,6 @@ describe('V2 native city inspector parity and scoped persistence', () => {
     expect(resolved.layout.phaseOverrides?.faubourg.tissue).toBe('organic');
     expect(resolved.parcels.zoneOperators?.faubourg).toBe('frontage');
     expect((resolved.parcels.params.frontage as Record<string, number[]>).core[1]).toBe(17);
-    expect(resolved.houses.parcel_fit).toBe(false);
-    expect(resolved.houses.house_config?.overrides.roof).toBe('RF-GABLE');
     expect(normalizeLayoutConfig(resolved.layout)).toEqual(resolved.layout);
     expect(normalizeParcelConfig(resolved.parcels)).toEqual(resolved.parcels);
     expect((urbanInheritedValues(config, local) as any).layout.maxStreetGrade).toBe(defaultLayoutConfig().maxStreetGrade);
@@ -276,14 +259,5 @@ describe('V2 native city inspector parity and scoped persistence', () => {
     expect(translate('Strict historical', 'en')).toBe('Strict historical');
     expect(translate('roof_pitch_deg', 'fr')).toBe('roof_pitch_deg');
     expect(translate('1', 'fr')).toBe('1');
-  });
-  it('constructs complete optional workshop and support records when the first edit is a nested field', () => {
-    const config = settings(),
-      scope = { kind: 'building', key: 'main', id: 'native-request' } as const;
-    writeUrbanControl(config, scope, 'workshop.support.kind', 'posts');
-    writeUrbanControl(config, scope, 'workshop.support.height_m.1', 2.5);
-    const workshop = config.urban!.buildings!['main/native-request'].workshop!;
-    expect(workshop).toMatchObject({ preset_id: '', footprint: null, roof: null, width_m: null, depth_m: null, roof_frame: null, base: null });
-    expect(workshop.support).toEqual({ kind: 'posts', material: null, height_m: [0, 2.5] });
   });
 });

@@ -122,7 +122,6 @@ export class BuildingTurntable {
     );
   }
 
-  /** Use the same identity for the compact and detailed scenes of one model. */
   show(scene: Building3dScene | undefined, appearance: UrbanBuildingAppearance, identity: unknown = scene?.buildings[0]?.id): void {
     const key = JSON.stringify(appearance) + roofSeasonKey();
     if (scene === this.scene && key === this.appearanceKey && identity === this.identity) return;

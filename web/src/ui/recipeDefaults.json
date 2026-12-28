@@ -277,7 +277,6 @@
         "v1Style": "parchment",
         "groundBlend": "classic"
       },
-      "architecture": "silhouette",
       "buildingState": {
         "seed": "",
         "visible": true,
@@ -977,8 +976,7 @@
           "diagnostic": "none"
         },
         "generated": false
-      },
-      "architecture": "silhouette"
+      }
     },
     "landuse": {
       "seed": "",

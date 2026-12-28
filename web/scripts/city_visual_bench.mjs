@@ -44,7 +44,6 @@ function checkKeys(input, keys, path) {
 function requestFor(item) {
   if (item.exactInput) throw new UnsupportedCase('This case requires a frozen legacy URL.');
   if (!/^[a-z0-9_-]+$/i.test(item.id) || !cultures[item.culture] || !Number.isSafeInteger(item.population) || item.population < 1 || !item.seed) throw new Error(`Invalid visual case ${item.id}`);
-  if (!['silhouette', 'compact', 'detailed'].includes(item.architecture)) throw new UnsupportedCase(`Unsupported architecture ${item.architecture}`);
   const { camera } = item;
   if (camera?.kind !== 'overview' && (camera?.kind !== 'fixed' || ![camera.cx, camera.cy, camera.mpp].every(Number.isFinite) || camera.mpp <= 0)) throw new UnsupportedCase('Unsupported camera');
   const settlement = item.settlement ?? {};
@@ -70,24 +69,22 @@ function requestFor(item) {
   checkInputs(parcels, normalizeParcelConfig(parcels), 'urban.parcelConfig');
   checkKeys(houses, ['parcel_fit', 'culture', 'floors', 'typology', 'house_config', 'houses'], 'urban.buildingState.settings');
   if (houses.parcel_fit !== undefined && typeof houses.parcel_fit !== 'boolean') throw new UnsupportedCase('parcel_fit must be a boolean');
-  if (item.architecture === 'silhouette' && (seeds.houses !== undefined || Object.keys(houses).length)) throw new UnsupportedCase('V2 silhouettes do not run house planning with the requested seed and settings.');
   return {
     decor: item.artifact,
     population: item.population,
     culture: item.culture,
-    architecture: item.architecture,
     seed: item.seed,
     seeds,
     site: settlement.siteType,
     sitePrefs: settlement.sitePrefs,
     autoPosition: !settlement.position,
     position: settlement.position,
-    urban: { layout, parcels, houses },
+    urban: { layout, parcels, houses: { culture: houses.culture, houses: houses.houses } },
   };
 }
 
 const planned = selected.map(item => {
-  const row = { id: item.id, camera: item.camera, pairedWith: item.pairedWith, legacyExactInput: item.exactInput?.path, auxiliary: (item.auxiliaryViews ?? []).map(view => ({ id: view.id, status: 'unsupported', reason: 'V2 has no retained architecture comparison API' })) };
+  const row = { id: item.id, camera: item.camera, pairedWith: item.pairedWith, legacyExactInput: item.exactInput?.path, auxiliary: (item.auxiliaryViews ?? []).map(view => ({ id: view.id, status: 'unsupported', reason: 'Auxiliary layer captures are unavailable' })) };
   try {
     return { item, row: { ...row, status: 'prepared', request: requestFor(item) } };
   } catch (error) {
@@ -125,8 +122,7 @@ if (dryRun) {
           assertV2Backend(row.reports.at(-1), { urban: 'rust-native-cpu' });
         }
         const { counts, buildings } = row.reports.at(-1);
-        if (buildings?.architecture !== request.architecture) throw new Error(`Expected ${request.architecture} buildings, got ${buildings?.architecture ?? 'no architecture'}`);
-        if (!counts.buildings || !buildings.admitted || (request.architecture !== 'silhouette' && buildings.admitted === buildings.silhouettes)) throw new Error('The requested architecture produced no admitted buildings');
+        if (!counts.buildings || !buildings?.admitted) throw new Error('The town plan produced no buildings');
         if (manifest.defaults?.background) await setV2Style(page, manifest.defaults.background);
         const fixed = item.camera.kind === 'fixed' ? { cx: item.camera.cx, cy: item.camera.cy, scale: 1 / item.camera.mpp } : undefined;
         await page.evaluate(view => (view ? window.__v2Test.setView(view) : window.__v2Test.view('2d')), fixed);

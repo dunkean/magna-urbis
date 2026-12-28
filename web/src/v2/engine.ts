@@ -838,8 +838,6 @@ async function finishTowns(world: World, settings: V2Settings, onProgress?: Prog
   delete world.stats['v2.landLeft'];
   if (!renamedAfterActions) await nameWorld(world, settings.local.main);
   refreshCavernMask(world);
-  // Isolated buildings (farms, mills, chapels…) follow the architecture in use, like the towns.
-  await activities.planActivityArchitecture(world, settings);
   report(onProgress, 'complete', 'Settlements generated', 1, 1);
 }
 /** The land use, names and isolated buildings around towns built with `includeSurroundings = false`. Mutates `world`.

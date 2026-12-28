@@ -44,6 +44,11 @@ pub(super) fn architecture_pack(culture:&str) -> Option<&'static str> {
     mapping_row(base).map(|m|m.2)
 }
 
+/// The architecture pack of a people that builds in its own region's ways (None: it only borrows one).
+pub(super) fn native_pack(culture: &str) -> Option<&'static str> {
+    mapping_row(super::contributor_cultures::base(culture)).filter(|m| !m.3).map(|m| m.2)
+}
+
 mod registry;
 use registry::{mapped_cultures, mapping_row, PREFERRED};
 mod admission;

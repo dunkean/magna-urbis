@@ -156,60 +156,6 @@ describe('houses on a slope', () => {
     expect(buildCityBuildings({ buildings: [site([home], [piece(home, { footing })])] }).items[0].terraces).toEqual([{ outer: ring.map(([x, y]) => ({ x, y })), holes: [] }]);
   });
 
-  it('re-seats compact and detailed native plans on the displayed terrain', () => {
-    const shape = square(0, 0, 10),
-      z = 0;
-    const volume = {
-      id: 'v',
-      footprint: [shape],
-      levels: [{ index: 0, footprint: [shape], z_m: z, height_m: 3 }],
-      z_m: z,
-      wall_height_m: 3,
-      roof_height_m: 0,
-      roof_system: 'RF-FLAT',
-      roof_pitch_deg: 0,
-      overhang_m: 0,
-      roof_spec: {},
-      materials: { frame: 'a', infill: 'a', coating: 'a', cladding: 'b', base: 'a', roof_frame: 'a' },
-      role: 'main',
-      envelope: 'walled',
-      roof_mesh: { vertices: [], faces: [] },
-      foundation: { footprint: [shape], z_min_m: z - 0.3, z_max_m: z },
-    };
-    const compact = { ...site([shape], [], 'native'), programme: undefined, volumes: [volume] } as unknown as PlacedBuilding;
-    const scene = city3dScene({ schema_version: '1', generator_version: 'x', buildings: [compact], refusals: [], open_spaces: [] }, { heightAt: slope });
-    const b = scene.buildings[0],
-      v = b.volumes[0];
-    expect(scene.kinds.compact).toBe(1);
-    const seat = slope(0) + CITY3D_PLINTH_M;
-    expect(b.ground_z_m).toBeCloseTo(seat, 9);
-    expect(v.z_m).toBeCloseTo(seat, 9);
-    expect(v.levels[0].z_m).toBeCloseTo(seat, 9);
-    expect(v.foundation.z_max_m).toBeCloseTo(seat, 9);
-    expect(v.foundation.z_min_m).toBeLessThanOrEqual(slope(0) - CITY3D_FOOTING_DEPTH_M + 1e-9);
-    const detail = {
-      ...compact,
-      volumes: [
-        {
-          ...volume,
-          roof_mesh: {
-            vertices: [
-              { x: 0, y: 0, z: 3 },
-              { x: 10, y: 0, z: 3 },
-              { x: 10, y: 10, z: 3 },
-            ],
-            faces: [{ vertices: [0, 1, 2], normal: [0, 0, 1], material: 'b', kind: 'slab' }],
-          },
-        },
-      ],
-    } as unknown as PlacedBuilding;
-    const shown = city3dScene({ schema_version: '1', generator_version: 'x', buildings: [compact], refusals: [], open_spaces: [] }, { heightAt: slope, details: new Map([['h', detail]]) }).buildings[0];
-    expect(shown.volumes[0].roof_mesh.vertices.map(p => p.z)).toEqual([3, 3, 3].map(z => z + seat));
-    // Seated where it was planned, a plan is returned as it is.
-    const level = city3dScene({ schema_version: '1', generator_version: 'x', buildings: [compact], refusals: [], open_spaces: [] }, { heightAt: () => 0 }).buildings[0];
-    expect(level.volumes[0].foundation).toBe(volume.foundation);
-  });
-
   it('leaves a flat site exactly as without terrain: same mesh, no seated volume, no terrace', () => {
     const home = square(20, 0, 10),
       barn = square(0, 0, 8),

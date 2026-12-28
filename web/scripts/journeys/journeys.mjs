@@ -210,12 +210,21 @@ export const card = level => async journey => {
     const pick = page.locator('.bt-levels button', { hasText: new RegExp(`^${level}$`) }).first();
     if (await pick.isVisible().catch(() => false)) await pick.click();
     await look(at, scale);
+    // The level of the full interface, left on another one, must not answer in place of this one.
+    await page.evaluate(() => (document.querySelector('#inspect-target').value = 'parcel'));
     await page.mouse.move(327, 418);
     await page.mouse.click(330, 420);
     await wait(500);
     await idle();
   };
-  await step('card', select, { judge: async ({ notes }) => void ((await text()) || notes.push('NO CARD')) });
+  const taken = { Town: 'settlement', Quarter: 'quarter', Block: 'block', Lot: 'parcel', House: 'building' }[level];
+  await step('card', select, {
+    judge: async ({ notes }) => {
+      if (!(await text())) return void notes.push('NO CARD');
+      const kind = await page.evaluate(() => document.querySelector('#beta-card').dataset.kind);
+      if (taken && kind !== taken) notes.push(`TOOK A ${kind}`);
+    },
+  });
   await keep('start');
   for (const { name, tag } of (await controls(inCard)).filter(({ name, off }) => !off && !/^(Close|×|Map|Reduce|Fold)$/i.test(name))) {
     if (timeLeft() < 20000) return record('rest of the card', 'not reached', []);

@@ -1,18 +1,4 @@
-/** City architecture modes and plan renderer selection. */
 import type { ResolvedAppearance } from './appearanceRecipe';
-
-/** Building architecture: city volumes raised by `urban/massing.rs` (silhouettes),
- * or native house plans from the houses crate (compact plans, detailed houses). */
-export const CITY_ARCHITECTURES = ['silhouette', 'compact', 'detailed'] as const;
-export type CityArchitecture = (typeof CITY_ARCHITECTURES)[number];
-/** City volumes follow the city silhouette and draw windows in 3D. */
-export const DEFAULT_CITY_ARCHITECTURE: CityArchitecture = 'silhouette';
-export const cityArchitectureOf = (value: unknown): CityArchitecture => (CITY_ARCHITECTURES.includes(value as CityArchitecture) ? (value as CityArchitecture) : DEFAULT_CITY_ARCHITECTURE);
-
-/** Building plans drawn by the native house renderer (houses crate: compact, detailed). City volumes
- * (`generator_version: 'silhouette'`) are plan silhouettes with roof pans and shadows (cityMassing.ts),
- * drawn by cityGl or on the Canvas 2D path by drawCity. */
-export const usesNativeHouseRenderer = (scene: { generator_version?: string } | undefined): boolean => !!scene && scene.generator_version !== 'silhouette';
 
 const NO_REGIONAL_STREETS: readonly import('../../../rust/bridge/urban').Street[] = Object.freeze([]);
 /** Hidden roads keep a stable input identity: they must not rebuild bridges and ground tiles on every refresh. */

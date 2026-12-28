@@ -4,7 +4,7 @@ import { cityCultureCatalogue } from '../render/cityCultureCatalogue';
 import { contributorCultureLabels } from '../gen/contributorCultures';
 import { urbanRoleChoices } from './urbanRoleNames';
 import { defaultLayoutConfig, defaultParcelConfig, ACTIVITY_TEMPLATES, FORTIFICATION_STYLES, PROGRAMME_FUNCTIONS, SETTLEMENT_VARIANTS } from '../../../rust/bridge/urbanConfig';
-import { HOUSE_SCHEMA, type HouseConfig, type WorkshopRequest } from '../../../rust/bridge/housesContract';
+import { HOUSE_SCHEMA, type HouseConfig } from '../../../rust/bridge/housesContract';
 import type { UrbanParameterReadoutField } from './parameterForm';
 import { HARBOUR_TYPES, HARBOUR_TYPE_NAMES } from '../render/harbourStyle';
 import { urbanActivityNames, urbanCultureNames, urbanExtraChoiceNames, urbanExtraFieldNames } from './urbanLabelNames';
@@ -12,7 +12,7 @@ import { urbanHelp } from './urbanParameterHelp';
 
 export const urbanCatalogue = cityCultureCatalogue;
 export const URBAN_ZONES = ['core', 'middle', 'edge', 'faubourg', 'village'] as const;
-export type UrbanControlSection = 'layout' | 'footprint' | 'growth' | 'streets' | 'fortifications' | 'ports' | 'programme' | 'parcels' | 'placement' | 'house' | 'workshop' | 'quarter' | 'block' | 'parcel' | 'building' | 'advanced';
+export type UrbanControlSection = 'layout' | 'footprint' | 'growth' | 'streets' | 'fortifications' | 'ports' | 'programme' | 'parcels' | 'placement' | 'quarter' | 'block' | 'parcel' | 'building' | 'advanced';
 export interface UrbanParameterField extends UrbanParameterReadoutField {
   section: UrbanControlSection;
   nullable?: boolean;
@@ -126,36 +126,13 @@ export const urbanFieldNames: Record<string, readonly [string, string]> = {
   plotEnclosure: ['Town plot enclosure (empty = culture)', 'Clôture des parcelles urbaines (vide = culture)'],
   fieldEnclosure: ['Countryside field enclosure (empty = culture)', 'Clôture des champs (vide = culture)'],
   enclosureMaterial: ['Enclosure material', 'Matériau des clôtures'],
-  parcel_fit: ['Fit source dimensions to lot', 'Adapter les dimensions au lot'],
   floors: ['Requested floors', 'Niveaux demandés'],
-  typology: ['Building typology', 'Typologie des bâtiments'],
-  pack: ['Architectural pack', 'Pack architectural'],
-  era: ['Era', 'Époque'],
-  allow_late: ['Allow later traditions', 'Autoriser les traditions tardives'],
-  size: ['Source size multiplier', 'Multiplicateur de taille source'],
-  variation: ['House variation', 'Variation des maisons'],
   wealth: ['Wealth', 'Richesse'],
   seed: ['House seed', 'Graine de maison'],
-  variant: ['Source variant', 'Variante source'],
-  footprint: ['Footprint system', 'Système de plan'],
   roof: ['Roof system', 'Système de toiture'],
-  frame: ['Structural frame material', 'Matériau de structure'],
   infill: ['Wall infill material', 'Matériau de remplissage'],
-  coating: ['Wall coating', 'Revêtement mural'],
   cladding: ['Roof cladding', 'Couverture de toiture'],
-  bodies: ['Body count', 'Nombre de corps'],
-  courtyard_ratio: ['Courtyard ratio', 'Proportion de cour'],
-  overhang_m: ['Roof overhang', 'Débord de toiture'],
   roof_pitch_deg: ['Roof pitch', 'Pente de toiture'],
-  site_slope_deg: ['Source site slope', 'Pente du site source'],
-  preset_id: ['Free workshop preset', 'Préréglage d’atelier libre'],
-  width_m: ['Exact width', 'Largeur exacte'],
-  depth_m: ['Exact depth', 'Profondeur exacte'],
-  roof_frame: ['Roof frame material', 'Matériau de charpente'],
-  base: ['Base material', 'Matériau de soubassement'],
-  kind: ['Support kind', 'Type de support'],
-  material: ['Support material', 'Matériau du support'],
-  height_m: ['Support height', 'Hauteur du support'],
   streetOp: ['Street operator', 'Opérateur de rues'],
   closeOp: ['Local access operator', 'Opérateur de desserte locale'],
   plotOp: ['Cultural parcel recipe', 'Recette parcellaire culturelle'],
@@ -382,7 +359,6 @@ const enums: Record<string, readonly string[]> = {
   mode: ['strict', 'inspired', 'fantasy'],
   state: ['thriving', 'declining', 'abandoned', 'ruined'],
   operator: ['culture', 'strips', 'oriented', 'compact', 'inherited', 'courtyard', 'frontage', 'compound', 'wholeBlock', 'garden'],
-  typology: ['common', 'row', 'courtyard', 'compound', 'detached'],
   houseComplexity: ['simple', 'complex'],
   enclosureMaterial: ['', 'wall', 'hedge', 'fence'],
   streetOp: ['organic', 'grid'],
@@ -476,7 +452,6 @@ export function urbanField(path: string, value: unknown, section: UrbanControlSe
   if (path.startsWith('layout.programme.functions.')) field.max = 1;
   if (value === null) field.nullable = true;
   let values = enums[key];
-  if (path.endsWith('.mode') && path.includes('house')) values = ['historical_strict', 'historical_inspired', 'fantasy_mix'];
   if (key === 'orientation' && typeof value === 'number') values = undefined as unknown as readonly string[];
   if (values) {
     field.type = 'select';
@@ -595,31 +570,9 @@ function listUrbanFields(): UrbanParameterField[] {
         field.label = `${urbanName(key)[0]}${suffix ? ` / ${suffix}` : ''}`;
         out.push(field);
       }
-  out.push(urbanField('houses.culture', '', 'placement'), urbanField('houses.parcel_fit', true, 'placement'), urbanField('houses.floors', 1, 'placement'), urbanField('houses.typology', 'common', 'placement'));
-  // Placement owns transform, seed and count. These are deliberately not fake batch controls.
-  for (const leaf of scalarLeaves(houseControlDefaults(), 'houses.house_config')) if (!['schema_version', 'seed', 'count', 'orientation_deg'].some(k => leaf.path === `houses.house_config.${k}`)) out.push(urbanField(leaf.path, leaf.value, 'house'));
-  for (const leaf of scalarLeaves({ ...workshopControlDefaults(), support: { kind: 'ground', material: null, height_m: [0, 0] } }, 'houses.house_config.workshop')) {
-    const field = urbanField(leaf.path, leaf.value, 'workshop');
-    if (/\.height_m\.\d+$/.test(leaf.path)) field.label += leaf.path.endsWith('.0') ? ' / Minimum' : ' / Maximum';
-    if (['preset_id', 'footprint', 'roof', 'roof_frame', 'base', 'material'].includes(leaf.path.split('.').at(-1)!)) {
-      field.type = 'select';
-      field.options = [];
-    }
-    if (leaf.path.endsWith('.kind')) {
-      field.type = 'select';
-      field.options = choices(['ground', 'posts', 'piers', 'raft', 'rock']);
-    }
-    out.push(field);
-  }
-  for (const field of out)
-    if (field.path.startsWith('houses.house_config.') && ['pack', 'recipe', 'era', 'variant', 'footprint', 'roof', 'frame', 'infill', 'coating', 'cladding'].includes(field.path.split('.').at(-1)!)) {
-      field.type = 'select';
-      field.options = [];
-    }
+  out.push(urbanField('houses.culture', '', 'placement'));
   return out.sort((a, b) => fieldPriority(a) - fieldPriority(b));
 }
-/** Kept pure so opening a settings panel does not fetch/compile the houses WASM.
- * A parity test compares this data to the native bridge's defaultHouseConfig. */
 export function houseControlDefaults(): HouseConfig {
   return {
     schema_version: HOUSE_SCHEMA,
@@ -636,9 +589,6 @@ export function houseControlDefaults(): HouseConfig {
     orientation_deg: 0,
     overrides: { variant: null, footprint: null, roof: null, frame: null, infill: null, coating: null, cladding: null, floors: null, bodies: null, courtyard_ratio: null, overhang_m: null, roof_pitch_deg: null, site_slope_deg: null },
   };
-}
-export function workshopControlDefaults(): WorkshopRequest {
-  return { preset_id: '', footprint: null, roof: null, width_m: null, depth_m: null, roof_frame: null, base: null, support: null };
 }
 /** Native roof systems (houses catalogue ids) shown by name in the editor, never by code. */
 export const ROOF_SYSTEM_NAMES: Record<string, readonly [string, string]> = {
@@ -685,8 +635,6 @@ export const urbanSectionNames = {
   programme: ['Functions and historical programme', 'Fonctions et programme historique'],
   ports: ['Waterfront and ports', 'Rives et ports'],
   placement: ['Architectural placement', 'Implantation architecturale'],
-  house: ['Native house model', 'Modèle natif des maisons'],
-  workshop: ['Free architectural workshop', 'Atelier architectural libre'],
   quarter: ['District override', 'Modification du quartier'],
   block: ['Block override', 'Modification de l’îlot'],
   parcel: ['Parcel override', 'Modification de la parcelle'],
@@ -800,35 +748,11 @@ const fieldOrder: Partial<Record<UrbanControlSection, readonly string[]>> = {
   ],
   programme: ['intent', 'template', 'state', 'decay', 'mode', 'period', 'navigableAccess', 'singularDensity', 'functions', 'resources', 'lore'],
   ports: ['portType', 'portEnclosure', 'portDetachment', 'portShelter', 'shelteredHarbour', 'lagoonCanals', 'siteArchetype'],
-  placement: ['houseComplexity', 'culture', 'floors', 'typology', 'parcel_fit', 'lowRuralHouses', 'outbuildings', 'backBuildings'],
-  house: [
-    'pack',
-    'recipe',
-    'overrides.roof',
-    'overrides.floors',
-    'overrides.footprint',
-    'size',
-    'variation',
-    'wealth',
-    'mode',
-    'era',
-    'allow_late',
-    'overrides.variant',
-    'overrides.bodies',
-    'overrides.courtyard_ratio',
-    'overrides.roof_pitch_deg',
-    'overrides.overhang_m',
-    'overrides.frame',
-    'overrides.infill',
-    'overrides.coating',
-    'overrides.cladding',
-    'overrides.site_slope_deg',
-  ],
-  workshop: ['preset_id', 'footprint', 'roof', 'width_m', 'depth_m', 'support.kind', 'support.height_m', 'support.material', 'roof_frame', 'base'],
+  placement: ['houseComplexity', 'culture', 'lowRuralHouses', 'outbuildings', 'backBuildings'],
 };
 function fieldPriority(field: UrbanParameterField): number {
   const section = urbanSectionOrder.indexOf(field.section);
-  const path = field.path.replace(/^(layout\.(?:footprint\.|programme\.)?|parcels\.|houses\.(?:house_config\.(?:workshop\.)?)?)/, '');
+  const path = field.path.replace(/^(layout\.(?:footprint\.|programme\.)?|parcels\.|houses\.)/, '');
   const order = fieldOrder[field.section]!;
   const position = order.findIndex(key => [path, path.replace(/^params\./, '')].some(candidate => candidate === key || candidate.startsWith(`${key}.`)));
   return section * 100 + (position === -1 ? order.length : position);

@@ -10,7 +10,6 @@ import type { CityBuilding, CityBuildings, CityRoofShape, CityScene } from './co
 
 interface BuildOptions {
   roofs: boolean;
-  native: boolean;
 }
 interface Build extends BuildOptions {
   set: CityBuildings;
@@ -44,7 +43,7 @@ export function reuseCityBuildings(scene: Pick<PlacementBatch, 'buildings'>, pla
   const kept = scene.buildings.map(building => {
     const build = builds.get(building),
       index = build?.set.byId.get(building.id);
-    if (!build || index === undefined || build.roofs !== options.roofs || build.native !== options.native || (options.roofs && !build.set.roofs)) return undefined;
+    if (!build || index === undefined || build.roofs !== options.roofs || (options.roofs && !build.set.roofs)) return undefined;
     const item = build.set.items[index];
     return item.building === building && item.material?.culture === cityBuildingCulture(building, plan) ? { build, index } : undefined;
   });

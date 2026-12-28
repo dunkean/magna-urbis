@@ -12,7 +12,7 @@ from http.server import ThreadingHTTPServer
 import urllib.error
 import urllib.request
 from PIL import Image
-from illustration.context import CULTURE_NAMES, MATERIAL_NAMES, compile_prompt, dimensions
+from illustration.context import CULTURE_NAMES, compile_prompt, dimensions
 from illustration.images import png
 from illustration.service import IllustrationService
 from illustration.providers import generate
@@ -315,16 +315,14 @@ class AdapterTests(unittest.TestCase):
 
     def test_generated_prompts_use_english_instead_of_french_catalogue_labels(self):
         root = Path(__file__).resolve().parents[2]
-        catalogue = json.loads((root / 'rust/crates/houses/data/recipes.json').read_text(encoding='utf-8'))
-        materials = {material['id']: material for material in catalogue['materials']}
         cultures = json.loads((root / 'rust/crates/core/src/urban/catalogue.json').read_text(encoding='utf-8'))['cultures']
         # New catalogue entries must receive prompt vocabulary as well as UI copy.
-        self.assertFalse(materials.keys() - MATERIAL_NAMES.keys())
         self.assertFalse(cultures.keys() - CULTURE_NAMES.keys())
         compiled = compile_prompt({
             'generation': {'culture': 'himalayan-terraces', 'cultureDescription': cultures['himalayan-terraces']['label'], 'population': 600},
             'architecture': {'traditions': ['himalayan-terraces'],
-                             'materials': [materials['MAT-STONE-DRY'], materials['MAT-TIMBER-POST']]},
+                             'materials': [{'id': 'MAT-STONE-DRY', 'label': 'Pierre sèche'},
+                                           {'id': 'MAT-TIMBER-POST', 'label': 'Poteaux/poutres bois'}]},
         }, {})
         for key in ('description', 'prompt', 'fastPrompt', 'localPrompt'):
             with self.subTest(key=key):

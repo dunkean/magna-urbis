@@ -23,7 +23,7 @@ use std::sync::OnceLock;
 
 /// Every document: stable key, built-in text. A `static`: a `const` table is copied, megabytes of text included,
 /// into every codegen unit that reads it.
-const COUNT: usize = 25;
+const COUNT: usize = 26;
 static DOCUMENTS: [(&str, &str); COUNT] = [
     ("catalogue", include_str!("urban/catalogue.json")),
     ("services", include_str!("urban/services.json")),
@@ -32,13 +32,14 @@ static DOCUMENTS: [(&str, &str); COUNT] = [
     ("harbours", include_str!("urban/harbours.json")),
     ("styles", include_str!("urban/forms/styles.json")),
     ("styles_modern", include_str!("urban/forms/styles_modern.json")),
+    ("dresses", include_str!("urban/forms/dresses.json")),
     ("roles_core", include_str!("urban/forms/roles_core.json")),
     ("roles_monuments_a", include_str!("urban/forms/roles_monuments_a.json")),
     ("roles_monuments_b", include_str!("urban/forms/roles_monuments_b.json")),
     ("roles_rural", include_str!("urban/forms/roles_rural.json")),
     ("roles_modern", include_str!("urban/forms/roles_modern.json")),
     ("fortifications", include_str!("urban/fortifications.json")),
-    ("urban_admission", include_str!("../../houses/data/urban-admission.json")),
+    ("urban_admission", include_str!("urban/urban-admission.json")),
     ("programme_tokens", include_str!("urban/programme_tokens.json")),
     ("spring_water", include_str!("urban/spring_water.json")),
     ("tunnelling", include_str!("settlements/roads/tunnelling.json")),

@@ -1,11 +1,4 @@
-/** Urban architecture boundary. All geometry is metric; scene surfaces are world space.
- * Retained `resolved` is an opaque native plan for exact on-demand enrichment. */
-import type { EnvelopeKind, Feature, HistoricalMode, HouseBatch, HouseConfig, HouseMaterial, RoofEdge, RoofGroup, MaterialSlots, Point, RoofFace, RoofSpec, Surface, Vertex3 } from './housesContract';
-
-export const ARCHITECTURE_PLAN_GENERATOR = 'architectural-plans-2';
-/** Version pairs are explicit native contracts, never a migration/relabel rule.
- * Historical scenes remain displayable; new edits must use one known pair. */
-export const ARCHITECTURE_PLAN_HOUSE_GENERATORS: Readonly<Record<string, string>> = { 'architectural-plans-1': 'houses-2', [ARCHITECTURE_PLAN_GENERATOR]: 'houses-3' };
+import type { EnvelopeKind, Feature, HistoricalMode, HouseConfig, HouseMaterial, RoofEdge, RoofGroup, MaterialSlots, Point, RoofFace, RoofSpec, Surface, Vertex3 } from './housesContract';
 
 export interface ArchitectureCulture {
   culture: string;
@@ -148,23 +141,14 @@ export interface HouseSettings {
 }
 export interface PlacementBatchSettings {
   culture?: string;
-  parcel_fit?: boolean;
-  floors?: number;
-  typology?: ArchitectureTypology;
-  house_config?: HouseConfig;
   houses?: HouseSettings;
 }
-export const hasHouseMix = (houses?: HouseSettings): houses is HouseSettings =>
+const hasHouseMix = (houses?: HouseSettings): houses is HouseSettings =>
   !!houses &&
   (Object.keys(houses.massing ?? {}).length > 0 ||
     [houses.city, ...Object.values(houses.zones ?? {}), ...Object.values(houses.quarters ?? {}), ...Object.values(houses.blocks ?? {}), ...Object.values(houses.parcels ?? {}), ...Object.values(houses.buildings ?? {})].some(m => m?.styles.some(s => s.weight > 0 && s.culture)));
 /** The one string that carries the building profile to the native site generator: a culture id, or JSON when styles are mixed. */
 export const architectureProfile = (settings?: PlacementBatchSettings): string | undefined => (hasHouseMix(settings?.houses) ? JSON.stringify({ ...(settings!.culture ? { culture: settings!.culture } : {}), houses: settings!.houses }) : settings?.culture);
-export interface PlacementBatchRequest {
-  schema_version: '1';
-  requests: PlacementRequest[];
-  settings?: PlacementBatchSettings;
-}
 export interface ArchitectureVolume {
   id: string;
   footprint: Surface;
@@ -263,53 +247,4 @@ export interface PlacementBatch {
   buildings: PlacedBuilding[];
   refusals: PlacementRefusal[];
   open_spaces: ArchitectureOpenSpace[];
-  /** Lossless compressed retained plans, stored once per bounded transport chunk. */
-  plan_archives?: Record<string, string>;
 }
-export interface AdmissibilityProfile {
-  recipe_id: string;
-  pack: string;
-  layout: string;
-  role: string;
-  width_m: [number, number];
-  depth_m: [number, number];
-  floors: [number, number];
-  max_slope_deg: number;
-  requires_access: boolean;
-  party_walls: boolean;
-  eras: string[];
-  /** Native minimum complete default-bundle envelope, without the solver's 0.3m side clearance. */
-  minimum_domain_m: [number, number];
-  minimum_access_width_m: number;
-  minimum_status: 'supported' | 'refused';
-  minimum_refusal: string | null;
-  provenance: string;
-  confidence: string;
-  slope_basis: string;
-  party_wall_basis: string;
-}
-export interface ArchitectureWasm {
-  architecture_capabilities_json?(): string;
-  architecture_profiles_json(): string;
-  place_buildings_json(input: string): string;
-  enrich_placement_json(input: string): string;
-  plan_buildings_json?(input: string): string;
-  realize_plan_json?(input: string): string;
-  architecture_style_index_json?(): string;
-  native_assembly_capability_json?(): string;
-  plan_parent_batch_json?(input: string): string;
-  unpack_parent_json?(input: string): string;
-  unpack_parent_batch_json?(input: string): string;
-  realize_parent_json?(input: string): string;
-  assemble_pair_json?(input: string): string;
-  unpack_assembly_json?(input: string): string;
-  realize_assembly_json?(input: string): string;
-}
-export function parseArchitectureResult<T>(json: string): T {
-  if (new TextEncoder().encode(json).byteLength > 64 * 1024 * 1024) throw new Error('Architecture response exceeds 64 MiB.');
-  const result = JSON.parse(json);
-  if (!result || typeof result.ok !== 'boolean') throw new Error('Invalid architecture response.');
-  if (!result.ok) throw new Error(`[${result.error?.code ?? 'architecture_error'}] ${result.error?.message ?? 'Architecture failed.'}`);
-  return result.data as T;
-}
-export type EnrichedPlacement = HouseBatch;

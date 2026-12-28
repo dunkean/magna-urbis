@@ -155,7 +155,7 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
       };
       const city = nativeCityRecords(state.world ?? undefined)?.[hit.settlement],
         site = city?.sites?.find(s => s.id === requestId);
-      let nativeRequest = city?.requests?.find(request => request.id === requestId);
+      let nativeRequest: PlacementRequest | undefined;
       const houseControls = $('#house-native-controls'),
         surface = { surface: [{ outer: b.poly, holes: b.courtyards ?? [] }] };
       const parcelId = (b as UrbanBuilding & { nativeParcelId?: string }).nativeParcelId;
@@ -185,10 +185,6 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
                 city?.partitions?.[0]?.parcels.find(parcel => parcel.id === parcelId)?.envelope ??
                   city?.partitions?.[0]?.parcels.find(parcel => parcel.id === parcelId)?.shape ?? { outer: townUrban(state.world!, hit.settlement)?.parcels.find(parcel => parcel.nativeId === parcelId)?.poly ?? b.poly },
               ),
-              architecture: state.settings.urban?.architecture,
-              pack: nativeRequest?.culture.pack ?? site?.culture.pack,
-              mode: city?.layouts[0]?.config?.programme.mode,
-              period: city?.layouts[0]?.config?.programme.period,
               navigableAccess: city?.layouts[0]?.config?.programme.navigableAccess || besideWater(state.world, [b.poly]),
             }),
           setValue: (_path, value) => {
@@ -222,7 +218,7 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
             delete edit.houseConfig;
             if (state.settings.urban.buildings) {
               const own = state.settings.urban.buildings[scopedId];
-              const requests = (city?.sites ?? city?.requests ?? []).filter(site => site.parcel_id === parcelId).map(site => site.id);
+              const requests = (city?.sites ?? []).filter(site => site.parcel_id === parcelId).map(site => site.id);
               resetSubdivisionChildren(state.settings, hit.settlement, 'parcel', { parcels: [parcelId], requests });
               if (own?.culture) edit.culture = own.culture;
               state.settings.urban.buildings[scopedId] = { ...(own?.culture ? { culture: own.culture } : {}), ...(own?.seed ? { seed: own.seed } : {}) };
@@ -257,7 +253,7 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
             ...nativeRequest?.config,
             culture: nativeRequest?.culture.culture ?? site?.culture.culture,
             pack: nativeRequest?.config?.pack ?? nativeRequest?.culture.pack ?? site?.culture.pack,
-            overrides: { ...houseControlDefaults().overrides, ...nativeRequest?.config?.overrides, ...(roof ? { roof } : {}), floors: b.storeys ?? 1 },
+            overrides: { ...houseControlDefaults().overrides, ...nativeRequest?.config?.overrides, infill: body?.wall ?? null, cladding: body?.cover ?? null, ...(roof ? { roof } : {}), floors: b.storeys ?? 1 },
           },
         };
         // Native bodies are built by storeys: a height edit becomes the storeys that reach it (a retained-footprint massing edit).

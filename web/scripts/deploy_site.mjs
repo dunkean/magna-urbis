@@ -78,7 +78,7 @@ try {
   // sources and the preparation scripts: unchanged inputs give the same packages, kept from the
   // last publication. Otherwise cargo rebuilds incrementally in the persistent target.
   const wasm = inputs(['rust', 'web/scripts', 'web/package-lock.json']);
-  const packages = ['wasm', 'wasm-threads', 'houses'].every(name => existsSync(join(source, 'rust/pkg', name)));
+  const packages = ['wasm', 'wasm-threads', 'interiors'].every(name => existsSync(join(source, 'rust/pkg', name)));
   if (stamp('wasm') !== wasm || !packages) {
     remember('wasm', '');
     run('npm', ['run', 'prepare:v2'], web);

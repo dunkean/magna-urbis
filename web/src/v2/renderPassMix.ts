@@ -16,6 +16,7 @@ export function mixRenderStyle(settings: V2Settings, component: RenderMixCompone
     // The style-owned building fields: the look and the roof edges (the detail level is the browser's Quality).
     set('buildings.look', source.buildings.look);
     set('buildings.edges', source.buildings.edges);
+    set('buildings.palette', source.buildings.palette);
   } else if (component === 'text') {
     set('text.look', source.text.look);
     set('text.halo', source.text.halo);

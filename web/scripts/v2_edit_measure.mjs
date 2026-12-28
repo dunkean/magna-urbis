@@ -23,8 +23,6 @@ const timeout = 180_000;
 const seed = arg('seed', 'edit-measure');
 const culture = 'european-organic';
 const scale = 1.4;
-/** The city volumes the application starts with; `detailed` plans every house with the houses crate. */
-const architecture = arg('architecture', 'silhouette');
 
 assert(selected.length && selected.every(name => gestures.includes(name)), `Choose a gesture from ${gestures.join(', ')}`);
 assert(['fresh', 'reopened', 'both'].includes(scenario), 'Choose fresh, reopened or both');
@@ -246,17 +244,16 @@ try {
       try {
         await openV2(page, base, { profile, localServer });
         await page.evaluate(
-          async ({ recipe, architecture }) => {
+          async ({ recipe }) => {
             const api = window.__v2Test;
             const settings = api.settings();
             settings.urban ??= { backend: 'rust' };
-            settings.urban.architecture = architecture;
             settings.urban.layout = { ...settings.urban.layout, fortification: 'none' };
             await api.loadSettings(settings);
             await api.runRegion(recipe);
             await api.settled();
           },
-          { recipe, architecture },
+          { recipe },
         );
         if (state === 'reopened') group.project = await page.evaluate(() => window.__v2Test.projectRoundTrip());
         group.setup = await page.evaluate(() => {

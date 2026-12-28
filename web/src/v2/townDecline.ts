@@ -281,9 +281,6 @@ export function declineTown(peak: RustTownSnapshot, input: TownDeclineInput): { 
       siteBaseKey: undefined,
       requestKey: undefined,
       buildingKey: undefined,
-      capacityKey: undefined,
-      capacityBasis: undefined,
-      houseBaseline: undefined,
       editState: undefined,
     },
   };

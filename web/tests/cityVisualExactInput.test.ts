@@ -3,10 +3,10 @@ import { readFileSync } from 'node:fs';
 // @ts-expect-error Pure JavaScript bench tooling, no browser dependency.
 import { exactVisualInput, prepareExactVisualInput } from '../scripts/city_visual_exact_input.mjs';
 import proposed from './fixtures/CITY_VISUAL_BENCH_52_PROPOSED.json';
-type ExactCase = { id: string; population: number; architecture: string; camera: { kind: string; cx: number; cy: number; mpp: number }; settlement: { position: { x: number; y: number } }; exactInput: { path: string } };
+type ExactCase = { id: string; population: number; camera: { kind: string; cx: number; cy: number; mpp: number }; settlement: { position: { x: number; y: number } }; exactInput: { path: string } };
 const exactCase = (id: string) => proposed.cases.find(row => row.id === id) as unknown as ExactCase;
 
-it('keeps both exact frozen user identities including fractional centre, architecture, fit and presentation', () => {
+it('keeps both exact frozen user identities including fractional centre, fit and presentation', () => {
   for (const id of ['51-roman-user-exact-5k', '52-javanese-user-exact-100k']) {
     const item = exactCase(id);
     const raw = readFileSync(new URL(`./fixtures/${item.exactInput!.path.split('/').at(-1)}`, import.meta.url), 'utf8');
@@ -14,7 +14,6 @@ it('keeps both exact frozen user identities including fractional centre, archite
       original = new URL(raw.trim()).searchParams;
     expect(result.identity.position).toEqual(item.settlement.position);
     expect(result.identity.population).toBe(item.population);
-    expect(result.identity.architecture).toBe(item.architecture);
     expect(result.identity.parcelFit).toBe(true);
     expect(result.identity.camera).toEqual(item.camera);
     expect(result.identity.runtimeBinarySha256).toBeNull();
@@ -23,7 +22,6 @@ it('keeps both exact frozen user identities including fractional centre, archite
     expect(result.identity.parcelSeed).toBe('');
     expect(result.identity.buildingSeed).toBe('');
     expect(() => exactVisualInput({ ...item, population: item.population + 1 }, raw)).toThrow('identity differs');
-    expect(() => exactVisualInput({ ...item, architecture: item.architecture === 'silhouette' ? 'compact' : 'silhouette' }, raw)).toThrow('identity differs');
   }
 });
 it('rejects rounding the Roman centre or replacing Java100k with the older5k scenario', () => {
@@ -47,7 +45,6 @@ it('prepares the actual final intended queries with every original non-runtime e
     expect(result.proof.intendedNonRuntimeEntriesPreserved).toBe(true);
     expect(result.proof.intendedDifferences).toEqual([]);
     const changes = ['/urban/render/view', '/urban/buildingState/generated'];
-    if (item.architecture === 'detailed') changes.push('/urban/architecture');
     expect([...result.proof.initialDifferences].sort()).toEqual(changes.sort());
     expect(result.proof.removedRuntimeKeys.sort()).toEqual(['localServer', 'profile']);
     const originalUrban = JSON.parse(original.get('urban')!),

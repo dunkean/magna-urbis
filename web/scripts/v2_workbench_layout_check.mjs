@@ -78,7 +78,7 @@ try {
   await page.locator('#map-advanced-open').click();
   assert(await page.locator('.view-strip > .workbench-advanced').evaluate(el => el.matches(':popover-open')));
   await page.keyboard.press('Escape');
-  assert.equal(await page.locator('.city-display-options button').count(), 6);
+  assert.equal(await page.locator('.city-display-options button').count(), 3);
   await page.screenshot({ path: new URL('editor.png', out).pathname.replace(/^\/(\w:)/, '$1') });
   await page.locator('#import-open').click();
   const fixture = JSON.parse(await readFile(new URL('fixture.json', out), 'utf8'));
@@ -97,7 +97,7 @@ try {
   assert.equal(await page.locator('.toolbar-row .city-display-options').count(), 0);
   await page.locator('#map-advanced-open').click();
   assert(await page.locator('[data-render-pass=buildings] > .render-pass-options').isVisible());
-  for (const mode of ['footprints', 'simple-volumes', 'detailed-volumes', 'ink', 'color', 'texture']) {
+  for (const mode of ['atlas', 'ink', 'style']) {
     await page.locator(`[data-city-display="${mode}"]`).click();
     assert.equal(await page.locator(`[data-city-display="${mode}"]`).getAttribute('aria-pressed'), 'true');
   }
@@ -156,15 +156,14 @@ try {
   await pick('parcel', 250, 250);
   assert.equal(await page.locator('#inspector').getAttribute('data-scope'), 'parcel');
   assert.equal(await page.locator('#local-culture').count(), 0);
-  // The lot's households and house model sit in its collapsed Advanced sections.
+  // The lot's households and roof sit in its collapsed Advanced sections.
   const openAdvanced = () => page.locator('#subdivision-controls details').evaluateAll(sections => sections.forEach(section => (section.open = true)));
   await openAdvanced();
   assert(await page.locator('#subdivision-controls [data-setting-path=households]').isVisible());
-  assert(await page.locator('#subdivision-controls [data-setting-path="houseConfig.recipe"]').isVisible());
+  assert(await page.locator('#subdivision-controls [data-setting-path="houseConfig.overrides.roof"]').isVisible());
   await page.screenshot({ path: new URL('parcel.png', out).pathname.replace(/^\/(\w:)/, '$1') });
   await pick('parcel', 350, 260);
   await openAdvanced();
-  // Lot scopes do not load the building catalogue (only the city and a building do), so prepare a house model field.
   const floors = page.locator('#subdivision-controls [data-setting-path="houseConfig.overrides.floors"]');
   await floors.fill('3');
   await floors.dispatchEvent('change');

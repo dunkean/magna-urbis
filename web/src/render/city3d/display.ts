@@ -8,7 +8,6 @@
 import type { Farmstead } from '../../gen/types';
 import type { Layout, Street } from '../../../../rust/bridge/urban';
 import type { PlacementBatch, PlacedBuilding } from '../../../../rust/bridge/urbanArchitecture';
-import type { NativeBuildingProjectionScene } from '../../ui/urbanBuildingProjection';
 import { city3dBoardwalks } from '../city3dBoardwalks';
 import { city3dQuays, city3dWaterways } from '../city3dQuays';
 import { cityBridgeStreets } from '../cityBridges';
@@ -16,7 +15,7 @@ import { farmPlacedBuildings } from '../farmRoofs';
 import type { Building3dVisual } from '../urbanBuildingGeometry';
 import { city3dBridges } from './bridges';
 import { groundShapePads, type GroundShapePad } from '../../ui/urbanGroundShape';
-import { buildingSeats, city3dProjectionScene, city3dScene, drawnKind, type City3dDisplayScene, type City3dKind, type City3dSceneOptions } from './scene';
+import { buildingSeats, city3dScene, type City3dDisplayScene, type City3dSceneOptions } from './scene';
 import type { SeatGround } from './terrainSeat';
 import type { City3dHeight } from './types';
 import { moatMeshInputs, type MoatWaterPaint } from '../city3dMoat';
@@ -24,10 +23,8 @@ import { SeatedMeshes } from './seatedMeshes';
 import { city3dWalls } from './walls';
 import type { CityPaletteLook } from '../style/cityPalette';
 
-/** The buildings of a source scene (a placement batch, or a projection of accepted plans) as display meshes, each on
- * the ground under it; `waterAt` lifts stilt houses over the water, `details` are the exact meshes already made. */
-export function city3dBuildings(scene: PlacementBatch | NativeBuildingProjectionScene | undefined, options: City3dSceneOptions): City3dDisplayScene | undefined {
-  return scene ? ('projection' in scene ? city3dProjectionScene(scene, { details: options.details }) : city3dScene(scene, options)) : undefined;
+export function city3dBuildings(scene: PlacementBatch | undefined, options: City3dSceneOptions): City3dDisplayScene | undefined {
+  return scene ? city3dScene(scene, options) : undefined;
 }
 
 /** The ground the structures stand on and the water they cross or border. `height` is the undug ground: moat water
@@ -104,7 +101,7 @@ export function city3dWithExtras(display: City3dDisplayScene | undefined, extra:
   if (!extra.length && !instances) return display;
   return display
     ? { ...display, ...instances, buildings: [...display.buildings, ...extra], ...(display.occupationBuildings ? { occupationBuildings: [...display.occupationBuildings, ...extra] } : {}) }
-    : { materials: city3dScene({ schema_version: '1', generator_version: '', buildings: [], refusals: [], open_spaces: [] }).materials, buildings: extra, ...instances, kinds: { silhouette: 0, compact: 0, detailed: 0 } };
+    : { materials: city3dScene({ schema_version: '1', generator_version: '', buildings: [], refusals: [], open_spaces: [] }).materials, buildings: extra, ...instances };
 }
 
 /** Tree dwellings in a town beyond which city3dScene gives each one its light mesh (scene.ts LIGHT_TREES_FROM). */
@@ -119,26 +116,24 @@ const isTreeDwelling = (b: PlacedBuilding): boolean => {
 
 /** The display mesh a source building was last given, for a caller that composes the same buildings again on the same
  * ground (a local edit keeps the objects of the buildings it did not change, v2/localEditIntern.ts). */
-export type City3dReuse = WeakMap<PlacedBuilding, { building: PlacedBuilding; kind: City3dKind; light: boolean }>;
+export type City3dReuse = WeakMap<PlacedBuilding, { building: PlacedBuilding; light: boolean }>;
 
 /** city3dBuildings in steps of a few buildings, for a caller that spreads a large town over idle slices: the same
- * buildings, kinds and materials, in the same order. city3dScene decides light tree meshes from the number of tree
+ * buildings and materials, in the same order. city3dScene decides light tree meshes from the number of tree
  * dwellings it is given; above the threshold the tree dwellings go in steps of more than it, so each step decides as
  * the whole town would. `reuse` (the caller's, valid for one ground and options) gives back the meshes of the source
  * buildings already made, and keeps those made here; light tree dwellings are always made again (their steps count them). */
-export function* city3dBuildingsSteps(scene: PlacementBatch | NativeBuildingProjectionScene | undefined, options: City3dSceneOptions, reuse?: City3dReuse): Generator<void, City3dDisplayScene | undefined> {
-  if (!scene || 'projection' in scene) return city3dBuildings(scene, options);
+export function* city3dBuildingsSteps(scene: PlacementBatch | undefined, options: City3dSceneOptions, reuse?: City3dReuse): Generator<void, City3dDisplayScene | undefined> {
+  if (!scene) return city3dBuildings(scene, options);
   const trees = scene.buildings.filter(isTreeDwelling),
     light = trees.length > LIGHT_TREES_FROM,
     order = new Map(scene.buildings.map((b, i) => [b, i]));
   const chunks: PlacedBuilding[][] = [];
-  const made: { source: PlacedBuilding; building: PlacedBuilding }[] = [],
-    kinds = { silhouette: 0, compact: 0, detailed: 0 };
+  const made: { source: PlacedBuilding; building: PlacedBuilding }[] = [];
   const reused = (b: PlacedBuilding): boolean => {
     const hit = reuse?.get(b);
-    if (!hit || hit.light !== light || options.details?.has(b.id)) return false;
+    if (!hit || hit.light !== light) return false;
     made.push({ source: b, building: hit.building });
-    kinds[hit.kind]++;
     return true;
   };
   const rest = (light ? scene.buildings.filter(b => !isTreeDwelling(b)) : scene.buildings).filter(b => !reused(b));
@@ -153,13 +148,12 @@ export function* city3dBuildingsSteps(scene: PlacementBatch | NativeBuildingProj
     if (!chunk.length) continue;
     const part = city3dScene({ ...scene, buildings: chunk }, options);
     materials ??= part.materials;
-    for (const kind of ['silhouette', 'compact', 'detailed'] as const) kinds[kind] += part.kinds[kind];
     part.buildings.forEach((building, i) => {
       made.push({ source: chunk[i], building });
-      if (reuse && !options.details?.has(chunk[i].id)) reuse.set(chunk[i], { building, kind: drawnKind(chunk[i]), light });
+      if (reuse) reuse.set(chunk[i], { building, light });
     });
     yield;
   }
   made.sort((a, b) => order.get(a.source)! - order.get(b.source)!);
-  return { ...scene, materials: materials ?? city3dScene({ ...scene, buildings: [] }).materials, buildings: made.map(m => m.building), kinds };
+  return { ...scene, materials: materials ?? city3dScene({ ...scene, buildings: [] }).materials, buildings: made.map(m => m.building) };
 }

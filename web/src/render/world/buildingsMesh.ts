@@ -31,7 +31,7 @@ import { townCrownColor } from '../cityGrove';
 import { buildingPaint, showsCraftedHouses, type UrbanBuildingAppearance } from '../urbanBuildingStyle';
 import { building3dHeight, eachBuildingTriangle, isBuildingProjection, isYardMesh, type Building3dVisual, type BuildingTriangle } from '../urbanBuildingGeometry';
 import type { BuildingFeatureLod } from '../urbanBuildingFeatureLod';
-import { massingLookOf } from '../city3d/materials';
+import { massingLookOf, OPENING } from '../city3d/materials';
 import { volumeRoofPaint, volumeWallColor, type VolumeTownLook } from '../city/buildingLook';
 import type { CityBuilding } from '../city/model/contract';
 import { houseSurfaceLayer, HOUSE_TILE_LAYERS } from '../houseSurfaceTexture';
@@ -39,6 +39,7 @@ import { roofFaceForm } from '../houseRoofArt';
 import { houseSurfaceMapper } from '../houseSurfaceUv';
 import { cityPaletteLook } from '../style/cityPalette';
 import { electricTown } from '../cityNight';
+import { frontGlass, frontPaint, LEAF_SHARE, openingStyle, type FrontPaint } from '../houseFrontPaint';
 
 export type Vec3 = [number, number, number];
 /** min x, min y, min z, max x, max y, max z (map metres, absolute heights). */
@@ -252,7 +253,13 @@ function lightWalls(walls: readonly LitWall[], openings: readonly LitOpening[], 
 /** Class of a window lit at night (city3d/materials.ts `LIT_WINDOW`), in every appearance and in both programs: past the
  * grain classes, it only tells the shaders which faces glow (buildingNight). */
 const LIT_CLASS = 32;
-const WINDOW_COLOR = rgb('#647779');
+/** `door`, `window`: an opening of the crafted drawings. `entry`, `light`: the plain rectangle of the other details, whose
+ * joinery the shader draws (OPENING_GLSL). */
+type Aperture = 'door' | 'window' | 'entry' | 'light';
+/** The uses whose windows may have shutters. */
+const SHUTTERED = /dwelling|house|lodging|inn|shop|craft|workshop/;
+/** Added to the style of an opening on its third paint channel, which no other vertical face takes this high. */
+const OPENING_MARK = 64;
 const DOOR_COLOR = rgb('#826549');
 const GER_CLOTH = { roof: rgb('#e7ddca'), wall: rgb('#e4d8bf') };
 /** Classes of a lot boundary strip, whose normal holds the side of the line of each vertex: a side face, the level top. */
@@ -344,6 +351,10 @@ interface BuildingInk {
   colorSlots?: BuildingTriangle['materials'];
   /** Its ground snow (mapGroundSnow), which its roof faces hold a share of. */
   snow: number;
+  /** Its panes, read for its first window. */
+  glass?: Vec3;
+  /** The paint of its joinery, read for its first opening. */
+  front?: FrontPaint;
   /** The last roof face painted by the town look (the triangles of one face come in a row, with the same normal and slots). */
   lastNormal?: BuildingTriangle['normal'];
   lastSlots?: BuildingTriangle['materials'];
@@ -381,7 +392,7 @@ function buildingInk(building: Building3dVisual, paint: BuildingPaint): Building
 type FaceOf = Pick<BuildingTriangle, 'surface' | 'materials' | 'normal'>;
 /** The colour of a face before its snow (aperture joinery included), the town look's paint of its pan, and its grain
  * class: what both the vertex colours and the look tables write. */
-function faceLook(ink: BuildingInk, face: FaceOf, raw: string, aperture: 'door' | 'window' | undefined, paint: BuildingPaint): { color: Vec3; townRoof?: { color: Vec3; gain: number; family: number }; cls: number } {
+function faceLook(ink: BuildingInk, face: FaceOf, raw: string, aperture: Aperture | undefined, paint: BuildingPaint): { color: Vec3; townRoof?: { color: Vec3; gain: number; family: number }; cls: number } {
   const appearance = paint.appearance,
     building = ink.building,
     culture = ink.culture,
@@ -454,7 +465,12 @@ function faceLook(ink: BuildingInk, face: FaceOf, raw: string, aperture: 'door' 
     if (cloth) c = c.map((v, i) => (v + cloth[i]) * 0.5) as Vec3;
   }
   // The original aperture is almost black; leave enough daylight for glazing and joinery to read.
-  if (aperture) c = aperture === 'door' ? DOOR_COLOR : WINDOW_COLOR;
+  if (aperture === 'door') c = DOOR_COLOR;
+  else if (aperture === 'window') c = ink.glass ??= rgb(frontGlass(building.id));
+  else if (aperture && appearance.style === 'cartographic' && appearance.diagnostic === 'none') {
+    const front = (ink.front ??= frontPaint(building.id, culture));
+    return { color: rgb('#' + (aperture === 'entry' ? front.door : shuttered(front, ink.role) ? front.shutter! : front.jamb)), cls: 1 };
+  }
   // Flat-colour program only: the material class rides on the normal's length (see materialGrain).
   // A face painted by the town look takes the grain family of its pan (the top view's grain marks, COVER_GRAIN_GLSL).
   const textured = !!appearance.textured && appearance.roof !== 'crafted',
@@ -466,11 +482,13 @@ function faceLook(ink: BuildingInk, face: FaceOf, raw: string, aperture: 'door' 
 /** Code 35 + class marks a house roof for the world plan shader (planRoofs), up to class 28. */
 const roofCode = (paint: BuildingPaint, ink: BuildingInk, surface: BuildingTriangle['surface'], cls: number): number => (paint.planRoofs && ink.house && surface === 'roof' && cls <= 28 ? 35 + cls : cls);
 
+const shuttered = (front: FrontPaint, role: string): boolean => !!front.shutter && SHUTTERED.test(role) && !role.includes('monument');
+
 /** One colour slot of the world view: what the paint of a face reads, besides the look. */
 export interface ColorSlot extends FaceOf {
   building: Building3dVisual;
   raw: string;
-  aperture?: 'door' | 'window';
+  aperture?: Aperture;
   /** Eighths of its building's ground snow the face holds (roofSnowShare), in every season. */
   share: number;
   /** A crafted face drawn from the house surface atlas: its colour takes the snow tint, no mantle. */
@@ -555,7 +573,7 @@ export class BuildingColorSlots {
     this.reused = undefined;
     return reused;
   }
-  slot(building: Building3dVisual, face: FaceOf, raw: string, aperture: 'door' | 'window' | undefined, share: number, project: boolean, source = building): number {
+  slot(building: Building3dVisual, face: FaceOf, raw: string, aperture: Aperture | undefined, share: number, project: boolean, source = building): number {
     const n = face.normal,
       last = this.list[this.last];
     if (last && this.lastBuilding === source && last.normal === n && last.materials === face.materials && last.raw === raw && last.surface === face.surface && last.share === share && last.aperture === aperture && last.project === project && last.building === building)
@@ -705,6 +723,8 @@ export function buildingBatches(
       electric = storeyed ? 13 + (h & 1) + (rise > 25 ? 1 : 0) : rise > 0 && ((h >>> 20) & 15) < 14 ? 11 + (h & 1) : 0,
       tower = storeyed && electricCulture;
     litWalls.length = litOpenings.length = 0;
+    const role = `${programme?.role ?? ''}${programme?.landmark ? ' monument' : ''}`;
+    let front: FrontPaint | undefined;
     const wall = building.id.startsWith('city3d-wall:');
     const canInk = (slots || (paint.roofInk && appearance.diagnostic === 'none')) && (house || (wall && (slots || appearance.stoneWall)));
     // Colour mode: the paint of the building's faces. The world view writes colour slots instead.
@@ -721,6 +741,22 @@ export function buildingBatches(
       if (craftedHouse && (id === 'city3d:wall:opening' || id === 'city3d:wall:lit') && Math.abs(face.normal[2]) < 0.5 * Math.hypot(face.normal[0], face.normal[1], face.normal[2])) {
         const threshold = (face.ground?.[0] ?? ground) + 0.3;
         aperture = face.entrance || face.points.some(p => p[2] <= threshold) ? 'door' : 'window';
+      }
+      // The other details keep one flat rectangle per opening: its place on the rectangle and its style go with each vertex.
+      let opening: { points: BuildingTriangle['points']; end: boolean[]; low: number; style: number } | undefined;
+      if (slots && house && !craftedHouse && inhabited && appearance.roof !== 'minimal' && (id === 'city3d:wall:opening' || id === 'city3d:wall:lit') && Math.abs(face.normal[2]) < 0.02) {
+        const at = face.points.map(p => alongWall(p[0], p[1], face.normal)),
+          left = Math.min(...at),
+          wide = Math.max(...at) - left,
+          low = Math.min(...face.points.map(p => p[2]));
+        if (wide > 0.45 && wide < 3) {
+          const door = !!face.entrance || low <= (face.ground?.[0] ?? ground) + 0.3,
+            leaves = !door && shuttered((front ??= frontPaint(building.id, culture)), role),
+            end = at.map(v => v > left + wide / 2),
+            flat = (leaves ? LEAF_SHARE * wide : 0) / (Math.hypot(face.normal[0], face.normal[1]) || 1);
+          const points = leaves ? (face.points.map((p, i) => [p[0] - (end[i] ? 1 : -1) * flat * face.normal[1], p[1] + (end[i] ? 1 : -1) * flat * face.normal[0], p[2]]) as BuildingTriangle['points']) : face.points;
+          opening = { points, end, low, style: openingStyle(building.id, door, leaves) };
+        }
       }
       // Thin enclosures already carry their final yard colours. A roof/wall
       // atlas and its normal-map highlights turn subpixel copings into white
@@ -753,7 +789,7 @@ export function buildingBatches(
         color24 = 0;
       if (slots) {
         // The world view: the slot whose paint the look table holds; the snow share rides in it, whatever the season.
-        red = slots.slot(building, face, raw, aperture, share, !!project, source);
+        red = slots.slot(building, face, opening ? OPENING : raw, opening ? (opening.style % 2 ? 'entry' : 'light') : aperture, share, !!project, source);
         // Roofs use the otherwise empty wall-light channel for their three seam bits.
         green = edges >> 3;
         // A roof has no glow position. Its third channel can carry the flat cover's direction without enlarging the mesh.
@@ -828,7 +864,7 @@ export function buildingBatches(
         }
       }
       for (let i = 0; i < points.length; i++) {
-        const p = points[i];
+        const p = opening ? opening.points[i] : points[i];
         seat(building, ground, p[0], p[1], p[2], face.ground?.[i], seatOut);
         data[at++] = (houseScale === 1 ? p[0] : cx + (p[0] - cx) * houseScale) - origin[0];
         data[at++] = seatOut[0];
@@ -849,6 +885,11 @@ export function buildingBatches(
           data[at++] = uv[0];
           data[at++] = uv[1];
           data[at++] = project.underEave ? -(packed + 1) : packed;
+        } else if (opening) {
+          // The half of the slot's channel tells the end of the rectangle, the second channel its foot (1) or its head (2).
+          data[at++] = red + (opening.end[i] ? 0.5 : 0);
+          data[at++] = p[2] > opening.low + 0.01 ? 2 : 1;
+          data[at++] = OPENING_MARK + opening.style;
         } else {
           // A negative channel is zero on that roof edge, positive is one. Interpolation in the
           // shader supplies distance to the side. All wall and interior triangle coordinates stay one.

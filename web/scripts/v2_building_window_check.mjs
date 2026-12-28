@@ -60,7 +60,6 @@ try {
     const api = window.__v2Test;
     const settings = api.settings();
     settings.urban ??= { backend: 'rust' };
-    settings.urban.architecture = 'compact';
     settings.urban.layout = { ...settings.urban.layout, fortification: 'none' };
     await api.loadSettings(settings);
     await api.runRegion(recipe);
@@ -71,7 +70,7 @@ try {
     const world = window.__v2Test.world();
     const town = world.settlements.find(place => place.main);
     const city = world.debug.v2RustCities[town.key];
-    const compact = new Set(city.scene.buildings.filter(building => building.function === 'domestic' && building.simplification === 'architectural_plan' && !building.volumes.some(volume => volume.roof_mesh?.faces.length)).map(building => building.id));
+    const plan = new Set(city.scene.buildings.filter(building => building.function === 'domestic' && building.recipe_id === 'silhouette').map(building => building.id));
     const inside = (ring, point) => {
       let contained = false;
       for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
@@ -83,7 +82,7 @@ try {
     };
     const candidates = (town.urban ?? world.urban).buildings.flatMap(building => {
       const { nativeId, nativeRequestId, poly, courtyards = [] } = building;
-      if (!compact.has(nativeId) || !nativeRequestId) return [];
+      if (!plan.has(nativeId) || !nativeRequestId) return [];
       const mean = poly.reduce((sum, point) => ({ x: sum.x + point.x / poly.length, y: sum.y + point.y / poly.length }), { x: 0, y: 0 });
       const samples = [
         mean,
@@ -104,7 +103,7 @@ try {
     }
     return [];
   });
-  assert(a && b, 'the procedural city contains two nearby selectable compact houses');
+  assert(a && b, 'the procedural city contains two nearby selectable plan houses');
   await page.locator('#family-tab-map').click();
   const picker = page.locator('#inspect-target');
   if (!(await picker.isVisible())) await page.locator('[data-editor-open=city]').click();
@@ -119,7 +118,6 @@ try {
   const plan = root.locator('.building-window-plan');
   const canvas = root.locator('.building-window-3d canvas');
   const spin = root.locator('.building-window-spin');
-  const loadDetail = root.getByRole('button', { name: 'Load exterior detail' });
   const close = root.getByRole('button', { name: 'Close the building window' });
   const pick = async ({ point }) => {
     const box = await page.locator('#map').boundingBox();
@@ -184,7 +182,7 @@ try {
   await waitForModel(beforeRapidPick);
   const lastModel = await captureModel();
   assert.deepEqual(lastModel.camera, firstModel.camera, 'the first and last A use the same camera matrix and framebuffer size');
-  assert.equal(lastModel.hash, firstModel.hash, 'the last A restores the matching compact model');
+  assert.equal(lastModel.hash, firstModel.hash, 'the last A restores the matching plan model');
   await comparisonSize.evaluate(style => style.remove());
 
   await spin.click();
@@ -195,12 +193,6 @@ try {
   await afterFrames();
   assert.equal(await draws(), paused, 'pause stops the draw loop');
 
-  await loadDetail.click();
-  await root.getByText('Detailed', { exact: true }).waitFor();
-  await pick(b);
-  await pick(a);
-  await root.getByText('Detailed', { exact: true }).waitFor();
-  assert.equal(await loadDetail.count(), 0, 'returning to A reuses its detail');
   await page.evaluate(() => window.__v2Test.projectRoundTrip());
   assert.equal(await title.textContent(), firstTitle);
   assert.equal(await planImage(), firstPlan);

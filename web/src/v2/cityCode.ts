@@ -25,10 +25,9 @@
  *                                                 then pairs of role (2 digits, COUNT_ROLES index) and count (2 digits)
  *            | "~" x y pop culture site           custom place (region.customPlaces): fixed-width position as pins,
  *                                                 population on a 2-digit log scale, culture (2), site type (1, 0 = auto)
- *            | "H" record                         house model of the region (urban.houses.house_config), settlement
- *                                                 (its houses.house_config), quarter or block (houseConfig)
+ *            | "H" record                         quarter or block building overrides
  *            | "P" id record                      lot edit (parcels.overrides.parcels[id]) of the settlement
- *            | "B" id record                      building house model (urban.buildings[`<settlement>/<id>`]); on the
+ *            | "B" id record                      building edit (urban.buildings[`<settlement>/<id>`]); on the
  *                                                 region, a bare saved key
  *            | "Q" id record                      drawn or split quarter edit keyed by its saved quarter id
  *            | "D" id record                      drawn or split block edit keyed by its position or saved block id
@@ -461,9 +460,7 @@ export function cityCodeModel(settings: V2Settings, blockAddress?: BlockAddress)
   }
   const stageOrder = (a: CodeAction) => (a.kind === 'stage' ? a.stage : -1);
   region.sort((a, b) => stageOrder(a) - stageOrder(b));
-  const regionHouse = codedRecord((settings.urban?.houses as { house_config?: object } | undefined)?.house_config);
-  if (regionHouse) region.push({ kind: 'house', record: regionHouse });
-  // House models by building: `<settlement>/<id>` keys go to their settlement, bare ids stay on the region.
+  // Edits by building: `<settlement>/<id>` keys go to their settlement, bare ids stay on the region.
   const buildings = new Map<number, [string, CodeRecord][]>();
   for (const [saved, edit] of Object.entries(settings.urban?.buildings ?? {}).sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
     const record = codedRecord(edit);
@@ -513,8 +510,6 @@ export function cityCodeModel(settings: V2Settings, blockAddress?: BlockAddress)
     const programme = urban.layout?.programme as { counts?: unknown; countMode?: string } | undefined,
       counts = Object.entries(normalizeProgrammeCounts(programme?.counts)).filter(([role]) => COUNT_ROLES.includes(role));
     if (counts.length || programme?.countMode === 'force') actions.push({ kind: 'counts', force: programme?.countMode === 'force', counts: counts.map(([role, count]) => [COUNT_ROLES.indexOf(role), count] as [number, number]).sort((a, b) => a[0] - b[0]) });
-    const house = codedRecord((urban.houses as { house_config?: object } | undefined)?.house_config);
-    if (house) actions.push({ kind: 'house', record: house });
     // Lots and buildings in id order, so a building follows its lot and lots of one block follow each other: each id
     // is written after the bytes it shares with the previous one.
     const byId: Extract<CodeAction, { id: string }>[] = (buildings.get(n) ?? []).map(([id, record]) => ({ kind: 'building', id, record }));
@@ -594,15 +589,11 @@ export function settingsFromModel(model: CodeModel): V2Settings {
       if (b === undefined) return ((((urban().layout ??= {}).overrides ??= {}).quarters ??= {})[String(q)] ??= {});
       return ((((urban().parcels ??= {}).overrides ??= {}).blocks ??= {})[blockPositionKey(q, b)] ??= {});
     };
-    /** The house model of the region (no key) or of a settlement. */
-    const houseModel = (record: CodeRecord) => {
-      const root = (n === undefined ? urbanRoot() : urban()) as { houses?: { house_config?: object } };
-      (root.houses ??= {}).house_config = record;
-    };
     for (const action of edit.actions) {
       if ('id' in action && action.id === '__proto__') throw new Error(INVALID_CODE);
       if (action.kind === 'building' && q === undefined) (urbanRoot().buildings ??= {})[n === undefined ? action.id : `${key}/${action.id}`] = action.record as HouseEditConfig;
-      else if (action.kind === 'house' && q === undefined) houseModel(action.record);
+      else if (action.kind === 'house' && q === undefined)
+        continue; // Retired global or town template.
       else if (action.kind === 'house') subdivision().houseConfig = action.record;
       else if (action.kind === 'parcel' && n !== undefined && q === undefined) (((urban().parcels ??= {}).overrides ??= {}).parcels ??= {})[action.id] = action.record as ParcelOverride;
       else if (action.kind === 'quarter' && n !== undefined && q === undefined && QUARTER_KEY.test(action.id)) (((urban().layout ??= {}).overrides ??= {}).quarters ??= {})[action.id] = action.record as QuarterOverride;

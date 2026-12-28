@@ -61,11 +61,10 @@ jobs:
         run: cargo install wasm-pack --version 0.13.1 --locked
       # The bridges and tests need real generated bindings. Keep this CPU-only
       # baseline independent of optional neural sources, weights and GPU drivers.
-      - name: Build procedural and house WASM with locked dependencies
+      - name: Build procedural and interiors WASM with locked dependencies
         working-directory: rust
         run: |
           wasm-pack build crates/wasm --target web --out-dir ../../pkg/wasm --release --no-opt -- --locked
-          wasm-pack build crates/houses-wasm --target web --out-dir ../../pkg/houses --release --no-opt -- --locked
           wasm-pack build crates/interiors-wasm --target web --out-dir ../../pkg/interiors --release --no-opt -- --locked
       - name: Check TypeScript
         working-directory: web
@@ -80,7 +79,7 @@ jobs:
         run: git diff --exit-code -- web/package-lock.json rust/Cargo.lock
 
   rust:
-    name: Rust / procedural engine and houses
+    name: Rust / procedural engine and interiors
     runs-on: ubuntu-22.04
     timeout-minutes: 100
     steps:
@@ -109,7 +108,7 @@ jobs:
           -p magna-urbis-random
           -p magna-urbis-terrain
           -p magna-urbis-core
-          -p magna-urbis-houses
+          -p magna-urbis-interiors
           -p magna-urbis-local
 
   tooling:

@@ -60,7 +60,7 @@ scope.onmessage = ({ data: request }: MessageEvent<V2WorkerRequest | V2ResourceR
           () => {},
         );
         previewed = { world, key, settings: JSON.stringify(settings), town };
-        const { plan_archives: _archives, ...scene } = town.snapshot.scene!;
+        const scene = town.snapshot.scene!;
         scope.postMessage({ id, type: 'house-preview', payload: { ...scene, buildings: scene.buildings.filter(building => building.parcel_id === parcel), refusals: [], open_spaces: [] } } satisfies V2WorkerResponse);
       } catch (error) {
         scope.postMessage({ id, type: 'error', ...failure(error) } satisfies V2WorkerResponse);

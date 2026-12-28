@@ -2,12 +2,9 @@ import { expect, it, vi } from 'vitest';
 import frozen from './fixtures/programme-outcome-c1358.json';
 import expected from './fixtures/programme-outcome-c1358-expected.json';
 import type { PlacementBatch, PlacedBuilding, PlanProgrammeOutcome } from '../../rust/bridge/urbanArchitecture';
-import { archivePlanBatch, resolveArchivedPlan } from '../../rust/bridge/compactPlanArchive';
 import { retainedProgrammeOutcome, programmeOutcomeRows, PROGRAMME_OUTCOME_SCOPE } from '../src/render/programmeOutcome';
 import { projectNativeBuilding } from '../src/ui/urbanBuildingProjection';
 import { describeUrbanBuilding } from '../src/render/buildingInspection';
-import { beginUrbanBuildingStage, openUrbanBuildingChunks } from '../src/ui/urbanBuildingChunkStore';
-import { ColdTestBackend } from './helpers/urbanBuildingColdTestBackend';
 vi.mock('../src/ui/methodNotes', () => ({ openMethodNote: vi.fn() }));
 vi.mock('../src/ui/cityShapeEditor', () => ({ ensureEditStyles: vi.fn() }));
 // This fixture inspects the source markup without mounting a browser translation observer.
@@ -132,41 +129,10 @@ it('copies immutable scalar metadata into cold projection without reading archiv
   for (const name of ['resolved', 'volumes', 'levels', 'roof_mesh', 'plan_archives', 'parentPlacementBatch']) expect(Object.hasOwn(dto, name)).toBe(false);
 });
 
-it('preserves optional metadata through actual archive/store/selection/projection while old archives stay unmodified', async () => {
-  const building = selected(),
-    batch: PlacementBatch = { schema_version: '1', generator_version: 'architectural-plans-2', buildings: [building], refusals: [], open_spaces: [] };
-  const archived = await archivePlanBatch(batch),
-    backend = new ColdTestBackend();
-  const stage = await beginUrbanBuildingStage(backend, { sceneId: 'outcome-test', sourceFingerprint: frozen.source_input_sha256, totalRequests: 1 });
-  await stage.append(archived, { start: 0, completed: 1, total: 1 });
-  await stage.commit();
-  const reader = await openUrbanBuildingChunks(backend, 'outcome-test'),
-    read = await reader.readBuilding(building.id);
-  expect(read?.building.programme_outcome).toEqual(report);
-  expect(read?.scene.buildings).toHaveLength(1);
-  expect(projectNativeBuilding(read!.building).programme_outcome).toEqual(report);
-  expect(await resolveArchivedPlan(read!.building, read!.scene)).toEqual(old.resolved);
-  expect(old).not.toHaveProperty('programme_outcome');
-});
-
 it('uses the report in the real city inspector HTML while independently retaining unknown plan capacity', () => {
   // Rendering sink only: DOM bindings are deliberately not a browser test.
   const host = { innerHTML: '', querySelectorAll: () => [] } as unknown as HTMLElement;
-  const hooks: CityInspectorHooks = {
-    edits: () => ({ quarters: {}, parcels: {}, buildings: {} }),
-    cultures: {},
-    tissues: {},
-    houseLocked: () => 'Lecture seule',
-    styles: () => undefined,
-    loadStyles: async () => undefined,
-    editQuarter() {},
-    editLot() {},
-    editHouse: async () => undefined,
-    editShape() {},
-    structuralLocked: () => 'Lecture seule',
-    warnings: () => [],
-    echoed: () => undefined,
-  };
+  const hooks: CityInspectorHooks = { edits: () => ({ quarters: {}, parcels: {} }), cultures: {}, tissues: {}, editQuarter() {}, editLot() {}, editShape() {}, structuralLocked: () => 'Lecture seule', warnings: () => [], echoed: () => undefined };
   renderCityInspector(host, { built: selected() }, { layouts: [] } as unknown as CityScene, hooks);
   expect(host.innerHTML).toContain('617.90 m²');
   expect(host.innerHTML).toContain('613.84 m²');

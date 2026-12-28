@@ -222,7 +222,7 @@ export function appendNativeNames(world: World, naming?: NamingSettings, seed = 
         if (parcel.id) parcelRoles.set(parcel.id, { role: allocation?.role ?? (parcel.use === 'market' ? 'commerce.market' : undefined), culture: allocation?.culture });
       }
     }
-    const principalIds = new Set((city.sites ?? city.requests ?? []).filter(site => site.programme?.landmark).map(site => site.id));
+    const principalIds = new Set((city.sites ?? []).filter(site => site.programme?.landmark).map(site => site.id));
     const principal =
       buildings.find(building => principalIds.has(building.id)) ??
       buildings.find(building => /^(civic|defence|elite|worship)\./.test(parcelRoles.get(building.parcel_id)?.role ?? '')) ??

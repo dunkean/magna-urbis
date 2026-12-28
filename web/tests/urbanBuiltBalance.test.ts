@@ -4,11 +4,8 @@ import deficitFixture from './fixtures/open-deficit-roman04-bridge-native.json';
 import type { Partition, UrbanProgramme } from '../../rust/bridge/urban';
 import type { PlacementBatch } from '../../rust/bridge/urbanArchitecture';
 import { createBuiltOutcomeBalance, hasBuiltOutcomeBalance } from '../../rust/bridge/urbanBuiltBalance';
-import { archivePlanBatch } from '../../rust/bridge/compactPlanArchive';
-import { reconcileColdBuiltBalance, reconcileCompactBuiltBalance } from '../src/ui/urbanBuiltBalance';
-import { beginUrbanBuildingStage, exportUrbanBuildingChunks, importUrbanBuildingChunks } from '../src/ui/urbanBuildingChunkStore';
+import { reconcileCompactBuiltBalance } from '../src/ui/urbanBuiltBalance';
 import { programmeBalanceEvidence } from '../src/ui/urbanProgrammeEvidence';
-import { ColdTestBackend } from './helpers/urbanBuildingColdTestBackend';
 import { encodeDecor, decodeDecor, type Decor } from '../src/ui/decor';
 import { carryUrbanOpenDeficits } from '../../rust/bridge/urbanOpenDeficits';
 import type { PlacementRequest } from '../../rust/bridge/urbanArchitecture';
@@ -47,33 +44,6 @@ it('reconciles real compact outcomes with full deficit and explicit unknowns; ig
   const changed = structuredClone(p);
   changed.allocations[0].households = 1;
   expect(programmeBalanceEvidence(scene)(changed)).toBe('not_calculated');
-});
-
-it('save/restore reads every authenticated native chunk once without resolving plans', async () => {
-  const backend = new ColdTestBackend(),
-    stage = await beginUrbanBuildingStage(backend, { sceneId: 'original', sourceFingerprint: fixture.cliSha256, totalRequests: 9 });
-  for (let i = 0; i < raw.length; i++) await stage.append(await archivePlanBatch(raw[i]), fixture.chunks[i].progress);
-  await stage.commit();
-  const saved: Uint8Array[] = [];
-  for await (const part of exportUrbanBuildingChunks(backend, 'original')) saved.push(part);
-  const restored = new ColdTestBackend();
-  const manifest = await importUrbanBuildingChunks(
-    restored,
-    (async function* () {
-      yield* saved;
-    })(),
-    { sceneId: 'restored' },
-  );
-  restored.reads.length = 0;
-  const p = report(await reconcileColdBuiltBalance(partitions(), restored, manifest.sceneId));
-  expect(restored.reads).toEqual([0, 1, 2]);
-  const zero = new Float32Array(1);
-  const decor = {
-    raster: { n: 1, width: 1, height: zero, water: new Uint8Array(1), waterLevel: zero, riverWidth: zero, riverIds: new Int32Array(1) },
-    meta: { format: 'magna-decor', version: 1, waterSvg: '', pipeline: { urban: { partitions: [{ ...partitions()[0], programme: p }] } } },
-  } as unknown as Decor;
-  const savedProgramme = decodeDecor(encodeDecor(decor)).meta.pipeline!.urban!.partitions![0].programme!;
-  expect(hasBuiltOutcomeBalance(savedProgramme, manifest.fingerprint)).toBe(true);
 });
 
 it('rejects duplicate/unallocated outcomes and keeps missing results explicitly unknown', () => {

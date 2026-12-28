@@ -201,7 +201,7 @@ describe('short city code', () => {
     expect(programme).toMatchObject({ counts: { [first]: 0, [second]: 3 }, countMode: 'force' });
     same(code);
   });
-  it('restores lot edits and house models by their saved ids', () => {
+  it('restores lot and building edits by their saved ids', () => {
     const lot = 'layout-0123456789abcdef/block-fedcba9876543210/parcel-00112233445566ff';
     const neighbour = 'layout-0123456789abcdef/block-fedcba9876543210/parcel-a0b1c2d3e4f5a6b7';
     const outline = {
@@ -211,20 +211,18 @@ describe('short city code', () => {
         { x: 10, y: 10 },
       ],
     };
-    const parcels = { [lot]: { role: 'market', households: 2, enclosure: 'hedge', salt: 4, culture: CULTURES[3], houseConfig: { allow_late: true, overrides: { overhang_m: 0.35, footprint: null } } }, [neighbour]: { deleted: 'garden' } };
+    const parcels = { [lot]: { role: 'market', households: 2, enclosure: 'hedge', salt: 4, culture: CULTURES[3], houseConfig: { overrides: { infill: 'timber', cladding: 'tile' } } }, [neighbour]: { deleted: 'garden' } };
     const settings = codeBaseline();
     settings.urban = {
       backend: 'rust',
-      houses: { house_config: { pack: 'EUR-MED', variation: 0.35 } } as never,
-      buildings: { [`main/${lot}/building`]: { culture: CULTURES[3], recipe: 'EUR-MED-TOWNHOUSE', overrides: { roof: 'RF-HIP', floors: 3, roof_pitch_deg: -12.5 } } as never },
-      local: { main: { parcels: { overrides: { parcels } } as never, layout: { overrides: { quarters: { '2': { salt: 1, houseConfig: { era: 'late' }, parts: [outline] } } } } as never } },
+      buildings: { [`main/${lot}/building`]: { culture: CULTURES[3], overrides: { roof: 'RF-HIP', floors: 3, roof_pitch_deg: -12.5 } } as never },
+      local: { main: { parcels: { overrides: { parcels } } as never, layout: { overrides: { quarters: { '2': { salt: 1, houseConfig: { overrides: { floors: 2 } }, parts: [outline] } } } } as never } },
     };
     const code = encodeCityCode(settings);
     const urban = decodeCityCode(code).settings.urban!;
     expect(urban.local!.main.parcels!.overrides!.parcels).toEqual(parcels);
     expect(urban.buildings).toEqual(settings.urban.buildings);
-    expect(urban.houses?.house_config).toEqual({ pack: 'EUR-MED', variation: 0.35 });
-    expect(urban.local!.main.layout!.overrides!.quarters!['2']).toEqual({ salt: 1, houseConfig: { era: 'late' }, parts: [outline] });
+    expect(urban.local!.main.layout!.overrides!.quarters!['2']).toEqual({ salt: 1, houseConfig: { overrides: { floors: 2 } }, parts: [outline] });
     same(code);
     // A second lot of the same block costs its own hash and value, not a whole id again.
     delete (settings.urban.local!.main.parcels!.overrides!.parcels as Record<string, unknown>)[neighbour];
@@ -265,7 +263,7 @@ describe('short city code', () => {
     settings.urban = { local: { main: { parcels: { overrides: { blocks } } } } };
     const blockOnly = encodeCityCode(settings);
     expect(blockOnly).not.toContain('X');
-    const house = { recipe: 'EUR-MED-TOWNHOUSE' };
+    const house = { seed: 'townhouse' };
     settings.urban.buildings = { [`site-1/${lot}/building`]: house };
     expect(encodeCityCode(settings)).not.toContain('X');
     settings.urban.buildings = { [`main/${lot}/building`]: house };

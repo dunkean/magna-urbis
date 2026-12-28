@@ -23,7 +23,7 @@ import { RURAL_DETAIL_OPTIONS, type RuralRenderOptions } from '../render/ruralDe
 //   await __v2Test.exportDecor(query, file, extra)  // catalogue recipe, Rust terrain/roads, .decor download
 //   await __v2Test.exportSurface(query, file)       // export fresh neural terrain and register its live source
 //   await __v2Test.exportRetainedSurface(file)      // export the decor on screen as .surfacebin
-//   prepare({ ..., population: 1000000, site: 'bridge', autoPosition: true, edgeMargin?: 0.13, architecture: 'silhouette' | 'detailed',
+//   prepare({ ..., population: 1000000, site: 'bridge', autoPosition: true, edgeMargin?: 0.13,
 //             mix: { culture: 'elven', mode: 'phases' | 'sectors', share: 0.55 }, footprint: { nuclei: 3, separation: 1.6 } })
 //   await __v2Test.runStage(id, { reroll? })          // what the sidebar button of a family ('region', 'settlements', 'cities') or of
 //                                                      // a stage (stageRegistry.ts ids: 'relief-…', 'settle-sites', 'settle-roads',
@@ -189,8 +189,6 @@ export interface V2TestRequest {
   /** Footprint family (sheet `formes`), or footprint fields (megacities: `{ nuclei, separation }`), and fortification override. */
   footprint?: string | Record<string, string | number>;
   fortification?: string;
-  /** Building architecture from render/cityContract.ts. Omit to keep the current page setting. */
-  architecture?: import('../render/cityContract').CityArchitecture;
   /** Second culture, its distribution across phases or sectors, and share from 0 to 1. */
   mix?: { culture: string; mode?: 'phases' | 'sectors'; share?: number };
   /** Placement edge margin as a share of the map width. Default: the framed margin of the population
@@ -212,7 +210,7 @@ export interface V2StageReport {
   timings: Record<string, number>;
   counts: { settlements: number; roads: number; quarters: number; blocks: number; parcels: number; sites: number; buildings: number; refusals: number; openSpaces: number };
   /** Counts for the town building pass. */
-  buildings?: { architecture: string; stage: string; requests: number; admitted: number; silhouettes: number; refusals: number; openSpaces: number; regenerated: number; refusalCodes: Record<string, number> };
+  buildings?: { stage: string; requests: number; admitted: number; silhouettes: number; refusals: number; openSpaces: number; regenerated: number; refusalCodes: Record<string, number> };
   backend?: { region?: string; urban?: string; terrain?: string; generation?: string };
   warnings: string[];
 }
@@ -306,9 +304,8 @@ export function mountV2TestHook(bindings: V2TestBindings): void {
       ...(snapshot?.stage === 'buildings'
         ? {
             buildings: {
-              architecture: String(bindings.getSettings().urban?.architecture ?? 'silhouette'),
               stage: snapshot.stage,
-              requests: snapshot.requests?.length ?? snapshot.sites?.length ?? 0,
+              requests: snapshot.sites?.length ?? 0,
               admitted: scene?.buildings.length ?? 0,
               silhouettes: scene?.buildings.filter(building => building.recipe_id === 'silhouette').length ?? 0,
               refusals: scene?.refusals.length ?? 0,
@@ -468,7 +465,7 @@ export function mountV2TestHook(bindings: V2TestBindings): void {
       const savedRoads = meta.roadConfig ? (({ exits: _exits, ...rest }) => rest)(meta.roadConfig) : undefined;
       settings.region = { placement, ...(savedRoads ? { roads: savedRoads } : {}), resolution: Math.max(64, Math.min(1024, decor.raster.n)) };
       const urban = urbanSettings(req, defaultCityLayoutConfig() as unknown as Record<string, unknown>, defaultParcelConfig() as unknown as Record<string, unknown>);
-      settings.urban = { ...settings.urban, layout: urban.layout, parcels: urban.parcels, ...req.urban, ...(req.architecture ? { architecture: req.architecture } : {}) };
+      settings.urban = { ...settings.urban, layout: urban.layout, parcels: urban.parcels, ...req.urban };
       // Rural details are display settings: outside the composition, so the sheet's later preset switch keeps them.
       settings.appearance = { ...(settings.appearance ?? { style: settings.options.style }), rural: urban.rural };
       settings.appearance.city = { ...settings.appearance.city, readableGardens: urban.options.includes('readableGardens') };

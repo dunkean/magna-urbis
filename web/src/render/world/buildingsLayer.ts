@@ -1,7 +1,7 @@
 import type { CoverageQuery } from '../live/contract';
 import { Retained } from '../live/retained';
 import { ambienceLook } from '../style/ambience';
-import { cityPaletteLook } from '../style/cityPalette';
+import { cityPaletteLook, joineryTones } from '../style/cityPalette';
 import { roofSnowGrade } from '../cityBuildingPalette';
 /**
  * Building volumes created by worldVolumes and drawn by the live compositor after the draped town, against its terrain depth.
@@ -127,6 +127,8 @@ const UNIFORMS = [
   'uNight',
   'uRoofSun',
   'uSnowGrade',
+  'uJoineryInk',
+  'uJoineryPaper',
   'uRoofFill',
   'uCoverGrain',
   'uCave',
@@ -1185,6 +1187,11 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
                 strength = paletteLook.snowBreakup ?? 0;
               gl.uniform1i(u.uAuthoredRoofs, paletteLook.roofShadeFloor === undefined ? 0 : 1);
               gl.uniform3fv(u.uSnowGrade, roofSnowGrade(palette)?.([1, 1, 1]) ?? [1, 1, 1]);
+              const joinery = joineryTones(palette),
+                joineryInk = parseInt(joinery.ink.slice(1), 16),
+                joineryPaper = parseInt(joinery.paper.slice(1), 16);
+              gl.uniform4f(u.uJoineryInk, (joineryInk >> 16) / 255, ((joineryInk >> 8) & 255) / 255, (joineryInk & 255) / 255, joinery.share);
+              gl.uniform3f(u.uJoineryPaper, (joineryPaper >> 16) / 255, ((joineryPaper >> 8) & 255) / 255, (joineryPaper & 255) / 255);
               const planRoof = night || appearance?.cave || look?.frame.cave || look?.frame.custom || appearance?.diagnostic !== 'none' ? 0 : strength * (1 - rise);
               const streetScale = Math.max(0, Math.min(1, (5 - frame.view.scale) / 4));
               const groundKey = roadGroundKey();

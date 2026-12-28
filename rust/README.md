@@ -271,4 +271,4 @@ See the [urban engine notes](crates/core/src/urban/README.md) and open **Cities*
 
 ## Houses
 
-The [house engine](crates/houses/README.md) generates buildings and compounds from the architectural catalogue. Open the building window in V2 to generate or inspect a building. The [WASM crate guide](crates/houses-wasm/README.md) lists the available build and check commands.
+The urban engine builds volumes on town lots and standalone plots. Open the V2 building window to create or inspect a building. The interiors package generates floor plans.

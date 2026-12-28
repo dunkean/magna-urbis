@@ -432,7 +432,7 @@ describe('world buildings', () => {
     const heights = relief(4000),
       scene = town(40, heights),
       blocks = grouped(scene, heights);
-    expect(scene.kinds.silhouette).toBe(40);
+    expect(scene.buildings.length).toBe(40);
     expect(blocks.reduce((n, b) => n + b.buildings.length, 0)).toBe(40);
     // Placed at the map's corner, the houses still go to the blocks of their footprints.
     expect(blocks.every(block => block.origin[0] >= BUILDING_BLOCK && block.origin[1] >= BUILDING_BLOCK)).toBe(true);
@@ -468,7 +468,6 @@ describe('world buildings', () => {
       steps++;
     }
     expect(steps).toBeGreaterThan(2);
-    expect(step.value!.kinds).toEqual(whole.kinds);
     expect(step.value!.buildings).toEqual(whole.buildings);
   });
 

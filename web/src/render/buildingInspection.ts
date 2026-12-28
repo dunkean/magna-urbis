@@ -1,6 +1,6 @@
 /** Read-only inspection of retained building data. No rendering, archive decode,
  * native request or architectural inference belongs in this helper. */
-import type { BuildingStyleEntry, BuildingStyleIndex } from '../../../rust/bridge/buildingStyles';
+import { editableMassingBodies, massingRoofs } from '../../../rust/bridge/urbanHouseEdits';
 import type { MaterialSlots, Point, Surface } from '../../../rust/bridge/housesContract';
 import type { ArchitectureCulture, ArchitectureFunction, PlacedBuilding } from '../../../rust/bridge/urbanArchitecture';
 import { retainedProgrammeOutcome, type RetainedProgrammeOutcome } from './programmeOutcome';
@@ -20,9 +20,6 @@ export interface BuildingInspection {
   parcelId: string;
   recipeId: string;
   variantId: string;
-  /** Authored labels exist only when the supplied index has this exact bundle. */
-  label: string | null;
-  variantLabel: string | null;
   culture: ArchitectureCulture;
   function: ArchitectureFunction;
   programme: BuildingInspectionProgramme | null;
@@ -51,9 +48,6 @@ export interface BuildingInspection {
   materials: { ids: string[]; bySlot: Record<keyof MaterialSlots, string[]> };
   roofSystems: string[];
   capacity: { status: 'native' | 'unknown'; domesticUnits: number | null; usefulAreaM2: number | null };
-  /** Exact supplied entry, including profile, facets, chronology, confidence and
-   * source references. Null means no supplied match; no network lookup occurs. */
-  style: Readonly<BuildingStyleEntry> | null;
   diagnostics: string[];
 }
 
@@ -108,12 +102,11 @@ const nonnegative = (value: number | undefined): number | null => (typeof value 
 
 /** Describes the current retained result; it does not certify interiors, access
  * or programme. Native diagnostics and a later native inspection remain final. */
-export function describeUrbanBuilding(building: PlacedBuilding, styles?: BuildingStyleIndex): BuildingInspection {
+export function describeUrbanBuilding(building: PlacedBuilding): BuildingInspection {
   const extra = building as PlacedBuilding & { programme?: BuildingInspectionProgramme | null; validation?: BuildingValidation };
   const preview = extra.validation === 'preview' || building.recipe_id === 'silhouette' || building.diagnostics.some(note => note === 'silhouette' || note.startsWith('silhouette:'));
   // A less detailed explicit marker wins; a native flag never certifies a plan.
   const validation: BuildingValidation = preview ? 'preview' : extra.validation === 'plan_only' || building.simplification === 'architectural_plan' || building.cartographic?.validation === 'plan_only' ? 'plan_only' : 'native';
-  const style = styles?.entries.find(entry => entry.recipe_id === building.recipe_id && entry.variant_id === building.variant_id) ?? null;
   const slots: (keyof MaterialSlots)[] = ['frame', 'infill', 'coating', 'cladding', 'base', 'roof_frame'];
   const bySlot = Object.fromEntries(slots.map(slot => [slot, new Set<string>()])) as Record<keyof MaterialSlots, Set<string>>;
   const ids = new Set<string>(),
@@ -132,6 +125,15 @@ export function describeUrbanBuilding(building: PlacedBuilding, styles?: Buildin
   let floors: number | null = null,
     heightM = nonnegative(building.cartographic?.height_m);
   let volumeHeight: number | null = null;
+  const bodies = editableMassingBodies(extra.programme);
+  for (const body of bodies) {
+    if (body.floors) floors = Math.max(floors ?? 0, body.floors);
+    if (body.roof) roofs.add(Object.keys(massingRoofs).find(id => massingRoofs[id] === body.roof) ?? body.roof);
+    if (body.wall) bySlot.infill.add(body.wall);
+    if (body.cover) bySlot.cladding.add(body.cover);
+    add(body.wall);
+    add(body.cover);
+  }
   for (const volume of building.volumes) {
     addSlots(volume.materials);
     for (const level of volume.levels) addSlots(level.materials);
@@ -154,8 +156,6 @@ export function describeUrbanBuilding(building: PlacedBuilding, styles?: Buildin
     parcelId: building.parcel_id,
     recipeId: building.recipe_id,
     variantId: building.variant_id,
-    label: style?.label ?? null,
-    variantLabel: style?.variant_label ?? null,
     culture: { ...building.culture },
     function: building.function,
     programme: extra.programme ? { ...extra.programme } : null,
@@ -166,7 +166,7 @@ export function describeUrbanBuilding(building: PlacedBuilding, styles?: Buildin
       roofAreaM2: surfaceArea(building.roof_footprint),
       perimeterM: perimeter(building.footprint),
       courtyardAreaM2: surfaceArea(building.courtyards),
-      bodies: building.volumes.length,
+      bodies: bodies.length || building.volumes.length,
       floors,
       heightM,
       ...localExtents(building),
@@ -174,7 +174,6 @@ export function describeUrbanBuilding(building: PlacedBuilding, styles?: Buildin
     materials: { ids: [...ids].sort(), bySlot: Object.fromEntries(slots.map(slot => [slot, [...bySlot[slot]].sort()])) as Record<keyof MaterialSlots, string[]> },
     roofSystems: [...roofs].sort(),
     capacity: { status: domesticUnits !== null && usefulAreaM2 !== null ? 'native' : 'unknown', domesticUnits, usefulAreaM2 },
-    style,
     diagnostics: [...building.diagnostics],
   };
 }

@@ -22,8 +22,8 @@ import { defaultLayoutConfig, defaultParcelConfig, normalizeLayoutConfig, normal
 import { siteVisualScene, silhouetteScene, type CityPlacementRequest } from '../../src/ui/urbanSilhouettes';
 import { projectUrbanSite } from '../../src/ui/urbanSiteStore';
 import { applySettlementStyle } from '../../src/ui/urbanSettlementStyles';
-import { DEFAULT_CITY_ARCHITECTURE, cityRegionalStreets } from '../../src/render/cityContract';
-import { CITY_DEFAULT_PARCEL_FIT, CITY_RASTER_RESOLUTION, cityRasterSide, parcelFitOf, defaultCityLayoutConfig, CITY_LAYOUT_DEFAULTS } from '../../src/render/cityGeneration';
+import { cityRegionalStreets } from '../../src/render/cityContract';
+import { CITY_RASTER_RESOLUTION, cityRasterSide, defaultCityLayoutConfig, CITY_LAYOUT_DEFAULTS } from '../../src/render/cityGeneration';
 import { cityBuildingAppearance, city3dPlanOptions, volumeTownBuildings } from '../../src/render/cityDrawOptions';
 import { usesSatelliteTown } from '../../src/render/city/farTown';
 import { castShadowTint } from '../../src/render/city/buildingLook';
@@ -328,7 +328,6 @@ describe('V2 city generation and display', () => {
       expect(v2.layout).toEqual(expectedLayout);
       expect(v2.layout.zoneDensity).toBe('phases');
       expect(v2.parcels).toEqual(expectedParcels);
-      expect(parcelFitOf(v2.houses)).toBe(CITY_DEFAULT_PARCEL_FIT);
       expect(v2.houses.culture).toBeUndefined();
     });
   }
@@ -413,11 +412,8 @@ describe('V2 city generation and display', () => {
     for (const stage of ['composition', 'streets', 'parcels', 'programme', 'buildings', 'houses'] as const) expect(urbanSeed(s, 'a', stage)).toBe(urbanSeed(s, 'a'));
   });
 
-  it('shares the architecture default, the raster resolution and the display defaults', () => {
-    expect(DEFAULT_CITY_ARCHITECTURE).toBe('silhouette');
-    const v2 = read('../../src/v2/rustUrban.ts');
+  it('shares the raster resolution and the display defaults', () => {
     expect(CITY_RASTER_RESOLUTION).toBe(1024);
-    expect(v2).toContain('cityArchitectureOf');
     expect(DEFAULT_CITY.view).toBe('buildings');
     expect(DEFAULT_CITY.palette).toBe('parchment');
   });
@@ -752,9 +748,6 @@ describe('V2 city generation and display', () => {
       recipe_id: 'native',
       volumes: [{ ...volume, roof_mesh: { vertices: outer.map(p => ({ ...p, z: 3 + 0.2 * p.x })), faces: [{ vertices: outer.map((_, i) => i), normal: [-0.2, 0, 1] as [number, number, number], material: volume.materials.cladding, kind: 'pan' as const }] } }],
     };
-    const scene = city3dScene(source, { details: new Map([[detail.id, detail]]) });
-    expect(scene.buildings).toEqual([detail]);
-    expect(scene.kinds).toEqual({ silhouette: 0, compact: 0, detailed: 1 });
     for (const overview of [false, true]) {
       const roofs: BuildingTriangle[] = [];
       eachBuildingTriangle(

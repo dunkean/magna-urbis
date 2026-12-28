@@ -4,7 +4,6 @@
  * re-run the right stage (plan, parcels or one native house). */
 import type { Layout, Shape } from '../../../rust/bridge/urban';
 import type { PlacedBuilding } from '../../../rust/bridge/urbanArchitecture';
-import type { BuildingStyleEntry, BuildingStyleIndex } from '../../../rust/bridge/buildingStyles';
 import services from '../../../rust/crates/core/src/urban/services.json';
 import { describeUrbanBuilding } from '../render/buildingInspection';
 import { programmeOutcomeRows } from '../render/programmeOutcome';
@@ -13,7 +12,7 @@ import { DISTRICT_ROLES, districtRoleLabel } from '../render/city/model/roles';
 import type { CityParcel, CityPick, CityScene } from '../render/city/model/contract';
 import { functionLabel, lotRoleChoices, roleLabel, streetLabel, uiRoleLocale } from '../render/cityRoles';
 import { roleText } from '../render/cityRolesLocale';
-import type { CityEdits, HouseEdit, LotEdit, QuarterEdit } from './cityEdits';
+import type { CityEdits, LotEdit, QuarterEdit } from './cityEdits';
 import { ensureEditStyles, type Pt } from './cityShapeEditor';
 import { localizeCityInspector } from './cityInspectorLocale';
 
@@ -22,14 +21,8 @@ export interface CityInspectorHooks {
   /** Culture id → French label, tissue id → French label. */
   cultures: Record<string, string>;
   tissues: Record<string, string>;
-  /** Why this house cannot be restyled now (silhouette mode, no request…), or undefined. */
-  houseLocked(building: PlacedBuilding): string | undefined;
-  styles(): BuildingStyleIndex | undefined;
-  loadStyles(): Promise<BuildingStyleIndex | undefined>;
   editQuarter(key: string, value: QuarterEdit | undefined): void;
   editLot(id: string, value: LotEdit | undefined): void;
-  /** Resolves to a refusal message, or undefined once applied. */
-  editHouse(id: string, value: HouseEdit | undefined): Promise<string | undefined>;
   /** Starts the shape editor on `ring` (world metres); `snap` adds neighbouring vertices to snap to. */
   editShape(scope: 'quarter' | 'lot', key: string, ring: Pt[], snap?: Pt[]): void;
   /** Why structural edits (shape, draw, delete) are unavailable now (several cities targeted…), or undefined. */
@@ -57,8 +50,6 @@ const occupancy = services as unknown as { cultures: Record<string, string>; occ
 const householdSize = (culture: string): number => occupancy.occupancy[occupancy.cultures[culture] ?? 'european']?.householdSize ?? 4.5;
 const USES: Record<string, string> = { plot: 'Parcelle bâtissable', garden: 'Jardin', place: 'Place', compound: 'Enclos / domaine', market: 'Marché', reserve: 'Réserve', common: 'Commun', residual: 'Résidu', court: 'Cour et circulation' };
 const ACCESS: Record<string, string> = { public: 'rue publique', collective: 'accès collectif', private: 'accès privé', unserved: 'sans desserte', reserved: 'réservé', attached: 'arrière-fond rattaché' };
-const VALIDATION: Record<string, string> = { preview: 'aperçu de la ville (silhouette)', plan_only: 'plan compact (sans intérieur)', native: 'bâtiment natif détaillé' };
-const TYPOLOGY: Record<string, string> = { common: 'courante', row: 'en bande', courtyard: 'à cour', compound: 'enclos', detached: 'isolée' };
 const SLOTS: Record<string, string> = { frame: 'structure', infill: 'remplissage', coating: 'enduit', cladding: 'bardage', base: 'soubassement', roof_frame: 'charpente' };
 const TRADES = ['tanners', 'smiths', 'weavers', 'dyers', 'potters', 'masons', 'merchants'];
 
@@ -252,23 +243,12 @@ function lotSection(target: CityInspectorTarget, plan: CityScene, hooks: CityIns
   return section(`lot:${parcel.id}`, 'Parcelle', !!edit, body, editorBox('Changer l’activité de la parcelle', fields, !!edit), structuralRow('lot', parcel.id, edit, hooks, `Retouche parcelle ${parcel.id} :`, extra, undefined, service));
 }
 
-const STYLE_ROLES: Record<string, string[]> = { domestic: ['dwelling', 'residential_ensemble', 'communal_dwelling', 'mixed_residential'], mixed: ['mixed_residential', 'dwelling'] };
-/** Styles of the building's pack; function-compatible roles first. */
-export function styleChoices(index: BuildingStyleIndex | undefined, building: PlacedBuilding): BuildingStyleEntry[] {
-  const preferred = STYLE_ROLES[building.function] ?? ['non_domestic', 'mixed_residential', 'dwelling'];
-  return (index?.entries ?? [])
-    .filter(e => e.pack_id === building.culture.pack && e.capabilities.native_plan && !['landscape', 'spatial_component', 'domestic_annex'].includes(e.role))
-    .sort((a, b) => Number(!preferred.includes(a.role)) - Number(!preferred.includes(b.role)) || a.label.localeCompare(b.label, 'fr'));
-}
-
 function houseSection(target: CityInspectorTarget, hooks: CityInspectorHooks): string {
   const building = target.built;
   if (!building) return '';
-  const info = describeUrbanBuilding(building, hooks.styles()),
-    g = info.geometry,
-    edit = hooks.edits().buildings[building.id];
-  const programme = info.programme,
-    style = info.style;
+  const info = describeUrbanBuilding(building),
+    g = info.geometry;
+  const programme = info.programme;
   const materials = Object.entries(info.materials.bySlot)
     .filter(([, ids]) => ids.length)
     .map(([slot, ids]) => `${SLOTS[slot] ?? slot} : ${ids.join(', ')}`)
@@ -276,10 +256,7 @@ function houseSection(target: CityInspectorTarget, hooks: CityInspectorHooks): s
   const capacity = info.capacity.status === 'native' ? `${info.capacity.domesticUnits} logement(s) · ${Math.round(info.capacity.usefulAreaM2 ?? 0)} m² utiles` : 'inconnue (plan sans intérieur)';
   const body = rows([
     [roleText('Role'), programme?.role ? `${roleLabel(programme.role)}${programme.archetype ? ` · ${programme.archetype.replace(/_/g, ' ')}` : ''}${programme.landmark ? ` · ${roleText('monument')}` : ''}` : functionLabel(info.function)],
-    ['Validation', VALIDATION[info.validation] ?? info.validation],
-    ['Modèle', info.validation === 'preview' ? undefined : `${info.label ?? info.recipeId}${info.variantLabel ? ` · ${info.variantLabel}` : info.variantId !== 'default' ? ` · ${info.variantId}` : ''}`],
     ['Culture / pack', `${hooks.cultures[info.culture.culture] ?? info.culture.culture} · ${info.culture.pack}`],
-    ['Typologie du catalogue (référence)', style ? `${TYPOLOGY[style.typology] ?? style.typology} · ${style.morphology} · ${style.profile}` : undefined],
     ['Toiture', info.roofSystems.join(', ') || undefined],
     ['Matériaux', materials || undefined],
     ['Niveaux / hauteur', g.floors !== null || g.heightM !== null ? `${g.floors ?? '?'} niveau(x) · ${g.heightM !== null ? `${g.heightM.toFixed(1)} m` : 'hauteur inconnue'}` : undefined],
@@ -290,16 +267,7 @@ function houseSection(target: CityInspectorTarget, hooks: CityInspectorHooks): s
     ...programmeOutcomeRows(info.programmeOutcome),
     ...retainedBodyInventoryRows(building),
   ]);
-  const locked = hooks.houseLocked(building);
-  let fields: string;
-  if (locked) fields = `<small>${esc(locked)}</small>`;
-  else if (!hooks.styles()) fields = '<small data-styles-loading>Chargement de l’index des styles…</small>';
-  else {
-    const current = edit ? `${edit.recipe}::${edit.variant}` : '';
-    const choices = styleChoices(hooks.styles(), building);
-    fields = `<label>Style<select data-field="style"><option value="">— automatique —</option>${choices.map(e => `<option value="${esc(e.recipe_id)}::${esc(e.variant_id)}"${e.id === current ? ' selected' : ''}>${esc(`${e.label} · ${e.variant_label}`)}</option>`).join('')}</select></label><small>${choices.length} styles du pack ${esc(building.culture.pack)} · seul ce bâtiment est replanifié.</small>`;
-  }
-  return section(`house:${building.id}`, 'Bâtiment', !!edit, body, editorBox('Changer le style du bâtiment', fields, !!edit));
+  return section(`house:${building.id}`, 'Bâtiment', false, body, '');
 }
 
 /** Fills `host` and binds its edit controls. */
@@ -307,10 +275,6 @@ export function renderCityInspector(host: HTMLElement, target: CityInspectorTarg
   ensureEditStyles();
   host.innerHTML = houseSection(target, hooks) + lotSection(target, plan, hooks) + quarterSection(target, plan, hooks) || '<small>Rien d’inspectable ici.</small>';
   localizeCityInspector(host);
-  if (target.built && !hooks.styles() && !hooks.houseLocked(target.built))
-    void hooks.loadStyles().then(index => {
-      if (index && host.isConnected && host.querySelector('[data-styles-loading]')) renderCityInspector(host, target, plan, hooks);
-    });
   for (const box of Array.from(host.querySelectorAll<HTMLElement>('.city-inspect'))) {
     const [scope, ...rest] = box.dataset.scope!.split(':'),
       key = rest.join(':');
@@ -323,12 +287,6 @@ export function renderCityInspector(host: HTMLElement, target: CityInspectorTarg
         const role = value('role'),
           choice = role ? lotRoleChoices(target.parcel?.allocation?.culture ?? plan.layouts[target.parcel!.layout]?.culture).find(c => c.role === role) : undefined;
         hooks.editLot(key, reset ? undefined : { role: role || undefined, function: choice?.function, households: number('households') });
-      } else if (scope === 'house') {
-        const [recipe, variant] = value('style').split('::');
-        status.textContent = 'Replanification du bâtiment…';
-        const refusal = await hooks.editHouse(key, reset || !recipe ? undefined : { recipe, variant: variant || 'default' });
-        status.textContent = refusal ? `Refusé, bâtiment précédent conservé : ${refusal}` : '';
-        return;
       }
       status.textContent = 'Recalcul en cours…';
     };

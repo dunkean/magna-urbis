@@ -11,6 +11,7 @@ import { automaticCulture, cultureEnvironment, plausibleCultures, randomCulture 
 import { contributorCultureBase } from '../gen/contributorCultures';
 import { bindTree, registerMessages, setText, translate, onLanguageChange } from './i18n';
 import { currentComposition, writeAppearanceControl } from './renderControls';
+import { takesHouseColours } from '../render/style/resolve';
 import { mountQualityControl } from './page/qualityControl';
 import { mountStyleStudio } from './page/styleStudio';
 import { mountStyleDefinition, styleDefinitionButton } from './page/styleDefinition';
@@ -26,13 +27,10 @@ registerMessages({
   'Follow the environment': { en: 'Follow the environment', fr: 'Suivre le milieu naturel' },
   'Random culture suited to this environment': { en: 'Random culture suited to this environment', fr: 'Culture aléatoire adaptée à ce milieu' },
   'Random pre-modern culture': { en: 'Random pre-modern culture', fr: 'Culture pré-moderne aléatoire' },
-  'City rendering': { en: 'City rendering', fr: 'Rendu des villes' },
-  Footprints: { en: 'Footprints', fr: 'Empreintes' },
-  Simple: { en: 'Simple', fr: 'Simple' },
-  Complex: { en: 'Complex', fr: 'Complexe' },
-  'Black and white': { en: 'Black and white', fr: 'Noir et blanc' },
+  'House colours': { en: 'House colours', fr: 'Couleurs des maisons' },
+  'Of the style': { en: 'Of the style', fr: 'Celles du style' },
   Coloured: { en: 'Coloured', fr: 'Coloré' },
-  Textured: { en: 'Textured', fr: 'Texturé' },
+  Ink: { en: 'Ink', fr: 'Encre' },
   'Town layers': { en: 'Town layers', fr: 'Couches de la ville' },
   'Advanced style options': { en: 'Advanced style options', fr: 'Options avancées du style' },
   'View options of this style': { en: 'View options of this style', fr: 'Options d’affichage de ce style' },
@@ -266,14 +264,11 @@ export function mountWorkbenchLayout(api: { getSettings(): V2Settings; getWorld(
   const display = document.createElement('div');
   display.className = 'city-display-options';
   const specs = [
-    ['Footprints', 'footprints'],
-    ['Simple', 'simple-volumes'],
-    ['Complex', 'detailed-volumes'],
-    ['Black and white', 'ink', 'ink'],
-    ['Coloured', 'color', 'atlas'],
-    ['Textured', 'texture', 'atlas'],
-  ];
-  specs.forEach(([label, value, palette], i) => {
+    ['Of the style', 'style', 2],
+    ['Coloured', 'atlas', 4],
+    ['Ink', 'ink', 3],
+  ] as const;
+  specs.forEach(([label, value, picture]) => {
     const button = document.createElement('button');
     button.type = 'button';
     button.title = label;
@@ -281,15 +276,13 @@ export function mountWorkbenchLayout(api: { getSettings(): V2Settings; getWorld(
     button.dataset.cityDisplay = value;
     const image = document.createElement('i');
     image.className = 'city-display-icon';
-    image.style.backgroundPosition = `${i * 20}% center`;
+    image.style.backgroundPosition = `${picture * 20}% center`;
     button.append(image);
     button.onclick = () => {
       const s = api.getSettings();
-      if (i < 3) writeAppearanceControl(s, 'appearance.composition.buildings.look', value);
-      else {
-        writeAppearanceControl(s, 'appearance.textured', value === 'texture');
-        writeAppearanceControl(s, 'appearance.city.palette', palette);
-      }
+      // The choice belongs to the style; a palette of the towns set apart would cover it on a paper map.
+      delete s.appearance?.city?.palette;
+      writeAppearanceControl(s, 'appearance.composition.buildings.palette', value === 'style' ? undefined : value);
       api.appearance();
       sync();
     };
@@ -298,7 +291,7 @@ export function mountWorkbenchLayout(api: { getSettings(): V2Settings; getWorld(
   const cityRendering = document.createElement('section');
   cityRendering.className = 'advanced-card city-rendering-settings';
   const cityRenderingTitle = document.createElement('h3');
-  setText(cityRenderingTitle, 'City rendering');
+  setText(cityRenderingTitle, 'House colours');
   cityRendering.append(cityRenderingTitle, display);
   mapAdvanced.grid.prepend(cityRendering);
   mapAdvanced.grid.prepend(...studio.cards, viewCard, definition.card, studio.dataviz);
@@ -356,16 +349,9 @@ export function mountWorkbenchLayout(api: { getSettings(): V2Settings; getWorld(
     quality.sync();
     auto.checked = autoCulture;
     demographics.sync();
-    display
-      .querySelectorAll<HTMLButtonElement>('button')
-      .forEach((button, i) =>
-        button.setAttribute(
-          'aria-pressed',
-          String(
-            i < 3 ? currentComposition(s).buildings.look === button.dataset.cityDisplay : i === 5 ? !!s.appearance?.textured : !s.appearance?.textured && (i === 3 ? !!cityPaletteLook(s.appearance?.city?.palette).flatInk : !cityPaletteLook(s.appearance?.city?.palette).flatInk),
-          ),
-        ),
-      );
+    const { ground, buildings } = currentComposition(s);
+    cityRendering.hidden = display.hidden = !takesHouseColours(ground.look);
+    for (const button of Array.from(display.querySelectorAll<HTMLButtonElement>('button'))) button.setAttribute('aria-pressed', String((buildings.palette ?? 'style') === button.dataset.cityDisplay));
   }
   // A run never redraws the culture: the same recipe gives the same map (the dice draws a new one on request).
   sync();

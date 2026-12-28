@@ -1,4 +1,4 @@
-import type { HouseCatalogue, HouseUnit, HouseView, Surface, Point, Vertex3, HouseMaterial, MaterialPattern, Feature, Wall, HouseExterior } from './houses';
+import type { HouseCatalogue, Surface, Point, Vertex3, HouseMaterial, MaterialPattern, Feature, HouseExterior } from './housesContract';
 
 export const PAPER = '#f4efdf';
 const INK = '#393a31';
@@ -45,14 +45,6 @@ function bounds(points: Point[]): { x: number; y: number; width: number; height:
 }
 function surfacePoints(surface: Surface): Point[] {
   return surface.flatMap(p => p.outer);
-}
-function rotate(point: Point, unit: HouseUnit): Point {
-  const angle = (unit.transform.orientation_deg * Math.PI) / 180;
-  return { x: unit.transform.origin.x + point.x * Math.cos(angle) - point.y * Math.sin(angle), y: unit.transform.origin.y + point.x * Math.sin(angle) + point.y * Math.cos(angle) };
-}
-function unitBounds(unit: HouseUnit): ReturnType<typeof bounds> {
-  const points = [...surfacePoints(unit.lot), ...unit.roofs.vertices, ...unit.features.flatMap(f => surfacePoints(f.surface)), ...unit.site_context.flatMap(f => surfacePoints(f.surface))];
-  return bounds(points.map(point => rotate(point, unit)));
 }
 export type HouseMaterialCatalogue = Pick<HouseCatalogue, 'materials'>;
 export type { HouseExterior } from './housesContract';
@@ -117,12 +109,6 @@ function featureDraw(feature: Feature, catalogue: HouseMaterialCatalogue, prefix
   } else if ((feature.kind === 'beam' || feature.kind === 'mooring') && vertices.length === 2) axis = `<path d="M${n(vertices[0].x)},${n(vertices[0].y)}L${n(vertices[1].x)},${n(vertices[1].y)}" fill="none" stroke="${INK}" stroke-width=".75" vector-effect="non-scaling-stroke"/>`;
   const label = feature.kind === 'flue' ? 'Conduit de fumée / air' : feature.kind === 'drain' ? 'Évacuation d’eau' : feature.kind;
   return `<g data-feature-id="${xml(feature.id)}" opacity="${context ? '.46' : '.92'}">${title(`${label} · z ${n(feature.z_m)} m · hauteur ${n(feature.height_m)} m`)}${drawSurface(feature.surface, `fill="${fill}" stroke="${feature.kind === 'flue' ? '#546653' : INK}" stroke-width=".65" vector-effect="non-scaling-stroke"`)}${axis}</g>`;
-}
-function wallSolidDraw(wall: Wall, catalogue: HouseCatalogue, prefix: string): string {
-  if (!wall.solid || wall.shell_reference) return '';
-  const solid = wall.solid;
-  // Project the exported faces directly. Plan sections are supplied by Rust.
-  return `<g>${title(`${wall.kind} · ${wall.material}`)}${solid.faces.map(face => `<path d="M${face.map(index => `${n(solid.vertices[index].x)},${n(solid.vertices[index].y)}`).join('L')}Z" fill="${paint(catalogue, wall.material, prefix)}"/>`).join('')}</g>`;
 }
 function center(surface: Surface): Point {
   const b = bounds(surfacePoints(surface));
@@ -200,118 +186,4 @@ export function renderHouseExteriorSvg(unit: HouseExterior, catalogue: HouseMate
     .map(feature => featureDraw(feature, catalogue, prefix))
     .join('');
   return drawing;
-}
-
-export interface RenderOptions {
-  width?: number;
-  height?: number;
-  extent?: number;
-  prefix?: string;
-  zoom?: number;
-  pan?: Point;
-  title?: boolean;
-}
-export function renderHouseSvg(unit: HouseUnit, catalogue: HouseCatalogue, view: HouseView, options: RenderOptions = {}): string {
-  const width = options.width ?? 340,
-    height = options.height ?? 286;
-  const prefix = (options.prefix ?? `house-${unit.id}`).replace(/[^a-zA-Z0-9_-]/g, '-');
-  const b = unitBounds(unit),
-    extent = (options.extent ?? Math.max(b.width, b.height) * 1.18) / (options.zoom ?? 1);
-  const mapHeight = height - 32,
-    mapWidth = width - 24;
-  const scale = Math.min(mapWidth, mapHeight) / Math.max(extent, 1);
-  const cx = b.x + b.width / 2 + (options.pan?.x ?? 0),
-    cy = b.y + b.height / 2 + (options.pan?.y ?? 0);
-  const level = unit.levels.find(l => l.index === view.level);
-  const levelPartition = unit.level_partitions.find(l => l.level === view.level);
-  const roomsOnPlan = view.mode === 'plan' ? unit.rooms.filter(room => room.level === view.level) : [];
-  const roomNodes = new Set(roomsOnPlan.map(room => room.access_node));
-  const doorPassages = unit.access.portals.filter(portal => (portal.kind === 'door' || portal.kind === 'gate') && (roomNodes.has(portal.from) || roomNodes.has(portal.to))).flatMap(portal => portal.passage);
-  const localBounds = bounds([...surfacePoints(unit.lot), ...roomsOnPlan.flatMap(room => surfacePoints(room.floor)), ...surfacePoints(doorPassages)]);
-  const roomStrokeMask =
-    view.mode === 'plan' && doorPassages.length
-      ? `<mask id="${prefix}-room-outline" maskUnits="userSpaceOnUse" x="${n(localBounds.x - 1)}" y="${n(localBounds.y - 1)}" width="${n(localBounds.width + 2)}" height="${n(localBounds.height + 2)}"><rect x="${n(localBounds.x - 1)}" y="${n(localBounds.y - 1)}" width="${n(localBounds.width + 2)}" height="${n(localBounds.height + 2)}" fill="white"/>${doorPassages.map(polygon => drawSurface([polygon], 'fill="black"')).join('')}</mask>`
-      : '';
-  const visible = (feature: Feature) => !!level && feature.z_m < level.z_max + 0.01 && feature.z_m + Math.max(feature.height_m, 0.01) >= level.z_min - 0.01;
-  const wallIds = new Set(unit.walls.map(wall => wall.id));
-  const rawWallMarker = (feature: Feature) => ['enclosure', 'fence', 'retaining'].includes(feature.kind) && wallIds.has(`wall:${feature.id}`);
-  const wallOnPlan = (wall: Wall) => {
-    if (!level || (wall.level !== view.level && wall.kind !== 'enclosure')) return false;
-    const bodyFloor = unit.bodies.find(body => body.id === wall.body_id)?.levels.find(bodyLevel => bodyLevel.index === wall.level)?.z_m;
-    const plane = (bodyFloor ?? level.z_min) + 0.01;
-    return wall.z_m <= plane && wall.z_m + wall.height_m > plane;
-  };
-  let drawing = unit.site_context.map(feature => featureDraw(feature, catalogue, prefix, true)).join('');
-  drawing += drawSurface(unit.lot, 'fill="none" stroke="#898574" stroke-width=".65" stroke-dasharray="4 3" vector-effect="non-scaling-stroke"');
-  const partition = levelPartition?.partition ?? (view.level === 0 ? unit.partition : undefined);
-  if (partition) {
-    drawing += drawSurface(partition.courtyards, `fill="${PAPER}" stroke="#a69b7e" stroke-width=".65" vector-effect="non-scaling-stroke"`);
-    drawing += drawSurface(partition.circulation, 'fill="#e5dbc1" stroke="none"');
-  }
-  if (view.mode === 'plan') {
-    for (const body of unit.bodies) {
-      const current = body.levels.find(l => l.index === view.level);
-      if (current) drawing += drawSurface(current.floor, `fill="${paint(catalogue, current.materials.base, prefix)}" stroke="none" opacity=".35"`);
-    }
-    for (const room of roomsOnPlan)
-      drawing += `<g>${title(`${room.usage} · ${room.id} · ${n(surfaceArea(room.floor))} m²`)}${drawSurface(room.floor, 'fill="#ede3c9"')}${drawSurface(room.floor, `fill="none" stroke="#aca18a" stroke-width=".55" vector-effect="non-scaling-stroke"${roomStrokeMask ? ` mask="url(#${prefix}-room-outline)"` : ''}`)}</g>`;
-    drawing += unit.features
-      .filter(feature => visible(feature) && !rawWallMarker(feature))
-      .map(feature => featureDraw(feature, catalogue, prefix))
-      .join('');
-    for (const wall of unit.walls.filter(wallOnPlan))
-      drawing += `<g>${title(`${wall.kind} · ${wall.material}`)}${drawSurface(wall.plan_section ?? wall.footprint, `fill="${paint(catalogue, wall.material, prefix)}" stroke="${INK}" stroke-width=".7" vector-effect="non-scaling-stroke"`)}</g>`;
-    for (const portal of unit.access.portals.filter(p => !!level && Math.min(p.from_z_m, p.to_z_m) <= level.z_max && Math.max(p.from_z_m, p.to_z_m) >= level.z_min)) {
-      drawing += drawSurface(portal.opening_surface, 'fill="#c6d6c2" fill-opacity=".5" stroke="#506b55" stroke-width=".8" vector-effect="non-scaling-stroke"');
-      if (portal.kind === 'door' || portal.kind === 'gate') drawing += `<path d="M${n(portal.opening[0].x)},${n(portal.opening[0].y)}L${n(portal.opening[1].x)},${n(portal.opening[1].y)}" stroke="#6b6045" stroke-width="1.2" vector-effect="non-scaling-stroke"/>`;
-    }
-  } else {
-    drawing += unit.walls
-      .filter(wall => !wall.solid && (wall.kind === 'enclosure' || wall.kind === 'retaining'))
-      .map(wall => drawSurface(wall.footprint, `fill="${paint(catalogue, wall.material, prefix)}" stroke="${INK}" stroke-width=".65" vector-effect="non-scaling-stroke"`))
-      .join('');
-    drawing += unit.walls.map(wall => wallSolidDraw(wall, catalogue, prefix)).join('');
-    drawing += renderHouseExteriorSvg({ roofs: unit.roofs, features: unit.features.filter(f => !rawWallMarker(f)) }, catalogue, prefix, unit.transform.orientation_deg);
-  }
-  if (view.graph) {
-    const centers = new Map(unit.access.nodes.map(node => [node.id, center(node.floor)]));
-    drawing += '<g stroke="#496f67" fill="#faf5df">';
-    for (const portal of unit.access.portals) {
-      const from = centers.get(portal.from),
-        to = centers.get(portal.to);
-      const opening = { x: (portal.opening[0].x + portal.opening[1].x) / 2, y: (portal.opening[0].y + portal.opening[1].y) / 2 };
-      if (from && to)
-        drawing += `<g>${title(`${portal.kind} · ${n(portal.width_m)} m · z ${n(portal.from_z_m)} → ${n(portal.to_z_m)} · linteau ${n(portal.head_z_m ?? portal.from_z_m + 2.05)} m`)}<path d="M${n(from.x)},${n(from.y)}L${n(opening.x)},${n(opening.y)}L${n(to.x)},${n(to.y)}" stroke-width="1.1" stroke-dasharray="3 2" vector-effect="non-scaling-stroke"/></g>`;
-    }
-    for (const node of unit.access.nodes) {
-      const p = centers.get(node.id)!;
-      drawing += `<g>${title(`${node.kind} · ${node.id} · z ${n(node.z_m)} m`)}<circle cx="${n(p.x)}" cy="${n(p.y)}" r="${n(2.8 / scale)}" stroke-width="1" vector-effect="non-scaling-stroke"/></g>`;
-    }
-    drawing += '</g>';
-  }
-  // Express pen weights in local metres. This also preserves their intended
-  // pixel weight in SVG renderers that do not implement vector-effect.
-  drawing = drawing
-    .replace(/stroke-width="([\d.]+)"/g, (_match, weight) => `stroke-width="${n(Number(weight) / scale)}"`)
-    .replace(
-      /stroke-dasharray="([\d. ]+)"/g,
-      (_match, values) =>
-        `stroke-dasharray="${values
-          .split(' ')
-          .map((value: string) => n(Number(value) / scale))
-          .join(' ')}"`,
-    )
-    .replace(/ vector-effect="non-scaling-stroke"/g, '');
-  const transform = `translate(${width / 2} ${mapHeight / 2 + 8}) scale(${n(scale)}) translate(${-cx} ${-cy}) translate(${n(unit.transform.origin.x)} ${n(unit.transform.origin.y)}) rotate(${n(unit.transform.orientation_deg)})`;
-  const targetBar = Math.max(0.01, extent / 5),
-    magnitude = 10 ** Math.floor(Math.log10(targetBar)),
-    barMeters =
-      [1, 2, 5]
-        .map(v => v * magnitude)
-        .filter(v => v <= targetBar)
-        .at(-1) ?? magnitude;
-  const barWidth = barMeters * scale;
-  const measured = bounds(surfacePoints(unit.partition.occupied.length ? unit.partition.occupied : unit.lot).map(point => rotate(point, unit)));
-  const dimensions = view.dimensions ? `<text x="${width - 12}" y="${height - 10}" text-anchor="end" font-size="10" stroke="none">${unit.partition.occupied.length ? 'Emprise' : 'Parcelle'} ${n(measured.width)} × ${n(measured.height)} m</text>` : '';
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${xml(unit.label)}"><title>${xml(unit.label)} — ${view.mode === 'roof' ? 'toitures' : `plan niveau ${view.level}`}</title><defs>${houseMaterialPatterns(prefix)}${roomStrokeMask}<clipPath id="${prefix}-map-clip"><rect x="8" y="8" width="${width - 16}" height="${height - 38}"/></clipPath></defs><rect width="100%" height="100%" fill="${PAPER}"/><g clip-path="url(#${prefix}-map-clip)"><g transform="${transform}">${drawing}</g></g><g fill="${INK}" stroke="${INK}" font-family="sans-serif"><path d="M15 ${height - 19}v-4M15 ${height - 21}h${n(barWidth)}M${n(15 + barWidth)} ${height - 19}v-4" fill="none" stroke-width="1"/><text x="15" y="${height - 6}" font-size="10" stroke="none">${n(barMeters)} m</text><path d="M${width - 19} 31V15m-3 5 3-5 3 5" fill="none" stroke-width="1"/><text x="${width - 19}" y="12" text-anchor="middle" font-size="9" stroke="none">N</text>${dimensions}</g></svg>`;
 }

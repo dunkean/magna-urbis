@@ -1,3 +1,4 @@
+import { siteVisualScene } from '../ui/urbanSilhouettes';
 import { validateLandEdits } from './landEdits';
 import type { Options, World } from '../gen/types';
 import { BIOME_NAMES } from '../gen/biomes';
@@ -226,8 +227,7 @@ export function validateSettings(value: unknown): asserts value is V2Settings {
     validateUrbanSeed(value.urban.seed);
     validateStageSeeds(value.urban.seeds);
     checkEnum(value.urban.through, stages, 'étape urbaine');
-    const architectures = ['silhouette', 'compact', 'detailed'];
-    checkEnum(value.urban.architecture, architectures, 'urban architecture');
+    delete value.urban.architecture;
     if (value.urban.local !== undefined) {
       if (!isRecord(value.urban.local)) throw new Error('Contrôles urbains locaux invalides.');
       for (const local of Object.values(value.urban.local)) {
@@ -235,7 +235,7 @@ export function validateSettings(value: unknown): asserts value is V2Settings {
         validateUrbanSeed(local.seed);
         validateStageSeeds(local.seeds);
         checkEnum(local.through, stages, 'étape urbaine locale');
-        checkEnum(local.architecture, architectures, 'local urban architecture');
+        delete local.architecture;
         if (local.growth !== undefined && !validTownGrowth(local.growth)) throw new Error(GROWTH_POPULATION_ERROR);
       }
     }
@@ -343,8 +343,20 @@ export function projectWorld(state: { previewBase?: { world?: World; pristine?: 
 /** A saved map owns its sites and partitions. Native query handles belong to the exporting process only. */
 export function restoreProjectWorld(world: unknown): World {
   validateWorld(world);
+  if (world.debug) delete world.debug.v2ActivityPlans;
   const cities = world.debug?.v2RustCities;
-  if (isRecord(cities)) for (const city of Object.values(cities)) if (isRecord(city)) delete city.siteQuery;
+  if (isRecord(cities)) {
+    for (const city of Object.values(cities)) {
+      if (!isRecord(city)) continue;
+      delete city.siteQuery;
+      delete city.requests;
+      delete city.capacityBasis;
+      if (isRecord(city.scene) && city.scene.generator_version !== 'silhouette' && Array.isArray(city.sites)) {
+        city.scene = siteVisualScene(city.sites);
+        delete city.buildingKey;
+      }
+    }
+  }
   return world;
 }
 

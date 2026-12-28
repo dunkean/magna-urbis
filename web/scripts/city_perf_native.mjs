@@ -1,5 +1,5 @@
 // From web/: node scripts/city_perf_native.mjs --decor city-01-river-plain-l --request out/.../x-quarters-request.json
-//   [--server http://127.0.0.1:8790] [--out out/city-perf] [--plans] [--scale 1]
+//   [--server http://127.0.0.1:8790] [--out out/city-perf] [--scale 1]
 // Measures the native city chain without the UI: server time (`ms` in the reply),
 // wall time, request/response bytes, JSON.parse and structuredClone (≈ worker →
 // main postMessage) of each reply, then the browser-side scene index
@@ -82,8 +82,6 @@ const { partitions } = await stage('parcels (layoutsId)', '/urban', { id: 2, see
   return stage('parcels (full layouts)', '/urban', { id: 2, seed: request.seed, runtime: request.runtime, kind: 'parcels', layouts, parcelConfig: request.parcelConfig ?? {} });
 });
 const { placementRequests } = await stage('buildingSites', '/urban', { id: 3, seed: request.seed, kind: 'buildingSites', layouts, partitions });
-let plans;
-if (args.includes('--plans')) plans = await stage('houses/plans (compact)', '/houses/plans', { schema_version: '1', requests: placementRequests });
 
 const layout = layouts[0],
   partition = partitions[0];
@@ -98,14 +96,11 @@ report.counts = {
   allocations: partition.programme?.allocations?.length,
   placementRequests: placementRequests.length,
   previewVertices: placementRequests.reduce((n, q) => n + (q.preview ? count(Array.isArray(q.preview) ? q.preview : [q.preview]) : 0), 0),
-  plansAccepted: plans?.buildings?.length,
-  plansRefused: plans?.refusals?.length,
 };
 console.log(JSON.stringify(report.counts));
 writeFileSync(`${out}/${decorId}-layout.json`, JSON.stringify(layout));
 writeFileSync(`${out}/${decorId}-partition.json`, JSON.stringify(partition));
 writeFileSync(`${out}/${decorId}-placement-requests.json`, JSON.stringify(placementRequests));
-if (plans) writeFileSync(`${out}/${decorId}-plans.json`, JSON.stringify(plans));
 
 // Client side: scene index and silhouettes in Node V8 (same engine as Chrome; no Canvas).
 const cc = await tsImport('../src/render/cityCanvas.ts', import.meta.url);

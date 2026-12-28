@@ -1,9 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { createNativeSiteStore, projectUrbanSite } from '../src/ui/urbanSiteStore';
 import { siteVisualScene } from '../src/ui/urbanSilhouettes';
-import { createCityComparison } from '../src/ui/cityComparison';
-import { styledRequest, floorsFor } from '../src/ui/cityEdits';
-import { editArchitectureScene } from '../../rust/bridge/architectureEdits';
 import { readUrbanBuildingSite, type UrbanBuildingSiteQuery } from '../../rust/bridge/urbanBuildingSite';
 import type { PlacementRequest } from '../../rust/bridge/urbanArchitecture';
 import type { Surface } from '../../rust/bridge/housesContract';
@@ -217,42 +214,4 @@ it('invalidates pending origin lookups before any true constraint read, even if 
     expect(reads).toBe(0);
     expect(store.stats).toMatchObject({ disposed: true, cached: 0, bytes: 0, inFlight: 0 });
   }
-});
-
-it('keeps original config and the committed store usable after a refused scoped edit', async () => {
-  const original = site(),
-    store = createNativeSiteStore([projectUrbanSite(original, 0)], query(), runtime, { read: async () => original });
-  const previous = siteVisualScene(store.visuals),
-    fetched = await store.read('a');
-  const edit = { recipe: 'chosen', variant: 'stone', floors: floorsFor(fetched, [1, 2]) };
-  const edited = styledRequest(fetched, edit);
-  expect(edited.config).toMatchObject({ recipe: 'chosen', overrides: { variant: 'stone', floors: 2 } });
-  const result = await editArchitectureScene(previous, [edited], async () => ({ schema_version: '1', generator_version: previous.generator_version, buildings: [], open_spaces: [], refusals: [{ id: 'a', parcel_id: 'parcel-a', code: 'no_fit', message: 'No fit', attempts: 1 }] }));
-  expect(result.applied).toBe(false);
-  expect(result.scene).toBe(previous);
-  expect(store.has('a')).toBe(true);
-  expect(await store.read('a')).toBe(original);
-  expect(original.config).toMatchObject({ recipe: 'original', overrides: { floors: 3 } });
-});
-
-it('compares the retained preview and plans with no site read, and refuses a changed scene even with identical IDs', () => {
-  const read = vi.fn(async () => {
-    throw new Error('Unexpected read during comparison');
-  });
-  const store = createNativeSiteStore([projectUrbanSite(site(), 0)], query(), runtime, { read });
-  const state = { layouts: [], partitions: [], scene: siteVisualScene(store.visuals), requests: store.visuals };
-  const comparison = createCityComparison({ current: () => ({ ...state }), silhouette: sites => siteVisualScene(sites as typeof store.visuals), repaint() {} });
-  const identity = comparison.api.begin().identity;
-  for (const mode of [
-    { renderView: 'parcels', architecture: 'compact' },
-    { renderView: 'buildings', architecture: 'silhouette' },
-    { renderView: 'buildings', architecture: 'compact' },
-  ] as const) {
-    expect(comparison.api.show(mode).identity).toEqual(identity);
-  }
-  expect(comparison.state()!.silhouette.buildings[0].footprint).toBe(surface);
-  expect(read).not.toHaveBeenCalled();
-  state.scene = { ...state.scene };
-  expect(() => comparison.api.show({ renderView: 'buildings', architecture: 'compact' })).toThrow('modifiées');
-  expect(read).not.toHaveBeenCalled();
 });

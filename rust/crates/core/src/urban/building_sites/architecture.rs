@@ -55,9 +55,32 @@ pub(super) fn apply_massing_overrides(request: &mut Value, layout: &Layout, part
     let keys: Vec<String> = quarter.map(|id| format!("q:{id}")).into_iter()
         .chain([format!("block:{}", parcel.block), format!("p:{}", parcel.id), format!("b:{id}")]).collect();
     let selected = keys.iter().filter_map(|key| profile.as_ref()?.massing.get(key));
-    for patch in [quarter_edit, block_edit, parcel_edit].into_iter().flatten().chain(selected).filter(|patch| super::super::massing::is_shape_edit(patch)) {
+    for patch in [quarter_edit, block_edit, parcel_edit].into_iter().flatten().chain(selected) {
+        let Some(controls) = patch.get("overrides") else { continue };
         let shapes: Vec<super::super::Shape> = serde_json::from_value(request["preview"].clone()).map_err(|error| error.to_string())?;
-        super::super::massing::apply_edit(&mut request["programme"]["massing"], &shapes, patch)?;
+        edit_volume(&mut request["programme"]["massing"], &shapes, controls)?;
+    }
+    Ok(())
+}
+
+/// Town lots and standalone buildings share the same edits.
+pub(in crate::urban) fn edit_volume(pieces: &mut Value, shapes: &[super::super::Shape], controls: &Value) -> Result<(), String> {
+    let mut shape = json!({});
+    for key in ["roof", "floors", "roof_pitch_deg"] {
+        if !controls[key].is_null() { shape[key] = controls[key].clone(); }
+    }
+    if shape.as_object().is_some_and(|o| !o.is_empty()) {
+        super::super::massing::apply_edit(pieces, shapes, &json!({"overrides": shape}))?;
+    }
+    for (key, slot) in [("infill", "wall"), ("cladding", "cover")] {
+        let Some(material) = controls[key].as_str() else { continue };
+        for piece in pieces.as_array_mut().into_iter().flatten() {
+            if !piece.is_object() { continue; }
+            piece[slot] = json!(material);
+            for body in piece.get_mut("volumes").and_then(Value::as_array_mut).into_iter().flatten() {
+                if body.is_object() { body[slot] = json!(material); }
+            }
+        }
     }
     Ok(())
 }

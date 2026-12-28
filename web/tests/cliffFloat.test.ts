@@ -69,7 +69,6 @@ describe('buildings on cliffs', () => {
     } as unknown as PlacedBuilding;
     const scene = city3dScene({ schema_version: '1', generator_version: 'activity-sites-1', buildings: [activity], refusals: [], open_spaces: [] }, { heightAt: cliff });
     const b = scene.buildings[0];
-    expect(scene.kinds.silhouette).toBe(1);
     expect(b.ground_z_m).toBe(CITY3D_PLINTH_M);
     expect(Math.min(...b.volumes.map(v => v.foundation?.z_min_m ?? Infinity))).toBeLessThanOrEqual(0);
   });

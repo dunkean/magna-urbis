@@ -98,25 +98,13 @@ function decorBytes(decor: Decor): Uint8Array {
 }
 
 /** These two slots are the retained building snapshots in the decor protocol. */
-export function decorColdStates(decor: Decor) {
-  return [decor.meta.pipeline?.urban?.buildingState?.cold, decor.meta.pipeline?.urbanDraft?.buildingState?.cold].filter((state): state is NonNullable<typeof state> => !!state);
-}
-export interface DecorCodecOptions {
-  /** Allow local references in the metadata header of a complete cold export. */
-  localReferences?: true;
-}
-function requirePortable(decor: Decor, options?: DecorCodecOptions): void {
-  if (!options?.localReferences && decorColdStates(decor).length) throw new Error('Une ville conservée à froid doit être exportée avec ses blocs natifs via downloadDecorFile.');
-}
-export function encodeDecor(decor: Decor, options?: DecorCodecOptions): Uint8Array {
-  requirePortable(decor, options);
+export function encodeDecor(decor: Decor): Uint8Array {
   return gzipSync(decorBytes(decor), { level: 6, mtime: 0 });
 }
 
 /** The portable format is identical; compression runs in fflate's local worker.
  * Only the newly allocated file buffer is transferred, never retained rasters. */
-export function encodeDecorAsync(decor: Decor, options?: DecorCodecOptions): Promise<Uint8Array> {
-  requirePortable(decor, options);
+export function encodeDecorAsync(decor: Decor): Promise<Uint8Array> {
   const raw = decorBytes(decor);
   return new Promise((resolve, reject) => {
     gzip(raw, { level: 6, mtime: 0, consume: true }, (error, bytes) => (error ? reject(error) : resolve(bytes)));

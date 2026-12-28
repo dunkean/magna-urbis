@@ -264,7 +264,7 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
       source = query<HTMLSelectElement>('#map-style');
     return [
       ...Array.from(source?.options ?? []).map(option => ({ label: option.textContent ?? '', where: words('Style'), run: () => enter(source, option.value) })),
-      ...['Style', 'Season and light', 'Town drawing', 'Layers', LAYERS_GROUP].map(label => ({ label: words(label), where, run: () => settings.open('look', '') })),
+      ...['Style', 'Level of detail', 'House colours', 'Season and light', 'Layers', LAYERS_GROUP].map(label => ({ label: words(label), where, run: () => settings.open('look', '') })),
       { label: words('Overview'), where: words('Map'), run: () => overview(true) },
     ];
   }

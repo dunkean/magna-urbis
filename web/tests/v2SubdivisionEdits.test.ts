@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { defaultLayoutConfig, defaultParcelConfig } from '../../rust/bridge/urbanConfig';
-import { applyHouseEdit, geometryConfigs, localArchitectureSettings, refusedUse, requireHouseEditSuccess, scopedHouseEdit, isMassingEdit, massingEditApplied } from '../../rust/bridge/urbanHouseEdits';
+import { geometryConfigs, localArchitectureSettings, refusedUse, requireHouseEditSuccess, scopedHouseEdit, isMassingEdit, massingEditApplied } from '../../rust/bridge/urbanHouseEdits';
 import { architectureProfile, type PlacementBatch, type PlacementRequest } from '../../rust/bridge/urbanArchitecture';
 import { houseControlDefaults } from '../src/v2/urbanControlSchema';
 import { rerollSubdivisionBuildings, resetSubdivisionChildren } from '../src/v2/subdivisionEdits';
@@ -73,30 +73,27 @@ describe('subdivision architecture inheritance and variations', () => {
   });
   it('lets an explicit city culture replace inherited templates without changing the house renderer', () => {
     const settings = defaultSettings();
-    settings.urban = { architecture: 'detailed', layout: { culture: 'medina', preset: 'morph/medina', tissue: 'grid' }, houses: { house_config: houseControlDefaults() }, local: { town: { layout: { culture: 'elven' } } } };
+    settings.urban = { layout: { culture: 'medina', preset: 'morph/medina', tissue: 'grid' }, houses: { culture: 'medina' }, local: { town: { layout: { culture: 'elven' } } } };
     const resolved = resolveRustUrbanControls(settings, 'town', settings.options);
     expect(resolved.layout.culture).toBe('elven');
     expect(resolved.layout.tissue).toBe('culture');
     expect(resolved.parcels.culture).toBe('elven');
-    expect(resolved.houses.house_config).toBeUndefined();
     expect(resolved.houses.culture).toBe('elven');
-    expect(settings.urban.architecture).toBe('detailed');
   });
   it('propagates the main quarter culture to houses and clears stale model pins while preserving rendering', () => {
     const settings = defaultSettings();
-    settings.urban = { architecture: 'detailed', local: { town: { layout: { overrides: { quarters: { '2': { culture: 'medina', buildingCulture: 'byzantine-greek', houseConfig: { pack: 'EUR-MED' } } } } } } } };
+    settings.urban = { local: { town: { layout: { overrides: { quarters: { '2': { culture: 'medina', buildingCulture: 'byzantine-greek', houseConfig: { pack: 'EUR-MED' } } } } } } } };
     settings.appearance = { style: 'parchment', textured: true };
     writeUrbanControl(settings, { kind: 'quarter', key: 'town', id: '2' }, 'culture', 'elven');
     const layout = { ...defaultLayoutConfig(), ...settings.urban.local!.town.layout };
     expect(layout.overrides!.quarters!['2']).toEqual({ culture: 'elven', tissue: 'culture' });
     const profile = JSON.parse(architectureProfile(localArchitectureSettings({}, layout, defaultParcelConfig(), {}))!);
     expect(profile.houses.quarters['2'].styles).toEqual([{ culture: 'elven', weight: 1 }]);
-    expect(settings.urban.architecture).toBe('detailed');
     expect(settings.appearance.textured).toBe(true);
   });
   it('persists block edits, inherits house choices through the block and preserves textured detailed rendering on reroll', () => {
     const settings = defaultSettings();
-    settings.urban = { backend: 'native', architecture: 'detailed', local: { town: { layout: { houseComplexity: 'complex', overrides: { quarters: { '2': { houseConfig: { wealth: 0.8 } } } } } } } };
+    settings.urban = { backend: 'native', local: { town: { layout: { houseComplexity: 'complex', overrides: { quarters: { '2': { houseConfig: { wealth: 0.8 } } } } } } } };
     const composition = presetComposition('parchment');
     composition.buildings.look = 'detailed-volumes';
     settings.appearance = { style: 'parchment', textured: true, composition };
@@ -116,7 +113,6 @@ describe('subdivision architecture inheritance and variations', () => {
     resetSubdivisionChildren(settings, 'town', 'block', { parcels: ['lot'], requests: ['house'] });
     rerollSettlement(settings, 'town');
     const restored = parseProject(serializeProject(settings)).settings;
-    expect(restored.urban!.architecture).toBe('detailed');
     expect(restored.urban!.local!.town.layout!.houseComplexity).toBe('complex');
     expect(restored.appearance).toEqual(appearance);
     expect(restored.urban!.local!.town.parcels!.overrides!.blocks!['4'].salt).toBe(123);
@@ -125,14 +121,23 @@ describe('subdivision architecture inheritance and variations', () => {
     const patch = { overrides: { roof: 'RF-HIP', floors: 2 } as never };
     expect(isMassingEdit(patch)).toBe(true);
     expect(isMassingEdit({ ...patch, pack: 'AS-CHI' })).toBe(false);
-    const settings = localArchitectureSettings({}, defaultLayoutConfig(), defaultParcelConfig(), { 'one/building': patch }, true);
+    const settings = localArchitectureSettings({}, defaultLayoutConfig(), defaultParcelConfig(), { 'one/building': patch });
     expect(JSON.parse(architectureProfile(settings)!)).toMatchObject({ houses: { massing: { 'b:one/building': patch } } });
     expect(massingEditApplied({ massing: [{ roof: 'hip', floors: 2 }] } as never, patch)).toBe(true);
     expect(massingEditApplied({ massing: [{ roof: 'gable', floors: 2 }] } as never, patch)).toBe(false);
   });
+  it('checks wall and roof materials on every main volume', () => {
+    const patch = { overrides: { infill: 'timber', cladding: 'slate' } as never };
+    const body = { wall: 'timber', cover: 'slate' };
+    const programme = { massing: [{ volumes: [body, { minor: true }] }] };
+    expect(isMassingEdit(patch)).toBe(true);
+    expect(massingEditApplied(programme as never, patch)).toBe(true);
+    body.cover = 'tile';
+    expect(massingEditApplied(programme as never, patch)).toBe(false);
+  });
   it('sends roof and storeys to native massing independently of the house style', () => {
     const vertical = { overrides: { roof: 'RF-HIP', floors: 2 } as never };
-    const settings = localArchitectureSettings({}, defaultLayoutConfig(), defaultParcelConfig(), { 'plain/building': vertical, 'styled/building': { ...vertical, culture: 'bastide' } }, true);
+    const settings = localArchitectureSettings({}, defaultLayoutConfig(), defaultParcelConfig(), { 'plain/building': vertical, 'styled/building': { ...vertical, culture: 'bastide' } });
     const { houses } = JSON.parse(architectureProfile(settings)!);
     expect(houses.buildings).toEqual({ 'styled/building': { styles: [{ culture: 'bastide', weight: 1 }], spread: 'lot' } });
     expect(houses.massing).toEqual({ 'b:plain/building': vertical, 'b:styled/building': vertical });
@@ -169,11 +174,8 @@ describe('subdivision architecture inheritance and variations', () => {
     expect(geometry.parcels.overrides).toBeUndefined();
     expect(layout.overrides.quarters!['2'].buildingCulture).toBe('medina');
   });
-  it('changes the pack consistently and rejects a missing house before replacing the visible scene', () => {
+  it('rejects a missing house before replacing the visible scene', () => {
     const request = { id: 'lot/building', parcel_id: 'lot', seed: 'source', culture: { pack: 'EUR-MED', mode: 'historical_inspired' } } as PlacementRequest;
-    const edited = applyHouseEdit(request, { ...houseControlDefaults(), pack: 'AS-CHI', recipe: null });
-    expect(edited.culture.pack).toBe('AS-CHI');
-    expect(request.culture.pack).toBe('EUR-MED');
     const failed = { buildings: [], refusals: [{ id: request.id, code: 'roof_incompatible', message: 'Choose an allowed roof.' }] } as unknown as PlacementBatch;
     expect(() => requireHouseEditSuccess(failed, [request])).toThrow('roof_incompatible: Choose an allowed roof.');
   });

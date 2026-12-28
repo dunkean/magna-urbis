@@ -120,7 +120,6 @@ function builtTown(): RustTownSnapshot {
     buildingIds: buildings.map(building => building.id),
     warnings: [],
     buildingKey: 'peak',
-    capacityKey: 'peak',
   };
 }
 
@@ -193,7 +192,6 @@ describe('inherited town decline', () => {
     expect(open.access).toBe(original.access);
     expect(aged.snapshot.scene!.buildings.some(b => b.parcel_id === open.id)).toBe(false);
     expect(aged.snapshot.buildingKey).toBeUndefined();
-    expect(aged.snapshot.capacityKey).toBeUndefined();
   });
 
   it('projects partial ruins as roofed rooms and wall fragments, and reconstructs their real original geometry on reoccupation', () => {
@@ -207,7 +205,7 @@ describe('inherited town decline', () => {
     const pieces = projectRustTown(aged.snapshot, 0, 'european-organic').buildings.filter(b => b.historicalCondition === 'partial-ruin');
     expect(pieces.some(b => b.roof === 'none' && b.height! < 2)).toBe(true);
     expect(pieces.some(b => b.roof === 'hip' && b.height! > 2)).toBe(true);
-    const volumes = city3dScene(aged.snapshot.scene!, { heightAt: () => 0, details: new Map([[old.id, original]]) }).buildings.find(b => b.id === old.id)?.volumes;
+    const volumes = city3dScene(aged.snapshot.scene!, { heightAt: () => 0 }).buildings.find(b => b.id === old.id)?.volumes;
     expect(volumes?.length).toBeGreaterThan(1);
     const returnToPeak = declineTown(peak, { population: peakPopulation, peakPopulation, abandonment: 0, previous: aged.state });
     expect(returnToPeak.snapshot.scene).toBe(peak.scene);

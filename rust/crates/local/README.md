@@ -14,8 +14,6 @@ line is JSON: `{"ready":true,"port":8791}`. `MAGNA_LOCAL_ADDR` overrides the def
 - `POST /raster` uploads the adapted settlement raster once, in binary.
 - `POST /settlements` runs placement and/or roads against that retained raster.
 - `POST /urban` generates quarters or recuts retained layouts into parcels.
-- `POST /houses/catalogue`, `/houses/preflight`, `/houses/generate` reuse the
-  native houses catalogue and generator, with the existing JSON envelope.
 - `POST /release` drops one session explicitly.
 
 The TypeScript adapters in `bridge/nativeEngine.ts` and `bridge/nativeTerrain.ts`

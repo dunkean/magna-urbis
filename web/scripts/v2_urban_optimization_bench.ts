@@ -4,7 +4,7 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import * as ts from 'typescript';
-import { cloneRustTownSnapshot, projectRustTown, rustSettlementRaster, withRetainedNeighbors, type RustTownSnapshot } from '../src/v2/rustUrban';
+import { cloneRustTownSnapshot, projectRustTown, rustSettlementRaster, type RustTownSnapshot } from '../src/v2/rustUrban';
 import { combineV2NativeScenes } from '../src/v2/urban3d';
 import { v2WorldDecor } from '../src/v2/worldDecor';
 import { makeOptions } from '../src/gen/options';
@@ -25,7 +25,7 @@ function sourceFunctions(source: string, names: string[], variables: string[], d
   const code = ts.transpileModule(`${pieces.join('\n')}\nreturn {${names.join(',')}};`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText;
   return new Function(...Object.keys(dependencies), code)(...Object.values(dependencies));
 }
-const legacy = sourceFunctions(oldRust, ['surfaceBounds', 'withRetainedNeighbors', 'projectRustTown', 'rustSettlementRaster'], ['zones', 'zone', 'roles']);
+const legacy = sourceFunctions(oldRust, ['projectRustTown', 'rustSettlementRaster'], ['zones', 'zone', 'roles']);
 const legacy3d = sourceFunctions(old3d, ['combineV2NativeScenes', 'v2WorldDecor'], ['stageIndex', 'rasters'], { rustSettlementRaster: legacy.rustSettlementRaster });
 const square = (x: number, y: number) => ({
   outer: [
@@ -51,17 +51,14 @@ const buildings = shapes.map((shape, i) => ({
   circulation: [],
   structural_features: [],
   volumes: [{ z_m: 12, wall_height_m: 6, roof_height_m: 2, roof_system: 'RF-GABLE', levels: [{}, {}], materials: { infill: 'stone' } }],
-  resolved: { archive_id: 'retained-plans' },
 }));
-const requests = shapes.map((shape, i) => ({ id: `request-${i}`, parcel_id: `parcel-${i}`, cadastral: [shape], neighbors: [] }));
 const snapshot = {
   backend: 'rust-wasm-cpu',
   stage: 'buildings',
   layoutKey: 'fixed-native-layout',
   layouts: [{ key: 'main', culture: 'roman-core', center: { x: 0, y: 0 }, quarters: [{ shape: square(0, 0), phase: 0 }], blocks: [], streets: [], warnings: [] }],
   partitions: [{ key: 'main', parcels: [], warnings: [] }],
-  requests,
-  scene: { schema_version: '1', generator_version: 'architectural-plans-2', buildings, refusals: [], open_spaces: [], materials: [], plan_archives: { 'retained-plans': 'unchanged-native-plan-archive:'.repeat(160000) } },
+  scene: { schema_version: '1', generator_version: 'silhouette', buildings, refusals: [], open_spaces: [], materials: [] },
   buildingIds: [],
   warnings: [],
 } as unknown as RustTownSnapshot;
@@ -81,16 +78,13 @@ function median(action: () => unknown, repeats = 9): number {
   }
   return +times.sort((a, b) => a - b)[Math.floor(times.length / 2)].toFixed(4);
 }
-const result: Record<string, unknown> = { workload: { buildings: count, neighbouringRequests: 32, rasterSamples: n * n, archiveCharacters: snapshot.scene!.plan_archives!['retained-plans'].length }, baselineSourceSha256: digest([oldRust, old3d]), equality: {}, medianMs: {} };
+const result: Record<string, unknown> = { workload: { buildings: count, rasterSamples: n * n }, baselineSourceSha256: digest([oldRust, old3d]), equality: {}, medianMs: {} };
 const equality = result.equality as Record<string, unknown>,
   timings = result.medianMs as Record<string, unknown>;
 const beforeProjection = legacy.projectRustTown(snapshot, 5000, 'roman-core'),
   afterProjection = projectRustTown(snapshot, 5000, 'roman-core');
 assert.deepEqual(afterProjection, beforeProjection);
 equality.projectionSha256 = digest(afterProjection);
-const selected = requests.slice(0, 32);
-assert.deepEqual(withRetainedNeighbors(selected as never, buildings as never), legacy.withRetainedNeighbors(selected, buildings));
-equality.neighbours = true;
 assert.deepEqual(cloneRustTownSnapshot(snapshot), structuredClone(snapshot));
 equality.snapshotCopy = true;
 assert.deepEqual(rustSettlementRaster(world), legacy.rustSettlementRaster(world));
@@ -101,7 +95,6 @@ assert.deepEqual(combineV2NativeScenes([snapshot]), legacy3d.combineV2NativeScen
 equality.nativeSceneUnion = true;
 for (const [name, before, after] of [
   ['projection', () => legacy.projectRustTown(snapshot, 5000, 'roman-core'), () => projectRustTown(snapshot, 5000, 'roman-core')],
-  ['retainedNeighboursWarm', () => legacy.withRetainedNeighbors(selected, buildings), () => withRetainedNeighbors(selected as never, buildings as never)],
   ['snapshotCopy', () => structuredClone(snapshot), () => cloneRustTownSnapshot(snapshot)],
   ['physicalRasterWarm', () => legacy.rustSettlementRaster(world), () => rustSettlementRaster(world)],
   ['decorWarm', () => legacy3d.v2WorldDecor(world, settings), () => v2WorldDecor(world, settings)],

@@ -230,6 +230,12 @@ pub(super) fn massing(m: &Input) -> Value {
     let kit = super::forms::kit::house(m.culture, super::forms::kit::Traits { roof: tr.roof, pitch: tr.pitch, cover: tr.cover, wall: tr.wall });
     let family = super::culture::architecture_pack(m.culture).map_or("western", super::parcels::monument_family);
     let home = dwelling && look.is_none();
+    // Neighbours of one street are not built alike: the walls of a home are one of its region's ways.
+    let (lot_wall, dress_openness) = if home && tr.form.is_empty() {
+        super::forms::dress::walls(tr.wall, super::culture::native_pack(m.culture), traits, floors, m.wealth, &mut Rng::new(m.seed).fork("dress"))
+    } else {
+        (tr.wall, 1.0)
+    };
     // The wall tint the building asks for (its style's palette, `forms::kit`):
     // one draw per lot, from the singular list for a landmark, a lot that is
     // not a dwelling or a tall collective dwelling, from the homes list otherwise.
@@ -277,7 +283,7 @@ pub(super) fn massing(m: &Input) -> Value {
             let mut kind = tr.roof;
             let mut pitch = (tr.pitch * pitch_k).max(0.0);
             let mut cover = lot_cover;
-            let mut wall = tr.wall;
+            let mut wall = lot_wall;
             let mut n = floors;
             let mut eave: Option<f64> = None;
             let mut composable = false;
@@ -314,7 +320,7 @@ pub(super) fn massing(m: &Input) -> Value {
                     ruled_base = r.base(lot);
                     kind = r.roof_kind(home_roof.unwrap_or(tr.roof), &mut drng);
                     pitch = r.pitch_deg(pitch, &mut drng);
-                    wall = super::forms::roles::MassRule::material(&r.wall, tr.wall);
+                    wall = super::forms::roles::MassRule::material(&r.wall, lot_wall);
                     cover = super::forms::roles::MassRule::material(&r.cover, lot_cover);
                     composable = r.composable;
                 }
@@ -784,7 +790,7 @@ pub(super) fn massing(m: &Input) -> Value {
                     "roof":t.roof.kind,"ridges":t.roof.ridges,"cover":t.cover,"wall":t.wall,"tone":round2(lot_tone),
                     "volumes":vols.iter().enumerate().map(|(j, v)| {
                         let mut out = v.json();
-                        let open = facade_openness(m.culture, v.wall);
+                        let open = round2(facade_openness(m.culture, v.wall) * if v.wall == lot_wall { dress_openness } else { 1.0 });
                         if open < 1.0 { out["openness"] = json!(open); }
                         if v.form == "tree" { out["tree_seed"] = json!(format!("{}:tree:{}:{}", m.seed, i, j)); }
                         out

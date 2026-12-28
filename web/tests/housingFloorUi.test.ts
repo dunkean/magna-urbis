@@ -2,15 +2,9 @@ import { expect, it, vi } from 'vitest';
 import actual from './fixtures/housing-floor-java-ui-native.json';
 import oldFixture from './fixtures/programme-outcome-c1358.json';
 import type { HousingFloorOutcome, PlacementBatch, PlacedBuilding, PlanProgrammeOutcome } from '../../rust/bridge/urbanArchitecture';
-import { archivePlanBatch } from '../../rust/bridge/compactPlanArchive';
 import { retainedProgrammeOutcome, retainedHousingFloorOutcome, programmeOutcomeRows } from '../src/render/programmeOutcome';
 import { retainedBodyInventory, retainedBodyInventoryRows } from '../src/render/retainedBuildingInventory';
 import { projectNativeBuilding } from '../src/ui/urbanBuildingProjection';
-import { beginUrbanBuildingStage, exportUrbanBuildingChunks, importUrbanBuildingChunks, openUrbanBuildingChunks } from '../src/ui/urbanBuildingChunkStore';
-import { openDerivedCache, DERIVED_VISUAL_VERSION } from '../src/ui/urbanBuildingDerivedCache';
-import { repairColdDerivedCache } from '../src/ui/urbanColdDerivedRepair';
-import { openColdVisualSource } from '../src/ui/urbanColdVisualWindow';
-import { DerivedTestBackend } from './helpers/urbanDerivedTestBackend';
 vi.mock('../src/ui/methodNotes', () => ({ openMethodNote: vi.fn() }));
 vi.mock('../src/ui/cityShapeEditor', () => ({ ensureEditStyles: vi.fn() }));
 // The inspector translates its host through a DOM MutationObserver (f18553c1); this node test reads the French source text.
@@ -22,21 +16,7 @@ const buildings = actual.buildings as unknown as PlacedBuilding[];
 const selected = (i = 0) => structuredClone(buildings[i]);
 const floor = (b: PlacedBuilding) => b.programme_outcome!.housing_floor!;
 const rows = (b: PlacedBuilding) => Object.fromEntries(programmeOutcomeRows(b.programme_outcome));
-const hooks: CityInspectorHooks = {
-  edits: () => ({ quarters: {}, parcels: {}, buildings: {} }),
-  cultures: {},
-  tissues: {},
-  houseLocked: () => 'Lecture seule',
-  styles: () => undefined,
-  loadStyles: async () => undefined,
-  editQuarter() {},
-  editLot() {},
-  editHouse: async () => undefined,
-  editShape() {},
-  structuralLocked: () => 'Lecture seule',
-  warnings: () => [],
-  echoed: () => undefined,
-};
+const hooks: CityInspectorHooks = { edits: () => ({ quarters: {}, parcels: {} }), cultures: {}, tissues: {}, editQuarter() {}, editLot() {}, editShape() {}, structuralLocked: () => 'Lecture seule', warnings: () => [], echoed: () => undefined };
 
 it('keeps the actually measured Java housing report and immutable recorded model in real UI consumers', () => {
   for (const b of buildings) {
@@ -158,83 +138,6 @@ it('shows only the selected actual member roles and level counts without deducin
   expect(visible['Grammaire native résolue (plan conservé)']).toContain('Inconnue');
   expect(retainedBodyInventory({ simplification: 'architectural_plan', volumes: [] })).toBeNull();
   expect(retainedBodyInventory({ simplification: 'architectural_plan', volumes: [{ role: 'future-role', levels: [] }] })).toEqual([{ role: 'future-role', levels: null }]);
-});
-
-async function makeCity() {
-  const backend = new DerivedTestBackend(),
-    stage = await beginUrbanBuildingStage(backend, { sceneId: 'housing-ui', sourceFingerprint: actual.source_fingerprint, totalRequests: buildings.length });
-  for (let i = 0; i < buildings.length; i++) {
-    const chunk: PlacementBatch = { schema_version: '1', generator_version: actual.generator_version, buildings: [selected(i)], refusals: [], open_spaces: [], materials: actual.materials as PlacementBatch['materials'] };
-    await stage.append(await archivePlanBatch(chunk), { start: i, completed: i + 1, total: buildings.length });
-  }
-  const manifest = await stage.commit(),
-    state = {
-      store: { format: manifest.format, sceneId: manifest.sceneId, fingerprint: manifest.fingerprint, sourceFingerprint: manifest.sourceFingerprint },
-      counts: { schema_version: manifest.schema_version, generator_version: manifest.generator_version, buildings: manifest.buildings, refusals: manifest.refusals, open_spaces: manifest.openSpaces },
-    };
-  return { backend, manifest, state };
-}
-async function frames(backend: DerivedTestBackend, id: string) {
-  const result: Uint8Array[] = [];
-  for await (const part of exportUrbanBuildingChunks(backend, id)) result.push(part);
-  return result;
-}
-
-it('preserves the full actual housing report through archive, cold selection, derived cache, native export and import', async () => {
-  const c = await makeCity(),
-    bytes = await frames(c.backend, c.manifest.sceneId),
-    cache = await openDerivedCache(c.backend, c.manifest);
-  expect(cache.manifest.version).toBe('urban-derived-visual-2');
-  for (let i = 0; i < buildings.length; i++) {
-    expect((await cache.chunk(i)).projection.buildings[0].programme_outcome).toEqual(buildings[i].programme_outcome);
-  }
-  const reader = await openUrbanBuildingChunks(c.backend, c.manifest.sceneId);
-  expect((await reader.readBuilding(buildings[0].id))!.building.programme_outcome).toEqual(buildings[0].programme_outcome);
-  const importedBackend = new DerivedTestBackend();
-  const imported = await importUrbanBuildingChunks(
-    importedBackend,
-    (async function* () {
-      yield* bytes;
-    })(),
-    { sceneId: 'housing-import' },
-  );
-  const copied = await frames(importedBackend, imported.sceneId);
-  expect(copied.slice(1)).toEqual(bytes.slice(1)); // Only manifest sceneId changes.
-  const native = await openUrbanBuildingChunks(importedBackend, imported.sceneId);
-  expect((await native.readBuilding(buildings[1].id))!.building.programme_outcome).toEqual(buildings[1].programme_outcome);
-  const importedCache = await openDerivedCache(importedBackend, imported);
-  expect((await importedCache.chunk(1)).projection.buildings[0].programme_outcome?.housing_floor).toEqual(floor(buildings[1]));
-  expect(await frames(c.backend, c.manifest.sceneId)).toEqual(bytes);
-});
-
-it('rejects V1 and missing derived versions, then repairs serial authenticated children without a global scene or native regeneration', async () => {
-  for (const version of ['urban-derived-visual-1', undefined]) {
-    const c = await makeCity(),
-      before = await frames(c.backend, c.manifest.sceneId),
-      cache = c.backend.caches.get(c.manifest.sceneId)!;
-    const metadata = cache.manifest! as unknown as Record<string, unknown>;
-    if (version) metadata.version = version;
-    else delete metadata.version;
-    // Keep all other hash checks coherent: version support itself is the miss.
-    const { fingerprint: _old, ...content } = metadata;
-    metadata.fingerprint = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(content))))].map(n => n.toString(16).padStart(2, '0')).join('');
-    c.backend.reads = [];
-    await expect(openDerivedCache(c.backend, c.manifest)).rejects.toThrow('Missing/stale');
-    await expect(openColdVisualSource(c.backend, c.manifest.sceneId)).rejects.toThrow('Missing/stale');
-    expect(c.backend.reads).toEqual([]);
-    const progress: number[] = [];
-    const result = await repairColdDerivedCache(c.backend, c.state, { yieldControl: async () => {}, progress: p => progress.push(p.completed) });
-    expect(c.backend.reads).toEqual([0, 1]);
-    expect(result).toMatchObject({ chunks: 2, maxRetainedNativeChunks: 1, maxParsedRecords: 1, origins: 'unknown' });
-    expect(progress.at(-1)).toBe(2);
-    const repaired = await openDerivedCache(c.backend, c.manifest);
-    expect(repaired.manifest.version).toBe(DERIVED_VISUAL_VERSION);
-    for (let i = 0; i < buildings.length; i++) expect((await repaired.chunk(i)).projection.buildings[0].programme_outcome?.housing_floor).toEqual(floor(buildings[i]));
-    c.backend.reads = [];
-    await openColdVisualSource(c.backend, c.manifest.sceneId);
-    expect(c.backend.reads).toEqual([]);
-    expect(await frames(c.backend, c.manifest.sceneId)).toEqual(before);
-  }
 });
 
 it('binds a retained housing model to the same parent households, preserving footprint when absent or mismatched', () => {

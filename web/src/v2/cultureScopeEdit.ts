@@ -111,7 +111,6 @@ function applyArchitecture(settings: V2Settings, scope: CultureEditScope, cultur
     const mixes = (local.houses.houses ??= {}) as Rec;
     for (const name of ['zones', 'quarters', 'blocks', 'parcels', 'buildings']) delete mixes[name];
     mixes.city = single(culture);
-    unpinHouseStyle(local.houses.house_config);
     for (const quarter of Object.values((local.layout?.overrides?.quarters ?? {}) as Rec)) restyleArea(quarter, culture);
   } else {
     const root = urbanScopeValues(settings, scope, true) as Rec;

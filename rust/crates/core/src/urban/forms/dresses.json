@@ -1,0 +1,172 @@
+{
+  "_doc": "How the homes of a region are built: one entry per way of building, taken from the architecture packs of `culture_mappings.json` (`model`: the catalogue model it comes from, when one has exactly these walls). A lot draws its walls among the ways its storeys and wealth allow; `own` is the share of the material its tissue declares. `mixed`: this light wall may stand in a street of masonry. `openness`: its openings against the culture's.",
+  "own": 4,
+  "packs": {
+    "EUR-MED": [
+      {"wall": "timber", "share": 3, "model": "EUR-MED-B03", "storeys": [2, 9], "mixed": true},
+      {"wall": "plaster", "share": 3, "model": "EUR-MED-B02"},
+      {"wall": "stone", "share": 1.6, "model": "EUR-MED-B04", "wealth": [0.3, 1], "openness": 0.8},
+      {"wall": "brick", "share": 1.2, "model": "EUR-MED-B11", "wealth": [0.35, 1], "storeys": [2, 9]},
+      {"wall": "wattle", "share": 1.2, "model": "EUR-MED-B01", "wealth": [0, 0.35], "storeys": [1, 2], "openness": 0.7, "mixed": true},
+      {"wall": "wood", "share": 0.5, "model": "EUR-MED-B10", "storeys": [1, 2], "mixed": true}
+    ],
+    "MED-ANT": [
+      {"wall": "plaster", "share": 3, "model": "MED-ANT-B01"},
+      {"wall": "stone", "share": 1.5, "model": "MED-ANT-B01", "wealth": [0.3, 1]},
+      {"wall": "brick", "share": 1.5},
+      {"wall": "earth", "share": 1, "wealth": [0, 0.35], "storeys": [1, 2]}
+    ],
+    "ATL-CEL": [
+      {"wall": "wattle", "share": 2, "model": "ATL-CEL-B01", "mixed": true},
+      {"wall": "stone", "share": 1.5, "model": "ATL-CEL-B02", "openness": 0.7},
+      {"wall": "wood", "share": 1, "mixed": true}
+    ],
+    "EUR-NOR": [
+      {"wall": "wood", "share": 3, "model": "EUR-NOR-B02", "mixed": true},
+      {"wall": "timber", "share": 1.2, "mixed": true},
+      {"wall": "wattle", "share": 1.2, "model": "EUR-NOR-B01", "wealth": [0, 0.45], "openness": 0.7, "mixed": true},
+      {"wall": "stone", "share": 0.6, "wealth": [0.4, 1]}
+    ],
+    "EUR-EAST": [
+      {"wall": "plaster", "share": 2.2, "model": "EUR-EAST-B03"},
+      {"wall": "stone", "share": 1.2, "model": "EUR-EAST-B03", "wealth": [0.3, 1], "openness": 0.8},
+      {"wall": "brick", "share": 1, "wealth": [0.4, 1]},
+      {"wall": "timber", "share": 1, "mixed": true},
+      {"wall": "wattle", "share": 0.7, "model": "EUR-EAST-B02", "wealth": [0, 0.35], "storeys": [1, 2], "mixed": true}
+    ],
+    "AF-NILE": [
+      {"wall": "plaster", "share": 2},
+      {"wall": "earth", "share": 2, "model": "AF-NILE-B01"},
+      {"wall": "stone", "share": 0.6, "wealth": [0.6, 1]}
+    ],
+    "AF-MAG": [
+      {"wall": "plaster", "share": 3, "model": "AF-MAG-B03"},
+      {"wall": "earth", "share": 2, "model": "AF-MAG-B01"},
+      {"wall": "stone", "share": 0.8, "model": "AF-MAG-B04", "openness": 0.8}
+    ],
+    "AS-MIDE": [
+      {"wall": "plaster", "share": 2, "model": "AS-MIDE-B03"},
+      {"wall": "earth", "share": 2, "model": "AS-MIDE-B01"},
+      {"wall": "brick", "share": 1.3, "model": "AS-MIDE-B03", "wealth": [0.35, 1]},
+      {"wall": "stone", "share": 0.7, "model": "AS-MIDE-B04", "wealth": [0.4, 1]}
+    ],
+    "AS-STEP": [
+      {"wall": "earth", "share": 2, "model": "AS-STEP-B03"},
+      {"wall": "plaster", "share": 1.5},
+      {"wall": "brick", "share": 0.8, "wealth": [0.5, 1]}
+    ],
+    "AF-SAHEL": [
+      {"wall": "earth", "share": 3, "model": "AF-SAHEL-B02"},
+      {"wall": "plaster", "share": 1.2, "wealth": [0.45, 1]}
+    ],
+    "AF-WEST": [
+      {"wall": "earth", "share": 3, "model": "AF-WEST-B01"},
+      {"wall": "wattle", "share": 1.2, "model": "AF-WEST-B04", "wealth": [0, 0.5], "mixed": true},
+      {"wall": "plaster", "share": 0.8, "wealth": [0.5, 1]}
+    ],
+    "AF-SOUTH": [
+      {"wall": "wattle", "share": 2, "model": "AF-SOUTH-B01", "mixed": true},
+      {"wall": "earth", "share": 2, "model": "AF-SOUTH-B01"},
+      {"wall": "stone", "share": 0.6, "model": "AF-SOUTH-B03", "wealth": [0.4, 1]}
+    ],
+    "AF-EAST": [
+      {"wall": "plaster", "share": 2.5, "model": "AF-EAST-B02"},
+      {"wall": "coral", "share": 1.5, "model": "AF-EAST-B02"},
+      {"wall": "wattle", "share": 0.8, "model": "AF-EAST-B01", "wealth": [0, 0.35], "storeys": [1, 1], "mixed": true}
+    ],
+    "AS-IND": [
+      {"wall": "plaster", "share": 2.5, "model": "AS-IND-B01"},
+      {"wall": "brick", "share": 2, "model": "AS-IND-B02"},
+      {"wall": "earth", "share": 1.5, "model": "AS-IND-B05", "wealth": [0, 0.45], "storeys": [1, 2]},
+      {"wall": "stone", "share": 0.7, "model": "AS-IND-B01", "wealth": [0.5, 1]},
+      {"wall": "wood", "share": 0.6, "mixed": true}
+    ],
+    "AS-HIM": [
+      {"wall": "plaster", "share": 2.5, "model": "AS-HIM-B01"},
+      {"wall": "stone", "share": 2, "model": "AS-HIM-B01"},
+      {"wall": "earth", "share": 1.2, "model": "AS-HIM-B02", "wealth": [0, 0.5]},
+      {"wall": "timber", "share": 0.6, "mixed": true}
+    ],
+    "AS-CHI": [
+      {"wall": "plaster", "share": 2.5, "model": "AS-CHI-B01"},
+      {"wall": "wood", "share": 1.6, "model": "AS-CHI-B04", "mixed": true},
+      {"wall": "brick", "share": 2, "model": "AS-CHI-B02"},
+      {"wall": "earth", "share": 1, "model": "AS-CHI-B05", "wealth": [0, 0.4], "storeys": [1, 2], "openness": 0.7}
+    ],
+    "AS-KOR": [
+      {"wall": "plaster", "share": 2.5},
+      {"wall": "wood", "share": 2, "mixed": true},
+      {"wall": "timber", "share": 1.2, "mixed": true},
+      {"wall": "earth", "share": 1, "model": "AS-KOR-B01", "wealth": [0, 0.4], "storeys": [1, 1]}
+    ],
+    "AS-JAP": [
+      {"wall": "wood", "share": 3, "model": "AS-JAP-B11", "mixed": true},
+      {"wall": "plaster", "share": 1.6, "model": "AS-JAP-B04", "openness": 0.7},
+      {"wall": "timber", "share": 1.8, "model": "AS-JAP-B04", "mixed": true},
+      {"wall": "wattle", "share": 0.8, "model": "AS-JAP-B01", "wealth": [0, 0.35], "storeys": [1, 1], "mixed": true}
+    ],
+    "AS-SEA": [
+      {"wall": "wood", "share": 3, "mixed": true},
+      {"wall": "bamboo", "share": 1.6, "model": "AS-SEA-B01", "wealth": [0, 0.6], "mixed": true},
+      {"wall": "wattle", "share": 0.8, "wealth": [0, 0.4], "mixed": true},
+      {"wall": "plaster", "share": 0.7, "model": "AS-SEA-B04", "wealth": [0.5, 1]}
+    ],
+    "AS-ISL": [
+      {"wall": "wood", "share": 3, "mixed": true},
+      {"wall": "bamboo", "share": 2, "model": "AS-ISL-B01", "wealth": [0, 0.6], "mixed": true},
+      {"wall": "brick", "share": 0.7, "model": "AS-ISL-B06", "wealth": [0.6, 1]}
+    ],
+    "OC-PAC": [
+      {"wall": "wood", "share": 2, "mixed": true},
+      {"wall": "bamboo", "share": 1.5, "model": "OC-PAC-B08", "mixed": true},
+      {"wall": "wattle", "share": 1.2, "model": "OC-PAC-B01", "mixed": true}
+    ],
+    "OC-AUS": [
+      {"wall": "wood", "share": 1.5, "model": "OC-AUS-B01", "mixed": true},
+      {"wall": "stone", "share": 1.5, "model": "OC-AUS-B03"},
+      {"wall": "wattle", "share": 1, "model": "OC-AUS-B02", "mixed": true}
+    ],
+    "AM-WOODS": [
+      {"wall": "wood", "share": 2, "model": "AM-WOODS-B01", "mixed": true},
+      {"wall": "wattle", "share": 1, "model": "AM-WOODS-B07", "mixed": true}
+    ],
+    "AM-PUEB": [
+      {"wall": "earth", "share": 3, "model": "AM-PUEB-B01"},
+      {"wall": "stone", "share": 1.8, "model": "AM-PUEB-B08"},
+      {"wall": "plaster", "share": 1, "model": "AM-PUEB-B08"}
+    ],
+    "AM-MISS": [
+      {"wall": "wattle", "share": 2, "model": "AM-MISS-B01", "mixed": true},
+      {"wall": "earth", "share": 2, "model": "AM-MISS-B01"},
+      {"wall": "wood", "share": 0.8, "mixed": true}
+    ],
+    "AM-MESO": [
+      {"wall": "plaster", "share": 3, "model": "AM-MESO-B03"},
+      {"wall": "earth", "share": 2, "model": "AM-MESO-B04"},
+      {"wall": "stone", "share": 1, "model": "AM-MESO-B07", "wealth": [0.4, 1]},
+      {"wall": "wattle", "share": 1.2, "model": "AM-MESO-B01", "wealth": [0, 0.35], "storeys": [1, 1], "mixed": true}
+    ],
+    "AM-AND": [
+      {"wall": "stone", "share": 2.5, "model": "AM-AND-B01"},
+      {"wall": "earth", "share": 2, "model": "AM-AND-B07"},
+      {"wall": "plaster", "share": 0.7, "model": "AM-AND-B01", "wealth": [0.5, 1]}
+    ],
+    "AM-TROP": [
+      {"wall": "wood", "share": 2, "mixed": true},
+      {"wall": "wattle", "share": 2, "model": "AM-TROP-B01", "mixed": true},
+      {"wall": "bamboo", "share": 1, "model": "AM-TROP-B05", "mixed": true}
+    ],
+    "AS-SIB": [
+      {"wall": "wood", "share": 3, "model": "AS-SIB-B03", "mixed": true},
+      {"wall": "timber", "share": 1, "mixed": true}
+    ],
+    "AM-PNW": [
+      {"wall": "wood", "share": 1, "model": "AM-PNW-B06", "mixed": true}
+    ],
+    "AM-SOUTH": [
+      {"wall": "wattle", "share": 2, "model": "AM-SOUTH-B01", "mixed": true},
+      {"wall": "wood", "share": 1.5, "model": "AM-SOUTH-B07", "mixed": true},
+      {"wall": "stone", "share": 0.7}
+    ]
+  }
+}

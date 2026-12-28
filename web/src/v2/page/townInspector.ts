@@ -431,7 +431,7 @@ export function createTownInspector(state: PageState, actions: PageActions) {
           `<details class="section" ${refusals.length || warnings.length ? 'open' : ''}><summary>Engine report · ${refusals.length} refusals</summary><p class="hint">${esc(populationText(s.population, actions.reachedPopulation(key, s.population), populationFormat()))}</p>${populationShortfallText(actions.reachedPopulation(key, s.population), populationFormat()) ? `<p class="warning">${esc(populationShortfallText(actions.reachedPopulation(key, s.population), populationFormat()))}</p>` : ''}<p class="hint">Stage: ${esc(native.stage)} · ${esc(native.backend)}. ${native.lastBuildingRequests ?? 0} house request(s) recomputed in the last run.</p>${warnings.length ? `<pre class="job-log">${esc(warnings.map(warning => translate(warning)).join('\n'))}</pre>` : '<p class="hint">No generation warnings.</p>'}${refusals
             .slice(0, 20)
             .map(refusal => {
-              const id = (native.sites ?? native.requests)?.find(r => r.id === refusal.id || r.parcel_id === refusal.parcel_id)?.id ?? refusal.id;
+              const id = native.sites?.find(r => r.id === refusal.id || r.parcel_id === refusal.parcel_id)?.id ?? refusal.id;
               return `<details class="section"><summary>House ${esc(id)}</summary><p class="warning">${esc(translate(refusal.message))}</p><textarea class="refusal-json" spellcheck="false">${esc(JSON.stringify(state.settings.urban?.buildings?.[`${key}/${id}`] ?? {}, null, 2))}</textarea><button class="small" data-retry-house="${esc(id)}">Retry with these settings</button><p class="hint">Enter {} to restore settlement inheritance. Recipe limits remain enforced by the engine.</p></details>`;
             })
             .join('')}</details>`,

@@ -53,7 +53,8 @@ export interface CityPaletteLook {
   monochrome?: true;
   naturalMaterials?: true;
   quarterColors?: readonly string[];
-  roofSepia?: { strength: number; paperMix: number };
+  /** `hue`: how much of its own colour a house keeps under the wash. */
+  roofSepia?: { strength: number; paperMix: number; hue?: number };
   roofWash?: number;
   roofRelief?: number;
   roofShadeFloor?: number;
@@ -104,7 +105,7 @@ const CITY_PALETTES: Readonly<Record<CityPalette, CityPaletteLook>> = {
     moat: { water: '#c9d3cc', edge: inkWall.edge, dam: inkWall.edge, earth: '#c9b48f' },
     glacis: { fill: inkWall.fill, fillAlpha: 0.4, edge: inkWall.edge, edgeAlpha: 0.3 },
     monochrome: true,
-    roofSepia: { strength: 0.38, paperMix: 0.28 },
+    roofSepia: { strength: 0.82, paperMix: 0.5, hue: 0.05 },
     roofRelief: 0.85,
   },
   // The town trees take the woods' greens (forestPalette) and stand as the woods' modelled trees near the camera.
@@ -119,4 +120,13 @@ const CITY_PALETTES: Readonly<Record<CityPalette, CityPaletteLook>> = {
   blueprint,
 };
 
+/** The two tones doors, windows and shutters take in a drawn style (its ink, then its paper), and how far they go to them:
+ * none where the materials keep their natural colours, most of the way in a drawing of one ink. */
+export function joineryTones(palette: string | undefined): { ink: string; paper: string; share: number } {
+  const look = cityPaletteLook(palette);
+  if (!palette || look.naturalMaterials) return { ink: '#000000', paper: '#ffffff', share: 0 };
+  const wall = look.engravedPlan?.wall ?? look.flatInk?.wall;
+  if (wall) return { ink: wall.dark, paper: look.street?.fill ?? wall.fill, share: look.street ? 0.75 : 0.5 };
+  return look.roofInk ? { ink: look.roofInk.color, paper: look.street?.fill ?? '#f4ecd8', share: 0.3 } : { ink: '#3c3024', paper: '#f0e4ca', share: 0.2 };
+}
 export const cityPaletteLook = (palette: string | undefined): CityPaletteLook => (palette && CITY_PALETTES[palette as CityPalette]) || DEFAULT;

@@ -103,7 +103,7 @@ export function moveTown(source: World, key: string, target: Vec2): World {
   if (cities?.[key]) {
     const original = cities[key],
       snapshot = { ...original };
-    for (const field of ['layouts', 'compositionLayouts', 'importedLayout', 'partitions', 'cadastralPartitions', 'programmePartitions', 'requests', 'sites', 'parcelEdits', 'roadSources', 'streetEdits', 'pendingRoadChanges'] as const) {
+    for (const field of ['layouts', 'compositionLayouts', 'importedLayout', 'partitions', 'cadastralPartitions', 'programmePartitions', 'sites', 'parcelEdits', 'roadSources', 'streetEdits', 'pendingRoadChanges'] as const) {
       if (original[field]) Object.assign(snapshot, { [field]: translateLand(original[field], dx, dy) });
     }
     // An earlier shift was a point of the plan: it has just been carried too.
@@ -115,24 +115,13 @@ export function moveTown(source: World, key: string, target: Vec2): World {
     if (snapshot.streetEdits) snapshot.streetEdits = snapshot.streetEdits.map(e => ({ ...e, id: e.original ? urbanStreetId(e.layout, e.original) : e.id }));
     const ids = new Map(original.streetEdits?.map((e, i) => [e.id, snapshot.streetEdits![i].id]));
     const keyed = (value: string) => translateTownKey(value, dx, dy, town.center, ids);
-    for (const field of ['layoutKey', 'compositionKey', 'parcelKey', 'parcelBaseKey', 'programmeKey', 'requestKey', 'siteBaseKey', 'buildingKey', 'capacityKey'] as const) if (original[field]) snapshot[field] = keyed(original[field]);
+    for (const field of ['layoutKey', 'compositionKey', 'parcelKey', 'parcelBaseKey', 'programmeKey', 'requestKey', 'siteBaseKey', 'buildingKey'] as const) if (original[field]) snapshot[field] = keyed(original[field]);
     if (original.editState) {
       const { rest, quarters, blocks, parcels } = original.editState;
       const each = (edits: Record<string, string>) => Object.fromEntries(Object.entries(edits).map(([id, edit]) => [id, keyed(edit)]));
       snapshot.editState = { ...original.editState, rest: keyed(rest), quarters: each(quarters), blocks: each(blocks), parcels: each(parcels) };
     }
-    // Architectural resolved plans are local opaque records. Move their world surfaces only.
     if (original.scene) snapshot.scene = translateBuildingScene(original.scene, dx, dy);
-    if (original.houseBaseline && original.scene)
-      snapshot.houseBaseline = {
-        key: keyed(original.houseBaseline.key),
-        originals: Object.fromEntries(
-          Object.entries(original.houseBaseline.originals).map(([id, s]) => {
-            const b = translateBuildingScene({ ...original.scene!, ...s }, dx, dy);
-            return [id, { ...s, buildings: b.buildings, open_spaces: b.open_spaces }];
-          }),
-        ),
-      };
     debug.v2RustCities = { ...cities, [key]: snapshot };
   }
   const regional = debug.v2RustRegion as { placement?: { settlements?: { key: string; center: Vec2 }[] } } | undefined;

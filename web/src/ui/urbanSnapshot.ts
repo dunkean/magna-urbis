@@ -1,21 +1,14 @@
-/** Exact applied urban snapshots. Geometry is translated; architectural plans in
- * `resolved` remain opaque local data and are never rewritten by the UI. */
 import type { PlacementBatch, PlacementBatchSettings } from '../../../rust/bridge/urbanArchitecture';
-import { isArchivedPlan, registerPlanArchives } from '../../../rust/bridge/compactPlanArchive';
 import { translatePoint, translateLand, translateBuildingScene } from '../render/translateTown';
 import type { Layout, LayoutConfig, ParcelConfig, Partition } from '../../../rust/bridge/urban';
 import type { UrbanBuildingAppearance } from '../render/urbanBuildingStyle';
-import type { UrbanColdSceneResponse } from './urbanScene';
 import type { IllustrationCamera } from './illustrationContext';
-
-export type UrbanColdBuildingState = Pick<UrbanColdSceneResponse, 'store' | 'counts'> & { offset?: { x: number; y: number }; cityKey?: string };
 
 export interface UrbanBuildingState {
   seed: string;
   visible: boolean;
   appearance: UrbanBuildingAppearance;
   scene?: PlacementBatch;
-  cold?: UrbanColdBuildingState;
   generated?: boolean;
   settings?: PlacementBatchSettings;
   selected?: string;
@@ -54,10 +47,10 @@ export function applyWorkshopPopulation<T extends { key: string; population: num
   if (!key || population === undefined || !Number.isInteger(population) || population < 1 || population > 5_000_000) return sites;
   return sites.map(site => (site.key === key ? { ...site, population } : site));
 }
-export function buildingSettings(state?: UrbanBuildingState): Omit<UrbanBuildingState, 'scene' | 'cold'> | undefined {
+export function buildingSettings(state?: UrbanBuildingState): Omit<UrbanBuildingState, 'scene'> | undefined {
   if (!state) return undefined;
-  const { scene, cold, ...settings } = state;
-  return { ...settings, generated: settings.generated ?? !!(scene || cold) };
+  const { scene, ...settings } = state;
+  return { ...settings, generated: settings.generated ?? !!scene };
 }
 export function workshopSettings(state: WorkshopState): Omit<WorkshopState, 'layouts' | 'partitions'> {
   const { layouts: _layouts, partitions: _partitions, ...settings } = state;
@@ -67,7 +60,7 @@ export function workshopSettings(state: WorkshopState): Omit<WorkshopState, 'lay
  * exact geometry objects for serialization and the single iframe message copy. */
 export function appliedWorkshopSnapshot(state: WorkshopState): WorkshopState {
   const settings = structuredClone(workshopSettings(state));
-  return { ...settings, layouts: state.layouts?.slice(), partitions: state.partitions?.slice(), buildingState: settings.buildingState && { ...settings.buildingState, scene: state.buildingState?.scene, cold: state.buildingState?.cold } };
+  return { ...settings, layouts: state.layouts?.slice(), partitions: state.partitions?.slice(), buildingState: settings.buildingState && { ...settings.buildingState, scene: state.buildingState?.scene } };
 }
 export function translateWorkshopState(state: WorkshopState, dx: number, dy: number): WorkshopState {
   const built = state.buildingState;
@@ -75,12 +68,7 @@ export function translateWorkshopState(state: WorkshopState, dx: number, dy: num
     ...state,
     layouts: translateLand(state.layouts, dx, dy),
     partitions: translateLand(state.partitions, dx, dy),
-    buildingState: built && {
-      ...built,
-      camera: built.camera && translatePoint(built.camera, dx, dy),
-      cold: built.cold && { ...built.cold, offset: { x: (built.cold.offset?.x ?? 0) + dx, y: (built.cold.offset?.y ?? 0) + dy } },
-      scene: built.scene && translateBuildingScene(built.scene, dx, dy),
-    },
+    buildingState: built && { ...built, camera: built.camera && translatePoint(built.camera, dx, dy), scene: built.scene && translateBuildingScene(built.scene, dx, dy) },
   };
 }
 function parcelIds(state: WorkshopState, key: string): Set<string> {
@@ -88,16 +76,6 @@ function parcelIds(state: WorkshopState, key: string): Set<string> {
 }
 function subset(scene: PlacementBatch, ids: Set<string>, included: boolean): PlacementBatch {
   const result = { ...scene, buildings: scene.buildings.filter(b => ids.has(b.parcel_id) === included), refusals: scene.refusals.filter(r => ids.has(r.parcel_id) === included), open_spaces: scene.open_spaces.filter(s => ids.has(s.parcel_id) === included) };
-  if (scene.plan_archives) {
-    const used = new Set(
-      result.buildings
-        .map(b => b.resolved)
-        .filter(isArchivedPlan)
-        .map(ref => ref.archive_id),
-    );
-    result.plan_archives = Object.fromEntries(Object.entries(scene.plan_archives).filter(([id]) => used.has(id)));
-    registerPlanArchives(result);
-  }
   return result;
 }
 function hasSceneContent(scene: PlacementBatch | undefined): boolean {
@@ -107,7 +85,6 @@ export function cityWorkshopState(state: WorkshopState, key: string): WorkshopSt
   const ids = parcelIds(state, key),
     settings = state.citySettings?.[key],
     built = state.buildingState;
-  if (built?.cold && (built.cold.cityKey ?? (state.layouts?.length === 1 ? state.layouts[0].key : undefined)) !== key) throw new Error('Le stockage des maisons doit appartenir à la ville sélectionnée.');
   if (built?.scene && (built.scene.buildings.length || built.scene.refusals.length || built.scene.open_spaces.length) && ids.size === 0) throw new Error('La scène bâtie exige les identifiants des parcelles appliquées pour transférer cette ville.');
   return {
     ...state,
@@ -127,20 +104,6 @@ export function mergeCityWorkshop(previous: WorkshopState | undefined, incoming:
   const moved = dx === 0 && dy === 0 ? incoming : translateWorkshopState(incoming, dx, dy),
     oldScene = previous?.buildingState?.scene;
   const ids = new Set([...(previous ? parcelIds(previous, key) : []), ...parcelIds(moved, key)]);
-  const previousCold = previous?.buildingState?.cold,
-    incomingCold = moved.buildingState?.cold;
-  if (previousCold && (previousCold.cityKey ?? (previous?.layouts?.length === 1 ? previous.layouts[0].key : undefined)) !== key) throw new Error('La fusion de plusieurs stockages de maisons distincts doit être conservée avant remplacement.');
-  if (incomingCold) {
-    if ((incomingCold.cityKey ?? key) !== key || oldScene?.buildings.some(b => !ids.has(b.parcel_id)) || oldScene?.refusals.some(b => !ids.has(b.parcel_id)) || oldScene?.open_spaces.some(b => !ids.has(b.parcel_id)))
-      throw new Error('La fusion de maisons en mémoire et de stockages distincts nécessite une migration complète.');
-    return {
-      ...moved,
-      citySettings: { ...previous?.citySettings, ...moved.citySettings },
-      layouts: [...(previous?.layouts?.filter(l => l.key !== key) ?? []), ...(moved.layouts ?? [])],
-      partitions: [...(previous?.partitions?.filter(p => p.key !== key) ?? []), ...(moved.partitions ?? [])],
-      buildingState: { ...moved.buildingState!, scene: undefined, cold: { ...incomingCold, cityKey: key } },
-    };
-  }
   const retained = oldScene && subset(oldScene, ids, false),
     next = moved.buildingState?.scene;
   const retainedContent = hasSceneContent(retained),
@@ -158,13 +121,11 @@ export function mergeCityWorkshop(previous: WorkshopState | undefined, incoming:
       ? {
           ...(nextData ?? retainedData!),
           ...(materials.size ? { materials: [...materials.values()] } : {}),
-          ...((nextData?.plan_archives || retainedData?.plan_archives) && { plan_archives: { ...retainedData?.plan_archives, ...nextData?.plan_archives } }),
           buildings: [...(retained?.buildings ?? []), ...(next?.buildings ?? [])],
           refusals: [...(retained?.refusals ?? []), ...(next?.refusals ?? [])],
           open_spaces: [...(retained?.open_spaces ?? []), ...(next?.open_spaces ?? [])],
         }
       : undefined;
-  if (combined?.plan_archives) registerPlanArchives(combined);
   const built = moved.buildingState ?? previous?.buildingState;
   const retainedPartitions = previous?.partitions?.filter(p => p.key !== key) ?? [];
   return {
@@ -172,7 +133,7 @@ export function mergeCityWorkshop(previous: WorkshopState | undefined, incoming:
     citySettings: { ...previous?.citySettings, ...moved.citySettings },
     layouts: [...(previous?.layouts?.filter(l => l.key !== key) ?? []), ...(moved.layouts ?? [])],
     partitions: moved.partitions ? [...retainedPartitions, ...moved.partitions] : retainedPartitions.length ? retainedPartitions : undefined,
-    buildingState: built && { ...built, cold: undefined, scene: combined },
+    buildingState: built && { ...built, scene: combined },
   };
 }
 

@@ -87,7 +87,7 @@ describe('V2 project composition', () => {
     current.options.population = 400;
     current.options.biome = 'desert';
     current.local.main = { sprawl: 1.4, castle: 'yes' };
-    current.urban = { backend: 'rust', layout: { density: 0.8 }, local: { main: { houses: { floors: 2 } } } };
+    current.urban = { backend: 'rust', layout: { density: 0.8 }, local: { main: { houses: { culture: 'elven' } } } };
     const original = structuredClone(source.world!),
       cache = new TerrainCache(new MemoryStore());
     const result = await composeTerrain(source, current, cache);
@@ -155,7 +155,7 @@ describe('V2 project composition', () => {
     urbanSource.settings.options.center = { x: 450, y: 450 };
     urbanSource.settings.settlementCount = 2;
     urbanSource.settings.local.main = { sprawl: 1.2 };
-    urbanSource.settings.urban = { backend: 'rust', houses: { floors: 3 } };
+    urbanSource.settings.urban = { backend: 'rust', houses: { culture: 'medina' } };
     const result = await composeUrbanRecipe(urbanSource, currentWorld, current, [{ type: 'drawn-geometry' }], new TerrainCache(new MemoryStore()));
     expectPhysicalEquality(result.world!.terrain, currentWorld.terrain);
     expectTerrainOnly(result.world!);

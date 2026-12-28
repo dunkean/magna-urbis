@@ -15,7 +15,6 @@ mod urban_session;
 mod urban_source_tests;
 
 use magna_urbis_core::{TerrainGenerator, TerrainZones, settlements, urban};
-use magna_urbis_houses::{catalogue, model::HouseConfig};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -1082,104 +1081,6 @@ fn urban_reply(input: Value, state: &mut Session, session: &str) -> ApiResult<Re
     }
 }
 
-fn houses_reply(path: &str, body: &[u8]) -> ApiResult<Reply> {
-    let result = (|| -> ApiResult<Value> {
-        match path {
-            "/houses/catalogue" => Ok(
-                json!({"catalogue": catalogue::catalogue()?, "inventory": catalogue::source_inventory()?}),
-            ),
-            "/houses/preflight" => {
-                let config: HouseConfig = decode(body)?;
-                serde_json::to_value(magna_urbis_houses::preflight(config)?)
-                    .map_err(|e| e.to_string())
-            }
-            "/houses/placement" => {
-                let input = decode(body)?;
-                serde_json::to_value(magna_urbis_houses::placement::place_batch(input)?)
-                    .map_err(|e| e.to_string())
-            }
-            "/houses/plans" => {
-                let input = decode(body)?;
-                serde_json::to_value(magna_urbis_houses::plans::plan_batch(input)?)
-                    .map_err(|e| e.to_string())
-            }
-            "/houses/plan-parent-batch" => {
-                if body.len()>32*1024*1024{return Err("Native parent input exceeds32MiB".into());}
-                let input=magna_urbis_houses::plans::assembly::transport::parse_parent_batch_request(body)?;
-                serde_json::to_value(magna_urbis_houses::plans::parent_batch::plan_parent_batch(input)?).map_err(|e|e.to_string())
-            }
-            "/houses/unpack-parent" => {
-                if body.len()>32*1024*1024{return Err("Native parent input exceeds32MiB".into());}
-                let input=magna_urbis_houses::plans::assembly::transport::parse_parent_archive(body)?;
-                serde_json::to_value(magna_urbis_houses::plans::parent_batch::unpack_parent(input)?).map_err(|e|e.to_string())
-            }
-            "/houses/realize-parent" => {
-                if body.len()>32*1024*1024{return Err("Native parent input exceeds32MiB".into());}
-                let input=magna_urbis_houses::plans::assembly::transport::parse_parent_realize_request(body)?;
-                serde_json::to_value(magna_urbis_houses::plans::parent_batch::realize_parent(input)?).map_err(|e|e.to_string())
-            }
-            "/houses/unpack-parent-batch" => {
-                if body.len()>32*1024*1024{return Err("Native parent input exceeds32MiB".into());}
-                let input=magna_urbis_houses::plans::assembly::transport::parse_parent_unpack_batch_request(body)?;
-                serde_json::to_value(magna_urbis_houses::plans::parent_batch::unpack_parent_batch(input)?).map_err(|e|e.to_string())
-            }
-            "/houses/native-assembly-capability" => Ok(json!(magna_urbis_houses::plans::assembly::ASSEMBLY_CAPABILITY)),
-            "/houses/assemble-pair" => {
-                if body.len()>32*1024*1024{return Err("Native assembly input exceeds 32 MiB".into());}
-                let input=magna_urbis_houses::plans::assembly::transport::parse_pair_request(body)?;
-                serde_json::to_value(magna_urbis_houses::plans::assembly::assemble_pair(input)?).map_err(|e|e.to_string())
-            }
-            "/houses/unpack-assembly" => {
-                if body.len()>32*1024*1024{return Err("Native assembly archive exceeds 32 MiB".into());}
-                let input=magna_urbis_houses::plans::assembly::transport::parse_archive(body)?;
-                serde_json::to_value(magna_urbis_houses::plans::assembly::unpack_assembly(input)?).map_err(|e|e.to_string())
-            }
-            "/houses/realize-assembly" => {
-                if body.len()>32*1024*1024{return Err("Native assembly archive exceeds 32 MiB".into());}
-                let input=magna_urbis_houses::plans::assembly::transport::parse_realize_request(body)?;
-                serde_json::to_value(magna_urbis_houses::plans::assembly::realize_assembly(input)?).map_err(|e|e.to_string())
-            }
-            "/houses/realize-plan" => {
-                let input = decode(body)?;
-                serde_json::to_value(magna_urbis_houses::plans::realize_plan(input)?)
-                    .map_err(|e| e.to_string())
-            }
-            "/houses/style-index" => {
-                serde_json::to_value(magna_urbis_houses::style_index::style_index()?)
-                    .map_err(|e| e.to_string())
-            }
-            "/houses/profiles" => {
-                serde_json::to_value(magna_urbis_houses::placement::admissibility_profiles()?)
-                    .map_err(|e| e.to_string())
-            }
-            "/houses/enrich" => {
-                let input = decode(body)?;
-                serde_json::to_value(magna_urbis_houses::placement::enrich_placement(input)?)
-                    .map_err(|e| e.to_string())
-            }
-            "/houses/generate" => {
-                let config: HouseConfig = decode(body)?;
-                magna_urbis_houses::preflight(config.clone())?;
-                serde_json::to_value(magna_urbis_houses::generate_batch(config)?)
-                    .map_err(|e| e.to_string())
-            }
-            _ => Err("OpÃƒÆ’Ã‚Â©ration maisons inconnue.".into()),
-        }
-    })();
-    match result {
-        Ok(data) => {
-            let reply=json_reply(json!({"ok": true, "data": data}))?;
-            if (path.ends_with("assembly") || path=="/houses/assemble-pair" || matches!(path,"/houses/plan-parent-batch"|"/houses/unpack-parent"|"/houses/realize-parent"|"/houses/unpack-parent-batch")) && reply.body.len()>64*1024*1024 {
-                return json_reply(json!({"ok":false,"error":{"code":"output_budget","field":null,"message":"Native assembly response exceeds 64 MiB"}}));
-            }
-            Ok(reply)
-        },
-        Err(message) => json_reply(
-            json!({"ok": false, "error": {"code": "native_error", "field": null, "message": message}}),
-        ),
-    }
-}
-
 // Catch while the session guard is still held: unwinding past it poisons the
 // mutex and leaves both this request and later retained-source reads unusable.
 fn urban_guard<T>(state: &mut Session, work: impl FnOnce(&mut Session) -> ApiResult<T>) -> ApiResult<T> {
@@ -1232,8 +1133,7 @@ pub(crate) fn dispatch(path: &str, body: &[u8], sessions: &Mutex<Sessions>) -> A
     if path == "/status" {
         return json_reply(
             json!({"ok": true, "service": "magna-urbis-local", "backend": "rust-native", "version": 1, "build": engine_build(),
-                "capabilities": ["landuse.stage-v1", "terrain.water-v1", "terrain.relief-session-v1", "site.choose-v1", "terrain.forest-v1", "urban.programme", "urban.programme-functions-v1", "urban.building-sites", "urban.building-site-pages", "urban.building-site-read", "urban.built-capacity", "urban.architecture-culture", "urban.house-mix", "urban.retained-source", "urban.display-buffers", "urban.parcel-pack-v1", "urban.site-visuals-v2",
-                    "houses.placement", "houses.profiles", "houses.enrich", "houses.config-template", "houses.workshop-template", "houses.parcel-fit", "houses.compact-plans", "houses.style-index", "houses.native-minimum-candidates-v1", "houses.functional-choices-v1", "houses.native-assembly-pair-1", "houses.native-assembly-std-json-v1", "houses.native-parent-batch-1"]}),
+                "capabilities": ["landuse.stage-v1", "terrain.water-v1", "terrain.relief-session-v1", "site.choose-v1", "terrain.forest-v1", "urban.programme", "urban.programme-functions-v1", "urban.building-sites", "urban.building-site-pages", "urban.building-site-read", "urban.built-capacity", "urban.architecture-culture", "urban.house-mix", "urban.retained-source", "urban.display-buffers", "urban.parcel-pack-v1", "urban.site-visuals-v2"]}),
         );
     }
     if path == "/codex/status" {
@@ -1256,9 +1156,6 @@ pub(crate) fn dispatch(path: &str, body: &[u8], sessions: &Mutex<Sessions>) -> A
     }
     if path == "/terrain/water" { return water::handle(body); }
     if path == "/landuse" { return landuse::handle(body); }
-    if path.starts_with("/houses/") {
-        return houses_reply(path, body);
-    }
     let input: Value = decode(body)?;
     if path == "/urban" && input["kind"] == "freePlot" {
         return json_reply(urban::free_plot::building(value(&input)?)?);
@@ -1439,11 +1336,6 @@ fn respond_with(
 fn respond(stream: &mut TcpStream, status: &str, origin: &str, reply: Reply) -> std::io::Result<()> {
     respond_with(stream, status, origin, reply, false)
 }
-const MAX_NATIVE_ASSEMBLY_BODY:usize=32*1024*1024;
-fn native_assembly_body_budget(path:&str,length:usize)->bool {
-    !matches!(path,"/houses/assemble-pair"|"/houses/unpack-assembly"|"/houses/realize-assembly"|"/houses/native-assembly-capability"|"/houses/plan-parent-batch"|"/houses/unpack-parent"|"/houses/realize-parent"|"/houses/unpack-parent-batch")
-        ||length<=MAX_NATIVE_ASSEMBLY_BODY
-}
 fn respond_result(stream: &mut TcpStream, origin: &str, result: ApiResult<Reply>) {
     respond_result_with(stream, origin, result, false);
 }
@@ -1524,14 +1416,6 @@ fn handle_one(stream: &mut TcpStream, sessions: &Mutex<Sessions>, bytes: &mut Ve
     let spends_quota = path == "/codex/paint" && !codex::trusted(origin);
     if (!origin.is_empty() && !local_origin(origin)) || !valid_host || spends_quota {
         let _ = respond(stream, "403 Forbidden", "", Reply { kind: "text/plain", body: b"Local clients only".to_vec() });
-        return false;
-    }
-    // Route-specific limit BEFORE reading/allocating the complete body or
-    // JSON extraction. Only the bounded header/prefetch buffer exists here.
-    if !native_assembly_body_budget(path,length) {
-        if let Ok(reply)=json_reply(json!({"ok":false,"error":{"code":"input_budget","field":null,"message":"Native assembly HTTP body exceeds 32 MiB"}})) {
-            let _=respond(stream,"413 Payload Too Large",origin,reply);
-        }
         return false;
     }
     if length > MAX_BODY || !matches!(method, "GET" | "POST" | "OPTIONS") {
@@ -1663,76 +1547,4 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod native_assembly_boundary_tests {
-    use super::*;
-    fn request_signature(v:&Value)->std::collections::BTreeMap<String,String>{
-        fn walk(v:&Value,path:&str,out:&mut std::collections::BTreeMap<String,String>){
-            let scalar=match v{
-                Value::Number(n) if n.is_f64()=>Some(format!("f64:{:016x}",n.as_f64().unwrap().to_bits())),
-                Value::Number(n)=>Some(format!("integer:{n}")),
-                Value::String(s)=>Some(format!("string:{s}")),Value::Bool(b)=>Some(format!("bool:{b}")),Value::Null=>Some("null".into()),
-                Value::Array(a)=>{out.insert(path.into(),format!("array:{}",a.len()));for (i,v) in a.iter().enumerate(){walk(v,&format!("{path}/{i}"),out);}None},
-                Value::Object(a)=>{out.insert(path.into(),format!("object:{}",a.len()));for (k,v) in a{walk(v,&format!("{path}/{}",k.replace('~',"~0").replace('/',"~1")),out);}None},
-            };if let Some(s)=scalar{out.insert(path.into(),s);}
-        }
-        let mut out=std::collections::BTreeMap::new();walk(v,"",&mut out);out
-    }
-    #[test]
-    fn native_assembly_local_capability_and_archive_gate_are_explicit(){
-        let legacy:Value=decode(br#"{"x":100.00000000119209}"#).unwrap();
-        assert_eq!(legacy["x"].as_f64().unwrap().to_bits(),0x40590000000147ad);
-        assert!(!native_assembly_body_budget("/houses/assemble-pair",MAX_NATIVE_ASSEMBLY_BODY+1));
-        assert!(native_assembly_body_budget("/houses/plans",MAX_NATIVE_ASSEMBLY_BODY+1));
-        let reply=dispatch("/status",b"{}",&Mutex::new(Sessions::default())).unwrap();
-        let status:Value=serde_json::from_slice(&reply.body).unwrap();
-        assert!(status["build"].as_str().is_some_and(|build|build.starts_with(env!("CARGO_PKG_VERSION"))));
-        assert!(status["capabilities"].as_array().unwrap().iter().any(|v|v.as_str()==Some("houses.native-assembly-pair-1")));
-        assert!(status["capabilities"].as_array().unwrap().iter().any(|v|v.as_str()==Some("houses.native-assembly-std-json-v1")));
-        let reply=houses_reply("/houses/native-assembly-capability",b"{}").unwrap();
-        let value:Value=serde_json::from_slice(&reply.body).unwrap();
-        assert_eq!(value["data"],"native-assembly-pair-1");
-        let bad=br#"{"format":"old-single","sha256":"not-a-signature","payload":null}"#;
-        let reply=houses_reply("/houses/unpack-assembly",bad).unwrap();
-        let value:Value=serde_json::from_slice(&reply.body).unwrap();
-        assert_eq!(value["ok"],false);assert!(value["data"].is_null());
-    }
-    #[test]
-    fn native_assembly_local_public_std_positive_is_standalone(){
-        // Small root-validated native records on a SYNTHETIC site; this is a
-        // public protocol regression, never a Java/capacity benchmark.
-        let sessions=Mutex::new(Sessions::default());
-        let status:Value=serde_json::from_slice(&dispatch("/status",b"{}",&sessions).unwrap().body).unwrap();
-        for cap in ["houses.native-assembly-pair-1","houses.native-assembly-std-json-v1"]{
-            assert!(status["capabilities"].as_array().unwrap().iter().any(|v|v.as_str()==Some(cap)));
-        }
-        let bytes=include_bytes!("../../houses/tests/fixtures/native-assembly-public-input.json");
-        let expected_signature:Value=serde_json::from_slice(include_bytes!("../../houses/tests/fixtures/native-assembly-public-signature.json")).unwrap();
-        let parsed=magna_urbis_houses::plans::assembly::transport::parse_pair_request(bytes).unwrap();
-        assert_eq!(serde_json::to_value(request_signature(&serde_json::to_value(&parsed).unwrap())).unwrap(),expected_signature);
-        let reply=dispatch("/houses/assemble-pair",bytes,&sessions).unwrap();
-        let result:Value=serde_json::from_slice(&reply.body).unwrap();
-        assert_eq!(result["ok"],true);assert_eq!(result["data"]["outcome"],"assembled");
-        let data=&result["data"];assert_eq!(data["assembly"]["members"].as_array().unwrap().len(),2);
-        assert_eq!(data["assembly"]["circulation"]["branches"][1]["target"]["kind"],"member_branch_cap");
-        assert!(data["assembly"]["outcome"]["housed_households"].is_null());
-        assert!(data["assembly"]["outcome"]["actual_useful_m2"].is_null());
-        let archive=data["archive"].clone();
-        let expected:Value=serde_json::from_slice(include_bytes!("../../houses/tests/fixtures/native-assembly-public-archive.json")).unwrap();
-        assert_eq!(archive,expected,"whole native authority, not a projection, must match");
-        let unpack=dispatch("/houses/unpack-assembly",&serde_json::to_vec(&archive).unwrap(),&sessions).unwrap();
-        let unpack:Value=serde_json::from_slice(&unpack.body).unwrap();assert_eq!(unpack["ok"],true);
-        assert_eq!(unpack["data"]["members"].as_array().unwrap().len(),2);
-        let detail=dispatch("/houses/realize-assembly",&serde_json::to_vec(&json!({"assembly":archive,"interiors":true})).unwrap(),&sessions).unwrap();
-        let detail:Value=serde_json::from_slice(&detail.body).unwrap();assert_eq!(detail["ok"],true,"{detail}");
-        assert_eq!(detail["data"]["members"].as_array().unwrap().len(),2);
-        for member in detail["data"]["members"].as_array().unwrap(){
-            let units=member["architecture"]["units"].as_array().unwrap();assert_eq!(units.len(),1);
-            assert!(!units[0]["access"]["portals"].as_array().unwrap().is_empty());
-            assert!(!units[0]["roofs"]["faces"].as_array().unwrap().is_empty());
-        }
-    }
-
 }

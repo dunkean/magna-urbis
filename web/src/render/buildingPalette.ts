@@ -149,15 +149,33 @@ const ROOF: Record<string, string> = {
   bitumen: '4b4b4c',
   glass: '7d9aa3',
 };
+// What the walls of these families are built of, already in their colours. A house of the same street built otherwise
+// (forms/dresses.json) shows its own material half-way.
+const OWN_WALLS: Partial<Record<string, readonly string[]>> = {
+  european: ['timber', 'plaster'],
+  whitewash: ['plaster', 'coral', 'stone'],
+  aegean: ['plaster', 'stone'],
+  sand: ['earth', 'plaster', 'stone'],
+  ochre: ['earth', 'wattle'],
+  brick: ['brick'],
+  eastasian: ['brick'],
+  japanese: ['wood'],
+  norse: ['wood', 'timber', 'earth'],
+  timber: ['wood', 'timber', 'wattle'],
+  tropical: ['wood', 'brick', 'earth'],
+  mesoamerican: ['plaster', 'earth', 'stone'],
+  highland: ['stone', 'earth'],
+};
 // Repeated entries are weights: Europe remains mostly aged terracotta, with
 // occasional slate. These are related building colours, never random accents.
-const SWATCHES: Partial<Record<string, { wall: string[]; roof: string[] }>> = {
-  european: { wall: ['d8c9a9', 'c2a271', 'b9b8ae', 'e4dfce', '897058'], roof: ['b87650', 'a36145', '985e47', '82543f', '704c3e', 'a36145', '985e47', '687176'] },
-  sand: { wall: ['cfb68c', 'c29d69', 'bd9581', 'e0d6bc'], roof: ['c3ab85', 'ac906b', 'd0b994', 'b69b7c'] },
+const SWATCHES: Partial<Record<string, { wall: string[]; roof?: string[] }>> = {
+  european: { wall: ['d8c9a9', 'c2a271', 'b9b8ae', 'e4dfce', '897058', 'd8b98b', 'cfa58c', 'c6c8b2', 'dcd2bd', 'b99672'], roof: ['b87650', 'a36145', '985e47', '82543f', '704c3e', 'a36145', '985e47', '687176'] },
+  sand: { wall: ['cfb68c', 'c29d69', 'bd9581', 'e0d6bc', 'dbc6a1', 'b58d63', 'd2b7a0'], roof: ['c3ab85', 'ac906b', 'd0b994', 'b69b7c'] },
   ochre: { wall: ['bf9464', 'a7794e', 'c39e7a', 'aa805c'], roof: ['b18c61', '96704b', 'b99b74', 'a17c55'] },
   brick: { wall: ['ae7458', '965a43', '7c5040', 'ba8969'], roof: ['a15d42', '8c503b', '704638', 'ae7051'] },
-  japanese: { wall: ['695540', '483e33'], roof: ['51575a', '666b6c', '454b4f'] },
-  whitewash: { wall: ['e6dfcc', 'd7c8aa', 'd2b69b', 'eae3d3'], roof: ['b77b60', 'a6664c', '905b46', 'bd8967'] },
+  eastasian: { wall: ['cfbfa5', 'dfd8c6', 'b7a98f', 'a59681', 'c8b08a', 'c3bdb0'] },
+  japanese: { wall: ['695540', '483e33', '84694c', '5a4a3a', '94836b'], roof: ['51575a', '666b6c', '454b4f'] },
+  whitewash: { wall: ['e6dfcc', 'd7c8aa', 'd2b69b', 'eae3d3', 'e0c493', 'd6ae97', 'cdd0bf'], roof: ['b77b60', 'a6664c', '905b46', 'bd8967'] },
   aegean: { wall: ['ece7d8', 'ded8c5', 'e5dfd1'], roof: ['a8785e', '936953', 'b78b70', '7c7770'] },
   // Drow: one harmonised two-colour scheme. Walls of cool grey stone with a violet undertone, a step lighter than the
   // roofs; roofs of dark, deep desaturated oxblood carved slabs (never a mid red: the cave lights them only by lanterns),
@@ -253,7 +271,7 @@ export function buildingTint(culture: string, wall: string, cover: string, tone:
     };
     w = choose('wall', wh);
     r = choose('roof', rh);
-    w = mix(w, rgb(WALL[wall] ?? WALL.plaster), 0.1);
+    w = mix(w, rgb(WALL[wall] ?? WALL.plaster), OWN_WALLS[p.family]?.includes(wall) === false ? 0.5 : 0.1);
     // Thatch, turf and metal retain their material character within local hues.
     const organic = /^(thatch|reed|palm|turf|bark|bamboo|snow|metal|lead|zinc|bitumen|glass)$/.test(cover);
     r = mix(r, rgb(ROOF[cover] ?? ROOF.tile), organic ? 0.85 : 0.08);

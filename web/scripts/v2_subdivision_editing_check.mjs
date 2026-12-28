@@ -84,7 +84,7 @@ try {
         (c.partitions?.[0]?.parcels ?? []).forEach((p, i) => (parcels[p.id ?? `#${i}`] = { h: hash(p.shape), block: p.block }));
         const buildings = {};
         for (const b of c.scene?.buildings ?? []) {
-          const content = [b.parcel_id, b.footprint, b.roof_footprint, b.courtyards, b.volumes, b.cartographic, b.recipe_id, b.variant_id, b.transform];
+          const content = [b.parcel_id, b.footprint, b.roof_footprint, b.courtyards, b.programme?.massing, b.culture];
           buildings[b.id] = { h: hash(content), x: hash(content, true), parcel: b.parcel_id };
         }
         towns[key] = {
@@ -279,7 +279,7 @@ try {
     document.querySelector('#inspect-target').value = 'house';
   });
   await page.mouse.click(house.screenX, house.screenY);
-  await page.locator('#house-native-controls [data-setting-path="pack"]').waitFor({ state: 'attached' });
+  await page.locator('#house-native-controls [data-setting-path="overrides.roof"]').waitFor({ state: 'attached' });
   assert.equal(await page.locator('#house-roof').count(), 0, 'native houses use a single generation editor');
   assert(await page.locator('[data-urban-selection] path').last().getAttribute('d'), 'selected house has an outline');
   assert(await page.locator('#house-native-controls [data-setting-path="culture"] option[value="myconid-colony"]').count(), 'individual fantasy styles are selectable');
@@ -288,13 +288,6 @@ try {
   const cultureName = (await readFile(fileURLToPath(new URL('../src/v2/urbanControlSchema.ts', import.meta.url)), 'utf8')).match(/^\s*culture: \['([^']+)', '([^']+)'\]/m);
   assert(cultureName, 'urbanFieldNames.culture is readable');
   assert.equal(styleCaption, cultureName[2], 'the house culture caption uses the shared localized field name');
-  await page.locator('#house-native-controls [data-setting-path="pack"]').evaluate(input => {
-    for (let p = input.parentElement; p; p = p.parentElement) if (p.tagName === 'DETAILS') p.open = true;
-  });
-  await page.waitForFunction(() => {
-    const pack = document.querySelector('#house-native-controls [data-setting-path="pack"]');
-    return pack?.tagName === 'SELECT' ? pack.options.length > 1 : pack?.getAttribute('list');
-  });
   await page.screenshot({ path: `${out}/selected-house.png` });
   const roof = page.locator('#house-native-controls [data-setting-path="overrides.roof"]');
   const originalFootprint = await page.evaluate(id => {

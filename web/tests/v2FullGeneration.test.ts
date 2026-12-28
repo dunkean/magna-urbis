@@ -155,7 +155,7 @@ describe('full generation uses product validity from any tab', () => {
       vi.unstubAllGlobals();
     }
     expect(firstPendingGeneration(restored.settings, restored.world)).toBeUndefined();
-    restored.settings.urban = { houses: { floors: 3 } };
+    restored.settings.urban = { houses: { culture: 'medina' } };
     expect(firstPendingGeneration(restored.settings, restored.world)?.id).toBe('city-buildings');
   });
 

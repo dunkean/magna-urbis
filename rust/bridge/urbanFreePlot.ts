@@ -12,7 +12,7 @@ export interface FreePlotRequest {
   depth: number;
   seed: string;
   wealth: number;
-  overrides?: Partial<Pick<HouseOverrides, 'roof' | 'floors' | 'roof_pitch_deg'>>;
+  overrides?: Partial<Pick<HouseOverrides, 'roof' | 'floors' | 'roof_pitch_deg' | 'infill' | 'cladding'>>;
 }
 
 export interface FreePlotBuilding {

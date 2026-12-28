@@ -1,5 +1,9 @@
 ## Alpha 0.3.29
 
+- Neighbouring houses no longer look alike from the street: each is built in one of the ways of its region (timber frame, plaster, stone, brick, wood, earth…), with its own windows, door, frames and shutters, as fast as before.
+- There is one kind of house: the "compact" and "detailed" modes are gone. Every house keeps its plan, its roof and its rooms, and takes its materials from the former detailed houses.
+- The level of detail (low, medium, high, extra) has its own buttons under the styles in Look. The colours of the houses (of the style, coloured, ink) now act in every style that draws them, and are kept with the style; the buttons that changed nothing are gone.
+- The level chosen for the Select tool (quarter, block, lot…) is always the one taken: a level left in the full interface no longer answers in its place.
 - The search bar has a "Towns" button: the list of every town of the map, with its people and culture. A click goes to the town and opens its card.
 - The Town tool can also change a town already on the map: pick it in the list or on the map, set its people and its culture, then rebuild it.
 - The culture chosen under Generate reaches the towns when they are built again: they kept the one they were placed with.
@@ -14,7 +18,6 @@
 - Fix maps that could no longer be made after a road was drawn by hand on another, larger map: every generation stopped on "A road needs two distinct points", and placing the settlements answered that nobody lives there. A road that has no place on the new map is left out.
 - The small 3D view of a building shows what the form will put on the lot (use, culture, roof, model…) before it is applied, and says at once when it does not fit.
 - After a road or a wall is finished, the map stays flat and the same tool stays in hand.
-- The card of a building has an option in plain words to show its name on the map.
 - The slider of a new town goes up to a million people, instead of 50,000.
 - Two interfaces are offered, the new one and the full one: the simple one is no longer in the menus.
 - The Select tool says what a click takes: anything, the town, the quarter, the block, the lot or the house. A click on a street takes the block or the lot beside it.
@@ -38,7 +41,6 @@
 - The panels no longer slow down an edit: a change in one of them restyled the whole page.
 - A quarter given another use keeps its streets, its blocks and its houses: only the buildings that change are drawn again. This change and the removal of a quarter are ready sooner.
 - A farm or another isolated building that is removed or moved leaves the rest of the countryside as it is: only the ground, the trees and the volumes around it are made again, about a third sooner.
-- With detailed houses, merging two lots or changing a block makes the houses of that block again, no longer those of the whole town: a merge is ready several times sooner.
 - A town founded by hand clears the forest and the fields it stands on, instead of rising among the trees.
 - The shadow of a house moved, deleted or changed by hand follows the house.
 - A block made a market is an open square with stalls and its monument; a block made a square is open ground without stalls; a garden is planted. The three used to look the same, and choosing another use puts the houses back.

@@ -27,7 +27,7 @@ The sample is selected by the environment variable `MU_TEST_TIER=smoke`, which t
 
 `npm run test:changed` runs `vitest run --changed origin/main`: test files changed since the merge base with `origin/main`, plus staged, modified and untracked files, plus every test that imports a changed source file (through the module graph). Fetch first (`git fetch`) so `origin/main` is current.
 
-It does not see Rust-only changes: `rust/crates` lies outside the vitest module graph, and the WASM build it would import (`rust/pkg`) is git-ignored. After a Rust change, rebuild the WASM (`node scripts/v2.mjs prepare` from `web/`), then run `npm run test:smoke`.
+It does not see Rust-only changes: `rust/crates` lies outside the vitest module graph, and the WASM build it would import (`rust/pkg`) is git-ignored. After a Rust change, run `npm run prepare:v2` from `web/` to build `rust/pkg/wasm`, `rust/pkg/interiors`, `rust/pkg/wasm-threads` and the split preview package. Use `npm run prepare:v2 -- --no-threads` for desktop. Then run `npm run test:smoke`.
 
 A change in a shared module (for example `src/gen/pipeline.ts` or `src/gen/urban/*`) is imported by most generation tests, so the related set can approach the full suite. In that case, restrict it:
 

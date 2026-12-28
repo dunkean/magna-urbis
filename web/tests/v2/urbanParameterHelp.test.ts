@@ -25,10 +25,8 @@ describe('city parameter explanations', () => {
     }
   });
 
-  it('distinguishes street directions from footprint angles and house models from planning recipes', () => {
+  it('distinguishes street directions from footprint angles', () => {
     expect(urbanHelp('layout.params.orientation')).not.toBe(urbanHelp('layout.footprint.orientation'));
-    expect(urbanHelp('layout.recipe')).not.toBe(urbanHelp('houses.house_config.recipe'));
-    expect(urbanHelp('layout.programme.mode')).not.toBe(urbanHelp('houses.house_config.mode'));
     expect(urbanHelp('layout.phases')).toContain('0');
     expect(urbanHelp('layout.phases')).toContain('not years');
     expect(urbanHelp('layout.phases')).not.toBe(urbanHelp('layout.footprint.epochs'));

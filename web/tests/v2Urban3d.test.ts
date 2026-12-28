@@ -24,43 +24,37 @@ function town(id: string, stage: RustTownSnapshot['stage'] = 'buildings'): RustT
     layouts: [{ key: id } as RustTownSnapshot['layouts'][number]],
     buildingIds: [],
     warnings: [],
-    scene: { schema_version: '1', generator_version: 'architectural-plans-2', buildings: [{ id } as NonNullable<RustTownSnapshot['scene']>['buildings'][number]], refusals: [], open_spaces: [], plan_archives: { [id]: `retained-exact-${id}` } },
+    scene: { schema_version: '1', generator_version: 'silhouette', buildings: [{ id } as NonNullable<RustTownSnapshot['scene']>['buildings'][number]], refusals: [], open_spaces: [] },
   };
 }
 describe('V2 retained scenes of the tilted map', () => {
-  it('applies the shared scene controls to 3D without changing generation or the selected house renderer', () => {
+  it('applies the shared scene controls to 3D without changing generation', () => {
     const options = makeOptions({ seed: '3d-controls' });
     const world = { seed: options.seed, options, mapSize: 1000, terrain: { height: { cell: 25 } } } as unknown as World;
-    const settings: V2Settings = { options, extent: 1000, settlementCount: 0, local: {}, generation: 'procedural', urban: { architecture: 'detailed' }, appearance: { style: 'parchment', composition: snowComposition(), textured: true } };
+    const settings: V2Settings = { options, extent: 1000, settlementCount: 0, local: {}, generation: 'procedural', appearance: { style: 'parchment', composition: snowComposition(), textured: true } };
     const generation = JSON.stringify([settings.options, settings.urban]);
     for (const [key, value] of Object.entries({ season: 0.75, ambience: 'night', 'lighting.azimuth': 270, 'lighting.elevation': 20, 'lighting.strength': 1.5 })) writeAppearanceControl(settings, `appearance.composition.effects.${key}`, value);
     expect(v2Terrain3dGround(world, settings, 'render-v2-snow')).toMatchObject({ v2Season: 0.75, ambience: 'night', lighting: { azimuth: 270, elevation: 20, strength: 1.5 } });
     expect(JSON.stringify([settings.options, settings.urban])).toBe(generation);
     expect(settings.appearance!.textured).toBe(true);
   });
-  it('combines only completed building stages and preserves actual retained records and archives', () => {
+  it('combines only completed building stages and preserves actual retained records', () => {
     const a = town('a'),
       b = town('b'),
       upstream = town('hidden', 'layout');
     const scene = combineV2NativeScenes([a, upstream, b])!;
     expect(scene.buildings.map(building => building.id)).toEqual(['a', 'b']);
     expect(scene.buildings[0]).toBe(a.scene!.buildings[0]);
-    expect(scene.plan_archives).toEqual({ a: 'retained-exact-a', b: 'retained-exact-b' });
     expect(combineV2NativeScenes([upstream])).toBeUndefined();
   });
-  it('combines towns of different architectures and partial scenes without throwing', () => {
+  it('combines towns and partial scenes without throwing', () => {
     const native = town('a'),
       silhouette = town('b'),
       partial = town('c');
-    silhouette.scene!.generator_version = 'silhouette';
-    delete silhouette.scene!.plan_archives;
-    delete (partial.scene as { plan_archives?: unknown }).plan_archives;
     delete (partial.scene as { refusals?: unknown }).refusals;
     const scene = combineV2NativeScenes([silhouette, native, partial])!;
-    expect(scene.generator_version).toBe('architectural-plans-2');
+    expect(scene.generator_version).toBe('silhouette');
     expect(scene.buildings.map(building => building.id)).toEqual(['b', 'a', 'c']);
-    expect(scene.plan_archives).toEqual({ a: 'retained-exact-a' });
-    expect(combineV2NativeScenes([silhouette, town('d')].reverse().reverse())!.generator_version).toBe('architectural-plans-2');
     expect(combineV2NativeScenes([silhouette])!.generator_version).toBe('silhouette');
   });
   it('keeps a complete single native scene and geometry indexes across progress-only snapshot headers', () => {

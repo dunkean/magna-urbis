@@ -1,6 +1,7 @@
 // From web/: node scripts/urban_occupation_native_check.mjs EXE [--population 50000] [--placements]
 // Private process/port. The default replays exact retained medina streets/blocks;
 // --population instead measures a complete population-budgeted native settlement.
+import { tsImport } from 'tsx/esm/api';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
@@ -191,8 +192,8 @@ try {
     };
     let scene;
     if (placements) {
-      scene = await post('/houses/placement', { schema_version: '1', requests: placementRequests });
-      ({ partitions } = await urban('builtCapacity', { partitions, scene }));
+      const { silhouetteScene } = await tsImport('../src/ui/urbanSilhouettes.ts', import.meta.url);
+      scene = silhouetteScene(placementRequests);
       report.current = describe(partitions, layouts, scene);
       report.accepted = scene.buildings.length;
       report.refused = scene.refusals.length;

@@ -1,5 +1,4 @@
 import { expect, it } from 'vitest';
-import type { BuildingStyleEntry, BuildingStyleIndex } from '../../rust/bridge/buildingStyles';
 import type { MaterialSlots, Surface } from '../../rust/bridge/housesContract';
 import type { PlacedBuilding } from '../../rust/bridge/urbanArchitecture';
 import { describeUrbanBuilding } from '../src/render/buildingInspection';
@@ -75,28 +74,11 @@ it('inspects oriented net geometry without meshes, distinguishes unknown capacit
   expect(compact.programme?.households).toBe(7); // Planning wish never becomes native capacity.
   expect(compact.materials.ids).toEqual(['lime', 'ochre', 'stone', 'tile', 'wood-oak']);
   expect(compact.materials.bySlot.coating).toEqual(['lime', 'ochre']);
-  expect(compact.style).toBeNull();
-  expect(compact.label).toBeNull();
   expect(compact.diagnostics).toEqual(building.diagnostics);
-
-  const entry = {
-    id: 'test-recipe::court',
-    recipe_id: 'test-recipe',
-    variant_id: 'court',
-    label: 'Authored label',
-    variant_label: 'Authored court',
-    profile: 'exact-source-profile',
-    temporal: { eras: ['source-era'], from_year: 1200, to_year: 1500, late_only: false, tradition_long: false },
-    confidence: { recipe: 'source-confidence' },
-    sources: [{ path: 'atlas/source.md', line: 21 }],
-  } as BuildingStyleEntry;
-  const index: BuildingStyleIndex = { schema_version: 'building-styles-1', catalogue_version: 'test', generator_version: 'test', sources: [], entries: [entry], facets: {} };
-  expect(describeUrbanBuilding(building, index).style).toBe(entry);
-  expect(describeUrbanBuilding(building, index).label).toBe('Authored label');
 
   building.simplification = 'recipe_volumes';
   delete building.cartographic;
-  const native = describeUrbanBuilding(building, index);
+  const native = describeUrbanBuilding(building);
   expect(native.validation).toBe('native');
   expect(native.geometry.heightM).toBe(9);
   expect(native.capacity).toEqual({ status: 'native', domesticUnits: 0, usefulAreaM2: 112 });
@@ -104,10 +86,9 @@ it('inspects oriented net geometry without meshes, distinguishes unknown capacit
   building.variant_id = 'silhouette';
   building.volumes = [];
   building.diagnostics = ['silhouette:preview'];
-  const preview = describeUrbanBuilding(building, index);
+  const preview = describeUrbanBuilding(building);
   expect(preview.validation).toBe('preview');
   expect(preview.geometry.floors).toBeNull();
   expect(preview.geometry.heightM).toBeNull();
   expect(preview.capacity.domesticUnits).toBeNull();
-  expect(preview.style).toBeNull();
 });

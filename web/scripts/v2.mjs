@@ -46,9 +46,7 @@ const run = (command, args, cwd = web) => start(command, args, cwd).done;
 const sleep = ms => new Promise(resolveSleep => setTimeout(resolveSleep, ms));
 
 function requireWasm() {
-  const missing = ['wasm/magna_urbis_wasm.js', 'wasm/magna_urbis_wasm_bg.wasm', 'houses/magna_urbis_houses_wasm.js', 'houses/magna_urbis_houses_wasm_bg.wasm', 'interiors/magna_urbis_interiors_wasm.js', 'interiors/magna_urbis_interiors_wasm_bg.wasm'].filter(
-    file => !existsSync(join(rust, 'pkg', file)),
-  );
+  const missing = ['wasm/magna_urbis_wasm.js', 'wasm/magna_urbis_wasm_bg.wasm', 'interiors/magna_urbis_interiors_wasm.js', 'interiors/magna_urbis_interiors_wasm_bg.wasm'].filter(file => !existsSync(join(rust, 'pkg', file)));
   if (missing.length) throw new Error(`Packages WASM absents : ${missing.join(', ')}. Depuis web/, lancez npm run prepare:v2 (Rust et wasm-pack requis), puis relancez cette commande. Les sorties rust/pkg sont générées et ne sont pas suivies par Git.`);
 }
 
@@ -65,7 +63,7 @@ async function prepare() {
   // iterating in the browser; never publish them.
   const dev = flags.includes('--wasm-dev');
   const singleThread = (async () => {
-    for (const crate of ['wasm', 'houses-wasm', 'interiors-wasm']) {
+    for (const crate of ['wasm', 'interiors-wasm']) {
       console.log(`V2 preparation · Rust ${crate} → WASM single thread…`);
       await buildWasmVariant('single', { crate, dev });
     }
@@ -75,7 +73,9 @@ async function prepare() {
   // so a fresh checkout (web deploy) ships it and workers never run an older Rust schema.
   // --no-threads skips it (the desktop app generates with the native engine and is not isolated;
   // when iterating, it halves the build) and removes any stale package so the bundle cannot pick it up.
-  const threads = flags.includes('--no-threads') ? Promise.all(['wasm-threads', 'wasm-threads-preview'].map(name => rm(join(rust, 'pkg', name), { recursive: true, force: true }))) : (console.log('V2 preparation · Rust wasm → WASM threads (shared memory, rayon pool)…'), buildWasmVariant('threads', { dev }));
+  const threads = flags.includes('--no-threads')
+    ? Promise.all(['wasm-threads', 'wasm-threads-preview'].map(name => rm(join(rust, 'pkg', name), { recursive: true, force: true })))
+    : (console.log('V2 preparation · Rust wasm → WASM threads (shared memory, rayon pool)…'), buildWasmVariant('threads', { dev }));
   // Wait for both before failing, so a failed side never leaves the other compiling unattended.
   const results = await Promise.allSettled([singleThread, threads]);
   for (const result of results) if (result.status === 'rejected') throw result.reason;

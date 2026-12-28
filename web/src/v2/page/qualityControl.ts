@@ -15,7 +15,7 @@ const copy = (en: string, fr: string): string => {
   return en;
 };
 const QUALITY_LABELS: Record<DisplayQuality, string> = { auto: copy('Auto', 'Auto'), full: copy('Full', 'Complète'), light: copy('Light', 'Légère') };
-const DETAIL_LABELS: Record<RoofMode, string> = { minimal: copy('Low', 'Faible'), flat: copy('Medium', 'Moyen'), v2: copy('High', 'Élevé'), crafted: copy('Extra', 'Maximal') };
+export const DETAIL_LABELS: Record<RoofMode, string> = { minimal: copy('Low', 'Faible'), flat: copy('Medium', 'Moyen'), v2: copy('High', 'Élevé'), crafted: copy('Extra', 'Maximal') };
 const T = {
   quality: copy('Quality', 'Qualité'),
   detail: copy('Detail', 'Détail'),

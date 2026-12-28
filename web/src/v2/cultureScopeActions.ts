@@ -55,7 +55,7 @@ const scopeLabel = (target: CultureEditScope, open: CultureEditScope): string =>
 };
 /** House cultures (the choices of the building culture field), without the automatic and site entries. */
 export function cultureScopeChoices(): { value: string; label: string }[] {
-  return (urbanField('culture', '', 'house').options ?? []).filter(o => o.value && o.value !== '__native_auto__' && o.value !== 'site');
+  return (urbanField('culture', '', 'building').options ?? []).filter(o => o.value && o.value !== '__native_auto__' && o.value !== 'site');
 }
 
 export interface CultureScopeOptions {

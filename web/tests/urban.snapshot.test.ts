@@ -103,7 +103,7 @@ function state(): WorkshopState {
         ...(key === 'city' ? ['common', 'refused'].map((id, index) => ({ id: `city/${id}`, shape: box(550, 620 + index * 30, 10), block: 0, use: 'plot' as const, front: null, axis: { x: 1, y: 0 }, rank: 1 })) : []),
       ],
     })),
-    buildingState: { seed: 'buildings', visible: true, appearance: { style: 'cartographic', diagnostic: 'none' }, projection: true, settings: { floors: 2, typology: 'row' }, camera: { x: 550, y: 650, distance: 200, yaw: 0.3, pitch: 0.8, exaggeration: 1 }, scene },
+    buildingState: { seed: 'buildings', visible: true, appearance: { style: 'cartographic', diagnostic: 'none' }, projection: true, settings: { culture: 'medina' }, camera: { x: 550, y: 650, distance: 200, yaw: 0.3, pitch: 0.8, exaggeration: 1 }, scene },
   };
 }
 function decor(): Decor {
@@ -134,107 +134,59 @@ function decor(): Decor {
 }
 
 describe('applied urban scene transfers', () => {
-  it('keeps cold data in applied snapshots, omits local references from links and composes city translations', () => {
-    const input = state();
-    input.layouts = input.layouts!.filter(l => l.key === 'city');
-    input.partitions = input.partitions!.filter(p => p.key === 'city');
-    input.buildingState = {
-      ...input.buildingState!,
-      scene: undefined,
-      cold: {
-        store: { format: 'urban-building-chunks-1', sceneId: 'cold-city', fingerprint: 'a'.repeat(64), sourceFingerprint: 'b'.repeat(64) },
-        counts: { schema_version: '1', generator_version: 'architectural-plans-2', buildings: 6, refusals: 3, open_spaces: 0 },
-        cityKey: 'city',
-        offset: { x: 10, y: 20 },
-      },
-    };
-    expect(buildingSettings(input.buildingState)).not.toHaveProperty('cold');
-    expect(buildingSettings(input.buildingState)!.generated).toBe(true);
-    expect(appliedWorkshopSnapshot(input).buildingState!.cold).toBe(input.buildingState.cold);
-    const moved = translateWorkshopState(input, -30, 45);
-    expect(moved.buildingState!.cold!.offset).toEqual({ x: -20, y: 65 });
-    expect(moved.buildingState!.cold!.store).toBe(input.buildingState.cold!.store);
-    expect(input.buildingState.cold!.offset).toEqual({ x: 10, y: 20 });
-    const merged = mergeCityWorkshop(input, { ...input, buildingState: undefined }, 'city', 0, 0);
-    expect(merged.buildingState!.cold).toBeUndefined();
-    expect(merged.buildingState!.scene).toBeUndefined();
-  });
   it('rejects mixed scene versions without changing retained plans, and permits a complete replacement', () => {
     const original = state(),
       scene = original.buildingState!.scene!;
-    scene.generator_version = 'architectural-plans-1';
-    const first = `plan-archive-${'d'.repeat(64)}`,
-      second = `plan-archive-${'e'.repeat(64)}`,
-      fresh = `plan-archive-${'f'.repeat(64)}`;
-    scene.plan_archives = { [first]: 'old city bytes', [second]: 'old other bytes' };
-    scene.buildings.forEach((b, index) => {
-      b.resolved = { format: 'compact-plan-archive-1', archive_id: index ? second : first, index: 0 };
-    });
+    scene.generator_version = 'silhouette-1';
     const before = structuredClone(original),
       incoming = cityWorkshopState(structuredClone(original), 'city'),
       next = incoming.buildingState!.scene!;
-    next.generator_version = 'architectural-plans-2';
-    next.plan_archives = { [fresh]: 'new city bytes' };
-    next.buildings[0].resolved = { format: 'compact-plan-archive-1', archive_id: fresh, index: 0 };
+    next.generator_version = 'silhouette-2';
     expect(() => mergeCityWorkshop(original, incoming, 'city', 0, 0)).toThrow(/versions incompatibles/);
     expect(original).toEqual(before);
     next.generator_version = scene.generator_version;
     // Simulate an incompatible persisted payload outside the current TS schema.
     next.schema_version = '2' as PlacementBatch['schema_version'];
     expect(() => mergeCityWorkshop(original, incoming, 'city', 0, 0)).toThrow(/versions incompatibles/);
-    next.generator_version = 'architectural-plans-2';
+    next.generator_version = 'silhouette-2';
     next.schema_version = '1';
     const replaced = mergeCityWorkshop(cityWorkshopState(original, 'city'), incoming, 'city', 0, 0).buildingState!.scene!;
-    expect(replaced.generator_version).toBe('architectural-plans-2');
-    expect(replaced.plan_archives).toEqual({ [fresh]: 'new city bytes' });
+    expect(replaced.generator_version).toBe('silhouette-2');
     expect(replaced.buildings[0]).toBe(next.buildings[0]);
-    expect(replaced.buildings[0].resolved).toBe(next.buildings[0].resolved);
     // A whole multi-city reply must not fail at an intermediate one-city merge.
     const all = structuredClone(original);
-    all.buildingState!.scene = { ...next, buildings: [next.buildings[0], { ...building('other/b', 1600), resolved: { format: 'compact-plan-archive-1', archive_id: fresh, index: 1 } }] };
+    all.buildingState!.scene = { ...next, buildings: [next.buildings[0], building('other/b', 1600)] };
     const combined = mergeWorkshopCities(original, all).buildingState!.scene!;
-    expect(combined.generator_version).toBe('architectural-plans-2');
+    expect(combined.generator_version).toBe('silhouette-2');
     expect(combined.buildings.map(b => b.parcel_id)).toEqual(['city/a', 'other/b']);
-    expect(combined.plan_archives).toEqual({ [fresh]: 'new city bytes' });
     expect(original).toEqual(before);
   });
   it('keeps the version of nonempty retained results when a newer empty city removes its old results', () => {
     const original = state(),
       scene = original.buildingState!.scene!,
       incoming = cityWorkshopState(original, 'city');
-    scene.generator_version = 'architectural-plans-1';
-    const archive = `plan-archive-${'a'.repeat(64)}`;
-    scene.buildings[1].resolved = { format: 'compact-plan-archive-1', archive_id: archive, index: 0 };
-    scene.plan_archives = { [archive]: 'unchanged old bytes' };
-    incoming.buildingState!.scene = { schema_version: '1', generator_version: 'architectural-plans-2', buildings: [], refusals: [], open_spaces: [], plan_archives: {} };
+    scene.generator_version = 'silhouette-1';
+    incoming.buildingState!.scene = { schema_version: '1', generator_version: 'silhouette-2', buildings: [], refusals: [], open_spaces: [] };
     const merged = mergeCityWorkshop(original, incoming, 'city', 0, 0).buildingState!.scene!;
-    expect(merged.generator_version).toBe('architectural-plans-1');
+    expect(merged.generator_version).toBe('silhouette-1');
     expect(merged.buildings).toEqual([scene.buildings[1]]);
     expect(merged.buildings[0]).toBe(scene.buildings[1]);
-    expect(merged.plan_archives).toEqual(scene.plan_archives);
     // Refusals and declared open spaces are results too, not empty metadata.
     for (const kind of ['refusals', 'open_spaces'] as const) {
       const remaining = state(),
         old = remaining.buildingState!.scene!;
-      old.generator_version = 'architectural-plans-1';
+      old.generator_version = 'silhouette-1';
       old.buildings = [];
       old.refusals = kind === 'refusals' ? [{ id: 'old', parcel_id: 'other/b', code: 'plan_refused', message: 'old result', attempts: 1 }] : [];
       old.open_spaces = kind === 'open_spaces' ? [{ id: 'old', parcel_id: 'other/b', surface: [box(1600, 600)] }] : [];
       const next = cityWorkshopState(state(), 'city');
-      next.buildingState!.scene!.generator_version = 'architectural-plans-2';
+      next.buildingState!.scene!.generator_version = 'silhouette-2';
       expect(() => mergeCityWorkshop(remaining, next, 'city', 0, 0)).toThrow(/versions incompatibles/);
     }
   });
-  it('keeps only referenced compact archives when splitting/merging cities and moves cartographic ridges', () => {
+  it('moves cartographic ridges when splitting and merging cities', () => {
     const original = state(),
       scene = original.buildingState!.scene!;
-    const first = `plan-archive-${'a'.repeat(64)}`,
-      second = `plan-archive-${'b'.repeat(64)}`,
-      stale = `plan-archive-${'c'.repeat(64)}`;
-    scene.plan_archives = { [first]: 'first', [second]: 'second', [stale]: 'unused' };
-    scene.buildings.forEach((b, index) => {
-      b.resolved = { format: 'compact-plan-archive-1', archive_id: index ? second : first, index: 0 };
-    });
     scene.buildings[0].cartographic = {
       height_m: 5,
       validation: 'plan_only',
@@ -246,7 +198,6 @@ describe('applied urban scene transfers', () => {
       ],
     };
     const city = cityWorkshopState(original, 'city');
-    expect(city.buildingState!.scene!.plan_archives).toEqual({ [first]: 'first' });
     const moved = translateWorkshopState(city, 100, 200);
     expect(moved.buildingState!.scene!.buildings[0].cartographic!.ridges).toEqual([
       [
@@ -255,9 +206,7 @@ describe('applied urban scene transfers', () => {
       ],
     ]);
     const merged = mergeCityWorkshop(original, moved, 'city', -100, -200).buildingState!.scene!;
-    expect(merged.plan_archives).toEqual({ [first]: 'first', [second]: 'second' });
     expect(merged.buildings.find(b => b.parcel_id === 'city/a')!.cartographic).toEqual(scene.buildings[0].cartographic);
-    expect(scene.plan_archives[stale]).toBe('unused');
   });
   it('edits only the applied target population in city metadata and retains all other cities', () => {
     const sites = [
@@ -299,7 +248,7 @@ describe('applied urban scene transfers', () => {
     expect(merged.buildingState!.scene!.buildings.map(b => b.parcel_id)).toEqual(['other/b']);
     const settings = workshopSettings(original),
       serialized = JSON.stringify(settings);
-    expect(settings.buildingState).toMatchObject({ seed: 'buildings', generated: true, projection: true, settings: { floors: 2, typology: 'row' } });
+    expect(settings.buildingState).toMatchObject({ seed: 'buildings', generated: true, projection: true, settings: { culture: 'medina' } });
     expect(serialized).not.toMatch(/resolved|volumes|parcel_id|"scene"/);
     expect(buildingSettings(original.buildingState)!.camera).toEqual(original.buildingState!.camera);
   });
@@ -316,11 +265,14 @@ describe('applied urban scene transfers', () => {
   it('keeps unrelated city settings and object identities during a targeted local replacement', () => {
     const original = state();
     original.citySettings = Object.fromEntries(
-      ['city', 'other'].map((key, index) => [key, { layoutConfig: { ...defaultLayoutConfig(), density: 1 + index }, parcelConfig: defaultParcelConfig(), quarterSeed: key, parcelSeed: key, building: { seed: key, settings: { floors: index + 1 }, generated: true } }]),
+      ['city', 'other'].map((key, index) => [
+        key,
+        { layoutConfig: { ...defaultLayoutConfig(), density: 1 + index }, parcelConfig: defaultParcelConfig(), quarterSeed: key, parcelSeed: key, building: { seed: key, settings: { culture: index ? 'medina' : 'elven' }, generated: true } },
+      ]),
     );
     const selected = cityWorkshopState(original, 'other');
     expect(selected.layoutConfig.density).toBe(2);
-    expect(selected.buildingState!.settings!.floors).toBe(2);
+    expect(selected.buildingState!.settings!.culture).toBe('medina');
     const incoming = cityWorkshopState(original, 'city');
     incoming.partitions = undefined;
     incoming.buildingState = undefined;
@@ -358,12 +310,12 @@ describe('applied urban scene transfers', () => {
       },
     });
     const settings = structuredClone(workshopSettings(original));
-    expect(settings.buildingState!.settings).toEqual({ floors: 2, typology: 'row' });
+    expect(settings.buildingState!.settings).toEqual({ culture: 'medina' });
     expect(settings.buildingState).not.toHaveProperty('scene');
   });
   it('captures immutable geometry by reference and detaches all editable settings before export', () => {
     const original = state();
-    original.citySettings = { city: { layoutConfig: original.layoutConfig, parcelConfig: original.parcelConfig, quarterSeed: 'q', parcelSeed: 'p', building: { seed: 'b', settings: { floors: 2 } } } };
+    original.citySettings = { city: { layoutConfig: original.layoutConfig, parcelConfig: original.parcelConfig, quarterSeed: 'q', parcelSeed: 'p', building: { seed: 'b', settings: { culture: 'medina' } } } };
     Object.defineProperty(original.buildingState!.scene!.buildings[0], 'resolved', {
       enumerable: true,
       get: () => {
@@ -375,15 +327,15 @@ describe('applied urban scene transfers', () => {
     expect(snapshot.partitions![0]).toBe(original.partitions![0]);
     expect(snapshot.buildingState!.scene).toBe(original.buildingState!.scene);
     snapshot.layoutConfig.programme.intent = 'isolated-mill';
-    snapshot.buildingState!.settings!.floors = 4;
-    snapshot.citySettings!.city.building!.settings!.floors = 3;
+    snapshot.buildingState!.settings!.culture = 'elven';
+    snapshot.citySettings!.city.building!.settings!.culture = 'chinese';
     snapshot.layouts!.pop();
     snapshot.partitions!.pop();
     expect(original.layouts).toHaveLength(2);
     expect(original.partitions).toHaveLength(2);
     expect(original.layoutConfig.programme.intent).toBe('settlement');
-    expect(original.buildingState!.settings!.floors).toBe(2);
-    expect(original.citySettings.city.building!.settings!.floors).toBe(2);
+    expect(original.buildingState!.settings!.culture).toBe('medina');
+    expect(original.citySettings.city.building!.settings!.culture).toBe('medina');
   });
   it('keeps isolated fixtures from replacing a different applied city', () => {
     const original = state(),
@@ -441,13 +393,13 @@ describe('applied urban scene transfers', () => {
       );
       publish(state());
       const message = JSON.parse(output[0]);
-      expect(message.state.buildingState.settings).toEqual({ floors: 2, typology: 'row' });
+      expect(message.state.buildingState.settings).toEqual({ culture: 'medina' });
       expect(message.state.buildingState).not.toHaveProperty('scene');
       expect(message.state.buildingState).not.toHaveProperty('camera');
       const incoming = state();
       incoming.buildingState!.seed = 'new-seed';
       listener({ key: 'magna-urban-options', newValue: JSON.stringify({ identity: 'same-city', state: incoming }) });
-      expect(received[0].buildingState).toMatchObject({ seed: 'new-seed', settings: { floors: 2 } });
+      expect(received[0].buildingState).toMatchObject({ seed: 'new-seed', settings: { culture: 'medina' } });
       expect(received[0].buildingState).not.toHaveProperty('scene');
     } finally {
       vi.unstubAllGlobals();

@@ -12,7 +12,7 @@ import { RELIEF_TABS, reliefTab } from '../src/v2/reliefSources';
 
 const once = (id: string) => expect(stagesForControl(id), id).toHaveLength(1);
 const MAIN_CONTROLS = ['town-count', 'population', 'culture', 'sprawl', 'walls', 'moat', 'monasteries', 'port', 'arena', 'activities', 'suburbs'];
-const URBAN_EXTRAS = ['header', 'phases', 'archetypes', 'mixtures', 'catalogue'];
+const URBAN_EXTRAS = ['header', 'phases', 'archetypes', 'mixtures'];
 
 describe('V2 generation stage registry', () => {
   it('uses exactly the stage ids of docs/stage-registry-contract.md, in order', () => {

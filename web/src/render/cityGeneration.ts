@@ -1,14 +1,9 @@
 /** Defaults and inputs for planning cities. */
-import type { PlacementBatchSettings } from '../../../rust/bridge/urbanArchitecture';
 import { defaultLayoutConfig } from '../../../rust/bridge/urbanConfig';
 import { regionalStreets } from '../../../rust/bridge/urbanRoads';
 
 /** Side of the settlement raster sent to the engine for city generation. */
 export const CITY_RASTER_RESOLUTION = 1024;
-/** Houses adapt their size to the lot unless the user turns it off (V2 field `houses.parcel_fit`). */
-export const CITY_DEFAULT_PARCEL_FIT = true;
-/** The native engine reads a missing `parcel_fit` as true (`parcel_fit == Some(false)` is the only refusal). */
-export const parcelFitOf = (settings?: PlacementBatchSettings): boolean => settings?.parcel_fit !== false;
 
 /** Maps wider than this plan on the native terrain side, not on the (coarser) display grid. */
 const CITY_NATIVE_RASTER_MAP_SIZE = 40000;

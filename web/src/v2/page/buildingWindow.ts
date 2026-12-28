@@ -1,18 +1,16 @@
 /**
- * The building window: one building at a time, generated (culture, building type, house model and variant, seed) or
+ * The building window: one building at a time, generated (culture, building type, seed) or
  * inspected (the building selected on the map), with its name and key data, a slowly turning 3D view and its plan.
- * Generation uses the town's volumes on a free plot. A dwelling can also show a separate detailed model.
  */
 import type { PageActions, PageState } from './contract';
 import type { HouseConfig, Point, Polygon } from '../../../../rust/bridge/housesContract';
-import type { ArchitectureFunction, ArchitectureProgramme, PlacedBuilding, PlacementBatch, PlacementRequest } from '../../../../rust/bridge/urbanArchitecture';
-import type { BuildingStyleIndex } from '../../../../rust/bridge/buildingStyles';
+import type { ArchitectureFunction, ArchitectureProgramme, PlacementBatch } from '../../../../rust/bridge/urbanArchitecture';
 import type { ExecutionRuntime } from '../../ui/executionProfile';
-import { applyHouseEdit, mergeHouseEdits, type HouseEditConfig } from '../../../../rust/bridge/urbanHouseEdits';
-import { getLanguage, insertHTML, numberLocale, onLanguageChange, registerMessages, translate } from '../i18n';
+import { mergeHouseEdits, type HouseEditConfig } from '../../../../rust/bridge/urbanHouseEdits';
+import { insertHTML, numberLocale, onLanguageChange, registerMessages, translate } from '../i18n';
 import { displayUnit, formatDistance, getDistanceUnit, onUnitsChange, unitFactor } from '../units';
 import { describeUrbanBuilding } from '../../render/buildingInspection';
-import { city3dKind, city3dScene } from '../../render/city3d/scene';
+import { city3dScene } from '../../render/city3d/scene';
 import { orientedBox, surfaceArea } from '../../render/city3d/roofGeometry';
 import type { MassingPiece, MassingRoof } from '../../render/cityMassing';
 import { siteVisualScene } from '../../ui/urbanSilhouettes';
@@ -21,13 +19,11 @@ import { buildingParcel, entityFacts } from '../entityFacts';
 import type { Entity, TownHit } from '../entityPick';
 import { buildingTypeOf, compatibleBuildingTypes } from '../urbanEditOptions';
 import { mountUrbanControls, catalogueChoiceLabel, type UrbanControls } from '../urbanControls';
-import { catalogueIdName, houseControlDefaults } from '../urbanControlSchema';
-import { houseModelLabel, houseVariantLabel } from '../houseCatalogueNames';
+import { houseControlDefaults } from '../urbanControlSchema';
 import { urbanCultureLabel } from '../urbanLabelNames';
 import { urbanRoleChoices } from '../urbanRoleNames';
 import { HOUSE_PREVIEW_EVENT, housePreview } from './housePreview';
 import type { BuildingTurntable } from '../buildingPreview';
-import { BuildingPreviewDetails } from '../buildingPreviewDetail';
 import { drawBuildingPlan, type BuildingPlan } from '../buildingPreviewPlan';
 import { hasInterior, houseAt, houseOf, placedAt, roleOf, shownScene, type House } from '../interiors/card';
 import { buildingAppearance, openHouse } from '../interiors/open';
@@ -56,13 +52,9 @@ registerMessages(
       'Generate the building': 'Générer le bâtiment',
       'Generating the building…': 'Génération du bâtiment…',
       'Loading 3D preview…': 'Chargement de l’aperçu 3D…',
-      'Back to city volume': 'Retour au volume urbain',
-      'Return to the city volume to place this building.': 'Revenez au volume urbain pour placer ce bâtiment.',
       'A watchtower needs at least 8 m on each side.': 'Une tour de guet exige au moins 8 m de chaque côté.',
       'This type is an open space.': 'Ce type correspond à un espace libre.',
       'No standalone building fits this lot. Try another size or type.': 'Aucun bâtiment isolé ne tient sur cette parcelle. Essayez une autre taille ou un autre type.',
-      'Load exterior detail': 'Charger le détail extérieur',
-      'Loading exterior detail…': 'Chargement du détail extérieur…',
       'Retry 3D preview': 'Réessayer l’aperçu 3D',
       'Select a building on the map with the Select tool to see it here.': 'Sélectionnez un bâtiment sur la carte avec l’outil Sélectionner pour le voir ici.',
       'Select on the map': 'Sélectionner sur la carte',
@@ -72,14 +64,12 @@ registerMessages(
       'No building on this lot: {reason}': 'Aucun bâtiment sur ce lot : {reason}',
       'The engine left this lot open.': 'Le moteur a laissé ce lot libre.',
       'This building has no 3D volume.': 'Ce bâtiment n’a pas de volume 3D.',
-      'Native detail unavailable: {error}': 'Détail natif indisponible : {error}',
       '3D preview unavailable: {error}': 'Aperçu 3D indisponible : {error}',
       'WebGL2 is unavailable.': 'WebGL2 est indisponible.',
       'The WebGL context was lost.': 'Le contexte WebGL a été perdu.',
       'The 3D preview could not be loaded.': 'L’aperçu 3D n’a pas pu être chargé.',
       'Plan seen from above: footprint, roof outline, ridges and lot.': 'Plan vu de dessus : emprise, contour du toit, faîtages et lot.',
       'Architecture pack': 'Pack architectural',
-      Model: 'Modèle',
       Function: 'Fonction',
       Floors: 'Niveaux',
       Footprint: 'Emprise',
@@ -88,10 +78,6 @@ registerMessages(
       Materials: 'Matériaux',
       Capacity: 'Capacité',
       '{units} household(s) · {area} useful': '{units} ménage(s) · {area} utiles',
-      'City volume': 'Volume urbain',
-      'Architectural plan': 'Plan architectural',
-      Detailed: 'Détaillé',
-      Detail: 'Détail',
       Domestic: 'Habitat',
       'Domestic and shop': 'Habitat et boutique',
       Craft: 'Artisanat',
@@ -151,12 +137,6 @@ export function refreshedBuildingPick(world: NonNullable<PageState['world']>, hi
   if (index >= 0) return { settlement: hit.settlement, index, building: buildings[index] };
 }
 
-/** The architecture function of a building type in a culture: the programme's lot function (urbanEditOptions
- * buildingTypeOf), market and common lots becoming open space as in the site stage (building_sites/index.rs). */
-function functionOf(culture: string, role: string): ArchitectureFunction {
-  const own = buildingTypeOf(culture, role).function;
-  return (own === 'market' || own === 'common' ? 'open_space' : own in FUNCTION_NAMES ? own : 'collective') as ArchitectureFunction;
-}
 /** A lot that holds the type's declared useful area on two storeys, never under 10 x 16 m. */
 function lotOf(culture: string, role: string): [number, number] {
   if (role === CASTLE) return [52, 64];
@@ -165,14 +145,7 @@ function lotOf(culture: string, role: string): [number, number] {
   const side = Math.sqrt(((buildingTypeOf(culture, role).area ?? 600) / 2) * 1.6);
   return [Math.max(10, Math.round(side)), Math.max(16, Math.round(side * 1.3))];
 }
-/** A house model's name and its variant's, in the page language (the style index and catalogue labels are French). */
-function modelName(info: ReturnType<typeof describeUrbanBuilding>): string {
-  const language = getLanguage(),
-    variant = info.variantLabel ? houseVariantLabel(info.variantLabel, language) : info.variantId !== 'default' ? info.variantId : '';
-  return `${houseModelLabel(info.recipeId, info.label ?? catalogueIdName(info.recipeId), language)}${variant ? ` · ${variant}` : ''}`;
-}
-const NATIVE_INSPECTED_SKIP = new Set(['Culture', 'Building type', 'Floors', 'Height', 'Footprint']);
-const INSPECTED_SKIP = new Set([...NATIVE_INSPECTED_SKIP, 'Architecture pack', 'Function']);
+const INSPECTED_SKIP = new Set(['Culture', 'Building type', 'Floors', 'Height', 'Footprint', 'Architecture pack', 'Function']);
 const roleLabel = (role: string): string => (role === CASTLE ? translate('European castle') : translate(urbanRoleChoices().find(choice => choice.value === role)?.label ?? role));
 const rectangle = (width: number, depth: number): Polygon => {
   const x0 = LOT_CENTRE - width / 2,
@@ -195,34 +168,6 @@ function freshSeed(previous: string): string {
     .toString(36)
     .padStart(8, '0');
   return seed === previous ? `${seed}-1` : seed;
-}
-
-/** The same single-lot request for an explicit reroll or an edit of the current house. */
-export function generatedBuildingRequest(lot: Polygon, kind: string, culture: string, config: HouseConfig, reroll = false): PlacementRequest {
-  if (reroll) config = { ...config, seed: freshSeed(config.seed) };
-  const land = [lot],
-    front = lot.outer,
-    fn = functionOf(culture, kind);
-  return applyHouseEdit(
-    {
-      id: FORM_ID,
-      parcel_id: FORM_ID,
-      cadastral: land,
-      buildable: land,
-      reserves: [],
-      roof_domain: land,
-      accesses: [{ id: 'street', segment: [front[3], front[2]], kind: 'public', width_m: 6 }],
-      party_boundaries: [],
-      neighbors: [],
-      culture: { culture, pack: config.pack, mode: config.mode, borrowing: null },
-      function: fn,
-      seed: config.seed,
-      terrain: { origin: { x: LOT_CENTRE, y: LOT_CENTRE }, ground_z_m: 0, gradient: [0, 0], water_z_m: null, max_foundation_step_m: 1.5 },
-      parcel_fit: true,
-      programme: { role: kind, wealth: 0.5, ...(fn === 'domestic' ? { households: 1 } : {}) },
-    },
-    config,
-  );
 }
 
 const VOLUME_ROOFS: Record<NonNullable<TownHit['building']['roof']>, MassingRoof> = {
@@ -267,26 +212,19 @@ export function cityVolumePreview(building: TownHit['building'], id: string, cul
   return { scene, plan: { footprint, roof: footprint, ridges, function: fn } };
 }
 
-/** What the window shows: the selected entity's facts, the architecture rows of `scene`'s building, its native exterior
- * once realized (`detail`), its plan and a note. */
 interface Shown {
   title?: string;
   entity?: Entity;
   scene?: PlacementBatch;
   /** `role`: the building type id when the building does not carry its programme. */
-  rows?: { index?: BuildingStyleIndex; skip?: ReadonlySet<string>; role?: string };
-  detail?: PlacedBuilding;
-  detailError?: string;
-  runtime?: ExecutionRuntime;
-  display?: { detail?: PlacedBuilding; scene: ReturnType<typeof city3dScene> };
+  rows?: { skip?: ReadonlySet<string>; role?: string };
+  display?: { scene: ReturnType<typeof city3dScene> };
   plan?: BuildingPlan;
   note?: string;
   /** The inputs a generated building was made from (standalone placement records them). */
   castle?: StandaloneBuilding;
   ruins?: ReturnType<typeof city3dScene>;
   made?: StandaloneBuilding;
-  dwelling?: PlacementRequest;
-  detailScene?: PlacementBatch;
 }
 
 let openPlacing = (): void => {};
@@ -300,12 +238,11 @@ export function mountBuildingWindow(state: PageState, actions: PageActions): voi
     `<button id="building-window-tool" type="button" class="measure-tool-button" aria-pressed="false" aria-label="Building window" title="Building window: generate one building, or see the building selected on the map, in 3D and in plan.">${ICON}</button>`,
   );
   const tool = $<HTMLButtonElement>('#building-window-tool');
-  const details = new BuildingPreviewDetails();
   mountStandaloneSync(state, actions);
   let open: ReturnType<typeof openWindow> | undefined;
   let refreshing = false;
   const show = (placing: boolean): void => {
-    open = openWindow(state, actions, details, placing, () => {
+    open = openWindow(state, actions, placing, () => {
       open = undefined;
       tool.setAttribute('aria-pressed', 'false');
     });
@@ -331,7 +268,7 @@ export function mountBuildingWindow(state: PageState, actions: PageActions): voi
   window.addEventListener(HOUSE_PREVIEW_EVENT, () => open?.follow());
 }
 
-function openWindow(state: PageState, actions: PageActions, details: BuildingPreviewDetails, placing: boolean, closed: () => void): { follow(): void; refresh(): void; close(): void; place(): void } {
+function openWindow(state: PageState, actions: PageActions, placing: boolean, closed: () => void): { follow(): void; refresh(): void; close(): void; place(): void } {
   const root = document.createElement('aside');
   root.id = 'building-window';
   root.className = 'building-window glass';
@@ -352,7 +289,6 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
   <canvas class="building-window-plan" aria-label="Plan seen from above: footprint, roof outline, ridges and lot." title="Plan seen from above: footprint, roof outline, ridges and lot." hidden></canvas>
 </div>
 <button type="button" class="small building-window-inside" hidden></button>
-<button type="button" class="small building-window-detail" hidden>Load exterior detail</button>
 <p class="hint building-window-note" role="status" data-l10n-keep hidden></p>
 <section class="building-window-generate" hidden><label class="label" for="building-window-role">Building type</label><select id="building-window-role"></select><div class="control-grid"><div><label class="label" for="building-window-width">Lot width (m)</label><input id="building-window-width" type="number" min="4" max="200" step="1"></div><div><label class="label" for="building-window-depth">Lot depth (m)</label><input id="building-window-depth" type="number" min="4" max="200" step="1"></div></div><label class="label" for="building-window-seed">Building seed</label><input id="building-window-seed" type="text" maxlength="200" spellcheck="false"><div class="building-window-form"></div></section>
 <section class="building-window-place" hidden><h3 class="label">Place on the map</h3><label class="checkline"><input id="building-window-ruin" type="checkbox"><span>Ruin</span></label><label class="label" for="building-window-angle">Rotation (°)</label><input id="building-window-angle" type="number" min="-360" max="360" step="15" value="0" title="Turn with R / Shift+R while placing."><button type="button" class="small building-window-place-run" title="Place this building on the map, outside the towns.">Place on the map</button><label class="label" for="building-window-placed">Placed buildings</label><select id="building-window-placed"></select><p class="hint building-window-placed-empty">No building placed yet.</p><div class="building-window-placed-actions"><button type="button" class="small quiet" data-placed="move">Move</button><button type="button" class="small quiet" data-placed="apply">Apply rotation and ruin</button><button type="button" class="small quiet" data-placed="replace">Replace with this building</button><button type="button" class="small quiet" data-placed="delete">Delete</button></div><p class="hint building-window-place-status" role="status" data-l10n-keep hidden></p></section>
@@ -367,7 +303,6 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
     view3d = q<HTMLElement>('.building-window-3d'),
     previewError = q<HTMLElement>('.building-window-3d-error'),
     previewLoading = q<HTMLElement>('.building-window-loading'),
-    detailButton = q<HTMLButtonElement>('.building-window-detail'),
     insideButton = q<HTMLButtonElement>('.building-window-inside'),
     note = q<HTMLElement>('.building-window-note'),
     facts = q<HTMLElement>('.building-window-facts'),
@@ -417,7 +352,7 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
     const current = role.value || 'dwelling';
     role.replaceChildren(new Option(translate('European castle'), CASTLE));
     const groups = new Map<string, HTMLOptGroupElement>();
-    for (const choice of compatibleBuildingTypes({ culture: culture(), fallbackCulture: state.settings.options.culture, architecture: 'silhouette' })) {
+    for (const choice of compatibleBuildingTypes({ culture: culture(), fallbackCulture: state.settings.options.culture })) {
       const option = new Option(translate(choice.label), choice.value);
       if (!choice.group) role.append(option);
       else {
@@ -448,35 +383,15 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
   };
 
   const runtime = (): ExecutionRuntime | undefined => ((state.settings.urban?.backend ?? state.settings.runtime?.backend) === 'native' ? { profile: 'local', server: state.settings.runtime?.localServer ?? 'http://127.0.0.1:8791' } : undefined);
-  const styles = new Map<string, Promise<BuildingStyleIndex | undefined>>();
-  function styleIndex(source?: ExecutionRuntime): Promise<BuildingStyleIndex | undefined> {
-    const key = source?.profile === 'local' ? source.server : 'wasm';
-    const cached = styles.get(key);
-    if (cached) return cached;
-    const requested = import('../../../../rust/bridge/architecture')
-      .then(m => m.architecturalStyleIndex(source))
-      .catch(() => {
-        styles.delete(key);
-        return undefined;
-      });
-    styles.set(key, requested);
-    return requested;
-  }
-
   let mode: 'generate' | 'inspect' = !placing && currentPick(state) ? 'inspect' : 'generate',
     generated: Shown | undefined,
     inspected: Shown | undefined,
     inspectedWorld = state.world,
     inspectedBatch: PlacementBatch | undefined,
     generation: AbortController | undefined,
-    detailRequest: { shown: Shown; controller: AbortController } | undefined,
     reconciling = false,
     alive = true;
   const active = (): Shown | undefined => (mode === 'generate' ? generated : inspected);
-  function cancelDetail(): void {
-    detailRequest?.controller.abort();
-    detailRequest = undefined;
-  }
   function cancelGeneration(): void {
     if (!generation) return;
     generation.abort();
@@ -492,10 +407,10 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
 
   /** The architecture rows of a retained building, after the facts its caller already gives. */
   function architectureRows(shown: Shown): [string, string][] {
-    const building = shown.detail ?? shown.scene?.buildings[0];
+    const building = shown.scene?.buildings[0];
     if (!building || !shown.rows) return [];
-    const { index, skip = new Set(), role } = shown.rows,
-      info = describeUrbanBuilding(building, index),
+    const { skip = new Set(), role } = shown.rows,
+      info = describeUrbanBuilding(building),
       typeId = role ?? info.programme?.role ?? undefined,
       g = info.geometry,
       floors = g.floors ?? shown.made?.storeys,
@@ -506,8 +421,6 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
       ['Architecture pack', catalogueChoiceLabel(catalogue, 'pack', info.culture.pack)],
       ['Building type', typeId && roleLabel(typeId)],
       ['Function', translate(FUNCTION_NAMES[info.function] ?? info.function)],
-      ['Model', info.validation === 'preview' ? undefined : modelName(info)],
-      ['Detail', translate(info.validation === 'preview' ? 'City volume' : shown.detail || info.validation === 'native' ? 'Detailed' : 'Architectural plan')],
       ['Floors', floors == null ? undefined : number(floors)],
       ['Height', height == null ? undefined : metres(height)],
       ['Footprint', surface(g.footprintAreaM2)],
@@ -559,22 +472,11 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
     views.hidden = view3d.hidden && planCanvas.hidden;
     previewError.hidden = !scene || !turntableError;
     previewError.querySelector('p')!.textContent = previewError.hidden ? '' : translate('3D preview unavailable: {error}').replace('{error}', translate(turntableError));
-    const base = scene?.buildings[0],
-      detailLoading = !!detailRequest && detailRequest.shown === shown;
     const broken = mode === 'generate' && ruin.checked;
-    detailButton.hidden = broken || !base || !shown || !canLoadDetail(shown, base);
     insideButton.hidden = broken || !insideRole(shown);
     insideButton.textContent = translate(INSIDE.open);
     insideButton.title = translate(INSIDE.openHelp);
-    detailButton.disabled = detailLoading;
-    detailButton.textContent = translate(shown?.detailScene ? 'Back to city volume' : detailLoading ? 'Loading exterior detail…' : 'Load exterior detail');
-    const message = detailLoading
-      ? translate('Loading exterior detail…')
-      : shown?.detailError
-        ? translate('Native detail unavailable: {error}').replace('{error}', shown.detailError)
-        : shown?.detailScene
-          ? translate('Return to the city volume to place this building.')
-          : shown?.note;
+    const message = shown?.note;
     note.hidden = !message;
     note.textContent = message ?? '';
     updateSpin();
@@ -591,9 +493,8 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
               shown.ruins = city3dScene({ schema_version: '1', generator_version: 'silhouette', buildings, refusals: [], open_spaces: [] });
             }
           }
-        } else if (scene && shown && (!shown.display || shown.display.detail !== shown.detail)) {
-          const detail = shown.detail;
-          shown.display = { detail, scene: city3dScene(shown.detailScene ?? scene, { details: detail && new Map([[detail.id, detail]]) }) };
+        } else if (scene && shown && !shown.display) {
+          shown.display = { scene: city3dScene(scene) };
         }
         turntable.show(broken ? shown?.ruins : shown?.display?.scene, buildingAppearance(state), shown);
       } catch (error) {
@@ -611,7 +512,7 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
   function drawPlan(): void {
     if (planCanvas.hidden || !alive) return;
     const shown = active();
-    const plan = shown?.detailScene && shown.detail ? { footprint: shown.detail.footprint, roof: shown.detail.roof_footprint, ridges: shown.detail.cartographic?.ridges, parcel: shown.plan?.parcel, entrance: shown.detail.entrance, function: shown.detail.function } : shown?.plan,
+    const plan = shown?.plan,
       width = planCanvas.clientWidth,
       height = planCanvas.clientHeight,
       // The generated building is shown turned as it will stand on the map.
@@ -646,7 +547,7 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
   /** The generated building as a standalone record (no position yet). */
   function draftOf(id = nextStandaloneId(state.settings)): StandaloneBuilding | undefined {
     const draft = generated?.castle ?? generated?.made;
-    if (!draft || generated?.detailScene) return;
+    if (!draft) return;
     return { ...draft, id, center: { x: 0, y: 0 }, angle: placementAngle(), ruin: ruin.checked };
   }
   let settling: ReturnType<typeof setTimeout> | undefined;
@@ -700,11 +601,6 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
     else placeInteractively(draft);
   };
   function updateRuin(): void {
-    if (generated && ruin.checked) {
-      cancelDetail();
-      generated.detailScene = undefined;
-      generated.detail = undefined;
-    }
     render();
   }
   ruin.onchange = updateRuin;
@@ -746,7 +642,6 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
 
   async function generate(reroll = false): Promise<void> {
     cancelGeneration();
-    cancelDetail();
     const call = new AbortController();
     generation = call;
     const [lotWidth, lotDepth] = [width.valueAsNumber, depth.valueAsNumber].map(v => (Number.isFinite(v) ? Math.min(200, Math.max(4, v)) : 12));
@@ -789,11 +684,11 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
     try {
       const { urbanFreePlot } = await import('../../../../rust/bridge/urbanFreePlot');
       if (call.signal.aborted) return;
-      const config = mergeHouseEdits(houseControlDefaults(), state.settings.urban?.houses?.house_config, edit) as HouseConfig;
-      const { roof, floors, roof_pitch_deg } = config.overrides;
+      const config = mergeHouseEdits(houseControlDefaults(), edit) as HouseConfig;
+      const { roof, floors, roof_pitch_deg, infill, cladding } = config.overrides;
       const key = reroll ? freshSeed(buildingSeed) : buildingSeed;
       seed.value = key;
-      const result = await urbanFreePlot({ role: kind, culture: chosen, width: lotWidth, depth: lotDepth, seed: key, wealth: config.wealth, overrides: { roof, floors, roof_pitch_deg } }, source);
+      const result = await urbanFreePlot({ role: kind, culture: chosen, width: lotWidth, depth: lotDepth, seed: key, wealth: config.wealth, overrides: { roof, floors, roof_pitch_deg, infill, cladding } }, source);
       if (call.signal.aborted) return;
       const entrance = { x: 0, y: lotDepth / 2 };
       const made = validateStandaloneBuilding({ id: 'standalone-preview', center: { x: LOT_CENTRE, y: LOT_CENTRE }, angle: 0, culture: chosen, role: kind, lot: [lotWidth, lotDepth], seed: key, ruin: false, entrance, ...standaloneVolume(result) });
@@ -829,9 +724,7 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
         },
         scene,
         made,
-        runtime: source,
         rows: { role: kind },
-        dwelling: kind.startsWith('dwelling') ? generatedBuildingRequest(lot, kind, chosen, { ...config, pack: result.pack, recipe: config.pack === result.pack ? config.recipe : null, seed: key, count: 1 }) : undefined,
         plan: { footprint, roof: footprint, ridges, parcel: lot, entrance: farm.entry, function: result.function },
       };
     } catch (error) {
@@ -855,15 +748,12 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
       render();
       return;
     }
-    if (mode === 'inspect') cancelDetail();
     if (oldHit?.building !== hit.building) body.scrollTop = 0;
     inspectedWorld = world;
     inspectedBatch = batch;
     const placed = next?.scene?.buildings[0] ?? placedAt(batch, b),
-      nativeDetail = placed && city3dKind(placed) !== 'silhouette',
       urban = townUrban(world, hit.settlement),
-      volume = placed ? undefined : cityVolumePreview(b, `${hit.settlement}:${hit.index}`, urban?.culture ?? state.settings.options.culture),
-      source = runtime();
+      volume = placed ? undefined : cityVolumePreview(b, `${hit.settlement}:${hit.index}`, urban?.culture ?? state.settings.options.culture);
     const centre = b.poly.reduce((sum, p) => ({ x: sum.x + p.x / b.poly.length, y: sum.y + p.y / b.poly.length }), { x: 0, y: 0 });
     const entity: Entity = { kind: 'building', town: hit.settlement, index: hit.index, rings: [b.poly, ...(b.courtyards ?? [])], point: centre, hit };
     const plan = placed
@@ -872,23 +762,12 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
     const shown: Shown = {
       entity,
       scene: placed && batch ? { ...batch, buildings: [placed] } : volume?.scene,
-      rows: placed || volume ? { skip: nativeDetail ? NATIVE_INSPECTED_SKIP : INSPECTED_SKIP } : undefined,
-      runtime: source,
-      detail: placed && details.get(placed, source),
+      rows: placed || volume ? { skip: INSPECTED_SKIP } : undefined,
       plan: { ...plan, parcel: buildingParcel(world, hit) },
       note: placed || volume ? said : translate('This building has no 3D volume.'),
     };
     inspected = shown;
     render();
-    if (nativeDetail) loadStyleIndex(shown);
-  }
-
-  function loadStyleIndex(shown: Shown): void {
-    void styleIndex(shown.runtime).then(index => {
-      if (!alive || !shown.rows || !index || (shown !== generated && shown !== inspected)) return;
-      shown.rows.index = index;
-      if (active() === shown) render();
-    });
   }
 
   /** The use of the shown building, when it has rooms. */
@@ -899,60 +778,17 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
   }
   insideButton.onclick = () => {
     const shown = active(),
-      scene = shown?.detailScene ?? shown?.scene,
+      scene = shown?.scene,
       role = insideRole(shown),
-      building = shown?.detailScene ? shown.detail : scene?.buildings[0];
+      building = scene?.buildings[0];
     if (!shown || !scene || !building || !role) return;
     let house: House | undefined;
     if (shown.entity?.hit && state.world) house = houseAt(state.world, shown.entity.hit);
     else {
-      const { floors, heightM } = describeUrbanBuilding(building, shown.rows?.index).geometry;
+      const { floors, heightM } = describeUrbanBuilding(building).geometry;
       house = houseOf({ ...building, id: `generated:${shown.made!.seed}` }, role, [], floors ?? 1, heightM ? heightM * 0.65 : undefined);
     }
     if (house) void openHouse(state, actions, house, q('#building-window-title').textContent || translate(INSIDE.open), scene);
-  };
-
-  function canLoadDetail(shown: Shown, base: PlacedBuilding): boolean {
-    if (shown.made) return !!shown.dwelling;
-    return !shown.detail && city3dKind(base) === 'compact' && roleOf(base).startsWith('dwelling');
-  }
-  detailButton.onclick = async () => {
-    const shown = active(),
-      scene = shown?.scene,
-      base = scene?.buildings[0];
-    if (!shown || !scene || !base || !canLoadDetail(shown, base) || detailRequest) return;
-    if (shown.detailScene) {
-      shown.detailScene = undefined;
-      shown.detail = undefined;
-      render();
-      return;
-    }
-    const controller = new AbortController();
-    detailRequest = { shown, controller };
-    shown.detailError = undefined;
-    render();
-    try {
-      let plan = scene;
-      if (shown.dwelling) {
-        const { planUrbanBuildings } = await import('../../../../rust/bridge/architecture');
-        controller.signal.throwIfAborted();
-        plan = await planUrbanBuildings({ schema_version: '1', requests: [shown.dwelling] }, shown.runtime, { cancelled: () => controller.signal.aborted });
-        controller.signal.throwIfAborted();
-        if (!plan.buildings.length) throw new Error(plan.refusals[0]?.message ?? translate('The engine left this lot open.'));
-      }
-      const detail = await details.request(plan.buildings[0], plan, shown.runtime, controller.signal);
-      if (!controller.signal.aborted) {
-        shown.detail = detail;
-        if (shown.dwelling) shown.detailScene = plan;
-      }
-    } catch (error) {
-      if (!controller.signal.aborted) shown.detailError = String(error instanceof Error ? error.message : error);
-    } finally {
-      if (detailRequest?.controller === controller) {
-        detailRequest = undefined;
-        if (active() === shown) render();
-      }
-    }
   };
 
   root.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach(tab => {
@@ -960,7 +796,6 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
   });
   function turnTo(next: typeof mode): void {
     if (mode === next) return;
-    cancelDetail();
     cancelGeneration();
     body.scrollTop = 0;
     mode = next;
@@ -1019,7 +854,6 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
     alive = false;
     if (onMap) cancelStandalonePlacement();
     cancelGeneration();
-    cancelDetail();
     offLanguage();
     offUnits();
     planResize.disconnect();
@@ -1071,14 +905,12 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
     if (hit) {
       if (mode !== 'inspect') {
         cancelGeneration();
-        cancelDetail();
         body.scrollTop = 0;
         mode = 'inspect';
       }
       inspect(hit);
       return;
     }
-    if (mode === 'inspect') cancelDetail();
     inspected = undefined;
     inspectedWorld = state.world;
     inspectedBatch = undefined;

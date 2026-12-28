@@ -17,7 +17,27 @@ export interface MapRecipe {
 }
 
 // Frozen with MU2: changing the schema requires a new format prefix.
-const schema = { stage: 0, query: defaults.query, city: defaults.cityQuery, terrain: { query: defaults.query, crops: [], meta: { query: defaults.query } } };
+// Reserve the retired field's sorted position in MU2.
+const queryBase = { ...defaults.query, urban: { ...defaults.query.urban, architecture: null } };
+const cityBase = { ...defaults.cityQuery, urban: { ...defaults.cityQuery.urban, architecture: null } };
+const schema = { stage: 0, query: queryBase, city: cityBase, terrain: { query: queryBase, crops: [], meta: { query: queryBase } } };
+function planQuery(query: string): URLSearchParams {
+  const params = new URLSearchParams(query);
+  params.delete('architecture');
+  const raw = params.get('urban');
+  if (raw) {
+    try {
+      const urban = JSON.parse(raw);
+      if (urban && Object.hasOwn(urban, 'architecture')) {
+        delete urban.architecture;
+        params.set('urban', JSON.stringify(urban));
+      }
+    } catch {
+      // Preserve opaque query values.
+    }
+  }
+  return params;
+}
 function base64Json(value: unknown): string {
   const bytes = new TextEncoder().encode(JSON.stringify(value));
   let binary = '';
@@ -25,7 +45,7 @@ function base64Json(value: unknown): string {
   return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
 }
 function packQuery(query: string): unknown {
-  const params = new URLSearchParams(query);
+  const params = planQuery(query);
   if (new Set(params.keys()).size !== [...params].length) return [...params];
   return Object.fromEntries(
     [...params].map(([k, v]) => {
@@ -49,6 +69,9 @@ function packQuery(query: string): unknown {
   );
 }
 function unpackQuery(packed: unknown): string {
+  return planQuery(unpackValues(packed)).toString();
+}
+function unpackValues(packed: unknown): string {
   if (Array.isArray(packed)) {
     if (!packed.every(p => Array.isArray(p) && p.length === 2 && p.every(v => typeof v === 'string'))) throw new Error();
     return new URLSearchParams(packed as [string, string][]).toString();

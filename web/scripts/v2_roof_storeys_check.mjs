@@ -170,7 +170,6 @@ try {
     const api = window.__v2Test;
     const settings = api.settings();
     settings.urban ??= { backend: 'rust' };
-    settings.urban.architecture = 'silhouette';
     settings.urban.layout = { ...settings.urban.layout, fortification: 'none' };
     await api.loadSettings(settings);
     await api.runRegion(recipe);

@@ -5,33 +5,21 @@
  * an engine without override support still accepts unedited plans:
  * - quarters → `layoutConfig.overrides.quarters["<index in layout.quarters>"]` (Rust plan, stream C2/B2);
  * - lots → `parcelConfig.overrides.parcels["<parcel id>"]` (Rust programme, stream B2);
- * - houses → `config.recipe` / `config.overrides.variant` of that building's own
- *   placement request, applied before every native plan, so a regeneration
- *   reproduces the edit without a repair pass.
  * They persist in the share query (`urban.edits`), hence in links, decors and MU1 codes. */
 import type { LayoutConfig, ParcelConfig } from '../../../rust/bridge/urban';
-import type { PlacementRequest } from '../../../rust/bridge/urbanArchitecture';
 import type { EditShape, ParcelOverride, QuarterOverride } from '../../../rust/bridge/urbanConfig';
 
 /** Contract types (`rust/bridge/urbanConfig.ts`), aliased for callers. */
 export type QuarterEdit = QuarterOverride;
 export type LotEdit = ParcelOverride;
 export type { EditShape };
-/** `floors`: the request's floor wish clamped into the chosen style's range when
- * the edit was made (`null` = native choice), so the edit replays identically. */
-export interface HouseEdit {
-  recipe: string;
-  variant: string;
-  floors?: number | null;
-}
 export interface CityEdits {
   quarters: Record<string, QuarterEdit>;
   parcels: Record<string, LotEdit>;
-  buildings: Record<string, HouseEdit>;
 }
 export type EditScope = keyof CityEdits;
 
-export const emptyEdits = (): CityEdits => ({ quarters: {}, parcels: {}, buildings: {} });
+export const emptyEdits = (): CityEdits => ({ quarters: {}, parcels: {} });
 const record = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const text = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
 const num = (v: unknown, min: number, max: number): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : undefined);
@@ -104,7 +92,7 @@ export function unpackShape(text: string): EditShape | undefined {
 /** Share form of the edits: every outline packed (`normalizeEdits` reads both forms). */
 export function packEdits(edits: CityEdits): unknown {
   const pack = <T extends { shape?: EditShape }>(items: Record<string, T>): Record<string, unknown> => Object.fromEntries(Object.entries(items).map(([k, v]) => [k, v.shape ? { ...v, shape: packShape(v.shape) } : v]));
-  return { quarters: pack(edits.quarters), parcels: pack(edits.parcels), buildings: edits.buildings };
+  return { quarters: pack(edits.quarters), parcels: pack(edits.parcels) };
 }
 /** Outer ring of 3..512 vertices, at most 16 holes; anything else drops the field. */
 function shape(v: unknown): EditShape | undefined {
@@ -152,12 +140,7 @@ const cleanLot = (v: unknown): LotEdit | undefined => {
     salt: salt(r.salt),
   });
 };
-const cleanHouse = (v: unknown): HouseEdit | undefined => {
-  const r = record(v);
-  const recipe = text(r.recipe);
-  return recipe ? compact({ recipe, variant: text(r.variant) ?? 'default', floors: r.floors === null ? null : num(r.floors, 1, 30) }) : undefined;
-};
-const cleaners: { [K in EditScope]: (v: unknown) => CityEdits[K][string] | undefined } = { quarters: cleanQuarter, parcels: cleanLot, buildings: cleanHouse };
+const cleaners: { [K in EditScope]: (v: unknown) => CityEdits[K][string] | undefined } = { quarters: cleanQuarter, parcels: cleanLot };
 
 /** Accepts anything (old links, hand-edited JSON); keeps only valid edits. */
 export function normalizeEdits(raw: unknown): CityEdits {
@@ -170,14 +153,14 @@ export function normalizeEdits(raw: unknown): CityEdits {
     }
   return out;
 }
-export const editCount = (edits: CityEdits): number => Object.keys(edits.quarters).length + Object.keys(edits.parcels).length + Object.keys(edits.buildings).length;
+export const editCount = (edits: CityEdits): number => Object.keys(edits.quarters).length + Object.keys(edits.parcels).length;
 export const hasEdits = (edits: CityEdits): boolean => editCount(edits) > 0;
 
 /** New edits with one item replaced (merged) or removed (`undefined`). */
 export function setEdit<K extends EditScope>(edits: CityEdits, scope: K, key: string, value: Partial<CityEdits[K][string]> | undefined): CityEdits {
-  const next: CityEdits = { quarters: { ...edits.quarters }, parcels: { ...edits.parcels }, buildings: { ...edits.buildings } };
+  const next: CityEdits = { quarters: { ...edits.quarters }, parcels: { ...edits.parcels } };
   const items = next[scope] as Record<string, unknown>;
-  const item = value === undefined ? undefined : cleaners[scope](scope === 'buildings' ? value : { ...(items[key] as object), ...value });
+  const item = value === undefined ? undefined : cleaners[scope]({ ...(items[key] as object), ...value });
   if (item) items[key] = item;
   else delete items[key];
   return next;
@@ -190,22 +173,4 @@ export function layoutWithEdits(config: LayoutConfig, edits: CityEdits): LayoutC
 /** Parcel request config: `overrides` only when a lot is edited. */
 export function parcelWithEdits(config: ParcelConfig, edits: CityEdits): ParcelConfig {
   return Object.keys(edits.parcels).length ? ({ ...config, overrides: { parcels: edits.parcels } } as ParcelConfig) : config;
-}
-
-/** The request with an explicit recipe and variant; the input is not mutated. */
-export function styledRequest<T extends PlacementRequest>(request: T, edit: HouseEdit | undefined): T {
-  if (!edit || !request.config) return request;
-  const overrides = { ...request.config.overrides, variant: edit.variant, ...(edit.floors !== undefined ? { floors: edit.floors } : {}) };
-  return { ...request, config: { ...request.config, recipe: edit.recipe, overrides } };
-}
-/** The floor wish of `request` brought into a style's floor range (undefined: keep it). */
-export function floorsFor(request: PlacementRequest, range: [number, number] | undefined): number | null | undefined {
-  const wish = request.config?.overrides?.floors;
-  if (typeof wish !== 'number' || !range) return undefined;
-  return wish >= range[0] && wish <= range[1] ? undefined : Math.min(range[1], Math.max(range[0], Math.round(wish)));
-}
-/** Every house edit applied to its own request; unedited requests keep their identity. */
-export function applyHouseEdits<T extends PlacementRequest>(requests: T[], edits: Record<string, HouseEdit> | undefined): T[] {
-  if (!edits || !Object.keys(edits).length) return requests;
-  return requests.map(request => styledRequest(request, edits[request.id]));
 }

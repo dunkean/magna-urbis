@@ -73,7 +73,6 @@ try {
   await pick('block');
   await page.locator('#subdivision-controls [data-setting-path="culture"]').waitFor();
   assert(await page.locator('#subdivision-apply').isVisible());
-  assert.equal(await page.locator('#subdivision-controls [data-setting-path="houseConfig.pack"]').isVisible(), false);
   assert.equal(await page.locator('#subdivision-controls [data-setting-path^="shape."]').count(), 0);
   assert.equal(await page.locator('#building-inspector :is(.advanced-open, details.urban-advanced):visible').count(), 1);
   await page.locator('#subdivision-controls [data-setting-path="density"]').fill('0.8');
@@ -86,7 +85,6 @@ try {
   assert.equal(blockEdits.length, 1);
   assert.equal(blockEdits[0][1].density, 0.8);
   assert(blockEdits[0][1].salt > 0);
-  assert.equal(after.urban.architecture, original.urban?.architecture);
   assert.deepEqual(after.appearance, original.appearance);
   const actual = await page.evaluate(() => {
     const w = window.__v2Test.world();
@@ -120,10 +118,9 @@ try {
   assert(point, 'an editable building is still visible after the block reroll');
   await pick('house');
   await page.locator('#house-native-controls [data-setting-path="culture"]').waitFor({ state: 'attached' });
-  assert.equal(await page.locator('#house-native-controls [data-setting-path="pack"]').isVisible(), false);
   assert.equal(await page.locator('#building-inspector :is(.advanced-open, details.urban-advanced):visible').count(), 1);
   assert(await page.locator('#building-inspector [data-setting-path="role"]').isVisible());
-  await page.waitForFunction(() => document.querySelector('#house-native-controls [data-setting-path="pack"]')?.options.length > 2);
+  await page.waitForFunction(() => document.querySelector('#house-native-controls [data-setting-path="overrides.roof"]')?.options.length > 2);
   await page.screenshot({ path: `${out}/building.png` });
   let smallPlaceBatches;
   if (process.argv.includes('--small-places')) {

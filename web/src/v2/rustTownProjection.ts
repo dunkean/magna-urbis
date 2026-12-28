@@ -40,7 +40,7 @@ function projectTown(snapshot: RustTownSnapshot, population: number, culture: st
     ids: string[] = [];
   // Preserve Array.find's first-match rule while avoiding a complete request
   // scan for every projected building/component of a large city.
-  const requestByParcel = snapshot.scene?.buildings.length ? requestIndex(snapshot.sites ?? snapshot.requests) : new Map<string, string>();
+  const requestByParcel = snapshot.scene?.buildings.length ? requestIndex(snapshot.sites) : new Map<string, string>();
   for (const building of snapshot.scene?.buildings ?? []) {
     const volumes = building.volumes,
       height = Math.max(0, ...volumes.map(v => v.z_m + v.wall_height_m + v.roof_height_m - building.ground_z_m));

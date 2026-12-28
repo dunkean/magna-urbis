@@ -160,7 +160,7 @@ for line in table2:
 outtext += '''
 ## Coverage of the {pack_count} architectural packs
 
-Inventory calculated from materials in every recipe, variant and component of `rust/crates/houses/data/recipes.json`, including structure and rope fields. Full detail is in `catalog.json`. Counts are material families, not visually validated styles.
+The original material inventory by pack is preserved in `catalog.json`. Counts are material families, not visually validated styles.
 
 | Pack | Recipes | Direct materials | Approximate materials | Missing materials |
 |---|---:|---:|---|---|

@@ -167,10 +167,10 @@ it('actual snapshot→MU→normalize roundtrip retains custom period, profile ID
 });
 
 it('available era choices come from the same native profiles catalogue; auto is not fabricated as an era alias', () => {
-  const data = JSON.parse(readFileSync(new URL('../../rust/crates/houses/data/urban-admission.json', import.meta.url), 'utf8'));
+  const data = JSON.parse(readFileSync(new URL('../../rust/crates/core/src/urban/urban-admission.json', import.meta.url), 'utf8'));
   const expected = [...new Set<string>(data.profiles.flatMap((p: { eras: string[] }) => p.eras))].sort();
   expect(PROGRAMME_CATALOGUE_PERIODS).toEqual(expected);
-  const raw = readFileSync(new URL('../../rust/crates/houses/data/urban-admission.json', import.meta.url));
+  const raw = readFileSync(new URL('../../rust/crates/core/src/urban/urban-admission.json', import.meta.url));
   expect(nativePeriods.sourceSha256).toBe(createHash('sha256').update(raw).digest('hex'));
   expect(nativePeriods.generatorVersion).toBe(data.generator_version);
   expect(nativePeriods.schemaVersion).toBe(data.schema_version);

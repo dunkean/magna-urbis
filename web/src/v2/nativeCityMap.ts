@@ -8,7 +8,6 @@ import type { Box, CityBuilding, CityBuildings, CityLayers, CityScene } from '..
 import { paintBuildings, type BuildingPaints } from '../render/city/model/paint';
 import { DEFAULT_LAYERS } from '../render/city/gl/styleTables';
 import { LiveCrownCells, yardCanopySteps, type CityCanopy } from '../render/cityGrove';
-import { usesNativeHouseRenderer } from '../render/cityContract';
 import type { PlacedBuilding } from '../../../rust/bridge/urbanArchitecture';
 import type { LotEnclosure } from '../../../rust/bridge/urban';
 import type { ResolvedAppearance } from '../render/appearanceRecipe';
@@ -49,7 +48,6 @@ export interface NativeCityMap {
 interface Entry {
   plan: CityScene;
   buildings: CityBuildings;
-  housePlans: boolean;
   refused: ReadonlySet<string>;
   canopyBuildings?: readonly PlacedBuilding[];
   /** Roofless base silhouettes and the last prepared region of detailed roofs. */
@@ -77,7 +75,7 @@ function largeTownBuildings(entry: Entry, viewport: Box, mpp: number): CityBuild
   const indices = large.base.bins.query(region);
   if (!indices.length) return large.base;
   // In the town's own order, so overlapping buildings stack as in the one-tier drawing.
-  const buildings = buildCityBuildings({ buildings: indices.sort((a, b) => a - b).map(i => large.base.items[i].building) }, entry.plan, { native: entry.housePlans });
+  const buildings = buildCityBuildings({ buildings: indices.sort((a, b) => a - b).map(i => large.base.items[i].building) }, entry.plan);
   // The snow line is the mean ground of the whole town, not of the visible subset.
   for (const item of buildings.items) {
     const i = large.base.byId.get(item.id);
@@ -99,7 +97,7 @@ interface PreparedCities {
 }
 /** Above this many houses painted at once, one box holds them all. */
 const PAINT_RECTS = 64;
-const largeTown = (city: RustTownSnapshot): boolean => !usesNativeHouseRenderer(city.scene) && (city.scene?.buildings.length ?? 0) > LARGE_TOWN_BUILDINGS;
+const largeTown = (city: RustTownSnapshot): boolean => (city.scene?.buildings.length ?? 0) > LARGE_TOWN_BUILDINGS;
 const plansByLayouts = new WeakMap<RustTownSnapshot['layouts'], { partitions: RustTownSnapshot['partitions']; ground: object | undefined; plan: CityScene }>();
 function preparedPlan(city: RustTownSnapshot, raster: ReturnType<typeof cityGroundOf> | undefined) {
   const ground = raster && cityGroundFor(raster);
@@ -147,14 +145,13 @@ export async function createNativeCityMapAsync(world: World, deferRoofs = false,
   const plans = cities.map((city, i) => kept[i]?.plan ?? preparedPlan(city, raster));
   // Several small towns can together take seconds. Reuse the warm pool in order so
   // the first town does not leave every later town building on the page.
-  const batchBuildings = fresh.reduce((sum, city) => sum + (usesNativeHouseRenderer(city.scene) ? 0 : (city.scene?.buildings.length ?? 0)), 0);
+  const batchBuildings = fresh.reduce((sum, city) => sum + (city.scene?.buildings.length ?? 0), 0);
   const buildings: (CityBuildings | undefined)[] = [];
   try {
     for (const [i, city] of cities.entries()) {
-      const native = usesNativeHouseRenderer(city.scene);
-      const options = { roofs: roofs(city), native };
+      const options = { roofs: roofs(city) };
       let made = kept[i] ? kept[i].buildings : city.scene && reuseCityBuildings(city.scene, plans[i], options);
-      if (!made && !kept[i] && !native) made = await buildCityBuildingsParallel(city.scene, plans[i], city.sites, { roofs: roofs(city), batchBuildings });
+      if (!made && !kept[i]) made = await buildCityBuildingsParallel(city.scene, plans[i], city.sites, { roofs: roofs(city), batchBuildings });
       if (!made && city.scene) {
         // Built on the page, one town at a time, and kept like the others for the next map.
         made = buildCityBuildings(city.scene, plans[i], options);
@@ -207,15 +204,8 @@ export function createNativeCityMap(world: World, prepared?: PreparedCities): Na
       plan = { ...plan, streets, bins: { ...plan.bins, streets: streetBins } };
     }
     const ready = prepared?.buildings[i];
-    const large = prepared?.deferRoofs || largeTown(city) ? { base: ready ?? buildCityBuildings(city.scene, plan, { roofs: false, native: usesNativeHouseRenderer(city.scene) }) } : undefined;
-    return {
-      plan,
-      canopyBuildings: city.scene?.buildings,
-      buildings: large?.base ?? ready ?? buildCityBuildings(city.scene, plan, { native: usesNativeHouseRenderer(city.scene) }),
-      ...(large ? { large } : {}),
-      housePlans: usesNativeHouseRenderer(city.scene),
-      refused: new Set(city.scene?.refusals.map(refusal => refusal.parcel_id)),
-    };
+    const large = prepared?.deferRoofs || largeTown(city) ? { base: ready ?? buildCityBuildings(city.scene, plan, { roofs: false }) } : undefined;
+    return { plan, canopyBuildings: city.scene?.buildings, buildings: large?.base ?? ready ?? buildCityBuildings(city.scene, plan), ...(large ? { large } : {}), refused: new Set(city.scene?.refusals.map(refusal => refusal.parcel_id)) };
   });
   // Activity sites (mills, quarries…) outside the towns: their buildings only, no plan.
   const activities = activityScene(world);
@@ -224,7 +214,7 @@ export function createNativeCityMap(world: World, prepared?: PreparedCities): Na
     const roofs = !prepared?.deferRoofs,
       hit = preparedSites.get(activities),
       { plan, base } = hit?.roofs === roofs ? hit : { plan: buildCityScene([], []), base: undefined };
-    const ready = base ?? buildCityBuildings(activities, plan, { roofs, native: usesNativeHouseRenderer(activities) });
+    const ready = base ?? buildCityBuildings(activities, plan, { roofs });
     if (!plan.activityGround) {
       plan.activityGround = activityGround(activitySitesOf(world));
       const boxes = [...ready.bins.boxes, ...plan.activityGround.map(item => shapeBox(item.shape))];
@@ -232,7 +222,7 @@ export function createNativeCityMap(world: World, prepared?: PreparedCities): Na
     }
     preparedSites.set(activities, { roofs, plan, base: ready });
     isolatedBounds = ready.bins.boxes;
-    entries.push({ plan, canopyBuildings: activities.buildings, buildings: ready, large: prepared?.deferRoofs ? { base: ready } : undefined, housePlans: usesNativeHouseRenderer(activities), refused: new Set() });
+    entries.push({ plan, canopyBuildings: activities.buildings, buildings: ready, large: prepared?.deferRoofs ? { base: ready } : undefined, refused: new Set() });
   }
   const textScenes = entries.map(entry => entry.plan);
   const townLayers = (appearance: ResolvedAppearance, visibility: Partial<ExportLayers>): CityLayers => {
@@ -328,7 +318,7 @@ export function createNativeCityMap(world: World, prepared?: PreparedCities): Na
   }
   /** Satellite overview silhouettes use the whole town's buildings. */
   let liveFarTowns: { plan: CityScene; buildings: CityBuildings }[] | undefined;
-  const farTowns = () => (liveFarTowns ??= entries.filter(entry => !entry.housePlans).map(entry => ({ plan: entry.plan, buildings: shown(entry.large?.base ?? entry.buildings) })));
+  const farTowns = () => (liveFarTowns ??= entries.map(entry => ({ plan: entry.plan, buildings: shown(entry.large?.base ?? entry.buildings) })));
   /** Every town's whole buildings, for the live layer's night lights. */
   let liveHouses: CityBuildings[] | undefined;
   const houses = () => (liveHouses ??= entries.map(entry => shown(entry.large?.base ?? entry.buildings)));

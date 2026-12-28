@@ -4,7 +4,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-const sourceUrl = new URL('../../rust/crates/houses/data/urban-admission.json', import.meta.url);
+const sourceUrl = new URL('../../rust/crates/core/src/urban/urban-admission.json', import.meta.url);
 const outputUrl = new URL('../src/data/nativeAdmissionPeriods.json', import.meta.url);
 const flags = process.argv.slice(2);
 if (flags.some(flag => flag !== '--check') || flags.length > 1) throw new Error('Usage: node web/scripts/update_native_admission_periods.mjs [--check]');
@@ -18,7 +18,7 @@ for (const profile of catalogue.profiles) {
 }
 const projection = {
   format: 'native-admission-periods-1',
-  source: 'rust/crates/houses/data/urban-admission.json',
+  source: 'rust/crates/core/src/urban/urban-admission.json',
   sourceSha256: createHash('sha256').update(raw).digest('hex'),
   schemaVersion: catalogue.schema_version,
   generatorVersion: catalogue.generator_version,

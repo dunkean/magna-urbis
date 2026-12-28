@@ -16,7 +16,6 @@ export function exactVisualInput(item, text) {
     !expected ||
     spec?.position?.x !== expected.x ||
     spec?.position?.y !== expected.y ||
-    urban?.architecture !== item.architecture ||
     urban?.buildingState?.settings?.parcel_fit !== item.exactInput.parcelFit ||
     query.get('fond') !== item.exactInput.background ||
     urban?.render?.palette !== item.exactInput.palette
@@ -30,7 +29,6 @@ export function exactVisualInput(item, text) {
       culture: spec.culture,
       population: spec.population,
       position: { x: spec.position.x, y: spec.position.y },
-      architecture: urban.architecture,
       parcelFit: urban.buildingState.settings.parcel_fit,
       background: query.get('fond'),
       palette: urban.render.palette,
@@ -46,7 +44,7 @@ export function exactVisualInput(item, text) {
 
 const RUNTIME_KEYS = ['profile', 'localServer', 'compute', 'generation', 'neural', 'situation'];
 const JSON_KEYS = new Set(['urban', 'settlements', 'roads']);
-const STAGING_PATHS = ['/urban/architecture', '/urban/render/view', '/urban/buildingState/generated'];
+const STAGING_PATHS = ['/urban/render/view', '/urban/buildingState/generated'];
 const pointerKey = value => value.replace(/~/g, '~0').replace(/\//g, '~1');
 function differences(a, b, path, result) {
   if (Object.is(a, b)) return;
@@ -87,7 +85,6 @@ export function prepareExactVisualInput(item, text) {
     urban = JSON.parse(query.get('urban'));
   // Silently dropping saved geometry or edits would falsify the source case.
   if (urban.buildingState?.scene || urban.buildingState?.cold || urban.edits) throw new Error(`${item.id}: frozen exact URL contains retained geometry or edits; cannot silently strip it`);
-  urban.architecture = item.architecture === 'silhouette' ? 'silhouette' : 'compact';
   urban.render.view = 'parcels';
   urban.buildingState.generated = false;
   query.set('urban', JSON.stringify(urban));

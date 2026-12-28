@@ -176,7 +176,7 @@ export function areaRings(layout: Layout, kind: UsableArea, index: number): Vec2
 function lotsOf(record: RustTownSnapshot, blocks: ReadonlySet<number>): { parcels: string[]; requests: string[] } {
   const parcels = (record.partitions?.[0]?.parcels ?? []).flatMap(p => (blocks.has(p.block) && p.id ? [p.id] : [])),
     held = new Set(parcels);
-  return { parcels, requests: (record.sites ?? record.requests ?? []).flatMap(site => (held.has(site.parcel_id) ? [site.id] : [])) };
+  return { parcels, requests: (record.sites ?? []).flatMap(site => (held.has(site.parcel_id) ? [site.id] : [])) };
 }
 /** The block of a quarter that takes its great building: the largest one up to a size a building fills. */
 const LANDMARK_AREA = 12000;

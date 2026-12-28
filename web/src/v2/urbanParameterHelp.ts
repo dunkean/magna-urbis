@@ -15,8 +15,6 @@ export function urbanHelp(path: string): string | undefined {
     return urbanParameterHelp[key];
   }
   const key = parts.at(-1)!;
-  if (key === 'recipe' && (parts.includes('house_config') || parts.includes('houseConfig') || parts.length === 1)) return urbanContextHelp.houseRecipe;
-  if (key === 'mode' && (parts.includes('house_config') || parts.includes('houseConfig') || parts.length === 1)) return urbanContextHelp.houseMode;
   if (parts.includes('zoneOperators')) return urbanParameterHelp.operator;
   return urbanParameterHelp[key];
 }

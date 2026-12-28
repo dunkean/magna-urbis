@@ -6,6 +6,7 @@ import { craftedCrown } from './craftedCrown';
 import { craftedRoofFitting } from './craftedRoofFitting';
 import { craftedTidal } from './craftedTidal';
 import { hash } from './city3d/massing';
+import { frontPaint } from './houseFrontPaint';
 
 type Quad = (a: BuildingVector, b: BuildingVector, c: BuildingVector, d: BuildingVector, material: string) => void;
 const finish = (name: string, hex: string) => 'city3d:detail:' + name + '@' + hex;
@@ -27,11 +28,11 @@ function joinery(points: Vertex3[], outward: number, culture: string, volume: Ov
     tibetan = culture.includes('tibetan'),
     lattice = /chinese|japan|korea|newar|bhutan/.test(culture),
     industrial = /cyber|future|solarpunk|orbital|industrial|arcolog|diesel|space-/.test(culture),
-    stone = /stone|ashlar|adobe|earth|brick/.test(volume.materials.coating),
+    paint = frontPaint(volume.id, culture),
     lagoon = culture === 'venetian-lagoon',
-    jamb = finish('jamb', hoodRoom ? (lagoon ? 'ded4be' : 'bea889') : industrial ? '536267' : tibetan ? '57453c' : lattice ? '73513f' : stone ? '978570' : '776048'),
-    head = finish('lintel', hoodRoom ? (lagoon ? 'e4dcca' : 'c8b69a') : tibetan ? '955641' : industrial ? '728286' : stone ? 'ad987d' : '826b51'),
-    pane = finish('sash', industrial ? '58686b' : '705b48');
+    jamb = finish('jamb', hoodRoom ? (lagoon ? 'ded4be' : 'bea889') : tibetan ? '57453c' : paint.jamb),
+    head = finish('lintel', hoodRoom ? (lagoon ? 'e4dcca' : 'c8b69a') : tibetan ? '955641' : paint.head),
+    pane = finish('sash', paint.sash);
   const trim = Math.min(w * 0.12, tibetan ? 0.15 : 0.095 * Math.max(1, Math.min(2.5, w))),
     sillZ = door ? 0 : -trim * 0.9;
   // Keep a narrow light through the thickness of a fortified wall. The projected stone
@@ -58,7 +59,15 @@ function joinery(points: Vertex3[], outward: number, culture: string, volume: Ov
     quad(at(u1, v0, depth), at(u1, v0, -0.018), at(u1, v1, -0.018), at(u1, v1, depth), mat);
   };
   beam(-trim * 1.55, w + trim * 1.55, h, h + trim * (tibetan ? 1.8 : 1.12), tibetan ? 0.16 : 0.105, head);
-  if (!door) beam(-trim * 1.4, w + trim * 1.4, sillZ - 0.025, 0.005, 0.13, jamb);
+  if (!door && paint.shutter && !hoodRoom && (!use || use === 'home' || use === 'hall') && w > 0.5) {
+    // Two open leaves on the wall, for the ends of the sill.
+    const leaf = finish('shutter', paint.shutter),
+      wide = Math.min(0.44 * w, 0.42);
+    quad(at(-trim * 1.4, sillZ - 0.025, 0.13), at(w + trim * 1.4, sillZ - 0.025, 0.13), at(w + trim * 1.4, 0.005, 0.13), at(-trim * 1.4, 0.005, 0.13), jamb);
+    quad(at(-trim * 1.4, 0.005, 0.13), at(w + trim * 1.4, 0.005, 0.13), at(w + trim * 1.4, 0.005, -0.018), at(-trim * 1.4, 0.005, -0.018), jamb);
+    quad(at(-trim - wide, 0.01, 0.045), at(-trim, 0.01, 0.07), at(-trim, h - 0.01, 0.07), at(-trim - wide, h - 0.01, 0.045), leaf);
+    quad(at(w + trim, 0.01, 0.07), at(w + trim + wide, 0.01, 0.045), at(w + trim + wide, h - 0.01, 0.045), at(w + trim, h - 0.01, 0.07), leaf);
+  } else if (!door) beam(-trim * 1.4, w + trim * 1.4, sillZ - 0.025, 0.005, 0.13, jamb);
   if (!door && hoodRoom) {
     const spring = h + trim * 1.12,
       thick = Math.min(0.125, w * 0.12);
@@ -114,7 +123,7 @@ function joinery(points: Vertex3[], outward: number, culture: string, volume: Ov
   }
   if (door) {
     // An inset wooden leaf below its transom; the old deep opening remains visible in the reveal.
-    const leaf = finish('door', industrial ? '546369' : lattice ? '7b4c38' : '70543f');
+    const leaf = finish('door', paint.door);
     bar(0.045, w - 0.045, 0.025, h * 0.83, leaf);
     bar(0.065, w - 0.065, h * 0.83 + 0.015, h * 0.83 + 0.06, pane);
     const underPorch = porch && Math.hypot((a.x + b.x) / 2 - porch.x, (a.y + b.y) / 2 - porch.y, a.z - porch.z) < 0.19;

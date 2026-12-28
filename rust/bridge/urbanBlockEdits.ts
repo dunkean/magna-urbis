@@ -49,8 +49,7 @@ export function blockEditKey(layout: Layout, index: number, saved?: Readonly<Rec
   return origin?.part ? `${id}/${origin.part}` : id;
 }
 /** The structure of a layout with the street furniture of its prepared blocks. */
-export const furnished = (layout: Layout, prepared: Partition['prepared']): Pick<Layout, 'structure'> =>
-  prepared?.furniture && layout.structure ? { structure: { ...layout.structure, furniture: prepared.furniture } } : {};
+export const furnished = (layout: Layout, prepared: Partition['prepared']): Pick<Layout, 'structure'> => (prepared?.furniture && layout.structure ? { structure: { ...layout.structure, furniture: prepared.furniture } } : {});
 /** The layout every stage after the parcels reads: the partition's prepared blocks, when it has any. */
 export function partitionLayout(layout: Layout, partition: Pick<Partition, 'prepared'>): Layout {
   const prepared = partition.prepared;

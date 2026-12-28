@@ -68,7 +68,7 @@ describe('Cities batch scope', () => {
   it('runs an explicit stage for a deduplicated subset and preserves all other cities and regional geometry', async () => {
     const { settings, world } = fixture();
     const original = structuredClone(world);
-    settings.urban!.local = { east: { houses: { floors: 3 } } };
+    settings.urban!.local = { east: { houses: { culture: 'medina' } } };
     const next = await generateTowns(world, settings, undefined, ['east', 'east'], 'layout');
     expect(native.build).toHaveBeenCalledTimes(1);
     expect(native.build.mock.calls[0].slice(1)).toEqual([settings, 'east', undefined, 'layout']);
@@ -99,7 +99,7 @@ describe('Cities batch scope', () => {
     const { settings, world } = fixture(),
       scope = JSON.stringify(['selection', ['east']]);
     const before = cityStageValidityKeys(settings, world, scope);
-    settings.urban!.houses = { floors: 3 };
+    settings.urban!.houses = { culture: 'medina' };
     const houses = cityStageValidityKeys(settings, world, scope);
     expect(houses.get('city-quarters')).toBe(before.get('city-quarters'));
     expect(houses.get('city-parcels')).toBe(before.get('city-parcels'));

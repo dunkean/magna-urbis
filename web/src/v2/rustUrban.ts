@@ -13,7 +13,6 @@ import { cityRasterSide, citySiteArchetypes, cityFixedSites, cityTownRoads } fro
 import type { RustRegionSnapshot } from './region';
 import type { PlacementBatch, PlacementRequest, PlacementBatchSettings } from '../../../rust/bridge/urbanArchitecture';
 import type { HouseConfig } from '../../../rust/bridge/housesContract';
-import { carryUrbanOpenDeficits } from '../../../rust/bridge/urbanOpenDeficits';
 import type { V2Settings, V2TownStage, ProgressCallback, V2Progress, V2UrbanControls, V2UrbanSettings } from './contracts';
 import { forCellsNearPolyline } from '../gen/core/field';
 import { layoutFortification } from '../gen/options';
@@ -23,12 +22,11 @@ import { pointInRing } from '../gen/geo/poly';
 import { streetSeedConfig, urbanSeed } from './urbanSeeds';
 import { engineIdentityOf } from './runtimeChoices';
 import type { CityGroundRaster } from '../render/cityGround';
-import { cityArchitectureOf } from '../render/cityContract';
 import { siteVisualScene, type CityPlacementRequest } from '../ui/urbanSilhouettes';
 import { projectUrbanSite, type UrbanSiteVisual } from '../ui/urbanSiteStore';
 import type { UrbanBuildingSiteQuery } from '../../../rust/bridge/urbanBuildingSite';
 import { partitionsFromPack } from '../../../rust/bridge/urbanParcelPack';
-import { geometryConfigs, localArchitectureSettings, scopedHouseEdit, siteQuarter, siteBlock, applyHouseEdit, refusedUse, requireHouseEditSuccess, isMassingEdit, massingEditApplied } from '../../../rust/bridge/urbanHouseEdits';
+import { geometryConfigs, localArchitectureSettings, scopedHouseEdit, siteQuarter, siteBlock, refusedUse, requireHouseEditSuccess, isMassingEdit, massingEditApplied } from '../../../rust/bridge/urbanHouseEdits';
 import { urbanParentControls } from './generationEdits';
 import { runtimeBlockEdits, partitionLayout } from '../../../rust/bridge/urbanBlockEdits';
 import { replayUrbanRoadEdits, type UrbanStreetEdit, type UrbanRoadSources, type RoadChanges } from './urbanRoadEditing';
@@ -72,11 +70,6 @@ export interface RustTownSnapshot {
   requestKey?: string;
   siteBaseKey?: string;
   buildingKey?: string;
-  /** Reconciled native programme evidence for this exact retained house scene. */
-  capacityKey?: string;
-  /** Compact capacity facts and programme signature `partitions` were reconciled from (`urbanCapacityDelta`): data, so
-   * it survives clones, worker transfers and the local-edit merge; a programme that no longer matches ignores it. */
-  capacityBasis?: import('./urbanCapacityDelta').CapacityBasis;
   layouts: Layout[];
   /** Surveyed streets and the cadastral area served by them. Reruns retain this source plan. */
   importedLayout?: Layout;
@@ -87,19 +80,15 @@ export interface RustTownSnapshot {
   partitions?: Partition[];
   cadastralPartitions?: Partition[];
   programmePartitions?: Partition[];
-  /** Complete placement requests: only for the houses crate (compact/detailed architecture); the city volumes need none. */
-  requests?: PlacementRequest[];
   /** Display projection of the building sites (drawn surface, function, programme, entrance) in site order. */
   sites?: UrbanSiteVisual[];
   /** Native descriptor to read one complete site by offset/id while the engine retains this snapshot. */
   siteQuery?: UrbanBuildingSiteQuery;
   scene?: PlacementBatch;
   houseSettingsKey?: string;
-  houseOverrides?: Record<string, Partial<HouseConfig>>;
   /** Earlier hand-made house changes and given uses this plan could not carry: their lots keep the buildings of the plan. */
   unkeptEdits?: string[];
   lastBuildingRequests?: number;
-  houseBaseline?: { key: string; originals: Record<string, Pick<PlacementBatch, 'buildings' | 'refusals' | 'open_spaces'> & { parcelId: string }> };
   /** Projection indexes refer to the actual native placement ids, not an invented TS house recipe. */
   buildingIds: string[];
   warnings: string[];
@@ -134,8 +123,6 @@ interface RasterCacheEntry {
 }
 /** Parcels kept only engine-side (`reply: 'handle'`): a unique empty marker per reply, never uploaded. */
 const heldPartitions = new WeakSet<Partition[]>();
-/** WASM: complete requests of a site projection, kept in the urban worker and never sent to the page. */
-const wasmSiteRequests = new WeakMap<UrbanSiteVisual[], PlacementRequest[]>();
 type SiteResponse = UrbanResponse & { sites?: UrbanSiteVisual[]; siteQuery?: UrbanBuildingSiteQuery };
 const physicalRasters = new WeakMap<World['terrain']['height'], RasterCacheEntry>();
 /** Native stage products are immutable. Transitions replace only changed
@@ -403,48 +390,7 @@ function required<T>(response: UrbanResponse, field: keyof UrbanResponse): T {
   if (response[field] === undefined) throw new Error(`Le moteur Rust n’a pas renvoyé ${field}.`);
   return response[field] as T;
 }
-function surfaceBounds(surface: import('../../../rust/bridge/housesContract').Surface): { x0: number; y0: number; x1: number; y1: number } {
-  let x0 = Infinity,
-    y0 = Infinity,
-    x1 = -Infinity,
-    y1 = -Infinity;
-  for (const piece of surface)
-    for (const p of piece.outer) {
-      x0 = Math.min(x0, p.x);
-      x1 = Math.max(x1, p.x);
-      y0 = Math.min(y0, p.y);
-      y1 = Math.max(y1, p.y);
-    }
-  return { x0, y0, x1, y1 };
-}
-type RetainedOccupation = { building: PlacementBatch['buildings'][number]; occupation: import('../../../rust/bridge/housesContract').Surface; bounds: ReturnType<typeof surfaceBounds>; height: number };
-const retainedOccupations = new WeakMap<PlacementBatch['buildings'][number], RetainedOccupation>();
-function retainedOccupation(building: PlacementBatch['buildings'][number]): RetainedOccupation {
-  let record = retainedOccupations.get(building);
-  if (!record) {
-    const occupation = [...building.footprint, ...building.courtyards, ...building.circulation, ...building.structural_features.flatMap(feature => feature.surface)];
-    record = { building, occupation, bounds: surfaceBounds(occupation), height: Math.max(0, ...building.volumes.map(volume => volume.z_m + volume.wall_height_m + volume.roof_height_m - building.ground_z_m)) };
-    retainedOccupations.set(building, record);
-  }
-  return record;
-}
-/** Keep all other retained occupations binding when a single native house is regenerated. */
-export function withRetainedNeighbors(requests: PlacementRequest[], kept: PlacementBatch['buildings']): PlacementRequest[] {
-  if (!requests.length) return requests;
-  const neighbors = kept.map(retainedOccupation);
-  return requests.map(request => {
-    const bounds = surfaceBounds(request.cadastral);
-    return {
-      ...request,
-      neighbors: [
-        ...request.neighbors,
-        ...neighbors.filter(({ bounds: b }) => b.x0 <= bounds.x1 + 2 && b.x1 >= bounds.x0 - 2 && b.y0 <= bounds.y1 + 2 && b.y1 >= bounds.y0 - 2).map(({ building, occupation, height }) => ({ id: `v2-retained:${building.id}`, footprint: occupation, height_m: height })),
-      ],
-    };
-  });
-}
 export function mergeHouseDelta(previous: PlacementBatch, delta: PlacementBatch, changedParcels: Set<string>): PlacementBatch {
-  if (previous.generator_version !== delta.generator_version) throw new Error('Le moteur maisons a changé de version. Régénérez les maisons du lieu avant une modification individuelle.');
   const materials = new Map([...(previous.materials ?? []), ...(delta.materials ?? [])].map(material => [material.id, material]));
   return {
     ...delta,
@@ -452,7 +398,6 @@ export function mergeHouseDelta(previous: PlacementBatch, delta: PlacementBatch,
     refusals: [...previous.refusals.filter(refusal => !changedParcels.has(refusal.parcel_id)), ...delta.refusals],
     open_spaces: [...previous.open_spaces.filter(space => !changedParcels.has(space.parcel_id)), ...delta.open_spaces],
     materials: [...materials.values()],
-    plan_archives: { ...previous.plan_archives, ...delta.plan_archives },
   };
 }
 export { projectRustTown } from './rustTownProjection';
@@ -546,8 +491,6 @@ export async function generateRustTown(
   // Wall time of each stage request of this run as this realm sees it (engine, transfer, decode): the snapshot's `timings`.
   const stageMs: Record<string, number> = {};
   let wasmMode: string | undefined;
-  /** How this run reconciled built capacity (`reused|delta|full:<parcels>`), when it did. */
-  let capacityMode: string | undefined;
   const request = async (kind: 'quarters' | 'parcels' | 'programme' | 'buildingSites' | 'builtCapacity', extras: Record<string, unknown>): Promise<SiteResponse> => {
     const t0 = performance.now();
     try {
@@ -794,13 +737,13 @@ export async function generateRustTown(
     ]);
   const parcelSeed = urbanSeed(settings, key, 'parcels'),
     programmeSeed = urbanSeed(settings, key, 'programme'),
-    buildingSeed = urbanSeed(settings, key, 'buildings'),
-    houseSeed = urbanSeed(settings, key, 'houses');
-  const architecture = cityArchitectureOf(settings.urban?.architecture);
+    siteSeed = urbanSeed(settings, key, 'buildings'),
+    houseSeed = urbanSeed(settings, key, 'houses'),
+    buildingSeed = houseSeed === seed ? siteSeed : JSON.stringify([siteSeed, houseSeed]);
   const { quarters: _quarterEdits, ...planEdits } = planLayout.overrides ?? {};
   const otherPlanEdits = Object.fromEntries(Object.entries(planEdits).filter(([, entries]) => entries && Object.keys(entries).length));
   const editPlan = { ...planLayout, overrides: Object.keys(otherPlanEdits).length ? otherPlanEdits : undefined };
-  const restOf = (build: string, saved?: PlanSituation) => fingerprint([compositionOf(editPlan, build, saved), streetSeed, parcelSeed, programmeSeed, buildingSeed, houseSeed, { ...config.parcels, overrides: undefined }, config.houses, architecture, target]);
+  const restOf = (build: string, saved?: PlanSituation) => fingerprint([compositionOf(editPlan, build, saved), streetSeed, parcelSeed, programmeSeed, buildingSeed, { ...config.parcels, overrides: undefined }, config.houses, target]);
   const previousEditState = previous?.editState;
   let compositionKey = compositionOf(planLayout, activeBuild),
     editRest = restOf(activeBuild);
@@ -917,8 +860,7 @@ export async function generateRustTown(
       .filter(([id]) => id.startsWith(`${key}/`))
       .map(([id, edit]) => [id.slice(key.length + 1), edit]),
   );
-  // City volumes: a house reroll reseeds its site (lot salt of the building-sites request), never the houses crate.
-  const siteSeeds = architecture === 'silhouette' ? editScope.siteSeedsOf(buildingEdits) : {};
+  const siteSeeds = editScope.siteSeedsOf(buildingEdits);
   const shapeEdits = Object.fromEntries(
     Object.entries(buildingEdits).map(([id, edit]) => {
       if (siteSeeds[id] === undefined) return [id, edit];
@@ -927,7 +869,7 @@ export async function generateRustTown(
     }),
   );
   const runtimeParcels = runtimeBlockEdits(resolved.parcels, snapshot.layouts);
-  const architectureSettings = localArchitectureSettings(config.houses, resolved.layout, runtimeParcels, shapeEdits, architecture === 'silhouette');
+  const architectureSettings = structuredClone(localArchitectureSettings(config.houses, resolved.layout, runtimeParcels, shapeEdits));
   const profile = stageIndex >= 3 ? (await import('../../../rust/bridge/urbanArchitecture')).architectureProfile(architectureSettings) : undefined,
     requestKey = fingerprint([programmeKey, profile, ...(buildingSeed === seed ? [] : [buildingSeed]), ...(quarterHouses && Object.keys(quarterHouses).length ? [quarterHouses] : []), ...(Object.keys(siteSeeds).length ? [siteSeeds] : [])]);
   // Every input but the local edits: when only those changed, the result keeps everything outside their target.
@@ -956,8 +898,8 @@ export async function generateRustTown(
     snapshot.parcelEdits = config.parcels.overrides;
     snapshot.quarterZones = quarterZones;
     snapshot.programmeKey = undefined;
-    snapshot.requests = snapshot.sites = snapshot.siteQuery = undefined;
-    snapshot.scene = snapshot.capacityBasis = undefined;
+    snapshot.sites = snapshot.siteQuery = undefined;
+    snapshot.scene = undefined;
   };
   /** Why an edit of a retained town rebuilt all of it, for the counters of the edit. */
   let wholeTown: string | undefined;
@@ -989,7 +931,6 @@ export async function generateRustTown(
       if (!snapshot.scene || !snapshot.sites) return whole('no buildings kept');
       if (snapshot.siteBaseKey !== fingerprint([snapshot.programmeKey, buildingSeed])) return whole('other sites');
       if (previous.houseSettingsKey !== houseSettingsKey) return whole('other house settings');
-      if (architecture !== 'silhouette' && !snapshot.requests) return whole('no placement requests kept');
       // The architecture scopes that changed with the edit must lie in the regenerated blocks.
       const styled = editScope.styleEditScope(snapshot.layouts, partitions, snapshot.sites, { profile: snapshot.siteProfile, quarterHouses: snapshot.siteQuarterHouses, seeds: snapshot.siteSeeds }, { profile: architectureSettings, quarterHouses, seeds: siteSeeds })?.blocks;
       if (!styled || [...styled].some(([layout, set]) => [...set].some(block => !blocks.get(layout)?.has(block)))) return whole('styles outside the edit');
@@ -1010,23 +951,18 @@ export async function generateRustTown(
       const before = snapshot;
       const { snapshot: rebuilt, result, removed, repeated } = await rebuildTownBlocks(world, scopedBlockSettings(settings, key, partitions, blocks, layouts), key, snapshot, scopes, target, onProgress);
       const fresh = result?.snapshot;
-      const removedSites = new Set((before.sites ?? []).filter(site => removed.has(site.parcel_id)).map(site => site.id));
-      const kept = <T>(values: Record<string, T> | undefined): Record<string, T> => Object.fromEntries(Object.entries(values ?? {}).filter(([id]) => !removedSites.has(id)));
-      snapshot = { ...rebuilt, houseOverrides: { ...kept(before.houseOverrides), ...fresh?.houseOverrides }, houseBaseline: before.houseBaseline && { key: before.houseBaseline.key, originals: { ...kept(before.houseBaseline.originals), ...fresh?.houseBaseline?.originals } } };
+      snapshot = rebuilt;
       if (layouts !== before.layouts) {
         const prepared = (list: Partition[] | undefined) => list?.map(partition => ({ ...partition, prepared: editScope.preparedOf(layouts.find(layout => layout.key === partition.key) ?? layouts[0]) }));
         Object.assign(snapshot, { partitions: prepared(snapshot.partitions), cadastralPartitions: prepared(snapshot.cadastralPartitions), programmePartitions: prepared(snapshot.programmePartitions) });
       }
-      const oldRequests = before.sites && wasmSiteRequests.get(before.sites),
-        freshRequests = fresh?.sites && wasmSiteRequests.get(fresh.sites);
-      if (snapshot.sites && oldRequests) wasmSiteRequests.set(snapshot.sites, [...oldRequests.filter(request => !removed.has(request.parcel_id)), ...(freshRequests ?? []).filter(request => !repeated.has(request.parcel_id))]);
       requests = fresh?.lastBuildingRequests ?? 0;
     }
-    Object.assign(snapshot, { parcelKey, parcelBaseKey, parcelEdits: config.parcels.overrides, quarterZones, capacityKey: undefined });
+    Object.assign(snapshot, { parcelKey, parcelBaseKey, parcelEdits: config.parcels.overrides, quarterZones });
     if (stageIndex >= 2) snapshot.programmeKey = programmeKey;
     else Object.assign(snapshot, { programmeKey: undefined, programmePartitions: undefined });
     if (stageIndex >= 3) Object.assign(snapshot, { requestKey, siteBaseKey, siteProfile: architectureSettings, siteQuarterHouses: quarterHouses, siteSeeds });
-    else Object.assign(snapshot, { requestKey: undefined, siteBaseKey: undefined, buildingKey: undefined, sites: undefined, requests: undefined, siteQuery: undefined, scene: undefined, houseBaseline: undefined, siteSeeds: undefined });
+    else Object.assign(snapshot, { requestKey: undefined, siteBaseKey: undefined, buildingKey: undefined, sites: undefined, siteQuery: undefined, scene: undefined, siteSeeds: undefined });
     return { requests };
   };
   const scopedEdit = !retainedLayouts && stageIndex >= 1 ? await scopedBlockEdit() : undefined;
@@ -1056,9 +992,8 @@ export async function generateRustTown(
       }
     snapshot.programmePartitions = snapshot.partitions;
     snapshot.programmeKey = programmeKey;
-    snapshot.requests = snapshot.sites = snapshot.siteQuery = undefined;
+    snapshot.sites = snapshot.siteQuery = undefined;
     snapshot.scene = undefined;
-    snapshot.capacityKey = snapshot.capacityBasis = undefined;
   }
   // A fresh plan can reindex blocks or move a street. Decide whether the existing merge accepts it before
   // generating any sites, and reuse that decision when installing the result.
@@ -1066,10 +1001,8 @@ export async function generateRustTown(
   const mergeBase = aligned?.baseline ?? previous;
   const quarterSitesOnly =
     stageIndex === 3 &&
-    architecture === 'silhouette' &&
     previous?.sites &&
     previous.scene &&
-    !Object.keys(previous.houseOverrides ?? {}).length &&
     Object.values(shapeEdits).every(edit => !Object.keys(edit).length) &&
     !Object.values(resolved.layout.overrides?.quarters ?? {}).some(e => e.houseConfig) &&
     ![...Object.values(resolved.parcels.overrides?.parcels ?? {}), ...Object.values(resolved.parcels.overrides?.blocks ?? {})].some(e => e.role || e.houseConfig);
@@ -1088,7 +1021,6 @@ export async function generateRustTown(
     townChanged = false;
   const installEdit = (editTarget: import('./urbanEditMerge').EditTarget) => {
     if (!mergeBase) return;
-    const freshSites = snapshot.sites;
     const merged = editMerge.mergeEditTarget(mergeBase, snapshot, editTarget, retainedQuarter);
     if (merged.reason) {
       scopeNote = 'whole town kept: ' + merged.reason;
@@ -1096,30 +1028,15 @@ export async function generateRustTown(
     } else {
       snapshot = merged.snapshot;
       scopeNote = 'merged ' + merged.lots!.size + ' lot(s)';
-      const before = previous?.sites && wasmSiteRequests.get(previous.sites),
-        after = freshSites && wasmSiteRequests.get(freshSites);
-      if (snapshot.sites && snapshot.sites !== freshSites && before && after)
-        wasmSiteRequests.set(
-          snapshot.sites,
-          editMerge.spliceByGroup(
-            before,
-            after,
-            request => request.parcel_id,
-            id => merged.lots!.has(id),
-          ),
-        );
     }
   };
   if (stageIndex >= 3) {
     const styleOnlyChange = !!snapshot.scene && snapshot.siteBaseKey === siteBaseKey && snapshot.requestKey !== requestKey;
     const { styleEditScope, withSiteSeeds, blockPartitions, siteBlocks, mergeSites, blockCount } = editScope;
     // The default city volumes come from urban/massing.rs.
-    // The houses crate only runs for the compact/detailed architectures and for edited houses.
     const sitePartitions = (): Partition[] => (snapshot.programmePartitions ?? snapshot.partitions)!;
     const seeded = (partitions: Partition[]): Partition[] => withSiteSeeds(partitions, siteSeeds, snapshot.sites ?? previous?.sites, config.parcels);
     const siteInput = () => ({ seed: buildingSeed, layouts: snapshot.layouts, partitions: seeded(sitePartitions()), architectureCulture: profile });
-    /** Complete requests from the JSON stage (houses crate input). */
-    const fullSites = async (): Promise<PlacementRequest[]> => required<PlacementRequest[]>(await request('buildingSites', siteInput()), 'placementRequests');
     /** Complete requests of every site of some blocks: the stage run on their lots alone (whole layout, same programme). */
     const blockSiteRequests = async (blocks: import('./urbanEditScope').TownBlocks): Promise<PlacementRequest[]> =>
       blockCount(blocks) ? required<PlacementRequest[]>(await request('buildingSites', { ...siteInput(), partitions: seeded(blockPartitions(sitePartitions(), blocks)) }), 'placementRequests') : [];
@@ -1133,11 +1050,8 @@ export async function generateRustTown(
       report('urban-building-sites', `Rust · building sites of ${styled.lots.size} edited lot(s)…`, 3);
       const lots = styled.lots,
         requests = (await blockSiteRequests(styled.blocks)).filter(request => lots.has(request.parcel_id)),
-        fresh = requests.map((request, offset) => projectUrbanSite(request as CityPlacementRequest, offset)),
-        retained = wasmSiteRequests.get(snapshot.sites);
+        fresh = requests.map((request, offset) => projectUrbanSite(request as CityPlacementRequest, offset));
       snapshot.sites = mergeSites(snapshot.sites, fresh, lots, (site, old, index) => ({ ...site, offset: old?.offset ?? index }));
-      if (retained) wasmSiteRequests.set(snapshot.sites, mergeSites(retained, requests, lots));
-      if (snapshot.requests) snapshot.requests = mergeSites(snapshot.requests, requests, lots);
       // The engine's descriptor reads the previous profile; edited sites are read from their blocks again.
       snapshot.siteQuery = undefined;
       snapshot.requestKey = requestKey;
@@ -1146,8 +1060,8 @@ export async function generateRustTown(
       snapshot.siteSeeds = siteSeeds;
     } else if (!snapshot.sites || snapshot.requestKey !== requestKey) {
       report('urban-building-sites', 'Rust · domaines constructibles, accès et contraintes des maisons…', 3);
-      snapshot.requests = snapshot.siteQuery = undefined;
-      const response = await request('buildingSites', { ...siteInput(), visuals: architecture === 'silhouette', ...(quarterBlocks ? { siteBlocks: quarterBlocks } : {}) });
+      snapshot.siteQuery = undefined;
+      const response = await request('buildingSites', { ...siteInput(), visuals: true, ...(quarterBlocks ? { siteBlocks: quarterBlocks } : {}) });
       if (response.error) throw new Error(response.error);
       if (response.sites) {
         snapshot.sites = response.sites;
@@ -1157,9 +1071,6 @@ export async function generateRustTown(
           t0 = performance.now();
         snapshot.sites = requests.map((request, offset) => projectUrbanSite(request as CityPlacementRequest, offset));
         stageMs.siteProjection = performance.now() - t0;
-        // City volumes keep only the projection; the complete requests stay in this worker for edits.
-        if (architecture === 'silhouette') wasmSiteRequests.set(snapshot.sites, requests);
-        else snapshot.requests = requests;
       }
       if (quarterBlocks && snapshot.sites) {
         // A scoped binary pack numbers its own rows. Preserve each selected row's full-stage offset.
@@ -1172,18 +1083,10 @@ export async function generateRustTown(
             if (selected.has(a.parcelId)) offsets.set(a.parcelId, offset);
             offset++;
           }
-        const fullRequests = wasmSiteRequests.get(snapshot.sites);
         snapshot.sites = snapshot.sites.filter(site => selected.has(site.parcel_id)).map(site => ({ ...site, offset: offsets.get(site.parcel_id)! }));
-        if (fullRequests)
-          wasmSiteRequests.set(
-            snapshot.sites,
-            fullRequests.filter(request => selected.has(request.parcel_id)),
-          );
       }
-      if (aligned && previous?.sites && previousEditState && snapshot.sites && architecture === 'silhouette' && editMerge.onlyUseChanged(previousEditState, editState)) {
-        const fullRequests = wasmSiteRequests.get(snapshot.sites);
+      if (aligned && previous?.sites && previousEditState && snapshot.sites && editMerge.onlyUseChanged(previousEditState, editState)) {
         snapshot.sites = editMerge.withKeptLooks(previous, snapshot);
-        if (fullRequests) wasmSiteRequests.set(snapshot.sites, fullRequests);
       }
       snapshot.requestKey = requestKey;
       snapshot.siteProfile = architectureSettings;
@@ -1193,42 +1096,16 @@ export async function generateRustTown(
     }
     snapshot.siteBaseKey = siteBaseKey;
     const sites = snapshot.sites!;
-    const previousSites = new Map(previous?.sites?.map(site => [site.id, site]));
     const changedStyles = new Set<string>();
     if (styleOnlyChange) {
+      const previousSites = new Map(previous?.sites?.map(site => [site.id, site]));
       for (const site of sites) {
         const old = previousSites.get(site.id);
         if (site === old) continue;
         // A reseeded city volume may have a new footprint with the same culture and programme.
-        if ((architecture === 'silhouette' && styled?.lots.has(site.parcel_id)) || fingerprint([old?.culture, old?.programme]) !== fingerprint([site.culture, site.programme])) changedStyles.add(site.id);
+        if (styled?.lots.has(site.parcel_id) || fingerprint([old?.culture, old?.programme]) !== fingerprint([site.culture, site.programme])) changedStyles.add(site.id);
       }
     }
-    /** Complete requests of the given sites: read by id from the engine session, else from this worker's retained stage,
-     * else regenerated for their blocks only. */
-    const completeSites = async (ids: Set<string>): Promise<PlacementRequest[]> => {
-      if (snapshot.requests) return snapshot.requests.filter(request => ids.has(request.id));
-      const picked = sites.filter(site => ids.has(site.id));
-      if (!picked.length) return [];
-      // A few edited houses read their sites by id; a whole town (houses crate) takes the stage in one reply.
-      if (snapshot.siteQuery && runtime && picked.length <= 32) {
-        const { readUrbanBuildingSite } = await import('../../../rust/bridge/urbanBuildingSite');
-        try {
-          return await Promise.all(picked.map(site => readUrbanBuildingSite(snapshot.siteQuery!, runtime, site.offset, site.id, sites.length)));
-        } catch {
-          /* The engine moved on to another snapshot: recompute the stage below. */
-        }
-      }
-      const all = wasmSiteRequests.get(sites) ?? (picked.length === sites.length ? await fullSites() : await blockSiteRequests(siteBlocks(sitePartitions(), picked)));
-      const selected = all.filter(request => ids.has(request.id));
-      const recovered = new Set(selected.map(request => request.id));
-      if (picked.some(site => !recovered.has(site.id))) throw new Error('Unable to recover the placement input for a selected house.');
-      return selected;
-    };
-    if (styleOnlyChange && previous?.requests?.length === sites.length) {
-      const updates = new Map((await completeSites(changedStyles)).map(request => [request.id, request]));
-      snapshot.requests = previous.requests.map(request => updates.get(request.id) ?? request);
-    }
-    const retainedBuildings = new Map(previous?.scene?.buildings.map(building => [building.id, building]));
     // Every run replays the edits of the town. The one being made now must succeed or the run is refused; an earlier one
     // whose lot has changed since gives way, and is reported.
     const standing = (kind: 'quarters' | 'blocks' | 'parcels' | 'buildings', id: string | undefined): boolean => id === undefined || previousEditState?.[kind][id] === editState[kind][id];
@@ -1239,46 +1116,24 @@ export async function generateRustTown(
     const unkept = new Set<string>();
     /** Whether the edit being made names this house or its lot, not only the block or quarter around it. */
     const namedHouse = (site: { id: string; parcel_id: string }): boolean => !previousEditState || !standing('buildings', site.id) || !standing('parcels', site.parcel_id);
-    /** The lots `requests` gave no building to: they keep what they had. Throws when the edit being made named one of them, or
-     * when none of the lots of its block or quarter could take it. */
-    const unbuiltLots = (scene: PlacementBatch, requests: readonly Pick<PlacementRequest, 'id' | 'parcel_id'>[]): Set<string> => {
-      const built = new Set(scene.buildings.map(building => building.parcel_id)),
-        missing = requests.filter(request => !built.has(request.parcel_id));
-      const asked = requests.filter(request => !earlierHouse(request)),
-        refused = missing.filter(request => !earlierHouse(request));
-      if (refused.length === asked.length || refused.some(namedHouse)) requireHouseEditSuccess(scene, refused);
-      missing.forEach(request => unkept.add(request.id));
-      return new Set(missing.map(request => request.parcel_id));
-    };
+    const quarterHouseEdits = Object.values(resolved.layout.overrides?.quarters ?? {}).some(edit => edit.houseConfig);
     const blockHouseEdits = Object.values(resolved.parcels.overrides?.blocks ?? {}).some(edit => edit.houseConfig);
-    const relevantOverrides = Object.fromEntries(
-      sites.flatMap(request => {
-        const own = settings.urban?.buildings?.[`${key}/${request.id}`] ?? settings.urban?.buildings?.[request.id];
-        const patch = scopedHouseEdit(resolved.layout, resolved.parcels, siteQuarter(snapshot.layouts, request), request.parcel_id, own, blockHouseEdits ? siteBlock(snapshot.layouts, request) : undefined);
-        if (architecture === 'silhouette' && (!retainedBuildings.get(request.id) || retainedBuildings.get(request.id)?.recipe_id === 'silhouette')) {
-          // A city-volume seed is already in the site (its lot salt); the rest of the patch is the massing edit.
-          const { seed: drawn, ...rest } = patch;
-          const shape = siteSeeds[request.id] !== undefined && drawn !== undefined && String(drawn) === siteSeeds[request.id] ? rest : patch;
-          if (!Object.keys(shape).length) return [];
-          if (isMassingEdit(shape)) {
-            if (!massingEditApplied(request.programme, shape)) {
-              if (!earlierHouse(request) && namedHouse(request)) throw new Error('The edit failed to preserve the existing footprint. Choose a different roof or number of storeys.');
-              unkept.add(request.id);
-            }
-            return [];
-          }
-        }
-        return Object.keys(patch).length ? [[request.id, patch]] : [];
-      }),
-    );
-    const changedOverrides = new Set([...Object.keys(relevantOverrides), ...Object.keys(snapshot.houseOverrides ?? {})].filter(id => fingerprint(relevantOverrides[id]) !== fingerprint(snapshot.houseOverrides?.[id])));
-    changedStyles.forEach(id => changedOverrides.add(id));
-    const buildingKey = fingerprint(houseSeed === seed ? [architecture, requestKey, config.houses, relevantOverrides] : [architecture, requestKey, config.houses, relevantOverrides, houseSeed]);
-    if (architecture === 'silhouette' && (!snapshot.scene || snapshot.buildingKey !== buildingKey)) {
+    for (const request of sites) {
+      const own = settings.urban?.buildings?.[`${key}/${request.id}`] ?? settings.urban?.buildings?.[request.id];
+      if (!own && !blockHouseEdits && !quarterHouseEdits && !resolved.parcels.overrides?.parcels?.[request.parcel_id]?.houseConfig) continue;
+      const patch = scopedHouseEdit(resolved.layout, resolved.parcels, quarterHouseEdits ? siteQuarter(snapshot.layouts, request) : undefined, request.parcel_id, own, blockHouseEdits ? siteBlock(snapshot.layouts, request) : undefined);
+      const shape = { overrides: patch.overrides };
+      if (isMassingEdit(shape) && !massingEditApplied(request.programme, shape)) {
+        if (!earlierHouse(request) && namedHouse(request)) throw new Error('The edit failed to preserve the existing footprint. Choose a different roof or number of storeys.');
+        unkept.add(request.id);
+      }
+    }
+    const buildingKey = fingerprint([requestKey, config.houses]);
+    if (!snapshot.scene || snapshot.buildingKey !== buildingKey) {
       report('urban-buildings', 'Rust · city volumes…', 4);
       const reuseScene = (previous?.requestKey === requestKey || styleOnlyChange || !!scopedEdit) && snapshot.scene && previous?.houseSettingsKey === houseSettingsKey;
       // A retained scene takes the volumes of its reset lots only: only their sites are projected.
-      const resetParcels = reuseScene ? new Set(sites.filter(site => changedOverrides.has(site.id)).map(site => site.parcel_id)) : undefined;
+      const resetParcels = reuseScene ? new Set(sites.filter(site => changedStyles.has(site.id)).map(site => site.parcel_id)) : undefined;
       const sourceScene = siteVisualScene(resetParcels ? sites.filter(site => resetParcels.has(site.parcel_id)) : sites);
       if (styleOnlyChange)
         requireHouseEditSuccess(
@@ -1287,176 +1142,15 @@ export async function generateRustTown(
         );
       let scene = reuseScene ? snapshot.scene! : sourceScene;
       if (resetParcels) scene = { ...scene, buildings: [...scene.buildings.filter(b => !resetParcels.has(b.parcel_id)), ...sourceScene.buildings] };
-      const edits = Object.keys(relevantOverrides).filter(id => !reuseScene || changedOverrides.has(id));
-      const edited = edits.length ? await completeSites(new Set(edits)) : [];
-      if (edited.length) {
-        // An edited house is planned by the houses crate inside its lot; every other lot keeps its volume.
-        const { planUrbanBuildings } = await import('../../../rust/bridge/architecture');
-        const { defaultHouseConfig } = await import('../../../rust/bridge/houses');
-        const parcels = new Set(edited.map(request => request.parcel_id));
-        const requests = withRetainedNeighbors(
-          edited.map(request => {
-            const patch = relevantOverrides[request.id],
-              draw = patch.seed ?? (houseSeed === seed ? request.seed : `${houseSeed}/${request.id}`);
-            return applyHouseEdit(request, merge<HouseConfig>(defaultHouseConfig(), { pack: request.culture.pack, mode: request.culture.mode }, request.config, config.houses.house_config, patch, { seed: draw, count: 1 }));
-          }),
-          scene.buildings.filter(building => !parcels.has(building.parcel_id)),
-        );
-        const planned = await planUrbanBuildings({ schema_version: '1', requests, settings: { ...config.houses, house_config: undefined, floors: undefined } }, runtime);
-        for (const lot of unbuiltLots(planned, requests)) parcels.delete(lot);
-        scene = {
-          ...scene,
-          buildings: [...scene.buildings.filter(building => !parcels.has(building.parcel_id)), ...planned.buildings],
-          refusals: planned.refusals.filter(refusal => parcels.has(refusal.parcel_id)),
-          open_spaces: [...scene.open_spaces.filter(space => !parcels.has(space.parcel_id)), ...planned.open_spaces.filter(space => parcels.has(space.parcel_id))],
-          materials: planned.materials,
-          ...(planned.plan_archives ? { plan_archives: planned.plan_archives } : {}),
-        };
-      }
       snapshot.scene = scene;
-      snapshot.houseBaseline = undefined;
-      snapshot.lastBuildingRequests = edited.length + changedStyles.size + (scopedEdit?.requests ?? 0);
+      snapshot.lastBuildingRequests = changedStyles.size + (scopedEdit?.requests ?? 0);
       snapshot.houseSettingsKey = houseSettingsKey;
       snapshot.partitions = snapshot.programmePartitions ?? snapshot.partitions;
-      snapshot.houseOverrides = structuredClone(relevantOverrides);
       snapshot.buildingKey = buildingKey;
       // City volumes keep the programme's capacities.
-      snapshot.capacityKey = buildingKey;
-    } else if (architecture === 'silhouette') {
-      snapshot.lastBuildingRequests = 0;
-      report('urban-buildings', 'Rust · city volumes reused', 5);
-    } else if (!snapshot.scene || snapshot.buildingKey !== buildingKey) {
-      report('urban-buildings', 'Chargement du moteur Rust des maisons…', 4);
-      const { planUrbanBuildings } = await import('../../../rust/bridge/architecture');
-      const baselineKey = fingerprint([requestKey, houseSettingsKey]);
-      const reuseBaseline = !!snapshot.scene && (snapshot.houseBaseline?.key === baselineKey || ((previous?.requestKey === requestKey || styleOnlyChange || !!scopedEdit) && snapshot.houseSettingsKey === houseSettingsKey));
-      // A saved detailed scene can outlive both its full placement requests and its native session.
-      // Recover complete inputs only for houses that need planning. Keep a partial set out of the town cache.
-      if (!reuseBaseline) snapshot.requests ??= await completeSites(new Set(sites.map(site => site.id)));
-      const inputs = snapshot.requests ?? (await completeSites(changedOverrides));
-      const sourceRequests =
-        houseSeed === seed
-          ? inputs
-          : inputs.map(request => {
-              const draw = `${houseSeed}/${request.id}`;
-              return { ...request, seed: draw, ...(request.config ? { config: { ...request.config, seed: draw } } : {}) };
-            });
-      let baseline: PlacementBatch,
-        baselineRequests = 0;
-      if (reuseBaseline && snapshot.scene) {
-        snapshot.houseBaseline = { key: baselineKey, originals: { ...snapshot.houseBaseline?.originals } };
-        let retainedScene = snapshot.scene;
-        const changed = sourceRequests.filter(({ id }) => changedStyles.has(id) || (changedOverrides.has(id) && snapshot.houseOverrides?.[id] && !snapshot.houseBaseline!.originals[id]));
-        if (changed.length) {
-          const parcels = new Set(changed.map(request => request.parcel_id));
-          const neighbours = retainedScene.buildings.filter(building => !parcels.has(building.parcel_id));
-          const sources = await planUrbanBuildings({ schema_version: '1', requests: withRetainedNeighbors(changed, neighbours), settings: config.houses }, runtime);
-          requireHouseEditSuccess(sources, changed);
-          retainedScene = mergeHouseDelta(retainedScene, sources, parcels);
-          baselineRequests = changed.length;
-          for (const id of changedStyles) delete snapshot.houseBaseline.originals[id];
-        }
-        const originals = Object.entries(snapshot.houseBaseline.originals)
-          .filter(([id]) => changedOverrides.has(id))
-          .map(([, original]) => original);
-        baseline = originals.length
-          ? mergeHouseDelta(
-              retainedScene,
-              { ...retainedScene, buildings: originals.flatMap(value => value.buildings), refusals: originals.flatMap(value => value.refusals), open_spaces: originals.flatMap(value => value.open_spaces) },
-              new Set(originals.map(value => value.parcelId)),
-            )
-          : retainedScene;
-      } else {
-        report('urban-buildings', 'Rust · plans sources des maisons avant les modifications individuelles…', 0, sourceRequests.length);
-        baseline = await planUrbanBuildings({ schema_version: '1', requests: sourceRequests, settings: config.houses }, runtime, { progress: (completed, total) => report('urban-buildings', `Rust · maisons sources ${completed}/${total}…`, completed, total) });
-        baselineRequests = sourceRequests.length;
-        snapshot.houseBaseline = { key: baselineKey, originals: {} };
-      }
-      // Canonical replay: restore only touched source houses, then apply the
-      // current explicit house overrides in stable site order. A seed/recipe
-      // import follows exactly the same path as an interactive local edit.
-      let requests = sourceRequests.filter(request => relevantOverrides[request.id] && (!reuseBaseline || changedOverrides.has(request.id)));
-      const changedParcels = new Set(requests.map(request => request.parcel_id));
-      for (const request of requests)
-        if (!snapshot.houseBaseline!.originals[request.id]) {
-          snapshot.houseBaseline!.originals[request.id] = {
-            parcelId: request.parcel_id,
-            buildings: baseline.buildings.filter(building => building.parcel_id === request.parcel_id),
-            refusals: baseline.refusals.filter(refusal => refusal.parcel_id === request.parcel_id),
-            open_spaces: baseline.open_spaces.filter(space => space.parcel_id === request.parcel_id),
-          };
-        }
-      if (Object.keys(relevantOverrides).length) {
-        const { defaultHouseConfig } = await import('../../../rust/bridge/houses');
-        requests = requests.map(request => {
-          const patch = relevantOverrides[request.id];
-          if (!patch) return request;
-          const seed = patch.seed ?? request.seed;
-          const house = merge<HouseConfig>(defaultHouseConfig(), { pack: request.culture.pack, mode: request.culture.mode }, request.config, config.houses.house_config, config.houses.floors === undefined ? undefined : { overrides: { floors: config.houses.floors } }, patch, {
-            seed,
-            count: 1,
-          });
-          return applyHouseEdit(request, house);
-        });
-      }
-      requests = withRetainedNeighbors(
-        requests,
-        baseline.buildings.filter(building => !changedParcels.has(building.parcel_id)),
-      );
-      // The native batch header deliberately outranks request.config. Split only
-      // at explicit per-house overrides so a global floor/model control cannot
-      // overwrite the user's more local choice. Keep original order and pass
-      // earlier groups as binding occupations to the following group.
-      const groups: { requests: PlacementRequest[]; settings: PlacementBatchSettings; key: string }[] = [];
-      for (const request of requests) {
-        const specific = relevantOverrides[request.id];
-        const header = specific ? { ...config.houses, floors: undefined, house_config: undefined } : config.houses;
-        const headerKey = fingerprint(header),
-          previous = groups[groups.length - 1];
-        if (previous?.key === headerKey) previous.requests.push(request);
-        else groups.push({ requests: [request], settings: header, key: headerKey });
-      }
-      let delta: PlacementBatch | undefined,
-        done = 0;
-      for (const group of groups) {
-        const batch = await planUrbanBuildings({ schema_version: '1', requests: delta ? withRetainedNeighbors(group.requests, delta.buildings) : group.requests, settings: group.settings }, runtime, {
-          progress: completed => report('urban-buildings', `Rust · maisons ${done + completed}/${requests.length}…`, done + completed, requests.length),
-        });
-        const unbuilt = unbuiltLots(batch, group.requests);
-        for (const lot of unbuilt) changedParcels.delete(lot);
-        if (unbuilt.size) Object.assign(batch, { refusals: batch.refusals.filter(refusal => !unbuilt.has(refusal.parcel_id)), open_spaces: batch.open_spaces.filter(space => !unbuilt.has(space.parcel_id)) });
-        delta = delta ? mergeHouseDelta(delta, batch, new Set()) : batch;
-        done += group.requests.length;
-      }
-      snapshot.scene = delta ? mergeHouseDelta(baseline, delta, changedParcels) : baseline;
-      const order = new Map(sites.map((site, index) => [site.parcel_id, index]));
-      const byParcel = (a: { parcel_id: string }, b: { parcel_id: string }) => (order.get(a.parcel_id) ?? 0) - (order.get(b.parcel_id) ?? 0);
-      snapshot.scene = { ...snapshot.scene, buildings: [...snapshot.scene.buildings].sort(byParcel), refusals: [...snapshot.scene.refusals].sort(byParcel), open_spaces: [...snapshot.scene.open_spaces].sort(byParcel) };
-      // Houses returns an open outcome; its architectural deficit is declared by
-      // the actual Core request. Join the two on the whole retained scene (as
-      // the scene stream does) so built capacity and every display
-      // read one attested outcome. Idempotent on already carried baselines.
-      snapshot.scene = carryUrbanOpenDeficits(snapshot.partitions!, snapshot.scene, sites);
-      for (const id of Object.keys(snapshot.houseBaseline!.originals)) if (!relevantOverrides[id]) delete snapshot.houseBaseline!.originals[id];
-      if (snapshot.scene.plan_archives) {
-        const retainedArchives = new Set<string>();
-        const retain = (building: PlacementBatch['buildings'][number]): void => {
-          const resolved = building.resolved as { archive_id?: unknown } | undefined;
-          if (resolved && typeof resolved.archive_id === 'string') retainedArchives.add(resolved.archive_id);
-        };
-        snapshot.scene.buildings.forEach(retain);
-        for (const original of Object.values(snapshot.houseBaseline!.originals)) original.buildings.forEach(retain);
-        snapshot.scene.plan_archives = Object.fromEntries(Object.entries(snapshot.scene.plan_archives).filter(([id]) => retainedArchives.has(id)));
-      }
-      snapshot.lastBuildingRequests = baselineRequests + requests.length + (scopedEdit?.requests ?? 0);
-      snapshot.houseSettingsKey = houseSettingsKey;
-      // Settings remain editable after a generation. Retained provenance owns
-      // its small patch records; it must not alias a later input edit.
-      snapshot.houseOverrides = structuredClone(relevantOverrides);
-      snapshot.buildingKey = buildingKey;
     } else {
       snapshot.lastBuildingRequests = 0;
-      report('urban-buildings', 'Rust · maisons conservées réutilisées', 5);
+      report('urban-buildings', 'Rust · city volumes reused', 5);
     }
     const forced = (edit: { role?: string } | undefined): string | undefined => (edit?.role && edit.role !== 'auto' && !edit.role.startsWith('open.') ? edit.role : undefined),
       ownLots = resolved.parcels.overrides?.parcels ?? {},
@@ -1504,23 +1198,7 @@ export async function generateRustTown(
         snapshot.scene!,
         refused.parcels.map(parcel_id => ({ id: `${parcel_id}/building`, parcel_id })),
       );
-    // Capacity reads the completed scene and allocations, including every retained neighbour.
     if (quarterTarget) installEdit(quarterTarget);
-    if (snapshot.capacityKey !== buildingKey) {
-      report('urban-built-capacity', 'Rust · bilan du programme d’après les plans bâtis conservés…', 4);
-      // Reconciliation is an evidence calculation, not a cadastral edit. Keep
-      // authoritative parcel objects instead of installing a second JSON
-      // floating-point round trip of their coordinates and access contacts.
-      // Unchanged capacity facts reuse the reconciled partitions; a few changed
-      // lots are reconciled alone in Rust (`urbanCapacityDelta`). The basis travels with the snapshot.
-      // Rust `reconcile_built` reads partitions and scene only: the town layouts are not uploaded with it.
-      const { reconcileBuiltCapacity } = await import('./urbanCapacityDelta');
-      const capacity = await reconcileBuiltCapacity(snapshot.partitions!, snapshot.scene, async (partitions, scene) => required<Partition[]>(await request('builtCapacity', { partitions, scene, parcelConfig: config.parcels }), 'partitions'), snapshot.capacityBasis);
-      snapshot.partitions = capacity.partitions;
-      snapshot.capacityBasis = capacity.basis;
-      capacityMode = `${capacity.mode}:${capacity.parcels}${capacity.fallback ? `:${capacity.fallback}` : ''}`;
-      snapshot.capacityKey = buildingKey;
-    }
   }
   // Local edit invariant: when only local edits changed, this run gives the edit's target alone; everything else keeps
   // the previous snapshot's objects (`urbanEditMerge`).
@@ -1570,7 +1248,6 @@ export async function generateRustTown(
       [`v2.urbanRefusals:${key}`]: stageIndex >= 3 ? (snapshot.scene?.refusals.length ?? 0) : 0,
       [`v2.housesRegenerated:${key}`]: stageIndex >= 3 ? (snapshot.lastBuildingRequests ?? 0) : 0,
       ...(scopeNote || wholeTown ? { [`v2.localEditScope:${key}`]: [scopeNote, wholeTown && `whole town rebuilt: ${wholeTown}`].filter(Boolean).join(', ') } : {}),
-      ...(capacityMode ? { [`v2.builtCapacityMode:${key}`]: capacityMode } : {}),
       [`v2.urbanWarnings:${key}`]: [...new Set(snapshot.warnings)].join(' | '),
       ...(wasmMode ? { [`v2.urbanWasm:${key}`]: wasmMode } : {}),
     },

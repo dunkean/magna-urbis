@@ -2194,6 +2194,22 @@ body.beta-ui .bt-root .bt-styles .bt-pic {
 .bt-style-picture::after {
   content: attr(data-initial);
 }
+.bt-detail {
+  margin: 8px 0;
+}
+.bt-quality {
+  margin: 0 0 14px;
+}
+body.beta-ui .bt-root .bt-detail button {
+  flex: 1;
+  justify-content: center;
+  min-height: 44px;
+  font-size: 15px;
+}
+/* The levels are the buttons above: the box keeps the full or light display. */
+.bt-quality .quality-field:has(#building-detail) {
+  display: none;
+}
 .bt-layers {
   display: grid;
   gap: 6px;

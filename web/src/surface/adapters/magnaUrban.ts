@@ -16,7 +16,6 @@ export function magnaRoads(decor?: Pick<Decor, 'meta'>, override?: readonly Surf
 export function magnaUrbanPacket(decor: Pick<Decor, 'meta'> | undefined, scene?: Building3dScene, dx = 0, dz = 0, roadsOverride?: readonly SurfaceRoad[], encoding: 'json' | 'binary' = 'json'): UrbanPacket | UrbanColumns {
   if (![dx, dz].every(Number.isFinite)) throw new Error('Urban frame translation must be finite.');
   const buildings = scene ?? decor?.meta.pipeline?.urban?.buildingState?.scene ?? { buildings: [] };
-  if (!scene && decor?.meta.pipeline?.urban?.buildingState?.cold) throw new Error('Cold native buildings require their retained source scene.');
   const packet = exportMagnaBuildings(buildings);
   const move = (surface: Surface | undefined) => {
     for (const shape of surface ?? [])

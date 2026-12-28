@@ -1,8 +1,6 @@
 // From web/: node scripts/city_replay.mjs --decor city-04-mountain-bay-s --request out/.../x-quarters-request.json
-//   [--server http://127.0.0.1:8791] [--out out/city-replay] [--svg minX,minY,maxX,maxY] [--plans]
+//   [--server http://127.0.0.1:8791] [--out out/city-replay] [--svg minX,minY,maxX,maxY] [--sites]
 // --sites writes the building-site requests (with `preview` footprints) for city_metrics.mjs.
-// --plans also requests the building sites and the native compact plans (/houses/plans),
-// and writes both with the refusal reasons, for house-side review.
 // Replays a captured City Bench quarters request (sites, roads, configs) on a native
 // Rust engine, then the parcels stage, without the browser UI. Writes the layout,
 // the partition and an SVG of blocks, parcels and streets for the chosen window.
@@ -46,28 +44,9 @@ const { partitions } = await post({ id: 2, seed: request.seed, runtime: request.
 const parcelsMs = performance.now() - t;
 const layout = layouts[0],
   partition = partitions[0];
-if (args.includes('--sites') && !args.includes('--plans')) {
+if (args.includes('--sites')) {
   const { placementRequests } = await post({ id: 3, seed: request.seed, kind: 'buildingSites', layouts, partitions });
   writeFileSync(`${out}/${decorId}-placement-requests.json`, JSON.stringify(placementRequests));
-}
-if (args.includes('--plans')) {
-  const status = await (await fetch(`${server}/status`)).json();
-  const { placementRequests } = await post({ id: 3, seed: request.seed, kind: 'buildingSites', layouts, partitions });
-  t = performance.now();
-  const res = await fetch(`${server}/houses/plans`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ schema_version: '1', requests: placementRequests }) });
-  const scene = await res.json(),
-    plansMs = performance.now() - t,
-    data = scene.data ?? scene;
-  writeFileSync(`${out}/${decorId}-placement-requests.json`, JSON.stringify(placementRequests));
-  writeFileSync(`${out}/${decorId}-plans.json`, JSON.stringify(data));
-  const reasons = {};
-  for (const r of data.refusals ?? []) {
-    const k = String(r.message ?? r.reason ?? '')
-      .replace(/[0-9.]+/g, '#')
-      .slice(0, 140);
-    reasons[k] = (reasons[k] ?? 0) + 1;
-  }
-  console.log(JSON.stringify({ server, status: { version: status.version, capabilities: status.capabilities?.length }, requests: placementRequests.length, accepted: data.buildings?.length, refused: data.refusals?.length, plansMs: Math.round(plansMs), reasons }, null, 1));
 }
 writeFileSync(`${out}/${decorId}-layout.json`, JSON.stringify(layout));
 writeFileSync(`${out}/${decorId}-partition.json`, JSON.stringify(partition));

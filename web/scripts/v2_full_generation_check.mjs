@@ -23,7 +23,7 @@ try {
   const fixture = JSON.parse(await readFile(new URL('fixture.json', out), 'utf8'));
   fixture.settings.options.population = 80;
   fixture.settings.options.size = 'hamlet';
-  fixture.settings.urban = { backend: 'rust', architecture: 'silhouette', through: 'buildings' };
+  fixture.settings.urban = { backend: 'rust', through: 'buildings' };
   fixture.settings.region.placement = { mode: 'list', list: fixture.world.settlements.map((place, i) => ({ key: place.key, name: place.name, population: i ? 30 : 80, culture: place.culture, siteType: 'plain', position: place.center })) };
   const engineUrl = '/@fs/' + fileURLToPath(new URL('../src/v2/engine.ts', import.meta.url)).replaceAll('\\', '/');
   const fixtureText = await page.evaluate(

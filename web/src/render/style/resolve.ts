@@ -22,7 +22,22 @@ import {
 } from '../appearanceRecipe';
 import type { CityLayers } from '../city/model/contract';
 import { climatePalette } from '../biomes';
-import { COAST_WAVES_DEFAULT, LAND_KINDS, contourDrawOf, lookOfVariant, presetComposition, townPlanOf, townPlanSwitches, type BuildingLook, type CompositionRecipe, type Limitation, type ResolvedComposition, type TownPlan, type VegetationLook } from '../composition';
+import {
+  COAST_WAVES_DEFAULT,
+  LAND_KINDS,
+  contourDrawOf,
+  groundVariants,
+  lookOfVariant,
+  presetComposition,
+  townPlanOf,
+  townPlanSwitches,
+  type BuildingLook,
+  type CompositionRecipe,
+  type Limitation,
+  type ResolvedComposition,
+  type TownPlan,
+  type VegetationLook,
+} from '../composition';
 import { applyRenderColors, type RenderColors } from '../customColors';
 import type { DiagnosticId } from '../displayDiagnostics';
 import { forestLandPaint } from '../landuseForestTone';
@@ -37,6 +52,7 @@ import type { ResolvedDisplayQuality } from '../displayQuality';
 import { GROUND_STYLES, MAP_STYLES, STYLE_SPECS } from './index';
 import { BUILDING_PRESENTATION, DEFAULT_CITY, DEFAULT_CITY_LAYERS, DEFAULT_RIVER_INK, PRESET_DEFAULTS } from './defaults';
 import { ambienceLook } from './ambience';
+import { cityPaletteLook } from './cityPalette';
 import { elevationRamp } from './styles/copernicus';
 import { prepareSatelliteTerrain } from './styles/satellite';
 import { isUnderdarkBiome } from '../../gen/biomes';
@@ -52,6 +68,9 @@ const effectiveVariant = (c: CompositionRecipe, underdark = false): TerrainStyle
 /** `painted` on an Illustrated ground is the ground's own forest brushes, never the overlay's. */
 const overlayPainted = (look: VegetationLook, traits: StyleTraits): boolean => look === 'painted' && !traits.fantasy;
 const vectorVegetation = (look: VegetationLook, traits: StyleTraits): boolean => look === 'symbols' || overlayPainted(look, traits);
+
+/** Whether the houses of a style can take other colours: a flat plan has the few tones of its own sheet. */
+export const takesHouseColours = (look: CompositionRecipe['ground']['look']): boolean => !STYLE_SPECS[look].flatTown && STYLE_SPECS[look].town !== 'roads-only' && !cityPaletteLook(GROUND_STYLES[groundVariants(look)[0]].cityPalette).footprints;
 
 /** The low-level appearance a recipe stands for. Advanced fields not driven by the recipe stay as they are. */
 export function applyComposition(a: AppearanceInput, c: CompositionRecipe, underdark = false): AppearanceInput {
@@ -84,7 +103,7 @@ export function applyComposition(a: AppearanceInput, c: CompositionRecipe, under
     // A physical ground takes physical stone, earth and roofs: parchment inks would float over it.
     city: {
       ...city,
-      ...(ground.cityPalette ? { palette: ground.cityPalette } : traits.family === 'material' && !traits.paperMap ? { palette: 'terrain' as const } : {}),
+      ...(c.buildings.palette && takesHouseColours(c.ground.look) ? { palette: c.buildings.palette } : ground.cityPalette ? { palette: ground.cityPalette } : traits.family === 'material' && !traits.paperMap ? { palette: 'terrain' as const } : {}),
       buildingStyle: building.style,
       painted: building.painted,
       groundBlend: (look.roads ?? PRESET_DEFAULTS.roads) === 'ink' ? 'classic' : 'blended',
