@@ -904,7 +904,12 @@
     "How much roads avoid crossing water. Low values build more bridges and fords.": "Cuánto evitan las vías cruzar el agua. Un valor bajo da más puentes y vados.",
     "How much roads wander. 0 runs as straight as the land allows.": "Cuánto serpentean las vías. 0: tan rectas como permita el terreno.",
     "0 gives each journey its own road; 1 gathers them on shared main roads.": "0 da a cada trayecto su vía; 1 los reúne en ejes comunes.",
-    "Small tracks lead to the mills, quarries, mines and other work sites.": "Pequeños caminos llevan a molinos, canteras, minas y otros lugares de trabajo."
+    "Small tracks lead to the mills, quarries, mines and other work sites.": "Pequeños caminos llevan a molinos, canteras, minas y otros lugares de trabajo.",
+    "Back to city volume": "Volver al volumen urbano",
+    "Return to the city volume to place this building.": "Vuelva al volumen urbano para colocar este edificio.",
+    "A watchtower needs at least 8 m on each side.": "Una torre de vigilancia necesita al menos 8 m por lado.",
+    "This type is an open space.": "Este tipo es un espacio abierto.",
+    "No standalone building fits this lot. Try another size or type.": "Ningún edificio aislado cabe en esta parcela. Pruebe otro tamaño u otro tipo."
   },
   "pt": {
     "(generated)": "(gerado)",
@@ -1811,7 +1816,12 @@
     "How much roads avoid crossing water. Low values build more bridges and fords.": "Quanto as estradas evitam atravessar a água. Um valor baixo dá mais pontes e vaus.",
     "How much roads wander. 0 runs as straight as the land allows.": "Quanto as estradas serpenteiam. 0: tão retas quanto o terreno permite.",
     "0 gives each journey its own road; 1 gathers them on shared main roads.": "0 dá a cada trajeto a sua estrada; 1 junta-os em eixos comuns.",
-    "Small tracks lead to the mills, quarries, mines and other work sites.": "Pequenos caminhos levam a moinhos, pedreiras, minas e outros locais de trabalho."
+    "Small tracks lead to the mills, quarries, mines and other work sites.": "Pequenos caminhos levam a moinhos, pedreiras, minas e outros locais de trabalho.",
+    "Back to city volume": "Voltar ao volume urbano",
+    "Return to the city volume to place this building.": "Volte ao volume urbano para colocar este edifício.",
+    "A watchtower needs at least 8 m on each side.": "Uma torre de vigia precisa de pelo menos 8 m de cada lado.",
+    "This type is an open space.": "Este tipo é um espaço aberto.",
+    "No standalone building fits this lot. Try another size or type.": "Nenhum edifício isolado cabe neste lote. Tente outro tamanho ou outro tipo."
   },
   "zh": {
     "(generated)": "（自动生成）",
@@ -2718,7 +2728,12 @@
     "How much roads avoid crossing water. Low values build more bridges and fords.": "道路避免过水的程度。数值低则桥和渡口更多。",
     "How much roads wander. 0 runs as straight as the land allows.": "道路的蜿蜒程度。0 为地形允许的最直路线。",
     "0 gives each journey its own road; 1 gathers them on shared main roads.": "0 每条路线各走各路；1 汇集到共用干道。",
-    "Small tracks lead to the mills, quarries, mines and other work sites.": "小路通往磨坊、采石场、矿山等作业地点。"
+    "Small tracks lead to the mills, quarries, mines and other work sites.": "小路通往磨坊、采石场、矿山等作业地点。",
+    "Back to city volume": "返回城市体量",
+    "Return to the city volume to place this building.": "请返回城市体量以放置此建筑。",
+    "A watchtower needs at least 8 m on each side.": "瞭望塔每边至少需要 8 米。",
+    "This type is an open space.": "此类型为开放空间。",
+    "No standalone building fits this lot. Try another size or type.": "没有适合此地块的独立建筑。请尝试其他尺寸或类型。"
   },
   "ar": {
     "(generated)": "(مولَّد)",
@@ -3625,7 +3640,12 @@
     "How much roads avoid crossing water. Low values build more bridges and fords.": "مدى تجنب الطرق عبور الماء. القيم المنخفضة تعطي جسورًا ومخاضات أكثر.",
     "How much roads wander. 0 runs as straight as the land allows.": "مدى تعرج الطرق. 0 أشد استقامة تسمح بها الأرض.",
     "0 gives each journey its own road; 1 gathers them on shared main roads.": "0 يعطي كل رحلة طريقها؛ و1 يجمعها على طرق رئيسية مشتركة.",
-    "Small tracks lead to the mills, quarries, mines and other work sites.": "مسارات صغيرة تؤدي إلى الطواحين والمحاجر والمناجم ومواقع العمل."
+    "Small tracks lead to the mills, quarries, mines and other work sites.": "مسارات صغيرة تؤدي إلى الطواحين والمحاجر والمناجم ومواقع العمل.",
+    "Back to city volume": "العودة إلى كتلة المدينة",
+    "Return to the city volume to place this building.": "عُد إلى كتلة المدينة لوضع هذا المبنى.",
+    "A watchtower needs at least 8 m on each side.": "يحتاج برج المراقبة إلى 8 أمتار على الأقل في كل جانب.",
+    "This type is an open space.": "هذا النوع مساحة مفتوحة.",
+    "No standalone building fits this lot. Try another size or type.": "لا يوجد مبنى منفرد يناسب هذه القطعة. جرّب حجمًا أو نوعًا آخر."
   },
   "ru": {
     "(generated)": "(создано автоматически)",
@@ -4532,7 +4552,12 @@
     "How much roads avoid crossing water. Low values build more bridges and fords.": "Насколько дороги избегают воды. Малые значения — больше мостов и бродов.",
     "How much roads wander. 0 runs as straight as the land allows.": "Насколько дороги петляют. 0 — прямо, насколько даёт рельеф.",
     "0 gives each journey its own road; 1 gathers them on shared main roads.": "0 — у каждого пути своя дорога; 1 — общие тракты.",
-    "Small tracks lead to the mills, quarries, mines and other work sites.": "Тропы ведут к мельницам, карьерам, рудникам и другим промыслам."
+    "Small tracks lead to the mills, quarries, mines and other work sites.": "Тропы ведут к мельницам, карьерам, рудникам и другим промыслам.",
+    "Back to city volume": "Вернуться к городскому объёму",
+    "Return to the city volume to place this building.": "Вернитесь к городскому объёму, чтобы разместить это здание.",
+    "A watchtower needs at least 8 m on each side.": "Сторожевой башне нужно не менее 8 м с каждой стороны.",
+    "This type is an open space.": "Этот тип — открытое пространство.",
+    "No standalone building fits this lot. Try another size or type.": "Ни одно отдельное здание не помещается на этом участке. Попробуйте другой размер или тип."
   },
   "ja": {
     "(generated)": "（自動生成）",
@@ -5439,6 +5464,11 @@
     "How much roads avoid crossing water. Low values build more bridges and fords.": "道が水を渡るのを避ける度合い。低いと橋と浅瀬が増えます。",
     "How much roads wander. 0 runs as straight as the land allows.": "道の曲がり具合。0 は地形が許すかぎり直線。",
     "0 gives each journey its own road; 1 gathers them on shared main roads.": "0 は経路ごとに別の道、1 は共通の幹線にまとめます。",
-    "Small tracks lead to the mills, quarries, mines and other work sites.": "水車小屋・採石場・鉱山などへ小道が通じます。"
+    "Small tracks lead to the mills, quarries, mines and other work sites.": "水車小屋・採石場・鉱山などへ小道が通じます。",
+    "Back to city volume": "街のボリュームに戻る",
+    "Return to the city volume to place this building.": "この建物を配置するには、街のボリュームに戻ってください。",
+    "A watchtower needs at least 8 m on each side.": "物見塔には各辺 8 m 以上が必要です。",
+    "This type is an open space.": "この種類は空き地です。",
+    "No standalone building fits this lot. Try another size or type.": "この区画に収まる単独の建物がありません。別の大きさか種類を試してください。"
   }
 }

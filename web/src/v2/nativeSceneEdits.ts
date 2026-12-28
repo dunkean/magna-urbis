@@ -80,7 +80,7 @@ const withMassing = (building: PlacedBuilding, massing: MassingPiece[]): PlacedB
 
 /** The city volumes of one piece under a transform. They hold plan points as bare numbers (rings, ridges, roof faces),
  * which the walk over `{x, y}` points does not see: left out, the roof stayed at its generated size and place. */
-function transformMassing(piece: MassingPiece, t: BuildingTransform, point: (x: number, y: number) => [number, number]): MassingPiece {
+export function transformMassing(piece: MassingPiece, t: BuildingTransform, point: (x: number, y: number) => [number, number]): MassingPiece {
   const pairs = (ring: [number, number][]) => ring.map(([x, y]) => point(x, y));
   const ridge = ([x0, y0, x1, y1]: [number, number, number, number]): [number, number, number, number] => [...point(x0, y0), ...point(x1, y1)];
   const face = (flat: number[]) => {

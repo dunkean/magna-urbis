@@ -1,5 +1,14 @@
 /** Display catalog for authored Rust/bridge diagnostics. Keep protocol keys and slot values intact. */
 export const engineRuntimeEntries: readonly (readonly [string, string])[] = [
+  ["Dimensions de parcelle, richesse ou graine invalides.","Invalid lot dimensions, wealth or seed."],
+  ["Culture de bâtiment inconnue.","Unknown building culture."],
+  ["Type de bâtiment inconnu.","Unknown building type."],
+  ["Ce type correspond à un espace libre.","This type is an open space."],
+  ["Une tour de guet exige au moins 8 m de chaque côté.","A watchtower needs at least 8 m on each side."],
+  ["Aucune tradition de construction pour cette culture.","No building tradition for this culture."],
+  ["Aucun bâtiment isolé ne tient sur cette parcelle. Essayez une autre taille ou un autre type.","No standalone building fits this lot. Try another size or type."],
+  ["Le nombre d’étages doit être entier.","Storeys must be a whole number."],
+  ["Volumes du bâtiment absents.","Missing building volumes."],
   ['Demande d’image incomplète.', 'Incomplete picture request.'],
   ['Une demande d’image contient un texte et une à quatre images.', 'A picture request holds a prompt and one to four pictures.'],
   ['Le texte de la demande n’est pas en UTF-8.', 'The prompt is not UTF-8 text.'],
@@ -379,11 +388,9 @@ export const engineRuntimeEntries: readonly (readonly [string, string])[] = [
   ["Le nombre d’étages doit être compris entre 1 et 100.","Storeys must be between 1 and 100."],
   ["Hauteur native d’égout du toit absente","Missing native eave height"],
   ["Ce toit nécessite un nouveau modèle architectural ; le bâtiment existant est conservé.","This roof needs a new architectural model; the existing building has been retained."],
-  ["Ce toit ne peut pas couvrir la cour existante sans modifier son plan.","This roof cannot cover the existing courtyard without changing its plan."],
   ["Ce bâtiment organique conserve son couronnement structurel ; choisissez un autre style de bâtiment pour changer sa forme.","This organic building keeps its structural crown; choose another building style to change its form."],
   ["La pente du toit doit être comprise entre 0 et 80 degrés.","Roof pitch must be between 0 and 80 degrees."],
   ["Cette emprise ne peut pas porter le toit demandé","This footprint cannot carry the requested roof"],
-  ["Ce toit ne convient pas au corps existant ; choisissez un toit plat ou en appentis, ou modifiez l’emprise.","This roof does not fit the existing body; choose a flat or shed roof, or edit the footprint."],
   ["Volumétrie native invalide","Invalid native massing"],
   ["Corps procéduraux natifs absents","Missing native procedural bodies"],
   ["Les pièces procédurales natives ne correspondent pas à leurs emprises","Native procedural pieces do not match their footprints"],
@@ -893,6 +900,10 @@ export const engineRuntimeEntries: readonly (readonly [string, string])[] = [
 ];
 
 export const engineRuntimeTemplates: readonly (readonly [string, string])[] = [
+  ["Un toit {kind} couvrirait la cour. Choisissez deux pans, quatre pans, appentis ou plat pour la garder ouverte.","A {kind} roof would cover the courtyard. Choose gable, hip, shed or flat to keep it open."],
+  ["L’emprise principale n’a pas de portée utilisable pour un toit {kind}.","The main footprint has no usable span for a {kind} roof."],
+  ["Augmentez la pente pour donner au toit {kind} au moins 5 cm de hauteur.","Increase the pitch to give the {kind} roof at least 5 cm of rise."],
+  ["L’emprise principale est trop étroite ou irrégulière pour former un toit {kind}.","The main footprint is too narrow or irregular to form a {kind} roof."],
   ['Moteur ancien : capabilities {value1} et {value2}{value3} requises ; aucun appel d’assemblage effectué.', 'Outdated engine: capabilities {value1} and {value2}{value3} required; no assembly request was made.'],
   ['Module maisons ancien : {value1} et {value2}{value3} requis ; aucun appel d’assemblage effectué.', 'Outdated house module: {value1} and {value2}{value3} required; no assembly request was made.'],
   ["Retouche de parcelle {id} invalide (parties)", "Invalid lot edit {id} (parts)"],

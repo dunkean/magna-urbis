@@ -150,7 +150,7 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
         void actions.generate('town', hit.settlement, 'buildings', undefined, undefined, undefined, false, true).then(done => {
           if (!done || !state.world) return;
           const after = townUrban(state.world, hit.settlement)?.buildings.find(building => (building as UrbanBuilding & { nativeRequestId?: string }).nativeRequestId === requestId);
-          if (after && identity(after) === before) actions.toast('The building did not change. The engine kept the previous result for this edit.', true);
+          if (after && identity(after) === before) actions.toast('The building is already like this: nothing changed.');
         });
       };
       const city = nativeCityRecords(state.world ?? undefined)?.[hit.settlement],

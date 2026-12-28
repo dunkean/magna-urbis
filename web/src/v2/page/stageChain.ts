@@ -144,13 +144,15 @@ export function createStageChainActions(state: PageState, actions: PageActions) 
   }
   function updateProgress(p: V2Progress): void {
     const presentation = progressPresentation(p);
-    setText($('#progress-label'), presentation.title);
-    actions.showProgressSettlement(p.settlement);
+    if (!state.editSteps) setText($('#progress-label'), presentation.title);
+    const settlement = state.editSteps && p.settlement?.total === 1 ? undefined : p.settlement;
+    actions.showProgressSettlement(settlement);
     const meter = $<HTMLProgressElement>('#progress');
-    if (p.total > 0) meter.value = Math.max(0, Math.min(100, (100 * p.completed) / p.total));
+    if (state.editSteps) meter.value = state.editSteps.progress(p);
+    else if (p.total > 0) meter.value = Math.max(0, Math.min(100, (100 * p.completed) / p.total));
     else meter.removeAttribute('value');
     meter.setAttribute('aria-labelledby', 'progress-label');
-    meter.setAttribute('aria-describedby', p.settlement ? 'progress-context progress-detail' : 'progress-detail');
+    meter.setAttribute('aria-describedby', settlement ? 'progress-context progress-detail' : 'progress-detail');
     state.chain.progress(p);
     setDynamicText($('#progress-detail'), () => presentation.details.map(detail => translate(detail)).join(' · '));
     actions.log(p.label + (p.cache ? ` · ${p.cache}` : ''));

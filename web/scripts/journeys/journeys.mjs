@@ -1,0 +1,522 @@
+/** The journeys of the new interface: `first` (an empty page up to a built map), `culture` (the culture chosen under Generate), one per card
+ * and per tool (every control used once, then undone), and `chain` (actions of a person in a random order, the same for one seed). */
+
+export const CARDS = ['House', 'Lot', 'Block', 'Quarter', 'Town', 'Wall', 'Street', 'Road', 'River', 'Field', 'Ground'];
+export const TOOLS = ['ground', 'water', 'land', 'road', 'wall', 'town', 'building', 'name'];
+
+/** Presses a step of the Generate panel by its words. */
+async function generate({ page, tool, wait }, label) {
+  if (
+    !(await page
+      .locator('.bt-step-run')
+      .first()
+      .isVisible()
+      .catch(() => false))
+  )
+    await tool('new');
+  await wait(300);
+  const step = page.locator('.bt-pane button', { hasText: new RegExp(`^${label}$`) }).first();
+  await step.scrollIntoViewIfNeeded();
+  if (!(await step.isEnabled())) return `${label} (off)`;
+  await step.click();
+  await wait(500);
+  await page.evaluate(() => document.querySelector('dialog[open] button.primary')?.click());
+  return label;
+}
+async function chooseCulture({ page, tool, wait }, culture) {
+  await tool('new');
+  await page
+    .locator('.bt-pane select:visible')
+    .filter({ has: page.locator('option[value="chinese"]') })
+    .first()
+    .selectOption(culture);
+  await wait(300);
+}
+/** Draws a road over the screen points and finishes it. */
+async function drawRoad(journey, points) {
+  const { page, tool, wait, controls, control, idle } = journey;
+  await tool('road');
+  await page
+    .locator('.bt-side button', { hasText: /^Draw a road$/ })
+    .first()
+    .click({ timeout: 2500 });
+  await wait(300);
+  for (const [x, y] of points.slice(0, -1)) {
+    await page.mouse.move(x, y, { steps: 4 });
+    await page.mouse.click(x, y);
+    await wait(350);
+  }
+  await page.mouse.move(...points.at(-1), { steps: 4 });
+  await page.mouse.dblclick(...points.at(-1));
+  await wait(500);
+  await idle();
+  // The route is worked out first: its buttons wait for it.
+  let finish;
+  for (let tries = 0; !finish && tries < 60; tries++) {
+    finish = (await controls('.bt-side button, .v2-road-session button')).find(({ name, off }) => !off && /^Finish Editing$/i.test(name));
+    if (!finish && (await page.evaluate(() => window.__said.some(text => /No road route/.test(text))))) return 'no way between these points';
+    if (!finish) await wait(250);
+  }
+  if (!finish) throw new Error('no Finish button');
+  await control(finish.mark).click({ timeout: 2500 });
+  await wait(500);
+  await page.evaluate(() => [...document.querySelectorAll('dialog[open] button.primary')].at(-1)?.click());
+}
+
+export async function first(journey) {
+  const { page, step, facts } = journey,
+    has =
+      test =>
+      async ({ notes }) => {
+        const now = await facts();
+        if (!test(now)) notes.push('NOT THERE ' + JSON.stringify(now));
+      };
+  await step('relief', () => generate(journey, 'Generate the relief'), { judge: has(now => now.size > 0) });
+  await step('places', () => generate(journey, 'Place the settlements'), { judge: has(now => now.places > 0) });
+  await step(
+    'road',
+    () =>
+      drawRoad(journey, [
+        [1060, 300],
+        [1100, 420],
+      ]),
+    { judge: has(now => now.roads > 0) },
+  );
+  await step(
+    'smaller land',
+    async () => {
+      await journey.tool('new');
+      await page.locator('#terrain-width-slider').evaluate(slider => {
+        slider.value = slider.min;
+        for (const type of ['input', 'change']) slider.dispatchEvent(new Event(type, { bubbles: true }));
+      });
+      return generate(journey, 'Generate the relief');
+    },
+    { judge: has(now => now.size > 0) },
+  );
+  await step('places again', () => generate(journey, 'Place the settlements'), { judge: has(now => now.places > 0) });
+  await step('towns', () => generate(journey, 'Build the towns'), { judge: has(now => now.built > 0 && now.houses > 0) });
+}
+
+export async function culture(journey) {
+  const { step, facts } = journey;
+  await step('everything', () => generate(journey, 'Generate everything'), { slow: 40000 });
+  for (const wanted of ['chinese', 'medina'])
+    await step(
+      `${wanted}, then Build the towns`,
+      async () => {
+        await chooseCulture(journey, wanted);
+        return generate(journey, 'Build the towns');
+      },
+      {
+        slow: 30000,
+        judge: async ({ notes }) => {
+          const { cultures } = await facts();
+          if (cultures.join() !== wanted) notes.push(`CULTURE STAYS ${cultures}`);
+        },
+      },
+    );
+}
+
+/** Where to click for a card, and the zoom: read in the page from the map, its first town and the plan of the town. */
+const PLACES = {
+  House: [5, houseNearCentre],
+  Lot: [5, houseNearCentre],
+  Block: [3, houseNearCentre],
+  Quarter: [1.6, houseNearCentre],
+  Town: [0.8, houseNearCentre],
+  Wall: [
+    3,
+    (world, town, urban) => {
+      const ring = (function find(value) {
+        if (Array.isArray(value) && value.length > 5 && typeof value[0]?.x === 'number') return value;
+        if (value && typeof value === 'object')
+          for (const inner of Object.values(value)) {
+            const found = find(inner);
+            if (found) return found;
+          }
+      })(urban.walls);
+      const sides = (ring ?? []).slice(1).map((b, i) => ({ x: (b.x + ring[i].x) / 2, y: (b.y + ring[i].y) / 2, long: Math.hypot(b.x - ring[i].x, b.y - ring[i].y) }));
+      return sides.sort((a, b) => b.long - a.long)[0];
+    },
+  ],
+  Street: [
+    5,
+    (world, town, urban) => {
+      const line = [...(urban.roads ?? urban.streets ?? [])].map(street => street.path ?? []).sort((a, b) => b.length - a.length)[0];
+      return line?.[line.length >> 1];
+    },
+  ],
+  Road: [
+    1.5,
+    (world, town) => {
+      const from = town.core ?? town.center,
+        far = point => Math.hypot(point.x - from.x, point.y - from.y),
+        inside = value => value > 60 && value < world.mapSize - 60;
+      return (world.roads ?? [])
+        .flatMap(road => road.path ?? [])
+        .filter(point => inside(point.x) && inside(point.y) && far(point) > (town.radius ?? 200) * 1.3)
+        .sort((a, b) => far(a) - far(b))[0];
+    },
+  ],
+  River: [
+    1.5,
+    world => {
+      const line = (world.terrain.rivers ?? []).map(river => river.path ?? []).sort((a, b) => b.length - a.length)[0];
+      return line?.[line.length >> 1];
+    },
+  ],
+  Field: [
+    1.2,
+    (world, town) => {
+      const from = town.core ?? town.center;
+      return { x: from.x + (town.radius ?? 200) * 1.4, y: from.y };
+    },
+  ],
+  Ground: [1, (world, town) => ({ x: (town.core ?? town.center).x > world.mapSize / 2 ? 400 : world.mapSize - 400, y: world.mapSize / 2 })],
+};
+function houseNearCentre(world, town, urban) {
+  const from = town.core ?? town.center;
+  return urban.buildings
+    .filter(house => (house.role ?? house.kind) === 'domestic')
+    .map(({ poly }) => ({ x: poly.reduce((sum, p) => sum + p.x / poly.length, 0), y: poly.reduce((sum, p) => sum + p.y / poly.length, 0) }))
+    .sort((a, b) => Math.hypot(a.x - from.x, a.y - from.y) - Math.hypot(b.x - from.x, b.y - from.y))[0];
+}
+
+/** Every control of a card, used once; what changed the map is undone and must give it back. */
+export const card = level => async journey => {
+  const { page, step, wait, idle, town, look, tool, keep, controls, control, undo, closeDialogs, record, timeLeft } = journey,
+    [scale, read] = PLACES[level],
+    at = await town(read);
+  if (!at) return record('card', 'none of these on this map', []);
+  const inCard = '#beta-card button, #beta-card select, #beta-card input, #beta-card summary, #beta-card [role="switch"]',
+    text = () =>
+      page.evaluate(() => {
+        const card = document.querySelector('#beta-card');
+        return card && !card.hidden ? card.innerText + [...card.querySelectorAll('input, select')].map(field => (field.type === 'checkbox' ? field.checked : field.value)).join() : '';
+      }),
+    around = () =>
+      page.evaluate(() =>
+        JSON.stringify([
+          window.__v2Test.getView(),
+          document.querySelector('[data-beta-tool][aria-pressed="true"]')?.dataset.betaTool,
+          [...document.querySelectorAll('.bt-side, .bt-tray, .bt-pane, dialog[open]')].filter(node => node.getClientRects().length).map(node => node.innerText.length),
+        ]),
+      );
+  const select = async () => {
+    await closeDialogs();
+    await page.keyboard.press('Escape');
+    await tool('select');
+    const pick = page.locator('.bt-levels button', { hasText: new RegExp(`^${level}$`) }).first();
+    if (await pick.isVisible().catch(() => false)) await pick.click();
+    await look(at, scale);
+    await page.mouse.move(327, 418);
+    await page.mouse.click(330, 420);
+    await wait(500);
+    await idle();
+  };
+  await step('card', select, { judge: async ({ notes }) => void ((await text()) || notes.push('NO CARD')) });
+  await keep('start');
+  for (const { name, tag } of (await controls(inCard)).filter(({ name, off }) => !off && !/^(Close|×|Map|Reduce|Fold)$/i.test(name))) {
+    if (timeLeft() < 20000) return record('rest of the card', 'not reached', []);
+    const find = async () => (await controls(inCard)).find(entry => entry.name === name && entry.tag === tag);
+    if (!(await find())) await select();
+    const found = await find();
+    if (!found || found.off) continue;
+    const before = [await text(), await around()];
+    let changed = [];
+    await step(
+      name,
+      async () => {
+        const how = await use(control(found.mark), found);
+        await wait(350);
+        await idle();
+        const apply = page.locator('#beta-card .bt-card-foot button').first();
+        if (!(await apply.isVisible().catch(() => false)) || !(await apply.isEnabled())) return how;
+        await apply.click();
+        return `${how} + apply`;
+      },
+      {
+        judge: async ({ notes, said, dialogs }) => {
+          changed = await keep('now', 'start');
+          if (!changed.length && !said.length && !dialogs.length && before[0] === (await text()) && before[1] === (await around())) notes.push('NO EFFECT');
+          if (!changed.length) return;
+          await closeDialogs();
+          await undo();
+          const left = await keep('undone', 'start');
+          if (!left.length) return;
+          notes.push('UNDO LEAVES ' + left.slice(0, 8));
+          await keep('start');
+        },
+      },
+    );
+    if (changed.length || before[1] !== (await around())) await select();
+  }
+};
+/** Uses one control as a person would, and says how. */
+async function use(control, { tag, type, name }) {
+  await control.scrollIntoViewIfNeeded({ timeout: 2000 });
+  if (tag === 'SELECT') {
+    const value = await control.evaluate(list => {
+      const others = [...list.options].filter(option => !option.disabled && option.value !== list.value);
+      return others[Math.min(1, others.length - 1)]?.value;
+    });
+    if (value === undefined) return 'one choice only';
+    await control.selectOption(value);
+    return `→ ${value}`;
+  }
+  if (type === 'range' || type === 'number')
+    return control.evaluate(
+      (field, people) => {
+        const low = +(field.min || 0),
+          high = +(field.max || 100),
+          step = +field.step || 1;
+        const aim = people ? 2600 : low + (high - low) * (Math.abs(+field.value - low) > (high - low) / 2 ? 0.3 : 0.7);
+        field.value = String(Math.round((aim - low) / step) * step + low);
+        for (const event of ['input', 'change']) field.dispatchEvent(new Event(event, { bubbles: true }));
+        return `→ ${field.value}`;
+      },
+      /popul|people/i.test(name),
+    );
+  if (type === 'text' || type === 'search') {
+    await control.fill('Testname');
+    await control.press('Enter');
+    return '→ Testname';
+  }
+  if (type === 'color' || type === 'file') return 'left alone';
+  await control.click({ timeout: 2500 });
+  return '';
+}
+
+const BRUSHES = { ground: /^(Raise|Lower|Dig|Smooth|Level|Roughen|Original ground)/, water: /^(Dry land|Sea|Lake)$/, land: /^(Field|Meadow|Pasture|Forest|Orchard|Garden|Marsh|Commons|Clear)$/ },
+  /** Nothing to change where they are tried: dry land on dry land, the ground nobody touched. */
+  IDLE_BRUSHES = /^(Dry land|Original ground)/,
+  IN_TRAY = '.bt-tray button, .bt-side button';
+
+/** Every control of a tool with a gesture on the map, undone after; the tool must stay in hand. */
+export const tool =
+  (id, pitch = 0) =>
+  async journey => {
+    const { page, step, town, look, facts, keep, controls, control, undo, idle, wait, closeDialogs, record, timeLeft } = journey,
+      at = await town((world, town) => ({ x: world.mapSize * ((town.core ?? town.center).x > world.mapSize / 2 ? 0.27 : 0.73), y: world.mapSize / 2 })),
+      open = async () => {
+        await closeDialogs();
+        await look(at, 0.8, 700, 400, pitch);
+        await journey.tool(id);
+        // A source puts the brushes away and the tool pressed once more folds its tray: press it until they are there.
+        for (let again = 0; BRUSHES[id] && again < 2 && !(await controls(IN_TRAY)).some(({ name }) => BRUSHES[id].test(name)); again++) {
+          await page.locator(`[data-beta-tool="${id}"]`).click({ timeout: 2500 });
+          await wait(300);
+        }
+        await idle();
+      },
+      press = async name => {
+        const found = (await controls(IN_TRAY)).find(entry => entry.name === name && !entry.off);
+        if (!found) return false;
+        await control(found.mark).click({ timeout: 2500 });
+        await wait(250);
+        return true;
+      };
+    await open();
+    await keep('start');
+    const attempt = async (label, act, { changes = false, stays = true } = {}) => {
+      if (timeLeft() < 15000) return record(label, 'not reached', []);
+      await step(label, act, {
+        judge: async ({ notes, said }) => {
+          const changed = await keep('now', 'start'),
+            kept = (await facts()).tool;
+          if (changes && !changed.length && !said.length) notes.push('NO CHANGE');
+          if (stays && changed.length && kept !== id) notes.push(`TOOL BECOMES ${kept}`);
+          if (!changed.length) return;
+          await undo();
+          const left = await keep('undone', 'start'),
+            after = (await facts()).tool;
+          if (stays && after !== id) notes.push(`UNDO DROPS THE TOOL, ${after}`);
+          if (!left.length) return;
+          notes.push('UNDO LEAVES ' + left.slice(0, 8));
+          await keep('start');
+        },
+      });
+      await open();
+    };
+    const click = () => page.mouse.click(700, 400),
+      brush = BRUSHES[id],
+      names = (await controls(IN_TRAY)).filter(({ off, name }) => !off && !/^(Close|Fold the panel|Reduce|How it works|\?.*)$/i.test(name)).map(({ name }) => name);
+    if (id === 'road')
+      await attempt(
+        'Draw a road',
+        () =>
+          drawRoad(journey, [
+            [560, 330],
+            [700, 380],
+            [820, 440],
+          ]),
+        { changes: true },
+      );
+    if (['town', 'building', 'name'].includes(id)) await attempt('click on the map', click);
+    for (const name of [...new Set(names)]) {
+      const paints = brush?.test(name);
+      // Plan tools and pointers of the tray take the hand by design; a brush keeps it.
+      await attempt(
+        name,
+        async () => {
+          if (!(await press(name))) return 'not there any more';
+          if (!paints) return id === 'road' || id === 'wall' ? '' : click();
+          await page.mouse.move(660, 400);
+          await page.mouse.down();
+          await page.mouse.move(700, 425, { steps: 6 });
+          await page.mouse.move(745, 400, { steps: 6 });
+          await wait(80);
+          await page.mouse.up();
+        },
+        { changes: paints && !IDLE_BRUSHES.test(name), stays: paints || id === 'road' },
+      );
+    }
+  };
+
+/** Actions of a person, one after the other in an order drawn from `seed`, until the time is up. */
+export const chain = seed => async journey => {
+  const { page, step, wait, idle, facts, look, controls, control, timeLeft } = journey;
+  let state = seed * 7919 + 13;
+  const random = () => (state = (state * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff,
+    any = list => list[Math.floor(random() * list.length)],
+    land = () => page.evaluate(([x, y]) => ({ x: window.__v2Test.world().mapSize * (0.15 + 0.7 * x), y: window.__v2Test.world().mapSize * (0.15 + 0.7 * y) }), [random(), random()]),
+    go = async (at, scale, x = 330, y = 420) => look(at, scale, x, y, (await facts()).tilt),
+    house = () =>
+      page.evaluate(
+        ([a, b]) => {
+          const towns = (window.__v2Test.world()?.settlements ?? []).filter(place => place.urban?.buildings.length),
+            list = towns[Math.floor(a * towns.length)]?.urban.buildings,
+            poly = list?.[Math.floor(b * list.length)].poly;
+          return poly && { x: poly.reduce((sum, p) => sum + p.x / poly.length, 0), y: poly.reduce((sum, p) => sum + p.y / poly.length, 0) };
+        },
+        [random(), random()],
+      );
+  const brush = (id, names) => async () => {
+    // Pressed even when it is in hand: the brushes come back after a source.
+    await page.locator(`[data-beta-tool="${id}"]`).click({ timeout: 2500 });
+    await wait(300);
+    if (id === 'land')
+      await page
+        .locator('.bt-tray button', { hasText: /^Paint$/ })
+        .first()
+        .click({ timeout: 1500 })
+        .catch(() => {});
+    const name = any(names);
+    await page
+      .locator('.bt-tray button', { hasText: new RegExp(`^${name}$`) })
+      .first()
+      .click({ timeout: 2500 });
+    await go(await land(), 0.6);
+    const x = 480 + 300 * random(),
+      y = 260 + 180 * random();
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 60, y + 30, { steps: 5 });
+    await page.mouse.move(x + 110, y - 10, { steps: 5 });
+    await page.mouse.up();
+    return name;
+  };
+  const change = (level, scale) => async () => {
+    const at = await house();
+    if (!at) return 'no town';
+    await journey.tool('select');
+    await page
+      .locator('.bt-levels button', { hasText: new RegExp(`^${level}$`) })
+      .first()
+      .click({ timeout: 2500 });
+    await go(at, scale);
+    await page.mouse.move(327, 418);
+    await page.mouse.click(330, 420);
+    await wait(400);
+    await idle();
+    const found = any(
+      (await controls('#beta-card .bt-card-body button, #beta-card .bt-card-body select, #beta-card .bt-action')).filter(({ name, off }) => !off && !/Close|Floor plans|Building window|Frame a battle|Illustrat|Export|Duplicate|Delete|palette|colou|Advanced|^Map$/i.test(name)),
+    );
+    if (!found) throw new Error('empty card');
+    const how = await use(control(found.mark), found);
+    await wait(300);
+    await idle();
+    const apply = page.locator('#beta-card .bt-card-foot button').first();
+    if ((await apply.isVisible().catch(() => false)) && (await apply.isEnabled())) await apply.click();
+    return `${found.name} ${how}`;
+  };
+  const actions = {
+    raise: brush('ground', ['Raise', 'Lower', 'Smooth', 'Level', 'Roughen']),
+    water: brush('water', ['Sea', 'Lake', 'Dry land']),
+    plant: brush('land', ['Field', 'Meadow', 'Forest', 'Orchard', 'Marsh', 'Clear']),
+    house: change('House', 5),
+    lot: change('Lot', 5),
+    block: change('Block', 3),
+    quarter: change('Quarter', 1.6),
+    town: change('Town', 0.8),
+    tilt: () =>
+      page
+        .locator('.bt-view button', { hasText: /^(3D|2D)$/ })
+        .first()
+        .click({ timeout: 2500 }),
+    undo: async () => {
+      const times = 1 + Math.floor(random() * 3);
+      for (let i = 0; i < times; i++) await journey.undo();
+      return `${times}×`;
+    },
+    redo: () => page.keyboard.press('Control+y'),
+    road: async () => {
+      await go(await land(), 0.4);
+      return drawRoad(journey, [
+        [560, 330],
+        [800, 420],
+      ]);
+    },
+    source: async () => {
+      await journey.tool('water');
+      await page.locator('.bt-tray button', { hasText: 'Place a source' }).first().click({ timeout: 2500 });
+      await go(await land(), 0.6);
+      await page.mouse.click(700, 380);
+    },
+    place: async () => {
+      await journey.tool('town');
+      await go(await land(), 0.5);
+      await page.mouse.click(700, 380);
+      await wait(400);
+      const build = page.locator('.bt-tray button', { hasText: /^Build$/ }).first();
+      if (!(await build.isEnabled())) return 'not here';
+      await build.click();
+    },
+    culture: async () => {
+      const wanted = any(['chinese', 'japanese', 'medina', 'european-organic']);
+      await chooseCulture(journey, wanted);
+      return `${wanted}, ${await generate(journey, 'Build the towns')}`;
+    },
+    everything: async () => {
+      // Another land: without a new seed there is nothing to make. The die makes its relief at once.
+      if ((await facts()).size)
+        await page
+          .locator('.bt-seed button')
+          .first()
+          .click({ timeout: 2000 })
+          .catch(() => {});
+      await wait(400);
+      await idle();
+      return generate(journey, 'Generate everything');
+    },
+  };
+  const act = async name => {
+    const before = await facts();
+    await step(name, actions[name], {
+      slow: name === 'everything' ? 40000 : 15000,
+      // An undo of several steps, and a change of a card that is applied apart, may each have their own progress.
+      runs: name === 'undo' ? 3 : 2,
+      judge: async ({ notes }) => {
+        let now = await facts();
+        // The graphics card may still be preparing the ground of a new map.
+        for (let i = 0; i < 30 && now.display !== 'compositor'; i++, now = await facts()) await wait(250);
+        if (now.display !== 'compositor') notes.push('DISPLAY ' + now.display);
+        if (before.houses && !now.houses && name !== 'everything') notes.push('TOWNS LOST');
+      },
+    });
+  };
+  await act('everything');
+  const deck = ['house', 'house', 'lot', 'block', 'quarter', 'town', 'raise', 'water', 'water', 'plant', 'tilt', 'tilt', 'undo', 'undo', 'redo', 'road', 'road', 'source', 'place', 'culture', 'everything'];
+  while (timeLeft() > 45000) await act(any(deck));
+};

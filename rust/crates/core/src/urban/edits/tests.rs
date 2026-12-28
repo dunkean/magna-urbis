@@ -7,6 +7,9 @@ use std::collections::BTreeSet;
 
 /// A flat dry 2 km site crossed by two regional roads: a 2 500 inhabitant town.
 fn town(cfg: &LayoutConfig) -> Layout {
+    town_of(1400, cfg).unwrap()
+}
+fn town_of(population: u32, cfg: &LayoutConfig) -> Result<Layout, String> {
     let height = vec![20.0f32; 64 * 64];
     let water = vec![0u8; 64 * 64];
     let surface = Surface {
@@ -29,13 +32,13 @@ fn town(cfg: &LayoutConfig) -> Layout {
         // About the house count a town of 2,500 had before villages and towns
         // housed one household per home (2026-11-16): the edit fixtures stay
         // inside their land bounds.
-        population: 1400,
+        population,
         culture: "european-organic".into(),
         center: Point {
             x: 1000.0,
             y: 1000.0,
         },
-        radius: 220.0,
+        radius: if population < 1000 { 110.0 } else { 220.0 },
         neighbours: Vec::new(),
     };
     // Edits are measured against the smooth curtain; a culture's straight-run
@@ -52,8 +55,7 @@ fn town(cfg: &LayoutConfig) -> Layout {
             road((1000.0, 50.0), (1005.0, 1950.0)),
         ],
     )
-    .unwrap()
-    .remove(0)
+    .map(|mut layouts| layouts.remove(0))
 }
 fn lots(layout: &Layout, pcfg: &ParcelConfig) -> Partition {
     generate_parcels("edits", std::slice::from_ref(layout), pcfg)
@@ -1317,4 +1319,26 @@ fn pulled_outlines_hold_in_a_medina() {
     }
     println!("held {held}, refused {refused:?} of {}", base.quarters.len());
     assert!(held > 0 && refused.len() <= 1, "held {held}, refused {refused:?}");
+}
+
+/// A culture that cuts a village into other quarters: each one is drawn again inside the outline it has on the map.
+#[test]
+fn a_new_culture_redraws_every_quarter_of_a_village() {
+    let base = town_of(300, &LayoutConfig::default()).unwrap();
+    let mut refused = vec![];
+    for q in 0..base.quarters.len() {
+        if !base.blocks.iter().any(|b| b.quarter == q && b.kind == "block") { continue; }
+        for culture in ["medina", "chinese"] {
+            let mut config = with_quarter(q, QuarterOverride { culture: Some(culture.into()), tissue: Some("culture".into()), ..Default::default() });
+            config.retained_quarter_plan = Some(Box::new(super::super::config::RetainedQuarterPlan { layout: base.clone(), quarters: vec![q], keep_streets: vec![] }));
+            match town_of(300, &config) {
+                Ok(edited) => {
+                    assert_eq!(edited.quarters[q].shape, base.quarters[q].shape);
+                    assert!(edited.config.unwrap().overrides.quarters[&q.to_string()].shape.is_none(), "the outline is no edit of the user");
+                }
+                Err(refusal) => refused.push((q, culture, refusal)),
+            }
+        }
+    }
+    assert!(refused.is_empty(), "{refused:?}");
 }

@@ -13,7 +13,7 @@ import type { World } from '../gen/types';
 import type { PlacementBatch } from '../../../rust/bridge/urbanArchitecture';
 import type { V2Settings, V2Progress, V2TownStage, V2WorkerRequest, V2ResourceRequest, V2TownPreviewRequest, V2HousePreviewRequest, V2WorkerResponse, V2RetainedNamesRequest, V2PrepareRequest } from './contracts';
 import type { ResourcePayload } from '../../../rust/bridge/resources';
-import { generationWorldInput, retainWorld, type RetainedWorld } from './workerWorld';
+import { generationWorldInput, placeCultures, retainWorld, type RetainedWorld } from './workerWorld';
 import { restoreWorldResult, type TownBatch } from './worldResult';
 import { packWorldLanduse, unpackWorldLanduse } from './landusePack';
 import { packWorldPartitions, unpackWorldPartitions } from './urbanPack';
@@ -330,7 +330,23 @@ export class StudioClient {
         // A resent world carries its town partitions packed (copies: the page keeps its objects).
         trace?.phase('inputPacking');
         this.postWorld(
-          { id, action, settings, key, keys, townStage, terrainStage, cityOutput, keepUrbanLanes, roadEdit, localEdit, assetBase: document.baseURI, ...(this.captureRequests ? { captureRequests: true } : {}), ...(trace ? { traceLocalEdit: true } : {}) },
+          {
+            id,
+            action,
+            settings,
+            key,
+            keys,
+            townStage,
+            terrainStage,
+            cityOutput,
+            ...(world && (action === 'towns' || action === 'town') ? { cultures: placeCultures(world) } : {}),
+            keepUrbanLanes,
+            roadEdit,
+            localEdit,
+            assetBase: document.baseURI,
+            ...(this.captureRequests ? { captureRequests: true } : {}),
+            ...(trace ? { traceLocalEdit: true } : {}),
+          },
           world,
           this.pending,
           trace,

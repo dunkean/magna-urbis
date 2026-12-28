@@ -1,14 +1,18 @@
 /** The names of the map, for the search: streets, rivers, woods, quarters, churches, and the buildings of its towns. */
 import { inscribed } from '../../gen/geo/poly';
+import { CULTURE_LABELS } from '../../gen/options';
 import { uiRoleLocale } from '../../render/cityRoles';
 import type { NameEntry } from '../../gen/names/types';
 import type { Vec2, World } from '../../gen/types';
 import { buildingPlaces } from '../buildingPlaceSearch';
+import { townUrban } from '../edits';
+import { numberLocale, translate } from '../i18n';
 import { entitiesAt, type EntityKind } from '../entityPick';
 import { settlementDisplayName } from '../mapPresentation';
 import type { PageActions, PageState } from '../page/contract';
 import { SHEET_EVENT } from '../page/entitySheet';
-import { query } from './dom';
+import { query, words } from './dom';
+import type { Answer } from './finder';
 
 export interface Named {
   label: string;
@@ -50,16 +54,34 @@ export function closeness(text: string, wanted: string): number {
 }
 
 type Settled = NonNullable<World['settlements']>[number];
+type TownMap = Pick<PageState, 'world' | 'settings'>;
+function mapPlaces({ world, settings }: TownMap) {
+  if (!world) return [];
+  return (world.settlements ?? []).map(place => ({ label: settlementDisplayName(world, place.key, settings) || (place.main ? words('Main settlement') : place.key), place }));
+}
 /** The places whose name holds the folded words `wanted`. */
-export function placesNamed({ world, settings }: PageState, wanted: string, limit: number): { label: string; place: Settled }[] {
-  return (world?.settlements ?? [])
-    .map(place => ({ label: settlementDisplayName(world!, place.key, settings) ?? '', place }))
-    .filter(({ label }) => label && fold(label).includes(wanted))
+export function placesNamed(state: TownMap, wanted: string, limit: number): { label: string; place: Settled }[] {
+  return mapPlaces(state)
+    .filter(({ label }) => fold(label).includes(wanted))
     .slice(0, limit);
 }
+export function townsOf(state: TownMap) {
+  return mapPlaces(state).sort((a, b) => b.place.population - a.place.population);
+}
+
+export function townAnswers(state: TownMap, choose: (place: Settled) => void, wanted = ''): Answer[] {
+  const towns = wanted ? placesNamed(state, wanted, 6) : townsOf(state);
+  return towns.map(({ label, place }) => {
+    const culture = CULTURE_LABELS.find(([id]) => id === place.culture)?.[1] ?? place.culture;
+    const details = [place.population.toLocaleString(numberLocale()), translate(culture)];
+    if (!townUrban(state.world!, place.key)) details.push(words('not built'));
+    return { label, where: details.join(' · '), run: () => choose(place) };
+  });
+}
 /** Brings a place to the middle of the map, whole. */
-export function goToPlace({ client: { viewer } }: PageState, { center, radius }: Settled): void {
-  viewer.setView({ ...viewer.getView(), cx: center.x, cy: center.y, scale: (0.3 * query('#map')!.clientHeight) / radius });
+export function goToPlace({ client: { viewer } }: PageState, { center, core, radius }: Settled): void {
+  const point = core ?? center;
+  viewer.setView({ ...viewer.getView(), cx: point.x, cy: point.y, scale: (0.3 * query('#map')!.clientHeight) / Math.max(1, radius) });
 }
 
 export function namedThings(state: PageState, actions: PageActions): (wanted: string, limit: number) => Named[] {

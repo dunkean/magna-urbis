@@ -1260,6 +1260,9 @@ pub(crate) fn dispatch(path: &str, body: &[u8], sessions: &Mutex<Sessions>) -> A
         return houses_reply(path, body);
     }
     let input: Value = decode(body)?;
+    if path == "/urban" && input["kind"] == "freePlot" {
+        return json_reply(urban::free_plot::building(value(&input)?)?);
+    }
     if path == "/urban" && input["kind"] != "quarters"
         && input.pointer("/layoutConfig/programme/functions").is_some_and(|value| !value.is_null()) {
         return Err("Les fonctions du lieu se règlent en régénérant les quartiers ; cette étape ne peut pas appliquer un nouveau programme de plan.".into());

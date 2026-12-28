@@ -123,7 +123,7 @@ pub(super) fn reflex_count(r: &[Point]) -> usize {
 }
 /// Cuts the ring from reflex vertex `i` along the extension of its edge
 /// towards `from`; returns the two parts and the cut length.
-fn cut_from(r: &[Point], i: usize, from: usize) -> Option<(Vec<Point>, Vec<Point>, f64)> {
+fn cut_from(r: &[Point], i: usize, from: usize, min_area: f64) -> Option<(Vec<Point>, Vec<Point>, f64)> {
     let n = r.len();
     let v = r[i];
     let (dx, dy) = (v.x - r[from].x, v.y - r[from].y);
@@ -171,7 +171,7 @@ fn cut_from(r: &[Point], i: usize, from: usize) -> Option<(Vec<Point>, Vec<Point
     }
     b.push(v);
     let (a, b) = (clean(a), clean(b));
-    if a.len() < 3 || b.len() < 3 || ring_area(&a) < 0.5 || ring_area(&b) < 0.5 {
+    if a.len() < 3 || b.len() < 3 || ring_area(&a) < min_area || ring_area(&b) < min_area {
         return None;
     }
     Some((a, b, t))
@@ -192,7 +192,7 @@ pub(super) fn convex_parts(ring: Vec<Point>, budget: &mut usize) -> Vec<Vec<Poin
             continue;
         }
         for from in [(i + n - 1) % n, (i + 1) % n] {
-            if let Some((a, b, len)) = cut_from(&ring, i, from) {
+            if let Some((a, b, len)) = cut_from(&ring, i, from, 0.5) {
                 let score = reflex_count(&a) + reflex_count(&b);
                 if best.as_ref().is_none_or(|(s, l, _, _)| (score, len) < (*s, *l)) {
                     best = Some((score, len, a, b));
@@ -208,6 +208,35 @@ pub(super) fn convex_parts(ring: Vec<Point>, budget: &mut usize) -> Vec<Vec<Poin
     out.extend(convex_parts(b, budget));
     out
 }
+// The roof solver also sees shallow bends and small returns left by the usual cuts.
+pub(super) fn roof_parts(ring: &[Point]) -> Vec<Vec<Point>> {
+    let mut budget = ring.len();
+    let mut parts = convex_parts(ring.to_vec(), &mut budget);
+    let mut k = 0;
+    while k < parts.len() && budget > 0 {
+        let r = &parts[k];
+        let n = r.len();
+        let sign = orient(r);
+        let cut = (0..n).find_map(|i| {
+            let (prev, next) = ((i + n - 1) % n, (i + 1) % n);
+            if sign * cross3(r[prev], r[i], r[next]) >= -1e-6 {
+                return None;
+            }
+            [prev, next].into_iter().filter_map(|from| cut_from(r, i, from, 1e-6))
+                .min_by(|a, b| a.2.total_cmp(&b.2))
+        });
+        if let Some((a, b, _)) = cut {
+            parts[k] = a;
+            parts.push(b);
+            budget -= 1;
+        } else {
+            k += 1;
+        }
+    }
+    parts.sort_by(|a, b| ring_area(b).total_cmp(&ring_area(a)));
+    parts
+}
+
 /// Keeps the part of a convex ring with `p·n >= d`.
 pub(super) fn clip_half(r: &[Point], n: Point, d: f64) -> Vec<Point> {
     let mut out = Vec::new();

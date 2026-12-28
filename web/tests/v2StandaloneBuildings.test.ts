@@ -11,6 +11,8 @@ import {
   standaloneIdOf,
   standaloneOutOfSync,
   standaloneShape,
+  standaloneFarmstead,
+  standaloneVolume,
   validateStandaloneBuilding,
   withStandaloneBuildings,
   STANDALONE_TAG,
@@ -83,6 +85,74 @@ describe('standalone buildings', () => {
     const shape = standaloneShape({ footprint: [{ outer: square(4096, 4100, 5) }], entrance: { x: 4096, y: 4105 } }, { x: 4096, y: 4096 });
     expect(shape?.rings[0][0]).toEqual({ x: -5, y: -1 });
     expect(shape?.entrance).toEqual({ x: 0, y: 9 });
+  });
+
+  it('saves city pieces locally and turns their roofs, courts and machinery with the farmstead', () => {
+    const settings = {};
+    const volume = standaloneVolume({
+      pack: 'AS-CHI',
+      function: 'workshop',
+      floors: 2,
+      height: 8,
+      parts: [
+        {
+          label: 'mill-house',
+          shape: { outer: square(0, 0, 5), holes: [square(1, 0, 1)] },
+          massing: {
+            floors: 2,
+            roof: 'hip',
+            eave_m: 6,
+            rise_m: 2,
+            wall: 'brick',
+            cover: 'tile',
+            ridges: [[0, 0, 3, 0]],
+            volumes: [
+              {
+                ring: [
+                  [-5, -5],
+                  [5, -5],
+                  [5, 5],
+                  [-5, 5],
+                ],
+                roof: 'hip',
+                eave_m: 6,
+                rise_m: 2,
+                ridges: [[0, 0, 3, 0]],
+                pans: [[0, 0, 8, 3, 0, 8, 5, 5, 6]],
+                features: [{ kind: 'wheel', x: 2, y: 1, angle: 0, w: 2, d: 1, h: 2 }],
+              },
+            ],
+          },
+        },
+      ],
+    });
+    putStandaloneBuilding(settings, castle({ ...volume, role: 'craft.mill', culture: 'chinese', ruin: false }));
+    const [saved] = standaloneBuildingsOf(JSON.parse(JSON.stringify(settings)));
+    expect(saved.pieces).toEqual(volume.pieces);
+    const moved = { ...saved, center: { x: 100, y: 200 }, angle: 90 };
+    const part = standaloneFarmstead(moved).parts![0];
+    expect(part.holes?.[0][0]).toEqual({ x: 101, y: 200 });
+    expect(part.massing).toMatchObject([
+      {
+        ridges: [[100, 200, 100, 203]],
+        volumes: [
+          {
+            ring: [
+              [105, 195],
+              [105, 205],
+              [95, 205],
+              [95, 195],
+            ],
+            pans: [[100, 200, 8, 100, 203, 8, 95, 205, 6]],
+            features: [{ x: 99, y: 202, angle: Math.PI / 2 }],
+          },
+        ],
+      },
+    ]);
+    expect(standaloneFarmstead({ ...moved, ruin: true }).parts![0].massing).toBeUndefined();
+    expect(saved.pieces).toEqual(volume.pieces);
+    saved.pieces![0].massing.volumes![0].ring[0][0] = 9999;
+    expect(() => validateStandaloneBuilding(saved)).toThrow();
   });
 
   it('places, rotates and shows the entrance arrow', () => {

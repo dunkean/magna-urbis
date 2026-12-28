@@ -18,7 +18,7 @@ import { LAYERS_GROUP, mountAreaParts, mountLandParts, mountPaletteParts } from 
 import { lightSheet } from './lightSheet';
 import { mountHover } from './hover';
 import { mountFinder, type Answer } from './finder';
-import { fold, goToPlace, namedThings, placesNamed } from './named';
+import { fold, namedThings, townAnswers } from './named';
 import { createLoan } from './loan';
 import { mountSettings } from './settings';
 import { mountSheets } from './sheets';
@@ -127,9 +127,8 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
       settings,
       () => on,
       room,
-      tool => tools.choose(tool),
+      tools,
       () => later(),
-      () => tools.current(),
     ),
     windows = mountWindows(() => {
       if (on && query('dialog.bt-window[open]')) {
@@ -217,28 +216,34 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
 
   // ---- search over the settings, the places and the actions
   const search = make('div', 'bt-pane bt-search'),
-    { field, results } = mountFinder(search, lookUp),
+    towns = make('button', 'bt-all bt-towns'),
+    townCount = make('small'),
+    { field, results, refresh: refreshFinder } = mountFinder(search, lookUp, undefined, towns),
     fieldKey = make('kbd'),
     everything = button('All settings', () => (settings.isOpen() ? settings.close() : settings.open()), 'bt-all', painted('settings-gear')),
     everythingCount = make('small');
+  towns.append(painted('family-settlements'), make('span', '', 'Towns'), townCount);
+  results.id = 'beta-results';
+  towns.setAttribute('aria-controls', results.id);
   everything.id = 'beta-settings-open';
   everything.append(everythingCount);
   field.id = 'beta-search';
   setPlain(fieldKey, 'Ctrl K');
   const looking = make('label');
   looking.append(line('find'), field, fieldKey);
-  search.append(looking, everything, results);
+  search.append(looking, towns, everything, results);
   const named = namedThings(state, actions);
   function lookUp(wanted: string, typed: string): Answer[] {
-    const rows: Answer[] = placesNamed(state, wanted, 6).map(({ label, place }) => ({
-      label,
-      where: words('Places'),
-      run: () => {
-        goToPlace(state, place);
-        actions.showInspector(place.key);
+    const rows = townAnswers(
+      state,
+      place => {
+        tools.openTown(place.key);
+        sheets.lower(false);
         sync();
       },
-    }));
+      wanted,
+    );
+    if (!wanted) return rows;
     const row = (label: string, where: string, run: () => void): void => void rows.push({ label, where, run });
     for (const thing of named(wanted, 8)) row(thing.label, [words(thing.kind), thing.town].filter(Boolean).join(' · '), thing.go);
     for (const action of Array.from(menu.querySelectorAll('button'))) if (fold(action.textContent ?? '').includes(wanted)) row(action.textContent!, words('Action'), () => action.click());
@@ -412,8 +417,15 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
     // The bars of the corners go above the tools as soon as the row is too narrow for the three.
     document.body.classList.toggle('beta-stacked', stacked);
     // The search keeps to what the title and the undo leave, whatever the length of their words.
-    const width = Math.min(560, innerWidth - 1010 > 300 ? innerWidth - 1010 : 300, to - from);
-    if (compact.matches || width < 1) return search.removeAttribute('style');
+    if (compact.matches || innerWidth <= 900) return search.removeAttribute('style');
+    const width = Math.min(680, Math.max(360, innerWidth - 890), to - from);
+    if (width < 300) {
+      search.style.top = '94px';
+      search.style.width = 'min(680px, 90vw)';
+      search.style.left = '50%';
+      return;
+    }
+    search.style.removeProperty('top');
     search.style.width = `${width}px`;
     search.style.left = `${Math.max(from + width / 2, Math.min(to - width / 2, innerWidth / 2))}px`;
   };
@@ -536,7 +548,8 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
     if (!camera.querySelector('#world-bar')) {
       loan.take(query('#world-bar'), camera);
     }
-    if (world !== state.world) {
+    const changedMap = world !== state.world;
+    if (changedMap) {
       const first = !world && !!state.world;
       world = state.world;
       settings.drawn(opening ? 'project' : running);
@@ -588,6 +601,11 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
     }
     setPlain(undoText, (!undo.disabled && query('#history-undo')?.title) || words('Undo'));
     if (!moved) setPlain(everythingCount, String(settings.total() || ''));
+    towns.disabled = !state.world;
+    const count = String(state.world?.settlements?.length ?? 0);
+    setPlain(townCount, count);
+    towns.setAttribute('aria-label', words('Towns') + ' ' + count);
+    if (changedMap) refreshFinder();
     everything.setAttribute('aria-pressed', String(settings.isOpen()));
     setPlain(scaleText, query('#scale-label')?.textContent ?? '');
     rule.style.width = `${Math.min(150, query('.scale-line')?.offsetWidth || 100)}px`;

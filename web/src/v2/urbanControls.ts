@@ -63,6 +63,7 @@ export interface UrbanControlParts {
   disabled?: () => boolean;
   /** The inspector owns one reset action, next to its regenerate action. */
   hideReset?: boolean;
+  cityVolume?: boolean;
 }
 // Plain JSON-like values are copied by hand: the forms merge thousands of small leaves while they
 // mount, and one structuredClone call per leaf was 1.3 s of the page's start-up at 4x CPU throttling.
@@ -239,6 +240,8 @@ function prune(value: Record<string, unknown>): void {
 export function writeUrbanControl(settings: V2Settings, scope: UrbanControlScope, path: string, value: unknown): void {
   // The city and activity generators both read architecture from the project recipe.
   if (path === 'architecture') scope = projectScope;
+  // Inside a town, the culture of the place is no choice of its own: the engine knows no such culture.
+  if (path === 'culture' && value === 'site' && scope.kind === 'quarter') value = undefined;
   resetUrbanChildren(settings, scope, path);
   const root = urbanScopeValues(settings, scope, true),
     inherited = urbanInheritedValues(settings, scope);
@@ -621,7 +624,7 @@ export function mountUrbanControls(root: HTMLElement, getSettings: () => V2Setti
   });
   for (const key of urbanSectionOrder) {
     if (parts?.sections && !parts.sections.includes(key)) continue;
-    const members = fields.filter(f => f.section === key);
+    const members = fields.filter(f => f.section === key && (!parts?.cityVolume || ['culture', 'wealth', 'overrides.roof', 'overrides.floors', 'overrides.roof_pitch_deg'].includes(f.path)));
     if (!members.length) continue;
     const details = section(root, urbanSectionNames[key][0]);
     details.dataset.section = key;
@@ -681,6 +684,7 @@ export function mountUrbanControls(root: HTMLElement, getSettings: () => V2Setti
           });
       }
       const next = { ...field, placeholder: field.placeholder ?? (field.type === 'number' ? 'Auto' : undefined), emptyLabel: 'From culture', id: `urban-${scopeId}-${field.path.replace(/[^a-z0-9]/gi, '-')}` };
+      if (parts?.cityVolume && field.path === 'overrides.roof') next.options = field.options?.filter(o => Object.hasOwn(massingRoofs, o.value));
       if (field.path.endsWith('.resources') || field.path.endsWith('.lore')) {
         next.toInput = value => (Array.isArray(value) ? value.join(', ') : value);
         next.fromInput = value =>

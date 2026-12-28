@@ -97,14 +97,15 @@ export function createStatusActions(state: PageState, actions: PageActions) {
    * `edit`: the map stays on screen and a part of it changes: the progress cards wait before they cover it (ui.css), until
    * the next work that is no edit. */
   function setBusy(value: boolean, keepEditor = false, edit = keepEditor): void {
-    if (value) $('#app').dataset.work = edit ? 'edit' : 'generation';
+    const showing = value || !!state.editSteps;
+    if (value) $('#app').dataset.work = state.editSteps ? 'steps' : edit ? 'edit' : 'generation';
     if (value && !keepEditor) window.dispatchEvent(new CustomEvent('v2-edit-mode', { detail: 'busy' }));
     labelEditorHostInert(value);
     state.busy = value;
-    $('#progress-card').hidden = !value;
+    $('#progress-card').hidden = !showing;
     showProgressSettlement();
     $('#hardware-led').classList.toggle('busy-led', value);
-    $('#app').setAttribute('aria-busy', String(value));
+    $('#app').setAttribute('aria-busy', String(showing));
     for (const selector of ['#terrain-controls .chain-scroll', '#urban-settings-panel', '#inspector', '#editor-content']) {
       const panel = document.querySelector<HTMLElement>(selector);
       if (panel) panel.inert = value;
@@ -135,7 +136,7 @@ export function createStatusActions(state: PageState, actions: PageActions) {
       )
       .forEach(e => (e.disabled = value));
     document.querySelectorAll<HTMLButtonElement>('[data-relief],#inspector button').forEach(e => (e.disabled = value));
-    if (!value && state.elapsedTimer) {
+    if (!showing && state.elapsedTimer) {
       clearInterval(state.elapsedTimer);
       state.elapsedTimer = undefined;
     }
@@ -147,7 +148,7 @@ export function createStatusActions(state: PageState, actions: PageActions) {
     }
     state.inspectorForms.forEach(form => form.sync());
     if (!value) actions.syncUrbanBackend();
-    $<HTMLButtonElement>('#cancel-job').disabled = false;
+    $<HTMLButtonElement>('#cancel-job').disabled = !value && !!state.editSteps;
     if (heavy) actions.syncCitySelection();
     state.mapControls.sync();
     actions.syncNameOrigins();

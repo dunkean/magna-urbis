@@ -212,6 +212,21 @@ pub(in crate::urban) fn redrawn_outlines(retained: &super::super::config::Retain
         .collect()
 }
 
+/// The refusal when the plan drawn with the edit has no quarter on the ground of the edited one.
+pub(in crate::urban) fn quarter_lost(q: usize) -> String {
+    format!("The regenerated plan could not identify the selected quarter {q}.")
+}
+/// The same edit with every quarter it draws again held to the outline it has now, as if the user had pulled it there.
+pub(in crate::urban) fn in_present_outlines(retained: &super::super::config::RetainedQuarterPlan, config: &LayoutConfig) -> LayoutConfig {
+    let mut held = config.clone();
+    for &q in retained.quarters.iter().filter(|&&q| !removed(config, q) && !keeps_ground(retained, config, q)) {
+        if let Some(old) = retained.layout.quarters.get(q) {
+            held.overrides.quarters.entry(q.to_string()).or_default().shape.get_or_insert_with(|| old.shape.clone());
+        }
+    }
+    held
+}
+
 /// The share of the blocks of quarter `q` that the institutions of the town may hold once it is drawn again: a third, or
 /// what they held. Another culture may cut the quarter in a few large blocks, and they would take them all.
 fn institution_share(l: &Layout, q: usize) -> f64 {
@@ -281,7 +296,7 @@ pub(in crate::urban) fn redraw_retained(
         if shared <= 0.5 * g::area(&old.shape).max(1.0) || shared <= 0.5 * g::area(&new.shape).max(1.0)
             || variant.quarters.iter().enumerate().any(|(i, other)| i != q && overlap_area(std::slice::from_ref(&other.shape), &old.shape) >= shared)
             || base.quarters.iter().enumerate().any(|(i, other)| i != q && overlap_area(std::slice::from_ref(&other.shape), &new.shape) >= shared) {
-            return Err(format!("The regenerated plan could not identify the selected quarter {q}."));
+            return Err(quarter_lost(q));
         }
         if !reshaped { variant.quarters[q].shape = old.shape.clone(); }
         edits.insert(q, QuarterEdit { deleted: false, salt: true, shape: reshaped });

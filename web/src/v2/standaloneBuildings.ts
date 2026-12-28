@@ -7,6 +7,9 @@
  * nothing changed, and drops the projection of a removed building. No DOM, no page state.
  */
 import type { Farmstead, FarmBuilding, RoofKind, Vec2, World } from '../gen/types';
+import type { FreePlotBuilding } from '../../../rust/bridge/urbanFreePlot';
+import type { MassingPiece } from '../render/cityMassing';
+import { transformMassing } from './nativeSceneEdits';
 import { pointInRing } from '../gen/geo/poly';
 import { checkPlacement, footprintsOverlap } from './buildingPlacement';
 import { CASTLE, castlePart } from './standaloneCastle';
@@ -30,6 +33,8 @@ export interface StandaloneBuilding {
   angle: number;
   /** Footprint rings relative to `center`, before rotation (one ring per building piece). */
   rings: Vec2[][];
+  /** One local city volume per ring, retained even while ruined. */
+  pieces?: { label: string; holes: Vec2[][]; massing: MassingPiece }[];
   /** Main entrance relative to `center`, before rotation. */
   entrance?: Vec2;
   roof?: RoofKind;
@@ -58,6 +63,64 @@ const point = (value: unknown, limit: number): Vec2 => {
   return { x: value.x, y: value.y };
 };
 
+function checkedRing(ring: unknown): Vec2[] {
+  if (!Array.isArray(ring) || ring.length < 3 || ring.length > MAX_VERTICES) throw new Error('Invalid standalone building footprint.');
+  return ring.map(p => point(p, MAX_REACH));
+}
+
+const farmRoof: Record<MassingPiece['roof'], RoofKind> = { gable: 'gable', hip: 'hip', shed: 'gable', pyramid: 'pyramidal', cone: 'conical', dome: 'dome', barrel: 'barrel', ring: 'hip', tent: 'conical', flat: 'flat' };
+function checkedPieces(value: unknown, count: number): StandaloneBuilding['pieces'] {
+  const invalid = () => new Error('Invalid standalone building volumes.');
+  if (!Array.isArray(value) || value.length !== count) throw invalid();
+  // Bound the whole building, including optional roof data, before copying.
+  let remaining = 120000;
+  function bound(data: unknown, depth = 0): void {
+    if (--remaining < 0 || depth > 9) throw invalid();
+    if (Array.isArray(data)) {
+      if (data.length > 3 * MAX_VERTICES) throw invalid();
+      for (const child of data) bound(child, depth + 1);
+    } else if (isRecord(data)) {
+      for (const [key, child] of Object.entries(data)) {
+        if (key.length > 48) throw invalid();
+        bound(child, depth + 1);
+      }
+    } else if (typeof data === 'string' ? data.length > 1024 : data !== null && typeof data !== 'boolean' && !finite(data, 1000)) throw invalid();
+  }
+  const tuple = (p: unknown, n: number) => Array.isArray(p) && p.length === n && p.every(x => finite(x, MAX_REACH));
+  const face = (f: unknown) => Array.isArray(f) && f.length >= 9 && f.length % 3 === 0 && f.every((x, i) => finite(x, i % 3 === 2 ? 1000 : MAX_REACH));
+  function body(m: unknown): asserts m is Record<string, unknown> {
+    if (!isRecord(m) || !finite(m.eave_m, 1000) || !finite(m.rise_m, 1000) || typeof m.roof !== 'string' || !Object.hasOwn(farmRoof, m.roof) || !Array.isArray(m.ridges) || !m.ridges.every(r => tuple(r, 4))) throw invalid();
+    if (m.eave_m < 0 || m.rise_m < 0) throw invalid();
+    for (const key of ['tone', 'base_m', 'parapet_m', 'overhang_m', 'stilts_m', 'body_scale', 'openness']) if (m[key] !== undefined && !finite(m[key], 1000)) throw invalid();
+    if (m.floors !== undefined && (!finite(m.floors, 200) || !Number.isInteger(m.floors) || m.floors < 0)) throw invalid();
+    for (const key of ['wall', 'cover', 'form', 'trim', 'tint', 'roof_form']) if (m[key] !== undefined && !text(m[key], 80)) throw invalid();
+  }
+  bound(value);
+  return value.map(part => {
+    if (!isRecord(part) || !text(part.label, 100) || !Array.isArray(part.holes) || part.holes.length > MAX_RINGS) throw invalid();
+    const m = part.massing;
+    body(m);
+    if (!m.wall || !m.cover || m.floors === undefined || m.footing !== undefined) throw invalid();
+    if (m.volumes !== undefined) {
+      if (!Array.isArray(m.volumes) || !m.volumes.length || m.volumes.length > 256) throw invalid();
+      for (const v of m.volumes) {
+        body(v);
+        if (!Array.isArray(v.ring) || v.ring.length < 3 || v.ring.length > MAX_VERTICES || !v.ring.every(p => tuple(p, 2))) throw invalid();
+        for (const key of ['pans', 'gables', 'pan_snow_sources']) {
+          const faces = v[key];
+          if (faces !== undefined && (!Array.isArray(faces) || !faces.every(f => (key === 'pan_snow_sources' && f === null) || face(f)))) throw invalid();
+        }
+        if (v.features !== undefined && (!Array.isArray(v.features) || v.features.length > 128 || !v.features.every(f => isRecord(f) && text(f.kind, 32) && ['x', 'y', 'w', 'd', 'h', 'angle'].every(k => finite(f[k], MAX_REACH))))) throw invalid();
+      }
+    }
+    return { label: part.label, holes: part.holes.map(checkedRing), massing: structuredClone(m) as unknown as MassingPiece };
+  });
+}
+
+export function standaloneVolume(building: FreePlotBuilding): Pick<StandaloneBuilding, 'rings' | 'pieces' | 'height' | 'storeys'> {
+  return { rings: building.parts.map(p => p.shape.outer), pieces: building.parts.map(p => ({ label: p.label, holes: p.shape.holes, massing: p.massing })), storeys: building.floors, height: building.height };
+}
+
 /** A checked copy of one saved standalone building; throws on a malformed entry. */
 export function validateStandaloneBuilding(input: unknown): StandaloneBuilding {
   if (!isRecord(input)) throw new Error('Invalid standalone building.');
@@ -67,20 +130,8 @@ export function validateStandaloneBuilding(input: unknown): StandaloneBuilding {
   if (typeof ruin !== 'boolean' || !finite(angle, 3600)) throw new Error('Invalid standalone building state.');
   if (!Array.isArray(lot) || lot.length !== 2 || !lot.every(v => finite(v, 1000) && v > 0)) throw new Error('Invalid standalone building lot.');
   if (!Array.isArray(rings) || !rings.length || rings.length > MAX_RINGS) throw new Error('Invalid standalone building footprint.');
-  const out: StandaloneBuilding = {
-    id,
-    culture,
-    role,
-    ruin,
-    seed,
-    lot: [lot[0] as number, lot[1] as number],
-    center: point(input.center, 1e7),
-    angle: angle as number,
-    rings: rings.map(ring => {
-      if (!Array.isArray(ring) || ring.length < 3 || ring.length > MAX_VERTICES) throw new Error('Invalid standalone building footprint.');
-      return ring.map(p => point(p, MAX_REACH));
-    }),
-  };
+  const out: StandaloneBuilding = { id, culture, role, ruin, seed, lot: [lot[0] as number, lot[1] as number], center: point(input.center, 1e7), angle: angle as number, rings: rings.map(checkedRing) };
+  if (input.pieces !== undefined) out.pieces = checkedPieces(input.pieces, rings.length);
   if (input.road === 'road' || input.road === 'path') out.road = input.road;
   if (input.entrance !== undefined) out.entrance = point(input.entrance, MAX_REACH);
   if (roof !== undefined) {
@@ -335,19 +386,27 @@ const signatureTag = (b: StandaloneBuilding): string => {
 export function standaloneFarmstead(b: StandaloneBuilding): Farmstead {
   const rings = placedRings(b),
     roof: RoofKind = b.ruin ? 'none' : (b.roof ?? 'gable');
-  const parts: FarmBuilding[] = rings.map((poly, i) =>
-    b.role === CASTLE
-      ? castlePart(poly, i, b.ruin, b.seed)
-      : {
-          poly,
-          use: b.role,
-          arch: b.ruin ? `${b.role}.ruin` : b.role,
-          roof,
-          // A ruin keeps broken walls about one storey high.
-          ...(b.ruin ? { storeys: 1 } : b.storeys !== undefined ? { storeys: b.storeys } : {}),
-          ...(b.ruin ? { material: RUIN_TAG } : {}),
-        },
-  );
+  const parts: FarmBuilding[] = rings.map((poly, i) => {
+    if (b.role === CASTLE) return castlePart(poly, i, b.ruin, b.seed);
+    const piece = b.pieces?.[i];
+    const massing =
+      !b.ruin && piece
+        ? transformMassing(piece.massing, { dx: b.center.x, dy: b.center.y, angle: b.angle }, (x, y) => {
+            const p = place(b, { x, y });
+            return [p.x, p.y];
+          })
+        : undefined;
+    return {
+      poly,
+      ...(piece && { holes: piece.holes.map(ring => ring.map(p => place(b, p))) }),
+      ...(massing && { massing: [massing] }),
+      use: b.role,
+      arch: b.ruin ? `${b.role}.ruin` : (piece?.label ?? b.role),
+      roof: massing ? farmRoof[massing.roof] : roof,
+      storeys: b.ruin ? 1 : (massing?.floors ?? b.storeys),
+      ...(b.ruin ? { material: RUIN_TAG } : {}),
+    };
+  });
   const entrance = placedEntrance(b);
   return {
     pos: { ...b.center },

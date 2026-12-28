@@ -24,6 +24,7 @@ import { editableContours, settingsForContourEdit, controlledContour, type Conto
 import { chooseAction } from '../actionDialog';
 import { validateSettings } from '../project';
 import type { V2Settings } from '../contracts';
+import { startEditProgress } from './editProgress';
 import { editHistoryOf } from './editHistory';
 import type { RustTownSnapshot } from '../rustUrban';
 import { showPlanView } from './editingToolbar';
@@ -146,16 +147,20 @@ async function prepareRoadEdit(state: PageState, actions: PageActions, before: W
   const rebuild = keys.filter(key => !towns.includes(key) || choice === 'rebuild'),
     access = choice === 'rebuild' ? [] : towns;
   await state.smallPlaces?.stop();
+  const work = rebuild.length && access.length ? startEditProgress(state, 'Roads', 'Rebuild affected blocks', 2) : undefined;
   actions.setBusy(true, true);
   try {
     let updated = withRoadEditChanges(before, { ...next, stats: { ...next.stats, 'v2.roadRebuiltBlocks': 0, 'v2.roadAccessUnreachable': '' } }, keys);
     if (rebuild.length) updated = await state.client.run('towns', state.settings, updated, undefined, undefined, undefined, rebuild, undefined, actions.updateProgress, false, 'rebuild');
+    work?.next('Update accesses only');
     if (access.length) updated = await state.client.run('towns', state.settings, updated, undefined, undefined, undefined, access, undefined, actions.updateProgress, false, 'access');
+    work?.complete();
     if (updated.stats['v2.roadAccessUnreachable']) actions.toast('Some town accesses could not be routed. Try another waypoint or rebuild the affected town.', true);
     const blocks = Number(updated.stats['v2.roadRebuiltBlocks'] ?? 0);
     const report = translate('Road edits applied. Blocks rebuilt: {blocks}. Settlements checked: {places}.').replace('{blocks}', blocks.toLocaleString(numberLocale())).replace('{places}', keys.length.toLocaleString(numberLocale()));
     return { ...updated, terrain: next.terrain, stats: { ...updated.stats, 'v2.roadEditReport': report } };
   } finally {
+    work?.finish();
     actions.setBusy(false);
   }
 }

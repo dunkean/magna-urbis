@@ -24,6 +24,7 @@ import { migrateUrbanSeeds } from '../urbanSeeds';
 import { scheduleAutosave } from '../autosave';
 import { $ } from './dom';
 import { confirmCustomSettlements } from './settlementAdd';
+import { startProgressClock } from './editProgress';
 import { displayedOrHidden } from './visibility';
 import { beginLocalEditTrace } from '../localEditTrace';
 import { createDisplayFollowUp } from '../localEditSettle';
@@ -165,11 +166,10 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
     let showStart: number | undefined;
     if (['terrain', 'region', 'settlements', 'town'].includes(action)) state.chain.clearCityResults();
     state.chain.beginRun(action === 'town' ? [] : stagesForAction(action, townStage, terrainStage, state.settings.terrain?.procedural?.coastAfter));
-    setText($('#progress-label'), 'Preparing computation…');
-    setText($('#progress-time'), '0 s');
-    state.elapsedTimer = setInterval(() => {
-      setText($('#progress-time'), `${Math.round((performance.now() - started) / 1000)} s`);
-    }, 500);
+    if (!state.editSteps) {
+      setText($('#progress-label'), 'Preparing computation…');
+      startProgressClock(state, started);
+    }
     actions.log(`Started: ${action} · seed ${state.settings.options.seed}`);
     // Optional GPU work (the ground prewarm's warm-up draws) waits until the run, display included, has ended.
     const ended = noteGenerationRun();
@@ -219,7 +219,7 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
       if (!localEdit) applyLabelEdits(result, state.settings.naming?.labels);
       applyRpgPins(result, state.settings.naming);
       const edited = applyBuildingEdits(result, mods);
-      setText($('#progress-label'), 'Drawing the map…');
+      setText($(state.editSteps ? '#progress-detail' : '#progress-label'), 'Drawing the map…');
       actions.showProgressSettlement();
       $<HTMLButtonElement>('#cancel-job').disabled = true;
       actions.log('Preparing the scene and drawing in the render worker…');
@@ -308,8 +308,8 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
       if (state.world.stats['settlements.warning']) {
         const warnings = String(state.world.stats['settlements.warning']).split(' | ').join('\n');
         actions.log(warnings);
-        // A place kept where the user put it is what was asked: the journal is enough.
-        const told = warnings.split('\n').filter(line => !/site imposé conservé|pinned site kept/.test(line));
+        // The user hears of the places and people that are missing; how the engine arranged the rest stays in the journal.
+        const told = warnings.split('\n').filter(line => /non implanté|unplaced|habitants —|people —|inaccessibles|unreachable/.test(line));
         if (!refused && told.length) actions.toast(told.join('\n'));
       }
       trace?.phase('inspectorStart');

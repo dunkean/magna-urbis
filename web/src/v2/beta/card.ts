@@ -27,7 +27,8 @@ import { onLanguageChange } from '../i18n';
 import { inscribed, pointInRing } from '../../gen/geo/poly';
 import { onPickLevel, pickLevel } from './level';
 import { onDrawnLabelsChange } from '../drawnLabels';
-import { fillCard, onSlotsChange, type ToolId } from './slots';
+import { fillCard, onSlotsChange } from './slots';
+import type { Tools } from './tools';
 
 /** The kinds the page has a form for; the others show their facts. */
 const FORMS = new Set<string>(['building', 'parcel', 'block', 'quarter', 'settlement']);
@@ -49,9 +50,8 @@ export function mountCard(
   settings: SettingsPanel,
   active: () => boolean,
   room: () => { left: number; top: number; right: number; bottom: number },
-  choose: (tool: ToolId) => void,
+  { choose, current: inHand, editingTown }: Pick<Tools, 'choose' | 'current' | 'editingTown'>,
   closed: () => void,
-  inHand: () => ToolId | 'new',
 ): Card {
   const element = make('aside', 'bt-pane bt-card'),
     path = make('nav', 'bt-path'),
@@ -530,7 +530,7 @@ export function mountCard(
   window.addEventListener('v2-inspector-open', event => {
     if (!active() || opening) return;
     // The end of an edit made with another tool brings no card: that tool keeps the map.
-    if (!['select', 'building', 'new', 'more', 'wall', 'town'].includes(inHand())) return queueMicrotask(() => formShown() && actions.closeInspector());
+    if (editingTown() || !['select', 'building', 'new', 'more', 'wall', 'town'].includes(inHand())) return queueMicrotask(() => formShown() && actions.closeInspector());
     const { key, scope } = (event as CustomEvent<{ key: string; scope: string }>).detail,
       [held] = chain;
     // The end of a run opens the form of its town: the wall that was pulled stays the one in hand.

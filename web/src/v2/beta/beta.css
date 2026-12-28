@@ -402,7 +402,7 @@ body.beta-ui .bt-root .bt-code[data-state='broken'] {
   left: 50%;
   top: 22px;
   transform: translateX(-50%);
-  width: clamp(300px, 100vw - 1010px, 560px);
+  width: clamp(360px, 100vw - 890px, 680px);
   height: 54px;
   display: flex;
   align-items: center;
@@ -433,6 +433,7 @@ body.beta-ui .bt-root .bt-all {
   white-space: nowrap;
   margin-inline-end: 7px;
 }
+body.beta-ui .bt-root .bt-towns[aria-expanded='true'],
 body.beta-ui .bt-root :is(.bt-all, .bt-tilt, .bt-look, .bt-menu button)[aria-pressed='true'] {
   background: var(--bt-blue2);
   color: var(--bt-blue);
@@ -451,9 +452,11 @@ body.beta-ui .bt-root .bt-results button {
   justify-content: space-between;
   text-align: start;
   padding: 4px 12px;
+  overflow-wrap: anywhere;
 }
 .bt-results small {
   text-align: end;
+  max-width: 62%;
 }
 .bt-top {
   right: 24px;
@@ -636,6 +639,9 @@ body.beta-ui .bt-root .bt-tray[data-tray] .bt-pic {
 }
 .bt-line-up > .bt-status {
   min-width: 110px;
+}
+body.beta-ui .bt-root .bt-tray[data-tray='town'] .bt-segments button {
+  white-space: normal;
 }
 body.beta-ui .bt-root .bt-more {
   margin-inline-start: auto;
@@ -991,6 +997,10 @@ body.beta-ui [data-beta-hover] path:last-child {
   max-height: 40%;
   overflow: auto;
   scrollbar-width: thin;
+}
+/* The progress of the map says it already. */
+body:has(#progress-card:not([hidden])) .bt-feedback[data-state='updating'] {
+  display: none;
 }
 .bt-feedback small {
   display: block;
@@ -2191,7 +2201,7 @@ body.beta-ui .bt-root .bt-styles .bt-pic {
 }
 
 @media (max-width: 1360px) {
-  .bt-search .bt-all span,
+  .bt-search #beta-settings-open span,
   .bt-search kbd {
     display: none;
   }
@@ -2332,7 +2342,18 @@ body.beta-ui .fallback-notice {
 body.beta-ui #machine-notice {
   top: 100px;
   bottom: auto !important;
-  z-index: 50 !important;
+  z-index: 3 !important;
+}
+/* Above the tools too: the list of the search opens under the bars. */
+@media (min-width: 1100px) {
+  body.beta-ui #machine-notice {
+    top: auto;
+    right: 500px;
+    bottom: calc(var(--bt-dock, 90px) + 38px) !important;
+    left: 410px !important;
+    width: auto !important;
+    transform: none !important;
+  }
 }
 /* Season, day and light: written out, with their numbers. */
 .bt-scene > .scene-controls {
@@ -2402,6 +2423,7 @@ body.beta-ui .bt-root .city-display-options button[aria-pressed='true'] {
   .bt-title .bt-rose,
   .bt-undo span,
   .bt-all small,
+  .bt-all span,
   .bt-code,
   .bt-search > label kbd {
     display: none !important;
@@ -2413,7 +2435,7 @@ body.beta-ui .bt-root .city-display-options button[aria-pressed='true'] {
     inset: 6px 6px auto;
     max-width: none;
     min-height: 46px;
-    padding: 0 150px 0 12px;
+    padding: 0 194px 0 12px;
   }
   .bt-title > div {
     flex: 1;
@@ -2459,6 +2481,7 @@ body.beta-ui .bt-root .city-display-options button[aria-pressed='true'] {
     box-shadow: none;
   }
   .bt-search > label {
+    flex: 0 0 44px;
     justify-content: center;
     width: 44px;
     height: 44px;
@@ -2475,6 +2498,7 @@ body.beta-ui .bt-root .city-display-options button[aria-pressed='true'] {
     box-shadow: var(--bt-shade);
   }
   .bt-search:has(input:focus, .bt-results:not([hidden])) > label {
+    flex: 1;
     width: auto;
     padding: 0 12px;
   }

@@ -208,6 +208,8 @@ export interface V2WorkerRequest {
   townStage?: V2TownStage;
   terrainStage?: string;
   cityOutput?: string;
+  /** Culture of each place on the page: a choice made since the map was sent reaches the towns built next. */
+  cultures?: Record<string, string>;
   assetBase?: string;
   /** Scheduling only: one background pass reuses its bounded urban sessions across batches. */
   keepUrbanLanes?: boolean;

@@ -46,3 +46,16 @@ export function generationWorldInput(action: V2Action, world: World | undefined,
   const held = world && (world === retained?.world ? retained : world === retained?.base?.world ? retained.base : undefined);
   return held ? { retainedWorldId: held.id } : { world };
 }
+
+/** The culture each place is to be built in, as the page holds it. */
+export function placeCultures(world: World): Record<string, string> {
+  return Object.fromEntries((world.settlements ?? []).map(place => [place.key, String(world.stats['v2.culture:' + place.key] ?? place.culture)]));
+}
+/** The page writes a new choice of culture on its own copy of the places; the copy retained here takes it with the next
+ * request. Same world when nothing changed. */
+export function withPlaceCultures(world: World, cultures: Record<string, string>): World {
+  const now = placeCultures(world),
+    changed = Object.keys(now).filter(key => cultures[key] && cultures[key] !== now[key]);
+  if (!changed.length) return world;
+  return { ...world, stats: { ...world.stats, ...Object.fromEntries(changed.map(key => ['v2.culture:' + key, cultures[key]])) }, settlements: world.settlements!.map(place => (changed.includes(place.key) ? { ...place, culture: cultures[place.key] } : place)) };
+}

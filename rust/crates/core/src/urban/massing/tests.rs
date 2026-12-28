@@ -48,6 +48,117 @@ fn a_roof_edit_keeps_the_authored_procedural_bodies_without_replacing_their_plan
     assert_eq!(original,retained);
 }
 
+fn roof_body(plan: &Shape) -> Value {
+    json!({"ring":ring_json(&plan.outer),"floors":2,"eave_m":6.0,"rise_m":2.0,"roof":"hip","ridges":[]})
+}
+
+fn check_roof_faces(plan: &Shape, piece: &Value, kind: &str) {
+    use super::super::geometry::{area, intersection, union};
+    let bodies = piece["volumes"].as_array().unwrap();
+    let main = bodies.iter().max_by(|a, b| area(&ring_of(a)).total_cmp(&area(&ring_of(b)))).unwrap();
+    assert_eq!(main["roof"], kind, "{piece}");
+    assert_eq!(main["rise_m"].as_f64().unwrap() > 0.0, kind != "flat");
+    let mut faces = vec![];
+    for v in bodies {
+        let pans = v["pans"].as_array().unwrap_or_else(|| panic!("Missing faces: {v}"));
+        assert!(!pans.is_empty(), "{v}");
+        for pan in pans {
+            let outer = pan.as_array().unwrap().chunks_exact(3).map(|p| {
+                assert!(p[2].as_f64().unwrap() >= v["eave_m"].as_f64().unwrap());
+                Point { x: p[0].as_f64().unwrap(), y: p[1].as_f64().unwrap() }
+            }).collect();
+            faces.push(Shape { outer, holes: vec![] });
+        }
+    }
+    let covered = union(&faces);
+    let total: f64 = faces.iter().map(area).sum();
+    let unique: f64 = covered.iter().map(area).sum();
+    let inside: f64 = covered.iter().flat_map(|f| intersection(plan, f)).map(|s| area(&s)).sum();
+    // Display coordinates are rounded to centimetres.
+    assert!((total - unique).abs() < 0.05, "overlap: {total} vs {unique}, {piece}");
+    assert!((area(plan) - inside).abs() < 0.05 && (unique - inside).abs() < 0.05, "coverage: {inside} of {}, {piece}", area(plan));
+}
+
+#[test]
+fn roof_edits_cover_the_small_jog_and_the_l_shaped_house() {
+    let jog = shape(&[(2493.16,1282.33), (2482.44,1279.17), (2483.53,1275.47),
+        (2488.54,1273.55), (2488.54,1273.39), (2495.21,1275.36)]);
+    let ell = shape(&[(0.,0.), (12.,0.), (12.,6.), (4.,6.), (4.,13.), (0.,13.)]);
+    for plan in [jog, ell] {
+        let mut m = json!([{"volumes":[roof_body(&plan)]}]);
+        for kind in ["gable", "hip", "shed", "flat", "pyramid"] {
+            let code = format!("RF-{}", kind.to_uppercase());
+            apply_edit(&mut m, std::slice::from_ref(&plan), &json!({"overrides":{"roof":code}})).unwrap();
+            check_volumes(&plan, &m, 0);
+            check_roof_faces(&plan, &m[0], kind);
+        }
+        for kind in ["dome", "cone", "barrel"] {
+            apply_edit(&mut m, std::slice::from_ref(&plan), &json!({"overrides":{"roof":kind}})).unwrap();
+            check_volumes(&plan, &m, 0);
+            let main = &m[0]["volumes"][0];
+            assert_eq!(main["roof"], kind);
+            assert!(main["rise_m"].as_f64().unwrap() > 0.0 && main.get("pans").is_none());
+        }
+    }
+}
+
+#[test]
+fn a_narrow_annex_uses_a_shed_without_vetoing_the_house_roof() {
+    let house = rect(0., 0., 12., 6.);
+    let wing = rect(2., 6., 4., 11.);
+    let whole = shape(&[(0.,0.), (12.,0.), (12.,6.), (4.,6.), (4.,11.), (2.,11.), (2.,6.), (0.,6.)]);
+    for kind in ["gable", "hip"] {
+        let patch = json!({"overrides":{"roof":kind}});
+        let mut m = json!([{"volumes":[roof_body(&wing),roof_body(&house)]}]);
+        apply_edit(&mut m, std::slice::from_ref(&whole), &patch).unwrap();
+        assert_eq!(m[0]["volumes"][0]["roof"], "shed");
+        check_roof_faces(&whole, &m[0], kind);
+
+        let mut separate = json!([{"volumes":[roof_body(&house)]},{"volumes":[roof_body(&wing)]}]);
+        apply_edit(&mut separate, &[house.clone(), wing.clone()], &patch).unwrap();
+        check_roof_faces(&house, &separate[0], kind);
+        check_roof_faces(&wing, &separate[1], "shed");
+    }
+}
+
+#[test]
+fn a_low_gable_closes_at_the_wall_and_a_thin_return_stays_flat() {
+    let house = rect(0., 0., 8., 2.);
+    let wing = rect(1., 2., 6., 2.3);
+    let mut m = json!([{"volumes":[roof_body(&house),roof_body(&wing)]}]);
+    let plan = shape(&[(0.,0.), (8.,0.), (8.,2.), (6.,2.), (6.,2.3), (1.,2.3), (1.,2.), (0.,2.)]);
+    apply_edit(&mut m, std::slice::from_ref(&plan), &json!({"overrides":{"roof":"gable","roof_pitch_deg":5}})).unwrap();
+    check_roof_faces(&plan, &m[0], "gable");
+    assert_eq!(m[0]["volumes"][1]["roof"], "flat");
+    let main = &m[0]["volumes"][0];
+    for x in [0., 8.] {
+        assert!(main["gables"].as_array().unwrap().iter().any(|face| face.as_array().unwrap().chunks_exact(3)
+            .any(|p| p[0] == x && p[1] == 1.0 && p[2] == 6.09)), "{main}");
+    }
+}
+
+#[test]
+fn a_court_keeps_its_opening_through_roof_and_pitch_edits() {
+    let mut plan = rect(0., 0., 20., 20.);
+    plan.holes.push(rect(6., 6., 14., 14.).outer);
+    let mut m = json!([{"floors":2,"eave_m":6.0,"roof":"flat","ridges":[]}]);
+    let plans = &[plan];
+    for kind in ["gable", "hip", "shed"] {
+        apply_edit(&mut m, plans, &json!({"overrides":{"roof":kind,"roof_pitch_deg":45}})).unwrap();
+        assert_eq!(m[0]["roof"], "ring");
+        assert_eq!(m[0]["rise_m"], 3.0);
+        assert!(m[0].get("pans").is_none() && m[0].get("volumes").is_none());
+    }
+    apply_edit(&mut m, plans, &json!({"overrides":{"roof_pitch_deg":30}})).unwrap();
+    assert_eq!(m[0]["rise_m"], 1.73);
+    let before = m.clone();
+    assert!(apply_edit(&mut m, plans, &json!({"overrides":{"roof":"cone"}})).unwrap_err().contains("courtyard"));
+    assert_eq!(m, before);
+    apply_edit(&mut m, plans, &json!({"overrides":{"roof":"flat"}})).unwrap();
+    assert_eq!(m[0]["roof"], "flat");
+    assert!(m[0].get("pans").is_none());
+}
+
 #[test]
 fn a_floor_edit_lifts_composed_roofs_and_their_raised_details() {
     let outline = rect(0.0, 0.0, 10.0, 8.0);

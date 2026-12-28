@@ -31,7 +31,7 @@ mod quarter_splice;
 use quarter_splice::stripped;
 #[cfg(test)]
 use quarter_splice::FreezeInputs;
-pub(super) use quarter_splice::{redraw_retained, redrawn_outlines, with_quarter_edits};
+pub(super) use quarter_splice::{in_present_outlines, quarter_lost, redraw_retained, redrawn_outlines, with_quarter_edits};
 mod outlines;
 pub(super) use outlines::reshape_quarters;
 use outlines::{Outline, moved_area, redraw, shared_length, single_union};

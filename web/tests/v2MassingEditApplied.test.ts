@@ -21,16 +21,14 @@ describe('massingEditApplied follows urban/massing/edits.rs', () => {
     expect(editableMassingBodies(edited)).toHaveLength(2);
     expect(massingEditApplied(edited, patch)).toBe(true);
   });
-  it('still reports a body the engine did not edit', () => {
-    expect(
-      massingEditApplied(
-        programme([
-          { roof: 'hip', floors: 3 },
-          { roof: 'gable', floors: 3 },
-        ]),
-        patch,
-      ),
-    ).toBe(false);
+  it('takes the lean-to of a narrow annex and the ring of a court, and still reports a building the engine did not edit', () => {
+    const annex = programme([
+      { roof: 'hip', floors: 3 },
+      { roof: 'shed', floors: 3 },
+    ]);
+    expect(massingEditApplied(annex, patch)).toBe(true);
+    expect(massingEditApplied(programme([{ roof: 'ring', floors: 3 }]), patch)).toBe(true);
+    expect(massingEditApplied(programme([{ roof: 'gable', floors: 3 }]), patch)).toBe(false);
     expect(massingEditApplied(programme([{ roof: 'hip', floors: 2 }]), patch)).toBe(false);
     expect(massingEditApplied(programme([{ roof: 'flat', floors: 1, minor: true }]), patch)).toBe(false);
     expect(massingEditApplied(undefined as never, patch)).toBe(false);

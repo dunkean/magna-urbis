@@ -46,6 +46,22 @@ Culture case names are `<label> seed <n>` (labels in `CULTURE_CASES`, `tests/cul
 
 The partial scripts remain: `npm run test:fast`, `npm run test:slow`, `npm run test:timing`.
 
+## Journeys
+
+`node scripts/journeys.mjs --angle=d3d11` uses the new interface as a person does, in a real Chrome on the graphics card: it presses, draws, chooses, undoes, and looks at what a person would notice. Run it on the local page (Vite on 5180, engine on 8791) before a publication, and with `--url https://magna-urbis.org` after it.
+
+| Journey | What it does |
+| --- | --- |
+| `first` | From the empty page: relief, places, a road by hand, a smaller land, places again, towns |
+| `culture` | The culture chosen under Generate reaches the towns when they are built again |
+| `card:<level>` | Every control of the card of a house, lot, block, quarter, town, wall, street, road, river, field and of the ground |
+| `tool:<id>`, `tool3d:<id>` | Every control of a tool with a gesture on the map, flat, then in 3D for the brushes |
+| `chain:<seed>` | A random run of actions, the same for one seed; any other number can be added in `journeys.mjs` |
+
+A step fails on an error or a refusal, a control without effect, a tool that leaves the hand, an undo that does not give the map back, a progress shown twice, a map that stays in its fallback, or a wait of more than 12 s. A journey stops at 150 s. `--only first,card:House,chain:4` runs a few; pictures of the failures and `summary.json` go to `out/journeys`. One run at a time: it takes the graphics card.
+
+When a defect is found by hand, add the step that would have shown it (`scripts/journeys/journeys.mjs`).
+
 ## Fast and slow projects
 
 A test file that generates real worlds or towns (several seconds per test) belongs in the `slow` list of `vitest.workspace.ts`. The `fast` project should stay under a few minutes, because smoke runs it whole. To find slow files, add a JSON report to a run:

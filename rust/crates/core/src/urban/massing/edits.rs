@@ -80,6 +80,15 @@ struct EditedRoof {
     dz: f64,
 }
 
+impl EditedRoof {
+    fn mass<'a>(&'a self, ring: &'a [Point]) -> surface::Mass<'a> {
+        surface::Mass {
+            ring, kind: if self.compose { &self.kind } else if self.kind == "flat" { "flat" } else { "curved" },
+            axis: self.axis, high: self.high, eave: self.eave, rise: self.rise, overhang: self.overhang,
+        }
+    }
+}
+
 fn read_roof(v: &Value, ring: &[Point], dz: f64) -> EditedRoof {
     let kind = v["roof_form"].as_str().or_else(|| v["roof"].as_str()).unwrap_or("flat").to_owned();
     let eave = v["eave_m"].as_f64().unwrap_or(0.0);
@@ -110,7 +119,76 @@ fn read_roof(v: &Value, ring: &[Point], dz: f64) -> EditedRoof {
     EditedRoof { kind, axis, high, eave, rise: v["rise_m"].as_f64().unwrap_or(0.0), overhang: 0.0, compose, dz }
 }
 
-fn edit_roof(v: &mut Value, ring: &[Point], holes: bool, controls: &Value) -> Result<EditedRoof, String> {
+fn clear_roof(v: &mut Value) {
+    if let Some(obj) = v.as_object_mut() {
+        for key in ["pans", "pan_lines", "pan_snow_sources", "gables", "roof_form", "roof_input", "features", "parapet_m"] {
+            obj.remove(key);
+        }
+    }
+}
+
+fn split_volume(v: &Value, parts: Vec<Vec<Point>>) -> Vec<Value> {
+    parts.into_iter().map(|ring| {
+        let mut part = v.clone();
+        part["ring"] = ring_json(&ring);
+        // Each cut has its own ridge direction.
+        part["ridges"] = json!([]);
+        part.as_object_mut().unwrap().remove("roof_input");
+        part
+    }).collect()
+}
+
+fn prepare_volumes(piece: &mut Value, shape: &Shape) -> Result<(), String> {
+    if !shape.holes.is_empty() {
+        // Flat previews may have volumes across the court. Keep separate ranges around it.
+        let Some(volumes) = piece["volumes"].as_array() else { return Ok(()) };
+        let mut spans_court = false;
+        for v in volumes.iter().filter(|v| !fixed_detail(v)) {
+            let ring = native_ring(v)?;
+            spans_court |= shape.holes.iter().any(|hole| within(&ring, ring_centroid(hole)));
+        }
+        if spans_court {
+            if let Some(v) = volumes.iter().find(|v| !fixed_detail(v)).cloned() {
+                for key in ["eave_m", "floors", "roof", "cover", "wall", "tone"] {
+                    if piece[key].is_null() { piece[key] = v[key].clone(); }
+                }
+            }
+            piece.as_object_mut().unwrap().remove("volumes");
+            return Ok(());
+        }
+    }
+    if let Some(volumes) = piece.get_mut("volumes").and_then(Value::as_array_mut) {
+        for j in (0..volumes.len()).rev() {
+            if fixed_detail(&volumes[j]) { continue; }
+            let parts = shape_geometry::roof_parts(&native_ring(&volumes[j])?);
+            if parts.len() > 1 {
+                let split = split_volume(&volumes[j], parts);
+                volumes.splice(j..=j, split);
+            }
+        }
+    } else if !fixed_detail(piece) {
+        let parts = shape_geometry::roof_parts(&shape.outer);
+        if parts.len() > 1 {
+            let volumes = split_volume(piece, parts);
+            clear_roof(piece);
+            piece["volumes"] = Value::Array(volumes);
+        }
+    }
+    Ok(())
+}
+
+fn court_roof(shape: &Shape, kind: &str, pitch: f64) -> Result<Roof, String> {
+    if !matches!(kind, "gable" | "hip" | "shed" | "ring") {
+        return Err(format!("A {kind} roof would cover the courtyard. Choose gable, hip, shed or flat to keep it open."));
+    }
+    let perimeter: f64 = std::iter::once(&shape.outer).chain(&shape.holes)
+        .map(|r| r.iter().zip(r.iter().cycle().skip(1)).map(|(a, b)| (b.x - a.x).hypot(b.y - a.y)).sum::<f64>())
+        .sum();
+    let half = (super::super::geometry::area(shape) / perimeter.max(1e-6)).min(6.0);
+    Ok(Roof { kind: "ring", rise: (half * pitch.to_radians().tan()).min(5.0), ridges: vec![] })
+}
+
+fn edit_roof(v: &mut Value, ring: &[Point], court: Option<&Shape>, main: bool, controls: &Value) -> Result<EditedRoof, String> {
     let mut input = read_roof(v, ring, 0.0);
     if fixed_detail(v) { return Ok(input); }
     if ring.len() < 3 { return Err("This footprint cannot carry the requested roof".into()); }
@@ -120,29 +198,71 @@ fn edit_roof(v: &mut Value, ring: &[Point], holes: bool, controls: &Value) -> Re
         "RF-GABLE" | "gable" => "gable", "RF-HIP" | "hip" => "hip", "RF-FLAT" | "flat" => "flat",
         "RF-DOME" | "dome" => "dome", "RF-PYRAMID" | "pyramid" => "pyramid", "RF-CONICAL" | "RF-CONE" | "cone" => "cone",
         "RF-SHED" | "shed" => "shed", "RF-BARREL" | "barrel" => "barrel",
+        "ring" if requested.is_none() && court.is_some() => "ring",
         _ => return Err("This roof needs a new architectural model; the existing building has been retained.".into()),
     };
-    if holes && kind != "flat" { return Err("This roof cannot cover the existing courtyard without changing its plan.".into()); }
     if matches!(v["form"].as_str(), Some("tree" | "mushroom")) { return Err("This organic building keeps its structural crown; choose another building style to change its form.".into()); }
     let pitch = controls["roof_pitch_deg"].as_f64().unwrap_or(35.0);
     if !pitch.is_finite() || !(0.0..=80.0).contains(&pitch) { return Err("Roof pitch must be between 0 and 80 degrees.".into()); }
-    let roof = roof_of(ring, kind, pitch, input.axis, input.high);
-    if roof.kind != kind { return Err("This roof does not fit the existing body; choose a flat or shed roof, or edit the footprint.".into()); }
-    let form = requested.is_none().then(|| v["roof_form"].as_str()).flatten()
-        .filter(|form| surface::composed(form)).unwrap_or(kind).to_owned();
-    input.compose = surface::composed(&form) && (v["pans"].is_array() || !roofing::rectangular_eaves(ring, input.axis));
+    let mut roof = if let Some(shape) = court.filter(|_| kind != "flat") {
+        court_roof(shape, kind, pitch)?
+    } else {
+        roofing::fit_roof(ring, kind, pitch, input.axis, input.high, !main)
+    };
+    if main && roof.kind != kind && roof.kind != "ring" {
+        return Err(format!("The main footprint has no usable span for a {kind} roof."));
+    }
+    input.kind = v["roof_form"].as_str()
+        .filter(|form| requested.is_none() && roof.kind == kind && surface::composed(form))
+        .unwrap_or(roof.kind).to_owned();
+    input.rise = roof.rise;
+    input.compose = surface::composed(&input.kind);
+    if input.compose && surface::roof_heights(&input.mass(ring)).is_none() {
+        if main {
+            return Err(if roof.rise < 0.05 {
+                format!("Increase the pitch to give the {kind} roof at least 5 cm of rise.")
+            } else {
+                format!("The main footprint is too narrow or irregular to form a {kind} roof.")
+            });
+        }
+        roof = roof_of(ring, "flat", pitch, input.axis, input.high);
+        input.kind = roof.kind.to_owned();
+        input.rise = roof.rise;
+        input.compose = false;
+    }
     // Switch roof families from the wall top; a pitch-only change uses the
     // original roof datum (for instance the upper eave of a saltbox).
     if requested.is_some() { input.eave = v["eave_m"].as_f64().unwrap(); }
     v["roof"] = json!(roof.kind);
     v["rise_m"] = json!(round2(roof.rise));
     v["ridges"] = json!(roof.ridges);
-    let obj = v.as_object_mut().ok_or("Invalid native massing")?;
-    for key in ["pans", "pan_lines", "pan_snow_sources", "gables", "roof_form", "roof_input", "features", "parapet_m"] { obj.remove(key); }
-    if input.compose && form != kind { obj.insert("roof_form".into(), json!(&form)); }
-    input.kind = form;
-    input.rise = roof.rise;
+    clear_roof(v);
+    if input.compose && input.kind != roof.kind { v["roof_form"] = json!(&input.kind); }
+    if roof.kind == "flat" && court.is_none() {
+        let pan = ring.iter().map(|p| [p.x, p.y, input.eave]).collect();
+        write_roof_faces(v, &[pan], &[], &[], &[]);
+    }
     Ok(input)
+}
+
+// Composition omits very low gables. Close those gaps along the actual pan edges.
+fn close_eaves(ring: &[Point], roof: &mut surface::Roofed) {
+    let point = |p: &surface::P3| Point { x: p[0], y: p[1] };
+    for (&a, &b) in ring.iter().zip(ring.iter().cycle().skip(1)) {
+        let on_wall = |p: &surface::P3| super::super::geometry::distance(point(p), a, b).0 < 1e-6;
+        if roof.gables.iter().any(|g| on_wall(&g[0]) && on_wall(&g[1])) { continue; }
+        for pan in &roof.pans {
+            for (p, q) in pan.iter().zip(pan.iter().cycle().skip(1)) {
+                let above = |p: &surface::P3| round2(p[2]) > round2(roof.eave);
+                if (!above(p) && !above(q)) || !on_wall(p) || !on_wall(q) { continue; }
+                if round2(p[0]) == round2(q[0]) && round2(p[1]) == round2(q[1]) { continue; }
+                let mut wall = vec![[p[0], p[1], roof.eave], [q[0], q[1], roof.eave]];
+                if above(q) { wall.push(*q); }
+                if above(p) { wall.push(*p); }
+                roof.gables.push(wall);
+            }
+        }
+    }
 }
 
 fn write_composed(v: &mut Value, roof: surface::Roofed, input: &EditedRoof) {
@@ -171,14 +291,21 @@ pub(in crate::urban) fn apply_edit(massing: &mut Value, shapes: &[Shape], patch:
     let mut edited = massing.clone();
     let pieces = edited.as_array_mut().ok_or("Missing native procedural bodies")?;
     if pieces.len() != shapes.len() { return Err("Native procedural pieces do not match their footprints".into()); }
+    let main = if edit_roofs {
+        shapes.iter().map(super::super::geometry::area).enumerate()
+            .max_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, _)| i)
+    } else { None };
     let mut roofs = vec![];
     for (i, (piece, shape)) in pieces.iter_mut().zip(shapes).enumerate() {
+        if edit_roofs { prepare_volumes(piece, shape)?; }
         if let Some(volumes) = piece.get_mut("volumes").and_then(Value::as_array_mut) {
             let rings: Vec<Vec<Point>> = volumes.iter().map(native_ring).collect::<Result<_, _>>()?;
+            let largest = (0..rings.len()).filter(|&j| main == Some(i) && !fixed_detail(&volumes[j]))
+                .max_by(|&a, &b| ring_area(&rings[a]).total_cmp(&ring_area(&rings[b])));
             let deltas = floors.map(|f| edit_piece_floors(volumes, &rings, f)).transpose()?;
             if edit_roofs || deltas.is_some() {
                 for (j, (v, ring)) in volumes.iter_mut().zip(rings).enumerate() {
-                    let roof = if edit_roofs { edit_roof(v, &ring, false, controls)? }
+                    let roof = if edit_roofs { edit_roof(v, &ring, None, largest == Some(j), controls)? }
                         else { read_roof(v, &ring, deltas.as_ref().map_or(0.0, |d| d[j])) };
                     roofs.push((i, Some(j), ring, roof));
                 }
@@ -186,7 +313,8 @@ pub(in crate::urban) fn apply_edit(massing: &mut Value, shapes: &[Shape], patch:
         } else {
             let dz = floors.filter(|_| !fixed_detail(piece)).map(|f| set_floors(piece, f)).transpose()?.map(|(_, dz)| dz);
             if edit_roofs {
-                let roof = edit_roof(piece, &shape.outer, !shape.holes.is_empty(), controls)?;
+                let court = (!shape.holes.is_empty()).then_some(shape);
+                let roof = edit_roof(piece, &shape.outer, court, main == Some(i), controls)?;
                 roofs.push((i, None, shape.outer.clone(), roof));
             } else if let Some(dz) = dz {
                 roofs.push((i, None, shape.outer.clone(), read_roof(piece, &shape.outer, dz)));
@@ -197,23 +325,24 @@ pub(in crate::urban) fn apply_edit(massing: &mut Value, shapes: &[Shape], patch:
         || roofs.iter().enumerate().any(|(j, (_, _, other, s))| i != j
             && (r.dz - s.dz).abs() > 0.011 && joined(ring, other, 0.35 + r.overhang + s.overhang))));
     if rebuild {
-        let specs: Vec<_> = roofs.iter().map(|(_, _, ring, r)| surface::Mass {
-            ring, kind: if r.compose { r.kind.as_str() } else if r.kind == "flat" { "flat" } else { "curved" },
-            axis: r.axis, high: r.high, eave: r.eave, rise: r.rise, overhang: r.overhang,
-        }).collect();
+        let specs: Vec<_> = roofs.iter().map(|(_, _, ring, r)| r.mass(ring)).collect();
         let composed = surface::compose(&specs);
         drop(specs);
-        for ((i, j, _, input), roof) in roofs.into_iter().zip(composed) {
-            if let Some(roof) = roof {
+        for ((i, j, ring, input), roof) in roofs.into_iter().zip(composed) {
+            if let Some(mut roof) = roof {
                 let piece = &mut pieces[i];
                 let v = if let Some(j) = j { &mut piece["volumes"][j] } else { piece };
+                if edit_roofs && !fixed_detail(v) { close_eaves(&ring, &mut roof); }
                 write_composed(v, roof, &input);
             }
         }
     }
     for piece in pieces {
         if let Some(volumes) = piece["volumes"].as_array() {
-            let tallest = volumes.iter().filter(|v| v["minor"] != true).max_by(|a,b| a["eave_m"].as_f64().unwrap_or(0.0).total_cmp(&b["eave_m"].as_f64().unwrap_or(0.0))).cloned();
+            let height = |v: &Value| v["eave_m"].as_f64().unwrap_or(0.0)
+                + if edit_roofs { v["rise_m"].as_f64().unwrap_or(0.0) } else { 0.0 };
+            let tallest = volumes.iter().filter(|v| v["minor"] != true)
+                .max_by(|a,b| height(a).total_cmp(&height(b))).cloned();
             if let Some(v) = tallest { for key in ["floors","eave_m","rise_m","roof","ridges"] { piece[key] = v[key].clone(); } }
         }
     }

@@ -2099,7 +2099,7 @@
   "This lot is too steep for {type}. Choose a flatter lot or another type.": "Questo lotto è troppo ripido per {type}. Scegli un lotto più pianeggiante o un altro tipo.",
   "No building model exists for {type} with this architecture. Choose another type or the City volumes architecture.": "Non esiste alcun modello di edificio per {type} con questa architettura. Scegli un altro tipo o l'architettura Volumi della città.",
   "Wait for the current generation to finish.": "Attendi il termine della generazione in corso.",
-  "The building did not change. The engine kept the previous result for this edit.": "L'edificio non è cambiato. Il motore ha mantenuto il risultato precedente per questa modifica.",
+  "The building is already like this: nothing changed.": "L’edificio è già così: non è cambiato nulla.",
   "Gable roof": "Tetto a due falde",
   "Hip roof": "Tetto a padiglione",
   "Flat roof": "Tetto piano",
@@ -4415,7 +4415,12 @@
   "Squares": "Quadrettatura",
   "Another layout": "Altra pianta",
   "Save the picture": "Salva l’immagine",
-  "For a virtual tabletop": "Per un tavolo virtuale"
+  "For a virtual tabletop": "Per un tavolo virtuale",
+  "Back to city volume": "Torna al volume urbano",
+  "Return to the city volume to place this building.": "Torna al volume urbano per collocare questo edificio.",
+  "A watchtower needs at least 8 m on each side.": "Una torre di guardia richiede almeno 8 m per lato.",
+  "This type is an open space.": "Questo tipo è uno spazio aperto.",
+  "No standalone building fits this lot. Try another size or type.": "Nessun edificio isolato entra in questo lotto. Prova un’altra dimensione o un altro tipo."
  },
  "roles": {
   "bld": {

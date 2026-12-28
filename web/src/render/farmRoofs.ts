@@ -148,7 +148,7 @@ function placeFarm(f: Farmstead, altitude: (x: number, y: number) => number, rai
   const parts: FarmBuilding[] = f.parts?.length ? f.parts : f.buildings.map(poly => ({ poly, use: 'house', arch: '', roof: 'gable' as const }));
   parts.forEach((b, bi) => {
     if (b.poly.length < 3) return;
-    const footprint = [{ outer: b.poly, holes: [] }],
+    const footprint = [{ outer: b.poly, holes: b.holes ?? [] }],
       tone = ((Math.imul(seed + bi + 1, 0x9e3779b1) >>> 8) & 0xffff) / 0xffff;
     // The engine's own massing of the building when it sends one piece the town painter can read (the same check
     // as for a town building: one piece per plan, eave height, roof kind); else the piece derived from the part.

@@ -15,6 +15,7 @@ import { SCULPT_TOOLS, type SculptTool } from './sculpt/brush';
 import type { LandPaint } from './sculpt/landStroke';
 import type { ShorePaint } from './sculpt/shoreStroke';
 import { shoreSession, type ShoreSession } from './sculpt/shoreSession';
+import { mountPlacementOverview } from './placementOverview';
 import { mountSculptPointer } from './sculpt/pointer';
 
 registerMessages({
@@ -91,6 +92,7 @@ export interface ZoneLayerToolApi {
   projection(): ScreenProjection;
   groundAt(sx: number, sy: number): Vec2 | undefined;
   getWorld(): World | undefined;
+  roadsVisible(): boolean;
   /** Finishes the terrain of which a stage is on screen; undefined when the map is whole. */
   completePreview(): Promise<boolean> | undefined;
   busy(): boolean;
@@ -223,6 +225,7 @@ export function mountZoneLayerTool(api: ZoneLayerToolApi): { refresh(): void } {
   svg.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3;overflow:hidden';
   const outlines = document.createElementNS(ns, 'g'),
     preview = document.createElementNS(ns, 'g');
+  const placement = mountPlacementOverview(svg);
   svg.append(outlines, preview);
   api.map.append(svg);
 
@@ -231,6 +234,7 @@ export function mountZoneLayerTool(api: ZoneLayerToolApi): { refresh(): void } {
     shapesDirty = true,
     drawnWorld: World | undefined,
     drawnProjection: ScreenProjection | undefined,
+    roadsVisible = true,
     frame = 0,
     press: { id: number; x: number; y: number } | undefined,
     /** The land-use stroke in progress. */
@@ -342,6 +346,12 @@ export function mountZoneLayerTool(api: ZoneLayerToolApi): { refresh(): void } {
       w = svg.clientWidth,
       h = svg.clientHeight,
       frag = document.createDocumentFragment();
+    if (world !== drawnWorld) placement.setWorld(world);
+    if (world !== drawnWorld || projection !== drawnProjection || roadsVisible !== api.roadsVisible()) {
+      roadsVisible = api.roadsVisible();
+      const zoom = ((world?.mapSize ?? 0) * view.scale) / Math.max(1, Math.min(w, h));
+      placement.draw(projection, view.scale, roadsVisible ? zoom : Infinity);
+    }
     drawnWorld = world;
     drawnProjection = projection;
     let count = 0;
@@ -595,7 +605,7 @@ export function mountZoneLayerTool(api: ZoneLayerToolApi): { refresh(): void } {
     if (token !== 'paths' && !(token === '3d' && mode !== 'inspect') && mode) setMode(undefined);
   });
   function refresh(): void {
-    if ((enabled.size || mode) && (api.getWorld() !== drawnWorld || api.projection() !== drawnProjection)) schedule();
+    if (api.getWorld() !== drawnWorld || roadsVisible !== api.roadsVisible() || ((enabled.size || mode || placement.active()) && api.projection() !== drawnProjection)) schedule();
   }
   window.addEventListener('v2-recipe-change', refresh);
 

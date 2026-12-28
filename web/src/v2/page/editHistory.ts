@@ -453,10 +453,14 @@ export function mountEditHistory(state: PageState): void {
 
   // The editors add their window key listener when a tool starts, after this one, and skip events already marked
   // handled: the page neither marks the key nor acts until the dispatch has ended, then acts only if no editor took it.
+  /** The text field being typed in. A field that only has the focus (an editor puts it there) keeps no undo from the map. */
+  let typed: EventTarget | null = null;
+  const typing = (event: Event) => (typed = event.type === 'input' ? event.target : null);
+  for (const type of ['input', 'change', 'focusin'] as const) window.addEventListener(type, typing, true);
   const onKey = (event: KeyboardEvent) => {
     const command = historyShortcut(event);
     if (!command || event.defaultPrevented || event.repeat) return;
-    if (ownsTextUndo(event.target) || ownsTextUndo(document.activeElement)) return;
+    if ([event.target, document.activeElement].some(field => field === typed && ownsTextUndo(field))) return;
     if (document.querySelector('dialog:modal')) return;
     setTimeout(() => {
       if (event.defaultPrevented) return;
@@ -468,5 +472,6 @@ export function mountEditHistory(state: PageState): void {
     unlisten();
     unlistenLanguage();
     window.removeEventListener('keydown', onKey);
+    for (const type of ['input', 'change', 'focusin'] as const) window.removeEventListener(type, typing, true);
   });
 }

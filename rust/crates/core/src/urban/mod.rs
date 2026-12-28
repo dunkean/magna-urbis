@@ -46,6 +46,7 @@ pub use growth::grown_at;
 mod harbour_furniture;
 mod street_furniture;
 mod massing;
+pub mod free_plot;
 pub use geography::{Geography, VectorGeography};
 mod influences;
 pub mod kinds;
@@ -184,18 +185,30 @@ fn plan_quarters(
         }
         let config = LayoutConfig { retained_quarter_plan: None, ..config.clone() };
         // Only an edit of the streets and blocks draws the town again; a new use or wealth keeps them.
-        let variant = match edits::redrawn_outlines(retained, &config) {
-            outlines if outlines.is_empty() => {
-                pipeline::validate(&config, surface, roads, sites)?;
-                edits::validate_quarters(&config)?;
-                None
-            }
-            outlines => {
-                let drawn = LayoutConfig { redrawn: std::sync::Arc::new(outlines), ..config.clone() };
-                Some(plan_quarters(seed, sites, &drawn, surface, roads)?.remove(0))
-            }
+        let redraw = |config: &LayoutConfig| -> Result<Layout, String> {
+            let variant = match edits::redrawn_outlines(retained, config) {
+                outlines if outlines.is_empty() => {
+                    pipeline::validate(config, surface, roads, sites)?;
+                    edits::validate_quarters(config)?;
+                    None
+                }
+                outlines => {
+                    let drawn = LayoutConfig { redrawn: std::sync::Arc::new(outlines), ..config.clone() };
+                    Some(plan_quarters(seed, sites, &drawn, surface, roads)?.remove(0))
+                }
+            };
+            edits::redraw_retained(retained, variant, config, site.population, surface)
         };
-        return Ok(vec![edits::redraw_retained(retained, variant, &config, site.population, surface)?]);
+        let layout = match redraw(&config) {
+            // The edited plan cuts this town into other quarters: it is drawn again inside the outline on the map.
+            Err(refusal) if retained.quarters.iter().any(|&q| refusal == edits::quarter_lost(q)) => {
+                let mut layout = redraw(&edits::in_present_outlines(retained, &config)).map_err(|_| refusal)?;
+                layout.config.get_or_insert_with(Default::default).overrides = config.overrides.clone();
+                layout
+            }
+            drawn => drawn?,
+        };
+        return Ok(vec![layout]);
     }
     pipeline::validate(config, surface, roads, sites)?;
     // Repeated programme/cadastre probes share exact sub-results (`probe_cache`).

@@ -2099,7 +2099,7 @@
   "This lot is too steep for {type}. Choose a flatter lot or another type.": "Diese Parzelle ist zu steil für {type}. Wählen Sie eine flachere Parzelle oder einen anderen Typ.",
   "No building model exists for {type} with this architecture. Choose another type or the City volumes architecture.": "Für {type} existiert mit dieser Architektur kein Gebäudemodell. Wählen Sie einen anderen Typ oder die Architektur Stadtvolumen.",
   "Wait for the current generation to finish.": "Warten Sie, bis die aktuelle Generierung abgeschlossen ist.",
-  "The building did not change. The engine kept the previous result for this edit.": "Das Gebäude hat sich nicht geändert. Die Engine hat für diese Änderung das vorherige Ergebnis beibehalten.",
+  "The building is already like this: nothing changed.": "Das Gebäude ist bereits so: Es hat sich nichts geändert.",
   "Gable roof": "Satteldach",
   "Hip roof": "Walmdach",
   "Flat roof": "Flachdach",
@@ -4415,7 +4415,12 @@
   "Squares": "Raster",
   "Another layout": "Anderer Grundriss",
   "Save the picture": "Bild speichern",
-  "For a virtual tabletop": "Für einen virtuellen Spieltisch"
+  "For a virtual tabletop": "Für einen virtuellen Spieltisch",
+  "Back to city volume": "Zurück zum Stadtvolumen",
+  "Return to the city volume to place this building.": "Kehren Sie zum Stadtvolumen zurück, um dieses Gebäude zu platzieren.",
+  "A watchtower needs at least 8 m on each side.": "Ein Wachturm braucht mindestens 8 m auf jeder Seite.",
+  "This type is an open space.": "Dieser Typ ist eine Freifläche.",
+  "No standalone building fits this lot. Try another size or type.": "Kein einzelnes Gebäude passt auf dieses Grundstück. Versuchen Sie eine andere Größe oder einen anderen Typ."
  },
  "roles": {
   "bld": {

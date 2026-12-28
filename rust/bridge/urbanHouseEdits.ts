@@ -130,13 +130,14 @@ export function editableMassingBodies(programme: PlacementRequest['programme']):
   const bodies = major.filter(body => !tunnelVault(body));
   return bodies.length ? bodies : major;
 }
-/** Whether the retained site already carries a roof/storey edit, as urban/massing/edits.rs applies it. */
+/** Whether the retained site already carries a roof/storey edit, as urban/massing/edits.rs applies it: the main body takes the roof
+ * asked for (a ring of pans around a court), a narrow annex may keep a lean-to or a flat one. */
 export function massingEditApplied(programme: PlacementRequest['programme'], patch: Partial<HouseConfig>): boolean {
   const bodies = editableMassingBodies(programme);
   const roof = patch.overrides?.roof,
     floors = patch.overrides?.floors;
   const shape = roof ? massingRoofs[roof] : undefined;
-  return bodies.length > 0 && (!roof || (!!shape && bodies.every(body => body.roof === shape))) && (floors == null || bodies.every(body => body.floors === floors));
+  return bodies.length > 0 && (!roof || (!!shape && bodies.some(body => body.roof === shape || (body.roof === 'ring' && ['gable', 'hip', 'shed'].includes(shape))))) && (floors == null || bodies.every(body => body.floors === floors));
 }
 export function scopedHouseEdit(layout: LayoutConfig, parcels: ParcelConfig, quarter: string | undefined, parcel: string, own?: HouseEditConfig, block?: string): Partial<HouseConfig> {
   const { culture: _culture, ...house } = own ?? {};

@@ -8,6 +8,8 @@ import { CULTURE_LABELS } from '../../gen/options';
 import { formatDistance, getDistanceUnit } from '../units';
 import { numberLocale, registerMessages, translate } from '../i18n';
 import { ADDED_SETTLEMENT_POPULATION } from '../settlementAdd';
+import { nearestSettlement } from '../edits';
+import { pickOnMap } from '../page/worldPicking';
 import { firstPendingGeneration } from '../fullGeneration';
 import { placeSettlement } from '../page/settlementAdd';
 import { placeNewBuilding } from '../page/buildingWindow';
@@ -29,6 +31,7 @@ import { askTracing } from './tracing/ask';
 import { revive } from './tracing/blank';
 import { tracingCards } from './tracing/cards';
 import { mountWallPick } from './wallPick';
+import { goToPlace, townsOf } from './named';
 import { regionalRoads, type RegionalRoads } from './regional';
 import { RUN, type SettingsPanel } from './settings';
 
@@ -80,12 +83,12 @@ const LAND: [string, string, string][] = [
 ];
 const ISSUES: Record<PlacementIssue, string> = { outside: 'Outside the map', water: 'In the water', town: 'Too close to another town' };
 const POPULATION_TOP = 1_000_000;
-const populationAt = (position: number): number => {
-  const raw = ADDED_SETTLEMENT_POPULATION.min * (POPULATION_TOP / ADDED_SETTLEMENT_POPULATION.min) ** (position / 100),
+const populationAt = (position: number, top = POPULATION_TOP): number => {
+  const raw = ADDED_SETTLEMENT_POPULATION.min * (top / ADDED_SETTLEMENT_POPULATION.min) ** (position / 100),
     unit = 10 ** Math.max(0, Math.floor(Math.log10(raw)) - 1);
   return Math.max(ADDED_SETTLEMENT_POPULATION.min, Math.round(raw / unit) * unit);
 };
-const positionOf = (population: number): number => (100 * Math.log(Math.max(1, population / ADDED_SETTLEMENT_POPULATION.min))) / Math.log(POPULATION_TOP / ADDED_SETTLEMENT_POPULATION.min);
+const positionOf = (population: number, top = POPULATION_TOP): number => (100 * Math.log(Math.max(1, population / ADDED_SETTLEMENT_POPULATION.min))) / Math.log(top / ADDED_SETTLEMENT_POPULATION.min);
 
 registerMessages({ [WHERE_ARROW]: { en: WHERE_ARROW, fr: 'Pour modifier ce qui est sur la carte, prenez Sélectionner (V). Explorer (H) déplace la carte et ne sélectionne rien.' } });
 /** The tools whose panel says everything: it stands beside the map and there is no tray. */
@@ -97,6 +100,8 @@ export interface Tools {
   side: HTMLElement;
   current(): ToolId | 'new';
   choose(id: ToolId | 'new'): void;
+  openTown(key: string): void;
+  editingTown(): boolean;
   sync(): void;
   start(): void;
   stop(): void;
@@ -171,6 +176,7 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     regional: RegionalRoads | undefined,
     /** The sea is not what a first stroke inland is for. */
     watered = false,
+    townKey: string | undefined,
     population = 800,
     culture = '';
 
@@ -384,6 +390,83 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
       select.value = wanted;
     });
     return box;
+  }
+
+  const editingTown = () => current === 'town' && townKey !== undefined && !tray.hidden;
+  function openTown(key: string): void {
+    const place = state.world?.settlements?.find(place => place.key === key);
+    if (!place) return;
+    goToPlace(state, place);
+    take('select');
+    actions.showInspector(key);
+  }
+
+  function townEditor(): HTMLElement {
+    const field = make('label', 'bt-field'),
+      list = make('select'),
+      top = ADDED_SETTLEMENT_POPULATION.max;
+    field.append(make('span', '', 'Town'), list);
+    list.onchange = () => {
+      townKey = list.value;
+      sync();
+    };
+    let world: PageState['world'],
+      locale = '',
+      draftKey: string | undefined,
+      base = state.settings,
+      draft: { population?: number; culture?: string } = {};
+    const chosen = () => world?.settlements?.find(place => place.key === townKey);
+    const people = () => draft.population ?? chosen()?.population ?? 1;
+    const rebuild = button(
+      'Rebuild',
+      () => {
+        const place = chosen();
+        if (state.busy || !place || world !== state.world) return;
+        actions.showInspector(place.key);
+        // Population resets the layout, so set its culture last.
+        if (draft.population !== undefined) enter(query<HTMLInputElement>('#inspector #local-population'), String(draft.population));
+        if (draft.culture !== undefined) enter(query<HTMLSelectElement>('#inspector #local-culture'), draft.culture);
+        press('#inspector #build-town');
+      },
+      'bt-main-button',
+    );
+    const card = button('Open its card', () => openTown(list.value));
+    refresh.push(() => {
+      const changed = world !== state.world;
+      if (changed || locale !== numberLocale()) {
+        world = state.world;
+        locale = numberLocale();
+        list.replaceChildren(...townsOf(state).map(({ label, place }) => new Option(`${label} · ${place.population.toLocaleString(locale)}`, place.key)));
+      }
+      if (!chosen() && list.options.length) townKey = list.options[0].value;
+      // Background builds replace the map but keep the same settings.
+      if (draftKey !== townKey || (changed && base !== state.settings)) {
+        draft = {};
+        base = state.settings;
+      }
+      draftKey = townKey;
+      list.value = townKey ?? '';
+      controls.inert = state.busy || !list.value;
+    });
+    const controls = row(
+      'bt-line-up',
+      field,
+      slider(
+        'People',
+        0,
+        100,
+        () => positionOf(people(), top),
+        value => (draft.population = populationAt(value, top)),
+        () => people().toLocaleString(numberLocale()),
+      ),
+      cultures(
+        () => draft.culture ?? chosen()?.culture ?? '',
+        value => (draft.culture = value),
+      ),
+      rebuild,
+      card,
+    );
+    return controls;
   }
 
   const settle = (label: string, ...where: Parameters<SettingsPanel['open']>): Extra => ({ label, run: () => settings.open(...where) });
@@ -745,6 +828,17 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
       ];
     },
     town: () => {
+      const mode = make('div', 'bt-segments'),
+        place = button('Place a new one', () => townKey !== undefined && choose('town')),
+        change = button('Change a town', () => townKey === undefined && choose('town', state.selectedTown));
+      mode.append(place, change);
+      refresh.push(() => {
+        mode.hidden = !state.world?.settlements?.length;
+        place.disabled = change.disabled = state.busy;
+        place.setAttribute('aria-pressed', String(townKey === undefined));
+        change.setAttribute('aria-pressed', String(townKey !== undefined));
+      });
+      if (townKey !== undefined) return [mode, townEditor(), advanced('town')];
       const status = make('span', 'bt-status'),
         build = button('Build', placer.build, 'bt-main-button');
       refresh.push(() => {
@@ -754,6 +848,7 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
         build.disabled = !placer.ready() || state.busy;
       });
       return [
+        mode,
         row(
           'bt-line-up',
           slider(
@@ -935,7 +1030,7 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     if (id === 'water') openSide('Rivers', () => {});
     sync();
   }
-  function choose(id: ToolId | 'new'): void {
+  function choose(id: ToolId | 'new', changeTown?: string): void {
     if (state.busy && id !== 'select' && id !== 'new') return;
     choosing = true;
     try {
@@ -943,12 +1038,13 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
       resume = retake = undefined;
       leave();
       current = id;
+      townKey = changeTown;
       draw();
       if (state.world) {
         if (id === 'ground') brush('relief', zone('relief')?.value || 'raise');
         else if (id === 'water') brush('water', watered ? zone('water')!.value : ((watered = true), 'lake'));
         else if (id === 'land') pickLand();
-        else if (id === 'town') (edit('placement'), placer.start());
+        else if (id === 'town' && townKey === undefined) (edit('placement'), placer.start());
         else if (id === 'building') press('[data-editor-open="city"]');
         else openSided(id as ToolId, true);
       }
@@ -1005,6 +1101,7 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
       brush(mode, zone(mode)!.value);
     }
     if (retake && !state.busy) return choose(retake);
+    if (editingTown() && !state.busy && !state.world?.settlements?.length) return choose('town');
     // The brush was put down (Escape): back to the shapes.
     if (current === 'land' && painting && !choosing && !state.busy && query('#zone-layer-tool [data-zone-mode="land"]')?.getAttribute('aria-pressed') !== 'true') return pickLand();
     document.body.dataset.betaUse = current;
@@ -1041,8 +1138,14 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     if (!active() || choosing) return;
     const token = (event as CustomEvent<string>).detail;
     if (token === '3d' || (token === 'busy' && shoreStrokeApplying()) || token === 'family') return;
+    if (token === 'busy' && editingTown()) return;
     if (token === 'busy' && side.hidden && (current === 'ground' || current === 'water' || painting) && editHistoryOf(state)?.pending()) {
       resume = current === 'ground' ? 'relief' : current === 'water' ? 'water' : 'land';
+      return;
+    }
+    // An undo, or roads made again: the run closes the drawing, and the tool is taken again after it.
+    if (token === 'busy' && (current === 'road' || current === 'wall') && editHistoryOf(state)?.pending()) {
+      retake = current;
       return;
     }
     // An undo or the end of an edit: the tool stays in hand.
@@ -1055,6 +1158,8 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     // Chosen in a list or by its name: the arrow is in hand from there.
     if (free() && !picking() && (token === 'buildings' || token === 'selection')) {
       selecting = true;
+      // With the arrow come its levels.
+      if (current === 'select') draw();
       return sync();
     }
     if (free() && picking() && stickySelection(token, true)) return;
@@ -1101,7 +1206,21 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
   let pressedAt = [0, 0];
   window.addEventListener('pointerdown', event => (pressedAt = [event.clientX, event.clientY]), true);
   state.canvas.addEventListener('click', event => {
-    if (told || !active() || current !== 'select' || selecting || !state.world || state.busy || kept() || Math.hypot(event.clientX - pressedAt[0], event.clientY - pressedAt[1]) > 4) return;
+    if (!active() || !state.world || state.busy) return;
+    const distance = Math.hypot(event.clientX - pressedAt[0], event.clientY - pressedAt[1]);
+    if (editingTown() && !state.pendingSettlement && !state.pendingRegionPosition && distance <= 5) {
+      event.stopPropagation();
+      const rect = query('#map')!.getBoundingClientRect(),
+        hit = pickOnMap(state, event.clientX - rect.left, event.clientY - rect.top, rect.width, rect.height);
+      if (!hit) return;
+      const key = hit.building?.settlement ?? nearestSettlement(state.world, hit.site ?? hit.point)?.key;
+      if (key) {
+        townKey = key;
+        sync();
+      }
+      return;
+    }
+    if (told || current !== 'select' || selecting || kept() || distance > 4) return;
     told = true;
     actions.toast(words(WHERE_ARROW));
   });
@@ -1128,6 +1247,8 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
       return out;
     },
     current: () => current,
+    editingTown,
+    openTown,
     choose,
     sync,
     start: () => {

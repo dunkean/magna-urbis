@@ -1,5 +1,13 @@
 use wasm_bindgen::prelude::*;
 
+#[wasm_bindgen]
+pub fn urban_free_plot(request: &str) -> Result<String, JsValue> {
+    let input = serde_json::from_str(request).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    magna_urbis_core::urban::free_plot::building(input)
+        .map(|building| building.to_string())
+        .map_err(|e| JsValue::from_str(&e))
+}
+
 mod fast_math;
 mod flood;
 mod landuse;

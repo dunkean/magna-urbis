@@ -2099,7 +2099,7 @@
   "This lot is too steep for {type}. Choose a flatter lot or another type.": "이 부지는 {type}에 비해 너무 가파릅니다. 더 평평한 부지나 다른 유형을 선택하세요.",
   "No building model exists for {type} with this architecture. Choose another type or the City volumes architecture.": "이 건축 양식에는 {type}용 건물 모델이 없습니다. 다른 유형이나 도시 볼륨 건축 양식을 선택하세요.",
   "Wait for the current generation to finish.": "현재 생성이 끝날 때까지 기다리세요.",
-  "The building did not change. The engine kept the previous result for this edit.": "건물이 변경되지 않았습니다. 엔진이 이번 편집에 대해 이전 결과를 유지했습니다.",
+  "The building is already like this: nothing changed.": "건물이 이미 이 상태입니다. 바뀐 것이 없습니다.",
   "Gable roof": "박공지붕",
   "Hip roof": "모임지붕",
   "Flat roof": "평지붕",
@@ -4415,7 +4415,12 @@
   "Squares": "격자",
   "Another layout": "다른 배치",
   "Save the picture": "그림 저장",
-  "For a virtual tabletop": "가상 테이블용"
+  "For a virtual tabletop": "가상 테이블용",
+  "Back to city volume": "도시 볼륨으로 돌아가기",
+  "Return to the city volume to place this building.": "이 건물을 배치하려면 도시 볼륨으로 돌아가세요.",
+  "A watchtower needs at least 8 m on each side.": "망루는 각 변이 8 m 이상이어야 합니다.",
+  "This type is an open space.": "이 유형은 열린 공간입니다.",
+  "No standalone building fits this lot. Try another size or type.": "이 필지에 맞는 단독 건물이 없습니다. 다른 크기나 유형을 시도하세요."
  },
  "roles": {
   "bld": {

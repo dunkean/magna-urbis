@@ -100,6 +100,7 @@ export function mountMapClient(state: PageState, actions: PageActions): void {
     projection: () => state.client.viewer.projection(),
     groundAt,
     getWorld: () => (state.previewBase ? undefined : state.world),
+    roadsVisible: () => state.settings.appearance?.composition?.networks.roads.visible !== false,
     completePreview: () => completeTerrainPreview(state, actions),
     busy: () => state.busy,
     inspectSubdivision: (kind, p, key) => actions.inspectSubdivision(kind, p, key),

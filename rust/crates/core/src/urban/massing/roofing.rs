@@ -146,7 +146,11 @@ pub(super) struct Roof {
 }
 /// Roof of one convex volume: ridges strictly inside the ring, along axis `u`
 /// (gable, hip, barrel, shed). `high` points to the shed's high side.
-pub(super) fn roof_of(ring: &[Point], mut kind: &'static str, mut pitch: f64, u: Point, high: Point) -> Roof {
+pub(super) fn roof_of(ring: &[Point], kind: &'static str, pitch: f64, u: Point, high: Point) -> Roof {
+    fit_roof(ring, kind, pitch, u, high, true)
+}
+
+pub(super) fn fit_roof(ring: &[Point], mut kind: &'static str, mut pitch: f64, u: Point, high: Point, allow_shed: bool) -> Roof {
     let flat = Roof { kind: "flat", rise: 0.0, ridges: vec![] };
     if kind == "flat" || ring.len() < 3 || reflex_count(ring) > 0 {
         return flat;
@@ -168,7 +172,7 @@ pub(super) fn roof_of(ring: &[Point], mut kind: &'static str, mut pitch: f64, u:
         return flat;
     }
     let half = area / (4.0 * fr.half_l);
-    if half < 1.4 && matches!(kind, "gable" | "hip" | "barrel") {
+    if allow_shed && half < 1.4 && matches!(kind, "gable" | "hip" | "barrel") {
         kind = "shed";
         pitch = pitch.min(20.0);
     }

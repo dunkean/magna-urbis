@@ -2099,7 +2099,7 @@
   "This lot is too steep for {type}. Choose a flatter lot or another type.": "Ta działka jest zbyt stroma na: {type}. Wybierz bardziej płaską działkę lub inny typ.",
   "No building model exists for {type} with this architecture. Choose another type or the City volumes architecture.": "Brak modelu budynku dla: {type} w tej architekturze. Wybierz inny typ lub architekturę Bryły miasta.",
   "Wait for the current generation to finish.": "Poczekaj na zakończenie bieżącego generowania.",
-  "The building did not change. The engine kept the previous result for this edit.": "Budynek się nie zmienił. Silnik zachował poprzedni wynik dla tej edycji.",
+  "The building is already like this: nothing changed.": "Budynek już taki jest: nic się nie zmieniło.",
   "Gable roof": "Dach dwuspadowy",
   "Hip roof": "Dach czterospadowy",
   "Flat roof": "Dach płaski",
@@ -4415,7 +4415,12 @@
   "Squares": "Siatka",
   "Another layout": "Inny układ",
   "Save the picture": "Zapisz obraz",
-  "For a virtual tabletop": "Dla wirtualnego stołu"
+  "For a virtual tabletop": "Dla wirtualnego stołu",
+  "Back to city volume": "Wróć do bryły miejskiej",
+  "Return to the city volume to place this building.": "Wróć do bryły miejskiej, aby postawić ten budynek.",
+  "A watchtower needs at least 8 m on each side.": "Strażnica wymaga co najmniej 8 m z każdej strony.",
+  "This type is an open space.": "Ten typ to otwarta przestrzeń.",
+  "No standalone building fits this lot. Try another size or type.": "Żaden wolnostojący budynek nie mieści się na tej działce. Spróbuj innego rozmiaru lub typu."
  },
  "roles": {
   "bld": {

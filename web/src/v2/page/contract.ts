@@ -88,7 +88,7 @@ export interface PageModel {
 
 /**
  * Timers, revisions and tool states several page modules share. Initial values from `createPageState()` on. Writers:
- * - toastTimer: toast (status). elapsedTimer: generate (generation), setBusy (status).
+ * - toastTimer: toast (status). elapsedTimer: editProgress and setBusy. editSteps: an edit spanning several runs.
  * - logs: log (status). logScroll: scrollLog (status).
  * - renderTimer: the scheduled appearance refresh (appearance, stageChain, preferences), cleared on unload.
  * - renderRevision: refreshAppearance (appearance): a newer refresh supersedes work in flight.
@@ -107,6 +107,7 @@ export interface PageModel {
  */
 export interface PageWork {
   toastTimer: ReturnType<typeof setTimeout> | undefined;
+  editSteps?: import('./editProgress').EditSteps;
   elapsedTimer: ReturnType<typeof setInterval> | undefined;
   logs: { time: Date; message: string }[];
   logScroll: number;

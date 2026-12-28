@@ -5,6 +5,8 @@ import { lightColour, lightDeclarations, lightSelector, readColour } from '../sr
 import { presetComposition } from '../src/render/composition';
 import { applySceneClock, DEFAULT_SCENE } from '../src/v2/sceneClock';
 import { sameBody } from '../src/v2/edits';
+import type { World } from '../src/gen/types';
+import { townAnswers } from '../src/v2/beta/named';
 import { defaultSettings } from '../src/v2/settings';
 
 const lightness = (colour: string): number => Number(/(\d+)%( \/ [\d.]+)?\)$/.exec(colour)?.[1]);
@@ -23,6 +25,21 @@ describe('new interface: which one is shown', () => {
     expect(wantedInterface('', kept(null))).toBe('beta');
     expect(wantedInterface('?test=1', kept(null))).toBe('full');
   });
+});
+
+it('lists towns largest first and lets an unbuilt site be chosen', () => {
+  const site = { key: 'site', name: 'Brook', population: 120, culture: 'Fen' };
+  const world = { urban: {}, settlements: [site, { key: 'main', main: true, name: 'Highgate', population: 980, culture: 'Hill' }, { key: 'port', name: 'Quay', population: 340, culture: 'Coast', urban: {} }] } as unknown as World;
+  const chosen: string[] = [];
+  const rows = townAnswers({ world, settings: defaultSettings() }, place => chosen.push(place.key));
+  expect(rows.map(({ label, where }) => [label, where])).toEqual([
+    ['Highgate', '980 · Hill'],
+    ['Quay', '340 · Coast'],
+    ['Brook', '120 · Fen · not built'],
+  ]);
+  rows[2].run();
+  expect(chosen).toEqual(['site']);
+  expect(world.settlements![0]).toBe(site);
 });
 
 describe('new interface: changed settings', () => {

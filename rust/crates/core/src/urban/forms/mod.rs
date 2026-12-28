@@ -31,7 +31,7 @@ pub(super) mod roof;
 pub(super) mod sheet;
 
 /// Morph key carrying `houseComplexity: complex` to the occupation stage.
-const COMPLEX: &str = "_complexHouses";
+pub(super) const COMPLEX: &str = "_complexHouses";
 
 /// Whether homes are composed by the plan grammar: `houseComplexity: complex`
 /// of the layout's applied configuration, and always for a single isolated

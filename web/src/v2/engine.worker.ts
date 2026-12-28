@@ -2,7 +2,7 @@
 import { generateTerrain, planRegion, rerouteRegion, finishSurroundings, generateTowns, generateTown, generateTownStage, updateRoadTowns, updateLocalTown, computeLocalTown, clearTerrainPreviews, namesRenamedAfterActions } from './engine';
 import type { V2WorkerRequest, V2WorkerResponse, V2ResourceRequest, V2TownPreviewRequest, V2HousePreviewRequest, V2RetainedNamesRequest, V2PrepareRequest, ProgressCallback } from './contracts';
 import type { World } from '../gen/types';
-import { ExpiredWorkerWorld, WorkerWorld } from './workerWorld';
+import { ExpiredWorkerWorld, withPlaceCultures, WorkerWorld } from './workerWorld';
 import { packResultTerrain, sendTownBatches } from './worldResult';
 import { renameLocalTown, renameMap } from './mapNaming';
 import { packLocalEdit } from './localEditIntern';
@@ -146,6 +146,7 @@ scope.onmessage = ({ data: request }: MessageEvent<V2WorkerRequest | V2ResourceR
       // A world sent by the page carries its town partitions packed (urbanPack.ts).
       let world = resolveInput(request);
       const base = action === 'towns' || action === 'town' ? world : undefined;
+      if (world && request.cultures) world = withPlaceCultures(world, request.cultures);
       const local = action === 'town' && request.localEdit && request.key && world ? { key: request.key, base: world } : undefined;
       if (action === 'terrain' || action === 'all') world = await stage(effective => generateTerrain(effective, progress, undefined, request.assetBase, request.terrainStage));
       if (!world) throw new Error('No map to process.');

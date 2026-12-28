@@ -1,5 +1,15 @@
 ## Alpha 0.3.29
 
+- The search bar has a "Towns" button: the list of every town of the map, with its people and culture. A click goes to the town and opens its card.
+- The Town tool can also change a town already on the map: pick it in the list or on the map, set its people and its culture, then rebuild it.
+- The culture chosen under Generate reaches the towns when they are built again: they kept the one they were placed with.
+- Placing the settlements shows them at once: each town has its mark and its name until it is built, and the roads between them stand out.
+- The window of a new building shows the type and the culture chosen, as they will stand on the map, instead of the same house for every choice.
+- A lake, a sea or a shore drawn by hand has one progress from the stroke to the finished map, with its stop button.
+- Every roof offered for a house can be put on it: a small recess in a wall, or a narrow annex, no longer refuses the gable.
+- A quarter of a small town takes any culture: when the new plan would cut the town otherwise, the quarter is drawn inside the outline it has.
+- The levels of the Select tool (town, quarter, block, lot, house) no longer disappear after a town is placed, and only one progress is shown at a time.
+- Ctrl+Z undoes a name that was hidden or shown, and the Road and Wall tools stay in hand after an undo or after the roads are made again.
 - When the browser takes the graphics card away, the simplified map comes back to the full one by itself, or with its new button.
 - Fix maps that could no longer be made after a road was drawn by hand on another, larger map: every generation stopped on "A road needs two distinct points", and placing the settlements answered that nobody lives there. A road that has no place on the new map is left out.
 - The small 3D view of a building shows what the form will put on the lot (use, culture, roof, model…) before it is applied, and says at once when it does not fit.
