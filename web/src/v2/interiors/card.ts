@@ -186,6 +186,19 @@ export function placedAt(scene: PlacementBatch | undefined, b: TownHit['building
   );
 }
 
+/** A town without a placement scene has no persistent building id. The card id is both the
+ * planner seed and the saved draw key. An array slot can belong to a different house after a rebuild.
+ * Keep each ring independent of the starting corner and winding, at map edit precision (mm). */
+function ringKey(ring: readonly Point[]): string {
+  const points = ring.map(p => `${Math.round(p.x * 1000)},${Math.round(p.y * 1000)}`);
+  if (points.length > 1 && points[0] === points[points.length - 1]) points.pop();
+  let first = 0;
+  for (let i = 1; i < points.length; i++) if (points[i] < points[first]) first = i;
+  const ordered = points.slice(first).concat(points.slice(0, first));
+  if (ordered.length > 2 && ordered[1] > ordered[ordered.length - 1]) return [ordered[0], ...ordered.slice(1).reverse()].join(';');
+  return ordered.join(';');
+}
+
 /** The building of a town under a click. */
 export function houseAt(world: World, hit: TownHit): House | undefined {
   const b = hit.building as TownHit['building'] & { nativeId?: string },
@@ -199,7 +212,8 @@ export function houseAt(world: World, hit: TownHit): House | undefined {
       [b.poly],
       (townUrban(world, hit.settlement)?.buildings ?? []).filter(other => other !== b).map(other => other.poly),
     );
-  return houseOf({ id: `${hit.settlement}:${hit.index}`, footprint, entrance: undefined, culture: { culture: world.settlements?.find(place => place.key === hit.settlement)?.culture ?? '' } }, role, neighbours, b.storeys ?? 1, height);
+  const id = 'outline:' + JSON.stringify([hit.settlement, role, ringKey(b.poly), ...(b.courtyards ?? []).map(ringKey).sort()]);
+  return houseOf({ id, footprint, entrance: undefined, culture: { culture: world.settlements?.find(place => place.key === hit.settlement)?.culture ?? '' } }, role, neighbours, b.storeys ?? 1, height);
 }
 /** `others`: the buildings of the same town. `floors` and `height` (m, of the walls) serve a building that does not say its own. */
 export function placedHouse(placed: PlacedBuilding, others: readonly PlacedBuilding[], floors?: number, height?: number): House | undefined {

@@ -1,6 +1,7 @@
 ## Alpha 0.3.29
 
 - Every selectable building has a 3D view and a plan, including farms, isolated sites, gates, towers and imported buildings. Floor plans follow the preview before you apply a change.
+- When a town has no 3D placement data, saved floor plan choices stay with the same footprint and use even if the buildings change order.
 - Open sites show what stands there, from the steps of a well to the trees of a sacred grove. They stay in place when you take the roofs off.
 - A difficult footprint keeps its outline, entrance and use, and the exterior remains visible while the plan loads.
 
