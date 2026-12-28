@@ -3,9 +3,9 @@ import { polygonArea } from '../../gen/core/geom';
 import { familyOf, isSite, mainUse } from './families';
 import type { InteriorCard, InteriorPlan } from './contract';
 
-/** Few workers: the plans of a battlemap come together, and the machine keeps its breath. */
-const WORKERS = (globalThis.navigator?.hardwareConcurrency ?? 4) > 8 ? 3 : 2,
-  KEPT = 1500;
+/** A third of the machine: the plans of a whole view come together, and the page keeps its breath. */
+const WORKERS = Math.max(2, Math.min(6, Math.floor((globalThis.navigator?.hardwareConcurrency ?? 4) / 3))),
+  KEPT = 3000;
 /** Cultures living in round tents of felt or skins: a door and a smoke hole, no window. A long house among them keeps its own. */
 const TENTS = new Set(['mongol-ordu', 'nomad-camp', 'native-plains', 'siberian-camp', 'inuit-camp']);
 const isTent = ({ culture = '', bodies }: InteriorCard): boolean => TENTS.has(culture) && bodies.length === 1 && bodies[0].outline.length > 6;

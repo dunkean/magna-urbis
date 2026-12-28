@@ -1,7 +1,7 @@
 /**
  * "Roofs off" on the map in use: the buildings of a view near enough to read a room show their rooms in place of their
- * roof, in 2D and in 3D, storey by storey, in the towns and outside them, from the middle of the view as far as the
- * slider says. The plans are drawn by the workers of plans.ts and kept. Off, it listens to nothing and costs nothing.
+ * roof, in 2D and in 3D, storey by storey, in the towns and outside them, over the whole view or as far from its middle as
+ * the slider says. The plans are drawn by the workers of plans.ts and kept. Off, it listens to nothing and costs nothing.
  */
 import type { PageActions, PageState } from '../page/contract';
 import type { PlacedBuilding } from '../../../../rust/bridge/urbanArchitecture';
@@ -16,24 +16,23 @@ import type { Point } from './contract';
 import { M } from './messages';
 import { houseModel, rgb } from './model';
 import { facadeOf } from './open';
-import { interiorPlan } from './plans';
+import { planForDisplay } from './plans';
 import './live.css';
 
 /** Pixels per metre from which the roofs come off, under which they are back, and the view a first press goes to. */
 const NEAR = 4,
   FAR = 3.4,
   SHOWN = 7;
-/** How far from the middle of the view (m) the roofs come off: the least, the most, and at first. */
-const DEPTHS = [30, 380, 120] as const,
-  DEPTH_KEY = 'magna-urbis-v2-roofs-depth';
+/** How far from the middle of the view (m) the roofs come off: the least, and the most, which is the whole view and the usual one. */
+const DEPTHS = [30, 380] as const,
+  DEPTH_KEY = 'magna-urbis-v2-roofs-reach';
 /** Buildings opened at once, how far a neighbour matters, the plans asked together, and the rest asked of the camera. */
-const MOST = 600,
+const MOST = 1500,
   BESIDE = 60,
-  TOGETHER = 5,
+  TOGETHER = 9,
   REST_MS = 160,
-  /** The houses with their furniture: those nearest to the middle of the view, and no further (m) than this. */
-  FURNISHED = 70,
-  REACH_FURNISHED = 65;
+  /** Milliseconds of house building before the page gets its turn. */
+  SLICE_MS = 8;
 const STOREYS = [M.ground, M.first, M.second, M.third];
 
 interface Near {
@@ -92,9 +91,8 @@ export function mountLiveRoofs(state: PageState, actions: PageActions): LiveRoof
     down = part('−', () => climb(-1)),
     up = part('+', () => climb(1)),
     close = part('✕', () => toggle(false));
-  // The nearest houses only, as far as the slider says: each open house costs its rooms and its furniture.
-  const reachOf = (value: number): number => (value >= DEPTHS[0] && value <= DEPTHS[1] ? value : DEPTHS[2]);
-  let depth: number = DEPTHS[2];
+  const reachOf = (value: number): number => (value >= DEPTHS[0] && value < DEPTHS[1] ? value : Infinity);
+  let depth = Infinity;
   try {
     depth = reachOf(Number(localStorage.getItem(DEPTH_KEY)));
   } catch {
@@ -102,11 +100,11 @@ export function mountLiveRoofs(state: PageState, actions: PageActions): LiveRoof
   }
   const far = document.createElement('input'),
     farSaid = document.createElement('output');
-  Object.assign(far, { type: 'range', min: String(DEPTHS[0]), max: String(DEPTHS[1]), step: '10', value: String(depth) });
+  Object.assign(far, { type: 'range', min: String(DEPTHS[0]), max: String(DEPTHS[1]), step: '10', value: String(Math.min(depth, DEPTHS[1])) });
   far.oninput = () => {
     depth = reachOf(Number(far.value));
     try {
-      localStorage.setItem(DEPTH_KEY, String(depth));
+      localStorage.setItem(DEPTH_KEY, far.value);
     } catch {
       /* Private mode: the depth lasts as long as the page. */
     }
@@ -133,7 +131,7 @@ export function mountLiveRoofs(state: PageState, actions: PageActions): LiveRoof
     }
     far.title = translate(M.roofsDepth);
     far.setAttribute('aria-label', far.title);
-    farSaid.textContent = formatDistance(depth, getDistanceUnit());
+    farSaid.textContent = depth === Infinity ? translate(M.roofsWhole) : formatDistance(depth, getDistanceUnit());
     down.disabled = !storey;
     up.disabled = storey === STOREYS.length - 1;
   }
@@ -170,10 +168,20 @@ export function mountLiveRoofs(state: PageState, actions: PageActions): LiveRoof
     if (!open) return show([]);
     const [wide, high] = [map.clientWidth / 2 / view.scale, map.clientHeight / 2 / view.scale],
       tilted = isTilted(view),
-      reach = tilted ? Math.min(depth, Math.hypot(wide, high) * 1.4) : Math.min(depth, Math.hypot(wide, high) + 12),
+      reach = tilted ? Math.min(depth, Math.hypot(wide, high) * 4) : Math.min(depth, Math.hypot(wide, high) + 12),
       turned = tilted || !!view.yaw,
       around = near(view.cx, view.cy, reach + BESIDE),
-      seen = ({ at, away }: Near): boolean => away < reach && (turned || (Math.abs(at.x - view.cx) < wide + 25 && Math.abs(at.y - view.cy) < high + 25)),
+      screen = viewer.projection(),
+      px: [number, number] = [0, 0],
+      // Tilted, the ground in sight goes much further than the middle distance: each house is looked for on the screen.
+      inSight = ({ x, y }: Point): boolean => screen.project(x, y, px) && px[0] > -60 && px[0] < map.clientWidth + 60 && px[1] > -60 && px[1] < map.clientHeight + 120,
+      // Towards the horizon a bed is no bigger than a dot: no furniture is made there.
+      tiny = ({ x, y }: Point): boolean => {
+        if (!tilted || !screen.project(x, y, px)) return false;
+        const [left, top] = px;
+        return screen.project(x + 1, y, px) && Math.hypot(px[0] - left, px[1] - top) < FAR && screen.project(x, y + 1, px) && Math.hypot(px[0] - left, px[1] - top) < FAR;
+      },
+      seen = ({ at, away }: Near): boolean => away < reach && (tilted ? inSight(at) : turned || (Math.abs(at.x - view.cx) < wide + 25 && Math.abs(at.y - view.cy) < high + 25)),
       found = around.filter(one => seen(one) && hasRoof(one.building)).slice(0, MOST),
       ready = new Map<string, OpenHouseMesh>(),
       asked: { one: Near; draw: number; bare: boolean; key: string; kept: Map<string, OpenHouseMesh | null> }[] = [];
@@ -182,27 +190,35 @@ export function mountLiveRoofs(state: PageState, actions: PageActions): LiveRoof
       telling = 0;
       if (own === turn) show([...ready.values()]);
     };
-    for (const [rank, one] of found.entries()) {
+    for (const one of found) {
       const { building } = one,
-        bare = rank >= FURNISHED || one.away > REACH_FURNISHED,
+        bare = tiny(one.at),
         draw = state.settings.interiors?.[building.id] ?? 0,
-        key = `${storey}/${draw}/${bare}`,
+        whole = `${storey}/${draw}/false`,
+        key = bare ? `${storey}/${draw}/true` : whole,
         kept = meshes.get(building) ?? new Map<string, OpenHouseMesh | null>(),
-        known = kept.get(key);
+        // A furnished house already made stays so from afar.
+        known = kept.get(whole) ?? kept.get(key);
       meshes.set(building, kept);
       if (known) ready.set(building.id, known);
       if (known === undefined) asked.push({ one, draw, bare, key, kept });
     }
     waiting = asked.length;
+    let spent = performance.now();
     // A few at a time, so that a view one leaves does not keep the workers from the next one.
     const next = async (): Promise<void> => {
       for (let job = asked.shift(); job && own === turn; job = asked.shift()) {
         const { building, at } = job.one,
           beside = around.filter(other => Math.abs(other.at.x - at.x) < BESIDE && Math.abs(other.at.y - at.y) < BESIDE).map(other => other.building),
           house = placedHouse(building, beside),
-          plan = house && (await interiorPlan(house.card, job.draw).catch(() => undefined));
+          plan = house && (await planForDisplay(house.card, job.draw));
+        // The plans already known come all at once: the page is not held while their houses are built.
+        if (performance.now() - spent > SLICE_MS) {
+          await new Promise(resolve => setTimeout(resolve));
+          spent = performance.now();
+        }
         if (own !== turn) return;
-        if (!plan || plan.storeys[0]?.wall === 0 || plan.fallback > 1 || !plan.storeys[0]?.rooms.length) job.kept.set(job.key, null);
+        if (!plan || plan.storeys[0].wall === 0) job.kept.set(job.key, null);
         else {
           const level = Math.min(storey, plan.storeys.length - 1),
             model = houseModel(house, plan, level, rgb(facadeOf(building)), true, job.bare),

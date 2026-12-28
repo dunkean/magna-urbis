@@ -134,11 +134,11 @@ export function endAtFirstRoad(world: World, place: Pick<Settlement, 'center' | 
   return path;
 }
 
-/** Roads from a new place, `count` at most. `reached` is empty when no route exists at all (an island). */
-export async function connectPlace(world: World, key: string, count: number, cls: RoadClass, route: RouteLeg): Promise<{ world: World; reached: RoadTarget['leads'][] }> {
+/** Roads from a new place, `count` at most. `reached` is empty when no route exists at all (an island). `leave`: a road may go off the map. */
+export async function connectPlace(world: World, key: string, count: number, cls: RoadClass, route: RouteLeg, leave = true): Promise<{ world: World; reached: RoadTarget['leads'][] }> {
   const place = world.settlements?.find(town => town.key === key);
   if (!place) return { world, reached: [] };
-  const targets = roadTargets(world, place),
+  const targets = roadTargets(world, place).filter(target => leave || target.leads !== 'edge'),
     taken: number[] = [],
     failed: RoadTarget[] = [],
     reached: RoadTarget['leads'][] = [];

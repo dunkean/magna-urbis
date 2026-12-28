@@ -2,7 +2,7 @@
 use crate::check::{self, Fault};
 use crate::cut::{self, Cell, Flight, Frame, Layout, Order};
 use crate::doors::{self, Border, Fixed, Space};
-use crate::geometry::{centre, Point, contains, dist, min_width, signed_area, tidy};
+use crate::geometry::{centre, Point, contains, dist, min_width, signed_area, tidy, within};
 use crate::programme::{self, BodyRole, House, Place, Want, fit, need};
 use crate::recipes::{self, Recipe};
 use crate::{halls, plain};
@@ -11,7 +11,7 @@ use magna_urbis_random::Rng;
 
 const DRAWS: usize = 300;
 const TRIALS: usize = 700;
-const PATIENCE: usize = 220;
+const PATIENCE: usize = 150;
 const POOL: usize = 10;
 /// Floor on the ground (m²) from which a building is drawn without a search, which would last for seconds; an
 /// inn or a mansion has a longer list of rooms, and is worth the wait.
@@ -36,6 +36,8 @@ struct Building {
     /// Bodies joined to the main one.
     near: Vec<bool>,
     bodies: Vec<Vec<Point>>,
+    /// Their places on the card: a body too small for a room is left out.
+    own: Vec<usize>,
     /// Each body on its long axis, and on its short one when it is nearly square.
     frames: Vec<[Frame; 2]>,
     floors: Vec<u32>,
@@ -49,8 +51,9 @@ struct Building {
 
 impl Building {
     fn of(card: &Card, recipe: &'static Recipe) -> Self {
-        let kept: Vec<(Vec<Point>, u32)> = card.bodies.iter().map(|b| (tidy(&b.outline), b.floors)).filter(|(r, _)| r.len() > 2 && signed_area(r) > if r.len() > 7 { 10.0 } else { 6.0 }).collect();
+        let kept: Vec<(Vec<Point>, u32, usize)> = card.bodies.iter().enumerate().map(|(i, b)| (tidy(&b.outline), b.floors, i)).filter(|(r, ..)| r.len() > 2 && signed_area(r) > if r.len() > 7 { 10.0 } else { 6.0 }).collect();
         let bodies: Vec<Vec<Point>> = kept.iter().map(|b| b.0.clone()).collect();
+        let own = kept.iter().map(|b| b.2).collect();
         let floors: Vec<u32> = kept.iter().map(|b| b.1.clamp(1, 3)).collect();
         let shut = |p: Point| card.neighbours.iter().any(|n| contains(n, p));
         let front = doors::front_door(&bodies, card.entrance, |p| !shut(p) && !bodies.iter().any(|b| contains(b, p)));
@@ -125,7 +128,13 @@ impl Building {
             stairs[main] = true;
         }
         let near = (0..n).map(|i| i == main || joined[main * n + i]).collect();
-        Self { recipe, storeys, main, near, bodies, frames, floors, roles, stairs, neighbours: card.neighbours.clone(), front, yard }
+        Self { recipe, storeys, main, near, bodies, own, frames, floors, roles, stairs, neighbours: card.neighbours.clone(), front, yard }
+    }
+
+    /// The plan with the bodies of the card.
+    fn placed(&self, mut plan: Plan) -> Plan {
+        plan.storeys.iter_mut().flat_map(|s| &mut s.rooms).for_each(|r| r.body = self.own[r.body]);
+        plan
     }
 
     fn attic(&self, body: usize) -> bool {
@@ -223,6 +232,10 @@ impl Building {
         let total = (0..n).map(high).max().unwrap_or(1);
         let cells = |s: usize| (0..n).map(|i| if s < high(i) { layouts[i].cells(frames[i], &self.bodies[i], s) } else { vec![] }).collect::<Vec<_>>();
         let (low, walls) = self.spaces(cells(0), false);
+        // A straight cut through a re-entrant corner bridges empty ground.
+        if low.iter().any(|s| !within(&self.bodies[s.body], &s.ring)) {
+            return None;
+        }
         // The front door and the cell it opens in.
         let front = self.front.and_then(|(p, d, w)| {
             let wall = walls.iter().find(|b| b.b.is_none() && dist(b.p, p) + dist(p, b.q) < b.length() + 0.01 && dist(b.p, p) > w / 2.0 + 0.1 && dist(p, b.q) > w / 2.0 + 0.1);
@@ -443,7 +456,8 @@ pub fn plan(card: &Card, seed: &str) -> Plan {
     let (draws, trials, patience) = (of(DRAWS), of(TRIALS), of(PATIENCE));
     let rng = Rng::new(&format!("{}/{seed}", card.id));
     let mut last = None;
-    for (round, (fallback, tight)) in [(0, 1.0), (0, 1.0), (1, 0.7)].into_iter().enumerate() {
+    // Where the usual rooms do not fit, asking for them again cost more than all the rest and seldom helped: smaller ones are tried.
+    for (round, (fallback, tight)) in [(0, 1.0), (1, 0.7)].into_iter().enumerate() {
         let mut rng = rng.fork(&format!("draw:{round}"));
         let mut pool: Vec<(Draft, Plan)> = vec![];
         let keep = |pool: &mut Vec<(Draft, Plan)>, draft: Draft, plan: Plan| {
@@ -494,7 +508,7 @@ pub fn plan(card: &Card, seed: &str) -> Plan {
             }
             plan.fallback = fallback;
             if plan.faults.is_empty() {
-                return plan;
+                return b.placed(plan);
             }
             if last.as_ref().is_none_or(|l: &Plan| plan.faults.len() < l.faults.len()) {
                 last = Some(plan);
@@ -502,5 +516,5 @@ pub fn plan(card: &Card, seed: &str) -> Plan {
         }
     }
     // A room a little small is still a room; one that cannot be reached is not.
-    last.filter(|p| !p.faults.iter().any(|f| matches!(f, Fault::Unreached { .. } | Fault::NoFrontDoor | Fault::Missing { .. }))).unwrap_or_else(|| plain::plan(card, seed))
+    last.filter(|p| !p.faults.iter().any(|f| matches!(f, Fault::Unreached { .. } | Fault::NoFrontDoor | Fault::Missing { .. }))).map_or_else(|| plain::plan(card, seed), |p| b.placed(p))
 }

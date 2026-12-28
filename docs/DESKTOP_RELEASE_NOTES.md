@@ -5,6 +5,12 @@
 
 - The building workshop keeps rooms and furniture when you edit a building. Draw overlapping outlines, join roofs and trace the floor above.
 - Select rooms in plan and see them in the 3D cutaway. Draw walls and set wall thickness, floor finishes, facades and roof materials.
+- **Roofs off** opens every building in view, and keeps them open while you move; the slider still limits it to the middle of the view.
+- Rooms no longer stand empty: buildings whose plan could not be divided are now divided or furnished, and furniture is only made where it is large enough to see. Plans are also drawn faster.
+- A river placed by its source, or rerouted, stays on the map when a lake, sea or land is painted afterwards.
+- Roads traced by hand and roads to a new town go round cliffs instead of climbing them.
+- A town placed on a blank sheet is joined to the roads and towns already there.
+- Large drawn fields are divided into parcels of varied sizes, shapes and ploughing directions.
 
 ## Alpha 0.3.29
 

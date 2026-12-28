@@ -1,17 +1,14 @@
 /** A stroke of the sea, land or lake brush: the relief is stored, its water computed again, and the towns kept. */
 import type { PageActions, PageState } from './contract';
 import type { Vec2, World } from '../../gen/types';
-import { polylineLength } from '../../gen/core/geom';
 import { registerMessages, translate } from '../i18n';
 import { settlementDisplayName } from '../mapPresentation';
 import { startEditProgress } from './editProgress';
 import { displayedOrHidden } from './visibility';
 import { editHistoryOf } from './editHistory';
 import { byHand } from '../cityCode';
-import { addRiver, deleteRiver } from '../networkEdits';
-import { courseToShore, manualEditsOf } from '../riverManualEdits';
-import type { V2TerrainLayer } from '../terrainProjection';
 import { keepNames } from '../sculpt/keepNames';
+import { keepRivers } from '../sculpt/keepRivers';
 import { heldGround } from '../sculpt/locks';
 import { keepTowns, paintShore, shoreKind, type ShorePaint } from '../sculpt/shoreStroke';
 
@@ -41,26 +38,10 @@ export async function paintShoreOnMap(state: PageState, actions: PageActions, ki
     applying = false;
   }
 }
-/** The new water does not know the rivers drawn or removed by hand: they are drawn and removed again. */
-function keepDrawnRivers(before: World, after: World): World {
-  const { deletedSources, drawn } = manualEditsOf((before.terrain as V2TerrainLayer).v2NativeTerrain?.water);
-  let world = after;
-  for (const source of deletedSources) {
-    const index = world.terrain.rivers.findIndex(river => river.reachCells?.[0] === source);
-    if (index >= 0) world = deleteRiver(world, index).world;
-  }
-  const { water, height } = after.terrain,
-    standing = ({ x, y }: Vec2): boolean => [1, 2].includes(water[Math.floor(y / height.cell) * height.w + Math.floor(x / height.cell)]);
-  for (const river of drawn) {
-    const course = courseToShore(river.controls, standing);
-    if (course.length > 1 && polylineLength(course) >= 1) world = addRiver(world, course, river.width, { id: river.id });
-  }
-  return world;
-}
 async function applyStroke(state: PageState, actions: PageActions, before: World, asked: ShorePaint, path: readonly Vec2[], radius: number, work: ReturnType<typeof startEditProgress>): Promise<boolean> {
   state.cancelled = false;
   actions.setBusy(true, true);
-  let kept: ReturnType<typeof keepTowns>, settings: typeof state.settings, kind: ShorePaint, held: boolean;
+  let kept: ReturnType<typeof keepTowns>, settings: typeof state.settings, kind: ShorePaint, held: boolean, wet: World;
   try {
     // Let the card paint before sampling the relief.
     await displayedOrHidden(new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
@@ -79,6 +60,8 @@ async function applyStroke(state: PageState, actions: PageActions, before: World
     const after = await state.client.run('terrain', settings, undefined);
     if (state.cancelled || state.world !== before) return true;
     kept = keepTowns(before, after, settings);
+    wet = await keepRivers(before, kept.world, settings);
+    if (state.cancelled || state.world !== before) return true;
     work.afterTerrain(Number(kept.roads) + kept.towns.length + 1);
   } catch (error) {
     if (state.cancelled) return true;
@@ -86,7 +69,7 @@ async function applyStroke(state: PageState, actions: PageActions, before: World
   } finally {
     actions.setBusy(false, true);
   }
-  const named = keepNames(before, keepDrawnRivers(before, kept.world), settings);
+  const named = keepNames(before, wet, settings);
   // One stroke, one undo step: the roads and towns made again after it belong to it.
   await editHistoryOf(state)!.edit('Land and water', async () => {
     state.settings = { ...settings, naming: named.naming };

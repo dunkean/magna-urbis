@@ -172,7 +172,7 @@ export function mountSimpleInterface(state: PageState, actions: PageActions): vo
     busy: () => state.busy,
     population: () => population,
     build(point) {
-      const connect = state.settings.runtime?.backend !== 'typescript' && state.settings.region?.roads !== null;
+      const connect = state.settings.runtime?.backend !== 'typescript';
       void placeSettlement(state, actions, { population, culture: culture || state.settings.options.culture, name: '', connect }, point)
         .catch(error => actions.toast(String(error), true))
         // The run ended the tool; the next town is placed with the same settings.

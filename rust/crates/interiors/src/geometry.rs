@@ -61,6 +61,11 @@ pub fn centre(ring: &[Point]) -> Point {
 pub fn contains(ring: &[Point], p: Point) -> bool {
     edges(ring).filter(|(a, b)| (a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x).count() % 2 == 1
 }
+/// The room keeps inside the walls of its body: no edge of it bridges empty ground. The bodies are drawn to the centimetre (`tidy`), and so is this.
+pub fn within(body: &[Point], room: &[Point]) -> bool {
+    let inside = |p| contains(body, p) || edges(body).any(|(a, b)| to_segment(p, a, b) < 0.03);
+    room.len() > 2 && signed_area(room).abs() > 1e-8 && edges(room).all(|(a, b)| inside(a) && inside(lerp(a, b, 0.5)))
+}
 /// Counter-clockwise, without repeated points or points on a straight run.
 pub fn tidy(ring: &[Point]) -> Vec<Point> {
     let mut r: Vec<Point> = vec![];

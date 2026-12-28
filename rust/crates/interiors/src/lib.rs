@@ -239,35 +239,30 @@ pub struct Plan {
 
 /// Rooms, stairs, hearths, doors, windows and furniture of a building. The same card and seed give the same plan.
 pub fn plan(card: &Card, seed: &str) -> Plan {
-    use geometry::{contains, edges, lerp, signed_area, tidy, to_segment};
+    use geometry::{signed_area, tidy, within};
     let (name, site) = families::of(&card.role).unwrap_or(("public", false));
     if site {
         return sites::plan(card, name, true);
     }
     // A very thin part has no room for a partition. Avoid the quadratic adjacency
     // search for fields of disconnected bodies and keep their original indices.
-    let simple = || sites::plan(card, name, false);
+    let simple = || {
+        let mut plan = sites::plan(card, name, false);
+        furnish::complete(card, &mut plan);
+        plan
+    };
     if card.bodies.len() > 32 || card.bodies.iter().any(|b| {
         let ring = tidy(&b.outline);
         ring.len() < 3 || signed_area(&ring) < 1.5 || cut::Frame::of(&ring).depth() < 1.1
     }) {
         return simple();
     }
-    let mut plan = solve::plan(card, seed);
-    // A straight cut through a re-entrant corner can bridge empty ground.
-    // Reject the cut, never the building.
-    let fits = |r: &Room| {
-        let Some(body) = card.bodies.get(r.body) else { return false };
-        let within = |p| contains(&body.outline, p) || edges(&body.outline).any(|(a,b)| to_segment(p,a,b) < 1e-5);
-        r.outline.len() >= 3 && signed_area(&r.outline).abs() > 1e-8 &&
-            edges(&r.outline).all(|(a,b)| within(a) && within(lerp(a,b,0.5)))
+    // The searched plan, the one without a search, then a room to a body: a building always has its rooms, and they are furnished.
+    let sound = |plan: &Plan| {
+        let fits = |r: &Room| card.bodies.get(r.body).is_some_and(|b| within(&b.outline, &r.outline));
+        plan.storeys.iter().all(|s| !s.rooms.is_empty() && s.rooms.iter().all(fits)) && plan.storeys.first().is_some_and(|s| s.doors.iter().any(|d| d.front))
     };
-    if plan.storeys.is_empty() || plan.storeys.iter().any(|s| s.rooms.is_empty() || !s.rooms.iter().all(fits)) {
-        return simple();
-    }
-    if !plan.storeys[0].doors.iter().any(|d| d.front) {
-        return simple();
-    }
+    let Some(mut plan) = Some(solve::plan(card, seed)).filter(sound).or_else(|| Some(plain::plan(card, seed)).filter(sound)) else { return simple() };
     furnish::complete(card, &mut plan);
     plan
 }

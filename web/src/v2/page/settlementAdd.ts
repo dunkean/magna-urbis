@@ -17,6 +17,7 @@ import { recordTownRoads } from '../roadOverrides';
 import { connectPlace, roadsOfPlace, withRoadRouter } from '../townRoads';
 import { startEditProgress } from './editProgress';
 import { editHistoryOf } from './editHistory';
+import { isBlank } from '../beta/tracing/blank';
 import { editFeedback } from '../editFeedback';
 import { settlementDisplayName } from '../mapPresentation';
 import { mountBuildingPlaceSearch } from './buildingPlaceSearch';
@@ -99,10 +100,12 @@ export async function placeSettlement(state: PageState, actions: PageActions, ch
   const world = state.world,
     history = editHistoryOf(state);
   if (!world || state.previewBase || state.busy || history?.pending()) return;
-  const first = !extendable(state, world);
-  const connect = !first && choice.connect && state.settings.region?.roads !== null;
+  const first = !extendable(state, world),
+    // A blank sheet makes no road of its own: its first town too is joined to what was drawn there.
+    blank = isBlank(state.settings);
+  const connect = choice.connect && (blank || (!first && state.settings.region?.roads !== null));
   const work = first || connect ? startEditProgress(state, 'Add settlement', first ? 'Place and connect' : 'Connecting the new settlement to the roads…', 2) : undefined;
-  const run = () => place(state, actions, world, choice, point, first, connect, work);
+  const run = () => place(state, actions, world, choice, point, first, connect, blank, work);
   try {
     if (history) await history.edit('Settlement added', run);
     else await run();
@@ -114,7 +117,7 @@ export async function placeSettlement(state: PageState, actions: PageActions, ch
 }
 /** A placement to extend, or a map without places: its roads were made before them, or its last place was removed. */
 const extendable = (state: PageState, world: World): boolean => (world.settlements?.length ? !!world.site : world.stats['v2.stage'] === 'region' && (!!state.settings.region?.roads?.land || (!!world.settlements && world.stats['v2.placementKey'] !== undefined)));
-async function place(state: PageState, actions: PageActions, world: World, choice: SettlementChoice, point: Vec2, first: boolean, connect: boolean, work?: ReturnType<typeof startEditProgress>): Promise<void> {
+async function place(state: PageState, actions: PageActions, world: World, choice: SettlementChoice, point: Vec2, first: boolean, connect: boolean, blank: boolean, work?: ReturnType<typeof startEditProgress>): Promise<void> {
   const key = addSettlement(state.settings, world, { ...choice, position: point });
   // As the settlement inspector's culture field: the town's own culture replaces an inherited cultural template.
   const rust = (state.settings.urban?.backend ?? state.settings.runtime?.backend) !== 'typescript';
@@ -129,11 +132,14 @@ async function place(state: PageState, actions: PageActions, world: World, choic
     if (!(await actions.generate('region', undefined, undefined, undefined, undefined, undefined, true)) || !state.world?.settlements?.some(town => town.key === key)) throw refused;
     // The first placement starts the towns' own settings again.
     ownCulture();
-    work?.next('Building the new settlement…');
-    if (!(await actions.generate('town', key))) throw refused;
-    return;
+    if (!connect) {
+      work?.next('Building the new settlement…');
+      if (!(await actions.generate('town', key))) throw refused;
+      return;
+    }
   }
-  let next = insertSettlement(state.pristine ?? world, state.settings, key),
+  const shown = state.world!;
+  let next = first ? (state.pristine ?? shown) : insertSettlement(state.pristine ?? shown, state.settings, key),
     message = '';
   if (connect) {
     const cancel = document.getElementById('cancel-job')!;
@@ -143,21 +149,21 @@ async function place(state: PageState, actions: PageActions, world: World, choic
     actions.setBusy(true, false, true);
     const cls = state.settings.region?.roads?.level === 'primitive' ? 'track' : choice.population >= 5000 ? 'main' : 'local';
     const connected = await editFeedback
-      .update('roads', () => Promise.race([withRoadRouter(state.settings, route => connectPlace(next, key, roadsOfPlace(choice.population), cls, route)), stopped]))
+      .update('roads', () => Promise.race([withRoadRouter(state.settings, route => connectPlace(next, key, roadsOfPlace(choice.population), cls, route, !blank)), stopped]))
       .finally(() => {
         stop.abort();
         if (state.busy) actions.setBusy(false);
       });
-    if (state.cancelled || state.world !== world) throw refused;
+    if (state.cancelled || state.world !== shown) throw refused;
     next = connected.world;
     const roads = recordTownRoads(state.settings.roadOverrides, next, key);
     if (roads) state.settings.roadOverrides = roads;
-    if (!connected.reached.length) message = NO_ROAD;
+    if (!connected.reached.length) message = shown.settlements?.some(town => town.key !== key) || shown.roads?.length ? NO_ROAD : '';
     else if (world.settlements?.length && connected.reached.every(leads => leads === 'edge')) message = ROAD_TO_EDGE;
   }
   // Stage the placement as the run's input. Only the completed town replaces the displayed map.
   const before = state.pristine;
-  const input = world.stats['v2.placementKey'] === undefined ? next : acceptPlacementEdit(next, state.settings, true);
+  const input = shown.stats['v2.placementKey'] === undefined ? next : acceptPlacementEdit(next, state.settings, true);
   state.pristine = input;
   try {
     actions.touchRecipe();

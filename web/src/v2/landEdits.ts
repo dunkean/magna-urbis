@@ -135,52 +135,75 @@ export function areaOf(type: LandType, poly: Polygon, from?: LandArea, holes?: P
   return { ...area, fieldLayout: 'parcel' };
 }
 
-/** A drawn field larger than this (m²) is worked as several parcels, about this wide and this long (m), as the generated ones. */
+/** A drawn field larger than this (m²) is worked as several parcels, of about this much ground each, as the generated ones. */
 const PARCEL_GROUND = 14000,
-  PARCEL_WIDTH = 72,
-  PARCEL_LENGTH = 150,
+  PARCEL = 9500,
   MOST_PARCELS = 400;
 const parcelsOfArea = new WeakMap<LandArea, LandArea[]>();
-/** The parcels of a field drawn by hand: bands along its rows, each cut across at its own places, each part with its own crop.
- * One crop over a wide stroke made a single flat stain. The same area always gives the same parcels. */
+/** The parcels of a field drawn by hand: cut in two again and again, never in the middle nor quite square, along lines that bend a
+ * little; a large part may be ploughed another way than its neighbour. Each parcel has its own crop. One crop over a wide stroke made
+ * a single flat stain, and even bands a chequerboard. The same area always gives the same parcels. */
 export function fieldParcels(area: LandArea): LandArea[] {
-  const ground = ringArea(area.poly) - (area.holes ?? []).reduce((sum, hole) => sum + ringArea(hole), 0);
+  const groundOf = ({ outer, holes }: PolyH): number => ringArea(outer) - holes.reduce((sum, hole) => sum + ringArea(hole), 0),
+    whole: PolyH = { outer: area.poly, holes: area.holes ?? [] },
+    ground = groundOf(whole);
   if (area.kind !== 'field' || area.strips?.length || ground < PARCEL_GROUND) return [area];
   const known = parcelsOfArea.get(area);
   if (known) return known;
-  const angle = area.stripAngle ?? longestSide(area.poly),
-    along = { x: Math.cos(angle), y: Math.sin(angle) },
-    span = (points: Polygon, dx: number, dy: number): [number, number] => points.reduce<[number, number]>(([lo, hi], p) => [Math.min(lo, p.x * dx + p.y * dy), Math.max(hi, p.x * dx + p.y * dy)], [Infinity, -Infinity]),
-    at = (u: number, v: number): Vec2 => ({ x: along.x * u - along.y * v, y: along.y * u + along.x * v }),
+  const span = (points: Polygon, dx: number, dy: number): [number, number] => points.reduce<[number, number]>(([lo, hi], p) => [Math.min(lo, p.x * dx + p.y * dy), Math.max(hi, p.x * dx + p.y * dy)], [Infinity, -Infinity]),
     // Fixed to the ground: the parcels of a field do not depend on the edits made before it.
     chance = (a: number, b: number): number => {
       const h = Math.sin((a + area.poly[0].x) * 127.1 + (b + area.poly[0].y) * 311.7) * 43758.5453;
       return h - Math.floor(h);
     },
-    larger = Math.max(1, Math.sqrt(ground / (PARCEL_WIDTH * PARCEL_LENGTH * MOST_PARCELS))),
-    [lo, hi] = span(area.poly, -along.y, along.x),
-    [from, to] = span(area.poly, along.x, along.y),
-    bands = Math.max(1, Math.round((hi - lo) / (PARCEL_WIDTH * larger))),
+    usual = Math.max(PARCEL, ground / MOST_PARCELS),
     out: LandArea[] = [];
-  /** Where part `k` of `n` starts, off its even place by up to a quarter of a part. */
-  const cutAt = (a: number, b: number, k: number, n: number, salt: number): number => (k === 0 ? a - 9 : k === n ? b + 9 : a + ((b - a) * (k + (chance(k, salt) - 0.5) / 2)) / n);
-  for (let k = 0; k < bands; k++) {
-    const v0 = cutAt(lo, hi, k, bands, 0),
-      v1 = cutAt(lo, hi, k + 1, bands, 0),
-      band = tryIntersection({ outer: area.poly, holes: area.holes ?? [] }, { outer: [at(from - 9, v0), at(to + 9, v0), at(to + 9, v1), at(from - 9, v1)], holes: [] });
-    if (band.failed) return [area];
-    for (const piece of band.pieces) {
-      const [u0, u1] = span(piece.outer, along.x, along.y),
-        parts = Math.max(1, Math.round((u1 - u0) / (PARCEL_LENGTH * larger)));
-      for (let i = 0; i < parts; i++) {
-        const a = cutAt(u0, u1, i, parts, k + 1),
-          b = cutAt(u0, u1, i + 1, parts, k + 1),
-          cut = parts === 1 ? { failed: false, pieces: [piece] } : tryIntersection(piece, { outer: [at(a, v0 - 1), at(b, v0 - 1), at(b, v1 + 1), at(a, v1 + 1)], holes: [] });
-        if (cut.failed) return [area];
-        for (const { outer, holes } of cut.pieces) if (ringArea(outer) > 1) out.push({ ...area, stripAngle: angle, poly: outer, holes: holes.length ? holes : undefined, rank: 100000 + Math.floor(chance(k + 0.5, i + 0.25) * 100000) });
-      }
+  /** `id`: the way of cuts that led to this part. False when it could not be cut. */
+  function divide(part: PolyH, angle: number, id: number, depth: number): boolean {
+    const size = groundOf(part),
+      along = { x: Math.cos(angle), y: Math.sin(angle) },
+      [u0, u1] = span(part.outer, along.x, along.y),
+      [v0, v1] = span(part.outer, -along.y, along.x),
+      [long, wide] = [u1 - u0, v1 - v0];
+    if (depth > 14 || size < 0.3 * usual || (size < usual * 2 ** (1.7 * chance(id, 1) - 0.6) && long < 4.5 * wide && wide < 1.6 * long)) {
+      if (size > 1) out.push({ ...area, stripAngle: angle, poly: part.outer, holes: part.holes.length ? part.holes : undefined, rank: 100000 + Math.floor(chance(id + 0.5, 0.25) * 100000) });
+      return true;
     }
+    // Across the rows once they are long, along them otherwise.
+    const across = long > (1.7 + 1.4 * chance(id, 2)) * wide,
+      [from, to, low, high] = across ? [u0, u1, v0 - 9, v1 + 9] : [v0, v1, u0 - 9, u1 + 9],
+      bend = Math.min(7, 0.05 * (high - low)),
+      at = (off: number, run: number): Vec2 => {
+        const [u, v] = across ? [off, run] : [run, off];
+        return { x: along.x * u - along.y * v, y: along.y * u + along.x * v };
+      },
+      cut = (go: number) => {
+        const lean = 0.28 * (chance(id, 3 + go) - 0.5),
+          place = from + (to - from) * (0.32 + 0.36 * chance(id, 4 + go)),
+          away = Math.abs(lean) * (high - low) + (to - from) + 20,
+          line = [0, 0.28, 0.6, 1].map((t, i) => {
+            const run = low + (high - low) * t;
+            return at(place + lean * (run - (low + high) / 2) + (i % 3 ? 2 * bend * (chance(id, 5 + i) - 0.5) : 0), run);
+          });
+        return [-1, 1].map(side => {
+          const rim = [...line, at(place + side * away, high), at(place + side * away, low)];
+          return tryIntersection(part, { outer: across === side > 0 ? rim : rim.reverse(), holes: [] });
+        });
+      };
+    // Along a wavy edge a cut may leave scraps: another place is tried.
+    let sides = cut(0);
+    for (let go = 20; go < 120 && sides.some(side => side.pieces.some(piece => groundOf(piece) < 0.12 * usual)); go += 20) sides = cut(go);
+    if (sides.some(side => side.failed)) return false;
+    return sides.every((side, k) =>
+      side.pieces.every((piece, i) => {
+        const next = id * 2 + k + 0.13 * i,
+          free = size > 5 * usual,
+          turn = !free ? 0 : chance(next, 9) < 0.25 ? Math.PI / 2 : 0.7 * (chance(next, 10) - 0.5);
+        return divide(piece, angle + turn, next, depth + 1);
+      }),
+    );
   }
+  if (!divide(whole, area.stripAngle ?? longestSide(area.poly), 1, 0)) return [area];
   parcelsOfArea.set(area, out);
   return out;
 }

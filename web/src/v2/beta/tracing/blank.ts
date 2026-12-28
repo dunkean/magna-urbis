@@ -40,7 +40,7 @@ export function blankSettings(now: V2Settings, size: { width: number; height: nu
       },
       // Without a town the map would still carry the name of one.
       naming: { ...preferences, labels: { [MAIN_NAME]: { hidden: true } } },
-      // No road leaves the map or joins two towns on its own.
+      // No road leaves the map on its own; a town set down is joined to the roads and towns there (settlementAdd.ts).
       region: { demography: { counts: Object.fromEntries(POPULATION_CLASSES.map(id => [id, 0])), isolatedCount: 0, isolatedDensity: 0 }, roads: null },
       ...(now.appearance ? { appearance: structuredClone(now.appearance) } : {}),
       ...(now.scene ? { scene: { ...now.scene } } : {}),
