@@ -4,6 +4,7 @@ Dated design specifications and engine plans. They preserve intent and proposed 
 
 ## Interface
 
+- [Atelier de bâtiments, audit d’usage et programmes architecturaux](ATELIER_AUDIT_FR.md).
 - [Workbench interface](WORKBENCH_INTERFACE.md) and [V2 workbench layout](v2-workbench-layout.md).
 - [City panel: inheritance and mixed house styles](2026-10-25-city-panel-design.md).
 - [Settlement interface redesign](2026-10-25-settlements-ui-redesign.md).
