@@ -231,6 +231,13 @@ export class HouseView {
     gl.bufferData(gl.ARRAY_BUFFER, model.data, gl.STATIC_DRAW);
     this.request();
   }
+  /** A contact sheet copies the frame before the browser clears WebGL. */
+  drawStill(model: HouseModel) {
+    this.show(model, true);
+    cancelAnimationFrame(this.frame);
+    this.frame=0;
+    this.draw(performance.now());
+  }
   reset(): void {
     if (!this.model) return;
     Object.assign(this.orbit, { yaw: this.model.facing + 0.3, pitch: 0.95, zoom: 1 });

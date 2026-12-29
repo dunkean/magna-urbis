@@ -187,21 +187,25 @@ export async function propose(d: Design, bare = false, catalogue = false, yard: 
   // Replay authored outbuildings as extensions. Their use is explicit and
   // their threshold faces the yard, so they must not be partitioned as a
   // second copy of the principal building by a multi-body MU recipe.
-  if (catalogue && !saved[ground] && d.levels[ground].parts.some(p=>p.annexUse)) {
+  if (catalogue && !saved[ground] && d.levels[ground].parts.some(p => p.annexUse)) {
     const base = d.levels[ground];
     const land = footprint(base).land;
-    const annexes = base.parts.filter(p=>p.annexUse && detached(p,land)
-      && ![ground-1,ground+1].some(j=>d.levels[j] && size(clip([p],d.levels[j].parts,'intersection'))>0));
+    const annexes = base.parts.filter(p => p.annexUse && detached(p, land) && ![ground - 1, ground + 1].some(j => d.levels[j] && size(clip([p], d.levels[j].parts, 'intersection')) > 0));
     if (annexes.length && annexes.length < base.parts.length) {
       const levels = [...d.levels];
-      levels[ground] = {...base, parts:base.parts.filter(p=>!annexes.includes(p))};
-      const core = await propose({...d,levels},true,true,annexes.map(p=>p.annexUse!));
-      const {openYard}=await import('./pilotInterfaces');
-      const target=bbox(annexes.flatMap(p=>p.outer));
-      openYard(core.plan.storeys[ground],{x:(target.minX+target.maxX)/2,y:(target.minY+target.maxY)/2});
-      const full = d.levels.map((l,i)=>({...l,layout:core.plan.storeys[i],extend:i===ground ? annexes : undefined}));
-      const extended = await propose({...d,levels:full},true);
-      extended.warnings.push(...core.warnings.filter(n=>n.startsWith('Programme réduit')));
+      levels[ground] = { ...base, parts: base.parts.filter(p => !annexes.includes(p)) };
+      const core = await propose(
+        { ...d, levels },
+        true,
+        true,
+        annexes.map(p => p.annexUse!),
+      );
+      const { openYard } = await import('./pilotInterfaces');
+      const target = bbox(annexes.flatMap(p => p.outer));
+      openYard(core.plan.storeys[ground], { x: (target.minX + target.maxX) / 2, y: (target.minY + target.maxY) / 2 });
+      const full = d.levels.map((l, i) => ({ ...l, layout: core.plan.storeys[i], extend: i === ground ? annexes : undefined }));
+      const extended = await propose({ ...d, levels: full }, true);
+      extended.warnings.push(...core.warnings.filter(n => n.startsWith('Programme réduit')));
       return extended;
     }
   }
@@ -261,10 +265,13 @@ export async function propose(d: Design, bare = false, catalogue = false, yard: 
       for (const room of storey.rooms) if (!circulationRoom(room)) room.kind = 'store';
       return { storey, recipe, fallback: chosen?.fallback ?? 1, faults: [], galleries: chosen?.galleries };
     }
+    if (catalogue && floor === 0 && recipe === 'fort' && map.programs.includes('keep') && map.programs.includes('gate')) {
+      return { storey: programme(map, recipe, floor, d.seed + seed, job.card.entrance), recipe, fallback: 0, faults: [] };
+    }
     // A tower has its own shaft. Use the existing keep and tower
     // partitions rather than inserting a school gallery across each shaft.
-    if (catalogue && floor > 0 && map.programs.length && (map.programs.every(p=>p==='tower') || (recipe==='fort' && (map.programs.includes('tower') || map.programs.includes('keep'))))) {
-      return { storey:programme(map,recipe,floor,d.seed+seed,job.card.entrance),recipe,fallback:0,faults:[] };
+    if (catalogue && floor > 0 && map.programs.length && (map.programs.every(p => p === 'tower') || (recipe === 'fort' && (map.programs.includes('tower') || map.programs.includes('keep'))))) {
+      return { storey: programme(map, recipe, floor, d.seed + seed, job.card.entrance), recipe, fallback: 0, faults: [] };
     }
     if (bare && floor > 0) {
       // Additional storeys use the atelier's service galleries, even in a
@@ -272,7 +279,7 @@ export async function propose(d: Design, bare = false, catalogue = false, yard: 
       const layout = galleries();
       if (layout) return layout;
     }
-    if (recipe === 'school' || (catalogue && !floor && size(map.land) >= 125 && ['lodging','inn','hospital','barracks','office','farm'].includes(recipe))) {
+    if (recipe === 'school' || (catalogue && !floor && size(map.land) >= 125 && ['lodging', 'inn', 'hospital', 'barracks', 'office', 'farm', 'store'].includes(recipe))) {
       const layout = galleries();
       if (layout) return layout;
     }
@@ -310,7 +317,7 @@ export async function propose(d: Design, bare = false, catalogue = false, yard: 
       if (!level.extend || !source) return kept;
       // A detached yard service has no new vertical interface. Relinking
       // its host can discard secondary flights serving separate towers.
-      if (!(bare && source.pilotAccess && i===ground && level.extend.every(p=>detached(p,maps[i].land)))) {
+      if (!(bare && source.pilotAccess && i === ground && level.extend.every(p => detached(p, maps[i].land)))) {
         relink.add(i);
         relink.add(i + 1);
       }
@@ -323,15 +330,12 @@ export async function propose(d: Design, bare = false, catalogue = false, yard: 
         return kept;
       }
       const floor = i - ground;
-      const uses = pilotWing && !floor ? wing.bodies.map(r => annexKind(level,maps[i].land,r)) : [];
-      if (pilotWing && wing.bodies.every((r,j) => uses[j] || area(shape(r)) <= 70)) {
+      const uses = pilotWing && !floor ? wing.bodies.map(r => annexKind(level, maps[i].land, r)) : [];
+      if (pilotWing && wing.bodies.every((r, j) => uses[j] || area(shape(r)) <= 70)) {
         // A modest extension is one room, not a second independent inn.
         // Keep it bare until its connections and its final use are known.
         const addition = empty();
-        addition.rooms = wing.bodies.map((outline, body) => ({
-          outline, body, area: area(shape(outline)),
-          kind: uses[body] ?? (floor < 0 || area(shape(outline)) < 18 ? 'store' : floor > 0 ? 'chamber' : 'parlour'),
-        }));
+        addition.rooms = wing.bodies.map((outline, body) => ({ outline, body, area: area(shape(outline)), kind: uses[body] ?? (floor < 0 || area(shape(outline)) < 18 ? 'store' : floor > 0 ? 'chamber' : 'parlour') }));
         joinExtension(storey, addition);
         return kept;
       }
@@ -359,14 +363,15 @@ export async function propose(d: Design, bare = false, catalogue = false, yard: 
     }),
   );
   const storeys = choices.map(c => c.storey);
-  if (bare) storeys.forEach((s, i) => {
-    if (saved[i]) return;
-    s.pilotAccess = true;
-    // Let the accepted building define shafts, not the virtual MU floor
-    // used as a template for an extension.
-    s.stairs = [];
-    delete s.furniture;
-  });
+  if (bare)
+    storeys.forEach((s, i) => {
+      if (saved[i]) return;
+      s.pilotAccess = true;
+      // Let the accepted building define shafts, not the virtual MU floor
+      // used as a template for an extension.
+      s.stairs = [];
+      delete s.furniture;
+    });
   link(storeys, d.levels, maps, warnings, relink, -ground);
   for (const [i, level] of d.levels.entries()) {
     const floor = i - ground;
@@ -398,7 +403,7 @@ export async function propose(d: Design, bare = false, catalogue = false, yard: 
         const s = storeys[i];
         let dining = original.rooms.some(r => r.purpose === 'refectory');
         const commonRoom = original.rooms.some(r => r.kind === 'hall');
-        for (const [j,r] of s.rooms.entries()) {
+        for (const [j, r] of s.rooms.entries()) {
           if (j < original.rooms.length || r.purpose) continue;
           if (!floor && r.kind === 'parlour') {
             r.kind = 'hall';
@@ -408,7 +413,7 @@ export async function propose(d: Design, bare = false, catalogue = false, yard: 
             // occupy a leaf of the circulation graph, never a shortcut.
             const doors = s.doors.filter(d => d.rooms.includes(j));
             const leaf = doors.length === 1 && doors[0].rooms.some(n => n !== null && n !== j && circulationRoom(s.rooms[n]));
-            if (leaf && !s.stairs.some(f => polygonContains(r.outline,f.foot) || polygonContains(r.outline,f.head))) {
+            if (leaf && !s.stairs.some(f => polygonContains(r.outline, f.foot) || polygonContains(r.outline, f.head))) {
               if (!floor && !dining && r.area >= 55) {
                 r.purpose = 'refectory';
                 dining = true;
@@ -429,13 +434,14 @@ export async function propose(d: Design, bare = false, catalogue = false, yard: 
         only.kind = floor < 0 ? 'store' : i === storeys.length - 1 ? 'chamber' : 'hall';
         delete only.purpose;
       }
-      if (floor !== 0) for (const [j, room] of s.rooms.entries()) {
-        if (circulationRoom(room) || (catalogue && room.kind==='tower')) continue;
-        const landing = s.stairs.some(f => polygonContains(room.outline, f.foot) || polygonContains(room.outline, f.head));
-        if (landing && s.rooms.length > 1) room.kind = 'landing';
-        else if (s.doors.filter(d => d.rooms.includes(j)).length > 1 && room.kind !== 'hall') room.kind = 'passage';
-        else if (floor > 0 && recipe === 'lodging' && room.kind === 'hall' && !landing) room.kind = 'dormitory';
-      }
+      if (floor !== 0)
+        for (const [j, room] of s.rooms.entries()) {
+          if (circulationRoom(room) || (catalogue && room.kind === 'tower')) continue;
+          const landing = s.stairs.some(f => polygonContains(room.outline, f.foot) || polygonContains(room.outline, f.head));
+          if (landing && s.rooms.length > 1) room.kind = 'landing';
+          else if (s.doors.filter(d => d.rooms.includes(j)).length > 1 && room.kind !== 'hall') room.kind = 'passage';
+          else if (floor > 0 && recipe === 'lodging' && room.kind === 'hall' && !landing) room.kind = 'dormitory';
+        }
       // On a compact two-bay floor the incoming shaft can land in the
       // larger bay. The other bay is then a destination, not a dead corridor.
       if (floor !== 0 && s.rooms.length === 2 && s.rooms.every(circulationRoom)) {
@@ -452,7 +458,7 @@ export async function propose(d: Design, bare = false, catalogue = false, yard: 
   if (!site && (!bare || catalogue))
     warnings.push(
       ...allocateProgramme(
-        catalogue && d.role==='commerce.shop' ? 'dwelling.shop' : d.role,
+        catalogue && d.role === 'commerce.shop' ? 'dwelling.shop' : d.role,
         storeys.slice(ground),
         d.seed,
         saved.slice(ground).map(s => s?.rooms.length ?? 0),
@@ -469,13 +475,13 @@ export async function propose(d: Design, bare = false, catalogue = false, yard: 
   // and separates enclosed courts from the street via outdoorAreas.
   if (catalogue && !saved[ground] && !site) {
     const s = storeys[ground];
-    const side = s.doors.filter(d=>d.rooms[1]===null && !d.front);
+    const side = s.doors.filter(d => d.rooms[1] === null && !d.front);
     if (side.length) {
-      const nodes=accessGraph(storeys,ground)[ground];
-      for (const d of side) if (!Number.isFinite(nodes[d.rooms[0]].depth)) d.pilotCourt=true;
+      const nodes = accessGraph(storeys, ground)[ground];
+      for (const d of side) if (!Number.isFinite(nodes[d.rooms[0]].depth)) d.pilotCourt = true;
     }
   }
-  storeys.forEach((s,i) => limitNewWindows(s,d.levels[i],saved[i]?.rooms.length ?? 0));
+  storeys.forEach((s, i) => limitNewWindows(s, d.levels[i], saved[i]?.rooms.length ?? 0));
   const plan: InteriorPlan = {
     recipe: choices.slice(ground).find(c => c.storey.rooms.length)?.recipe ?? recipe,
     culture: d.culture,

@@ -5,11 +5,12 @@
 import type { Rng } from '../../gen/core/rng';
 import { level, part } from './document';
 import { polygon } from './geometry';
+import { habitat } from './habitat';
 import type { Level, Part, Point, Roof } from './types';
 import type { ComplexVariant } from './variants';
 
 type Style = { roof?: Roof; extra?: number; program?: Part['program']; pitch?: number; bevel?: number };
-export function complexForm(variant: ComplexVariant, width: number, depth: number, rng: Rng, wealth: number): { levels: Level[]; entrance: Point } {
+export function complexForm(variant: ComplexVariant, width: number, depth: number, rng: Rng, wealth: number, culture?: string): { levels: Level[]; entrance: Point } {
   // Limit the individual spans on very large parcels. Beyond this envelope
   // extra land becomes garden or parade ground rather than wider roofs.
   const w = Math.min(width, 64) * rng.range(0.82, 0.96);
@@ -20,9 +21,7 @@ export function complexForm(variant: ComplexVariant, width: number, depth: numbe
   const point = (x: number, y: number): Point => ({ x: dx + mirror * w * (x / 100 - 0.5), y: dy + d * (y / 100 - 0.5) });
   const levels: Level[] = [];
   const rich = rng.chance(wealth);
-  function range(x0: number, y0: number, x1: number, y1: number, floors = 1, style: Style = {}) {
-    const b = style.bevel ?? 0;
-    const ring = b ? [point(x0 + b, y0), point(x1 - b, y0), point(x1, y0 + b), point(x1, y1 - b), point(x1 - b, y1), point(x0 + b, y1), point(x0, y1 - b), point(x0, y0 + b)] : [point(x0, y0), point(x1, y0), point(x1, y1), point(x0, y1)];
+  function block(ring: Point[], floors: number, style: Style) {
     const shape = polygon(ring);
     for (let i = 0; i < floors; i++) {
       const current = (levels[i] ??= level([], i === 0 ? (rich ? 4.2 : 3.8) : 3.2));
@@ -36,10 +35,42 @@ export function complexForm(variant: ComplexVariant, width: number, depth: numbe
       current.parts.push(p);
     }
   }
+  function range(x0: number, y0: number, x1: number, y1: number, floors = 1, style: Style = {}) {
+    // A corner tower touching perpendicular ranges cannot have a
+    // clipped corner opening a pinhole into an otherwise closed courtyard.
+    const b = variant === 'fort.bailey' && style.program === 'tower' ? 0 : (style.bevel ?? 0);
+    const ring = b ? [point(x0 + b, y0), point(x1 - b, y0), point(x1, y0 + b), point(x1, y1 - b), point(x1 - b, y1), point(x0 + b, y1), point(x0, y1 - b), point(x0, y0 + b)] : [point(x0, y0), point(x1, y0), point(x1, y1), point(x0, y1)];
+    block(ring, floors, style);
+  }
 
+  // Keep the catalogue draw independent of MU's established layout sequence.
+  const alternate = culture !== undefined && rng.fork('court/' + culture).chance(0.5);
+  const dryClimate = culture !== undefined && habitat(culture, wealth).dry;
+  const gallery: Style = { roof: dryClimate ? 'flat' : 'hip' };
+  const pavilionRoof: Style = dryClimate ? { roof: 'dome' } : { roof: 'pyramid', pitch: culture === 'elven' ? 56 : 42 };
   let entrance: Point;
   switch (variant) {
     case 'campus.dormitories': {
+      if (alternate) {
+        // A central teaching range serves perpendicular dormitories. Return
+        // galleries may enclose a garden on either side of the school.
+        const west = rng.int(34, 39);
+        const east = 100 - west;
+        range(west, 0, east, 83, rich ? 3 : 2, gallery);
+        for (const left of [true, false]) {
+          const end = left ? 0 : east;
+          const start = left ? west : 100;
+          const rear = rng.int(2, 12);
+          const front = rng.int(53, 65);
+          range(end, rear, start, rear + 18, rng.int(1, 2), gallery);
+          if (!left && rng.chance(0.4)) continue;
+          range(end, front, start, front + 18, 2, gallery);
+          if (rng.chance(dryClimate ? 0.8 : 0.35)) range(left ? 0 : 87, rear + 18, left ? 13 : 100, front, 1, gallery);
+        }
+        range(41, 83, 59, 96, 1, { ...gallery, program: 'porch' });
+        entrance = point(50, 96);
+        break;
+      }
       // The long residential range shares the head of the court with the
       // teaching block. A second walk may enclose a garden behind the hall.
       const west = rng.int(17, 24),
@@ -62,6 +93,24 @@ export function complexForm(variant: ComplexVariant, width: number, depth: numbe
       break;
     }
     case 'church.rectory': {
+      if (alternate) {
+        // Cross-shaped church with a lateral bell tower and a presbytery
+        // attached to the transept, away from the public entrance.
+        const arm = rng.int(29, 39);
+        range(25, 18, 48, 86, 1, { program: 'nave', roof: 'gable', pitch: 45, extra: 7 });
+        // The bell tower can touch the bottom corner of the choir.
+        // Cut the two exposed corners only, keeping a solid nave seam.
+        block([point(29, 0), point(44, 0), point(48, 4), point(48, 18), point(25, 18), point(25, 4)], 1, { program: 'choir', roof: 'hip', extra: 5 });
+        range(4, arm, 25, arm + 19, 1, { program: 'nave', roof: 'gable', extra: 4 });
+        range(48, arm, 69, arm + 19, 1, { program: 'nave', roof: 'gable', extra: 4 });
+        const bell = rng.chance(0.5) ? arm + 19 : arm - 18;
+        range(7, bell, 25, bell + 18, rng.int(4, 6), { ...pavilionRoof, program: 'tower', bevel: culture === 'elven' ? 4 : 0 });
+        range(69, arm - 19, 95, arm + 24, rich ? 2 : 1, gallery);
+        if (rng.chance(0.6)) range(69, arm + 24, 95, arm + 40, 1, gallery);
+        range(27, 86, 46, 99, 1, { program: 'porch', roof: 'gable' });
+        entrance = point(36.5, 99);
+        break;
+      }
       // Choir, nave, transept and belfry retain MU labels. The presbytery
       // beyond the sacristy has its own ordinary, divisible residential rooms.
       const west = rng.int(17, 22),
@@ -83,6 +132,22 @@ export function complexForm(variant: ComplexVariant, width: number, depth: numbe
       break;
     }
     case 'palace.courts': {
+      if (alternate) {
+        // A private garden beside the apartments and a separate ceremonial
+        // forecourt. The reception pavilion faces the approach off centre.
+        const spine = rng.int(42, 51);
+        const front = rng.int(58, 68);
+        range(spine, 0, spine + 20, front, rich ? 3 : 2, gallery);
+        range(0, 0, spine, 18, 2, gallery);
+        range(0, 18, 16, front - 16, 1, gallery);
+        range(0, front - 16, spine, front, 2, gallery);
+        range(spine + 20, 10, 100, 30, 2, gallery);
+        if (rng.chance(0.65)) range(83, 30, 100, rng.int(63, 81), 1, gallery);
+        range(spine, front, spine + 20, front + 18, rich ? 4 : 3, pavilionRoof);
+        if (rng.chance(0.7)) range(0, front, 16, 96, 1, gallery);
+        entrance = point(spine + 10, front + 18);
+        break;
+      }
       const side = rng.int(17, 23),
         rear = rng.int(20, 25);
       const outer = 100 - side;
@@ -109,6 +174,83 @@ export function complexForm(variant: ComplexVariant, width: number, depth: numbe
       break;
     }
     case 'fort.bailey': {
+      if (culture !== undefined) {
+        // The courtyard perimeter joins towers on their flat faces. Oblique
+        // curtains terminate on horizontal edges, so the shared seam remains
+        // exact when the editor snaps each polygon to millimetres.
+        const layout = rng.fork('bailey/' + culture);
+        const { dry } = habitat(culture, wealth);
+        const elven = culture === 'elven';
+        const profile = layout.pick(['shield', 'lozenge', 'spur', 'fan', 'taper', 'wards'] as const);
+        const pointed = profile === 'shield' || profile === 'lozenge';
+        const narrow = profile === 'lozenge' || profile === 'taper';
+        const bevel = dry ? 0 : elven || layout.chance(0.7) ? 3 : 0;
+        const height = (wealth >= 0.65 ? 5 : 4) + layout.int(0, 1);
+        const watch = layout.int(2, Math.min(4, height - 1));
+        const curtain: Style = { program: 'rampart', roof: 'flat', extra: 1.8 };
+        const turret: Style = { program: 'tower', bevel, roof: dry ? 'flat' : bevel ? 'cone' : 'pyramid', pitch: dry ? 0 : elven ? 59 : 48 };
+        const keep: Style = { program: 'keep', roof: dry ? 'flat' : elven ? 'cone' : 'pyramid', bevel: dry ? 0 : elven ? 4 : 3, pitch: dry ? 0 : elven ? 51 : 36 };
+        const hall: Style = { roof: dry ? 'flat' : elven ? 'gable' : 'hip' };
+        const gate: Style = { program: 'gate', roof: dry ? 'flat' : 'hip', extra: 1 };
+        const tower = (x: number, y: number) => range(x - 9, y - 9, x + 9, y + 9, watch, turret);
+        const wall = (x: number, top: number, end: number, bottom: number) => {
+          block([point(x - 4, top), point(x + 4, top), point(end + 4, bottom), point(end - 4, bottom)], 1, curtain);
+        };
+        // Narrow-front wards pull their street towers in towards the gate.
+        // A broad front can protect the threshold with one or two turrets.
+        const west = narrow ? layout.int(20, 24) : 9;
+        const east = 100 - west;
+        const centre = layout.int(48, 52);
+        const guards = narrow ? 0 : layout.int(0, 2);
+        for (const x of [west, east]) tower(x, 91);
+        range(centre - 7, 82, centre + 7, 100, guards === 2 ? 1 : 2, gate);
+        if (guards >= 1) range(centre - 23, 83, centre - 7, 99, Math.max(watch, 3), turret);
+        if (guards === 2) range(centre + 7, 83, centre + 23, 99, Math.max(watch, 3), turret);
+        range(west + 9, 87, centre - (guards >= 1 ? 23 : 7), 95, 1, curtain);
+        range(centre + (guards === 2 ? 23 : 7), 87, east - 9, 95, 1, curtain);
+
+        const shoulder = layout.int(48, 54);
+        const divide = profile === 'wards' || (pointed && layout.chance(dry ? 0.7 : 0.35));
+        const wing = (x: number, top: number, bottom: number) => range(x - 9, top, x + 9, bottom, rich ? 2 : 1, hall);
+        // The apex of a shield or lozenge is the donjon itself. Other
+        // enclosures start with a residential range and a flanking keep.
+        const rearWest = profile === 'fan' ? layout.int(22, 27) : 14;
+        const rearEast = profile === 'spur' ? layout.int(58, 65) : profile === 'fan' ? 100 - rearWest : 91;
+        if (pointed) {
+          range(34, 0, 66, 24, height, keep);
+        } else {
+          range(rearWest - 14, 0, rearWest + 14, 26, height, keep);
+          range(rearWest + 14, 4, rearEast - 9, 22, rich ? 3 : 2, hall);
+          tower(rearEast, 13);
+        }
+        for (const left of [true, false]) {
+          const x = left ? 9 : 91;
+          const end = left ? west : east;
+          const start = pointed ? (left ? 42 : 58) : left ? rearWest : rearEast;
+          const top = pointed ? 24 : left ? 26 : 22;
+          if (!divide && !pointed && (profile !== 'spur' || left) && layout.chance(0.65)) {
+            if (left && profile === 'spur') wing(x, top, 82);
+            else wall(start, top, end, 82);
+            continue;
+          }
+          tower(x, shoulder);
+          if (start === x && layout.chance(0.6)) wing(x, top, shoulder - 9);
+          else wall(start, top, x, shoulder - 9);
+          if (x === end && (left || layout.chance(0.4))) wing(x, shoulder + 9, 82);
+          else wall(x, shoulder + 9, end, 82);
+        }
+        if (divide) {
+          // A transverse range with its own passage separates the two wards.
+          const passage = layout.int(37, 63);
+          range(18, shoulder - 8, passage - 7, shoulder + 8, 2, hall);
+          range(passage - 7, shoulder - 8, passage + 7, shoulder + 8, 1, gate);
+          range(passage + 7, shoulder - 8, 82, shoulder + 8, 1, hall);
+        } else if (pointed) {
+          range(18, shoulder - 8, layout.int(44, 64), shoulder + 8, rich ? 3 : 2, hall);
+        }
+        entrance = point(centre, 100);
+        break;
+      }
       const t = rng.int(15, 19),
         far = 100 - t;
       const wall = rng.int(7, 9);
@@ -135,6 +277,21 @@ export function complexForm(variant: ComplexVariant, width: number, depth: numbe
       break;
     }
     case 'tomb.galleries': {
+      if (alternate) {
+        // An axial processional gallery ends at the burial chamber. Lateral
+        // vaults are entered from the gallery, never through the tomb.
+        const end = rng.int(29, 36);
+        range(30, 0, 70, end, 1, { roof: 'dome', extra: rng.int(5, 8), bevel: 7 });
+        range(39, end, 61, 86, 1, { roof: 'barrel', extra: 2 });
+        for (const left of [true, false]) {
+          const x = left ? 0 : 61;
+          range(x, end + 4, x + 39, end + 21, 1, gallery);
+          if (left || rng.chance(0.5)) range(left ? 13 : 61, 66, left ? 39 : 87, 82, 1, pavilionRoof);
+        }
+        range(34, 86, 66, 100, 1, { ...gallery, program: 'porch' });
+        entrance = point(50, 100);
+        break;
+      }
       const cut = rng.int(5, 10),
         top = rng.int(23, 28);
       range(28, top, 72, 70, 1, { roof: 'dome', extra: rng.int(4, 8), bevel: cut });

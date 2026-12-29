@@ -239,6 +239,12 @@ export function programme(map: Footprint, recipe: Recipe, level: number, seed: n
     const kinds = (): RoomUse[] => {
       if (open) return [mainUse(recipe)];
       if (hint === 'rampart') return ['passage'];
+      // A fortified court relies on these junctions to distribute its
+      // parapets. Keep the stair bay continuous through the upper donjon.
+      if (recipe === 'fort' && map.programs.includes('keep') && (map.programs.includes('gate') || map.programs.includes('tower'))) {
+        if (hint === 'keep') return ['hall'];
+        if (!hint && level === 0) return ['hall'];
+      }
       if (hint === 'gate') return [level ? 'hall' : 'gateway'];
       if (recipe === 'gate' && map.programs.includes('gate')) return [level ? 'tower' : 'hall'];
       if (hint === 'tower') return ['tower'];

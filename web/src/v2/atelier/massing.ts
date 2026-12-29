@@ -1,4 +1,5 @@
 import type { FreePlotBuilding } from '../../../../rust/bridge/urbanFreePlot';
+import { workingRanges, openBoundary, regionalRoof } from './plotForms';
 import { siteFamily, yardServices } from './siteFamily';
 import { Rng } from '../../gen/core/rng';
 import { disk } from '../../gen/geo/offset';
@@ -161,21 +162,12 @@ export function intactCastleParts(pieces: Body[]): Body[] {
   return [...pieces.filter(p => p.label !== 'wall'), ...spans];
 }
 
-function europeanCastle(width: number, depth: number, seed: string, wealth?: number) {
+function europeanCastle(width: number, depth: number, seed: string, wealth?: number, culture?: string) {
+  if (culture !== undefined && wealth !== undefined) {
+    return complexForm('fort.bailey', width, depth, new Rng(seed + '/garrison'), wealth, culture);
+  }
   const { rings, entrance } = castlePlan([width, depth], seed);
   const pieces = rings.map((ring, i) => ({ shape: polygon(ring), massing: castlePart(ring, i, false, seed).massing![0] as Body['massing'], label: i === 0 ? 'keep' : i === 1 ? 'hall' : i < 8 ? 'tower' : 'wall' }));
-  if (wealth!==undefined) {
-    const rng=new Rng(seed+'/garrison');
-    const keep=(wealth>=0.65 ? 5 : 4)+rng.int(0,1);
-    const gate=rng.int(2,Math.min(4,keep-1));
-    const corner=rng.int(2,Math.min(4,keep-1));
-    const hall=wealth>=0.65 && rng.chance(0.65) ? 3 : 2;
-    for (const [i,p] of pieces.slice(0,8).entries()) {
-      const n=i===0 ? keep : i===1 ? hall : i===4 || i===7 ? gate : i===2 || i===5 ? corner : Math.max(2,corner-rng.int(0,1));
-      p.massing.floors=n;
-      p.massing.eave_m=3.2*n;
-    }
-  }
   const parts = intactCastleParts(pieces);
   return { entrance, levels: storeysOf({ pack: CASTLE, function: 'collective', height: 25, floors: pieces[0].massing.floors, parts }) };
 }
@@ -275,17 +267,21 @@ export async function townDesign(d: Design, width: number, depth: number, varian
   width = lot.width;
   depth = lot.depth;
   const result = (levels: Level[], entrance = { x: 0, y: depth / 2 }): Design => {
-    if (catalogue && variant==='auto') yardServices(levels,lot.width,lot.depth,role,culture,lot.wealth,seed);
+    if (catalogue && variant === 'auto') {
+      if (!site && !smallHome.test(role) && !roundRoles.has(role)) entrance = workingRanges(levels, role, culture, width, depth, lot.wealth, seed) ?? entrance;
+      yardServices(levels, lot.width, lot.depth, role, culture, lot.wealth, seed);
+      regionalRoof(levels, role, culture, seed, lot.wealth);
+    }
     const generated = { ...d, role, seed, variant, levels, entrance, lot, generationNote: notes.join(' ') || undefined };
     delete generated.basements;
     return generated;
   };
   if (catalogue && variant === 'auto') {
-    const site = siteFamily(d,width,depth,lot.wealth,seed);
-    if (site) return result(site.levels,site.entrance);
+    const site = siteFamily(d, width, depth, lot.wealth, seed);
+    if (site) return result(site.levels, site.entrance);
   }
   const castle = () => {
-    const b = europeanCastle(width, depth, key, catalogue ? lot.wealth : undefined);
+    const b = europeanCastle(width, depth, key, catalogue ? lot.wealth : undefined, catalogue ? culture : undefined);
     return result(b.levels, b.entrance);
   };
   if (form === CASTLE) return castle();
@@ -294,20 +290,33 @@ export async function townDesign(d: Design, width: number, depth: number, varian
     if (roomy) {
       // Preserve MU's automatic draw on part of the lots. A separate stream
       // keeps that branch unchanged for a given seed.
-      if (variant === compound || rng.fork('compound').chance(0.55)) {
-        const { levels, entrance } = complexForm(compound, width, depth, rng, lot.wealth);
+      if (variant === compound || (catalogue && compound === 'fort.bailey') || rng.fork('compound').chance(0.55)) {
+        const { levels, entrance } = complexForm(compound, width, depth, rng, lot.wealth, catalogue ? culture : undefined);
         return result(levels, entrance);
       }
     } else if (variant === compound) notes.push('Parcelle trop petite pour cet ensemble (32 × 36 m minimum). Forme compacte retenue.');
   }
   if (variant === 'lot.long') width = Math.max(minW, width * 0.68);
   if (variant === 'lot.wide') depth = Math.max(minD, depth * 0.65);
-  if (family === 'gate') return result(gate(width, depth, rng));
+  if (family === 'gate') {
+    const levels = gate(width, depth, rng);
+    if (catalogue && variant === 'auto' && rng.chance(0.7)) {
+      const guards = levels[0].parts.filter((p, i) => i !== 1);
+      const turrets = rng.chance(0.55) ? guards : [guards[rng.int(0, 1)]];
+      levels.push(level(turrets.map(p => ({ ...part(structuredClone(p)), program: 'tower' }))));
+    }
+    return result(levels);
+  }
 
   const open = () => {
     const setback = rng.fork('open-site');
     const w = varyOpenSite ? width * setback.range(0.78, 0.98) : width;
     const h = varyOpenSite ? depth * setback.range(0.78, 0.98) : depth;
+    if (catalogue && variant === 'auto') {
+      const l = level([{ ...part(openBoundary(w, h, roundSites.has(family), setback)), roof: 'none' }]);
+      l.windows = 'none';
+      return result([l], { x: 0, y: h / 2 });
+    }
     return result([siteLevel(w, h, variant === 'site.round' || (variant !== 'site.rect' && roundSites.has(family)))], { x: 0, y: h / 2 });
   };
   if (site && (!form || variant.startsWith('site.'))) return open();
@@ -321,8 +330,9 @@ export async function townDesign(d: Design, width: number, depth: number, varian
     width = Math.min(width, 10);
     depth = Math.min(depth, 12);
   }
-  const round = variant === 'tower.round' || (variant !== 'tower.square' && roundRoles.has(role));
-  const customTower = variant.startsWith('tower.') || (round && !smallHome.test(role));
+  const towerForm = catalogue && variant === 'auto' && family === 'watch' && !roundRoles.has(role);
+  const round = (towerForm && rng.fork('tower-foot').chance(0.45)) || variant === 'tower.round' || (variant !== 'tower.square' && roundRoles.has(role));
+  const customTower = towerForm || variant.startsWith('tower.') || (round && !smallHome.test(role));
   try {
     if (form) {
       const { urbanFreePlot } = await import('../../../../rust/bridge/urbanFreePlot');
@@ -330,7 +340,19 @@ export async function townDesign(d: Design, width: number, depth: number, varian
       if (form !== role) notes.push('Forme MU adaptée de « ' + form + ' ».');
       if (customTower) {
         const source = building.parts.find(p => programme(p.label) === 'tower') ?? building.parts[0];
-        return result(tower(width, depth, round, rng, source));
+        const levels = tower(width, depth, round, rng, source);
+        if (towerForm && levels.length >= 2) {
+          const cap = rng.fork('turret');
+          const size = Math.min(width, depth);
+          if (size >= 9 && cap.chance(0.65)) {
+            const broad = part(box(size, Math.min(depth, size + 2)), levels[0].parts[0]);
+            broad.roof = 'flat';
+            broad.pitch = 0;
+            levels[0].parts = [broad];
+          }
+          if (cap.chance(0.5) && levels.length < 10) levels.push(level([part(structuredClone(levels.at(-1)!.parts[0]), levels.at(-1)!.parts[0])]));
+        }
+        return result(levels);
       }
       if (round && smallHome.test(role)) {
         const home = part(circle(origin, Math.min(width, depth) * rng.range(0.31, 0.47), 16));

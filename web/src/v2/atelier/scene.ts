@@ -7,6 +7,7 @@ import { familyOf, isSite, mainUse } from '../interiors/families';
 import { houseModel, rgb, stairRun, STRIDE, type HouseConstruction, type HouseModel } from '../interiors/model';
 import { HouseView } from '../interiors/view';
 import { roofSurfaces } from './roofLayer';
+import { elvenTrees } from './elvenTrees';
 import { basementDepth } from './basement';
 import { pickVolume, type RoofRange, type Hit } from './pickVolume';
 import { clip } from './planFootprint';
@@ -147,6 +148,9 @@ export function atelierModel(d: Design, plan: InteriorPlan, cut: number, selecte
       ranges?.push({ level: s, id: part.id, end: walls.data.length + roof.length });
     }
   }
+  // Keep the decorative canopy after all addressable roofs. The same closed
+  // model is used with a full plan and with just the catalogue envelope.
+  const trees = culture === 'elven' && slice < 0 ? elvenTrees(roof, walls, d, footprints, storeys[ground], eave) : undefined;
   const data = new Float32Array(walls.data.length + roof.length);
   data.set(walls.data);
   data.set(roof, walls.data.length);
@@ -156,10 +160,17 @@ export function atelierModel(d: Design, plan: InteriorPlan, cut: number, selecte
   const low = -0.4 - depth;
   let high = low;
   for (let i = 1; i < data.length; i += STRIDE) {
+    // HouseView fades the ground disc at model.radius + 7. Extend its rim
+    // with the framing radius so the edge still fades all the way to zero.
+    if (trees && i < walls.data.length && data[i] <= 0 && Math.hypot(data[i - 1], data[i + 1]) > walls.radius + 6.99) {
+      const factor = (trees.radius + 7) / (walls.radius + 7);
+      data[i - 1] *= factor;
+      data[i + 1] *= factor;
+    }
     data[i] -= depth;
     high = Math.max(high, data[i]);
   }
-  return { ...walls, data, count: data.length / STRIDE, floor: (high + low) / 2 - 0.6, bounds: [low, high] };
+  return { ...walls, ...trees, data, count: data.length / STRIDE, floor: (high + low) / 2 - 0.6, bounds: [low, high] };
 }
 
 export function createScene(
@@ -186,6 +197,9 @@ export function createScene(
       design = d;
       matrix = undefined;
       view.show(model, fresh);
+      // Picking must reach the roof or wall behind any overhanging leaves.
+      const end = ranges.at(-1)?.end;
+      if (end && end < model.data.length) model = { ...model, data: model.data.subarray(0, end), count: end / STRIDE };
       fresh = false;
     },
     pick(at, roofOnly) {

@@ -1,6 +1,6 @@
 // Freeze the sample across roles, cultures and wealth. Never resample a duplicate or failed case.
 export const sheetSeeds = [631, 1763, 3251, 4789, 7919] as const;
-export const round = 'atelier-09';
+export const round = 'atelier-10';
 export type Verdict = 'ok' | 'fix' | 'todo';
 export interface Decision {
   culture: string;

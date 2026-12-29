@@ -1,5 +1,8 @@
 ## Alpha 0.3.30
 
+- Scroll through all workshop uses in one sheet, jump to any row, and compare five exterior studies before generating the interiors.
+- Workshops, inns, farmsteads, schools and fortifications now vary their wings, yards and upper floors by site. Elven exteriors include branching trees and canopy roofs, hidden in cutaways.
+
 - Review workshop buildings side by side for each use and culture across five fixed seeds. Inspect cutaways, open a design in the editor, and save or export local decisions and comments.
 
 - Generated gables and hipped roofs on new wings and outbuildings now have a visible slope. Terrace roofs stay flat.

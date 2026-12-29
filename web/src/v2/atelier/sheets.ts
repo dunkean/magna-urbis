@@ -3,13 +3,11 @@ import { fr, t, uses as roleNames, workshopLabels, cultures } from './catalogue'
 import { el, button, field } from './controls';
 import { saveFile } from '../battlemap/dom';
 import { cultureRoles } from '../urbanEditOptions';
-import { familyOf } from '../interiors/families';
+import { painter, sheetDesign } from './sheetPreview';
 import { recommendedLot } from './variants';
-import { createScene } from './scene';
-import { example } from './document';
-import { catalogueExterior, prepareCatalogue, pilotDraftKey } from './catalogueDraw';
+import { prepareCatalogue, pilotDraftKey } from './catalogueDraw';
 import { round, sheetSeeds, cellKey, sheetRoles, reviewStore, type Decision, type Verdict } from './sheetReview';
-import type { Design, InteriorPlan } from './types';
+import type { Design } from './types';
 
 const url = new URL(location.href),
   params = url.searchParams;
@@ -40,8 +38,7 @@ query.placeholder = t('Fonction ou identifiant…', 'Use or ID…');
 const view = menu({ outside: t('Extérieurs', 'Exteriors'), cut: t('Coupe du RDC', 'Ground cutaway') }, params.get('view') ?? 'outside');
 const stats = el('span', 'statistics'),
   info = el('span', 'summary'),
-  error = el('div', 'sheet-error'),
-  pageLabel = el('span');
+  error = el('div', 'sheet-error');
 const db = reviewStore();
 const fault = (e: unknown) => (error.textContent = String(e));
 const dump = button(t('Exporter les avis', 'Export reviews'), async () => {
@@ -53,83 +50,34 @@ const dump = button(t('Exporter les avis', 'Export reviews'), async () => {
   }
 });
 dump.title = t('Tous les avis enregistrés dans ce navigateur, toutes cultures et richesses confondues', 'All reviews in this browser across all cultures and wealth settings');
-const pageSize = 3;
-let page = Math.max(0, Number.parseInt(params.get('page') || '1', 10) - 1 || 0);
-const previous = button(
-  '‹',
-  () => {
-    page--;
-    refresh();
-  },
-  false,
-  t('Page précédente', 'Previous page'),
-);
-const next = button(
-  '›',
-  () => {
-    page++;
-    refresh();
-  },
-  false,
-  t('Page suivante', 'Next page'),
-);
-const print = button(t('Imprimer', 'Print'), () => window.print());
+const jump = menu({ '': t('Aller à une fonction…', 'Jump to use…') }, '');
+jump.className = 'jump';
+jump.setAttribute('aria-label', jump.options[0].text);
+const print = button(t('Imprimer la sélection', 'Print selection'), () => window.print());
+print.title = t('Imprimer les lignes chargées autour de la vue actuelle', 'Print loaded rows near the viewport');
 const heading = el('div', 'headline');
 heading.append(el('strong', '', 'Magna Urbis'), el('h1', '', title), stats, print, dump);
 controls.append(field(t('Culture', 'Culture'), culture), field(t('Richesse', 'Wealth'), wealth), field(t('Afficher', 'Show'), scope), field(t('Rechercher', 'Search'), query), field(t('Vue', 'View'), view));
-line.append(info, previous, pageLabel, next);
+line.append(info, jump);
 root.append(heading, controls, line, error, grid);
 const scratch = el('canvas', 'scratch');
 root.append(scratch);
-let scene: ReturnType<typeof createScene> | undefined;
-let rendered: (() => void) | undefined;
-async function paint(d: Design, canvas: HTMLCanvasElement, cut: boolean) {
-  if (!scene) scene = createScene(scratch, () => rendered?.());
-  const plan: InteriorPlan = { recipe: familyOf(d.role), culture: d.culture, storeys: d.levels.map(l => l.layout ?? l.fixed ?? { rooms: [], stairs: [], windows: [], doors: [], hearths: [] }), attic: false, fallback: 0, faults: [] };
-  const source = scene;
-  await new Promise<void>((resolve, reject) => {
-    const limit = setTimeout(() => {
-      rendered = undefined;
-      reject(Error(t('Rendu 3D indisponible', '3D unavailable')));
-    }, 15000);
-    rendered = () => {
-      clearTimeout(limit);
-      rendered = undefined;
-      try {
-        canvas.width = scratch.width;
-        canvas.height = scratch.height;
-        canvas.getContext('2d')!.drawImage(scratch, 0, 0);
-        resolve();
-      } catch (e) {
-        reject(e);
-      }
-    };
-    try {
-      source.update(d, plan, cut ? (d.basements ?? 0) : -1);
-      source.reset();
-    } catch (e) {
-      clearTimeout(limit);
-      rendered = undefined;
-      reject(e);
-    }
-  });
-}
-function edit(d: Design) {
-  // Separate tab and session. Never overwrite an editor already in use.
+const paint = painter(scratch);
+async function edit(d: Design) {
   const tab = window.open('about:blank', '_blank');
-  if (!tab) {
-    fault(t('Autorisez l’ouverture de l’atelier dans un nouvel onglet.', 'Allow opening the workshop in a new tab.'));
-    return;
-  }
+  if (!tab) throw Error(t('Autorisez l’ouverture de l’atelier dans un nouvel onglet.', 'Allow opening the workshop in a new tab.'));
   try {
+    tab.document.body.textContent = t('Calcul du plan et vérification des accès…', 'Generating rooms and checking access…');
+    const design = await prepareCatalogue(d);
+    if (tab.closed) return;
     const target = new URL(location.href);
-    for (const key of ['planches', 'culture', 'wealth', 'page', 'scope', 'view', 'q', 'compare']) target.searchParams.delete(key);
-    tab.sessionStorage.setItem(pilotDraftKey, JSON.stringify({ design: d, pilot: { engine: 'pilot', id: 'catalogue', draw: d.seed } }));
+    for (const key of ['planches', 'role', 'culture', 'wealth', 'page', 'scope', 'view', 'q', 'compare']) target.searchParams.delete(key);
+    tab.sessionStorage.setItem(pilotDraftKey, JSON.stringify({ design, pilot: { engine: 'pilot', id: 'catalogue', draw: d.seed } }));
     tab.opener = null;
     tab.location.replace(target.href);
   } catch (e) {
     tab.close();
-    fault(e);
+    throw e;
   }
 }
 const values = new Map<string, Decision>();
@@ -142,28 +90,35 @@ function count() {
 const cache = new Map<string, Design>();
 let version = 0,
   running = false;
-type Job = { render: () => Promise<void> };
+type Job = { host: HTMLElement; render: () => Promise<void> };
 let jobs: Job[] = [];
 async function run() {
   if (running) return;
   running = true;
+  let lastFrame = performance.now();
   try {
     while (jobs.length) {
       const job = jobs.shift()!;
+      if (!job.host.isConnected || !job.host.childElementCount) continue;
       await job.render();
+      if (performance.now() - lastFrame > 25) {
+        await new Promise(requestAnimationFrame);
+        lastFrame = performance.now();
+      }
     }
   } finally {
     running = false;
     print.disabled = false;
   }
 }
-function addRow(role: string, revision: number) {
+function addRow(grid: HTMLElement, role: string, revision: number) {
   const c = culture.value,
     w = Number(wealth.value),
     cut = view.value === 'cut';
   const [width, depth] = recommendedLot(role, c, 'auto');
   const label = el('aside'),
     name = el('h2', '', uses[role]);
+  label.dataset.index = grid.dataset.index;
   const approve: (() => void)[] = [];
   const approveRow = button(t('Valider la ligne', 'Approve row'), () => approve.forEach(f => f()));
   approveRow.disabled = true;
@@ -184,7 +139,11 @@ function addRow(role: string, revision: number) {
     const open = button(
       '',
       () => {
-        if (design) edit(design);
+        if (design)
+          void edit(design).catch(e => {
+            warning.textContent = e instanceof Error ? e.message : String(e);
+            tile.classList.add('failed');
+          });
       },
       false,
       t('Ouvrir dans l’atelier', 'Open in workshop') + ' · ' + uses[role] + ' · ' + seed,
@@ -226,36 +185,35 @@ function addRow(role: string, revision: number) {
       if (!yes.disabled && status === 'todo') save('ok');
     });
     jobs.push({
+      host: grid,
       async render() {
-        const id = [c, w, key].join('/');
+        const id = [c, w, cut, key].join('/');
         try {
           design = cache.get(id);
           if (!design) {
-            const input = { ...example(fr, true), culture: c, role, variant: 'auto', seed: seed - 1, lot: { width, depth, wealth: w / 100 } };
-            const exterior = await catalogueExterior(input, 'auto', true, id => uses[id] ?? id);
-            if (revision !== version) return;
+            const exterior = await sheetDesign(role, c, w, seed);
+            if (revision !== version || !tile.isConnected) return;
             try {
-              design = await prepareCatalogue(exterior);
+              design = cut ? await prepareCatalogue(exterior) : exterior;
             } catch (e) {
-              // An impossible plan still has an exterior worth reviewing. Do not
-              // substitute another seed, or imply this is an editable plan.
-              if (revision !== version) return;
-              await paint(exterior, canvas, false);
+              if (revision !== version || !tile.isConnected) return;
+              paint(exterior, canvas, false);
               open.title = t('Extérieur seul, le plan a échoué.', 'Exterior only, floor plan failed.');
               open.setAttribute('aria-label', open.title);
               tile.classList.add('shell-only');
               throw e;
             }
-            if (cache.size >= 30) cache.delete(cache.keys().next().value!);
+            if (cache.size >= 60) cache.delete(cache.keys().next().value!);
             cache.set(id, design);
           }
           if (revision !== version) return;
-          await paint(design, canvas, cut);
+          if (!tile.isConnected) return;
+          paint(design, canvas, cut);
           if (revision !== version) return;
           open.disabled = yes.disabled = false;
-          if (design.generationNote) warning.textContent = design.generationNote;
+          if (cut && design.generationNote) warning.textContent = design.generationNote;
           const rooms = design.levels.reduce((n, l) => n + ((l.layout ?? l.fixed)?.rooms.length ?? 0), 0);
-          detail.textContent = design.levels.length + t(' niv.', ' fl.') + ' · ' + rooms + t(' pièces', ' rooms');
+          detail.textContent = design.levels.length + t(' niv.', ' fl.') + ' · ' + (cut ? rooms + t(' pièces', ' rooms') : design.levels[0].parts.length + t(' corps', ' parts'));
         } catch (e) {
           warning.textContent = e instanceof Error ? e.message : String(e);
           detail.textContent = tile.classList.contains('shell-only') ? t('Plan refusé', 'Plan failed') : t('Échec', 'Failed');
@@ -270,12 +228,25 @@ function addRow(role: string, revision: number) {
   }
 }
 
-async function refresh() {
+let observer: IntersectionObserver | undefined;
+const rows = new Map<string, HTMLElement>();
+function jumpTo(role: string) {
+  const row = rows.get(role);
+  if (!row) return;
+  grid.scrollTop = row.offsetTop - 36;
+  jump.value = role;
+  params.set('role', role);
+  history.replaceState(null, '', url);
+}
+jump.onchange = () => jumpTo(jump.value);
+async function refresh(keep = false) {
+  const previous = keep ? [...rows.entries()].find(([, v]) => v.offsetTop + v.offsetHeight > grid.scrollTop + 40)?.[0] : undefined;
   const revision = ++version;
   jobs = [];
+  observer?.disconnect();
+  rows.clear();
   grid.replaceChildren();
   print.disabled = true;
-  previous.disabled = next.disabled = true;
   const c = culture.value,
     w = Number(wealth.value);
   const entries = await db.read(c, w).catch(e => {
@@ -287,26 +258,59 @@ async function refresh() {
   for (const entry of entries) values.set(cellKey(entry.role, entry.seed), entry);
   count();
   const roles = sheetRoles(ordered, uses, new Set(cultureRoles(c)), query.value, scope.value, values);
-  const total = Math.ceil(roles.length / pageSize);
-  page = Math.max(0, Math.min(page, total - 1));
-  pageLabel.textContent = (total ? page + 1 : 0) + ' / ' + total;
-  previous.disabled = !page;
-  next.disabled = page + 1 >= total;
-  info.textContent = roles.length + ' / ' + ordered.length + t(' fonctions', ' uses') + ' · ' + Object.keys(cultures).length + t(' cultures', ' cultures') + ' · ' + t('Clique sur une vue pour l’ouvrir dans l’atelier.', 'Select a view to open it in the workshop.');
-  for (const [key, value] of Object.entries({ culture: c, wealth: w, scope: scope.value, q: query.value, page: page + 1, view: view.value })) params.set(key, String(value));
+  info.textContent =
+    roles.length +
+    ' / ' +
+    ordered.length +
+    t(' fonctions · 5 graines · ', ' uses · 5 seeds · ') +
+    (view.value === 'cut' ? t('Plans calculés et vérifiés à la demande.', 'Plans checked on demand.') : t('Volumes et ouvertures indicatives. Cliquer pour calculer le plan.', 'Massing with indicative openings. Click to generate a floor plan.'));
+  jump.options.length = 1;
+  for (const role of roles) jump.add(new Option(uses[role], role));
+  for (const [key, value] of Object.entries({ culture: c, wealth: w, scope: scope.value, q: query.value, view: view.value })) params.set(key, String(value));
+  params.delete('page');
   history.replaceState(null, '', url);
   if (!roles.length) {
     grid.append(el('p', 'no-match', t('Aucune fonction pour ces critères.', 'No matching uses.')));
     return;
   }
-  grid.append(el('div', 'corner', cultures[c] + ' · ' + w + ' %'));
-  for (const seed of sheetSeeds) grid.append(el('div', 'seed', t('Graine ', 'Seed ') + seed));
-  for (const role of roles.slice(page * pageSize, page * pageSize + pageSize)) addRow(role, revision);
-  void run();
+  const keys = el('div', 'seed-head');
+  keys.append(el('div', 'corner', cultures[c] + ' · ' + w + ' %'));
+  for (const seed of sheetSeeds) keys.append(el('div', 'seed', t('Graine ', 'Seed ') + seed));
+  grid.append(keys);
+  observer = new IntersectionObserver(
+    events => {
+      if (revision !== version) return;
+      for (const entry of events) {
+        const host = entry.target as HTMLElement;
+        if (entry.isIntersecting) {
+          if (!host.childElementCount) addRow(host, host.dataset.role!, revision);
+        } else if (!host.contains(document.activeElement)) {
+          host.replaceChildren();
+        }
+      }
+      void run();
+    },
+    { root: grid, rootMargin: '420px 0px' },
+  );
+  const fragment = document.createDocumentFragment();
+  for (const [i, role] of roles.entries()) {
+    const host = el('section', 'sheet-row');
+    host.dataset.role = role;
+    host.dataset.index = String(i + 1);
+    fragment.append(host);
+    rows.set(role, host);
+    observer.observe(host);
+  }
+  grid.append(fragment);
+  grid.scrollTop = 0;
+  jumpTo(previous ?? params.get('role') ?? '');
 }
 for (const input of [wealth, culture, scope, query, view])
   input.oninput = () => {
-    if (input === scope || input === query) page = 0;
-    void refresh();
+    const keep = input === wealth || input === culture || input === view;
+    if (!keep) params.delete('role');
+    void refresh(keep);
   };
-void refresh();
+if (params.get('test') === '1' && params.get('bake') === '1') {
+  void import('./sheetArchive').then(m => m.installArchive(ordered, uses, paint));
+} else void refresh();
