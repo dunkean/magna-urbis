@@ -1,32 +1,29 @@
 body:has(.atelier) {
   margin: 0;
-  background: #252722;
+  background: #201e19;
   color-scheme: dark;
   overflow: hidden;
 }
 .atelier {
-  --ink: #252722;
-  --slate: #343934;
-  --paper: #eee6d4;
-  --gold: #dfb46c;
-  --line: #55584d;
-  --quiet: #c0c2b5;
+  --ink: #26251f;
+  --slate: #323228;
+  --paper: #eee9db;
+  --gold: #dcb86f;
+  --line: #49483c;
+  --quiet: #b0ad9b;
   font:
     14px/1.35 system-ui,
     sans-serif;
   color: var(--paper);
   height: 100dvh;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(270px, 21vw, 328px);
-  grid-template-rows: 50px auto auto minmax(0, 1fr) auto 29px;
-  grid-template-areas: 'head head' 'generator generator' 'tools modes' 'views panel' 'floors panel' 'help panel';
   background: var(--ink);
   color-scheme: dark;
 }
 .atelier * {
   box-sizing: border-box;
 }
-.atelier :where(header, .row, .tools, .modes, .floors, .viewport-tools, footer) {
+.atelier :where(header, .row, .tools, .floors, .viewport-tools, footer) {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -109,50 +106,6 @@ body:has(.atelier) {
   stroke-linecap: round;
   stroke-linejoin: round;
   flex: none;
-}
-.atelier .tools {
-  grid-area: tools;
-  padding: 5px 10px;
-  gap: 2px;
-  overflow: auto;
-  min-height: 60px;
-}
-.atelier .tools button {
-  background: transparent;
-  border-color: transparent;
-  flex-direction: column;
-  min-width: 52px;
-  font-size: 12px;
-  padding: 4px 6px;
-}
-.atelier .tools button[aria-pressed='true'] {
-  color: var(--gold);
-  background: #473e30;
-}
-.atelier .tools label {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--quiet);
-  font-size: 13px;
-  margin-left: 10px;
-}
-.atelier .tools label:first-of-type {
-  margin-left: auto;
-}
-.atelier .tools select {
-  min-width: 72px;
-  color: var(--paper);
-}
-.atelier .modes {
-  grid-area: modes;
-  justify-content: stretch;
-  padding: 8px;
-  gap: 4px;
-}
-.atelier .modes button {
-  padding-inline: 4px;
-  flex: 1;
 }
 .atelier .chosen-room {
   display: grid;
@@ -280,7 +233,7 @@ body:has(.atelier) {
   width: 100%;
   color: var(--paper);
 }
-.atelier aside > button {
+.atelier .inspector-panel > button {
   width: 100%;
   margin: 4px 0;
 }
@@ -345,12 +298,6 @@ body:has(.atelier) {
   display: none;
 }
 @media (max-width: 1130px) {
-  .atelier .tools label span {
-    display: none;
-  }
-  .atelier .tools button {
-    min-width: 50px;
-  }
   .atelier .brand {
     font-size: 17px;
   }
@@ -366,22 +313,15 @@ body:has(.atelier) {
   .atelier.view3d .drawing {
     display: none;
   }
-  .atelier .brand,
-  .atelier .tools button span {
+  .atelier .brand {
     display: none;
-  }
-  .atelier .tools button {
-    min-width: 34px;
   }
 }
 @media (max-width: 670px) {
   .atelier {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: 80px 39px 45px minmax(115px, 1fr) 42px minmax(85px, 24dvh) 26px;
-    grid-template-areas: 'head' 'modes' 'tools' 'views' 'floors' 'panel' 'help';
     font-size: 12px;
   }
-  .atelier :is(header, .floors, .tools, .modes) {
+  .atelier :is(header, .floors, .tools) {
     gap: 4px;
     padding: 3px 6px;
     min-height: 0;
@@ -403,19 +343,7 @@ body:has(.atelier) {
   .atelier header .switch {
     min-width: 50px;
   }
-  .atelier .tools .icon {
-    min-width: 30px;
-  }
-  .atelier .tools label {
-    margin-left: 0;
-  }
-  .atelier .tools select {
-    min-width: 0;
-    max-width: 92px;
-    padding-inline: 3px;
-  }
-  .atelier aside {
-    background: #2b302b;
+  .atelier .inspector-panel {
     display: grid;
     grid-template-columns: 1fr 1fr;
     align-content: start;
@@ -434,9 +362,7 @@ body:has(.atelier) {
   .atelier aside label {
     margin: 2px 0;
   }
-  .atelier .row,
-  .atelier .scope,
-  .atelier .chosen-room {
+  .atelier .inspector-panel > :is(.row, .scope, .chosen-room, .roof-profiles) {
     grid-column: 1/-1;
   }
   .atelier footer {
@@ -554,7 +480,7 @@ body:has(.atelier) {
 .atelier .body-copy summary {
   cursor: pointer;
   font-weight: 600;
-  color: #155e58;
+  color: var(--gold);
 }
 .atelier .body-copy .row {
   margin-top: 6px;
@@ -562,7 +488,7 @@ body:has(.atelier) {
 .atelier .body-copy input[type='checkbox'] {
   width: 18px;
   height: 18px;
-  accent-color: #16776f;
+  accent-color: var(--gold);
 }
 .atelier .scope + .chosen-room h2 {
   border: 0;
@@ -573,51 +499,6 @@ body:has(.atelier) {
 }
 .atelier .chosen-room label {
   margin: 4px 0;
-}
-.atelier .tools .divider {
-  height: 34px;
-  width: 1px;
-  background: var(--line);
-  flex: none;
-  margin: 0 6px;
-}
-.atelier .tools button {
-  flex: none;
-}
-.atelier .tools button:hover {
-  background: #393f38;
-}
-.atelier .tools button[data-operation][aria-pressed='true'] {
-  color: #a7e4da;
-  background: #214642;
-}
-.atelier .tools button[data-operation] svg {
-  stroke-width: 1.55;
-}
-.atelier .tools {
-  scrollbar-width: thin;
-}
-.atelier .modes {
-  border-left: 1px solid var(--line);
-  padding: 10px 12px;
-  gap: 0;
-}
-.atelier .modes button {
-  min-height: 36px;
-  border-radius: 0;
-  font-size: 14px;
-}
-.atelier .modes button:first-child {
-  border-radius: 5px 0 0 5px;
-}
-.atelier .modes button:last-child {
-  border-radius: 0 5px 5px 0;
-}
-.atelier .modes button + button {
-  margin-left: -1px;
-}
-.atelier .modes [aria-pressed='true'] {
-  z-index: 1;
 }
 .atelier .models {
   width: 1100px;
@@ -725,11 +606,6 @@ body:has(.atelier) {
   margin: 4px 0;
 }
 @media (max-width: 1300px) {
-  .atelier .tools button {
-    font-size: 11px;
-    min-width: 42px;
-    padding: 4px;
-  }
   .atelier .generator {
     gap: 6px;
   }
@@ -745,15 +621,6 @@ body:has(.atelier) {
   .atelier .generator :is(.build-model, .browse) {
     padding-inline: 7px;
     font-size: 12px;
-  }
-  .atelier .tools .icon span {
-    display: none;
-  }
-  .atelier .tools .icon {
-    min-width: 35px;
-  }
-  .atelier .tools label span {
-    display: none;
   }
   .atelier .generator summary {
     padding-inline: 6px;
@@ -824,16 +691,6 @@ body:has(.atelier) {
   }
   .atelier .generator.pending .build-model {
     grid-column: 1/-1;
-  }
-  .atelier .modes {
-    padding: 2px 6px;
-    gap: 0;
-  }
-  .atelier .modes button {
-    min-height: 32px;
-  }
-  .atelier .tools .icon {
-    min-width: 30px;
   }
   .atelier .models {
     grid-template-columns: 38% 1fr;

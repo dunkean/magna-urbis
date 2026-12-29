@@ -1,13 +1,15 @@
 /** Keep the MU openings wherever possible. A detached upper storey has no street
  * door. A simplified plan still needs a way through every shared wall on its route. */
-import { dist, dot, polygonContains, sub } from '../../gen/core/geom';
+import { bbox, dist, dot, polygonContains, sub } from '../../gen/core/geom';
+import { segSegT } from '../../gen/geo/poly';
 import { openSeam } from './accessGraph';
 import { alongWall, stretches, wallsOf, type Wall } from '../interiors/walls';
-import type { PlanDoor } from '../interiors/contract';
+import type { PlanDoor, PlanWindow } from '../interiors/contract';
 import { isDoor, items, nearestWall, openingAt, withoutOpenings } from './editGeometry';
+import { has } from './geometry';
 import { connectPassages, isPassage } from './planCirculation';
 import { near, sameFlight } from './planStairs';
-import type { Level, PlanStorey, Point } from './types';
+import type { Level, Part, PlanStorey, Point, WindowMode } from './types';
 
 const roomAt = (s: PlanStorey, p: Point): number => s.rooms.findIndex(room => polygonContains(room.outline, p));
 const roomBy = (s: PlanStorey, w: Wall, side = 1): number => roomAt(s, alongWall(w, w.length / 2, side * 0.01));
@@ -155,17 +157,80 @@ export function connect(s: PlanStorey, ground: boolean, preserve: boolean, inter
   return group.every((_, i) => served(i));
 }
 
-function addWindows(s: PlanStorey, pitch: number, firstRoom = 0): void {
-  for (const w of wallsOf(s)) {
-    if (!w.outer) continue;
-    const room = roomBy(s, w);
+interface WallRange {
+  from: number;
+  to: number;
+}
+interface WindowRange extends WallRange {
+  pitch?: number;
+  remove?: boolean;
+}
+
+/** One room and its wall can span multiple connected blocks. Read the owner
+ * just inside each exposed stretch, in the same part order as volume picking. */
+function blockRanges(parts: Part[]): (wall: Wall) => (WallRange & { part: Part })[] {
+  const bounds = parts.map(part => ({ part, ...bbox(part.outer) }));
+  return wall => {
+    const inset = 0.003;
+    const a = alongWall(wall, 0, inset);
+    const b = alongWall(wall, wall.length, inset);
+    const box = bbox([a, b]);
+    const nearby = bounds.filter(p => p.minX <= box.maxX && p.maxX >= box.minX && p.minY <= box.maxY && p.maxY >= box.minY);
+    const cuts = [0, wall.length];
+    for (const { part } of nearby)
+      for (const ring of [part.outer, ...part.holes])
+        ring.forEach((point, i) => {
+          const hit = segSegT(a, b, point, ring[(i + 1) % ring.length]);
+          if (hit) cuts.push(hit.t * wall.length);
+        });
+    cuts.sort((x, y) => x - y);
+    const ranges: (WallRange & { part: Part })[] = [];
+    for (let i = 1; i < cuts.length; i++) {
+      const from = cuts[i - 1],
+        to = cuts[i];
+      if (to - from < 1e-6) continue;
+      const probe = alongWall(wall, (from + to) / 2, inset);
+      const owner = nearby.find(({ part }) => has(part, probe))?.part;
+      if (!owner) continue;
+      const prior = ranges.at(-1);
+      if (prior?.part === owner && from - prior.to < 1e-6) prior.to = to;
+      else ranges.push({ from, to, part: owner });
+    }
+    return ranges;
+  };
+}
+
+function applyWindowRanges(s: PlanStorey, rangesFor: (wall: Wall) => WindowRange[], firstRoom = 0, preserveFurniture = false): void {
+  const removed = new Set<PlanWindow>();
+  const work = wallsOf(s)
+    .filter(w => w.outer)
+    .map(wall => {
+      const ranges = rangesFor(wall);
+      const openings = wall.openings.filter(({ window }) => {
+        if (!window || window.room < firstRoom) return true;
+        const at = dot(sub(window.at, wall.a), wall.along);
+        const range = ranges.find(r => at >= r.from - 1e-6 && at <= r.to + 1e-6);
+        if (!range?.remove) return true;
+        removed.add(window);
+        return false;
+      });
+      return { wall: { ...wall, openings }, ranges };
+    });
+  if (removed.size) s.windows = s.windows.filter(w => !removed.has(w));
+  for (const { wall, ranges } of work) {
+    const room = roomBy(s, wall);
     if (room < firstRoom || ['gateway', 'passage'].includes(s.rooms[room].kind)) continue;
-    for (const [a, b] of stretches(w, () => true)) {
-      if (b - a < 1.45) continue;
-      const count = Math.max(1, Math.floor((b - a) / pitch));
-      for (let i = 0; i < count && s.windows.length < 1024; i++) {
-        const at = alongWall(w, a + ((b - a) * (i + 0.5)) / count);
-        if (clear(s, at, 0.9)) s.windows.push({ room, at, along: w.along, width: Math.min(1, (b - a) / count - 0.7) });
+    for (const [a, b] of stretches(wall, () => true)) {
+      for (const { from, to, pitch } of ranges) {
+        const left = Math.max(a, from),
+          right = Math.min(b, to);
+        if (!pitch || right - left < 1.45) continue;
+        const count = Math.max(1, Math.floor((right - left) / pitch));
+        for (let i = 0; i < count && s.windows.length < 1024; i++) {
+          const at = alongWall(wall, left + ((right - left) * (i + 0.5)) / count);
+          if (!clear(s, at, 0.9) || (preserveFurniture && s.furniture?.some(item => near(item.outline, at, 0.9)))) continue;
+          s.windows.push({ room, at, along: wall.along, width: Math.min(1, (right - left) / count - 0.7) });
+        }
       }
     }
   }
@@ -195,14 +260,43 @@ export function openings(s: PlanStorey, level: Level, i: number, toward: Point, 
   // Persisted walls already have their window choices. A simplified addition
   // or 'more windows' on the new wing must not re-space the accepted facade.
   const firstRoom = (level.fixed ?? level.layout)?.rooms.length ?? 0;
-  if (level.windows === 'none') s.windows = s.windows.filter(w => w.room < firstRoom);
-  else if (level.windows === 'more') addWindows(s, 2.4, firstRoom);
-  else if (simplified) addWindows(s, 4.5, firstRoom);
+  if (i < 0 || !level.parts.some(p => (p.windows ?? level.windows) !== level.windows)) {
+    if (i < 0 || level.windows === 'none') s.windows = s.windows.filter(w => w.room < firstRoom);
+    else if (level.windows === 'more' || simplified) applyWindowRanges(s, wall => [{ from: 0, to: wall.length, pitch: level.windows === 'more' ? 2.4 : 4.5 }], firstRoom);
+    return;
+  }
+  const ranges = blockRanges(level.parts);
+  applyWindowRanges(
+    s,
+    wall =>
+      ranges(wall).map(({ from, to, part }) => {
+        const mode = part.windows ?? level.windows;
+        return { from, to, remove: mode === 'none', pitch: mode === 'more' ? 2.4 : mode === 'auto' && simplified ? 4.5 : undefined };
+      }),
+    firstRoom,
+  );
 }
 
-export function setWindows(s: PlanStorey, mode: Level['windows']): void {
-  if (mode !== 'more') s.windows = [];
-  if (mode !== 'none') addWindows(s, mode === 'more' ? 2.4 : 4.5);
+/** Reapply the selected modes to the affected facades of an accepted plan. */
+export function reviseWindows(s: PlanStorey, before: Level, level: Level): void {
+  const previous = new Map(before.parts.map(part => [part.id, part.windows ?? before.windows]));
+  const changed = new Map<string, WindowMode>();
+  for (const part of level.parts) {
+    const mode = part.windows ?? level.windows;
+    if (previous.has(part.id) && previous.get(part.id) !== mode) changed.set(part.id, mode);
+  }
+  if (!changed.size) return;
+  const ranges = blockRanges(level.parts);
+  applyWindowRanges(
+    s,
+    wall =>
+      ranges(wall).map(({ from, to, part }) => {
+        const mode = changed.get(part.id);
+        return { from, to, remove: mode === 'none' || mode === 'auto', pitch: mode === 'more' ? 2.4 : mode === 'auto' ? 4.5 : undefined };
+      }),
+    0,
+    true,
+  );
 }
 
 /** Reattach openings after a cut or extension. A door on the former facade

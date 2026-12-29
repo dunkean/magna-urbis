@@ -6,7 +6,7 @@ import { localStorey } from './document';
 import { recalculate, withoutOpenings } from './editGeometry';
 import { area, combine, has, valid } from './geometry';
 import { clip, contained, footprint, ranges, shape, size } from './planFootprint';
-import { entrance, openings, rehang, setWindows } from './planOpenings';
+import { entrance, openings, rehang, reviseWindows } from './planOpenings';
 import { link, sameFlight } from './planStairs';
 import type { Design, Level, PlanStorey, Point, Shape } from './types';
 
@@ -214,10 +214,8 @@ export function prepareLayouts(before: Design, next: Design): string[] {
       entrance(plan, next.entrance ?? footprint(level).entrance!, true, true);
       losses(was, plan, floor, warnings);
     }
-    if (floor < 0 && (groundChanged || old?.windows !== level.windows)) {
-      level.windows = 'none';
-      plan.windows = [];
-    } else if (old && old.windows !== level.windows) setWindows(plan, level.windows);
+    if (floor < 0) plan.windows = [];
+    else if (old) reviseWindows(plan, old, level);
     if (level.fixed) level.fixed = plan;
     else level.layout = plan;
   });

@@ -34,7 +34,7 @@ function massing(part: RoofSurface, level: Level, floors: number, height: number
     wall: level.wallMaterial ?? style.wall,
     cover: part.coverMaterial ?? level.coverMaterial ?? style.cover,
   };
-  if (level.windows === 'none') piece.openings = 'none';
+  if ((part.windows ?? level.windows) === 'none') piece.openings = 'none';
   // A city sub-volume only has one ring. With a courtyard the parent piece
   // must own the roof, otherwise the renderer would fill the court.
   if (part.holes.length) return piece;

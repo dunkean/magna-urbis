@@ -8,6 +8,7 @@ export const part = (s: Shape, from?: Part): Part => ({
   roof: from?.roof ?? 'auto',
   pitch: from?.pitch ?? 0,
   turn: from?.turn ?? 0,
+  ...(from?.windows === undefined ? {} : { windows: from.windows }),
   ...(from?.coverMaterial ? { coverMaterial: from.coverMaterial } : {}),
   ...(from?.program ? { program: from.program } : {}),
   ...(from?.roofGroup ? { roofGroup: from.roofGroup } : {}),

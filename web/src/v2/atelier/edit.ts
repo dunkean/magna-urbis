@@ -8,10 +8,10 @@ import type { InteriorPlan, PlanStorey, Point } from './types';
 
 type Refuse = (english: string, french: string) => never;
 type Stair = PlanStorey['stairs'][number];
-type Picked = { kind: 'opening'; item: Opening } | { kind: 'furniture'; item: PlanFitting } | { kind: 'stairs'; item: Stair };
+export type Picked = { kind: 'opening'; item: Opening } | { kind: 'furniture'; item: PlanFitting } | { kind: 'stairs'; item: Stair };
 
 const DRAG = 0.1;
-const WALL_PICK = 0.85;
+export const WALL_PICK = 0.85;
 const CORNER = 0.055;
 const STAIR_LENGTH = 3;
 const STAIR_WIDTH = 1.05;
@@ -43,7 +43,7 @@ function rect(p: Point, axis: Point, length: number, width: number): Point[] {
 const movedStair = (item: Stair, by: Point): Stair => ({ outline: item.outline.map(p => step(p, by)), foot: step(item.foot, by), head: step(item.head, by) });
 const sameFlight = (a: Stair, b: Stair): boolean => span(a.foot, b.foot) < 0.02 && span(a.head, b.head) < 0.02;
 
-function pick(storey: PlanStorey, at: Point): Picked | undefined {
+export function pickPlanItem(storey: PlanStorey, at: Point): Picked | undefined {
   const openings = items(storey),
     opening = openings.find(item => openingDistance(item, at) < 0.18);
   if (opening) return { kind: 'opening', item: opening };
@@ -232,7 +232,7 @@ export function editPlan(plan: InteriorPlan, level: number, tool: EditTool, from
     return write({ ...storey, stairs: [...storey.stairs, stair] });
   }
 
-  const picked = pick(storey, from);
+  const picked = pickPlanItem(storey, from);
   if (!picked) refuse('Select an opening, a stair, or a fitting.', 'Sélectionnez une ouverture, un escalier ou du mobilier.');
   if (tool === 'move' && travel < DRAG) refuse('Drag the selected item to its new position.', 'Glissez l’élément sélectionné vers sa nouvelle position.');
   const by = delta(to, from);

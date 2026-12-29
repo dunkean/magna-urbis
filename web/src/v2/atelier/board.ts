@@ -2,11 +2,13 @@ import { BOOL_GRID } from '../../gen/geo/bool';
 import { locate } from '../../gen/geo/split';
 import { heart, named, paintStorey } from '../interiors/draw';
 import { accessGraph, circulationRoom, type AccessNode } from './accessGraph';
+import { boardEditHints, type BoardMark } from './boardEditHints';
 import { roomLabel } from './roomLabels';
 import { wallsOf, type Wall } from '../interiors/walls';
 import { delta, roomAt, shapeOf, step } from './editGeometry';
 import { roofSurfaces as roofsAt } from './roofLayer';
 import { circle, has, polygon, rectangle, transform, valid } from './geometry';
+import { freeSurface } from './surfaces';
 import type { Board, BoardEvents, BoardState, EditTool, Tool } from './tools';
 import type { InteriorPlan, Part, Point, Shape } from './types';
 
@@ -15,6 +17,8 @@ const TEAL = '#16776f';
 const INK = '#403b31';
 const FADED = '#84785f';
 const INVALID = '#a34534';
+const HOVER = '#476b9f';
+const HALO = '#fff9e9';
 const UPPER_FLOOR = '#235cabcc';
 const HIT_RADIUS = 9;
 const DRAG_THRESHOLD = 3;
@@ -40,15 +44,17 @@ const HINTS: Record<Tool, readonly [string, string]> = {
 };
 
 type Handle = { ring: number; index: number; at: Point };
+type VolumeMove = { shape: Shape; from: Point; to: Point; valid: boolean };
+type InteriorMove = NonNullable<ReturnType<ReturnType<typeof boardEditHints>['startMove']>>;
 type DragBase = { id: number; pixel: Point; moved: boolean };
 type Gesture = DragBase &
   (
     | { kind: 'pan'; centre: Point }
-    | { kind: 'select'; hit?: Part; moving?: Part; handle?: Handle; from: Point; preview?: Shape }
+    | { kind: 'select'; hit?: Part; moving?: Part; handle?: Handle; from: Point; preview?: VolumeMove }
     | { kind: 'shape'; tool: 'rectangle' | 'circle'; from: Point; to: Point; preview?: Shape }
     | { kind: 'point'; tool: 'polygon' | 'entrance' }
     | { kind: 'roof'; idAt?: string }
-    | { kind: 'edit'; tool: EditTool; from: Point; to: Point }
+    | { kind: 'edit'; tool: EditTool; from: Point; to: Point; previewMove?: InteriorMove }
   );
 type Hover = { raw: Point; at: Point; snapped: boolean };
 
@@ -123,6 +129,7 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents): Boa
   let lastHint = '';
   let access: AccessNode[] = [];
   let renderPlan: ReturnType<typeof activePlan>;
+  let editHints: ReturnType<typeof boardEditHints> | undefined;
   let roomLabels: { text: string; passage: boolean; at: Point; area: number; min: Point; max: Point }[] = [];
   let roofSurfaces: { part: Part; source: string }[] = [];
   let upperWalls: Wall[] = [];
@@ -214,6 +221,46 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents): Boa
     ctx.strokeStyle = colour;
     ctx.lineWidth = weight;
     ctx.stroke();
+  }
+
+  function markGeometry(mark: BoardMark, colour: string, fill?: string, dash: number[] = []): void {
+    if ('shape' in mark) {
+      outline(mark.shape, HALO, 4.5);
+      outline(mark.shape, colour, 2.3, fill, dash);
+    } else {
+      const [a, b] = mark.line.map(screen);
+      segment(a, b, HALO, 6);
+      ctx.setLineDash(dash);
+      segment(a, b, colour, 3);
+      ctx.setLineDash([]);
+    }
+  }
+
+  function movement(from: Point, to: Point, allowed: boolean): void {
+    const colour = allowed ? TEAL : INVALID;
+    const a = screen(from);
+    const b = screen(to);
+    const length = distance(a, b);
+    ctx.beginPath();
+    ctx.arc(a.x, a.y, 4, 0, 2 * Math.PI);
+    ctx.fillStyle = HALO;
+    ctx.fill();
+    ctx.strokeStyle = colour;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    if (length >= 5) {
+      const axis = { x: (b.x - a.x) / length, y: (b.y - a.y) / length };
+      const wing = (side: number) => ({ x: b.x - axis.x * 7 - axis.y * side * 4, y: b.y - axis.y * 7 + axis.x * side * 4 });
+      segment(a, b, HALO, 4.5);
+      segment(a, b, colour, 1.8);
+      segment(wing(-1), b, colour, 2);
+      segment(wing(1), b, colour, 2);
+    }
+    const measure = metres(distance(from, to));
+    const label = allowed ? measure : `${localised('Blocked', 'Bloqué')} · ${measure}`;
+    const inset = allowed ? 29 : 57;
+    const at = length >= 100 ? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 - 13 } : { x: b.x + inset, y: b.y - 15 };
+    annotation(label, { x: Math.max(inset, Math.min(width - inset, at.x)), y: Math.max(10, Math.min(height - 10, at.y)) }, colour);
   }
 
   function annotation(text: string, at: Point, colour = INK): void {
@@ -316,11 +363,13 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents): Boa
 
   function drawRoofs(): void {
     const chosen = new Set(state?.roofSelection);
+    const pointed = !space && !gesture && hover ? hitRoof(hover.raw) : undefined;
     for (const { part, source } of roofSurfaces) {
       if (!chosen.has(source)) outline(part, '#756550', 1.25, '#bb936632');
     }
     for (const { part, source } of roofSurfaces) {
       if (chosen.has(source)) outline(part, TEAL, 2.5, '#16776f3b');
+      if (pointed === source) markGeometry({ shape: part }, chosen.has(source) ? TEAL : HOVER, '#476b9f25', [5, 3]);
     }
   }
 
@@ -372,7 +421,14 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents): Boa
       else if (tool === 'room' && from.x !== to.x && from.y !== to.y && bounded(from) && bounded(to)) {
         const shape = shapeFrom('rectangle', from, to);
         if (shape) outline(shape, TEAL, 1.6, '#16776f19', [5, 3]);
-      } else if (tool === 'split' || tool === 'merge' || tool === 'wall' || tool === 'move' || tool === 'stairs') {
+      } else if (tool === 'wall' || tool === 'move') {
+        const change = gesture.previewMove?.(to);
+        if (change) {
+          markGeometry(change.origin.mark, FADED, undefined, [4, 4]);
+          markGeometry(change.destination.mark, change.valid ? TEAL : INVALID, change.valid ? '#16776f35' : '#a3453430', change.valid ? [] : [5, 3]);
+          movement(change.origin.anchor, change.destination.anchor, change.valid);
+        } else movement(from, to, false);
+      } else if (tool === 'split' || tool === 'merge' || tool === 'stairs') {
         ctx.setLineDash([6, 4]);
         segment(screen(from), screen(to), TEAL, 1.6);
         ctx.setLineDash([]);
@@ -399,6 +455,28 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents): Boa
       const p = screen(hover.at);
       segment({ x: p.x - 5, y: p.y }, { x: p.x + 5, y: p.y }, TEAL);
       segment({ x: p.x, y: p.y - 5 }, { x: p.x, y: p.y + 5 }, TEAL);
+    }
+  }
+
+  function drawHover(): void {
+    if (!state || !hover || space || gesture?.kind === 'pan' || gesture?.moved) return;
+    if (state.tool === 'select') {
+      const current = selected();
+      const handle = handleAt(hover.raw, current);
+      if (handle) {
+        const p = screen(handle.at);
+        ctx.fillStyle = TEAL;
+        ctx.strokeStyle = HALO;
+        ctx.lineWidth = 2;
+        ctx.fillRect(p.x - 6, p.y - 6, 12, 12);
+        ctx.strokeRect(p.x - 6, p.y - 6, 12, 12);
+      } else {
+        const hit = hitAt(hover.raw);
+        if (hit && hit !== current) markGeometry({ shape: hit }, HOVER, '#476b9f22', [5, 3]);
+      }
+    } else if (state.tool !== 'rectangle' && state.tool !== 'circle' && state.tool !== 'polygon' && state.tool !== 'entrance') {
+      const mark = editHints?.hover(state.tool, hover.raw);
+      if (mark) markGeometry(mark, state.tool === 'erase' ? INVALID : HOVER, state.tool === 'erase' ? '#a3453422' : '#476b9f16', [5, 3]);
     }
   }
 
@@ -438,12 +516,27 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents): Boa
     }
     drawUpperFloor();
     if (current) {
-      const shape = moving?.preview ?? current;
-      if (moving?.preview) outline(current, '#16776f65', 1, undefined, [4, 4]);
-      outline(shape, TEAL, 2, renderPlan ? '#16776f0d' : '#16776f22');
-      if (state?.tool === 'select') {
-        dimensions(shape);
-        handles(shape);
+      const preview = moving?.preview;
+      if (preview) {
+        let placed: Shape[] = [];
+        try {
+          if (preview.valid) placed = freeSurface(preview.shape, parts().filter(part => part.id !== current.id));
+        } catch {
+          // A contour that cannot be clipped is shown as blocked.
+        }
+        markGeometry({ shape: current }, FADED, undefined, [4, 4]);
+        if (placed.length) {
+          for (const shape of placed) markGeometry({ shape }, TEAL, '#16776f30');
+        } else {
+          markGeometry({ shape: preview.shape }, INVALID, '#a3453430', [5, 3]);
+        }
+        movement(preview.from, preview.to, placed.length > 0);
+      } else {
+        markGeometry({ shape: current }, TEAL, renderPlan ? '#16776f0d' : '#16776f22');
+        if (state?.tool === 'select') {
+          dimensions(current);
+          handles(current);
+        }
       }
     }
     const room = renderPlan && state?.selectedRoom !== undefined ? renderPlan.plan.storeys[renderPlan.index].rooms[state.selectedRoom] : undefined;
@@ -482,6 +575,7 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents): Boa
       const door = renderPlan?.plan.storeys[state.level]?.doors.find(d => d.front);
       entranceMark(door?.at ?? state.design.entrance);
     }
+    drawHover();
     drawPreview();
     scaleBar();
   }
@@ -581,7 +675,7 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents): Boa
     }
   }
 
-  function moveSelection(drag: Extract<Gesture, { kind: 'select' }>, to: Point, bypass: boolean): Shape | undefined {
+  function moveSelection(drag: Extract<Gesture, { kind: 'select' }>, to: Point, bypass: boolean): VolumeMove | undefined {
     const part = drag.moving;
     if (!part) return;
     const delta = subtract(to, drag.from);
@@ -589,24 +683,27 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents): Boa
       const anchor = part.outer.reduce((best, p) => (distance(p, drag.from) < distance(best, drag.from) ? p : best));
       const destination = snapped(add(anchor, delta), bypass, part);
       try {
-        return transform(part, subtract(destination, anchor));
+        return { shape: transform(part, subtract(destination, anchor)), from: anchor, to: destination, valid: true };
       } catch {
-        return undefined;
+        const by = subtract(destination, anchor);
+        const translate = (ring: Point[]) => ring.map(point => add(point, by));
+        return { shape: { outer: translate(part.outer), holes: part.holes.map(translate) }, from: anchor, to: destination, valid: false };
       }
     }
     const handle = drag.handle;
     const at = snapped(add(handle.at, delta), bypass, part);
     const next = rings(part).map((ring, i) => ring.map((p, j) => (i === handle.ring && j === handle.index ? at : p)));
     const shape = { outer: next[0], holes: next.slice(1) };
-    return valid(shape) ? shape : undefined;
+    return { shape, from: handle.at, to: at, valid: valid(shape) };
   }
 
   function setCursor(raw?: Point): void {
-    if (gesture?.kind === 'pan' || (gesture?.kind === 'select' && gesture.moved && gesture.moving)) canvas.style.cursor = 'grabbing';
+    if (gesture?.kind === 'pan' || (gesture?.kind === 'select' && gesture.moved && gesture.moving) || (gesture?.kind === 'edit' && gesture.previewMove && gesture.moved)) canvas.style.cursor = 'grabbing';
     else if (space) canvas.style.cursor = 'grab';
     else if (state?.roofMode) canvas.style.cursor = raw && hitRoof(raw) ? 'pointer' : 'default';
     else if (state?.tool === 'pickRoom') canvas.style.cursor = raw && renderPlan && roomAt(renderPlan.plan.storeys[renderPlan.index].rooms, raw) >= 0 ? 'pointer' : 'default';
     else if (state?.tool === 'select') canvas.style.cursor = raw && handleAt(raw, selected()) ? 'move' : raw && hitAt(raw) ? 'pointer' : 'default';
+    else if (state?.tool === 'move' || state?.tool === 'wall') canvas.style.cursor = raw && editHints?.hover(state.tool, raw) ? 'grab' : 'crosshair';
     else canvas.style.cursor = 'crosshair';
   }
 
@@ -632,7 +729,8 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents): Boa
       gesture = { ...base, kind: 'point', tool };
     } else {
       const start = tool === 'drawWall' ? snappedWall(raw, event.altKey) : raw;
-      gesture = { ...base, kind: 'edit', tool, from: start, to: start };
+      const previewMove = tool === 'move' || tool === 'wall' ? editHints?.startMove(tool, raw) : undefined;
+      gesture = { ...base, kind: 'edit', tool, from: start, to: start, previewMove };
     }
     canvas.focus({ preventScroll: true });
     canvas.setPointerCapture(event.pointerId);
@@ -702,7 +800,7 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents): Boa
       if (!drag.moved) events.select(drag.idAt, event.shiftKey || event.ctrlKey || event.metaKey);
     } else if (drag.kind === 'select') {
       if (!drag.moved) events.select(drag.hit?.id);
-      else if (drag.moving && drag.preview) events.change(drag.moving.id, drag.preview);
+      else if (drag.moving && drag.preview?.valid) events.change(drag.moving.id, drag.preview.shape);
       else if (drag.moving) invalidHint();
     } else if (drag.kind === 'shape' && drag.moved) {
       if (drag.preview) events.draw(drag.preview);
@@ -764,6 +862,7 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents): Boa
     } else if (event.code === 'Space') {
       space = true;
       setCursor();
+      schedule();
       event.preventDefault();
     }
   }
@@ -814,6 +913,7 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents): Boa
       if (event.code !== 'Space') return;
       space = false;
       setCursor(hover?.raw);
+      schedule();
       event.preventDefault();
     },
     { signal },
@@ -823,6 +923,7 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents): Boa
     () => {
       space = false;
       setCursor();
+      schedule();
     },
     { signal },
   );
@@ -835,6 +936,9 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents): Boa
     update(next) {
       if (!state) needsFit = true;
       const interrupted = state && (state.level !== next.level || state.tool !== next.tool || state.selected !== next.selected || state.roofMode !== next.roofMode);
+      if (state?.plan !== next.plan || state?.level !== next.level) {
+        editHints = next.plan?.storeys[next.level] ? boardEditHints(next.plan, next.level) : undefined;
+      }
       state = next;
       if (interrupted) cancel();
       renderPlan = activePlan(next);

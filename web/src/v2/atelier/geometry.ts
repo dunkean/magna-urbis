@@ -395,6 +395,7 @@ export function validateDesign(value: unknown): Design {
       return {
         ...readShape(part, at),
         id: uniqueId(part.id, `${at}.id`, partIds),
+        ...(part.windows === undefined ? {} : { windows: choice(part.windows, at + '.windows', WINDOWS) }),
         ...(part.coverMaterial === undefined ? {} : { coverMaterial: choice(part.coverMaterial, at + '.coverMaterial', Object.keys(COVERS)) }),
         ...(part.roofGroup === undefined ? {} : { roofGroup: text(part.roofGroup, at + '.roofGroup', 128) }),
         ...(part.program === undefined ? {} : { program: choice(part.program, at + '.program', ['rampart', 'tower', 'keep', 'gate', 'nave', 'choir', 'porch'] as const) }),

@@ -1,10 +1,10 @@
 .atelier .atelier-create {
-  --create-paper: #f9f4e9;
-  --create-board: #eee8d8;
-  --create-ink: #143833;
-  --create-muted: #52635a;
-  --create-line: #b7ad94;
-  --create-brass: #835621;
+  --create-paper: var(--ink);
+  --create-board: #201e19;
+  --create-ink: var(--paper);
+  --create-muted: var(--quiet);
+  --create-line: var(--line);
+  --create-brass: var(--gold);
   inset: 0;
   box-sizing: border-box;
   width: min(1120px, calc(100dvw - 32px));
@@ -14,14 +14,14 @@
   margin: auto;
   padding: 0;
   overflow: hidden;
-  border: 1px solid #c0aa7f;
+  border: 1px solid var(--create-line);
   border-radius: 6px;
   background: var(--create-paper);
   color: var(--create-ink);
   font-family: 'DM Sans', 'Segoe UI', sans-serif;
   font-size: 13px;
   grid-template: auto minmax(0, 1fr) / minmax(235px, 26%) minmax(0, 1fr);
-  box-shadow: 0 24px 80px #102e2a76;
+  box-shadow: 0 24px 80px #0009;
 }
 
 .atelier .atelier-create[open] {
@@ -29,7 +29,7 @@
 }
 
 .atelier .atelier-create::backdrop {
-  background: #102c28ac;
+  background: #12130eaa;
 }
 
 .atelier .atelier-create :is(button, input, select) {
@@ -37,10 +37,10 @@
   min-height: 34px;
   border: 1px solid var(--create-line);
   border-radius: 4px;
-  background: #fffcf4;
+  background: var(--slate);
   color: var(--create-ink);
   font: inherit;
-  color-scheme: light;
+  color-scheme: dark;
 }
 
 .atelier .atelier-create button {
@@ -56,11 +56,11 @@
 .atelier .atelier-create button:hover:not(:disabled) {
   border-color: var(--create-brass);
   color: var(--create-ink);
-  background: #f3ead6;
+  background: color-mix(in srgb, var(--gold) 13%, var(--slate));
 }
 
 .atelier .atelier-create :is(button, input, select):focus-visible {
-  outline: 2px solid #166050;
+  outline: 2px solid var(--create-brass);
   outline-offset: 2px;
 }
 
@@ -78,8 +78,8 @@
 
 .atelier .atelier-create .create-head {
   grid-area: 1 / 1 / 2 / -1;
-  background:var(--create-paper);
-  color:var(--create-ink);
+  background: var(--create-paper);
+  color: var(--create-ink);
   padding: 13px 22px;
   border-bottom: 1px solid var(--create-line);
 }
@@ -113,7 +113,7 @@
 .atelier .create-board {
   min-height: 0;
   overflow: auto;
-  scrollbar-color: #9caa98 transparent;
+  scrollbar-color: #766b51 transparent;
 }
 
 .atelier .create-side {
@@ -188,16 +188,16 @@
 }
 
 .atelier .atelier-create .create-recast {
-  border-color: var(--create-ink);
-  background: var(--create-ink);
-  color: #fffaf0;
+  border-color: var(--create-brass);
+  background: var(--create-brass);
+  color: var(--ink);
   font-weight: 680;
 }
 
 .atelier .atelier-create .create-recast:hover:not(:disabled) {
-  border-color: #285748;
-  background: #285748;
-  color: #fffaf0;
+  border-color: var(--paper);
+  background: #edd29c;
+  color: var(--ink);
 }
 
 .atelier .create-board :is(.create-board-hint, .create-protected, .create-status, .create-error) {
@@ -213,8 +213,8 @@
 .atelier .create-board :is(.create-protected, .create-error:not(:empty)) {
   padding: 7px 10px;
   border-left: 3px solid var(--create-brass);
-  background: #f8efdc;
-  color: #644118;
+  background: #392f22;
+  color: #efc99b;
 }
 
 .atelier .create-cards {
@@ -256,7 +256,7 @@
 }
 
 .atelier .create-card:hover:not(:disabled) .create-drawing {
-  background-color: #e7eddf;
+  background-color: #efe3c9;
 }
 
 .atelier .create-drawing svg {
@@ -278,7 +278,7 @@
 }
 
 .atelier .create-drawing .create-entry {
-  fill: var(--create-brass);
+  fill: #835621;
   stroke: #fffaf0;
   stroke-width: 0.7px;
   vector-effect: non-scaling-stroke;

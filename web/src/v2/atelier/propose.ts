@@ -304,7 +304,7 @@ export async function propose(d: Design): Promise<Proposal> {
       storeys[i] = changed.storey;
     }
     if (choices[i].simplified) warnings.push(`Niveau ${floor} — ${choices[i].simplified}`);
-    openings(storeys[i], floor < 0 ? { ...level, windows: 'none' } : level, floor, jobs[i].card.entrance, !!d.entrance, (!!choices[i].galleries || !!choices[i].simplified) && !['vault', 'tomb'].includes(recipe), warnings, incoming(storeys, i, ground));
+    openings(storeys[i], level, floor, jobs[i].card.entrance, !!d.entrance, (!!choices[i].galleries || !!choices[i].simplified) && !['vault', 'tomb'].includes(recipe), warnings, incoming(storeys, i, ground));
     if (floor < 0) furnishCellar(d, storeys[i], i, original?.rooms.length ?? 0, warnings);
     if (!original && d.role.startsWith('defence.')) for (const w of storeys[i].windows) w.width = Math.min(w.width, 0.4);
     if (original) losses(original, storeys[i], floor, warnings);

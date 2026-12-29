@@ -1,21 +1,18 @@
 /* The drafting board, the model and its inspector share the same selection.
    Keep the catalogue and detailed generation fields out of the drawing area. */
-body:has(.atelier) {
-  background: #143833;
-}
 #app .atelier > header input.name {
-  background: #255046;
-  border-color: #416459;
-  color: #fffcef;
+  background: var(--ink);
+  border-color: var(--line);
+  color: var(--paper);
   font-weight: normal;
 }
 #app .atelier aside input:is([type='number'], [type='text']),
 #app .atelier .atelier-create input:not([type='checkbox']) {
-  background: #fffcf4;
-  color: #193e37;
-  border: 1px solid #d6ceba;
+  background: #161712;
+  color: var(--paper);
+  border-color: var(--line);
   box-shadow: none;
-  color-scheme: light;
+  color-scheme: dark;
 }
 .atelier .atelier-create > header {
   background: var(--create-paper);
@@ -37,26 +34,15 @@ body:has(.atelier) {
 }
 .atelier .outlines svg {
   height: 29px;
-  fill: #28685b;
-}
-.atelier .outlines button:hover {
-  background: #e2ecdf;
+  fill: var(--gold);
 }
 main.atelier {
-  --ink: #153b36;
-  --slate: #244d47;
-  --paper: #f9f5e9;
-  --line: #42625b;
-  --gold: #efc37d;
-  --quiet: #c8d6ca;
   --vellum: #f7f3e8;
-  --rule: #d8d1bd;
-  --jade: #146358;
   font:
     14px/1.35 'Segoe UI',
     system-ui,
     sans-serif;
-  grid-template-areas: 'head head' 'generator generator' 'deck deck' 'tools panel' 'views panel' 'floors panel' 'help panel';
+  grid-template-areas: 'head head' 'generator generator' 'deck deck' 'tools tools' 'views panel' 'floors panel' 'help panel';
   grid-template-columns: minmax(0, 1fr) clamp(284px, 21vw, 342px);
   grid-template-rows: 58px auto 49px auto minmax(0, 1fr) 55px 28px;
 }
@@ -65,7 +51,7 @@ main.atelier {
 }
 .atelier > header {
   gap: 8px;
-  background: #123731;
+  background: #1c1e19;
 }
 .atelier > header .brand {
   display: flex;
@@ -111,7 +97,7 @@ main.atelier {
   padding-inline: 15px;
   font-weight: 650;
   color: #342b1d;
-  background: #f0c887;
+  background: var(--gold);
 }
 .atelier > header .compose:before {
   content: '+';
@@ -130,25 +116,26 @@ main.atelier {
   display: none;
 }
 .atelier .generator {
-  background: #1b423c;
+  background: var(--slate);
 }
 .atelier .generator :is(select, input),
 .atelier .generator .lot-fields {
-  background: #123731;
+  background: var(--ink);
 }
 .atelier .deck {
   grid-area: deck;
   display: flex;
   gap: 14px;
   align-items: center;
-  background: #214942;
+  background: var(--ink);
+  border-bottom: 1px solid var(--line);
   min-width: 0;
 }
 .atelier .identity {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  color: #d4dfd1;
+  color: var(--quiet);
   font-size: 13px;
   margin-right: auto;
 }
@@ -159,33 +146,10 @@ main.atelier {
   border-color: var(--gold);
   color: var(--gold);
 }
-.atelier .deck .modes {
-  padding: 0;
-  gap: 0;
-  align-self: stretch;
-}
-.atelier .deck .modes button {
-  height: 100%;
-  border: 0;
-  border-bottom: 3px solid transparent;
-  background: none;
-  color: #dae5d9;
-  border-radius: 0;
-  font-size: 14px;
-  font-weight: 600;
-  padding: 3px 17px 0;
-}
-.atelier .deck .modes button:hover {
-  color: white;
-}
-.atelier .deck .modes button[aria-pressed='true'] {
-  border-color: var(--gold);
-  color: #ffdfaa;
-}
 .atelier .view-tabs {
   display: flex;
   gap: 2px;
-  background: #102e2a;
+  background: #161712;
   padding: 3px;
   border-radius: 6px;
 }
@@ -216,39 +180,48 @@ main.atelier {
   display: block;
   grid-column: 1/-1;
 }
-.atelier :is(.tools, .floors, aside) {
-  --paper: #193e37;
-  --slate: #fffcf4;
-  --line: #d6ceba;
-  --quiet: #52625a;
-  --gold: #80531e;
-  color-scheme: light;
-  color: var(--ink);
-  background: var(--vellum);
-}
 .atelier .tools {
-  border-bottom: 1px solid var(--rule);
-  padding-block: 7px;
-  gap: 3px;
+  grid-area: tools;
+  min-width: 0;
+  padding-block: 5px;
+  gap: 7px;
+  overflow: auto hidden;
+  border-bottom: 1px solid var(--line);
+  background: #1c1e19;
+  scrollbar-width: thin;
+  scrollbar-color: #766b51 transparent;
+}
+.atelier .tool-group {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+.atelier .tool-group + .tool-group {
+  padding-inline-start: 7px;
+  border-inline-start: 1px solid var(--line);
 }
 .atelier .tools .icon {
-  padding-inline: 7px;
-  font-size: 12px;
+  flex: none;
+  flex-direction: column;
+  min-width: 37px;
+  min-height: 36px;
+  padding: 4px 6px;
+  border-color: transparent;
+  background: transparent;
+  font-size: 11px;
 }
-.atelier .tools button:hover,
-.atelier .floors button:hover {
-  background: #e8e4d7;
+.atelier .tools button:not(:disabled):hover {
+  border-color: var(--line);
+  background: var(--slate);
 }
-.atelier .tools button[aria-pressed='true'],
-.atelier .tools button[data-operation][aria-pressed='true'] {
-  background: #dce9df;
-  color: #104e47;
-  border-color: #99b9a6;
+.atelier .tools button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--gold) 16%, transparent);
+  color: var(--gold);
+  border-color: color-mix(in srgb, var(--gold) 58%, transparent);
 }
-.atelier :is(.floors, aside) button[aria-pressed='true'],
-.atelier .viewport-tools button[aria-pressed='true'] {
-  color: white;
-  background: var(--jade);
+.atelier .tools button:focus-visible {
+  outline-offset: -2px;
 }
 .atelier .viewport-tools {
   padding: 3px;
@@ -266,7 +239,7 @@ main.atelier {
   box-shadow: inset 0 0 0 1px #73867c;
 }
 .atelier .floors {
-  border-top: 1px solid var(--rule);
+  border-top: 1px solid var(--line);
   padding-block: 7px;
   scrollbar-width: thin;
   position: relative;
@@ -284,8 +257,57 @@ main.atelier {
   line-height: 1.2;
 }
 .atelier aside {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0;
+}
+.atelier .inspector-tabs {
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding-inline: 9px;
+  background: #1c1e19;
+  border-bottom: 1px solid var(--line);
+}
+.atelier .inspector-tabs button {
+  min-height: 40px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--quiet);
+  font-weight: 600;
+}
+.atelier .inspector-tabs button:hover,
+.atelier .inspector-tabs button[aria-pressed='true'] {
+  color: var(--gold);
+  border-bottom-color: var(--gold);
+}
+.atelier .inspector-tabs button:focus-visible {
+  outline-offset: -3px;
+}
+.atelier .inspector-panel {
+  min-height: 0;
+  overflow: auto;
   padding: 0 16px 24px;
-  scrollbar-color: #b9b29f transparent;
+  scrollbar-width: thin;
+  scrollbar-color: #766b51 transparent;
+}
+.atelier .roof-profiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  margin-bottom: 9px;
+}
+.atelier .roof-profiles .icon {
+  flex-direction: column;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.15;
+  font-size: 11px;
+  padding: 5px 3px;
 }
 .atelier aside .scope {
   border: 0;
@@ -302,7 +324,7 @@ main.atelier {
   font:
     19px Georgia,
     serif;
-  color: #18453c;
+  color: var(--gold);
   margin: 15px 0 10px;
 }
 .atelier aside .row + .row {
@@ -312,9 +334,6 @@ main.atelier {
   padding: 6px 8px;
   font-size: 13px;
 }
-.atelier aside :is(button, select):not(:disabled):hover {
-  border-color: #518b79;
-}
 .atelier aside small {
   font-size: 12px;
   line-height: 1.45;
@@ -323,32 +342,30 @@ main.atelier {
   margin-bottom: 8px;
 }
 .atelier aside .rise button {
-  background: #dce9df;
-  border-color: #aac3b3;
-  color: #144c42;
+  color: var(--gold);
   font-weight: 600;
 }
 .atelier aside .warning:not(:empty) {
-  color: #804014;
-  background: #f9ead4;
-  border-left: 3px solid #ab611f;
+  color: #efc99b;
+  background: #392f22;
+  border-left: 3px solid var(--gold);
   padding: 9px;
   max-height: 106px;
   overflow: auto;
   line-height: 1.4;
 }
 .atelier aside .chosen-room {
-  background: #e5eee4;
-  border-color: var(--jade);
+  background: var(--slate);
+  border-color: var(--gold);
   border-radius: 3px;
 }
 .atelier aside .chosen-room h2 {
-  color: #174c42;
+  color: var(--gold);
   border: 0;
   padding: 0;
 }
 .atelier aside :is(input, select) {
-  color: var(--ink);
+  color: var(--paper);
 }
 .atelier aside input[type='number'] {
   font-variant-numeric: tabular-nums;
@@ -357,6 +374,11 @@ main.atelier {
   background: var(--ink);
   padding: 16px;
   box-shadow: 0 6px 24px #17261d4d;
+}
+@media (max-width: 1550px) {
+  .atelier .tools .icon span {
+    display: none;
+  }
 }
 @media (max-width: 1240px) {
   .atelier > header .brand {
@@ -406,14 +428,11 @@ main.atelier {
   .atelier .tools .icon {
     padding-inline: 5px;
   }
-  .atelier .deck .modes button {
-    padding-inline: 10px;
-  }
 }
 @media (max-width: 670px) {
   main.atelier {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto 40px 43px minmax(110px, 1fr) 46px minmax(90px, 26dvh) 25px;
+    grid-template-rows: auto 40px auto minmax(110px, 1fr) 46px minmax(115px, 29dvh) 25px;
     grid-template-areas: 'head' 'deck' 'tools' 'views' 'floors' 'panel' 'help';
   }
   .atelier .generator.expanded {
@@ -447,10 +466,6 @@ main.atelier {
     gap: 3px;
     overflow: auto;
   }
-  .atelier .deck .modes button {
-    font-size: 12px;
-    padding-inline: 6px;
-  }
   .atelier .identity {
     display: none;
   }
@@ -469,8 +484,17 @@ main.atelier {
     font-size: 16px;
   }
   .atelier .tools {
-    min-height: 0;
     padding-block: 3px;
+  }
+  .atelier aside {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+  .atelier .inspector-tabs button {
+    min-height: 34px;
+  }
+  .atelier .inspector-panel {
+    padding: 5px 9px 16px;
   }
   .atelier footer {
     font-size: 11px;

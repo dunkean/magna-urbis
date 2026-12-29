@@ -51,7 +51,9 @@ const header = el('header'),
   viewBox = el('section', 'model'),
   planCanvas = el('canvas'),
   volume = el('canvas'),
-  panel = el('aside'),
+  inspector = el('aside'),
+  inspectorTabs = el('div', 'inspector-tabs'),
+  panel = el('div', 'inspector-panel'),
   floors = el('nav', 'floors'),
   status = el('footer'),
   help = el('span'),
@@ -66,7 +68,6 @@ const header = el('header'),
   views = el('div', 'views'),
   paperTools = el('div', 'viewport-tools'),
   modelTools = el('div', 'viewport-tools'),
-  mode = el('div', 'modes'),
   file = el('input'),
   library = el('select', 'library');
 const undo = icon('undo', t('Annuler', 'Undo') + ' (Ctrl+Z)', () => travel(true)),
@@ -111,7 +112,7 @@ for (const [key, label] of [
   tabs.append(b);
 }
 screenSize.onchange = () => showView(screenSize.matches ? 'plan' : 'both');
-deck.append(mode, meta, tabs);
+deck.append(meta, tabs);
 file.type = 'file';
 file.accept = '.json,.mub,.muproj';
 file.hidden = true;
@@ -127,7 +128,13 @@ viewBox.append(volume, modelTools, progress);
 status.append(help);
 warning.setAttribute('role', 'status');
 notice.setAttribute('role', 'status');
-root.append(header, deck, tools, views, panel, floors, status, notice);
+tools.setAttribute('role', 'group');
+tools.setAttribute('aria-label', t('Outils de l’atelier', 'Workshop tools'));
+inspectorTabs.setAttribute('role', 'group');
+inspectorTabs.setAttribute('aria-label', t('Onglets de l’inspecteur', 'Inspector tabs'));
+panel.id = 'atelier-inspector';
+inspector.append(inspectorTabs, panel);
+root.append(header, deck, tools, views, inspector, floors, status, notice);
 document.querySelector('#boot-splash')?.remove();
 
 let timer: number | undefined;
@@ -798,12 +805,11 @@ name.onchange = () => {
 };
 libraryList();
 
-const toolset: Tool[][] = [
-  ['select', 'rectangle', 'circle', 'polygon', 'entrance'],
-  ['pickRoom', 'drawWall', 'room', 'split', 'merge', 'wall', 'door', 'window', 'furniture', 'stairs', 'move', 'erase'],
-];
-function changeMode(inside: boolean, roofs = false) {
+const volumeToolKeys: Tool[] = ['select', 'rectangle', 'circle', 'polygon', 'entrance'];
+const interiorToolKeys: Tool[] = ['pickRoom', 'drawWall', 'room', 'split', 'merge', 'wall', 'door', 'window', 'furniture', 'stairs', 'move', 'erase'];
+function changeMode(inside: boolean, roofs = false, next: Tool = inside ? 'pickRoom' : 'select') {
   selectedRoom = undefined;
+  selectedItem = undefined;
   roofMode = roofs;
   panel.scrollTop = 0;
   roofSelection = [];
@@ -816,15 +822,65 @@ function changeMode(inside: boolean, roofs = false) {
     }
     selectExposed();
   }
-  tools.scrollLeft = 0;
   layout = inside;
   cut = inside || below();
-  setTool(inside ? 'pickRoom' : 'select');
+  setTool(next);
 }
-const exterior = button(t('Volumes', 'Volumes'), () => changeMode(false)),
-  interior = button(t('Intérieur', 'Interior'), () => changeMode(true));
-const roofTab = button(t('Toits', 'Roofs'), () => changeMode(false, true));
-mode.append(exterior, interior, roofTab);
+
+const exterior = button(t('Volumes', 'Volumes'), () => {
+  if (layout || roofMode) changeMode(false);
+});
+const interior = button(t('Intérieur', 'Interior'), () => {
+  if (!layout) changeMode(true);
+});
+const roofTab = button(t('Toits', 'Roofs'), () => {
+  if (!roofMode) changeMode(false, true);
+});
+for (const tab of [exterior, interior, roofTab]) tab.setAttribute('aria-controls', panel.id);
+inspectorTabs.append(exterior, interior, roofTab);
+
+function toolsFor(keys: Tool[], inside: boolean) {
+  return keys.map(key => {
+    const [label, hint] = commands[key];
+    const b = icon(key, label, () => {
+      if (root.dataset.view === 'model' && key !== 'select' && key !== 'pickRoom') showView(screenSize.matches ? 'plan' : 'both');
+      if (layout !== inside || roofMode) changeMode(inside, false, key);
+      else setTool(key);
+    });
+    b.title = label + ' · ' + hint;
+    b.append(el('span', '', label));
+    return b;
+  });
+}
+function toolGroup(label: string, ...buttons: HTMLButtonElement[]) {
+  const group = el('div', 'tool-group');
+  group.setAttribute('role', 'group');
+  group.setAttribute('aria-label', label);
+  group.append(...buttons);
+  tools.append(group);
+}
+const volumeTools = toolsFor(volumeToolKeys, false);
+const interiorTools = toolsFor(interiorToolKeys, true);
+const booleanTools = drawingButtons(operation, key => {
+  operation = key;
+  if (root.dataset.view === 'model') showView(screenSize.matches ? 'plan' : 'both');
+  if (layout || roofMode) changeMode(false, false, 'rectangle');
+  else setTool(tool === 'select' || tool === 'entrance' ? 'rectangle' : tool);
+});
+const repeat = repeatLevelsButton(openRepeatFloors, false);
+const roofToolLabel = t('Toitures', 'Roofing');
+const roofTool = button('', () => {
+  if (!roofMode) changeMode(false, true);
+}, false, t('Sélectionner un toit', 'Select a roof'));
+roofTool.className = 'icon';
+roofTool.setAttribute('aria-label', roofToolLabel);
+roofTool.setAttribute('aria-controls', panel.id);
+roofTool.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 14l10-9 10 9M5 12v7h14v-7M10 19v-5h4v5"/></svg>';
+roofTool.append(el('span', '', roofToolLabel));
+toolGroup(t('Volumes', 'Volumes'), ...volumeTools);
+toolGroup(t('Opérations sur les contours', 'Outline operations'), ...booleanTools, repeat);
+toolGroup(t('Intérieur', 'Interior'), ...interiorTools);
+toolGroup(t('Toits', 'Roofs'), roofTool);
 const grid = select(t('Grille', 'Grid'), { '0': t('Libre', 'Free'), '0.1': '10 cm', '0.5': '50 cm', '1': '1 m' }, String(snap), v => {
   snap = +v;
   refresh();
@@ -1217,10 +1273,15 @@ function renderPanel() {
       if (p) {
         const ref = p;
         const mixed = l.parts.some(a => roofSelection.includes(a.id) && a.roof !== ref.roof);
+        const profiles = el('div', 'roof-profiles');
+        profiles.setAttribute('role', 'group');
+        profiles.setAttribute('aria-label', t('Profils de toiture', 'Roof profiles'));
+        profiles.append(...profileButtons(mixed ? undefined : ref.roof, roof => changeRoof({ roof })));
         panel.append(
           select<Roof | 'mixed'>(t('Toiture', 'Roof'), mixed ? { mixed: t('Profils différents', 'Mixed profiles'), ...roofs } : roofs, mixed ? 'mixed' : ref.roof, roof => {
             if (roof !== 'mixed') changeRoof({ roof });
           }),
+          profiles,
         );
         if (!mixed && ref.roof !== 'none' && ref.roof !== 'flat')
           panel.append(
@@ -1258,6 +1319,7 @@ function renderPanel() {
   } else if (!layout) {
     if (doc().levels.length === 1 && !l.parts.length) emptySite();
     panel.append(number(t('Hauteur (m)', 'Height (m)'), l.height, 2.2, 15, 0.1, v => update((_, l) => (l.height = v))));
+    panel.append(grid);
   }
   if (layout) {
     if (tool === 'pickRoom') {
@@ -1265,6 +1327,7 @@ function renderPanel() {
       showRoom();
     }
     if (selectedRoom === undefined) panel.append(heading(commands[tool][0]));
+    if (tool === 'drawWall' || tool === 'split') panel.append(grid);
     if (tool === 'room' && plan)
       panel.append(
         select(t('Pièce', 'Room'), functionsOf(plan), options.purpose ?? options.room, v => {
@@ -1298,7 +1361,17 @@ function renderPanel() {
         }),
       );
       quick.classList.add('rise');
-      panel.append(quick);
+      panel.append(quick, select<'inherit' | 'none' | 'auto' | 'more'>(
+        t('Fenêtres du bloc', 'Block windows'),
+        { inherit: t('Selon le niveau', 'Inherit floor'), auto: t('Automatiques', 'Automatic'), more: t('Plus nombreuses', 'More'), none: t('Aucune', 'None') },
+        p.windows ?? 'inherit',
+        value => update((_, level) => {
+          const block = level.parts.find(part => part.id === p.id);
+          if (!block) return;
+          if (value === 'inherit') delete block.windows;
+          else block.windows = value;
+        }),
+      ));
     }
     if (p && current().level === 0 && l.parts.length > 1) panel.append(button(t('Cave sous cette aile', 'Cellar under this wing'), () => excavate(p.id)));
     if (p) {
@@ -1322,7 +1395,7 @@ function renderPanel() {
   if (!roofMode && l.parts.length) {
     panel.append(heading(t('Plan du niveau', 'Floor layout')), row(roll, lock));
     if (l.fixed) panel.append(el('small', '', t('Plan protégé des relances.', 'Layout protected from rerolls.')));
-    else if (!below()) panel.append(select(t('Fenêtres', 'Windows'), { auto: t('Automatiques', 'Automatic'), more: t('Plus nombreuses', 'More'), none: t('Aucune', 'None') }, l.windows, v => update((_, l) => (l.windows = v))));
+    if (!below()) panel.append(select(t('Fenêtres du niveau', 'Floor windows'), { auto: t('Automatiques', 'Automatic'), more: t('Plus nombreuses', 'More'), none: t('Aucune', 'None') }, l.windows, v => update((_, l) => (l.windows = v))));
     if (hasProgramme(doc().role, doc().variant)) {
       const draw = button(t('Redistribuer les fonctions', 'Reassign room uses'), () => redistribute(), false, t('Conserver les cloisons et les niveaux protégés.', 'Keep partitions and locked floors.'));
       draw.disabled = again.disabled || busy || !plan || doc().levels.some(l => !l.fixed && !l.layout);
@@ -1353,34 +1426,19 @@ function refresh() {
   roofTab.setAttribute('aria-pressed', String(roofMode));
   upperButton.hidden = !doc().levels[current().level + 1];
   upperButton.setAttribute('aria-pressed', String(ghostAbove));
-  tools.replaceChildren(
-    ...toolset[Number(layout)]
-      .filter(k => (k !== 'entrance' || current().level === ground()) && (!below() || k !== 'window'))
-      .map(k => {
-        const b = icon(k, commands[k][0], () => setTool(k), tool === k);
-        b.append(el('span', '', commands[k][0]));
-        return b;
-      }),
-  );
-  if (roofMode) {
-    const active = chosen()?.roof;
-    const mixed = floor().parts.some(p => roofSelection.includes(p.id) && p.roof !== active);
-    const buttons = profileButtons(mixed ? undefined : active, roof => changeRoof({ roof }));
-    for (const b of buttons) b.disabled = !roofSelection.length;
-    tools.replaceChildren(...buttons);
-  } else if (!layout) {
-    const divider = el('i', 'divider');
-    tools.append(
-      divider,
-      ...drawingButtons(operation, key => {
-        operation = key;
-        if (tool === 'select' || tool === 'entrance') setTool('rectangle');
-        else refresh();
-      }),
-      grid,
-      repeatLevelsButton(openRepeatFloors, below() || doc().levels.length >= LEVEL_LIMIT || busy || proposing),
-    );
-  } else if (tool === 'drawWall' || tool === 'split') tools.append(grid);
+  for (const b of volumeTools) {
+    b.disabled = b.dataset.action === 'entrance' && current().level !== ground();
+    b.setAttribute('aria-pressed', String(!layout && !roofMode && b.dataset.action === tool));
+  }
+  for (const b of interiorTools) {
+    b.disabled = b.dataset.action === 'window' && below();
+    b.setAttribute('aria-pressed', String(layout && b.dataset.action === tool));
+  }
+  volumeTools[0].setAttribute('aria-label', layout ? t('Sélection de volume', 'Select volume') : commands.select[0]);
+  interiorTools[0].setAttribute('aria-label', layout ? commands.pickRoom[0] : t('Sélection de pièce', 'Select room'));
+  for (const b of booleanTools) b.setAttribute('aria-pressed', String(!layout && !roofMode && b.dataset.operation === operation));
+  repeat.disabled = below() || doc().levels.length >= LEVEL_LIMIT || busy || proposing;
+  roofTool.setAttribute('aria-pressed', String(roofMode));
   help.textContent = roofMode ? t('Sélectionnez les surfaces à couvrir sur le plan.', 'Select surfaces to cover on the plan.') : commands[tool][1];
   floors.replaceChildren(...doc().levels.map((l, i) => button(title(i) + (l.fixed ? ' ◆' : ''), () => go(i), i === current().level)), ...floorActions());
   const active = floors.querySelector<HTMLButtonElement>('[aria-pressed=true]');

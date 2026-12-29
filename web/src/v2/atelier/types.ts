@@ -5,11 +5,13 @@ export interface Shape {
   holes: Point[][];
 }
 export type Roof = 'auto' | import('../../render/cityMassing').MassingRoof | 'none';
+export type WindowMode = 'auto' | 'none' | 'more';
 export interface Part extends Shape {
   id: string;
   roof: Roof;
   pitch: number;
   turn: number;
+  windows?: WindowMode;
   /** Additional clear height in metres above the level, only on exposed surfaces. */
   program?: 'rampart' | 'tower' | 'keep' | 'gate' | 'nave' | 'choir' | 'porch';
   roofGroup?: string;
@@ -21,7 +23,7 @@ export interface Level {
   height: number;
   parts: Part[];
   seed: number;
-  windows: 'auto' | 'none' | 'more';
+  windows: WindowMode;
   layout?: PlanStorey;
   /** Footprint awaiting rooms while a proposal is in flight. */
   extend?: Shape[];
