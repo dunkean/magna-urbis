@@ -21,6 +21,7 @@ mod families;
 
 pub use check::Fault;
 pub use geometry::Point;
+pub use furnish::atelier::{FurnishRequest, furnish_rooms};
 
 use serde::{Deserialize, Serialize};
 
@@ -56,7 +57,7 @@ pub enum Skew {
     Warp,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Use {
     /// The common room of an inn, the living room of a house.
@@ -98,7 +99,7 @@ pub enum Use {
 }
 
 /// What stands in the rooms, drawn on the plan and in 3D.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Item {
     /// Lie on the floor: one walks over them.
@@ -157,13 +158,13 @@ impl Item {
         matches!(self, Self::Dais | Self::Stage | Self::Sand | Self::Rug | Self::Pool)
     }
 }
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Fitting {
     pub kind: Item,
     pub outline: Vec<Point>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Room {
     pub kind: Use,
     pub body: usize,
@@ -175,7 +176,7 @@ pub struct Room {
     pub zone: Option<usize>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Door {
     pub at: Point,
     pub along: Point,
@@ -185,7 +186,7 @@ pub struct Door {
     pub front: bool,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Window {
     pub at: Point,
     pub along: Point,
@@ -194,19 +195,20 @@ pub struct Window {
 }
 
 /// The same box on the storeys it joins: `foot` is the side one climbs from, `head` the side one arrives at.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Stair {
     pub outline: Vec<Point>,
     pub foot: Point,
     pub head: Point,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Hearth {
     pub outline: Vec<Point>,
 }
 
-#[derive(Clone, Debug, Default, Serialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Storey {
     pub rooms: Vec<Room>,
     pub doors: Vec<Door>,

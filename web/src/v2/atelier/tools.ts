@@ -17,6 +17,7 @@ export interface BoardState {
   tool: Tool;
   snap: number;
   labels: boolean;
+  access?: boolean;
   french: boolean;
 }
 export interface BoardEvents {

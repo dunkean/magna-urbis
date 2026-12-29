@@ -412,9 +412,12 @@ const LEAF: f64 = 1.7;
 /// The floor a doorway needs on both sides of its wall: the leaf turns in it, and one walks through. An opening too wide
 /// for a leaf needs a little less, and past 3 m its middle is enough: `arch` metres of it.
 pub fn clearance(door: &Door, wall: f64, arch: f64) -> Vec<Point> {
+    opening_clearance(door, wall, arch, PARTITION, 0.0)
+}
+pub(super) fn opening_clearance(door: &Door, wall: f64, arch: f64, partition: f64, extra: f64) -> Vec<Point> {
     let leaf = if door.width > LEAF { 0.75 } else { door.width.clamp(0.75, 0.95) };
-    let deep = leaf + if door.rooms.1.is_some() { PARTITION / 2.0 } else { wall };
-    let wide = if door.width > 3.0 { arch } else { door.width };
+    let deep = leaf + if door.rooms.1.is_some() { partition / 2.0 } else { wall };
+    let wide = if door.width > 3.0 { arch } else { door.width } + extra;
     let v = at(-door.along.y, door.along.x);
     quad(step(step(door.at, door.along, -wide / 2.0), v, -deep), door.along, v, wide, 2.0 * deep)
 }

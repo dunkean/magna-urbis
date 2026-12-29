@@ -33,12 +33,18 @@ function overlaps(a: Point[], b: Point[]): boolean {
  * steps, then the steeper compact stairs used for a small tower in MU. */
 function between(low: PlanStorey, high: PlanStorey, component: Shape, protectLow: boolean, protectHigh: boolean): Flight | undefined {
   const spaces: Shape[] = [];
+  const publicLandings = new Set<Shape>();
+  const publicRoom = (kind: string) => ['passage', 'landing', 'gallery', 'porch', 'gateway'].includes(kind);
   for (const a of low.rooms)
     for (const b of high.rooms) {
       if (!overlaps(a.outline, b.outline) || !overlaps(component.outer, b.outline)) continue;
       try {
         const common = clip([shape(a.outline)], [shape(b.outline)], 'intersection');
-        spaces.push(...common.filter(s => area(s) > 2 && has(component, inscribed(s.outer, [], 0.1, 0.6).c)));
+        for (const part of common) {
+          if (area(part) <= 2 || !has(component, inscribed(part.outer, [], 0.1, 0.6).c)) continue;
+          spaces.push(part);
+          if (publicRoom(a.kind) && publicRoom(b.kind)) publicLandings.add(part);
+        }
       } catch {
         // A numerically ambiguous contact is not a suitable stairwell.
         continue;
@@ -46,35 +52,36 @@ function between(low: PlanStorey, high: PlanStorey, component: Shape, protectLow
     }
   const clearance = Math.max(low.wall ?? OUTER_WALL, high.wall ?? OUTER_WALL);
   const candidates = spaces
-    .sort((a, b) => area(b) - area(a))
+    .sort((a, b) => Number(publicLandings.has(b)) - Number(publicLandings.has(a)) || area(b) - area(a))
     .slice(0, 32)
-    .map(({ outer }) => ({ outer, box: obb(outer), pole: inscribed(outer, [], 0.1, 2.5).c }));
+    .map(s => ({ outer: s.outer, shared: publicLandings.has(s), box: obb(s.outer), pole: inscribed(s.outer, [], 0.1, 2.5).c }));
   let best: Flight | undefined;
   let cost = Infinity;
-  for (const [length, width] of [
-    [3, 1],
-    [2.3, 0.95],
-    [1.5, 0.75],
-    [0.85, 0.65],
-  ]) {
-    for (const { outer, box, pole } of candidates)
-      for (const u of [box.u, perp(box.u)]) {
-        const v = perp(u);
-        const side = (u === box.u ? box.hv : box.hu) - clearance - width / 2 - 0.03;
-        const end = (u === box.u ? box.hu : box.hv) - clearance - length / 2 - 0.7;
-        if (side < 0 || end < 0) continue;
-        const centers = [-side, side, 0].flatMap(y => [0, -end, end].map(x => add(box.c, add(scale(u, x), scale(v, y)))));
-        for (const c of [...centers, pole]) {
-          const at = (i: number, j: number): Point => add(c, add(scale(u, (i * length) / 2), scale(v, (j * width) / 2)));
-          const f = { outline: [at(-1, -1), at(1, -1), at(1, 1), at(-1, 1)], foot: sub(c, scale(u, length / 2 + 0.42)), head: add(c, scale(u, length / 2 + 0.42)) };
-          if (!inside(f, outer) || [...f.outline, f.foot, f.head].some(p => distToRing(outer, p) < clearance) || !free(low, f) || !free(high, f)) continue;
-          if ((protectLow && low.furniture?.some(item => blocked(f, item.outline))) || (protectHigh && high.furniture?.some(item => blocked(f, item.outline)))) continue;
-          const lost = [low, high].reduce((n, s) => n + (s.furniture?.filter(item => blocked(f, item.outline)).length ?? 0), 0);
-          if (!lost) return f;
-          if (lost < cost) [best, cost] = [f, lost];
+  for (const shared of [true, false])
+    for (const [length, width] of [
+      [3, 1],
+      [2.3, 0.95],
+      [1.5, 0.75],
+      [0.85, 0.65],
+    ]) {
+      for (const { outer, box, pole } of candidates.filter(c => c.shared === shared))
+        for (const u of [box.u, perp(box.u)]) {
+          const v = perp(u);
+          const side = (u === box.u ? box.hv : box.hu) - clearance - width / 2 - 0.03;
+          const end = (u === box.u ? box.hu : box.hv) - clearance - length / 2 - 0.7;
+          if (side < 0 || end < 0) continue;
+          const centers = [-side, side, 0].flatMap(y => [0, -end, end].map(x => add(box.c, add(scale(u, x), scale(v, y)))));
+          for (const c of [...centers, pole]) {
+            const at = (i: number, j: number): Point => add(c, add(scale(u, (i * length) / 2), scale(v, (j * width) / 2)));
+            const f = { outline: [at(-1, -1), at(1, -1), at(1, 1), at(-1, 1)], foot: sub(c, scale(u, length / 2 + 0.42)), head: add(c, scale(u, length / 2 + 0.42)) };
+            if (!inside(f, outer) || [...f.outline, f.foot, f.head].some(p => distToRing(outer, p) < clearance) || !free(low, f) || !free(high, f)) continue;
+            if ((protectLow && low.furniture?.some(item => blocked(f, item.outline))) || (protectHigh && high.furniture?.some(item => blocked(f, item.outline)))) continue;
+            const lost = [low, high].reduce((n, s) => n + (s.furniture?.filter(item => blocked(f, item.outline)).length ?? 0), 0);
+            if (!lost) return f;
+            if (lost < cost) [best, cost] = [f, lost];
+          }
         }
-      }
-  }
+    }
   return best;
 }
 

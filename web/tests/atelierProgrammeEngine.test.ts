@@ -78,7 +78,7 @@ describe('Atelier building-wide programme', () => {
     expect(warnings.join(' ')).toMatch(/dortoir.*cuisine.*réfectoire.*bibliothèque/);
   });
 
-  it('repairs missing essentials and replaces the oversized native classroom layout', () => {
+  it('retains a complete classroom grid while furnishing the empty dormitory', () => {
     const s = floor(2);
     s.rooms[0].kind = 'hall';
     s.rooms[1].kind = 'dormitory';
@@ -87,9 +87,10 @@ describe('Atelier building-wide programme', () => {
         y = 1 + Math.floor(i / 8) * 0.7;
       return { kind: 'desk', outline: rectangle({ x, y }, { x: x + 0.4, y: y + 0.4 }).outer };
     });
+    const desks = structuredClone(s.furniture);
     allocateProgramme('civic.school', [s], 21, [], [], 'campus.dormitories');
     expect(uses([s])).toEqual(['classroom', 'dormitory']);
-    expect(s.furniture.filter(f => f.kind === 'desk').length).toBeLessThan(30);
-    expect(s.furniture.map(f => f.kind)).toEqual(expect.arrayContaining(['desk', 'bench', 'bed']));
+    expect(s.furniture.filter(f => f.kind === 'desk')).toEqual(desks);
+    expect(s.furniture.map(f => f.kind)).toEqual(expect.arrayContaining(['desk', 'bed']));
   });
 });

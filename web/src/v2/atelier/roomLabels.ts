@@ -3,6 +3,7 @@ import { roomName } from '../interiors/rooms';
 import type { InteriorPlan, PlanRoom } from '../interiors/contract';
 
 export const specialRooms: Record<string, [string, string]> = {
+  vestibule: ['Vestibule', 'Vestibule'],
   burial: ['Chambre funéraire', 'Burial chamber'],
   classroom: ['Salle de classe', 'Classroom'],
   library: ['Bibliothèque', 'Library'],
@@ -13,6 +14,8 @@ export const specialRooms: Record<string, [string, string]> = {
   armoury: ['Armurerie', 'Armoury'],
   guardroom: ['Salle des gardes', 'Guard room'],
   throne: ['Salle du trône', 'Throne room'],
+  common: ['Salle commune', 'Common room'],
+  study: ['Salle d’étude', 'Study room'],
   office: ['Bureau', 'Office'],
   infirmary: ['Infirmerie', 'Infirmary'],
   archive: ['Archives', 'Archives'],

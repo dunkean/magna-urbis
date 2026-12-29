@@ -2,7 +2,8 @@
 //! workbenches, barrels, stalls. Each thing looks for its place along the walls or in the middle of its room, clear of the
 //! doors, the stairs, the hearths and the walls, with room to stand before it. What `halls` has already filled is left alone.
 use crate::geometry::{Point, at, centre, contains, dir, dist, dot, edges, lerp, overlap, quad, signed_area, step};
-use crate::halls::{is_round, wall_band};
+use crate::halls::{band, is_round};
+pub(crate) mod atelier;
 use crate::{Card, Fitting, Item, OUTER_WALL, PARTITION, Plan, Storey, Use, doors};
 use Item::*;
 
@@ -99,6 +100,10 @@ struct Floor<'a> {
     windows: Vec<(Point, f64)>,
     fires: Vec<Point>,
     beds: Vec<Point>,
+    /// Edited rooms can reserve the full window recess for high furniture.
+    views: Vec<Vec<Point>>,
+    margin: f64,
+    slack: f64,
 }
 /// A place found: what stands there, the floor before it, and its middle.
 struct Place {
@@ -107,7 +112,11 @@ struct Place {
 }
 impl Floor<'_> {
     fn free(&self, ring: &[Point], lists: &[&[Vec<Point>]]) -> bool {
-        lists.iter().all(|l| !l.iter().any(|o| overlap(ring, o, 0.02)))
+        lists.iter().all(|l| !l.iter().any(|o| overlap(ring, o, self.slack)))
+    }
+    fn lit(&self, item: Item, ring: &[Point]) -> bool {
+        !matches!(item, Shelf | Crates | Fire | Rack | Furnace | Pump | Tree | Stall | Statue | Niche | Pulpit | Throne)
+            || self.free(ring, &[&self.views])
     }
     fn holds(&self, ring: &[Point]) -> bool {
         edges(ring).all(|(p, q)| contains(self.ring, p) && contains(self.ring, lerp(p, q, 0.5)))
@@ -119,7 +128,8 @@ impl Floor<'_> {
             let (l, u) = (dist(p, q), dir(p, q));
             let v = at(-u.y, u.x);
             // Out of the corner by the thickness of the wall beside it.
-            let (from, to) = (0.12, l - long - 0.12);
+            let extra = self.margin.min(((l - long) / 2.0 - 0.12).max(0.0));
+            let (from, to) = (0.12 + extra, l - long - 0.12 - extra);
             if to < from {
                 continue;
             }
@@ -151,7 +161,7 @@ impl Floor<'_> {
             let v = at(-u.y, u.x);
             let mut outline = quad(foot, u, v, long, deep);
             let before = quad(step(step(foot, v, deep), u, 0.05), u, v, long - 0.1, if matches!(item, Bed | Stall) { 0.45 } else { BEFORE });
-            let free = self.holds(&outline) && self.holds(&before) && self.free(&outline, &[&self.solid, &self.before, &self.shut]) && self.free(&before, &[&self.solid]);
+            let free = self.holds(&outline) && self.lit(item, &outline) && self.holds(&before) && self.free(&outline, &[&self.solid, &self.before, &self.shut]) && self.free(&before, &[&self.solid]);
             // The pillow is at the first corner: in the corner of the room when the bed lies along its wall.
             if item == Bed && long > deep && far && outline.len() == 4 {
                 outline.rotate_left(2);
@@ -196,25 +206,28 @@ pub fn complete(card: &Card, plan: &mut Plan) {
             }
             let sleeps = !slept && room.kind == Use::Hall;
             slept |= sleeps;
-            found.extend(furnish(storey, i, &borders, wall, |fire| list(room.kind, room.area, recipe, &card.role, fire, sleeps)));
+            found.extend(furnish(storey, i, &borders, wall, None, |fire| list(room.kind, room.area, recipe, &card.role, fire, sleeps)));
         }
         storey.furniture.extend(found);
     }
 }
 
-fn furnish(storey: &Storey, i: usize, borders: &[doors::Border], wall: f64, asks: impl Fn(bool) -> Vec<Ask>) -> Vec<Fitting> {
+fn furnish(storey: &Storey, i: usize, borders: &[doors::Border], wall: f64, edit: Option<&atelier::Edit<'_>>, asks: impl Fn(bool) -> Vec<Ask>) -> Vec<Fitting> {
     let room = &storey.rooms[i];
     let ring = room.outline.as_slice();
+    let partition = edit.map_or(PARTITION, |e| e.partition);
     let own = |b: &&doors::Border| b.a == i || b.b == Some(i);
     // Its sides, the room on their left.
-    let walls: Vec<(Point, Point, f64)> = borders.iter().filter(own).filter(|b| b.length() > 0.4).map(|b| {
-        let thick = if b.b.is_none() { wall } else { PARTITION / 2.0 };
+    let mut walls: Vec<(Point, Point, f64)> = borders.iter().filter(own).filter(|b| b.length() > 0.4).map(|b| {
+        let thick = if b.b.is_none() { wall } else { partition / 2.0 };
         if b.a == i { (b.p, b.q, thick) } else { (b.q, b.p, thick) }
     }).collect();
-    let mut shut: Vec<Vec<Point>> = borders.iter().filter(own).map(|b| wall_band(b, wall)).collect();
+    let mut shut: Vec<Vec<Point>> = borders.iter().filter(own).map(|b| band(b, wall, partition)).collect();
     let mine = |d: &&crate::Door| d.rooms.0 == i || d.rooms.1 == Some(i);
     // Those of the rooms beside it too: near a sharp corner their way reaches in here.
-    shut.extend(storey.doors.iter().map(|d| doors::clearance(d, wall, 3.0)));
+    shut.extend(storey.doors.iter().map(|d| if edit.is_some() {
+        doors::opening_clearance(d, wall, d.width, partition, 0.1)
+    } else { doors::clearance(d, wall, 3.0) }));
     let around = |p: Point, r: f64| (0..8).map(|k| f64::from(k) * std::f64::consts::TAU / 8.0).map(|t| at(p.x + r * t.cos(), p.y + r * t.sin())).collect::<Vec<_>>();
     for f in &storey.stairs {
         shut.push(f.outline.clone());
@@ -242,11 +255,22 @@ fn furnish(storey: &Storey, i: usize, borders: &[doors::Border], wall: f64, asks
         windows: storey.windows.iter().filter(|w| w.room == i).map(|w| (w.at, w.width)).collect(),
         fires,
         beds: vec![],
+        views: vec![],
+        margin: edit.map_or(0.0, |e| e.margin),
+        slack: if edit.is_some() { 0.0 } else { 0.02 },
     };
     let mut out: Vec<Fitting> = vec![];
     let (u, area) = (frame.u, signed_area(ring));
     let mut filled = 0.0;
-    for ask in asks(!floor.fires.is_empty()) {
+    let needs = if let Some(edit) = edit {
+        edit.reserve(&mut floor, &mut walls, storey, i);
+        edit.layout(&mut floor, &mut out, storey, i, wall);
+        filled = out.iter().map(|f| signed_area(&f.outline)).sum();
+        edit.needs(&out, storey, i, asks(!floor.fires.is_empty()))
+    } else {
+        asks(!floor.fires.is_empty())
+    };
+    for ask in needs {
         match ask {
             Side(item, long, deep, wish, count) => {
                 // Zero: only when the one before it found no place.

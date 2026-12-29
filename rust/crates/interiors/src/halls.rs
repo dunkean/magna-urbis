@@ -124,10 +124,14 @@ fn round(p: Point, r: f64) -> Vec<Point> {
 }
 /// Even places between two ends, `pitch` or a little more apart.
 fn places(from: f64, to: f64, pitch: f64) -> Vec<f64> {
+    spaced(from, to, pitch, usize::MAX)
+}
+/// Bound both axes before constructing a grid on a user-drawn floor.
+fn spaced(from: f64, to: f64, pitch: f64, max_intervals: usize) -> Vec<f64> {
     if to < from {
         return vec![];
     }
-    let n = ((to - from) / pitch).floor() as usize;
+    let n = (((to - from) / pitch).floor() as usize).min(max_intervals);
     if n == 0 { vec![(from + to) / 2.0] } else { (0..=n).map(|k| from + (to - from) * k as f64 / n as f64).collect() }
 }
 
@@ -184,6 +188,7 @@ enum Spot {
     Corridor,
     Room,
 }
+#[derive(Default)]
 struct Work {
     cells: Vec<Cell>,
     /// Storey, zone and thing; they are kept in this order where there is room for them.
@@ -573,12 +578,7 @@ impl Site<'_> {
             let row = if main.long > 0.6 * long { way.breadth(&nave, a, mid) } else { whole(a) };
             let Some((b0, b1)) = row else { continue };
             let (b0, b1) = (b0.max(mid - half) + 1.05, b1.min(mid + half) - 1.05);
-            let gap = if b1 - b0 > 5.0 { 0.85 } else { 0.55 };
-            for (p, q) in [(b0, mid - gap), (mid + gap, b1)] {
-                if q - p > 0.7 {
-                    w.put(zone, Bench, way.quad(a, (p + q) / 2.0, 0.45, q - p));
-                }
-            }
+            w.pews(zone, way, a, mid, b0, b1);
         }
         let side = whole(from + 1.9).map_or(0.0, |(_, b1)| (b1 - mid) * 0.55);
         w.put(zone, Font, round(way.at(from + (0.09 * long).clamp(1.7, 4.0), mid + side), 0.55));
@@ -1256,48 +1256,13 @@ impl Site<'_> {
                     }
                 }
             }
-            Ward => {
-                posts(w, 12.0, 0.22);
-                for a in places(from + 1.3, to - 1.3, 1.75) {
-                    let (b0, b1) = rows(a);
-                    w.put(zone, Bed, way.quad(a, b0 + inset + 1.0, 0.95, 2.0));
-                    if b1 - b0 > 6.4 {
-                        w.put(zone, Bed, way.quad(a, b1 - inset - 1.0, 0.95, 2.0));
-                    }
+            Ward | Library | School => {
+                match self.family {
+                    Ward => posts(w, 12.0, 0.22),
+                    Library => posts(w, 12.0, 0.2),
+                    _ => {}
                 }
-                for a in places(from + 3.0, to - 3.0, 4.2).into_iter().filter(|_| wide > 8.4) {
-                    self.table(w, zone, way, a, mid, 2.2);
-                }
-            }
-            Library => {
-                posts(w, 12.0, 0.2);
-                // Shelves across the far half, desks where the light is.
-                let half = from + 0.45 * deep;
-                for a in places(half, to - 1.0, 2.0) {
-                    let (b0, b1) = rows(a);
-                    for (p, q) in [(b0 + inset + 0.3, mid - 0.9), (mid + 0.9, b1 - inset - 0.3)] {
-                        if q - p > 0.8 {
-                            w.put(zone, Shelf, way.quad(a, (p + q) / 2.0, 0.6, q - p));
-                        }
-                    }
-                }
-                for a in places(from + 1.8, half - 1.8, 2.3) {
-                    let (b0, b1) = rows(a);
-                    for b in places(b0 + 2.0, b1 - 2.0, 2.8) {
-                        w.put(zone, Desk, way.quad(a, b, 0.8, 1.7));
-                        w.put(zone, Bench, way.quad(a - 0.7, b, 0.35, 1.3));
-                    }
-                }
-            }
-            School => {
-                w.put(zone, Desk, way.quad(to - 1.7, mid, 0.8, 1.9));
-                for a in places(from + 1.6, to - 4.0, 1.75) {
-                    let (b0, b1) = rows(a);
-                    for b in places(b0 + 1.6, b1 - 1.6, 2.4) {
-                        w.put(zone, Desk, way.quad(a, b, 0.55, 1.6));
-                        w.put(zone, Bench, way.quad(a - 0.6, b, 0.35, 1.5));
-                    }
-                }
+                w.rows(zone, self.family, way, [from, to, s[2], s[3]], &main.ring, inset, usize::MAX);
             }
             _ => {
                 let throne = matches!(self.family, Palace);
@@ -1347,19 +1312,12 @@ impl Site<'_> {
                     clear
                 };
                 for (a, b) in tables {
-                    self.table(w, zone, way, a, b, 3.2);
+                    w.table(zone, way, a, b, 3.2);
                 }
                 posts(w, 9.5, 0.27);
             }
         }
         toward
-    }
-    /// A table along the way with its two benches.
-    fn table(&self, w: &mut Work, zone: usize, way: Way, a: f64, b: f64, long: f64) {
-        w.put(zone, Table, way.quad(a, b, long, 0.85));
-        for k in [-0.75, 0.75] {
-            w.put(zone, Bench, way.quad(a, b + k, long * 0.94, 0.35));
-        }
     }
     fn furnish(&self, w: &mut Work, zone: usize) {
         self.furnish_at(w, zone, 0);
@@ -1373,8 +1331,113 @@ impl Site<'_> {
     }
 }
 
+impl Work {
+    /// Furniture rows independent of the building cut. Both the main hall and
+    /// individual rooms in an edited plan use the same axis and pitches.
+    fn rows(&mut self, zone: usize, family: Family, way: Way, [from, to, left, right]: Span, ring: &Vec<Point>, inset: f64, limit: usize) {
+        let places = |a, b, step| spaced(a, b, step, limit);
+        let (deep, wide, mid) = (to - from, right - left, (left + right) / 2.0);
+        let rows = |a: f64| way.breadth(&[ring], a, mid).unwrap_or((mid, mid));
+        match family {
+            Ward => {
+                for a in places(from + 1.3, to - 1.3, 1.75) {
+                    let (b0, b1) = rows(a);
+                    self.put(zone, Bed, way.quad(a, b0 + inset + 1.0, 0.95, 2.0));
+                    if b1 - b0 > 6.4 {
+                        self.put(zone, Bed, way.quad(a, b1 - inset - 1.0, 0.95, 2.0));
+                    }
+                }
+                for a in places(from + 3.0, to - 3.0, 4.2).into_iter().filter(|_| wide > 8.4) {
+                    self.table(zone, way, a, mid, 2.2);
+                }
+            }
+            Library => {
+                // Shelves across the far half, desks where the light is.
+                let half = from + 0.45 * deep;
+                for a in places(half, to - 1.0, 2.0) {
+                    let (b0, b1) = rows(a);
+                    for (p, q) in [(b0 + inset + 0.3, mid - 0.9), (mid + 0.9, b1 - inset - 0.3)] {
+                        if q - p > 0.8 {
+                            self.put(zone, Shelf, way.quad(a, (p + q) / 2.0, 0.6, q - p));
+                        }
+                    }
+                }
+                for a in places(from + 1.8, half - 1.8, 2.3) {
+                    let (b0, b1) = rows(a);
+                    for b in places(b0 + 2.0, b1 - 2.0, 2.8) {
+                        self.put(zone, Desk, way.quad(a, b, 0.8, 1.7));
+                        self.put(zone, Bench, way.quad(a - 0.7, b, 0.35, 1.3));
+                    }
+                }
+            }
+            School => {
+                self.put(zone, Desk, way.quad(to - 1.7, mid, 0.8, 1.9));
+                for a in places(from + 1.6, to - 4.0, 1.75) {
+                    let (b0, b1) = rows(a);
+                    for b in places(b0 + 1.6, b1 - 1.6, 2.4) {
+                        self.put(zone, Desk, way.quad(a, b, 0.55, 1.6));
+                        self.put(zone, Bench, way.quad(a - 0.6, b, 0.35, 1.5));
+                    }
+                }
+            }
+            _ => unreachable!(),
+        }
+    }
+    fn pews(&mut self, zone: usize, way: Way, a: f64, mid: f64, b0: f64, b1: f64) {
+        let gap = if b1 - b0 > 5.0 { 0.85 } else { 0.55 };
+        for (p, q) in [(b0, mid - gap), (mid + gap, b1)] {
+            if q - p > 0.7 {
+                self.put(zone, Bench, way.quad(a, (p + q) / 2.0, 0.45, q - p));
+            }
+        }
+    }
+    /// A table along the way with its two benches.
+    fn table(&mut self, zone: usize, way: Way, a: f64, b: f64, long: f64) {
+        self.put(zone, Table, way.quad(a, b, long, 0.85));
+        for k in [-0.75, 0.75] {
+            self.put(zone, Bench, way.quad(a, b + k, long * 0.94, 0.35));
+        }
+    }
+}
+
+/// Furniture only, with the far end opposite the entrance. Leave posts and
+/// structural features to the building planner. The room fitter checks every
+/// proposal against the edited openings, stairs, routes and pinned objects.
+pub(super) fn ordered(room: &Room, purpose: &str, wall: f64, entrance: Option<Point>, margin: f64) -> Vec<(Item, Vec<Point>)> {
+    let ring = &room.outline;
+    let family = match purpose {
+        "classroom" => School,
+        "library" => Library,
+        "infirmary" => Ward,
+        "nave" => Church,
+        "refectory" => return furnishing_rows(Parlour, ring, wall + margin, 7),
+        _ if room.kind == Dormitory => return furnishing_rows(Dormitory, ring, wall + margin, 15),
+        _ => return vec![],
+    };
+    let f = Frame::of(ring);
+    let reverse = entrance.is_some_and(|p| dot(f.u, p) > (f.lo.x + f.hi.x) / 2.0);
+    let way = Way::new(if reverse { at(-f.u.x, -f.u.y) } else { f.u });
+    let [start, end, left, right] = way.span([ring]);
+    let (from, to, mid) = (start + margin, end - margin, (left + right) / 2.0);
+    let mut w = Work::default();
+    if family == Church {
+        for a in spaced(from + 1.5, to - 1.5, 1.25, 31) {
+            if let Some((b0, b1)) = way.breadth(&[ring], a, mid) {
+                w.pews(0, way, a, mid, b0 + 1.05, b1 - 1.05);
+            }
+        }
+    } else {
+        w.rows(0, family, way, [from, to, left, right], ring, wall + 0.1, 7);
+    }
+    w.things.into_iter().map(|(_, _, item, outline)| (item, outline)).collect()
+}
+
 /// The few things that tell what a serving room is for.
 pub fn furniture(kind: Use, ring: &[Point], wall: f64) -> Vec<(Item, Vec<Point>)> {
+    furnishing_rows(kind, ring, wall, usize::MAX)
+}
+fn furnishing_rows(kind: Use, ring: &[Point], wall: f64, limit: usize) -> Vec<(Item, Vec<Point>)> {
+    let places = |a, b, step| spaced(a, b, step, limit);
     let mut out = vec![];
     let f = Frame::of(ring);
     let way = Way::new(f.u);
@@ -1457,9 +1520,12 @@ pub fn furniture(kind: Use, ring: &[Point], wall: f64) -> Vec<(Item, Vec<Point>)
 
 /// A wall as thick as it is, on the inner side of an outline or astride a partition.
 pub fn wall_band(b: &Border, wall: f64) -> Vec<Point> {
+    band(b, wall, PARTITION)
+}
+pub(super) fn band(b: &Border, wall: f64, partition: f64) -> Vec<Point> {
     let v = Way::new(dir(b.p, b.q));
     let (l, a, c) = (b.length(), v.a(b.p), v.b(b.p));
-    if b.b.is_none() { v.quad(a + l / 2.0, c + wall / 2.0, l, wall) } else { v.quad(a + l / 2.0, c, l, PARTITION) }
+    if b.b.is_none() { v.quad(a + l / 2.0, c + wall / 2.0, l, wall) } else { v.quad(a + l / 2.0, c, l, partition) }
 }
 /// Keeps what stands inside its room, clear of the walls, the doors, the stairs and the things before it.
 pub fn fit(things: impl Iterator<Item = (usize, Item, Vec<Point>)>, rings: &[(usize, &[Point])], borders: &[Border], doors: &[Door], flights: &[Flight], wall: f64) -> Vec<Fitting> {

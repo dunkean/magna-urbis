@@ -1,6 +1,7 @@
 import { BOOL_GRID } from '../../gen/geo/bool';
 import { locate } from '../../gen/geo/split';
 import { heart, named, paintStorey } from '../interiors/draw';
+import { accessGraph, circulationRoom, type AccessNode } from './accessGraph';
 import { roomLabel } from './roomLabels';
 import { wallsOf, type Wall } from '../interiors/walls';
 import { delta, roomAt, shapeOf, step } from './editGeometry';
@@ -120,8 +121,9 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents): Boa
   let hover: Hover | undefined;
   let space = false;
   let lastHint = '';
+  let access: AccessNode[] = [];
   let renderPlan: ReturnType<typeof activePlan>;
-  let roomLabels: { text: string; at: Point; area: number; min: Point; max: Point }[] = [];
+  let roomLabels: { text: string; passage: boolean; at: Point; area: number; min: Point; max: Point }[] = [];
   let roofSurfaces: { part: Part; source: string }[] = [];
   let upperWalls: Wall[] = [];
   let wallSnapRings: Point[][] = [];
@@ -263,21 +265,34 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents): Boa
   }
 
   function drawRoomLabels(): void {
+    const short: Record<string, string> = state?.french
+      ? { 'Salle de classe': 'Classe', 'Salle d’étude': 'Étude', 'Salle commune': 'Salon', Laboratoire: 'Labo', Bibliothèque: 'Biblio.', Réfectoire: 'Réfect.', Infirmerie: 'Inf.', Chambre: 'Ch.', Réserve: 'Rés.' }
+      : { Classroom: 'Class', 'Study room': 'Study', 'Common room': 'Lounge', Laboratory: 'Lab', Library: 'Lib.', Refectory: 'Dining', Infirmary: 'Ward', Bedroom: 'Bed' };
+    const overview = roomLabels.length >= 12 && scale < 10;
     for (const label of roomLabels) {
+      if (overview && label.passage) continue;
       const at = screen(label.at);
       if (at.x < 0 || at.x > width || at.y < 0 || at.y > height || label.area * scale * scale < 450) continue;
-      const fontSize = Math.min(14, Math.max(10, scale * 0.43));
+      const fontSize = overview ? 9 : Math.min(14, Math.max(10, scale * 0.43));
       ctx.font = `600 ${fontSize}px Georgia, serif`;
-      const available = Math.min((label.max.x - label.min.x) * scale, Math.sqrt(label.area) * scale * 1.5);
-      if (ctx.measureText(label.text).width > available - 6) continue;
+      const w = (label.max.x - label.min.x) * scale,
+        h = (label.max.y - label.min.y) * scale;
+      const available = Math.min(Math.max(w, h), Math.sqrt(label.area) * scale * 1.5) - 5;
+      const text = ctx.measureText(label.text).width > available ? (short[label.text] ?? label.text) : label.text;
+      const span = ctx.measureText(text).width;
+      if (span > available || Math.min(w, h) < fontSize + 2) continue;
+      ctx.save();
+      ctx.translate(at.x, at.y);
+      if (span > w - 5) ctx.rotate(-Math.PI / 2);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.strokeStyle = '#fff6e3d9';
       ctx.lineJoin = 'round';
       ctx.lineWidth = 3;
-      ctx.strokeText(label.text, at.x, at.y);
+      ctx.strokeText(text, 0, 0);
       ctx.fillStyle = INK;
-      ctx.fillText(label.text, at.x, at.y);
+      ctx.fillText(text, 0, 0);
+      ctx.restore();
     }
   }
 
@@ -426,6 +441,33 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents): Boa
     }
     const room = renderPlan && state?.selectedRoom !== undefined ? renderPlan.plan.storeys[renderPlan.index].rooms[state.selectedRoom] : undefined;
     if (room) outline(shapeOf(room.outline), TEAL, 2.75, '#16776f33');
+    if (renderPlan && access.length) {
+      const s = renderPlan.plan.storeys[renderPlan.index];
+      const route = new Set<AccessNode>();
+      for (let n = access[state?.selectedRoom ?? -1]; n; n = n.parent!) route.add(n);
+      for (const n of access) {
+        if (!circulationRoom(n.room)) continue;
+        const connected = Number.isFinite(n.depth);
+        outline(shapeOf(n.room.outline), connected ? TEAL : INVALID, 1, connected ? (route.has(n) ? '#008575a6' : '#1f9f8760') : '#e5533994');
+      }
+      for (const d of s.doors) {
+        if (d.front) {
+          entranceMark(d.at);
+          continue;
+        }
+        const [a, b] = d.rooms;
+        if (b === null || ![a, b].some(i => circulationRoom(access[i].room))) continue;
+        const p = screen(d.at);
+        const focus = route.has(access[a]) && route.has(access[b]);
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, focus ? 5 : 3, 0, 2 * Math.PI);
+        ctx.fillStyle = focus ? '#ffbc42' : Number.isFinite(access[a].depth) && Number.isFinite(access[b].depth) ? TEAL : INVALID;
+        ctx.fill();
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = PAPER;
+        ctx.stroke();
+      }
+    }
     drawRoomLabels();
     const item = room && renderPlan && state?.selectedItem !== undefined ? renderPlan.plan.storeys[renderPlan.index].furniture?.[state.selectedItem] : undefined;
     if (item) outline(shapeOf(item.outline), '#aa4b14', 2.5, '#ffc45c55');
@@ -789,6 +831,7 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents): Boa
       state = next;
       if (interrupted) cancel();
       renderPlan = activePlan(next);
+      access = renderPlan && next.access ? accessGraph(renderPlan.plan.storeys)[renderPlan.index] : [];
       roomLabels = [];
       useTextures = false;
       const currentLevel = next.design.levels[next.level];
@@ -811,7 +854,7 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents): Boa
           textureArea += (max.x - min.x) ** 2 + (max.y - min.y) ** 2;
         }
         useTextures = textureArea < 1500;
-        if (next.labels) roomLabels = named(storey).map(room => ({ text: roomLabel(plan, room, next.french), at: heart(room.outline), area: room.area, ...bounds(room.outline) }));
+        if (next.labels) roomLabels = named(storey).map(room => ({ text: roomLabel(plan, room, next.french), passage: room.kind === 'passage', at: heart(room.outline), area: room.area, ...bounds(room.outline) }));
       }
       sendHint();
       setCursor(hover?.raw);

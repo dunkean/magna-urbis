@@ -17,6 +17,29 @@ Ouvrir `v2.html?atelier=1&lang=fr`. L’exemple initial est une auberge à deux 
 8. Dans **Intérieur**, cliquer une pièce pour la voir en coupe et régler le sol. **Tracer un mur** accepte un glissement ou une suite de clics. Entrée termine la chaîne. Les segments de mur qui rejoignent deux bords séparent la pièce. Utiliser une jonction explicite aux croisements. Une boucle isolée au centre reste un ensemble de murs. **Appliquer les textures** vise le niveau ou tous les niveaux. Une couverture générale remplace les exceptions locales. **Toits → Couverture de la sélection** crée une exception pour le pan ou le groupe choisi.
 9. Un agrandissement complète le plan autour des pièces conservées. Les éléments qui ne tiennent plus après une coupe peuvent disparaître. Annuler le geste pour les récupérer.
 
+## Vérifier les accès
+
+Dans **Intérieur**, activer **Accès**. Le vert indique les circulations reliées à la porte principale, le rouge indique les coupures. Les points marquent les portes sur ces circulations. Sélectionner une pièce pour accentuer les couloirs et les portes de son trajet depuis l’entrée sur le niveau affiché. Une porte de service donnant dehors ne suffit pas à valider un couloir.
+
+Pour reprendre un ancien dessin, enregistrer une copie puis choisir **Relancer les plans**. Les niveaux verrouillés restent intacts. **Redistribuer les fonctions** conserve les murs et ne peut donc pas ajouter une galerie manquante.
+
+### Organisation des académies
+
+1. Repérer les murs mitoyens des ailes et les points de raccordement des tours. Réserver la galerie et ses embranchements avant de découper les salles. Les galeries latérales restent côté cour aux étages en retrait.
+2. Relier les paliers, poser les portes des galeries entre elles, puis ouvrir les salles sur ce réseau. Un petit local intermédiaire peut devenir un vestibule dégagé lors de la génération. Une salle de classe, une chambre et une réserve restent des destinations.
+3. Parcourir le graphe réel des portes, des limites ouvertes et des escaliers communs depuis la porte principale. Une pièce ordinaire peut être atteinte, mais le parcours public s’y arrête. Une annexe de service peut dépendre de sa pièce principale. Une discontinuité de galerie, une volée privée ou une enfilade résiduelle déclenchent un avertissement sur un niveau scolaire nouvellement calculé.
+4. Attribuer les fonctions avec une préférence pour des pièces qui partagent un couloir et dont les portes sont proches. Le réfectoire attire la cuisine, la bibliothèque attire les archives. Sur un campus avec internat, les dortoirs et salles communes occupent de préférence les étages.
+5. Conserver les ensembles de meubles MU déjà en place dans les pièces inchangées. Pour les salles vides ou réaffectées, appeler les routines Rust de MU avec leurs véritables murs, portes, fenêtres, escaliers et meubles épinglés. Les pupitres alignés restent en place sans seuil de nombre.
+
+Le graphe mesure la desserte topologique. Il ne simule ni les déplacements autour de chaque objet ni la capacité d’évacuation. Le filtre public est volontairement strict. Une enfilade voulue dans un palais ou un logement peut apparaître en rouge. Les volumes détachés et leurs portes propres ne sont pas reliés fictivement par l’extérieur.
+
+### Repères
+
+- Le [cours de TU Delft sur la représentation des bâtiments en graphes](https://digipedia.tudelft.nl/tutorial/transforming-building-plans-into-graphs/?tab=chapter-2) distingue les pièces et les relations qui les unissent. Deux salles partageant un mur ne communiquent pas forcément.
+- [Merrell, Schkufza et Koltun](https://paulmerrell.org/floorplan-final.pdf) distinguent le programme architectural de sa réalisation géométrique. Les préférences du générateur restent explicites dans l’atelier.
+- [Graph-based approach for enumerating floorplans based on users specifications](https://www.cambridge.org/core/journals/ai-edam/article/abs/graphbased-approach-for-enumerating-floorplans-based-on-users-specifications/C1632000D36BD0D0C1FA9E44584F1F00) traite les contraintes d’adjacence, de connectivité et l’insertion des circulations.
+- Les recettes locales de référence sont dans `rust/crates/interiors/src/{plain,halls,doors,furnish}.rs`. L’atelier articule le découpage de ses emprises avec ces recettes et contrôle les trajets dans `accessGraph.ts`.
+
 ## Distribuer les pièces et le mobilier
 
 Dans **Fonction**, choisir une académie, une église paroissiale, un palais, un fort ou un mausolée. Dans **Variante**, essayer le campus avec dortoirs, l’église et son presbytère, les cours et pavillons, la basse-cour ou les galeries. Ces ensembles demandent au moins 32 × 36 m. Sur une parcelle compatible, le mode automatique les tire dans 55 % des cas pour les fonctions éligibles. Les autres tirages utilisent les formes urbaines de MU.
@@ -84,7 +107,7 @@ Encre #252722, schiste #343934, ivoire #eee6d4, cuivre #dfb46c, sélection #1677
 
 Le catalogue est alimenté par les identifiants de MU, y compris les fonctions et sites spécialisés. Le générateur Rust des intérieurs reste prioritaire. Toute approximation signalée par le solveur doit rester visible.
 
-## Contrôle du 29 décembre 2026
+## Contrôle du 29 décembre 2026 avant la reprise des circulations
 
 Le programme est appliqué après les cloisons, accès et escaliers de MU. Les pièces protégées comptent dans les quotas. Une annexe neuve est meublée indépendamment du plan accepté. Le premier essai sur les cinq maquettes produisait encore huit infirmeries à Poudlard et treize armureries à Édimbourg. Les limites s’appliquent désormais aussi aux pièces candidates qui conservent leur ancienne fonction.
 

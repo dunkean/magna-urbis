@@ -285,7 +285,12 @@ try {
           };
           for (let seed = 1; seed <= n; seed++) {
             try {
-              const { uses, furniture, parts, warnings } = await window.__v2Test.atelierProbe(role, variant, true, seed);
+              const { uses, furniture, parts, warnings, access } = await window.__v2Test.atelierProbe(role, variant, true, seed);
+              if (variant === 'campus.dormitories') {
+                const broken = access.findIndex(f => !f.passages || f.disconnected || f.privateStairs || f.indirect);
+                if (broken !== -1) throw Error('Public circulation on floor ' + broken + ' ' + JSON.stringify(access[broken]));
+                add('publicAccess', true);
+              }
               if (!uses.length) throw Error('Empty plan');
               patterns.add(parts.join('/'));
               add(

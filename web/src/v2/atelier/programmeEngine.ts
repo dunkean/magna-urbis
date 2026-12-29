@@ -2,11 +2,12 @@
  * circulation and openings. The allocator operates on a private plan copy.
  * The catalogue key stays the MU family, with a few role-specific programmes.
  * A purpose refines, but never replaces, a MU room kind. */
-import { polygonCentroid, polygonContains } from '../../gen/core/geom';
+import { dist, polygonCentroid, polygonContains } from '../../gen/core/geom';
 import { Rng } from '../../gen/core/rng';
 import type { FittingKind, InteriorPlan, PlanRoom, PlanStorey, RoomUse } from '../interiors/contract';
 import { familyOf } from '../interiors/families';
-import { furnishRoom } from './roomFurnish';
+import { accessGraph, circulationRoom, type AccessNode } from './accessGraph';
+import { furnishRooms } from './roomFurnish';
 
 export const purposeKinds = {
   burial: 'store',
@@ -19,6 +20,8 @@ export const purposeKinds = {
   armoury: 'store',
   guardroom: 'hall',
   throne: 'hall',
+  common: 'parlour',
+  study: 'parlour',
   office: 'parlour',
   infirmary: 'dormitory',
   archive: 'store',
@@ -33,7 +36,7 @@ type Weights = Partial<Record<Use, number>>;
 type Programme = { priorities: Use[]; weights: Weights };
 const programme = (priorities: Use[], weights: Weights): Programme => ({ priorities, weights });
 const residential = programme(['hall', 'chamber'], { chamber: 7, kitchen: 6, parlour: 2, buttery: 1, closet: 2 });
-const boarding = programme(['classroom', 'dormitory', 'kitchen', 'refectory', 'library'], { classroom: 7, dormitory: 8, laboratory: 3, chamber: 3, office: 2, infirmary: 2, store: 2, buttery: 1 });
+const boarding = programme(['classroom', 'dormitory', 'kitchen', 'refectory', 'library'], { classroom: 7, dormitory: 8, laboratory: 2, chamber: 3, office: 2, infirmary: 2, store: 2, buttery: 1, common: 2, study: 3, archive: 1, privy: 2 });
 
 // Priorities are minima in order of importance. Draw the other rooms from
 // relative weights, subject to building-wide ceilings (including saved rooms).
@@ -108,6 +111,8 @@ const equipment: Record<Purpose, FittingKind> = {
   armoury: 'rack',
   guardroom: 'table',
   throne: 'throne',
+  common: 'table',
+  study: 'table',
   office: 'desk',
   infirmary: 'bed',
   archive: 'shelf',
@@ -124,7 +129,9 @@ interface Space {
   room: PlanRoom;
   existing: Use;
   items: Set<FittingKind>;
-  furnitureCount: number;
+  node: AccessNode;
+  boarding: boolean;
+  upperHousing: boolean;
   access: number;
   neighbours: PlanRoom[];
   annex: boolean;
@@ -161,7 +168,9 @@ const related: Partial<Record<Use, Use[]>> = {
   archive: ['library', 'office'],
   laboratory: ['classroom', 'library'],
   chamber: ['parlour', 'closet', 'chamber'],
-  dormitory: ['dormitory', 'infirmary'],
+  common: ['dormitory', 'chamber'],
+  study: ['library', 'classroom'],
+  dormitory: ['dormitory', 'infirmary', 'common'],
   infirmary: ['dormitory'],
   armoury: ['guardroom', 'gateway'],
   guardroom: ['gateway', 'armoury'],
@@ -176,6 +185,46 @@ function score(space: Space, use: Use) {
   let value = native ? (items.size ? 4 : 2) : 0;
   const near = related[use];
   if (near && space.neighbours.some(r => near.includes((r.purpose ?? r.kind) as Use))) value += 3;
+  // Two neighbours opening onto the same corridor are close even when
+  // separated by a wall. Pair service rooms and group sleeping quarters.
+  const lobby = space.node.parent;
+  if (near && lobby && [...lobby.edges].some(n => n !== space.node && near.includes((n.room.purpose ?? n.room.kind) as Use))) value += 2;
+  if (space.boarding) {
+    const peers = lobby ? [...lobby.edges].filter(n => n.level === floor && n !== space.node && !circulationRoom(n.room)) : [];
+    const shares = (role: Use) => peers.some(n => (n.room.purpose ?? n.room.kind) === role);
+    // Along a long gallery the same graph distance can mean either a
+    // service door opposite the dining room or a forty metre walk.
+    if (use === 'kitchen' || use === 'refectory' || use === 'reception') {
+      const mate = use === 'kitchen' ? 'refectory' : 'kitchen';
+      const target = use === 'reception' ? space.s.doors.find(d => d.front) : space.s.doors.find(d => d.rooms.some(i => i !== null && (space.s.rooms[i].purpose ?? space.s.rooms[i].kind) === mate));
+      if (target) {
+        const d = Math.min(...space.s.doors.filter(d => d.rooms.includes(space.index)).map(d => dist(d.at, target.at)));
+        if (use !== 'reception' && shares(mate)) value += 15;
+        if (Number.isFinite(d)) value += 10 / (1 + d / 6);
+      }
+    }
+    if (use === 'buttery' && !shares('kitchen') && !shares('refectory')) return -Infinity;
+    if (use === 'archive' && !shares('library') && !shares('office')) return -Infinity;
+    if (use === 'reception' && Number.isFinite(space.node.depth)) value -= space.node.depth * 3;
+    if (use === 'common') {
+      if (shares('common')) return -Infinity;
+      value += floor ? 4 : -2;
+    }
+    if (use === 'privy' && (room.area > 21 || shares('privy'))) return -Infinity;
+    if (use === 'study' && !floor) value += 2;
+    if (space.upperHousing && !floor && privateUse.has(use)) return -Infinity;
+    if (floor && (use === 'classroom' || use === 'laboratory')) value -= 8;
+    if (floor && ['refectory', 'kitchen', 'buttery'].includes(use)) value -= 12;
+    if (!floor && ['library', 'refectory', 'kitchen', 'laboratory'].includes(use)) value += 3;
+    if (floor && use === 'infirmary') value += 4;
+    if (use === 'dormitory' && room.area < 18) value -= 6;
+    if (use === 'classroom' && room.area < 16) value -= 7;
+    if (use === 'store' && room.area > 22) value -= 8;
+    if (use === 'office' && room.area > 35) value -= 6;
+    if (use === 'kitchen' && room.area > 12 && room.area < 70) value += 3;
+    if (use === 'office' && space.node.depth <= 2) value += 2;
+    if (use === 'library' && room.area >= 40) value += 3;
+  }
   if (isPurpose(use) && items.has(equipment[use])) value += 1;
   if (front.has(use)) value += (floor ? -2 : 2) + access - Number(annex);
   if (service.has(use)) value += (floor ? -2 : 1) + Number(annex) - access / 2;
@@ -186,15 +235,14 @@ function score(space: Space, use: Use) {
   return value;
 }
 
-function inventory(s: PlanStorey, floor: number, protectedCount: number, family: InteriorPlan['recipe'], rng: Rng): Space[] {
+function inventory(s: PlanStorey, floor: number, protectedCount: number, family: InteriorPlan['recipe'], rng: Rng, nodes: AccessNode[], boarding: boolean, upperHousing: boolean): Space[] {
   const fixtures = s.rooms.map(() => new Set<FittingKind>());
-  const furnitureCount = s.rooms.map(() => 0);
+
   for (const piece of s.furniture ?? []) {
     const center = polygonCentroid(piece.outline);
     const index = s.rooms.findIndex(room => polygonContains(room.outline, center));
     if (index >= 0) {
       fixtures[index].add(piece.kind);
-      furnitureCount[index]++;
     }
   }
   const access = s.rooms.map(() => 0);
@@ -220,7 +268,9 @@ function inventory(s: PlanStorey, floor: number, protectedCount: number, family:
     s,
     floor,
     items: fixtures[index],
-    furnitureCount: furnitureCount[index],
+    node: nodes[index],
+    boarding,
+    upperHousing,
     neighbours: neighbours[index],
     access: Math.min(4, Math.max(0, access[index] - 1)),
     annex: sizes.get(room.body)! < largest || (protectedCount > 0 && index >= protectedCount),
@@ -255,6 +305,8 @@ const names: Partial<Record<Use, string>> = {
   reception: 'accueil',
   shop: 'boutique',
   workshop: 'atelier',
+  common: 'salle commune',
+  study: 'salle d’étude',
   office: 'bureau',
   archive: 'archives',
   laboratory: 'laboratoire',
@@ -271,11 +323,16 @@ export function allocateProgramme(role: string, storeys: PlanStorey[], seed: num
   const p = profile(role, family, variant);
   if (!p) return [];
   const rng = new Rng('programme/' + role + '/' + seed);
-  const spaces = storeys.flatMap((s, i) => inventory(s, i, protectedCounts[i] ?? 0, family, rng.fork(i + '/' + levelSeeds[i])));
+  const graph = accessGraph(storeys);
+  const upperHousing = graph.slice(1).some(nodes => nodes.some(n => !circulationRoom(n.room) && n.room.area >= 10));
+  const spaces = storeys.flatMap((s, i) => inventory(s, i, protectedCounts[i] ?? 0, family, rng.fork(i + '/' + levelSeeds[i]), graph[i], p === boarding, upperHousing));
   // A hospital can have many wards. A school, palace or barracks generally
   // needs one infirmary. Apply ceilings to retained native candidates as well
   // as to new draws, or repeated wings would bypass them.
+  const slots = spaces.filter(x => !circulation.has(x.room.kind)).length;
   const ceilings: Weights = {
+    common: Math.ceil(slots / 9),
+    study: Math.ceil(slots / 8),
     ...limits,
     infirmary: family === 'hospital' ? Infinity : 1,
     library: family === 'library' ? Infinity : 1,
@@ -283,7 +340,7 @@ export function allocateProgramme(role: string, storeys: PlanStorey[], seed: num
     bath: family === 'baths' ? Infinity : 2,
     archive: family === 'library' || family === 'office' ? Infinity : 2,
     laboratory: family === 'school' ? Math.max(1, Math.ceil(spaces.length / 15)) : Infinity,
-    classroom: p === boarding ? Math.max(1, Math.ceil(spaces.length * 0.23)) : Infinity,
+    classroom: p === boarding ? Math.max(1, Math.ceil(slots * 0.23)) : Infinity,
   };
   const counts: Weights = {};
   const count = (use: Use) => counts[use] ?? 0;
@@ -349,11 +406,16 @@ export function allocateProgramme(role: string, storeys: PlanStorey[], seed: num
   // A domestic parlour can serve as the common room in a small house.
   if (family === 'house' && count('parlour')) add('hall');
   const priorities = [...p.priorities];
+  if (p === boarding && pending.size >= 8) priorities.push('office', 'laboratory', 'infirmary');
+  if (p === boarding && pending.size >= 13) priorities.push('reception', 'common', 'study');
   // In a boarding school with a distinct great hall, reserve it for communal
   // dining. On tiny lots the first usable classroom still has priority.
   if (p === boarding && pending.size >= 6 && !count('refectory')) {
     const greatHall = [...pending].filter(x => !x.floor && x.room.area >= 100 && x.room.kind === 'hall').sort((a, b) => b.room.area - a.room.area)[0];
-    if (greatHall) assign(greatHall, 'refectory');
+    if (greatHall) {
+      assign(greatHall, 'refectory');
+      if (!count('kitchen')) priorities.unshift('kitchen');
+    }
   }
   if (family === 'house' && spaces.length >= 3) priorities.push('kitchen');
   for (const use of priorities) {
@@ -373,6 +435,12 @@ export function allocateProgramme(role: string, storeys: PlanStorey[], seed: num
   // A small preference for a compatible existing fit keeps good plans stable.
   const options = Object.entries(p.weights) as [Use, number][];
   for (const x of pending) {
+    // A native room already furnished for its use is not a blank slot.
+    // Keep traditional domestic, public and workshop suites together.
+    if (x.items.size && !['school', 'fort', 'church', 'monastery', 'palace', 'tomb', 'barracks'].includes(family) && count(x.existing) < (ceilings[x.existing] ?? Infinity)) {
+      assign(x, x.existing);
+      continue;
+    }
     if (x.items.size && p.weights[x.existing] && Number.isFinite(score(x, x.existing)) && count(x.existing) < (ceilings[x.existing] ?? Infinity)) {
       assign(x, x.existing);
       continue;
@@ -396,19 +464,16 @@ export function allocateProgramme(role: string, storeys: PlanStorey[], seed: num
     x.room.purpose = owner.room.purpose;
     if (x.s.furniture) x.s.furniture = x.s.furniture.filter(f => f.pinned || !polygonContains(x.room.outline, polygonCentroid(f.outline)));
   }
-  // Openings can displace an essential fitting even when the room retained
-  // its function. Preserve complete MU sets, including the open nave.
+  // A desk count, missing optional bench or a change of label never
+  // invalidates a native set. Refit only changed uses and empty rooms.
+  const redraw = storeys.map((): number[] => []);
   for (const x of spaces) {
-    const { room, items, index, s } = x;
-    if (x.saved || continuations.has(x) || (circulation.has(room.kind) && !changed.has(x))) continue;
-    const purpose = room.purpose;
-    const missingFixture = purpose && isPurpose(purpose) && purpose !== 'nave' && !items.has(equipment[purpose]);
-    const missingBed = ['chamber', 'dormitory', 'servants', 'cell'].includes(room.kind) && !items.has('bed');
-    const missingKitchen = room.kind === 'kitchen' && (!items.has('table') || (!items.has('fire') && !s.hearths.some(h => polygonContains(room.outline, polygonCentroid(h.outline)))));
-    const crowded = (purpose === 'burial' && x.furnitureCount > 5) || (purpose === 'classroom' && (x.furnitureCount > 30 || !items.has('bench')));
-    if (changed.has(x) || (room.purpose === 'nave' && items.has('altar')) || !items.size || missingFixture || missingBed || missingKitchen || crowded) {
-      for (const warning of furnishRoom(s, index, x.seed)) warnings.push('Niveau ' + x.floor + ' — ' + warning);
-    }
+    if (x.saved || continuations.has(x) || circulation.has(x.room.kind)) continue;
+    if (changed.has(x) || !x.items.size || (x.room.purpose === 'nave' && x.items.has('altar'))) redraw[x.floor].push(x.index);
+  }
+  for (const [floor, rooms] of redraw.entries()) {
+    const notes = furnishRooms(storeys[floor], rooms, seed + floor + (levelSeeds[floor] ?? 0), role, family);
+    for (const note of notes) warnings.push('Niveau ' + floor + ' — ' + note);
   }
   return warnings;
 }

@@ -18,6 +18,7 @@ import { distToSeg } from '../../gen/geo/poly';
 import { OUTER_WALL, PARTITION, type PlanStorey } from '../interiors/contract';
 import type { FloorLook } from '../interiors/floors';
 import { duplicateBody } from './duplicateBody';
+import { accessGraph, accessIssues } from './accessGraph';
 import { allocateProgramme, hasProgramme } from './programmeEngine';
 import { duplicateFloor, raiseVolume, repeatFloors, volumeLift } from './volumes';
 import { drawSurface, type Drawing } from './surfaces';
@@ -160,6 +161,7 @@ let plan: InteriorPlan | undefined,
   cut = false,
   snap = 0.5,
   labels = true,
+  showAccess = false,
   layout = false,
   selectedRoom: number | undefined,
   roofMode = false,
@@ -770,7 +772,11 @@ const upperButton = button(t('Étage supérieur', 'Floor above'), () => {
   ghostAbove = !ghostAbove;
   refresh();
 });
-paperTools.append(home, labelButton, upperButton);
+const accessButton = button(t('Accès', 'Access'), () => {
+  showAccess = !showAccess;
+  refresh();
+}, false, t('En vert, les circulations reliées à l’entrée. En rouge, celles qui obligent à traverser une pièce ou restent isolées.', 'Green routes lead to the front entrance. Red routes require crossing a room or are disconnected.'));
+paperTools.append(home, labelButton, accessButton, upperButton);
 modelTools.append(
   cutButton,
   icon('fit', t('Recentrer la vue 3D', 'Reset 3D view'), () => scene?.reset()),
@@ -1175,12 +1181,13 @@ function refresh() {
     button(t('+ Dupliquer', '+ Duplicate'), () => ascend('all')),
   );
   renderPanel();
+  accessButton.setAttribute('aria-pressed', String(showAccess));
   labelButton.setAttribute('aria-pressed', String(labels));
   cutButton.textContent = cut ? t('Voir le toit', 'Show roof') : t('Coupe', 'Cutaway');
   cutButton.setAttribute('aria-pressed', String(cut));
   info.textContent = (chosen() ? area(chosen()!) : floor().parts.reduce((s, p) => s + area(p), 0)).toFixed(1) + ' m²';
   progress.textContent = proposing ? t('Création du bâtiment…', 'Generating building…') : busy ? t('Calcul du plan…', 'Planning…') : '';
-  board.update({ design: doc(), level: current().level, selected: current().selected, selectedRoom, selectedItem, ghostAbove, roofMode, roofSelection, plan, tool, snap, labels, french: fr });
+  board.update({ design: doc(), level: current().level, selected: current().selected, selectedRoom, selectedItem, ghostAbove, roofMode, roofSelection, plan, tool, snap, labels, access: showAccess, french: fr });
   const empty = !doc().levels.some(l => l.parts.length);
   volume.style.visibility = empty ? 'hidden' : '';
   if (empty && !proposing) progress.textContent = t('Tracez votre première forme sur le plan.', 'Draw your first shape on the plan.');
@@ -1230,6 +1237,10 @@ if (new URLSearchParams(location.search).get('test') === '1') {
           validateDesign(d);
           return {
             recipe: result.plan.recipe,
+            access: accessGraph(result.plan.storeys).map(nodes => {
+              const { disconnected, indirect, privateStairs } = accessIssues(nodes);
+              return { disconnected: disconnected.length, indirect: indirect.length, privateStairs: privateStairs.length, passages: nodes.filter(n => n.room.kind === 'passage').length };
+            }),
             rooms: result.plan.storeys.map(s => s.rooms.length),
             warnings: result.warnings,
             note: d.generationNote,

@@ -5,6 +5,7 @@ import { distToRing } from '../../gen/geo/poly';
 import { alongWall, stretches, wallsOf, type Wall } from '../interiors/walls';
 import type { PlanDoor } from '../interiors/contract';
 import { isDoor, items, nearestWall, openingAt, withoutOpenings } from './editGeometry';
+import { connectPassages, isPassage } from './planCirculation';
 import { near } from './planStairs';
 import type { Level, PlanStorey, Point } from './types';
 
@@ -14,41 +15,56 @@ const clear = (s: PlanStorey, at: Point, margin: number): boolean => ![...s.stai
 
 export function entrance(s: PlanStorey, toward: Point, explicit: boolean, preserve = false): void {
   const front = s.doors.find(d => d.front);
-  if (front && (!explicit || dist(front.at, toward) < 0.25)) return;
   const gateway = s.rooms.some(r => r.kind === 'gateway');
-  const occupied = s.rooms.some(r => r.kind !== 'passage');
-  let best: PlanDoor | undefined;
-  let closest = front ? dist(front.at, toward) - 0.1 : Infinity;
-  for (const w of wallsOf(s)) {
-    if (!w.outer || w.length < 0.4) continue;
-    const room = roomBy(s, w);
-    if (room < 0 || (occupied && s.rooms[room].kind === 'passage') || (gateway && s.rooms[room].kind !== 'gateway')) continue;
-    const width = Math.min(gateway ? 3.2 : (front?.width ?? 1.1), w.length * 0.82);
-    const inset = Math.min(w.length / 2, width / 2 + 0.25);
-    const along = Math.max(inset, Math.min(w.length - inset, dot(sub(toward, w.a), w.along)));
-    for (const pos of [along, inset, w.length / 2, w.length - inset]) {
-      const at = alongWall(w, pos);
-      if (dist(at, toward) >= closest || !clear(s, at, width / 2 + 0.5)) continue;
-      if (s.furniture?.some(item => near(item.outline, at, 1))) continue;
-      best = { at, along: w.along, width, rooms: [room, null], front: true };
-      closest = dist(at, toward);
+  const hasPassages = s.rooms.some(r => isPassage(r.kind));
+  const preferPassage = !preserve && !gateway && hasPassages;
+  const keepFront = front && (!explicit || dist(front.at, toward) < 0.25);
+  const frontOnPassage = front && s.rooms[front.rooms[0]] && isPassage(s.rooms[front.rooms[0]].kind);
+  if (keepFront && (!preferPassage || frontOnPassage)) return;
+
+  const walls = wallsOf(s);
+  const find = (passageOnly: boolean, displace: boolean): PlanDoor | undefined => {
+    let best: PlanDoor | undefined;
+    let closest = front && (!passageOnly || frontOnPassage) ? dist(front.at, toward) - 0.1 : Infinity;
+    if (hasPassages)
+      for (const door of s.doors) {
+        const kind = s.rooms[door.rooms[0]]?.kind;
+        if (door.rooms[1] !== null || !kind || (passageOnly && !isPassage(kind)) || (gateway && kind !== 'gateway')) continue;
+        const distance = dist(door.at, toward);
+        if (distance < closest) [best, closest] = [door, distance];
+      }
+    for (const w of walls) {
+      if (!w.outer || w.length < 0.4) continue;
+      const room = roomBy(s, w);
+      const kind = s.rooms[room]?.kind;
+      if (!kind || (passageOnly && !isPassage(kind)) || (gateway && kind !== 'gateway')) continue;
+      const width = Math.min(gateway ? 3.2 : (front?.width ?? 1.1), w.length * 0.82);
+      const inset = Math.min(w.length / 2, width / 2 + 0.25);
+      const along = Math.max(inset, Math.min(w.length - inset, dot(sub(toward, w.a), w.along)));
+      for (const pos of [along, inset, w.length / 2, w.length - inset]) {
+        const at = alongWall(w, pos);
+        if (dist(at, toward) >= closest || !clear(s, at, width / 2 + 0.5)) continue;
+        if (hasPassages && w.openings.some(({ door }) => door && door !== front && dist(door.at, at) <= (door.width + width) / 2 + 0.2)) continue;
+        if (s.furniture?.some(item => (item.pinned || !displace) && near(item.outline, at, 1))) continue;
+        best = { at, along: w.along, width, rooms: [room, null], front: true };
+        closest = dist(at, toward);
+      }
     }
-  }
-  if (!best) {
-    if (!front && !preserve && s.furniture?.length) {
-      // No clear doorway exists. Displace only what blocks the final choice.
-      const items = s.furniture;
-      s.furniture = [];
-      entrance(s, toward, explicit, true);
-      const placed = s.doors.find(d => d.front);
-      s.furniture = placed ? items.filter(item => !near(item.outline, placed.at, 1)) : items;
-    }
+    return best;
+  };
+  const onPassage = preferPassage ? find(true, false) : undefined;
+  if (!onPassage && keepFront) return;
+  const best = onPassage ?? find(false, false) ?? (!front && !preserve ? find(false, true) : undefined);
+  if (!best) return;
+  if (s.doors.includes(best)) {
+    if (front) front.front = false;
+    best.front = true;
     return;
   }
   // Keep the old approach as a side door when the new entrance is in another wing.
   const apart = (o: { at: Point; width: number }) => dist(o.at, best!.at) > (o.width + best!.width) / 2 + 0.2;
   s.windows = s.windows.filter(apart);
-  s.doors = s.doors.filter(d => (!d.front || d.rooms[0] !== best!.rooms[0]) && apart(d));
+  s.doors = s.doors.filter(d => (hasPassages && d !== front) || ((!d.front || d.rooms[0] !== best!.rooms[0]) && apart(d)));
   if (front) front.front = false;
   s.doors.push(best);
   if (s.furniture) s.furniture = s.furniture.filter(item => !near(item.outline, best!.at, 1));
@@ -75,6 +91,7 @@ function throughGate(s: PlanStorey): void {
  * partition. Connected zones are already open and require no extra doors. */
 export function connect(s: PlanStorey, ground: boolean, preserve: boolean, internalOnly = false): boolean {
   const group = s.rooms.map((_, i) => i);
+  const openZones: [number, number][] = [];
   const join = (i: number, j: number): void => {
     const from = group[j],
       to = group[i];
@@ -90,7 +107,10 @@ export function connect(s: PlanStorey, ground: boolean, preserve: boolean, inter
       const other = s.rooms[j];
       if (other.zone !== zone) continue;
       const touches = (a: Point[], b: Point[]) => a.filter(p => distToRing(b, p) < 0.001).length >= 2;
-      if (touches(outline, other.outline) || touches(other.outline, outline)) join(i, j);
+      if (touches(outline, other.outline) || touches(other.outline, outline)) {
+        join(i, j);
+        openZones.push([i, j]);
+      }
     }
   });
   for (const {
@@ -99,10 +119,13 @@ export function connect(s: PlanStorey, ground: boolean, preserve: boolean, inter
     if (b !== null) join(a, b);
   const roots = ground ? s.doors.filter(d => d.rooms[1] === null).map(d => d.rooms[0]) : s.stairs.map(f => roomAt(s, f.head)).filter(i => i >= 0);
   const served = (i: number): boolean => roots.some(j => group[i] === group[j]);
-  if (group.every((_, i) => served(i))) return true;
+  const hasPassages = s.rooms.some(room => isPassage(room.kind));
+  if (!hasPassages && group.every((_, i) => served(i))) return true;
   const walls = wallsOf(s).sort((a, b) => b.length - a.length);
+  if (hasPassages) connectPassages(s, walls, preserve, join, openZones);
+  if (group.every((_, i) => served(i))) return true;
   for (const w of walls) {
-    if (w.outer || w.length < 1 || w.openings.length) continue;
+    if (w.outer || w.loose || w.length < 1 || w.openings.length) continue;
     const a = roomBy(s, w),
       b = roomBy(s, w, -1);
     if (a < 0 || b < 0 || group[a] === group[b] || (served(a) && served(b))) continue;
@@ -111,7 +134,7 @@ export function connect(s: PlanStorey, ground: boolean, preserve: boolean, inter
       .filter(v => v >= width / 2 && v <= w.length - width / 2)
       .map(v => alongWall(w, v))
       .filter(p => clear(s, p, 0.9));
-    const at = positions.find(p => !s.furniture?.some(item => near(item.outline, p, 0.9))) ?? (preserve ? undefined : positions[0]);
+    const at = positions.find(p => !s.furniture?.some(item => near(item.outline, p, 0.9))) ?? (preserve ? undefined : positions.find(p => !s.furniture?.some(item => item.pinned && near(item.outline, p, 0.9))));
     if (!at) continue;
     s.doors.push({ at, along: w.along, width, rooms: [a, b], front: false });
     if (s.furniture) s.furniture = s.furniture.filter(item => !near(item.outline, at, 0.9));
