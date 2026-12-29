@@ -3,7 +3,6 @@ import type { LiveFrame } from '../src/render/live/contract';
 import { createFrameCamera, frameCamera } from '../src/render/world/camera';
 import { TerrainHeights } from '../src/render/world/heights';
 import { createWorldBankPlantsLayer } from '../src/render/world/bankPlantsLayer';
-import { cliffStrength } from '../src/render/world/cliffFace';
 import { groundCoverSteps } from '../src/render/world/groundCover';
 import type { TreeInputs } from '../src/render/terrain3dTrees';
 
@@ -11,13 +10,7 @@ const field = { x: 0, y: 0, n: 1, width: 1024, rgba: new Uint8Array(4), key: 'ri
 const hill: TreeInputs = { field, seed: 68, zone: 1, renderV2: 1, season: 0.5, climate: { temperature: 12, precipitation: 890 }, height: (x, y) => 50 + 0.6 * x + 0.8 * y, slope: () => 1, water: () => 0 };
 
 describe('Extra ground cover', () => {
-  it('only erodes the cliff in a grazing Extra view and keeps loose stones off the wall', () => {
-    for (const mode of ['minimal', 'flat', 'v2'] as const) expect(cliffStrength(mode, 1.8, true)).toBe(0);
-    expect(cliffStrength('crafted', 1.8, false)).toBe(0);
-    expect(cliffStrength('crafted', 0, true)).toBe(0);
-    expect(cliffStrength('crafted', 0.94, true)).toBe(0);
-    expect(cliffStrength('crafted', 1.16, true)).toBeCloseTo(0.5);
-    expect(cliffStrength('crafted', 1.8, true)).toBe(1);
+  it('keeps loose stones off the wall', () => {
     const wall = groundCoverSteps(hill, 4, 3);
     let result = wall.next();
     while (!result.done) result = wall.next();

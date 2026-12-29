@@ -7,8 +7,6 @@ import { SUN_HORIZON_UNIT, type SunHorizon } from './sunHorizon';
 import type { TerrainLighting } from '../terrainLighting';
 
 export interface MaterialLight extends RoofSun {
-  /** Tilted terrain only. Strike, weathering and map phase, fixed across seasons. */
-  geology?: readonly [number, number, number, number];
   /** Vertical exaggeration of the light (Lighting panel). */
   exaggeration: number;
   /** Exaggeration of the tile's own 32 m shadow march when it is not `exaggeration`: the tilted mesh, which already stands

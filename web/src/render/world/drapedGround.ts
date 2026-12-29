@@ -10,8 +10,6 @@
  * kilobytes; a frame whose camera and tiles are those of the previous one sends nothing.
  */
 import { createHeightTexture, HeightTextureSlot } from './heightTexture';
-import { buildingDetailFor, getDisplayQuality } from '../displayQuality';
-import { cliffStrength, cliffMass, hasCliffProgram } from './cliffFace';
 import { MATERIAL_ROOT_PIXELS, type LiveFrame } from '../live/contract';
 import type { MaterialLight } from '../live/materialLight';
 import { contourBand, contourPx, type ContourInkSource } from '../live/contourInk';
@@ -116,7 +114,7 @@ export class DrapedGround {
   prepare(heights: TerrainHeights | undefined): boolean {
     const gl = this.gl;
     this.mesh ??= new TerrainMesh(gl);
-    if (!this.mesh.prepare(hasCliffProgram(buildingDetailFor(getDisplayQuality())))) return false;
+    if (!this.mesh.prepare()) return false;
     this.flat ??= createHeightTexture(gl);
     this.shape.prepare(heights?.shape);
     return this.heights.prepare(heights?.data, heights?.n);
@@ -392,7 +390,7 @@ export class DrapedGround {
   }
 
   prepared(heights: TerrainHeights | undefined): boolean {
-    return this.ready && this.mesh?.extra === hasCliffProgram(buildingDetailFor(getDisplayQuality())) && this.heightMatches(heights) && heights?.shape === this.shape.current;
+    return this.ready && this.heightMatches(heights) && heights?.shape === this.shape.current;
   }
 
   /** Draws the ground of a tilted frame over `paper`, the colour around the map (0..1 components); in the Underdark
@@ -432,12 +430,7 @@ export class DrapedGround {
     }
     // What the vertex shader reads, the same for the ground and the picture over it.
     const physical = frame.quality === 'full' && !!lighting && (lighting.mode ?? 'physical') === 'physical' && !lighting.paper && !cave && rise > 0.5;
-    const cliff = cliffStrength(buildingDetailFor(frame.quality), camera.pitch, physical && !frame.view.indoor);
-    const mass = cliffMass(buildingDetailFor(frame.quality), camera.pitch, physical && !frame.view.indoor);
     const geometry = (u: TerrainUniforms): void => {
-      gl.uniform1f(u.uCliff, cliff);
-      gl.uniform1f(u.uMass, mass);
-      gl.uniform4f(u.uRock, ...(lighting?.geology ?? ([0.8, 0.6, 0.45, 0] as const)));
       gl.uniformMatrix4fv(u.uProjection, false, camera.targetViewProjection);
       gl.uniform2f(u.uAnchor, this.anchorX, this.anchorY);
       gl.uniform3f(u.uTarget, camera.target[0], camera.target[1], camera.target[2]);

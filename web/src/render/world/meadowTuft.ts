@@ -24,21 +24,47 @@ export function meadowTuftMesh(): { vertices: number[]; indices: number[] } {
   return { vertices, indices };
 }
 
-/** Body of the ground cover branch in WORLD_BANK_VS. Variant and phase are
- * stable per plant. The field flag leaves the patch and row sampling intact. */
+/** Body of the ground cover branch in WORLD_BANK_VS. Cereal plants use
+ * the same triangles as meadow tufts, with the variant byte for heading. */
 export const MEADOW_TUFT_GLSL = `
       float t=blade.z, a=shape.z+blade.w;
       vec2 dir=vec2(cos(a),sin(a));
-      bool crop=shape.y==${TUFT.crop};
+      vec2 gradient=(mod(floor(shape.w/vec2(1.,256.)),256.)-128.)/64.;
+      if(shape.y==${TUFT.crop}){
+        // Pair outer ribbons 1..3 (culms) with 4..6 (ears). The culm
+        // point forms a raised glume on the ear. The centre already has
+        // a folded head, so a single instance bears four distinct ears.
+        float id=round(blade.x*7.);
+        float stalk=id>3.?id-3.:id;
+        float axis=shape.z+2.0943951*stalk;
+        vec2 radial=vec2(cos(axis),sin(axis));
+        float rand=fract(shape.z*.73+stalk*.38);
+        float head=id==0.?t:id>3.?(t==0.?.76:t==1.?1.:.89):(t==0.?0.:t==1.?.91:.76);
+        float shoulder=1.-smoothstep(.0,.13,abs(head-.89));
+        float halfWidth=.007+variant*.015*shoulder;
+        vec2 foot=radial*shape.x*(id==0.?0.:.45);
+        vec2 wind=vec2(.075,-.025)*plant.w*(.57+.86*rand);
+        vec2 offset=foot+(wind+radial*shape.x*(.29+.34*rand))*head*head;
+        offset+=vec2(-radial.y,radial.x)*blade.y*halfWidth;
+        if(blade.y==0.) offset+=radial*shoulder*halfWidth*.78;
+        float rise=plant.w*head*(id==0.?1.:.79+.2*rand);
+        pos.xy+=offset*fade;
+        pos.z+=((rise-.039)*uRelief.y+dot(gradient,foot)*uRelief.x)*fade;
+        float light=.92+.15*dot(radial,uSun.xy);
+        vec3 husk=tint.rgb*vec3(1.01,1.,1.16)+vec3(.037,.038,.053);
+        localPos=vec3(blade.y,head,variant);
+        colour=mix(tint.rgb*mix(.48,1.12,head),husk*(blade.y==0.?1.14:.96+.11*blade.y),variant*smoothstep(.72,.88,head))*light;
+        colour=mix(colour,vec3(.86,.87,.82),tint.a*head);
+      }else{
       bool shrub=shape.y==${TUFT.shrub};
       bool grazed=shape.y==${TUFT.grazed};
       bool rush=shape.y==${TUFT.rush};
       bool sedge=shape.y==${TUFT.sedge};
       bool meadow=shape.y==${TUFT.meadow};
       bool centre=blade.x==0.;
-      bool broad=!crop&&variant>.81;
+      bool broad=variant>.81;
       bool flower=meadow&&variant<.039&&tint.a<.2;
-      bool ear=centre&&!crop&&variant<(meadow?.14:.055)&&plant.w>.18&&tint.a<.2;
+      bool ear=centre&&variant<(meadow?.14:.055)&&plant.w>.18&&tint.a<.2;
       float vigor=fract(blade.x*4.31+variant);
       float spread=fract(blade.x*3.17+variant);
       float h=plant.w*(centre?1.:.57+.53*vigor);
@@ -63,11 +89,6 @@ export const MEADOW_TUFT_GLSL = `
         // A low rosette, broad at the shoulder and turning down at the tip.
         width=.011+.022*t;
         h*=1.-.45*t*t;
-      }else if(crop){
-        // Young leaves flank a tighter, upright shoot in the planted rows.
-        bend=.29+.21*variant;
-        width=.010+.007*vigor;
-        h*=centre?1.:.85;
       }
       if(centre){
         bend*=.23;
@@ -80,7 +101,7 @@ export const MEADOW_TUFT_GLSL = `
       float rib=centre&&blade.y==0.&&t<1.?width*.8:0.;
       vec2 root=dir*(shape.x*.55*spread);
       vec2 local=root+dir*(shape.x*bend*t*t+rib);
-      vec2 wind=meadow?vec2(.6,.8)*plant.w*(.08+.21*variant):vec2(.056,-.021)*(crop?.42:1.);
+      vec2 wind=meadow?vec2(.6,.8)*plant.w*(.08+.21*variant):vec2(.056,-.021);
       local+=vec2(-dir.y,dir.x)*blade.y*width+wind*t*t;
       float rise=h*t;
       if(shrub){
@@ -103,7 +124,6 @@ export const MEADOW_TUFT_GLSL = `
         }
       }
       // Seat the separate roots on the same local slope as the contact pass.
-      vec2 gradient=(mod(floor(shape.w/vec2(1.,256.)),256.)-128.)/64.;
       pos.xy+=local*fade;
       pos.z+=((rise-(grazed?.024:.047))*uRelief.y+dot(gradient,root)*uRelief.x)*fade;
       float back=.85+.19*dot(dir,uSun.xy);
@@ -125,4 +145,5 @@ export const MEADOW_TUFT_GLSL = `
         colour=mix(colour,husk*back*(blade.y==0.?1.12:.9),.84);
       }
       colour=mix(colour,vec3(.86,.87,.82),tint.a*t);
+      }
 `;

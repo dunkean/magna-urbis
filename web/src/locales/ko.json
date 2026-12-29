@@ -3901,7 +3901,7 @@
   "Export the current view as PNG": "현재 화면을 PNG로 내보내기",
   "The view is not ready for a capture yet.": "화면이 아직 캡처할 준비가 되지 않았습니다.",
   "View depth": "시야 깊이",
-  "Extend building detail and visibility to the whole town (uses more GPU memory and triangles)": "건물 세부와 표시 범위를 도시 전체로 넓힙니다(GPU 메모리와 삼각형을 더 사용)",
+  "See detailed buildings farther away and extend ground cover in Extra (uses more GPU memory and triangles)": "더 먼 건물까지 세부 묘사를 표시하고 최고 설정에서 지표면의 풀과 돌을 더 멀리 표시합니다(GPU 메모리와 삼각형 사용량 증가)",
   "Terrain exaggeration": "지형 과장",
   "Lock the map in 2D": "지도를 2D로 고정",
   "Unlock the 3D view": "3D 화면 잠금 해제",

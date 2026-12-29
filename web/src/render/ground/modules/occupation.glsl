@@ -77,7 +77,7 @@ vec4 marshClass(OccSite s, vec3 bare, float broad, float mid, float tussockRaw, 
   float thread = exp2(-1100.0 / max(fp * fp, 1.0) * channel * channel) * (1.0 - sm(2.5, 6.0, fp));
   pool = mix(0.33, max(sm(0.47 - ragged, 0.47 + ragged, broad + 0.45 * mid + 0.1 * tussock), 0.85 * thread), seen);
   float sedge = mix(0.5, sm(-ragged, ragged, mid - 0.4 * broad + 0.3 * tussock), seen);
-  vec3 rush = mix(vec3(0.30, 0.34, 0.20), vec3(0.38, 0.36, 0.22), sedge) * (1.0 + 0.09 * (sm(0.1, 0.4, tussock) - 0.4 * keep));
+  vec3 rush = mix(vec3(0.253, 0.312, 0.224), vec3(0.371, 0.353, 0.237), sedge) * (1.0 + 0.09 * (sm(0.1, 0.4, tussock) - 0.4 * keep));
   vec4 base = vec4(mix(mix(bare, rush, 0.6), vec3(0.24, 0.29, 0.26), pool * 0.55), mix(0.78, 0.16, pool));
   vec3 mud = mix(vec3(0.215, 0.189, 0.135), bare, 0.14);
   vec3 hummock = mix(mud, rush * (0.89 + sw.grain + 0.32 * sw.tuft), 0.23 + 0.77 * sw.grass);
@@ -242,8 +242,8 @@ Paint occPaint(Occupation occ, OccSite site, vec3 open, Holding hold) {
   k = w[2] / covered;
   if (k > 0.0) {
     vec4 c = classMaterial(2, site, green, bare, dry, na, nb, nc);
-    vec3 straw = mix(vec3(0.50, 0.415, 0.26), vec3(0.49, 0.485, 0.27), green);
-    vec3 thick = mix(vec3(0.32, 0.34, 0.22), vec3(0.245, 0.385, 0.16), green);
+    vec3 straw = mix(vec3(0.50, 0.415, 0.26), vec3(0.516, 0.462, 0.302), green);
+    vec3 thick = mix(vec3(0.32, 0.34, 0.22), vec3(0.245, 0.346, 0.208), green);
     c.rgb = mix(c.rgb, mix(straw, thick, sw.grass), 0.54 * growth) * (1.0 + sw.grain);
     c.a += growth * (0.12 * sw.grass - 0.06);
     relief += k * growth * (0.32 + sw.grass);
@@ -258,7 +258,7 @@ Paint occPaint(Occupation occ, OccSite site, vec3 open, Holding hold) {
     float tall = sw.tuft * (1.0 - verge);
     vec4 c = classMaterial(3, site, green, bare, dry, na, nb, nc);
     vec3 soil = mix(bare, vec3(0.43, 0.32, 0.215), 0.55);
-    vec3 grass = mix(c.rgb, vec3(0.26, 0.35, 0.155), tall * (0.3 + 0.47 * green));
+    vec3 grass = mix(c.rgb, vec3(0.257, 0.333, 0.189), tall * (0.3 + 0.47 * green));
     c.rgb = mix(c.rgb, mix(grass, soil, worn), growth) * (1.0 + 0.65 * sw.grain);
     c.a += growth * (0.06 * tall - 0.17 * worn);
     relief += k * growth * (0.24 + 1.1 * tall);
@@ -269,7 +269,7 @@ Paint occPaint(Occupation occ, OccSite site, vec3 open, Holding hold) {
     vec4 c = classMaterial(6, site, green, bare, dry, na, nb, nc);
     float bloom = green * sm(0.08, 0.94, nb.z) * (1.0 - sm(0.32, 0.86, fp));
     vec3 flower = mix(vec3(0.62, 0.45, 0.14), vec3(0.48, 0.29, 0.39), sm(480.0, 930.0, rainfall()));
-    vec3 bush = mix(vec3(0.205, 0.255, 0.125), flower, 0.54 * bloom);
+    vec3 bush = mix(vec3(0.196, 0.251, 0.162), flower, 0.54 * bloom);
     vec3 gap = mix(c.rgb, bare * vec3(1.09, 0.98, 0.91), 0.55 * (1.0 - sw.grass));
     c.rgb = mix(c.rgb, mix(gap, bush, 0.9 * sw.tuft), growth) * (1.0 + 1.24 * sw.grain);
     c.a -= 0.14 * growth * (1.0 - sw.grass);

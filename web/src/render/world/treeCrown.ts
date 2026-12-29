@@ -13,25 +13,12 @@ export const BROAD_TUFTS: readonly Tuft[] = [
   [-0.12, -0.05, 0.53, 0.44],
 ];
 
-/** Fir sprays interleave, so successive skirts never form complete horizontal rings. Heights
- * of their ellipsoids are compressed in the lower whorls. The last spray forms the leader. */
-export const FIR_TUFTS: readonly Tuft[] = [
-  [-0.48, 0.03, -0.67, 0.5],
-  [0.12, -0.45, -0.58, 0.48],
-  [0.42, 0.19, -0.69, 0.47],
-  [-0.1, 0.46, -0.52, 0.45],
-  [-0.23, -0.28, -0.34, 0.45],
-  [0.31, -0.13, -0.25, 0.42],
-  [-0.04, 0.31, -0.23, 0.43],
-  [-0.21, 0.01, 0.01, 0.38],
-  [0.19, 0.02, 0.09, 0.35],
-  [-0.02, -0.07, 0.33, 0.36],
-  [0.03, 0.04, 0.56, 0.25],
-  [-0.01, 0, 0.79, 0.13],
-];
-/** Vertical radius relative to the horizontal radius. A flatter skirt and an upright leader. */
-export const FIR_HEIGHT = [0.54, 0.54, 0.54, 0.54, 0.54, 0.54, 0.54, 0.7, 0.7, 1, 1, 1.56] as const;
-export const FIR_DROOP = 0.62;
+/** Normalised height of each whorl, its radial span and the height of its peak. */
+export const FIR_WHORLS = Array.from({ length: 9 }, (_, i) => {
+  const f = i / 8,
+    base = -0.89 + 1.57 * f;
+  return [base, 0.955 - 0.736 * f, i === 8 ? 1 : Math.min(0.88, base + 0.52 - 0.18 * f)] as const;
+});
 
 const table = (name: string, tufts: readonly Tuft[]): string => `const vec4 ${name}[${tufts.length}]=vec4[${tufts.length}](\n  ${tufts.map(t => `vec4(${t.map(v => v.toFixed(2)).join(',')})`).join(',\n  ')});`;
 
@@ -39,17 +26,14 @@ const table = (name: string, tufts: readonly Tuft[]): string => `const vec4 ${na
  * these coordinates avoids the precision loss of subtracting two squared camera distances. */
 export const TREE_CROWN_FS = `
 ${table('broadTufts', BROAD_TUFTS)}
-${table('firTufts', FIR_TUFTS)}
-const float firHeight[${FIR_HEIGHT.length}]=float[${FIR_HEIGHT.length}](${FIR_HEIGHT.map(h => h.toFixed(2)).join(',')});
+const vec3 whorls[${FIR_WHORLS.length}]=vec3[${FIR_WHORLS.length}](${FIR_WHORLS.map(v => 'vec3(' + v.map(x => x.toFixed(4)).join(',') + ')').join(',')});
 
 // Keep the first positive hit, including an exit when the eye stands inside a tuft.
-void leafGroup(vec3 p,vec3 v,float eyeAt,vec4 tuft,float height,vec2 droop,float tone,
+void leafGroup(vec3 p,vec3 v,float eyeAt,vec4 tuft,float height,float tone,
                inout float at,inout vec3 face,inout vec3 finish){
   vec3 q=p-tuft.xyz;
-  // The tips of the lower fir boughs hang away from the stem. Shear the ray into their
-  // local frame and transform the normal back with the transpose.
-  q.z=(q.z+dot(q.xy,droop))/height;
-  v.z=(v.z+dot(v.xy,droop))/height;
+  q.z/=height;
+  v.z/=height;
   float ia=1./dot(v,v),mid=-dot(q,v)*ia;
   vec3 nearest=q+mid*v;
   float chord=tuft.w*tuft.w-dot(nearest,nearest);
@@ -57,12 +41,12 @@ void leafGroup(vec3 p,vec3 v,float eyeAt,vec4 tuft,float height,vec2 droop,float
   float reach=sqrt(chord*ia),hit=mid-reach;
   if(hit<=eyeAt)hit=mid+reach;
   if(hit<=eyeAt||hit>=at)return;
+  // A continuous silhouette. Sampling a cutout at the front intersection
+  // used to leave thin, disconnected crescents around the tangent.
   at=hit;
   face=q+hit*v;
   face.z/=height;
-  face.xy+=face.z*droop;
-  // How far inside the edge this ray lands, and which side of the tree this bouquet grew on.
-  finish=vec3(chord/(tuft.w*tuft.w),tone,0.);
+  finish=vec3(1.,tone,0.);
 }
 
 // Tapered bough between the fork and an individual spray. Use the closest point of the two axes
@@ -86,48 +70,130 @@ void branch(vec3 p,vec3 v,float eyeAt,vec3 a,vec3 b,float width,
   finish=vec3(1.,1.,1.);
 }
 
+// Uneven whorls on a common leader. Each sloping mantle is a finite cone
+// in a tilted height frame. Test both sides so a gap between sprays can
+// reveal the far side or another tier, never a hole through the whole tree.
+float firCrown(vec3 p,vec3 v,float eyeAt,out vec3 face,out vec3 finish){
+  float at=3.;
+  face=vec3(0.);finish=vec3(0.);
+  float phase=crownRotation.z;
+  float fine=smoothstep(6.,38.,crownModel.x);
+  float side=p.x*v.y-p.y*v.x;
+  vec2 tilt=vec2(.085,.062);
+  for(int i=0;i<${FIR_WHORLS.length};i++){
+    vec3 whorl=whorls[i];
+    vec3 seed=fract(phase*vec3(.39,.17,.12)+float(i)*vec3(.619,.422,.713))-.5;
+    float skirt=whorl.x+.07*seed.x;
+    float width=whorl.y*(1.+.15*seed.y);
+    float apex=i==${FIR_WHORLS.length - 1}?1.:min(.88,whorl.z+.07*seed.x+.12*seed.z);
+    float slope=(apex-skirt)/width;
+    tilt=mat2(-.74,.673,-.673,-.74)*tilt;
+    if(side*side>width*width*dot(v.xy,v.xy))continue;
+    float z=(apex-p.z-dot(tilt,p.xy))/slope;
+    float dz=-(v.z+dot(tilt,v.xy))/slope;
+    float a=dot(v.xy,v.xy)-dz*dz;
+    float b=dot(p.xy,v.xy)-z*dz;
+    float c=dot(p.xy,p.xy)-z*z;
+    float disc=b*b-a*c;
+    if(disc<0.)continue;
+    float q=-b-(b<0.?-1.:1.)*sqrt(disc);
+    vec2 hits=vec2(q/(abs(a)>.000001?a:.000001),c/(abs(q)>.000001?q:.000001));
+    for(int j=0;j<2;j++){
+      float d=hits[j],r=z+d*dz;
+      if(d<=eyeAt||d>=at||r<=0.||r>width)continue;
+      vec3 point=p+d*v;
+      vec2 dir=point.xy/max(.0001,r);
+      // Break up the ends of the skirts, with deeper cuts on the lower boughs.
+      float angle=atan(dir.y,dir.x)+phase+float(i)*2.4;
+      float spray=sin(9.*angle+1.7*sin(4.*angle)+.78*sin(3.*angle+phase));
+      float tooth=sin(23.*angle+spray);
+      float reach=.885+.09*spray+fine*(.047*tooth-.041+.026*sin(41.*angle+3.*tooth));
+      if(r>width*reach||abs(point.z)>1.)continue;
+      at=d;
+      face=vec3((dir+.35*spray*vec2(dir.y,-dir.x))*slope+tilt,1.);
+      float exposed=smoothstep(.15,.83,r/width);
+      finish=vec3(1.,.79+.37*exposed+.123*spray+.11*seed.z+.065*fine*tooth,0.);
+    }
+  }
+  branch(p,v,eyeAt,vec3(0.,0.,-1.),vec3(0.,0.,.97),crownModel.y,at,face,finish);
+  return at;
+}
+
+// Each palm frond arches from the same heart. In its own vertical plane
+// z = base + rise*t - bend*t*t. The two roots along a sight line give
+// the visible blade, including the underside of an overhanging tip.
+float palmCrown(vec3 p,vec3 v,float eyeAt,out vec3 face,out vec3 finish){
+  float at=3.;
+  face=vec3(0.);finish=vec3(0.);
+  float fine=smoothstep(22.,95.,crownModel.x);
+  vec2 axis=vec2(1.,0.);
+  for(int i=0;i<15;i++){
+    axis=mat2(-.73737,.67549,-.67549,-.73737)*axis;
+    float f=float(i)/14.,j=fract(float(i)*.359+crownRotation.z)-.5;
+    float span=.98-.46*f*f+.06*j;
+    float rise=1.38+.52*f+.28*j;
+    float bend=1.89-1.10*f+.13*j;
+    float x=dot(p.xy,axis)/span,s=dot(v.xy,axis)/span;
+    float a=bend*s*s,b=v.z+s*(2.*bend*x-rise),c=p.z+.26+x*(bend*x-rise);
+    float disc=b*b-4.*a*c;
+    if(disc<0.)continue;
+    float q=-.5*(b+(b<0.?-1.:1.)*sqrt(disc));
+    vec2 hits=vec2(q/max(a,.0000001),c/(abs(q)<.0000001?.0000001:q));
+    vec2 lateral=vec2(-axis.y,axis.x);
+    for(int k=0;k<2;k++){
+      float d=hits[k],t=x+s*d;
+      if(d<=eyeAt||d>=at||t<0.||t>=1.)continue;
+      float y=dot(p.xy+d*v.xy,lateral);
+      float w=(.024+.136*sqrt(4.*t*(1.-t)))*(1.-.32*t)*(1.+.2*j);
+      if(abs(y)>w)continue;
+      float teeth=fract(19.*(t-.38*abs(y))+j);
+      if(abs(y)>w*(1.-fine*.78*smoothstep(.73,.99,teeth)))continue;
+      at=d;
+      face=vec3(axis*((2.*bend*t-rise)/span)+lateral*(.48*sign(y)),1.);
+      finish=vec3(1.,.78+.36*f+.1*j+.14*fine*teeth+.16*(1.-smoothstep(.0,.015,abs(y))),0.);
+    }
+  }
+  branch(p,v,eyeAt,vec3(0.,0.,-1.),vec3(0.,0.,-.19),crownModel.y,at,face,finish);
+  return at;
+}
+
 // Returns the normal of the visible group in local crown coordinates. The phase belongs to the
 // root, not to the view or its detail level. Umbrella pines and acacias spread on a higher fork.
-float treeGroups(vec3 p,vec3 v,float eyeAt,bool fir,bool parasol,
+float treeGroups(vec3 p,vec3 v,float eyeAt,bool parasol,
                  out vec3 face,out vec3 finish){
   float at=3.;
   face=vec3(0.);
   finish=vec3(0.);
-  // Cull the empty sides of the card around a tall spire before visiting any of its groups.
+  // Cull the empty sides of the card.
   float side=p.x*v.y-p.y*v.x,axis2=dot(v.xy,v.xy);
   if(side*side>1.082*axis2)return at;
   vec3 seed=fract(crownRotation.z*vec3(.417,.715,.239));
   float resolved=smoothstep(5.,26.,crownModel.x);
   float vigour=(seed.x-.5)*.12+.05*(1.-resolved);
   vec3 fork=vec3(0.,0.,-1.);
-  for(int i=0;i<${FIR_TUFTS.length};i++){
-    if(!fir&&i>=${BROAD_TUFTS.length})break;
-    vec4 tuft=fir?firTufts[i]:broadTufts[min(i,${BROAD_TUFTS.length - 1})];
+  for(int i=0;i<${BROAD_TUFTS.length};i++){
+    vec4 tuft=broadTufts[i];
     vec3 rnd=fract(seed+float(i)*vec3(.618,.382,.754))-.5;
     float width=tuft.w;
     tuft.xy+=width*.29*rnd.xy;
     tuft.z+=width*.44*rnd.z;
     tuft.w*=1.+vigour+.24*rnd.y;
     float height=1.;
-    vec2 droop=vec2(0.);
-    if(fir){
-      height=firHeight[i];
-      droop=${FIR_DROOP}*tuft.xy;
-    }else if(parasol){
+    if(parasol){
       tuft.z=.27+.67*tuft.z;
       height=.84;
     }
     // Fit the unmodified proxy, leaving roads and the neighbouring crowns their own space.
     tuft.w=min(tuft.w,1.04-length(tuft.xy));
-    float extent=tuft.w*sqrt(height*height+dot(droop,droop));
+    float extent=tuft.w*height;
     tuft.z=clamp(tuft.z,-1.+extent,1.-extent);
-    leafGroup(p,v,eyeAt,tuft,height,droop,1.+.23*rnd.x,at,face,finish);
+    leafGroup(p,v,eyeAt,tuft,height,1.+.15*rnd.x,at,face,finish);
     if(i<4&&resolved>0.&&side*side<=.65*axis2){
-      vec3 joint=vec3(0.,0.,fir?-.83:-.91+float(i)*.07);
+      vec3 joint=vec3(0.,0.,-.91+float(i)*.07);
       branch(p,v,eyeAt,joint,tuft.xyz,crownModel.y*resolved*.64,at,face,finish);
     }
   }
-  if(side*side<=.02*axis2)branch(p,v,eyeAt,fork,vec3(0.,0.,fir?.81:.47),crownModel.y,at,face,finish);
+  if(side*side<=.02*axis2)branch(p,v,eyeAt,fork,vec3(0.,0.,.47),crownModel.y,at,face,finish);
   return at;
 }
 `;

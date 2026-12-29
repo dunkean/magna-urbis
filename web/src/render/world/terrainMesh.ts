@@ -4,7 +4,7 @@
  * Built once per context by the draped ground (drapedGround.ts), which fills the instances and the uniforms.
  */
 import { LATTICE, MAX_PATCHES } from './patches';
-import { CLIFF_VS, terrainFragment, TERRAIN_VS } from './terrainShader';
+import { terrainFragment, TERRAIN_VS } from './terrainShader';
 import { noteMaterialLightLink, materialLightUniforms } from '../live/materialLight';
 import { startVolumeProgram, uniformsOf, volumeProgramLinked } from './volumes';
 
@@ -28,9 +28,6 @@ export const TERRAIN_UNIFORMS = [
   'uSurveyInk',
   'uCanopyOverDrape',
   'uCloseTerrain',
-  'uCliff',
-  'uRock',
-  'uMass',
   'uCrownReach',
   'uShape',
   'uShapeIndex',
@@ -46,12 +43,8 @@ export const TERRAIN_UNIFORMS = [
 type UniformName = (typeof TERRAIN_UNIFORMS)[number];
 export type TerrainUniforms = Record<UniformName, WebGLUniformLocation | null>;
 
-type TerrainProgram = { program: WebGLProgram; vertex: string; fragment: string; started: number; uniforms?: TerrainUniforms; light?: ReturnType<typeof materialLightUniforms> };
-
 export class TerrainMesh {
-  private readonly programs = new Map<boolean, TerrainProgram>();
-  private current?: TerrainProgram;
-  extra = false;
+  private current?: { program: WebGLProgram; fragment: string; started: number };
   uniforms = {} as TerrainUniforms;
   lightUniforms?: ReturnType<typeof materialLightUniforms>;
   private vao?: WebGLVertexArrayObject;
@@ -66,29 +59,18 @@ export class TerrainMesh {
     return !!this.vao;
   }
 
-  // High and Extra share the rock program. Both
-  // programs use the same grid, instance buffer and tile selection.
-  prepare(extra = false): boolean {
-    if (this.ready && this.extra === extra) return true;
-    const gl = this.gl;
-    let pass = this.programs.get(extra);
-    if (!pass) {
-      const vertex = extra ? CLIFF_VS : TERRAIN_VS,
-        fragment = terrainFragment(!!gl.getExtension('OES_texture_float_linear'), extra);
-      pass = { started: performance.now(), vertex, fragment, program: startVolumeProgram(gl, vertex, fragment) };
-      this.programs.set(extra, pass);
-    }
-    if (!pass.uniforms) {
-      if (!volumeProgramLinked(gl, pass.program, 'World terrain')) return false;
-      noteMaterialLightLink('tilted', pass.started, pass.vertex, pass.fragment);
-      pass.uniforms = uniformsOf(gl, pass.program, TERRAIN_UNIFORMS);
-      pass.light = materialLightUniforms(gl, pass.program);
-    }
-    this.current = pass;
-    this.extra = extra;
-    this.uniforms = pass.uniforms;
-    this.lightUniforms = pass.light;
+  prepare(): boolean {
     if (this.ready) return true;
+    const gl = this.gl;
+    if (!this.current) {
+      const fragment = terrainFragment(!!gl.getExtension('OES_texture_float_linear'));
+      this.current = { started: performance.now(), fragment, program: startVolumeProgram(gl, TERRAIN_VS, fragment) };
+    }
+    const pass = this.current;
+    if (!volumeProgramLinked(gl, pass.program, 'World terrain')) return false;
+    noteMaterialLightLink('tilted', pass.started, TERRAIN_VS, pass.fragment);
+    this.uniforms = uniformsOf(gl, pass.program, TERRAIN_UNIFORMS);
+    this.lightUniforms = materialLightUniforms(gl, pass.program);
     const side = LATTICE + 1,
       points = new Float32Array(side * side * 2),
       triangles = new Uint16Array(INDICES);
@@ -173,8 +155,8 @@ export class TerrainMesh {
 
   dispose(): void {
     const gl = this.gl;
-    for (const pass of this.programs.values()) gl.deleteProgram(pass.program);
-    this.programs.clear();
+    if (this.current) gl.deleteProgram(this.current.program);
+    this.current = undefined;
     gl.deleteVertexArray(this.vao ?? null);
     gl.deleteBuffer(this.lattice ?? null);
     gl.deleteBuffer(this.indices ?? null);

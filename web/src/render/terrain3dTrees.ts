@@ -62,7 +62,7 @@ export const TREE_BLOCK = TREE_CELL_BLOCK;
 /** World blocks between two partial installs of a stream that is still being built (nearest blocks first). */
 const PARTIAL_BLOCKS = 96;
 /** Floats per instance: (x, y, ground z, r) (h, crown length, form: 0 broadleaf 1 conifer 2 parasol broadleaf 3 parasol conifer, phase =
- * tint x 2 pi) (season-independent r, g, b, flags: TREE_LEAFLESS | TREE_LARCH | TREE_FRUIT | TREE_DECIDUOUS | TREE_NEEDLE as an integer). */
+ * tint x 2 pi) (season-independent r, g, b, flags: TREE_LEAFLESS | TREE_LARCH | TREE_FRUIT | TREE_DECIDUOUS | TREE_NEEDLE | TREE_PALM as an integer). */
 export const TREE_STRIDE = 12;
 
 export interface TreeInputs {
@@ -171,7 +171,8 @@ export const TREE_LEAFLESS = 1, // may stand bare (deciduous broadleaf, larch, f
   TREE_LARCH = 2,
   TREE_FRUIT = 4,
   TREE_DECIDUOUS = 8, // broadleaf autumn hues and leaf fall
-  TREE_NEEDLE = 16; // the conifers' snow retention
+  TREE_NEEDLE = 16, // the conifers' snow retention
+  TREE_PALM = 32; // evergreen fronds, including cultivated palms and warm lowland groves
 /** The season of the trees as draw uniforms (treesShader.ts WORLD_TREE_VS). */
 export interface TreeSeason {
   /** Leaf state of the deciduous trees: below 0.5 they draw their branches. */
@@ -669,7 +670,7 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
     out[count + 7] = phase;
     if (inputs.paperMap) {
       // The paper ink ramp replaces the crown colours: no seasonal recolouring, only the bare branches and the snow.
-      w &= TREE_LEAFLESS | TREE_NEEDLE;
+      w &= TREE_LEAFLESS | TREE_NEEDLE | TREE_PALM;
       const luma = 0.3 * cr + 0.59 * cg + 0.11 * cb;
       const ink = sstep(0.06, 0.3, luma);
       cr = mix(0.16, 0.31, ink);
@@ -742,7 +743,7 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
         // Standard fruit trees: a 2.4-2.9 m stem under the crown (crown 60 % of the height); olives a low crown (70 %),
         // palms a flat head of fronds (25 %) on a tall stem.
         inputs.emittedId?.(h2, (i & 255) | ((j & 255) << 8) | (7 << 16));
-        emit(x, y, z, radius, height, (palm ? 0.25 : evergreen ? 0.7 : 0.6) * height, 0, tint * 6.2831853, c[0], c[1], c[2], evergreen ? 0 : TREE_FRUIT | (v2 ? TREE_LEAFLESS : 0));
+        emit(x, y, z, radius, height, (palm ? 0.25 : evergreen ? 0.7 : 0.6) * height, 0, tint * 6.2831853, c[0], c[1], c[2], palm ? TREE_PALM : evergreen ? 0 : TREE_FRUIT | (v2 ? TREE_LEAFLESS : 0));
         if (count >= cap) return out.slice(0, count);
       }
     }
@@ -765,7 +766,7 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
       tone = 0.86 + 0.28 * tint,
       c = kind === 'conifer' ? conifer : broadleaf;
     inputs.emittedId?.(Math.floor(tint * 0xffff), 9 << 16);
-    emit(x, y, z, radius, height * radius, crown * height * radius, form, tint * 6.2831853, c[0] * tone, c[1] * tone, c[2] * tone, kind === 'conifer' ? TREE_NEEDLE : deciduous ? TREE_LEAFLESS | TREE_DECIDUOUS : 0);
+    emit(x, y, z, radius, height * radius, crown * height * radius, form, tint * 6.2831853, c[0] * tone, c[1] * tone, c[2] * tone, kind === 'palm' ? TREE_PALM : kind === 'conifer' ? TREE_NEEDLE : deciduous ? TREE_LEAFLESS | TREE_DECIDUOUS : 0);
   }
   // Vines: miniature plants (0.8-1.2 m crowns, about 1.5 m tall) on the vineyard's rows, rows `rowSpacing` apart on the
   // lines of the ground's vine mark (landClass.glsl mark 1), a plant every 0.6 row spacing along a row, slightly jittered.
@@ -1122,10 +1123,19 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
             if (form.shape === FORM_SPIRE) tree = Math.max(1.5, Math.min(tree, 10.4 * width));
           }
           const crown = form.shape === FORM_SPIRE ? Math.max(form.crown * tree, tree - Math.min(3.5, 1.6 * width)) : form.crown * tree;
+          // Identify a minority of existing broadleaves after placement, so neither the root lattice nor the
+          // other species' draws change. Rainforest groves favour low ground; in dry zones follow bank galleries.
+          let palm = false;
+          if (!isNeedle && !giant && !town && !field && tree >= 4 && tree <= 32 && width <= tree * 0.7 && (biomeRow === 9 || (gal > 0 && (biomeRow === 7 || biomeRow === 8 || biomeRow === 10)))) {
+            const warmth = sstep(16, 23, T - 0.0065 * z),
+              grove = sstep(-0.06, 0.28, perlin(cx / 80, cy / 80, 0, 0, (seed + 2617) >>> 0)),
+              share = warmth * (0.03 + 0.38 * grove) * (biomeRow === 9 ? 1 : sstep(0, 0.35, gal));
+            palm = u8(hf, 24) < share;
+          }
           const cellId = (i & 255) | ((j & 255) << 8) | (level << 16);
           if (distributed && inputs.emittedId) blockIds.push(h2, cellId);
           else inputs.emittedId?.(h2, cellId);
-          emit(cx, cy, z, width, tree, crown, form.shape, tint * 6.2831853, c[0], c[1], c[2], flags);
+          emit(cx, cy, z, width, tree, crown, form.shape, tint * 6.2831853, c[0], c[1], c[2], palm ? TREE_PALM : flags);
           if (!distributed && count >= cap) return out.slice(0, count);
         }
     }

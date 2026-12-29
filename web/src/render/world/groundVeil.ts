@@ -7,7 +7,7 @@ import { createTexture } from '../gpu/targets';
 import { fullMipLevels } from '../gpu/allocation';
 import type { TerrainMesh, TerrainUniforms } from './terrainMesh';
 import { TERRAIN_UNIFORMS } from './terrainMesh';
-import { CLIFF_VS } from './terrainShader';
+import { TERRAIN_VS } from './terrainShader';
 import { startVolumeProgram, uniformsOf, volumeProgramLinked } from './volumes';
 import { checkWorldUpload, releaseWorldTexture, type WorldTexture } from './worldTexture';
 
@@ -58,7 +58,7 @@ export class GroundVeilPass {
   private readonly held: [Held, Held] = [{}, {}];
 
   constructor(private readonly gl: WebGL2RenderingContext) {
-    this.program = startVolumeProgram(gl, CLIFF_VS, VEIL_FS);
+    this.program = startVolumeProgram(gl, TERRAIN_VS, VEIL_FS);
   }
   private prepare(): boolean {
     const gl = this.gl;

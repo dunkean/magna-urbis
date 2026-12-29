@@ -11,7 +11,9 @@ import { BANK_BLOCK, BANK_SIZE_M, BANK_STRIDE, bankBlockSteps, bankDrawShare, ba
 import type { GroundShape } from './groundShape';
 import type { TerrainHeights } from './heights';
 import { treeBuildings } from './treesBuildings';
-import { COVER_RANGE, COVER_SIDE, groundCoverSteps, screeMesh, type CoverBlock } from './groundCover';
+import { COVER_BANDS, COVER_MAX, COVER_RANGE, COVER_SIDE, STONE_RANGE, coverEnd, coverOrder, coverReach, groundCoverSteps, screeMesh, type CoverBlock } from './groundCover';
+import { getViewDepth } from './viewDepth';
+import { smoothstep } from '../util';
 import { meadowTuftMesh, MEADOW_TUFT_GLSL } from './meadowTuft';
 import { TUFT } from './sward';
 import { REED_TUFT_GLSL } from './reedTuft';
@@ -26,14 +28,14 @@ export type WorldBankPlantsOptions = Pick<WorldTreesOptions, 'inputs' | 'terrain
 
 /** Farthest plant (m), under the tree distance. */
 const RANGE = 420;
-const MAX_BLOCKS = 1024;
 /** Blocks kept (empty ones included); past it those drawn least recently go. */
 const KEPT_BLOCKS = 4096;
 const TRIANGLE_BUDGET = 160000;
 // Nearby patches use negative keys, separate from the coarser riverbank grid.
 // Retain a margin outside the range, including behind the eye, for quick turns.
-const WARM_RANGE = COVER_RANGE + COVER_SIDE;
-const COVER_SLOTS = (2 * Math.ceil(WARM_RANGE / COVER_SIDE) + 1) ** 2;
+const COVER_SLOTS = (2 * Math.ceil((COVER_MAX + COVER_SIDE) / COVER_SIDE) + 1) ** 2;
+const MAX_BLOCKS = 1024 + COVER_SLOTS;
+const CONTACT_RANGE = 46;
 
 /** Blades as (seed, side, height share, direction): `count` blades of two segments, widened by the shader. */
 function clump(count: number, segments: 1 | 2): { vertices: number[]; indices: number[] } {
@@ -85,6 +87,7 @@ out vec3 localPos;
 flat out float stone;
 uniform vec3 uSun;
 uniform float uGrowth;
+uniform float uCoverRange;
 uniform bool uExtra;
 uniform bool uContact;
 ${PAPER_WASH_GLSL}
@@ -95,7 +98,13 @@ void main(){
   stone=0.;
   if(shape.y>1.5){
     float dist=length(vec3(place,ground)-uEye);
-    float fade=uGrowth*(1.-smoothstep(${COVER_RANGE * 0.6},${COVER_RANGE}.,dist));
+    // Same rank as coverOrder. A continuous fade per root, no density switch at rest.
+    float phase=floor(shape.z*${128 / Math.PI}+.5);
+    float rank=(mod(phase*73.+19.,${COVER_BANDS}.)+.5)/${COVER_BANDS}.;
+    float reach=min(uCoverRange,(shape.y<2.5?${STONE_RANGE}.:${COVER_RANGE}.)*inversesqrt(rank));
+    float fade=uGrowth*(1.-smoothstep(.72*reach,reach,dist));
+    if(uContact)fade*=1.-smoothstep(30.,${CONTACT_RANGE}.,dist);
+    if(fade<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
     vec3 pos=vec3(place,ground);
     float variant=floor(shape.w/65536.)/256.;
     if(uContact){
@@ -165,6 +174,15 @@ void main(){
     color=vec4(vec3(.045,.037,.026)*alpha,alpha);
     return;
   }
+  // Only headed cereals write a positive variant into the non-stone chart.
+  // Alternate the glumes along the rachis and drop them below pixel scale.
+  if(stone==0.&&localPos.z>0.){
+    float row=(localPos.y-.76)*29.;
+    float seen=1.-smoothstep(.19,.52,fwidth(row));
+    float rib=abs(localPos.x);
+    float glume=sin(6.283185*(row-.63*rib+.17*localPos.x));
+    rgb*=1.+localPos.z*seen*smoothstep(.76,.83,localPos.y)*(.18*glume-.18*rib);
+  }
   if(stone>.5){
     vec3 dx=dFdx(localPos),dy=dFdy(localPos);
     vec3 n=normalize(cross(dy,dx));
@@ -173,11 +191,13 @@ void main(){
   }
   color=vec4(rgb,1.);
 }`;
-const UNIFORMS = ['uProjection', 'uBlock', 'uRelief', 'uFade', 'uPixel', 'uEye', 'uFog', 'uNight', 'uPaper', 'uSun', 'uGrowth', 'uContact', 'uExtra'] as const;
+const UNIFORMS = ['uProjection', 'uBlock', 'uRelief', 'uFade', 'uPixel', 'uEye', 'uFog', 'uNight', 'uPaper', 'uSun', 'uGrowth', 'uCoverRange', 'uContact', 'uExtra'] as const;
 type Program = { program: WebGLProgram; u: Record<(typeof UNIFORMS)[number], WebGLUniformLocation | null>; vertices: WebGLBuffer; indices: WebGLBuffer };
 interface Slot {
   planted?: number;
   grass?: number;
+  ends?: Uint16Array;
+  contact?: boolean;
   revision: number;
   vao?: WebGLVertexArrayObject;
   buffer?: WebGLBuffer;
@@ -285,7 +305,9 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
       gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 0, 0);
       gl.bindBuffer(gl.ARRAY_BUFFER, slot.buffer);
       submitted = true;
-      gl.bufferData(gl.ARRAY_BUFFER, block.data, gl.STATIC_DRAW);
+      const sorted = 'grass' in block ? coverOrder(block) : undefined;
+      slot.ends = sorted?.ends;
+      gl.bufferData(gl.ARRAY_BUFFER, sorted?.data ?? block.data, gl.STATIC_DRAW);
       for (let a = 0; a < 3; a++) {
         gl.enableVertexAttribArray(a);
         gl.vertexAttribPointer(a, 4, gl.FLOAT, false, BANK_STRIDE * 4, a * 16);
@@ -406,7 +428,10 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
         if (standing(frame)) {
           sync();
           const relief = heights,
-            range = Math.min(RANGE, treeLimits(options.distance()).far);
+            treeRange = treeLimits(options.distance()).far,
+            range = Math.min(RANGE, treeRange),
+            cover = coverReach(treeRange, getViewDepth()),
+            warmRange = cover + COVER_SIDE;
           if (inputs && relief) {
             const tx = camera.target[0],
               ty = camera.target[1],
@@ -427,27 +452,41 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
             // Warm behind the eye as well. Never choose a different density when motion stops.
             const light = frame.materialLight;
             const close = extra && camera.rise > 0.5 && !frame.view.indoor && !!light && (light.mode ?? 'physical') === 'physical' && !light.paper && !light.townGlow && !inputs.painted && inputs.renderV2 > 0;
-            const nearGround = close && camera.eye[2] - relief.heightAt(ex, ey) * camera.rise < WARM_RANGE;
+            const altitude = close ? camera.eye[2] - relief.heightAt(ex, ey) * camera.rise : Infinity;
+            const nearGround = altitude < 80;
+            const groundFade = 1 - smoothstep(56, 80, altitude);
             if (!nearGround && building && building.key < 0) building = undefined;
             if (nearGround) {
               const edge = Math.ceil(relief.width / COVER_SIDE) - 1;
-              for (let by = Math.max(0, Math.floor((ey - WARM_RANGE) / COVER_SIDE)); by <= Math.min(edge, Math.floor((ey + WARM_RANGE) / COVER_SIDE)); by++) {
-                for (let bx = Math.max(0, Math.floor((ex - WARM_RANGE) / COVER_SIDE)); bx <= Math.min(edge, Math.floor((ex + WARM_RANGE) / COVER_SIDE)); bx++) {
+              for (let by = Math.max(0, Math.floor((ey - warmRange) / COVER_SIDE)); by <= Math.min(edge, Math.floor((ey + warmRange) / COVER_SIDE)); by++) {
+                for (let bx = Math.max(0, Math.floor((ex - warmRange) / COVER_SIDE)); bx <= Math.min(edge, Math.floor((ex + warmRange) / COVER_SIDE)); bx++) {
                   const key = -1 - (by * 65536 + bx);
                   const cx = (bx + 0.5) * COVER_SIDE,
                     cy = (by + 0.5) * COVER_SIDE;
-                  const distance = Math.hypot(cx - ex, cy - ey);
-                  if (distance > WARM_RANGE + COVER_SIDE * 0.71) continue;
+                  const distance = Math.hypot(cx - ex, cy - ey),
+                    horizontal = Math.max(0, distance - COVER_SIDE * 0.71);
+                  if (horizontal > warmRange) continue;
                   const slot = slots.get(key);
                   if (slot?.revision !== revision && wanted < MAX_BLOCKS) {
-                    wantKey[wanted] = key;
-                    wantDepth[wanted++] = distance < COVER_RANGE ? distance * 0.02 : distance;
+                    // Keep the old 32 m turn margin all around. Stream the extended ring in front
+                    // of the camera first, with slack on both sides for an approaching turn.
+                    const ahead = horizontal <= COVER_RANGE + COVER_SIDE || volume.sees(cx - tx, cy - ty, relief.heightAt(cx, cy) * camera.rise - tz, 3 * COVER_SIDE);
+                    if (ahead) {
+                      wantKey[wanted] = key;
+                      wantDepth[wanted++] = horizontal < cover ? distance * 0.02 : distance;
+                    }
                   }
                   if (!slot) continue;
                   slot.used = tick;
-                  if (!slot.count || distance > COVER_RANGE + COVER_SIDE * 0.71) continue;
+                  if (!slot.count || horizontal > cover) continue;
                   const z = (slot.low + slot.high) * 0.5 * drawn - tz;
                   if (!volume.sees(cx - tx, cy - ty, z, COVER_SIDE * 0.71 + 2 + (slot.high - slot.low) * drawn * 0.5)) continue;
+                  const nearest = Math.hypot(horizontal, Math.max(0, camera.eye[2] - slot.high * drawn, slot.low * drawn - camera.eye[2]));
+                  if (nearest >= cover) continue;
+                  visibleFull[count] = coverEnd(slot.ends!, nearest, false);
+                  visibleAll[count] = coverEnd(slot.ends!, nearest, true);
+                  if (!visibleFull[count] && visibleAll[count] === slot.grass) continue;
+                  slot.contact = nearest < CONTACT_RANGE;
                   visible[count] = slot;
                   visibleKey[count++] = key;
                 }
@@ -494,23 +533,24 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
               const kept = Math.min(1, TRIANGLE_BUDGET / Math.max(1, triangles));
               try {
                 bindFrame(frame, program, relief, range);
+                gl.uniform1f(program.u.uCoverRange, cover);
                 volumeDepth(gl);
                 for (let i = 0; i < count; i++) {
                   const slot = visible[i],
                     near = visibleKey[i] < 0,
                     key = near ? -1 - visibleKey[i] : visibleKey[i],
                     side = near ? COVER_SIDE : BANK_BLOCK,
-                    all = near ? slot.count : Math.floor(visibleAll[i] * kept),
-                    full = near ? slot.grass! : Math.floor(visibleFull[i] * kept);
+                    all = near ? visibleAll[i] : Math.floor(visibleAll[i] * kept),
+                    full = near ? visibleFull[i] : Math.floor(visibleFull[i] * kept);
                   gl.uniform3f(program.u.uBlock, (key % 65536) * side - tx, Math.floor(key / 65536) * side - ty, -tz);
                   if (near) {
                     const t = Math.max(0, Math.min(1, (frame.now - slot.planted!) / 180));
                     growing ||= t < 1;
-                    gl.uniform1f(program.u.uGrowth, t * (2 - t));
+                    gl.uniform1f(program.u.uGrowth, groundFade * t * (2 - t));
                   }
                   gl.bindVertexArray(slot.vao!);
-                  for (let mesh = near ? -1 : 0; mesh < 2; mesh++) {
-                    const from = mesh === 1 ? full : 0,
+                  for (let mesh = near && slot.contact ? -1 : 0; mesh < 2; mesh++) {
+                    const from = mesh === 1 ? (near ? slot.grass! : full) : 0,
                       instances = (mesh === 0 ? full : all) - from;
                     if (instances <= 0) continue;
                     if (slot.first !== from) {

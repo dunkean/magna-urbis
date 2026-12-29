@@ -9,7 +9,6 @@ import { brushClearance, brushOptions, type StampProduct } from '../../render/li
 import { climateOf, type TerrainData } from '../../../../rust/bridge/terrain';
 import { displayBiomeName, displayTerrainSettings } from '../displayBiome';
 import { materialLight } from '../../render/live/materialLight';
-import { cliffGeology } from '../../render/world/cliffFace';
 import { styleStack } from '../../render/style/spec';
 import { moatEnvelopeKey } from '../../render/moatEnvelope';
 import { underdarkSceneLook } from '../../render/underdarkLighting';
@@ -251,10 +250,6 @@ export class GroundProducts implements Ground {
     // Painted satellite is Satellite's material washed with its paper at lighting time (materialLight.ts paperMaterial).
     const paper = style.kind === 'physical' && style.paper && !cavern ? (hexToRgb(style.paper.color).map(channel => channel / 255) as [number, number, number]) : undefined;
     const light = materialLight(ground?.lighting ?? r.ground.lighting, { mode, townGlow, night: ground?.moonlight ?? false, heightMin: material.heightEncoding.min, heightSpan: material.heightEncoding.span, paper });
-    if (material.recipe.kind === 'physical' && mode === 'physical' && !paper) {
-      const { seed, climate } = material.recipe;
-      light.geology = cliffGeology(seed, climate.temperature, climate.rainfall);
-    }
     this.materialRivers = material.rivers;
     const terrainSource = materialTerrainSource(terrain, world.terrain);
     const stamps = material.recipe.kind === 'illustration' ? stack.passes.find(pass => pass.id === 'stamps')?.inputs : undefined;
