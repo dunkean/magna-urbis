@@ -63,7 +63,10 @@ for(const [i,culture] of ['european-organic','medina','elven','myconid-colony','
     const mid=performance.now();
     const buildings=terrain.urban_building_sites(seed,layouts,partitions);
     const end=performance.now();
-    results[name]={parcels:Math.round(mid-start),sites:Math.round(end-mid),bytes:buildings.length,...inspect(JSON.parse(buildings))};
+    const sites=JSON.parse(buildings);
+    const parcels=JSON.parse(partitions).reduce((n,p)=>n+p.parcels.length,0);
+    results[name]={parcels,sites:sites.length,parcelMs:Math.round(mid-start),siteMs:Math.round(end-mid),
+      bytes:Buffer.byteLength(buildings,'utf8'),...inspect(sites)};
   }
   rows.push({culture,seed,...results});
   console.log(culture,...Object.entries(results).map(([k,r])=>[k,r.homes,r.households,r.extra,r.overflow.length,r.errors.length,r.parcels,r.sites,r.bytes].join(' ')));
@@ -72,7 +75,7 @@ current.free();before?.free();
 if (before) {
   for(const name of ['before','current']) {
     const totals = {};
-    for (const key of ['homes','households','parts','extra','parcels','sites','bytes','overflow','errors']) {
+    for (const key of ['homes','households','parts','extra','parcels','sites','parcelMs','siteMs','bytes','overflow','errors']) {
       totals[key] = rows.reduce((acc,r)=>acc+(Array.isArray(r[name][key]) ? r[name][key].length : r[name][key]),0);
     }
     console.log(name,JSON.stringify(totals));

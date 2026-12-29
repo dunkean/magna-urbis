@@ -4,7 +4,6 @@
 import groups from '../../../../rust/crates/interiors/src/families.json';
 import modern from '../../../../rust/crates/core/src/urban/forms/styles_modern.json';
 import services from '../../../../rust/crates/core/src/urban/services.json';
-import { roleGroup } from './roleGroups';
 import { familyOf, isSite } from '../interiors/families';
 import { CASTLE, CASTLE_MIN } from '../standaloneCastle';
 import { buildingTypeOf, cultureRoles } from '../urbanEditOptions';
@@ -66,6 +65,22 @@ const defaults: Record<string, string> = {
   baths: 'civic.bathhouse',
   tomb: 'funerary.mausoleum',
 };
+const bindings: Record<string, string> = {
+  // Geometry bindings are deliberately independent of the menu vocabulary.
+  // Keep the requested programme even when using a named urban form.
+  arch: 'civic.arch', arena: 'civic.arena', arsenal: 'defence.arsenal',
+  bakery: 'craft.bakery', barn: 'storage.barn', brewery: 'craft.brewery',
+  bath: 'civic.bathhouse', baths: 'civic.bathhouse', public_bathhouse: 'civic.bathhouse',
+  caravanserai: 'commerce.caravanserai', council_house: 'civic.council-house',
+  fort: 'defence.fort', granary: 'storage.granary', hall: 'civic.hall', hammam: 'civic.hammam',
+  hospital: 'civic.hospital', inn: 'commerce.inn', kiln: 'craft.kiln', library: 'civic.library',
+  manor: 'elite.manor', market_hall: 'commerce.market.hall', mausoleum: 'funerary.mausoleum',
+  monument: 'civic.monument', palace: 'elite.palace', prison: 'civic.prison', ropewalk: 'craft.ropewalk',
+  school: 'civic.school', shipyard: 'craft.shipyard', smithy: 'craft.smithy', stable: 'commerce.stable',
+  stepwell: 'civic.stepwell', stupa: 'worship.stupa', tannery: 'craft.tannery', tavern: 'commerce.tavern',
+  temple: 'worship.temple', theatre: 'civic.theatre', thermae: 'civic.thermae', ushnu: 'worship.ushnu',
+  vault: 'civic.vault', warehouse: 'commerce.warehouse',
+};
 const aliases: Record<string, string> = {
   cottage: 'dwelling.house',
   'worship.church': 'worship.parish',
@@ -113,9 +128,7 @@ export function cityRole(role: string, culture: string) {
   // A shared interior family alone is never evidence of a matching city model.
   const direct = (id: string) => Object.hasOwn(labels, id) && buildable(id, culture);
   if (direct(role)) return role;
-  const equivalent = roleGroup(role).find(direct);
-  if (equivalent) return equivalent;
-  const adaptation = aliases[role];
+  const adaptation = bindings[role] ?? aliases[role];
   return adaptation && direct(adaptation) ? adaptation : undefined;
 }
 

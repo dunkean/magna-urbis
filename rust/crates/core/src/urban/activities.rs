@@ -208,6 +208,8 @@ pub(crate) struct Cultures { pub families: BTreeMap<String, Family>, pub overrid
 
 #[derive(Deserialize)]
 pub(crate) struct Activities {
+    pub bank_installations: Vec<String>,
+    pub bank_buildings: Vec<String>,
     pub potentials: Vec<String>,
     pub transports: Vec<String>,
     pub looks: BTreeMap<String, Look>,
@@ -318,23 +320,8 @@ pub(crate) fn building_massing(archetype_id: &str, culture: &str, ring: &[super:
     let Some(a) = archetype(archetype_id) else { return serde_json::Value::Null };
     let parts = [(super::Shape { outer: ring.to_vec(), holes: vec![] }, a.part.as_deref().unwrap_or("building"))];
     super::massing::massing(&super::massing::Input {
-        parts: &parts,
-        arch: culture_arch(culture),
-        culture,
-        zone: "village",
-        role: a.role.as_deref().unwrap_or(""),
-        function: "workshop",
-        landmark: false,
-        wealth: 0.4,
-        pressure: 0.0,
-        small_home: false,
-        population: 0,
-        fronts: &[],
-        low_rural: true,
-        distance: 2.0,
-        seed,
         archetype: archetype_id,
-        user_core: false,
+        ..super::massing::Input::for_site(&parts, culture, a.role.as_deref().unwrap_or(""), "workshop", 0.4, seed)
     })
 }
 
@@ -359,23 +346,8 @@ fn static_label(label: &str) -> &'static str {
 pub(crate) fn object_massing(label: &str, culture: &str, ring: &[super::Point], ground_m: f64, seed: &str) -> serde_json::Value {
     let parts = [(super::Shape { outer: ring.to_vec(), holes: vec![] }, static_label(label))];
     let mut pieces = super::massing::massing(&super::massing::Input {
-        parts: &parts,
-        arch: culture_arch(culture),
-        culture,
         zone: "rural",
-        role: "",
-        function: "workshop",
-        landmark: false,
-        wealth: 0.4,
-        pressure: 0.0,
-        small_home: false,
-        population: 0,
-        fronts: &[],
-        low_rural: true,
-        distance: 2.0,
-        seed,
-        archetype: "",
-        user_core: false,
+        ..super::massing::Input::for_site(&parts, culture, "", "workshop", 0.4, seed)
     });
     if let Some(piece) = pieces.as_array_mut().and_then(|p| p.first_mut()).and_then(|p| p.as_object_mut()) {
         piece.insert("ground_m".into(), serde_json::json!((ground_m * 100.0).round() / 100.0));
@@ -430,10 +402,8 @@ pub(in crate::urban) fn settlement_yard(template: &str, culture: &str, key: &str
 pub(in crate::urban) fn labelled_buildings(archetype: &str, culture: &str, seed: &str, parts: Vec<(super::Shape, &'static str)>) -> Vec<crate::settlements::activities::ActivityBuilding> {
     use crate::settlements::activities::ActivityBuilding;
     let massing = super::massing::massing(&super::massing::Input {
-        parts: &parts, arch: culture_arch(culture), culture, zone: "village", role: archetype,
-        function: "collective", landmark: true, wealth: 0.8, pressure: 0.0, small_home: false,
-        population: 0, fronts: &[], low_rural: false, distance: 0.0, seed, archetype: "",
-        user_core: false,
+        landmark: true, low_rural: false, distance: 0.0,
+        ..super::massing::Input::for_site(&parts, culture, archetype, "collective", 0.8, seed)
     });
     parts.into_iter().enumerate().map(|(i, (shape, label))| ActivityBuilding {
         archetype: archetype.into(), look: label.into(), ring: shape.outer,
@@ -618,23 +588,8 @@ pub(crate) fn formed(id: &str, culture: &str, yard: Vec<crate::settlements::acti
             // One massing for the whole form, so that its roofs join; raised at village scale.
             let front = [corner(-hw, -hd), corner(hw, -hd)];
             let massing = super::massing::massing(&super::massing::Input {
-                parts: &parts,
-                arch: culture_arch(culture),
-                culture,
-                zone: "village",
-                role: &form.role,
-                function: "collective",
-                landmark: true,
-                wealth: 0.5,
-                pressure: 0.0,
-                small_home: false,
-                population: 100,
-                fronts: &[front],
-                low_rural: true,
-                distance: 2.0,
-                seed: &seed,
-                archetype: "",
-                user_core: false,
+                landmark: true, population: 100, fronts: &[front],
+                ..super::massing::Input::for_site(&parts, culture, &form.role, "collective", 0.5, &seed)
             });
             // Every absorbed building gives its archetype to one part: one of its own label
             // when the form has it (the belfry is the tower), else the last one free
@@ -721,23 +676,7 @@ pub(crate) fn ruined(id: &str, culture: &str, yard: Vec<crate::settlements::acti
     }
     let seed = format!("{id}/ruin");
     let massing = super::massing::massing(&super::massing::Input {
-        parts: &parts,
-        arch: culture_arch(culture),
-        culture,
-        zone: "village",
-        role: "",
-        function: "collective",
-        landmark: false,
-        wealth: 0.4,
-        pressure: 0.0,
-        small_home: false,
-        population: 0,
-        fronts: &[],
-        low_rural: true,
-        distance: 2.0,
-        seed: &seed,
-        archetype: "",
-        user_core: false,
+        ..super::massing::Input::for_site(&parts, culture, "", "collective", 0.4, &seed)
     });
     parts
         .iter()
@@ -932,9 +871,8 @@ pub(crate) fn farm_yard(id: &str, culture: &str, centre: super::Point, angle: f6
     }
     let front = [at(-lw / 2.0, -ld / 2.0), at(lw / 2.0, -ld / 2.0)];
     let massing = super::massing::massing(&super::massing::Input {
-        parts: &best, arch: culture_arch(culture), culture, zone: "rural", role: "dwelling.farm", function: "dwelling",
-        landmark: false, wealth, pressure: 0.0, small_home: false, population: 0, fronts: &[front], low_rural: true, distance: 2.0, user_core: false,
-        seed: &best_seed, archetype: "",
+        zone: "rural", fronts: &[front],
+        ..super::massing::Input::for_site(&best, culture, "dwelling.farm", "dwelling", wealth, &best_seed)
     });
     let kind = super::farmsteads::farm_type(culture, &best_seed);
     best.iter().enumerate().map(|(k, (shape, label))| crate::settlements::activities::ActivityBuilding {
@@ -1009,9 +947,8 @@ pub(crate) fn countryside_farm_massing(culture: &str, kind: &str, bodies: &[(Vec
     let fronts = [house_front.unwrap_or(front)];
     let seed = super::farmsteads::pinned(seed, kind);
     match super::massing::massing(&super::massing::Input {
-        parts: &parts, arch: culture_arch(culture), culture, zone: "rural", role: "dwelling.farm", function: "dwelling",
-        landmark: false, wealth, pressure: 0.0, small_home: false, population: 0, fronts: &fronts, low_rural: true, distance: 2.0, user_core: false,
-        seed: &seed, archetype: "",
+        zone: "rural", fronts: &fronts,
+        ..super::massing::Input::for_site(&parts, culture, "dwelling.farm", "dwelling", wealth, &seed)
     }) {
         serde_json::Value::Array(pieces) => pieces,
         _ => vec![],
@@ -1020,7 +957,20 @@ pub(crate) fn countryside_farm_massing(culture: &str, kind: &str, bodies: &[(Vec
 
 /// Whether a template works water (mill race, pier, pans…): its yard stands on a bank.
 pub(crate) fn site_wants_water(template: &str) -> bool {
-    data().sites.iter().find(|s| s.id == template).is_some_and(|t| t.installations.iter().any(|i| matches!(i.as_str(), "mill_weir" | "mill_leat" | "wooden_pier" | "boat_ramp" | "canoe_landing" | "salt_pans" | "fish_weir" | "fish_trap")))
+    let catalogue = data();
+    catalogue.sites.iter().find(|s| s.id == template).is_some_and(|site| {
+        site.installations.iter().any(|id| catalogue.bank_installations.contains(id))
+            || site.required.iter().any(|id| catalogue.bank_buildings.contains(id))
+    })
+}
+
+#[test]
+fn powered_yards_and_tidal_mills_choose_a_bank() {
+    for site in ["tide_mill_site", "river_watermill", "shipyard", "riverside_fulling", "ferry_crossing"] {
+        assert!(site_wants_water(site), "{site}");
+    }
+    assert!(!site_wants_water("windmill_site"));
+    assert!(!site_wants_water("garrison_fort"));
 }
 
 /// Ground installations of that site (flat shapes beside the yard) not entering `avoid`.

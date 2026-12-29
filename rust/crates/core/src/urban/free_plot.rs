@@ -81,11 +81,9 @@ pub fn building(request: Request) -> Result<Value, String> {
         return Err("No standalone building fits this lot. Try another size or type.".into());
     }
     let mut pieces = massing::massing(&massing::Input {
-        parts: &parts, arch: activities::culture_arch(&culture), culture: &culture, zone: "village",
-        role: &role, function, landmark, wealth, pressure: 0.0, small_home: false, population: 0,
-        fronts: &[front], low_rural: true, distance: 2.0, seed: &seed,
+        landmark, fronts: &[front],
         archetype: if role == "defence.tower" { "" } else { activity },
-        user_core: false,
+        ..massing::Input::for_site(&parts, &culture, &role, function, wealth, &seed)
     });
     if overrides.get("floors").is_some_and(|v| !v.is_null() && !v.is_u64()) {
         return Err("Storeys must be a whole number.".into());

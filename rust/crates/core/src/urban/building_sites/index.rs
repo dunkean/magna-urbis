@@ -1064,25 +1064,21 @@ impl BuildingSiteIndex {
         }
         let massing = super::super::massing::massing(&super::super::massing::Input {
             archetype,
-            parts: &parts,
-            arch,
-            culture: building_culture,
             zone: tissue.as_ref().map_or("", |(zone, _)| zone.as_str()),
-            role: &role,
-            function: &allocation.function,
             landmark: programme["landmark"].as_bool().unwrap_or(false),
-            wealth,
             pressure: parcel.pressure,
             small_home: home_area < 1.0,
             population: pr.population,
             fronts: &fronts,
-            seed: &site_seed,
             low_rural: layout.config.as_ref().is_none_or(|c| c.low_rural_houses),
             distance: {
                 let radius = layout_index.radius(layout);
                 (center.x - layout.center.x).hypot(center.y - layout.center.y) / radius
             },
             user_core: super::super::massing::user_core(layout, parcel.block),
+            ..super::super::massing::Input::new(
+                &parts, building_culture, arch, &role, &allocation.function, wealth, &site_seed,
+            )
         });
         if let Some(m) = activity_massing {
             programme["massing"] = Value::Array(m);

@@ -79,6 +79,30 @@ pub(super) struct Input<'a> {
     pub user_core: bool,
 }
 
+impl<'a> Input<'a> {
+    /// Common starting point for the city, a free plot and a rural compound.
+    /// No urban neighbours, centrality or artificial population by default.
+    /// Site adapters override only the context they actually know.
+    pub(super) fn for_site(
+        parts: &'a [(Shape, &'static str)], culture: &'a str, role: &'a str,
+        function: &'a str, wealth: f64, seed: &'a str,
+    ) -> Self {
+        Self::new(parts, culture, super::activities::culture_arch(culture), role, function, wealth, seed)
+    }
+
+    /// Keep a resolved urban tradition rather than looking it up on every lot.
+    pub(super) fn new(
+        parts: &'a [(Shape, &'static str)], culture: &'a str, arch: &'a Value,
+        role: &'a str, function: &'a str, wealth: f64, seed: &'a str,
+    ) -> Self {
+        Self {
+            parts, arch, culture, role, function, wealth, seed,
+            zone: "village", landmark: false, pressure: 0.0, small_home: false, population: 0,
+            fronts: &[], low_rural: true, distance: 2.0, archetype: "", user_core: false,
+        }
+    }
+}
+
 /// Whether the user set the quarter of `block` as city core (quarter edit `zone: core`).
 pub(super) fn user_core(layout: &super::Layout, block: usize) -> bool {
     let Some(b) = layout.blocks.get(block) else { return false };
