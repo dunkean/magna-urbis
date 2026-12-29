@@ -545,20 +545,20 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents, look
     if (renderPlan && access.length) {
       const s = renderPlan.plan.storeys[renderPlan.index];
       const pilot = import.meta.env.VITE_ATELIER_PILOT === '1' && s.pilotAccess;
-      const route = new Set<AccessNode>();
-      for (let n = access[state?.selectedRoom ?? -1]; n; n = n.parent!) route.add(n);
+      const route = new Set<AccessNode>(state?.journey?.rooms);
+      if (!state?.journey) for (let n = access[state?.selectedRoom ?? -1]; n; n = n.parent!) route.add(n);
       for (const n of access) {
         if (pilot && review.has(n)) {
           outline(shapeOf(n.room.outline), INVALID, 2.5, '#d9543778', [5, 3]);
           continue;
         }
         if (pilot && route.has(n)) {
-          outline(shapeOf(n.room.outline), TEAL, 2.5, '#00857576');
+          outline(shapeOf(n.room.outline), TEAL, 2.5, '#00857588');
           continue;
         }
         if (!circulationRoom(n.room) && !(pilot && n.shared)) continue;
         const connected = Number.isFinite(n.depth);
-        outline(shapeOf(n.room.outline), connected ? TEAL : INVALID, 1, connected ? (route.has(n) ? '#008575a6' : '#1f9f8760') : '#e5533994');
+        outline(shapeOf(n.room.outline), connected ? TEAL : INVALID, 1, connected ? (route.has(n) ? '#008575a6' : pilot && route.size ? '#1f9f8720' : '#1f9f8760') : '#e5533994');
       }
       for (const d of s.doors) {
         if (d.front) {
@@ -567,9 +567,9 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents, look
         }
         const [a, b] = d.rooms;
         if (!pilot && (b === null || ![a, b].some(i => circulationRoom(access[i].room)))) continue;
-        if (b === null && !d.pilotCourt) continue;
+        if (b === null && !d.pilotCourt && !state?.journey?.doors.has(d)) continue;
         const p = screen(d.at);
-        const focus = route.has(access[a]) && (b === null ? access[a].entry === d : route.has(access[b]));
+        const focus = state?.journey ? state.journey.doors.has(d) : route.has(access[a]) && (b === null ? access[a].entry === d : route.has(access[b]));
         const clear = pilot ? !review.has(access[a]) && (b === null || !review.has(access[b]))
           : b !== null && Number.isFinite(access[a].depth) && Number.isFinite(access[b].depth);
         ctx.beginPath();
@@ -583,6 +583,13 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents, look
     }
     drawRoomLabels();
     for (const shape of state?.blockedAddition ?? []) outline(shape, INVALID, 2.5, '#d954373d', [7, 4]);
+    if (state?.freeThreshold) {
+      const { at, along, width } = state.freeThreshold;
+      const start = screen(step(at, along, -width/2));
+      const end = screen(step(at, along, width/2));
+      segment(start, end, PAPER, 10);
+      segment(start, end, TEAL, 6);
+    }
     for (const d of state?.changedDoors ?? []) {
       const p = screen(d.at);
       ctx.beginPath();

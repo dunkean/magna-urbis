@@ -1,17 +1,20 @@
 /** Local repairs on joined floors. Only the new area may change programme.
  * An old facade gives us preferred thresholds, never mandatory shortcuts. */
 import { add, dist, dot, polygonContains, scale, sub } from '../../gen/core/geom';
-import { inscribed } from '../../gen/geo/poly';
+import { distToSeg, inscribed } from '../../gen/geo/poly';
 import type { PlanDoor, PlanRoom, PlanStorey, Point } from '../interiors/contract';
 import { alongWall, wallsOf, type Wall } from '../interiors/walls';
-import { accessGraph, accessIssues, circulationRoom, servicePair, type AccessNode } from './accessGraph';
+import { accessGraph, accessIssues, circulationRoom, displayRoutes, servicePair, type AccessNode } from './accessGraph';
 import { recalculate, roomSides, splitOutline } from './editGeometry';
 import { area, valid } from './geometry';
 import { outdoorAreas, type Outdoor } from './pilotCourt';
 import { doorCandidates } from './pilotThreshold';
 import { shape } from './planFootprint';
 import { rehang } from './planOpenings';
-import type { Level } from './types';
+import { fr, t } from './catalogue';
+import type { InteriorPlan, Level } from './types';
+import type { JoinReview } from './pilotReview';
+import { roomLabel } from './roomLabels';
 
 const publicRoom = (r: PlanRoom) => circulationRoom(r) || r.kind === 'hall' || r.kind === 'shop';
 const exterior = (d: PlanDoor) => d.rooms[1] === null;
@@ -25,6 +28,7 @@ interface Site {
   outside: Outdoor;
   landings: Point[];
   former: PlanDoor[];
+  ignored?: Set<number>;
 }
 
 function graph(s: PlanStorey, site: Site) {
@@ -87,7 +91,12 @@ function connect(s: PlanStorey, site: Site) {
   // actual, reachable passage can open the far side of such a court.
   const courtDoors = s.doors.filter(exterior).map(d => ({ door: d, area: site.outside(d) })).filter(x => x.area > 0);
   let nodes = graph(s, site);
-  let pending = unserved(nodes);
+  const unresolved = () => {
+    const issues = unserved(nodes);
+    for (const index of site.ignored ?? []) issues.delete(nodes[index]);
+    return issues;
+  };
+  let pending = unresolved();
   const old = site.former.filter(d => !s.doors.some(other => exterior(other) && samePoint(other, d)));
   for (let step = 0; pending.size && step < s.rooms.length && s.doors.length < 512; step++) {
     let choice: PlanDoor | undefined;
@@ -127,9 +136,21 @@ function connect(s: PlanStorey, site: Site) {
     if (!choice) break;
     s.doors.push(choice);
     nodes = graph(s, site);
-    pending = unserved(nodes);
+    pending = unresolved();
   }
   return { blocked: [...pending].map(n => n.index), missed: pending.size + (!site.floor && !s.doors.some(d => d.front) ? 1 : 0) };
+}
+
+/** Reuse the same graph for a completed manual partition or an explicit
+ * repair. Work on a copy and add internal doors only. Existing manual
+ * openings, partitions, fittings and room purposes are authoritative. */
+export function repairPartitions(s: PlanStorey, floor: number, landings: Point[]) {
+  const copy = { ...s, doors: [...s.doors] };
+  const result = connect(copy, {
+    before: s, keep: s.rooms.length, floor, landings: floor ? landings : [],
+    outside: floor ? () => -1 : outdoorAreas(s), former: [],
+  });
+  return { ...result, storey: copy, added: copy.doors.length - s.doors.length };
 }
 
 /** Reserve a strip against an old wall. The rest of the user's addition
@@ -168,6 +189,12 @@ export function repairInterfaces(joined: PlanStorey, before: PlanStorey, level: 
     former: floor ? [] : before.doors.filter(exterior).sort((a,b) => Number(b.front) - Number(a.front)),
     outside: exteriorArea,
   };
+  // An unrelated addition is not permission to reopen a manually
+  // deleted doorway. The explicit repair command can still do so.
+  if (level.fixed) {
+    const prior = graph(before, { ...site, outside: floor ? () => -1 : outdoorAreas(before) });
+    site.ignored = new Set([...unserved(prior)].map(n => n.index));
+  }
   const base: PlanStorey = {
     ...joined,
     wall: level.wallThickness ?? joined.wall,
@@ -266,4 +293,50 @@ export function repairInterfaces(joined: PlanStorey, before: PlanStorey, level: 
   joined.doors = best.s.doors;
   joined.windows = best.s.windows;
   return best.missed;
+}
+
+/** Keep the rejected drawing out of the editor document. A suggested
+ * position is only a clear threshold on the original plan, not an
+ * instruction to move the user's walls or stairs. */
+export function explainBlocked(prior: InteriorPlan, proposed: InteriorPlan, report: JoinReview) {
+  const { level, target, added } = report;
+  const before = prior.storeys[level];
+  const s = proposed.storeys[level];
+  const reason = (message: string, hint?: PlanDoor) => ({ message, hint });
+  if (report.missingFront) {
+    return reason(t('Le tracé bloque l’entrée. Laissez un seuil dégagé ou rejoignez un passage.',
+      'The outline blocks the entrance. Leave its threshold clear or extend to a passage.'));
+  }
+  if (!report.blocked.length && report.affectedLevel !== undefined) {
+    return reason(t('Le tracé interrompt une liaison entre niveaux. Libérez le palier.',
+      'The outline interrupts a route between floors. Leave the landing clear.'));
+  }
+  if (target < before.rooms.length) {
+    const name = roomLabel(prior, before.rooms[target], fr);
+    return reason(t(`Cet ajout coupe un accès existant (${name}). Dégagez la porte ou laissez un passage vers la cour.`,
+      `This addition blocks an existing route (${name}). Leave the door clear or allow space for a passage.`));
+  }
+  const adjacent = wallsOf(s).filter(w => !w.loose && !w.outer && roomSides(s.rooms,w).includes(target));
+  const usable = adjacent.filter(w => {
+    const i = roomSides(s.rooms,w).find(n => n !== target);
+    return i !== undefined && i >= 0 && publicRoom(s.rooms[i]);
+  });
+  const close = (items: {outline:Point[]}[]) => usable.some(w => items.some(item =>
+    item.outline.some(p => distToSeg(p,w.a,w.b) < 0.9)));
+  const message = !adjacent.length
+    ? t('Ce volume ne partage aucun mur avec le niveau. Il lui faut un escalier ou une liaison.', 'This wing shares no wall with the floor. Add stairs or a link.')
+    : !usable.length
+      ? t('La pièce ne touche aucun espace de circulation. Évitez de traverser une pièce privée ou de service.', 'No passage touches this room. Avoid routing through private or service rooms.')
+      : close(s.stairs)
+        ? t('L’escalier bloque le seuil. Décalez le tracé pour dégager le palier.', 'The stairs block the threshold. Shift the outline clear of the landing.')
+        : close([...(s.furniture ?? []), ...s.hearths])
+          ? t('Un meuble ou un foyer gêne l’ouverture. Dégagez le mur avant de retracer.', 'A fitting or hearth blocks the doorway. Clear the wall before drawing again.')
+          : t('Pas assez de mur libre pour la porte et ses deux seuils.', 'Not enough free wall for a doorway with clear space on both sides.');
+  const nodes = displayRoutes(prior).floors[level];
+  const points = added.flatMap(p => p.outer);
+  const distance = (d: PlanDoor) => points.reduce((m,p) => Math.min(m,dist(d.at,p)),Infinity);
+  const spots = surfaces(before).flatMap(({ w, a, candidates }) =>
+    w.outer && publicRoom(before.rooms[a]) && Number.isFinite(nodes[a].depth) ? candidates().slice(0,1) : []);
+  const hint = spots.sort((a,b) => distance(a)-distance(b))[0];
+  return reason(message, hint && distance(hint) < 12 ? hint : undefined);
 }

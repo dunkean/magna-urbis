@@ -5,8 +5,9 @@
 - See furniture on legs, made beds, shelves, banded barrels and open hearths in Walk and the single-house view. Roofs off keeps its simpler furniture.
 - Walk straight through the front door without a camera jump or turn. Roofs off and the building window use the same street entrance.
 - In the local pilot, joining a wing now checks public routes, moves blocked doors and makes room for a passage when needed. Bare extensions keep the rest of the building and its furnishings intact.
-- Inspect new doors and trace the route to a selected room. If an addition blocks access, review the outline before keeping it for manual edits.
+- Inspect new doors and trace the route between two rooms. If an addition blocks access, review the outline before keeping it for manual edits.
 - Reroll the local pilot examples after adding wings. The new draw keeps the enlarged footprint and checks connections to protected floors.
+- In Access, reconnect rooms after a manual edit without replacing walls or moving furniture. The local pilot also flags blocked stairs and highlights a nearby clear threshold when possible.
 - In the local pilot, add and reroll cellars and upper floors around protected layouts. Bedroom doors swing inward on plans, stairs favour walls and corners, and courtyard inns can have a pantry off the kitchen.
 - Use a single workshop toolbar with Volumes, Interior and Roofs tabs in the inspector. Preview moves on the plan and set windows separately for each wing.
 - Compare six building designs by use and culture, draw connected wings, add cellars and choose realistic or fantasy rooms. Place a workshop copy on the map and reopen it from the project.

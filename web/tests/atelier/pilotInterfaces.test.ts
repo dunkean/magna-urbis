@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PlanDoor, PlanRoom, PlanStorey } from '../../src/v2/interiors/contract';
 import { wallsOf } from '../../src/v2/interiors/walls';
-import { accessGraph, accessIssues } from '../../src/v2/atelier/accessGraph';
+import { accessGraph, accessIssues, displayRoutes } from '../../src/v2/atelier/accessGraph';
+import { editPlan } from '../../src/v2/atelier/edit';
+import { journey, reviewJoin } from '../../src/v2/atelier/pilotReview';
+import { explainBlocked, repairPartitions } from '../../src/v2/atelier/pilotInterfaces';
 import { level, part } from '../../src/v2/atelier/document';
 import { rectangle, validateDesign } from '../../src/v2/atelier/geometry';
 import { fits, footprint } from '../../src/v2/atelier/planFootprint';
@@ -128,7 +131,7 @@ describe('pilot union interfaces', () => {
     expect(accessGraph([s])[0][1].depth).toBe(Infinity);
   });
 
-  it('grows a rectangular perimeter without filling it with slivers or moving a stair', async () => {
+  it('grows a rectangular perimeter without filling it with slivers or moving pinned furniture', async () => {
     const before = courtyard();
     const l = before.levels[0];
     l.parts = [part(box(0,0,6,8))];
@@ -147,5 +150,93 @@ describe('pilot union interfaces', () => {
     expect(plan.storeys[0].doors[0].at).toEqual({ x:1.5, y:-0.4 });
     expect(plan.storeys[0].furniture).toEqual(l.layout.furniture);
     expect(fits(plan.storeys[0],footprint(after.levels[0]).land)).toBe(true);
+  });
+
+  it('traces the actual doors between the hall and the toilets, even when the yard is nearer', async () => {
+    const {design} = await join(courtyard());
+    const {plan} = await propose(design,true);
+    const {nodes} = displayRoutes(plan);
+    const path = journey(plan,nodes[3],nodes[1]);
+    expect(path.rooms[0]).toBe(nodes[1]);
+    expect(path.rooms.at(-1)).toBe(nodes[3]);
+    expect(path.rooms.slice(1,-1).every(n => n.room.kind === 'passage')).toBe(true);
+    expect(path.doors.size).toBe(path.rooms.length - 1);
+    for (const d of path.doors) expect(d.rooms[1]).not.toBeNull();
+    const alternate = structuredClone(plan);
+    for (const r of alternate.storeys[0].rooms.slice(5)) r.kind = 'store';
+    const revised = displayRoutes(alternate).nodes;
+    expect(journey(alternate,revised[3],revised[1]).rooms).toHaveLength(0);
+  });
+
+  it('restores a missing threshold on demand without undoing a manual deletion on reload', async () => {
+    const {design} = await join(courtyard());
+    const s = design.levels[0].layout!;
+    s.doors = s.doors.filter(d => !d.rooms.includes(3));
+    const old = structuredClone(s);
+    const proposal = await propose(design,true);
+    expect(proposal.plan.storeys[0].doors).toEqual(old.doors);
+    const result = repairPartitions(s,0,[]);
+    expect(s).toEqual(old);
+    expect(result.added).toBe(1);
+    expect(result.missed).toBe(0);
+    expect(result.storey.rooms).toEqual(old.rooms);
+    const door = result.storey.doors.at(-1)!;
+    expect(door.rooms).toContain(3);
+    expect(door.rooms).not.toContain(null);
+    expect(repairPartitions(result.storey,0,[]).added).toBe(0);
+  });
+
+  it('respects a door deliberately removed elsewhere on a locked plan', async () => {
+    const d = courtyard();
+    const l = d.levels[0];
+    l.fixed = l.layout!;
+    delete l.layout;
+    l.fixed.doors = l.fixed.doors.filter(d => !d.rooms.includes(4));
+    const {s} = await join(d,box(-4,2,-1,5));
+    expect(s.doors.some(d => d.rooms.includes(4))).toBe(false);
+    expect(s.doors.some(d => d.rooms.includes(5))).toBe(true);
+    expect(repairPartitions(s,0,[]).missed).toBe(0);
+  });
+
+  it('recognises a manually replaced court door and distinguishes a rear exit', async () => {
+    const {plan} = await propose(courtyard(), true);
+    const s = plan.storeys[0];
+    s.doors = s.doors.filter(d => !d.rooms.includes(1));
+    const opts = { room:'hall', furniture:'bed', angle:0, width:1, french:false } as const;
+    const at = { x:-3, y:3 };
+    const open = editPlan(plan,0,'door',at,at,opts);
+    expect(open.storeys[0].doors.at(-1)?.pilotCourt).toBe(true);
+    expect(displayRoutes(open).floors[0][1].depth).toBe(0);
+    const moved = editPlan(open,0,'move',at,{ x:-8,y:3 },opts);
+    expect(moved.storeys[0].doors.at(-1)?.pilotCourt).toBeUndefined();
+    expect(displayRoutes(moved).floors[0][1].depth).toBe(Infinity);
+  });
+
+  it('checks upstairs when a ground-floor change blocks a stair, ignoring an existing fault', async () => {
+    const {plan} = await propose(courtyard(), true);
+    const flight = { foot:{x:-2,y:-2}, head:{x:1,y:-2}, outline:box(-1.5,-2.5,0.5,-1.5).outer };
+    const ground = plan.storeys[0];
+    ground.stairs.push(flight);
+    plan.storeys.push({rooms:[room('landing',-3,-5,2,0)],stairs:[flight],doors:[],hearths:[],windows:[],pilotAccess:true});
+    ground.doors = ground.doors.filter(d => !d.rooms.includes(4));
+    const next = structuredClone(plan);
+    next.storeys[0].doors = ground.doors.filter(d => !d.rooms.includes(2));
+    const report = reviewJoin(plan,next,0,[]);
+    expect(report.affectedLevel).toBe(1);
+    expect(report.blocked).toContain(2);
+    expect(report.blocked).not.toContain(4);
+  });
+
+  it('distinguishes a stair blocking a threshold from a detached wing', async () => {
+    const {plan} = await propose(courtyard(),true);
+    plan.storeys[0].stairs.push({foot:{x:-4,y:5},head:{x:-4,y:2},outline:box(-4.2,2,-3.15,5).outer});
+    const next = structuredClone(plan);
+    next.storeys[0].rooms.push(room('chamber',-3,2,-1,5));
+    next.storeys[0].doors = next.storeys[0].doors.filter(d => !d.rooms.includes(1));
+    const report = reviewJoin(plan,next,0,[box(-3,2,-1,5)]);
+    report.target = 5;
+    expect(explainBlocked(plan,next,report).message).toMatch(/escalier|stairs/i);
+    next.storeys[0].rooms[5] = room('chamber',10,10,14,14);
+    expect(explainBlocked(plan,next,report).message).toMatch(/aucun mur|shares no wall/i);
   });
 });

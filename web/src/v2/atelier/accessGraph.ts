@@ -22,6 +22,7 @@ export interface AccessNode {
   depth: number;
   parent?: AccessNode;
   entry?: PlanDoor;
+  exits?: Map<number, PlanDoor>;
 }
 
 // One zone can include several distant polygons. Like the wall renderer,
@@ -75,6 +76,9 @@ export function accessGraph(storeys: PlanStorey[], ground = 0, local?: { outdoor
       if (b !== null) join(nodes[a], nodes[b]);
       else if (level === ground) {
         const area = outdoors ? outdoors(door) : 0;
+        if (pilot && area >= 0 && (front || pilotCourt || area > 0)) {
+          (nodes[a].exits ??= new Map()).set(area, door);
+        }
         if (area === 0) {
           physical.add(nodes[a]);
           if (front || (pilot && pilotCourt)) {

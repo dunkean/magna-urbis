@@ -1,5 +1,5 @@
 import { canPlace, inRoom } from './roomFurnish';
-import { distToSeg } from '../../gen/geo/poly';
+import { convexHull, distToSeg } from '../../gen/geo/poly';
 import type { FittingKind, PlanDoor, PlanFitting, PlanRoom, PlanWindow } from '../interiors/contract';
 import { alongWall, insideRing, type Wall } from '../interiors/walls';
 import { delta, dot, fits, isDoor, items, jointOutline, nearestWall, normalOf, openingAt, openingDistance, overlaps, recalculate, roomAt, roomSides, span, splitOutline, step, withoutOpenings, type Opening } from './editGeometry';
@@ -77,7 +77,17 @@ function placeOpening(storey: PlanStorey, item: Opening, wallAt: Point, requireO
   if (collides) refuse('This opening overlaps another opening.', 'Cette ouverture chevauche une autre ouverture.');
   const placed = openingAt(item, storey.rooms, wall, offset);
   if (!placed) refuse('The adjacent rooms could not be found.', 'Les pièces adjacentes sont introuvables.');
-  if (isDoor(placed)) return { ...storey, doors: [...storey.doors, placed] };
+  if (isDoor(placed)) {
+    if (import.meta.env.VITE_ATELIER_PILOT === '1' && storey.pilotAccess && wall.outer
+      && (placed.pilotCourt || storey.doors.some(d => d.pilotCourt))) {
+      // Re-evaluate the *new* face of a moved door. A backyard service
+      // exit is not a public route just because it used to face the court.
+      const envelope = convexHull(storey.rooms.flatMap(r => r.outline));
+      if (insideRing(envelope, alongWall(wall, offset, -0.36))) placed.pilotCourt = true;
+      else delete placed.pilotCourt;
+    }
+    return { ...storey, doors: [...storey.doors, placed] };
+  }
   return { ...storey, windows: [...storey.windows, placed] };
 }
 

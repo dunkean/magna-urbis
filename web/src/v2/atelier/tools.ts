@@ -18,7 +18,9 @@ export interface BoardState {
   snap: number;
   labels: boolean;
   access?: boolean;
+  journey?: import('./pilotReview').Journey;
   blockedAddition?: Shape[];
+  freeThreshold?: InteriorPlan['storeys'][number]['doors'][number];
   changedDoors?: InteriorPlan['storeys'][number]['doors'];
   french: boolean;
 }

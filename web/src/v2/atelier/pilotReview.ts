@@ -1,6 +1,6 @@
 import { dist } from '../../gen/core/geom';
 import type { PlanDoor } from '../interiors/contract';
-import { auditRoutes, circulationRoom, displayRoutes, type AccessNode } from './accessGraph';
+import { auditRoutes, circulationRoom, displayRoutes, servicePair, type AccessNode } from './accessGraph';
 import { fr, t } from './catalogue';
 import { roomLabel } from './roomLabels';
 import type { InteriorPlan, Shape } from './types';
@@ -9,6 +9,7 @@ export interface JoinReview {
   level: number;
   added: Shape[];
   blocked: number[];
+  affectedLevel?: number;
   doors: PlanDoor[];
   passages: number;
   target: number;
@@ -21,27 +22,86 @@ export function reviewJoin(previous: InteriorPlan, next: InteriorPlan, level: nu
   const current = next.storeys[level];
   const { review } = auditRoutes(next, next.ground ?? 0);
   // A pre-existing manual issue elsewhere must not veto an unrelated edit.
-  const blocked = [...review].filter(n => n.level === level && !prior.review.has(prior.floors[level]?.[n.index])).map(n => n.index);
+  const worse = [...review].filter(n => {
+    const before = prior.floors[n.level]?.[n.index];
+    return !before || !prior.review.has(before) || (before.reachable && !n.reachable)
+      || (Number.isFinite(before.depth) && !Number.isFinite(n.depth));
+  });
+  const blocked = worse.filter(n => n.level === level).map(n => n.index);
+  const affectedLevel = worse.find(n => n.level !== level)?.level;
   const doors = current.doors.filter(d => !old.doors.some(o => o.rooms[0] === d.rooms[0] && o.rooms[1] === d.rooms[1] && dist(o.at, d.at) < 0.02));
   const passages = current.rooms.slice(old.rooms.length).filter(circulationRoom).length;
   const missingFront = old.doors.some(d => d.front) && !current.doors.some(d => d.front);
   const target = blocked[0] ?? (old.rooms.length < current.rooms.length ? old.rooms.length : doors[0]?.rooms[0] ?? 0);
-  return { level, added, blocked, doors, passages, target, missingFront };
+  return { level, added, blocked, affectedLevel, doors, passages, target, missingFront };
 }
 
-export function routeText(plan: InteriorPlan, selected: AccessNode) {
-  const chain: AccessNode[] = [];
-  for (let n: AccessNode | undefined = selected; n; n = n.parent) chain.unshift(n);
-  const parts: string[] = [];
-  if (chain[0]?.entry) {
-    parts.push(chain[0].entry.front ? t('Entrée', 'Entrance') : plan.recipe === 'lodging' ? t('Cour', 'Courtyard') : t('Extérieur', 'Outside'));
+/** An explicit origin is a destination in its own right. Only the two
+ * endpoints may be private, with a final host step for a service annex. */
+function between(nodes: AccessNode[], from: AccessNode, to: AccessNode) {
+  const parent = new Map<AccessNode, AccessNode | undefined>([[from, undefined]]);
+  const queue = [from];
+  const outside = new Set<number>();
+  for (const n of queue) {
+    if (n === to) break;
+    const through = n === from || n.shared || circulationRoom(n.room);
+    const leaveService = parent.get(n) === from && servicePair(from.room, n.room);
+    const enterService = n.edges.has(to) && servicePair(to.room, n.room);
+    if (!through && !leaveService && !enterService) continue;
+    const visit = (next: AccessNode) => {
+      if (parent.has(next) || (from.level === to.level && next.level !== from.level)) return;
+      if (!through && !leaveService && next !== to) return;
+      parent.set(next, n);
+      queue.push(next);
+    };
+    n.edges.forEach(visit);
+    if (through || leaveService) for (const area of n.exits?.keys() ?? []) {
+      if (outside.has(area)) continue;
+      outside.add(area);
+      for (const v of nodes) if (v.exits?.has(area)) visit(v);
+    }
   }
-  for (const [i,n] of chain.entries()) {
-    if (i && n.level !== chain[i-1].level) parts.push(t('Escalier', 'Stairs'));
-    else if (i && !n.edges.has(chain[i-1])) parts.push(t('Cour', 'Courtyard'));
+  if (!parent.has(to)) return [];
+  const path: AccessNode[] = [];
+  for (let n: AccessNode | undefined = to; n; n = parent.get(n)) path.push(n);
+  return path.reverse();
+}
+
+export interface Journey {
+  rooms: AccessNode[];
+  doors: Set<PlanDoor>;
+  text: string;
+}
+
+export function journey(plan: InteriorPlan, selected: AccessNode, origin?: AccessNode): Journey {
+  const rooms: AccessNode[] = origin ? between(displayRoutes(plan).nodes, origin, selected) : [];
+  if (!origin) for (let n: AccessNode | undefined = selected; n; n = n.parent) rooms.unshift(n);
+  const doors = new Set<PlanDoor>();
+  const parts: string[] = [];
+  const yard = plan.recipe === 'lodging' ? t('Cour', 'Courtyard') : t('Extérieur', 'Outside');
+  if (!origin && rooms[0]?.entry) {
+    doors.add(rooms[0].entry);
+    parts.push(rooms[0].entry.front ? t('Entrée', 'Entrance') : yard);
+  }
+  for (const [i,n] of rooms.entries()) {
+    const prev = rooms[i-1];
+    if (prev && n.level !== prev.level) parts.push(t('Escalier', 'Stairs'));
+    else if (prev && !n.edges.has(prev)) {
+      parts.push(yard);
+      for (const [area, exit] of prev.exits ?? []) {
+        const entrance = n.exits?.get(area);
+        if (!entrance) continue;
+        doors.add(exit);
+        doors.add(entrance);
+        break;
+      }
+    } else if (prev) {
+      const door = plan.storeys[n.level].doors.find(d => d.rooms.includes(prev.index) && d.rooms.includes(n.index));
+      if (door) doors.add(door);
+    }
     parts.push(roomLabel(plan, n.room, fr));
   }
-  return parts.join(' → ');
+  return { rooms, doors, text: parts.join(' → ') };
 }
 
 export function accessProblem(plan: InteriorPlan, n: AccessNode) {
