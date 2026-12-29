@@ -22,7 +22,9 @@
 - Roads traced by hand and roads to a new town go round cliffs instead of climbing them.
 - A town placed on a blank sheet is joined to the roads and towns already there.
 - Large drawn fields are divided into parcels of varied sizes, shapes and ploughing directions.
-- Where a path can reach the shore directly, seaside villages and towns without a quay now build a timber jetty out into the sea, with boats moored alongside.
+- Seaside settlements without a quay build timber jetties with boats moored alongside, even where a winding path leads down to the shore.
+- Bridge villages can reach small fishing landings along a year-round river when the nearest bank is too close to the crossing.
+- Fishing stages reach the water where a stream narrows near its spring.
 - Trees leave space for the landing, its foot and the boats alongside.
 - Shallow coastal water now follows the shoreline used by the town plan more closely.
 - Fishing boats can use more banks along year-round rivers, even on narrow streams. Seasonal beds no longer attract ordinary fishing landings.

@@ -447,6 +447,86 @@ fn a_sea_jetty_crosses_the_vector_bank_and_moors_its_boats_in_open_water() {
     }
 }
 
+/// p4 Burntisland. Replay the two banks, abutments and programme lot by
+/// the crossing (captured V2 quarters request, coordinates in metres).
+/// The only nearby street leads straight to the bridge. Its nearest
+/// raster water is therefore in the bridge exclusion zone.
+#[test]
+fn fishing_from_a_mountain_bridge_uses_the_dry_shoulder() {
+    let points = |xy: &[(f64, f64)]| xy.iter().map(|&(x,y)| Point { x, y }).collect::<Vec<_>>();
+    let river = points(&[
+        (6964.681,3898.080), (6960.969,3902.277), (6957.199,3906.459), (6953.336,3910.595),
+        (6949.362,3914.669), (6945.273,3918.683), (6941.063,3922.640), (6936.752,3926.580),
+        (6932.347,3930.539), (6927.851,3934.551), (6924.496,3930.787), (6928.990,3926.786),
+        (6933.377,3922.852), (6937.652,3918.955), (6941.808,3915.059), (6945.854,3911.146),
+        (6949.783,3907.178), (6953.613,3903.142), (6957.372,3899.039), (6961.101,3894.889),
+    ]);
+    let bank = points(&[(6955.236,3937.036), (6954.045,3936.958), (6960.727,3902.546),
+        (6960.969,3902.277), (6964.681,3898.080), (6965.676,3899.825)]);
+    let bridge = points(&[(6955.989,3897.591), (6959.062,3900.779), (6962.134,3903.967)]);
+    let mut water = vec![0; 512 * 512];
+    for i in [102244, 102755, 103266] { water[i] = 3; }
+    let height: Vec<f32> = (0..512 * 512).map(|i| 756.0 + ((i % 512) as f32 - (i / 512) as f32) * 1.4).collect();
+    for zone in ["temperate", "mediterranean"] {
+        let mut geo = crate::urban::Geography::new(crate::urban::VectorGeography {
+            land: vec![rectangle(0.0, 0.0, 10000.0, 10000.0).outer], water: vec![vec![river.clone()]], ..Default::default()
+        }, 10000.0).unwrap();
+        geo.set_climate_zone(zone);
+        let surface = Surface { geometry: Some(&geo), width: 10000.0, n: 512, height: &height, water: &water, interpolation: Default::default() };
+        let (_, mut layout) = cliff_port(|_| 1.0);
+        layout.center = bridge[2];
+        layout.blocks.push(serde_json::from_value(serde_json::json!({
+            "shape": {"outer": bank, "holes":[]}, "quarter": 0, "kind": "reserve:programme", "axis": {"x":1.0,"y":0.0}
+        })).unwrap());
+        layout.streets = vec![
+            Street { role: "bridge".into(), rank: 2, widths: vec![4.05; 3], path: bridge.clone() },
+            Street { role: "approach".into(), rank: 2, widths: vec![4.05; 2], path: vec![bridge[2], Point { x: 6969.67, y: 3904.43 }] },
+        ];
+        fishing_landings("p4", &mut layout, 920, surface, &[]);
+        if zone == "mediterranean" {
+            assert!(layout.structure.unwrap().quays.is_empty());
+            continue;
+        }
+        let decks = of(&layout, "landing");
+        assert_eq!(decks.len(), 1);
+        assert!(decks[0].shape.outer.iter().all(|&p| dist(p, bridge[1]) >= 15.0));
+        assert!(decks[0].shape.outer.iter().any(|&p| surface.wet(p)));
+        assert_eq!(of(&layout, "boat-ashore").len(), 1);
+        assert!(of(&layout, "quay").is_empty());
+        let track = layout.streets.last().unwrap();
+        assert_eq!(track.role, "track");
+        assert!(track.path.windows(2).all(|w| geo.segment_dry(w[0], w[1])
+            && crate::urban::routing::segment_clear(surface, w[0], w[1], FOOTPATH_GRADE)));
+    }
+}
+
+#[test]
+fn a_routed_sea_approach_reserves_its_walk_and_reaches_the_jetty_foot() {
+    let ((height, water), mut layout) = cliff_port(|x| if x < 112.0 { 1.0 } else { 1.0 + (x - 112.0) * 0.557 });
+    let geo = crate::urban::Geography::new(crate::urban::VectorGeography {
+        land: vec![rectangle(100.0, 0.0, WIDTH, WIDTH).outer], ..Default::default()
+    }, WIDTH).unwrap();
+    let surface = Surface { geometry: Some(&geo), ..ground(&height, &water) };
+    layout.blocks.push(serde_json::from_value(serde_json::json!({
+        "shape": rectangle(150.0, 1.0, 180.0, 255.0), "quarter": 0, "kind": "reserve", "axis": {"x":1.0,"y":0.0}
+    })).unwrap());
+    furnish("seed", &mut layout, 200, &port_cfg(), surface, &[]);
+    let deck = of(&layout, "landing")[0];
+    let (x0, _, x1, _) = bbox(&deck.shape.outer);
+    assert!(x0 < 90.0 && x1 > 100.0);
+    assert_eq!(of(&layout, "boat").len(), 2);
+    let path = &layout.streets.iter().find(|s| s.role == "track").unwrap().path;
+    assert!((path[0].x - x1).abs() < 0.01);
+    for w in path.windows(2) {
+        assert!(geo.segment_dry(w[0], w[1]));
+        let steps = dist(w[0], w[1]).ceil().max(1.0) as usize;
+        for k in 0..=steps {
+            let p = Point { x: w[0].x + (w[1].x - w[0].x) * k as f64 / steps as f64, y: w[0].y + (w[1].y - w[0].y) * k as f64 / steps as f64 };
+            assert!(layout.blocks.iter().all(|b| !magna_urbis_geom::contains(&b.shape, p)));
+        }
+    }
+}
+
 #[test]
 fn a_bridge_village_can_walk_to_a_perennial_bank_beyond_25_metres() {
     let (height, water) = raster(3, 156.0, 164.0);

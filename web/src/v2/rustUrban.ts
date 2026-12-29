@@ -402,6 +402,7 @@ export function mergeHouseDelta(previous: PlacementBatch, delta: PlacementBatch,
 }
 export { projectRustTown } from './rustTownProjection';
 import { projectRustTown } from './rustTownProjection';
+import { fitRiverLandings } from './riverLandings';
 
 /** Execute only invalidated native stages; house edits do not rerun terrain, layouts or cadastral partition. */
 /** Towns a run generates at once on the shared WASM engine (`townLanes.ts`): their quarters requests form one batch. */
@@ -1230,6 +1231,17 @@ export async function generateRustTown(
     const protectedLots = Array.from(dated?.roles.keys() ?? [], parcelId => ({ parcelId }));
     const result = declineTown(snapshot, { peakPopulation: history.peak, ...history.occupation[history.occupation.length - 1], steps: history.occupation.slice(0, -1), protected: [...protectedLots, ...(growth?.protectedBuildings ?? []).map(buildingId => ({ buildingId }))] });
     snapshot = { ...result.snapshot, declineCounts: result.state.counts };
+  }
+  // Share the drawn bank used by regional bridges. Keep the composition on its hydraulic bed.
+  const water = (world.terrain as typeof world.terrain & { v2NativeTerrain?: import('../../../rust/bridge/terrain').TerrainData }).v2NativeTerrain?.water;
+  if (water?.rivers && snapshot.layouts.some(l => l.structure?.quays?.some(q => q.kind === 'boat-ashore'))) {
+    const clearance = (await import('../ui/vectorWaterRender')).drawnRiverClearance(water);
+    snapshot.layouts = snapshot.layouts.map(layout => {
+      const structure = layout.structure;
+      if (!structure?.quays) return layout;
+      const quays = fitRiverLandings(structure.quays, clearance);
+      return quays === structure.quays ? layout : { ...layout, structure: { ...structure, quays } };
+    });
   }
   const projection = stageIndex < 3 ? { ...snapshot, scene: undefined, partitions: stageIndex === 0 ? undefined : stageIndex === 1 ? (snapshot.cadastralPartitions ?? snapshot.partitions) : (snapshot.programmePartitions ?? snapshot.partitions) } : snapshot;
   const projected = performance.now();

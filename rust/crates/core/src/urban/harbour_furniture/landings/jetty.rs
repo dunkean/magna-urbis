@@ -6,6 +6,8 @@ use magna_urbis_geom::{boxes_meet, segment_hit};
 
 const ROOT: f64 = 1.6;
 const HALF: f64 = 1.2;
+/// A hillside footpath can pass through a narrower gap than a cart track.
+const WALK: f64 = 1.5;
 
 fn nearest(p: Point, a: Point, b: Point) -> Point {
     let d = Point { x: b.x - a.x, y: b.y - a.y };
@@ -15,7 +17,7 @@ fn nearest(p: Point, a: Point, b: Point) -> Point {
 
 /// Keep the entire walk and working space off blocks (including their
 /// fences), defensive works, and crossings. A gap at a gate stays usable.
-fn clear(layout: &Layout, a: Point, b: Point, radius: f64) -> bool {
+pub(super) fn clear(layout: &Layout, a: Point, b: Point, radius: f64, corridor: &[bool], from_bridge: Option<usize>) -> bool {
     let hits = |path: &[Point], extra: f64, closed: bool| {
         let r = radius + extra;
         if path.len() < 2 || !boxes_meet(bbox(path), (a.x.min(b.x) - r, a.y.min(b.y) - r, a.x.max(b.x) + r, a.y.max(b.y) + r)) {
@@ -30,7 +32,7 @@ fn clear(layout: &Layout, a: Point, b: Point, radius: f64) -> bool {
         };
         path.windows(2).any(|w| edge(w[0], w[1])) || closed && (edge(path[path.len() - 1], path[0]) || inside(path, a))
     };
-    !layout.blocks.iter().any(|block| hits(&block.shape.outer, 0.0, true))
+    !layout.blocks.iter().enumerate().any(|(i, block)| !corridor.get(i).copied().unwrap_or(false) && hits(&block.shape.outer, 0.0, true))
         && !layout.enclosures.iter().any(|e| {
             hits(&e.path, e.curtain_width_m * 0.5, false)
                 || e.reserve.iter().chain(e.ditch.iter().map(|d| &d.shape)).any(|s| hits(&s.outer, 0.0, true))
@@ -38,13 +40,41 @@ fn clear(layout: &Layout, a: Point, b: Point, radius: f64) -> bool {
         && !layout
             .streets
             .iter()
-            .filter(|s| matches!(s.role.as_str(), "bridge" | "causeway" | "ford"))
-            .any(|s| hits(&s.path, s.widths.iter().copied().fold(0.0, f64::max) * 0.5, false))
+            .enumerate()
+            .filter(|(i, s)| Some(*i) != from_bridge && matches!(s.role.as_str(), "bridge" | "causeway" | "ford"))
+            .any(|(_, s)| hits(&s.path, s.widths.iter().copied().fold(0.0, f64::max) * 0.5, false))
 }
 
-pub(super) fn place(seed: &str, layout: &mut Layout, population: u32, surface: Surface<'_>, reach: f64) -> bool {
-    let Some(geo) = surface.geometry else { return false };
-    let centre = layout.center;
+/// A routed path is known before parcel division. Leave its full width and
+/// the jetty foot out of future lots. Keep block indices for reservations.
+fn reserve_walk(layout: &mut Layout, corridor: &[bool], path: &[Point], deck: &Shape) -> bool {
+    use magna_urbis_geom::{area, difference_many, ribbon};
+    let mut cuts = ribbon(path, &vec![WALK + 0.4; path.len()]);
+    cuts.push(deck.clone());
+    let mut changes = vec![];
+    for (i, b) in layout.blocks.iter().enumerate().filter(|(i, _)| corridor[*i]) {
+        let bb = bbox(&b.shape.outer);
+        if !cuts.iter().any(|s| boxes_meet(bb, bbox(&s.outer))) { continue; }
+        let mut pieces = difference_many(&b.shape, &cuts);
+        pieces.retain(|p| area(p) >= 4.0);
+        pieces.sort_by(|a, b| area(b).total_cmp(&area(a)));
+        let mut pieces = pieces.into_iter();
+        let Some(first) = pieces.next() else { return false };
+        changes.push((i, first, pieces));
+    }
+    for (i, first, pieces) in changes {
+        layout.blocks[i].shape = first;
+        let block = layout.blocks[i].clone();
+        layout.blocks.extend(pieces.map(|shape| crate::urban::Block { shape, ..block.clone() }));
+    }
+    true
+}
+
+/// With a routed approach search only around the path's shore end. Keep
+/// the original street search for direct approaches and working quays.
+pub(super) fn place(seed: &str, layout: &mut Layout, population: u32, surface: Surface<'_>, reach: f64, via: &[Point]) -> bool {
+    let (Some(geo), Some(_)) = (surface.geometry, layout.structure.as_ref()) else { return false };
+    let centre = via.first().copied().unwrap_or(layout.center);
     let edges = geo.coast_edges((centre.x - reach, centre.y - reach, centre.x + reach, centre.y + reach));
     if edges.is_empty() {
         return false;
@@ -82,7 +112,17 @@ pub(super) fn place(seed: &str, layout: &mut Layout, population: u32, surface: S
     if banks.is_empty() {
         return false;
     }
-    let main = crate::urban::fortification::on_main_network(&layout.streets, &[]);
+    let mut corridor = vec![];
+    if !via.is_empty() {
+        corridor = layout.blocks.iter().enumerate().map(|(i, block)| {
+            matches!(block.kind.as_str(), "block" | "reserve")
+                && !layout.programme.iter().flat_map(|p| &p.reservations).any(|r| r.block == i)
+        }).collect();
+        if via.windows(2).any(|w| !geo.segment_dry(w[0], w[1]) || !clear(layout, w[0], w[1], WALK * 0.5, &corridor, None)) {
+            return false;
+        }
+    }
+    let main = if via.is_empty() { crate::urban::fortification::on_main_network(&layout.streets, &[]) } else { vec![] };
     let streets: Vec<_> = layout
         .streets
         .iter()
@@ -93,6 +133,10 @@ pub(super) fn place(seed: &str, layout: &mut Layout, population: u32, surface: S
     let mut ranked = vec![];
     for &(bank, n) in banks.iter().step_by(banks.len().div_ceil(200)) {
         let foot = add(bank, n, -ROOT);
+        if let Some(&start) = via.first() {
+            ranked.push((dist(foot, start), bank, n, start));
+            continue;
+        }
         // The nearest street can be behind a parcel. Try approaches from
         // both sides as well as straight inland (within about 20 degrees).
         let mut approaches = [(f64::INFINITY, foot); 3];
@@ -125,8 +169,8 @@ pub(super) fn place(seed: &str, layout: &mut Layout, population: u32, surface: S
     let mut best_score = f64::NEG_INFINITY;
     'front: for (_, bank, n, street) in ranked {
         let foot = add(bank, n, -ROOT);
-        if !clear(layout, foot, bank, HALF + 0.3)
-            || !clear(layout, street, foot, 0.85)
+        if !clear(layout, foot, bank, HALF + 0.3, &corridor, None)
+            || !clear(layout, street, foot, 0.85, &corridor, None)
             || !geo.segment_dry(street, foot)
             || !crate::urban::routing::segment_clear(surface, street, foot, FOOTPATH_GRADE)
         {
@@ -135,7 +179,7 @@ pub(super) fn place(seed: &str, layout: &mut Layout, population: u32, surface: S
         let t = left(n);
         for d in [run, run + 5.0, run + 10.0] {
             let tip = add(bank, n, d);
-            if !clear(layout, add(bank, n, 4.0), add(tip, n, beam), HALF + 1.0 + beam)
+            if !clear(layout, add(bank, n, 4.0), add(tip, n, beam), HALF + 1.0 + beam, &corridor, None)
                 || !(1..=d as usize).all(|k| [-HALF, HALF].iter().all(|&s| geo.at_sea(add(add(bank, n, k as f64), t, s))))
             {
                 break;
@@ -182,10 +226,15 @@ pub(super) fn place(seed: &str, layout: &mut Layout, population: u32, surface: S
     for hull in boats {
         builder.boat("boat", class, hull);
     }
-    let Some(structure) = layout.structure.as_mut() else { return false };
-    structure.quays.extend(builder.items);
-    if dist(street, foot) > 0.5 {
+    if !via.is_empty() {
+        let mut path = vec![foot];
+        path.extend_from_slice(via);
+        if !reserve_walk(layout, &corridor, &path, &deck.shape()) { return false; }
+        layout.streets.push(Street { widths: vec![WALK; path.len()], path, rank: 4, role: "track".into() });
+    } else if dist(street, foot) > 0.5 {
         layout.streets.push(Street { path: vec![street, foot], widths: vec![LEAD_WIDTH; 2], rank: 4, role: "track".into() });
     }
+    let Some(structure) = layout.structure.as_mut() else { return false };
+    structure.quays.extend(builder.items);
     true
 }

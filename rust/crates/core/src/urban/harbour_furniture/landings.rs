@@ -405,6 +405,15 @@ pub(super) fn fishing_landings(seed: &str, layout: &mut Layout, population: u32,
             }
         }
     }
+    if berths.is_empty() && structure.quays.is_empty()
+        && let Some((items, track)) = bridge_stage(seed, layout, surface, &main, bridge_clear, berth)
+    {
+        if let Some(structure) = layout.structure.as_mut() {
+            structure.quays.extend(items);
+            layout.streets.push(track);
+        }
+        return;
+    }
     // Spread along the banks: the first near the centre, then each as far from the chosen ones as it can (up to
     // 200 m) and still near the centre, `spacing` apart; a seeded jitter varies the choice between towns.
     let jitter: Vec<f64> = berths.iter().map(|_| rng.range(0.0, 30.0)).collect();
@@ -427,6 +436,59 @@ pub(super) fn fishing_landings(seed: &str, layout: &mut Layout, population: u32,
         let laid = Stage { afloat: beam <= share * width, material: Some("timber"), ..Stage::new(length, boats) };
         structure.quays.extend(lay_landing(&format!("{seed}\u{1}fishing-{k}"), &culture, surface, bank, n, laid));
     }
+}
+
+/// The nearest raster cell is often the crossing itself. Walk out on
+/// the dry shoulder of a bridge abutment and probe parallel to the span
+/// beyond its exclusion zone. Keep the ordinary fishing rules and the
+/// same 60 m walking budget. This is only for a town still without a berth.
+fn bridge_stage(
+    seed: &str, layout: &Layout, surface: Surface<'_>, main: &[bool], clearance: f64,
+    berth: impl Fn(Point, Point) -> Option<Berth>,
+) -> Option<(Vec<Quay>, Street)> {
+    let geo = surface.geometry?;
+    let (_, _, beam) = small_craft(&layout.culture)?;
+    let share = num(&data()["fishingLandings"], "afloatBeamShare", 0.25);
+    let walk = |a, b| geo.segment_dry(a, b) && crate::urban::routing::segment_clear(surface, a, b, FOOTPATH_GRADE);
+    for (i, s) in layout.streets.iter().enumerate() {
+        if !main[i] || s.role != "bridge" || s.path.len() < 2 { continue; }
+        let last = s.path.len() - 1;
+        for (j, k) in [(0, 1), (last, last - 1)] {
+            let end = s.path[j];
+            let run = dist(end, s.path[k]);
+            if run < 0.1 || !layout.blocks.iter().any(|b| near_built(&b.shape.outer, end)) { continue; }
+            let across = Point { x: (s.path[k].x - end.x) / run, y: (s.path[k].y - end.y) / run };
+            let half = s.widths.get(j).copied().unwrap_or(0.0) * 0.5;
+            for along in [left(across), neg(left(across))] {
+                let edge = add(end, along, half);
+                let Some(water) = (0..=(run.min(12.0) * 10.0) as usize).map(|k| k as f64 * 0.1)
+                    .find(|&d| surface.wet(add(edge, across, d))) else { continue };
+                if water < 0.4 || harbour::water_code(surface, add(edge, across, water)) != 3 { continue; }
+                let lip = add(edge, across, water - 0.4);
+                // The short turn to the edge is inside the existing deck
+                // footprint. A block can already overlap that road end.
+                let paved: Vec<_> = layout.blocks.iter().map(|b| inside(&b.shape.outer, end)).collect();
+                if !walk(end, lip) || !jetty::clear(layout, end, lip, 0.6, &paved, Some(i)) { continue; }
+                for offset in [5.0, 10.0, 15.0, 25.0, 35.0] {
+                    let p = add(end, along, clearance + offset);
+                    let Some(Berth { bank, n, width }) = berth(add(p, across, -7.0), add(p, across, 7.0)) else { continue };
+                    let back = add(bank, n, -STRIP.0);
+                    let a = add(back, left(n), 3.0);
+                    let b = add(back, left(n), -3.0);
+                    let foot = if dist(lip, a) < dist(lip, b) { a } else { b };
+                    if dist(end, lip) + dist(lip, foot) > LEAD_REACH || !walk(lip, foot)
+                        || !jetty::clear(layout, lip, foot, 0.6, &[], Some(i))
+                        || !jetty::clear(layout, a, b, 2.6, &[], None) { continue; }
+                    let stage = Stage { afloat: beam <= share * width, material: Some("timber"), ..Stage::new(7.5, 1) };
+                    let items = lay_landing(seed, &layout.culture, surface, bank, n, stage);
+                    if !items.iter().any(|q| matches!(q.kind.as_str(), "boat" | "boat-ashore")) { continue; }
+                    let path = Street { path: vec![end, lip, foot], widths: vec![1.2; 3], rank: 4, role: "track".into() };
+                    return Some((items, path));
+                }
+            }
+        }
+    }
+    None
 }
 
 /// A main street this close (m) to a landing reaches it.
@@ -696,7 +758,7 @@ pub(super) fn shore_landing(seed: &str, layout: &mut Layout, population: u32, cf
             row.contains(&1) || port && row.contains(&2)
         }) { return; }
     }
-    if cfg.port_type != "bare" && jetty::place(seed, layout, population, surface, if insular { fringe.max(400.0) } else { reach }) {
+    if cfg.port_type != "bare" && jetty::place(seed, layout, population, surface, if insular { fringe.max(400.0) } else { reach }, &[]) {
         return;
     }
     // The town: the vertices of its own streets (not its water works).
@@ -807,24 +869,34 @@ pub(super) fn shore_landing(seed: &str, layout: &mut Layout, population: u32, cf
         if tried.iter().any(|&p| dist(p, bank) < 16.0) { continue; }
         tried.push(bank);
         let stage = Stage { trade, strip: trade || shore_foot == Foot::Shelf, ..Stage::new(length, boats) };
+        let sea = cfg.port_type != "bare" && surface.geometry.is_some_and(|g| g.at_sea(bank));
+        let access = shore_access(layout, cfg, surface, &town, bank, n);
+        // The feeder has already found a way down the scarp. Look along
+        // this stretch of vector coast from its last dry point. A small
+        // strip is a last resort, not a prerequisite for trying a jetty.
+        if sea && let Some(path) = &access && !path.is_empty()
+            && jetty::place(seed, layout, population, surface, 16.0, path) {
+            return;
+        }
         let items = lay_landing(seed, &layout.culture, surface, bank, n, stage);
         if items.iter().any(|q| matches!(q.kind.as_str(), "boat" | "boat-ashore")) {
-            let access = shore_access(layout, cfg, surface, &town, bank, n);
-            if let Some(path) = access {
-                track = path;
-                selected = Some(items);
-                break;
+            if let Some(path) = access && (!sea || path.windows(2).all(|w| jetty::clear(layout, w[0], w[1], LEAD_WIDTH * 0.5, &[], None))) {
+                if track.is_empty() {
+                    track = path;
+                    selected = Some(items);
+                }
+                if !sea { break; }
             }
             // Islands still depend on boats when the router cannot
             // reach the best viable shore. Keep the port alone.
-            if trade && selected.is_none() {
+            else if trade && selected.is_none() {
                 selected = Some(items);
             }
         }
         if tried.len() >= 12 { break; }
     }
     if let Some(mut items) = selected {
-        if !track.is_empty() {
+        if track.len() >= 2 {
             layout.streets.push(Street { widths: vec![2.0; track.len()], path: track, rank: 4, role: "track".into() });
         }
         if cfg.port_type == "bare" {
@@ -842,7 +914,9 @@ fn shore_access(layout: &Layout, cfg: &LayoutConfig, surface: Surface<'_>, town:
     let start = add(bank, n, -3.0);
     let (target, gap) = town.iter().map(|&q| (q, dist(start, q))).fold((layout.center, f64::INFINITY), |b, c| if c.1 < b.1 { c } else { b });
     if surface.wet(start) || surface.wet(target) { return None; }
-    if gap <= 4.0 { return Some(vec![]); }
+    if gap <= 4.0 {
+        return Some(if surface.geometry.is_some_and(|g| g.at_sea(bank)) { vec![target] } else { vec![] });
+    }
     // Check long direct tracks against the entire water and grade profile.
     // Keep switchback searches local, on the planner's bounded 161² grid.
     if gap > 1500.0 {
@@ -900,10 +974,13 @@ pub(super) fn simple_landing(seed: &str, layout: &mut Layout, population: u32, s
     }
     let Some(structure) = layout.structure.as_mut() else { return };
     structure.quays.clear();
-    if jetty::place(seed, layout, population, surface, (crate::settlements::extent_radius(population) + 70.0).max(400.0)) {
+    if jetty::place(seed, layout, population, surface, (crate::settlements::extent_radius(population) + 70.0).max(400.0), &[]) {
         return;
     }
     let Some((bank, f)) = landing else { return };
+    // Empty works send a clipped sea quay through shore_landing's
+    // routed search. Only inland water still needs this bank strip.
+    if surface.geometry.is_some_and(|g| g.at_sea(bank)) { return; }
     let (length, boats) = if population < TOWN_PORT { (if population < 150 { 8.0 } else { 14.0 }, if population < 150 { 1 } else { 2 }) } else { ((14.0 + population as f64 / 250.0).min(40.0), 3) };
     let items = lay_landing(seed, &layout.culture, surface, bank, f.n, Stage::new(length.min(f.len.max(8.0)), boats));
     if let Some(structure) = layout.structure.as_mut() {
