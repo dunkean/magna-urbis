@@ -10,6 +10,14 @@ import { FLAT_FAMILY } from '../src/render/ground/families/flat';
 import { CAVERN_FAMILY } from '../src/render/ground/families/cavern';
 
 describe('display ground program budget', () => {
+  it('keeps the valley-scale rock relief in both tilted programs and out of the map', () => {
+    for (const fragment of [TERRAIN_FS, terrainFragment(true, true)]) {
+      expect(fragment).toContain('uCloseTerrain && vDistance<3200. && dryLand>0.');
+      expect(fragment).toContain('smoothstep(1400.,3200.,vDistance)');
+      expect(fragment).not.toContain('floor(bed');
+    }
+    expect(GROUND_FS).not.toContain('uCloseTerrain');
+  });
   it('only links the cliff material for Extra, in the same pass without more textures', () => {
     expect(TERRAIN_FS).not.toContain('cliffRock');
     expect(TERRAIN_VS).not.toContain('wallCut');

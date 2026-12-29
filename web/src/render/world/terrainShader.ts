@@ -77,7 +77,7 @@ void main() {
   vec2 b = floor(g), t = g - b;
   ivec2 first = ivec2(b) - 1, last = ivec2(int(uGrid.y) - 1);
   vec4 wx = weights(t.x), wy = weights(t.y);
-  ${extra ? 'bool wall=uCliff>0. && distance(place,uEye.xy)<640.;' : ''}
+  ${extra ? 'bool wall=uCliff>0. && distance(place,uEye.xy)<2600.;' : ''}
   bool needSlope = uShore > 0.5 || uCave.x > 0.0${extra ? ' || wall' : ''};
   vec4 sx = needSlope ? slopes(t.x) : vec4(0.0), sy = needSlope ? slopes(t.y) : vec4(0.0);
   float height = 0.0; vec2 slope = vec2(0.0);
@@ -109,7 +109,7 @@ void main() {
     extra
       ? `if(wall && height>0. && dot(slope,slope)>1.){
     float d=distance(position,uEye);
-    float mask=smoothstep(1.,2.2,length(slope))*smoothstep(0.,6.,height)*(1.-smoothstep(210.,600.,d));
+    float mask=smoothstep(1.,2.2,length(slope))*smoothstep(0.,6.,height)*(1.-smoothstep(1100.,2600.,d));
     if(mask>0.)position.xy+=normalize(slope)*uCliff*mask*wallCut(vec3(uTarget.xy+place,height),d);
   }`
       : ''
@@ -198,33 +198,41 @@ void main() {
   // Use the actual face in metres, including inland slopes where the vertex
   // shader skips slope evaluation. Keep authored ink, water and snow intact.
   vec3 wx=dFdx(vLocal), wy=dFdy(vLocal);
-  ${
-    extra
-      ? `float face=uCliff*smoothstep(1.,2.2,length(vSlope)/max(.001,uGrid.w))*(1.-smoothstep(270.,620.,vDistance))*dryLand;
-  if(face>0.){
-    vec3 n=normalize(cross(wy,wx));
-    float pixel=max(length(wx),length(wy));
-    vec3 rock=cliffRock(rgb,vLocal+uTarget,n,pixel,wx,wy);
-    rgb=mix(rgb,rock,face*(1.-smoothstep(.85,2.4,pixel)));
-  }`
-      : ''
-  }
-  if (uCloseTerrain && vDistance<105. && dryLand>0.) {
+  if (uCloseTerrain && vDistance<3200. && dryLand>0.) {
     float pixel=max(length(wx),length(wy));
     vec3 n=normalize(cross(wy,wx));
-    float weight=dryLand*(1.-smoothstep(42.,105.,vDistance))*(1.-smoothstep(.085,.35,pixel));
     vec3 p=vWorld;
-    float grit=stoneNoise(p.xy*3.7+p.yx*vec2(2,-2))-.5;
-    if(pixel<.085) grit+=(stoneNoise(p.xy*32.)-.5)*(1.-smoothstep(.012,.085,pixel));
-    rgb*=1.+.19*grit*weight;
-    float steep=1.-smoothstep(.69,.94,abs(n.z));
+    ${
+      extra
+        ? `float face=uCliff*smoothstep(1.,2.2,length(vSlope)/max(.001,uGrid.w))*(1.-smoothstep(270.,620.,vDistance))*dryLand*(1.-smoothstep(.85,2.4,pixel));
+    if(face>0.)rgb=mix(rgb,cliffRock(rgb,vLocal+uTarget,n,pixel,wx,wy),face);`
+        : ''
+    }
+    if(vDistance<105.){
+      float grit=stoneNoise(p.xy*3.7+p.yx*vec2(2,-2))-.5;
+      if(pixel<.085) grit+=(stoneNoise(p.xy*32.)-.5)*(1.-smoothstep(.012,.085,pixel));
+      rgb*=1.+.19*grit*dryLand*(1.-smoothstep(42.,105.,vDistance))*(1.-smoothstep(.085,.35,pixel));
+    }
+    float steep=(1.-smoothstep(.52,.83,abs(n.z)))*dryLand*(1.-smoothstep(1400.,3200.,vDistance));
     ${extra ? 'steep*=1.-face;' : ''}
     if(steep>0.){
-      vec2 q=vec2(dot(p.xy,vec2(.81,.59)),p.z+dot(p.xy,vec2(.13,-.09)));
-      float bed=q.y*3.4+.22*stoneNoise(p.xy*1.6)+.06*grit;
-      float joint=q.x*1.32+.29*p.z+.6*stoneHash(vec2(floor(bed),1))+.08*grit;
-      vec2 cracks=1.-smoothstep(vec2(.01),vec2(.10,.033)+pixel*2.,abs(fract(vec2(bed,joint)+.5)-.5));
-      rgb*=1.+steep*weight*(.17*(stoneHash(vec2(floor(bed+.5),9))-.5)-dot(cracks,vec2(.25,.36))*(1.-smoothstep(.02,.13,pixel)));
+      // Valleys cut through several beds. The smaller scales vanish as a pixel grows.
+      vec2 q=mat2(.8,.6,-.6,.8)*p.xy;
+      float f=stoneNoise(q*.035);
+      float z=p.z+.073*q.x+.048*q.y+3.1*f;
+      float rib=stoneNoise(q*.14+vec2(z*.024,.46*f));
+      vec2 uv=vec2(q.x-.6*q.y-.11*z,z);
+      float a=stoneNoise(uv*vec2(.41,.21)+rib)-.5;
+      float cut=abs(stoneNoise(q*.017+vec2(z*.0017,.46*f))-.5+.05*a);
+      float bed=stoneNoise(vec2(z*.12+.12*a,f*3.1));
+      float r=abs(bed-.47+.1*a);
+      float grain=(stoneNoise(mat2(2.,1.,-1.,2.)*uv+rib+2.*a)-.5)*(1.-smoothstep(.08,.55,pixel));
+      float h=6.*cut+2.*rib+1.3*r+.71*a+.16*grain;
+      vec3 s=cross(wy,n),t=cross(n,wx);
+      vec3 grad=(s*dFdx(h)+t*dFdy(h))/min(-1.e-10,dot(wx,s));
+      float light=dot(normalize(n-grad)-n,normalize(uMaterialSun.xyz));
+      float crack=(1.-smoothstep(.001,.064,min(cut,r)))*rib*rib;
+      rgb*=1.+steep*(.29*(bed+rib-1.)+.27*(a+grain)-.45*crack+.64*clamp(light,-.55,.55));
     }
   }
   float contour = 0.0;

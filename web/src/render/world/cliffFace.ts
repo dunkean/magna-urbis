@@ -20,7 +20,10 @@ float wallCut(vec3 p,float d) {
   float fluting=1.-smoothstep(.01,.18,rib);
   float bed=stoneNoise(vec2(z*.105,fold*3.1));
   float pocket=stoneNoise(q*.34+vec2(z*.053,-z*.019));
-  return .06+3.1*trunk*trunk+1.75*fluting+1.14*bed+.48*pocket*(1.-smoothstep(80.,225.,d));
+  float channel=stoneNoise(q*.017+vec2(z*.0017,.46*fold));
+  float cut=1.-smoothstep(.01,.22,abs(channel-.5));
+  float mass=5.*cut*cut+2.*fold+2.*stoneNoise(vec2(z*.031,fold*2.7));
+  return mass+3.1*trunk*trunk+(1.75*fluting+1.14*bed)*(1.-smoothstep(200.,590.,d))+.48*pocket*(1.-smoothstep(80.,225.,d));
 }
 `;
 
