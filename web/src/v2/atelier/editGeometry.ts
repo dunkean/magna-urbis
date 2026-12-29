@@ -93,7 +93,9 @@ export function openingAt(opening: Opening, rooms: PlanRoom[], wall: Wall, along
     axis = dot(opening.along, wall.along) < 0 ? step({ x: 0, y: 0 }, wall.along, -1) : wall.along;
   if (isDoor(opening)) {
     const sides: PlanDoor['rooms'] = b < 0 ? [a, null] : opening.rooms[0] === b ? [b, a] : [a, b];
-    return { ...opening, at, along: axis, rooms: sides, front: wall.outer && opening.front };
+    const door = { ...opening, at, along: axis, rooms: sides, front: wall.outer && opening.front };
+    if (!wall.outer) delete door.pilotCourt;
+    return door;
   }
   return { ...opening, at, along: axis, room: a };
 }

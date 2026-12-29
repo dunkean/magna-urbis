@@ -4,7 +4,7 @@ param([switch]$Preview,[switch]$WebOnly,[switch]$WasmOnly)
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path "$PSScriptRoot/../..").Path
 $web=Join-Path $root 'web'
-$out=Join-Path $web 'out/atelier/pilot-v3'
+$out=Join-Path $web 'out/atelier/pilot-v4'
 $package=Join-Path $out 'package'
 $dist=Join-Path $out 'dist'
 $cfg=Join-Path $web "vite.atelier-pilot.$PID.local.config.ts"
@@ -30,8 +30,8 @@ Push-Location $web
 try {
     $env:VITE_ATELIER_PILOT='1'
     $src=[IO.File]::ReadAllText("$web/vite.v2.config.ts")
-    $src=$src.Replace("resolve(web, 'dist-v2')","resolve(web, 'out/atelier/pilot-v3/dist')").Replace("resolve(web, 'out/.vite-v2')","resolve(web, 'out/atelier/pilot-v3/.vite')")
-    if (!$src.Contains("const output = resolve(web, 'out/atelier/pilot-v3/dist')")) {throw 'Check isolated output path'}
+    $src=$src.Replace("resolve(web, 'dist-v2')","resolve(web, 'out/atelier/pilot-v4/dist')").Replace("resolve(web, 'out/.vite-v2')","resolve(web, 'out/atelier/pilot-v4/.vite')")
+    if (!$src.Contains("const output = resolve(web, 'out/atelier/pilot-v4/dist')")) {throw 'Check isolated output path'}
     [IO.File]::WriteAllText($cfg,$src)
     if (!$WasmOnly) {
         & node --max-old-space-size=12288 node_modules/vite/bin/vite.js build --config $cfg
@@ -43,8 +43,8 @@ try {
     }
     if ($Preview) {
         Remove-Item -LiteralPath $cfg
-        Write-Host 'http://127.0.0.1:5300/v2.html?atelier=1&plans=1&lang=fr'
-        & node node_modules/vite/bin/vite.js preview --config vite.v2.config.ts --outDir $dist --host 127.0.0.1 --port 5300 --strictPort
+        Write-Host 'http://127.0.0.1:5301/v2.html?atelier=1&plans=1&lang=fr'
+        & node node_modules/vite/bin/vite.js preview --config vite.v2.config.ts --outDir $dist --host 127.0.0.1 --port 5301 --strictPort
         if ($LASTEXITCODE) {throw 'Pilot preview failed'}
     }
 } finally {

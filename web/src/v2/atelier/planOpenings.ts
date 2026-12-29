@@ -257,6 +257,10 @@ export function openings(s: PlanStorey, level: Level, i: number, toward: Point, 
   }
   if (!connect(s, !i, preserve, false, landings) && (!i || s.stairs.length)) warnings.push(`Niveau ${i} — une partie du plan reste sans accès intérieur.`);
   if (!i && !s.doors.some(d => d.front)) warnings.push('Niveau 0 — aucune entrée principale dégagée.');
+  finishWindows(s, level, i, simplified);
+}
+
+export function finishWindows(s: PlanStorey, level: Level, i: number, simplified: boolean): void {
   // Persisted walls already have their window choices. A simplified addition
   // or 'more windows' on the new wing must not re-space the accepted facade.
   const firstRoom = (level.fixed ?? level.layout)?.rooms.length ?? 0;

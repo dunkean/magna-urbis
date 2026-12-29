@@ -4,10 +4,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { once } from 'node:events';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
-import { initSync, pilot_plan_json as plan, pilot_reroll_json as reroll } from '../out/atelier/pilot-v3/package/magna_urbis_interiors_wasm.js';
+import { initSync, pilot_plan_json as plan, pilot_reroll_json as reroll } from '../out/atelier/pilot-v4/package/magna_urbis_interiors_wasm.js';
 
 const samples = JSON.parse(readFileSync(new URL('../../rust/crates/interiors/src/pilot/cases.json', import.meta.url), 'utf8'));
-const wasm = readFileSync(new URL('../out/atelier/pilot-v3/package/magna_urbis_interiors_wasm_bg.wasm', import.meta.url));
+const wasm = readFileSync(new URL('../out/atelier/pilot-v4/package/magna_urbis_interiors_wasm_bg.wasm', import.meta.url));
 initSync({ module: wasm });
 const cycle = ['small','small','small','home','home','home','family','family','storey','shop'];
 

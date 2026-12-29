@@ -1,0 +1,130 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { PlanDoor, PlanRoom, PlanStorey } from '../../src/v2/interiors/contract';
+import { wallsOf } from '../../src/v2/interiors/walls';
+import { accessGraph, accessIssues } from '../../src/v2/atelier/accessGraph';
+import { level, part } from '../../src/v2/atelier/document';
+import { rectangle, validateDesign } from '../../src/v2/atelier/geometry';
+import { fits, footprint } from '../../src/v2/atelier/planFootprint';
+import { prepareLayouts } from '../../src/v2/atelier/preserve';
+import { propose } from '../../src/v2/atelier/propose';
+import { drawSurface } from '../../src/v2/atelier/surfaces';
+import type { Design } from '../../src/v2/atelier/types';
+
+const box = (x: number, y: number, right: number, bottom: number) => rectangle({ x, y }, { x: right, y: bottom });
+function room(kind: PlanRoom['kind'], x: number, y: number, right: number, bottom: number): PlanRoom {
+  return { kind, body: 0, outline: box(x, y, right, bottom).outer, area: (right-x)*(bottom-y) };
+}
+function door(a: number, b: number | null, x: number, y: number, vertical = false): PlanDoor {
+  return { rooms: [a,b], at: {x,y}, along: vertical ? {x:0,y:1} : {x:1,y:0},
+    front: a === 0 && b === null, width: 1, ...(b === null && {pilotCourt:true as const}) };
+}
+
+function courtyard(): Design {
+  const s: PlanStorey = {
+    rooms: [
+      room('passage', -8, 8, -1, 13), room('hall', -8, 0, -3, 8), room('passage', -3, -5, 2, 0),
+      room('privy', 2, -5, 4, 0), room('store', -8, -5, -3, 0),
+    ],
+    doors: [door(0,null,-2,8), door(1,null,-3,3,true), door(2,null,0,0), door(3,null,3,0), door(2,4,-3,-2,true)],
+    stairs: [], windows: [], hearths: [], pilotAccess: true,
+  };
+  const l = level([part(box(-8,-5,4,0)), part(box(-8,0,-3,8)), part(box(-8,8,-1,13))]);
+  l.layout = s;
+  return { name:'Relais', version:1, role:'commerce.caravanserai', culture:'european-organic', seed:2,
+    levels:[l], entrance:{x:0,y:14} };
+}
+
+async function join(before: Design, rect = box(-4, -1, 4, 5), operation: 'union' | 'add' = 'union') {
+  const draft = structuredClone(before);
+  const l = draft.levels[0];
+  l.parts = drawSurface(l.parts, rect, operation)!.parts;
+  const design = validateDesign(draft);
+  prepareLayouts(before, design);
+  expect(design.levels[0].extend).toBeTruthy();
+  const result = await propose(design, true);
+  const s = result.plan.storeys[0];
+  expect(fits(s, footprint(design.levels[0]).land)).toBe(true);
+  const walls = wallsOf(s);
+  for (const d of s.doors) {
+    expect(walls.filter(w => w.openings.some(o => o.door === d))).toHaveLength(1);
+    if (d.rooms[1] !== null) expect(d.front || d.pilotCourt).toBeFalsy();
+  }
+  design.levels[0][design.levels[0].fixed ? 'fixed':'layout'] = s;
+  delete design.levels[0].extend;
+  return {s, warnings:result.warnings, design:validateDesign(design)};
+}
+
+describe('pilot union interfaces', () => {
+  beforeEach(() => vi.stubEnv('VITE_ATELIER_PILOT', '1'));
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('distinguishes a physical path through a store from a public path to the privy', () => {
+    const s = courtyard().levels[0].layout!;
+    s.doors = s.doors.filter(d => d.rooms[0] !== 3);
+    s.doors.push(door(4,3,0,0));
+    const nodes = accessGraph([s])[0];
+    expect(nodes[3].reachable).toBe(true);
+    expect(nodes[3].depth).toBe(Infinity);
+    expect(accessIssues(nodes).indirect).toContain(nodes[3]);
+    s.rooms[4].kind = 'kitchen';
+    expect(accessIssues(nodes).indirect).toContain(nodes[3]);
+    s.rooms[3].kind = 'buttery';
+    expect(accessIssues(nodes).indirect).toHaveLength(0);
+  });
+
+  it.each(['union','add'] as const)('reserves an actual passage and preserves a room for %s', async operation => {
+    const before = courtyard();
+    const snapshot = structuredClone(before);
+    const {s,design} = await join(before, undefined, operation);
+    expect(before).toEqual(snapshot);
+    expect(s.doors.find(d=>d.front)).toEqual(before.levels[0].layout!.doors[0]);
+    expect(s.rooms.slice(5).some(r => r.kind === 'passage')).toBe(true);
+    expect(s.rooms.slice(5).some(r => r.kind !== 'passage')).toBe(true);
+    const nodes = accessGraph([s])[0];
+    expect(nodes.every(n => n.reachable && Number.isFinite(n.depth))).toBe(true);
+    expect(nodes[3].parent?.room.kind).toBe('passage');
+    expect(s.doors.filter(d=>d.rooms.includes(3))).toHaveLength(1);
+    expect(s.furniture?.length ?? 0).toBe(0);
+    expect((await propose(design, true)).plan.storeys[0]).toEqual(design.levels[0].layout);
+  });
+
+  it('slides the old threshold to the exposed end, keeping the unchanged entrance', async () => {
+    const before = courtyard();
+    const {s} = await join(before,box(-4,2,-1,5));
+    const entry = s.doors.find(d=>d.front);
+    expect(entry?.at).toEqual({x:-2,y:8});
+    const hall = s.doors.find(d => d.rooms[0]===1 && d.rooms[1]===null);
+    expect(hall?.at.x).toBe(-3);
+    expect(hall!.at.y < 2 || hall!.at.y > 5).toBe(true);
+    expect(s.doors.some(d => d.rooms.includes(1) && d.rooms.includes(5))).toBe(true);
+  });
+
+  it('keeps a locked plan, pinned furniture, and a valid second extension across reloads', async () => {
+    const before = courtyard();
+    const l = before.levels[0];
+    l.fixed = l.layout!;
+    delete l.layout;
+    l.fixed.furniture = [{kind:'table', pinned:true, outline:box(-7,1,-5,3).outer}];
+    l.fixed.rooms[1].furnishingSeed = 901;
+    const first = await join(before);
+    const second = await join(first.design,box(3,2,7,5));
+    for (const {s,design} of [first,second]) {
+      expect(design.levels[0].fixed).toBeDefined();
+      expect(s.furniture).toEqual(l.fixed.furniture);
+      expect(s.rooms.slice(0,5).map(r=>r.outline)).toEqual(l.fixed.rooms.map(r=>r.outline));
+      expect(s.rooms[1].furnishingSeed).toBe(901);
+      expect(accessGraph([s])[0].every(n => Number.isFinite(n.depth))).toBe(true);
+    }
+  });
+
+  it('does not turn a sealed court into a street entrance until a public passage leads there', () => {
+    const s: PlanStorey = { pilotAccess:true, stairs:[], hearths:[], windows:[],
+      rooms:[room('passage',0,0,10,2),room('privy',0,8,10,10),room('store',0,2,2,8),room('store',8,2,10,8)],
+      doors:[door(0,null,5,0),door(1,null,5,8)] };
+    expect(accessGraph([s])[0][1].reachable).toBe(false);
+    s.doors.push({...door(0,null,5,2),front:false});
+    expect(accessGraph([s])[0][1].depth).toBe(1);
+    s.rooms[0].kind='store';
+    expect(accessGraph([s])[0][1].depth).toBe(Infinity);
+  });
+});

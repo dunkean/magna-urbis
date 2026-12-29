@@ -41,7 +41,7 @@ import type { Tool, EditOptions } from './tools';
 import type { PilotPanel, PilotSelection } from './pilotPanel';
 
 const pilotEnabled = import.meta.env.VITE_ATELIER_PILOT === '1' && new URLSearchParams(location.search).get('plans') === '1';
-const pilotDraftKey = 'mu-atelier:plans-pilot:3';
+const pilotDraftKey = 'mu-atelier:plans-pilot:4';
 type WorkshopSnapshot = Snapshot & { pilot?: PilotSelection; pilotEdited?: boolean };
 let pilotPanel: PilotPanel | undefined;
 let pilotStarting = pilotEnabled;

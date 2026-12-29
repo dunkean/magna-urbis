@@ -1,7 +1,8 @@
 /** Functional access is stricter than mere connectivity. A room can be a
  * destination without being a valid shortcut to another part of the building. */
 import { dist, dot, norm, perp, polygonContains, sub } from '../../gen/core/geom';
-import type { PlanRoom, PlanStorey } from '../interiors/contract';
+import type { PlanRoom, PlanStorey, Point } from '../interiors/contract';
+import { outdoorAreas, type Outdoor } from './pilotCourt';
 import { sameFlight } from './planStairs';
 
 export function circulationRoom(room: PlanRoom): boolean {
@@ -10,6 +11,7 @@ export function circulationRoom(room: PlanRoom): boolean {
 
 export interface AccessNode {
   shared?: boolean;
+  single?: boolean;
   room: PlanRoom;
   level: number;
   index: number;
@@ -40,7 +42,9 @@ export function openSeam(a: PlanRoom, b: PlanRoom) {
   });
 }
 
-export function accessGraph(storeys: PlanStorey[], ground = 0) {
+/** For a local repair, start at incoming landings only. Going upstairs and
+ * coming back down a second flight is not a ground-floor circulation plan. */
+export function accessGraph(storeys: PlanStorey[], ground = 0, local?: { outdoor?: Outdoor; landings?: Point[] }) {
   const floors = storeys.map((s, level) => s.rooms.map((room, index): AccessNode => ({ room, index, level, edges: new Set(), stairs: false, reachable: false, depth: Infinity })));
   const join = (a: AccessNode, b: AccessNode) => {
     a.edges.add(b);
@@ -48,19 +52,39 @@ export function accessGraph(storeys: PlanStorey[], ground = 0) {
   };
   const roots: AccessNode[] = [];
   const physical = new Set<AccessNode>();
+  const courts = new Map<number, Set<AccessNode>>();
+  const viaCourt = new Map<AccessNode, Set<AccessNode>[]>();
   for (const [level, s] of storeys.entries()) {
     const nodes = floors[level];
-    if (import.meta.env.VITE_ATELIER_PILOT === '1' && s.pilotAccess)
-      for (const node of nodes) node.shared = ['hall', 'shop'].includes(node.room.kind);
-    for (const {
-      rooms: [a, b],
-      front,
-      pilotCourt,
-    } of s.doors) {
+    const pilot = import.meta.env.VITE_ATELIER_PILOT === '1' && s.pilotAccess;
+    if (pilot) for (const node of nodes) {
+      node.shared = ['hall', 'shop'].includes(node.room.kind);
+      node.single = nodes.length === 1;
+    }
+    if (local?.landings) for (const p of local.landings) {
+      const start = nodes.find(n => polygonContains(n.room.outline, p));
+      if (start) {
+        roots.push(start);
+        physical.add(start);
+      }
+    }
+    const outdoors = pilot && level === ground && (local?.outdoor ?? (s.doors.some(d => d.pilotCourt) && outdoorAreas(s)));
+    for (const door of s.doors) {
+      const { rooms: [a, b], front, pilotCourt } = door;
       if (b !== null) join(nodes[a], nodes[b]);
       else if (level === ground) {
-        physical.add(nodes[a]);
-        if (front || (import.meta.env.VITE_ATELIER_PILOT === '1' && s.pilotAccess && pilotCourt)) roots.push(nodes[a]);
+        const area = outdoors ? outdoors(door) : 0;
+        if (area === 0) {
+          physical.add(nodes[a]);
+          if (front || (pilot && pilotCourt)) roots.push(nodes[a]);
+        } else if (area > 0) {
+          const group = courts.get(area) ?? new Set();
+          courts.set(area, group);
+          group.add(nodes[a]);
+          const links = viaCourt.get(nodes[a]) ?? [];
+          if (!links.includes(group)) links.push(group);
+          viaCourt.set(nodes[a], links);
+        }
       }
     }
     for (const a of nodes) {
@@ -80,20 +104,33 @@ export function accessGraph(storeys: PlanStorey[], ground = 0) {
   for (const node of physical) {
     node.reachable = true;
     for (const next of node.edges) physical.add(next);
+    for (const group of viaCourt.get(node) ?? []) for (const next of group) physical.add(next);
   }
   // A service exit cannot make an isolated corridor look connected.
   const queue = [...roots];
   for (const root of roots) root.depth = 0;
   for (const node of queue) {
     if (!node.shared && !circulationRoom(node.room)) continue;
-    for (const next of node.edges)
+    const visit = (next: AccessNode) => {
       if (!Number.isFinite(next.depth)) {
         next.parent = node;
         next.depth = node.depth + 1;
         queue.push(next);
       }
+    };
+    node.edges.forEach(visit);
+    for (const group of viaCourt.get(node) ?? []) group.forEach(visit);
   }
   return floors;
+}
+
+/** A public toilet is a destination. Only a genuine service dependency
+ * (e.g. pantry off kitchen) can use its workplace as the final step. */
+export function servicePair(room: PlanRoom, host: PlanRoom) {
+  if (room.kind === 'tack') return host.kind === 'stable';
+  if (room.kind === 'buttery') return host.kind === 'kitchen';
+  if (room.kind === 'closet') return ['chamber', 'parlour', 'host', 'kitchen'].includes(host.kind);
+  return room.kind === 'store' && ['workshop', 'kitchen', 'stable'].includes(host.kind);
 }
 
 /** A service annex may hang off its own workplace, never link two corridors. */
@@ -101,12 +138,12 @@ export function accessIssues(nodes: AccessNode[]) {
   const disconnected = nodes.filter(n => circulationRoom(n.room) && !Number.isFinite(n.depth));
   const indirect = nodes.filter(n => {
     if (Number.isFinite(n.depth) || circulationRoom(n.room)) return false;
-    if (import.meta.env.VITE_ATELIER_PILOT === '1' && n.shared !== undefined && n.room.kind === 'tack')
-      return ![...n.edges].some(p => Number.isFinite(p.depth) && p.room.kind === 'stable');
+    if (import.meta.env.VITE_ATELIER_PILOT === '1' && n.shared !== undefined)
+      return ![...n.edges].some(p => Number.isFinite(p.depth) && servicePair(n.room, p.room));
     const support = ['store', 'buttery', 'closet', 'privy'].includes(n.room.kind);
     return !support || ![...n.edges].some(p => Number.isFinite(p.depth) && ['kitchen', 'workshop', 'parlour', 'hall', 'chamber'].includes(p.room.kind));
   });
   const privateStairs = nodes.filter(n => n.stairs && !n.shared && !circulationRoom(n.room)
-    && !(n.shared === false && nodes.length === 1 && n.edges.size === 1));
+    && !(n.single && n.edges.size === 1));
   return { disconnected, indirect, privateStairs };
 }

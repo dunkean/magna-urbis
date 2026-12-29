@@ -8,7 +8,7 @@ import { area, combine, has, valid } from './geometry';
 import { clip, size, contained, fits, footprint, footprintOf, shape, type Footprint } from './planFootprint';
 import { academicLayout } from './academicLayout';
 import { accessGraph, accessIssues, circulationRoom } from './accessGraph';
-import { openings, incoming } from './planOpenings';
+import { openings, incoming, finishWindows } from './planOpenings';
 import { dedicated, programme } from './planProgramme';
 import { allocateProgramme } from './programmeEngine';
 import { furnishRooms } from './roomFurnish';
@@ -156,6 +156,13 @@ function checkAccess(d: Design, plan: InteriorPlan, warnings: string[], maps?: F
         warnings.push(`Niveau ${floor} — volume sans appui sur le niveau inférieur.`);
       }
     }
+    if (import.meta.env.VITE_ATELIER_PILOT === '1' && plan.storeys[i].pilotAccess) {
+      const local = i === ground && floors.length > 1 ? accessGraph([plan.storeys[i]])[0] : nodes;
+      const issues = accessIssues(local);
+      const via = [...issues.disconnected, ...issues.indirect].filter(n => n.reachable);
+      if (via.length) warnings.push(`Niveau ${floor} — ${via.length} accès à reprendre. Reliez la pièce à une circulation ou à la cour.`);
+      continue;
+    }
     if (plan.recipe !== 'school') continue;
     const issues = accessIssues(nodes);
     if (issues.disconnected.length) warnings.push(`Niveau ${floor} — ${issues.disconnected.length} circulation(s) sans trajet public depuis l’entrée.`);
@@ -284,11 +291,26 @@ export async function propose(d: Design, bare = false): Promise<Proposal> {
         return kept;
       }
       const floor = i - ground;
+      if (import.meta.env.VITE_ATELIER_PILOT === '1' && bare && source.pilotAccess && wing.bodies.every(r => area(shape(r)) <= 70)) {
+        // A modest extension is one room, not a second independent inn.
+        // Keep it bare until its connections and its final use are known.
+        const addition = empty();
+        addition.rooms = wing.bodies.map((outline, body) => ({
+          outline, body, area: area(shape(outline)),
+          kind: floor < 0 || area(shape(outline)) < 18 ? 'store' : floor > 0 ? 'chamber' : 'parlour',
+        }));
+        joinExtension(storey, addition);
+        return kept;
+      }
       const index = floor > 0 && !site ? 1 : 0;
       const floors = index + 1;
       const card = { ...jobs[i].card, id: `${jobs[i].card.id}/wing/${floor}`, bodies: wing.bodies.map(outline => ({ outline, floors, eave: floors * level.height })), entrance: wing.entrance! };
       // Extend the presbytery without creating a second nave and altar.
       const addition: Choice = floor >= 0 && (recipe === 'church' || recipe === 'monastery') ? { ...kept, storey: programme(wing, recipe, floor, d.seed + level.seed, card.entrance, undefined, true) } : await generate(i, level.seed, wing, { card, index });
+      if (bare) {
+        delete addition.storey.furniture;
+        addition.storey.hearths = [];
+      }
       joinExtension(storey, addition.storey);
       return { ...addition, storey };
     }),
@@ -318,7 +340,13 @@ export async function propose(d: Design, bare = false): Promise<Proposal> {
       storeys[i] = changed.storey;
     }
     if (choices[i].simplified) warnings.push(`Niveau ${floor} — ${choices[i].simplified}`);
-    openings(storeys[i], level, floor, jobs[i].card.entrance, !!d.entrance, (!!choices[i].galleries || !!choices[i].simplified) && !['vault', 'tomb'].includes(recipe), warnings, incoming(storeys, i, ground));
+    const landings = incoming(storeys, i, ground);
+    if (import.meta.env.VITE_ATELIER_PILOT === '1' && bare && original?.pilotAccess && level.extend) {
+      const { repairInterfaces } = await import('./pilotInterfaces');
+      const missing = repairInterfaces(storeys[i], original, level, floor, floor ? landings : []);
+      if (missing) warnings.push(`Niveau ${floor} — accès incomplet. Vérifiez le tracé ou ouvrez une porte sur un passage.`);
+      finishWindows(storeys[i], level, floor, true);
+    } else openings(storeys[i], level, floor, jobs[i].card.entrance, !!d.entrance, (!!choices[i].galleries || !!choices[i].simplified) && !['vault', 'tomb'].includes(recipe), warnings, landings);
     if (floor < 0) furnishCellar(d, storeys[i], i, original?.rooms.length ?? 0, warnings, bare);
     if (bare && !original) {
       const s = storeys[i];

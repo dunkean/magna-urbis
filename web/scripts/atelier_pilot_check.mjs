@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { launchV2Chrome, capturePage, captureProfile, settleV2 } from './v2_browser_driver.mjs';
 
-const base = process.env.V2_BASE ?? 'http://127.0.0.1:5300';
+const base = process.env.V2_BASE ?? 'http://127.0.0.1:5301';
 const browser = await launchV2Chrome({profileWorker:'atelier-pilot',backend:'default',freshProfile:true,viewport:{width:1680,height:1040}});
 try {
   const page=await capturePage(browser);
@@ -19,7 +19,7 @@ try {
   };
   const button=name=>page.getByRole('button',{name,exact:true});
   const click=async name=>{await button(name).click();return read()};
-  const shot=async label=>{await page.screenshot({path:'out/atelier/pilot-v3/'+label+'.png'})};
+  const shot=async label=>{await page.screenshot({path:'out/atelier/pilot-v4/'+label+'.png'})};
   const inspect=async name=>{
     const a=await read();
     console.log(name,a.design.name,a.plan?.storeys.map(s=>s.rooms.length),a.warning,await page.locator('aside label').allTextContents().then(ls=>ls.find(l=>l.includes('pièces'))?.slice(0,40)));
@@ -28,7 +28,7 @@ try {
     await shot(name);
     return a;
   };
-  await mkdir('out/atelier/pilot-v3',{recursive:true});
+  await mkdir('out/atelier/pilot-v4',{recursive:true});
   await page.goto(base+'/v2.html?atelier=1&plans=1&lang=fr&test=1');
   await page.waitForFunction(()=>window.__v2Test?.atelier);
   const khan=await inspect('khan');
