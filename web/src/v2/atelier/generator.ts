@@ -4,7 +4,7 @@ import { collection, copyKey, instantiate, localModels, removeModel } from './mo
 import { cultureRoles } from '../urbanEditOptions';
 import { button, el, number, row, select } from './controls';
 import { t, uses, cultures, fr, workshopLabels as labels } from './catalogue';
-import { catalogueExterior } from './catalogueDraw';
+import { catalogueExterior, prepareCatalogue } from './catalogueDraw';
 import { variantsFor, recommendedLot } from './variants';
 import type { Design } from './types';
 import { createCompositionDialog } from './createDialog';
@@ -205,8 +205,8 @@ export function createGenerator(doc: () => Design, load: (build: () => Promise<D
     const before = doc();
     const sameSettings = before.role===role && before.culture===culture && (before.variant??'auto')===variant &&
       (!before.lot || (before.lot.width===width && before.lot.depth===depth && before.lot.wealth===wealth));
-    if (!unified || manualSeed || !sameSettings || variant.startsWith(copyKey) || variant==='mixed' || variant==='collection') return build();
-    const different = await nextExterior(before,seed,n=>build(role,variant,n));
+    if (!unified || manualSeed || variant.startsWith(copyKey) || variant==='mixed' || variant==='collection') return build();
+    const different = await nextExterior(sameSettings ? before : undefined,seed,n=>build(role,variant,n),prepareCatalogue);
     if (different) return different;
     throw Error(t('Même silhouette sur huit essais. Changez de variante ou de taille de parcelle.', 'Same silhouette after eight tries. Change the variant or lot size.'));
   }

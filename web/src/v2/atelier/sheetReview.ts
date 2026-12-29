@@ -1,6 +1,6 @@
 // Freeze the sample across roles, cultures and wealth. Never resample a duplicate or failed case.
 export const sheetSeeds = [631, 1763, 3251, 4789, 7919] as const;
-export const round = 'atelier-11';
+export const round = 'atelier-12';
 export type Verdict = 'ok' | 'fix' | 'todo';
 export interface Decision {
   culture: string;
@@ -13,7 +13,7 @@ export interface Decision {
   at: string;
 }
 export const cellKey = (role: string, seed: number) => role + '/' + seed;
-export function sheetRoles(roles: string[], labels: Record<string, string>, local: Set<string>, query: string, scope: string, reviews: Map<string, Decision>) {
+export function sheetRoles(roles: string[], labels: Record<string, string>, local: Set<string>, query: string, scope: string, reviews: Map<string, Decision>, removed = new Set<string>()) {
   const clean = (s: string) =>
     s
       .toLowerCase()
@@ -21,6 +21,7 @@ export function sheetRoles(roles: string[], labels: Record<string, string>, loca
       .replace(/[\u0300-\u036f]/g, '');
   const search = clean(query.trim());
   return roles.filter(role => {
+    if ((scope === 'removed') !== removed.has(role)) return false;
     if (search && !clean(role + ' ' + labels[role]).includes(search)) return false;
     if (scope === 'local') return local.has(role);
     if (scope === 'fix' || scope === 'todo') return sheetSeeds.some(seed => (reviews.get(cellKey(role, seed))?.status ?? 'todo') === scope);

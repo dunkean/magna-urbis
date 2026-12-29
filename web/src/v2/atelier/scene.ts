@@ -8,6 +8,7 @@ import { houseModel, rgb, stairRun, STRIDE, type HouseConstruction, type HouseMo
 import { HouseView } from '../interiors/view';
 import { roofSurfaces } from './roofLayer';
 import { elvenTrees } from './elvenTrees';
+import { isSpire } from './arcane';
 import { basementDepth } from './basement';
 import { pickVolume, type RoofRange, type Hit } from './pickVolume';
 import { clip } from './planFootprint';
@@ -34,8 +35,9 @@ function finishOf(d: Design, culture: string, base: RoofTradition, level?: Level
   const { wall, roof } = buildingTint(culture, tradition.wall, tradition.cover, tone, d.role);
   // Explicit finishes use MU's material palette, bypassing cultural and role tints.
   const explicit = buildingTint('', tradition.wall, tradition.cover, tone);
-  const facade = linear(level?.wallMaterial ? explicit.wall : wall),
-    cover = linear(level?.coverMaterial ? explicit.roof : roof),
+  const trunk = culture === 'elven' && level?.parts[0]?.outer.length === 12 && !level.parts[0].holes.length && level.windows === 'auto';
+  const facade = trunk && !level?.wallMaterial ? rgb('#725a42') : linear(level?.wallMaterial ? explicit.wall : wall),
+    cover = linear(level?.coverMaterial ? explicit.roof : culture === 'elven' ? identity.roof : roof),
     stone = linear(identity.stone),
     accent = linear(identity.accent),
     wood = rgb('#5b4435'),
@@ -48,7 +50,7 @@ function finishOf(d: Design, culture: string, base: RoofTradition, level?: Level
     liningPattern: level?.innerMaterial ? (wallPattern[level.innerMaterial] ?? 0) : undefined,
     frame,
     glass,
-    front: culture === 'medina' ? accent : tint(wood, 1.18),
+    front: culture === 'medina' ? accent : culture === 'elven' ? rgb('#ba925e') : tint(wood, 1.18),
     ground: rgb(['sand', 'ochre', 'whitewash', 'aegean'].includes(identity.family) ? '#ad9f82' : '#969582'),
     slab: tint(stone, 0.65),
     wallPattern: wallPattern[tradition.wall] ?? 0,
@@ -148,7 +150,7 @@ export function atelierModel(d: Design, plan: InteriorPlan, cut: number, selecte
       ranges?.push({ level: s, id: part.id, end: walls.data.length + roof.length });
     }
   }
-  // Keep the decorative canopy after all addressable roofs. The same closed
+  // Keep the supporting wood and canopy after all pickable roofs. The same closed
   // model is used with a full plan and with just the catalogue envelope.
   const trees = culture === 'elven' && slice < 0 ? elvenTrees(roof, walls, d, footprints, storeys[ground], eave) : undefined;
   const data = new Float32Array(walls.data.length + roof.length);
@@ -170,7 +172,9 @@ export function atelierModel(d: Design, plan: InteriorPlan, cut: number, selecte
     data[i] -= depth;
     high = Math.max(high, data[i]);
   }
-  return { ...walls, ...trees, data, count: data.length / STRIDE, floor: (high + low) / 2 - 0.6, bounds: [low, high] };
+  const tall = familyOf(d.role) === 'fort' || isSpire(d.role);
+  const pitch = slice < 0 && tall ? 0.58 : trees ? 0.51 : undefined;
+  return { ...walls, ...trees, pitch, data, count: data.length / STRIDE, floor: (high + low) / 2 - 0.6, bounds: [low, high] };
 }
 
 export function createScene(

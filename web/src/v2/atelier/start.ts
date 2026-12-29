@@ -687,7 +687,11 @@ function travel(back: boolean) {
   }
 }
 function replace(d: Design, notes: string[] = [], selection?: PilotSelection, exterior=false) {
-  const next = snapshot(d);
+  // Keep the selected floor when replacing a building of the same
+  // function. A shorter building returns to street level.
+  const target = current().level - ground() + (d.basements ?? 0);
+  const stay = exterior && unifiedDraw && doc().role === d.role && !!d.levels[target];
+  const next = snapshot(d, stay ? target : d.basements ?? 0);
   if (pilotEnabled && !selection) selection = {id:'catalogue',draw:d.seed,engine:'pilot'};
   if (selection) {
     next.pilot = selection;
@@ -695,14 +699,14 @@ function replace(d: Design, notes: string[] = [], selection?: PilotSelection, ex
   }
   journal.commit(next);
   if (exterior && root.dataset.view==='plan') showView('both');
-  layout = !exterior && !!selection && d.levels.some(l=>l.parts.length);
+  layout = stay ? layout : !exterior && !!selection && d.levels.some(l=>l.parts.length);
   roofMode = false;
   roofSelection = [];
   selectedRoom = undefined;
   tool = layout ? 'pickRoom' : 'select';
   annexTool = false;
   operation = 'add';
-  cut = layout;
+  cut = layout || (stay && cut);
   generator.sync();
   panel.scrollTop = 0;
   changed(true, notes);
@@ -1766,6 +1770,10 @@ function refresh() {
   meta.textContent = [uses[doc().role] ?? doc().role, cultures[doc().culture] ?? doc().culture, doc().levels.length + t(' niv.', ' levels'), Math.round(doc().levels.reduce((sum, l) => sum + l.parts.reduce((n, p) => n + area(p), 0), 0)) + ' m²'].join('   ·   ');
   if (pilotEnabled && doc().lot) meta.textContent += t(' · Richesse ', ' · Wealth ') + Math.round(doc().lot!.wealth*100) + ' %';
   if (unifiedDraw) meta.textContent += (doc().massingSeed!==undefined ? t(' · Bâtiment ', ' · Building ') + doc().massingSeed : '') + t(' · Plan ', ' · Layout ') + doc().seed;
+  if (unifiedDraw && plan && /caravanserai|funduq|dharamshala/.test(doc().role)) {
+    const toilets = plan.storeys.flatMap((s, i) => s.rooms.some(r => r.kind === 'privy') ? [title(i)] : []);
+    meta.textContent += toilets.length ? ' · WC ' + toilets.join(', ') : t(' · Latrines manquantes', ' · Missing privy');
+  }
   meta.title = meta.textContent;
   undo.disabled = !journal.undoable && !pendingJoin;
   redo.disabled = !journal.redoable;
@@ -1849,6 +1857,7 @@ if (pilotEnabled) {
         root,
         drawBar: unifiedDraw ? generator.bar : undefined,
         revision: () => revision,
+        floor: () => current().level,
         active: () => ({ selection: current().pilot, edited: current().pilotEdited, design: doc() }),
         build: async draw => prepareCatalogue(await generator.build(undefined,undefined,draw)),
         leave: leavePilot,

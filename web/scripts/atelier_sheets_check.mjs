@@ -30,17 +30,38 @@ try {
   await page.goto(target);
   await page.locator('section.sheet-row').nth(693).waitFor({state:'attached'});
   assert.equal(await page.locator('section.sheet-row').count(),694);
+  const firstCastle = await loaded('defence.castle.european');
+  await firstCastle.locator('.remove-use').click();
+  await page.waitForFunction(()=>document.querySelectorAll('section.sheet-row').length===693);
+  await page.reload();
+  await page.waitForFunction(()=>document.querySelectorAll('section.sheet-row').length===693);
+  await menus.nth(2).selectOption('removed');
+  await page.waitForFunction(()=>document.querySelectorAll('section.sheet-row').length===1);
+  await (await loaded('defence.castle.european')).locator('.remove-use').click();
+  await page.waitForFunction(()=>document.querySelectorAll('section.sheet-row').length===0);
+  await menus.nth(2).selectOption('all');
+  await page.waitForFunction(()=>document.querySelectorAll('section.sheet-row').length===694);
   for(const c of ['european-organic','medina','elven']){
     await menus.nth(0).selectOption(c);
-    await loaded('elite.palace');
-    await loaded('funerary.mausoleum');
-    await loaded('defence.castle.european');
+    await page.locator('select.jump').selectOption('defence.castle.european');
+    for (const id of ['defence.castle.european','arcane_alchemy_tower','elite.palace']) {
+      const row = await loaded(id);
+      assert.equal(await row.locator('.failed').count(),0);
+    }
+    await page.locator('select.jump').selectOption('defence.castle.european');
     await page.locator('.review-grid').evaluate(n=>n.scrollTop=0);
-    await page.screenshot({path:dir+'sheet11-'+c+'.png'});
+    await page.screenshot({path:dir+'sheet12-'+c+'.png'});
     await page.locator('select.jump').selectOption('dwelling');
     await loaded('dwelling');
     await loaded('cottage');
-    await page.screenshot({path:dir+'houses11-'+c+'.png'});
+    await page.screenshot({path:dir+'houses12-'+c+'.png'});
+    for (const first of ['defence.arsenal','civic.harbour','worship.cathedral']) {
+      await page.locator('select.jump').selectOption(first);
+      const group = first==='defence.arsenal'?['defence.arsenal','civic.bathhouse','commerce.exchange']:first==='civic.harbour'?['civic.harbour','craft.shipyard','well']:['worship.cathedral','worship.temple.major','commerce.caravanserai'];
+      for (const id of group) assert.equal(await (await loaded(id)).locator('.failed').count(),0);
+      await page.locator('select.jump').selectOption(first);
+      await page.screenshot({path:dir+'gallery12-'+c+'-'+first+'.png'});
+    }
     const roles=await page.locator('section.sheet-row').evaluateAll(els=>els.map(e=>e.dataset.role));
     assert.equal(new Set(roles).size,694);
     await page.locator('select.jump').selectOption(roles[350]);
@@ -60,7 +81,7 @@ try {
   assert.equal(await page.locator('[data-status="ok"]').count(),4);
   const download=page.waitForEvent('download');
   await page.getByText('Exporter les avis').click();
-  const path=dir+'avis11.json';
+  const path=dir+'avis12.json';
   await (await download).saveAs(path);
   const saved=JSON.parse(await readFile(path,'utf8'));
   assert.equal(saved.reviews.length,5);
@@ -72,7 +93,7 @@ try {
   assert.equal(await first.locator('input').inputValue(),'Entrée');
   await menus.nth(3).selectOption('cut');
   await loaded('commerce.caravanserai');
-  await page.screenshot({path:dir+'sheet11-cut.png'});
+  await page.screenshot({path:dir+'sheet12-cut.png'});
   await menus.nth(2).selectOption('all');
   await page.locator('input[type=search]').fill('commerce.caravanserai');
   await menus.nth(0).selectOption('medina');
@@ -94,7 +115,7 @@ try {
   assert.equal(design.seed, 631);
   assert(design.levels[0].layout.rooms.length);
   assert.deepEqual(errors, []);
-  await popup.screenshot({ path: dir + 'sheet11-editor.png' });
+  await popup.screenshot({ path: dir + 'sheet12-editor.png' });
   console.log('Sheets OK');
 } finally {
   await browser.close();

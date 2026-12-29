@@ -1,5 +1,11 @@
 ## Alpha 0.3.30
 
+- Restore site structures such as wells, quays, altars and market stalls in exterior studies and the workshop.
+- Compare new castle plans, sacred buildings, exchanges, markets, arsenals, baths and inns with culture-specific wings and courtyards.
+- Explore hollow elven trees and inhabited branches, and round wizard towers with projecting rooms on different floors.
+- Remove rows from the review sheet by culture, restore them later and export the hidden uses with your notes.
+- Redraw rooms from an upper floor, keep the current storey when possible and locate small privies on the plan.
+
 - Standalone stables can open directly into the stall hall, with a separate yard entrance for the service lobby when needed.
 
 - Generate monumental palace courts, mausoleums and ridge fortresses, or compact cottages with stepped wings and varied street fronts.

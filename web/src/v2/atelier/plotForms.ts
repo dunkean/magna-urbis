@@ -51,15 +51,15 @@ export function workingRanges(levels: Level[], role: string, culture: string, wi
   )
     return;
   if (levels[0].parts.length > 1 && levels[0].parts.some(p => p.extra && p.extra > 6)) return;
-  if (/mill|silo|dovecote|pigeon|roundhouse|chapel|tower|hut|ger$|shrine|dome|turbine|warehouse.tank/.test(role)) return;
+  if (/windmill|gristmill|silo|dovecote|pigeon|roundhouse|chapel|tower|hut|ger$|shrine|dome|turbine|warehouse.tank/.test(role)) return;
   const h = habitat(culture, wealth),
     rng = new Rng('ranges/' + role + '/' + culture + '/' + seed);
   const production = ['works', 'stable', 'store', 'market', 'growing', 'power'].includes(family);
   const sacred = ['temple', 'mosque'].includes(family);
   const civic = ['library', 'public', 'baths', 'office', 'palace', 'monastery', 'hospital', 'school', 'barracks'].includes(family);
-  const small = Math.min(width, depth) < 13;
+  const small = Math.min(width, depth) < 11;
   const choices = small
-    ? ['hall', 'return', 'head', 'gallery']
+    ? ['hall', 'return', 'head', 'gallery', 'shed', 'aisles']
     : sacred
       ? ['hall', 'head', 'court', 'flanks', 'aisles']
       : production
@@ -70,7 +70,9 @@ export function workingRanges(levels: Level[], role: string, culture: string, wi
   if (h.court && !small) choices.push('court', 'flanks');
   if (h.row || wealth < 0.25) choices.push('hall', 'gallery');
   if (h.communal) choices.push('hall', 'aisles');
-  const kind = choices[rng.int(0, choices.length - 1)];
+  const ticket = (Math.imul(seed ^ (seed >>> 8), 0x9e3779b1) >>> 0) / 4294967296;
+  const phase = new Rng('bay/' + role + '/' + culture).float();
+  const kind = choices[Math.floor(((phase + ticket) % 1) * choices.length)];
   if (kind === 'hall') return;
   const half = (n: number) => Math.round(n * 2) / 2;
   const w = Math.min(width, Math.max(9, half(width * (0.78 + 0.14 * wealth + rng.range(0, 0.08)))));

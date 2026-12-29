@@ -57,21 +57,50 @@ try {
   assert.equal(await page.getByText('Comparaison des plans').count(),0);
   let before=initial;
   await shot('depart8');
+  const wc = d => d.plan.storeys[0].rooms.some(r => r.kind === 'privy');
+  assert(wc(initial), 'missing caravanserai ground-floor toilets');
+  await click('Étage 1');
+  const redraw = await click('Refaire les pièces');
+  assert.equal(redraw.active, 1);
+  assert.notEqual(redraw.design.seed, initial.design.seed);
+  assert(wc(redraw));
+  const arrangement = (d, i) => {
+    const { rooms, doors } = d.plan.storeys[i];
+    return [rooms, doors];
+  };
+  assert.notDeepEqual(arrangement(redraw, 1), arrangement(initial, 1), 'upper floor unchanged');
+  assert.deepEqual(outline(redraw),outline(initial));
+  await click('RDC');
+  const toggled = await click('Étage supérieur');
+  if (!toggled.ghostAbove) await click('Étage supérieur');
+  const ghost = await click('Refaire les pièces');
+  assert(ghost.ghostAbove && wc(ghost));
+  assert.notEqual(ghost.design.seed,redraw.design.seed);
+  await click('Étage 1');
+  before = ghost;
+  console.log('Floor and ghost OK',redraw.design.seed,ghost.design.seed);
   for(let i=1;i<=4;i++) {
     const next=await click('Nouveau bâtiment');
     console.log('Draw',i,next.design.seed,next.design.levels.map(l=>l.parts.length),next.warning);
+    assert(wc(next), 'missing caravanserai privy on draw ' + i);
     assert.notDeepEqual(outline(next),outline(before));
     assert.deepEqual(next.design.lot,initial.design.lot);
     assert.equal(next.design.role,initial.design.role);
     assert.equal(next.design.culture,initial.design.culture);
     for(const level of next.design.levels) for(const part of level.parts)
       if(['gable','hip'].includes(part.roof)) assert(part.pitch>0,'Pitched roof with zero rise');
+    if (i===1 && next.design.levels.length>1) assert.equal(next.active,1);
+    if (await button('Voir le toit').isVisible()) await click('Voir le toit');
     assert(await button('Coupe').isVisible());
     await shot('tirage8-'+i);
     await save('tirage8-'+i);
     before=next;
   }
+  if (before.design.levels.length > 1) await click('Étage 1');
   const rooms=await click('Refaire les pièces');
+  assert(wc(rooms));
+  if (before.design.levels.length > 1) assert.equal(rooms.active,1);
+  await click('RDC');
   assert.deepEqual(outline(before),outline(rooms));
   assert.equal(rooms.design.massingSeed,before.design.massingSeed);
   assert.notDeepEqual(rooms.plan.storeys.map(s=>s.rooms),before.plan.storeys.map(s=>s.rooms));
@@ -143,6 +172,10 @@ try {
   assert.notDeepEqual(outline(reopened), outline(caravan));
   await shot('relais-variante');
   await save('relais-variante');
+  const north = await generate('commerce.caravanserai', 'hanseatic', 55, 9, 'hansa-wings');
+  assert(wc(north));
+  assert(north.plan.storeys[1].doors.some(d => d.rooms.every(i => i !== null) &&
+    d.rooms.some(i => north.plan.storeys[1].rooms[i].body === 2)), 'upper wing cut off by stair');
   const stable = await generate('commerce.stable', 'medina', 55, 631, 'ecurie-autonome');
   const stalls = stable.plan.storeys[0];
   assert(stalls.doors.some(d => d.front && stalls.rooms[d.rooms[0]].kind === 'stable'), 'horses need direct outdoor access');

@@ -5,7 +5,7 @@ import { habitat } from './habitat';
 import { setProfile } from './roofTarget';
 import type { Level, Point, Roof } from './types';
 
-const homes = new Set(['dwelling', 'dwelling.house', 'dwelling.row', 'dwelling.townhouse', 'housing', 'cottage']);
+const homes = new Set(['dwelling', 'dwelling.house', 'dwelling.row', 'dwelling.townhouse', 'housing', 'cottage', 'hunting_lodge', 'rural.hunting-lodge', 'forest_camp_lodge', 'farm_steward']);
 const huts = new Set(['hut', 'farm_worker_hut', 'summer_pasture_hut', 'shepherd_hut', 'logger_hut', 'charcoal_burner_hut', 'resin_collector_hut', 'limeburners_hut', 'fisher_hut']);
 type Bay = { left: number; front: number; right: number; back: number };
 const quarter = (n: number) => Math.round(n * 4) / 4;
@@ -14,7 +14,7 @@ const quarter = (n: number) => Math.round(n * 4) / 4;
  * Keep the first bay big enough to carry the stair and all upper floors.
  * Coordinates run from the street towards the garden. */
 export function cottage(role: string, culture: string, width: number, depth: number, wealth: number, seed: number): { levels: Level[]; entrance: Point } | undefined {
-  const hut = huts.has(role);
+  const hut = huts.has(role) || /_(shelter|hut)$/.test(role) && !/stable|goat|yak|llama|reindeer|veterinary/.test(role);
   if (!(hut || homes.has(role)) || !(width >= 8 && width <= 18 && depth >= 10 && depth <= 24)) return;
   const h = habitat(culture, wealth);
   const elven = culture === 'elven';

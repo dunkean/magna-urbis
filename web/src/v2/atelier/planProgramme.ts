@@ -141,7 +141,7 @@ const articles: Partial<Record<Recipe, FittingKind>> = {
   ruin: 'rubble',
   shrine: 'altar',
   monument: 'statue',
-  arena: 'sand',
+  arena: 'tier',
   basin: 'pool',
   well: 'pump',
   kiln: 'furnace',
@@ -149,6 +149,11 @@ const articles: Partial<Record<Recipe, FittingKind>> = {
   rack: 'rack',
   forum: 'stall',
   landing: 'pier',
+  crossing: 'rail', fence: 'rail', ropewalk: 'rack', common: 'tree', arch: 'pier',
+  trap: 'rack', charcoal: 'furnace', channel: 'pump', barrow: 'stone', apiary: 'barrel',
+  steps: 'upperstep', terrace: 'pillar', pit: 'tier', cache: 'crates', stack: 'stone',
+  salt: 'pool', platform: 'dais', tunnel: 'stone', plaza: 'font', stupa: 'pillar',
+  ghat: 'upperstep', quarry: 'stone', stepwell: 'upperstep',
   pyre: 'logs',
   shipyard: 'logs',
   pen: 'trough',
@@ -219,6 +224,23 @@ function furnish(s: PlanStorey, ring: Point[], kind: FittingKind, rows: boolean)
       for (const sign of [-1, 1]) piece(x, sign * (0.65 + reach), half, reach);
     }
   } else piece(0, 0, long, wide);
+}
+
+/** A site has no walls. Keep its equipment even for a bare layout, and
+ * reuse the compact MU fittings on a rejected or empty native recipe. */
+export function siteDetails(s: PlanStorey, recipe: Recipe) {
+  if (!isSite(recipe) || !s.rooms.length || s.furniture?.length) return;
+  const room = s.rooms.reduce((a, b) => a.area > b.area ? a : b);
+  const piece = articles[recipe] ?? 'stone';
+  furnish(s, room.outline, piece, false);
+  if (!s.furniture?.length) {
+    const { c, r } = inscribed(room.outline, [], 0.02, 1);
+    if (r > 0) {
+      const a = r * 0.55;
+      const outline = [[-a,-a],[a,-a],[a,a],[-a,a]].map(([x,y])=>({x:c.x+x,y:c.y+y}));
+      s.furniture = [{kind:piece,outline}];
+    }
+  }
 }
 
 /** A wall walk or gate has a fixed purpose. An unmarked wing beside an

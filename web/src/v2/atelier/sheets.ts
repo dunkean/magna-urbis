@@ -27,10 +27,10 @@ function menu(options: Record<string, string>, value: string) {
   return node;
 }
 const uses = { ...roleNames, ...workshopLabels };
-const ordered = [...new Set(['elite.palace', 'funerary.mausoleum', 'defence.castle.european', 'dwelling', 'cottage', 'civic.academy', 'worship.cathedral', 'commerce.caravanserai', 'commerce.inn', ...Object.keys(uses)])].filter(r => Object.hasOwn(uses, r));
+const ordered = [...new Set(['defence.castle.european', 'arcane_alchemy_tower', 'elite.palace', 'dwelling', 'cottage', 'worship.cathedral', 'worship.temple.major', 'commerce.caravanserai', 'commerce.inn', 'defence.arsenal', 'civic.bathhouse', 'commerce.exchange', 'commerce.market', 'civic.harbour', 'craft.shipyard', 'well', 'funerary.mausoleum', 'civic.academy', ...Object.keys(uses)])].filter(r => Object.hasOwn(uses, r));
 const culture = menu(cultures, params.get('culture') || 'european-organic');
 const wealth = menu(Object.fromEntries(Array.from({ length: 21 }, (_, i) => [String(i * 5), i * 5 + ' %'])), params.get('wealth') || '55');
-const scope = menu({ all: t('Toutes les fonctions', 'All uses'), local: t('Usages locaux', 'Local uses'), todo: t('À vérifier', 'Pending'), fix: t('À corriger', 'To fix') }, params.get('scope') || 'all');
+const scope = menu({ all: t('Toutes les fonctions', 'All uses'), local: t('Usages locaux', 'Local uses'), removed: t('Lignes retirées', 'Removed rows'), todo: t('À vérifier', 'Pending'), fix: t('À corriger', 'To fix') }, params.get('scope') || 'all');
 const query = el('input');
 query.type = 'search';
 query.value = params.get('q') ?? '';
@@ -41,10 +41,20 @@ const stats = el('span', 'statistics'),
   error = el('div', 'sheet-error');
 const db = reviewStore();
 const fault = (e: unknown) => (error.textContent = String(e));
+// A hidden use is a reversible review filter across all wealth settings
+// for this culture. It never removes the generator, comments or decisions.
+const removed = new Set<string>();
+const hiddenKey = (c: string) => 'mu-workshop-hidden/' + c;
+function hiddenUses(c: string): string[] {
+  try {
+    const value = JSON.parse(localStorage.getItem(hiddenKey(c)) ?? '[]');
+    return Array.isArray(value) ? value.filter(r => ordered.includes(r)) : [];
+  } catch { return []; }
+}
 const dump = button(t('Exporter les avis', 'Export reviews'), async () => {
   try {
     const reviews = await db.read();
-    saveFile(new Blob([JSON.stringify({ round, seeds: sheetSeeds, reviews }, null, 2)], { type: 'application/json' }), 'magna-urbis-' + round + '.json');
+    saveFile(new Blob([JSON.stringify({ round, seeds: sheetSeeds, reviews, removed: Object.fromEntries(Object.keys(cultures).map(c => [c, hiddenUses(c)]).filter(([,v])=>v.length)) }, null, 2)], { type: 'application/json' }), 'magna-urbis-' + round + '.json');
   } catch (e) {
     fault(e);
   }
@@ -82,10 +92,10 @@ async function edit(d: Design) {
 }
 const values = new Map<string, Decision>();
 function count() {
-  const entries = [...values.values()],
+  const entries = [...values.values()].filter(e => !removed.has(e.role)),
     ok = entries.filter(d => d.status === 'ok').length,
     fix = entries.filter(d => d.status === 'fix').length;
-  stats.textContent = ok + ' ' + t('validés', 'approved') + ' · ' + fix + ' ' + t('à corriger', 'to fix') + ' · ' + (ordered.length * sheetSeeds.length - ok - fix) + ' ' + t('à vérifier', 'pending');
+  stats.textContent = ok + ' ' + t('validés', 'approved') + ' · ' + fix + ' ' + t('à corriger', 'to fix') + ' · ' + ((ordered.length - removed.size) * sheetSeeds.length - ok - fix) + ' ' + t('à vérifier', 'pending');
 }
 const cache = new Map<string, Design>();
 let version = 0,
@@ -124,6 +134,23 @@ function addRow(grid: HTMLElement, role: string, revision: number) {
   approveRow.disabled = true;
   approveRow.title = t('Valider les cases sans avis. Conserver les refus.', 'Approve pending cells. Keep rejected cases.');
   label.append(name, el('small', '', role), el('span', '', width + ' × ' + depth + ' m'), approveRow);
+  const restore = scope.value === 'removed';
+  const toggle = button(restore ? t('Rétablir la ligne', 'Restore row') : t('Retirer la ligne', 'Remove row'), () => {
+    const next = new Set(hiddenUses(c));
+    if (restore) next.delete(role); else next.add(role);
+    try { localStorage.setItem(hiddenKey(c), JSON.stringify([...next])); }
+    catch (e) { fault(e); return; }
+    const anchor = (grid.nextElementSibling ?? grid.previousElementSibling) as HTMLElement | null;
+    const top = grid.parentElement!.scrollTop;
+    params.delete('role');
+    void refresh().then(() => {
+      if (revision + 1 !== version) return;
+      root.querySelector('.review-grid')!.scrollTop = top;
+      jump.value = anchor?.dataset.role ?? '';
+    });
+  });
+  toggle.className = 'remove-use';
+  label.append(toggle);
   grid.append(label);
   let done = 0;
   for (const seed of sheetSeeds) {
@@ -254,10 +281,14 @@ async function refresh(keep = false) {
     return [];
   });
   if (revision !== version) return;
+  removed.clear();
+  for (const id of hiddenUses(c)) removed.add(id);
+  const option = scope.querySelector<HTMLOptionElement>('option[value=removed]')!;
+  option.text = t('Lignes retirées', 'Removed rows') + ' (' + removed.size + ')';
   values.clear();
   for (const entry of entries) values.set(cellKey(entry.role, entry.seed), entry);
   count();
-  const roles = sheetRoles(ordered, uses, new Set(cultureRoles(c)), query.value, scope.value, values);
+  const roles = sheetRoles(ordered, uses, new Set(cultureRoles(c)), query.value, scope.value, values, removed);
   info.textContent =
     roles.length +
     ' / ' +

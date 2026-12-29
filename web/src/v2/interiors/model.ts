@@ -51,6 +51,8 @@ export interface HouseModel {
   floor: number;
   /** Where the bottom of the plan is (radians): the two views are turned alike. */
   facing: number;
+  /** Optional initial elevation in radians for a tall exterior. */
+  pitch?: number;
   /** The corners of the house on the map. */
   corners: readonly Point[];
   /** Height range for framing a whole building, including its roof. */

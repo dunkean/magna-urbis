@@ -131,7 +131,7 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents, look
   let review = new Set<AccessNode>();
   let renderPlan: ReturnType<typeof activePlan>;
   let editHints: ReturnType<typeof boardEditHints> | undefined;
-  let roomLabels: { text: string; passage: boolean; at: Point; area: number; min: Point; max: Point }[] = [];
+  let roomLabels: { text: string; privy: boolean; passage: boolean; at: Point; area: number; min: Point; max: Point }[] = [];
   let roofSurfaces: { part: Part; source: string }[] = [];
   let upperWalls: Wall[] = [];
   let wallSnapRings: Point[][] = [];
@@ -323,16 +323,16 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents, look
     for (const label of roomLabels) {
       if (overview && label.passage) continue;
       const at = screen(label.at);
-      if (at.x < 0 || at.x > width || at.y < 0 || at.y > height || label.area * scale * scale < 450) continue;
+      if (at.x < 0 || at.x > width || at.y < 0 || at.y > height || (!label.privy && label.area * scale * scale < 450)) continue;
       const fontSize = overview ? 9 : Math.min(14, Math.max(10, scale * 0.43));
       ctx.font = `600 ${fontSize}px Georgia, serif`;
       const w = (label.max.x - label.min.x) * scale,
         h = (label.max.y - label.min.y) * scale;
       const available = Math.min(Math.max(w, h), Math.sqrt(label.area) * scale * 1.5) - 5;
-      const text = ctx.measureText(label.text).width > available ? (short[label.text] ?? label.text) : label.text;
+      const text = ctx.measureText(label.text).width > available ? (label.privy ? 'WC' : short[label.text] ?? label.text) : label.text;
       const span = ctx.measureText(text).width;
-      if (span > available || Math.min(w, h) < fontSize + 2) continue;
-      const vertical = span > w - 5;
+      if (!label.privy && (span > available || Math.min(w, h) < fontSize + 2)) continue;
+      const vertical = !label.privy && span > w - 5;
       const halfW = (vertical ? fontSize : span) / 2 + 2;
       const halfH = (vertical ? span : fontSize) / 2 + 2;
       if (occupied.some(b => Math.abs(b.x - at.x) < b.w + halfW && Math.abs(b.y - at.y) < b.h + halfH)) continue;
@@ -1005,8 +1005,8 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents, look
         useTextures = textureArea < 1500;
         if (next.labels)
           roomLabels = named(storey)
-            .map(room => ({ text: roomLabel(plan, room, next.french), passage: room.kind === 'passage', at: heart(room.outline), area: room.area, ...bounds(room.outline) }))
-            .sort((a, b) => Number(a.passage) - Number(b.passage) || a.area - b.area);
+            .map(room => ({ text: roomLabel(plan, room, next.french), privy: room.kind === 'privy', passage: room.kind === 'passage', at: heart(room.outline), area: room.area, ...bounds(room.outline) }))
+            .sort((a, b) => Number(b.privy) - Number(a.privy) || Number(a.passage) - Number(b.passage) || a.area - b.area);
       }
       sendHint();
       setCursor(hover?.raw);

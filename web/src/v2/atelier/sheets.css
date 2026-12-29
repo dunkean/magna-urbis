@@ -172,6 +172,15 @@ body:has(.mu-sheets) {
 .mu-sheets aside :is(small, span) {
   color: var(--muted);
 }
+.mu-sheets aside button.remove-use {
+  color: var(--muted);
+  margin: 0;
+  background: transparent;
+  border-color: transparent;
+  padding: 2px 0;
+  text-decoration: underline;
+}
+.mu-sheets aside button.remove-use:hover { color: var(--gold); }
 .mu-sheets aside button {
   margin-top: 8px;
   font-size: 13px;

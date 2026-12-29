@@ -156,7 +156,7 @@ export async function pilotAddition(source: Design, id: string, core: number) {
 
 // A rejected draw can be retried with a different seed. This is separate
 // from a structural failure, e.g. no compatible envelope or all floors fixed.
-export class UnsuitableDraw extends Error {}
+export class UnsuitableDraw extends Error { override name = 'UnsuitableDraw'; }
 
 // A separate action replaces the envelope. Validation is identical to
 // a hand-drawn expansion, including the native walk and public routes.
@@ -398,7 +398,7 @@ async function drawPlan(id:string, draw:number, engine:'mu'|'pilot', current:Des
     if (l.fixed) continue;
     l.layout = structuredClone(storey);
     delete l.extend;
-    delete l.layout.furniture;
+    if (!isSite(familyOf(design.role)) || i < ground) delete l.layout.furniture;
   }
   return validateDesign(design);
 }

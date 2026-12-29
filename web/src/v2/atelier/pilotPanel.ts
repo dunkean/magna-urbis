@@ -19,6 +19,7 @@ interface Options {
   root: HTMLElement;
   drawBar?: HTMLElement;
   revision(): number;
+  floor?(): number;
   active(): { selection?: PilotSelection; edited?: boolean; design: Design };
   open(design: Design, selection: PilotSelection, initial: boolean): void;
   build(draw:number):Promise<Design>;
@@ -149,6 +150,18 @@ export function createPilotPanel(options: Options): PilotPanel {
     try {
       const result = replaceBuilding ? (selection.id==='catalogue' ? await options.build(selection.draw) : await pilotBuilding(selection.id,selection.draw)) : await pilotDesign(selection.id, selection.draw, selection.engine, reuse ? design : undefined, core);
       if (pending !== request) return;
+      // Prefer a change on the floor the user is looking at. The seed
+      // field is exact and never uses this bounded search.
+      if (reuse && retries > 0 && options.drawBar && selection.engine === 'pilot') {
+        const index = options.floor?.() ?? design.basements ?? 0;
+        const old = design.levels[index];
+        const fresh = result.levels[index];
+        if (old?.layout && !old.fixed && fresh?.layout &&
+            JSON.stringify([old.layout.rooms,old.layout.doors]) === JSON.stringify([fresh.layout.rooms,fresh.layout.doors])) {
+          pending = undefined;
+          return generate({...selection,draw:nextSeed(selection.draw)}, false, false, retries-1);
+        }
+      }
       pending = undefined;
       options.open(result, selection, initial);
       if (replaceBuilding) status.textContent = t(

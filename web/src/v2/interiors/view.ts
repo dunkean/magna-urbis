@@ -240,7 +240,7 @@ export class HouseView {
   }
   reset(): void {
     if (!this.model) return;
-    Object.assign(this.orbit, { yaw: this.model.facing + 0.3, pitch: 0.95, zoom: 1 });
+    Object.assign(this.orbit, { yaw: this.model.facing + 0.3, pitch: this.model.pitch ?? 0.95, zoom: 1 });
     this.aim = [0, 0];
     this.needsFit = !this.canvas.clientWidth || !this.canvas.clientHeight;
     if (!this.needsFit) this.fit();

@@ -177,6 +177,18 @@ const sizes: Record<string, Lot> = {
   'dwelling.courtyard': [22, 24],
   'dwelling.compound': [24, 28],
   'commerce.inn': [26, 30],
+  'commerce.funduq': [25, 33],
+  'commerce.dharamshala': [25, 33],
+  'civic.harbour': [24, 30],
+  'civic.bathhouse': [23, 27],
+  'civic.hammam': [23, 27],
+  'commerce.exchange': [24, 30],
+  'commerce.market': [30, 34],
+  'commerce.market.hall': [26, 34],
+  'commerce.warehouse': [21, 30],
+  'arcane_alchemy_tower': [17, 22],
+  'civic.wizard-tower': [18, 19],
+  'civic.observatory': [15, 20],
 };
 
 export function recommendedLot(role: string, culture: string, variant = 'auto'): Lot {

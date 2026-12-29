@@ -1,3 +1,8 @@
+import { sacredSite } from './sacredSites';
+import { arcaneTower } from './arcane';
+import { treeHabitat } from './treeHabitat';
+import { civicSite } from './civicSites';
+import { stronghold } from './stronghold';
 import type { FreePlotBuilding } from '../../../../rust/bridge/urbanFreePlot';
 import { cottage } from './cottages';
 import { ceremonial } from './ceremonial';
@@ -279,6 +284,18 @@ export async function townDesign(d: Design, width: number, depth: number, varian
     return generated;
   };
   if (catalogue && variant === 'auto') {
+    const spire = arcaneTower(role, culture, width, depth, lot.wealth, seed);
+    if (spire) return result(spire.levels, spire.entrance, true);
+    const fortress = stronghold(role, culture, width, depth, lot.wealth, seed);
+    if (fortress) return result(fortress.levels, fortress.entrance, true);
+    if (!/caravanserai|dharamshala|funduq/.test(role)) {
+      const tree = treeHabitat(role, culture, width, depth, lot.wealth, seed);
+      const built = tree ?? sacredSite(role, culture, width, depth, lot.wealth, seed) ?? civicSite(role, culture, width, depth, lot.wealth, seed);
+      if (built) {
+        if (['inn', 'lodging'].includes(family)) yardServices(built.levels, width, depth, role, culture, lot.wealth, seed);
+        return result(built.levels, built.entrance, true);
+      }
+    }
     if ((family==='palace'||family==='tomb'||compound==='palace.courts'||compound==='tomb.galleries')&&width>=38&&depth>=42){
       const built=ceremonial(role,culture,width,depth,lot.wealth,seed);
       return result(built.levels,built.entrance,true);
@@ -327,6 +344,28 @@ export async function townDesign(d: Design, width: number, depth: number, varian
     }
     return result([siteLevel(w, h, variant === 'site.round' || (variant !== 'site.rect' && roundSites.has(family)))], { x: 0, y: h / 2 });
   };
+  // A continuous working quay connects the slipways. Keep each one a
+  // separate MU body so the native shipyard recipe can equip it.
+  if (catalogue && variant === 'auto' && family === 'shipyard' && width >= 15 && depth >= 15) {
+    const port = rng.fork('slipways');
+    const x = width * 0.48, y = depth * 0.48;
+    const quay = tenth(y * port.range(0.18, 0.51));
+    const max = Math.min(4, Math.floor(2 * x / 5.5));
+    const count = port.int(1, max);
+    const gap = count === 1 ? 0 : port.range(1.3, 2.25);
+    const span = count === 1 ? x * port.range(0.65, 1.33) : (2 * x + gap) / count - gap;
+    const dock = (l: number, r: number, a: number, b: number) => ({
+      ...part(rectangle({x: tenth(l), y: tenth(a)}, {x: tenth(r), y: tenth(b)})), roof: 'none' as const,
+    });
+    const parts = [dock(-x, x, quay, y)];
+    for (let i = 0; i < count; i++) {
+      const left = count === 1 ? port.pick([-x, -span / 2, x - span]) : -x + i * (span + gap);
+      parts.push(dock(left, left + span, -y * port.range(0.5, 1), quay));
+    }
+    const l = level(parts);
+    l.windows = 'none';
+    return result([l], { x: 0, y: tenth(y) }, true);
+  }
   if (site && (!form || variant.startsWith('site.'))) return open();
   if (form === 'defence.keep') {
     // At 30 m the native keep becomes a full bailey. Keep a yard on larger lots.

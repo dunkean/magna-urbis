@@ -13,13 +13,29 @@ function envelope(d:Design) {
   return JSON.stringify(d.levels.slice(d.basements??0).map(l=>[l.height,l.parts.map(p=>[p.outer,p.holes,p.extra,p.roof,p.pitch,p.turn])]));
 }
 
-export async function nextExterior(before:Design, seed:number, build:(seed:number)=>Promise<Design>) {
-  const shape=structure(before), previous=envelope(before);
-  let changed:Design|undefined;
+export async function nextExterior(before:Design | undefined, seed:number, build:(seed:number)=>Promise<Design>, check?:(candidate:Design)=>Promise<Design>) {
+  const shape=before && structure(before), previous=before && envelope(before);
+  const changed:Design[]=[];
+  let rejected: unknown;
+  const accept = async (candidate:Design) => {
+    try { return check ? await check(candidate) : candidate; }
+    catch (error) {
+      if (!(error instanceof Error) || error.name !== 'UnsuitableDraw') throw error;
+      rejected = error;
+      return undefined;
+    }
+  };
   for(let offset=0;offset<8;offset++) {
     const next=await build((seed-1+offset)%0xffffffff+1);
-    if (structure(next)!==shape) return next;
-    if (!changed && envelope(next)!==previous) changed=next;
+    if (structure(next)!==shape) {
+      const plan = await accept(next);
+      if (plan) return plan;
+    } else if (envelope(next)!==previous) changed.push(next);
   }
-  return changed;
+  for (const candidate of changed) {
+    const plan = await accept(candidate);
+    if (plan) return plan;
+  }
+  if (rejected) throw rejected;
+  return undefined;
 }

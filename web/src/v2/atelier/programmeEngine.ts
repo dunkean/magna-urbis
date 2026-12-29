@@ -487,7 +487,14 @@ export function allocateProgramme(role: string, storeys: PlanStorey[], seed: num
   for (const x of spaces) {
     const { room, existing, saved } = x;
     const sameNave = sanctuary && room.zone !== undefined && room.zone === sanctuary.room.zone && x.s === sanctuary.s;
-    if (x === sanctuary) {
+    // An open prayer hall consists of several MU polygons. Its side
+    // aisles also carry routes to the towers and must stay public.
+    if (!saved && context && (family === 'mosque' || family === 'temple') &&
+        room.zone !== undefined && !circulation.has(room.kind) && room.kind !== 'tower') {
+      room.kind = 'hall';
+      room.purpose = family === 'mosque' ? 'prayer' : x === sanctuary ? 'sanctuary' : 'nave';
+      add(room.purpose as Use);
+    } else if (x === sanctuary) {
       if (!saved) room.purpose = 'sanctuary';
       add('sanctuary');
     } else if (!saved && context && room.kind==='privy' && yard.includes('privy') && room.area>=2) {
