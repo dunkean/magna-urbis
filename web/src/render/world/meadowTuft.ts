@@ -1,4 +1,5 @@
 import { TUFT } from './sward';
+import { CROP } from './cropPlants';
 
 /** Seven blades in the bank layer's (seed, side, height share, direction)
  * layout. Six outer leaves bend once. The centre has a folded tip, usable
@@ -30,7 +31,66 @@ export const MEADOW_TUFT_GLSL = `
       float t=blade.z, a=shape.z+blade.w;
       vec2 dir=vec2(cos(a),sin(a));
       vec2 gradient=(mod(floor(shape.w/vec2(1.,256.)),256.)-128.)/64.;
-      if(shape.y==${TUFT.crop}){
+      if(shape.y>=${CROP.rice}){
+        bool rice=shape.y==${CROP.rice};
+        bool grain=rice||shape.y==${CROP.terrace};
+        bool sun=shape.y==${CROP.sunflower};
+        bool rape=shape.y==${CROP.rape};
+        bool centre=blade.x==0.;
+        float id=round(blade.x*7.);
+        float vigor=fract(shape.z*.53+id*.43);
+        vec2 side=vec2(-dir.y,dir.x);
+        vec2 stem=vec2(cos(shape.z),sin(shape.z));
+        float width=.007;
+        float rise=t*plant.w;
+        vec2 local=vec2(0.);
+        vec3 leaf=tint.rgb*vec3(.84,1.08,.87);
+        colour=leaf*mix(.49,1.25,t);
+        if(grain){
+          // Thin basal leaves around a bowed panicle. Two shorter culms
+          // have their bend at the shoulder of their grain clusters.
+          bool culm=centre||id==3.||id==6.;
+          if(culm){
+            float s=centre?t:t==0.?0.:t==1.?1.:.79;
+            float load=variant*smoothstep(.72,1.,s);
+            float tip=smoothstep(.71,.81,s);
+            width=.006+.022*tip*variant;
+            local=dir*plant.w*((centre?.063:.135)*s*s+.18*load);
+            rise=plant.w*(s-(rice?.265:.16)*load)*(centre?1.:.77+.14*vigor);
+            vec3 hull=mix(vec3(.63,.71,.24),vec3(.89,.71,.31),smoothstep(.45,.99,variant));
+            colour=mix(leaf*mix(.54,1.16,s),hull*(blade.y==0.?1.13:.9+.12*blade.y),tip*variant);
+            localPos=vec3(blade.y,s,variant);
+          }else{
+            width=(rice?.013:.021)*mix(.83,1.28,t);
+            local=dir*shape.x*(.09+1.24*t*t);
+            rise*=.71+.28*vigor-.25*t*t;
+          }
+        }else if(centre){
+          // The folded tip forms the flower. The sunflower's raised
+          // central seed disc sits inside its ring of golden petals.
+          float bloom=smoothstep(.71,.88,t)*variant;
+          float span=sun?.135:rape?.064:.036;
+          width=(sun?.013:.007)+bloom*span;
+          local=stem*plant.w*.07*t;
+          if(t>.8&&t<1.&&blade.y==0.)local+=stem*span*.42*bloom;
+          vec3 petals=sun||rape?vec3(.99,.78,.096):shape.y==${CROP.clover}?vec3(.84,.49,.69):vec3(.95,.91,.79);
+          if(sun&&blade.y==0.&&t<1.)petals=vec3(.26,.139,.058);
+          colour=mix(colour,petals,bloom);
+        }else{
+          // Blades join the same tilted stalk at successively higher nodes.
+          float joint=.1+id*(sun?.107:rape?.095:.064);
+          float lengthM=shape.x*(sun?1.67:1.28)*(.71+.31*vigor);
+          local=stem*plant.w*.07*joint+dir*lengthM*t;
+          width=mix(.005,lengthM*(rape?.31:.49),smoothstep(.03,.41,t));
+          rise=plant.w*joint+lengthM*t*(1.18-.96*t);
+          colour=leaf*(.55+.48*t+.24*vigor+.12*blade.y);
+          if(rape)colour=mix(colour,vec3(.94,.78,.18),variant*step(.91,t)*step(3.,id));
+        }
+        local+=side*blade.y*width;
+        pos.xy+=local*fade;
+        pos.z+=((rise-.032)*uRelief.y+.67*max(0.,dot(gradient,local))*uRelief.x)*fade;
+        colour=mix(colour*(.91+.19*dot(dir,uSun.xy)),vec3(.86,.87,.82),tint.a*t);
+      }else if(shape.y==${TUFT.crop}){
         // Pair outer ribbons 1..3 (culms) with 4..6 (ears). The culm
         // point forms a raised glume on the ear. The centre already has
         // a folded head, so a single instance bears four distinct ears.

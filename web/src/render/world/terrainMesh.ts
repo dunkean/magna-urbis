@@ -22,6 +22,8 @@ export const TERRAIN_UNIFORMS = [
   'uGrid',
   'uShore',
   'uHeights',
+  'uBed',
+  'uChannel',
   'uTiles',
   'uDrape',
   'uSurveyContour',

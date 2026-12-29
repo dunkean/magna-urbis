@@ -396,6 +396,19 @@ export class TilePyramid {
   read(squareTier: number, sx: number, sy: number, tier: number, out: DrapeTile): boolean {
     return !!this.pick(squareTier, sx, sy, tier, out);
   }
+  /** A fine piece of a merged square. Never revive a tile from a different
+   * publication or a slot reassigned while the camera moved. */
+  recent(tier: number, x: number, y: number, out: DrapeTile): boolean {
+    const tile = this.tiles.get(tileKey(tier, x, y));
+    if (!tile || tile.generation !== this.generation || !this.recentlyShown(tile)) return false;
+    tile.used = tile.shown = this.stamp;
+    out.page = out.u0 = out.v0 = 0;
+    out.layer = tile.slot;
+    out.span = 1;
+    out.source = tile;
+    out.coverage = tile.coverage;
+    return true;
+  }
   private pick(squareTier: number, sx: number, sy: number, tier: number, out: DrapeTile, retainFiner = false): Tile | undefined {
     // Keep at most one finer tier visible through a moving camera's retreat. The requested tier still warms underneath,
     // and a completed draw cannot jump to a different road texture just because it backed across a tier boundary.
@@ -578,17 +591,23 @@ export class TilePyramid {
     this.spareParent = key === this.parentKey;
     if (!this.needsRoom(tier, ix, iy)) return this.free.pop() ?? -1;
     let victim: Tile | undefined,
-      victimKey = 0;
+      victimKey = 0,
+      victimRank = Infinity;
     const wanted = this.wanted;
     const exact = wanted.has(tier, ix, iy),
       covers = exact ? this.missingCovers() : undefined;
     for (const [key, tile] of this.tiles) {
       if (tile.tier < this.coarseTiers || (this.spareCover && !tile.cover) || (tile.used >= this.stamp && (!exact || wanted.has(tile.tier, tile.ix, tile.iy) || covers!.has(key)))) continue;
-      // Speculation yields before an exact view the user has seen. Compare age within the same class.
-      const speculative = tile.shown < 0;
-      if (!victim || (speculative === victim.shown < 0 ? tile.used < victim.used : speculative)) {
+      // Take speculation, then off-screen tiles. If the screen fills the
+      // atlas, trade a child for its incoming parent before taking a tile
+      // elsewhere that still has no replacement. Publication is atomic.
+      const shift = tile.tier - tier;
+      const replaced = shift > 0 && tile.ix >> shift === ix && tile.iy >> shift === iy;
+      const rank = tile.shown < 0 ? 0 : tile.shown < this.stamp ? 1 : replaced ? 2 : 3;
+      if (!victim || rank < victimRank || (rank === victimRank && tile.used < victim.used)) {
         victim = tile;
         victimKey = key;
+        victimRank = rank;
       }
     }
     if (!victim) return -1;

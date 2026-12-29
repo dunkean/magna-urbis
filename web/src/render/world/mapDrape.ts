@@ -208,13 +208,14 @@ export class MapDrape {
         return pyramid.revision;
       },
       begin: () => pyramid.begin(),
+      recent: (tier, x, y, out) => pyramid.recent(tier, x, y, out) && this.atlas.location(out.layer, out),
       resolve: (squareTier: number, sx: number, sy: number, tier: number, priority: number, out: DrapeTile, retainFiner?: boolean) => pyramid.resolve(squareTier, sx, sy, tier, priority, out, retainFiner) && this.atlas.location(out.layer, out),
       // The atlas may have grown since: the layer keeps its number, not its page.
       hold: (tile, slot) => pyramid.hold(tile, slot) && this.atlas.location(slot, tile),
       pageCount: () => this.atlas.pageCount,
       page: index => this.atlas.page(index),
     };
-    this.captureTiles = { ...this.tiles, begin() {}, resolve: (tier, x, y, wanted, _priority, out) => pyramid.read(tier, x, y, wanted, out) && this.atlas.location(out.layer, out) };
+    this.captureTiles = { ...this.tiles, recent: undefined, begin() {}, resolve: (tier, x, y, wanted, _priority, out) => pyramid.read(tier, x, y, wanted, out) && this.atlas.location(out.layer, out) };
     this.canvas = {
       rect: this.rect,
       coverage: 0,

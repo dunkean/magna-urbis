@@ -1828,9 +1828,32 @@ export function createLiveGroundLayer(
         tile = tiles.get(key) ?? bare.get(key);
       return !!tile && pictureTile(tile);
     },
+    recent(tier, x, y, out) {
+      const key = tileKey(tier, x, y),
+        mode = crownMode(tier, tier, x, y),
+        crownFree = mode === 'bare',
+        tile = (crownFree ? bare : tiles).get(key);
+      if (!tile || !recentTreeTile(tile)) return false;
+      out.bareLayer = -1;
+      if (mode === 'cut') {
+        const twin = bare.get(key);
+        if (!twin || !exactTile(twin)) return false;
+        out.barePage = Math.floor(twin.slot / LAYERS);
+        out.bareLayer = twin.slot % LAYERS;
+        drawnDrapeTiles.add(twin);
+      }
+      out.page = Math.floor(tile.slot / LAYERS);
+      out.layer = tile.slot % LAYERS;
+      out.u0 = out.v0 = 0;
+      out.span = 1;
+      out.crownFree = crownFree;
+      out.source = tile;
+      drawnDrapeTiles.add(tile);
+      return true;
+    },
     hold({ source }, slot) {
       const tile = source as Tile | undefined;
-      if (!tile || tile.slot !== slot) return false;
+      if (!tile || tile.slot !== slot || !pictureTile(tile)) return false;
       const key = tileKey(tile.tier, tile.ix, tile.iy);
       if (tiles.get(key) !== tile && bare.get(key) !== tile) return false;
       heldDrapeTiles.add(tile);
@@ -2130,6 +2153,14 @@ export function createLiveGroundLayer(
       parallelTiltLink ??= !!gl.getExtension('KHR_parallel_shader_compile');
       const heights = options.terrain();
       draped ??= new DrapedGround(gl, drapeTiles);
+      if (frame?.camera.tilted && heights && root.current) {
+        const bake = renderer.groundBake();
+        const context = bake?.context.recipe.kind === 'paintedMap' ? bake.family.context?.(bake.context) : bake?.context;
+        if (draped.channels.prepare(gl, heights, frame.camera, options.cave?.() ? undefined : context)) {
+          submitted = true;
+          options.invalidate();
+        }
+      }
       if (frame?.camera.tilted && frame.quality === 'full' && heights && !options.cave?.()) {
         const light = frame.materialLight ?? materialLight();
         if (light && !light.paper && (light.mode ?? 'physical') === 'physical') draped.cliffs.prepare(gl, options.invalidate, frame.quality);

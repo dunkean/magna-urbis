@@ -11,6 +11,7 @@
  */
 import type { WorldRelief } from './contract';
 import type { GroundShape } from './groundShape';
+import type { RiverBed } from './riverBed';
 import type { GridRect } from '../heightPatch';
 import { shoreOffset } from '../shoreDetail';
 
@@ -61,6 +62,9 @@ export class TerrainHeights implements WorldRelief {
   solidAt?: (x: number, y: number) => boolean;
   /** The ground shaped for the towns of the map, set whole by its maker (v2/display/worldVolumes.ts) for each town content. */
   shape?: GroundShape;
+  /** Drawn channels affect picking and bank vegetation. Bridges and buildings
+   * remain seated on the uncut groundAt surface, as they do across moats. */
+  riverBed?: RiverBed;
 
   constructor(
     /** Control heights in metres, row by row from the north-west corner. */
@@ -106,7 +110,8 @@ export class TerrainHeights implements WorldRelief {
 
   heightAt(x: number, y: number): number {
     const natural = this.naturalAt(x, y);
-    return this.shape ? natural + this.shape.drawnAt(x, y) * this.exaggeration : natural;
+    const level = this.shape ? natural + this.shape.drawnAt(x, y) * this.exaggeration : natural;
+    return this.riverBed && level > 0 ? Math.max(0, level - this.riverBed.depthAt(x, y)) : level;
   }
   groundAt(x: number, y: number): number {
     const natural = this.naturalAt(x, y);

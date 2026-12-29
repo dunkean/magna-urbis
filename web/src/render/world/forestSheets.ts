@@ -10,7 +10,7 @@ function forestMesh(sides: number, rings: number) {
   for (let i = 0; i < cards; i++) {
     const start = vertices.length / 4;
     // The first three quads can instead carry the established six-triangle
-    // palm/orchard proxy. Mixed blocks need no sorting or extra draw calls.
+    // orchard proxy. Mixed blocks need no sorting or extra draw calls.
     const first = [0, 4, 6][i];
     for (let k = 0; k < 4; k++)
       vertices.push(i < 3 ? first + k : -9, (sides ? 13 : 10) + i, k % 2, k >> 1);
@@ -39,19 +39,35 @@ function forestMesh(sides: number, rings: number) {
 export const FOREST_MESHES = [forestMesh(8, 5), forestMesh(4, 3), forestMesh(0, 0)];
 
 export const FOREST_VS = `
+// The dry species use their own fine foliage. Omit additional twig sprites.
 uniform vec3 uTips[144];
-void standTree(vec3 root,float h,float r,bool needle,bool parasol,int flags){
+// The most frontal axis always contributes every branch. Edge-on
+// cross-sections fade before their sprays become detached bars.
+vec3 sheetVisibility(vec3 sight,mat2 turn,float radius,float height){
+  vec2 side=abs(transpose(turn)*sight.xy)*smoothstep(.06,.68,uRelief.y);
+  vec3 incidence=vec3(side.yx,abs(sight.z)*clamp(2.*radius/max(.01,height),.42,1.));
+  float strongest=max(.001,max(max(incidence.x,incidence.y),incidence.z));
+  return smoothstep(vec3(.32),vec3(.89),incidence/strongest);
+}
+void standTree(vec3 root,float h,float r,bool needle,bool parasol,bool palm,int flags){
   float seed=treeShape.w;
   vec2 phase=vec2(cos(seed),sin(seed));
   mat2 turn=mat2(phase.x,phase.y,-phase.y,phase.x);
   float variant=fract(seed*3.77);
-  float row=needle?4.+step(.5,variant):parasol?3.:r<.19*h&&variant<.46?1.:floor(variant*3.);
+  bool acacia=parasol&&!needle;
+  float row=palm?7.+step(.52,variant):needle?4.+step(.5,variant):acacia?(variant<.54?3.:6.):r<.19*h&&variant<.46?1.:floor(variant*3.);
   // Keep the generator's individual heights and root positions. Limit how
   // much of a very narrow crown is stretched vertically.
   float radius=clamp(h*(needle?.305:parasol?.44:.41),r*1.12,r*(needle?1.77:1.85));
+  // Preserve the planting radius in tight groves. Solitary crowns can spread
+  // enough to show the tiered branches and the long arch of a frond.
+  if(acacia)radius=clamp(h*(row==3.?.86:.76),r*1.16,r*2.08);
+  if(palm)radius=clamp(h*(row==7.?.37:.46),r*1.03,r*1.39);
   float height=h*uRelief.y;
   float marker=meshVertex.y;
   float width=min(radius,.35*h)*(row==0.?.049:row==1.?.05:row==2.?.054:row==3.?.042:row==4.?.043:.041);
+  if(acacia)width=.037*radius;
+  if(palm)width=.048*radius;
   crownCentre=root+vec3(0.,0.,height*.5);
   crownRotation=vec3(phase,seed*13.);
   float metres=length(crownCentre-eye);
@@ -66,7 +82,8 @@ void standTree(vec3 root,float h,float r,bool needle,bool parasol,int flags){
     float toe=fract(dot(meshVertex.zw,vec2(4.37,7.53))+seed);
     float radiusAt=width*(1.04-.46*z+(1.-smoothstep(0.,.10,z))*(.27+.79*toe));
     vec2 off=dir*radiusAt+phase*width*(.28*sin(7.*z));
-    float rise=mix(-.18,.52*h,z);
+    float fork=palm?(row==7.?.71:.64):acacia?(row==3.?.33:.25):.52;
+    float rise=mix(-.18,fork*h,z);
     pos=root+vec3(off,rise*uRelief.y);
     grain=vec3(off,rise);
     crownAxes=vec4(0.,width,1.,-2.);
@@ -78,6 +95,7 @@ void standTree(vec3 root,float h,float r,bool needle,bool parasol,int flags){
     if(marker>=30.){
       // Fix the centre to a real shoot. Only its tiny leaf fan faces the
       // eye so that a grazing view never turns a sprig into a long spike.
+      if(acacia||palm){gl_Position=vec4(2.,2.,2.,1.);return;}
       vec3 tip=uTips[24*int(row)+int(marker)-30];
       float reach=1.-smoothstep(3.,7.,metres/max(.5,h));
       if(reach<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
@@ -95,21 +113,25 @@ void standTree(vec3 root,float h,float r,bool needle,bool parasol,int flags){
       grain=vec3(meshVertex.z,1.-meshVertex.w,z);
       crownAxes=vec4(13.,row,radius,4.);
       crownModel=vec2(1.,0.);
+    }else if(marker==22.){
+      // Three complete local planes share one conservative raster bound.
+      // Keep exactly their incidence weights, including through a diagonal.
+      grain=sheetVisibility(eye-crownCentre,turn,radius,height);
+      pos=profileQuad(crownCentre,1.04*radius,height/1.94);
+      crownAxes=vec4(height,row,radius,5.);
+      crownModel=vec2(0.);
     }else{
       int card=int(marker)-10;
       bool full=card<3;
       int axis=full?card:(card-3)/3;
       int layer=full?3:(card-3)%3;
-      // A cross-section seen edge-on projects as a detached bar. Fade the
-      // secondary projection in local tree space. The most frontal axis always
-      // contributes all its branches, even as the camera crosses a diagonal.
-      vec3 sight=eye-crownCentre;
-      vec2 side=abs(transpose(turn)*sight.xy);
-      vec3 incidence=vec3(side.yx,abs(sight.z)*clamp(2.*radius/max(.01,height),.42,1.));
-      float strongest=max(.001,max(max(incidence.x,incidence.y),incidence.z));
-      float visible=smoothstep(.32,.89,incidence[axis]/strongest);
+      vec3 visibility=sheetVisibility(eye-crownCentre,turn,radius,height);
+      float visible=visibility[axis];
       if(visible<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
-      float depth=full?0.:.435*(float(layer)-1.);
+      // A continuous branch scaffold in the centre keeps oblique views of
+      // long boughs connected even where the side slabs separate.
+      float depth=full?0.:(acacia||palm?.30:.435)*(float(layer)-1.);
+      if((acacia||palm)&&layer==1)layer=3;
       vec2 p=2.*meshVertex.zw-1.;
       vec3 loc=axis==0?vec3(p.x,-depth,p.y):axis==1?vec3(depth,p.x,p.y):vec3(p,depth);
       vec2 offset=turn*loc.xy*radius;
@@ -125,7 +147,8 @@ void standTree(vec3 root,float h,float r,bool needle,bool parasol,int flags){
     vec3 leaf=seasonColour(treeColor.rgb,flags,seed/6.2831853,share);
     leaf*=mix(vec3(1.),needle?uWoodNeedle:uWoodTint,share);
     float snow=min(.95,snowCover(treeBase.z)*(needle?uFruitSnow.z:uFruitSnow.w)/.45);
-    leaf=mix(leaf,vec3(dot(leaf,vec3(.24,.62,.14))),.22);
+    if(palm)leaf*=vec3(1.17,1.22,1.21);
+    leaf=mix(leaf,vec3(dot(leaf,vec3(.24,.62,.14))),mix(.09,.22,uRelief.y));
     colour=mix(leaf*vec3(1.02,.96,.96),vec3(.83,.87,.89),snow);
     crownAlbedo=vec4(colour*night,fog);
   }
@@ -146,7 +169,7 @@ float twigPatch(vec2 branch, vec2 id, float level,float edge){
   vec2 dir=normalize(shift-.5+vec2(.0001));
   vec2 st=fract(mat2(dir.x,dir.y,-dir.y,dir.x)*branch+shift);
   st=clamp(st,vec2(edge),vec2(1.-edge));
-  vec4 spray=textureLod(uForest,(vec2(12.,crownAxes.y)+st)/vec2(14.,6.),level);
+  vec4 spray=textureLod(uForest,(vec2(12.,crownAxes.y)+st)/vec2(14.,9.),level);
   return spray.g+.32*(1.-spray.a);
 }
 float sprigs(vec2 branch,float level,float edge){
@@ -161,43 +184,84 @@ float sprigs(vec2 branch,float level,float edge){
                     twigPatch(branch,i+vec2(1.-flip,flip),level,edge),
                     twigPatch(branch,i+vec2(flip,1.-flip),level,edge)));
 }
+// The seasonal pigment sets the hue. The source retains leaf-scale
+// occlusion, bark, branch forks and openings to the sky at every level.
+vec3 sheetLight(vec3 c,vec3 local,float z,float leaf,float light){
+  vec3 n=normalize(vec3(local.xy/max(.001,crownAxes.z),.14+1.2*(z-.45)));
+  float lit=mix(1.,.66+.60*max(0.,dot(n,treeLight)),treeStrength);
+  vec3 bark=c*(uNight==1?vec3(.149,.196,.31):vec3(1.));
+  vec3 foliage=crownAlbedo.rgb*clamp(2.04*c.g-.08,.22,1.79)*light;
+  vec3 base=mix(bark,foliage,leaf)*lit;
+  return mix(base,uNight==1?vec3(.018,.028,.065):vec3(.77,.85,.88),crownAlbedo.a);
+}
+// The distant sheets already contain the whole tree, including its stem.
+// Intersect the same planes as the six-triangle mesh. Only one hit reaches
+// the colour and depth buffer, with no view-dependent change of specimen.
+vec3 forestProfile(){
+  float height=crownAxes.x,radius=crownAxes.z;
+  mat2 inverseTurn=mat2(crownRotation.x,-crownRotation.y,crownRotation.y,crownRotation.x);
+  vec3 from=eye-crownCentre;
+  vec3 p=vec3(inverseTurn*from.xy,from.z);
+  vec3 d=vec3(inverseTurn*ray.xy,ray.z);
+  float side=float(textureSize(uForest,0).x)/14.;
+  float metres=max(length(dFdx(ray)),length(dFdy(ray)));
+  float best=1.e8;
+  vec4 texel=vec4(0.);
+  for(int axis=0;axis<3;axis++){
+    if(grain[axis]<=0.)continue;
+    int k=axis==2?2:1-axis;
+    if(abs(d[k])<.00001)continue;
+    float t=-p[k]/d[k];
+    if(t<=0.||t>=best)continue;
+    vec3 local=p+t*d;
+    vec2 uv=axis==2?local.xy/(2.*radius):vec2(local[axis]/(2.*radius),.97*local.z/height);
+    if(max(abs(uv.x),abs(uv.y))>.5)continue;
+    float span=axis==2?2.*radius:min(2.*radius,height);
+    float lod=clamp(log2(max(1.,side*metres/max(.001,span)))-.85,0.,log2(side)-3.);
+    float inset=.505*exp2(ceil(lod))/side;
+    vec2 cell=clamp(vec2(.5+uv.x,.5-uv.y),vec2(inset),vec2(1.-inset));
+    vec4 ink=textureLod(uForest,(vec2(float(4*axis+3),crownAxes.y)+cell)/vec2(14.,9.),lod);
+    float threshold=mix(.54,.235,smoothstep(.35,4.7,lod+log2(256./side)));
+    if(ink.a*grain[axis]<threshold)continue;
+    texel=ink;
+    best=t;
+  }
+  if(texel.a<=0.)discard;
+  vec4 clip=uProjection*vec4(eye+best*ray,1.);
+  gl_FragDepth=.5+.5*clip.z/clip.w;
+  vec3 local=from+best*ray;
+  vec3 c=texel.rgb/texel.a;
+  return sheetLight(c,local,.5+local.z/height,smoothstep(-.012,.045,c.g-c.r),1.);
+}
 vec3 forestColour(){
   vec2 uv=grain.xy;
   vec2 dx=dFdx(uv),dy=dFdy(uv);
-  float side=float(textureSize(uForest,0).y)/6.;
+  float side=float(textureSize(uForest,0).x)/14.;
   float footprint=max(dot(dx,dx),dot(dy,dy));
   // A two-texel crown makes a hard rectangle at the end of the range.
   // Keep eight samples across every profile, even on the smallest sheet.
   float lod=clamp(.5*log2(max(1.,side*side*footprint))-.85,0.,log2(side)-3.);
   float inset=.505*exp2(ceil(lod))/side;
   vec2 cell=clamp(uv,vec2(inset),vec2(1.-inset));
-  vec4 texel=textureLod(uForest,(crownAxes.xy+cell)/vec2(14.,6.),lod);
+  vec4 texel=textureLod(uForest,(crownAxes.xy+cell)/vec2(14.,9.),lod);
   float threshold=mix(.54,.235,smoothstep(.35,4.7,lod+log2(256./side)));
   if(texel.a*crownModel.x<threshold)discard;
   vec3 c=texel.rgb/texel.a;
   bool shoot=crownAxes.x==13.;
   float leaf=shoot?1.:smoothstep(-.012,.045,c.g-c.r);
-  // Let the seasonal pigment of the map set the hue. The source retains
-  // its leaf-scale occlusion, bark, branch forks and openings to the sky.
-  vec3 local=eye+ray-crownCentre;
-  vec3 n=normalize(vec3(local.xy/max(.001,crownAxes.z),.14+1.2*(grain.z-.45)));
-  float lit=mix(1.,.66+.60*max(0.,dot(n,treeLight)),treeStrength);
-  vec3 bark=c*(uNight==1?vec3(.149,.196,.31):vec3(1.));
-  vec3 foliage=crownAlbedo.rgb*clamp(2.04*c.g-.08,.22,1.79);
+  float light=shoot?1.11:1.;
   // Resolve actual twigs only inside a close crown. Coordinates in metres
   // follow the tree through a change of mip, camera angle or texture budget.
   float close=1.-smoothstep(.0018,.005,sqrt(footprint));
-  if(close>0. && leaf>0. && !shoot){
+  if(close>0. && leaf>0. && !shoot && crownAxes.y<7.){
     vec2 span=vec2(2.*crownAxes.z,crownModel.y)*.65;
     vec2 branch=uv*span+crownRotation.xy*3.1+crownAxes.x*.28;
     float level=clamp(.5*log2(max(1.,side*side*max(dot(dx*span,dx*span),dot(dy*span,dy*span))))-.45,0.,4.);
     float edge=.51*exp2(ceil(level))/side;
     float twig=sprigs(branch,level,edge);
-    foliage*=mix(1.,clamp(2.18*twig-.19,.52,1.41),close);
+    light*=mix(1.,clamp(2.18*twig-.19,.52,1.41),close);
     if(texel.a<threshold+close*(.5-twig)*.75)discard;
   }
-  if(shoot)foliage*=1.11;
-  vec3 base=mix(bark,foliage,leaf)*lit;
-  return mix(base,uNight==1?vec3(.018,.028,.065):vec3(.77,.85,.88),crownAlbedo.a);
+  return sheetLight(c,eye+ray-crownCentre,grain.z,leaf,light);
 }
 `;

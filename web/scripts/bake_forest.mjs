@@ -1,5 +1,5 @@
 /**
- * Bake six Magna Urbis tree forms from MIT EZ Tree into the Extra forest atlas.
+ * Bake the Satellite forest atlas from EZ Tree and original dryland tree models.
  * From web/, install the generator in a private tool directory (no app dependency):
  *   npm install --prefix out/forest-tool --ignore-scripts --no-audit @dgreenheck/ez-tree@1.1.0 three@0.167.1
  *   node scripts/bake_forest.mjs out/forest-tool
@@ -36,7 +36,18 @@ try {
     await loaded;
     const renderer = new T.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
     const side = 256;
-    renderer.setSize(14 * side, 6 * side);
+    const variants = [
+      ['Oak Medium', 461, 1.17, 1.24],
+      ['Ash Medium', 8167, 1.31, 1.34],
+      ['Oak Large', 763, 1.23, 1.12],
+      ['Table acacia', 3394],
+      ['Pine Medium', 5619, 1.18, 1.21],
+      ['Pine Large', 703, 1.12, 1.26],
+      ['Forked acacia', 4403],
+      ['Tall date palm', 7829],
+      ['Short date palm', 17173],
+    ];
+    renderer.setSize(14 * side, variants.length * side);
     renderer.setClearColor(0, 0);
     renderer.autoClear = false;
     renderer.clear();
@@ -52,15 +63,289 @@ try {
     skyCamera.lookAt(0, 0, 0);
     const plane = new T.Vector3(), interval = new T.Vector2();
     const tips = [];
-    const variants = [
-      ['Oak Medium', 461, 1.17, 1.24],
-      ['Ash Medium', 8167, 1.31, 1.34],
-      ['Oak Large', 763, 1.23, 1.12],
-      ['Aspen Medium', 3394, 1.46, 1.75],
-      ['Pine Medium', 5619, 1.18, 1.21],
-      ['Pine Large', 703, 1.12, 1.26],
-    ];
-    for (const [row, [name, seed, size, density]] of variants.entries()) {
+    // The top-down city renderer needs only column 11. Keep its three
+    // winter profiles with them, so it never downloads the vertical sheets.
+    const plan = document.createElement('canvas'), planCell = side / 2;
+    plan.width = 3 * planCell;
+    plan.height = 4 * planCell;
+    const planContext = plan.getContext('2d');
+    const planStamp = (row, column, index) => planContext.drawImage(renderer.domElement,
+      column * side, row * side, side, side, index % 3 * planCell, Math.floor(index / 3) * planCell, planCell, planCell);
+    // Dryland trees are built in metres, Y up. Use one indexed mesh for all
+    // the wood and one for the greenery, even for thousands of leaflets.
+    // The local seed owns every choice, independently of the preset library.
+    function drylandTree(row, seed) {
+      let state = seed;
+      const rand = () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296;
+      const between = (lo, hi) => lo + (hi - lo) * rand();
+      const v = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
+      const radial = (azimuth, reach, y = 0) => v(reach * Math.cos(azimuth), y, reach * Math.sin(azimuth));
+      const up = v(0, 1, 0), turn = Math.PI * 2, golden = 2.39996323;
+      const palm = row >= 7;
+      const anchors = [];
+      function batch() {
+        const points = [], indices = [], uv = [], tones = [];
+        return {
+          vertex(p, tone, x = 0, y = 0) {
+            points.push(p.x, p.y, p.z);
+            tones.push(tone);
+            uv.push(x, y);
+            return tones.length - 1;
+          },
+          strip(a, b, c, d) { indices.push(a, b, c, b, d, c); },
+          mesh(map) {
+            const geo = new T.BufferGeometry();
+            geo.setAttribute('position', new T.Float32BufferAttribute(points, 3));
+            geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
+            geo.setAttribute('tint', new T.Float32BufferAttribute(tones, 1));
+            geo.setIndex(indices);
+            geo.computeVertexNormals();
+            return new T.Mesh(geo, new T.MeshBasicMaterial({ map }));
+          },
+        };
+      }
+      const wood = batch(), leaves = batch();
+
+      // Sweep a tapered polygon along a broken line. Parallel-transport the
+      // previous ring's tangent so the bark and taper stay continuous at a bend.
+      function limb(path, radii, sides = 6, tone = 1) {
+        let lateral, prev;
+        for (let j = 0; j < path.length; j++) {
+          const axis = path[Math.min(j + 1, path.length - 1)].clone().sub(path[Math.max(j - 1, 0)]).normalize();
+          if (!lateral) lateral = Math.abs(axis.y) > .85 ? v(1) : up.clone();
+          lateral.addScaledVector(axis, -axis.dot(lateral)).normalize();
+          const perpendicular = axis.clone().cross(lateral);
+          const ring = [];
+          for (let i = 0; i < sides; i++) {
+            const a = i * turn / sides;
+            const r = radii[j] * (1 + .058 * Math.cos(5 * a + j * .24));
+            const p = path[j].clone().addScaledVector(lateral, Math.cos(a) * r).addScaledVector(perpendicular, Math.sin(a) * r);
+            ring.push(wood.vertex(p, tone * (.94 + .12 * Math.cos(a * 3 + .24 * j))));
+          }
+          if (prev) for (let i = 0; i < sides; i++) {
+            const k = (i + 1) % sides;
+            wood.strip(prev[i], prev[k], ring[i], ring[k]);
+          }
+          prev = ring;
+        }
+      }
+
+      // A compound-leaf mask for each acacia shoot and for the detail tiles.
+      // Palm fronds in the actual profiles have their own individual blades.
+      function shootMask() {
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 256;
+        const ctx = canvas.getContext('2d');
+        const stem = (x, y, X, Y, width) => {
+          ctx.strokeStyle = '#737373';
+          ctx.lineWidth = width;
+          ctx.beginPath();
+          ctx.moveTo(x, y);
+          ctx.lineTo(X, Y);
+          ctx.stroke();
+        };
+        stem(128, 249, 128, 10, 4);
+        const pairs = palm ? 21 : 8;
+        for (let s of [-1, 1]) for (let j = 0; j < pairs; j++) {
+          const t = (j + (s === 1 ? .35 : 0)) / pairs;
+          const y = 235 - 204 * t, X = 128 + s * (1 - .7 * t * t) * between(82, 110);
+          const Y = y - Math.min(20 + 52 * (1 - t), y - 10);
+          stem(128, y, X, Y, palm ? 5 : 2);
+          if (!palm) for (let k = 1; k <= 6; k++) for (const sign of [-1, 1]) {
+            const u = k / 6;
+            const value = Math.round(between(104, 196));
+            ctx.fillStyle = 'rgb(' + value + ',' + value + ',' + value + ')';
+            ctx.beginPath();
+            ctx.ellipse(128 + (X - 128) * u + s * sign * 5, y + (Y - y) * u + sign * 6,
+              between(10, 15), between(4, 7), s * (sign === 1 ? -.09 : -1.12), 0, turn);
+            ctx.fill();
+          }
+        }
+        const texture = new T.CanvasTexture(canvas);
+        texture.colorSpace = T.SRGBColorSpace;
+        return texture;
+      }
+
+      function acacia() {
+        const short = row === 6;
+        const fork = v(0, short ? 2.5 : 3.3, 0);
+        limb([v(), v(.035, .29, -.05), v(-.08, 1.64, .04), fork], [.376, .304, .267, .238], 12, .98);
+        // Uneven root flares, visible at the foot of the unsplit profiles.
+        for (let j = 0; j < 5; j++) {
+          const a = golden * j;
+          limb([v(0, .66, 0), radial(a, .28, .15), radial(a, between(.44, .75), .01)], [.16, .135, .016]);
+        }
+
+        // Each spray is grown from a twig on a shallow, lobed pad. Some stand
+        // almost upright, others spread sideways and break up the plan outline.
+        function pad(base, azimuth, width, tint) {
+          const depth = between(.64, .96) * width;
+          const tilt = between(-.15, .16);
+          for (let j = 0; j < 10; j++) {
+            const a = j * golden + azimuth;
+            const rho = Math.sqrt((j + .5) / 10);
+            const reach = radial(azimuth, width * Math.cos(a)).add(radial(azimuth + Math.PI / 2, depth * Math.sin(a)));
+            const tip = base.clone().addScaledVector(reach, rho * .73);
+            tip.y += width * (.40 - .21 * rho * rho + tilt * Math.cos(a) + between(-.07, .08));
+            const elbow = base.clone().lerp(tip, .54).add(v(0, -.09, 0));
+            limb([base, elbow, tip], [.041, .023, .008], 4);
+            for (let k = 0; k < 10; k++) {
+              const dir = k * golden + a;
+              const p = tip.clone().add(radial(dir, between(.03, .22) * width, between(-.15, .12)));
+              const q = p.clone().add(radial(dir, between(.26, .57) * width, between(.06, .48) * width));
+              const edge = radial(dir + Math.PI / 2, between(.24, .45) * width, between(-.17, .17));
+              const shade = tint * between(.77, 1.15);
+              const i = leaves.vertex(p.clone().sub(edge), .81 * shade, 0, 0);
+              leaves.vertex(p.clone().add(edge), .81 * shade, 1, 0);
+              leaves.vertex(q.clone().sub(edge), shade, 0, 1);
+              leaves.vertex(q.clone().add(edge), 1.08 * shade, 1, 1);
+              leaves.strip(i, i + 1, i + 2, i + 3);
+              anchors.push(p.lerp(q, .57));
+            }
+          }
+        }
+
+        // A high, wind-shaped table or a lower, divided crown with an exposed
+        // secondary tier. Each limb forks before the long outward sweep.
+        const arms = short ? 6 : 5;
+        for (let i = 0; i < arms; i++) {
+          const az = turn * i / arms + (short ? .28 : -.35) + between(-.18, .18);
+          const low = short ? i === 1 || i === 4 : i === 3;
+          const spread = low ? 6.35 : between(5.3, 7.25);
+          const top = low ? (short ? 5.85 : 6.55) : (short ? 8.23 : 8.55) + between(-.44, .46);
+          const upper = radial(az, spread * .41, fork.y + .57 * (top - fork.y));
+          const bend = radial(az + between(-.38, .38), spread * .19, fork.y + between(.7, 1.48));
+          limb([fork, bend, upper], [.165, .143, .102], 9, between(.8, 1.08));
+          for (let j = 0; j < 3; j++) {
+            const a = az + (j - 1) * .31 + between(-.1, .1);
+            const out = spread * (j === 1 ? 1 : between(.69, .93));
+            const branch = radial(a, out, top + between(-.55, .25) - .38 * (out / spread));
+            const elbow = upper.clone().lerp(branch, .51).add(radial(a + 1.57, between(-.48, .48), between(-.67, .1)));
+            limb([upper, elbow, branch], [.093, .074, .04], 7);
+            const tint = between(.78, 1.02) * (low ? .88 : 1);
+            for (let k = 0; k < 4; k++) {
+              const d = a + k * 1.57 + between(-.45, .45);
+              const tip = branch.clone().add(radial(d, between(.71, 1.47), between(.32, .91)));
+              const start = k === 2 ? elbow : branch;
+              const split = start.clone().lerp(tip, .64).add(radial(d - 1.57, .17, -.08));
+              limb([start, split, tip], [.052, .037, .017], 5);
+              pad(tip, d, between(1.02, 1.57), tint);
+            }
+          }
+          // Fill the summit from a separate rising fork, not a central disc.
+          if (!low) {
+            const peak = radial(az + .65, between(.67, 2.56), between(8.42, 9.16));
+            const knot = upper.clone().lerp(peak, .51).add(radial(az, .3, -.26));
+            limb([upper, knot, peak], [.088, .065, .027], 7);
+            pad(peak, az, 1.5, 1.03);
+            const spire = peak.clone().add(radial(az - .89, 1.36, -.38));
+            limb([knot, spire], [.054, .02]);
+            pad(spire, az + .63, 1.24, .93);
+          }
+        }
+      }
+
+      function datePalm() {
+        const squat = row === 8;
+        const neck = squat ? 6.4 : 9.18, stem = squat ? .24 : .207;
+        const centre = v(0, neck, 0);
+        const shaft = [v(), v(0, .28, 0)], radii = [1.48 * stem, 1.17 * stem];
+        // Successive scars swell the stem. Short cut petioles interlock in the
+        // collar and cast real shadows onto the lower, older leaves.
+        for (let i = 0; i < 32; i++) {
+          const t = i / 32, y = .4 + (neck - .4) * t;
+          const radius = stem * (.94 + .71 * t ** 9);
+          shaft.push(v(0, y, 0), v(0, y + .048, 0));
+          radii.push(radius * 1.12, radius);
+        }
+        shaft.push(centre);
+        radii.push(1.34 * stem);
+        limb(shaft, radii, 14, 1.2);
+        for (let i = 0; i < 59; i++) {
+          const t = i / 59, a = i * golden;
+          const y = neck + 1.32 * (t - 1);
+          limb([radial(a, stem * .68, y), radial(a, stem * (1.43 + t * .65), y + between(.11, .26))],
+            [.108, .081], 5, between(.89, 1.37));
+        }
+
+        // A date frond has one bending rachis and two ranks of alternating
+        // pinnate blades. Each blade has a folded ridge and a long free point.
+        // Old fronds hang back down the shaft, the inner spears stand erect.
+        const count = squat ? 37 : 32;
+        for (let j = 0; j < count; j++) {
+          const age = j / (count - 1), a = golden * j + between(-.15, .15);
+          const base = centre.clone().add(v(0, .24 - .52 * age, 0));
+          const spread = (.53 + 4.12 * Math.sin(age * 2.45)) * between(.87, 1.1);
+          const rise = (squat ? 3.19 : 3.53) * (1 - 1.05 * age) + between(-.19, .23);
+          const fall = (squat ? 2.56 : 3.35) * age ** 1.58;
+          const curve = between(-.23, .23);
+          const tint = between(.84, 1.11) * (1.08 - .29 * age);
+          const length = Math.hypot(spread, rise, fall);
+          function point(t) {
+            const out = spread * (1 - (1 - t) ** (1.15 + .4 * age));
+            return base.clone().add(radial(a + curve * t, out, rise * t + (1.69 - .69 * age) * Math.sin(Math.PI * t) - fall * t * t));
+          }
+          const spine = [], widths = [];
+          for (let k = 0; k <= 18; k++) {
+            const t = k / 18;
+            spine.push(point(t));
+            widths.push(.012 + .082 * (1 - t) ** 1.64);
+          }
+          limb(spine, widths, 6, 1.36 - .24 * age);
+          const blades = Math.floor(9.1 * length);
+          for (const sign of [-1, 1]) for (let k = 0; k < blades; k++) {
+            const t = .135 + .856 * (k + (sign > 0 ? .42 : 0)) / blades;
+            const p = point(t);
+            const along = point(t + .004).sub(p).normalize();
+            const lateral = radial(a + curve * t + sign * Math.PI / 2, 1);
+            const scale = (squat ? 1.06 : 1) * between(.78, 1.13) * (.13 + .77 * Math.sin(Math.PI * t) ** .68);
+            const curl = between(.02, .26) - .38 * age;
+            const blade = lateral.clone().multiplyScalar(scale * (.77 - .32 * t))
+              .addScaledVector(along, scale * (.53 + .46 * t)).addScaledVector(up, scale * curl);
+            const fold = blade.clone().cross(along).normalize().multiplyScalar(sign);
+            const axis = fold.clone().cross(blade).normalize();
+            const shade = tint * between(.77, 1.18);
+            let prev;
+            for (const u of [0, .22, .58, 1]) {
+              const mid = p.clone().addScaledVector(blade, u).addScaledVector(up, -.42 * scale * u * u);
+              const w = (.022 + .028 * scale) * (u === 1 ? .055 : u === 0 ? .49 : 1);
+              const i = leaves.vertex(mid.clone().addScaledVector(axis, -w), shade * .83);
+              leaves.vertex(mid.clone().addScaledVector(fold, .49 * w), shade * 1.18);
+              leaves.vertex(mid.clone().addScaledVector(axis, w), shade * .94);
+              if (prev !== undefined) {
+                leaves.strip(prev, prev + 1, i, i + 1);
+                leaves.strip(prev + 1, prev + 2, i + 1, i + 2);
+              }
+              if (u === .58) anchors.push(mid);
+              prev = i;
+            }
+          }
+        }
+        // Warm pendant fruit strands below a few older fronds.
+        for (let j = 0; j < 5; j++) {
+          const a = j * golden;
+          const joint = radial(a, between(.46, .71), neck - .39);
+          limb([centre, joint], [.049, .028], 5, 1.42);
+          for (let k = 0; k < 8; k++) {
+            const tip = joint.clone().add(radial(golden * k, between(.04, .18), between(-.77, -.45)));
+            const stalk = joint.clone().lerp(tip, .48).add(radial(golden * k, .069));
+            limb([joint, stalk, tip], [.021, .055, .029], 5, between(1.15, 1.78));
+          }
+        }
+      }
+
+      if (palm) datePalm();
+      else acacia();
+      const model = new T.Group();
+      const mask = shootMask();
+      model.branchesMesh = wood.mesh(mask);
+      model.leavesMesh = leaves.mesh(mask);
+      model.add(model.branchesMesh, model.leavesMesh);
+      model.anchors = anchors;
+      return model;
+    }
+
+    function presetTree(row, name, seed, size, density) {
       const model = new Tree();
       model.loadPreset(name);
       const opts = model.options;
@@ -71,11 +356,6 @@ try {
       if (row === 0) opts.branch.start[1] = .34;
       if (row === 1) opts.branch.children[0] = 12;
       if (row === 2) opts.branch.angle[1] = 62;
-      if (row === 3) {
-        opts.branch.start[1] = .27;
-        opts.branch.angle[1] = 48;
-        opts.branch.children[0] = 18;
-      }
       if (row >= 4) {
         opts.branch.start[1] = row === 4 ? .17 : .27;
         opts.branch.children[0] = row === 4 ? 104 : 89;
@@ -83,6 +363,13 @@ try {
         opts.branch.radius[0] *= .83;
       }
       model.generate();
+      return model;
+    }
+
+    for (const [row, [name, seed, size, density]] of variants.entries()) {
+      const custom = size === undefined;
+      const model = custom ? drylandTree(row, seed) : presetTree(row, name, seed, size, density);
+      const bottom = (variants.length - 1 - row) * side;
       const bounds = new T.Box3().setFromObject(model);
       const radius = Math.max(bounds.max.x, bounds.max.z, -bounds.min.x, -bounds.min.z);
       const height = bounds.max.y;
@@ -94,10 +381,11 @@ try {
       model.updateMatrixWorld(true);
       const positions = model.leavesMesh.geometry.attributes.position;
       const candidates = [];
-      for (let i = 0; i + 3 < positions.count; i += 4) {
-        const mid = new T.Vector3().fromBufferAttribute(positions, i)
-          .add(new T.Vector3().fromBufferAttribute(positions, i + 2))
-          .multiplyScalar(.5).applyMatrix4(model.matrixWorld);
+      const count = custom ? model.anchors.length : Math.floor(positions.count / 4);
+      for (let i = 0; i < count; i++) {
+        const mid = custom ? model.anchors[i] : new T.Vector3().fromBufferAttribute(positions, i * 4)
+          .add(new T.Vector3().fromBufferAttribute(positions, i * 4 + 2)).multiplyScalar(.5);
+        mid.applyMatrix4(model.matrixWorld);
         candidates.push({ p: new T.Vector3(mid.x, -mid.z, mid.y), d: Infinity });
       }
       let last = new T.Vector3(0,0,.2);
@@ -112,7 +400,7 @@ try {
       }
       const meshes = [model.branchesMesh, model.leavesMesh];
       console.log(name, seed, meshes.map(m => m.geometry.index.count / 3).join(' + '), height.toFixed(2), radius.toFixed(2));
-      await Promise.all(meshes.map(m => m.material.map.image.decode()));
+      if (!custom) await Promise.all(meshes.map(m => m.material.map.image.decode()));
       for (const mesh of meshes) {
         const texture = mesh.material.map;
         const wood = mesh === model.branchesMesh;
@@ -120,6 +408,7 @@ try {
         texture.needsUpdate = true;
         mesh.material = new T.ShaderMaterial({
           side: T.DoubleSide,
+          defines: custom ? { DRY_TREE: 1, DATE_PALM: row >= 7 ? 1 : 0 } : { DATE_PALM: 0 },
           uniforms: {
             pigment: { value: texture }, skyMap: { value: null }, wood: { value: wood },
             skyPass: { value: true }, axis: { value: plane }, slab: { value: interval },
@@ -128,8 +417,15 @@ try {
           varying vec2 st;
           varying vec3 local;
           varying vec3 n;
+          #ifdef DRY_TREE
+          attribute float tint;
+          varying float shade;
+          #endif
           void main(){
             st=uv;
+            #ifdef DRY_TREE
+            shade=tint;
+            #endif
             local=(modelMatrix*vec4(position,1.)).xyz;
             n=normal;
             gl_Position=projectionMatrix*viewMatrix*vec4(local,1.);
@@ -142,8 +438,14 @@ try {
           uniform vec3 axis;
           uniform vec2 slab;
           uniform bool wood,skyPass;
+          #ifdef DRY_TREE
+          varying float shade;
+          #endif
           void main(){
             vec4 texel=texture2D(pigment,wood?st*vec2(1.,4.):st);
+            #if DATE_PALM
+            texel=vec4(1.); // Leaflet edges are geometry.
+            #endif
             if(!wood&&texel.a<.38)discard;
             if(skyPass){gl_FragColor=vec4(1.);return;}
             float d=dot(local,axis);
@@ -160,6 +462,23 @@ try {
             float leaf=dot(c,vec3(.2,.72,.08));
             float intensity=clamp(.24+1.35*leaf,.4,1.3);
             vec3 rgb=wood?mix(c,vec3(.37,.275,.21),.38):vec3(.56,.70,.37)*intensity*(.82+.23*abs(n.y));
+            #ifdef DRY_TREE
+            // Only the sky is baked. Keep green above red on every living
+            // leaflet so the runtime paint can separate it from the wood.
+            if(wood){
+              float bark=.92+.08*cos(23.*atan(local.z,local.x)+6.*local.y);
+              rgb=vec3(.468,.332,.215)*shade*bark;
+              ao=.73+.38*exposure/13.;
+            }else{
+              float facesSky=abs(normalize(n).y);
+              #if DATE_PALM
+              rgb=vec3(.455,.692,.395)*shade*(.80+.23*facesSky);
+              #else
+              rgb=vec3(.463,.627,.289)*shade*(.75+.27*facesSky)*(.45+.93*leaf);
+              #endif
+              ao=.57+.48*exposure/13.+.06*local.y;
+            }
+            #endif
             gl_FragColor=vec4(rgb*ao,1.);
           }`,
         });
@@ -180,9 +499,22 @@ try {
         for (let slice = 0; slice < 4; slice++) {
           const edges = [-1, -.24, .24, 1];
           interval.set(slice === 3 ? -1 : edges[slice], slice === 3 ? 1 : edges[slice + 1]);
-          renderer.setViewport((axis * 4 + slice) * side, (5 - row) * side, side, side);
+          renderer.setViewport((axis * 4 + slice) * side, bottom, side, side);
           renderer.render(scene, camera);
         }
+      }
+      planStamp(row, 11, row);
+      if (row < 3) {
+        // The last camera is looking straight down. Render the same tree
+        // without leaves in the next unused cell, then clear it for the sprigs.
+        model.leavesMesh.visible = false;
+        renderer.setViewport(12 * side, bottom, side, side);
+        renderer.render(scene, camera);
+        planStamp(row, 12, 9 + row);
+        renderer.setScissor(12 * side, bottom, side, side);
+        renderer.setScissorTest(true);
+        renderer.clear();
+        renderer.setScissorTest(false);
       }
       scene.remove(model);
       // A periodic stand of twigs at a much smaller spatial scale. Repeat
@@ -208,7 +540,7 @@ try {
       camera.position.set(0,0,3);
       camera.up.set(0,1,0);
       camera.lookAt(0,0,0);
-      renderer.setViewport(12*side,(5-row)*side,side,side);
+      renderer.setViewport(12*side,bottom,side,side);
       let state=seed;
       const rand=()=>((state=Math.imul(state,1664525)+1013904223>>>0)/4294967296);
       for(let j=0;j<28;j++){
@@ -223,7 +555,7 @@ try {
         }
       }
       // Keep one unmixed, cut-out branch per species for the nearest mesh.
-      renderer.setViewport(13*side,(5-row)*side,side,side);
+      renderer.setViewport(13*side,bottom,side,side);
       sprig.position.set(0,0,0);
       sprig.rotation.z=0;
       sprig.scale.setScalar(1.94);
@@ -231,6 +563,7 @@ try {
       sprig.material.uniformsNeedUpdate=true;
       renderer.render(scene,camera);
       scene.remove(sprig);
+      if (custom) meshes[1].material.uniforms.pigment.value.dispose();
       sprig.material.dispose();
       sprig.geometry.dispose();
       for (const mesh of meshes) {
@@ -246,13 +579,14 @@ try {
       smaller.getContext('2d').drawImage(images.at(-1), 0, 0, smaller.width, smaller.height);
       images.push(smaller);
     }
+    images.push(plan);
     return { images: images.map(c => c.toDataURL('image/webp', .96)), tips };
   });
-  for (const [i, name] of ['crowns', 'crowns-compact', 'crowns-small'].entries()) {
+  for (const [i, name] of ['crowns', 'crowns-compact', 'crowns-small', 'town-plans'].entries()) {
     if (!result.images[i].startsWith('data:image/webp;base64,')) throw Error('WebP unavailable');
     writeFileSync(out + '/' + name + '.webp', Buffer.from(result.images[i].split(',')[1], 'base64'));
   }
-  const rows = Array.from({ length: 6 }, (_, i) => result.tips.slice(i*72, i*72+72).join(', '));
+  const rows = Array.from({ length: result.tips.length / 72 }, (_, i) => result.tips.slice(i*72, i*72+72).join(', '));
   writeFileSync(out + '/tips.ts', '// Generated by scripts/bake_forest.mjs. 24 crown positions per species in tree space.\nexport const FOREST_TIPS = new Float32Array([\n  ' + rows.join(',\n  ') + ',\n]);\n');
   writeFileSync('src/ui/public/licenses/ez-tree.txt', readFileSync(resolve(tree, 'LICENSE')));
 } finally {

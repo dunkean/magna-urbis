@@ -89,6 +89,47 @@ describe('tile pyramid of the map drape', () => {
     expect(out.layer).toBe(parent);
   });
 
+  it('holds a recently shown descendant without requesting it and rejects superseded worlds or recycled slots', () => {
+    const pyramid = new TilePyramid(1),
+      out = tile();
+    pyramid.reset(4);
+    const bake = (x: number) => pyramid.baked(6, x, 1, pyramid.spare(6, x, 1));
+    bakeAll(pyramid, 0);
+    bake(3);
+    bake(4);
+    pyramid.begin();
+    pyramid.resolve(7, 6, 3, 6, 1, out);
+    const slot = out.layer;
+    pyramid.begin();
+    expect(pyramid.recent(6, 4, 1, out)).toBe(false);
+    expect(pyramid.recent(6, 3, 1, out)).toBe(true);
+    expect(out).toMatchObject({ layer: slot, span: 1, u0: 0, v0: 0 });
+    expect(pyramid.pending(8)).toBe(0);
+    pyramid.stale();
+    expect(pyramid.recent(6, 3, 1, out)).toBe(false);
+    pyramid.reset(4);
+    bakeAll(pyramid, 0);
+    bake(3);
+    expect(pyramid.recent(6, 3, 1, out)).toBe(false);
+  });
+
+  it('trades the incoming parent for its own fine tile first when every slot is on screen', () => {
+    const pyramid = new TilePyramid(1),
+      out = tile();
+    pyramid.reset(4);
+    bakeAll(pyramid, 0);
+    for (const x of [0, 4]) pyramid.baked(6, x, 0, pyramid.spare(6, x, 0));
+    pyramid.begin();
+    for (const x of [0, 4]) pyramid.resolve(6, x, 0, 5, 1, out);
+    const slot = pyramid.spare(5, 2, 0);
+    expect(slot).toBeGreaterThanOrEqual(0);
+    expect(pyramid.needs(6, 4, 0)).toBe(false);
+    pyramid.baked(5, 2, 0, slot);
+    expect(pyramid.needs(6, 0, 0)).toBe(false);
+    expect(pyramid.needs(6, 4, 0)).toBe(true);
+    expect(pyramid.needs(5, 2, 0)).toBe(false);
+  });
+
   it('keeps a tile whose region changed as the stand-in of a square that had not shown it', () => {
     const pyramid = new TilePyramid(1);
     pyramid.reset(8);

@@ -4,9 +4,8 @@
 import { forestHash } from '../../../../rust/bridge/terrainForest';
 import { calendarSeason, seasonWeights } from '../../../../rust/bridge/terrainRenderV2Zones';
 import type { TreeInputs } from '../terrain3dTrees';
-import { forestBeachAt, occupationAt, wayRoomOf, onGrid } from '../vegetation/placement';
-import { rowAxisOfByte } from '../orchardRows';
-import { ROW_LEVEL_SHIFT } from '../style/landClasses';
+import { forestBeachAt, occupationAt, wayRoomOf } from '../vegetation/placement';
+import { CROP, cropCalendar, plantingAt } from './cropPlants';
 import { smoothstep } from '../util';
 import { BANK_STRIDE, type BankBlock } from './bankPlants';
 import type { TreeBuildings } from './treesBuildings';
@@ -56,11 +55,6 @@ export function coverEnd(ends: Uint16Array, nearest: number, stone: boolean): nu
 const GRID = 20;
 const ROCK_TAN = 0.83909965; // land.glsl, tan(40°)
 const channel = (seed: number, bit: number) => ((seed >>> bit) & 255) / 256;
-function texel(grid: { x: number; y: number; n: number; width: number }, x: number, y: number): number {
-  const i = Math.min(grid.n - 1, Math.floor(((x - grid.x) * grid.n) / grid.width));
-  const j = Math.min(grid.n - 1, Math.floor(((y - grid.y) * grid.n) / grid.width));
-  return j * grid.n + i;
-}
 export interface CoverBlock extends BankBlock {
   grass: number;
 }
@@ -84,6 +78,7 @@ export function* groundCoverSteps(inputs: TreeInputs, bx: number, by: number, bu
   const heading = smoothstep(0.34, 0.45, date);
   const gold = smoothstep(0.42, 0.5, date);
   const harvest = smoothstep(0.62, 0.68, date);
+  let calendar: ReturnType<typeof cropCalendar> | undefined;
   const snow = Math.max(0, 1 - Math.min(quarter, 4 - quarter)) * (1 - smoothstep(1, 10, climate.temperature));
   const grass: number[] = [],
     stones: number[] = [];
@@ -111,7 +106,7 @@ export function* groundCoverSteps(inputs: TreeInputs, bx: number, by: number, bu
         y = top + dy;
       if (x >= field.width || y >= field.width) continue;
       const { cls, room } = occupationAt(occupation, x, y);
-      const fieldCrop = cls === 1;
+      const fieldCrop = cls === 1 || cls === 5;
       if ((!fieldCrop && cls !== 0 && cls !== 2 && cls !== 3 && cls !== 6 && cls !== 10) || room <= 0) continue;
       const r = channel(h, 16);
       const sw = cls === 0 || fieldCrop ? undefined : swardAt(x, y, seed, cls === 10);
@@ -130,30 +125,14 @@ export function* groundCoverSteps(inputs: TreeInputs, bx: number, by: number, bu
         if (cls === 10) grassChance *= 0.36 + 0.38 * sw.grass + 0.23 * sw.bank;
       }
       let standing = false;
+      let crop: ReturnType<typeof plantingAt> = 0;
+      let stage: ReturnType<typeof cropCalendar>[typeof CROP.rice] | undefined;
       if (fieldCrop) {
-        const rows = occupation?.detail;
-        let across = y; // Fallback for older fields without a holdings raster.
-        if (rows) {
-          if (!onGrid(rows, x, y)) continue;
-          // A paddy, terrace or other refined use has its own ground material.
-          const classes = rows.classes;
-          if (classes && onGrid(classes, x, y) && classes.data[texel(classes, x, y)] & ((1 << ROW_LEVEL_SHIFT) - 1)) continue;
-          const at = 4 * texel(rows, x, y);
-          if (rows.rgba[at + 2] < 128) continue;
-          // ui/landDetail.ts CROP_TONES and strip spreads. Keep short
-          // remnants on worked soil, leave oilseeds and legumes clear.
-          const tone = rows.rgba[at] / 255;
-          if ((tone > 0.46 && tone < 0.675) || tone > 0.82) continue;
-          standing = tone >= 0.27;
-          const [u, v] = rowAxisOfByte(rows.rgba[at + 1]);
-          across = y * u - x * v;
-        } else standing = true;
-        // Four drill lines per ground ridge (landHolding.glsl). Sample
-        // angles nearest and keep positions in world space across blocks.
-        if (Math.cos(across * 3.3069 * 4) < -0.15) continue;
-        const cut = standing && channel(k, 24) < harvest;
-        const density = standing ? (0.12 + 0.88 * growth) * (1 - 0.55 * harvest) : 0.3;
-        standing = standing && !cut;
+        crop = plantingAt(occupation?.detail, cls === 5, x, y);
+        if (!crop) continue;
+        if (crop !== TUFT.crop && crop !== -1) stage = (calendar ??= cropCalendar(date))[crop];
+        standing = crop !== -1 && channel(k, 24) >= (stage?.harvest ?? harvest);
+        const density = stage?.density ?? (crop === -1 ? 0.3 : (0.12 + 0.88 * growth) * (1 - 0.55 * harvest));
         grassChance = density * (0.85 + 0.15 * rain) * (1 - snow);
       }
       // On dry ground reject candidates outside a deposit before the
@@ -226,7 +205,13 @@ export function* groundCoverSteps(inputs: TreeInputs, bx: number, by: number, bu
         let height = (0.12 + 0.36 * size) * (0.62 + 0.52 * damp);
         let kind: number = TUFT.plain,
           form = variation;
-        if (fieldCrop) {
+        if (stage) {
+          kind = crop;
+          height = standing ? 0.11 + stage.height * stage.growth * (0.85 + 0.29 * size) : 0.11 + 0.07 * size;
+          const grain = crop === CROP.rice || crop === CROP.terrace;
+          straw = standing ? (grain ? 0.62 * smoothstep(0.49, 0.64, date) : 0.055) + 0.12 * variation : 0.94;
+          form = standing ? stage.flowers * (0.78 + 0.21 * variation) : 0;
+        } else if (fieldCrop) {
           kind = TUFT.crop;
           height = standing ? 0.105 + growth * (0.84 + 0.29 * size) : 0.13 + 0.09 * size;
           straw = (standing ? gold : 1) * (0.96 + 0.21 * variation);

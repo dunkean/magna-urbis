@@ -14,9 +14,9 @@ describe('spatial Satellite profiles', () => {
   });
 
   it('places 24 unique sprays on the generated scaffold of each close tree', () => {
-    expect(FOREST_TIPS).toHaveLength(6 * 24 * 3);
+    expect(FOREST_TIPS).toHaveLength(9 * 24 * 3);
     expect(FOREST_TIPS.every(n => n >= -1 && n <= 1)).toBe(true);
-    for (let row = 0; row < 6; row++) {
+    for (let row = 0; row < 9; row++) {
       const centres = Array.from({ length: 24 }, (_, i) => FOREST_TIPS.slice(row * 72 + 3 * i, row * 72 + 3 * i + 3).join());
       expect(new Set(centres).size).toBe(24);
     }

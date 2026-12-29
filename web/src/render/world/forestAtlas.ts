@@ -10,8 +10,8 @@ function storage(width: number, height: number) {
   return { format: 'RGBA8' as const, width, height, levels: fullMipLevels(width, height) };
 }
 function sheet(url: string, side: 256 | 128 | 64) {
-  const width = 14 * side, height = 6 * side;
-  // Visible Extra trees retain the 1.75 MiB sheet even if ground pages fill the ledger.
+  const width = 14 * side, height = 9 * side;
+  // Visible Extra trees retain the 2.625 MiB sheet even if ground pages fill the ledger.
   const priority: 'required' | 'optional' = side === 64 ? 'required' : 'optional';
   return { url, side, width, height, priority, bytes: shapeBytes(storage(width, height)) };
 }

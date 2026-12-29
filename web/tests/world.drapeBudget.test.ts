@@ -17,7 +17,8 @@ import { drapeFootprintDepth, drapeLevels, drapePriority, drapeTier } from '../s
 import { WorldGroveLayer } from '../src/render/world/groveLayer';
 import { TerrainHeights } from '../src/render/world/heights';
 import { DRAPE_COARSE_TIERS, MapDrape, drapeLayers } from '../src/render/world/mapDrape';
-import { PatchList, lodEyeHeight, patchLevels, patchRatio, selectPatches, type PatchQuery } from '../src/render/world/patches';
+import { MAX_PATCHES, PatchList, lodEyeHeight, patchLevels, patchRatio, selectPatches, type PatchQuery } from '../src/render/world/patches';
+import { SQUARE_FLOATS } from '../src/render/world/terrainMesh';
 import { createWorldTreesLayer } from '../src/render/world/treesLayer';
 import { MAX_SCALE, type View } from '../src/render/view';
 import { batch, sources } from './helpers/worldBuildings';
@@ -130,6 +131,7 @@ function drapeGl() {
     createBuffer: () => ({}),
     checkFramebufferStatus: vi.fn(() => 0x8cd5),
     texStorage3D: vi.fn(),
+    bufferSubData: vi.fn(),
     texSubImage2D: vi.fn(),
     uniform3f: vi.fn(),
     uniform4f: vi.fn(),
@@ -748,6 +750,61 @@ it('draws a square the standing trees cover in part twice, crowned beyond their 
   draped.draw(frame, undefined, [1, 1, 1]);
   expect(draped.stats.patches).toBe(2 * whole);
   draped.dispose();
+});
+
+it('keeps the visible ground and ink through a four-tier tilted retreat until their separate replacements arrive', () => {
+  const { gl, state } = drapeGl();
+  const table = () => {
+    const pyramid = new TilePyramid(1);
+    pyramid.reset(16);
+    const bake = (tier: number) => {
+      const xy = Math.floor(2 ** tier / 2);
+      const slot = pyramid.spare(tier, xy, xy);
+      pyramid.baked(tier, xy, xy, slot);
+      return slot;
+    };
+    const tiles: DrapeTiles = {
+      tilePixels: TILE,
+      mapSize: () => MAP,
+      finestTier: () => 14,
+      revision: () => pyramid.revision,
+      begin: () => pyramid.begin(),
+      resolve: pyramid.resolve.bind(pyramid),
+      recent: pyramid.recent.bind(pyramid),
+      pageCount: () => 1,
+      page: () => ({}),
+    };
+    bake(0);
+    return { tiles, bake, initial: bake(9) };
+  };
+  const ground = table(),
+    ink = table();
+  const draped = new DrapedGround(gl, ground.tiles);
+  const draw = (scale: number, moving = false) => {
+    const { frame } = requests({ cx: MAP / 2, cy: MAP / 2, scale, pitch: 0.1, yaw: 0 }, 1600, 1000, 1, 'full');
+    draped.draw({ ...frame, now: 1000, moving, drape: ink.tiles }, undefined, [1, 1, 1]);
+    expect(draped.stats.patches).toBeLessThanOrEqual(MAX_PATCHES);
+    const data = state.bufferSubData.mock.calls.at(-1)![2] as Float32Array;
+    return Array.from({ length: draped.stats.patches }, (_, i) => {
+      const o = i * SQUARE_FLOATS;
+      return { ground: data[o + 3], ink: data[o + 10], step: data[o + 11] + 1 };
+    });
+  };
+  try {
+    expect(draped.prepare(undefined)).toBe(true);
+    expect(draw(6)).toContainEqual({ ground: ground.initial, ink: ink.initial, step: 1 });
+    const retained = { ground: ground.initial, ink: ink.initial, step: 8 };
+    expect(draw(0.375, true)).toContainEqual(retained);
+    expect(draw(0.375)).toContainEqual(retained);
+    const base = ground.bake(5);
+    expect(draw(0.375)).toContainEqual({ ...retained, ground: base });
+    const final = ink.bake(5);
+    const settled = draw(0.375);
+    expect(settled).toContainEqual({ ground: base, ink: final, step: 1 });
+    expect(settled.some(row => row.ink === ink.initial || row.ground === ground.initial)).toBe(false);
+  } finally {
+    draped.dispose();
+  }
 });
 
 it('keeps the terrain instance buffer when a tile revision leaves the selection unchanged', () => {

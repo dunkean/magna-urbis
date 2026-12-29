@@ -161,6 +161,22 @@ describe('cityGl scene, picking and styles', () => {
     expect([...colors.outer]).toEqual([65, 104, 91, 255]);
   });
 
+  it('preserves a two-pixel clear deck on minor bridges in live and plan strokes without widening other crossings', () => {
+    const origin = { x: 1000, y: 1000 };
+    for (const planPath of [false, true]) {
+      const stroke = (role: string, rank: number) => {
+        const street = { ...scene.streets[2], role, rank };
+        const mesh = buildStreetStrokes({ ...scene, streets: [street] }, origin, true, planPath);
+        const flags = new Uint32Array(mesh.data)[8];
+        expect(flags & (META.crossing | META.solidEdge)).toBe(role === 'bridge' ? META.crossing | META.solidEdge : META.crossing);
+        return new Float32Array(mesh.data)[5];
+      };
+      expect(stroke('bridge', 4)).toBe(2);
+      expect(stroke('bridge', 0)).toBe(3);
+      expect(stroke('ford', 4)).toBeCloseTo(planPath ? 0.8 : 0.9);
+    }
+  });
+
   it('sorts street segments minor first, crossings last, with butt ends on bridges', () => {
     const s = buildStreetStrokes(scene, { x: 1000, y: 1000 }, true, true),
       u = new Uint32Array(s.data),

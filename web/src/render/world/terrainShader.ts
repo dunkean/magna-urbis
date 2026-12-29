@@ -51,6 +51,8 @@ uniform vec3 uLevel;
 // Height grid: cells per metre, cells per side, lowest height drawn (m), metres drawn per metre of height.
 uniform vec4 uGrid;
 uniform sampler2D uHeights;
+uniform sampler2D uBed;
+uniform vec3 uChannel;
 // 1 on a coastal map (TerrainHeights.shore).
 uniform float uShore;
 uniform bool uCliffDetail;
@@ -72,54 +74,60 @@ vec4 slopes(float t){
   return vec4(-s*s,3.*t2-4.*t,-3.*t2+2.*t+1.,t2)*.5;
 }
 void main() {
-  float cell = aSquare.z, stepSize = 1.0 + aSplit.x, range = uLevel.x * cell * stepSize;
-  vec2 grid = floor(aLattice / stepSize);
-  vec2 unmoved = (aSquare.xy + grid * stepSize) * cell + uAnchor;
-  float morph = clamp((length(vec3(unmoved - uEye.xy, uLevel.z)) - uLevel.y * range) / ((1.0 - uLevel.y) * range), 0.0, 1.0);
-  vec2 lattice = (grid - fract(grid * 0.5) * 2.0 * morph) * stepSize;
-  vec2 place = (aSquare.xy + lattice) * cell + uAnchor;
+  float cell=aSquare.z,stepM=1.+aSplit.x,range=uLevel.x*cell*stepM;
+  vec2 grid=floor(aLattice/stepM);
+  vec2 unmoved=(aSquare.xy+grid*stepM)*cell+uAnchor;
+  float morph=clamp((length(vec3(unmoved-uEye.xy,uLevel.z))-uLevel.y*range)/((1.-uLevel.y)*range),0.,1.);
+  vec2 lattice=(grid-fract(grid*0.5)*2.0*morph)*stepM;
+  vec2 place=(aSquare.xy+lattice)*cell+uAnchor;
   vec2 at=uTarget.xy+place;
   vec2 g=clamp(at*uGrid.x,0.,uGrid.y)-.5;
-  vec2 b = floor(g), t = g - b;
-  ivec2 first = ivec2(b) - 1, last = ivec2(int(uGrid.y) - 1);
-  vec4 wx = weights(t.x), wy = weights(t.y);
-  bool needSlope = uCliffDetail || uShore > 0.5 || uCave.x > 0.0;
+  vec2 b=floor(g),t=g-b;
+  ivec2 first=ivec2(b)-1,last=ivec2(int(uGrid.y)-1);
+  vec4 wx=weights(t.x),wy=weights(t.y);
+  bool grad=uCliffDetail||uShore>0.5||uCave.x>0.;
   vec4 sx=slopes(t.x),sy=slopes(t.y);
-  float height = 0.0; vec2 slope = vec2(0.0);
-  for (int j = 0; j < 4; j++) {
-    float row = 0.0, rowSlope = 0.0;
-    for (int i = 0; i < 4; i++) {
-      float control = texelFetch(uHeights, clamp(first + ivec2(i, j), ivec2(0), last), 0).r;
-      row += control * wx[i];
-      if (needSlope) rowSlope += control * sx[i];
+  float height=0.;vec2 slope=vec2(0.);
+  for (int j=0;j<4;j++) {
+    float row=0.,dx=0.;
+    for (int i=0;i<4;i++) {
+      float h=texelFetch(uHeights,clamp(first+ivec2(i,j),ivec2(0),last),0).r;
+      row+=h*wx[i];
+      if (grad) dx+=h*sx[i];
     }
-    height += row * wy[j];
-    if (needSlope) slope += vec2(rowSlope * wy[j], row * sy[j]);
+    height+=row*wy[j];
+    if (grad) slope+=vec2(dx*wy[j],row*sy[j]);
   }
-  slope *= uGrid.x;
+  slope*=uGrid.x;
   // A coastal map: the fractal shore detail of the drawn coastline (render/shoreDetail.ts), so the mesh meets the drape's shore.
   if (uShore > 0.5) height += shoreHeightOffset(at, height, length(slope), 1.0 / uGrid.x);
-  if (height < uGrid.z) { height = uGrid.z; slope = vec2(0.0); }
-  if (uShapeSide > 0) {
-    ivec2 block = shapeBlock(at);
-    int slot = shapeSlot(block);
-    if (slot >= 0) {
+  if (height<uGrid.z) { height=uGrid.z;slope=vec2(0.);}
+  if (uShapeSide>0) {
+    ivec2 block=shapeBlock(at);
+    int slot=shapeSlot(block);
+    if (slot>=0) {
       height += shapeMove(at, block, slot);
-      if (uCave.x > 0.0) {
+      if (uCave.x>0.) {
         vec2 d=vec2(1.,0.);
         slope+=.5*vec2(shapeMove(at+d)-shapeMove(at-d),shapeMove(at+d.yx)-shapeMove(at-d.yx));
       }
     }
   }
-  vec3 position = vec3(place, height * uGrid.w - uTarget.z);
-  gl_Position = uProjection * vec4(position, 1.0);
-  vLocal = position;
-  vUv = vec3(aTile.xy + lattice / CELLS * aTile.z, aSquare.w);
-  vDrapeUv = vec3(aDrape.xy + lattice / CELLS * aDrape.z, aDrape.w);
-  vPerMetre = vec2(aTile.z, aDrape.z) / (CELLS * cell);
-  vCrownCut = aSplit.y;
-  vSlope = slope * uGrid.w;
-  vDistance = length(position - uEye);
+  vec3 pos=vec3(place,height*uGrid.w-uTarget.z);
+  // The cut is in displayed metres, independent of relief exaggeration.
+  // Apply it before projection, identically on shared vertices and the veil.
+  if(uChannel.z>0.){
+    float d=distance(pos,uEye);
+    if(d<96.)pos.z-=min(max(0.,height*uGrid.w),uChannel.z*textureLod(uBed,(at-uChannel.xy)/256.,0.).r*(1.-smoothstep(56.,96.,d)));
+  }
+  gl_Position=uProjection*vec4(pos,1.);
+  vLocal=pos;
+  vUv=vec3(aTile.xy+lattice/CELLS*aTile.z,aSquare.w);
+  vDrapeUv=vec3(aDrape.xy+lattice/CELLS*aDrape.z,aDrape.w);
+  vPerMetre=vec2(aTile.z,aDrape.z)/(CELLS*cell);
+  vCrownCut=aSplit.y;
+  vSlope=slope*uGrid.w;
+  vDistance=length(pos-uEye);
   vWorld = vec3(at, height);
 }`;
 

@@ -28,7 +28,7 @@ import { townWaterColour } from '../../townWater';
 import { CoverGrainTexture } from '../../world/buildingsGrain';
 import type { YardBoundary } from '../../cityLotEnclosures';
 import { CanopyDiscs } from './canopyDiscs';
-import { TreeStamps } from './treeStamps';
+import { TreeStamps, type TownTreeAtlas } from './treeStamps';
 import { cityPaletteLook } from '../../style/cityPalette';
 import type { CityCanopy } from '../../cityGrove';
 import { NightLamps } from './nightLamps';
@@ -56,9 +56,9 @@ interface Look {
   /** The flat satellite roofscape fades in as roofs become subpixel. */
   farTown: boolean;
   canopy: boolean;
-  /** The yard, park and square trees as painted brushes (treeStamps.ts), with the palette's tree look; undefined: no brushes. */
+  /** Yard, park and square crown stamps in the palette's tree style. */
   trees: ReturnType<typeof cityPaletteLook>['townTrees'];
-  treeArt: 'painted' | 'inked';
+  treeArt: TownTreeAtlas;
   /** Lamps are replayed as light over the town and the drape. */
   lamps: boolean;
   /** How the houses shade the ground (city/houseShadows.ts). A new sun keeps the look and its tables, and repaints
@@ -273,7 +273,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       farTown,
       canopy: buildingsVisible && city.view === 'buildings' && buildingAppearance.diagnostic === 'none',
       trees: buildingsVisible && city.view === 'buildings' && buildingAppearance.diagnostic === 'none' ? cityPaletteLook(city.palette).townTrees : undefined,
-      treeArt: GROUND_STYLES[appearance.ground.style].paintedMap?.crownAtlas ?? 'painted',
+      treeArt: city.palette === 'terrain' ? 'satellite' : GROUND_STYLES[appearance.ground.style].paintedMap?.crownAtlas ?? 'painted',
       lamps: !!buildingAppearance.lightsOn && buildingAppearance.diagnostic === 'none' && (buildingsVisible || layers.streets),
       shadows,
       shadowKey: JSON.stringify(shadows),
@@ -545,7 +545,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
     // Crown silhouettes cover roofs where their overhang reaches a building. Painted brushes are the yard, park and
     // square trees only: the town grove and the tree dwellings keep their lobed crown artwork (canopyLook.ts), since a
     // brush in their place reads as a plain tree and hides the house it stands for.
-    if (crowns && l.trees) stamps.draw(frame.worldToClip, l.trees, !!l.base.live?.night, stats, l.treeArt);
+    if (crowns && l.trees) stamps.draw(frame.worldToClip, l.trees, !!l.base.live?.night, stats, l.treeArt, l.shadows);
     if (crowns) canopy.draw(frame, l.base.palette ?? 'parchment', !!l.base.live?.night, mpp, stats);
   }
   const farLight = (l: Look): HouseShadowLight | undefined => (l.shadows.kind === 'solar' && shadowsUsable() ? l.shadows.light : undefined);
@@ -754,8 +754,8 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
         if (renderer.check(options)) renderer.prepare(options);
         renderer.draw(options);
         // Only the yard, park and square crowns: the town's own trees stand in 3D (the volume grove). The modelled tree
-        // layer stands these in the Painted map; their stamps leave only the tiles it covers (CoverageQuery).
-        if (l.trees && !((tile.coverage ?? 0) & (1 << DrapeCoverage.YardTrees))) stamps.draw(tileMatrix(tile.rect), l.trees, !!l.base.live?.night, undefined, l.treeArt);
+        // layer stands these up. Their stamps leave only the tiles it covers (CoverageQuery).
+        if (l.trees && !((tile.coverage ?? 0) & (1 << DrapeCoverage.YardTrees))) stamps.draw(tileMatrix(tile.rect), l.trees, !!l.base.live?.night, undefined, l.treeArt, l.shadows);
         tile.putGroup(l.opacity);
         if (l.opacity < 1 && renderer.hasWaterways) {
           const waterTarget = tile.group();

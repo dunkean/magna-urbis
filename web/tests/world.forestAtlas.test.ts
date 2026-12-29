@@ -11,7 +11,7 @@ function fixture(width?: number) {
       return width ?? (this.src.includes('crowns-small') ? 896 : this.src.includes('crowns-compact') ? 1792 : 3584);
     }
     get naturalHeight() {
-      return this.naturalWidth * 6 / 14;
+      return this.naturalWidth * 9 / 14;
     }
     decode = decode;
   });
@@ -66,7 +66,7 @@ describe('optional forest atlas', () => {
     expect(mock.createTexture).not.toHaveBeenCalled();
     prepare();
     prepare();
-    expect(mock.texStorage2D).toHaveBeenCalledWith(gl.TEXTURE_2D, 12, gl.RGBA8, 3584, 1536);
+    expect(mock.texStorage2D).toHaveBeenCalledWith(gl.TEXTURE_2D, 12, gl.RGBA8, 3584, 2304);
     expect(mock.texParameteri).toHaveBeenCalledWith(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     expect(mock.texParameteri).toHaveBeenCalledWith(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     for (const axis of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) expect(mock.texParameteri).toHaveBeenCalledWith(gl.TEXTURE_2D, axis, gl.CLAMP_TO_EDGE);
@@ -114,14 +114,14 @@ describe('optional forest atlas', () => {
     expect(mock.deleteTexture).toHaveBeenCalledTimes(1);
   });
 
-  it('uses the compact sheet under eight MiB of headroom without exceeding it', async () => {
+  it('uses the compact sheet under twelve MiB of headroom without exceeding it', async () => {
     const { atlas, gl, mock, prepare, ledger } = fixture();
-    ledger.limit = 8 * 1024 * 1024;
+    ledger.limit = 12 * 1024 * 1024;
     prepare();
     await Promise.resolve();
     prepare();
     expect(atlas.bind(gl, null)).toBe(true);
-    expect(mock.texStorage2D).toHaveBeenCalledWith(gl.TEXTURE_2D, 11, gl.RGBA8, 1792, 768);
+    expect(mock.texStorage2D).toHaveBeenCalledWith(gl.TEXTURE_2D, 11, gl.RGBA8, 1792, 1152);
     expect(atlas.side).toBe(128);
     expect(ledger.used()).toBeLessThan(ledger.limit);
     atlas.reset(gl, false);
@@ -134,11 +134,11 @@ describe('optional forest atlas', () => {
     prepare();
     await Promise.resolve();
     for (let i = 0; i < 50; i++) prepare();
-    expect(mock.texStorage2D).toHaveBeenCalledWith(gl.TEXTURE_2D, 10, gl.RGBA8, 896, 384);
+    expect(mock.texStorage2D).toHaveBeenCalledWith(gl.TEXTURE_2D, 10, gl.RGBA8, 896, 576);
     expect(atlas.side).toBe(64);
     expect(decode).toHaveBeenCalledTimes(1);
     expect(ledger.used()).toBeGreaterThan(ledger.limit);
-    expect(ledger.used()).toBeLessThanOrEqual(1.75 * 1024 * 1024);
+    expect(ledger.used()).toBeLessThanOrEqual(2.625 * 1024 * 1024);
     expect(ledger.stats().refused).toBe(0);
     atlas.reset(gl, false);
     expect(ledger.used()).toBe(0);
@@ -158,7 +158,7 @@ describe('optional forest atlas', () => {
     }
     expect(decode).toHaveBeenCalledTimes(1);
     expect(atlas.side).toBe(0);
-    ledger.limit = 2 * 1024 * 1024;
+    ledger.limit = 3 * 1024 * 1024;
     prepare();
     await Promise.resolve();
     prepare();
@@ -171,10 +171,10 @@ describe('optional forest atlas', () => {
     const { atlas, gl, mock, prepare, decode, ledger } = fixture();
     prepare();
     await Promise.resolve();
-    ledger.limit = 8 * 1024 * 1024;
+    ledger.limit = 12 * 1024 * 1024;
     prepare();
     await Promise.resolve();
-    ledger.limit = 2 * 1024 * 1024;
+    ledger.limit = 3 * 1024 * 1024;
     prepare();
     await Promise.resolve();
     prepare();
@@ -203,7 +203,7 @@ describe('optional forest atlas', () => {
 
   it('stops after three allocation refusals and resumes after budget grows', async () => {
     const { atlas, gl, mock, prepare, decode, ledger } = fixture();
-    ledger.limit = 32 * 1024 * 1024;
+    ledger.limit = 48 * 1024 * 1024;
     mock.createTexture.mockReturnValue(null);
     for (let i = 0; i < 12; i++) {
       prepare();
