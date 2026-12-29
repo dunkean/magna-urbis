@@ -1,15 +1,18 @@
 import { standaloneFarmstead } from '../standaloneBuildings';
 import { city3dFarmBuildings, city3dFarmSources } from '../../render/city3d/display';
+import { city3dScene } from '../../render/city3d/scene';
 import { eachBuildingTriangle, type BuildingTriangle, type Building3dVisual } from '../../render/urbanBuildingGeometry';
 import { rgb, STRIDE, type HouseModel } from '../interiors/model';
 import type { RoofRange } from './pickVolume';
 import { projectCity } from './projection';
-import { keptCity } from './citySource';
+import { keptCity, keptIsolatedScene } from './citySource';
 import type { Design } from './types';
 
 // Same placed sources, silhouette stage and final Extra geometry as the
 // world's standalone pass. The workshop owns the ground disc and camera.
 export function cityExterior(d: Design, base: HouseModel, ranges?: RoofRange[]): HouseModel {
+  const site = keptIsolatedScene(d);
+  if (site) return mapExterior(city3dScene(site).buildings, base, d, ranges);
   const native = keptCity(d);
   const city = native ?? projectCity(d, base.centre);
   const buildings = city3dFarmBuildings(city3dFarmSources([standaloneFarmstead(city)], undefined, undefined), {});

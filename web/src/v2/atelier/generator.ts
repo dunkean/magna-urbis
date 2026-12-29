@@ -100,7 +100,9 @@ export function createGenerator(doc: () => Design, load: (build: () => Promise<D
   const browse = button(t('Modèles', 'Models'), openBrowser);
   browse.className = 'browse';
   const hint = el('div', 'draft-message');
-  bar.append(browse, roleField, styleField, preset, settings, applyButton, generate, hint);
+  const conflict = el('div', 'warning');
+  conflict.setAttribute('role', 'status');
+  bar.append(browse, roleField, styleField, preset, settings, applyButton, generate, hint, conflict);
   const picker = unified ? volumePicker() : undefined;
   const compare = button(t('5 silhouettes','5 shapes'), () => {
     settings.open = false;
@@ -190,6 +192,7 @@ export function createGenerator(doc: () => Design, load: (build: () => Promise<D
     node.value = role;
   }
   function sync() {
+    conflict.replaceChildren();
     const d = doc();
     role = d.role;
     culture = d.culture;
@@ -230,6 +233,8 @@ export function createGenerator(doc: () => Design, load: (build: () => Promise<D
       if (kind==='collection') throw Error(t('Aucun modèle compatible avec cette parcelle. Agrandissez-la ou choisissez le tirage mixte.', 'No model fits this plot. Increase its size or choose a mixed draw.'));
     }
     const input = { ...doc(), role: id, culture, seed: draw - 1, programmeSeed: undefined, variant: kind, lot: { width: w, depth: h, wealth }, generationNote: undefined };
+    delete input.authored;
+    delete input.isolated;
     const result = await catalogueExterior(input, pool ? 'auto' : kind, pilot, titleOf);
     if (pool) result.variant = kind;
     return result;
@@ -429,6 +434,20 @@ export function createGenerator(doc: () => Design, load: (build: () => Promise<D
       if (composition.dialog.open) return composition.error(message);
       resultMessage.textContent = message;
       body.scrollTop = 0;
+    },
+    conflict(message: string, replace: () => Promise<boolean>) {
+      const target = picker?.dialog.open ? picker.message : composition.dialog.open
+        ? composition.dialog.querySelector<HTMLElement>('.create-error') ?? conflict
+        : dialog.open ? resultMessage : conflict;
+      const abandon = button(t('Remplacer par ce candidat', 'Replace with this candidate'), async () => {
+        abandon.disabled = true;
+        if (await replace()) {
+          if (picker?.dialog.open) picker.dialog.close();
+          if (composition.dialog.open) composition.dialog.close();
+          if (dialog.open) dialog.close();
+        } else abandon.disabled = false;
+      });
+      target.replaceChildren(el('span', '', message), abandon);
     },
   };
 }

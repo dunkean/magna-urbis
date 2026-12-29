@@ -7,6 +7,17 @@ export interface Shape {
 export type Roof = 'auto' | import('../../render/cityMassing').MassingRoof | 'none';
 export type WindowMode = 'auto' | 'none' | 'more';
 export type AnnexUse = 'privy' | 'workshop' | 'store' | 'stable' | 'kitchen' | 'chamber';
+export interface IsolatedSite {
+  id: string;
+  template: string;
+  function: import('../../../../rust/bridge/urbanArchitecture').ArchitectureFunction;
+  landmark?: true;
+  activity?: true;
+  archetype?: string;
+  outbuildings?: string[];
+  /** One entry per native silhouette piece, including exterior installations. */
+  bodies: { archetype: string; form: string; role: string; installation?: true }[];
+}
 export interface Part extends Shape {
   annexUse?: AnnexUse;
   id: string;
@@ -19,6 +30,8 @@ export interface Part extends Shape {
   roofGroup?: string;
   coverMaterial?: string;
   extra?: number;
+  /** Index of this editable footprint in the retained site. */
+  siteBody?: number;
 }
 export interface Level {
   id: string;
@@ -36,10 +49,13 @@ export interface Level {
   innerMaterial?: string;
   coverMaterial?: string;
   fixed?: PlanStorey;
+  /** A manually changed envelope or setting must survive a compatible draw. */
+  authored?: true;
 }
 export interface Design {
   version: 1;
   city?: { shell: string; building: import('../standaloneBuildings').StandaloneBuilding };
+  isolated?: IsolatedSite;
   name: string;
   role: string;
   culture: string;
@@ -54,6 +70,7 @@ export interface Design {
   seed: number;
   levels: Level[];
   entrance?: Point;
+  authored?: { name?: true; entrance?: true; levels?: true };
 }
 export interface Proposal {
   plan: InteriorPlan;

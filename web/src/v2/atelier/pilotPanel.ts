@@ -1,6 +1,7 @@
 import './pilotPanel.css';
 import { t } from './catalogue';
 import { button, el, field } from './controls';
+import { acceptsRoomDraw, checkPreservedRoutes, DrawConflict, keepBuildingEdits, keepRoomDraw, roomDrawInput } from './drawEdits';
 import { pilotCases, pilotBuilding, pilotDesign, UnsuitableDraw } from './pilot';
 import type { Design } from './types';
 
@@ -14,6 +15,7 @@ export interface PilotPanel {
   readonly loading: boolean;
   start(): void;
   sync(): void;
+  redrawFloor(index: number): void;
 }
 interface Options {
   root: HTMLElement;
@@ -52,7 +54,7 @@ export function createPilotPanel(options: Options): PilotPanel {
   status.setAttribute('aria-atomic', 'true');
   let pending: { selection: PilotSelection; revision: number } | undefined;
   let lastRequest = 0;
-  let rejected: { draw: number; revision: number } | undefined;
+  let rejected: { draw: number; revision: number; only?: number } | undefined;
 
   const desired = () => pending?.selection ?? options.active().selection ?? reference;
   const witness = button(t('Témoin MU nu', 'Bare MU baseline'), () => void generate({ ...desired(), engine: 'mu' }));
@@ -60,12 +62,14 @@ export function createPilotPanel(options: Options): PilotPanel {
   const apply = button(t('Appliquer la graine', 'Apply seed'), () => {
     if (seed.reportValidity()) void generate({ ...desired(), draw: seed.valueAsNumber });
   });
-  const reroll = button(t('Relancer le tirage', 'Reroll'), () => {
+  const redraw = (only?: number) => {
     if (pending) return;
     const current = desired();
-    const last = rejected?.revision === options.revision() ? rejected.draw : current.draw;
-    void generate({ ...current, ...(options.drawBar && {engine:'pilot' as const}), draw: nextSeed(last) }, false, false, 5);
-  });
+    const floor = only === undefined ? undefined : options.active().design.levels[only];
+    const last = rejected?.revision === options.revision() && rejected.only === only ? rejected.draw : floor?.seed || current.draw;
+    void generate({ ...current, ...(options.drawBar && {engine:'pilot' as const}), draw: nextSeed(last) }, false, false, 5, false, only);
+  };
+  const reroll = button(t('Relancer le tirage', 'Reroll'), () => redraw());
   const building = button(t('Autre bâtiment','New building'), () => {
     const current = desired();
     void generate({...current,engine:'pilot',draw:nextSeed(current.draw)},false,false,7,true);
@@ -79,7 +83,7 @@ export function createPilotPanel(options: Options): PilotPanel {
     options.root.classList.add('unified-draw');
     reroll.className='draw-rooms';
     reroll.textContent=t('Refaire les pièces','Redraw rooms');
-    reroll.title=t('Redistribuer les pièces en conservant les volumes, les toits et les niveaux protégés.', 'Redraw rooms while keeping volumes, roofs and locked floors.');
+    reroll.title=t('Redistribuer tous les niveaux libres en conservant les volumes, les toits et les niveaux protégés.', 'Redraw all unlocked floors while keeping volumes, roofs and locked floors.');
     options.drawBar.append(reroll);
     const details=el('details','layout-seed');
     const summary=el('summary','',t('Graine du plan','Layout seed'));
@@ -128,17 +132,17 @@ export function createPilotPanel(options: Options): PilotPanel {
       else status.textContent = selection ? '' : t('Choisissez un moteur pour générer un plan.', 'Choose an engine to generate a plan.');
     }
   }
-  async function generate(selection: PilotSelection, initial = false, changeCase = false, retries = 0, replaceBuilding = false): Promise<void> {
+  async function generate(selection: PilotSelection, initial = false, changeCase = false, retries = 0, replaceBuilding = false, only?: number): Promise<void> {
     rejected = undefined;
     const { selection: active, edited, design } = options.active();
-    if ((replaceBuilding || changeCase) && design.levels.some(l=>l.fixed)) {
-      status.textContent = t('Déverrouillez les niveaux protégés avant de remplacer le bâtiment.', 'Unlock protected floors before replacing the building.');
+    const reuse = !replaceBuilding && !initial && (active ? active.id === selection.id : !changeCase);
+    if (reuse && !design.levels.some((_, i) => acceptsRoomDraw(design, i, only))) {
+      status.textContent = t('Aucun plan libre dans cette portée. Déverrouillez un niveau pour le relancer.', 'There is no unlocked layout in this scope. Unlock a floor to redraw it.');
       return;
     }
-    const reuse = !replaceBuilding && !initial && (active ? active.id === selection.id : !changeCase);
-    const core = reuse && design.levels.some(l => l.fixed) ? active?.core ?? active?.draw ?? design.seed : selection.draw;
+    const core = reuse && (only !== undefined || design.levels.some(l => l.fixed)) ? active?.core ?? active?.draw ?? design.seed : selection.draw;
     selection = { ...selection, core };
-    if (!replaceBuilding && !pending && !edited && active?.id === selection.id && active.draw === selection.draw && active.engine === selection.engine) {
+    if (only === undefined && !replaceBuilding && !pending && !edited && active?.id === selection.id && active.draw === selection.draw && active.engine === selection.engine) {
       show(selection);
       return;
     }
@@ -147,23 +151,26 @@ export function createPilotPanel(options: Options): PilotPanel {
     pending = request;
     show(selection);
     status.textContent = t('Calcul du tirage…', 'Generating layout…');
+    let drawn: Design | undefined;
     try {
-      const result = replaceBuilding ? (selection.id==='catalogue' ? await options.build(selection.draw) : await pilotBuilding(selection.id,selection.draw)) : await pilotDesign(selection.id, selection.draw, selection.engine, reuse ? design : undefined, core);
-      if (pending !== request) return;
+      drawn = replaceBuilding ? (selection.id==='catalogue' ? await options.build(selection.draw) : await pilotBuilding(selection.id,selection.draw)) : await pilotDesign(selection.id, selection.draw, selection.engine, reuse ? roomDrawInput(design, only) : undefined, core);
+      if (pending !== request || request.revision !== options.revision()) return;
+      const result = reuse ? keepRoomDraw(design, drawn, only) : initial ? drawn : keepBuildingEdits(design, drawn);
+      if (!reuse && !initial) checkPreservedRoutes(design, result);
       // Prefer a change on the floor the user is looking at. The seed
       // field is exact and never uses this bounded search.
       if (reuse && retries > 0 && options.drawBar && selection.engine === 'pilot') {
-        const index = options.floor?.() ?? design.basements ?? 0;
+        const index = only ?? options.floor?.() ?? design.basements ?? 0;
         const old = design.levels[index];
         const fresh = result.levels[index];
         if (old?.layout && !old.fixed && fresh?.layout &&
             JSON.stringify([old.layout.rooms,old.layout.doors]) === JSON.stringify([fresh.layout.rooms,fresh.layout.doors])) {
           pending = undefined;
-          return generate({...selection,draw:nextSeed(selection.draw)}, false, false, retries-1);
+          return generate({...selection,draw:nextSeed(selection.draw)}, false, false, retries-1, false, only);
         }
       }
       pending = undefined;
-      options.open(result, selection, initial);
+      options.open(result, only === undefined ? selection : active ?? { ...selection, draw: design.seed }, initial);
       if (replaceBuilding) status.textContent = t(
         `Nouveaux volumes et plans · Graine ${selection.draw}. Ctrl+Z pour revenir au bâtiment précédent.`,
         `New volumes and plans · Seed ${selection.draw}. Undo to restore the previous building.`);
@@ -183,17 +190,26 @@ export function createPilotPanel(options: Options): PilotPanel {
       if (requestId !== lastRequest || request.revision !== options.revision()) return;
       pending = undefined;
       show();
+      if (!reuse && error instanceof DrawConflict && drawn) {
+        const candidate = drawn;
+        const abandon = button(t('Remplacer par ce candidat', 'Replace with this candidate'), () => {
+          if (requestId !== lastRequest || request.revision !== options.revision()) return;
+          options.open(candidate, selection, initial);
+        });
+        status.replaceChildren(el('span', '', error.message), abandon);
+        return;
+      }
       if (replaceBuilding) {
         if (retries > 0) return generate({...selection,draw:nextSeed(selection.draw)},false,false,retries-1,true);
         status.textContent = t('Aucune implantation praticable. Bâtiment conservé.', 'No accessible arrangement. Building unchanged.') + ' ' + String(error);
         return;
       }
-      if (reuse && active?.engine === selection.engine && error instanceof UnsuitableDraw) {
+      if (reuse && (error instanceof UnsuitableDraw || error instanceof DrawConflict)) {
         const draw = selection.draw;
         // Only the reroll button may advance over incompatible seeds.
         // An explicitly requested seed is always exact.
-        if (retries > 0) return generate({...selection,draw:nextSeed(draw)}, false, false, retries-1);
-        rejected = { draw, revision: request.revision };
+        if (retries > 0) return generate({...selection,draw:nextSeed(draw)}, false, false, retries-1, false, only);
+        rejected = { draw, revision: request.revision, only };
         status.textContent = t(`Graine ${draw} refusée. ${error.message} Plan conservé. Relancez pour essayer la graine ${nextSeed(draw)}.`,
           `Seed ${draw} rejected. ${error.message} Layout unchanged. Reroll to try seed ${nextSeed(draw)}.`);
         return;
@@ -209,5 +225,6 @@ export function createPilotPanel(options: Options): PilotPanel {
     },
     start: () => void generate(reference, true),
     sync,
+    redrawFloor: redraw,
   };
 }

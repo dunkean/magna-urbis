@@ -34,6 +34,7 @@ import { duplicateFloor, raiseVolume, repeatFloors, volumeLift } from './volumes
 import { drawSurface, type Drawing } from './surfaces';
 import { wallChoices, coverChoices, floorChoices } from './catalogue';
 import { prepareLayouts, type CutReview } from './preserve';
+import { acceptsRoomDraw, checkPreservedRoutes, DrawConflict, keepBuildingEdits, keepRoomDraw, markDrawEdits, roomDrawInput } from './drawEdits';
 import { fits, footprint } from './planFootprint';
 import { members, mergeRoofs, splitRoofs } from './roofLayer';
 import { uid } from './document';
@@ -239,19 +240,22 @@ function persistDraft() {
 }
 let proposing = false;
 
-async function suggest(build: () => Promise<Design>): Promise<boolean> {
+async function suggest(build: () => Promise<Design>, abandonEdits = false): Promise<boolean> {
   const before = current();
-  if (proposing || busy || (doc().levels.some(l => l.fixed) && !confirm(t('Remplacer ce bâtiment et ses plans protégés ? Vous pourrez annuler.', 'Replace this building and its locked layouts? You can undo this.')))) return false;
+  if (proposing || busy) return false;
   proposing = true;
   refresh();
+  let candidate: Design | undefined;
   try {
-    const generated = await build();
+    candidate = await build();
     if (current() !== before) return false;
+    const generated = abandonEdits ? structuredClone(candidate) : keepBuildingEdits(before.design, candidate);
     // Keep the accepted building onscreen until the complete replacement,
     // including its editable layouts, can be opened from the saved file.
     if (pilotEnabled) {
       const result = await prepareCatalogue(generated);
       if (current() !== before) return false;
+      if (!abandonEdits) checkPreservedRoutes(before.design, result);
       replace(result,[],{id:'catalogue',draw:result.seed,engine:'pilot'}, unifiedDraw);
       return true;
     }
@@ -260,10 +264,15 @@ async function suggest(build: () => Promise<Design>): Promise<boolean> {
     generated.levels.forEach((l, i) => {
       if (!l.fixed) l.layout = result.plan.storeys[i];
     });
+    if (!abandonEdits) checkPreservedRoutes(before.design, generated);
     replace(validateDesign(generated), result.warnings);
     return true;
   } catch (e) {
-    if (generator.active) generator.error(String(e));
+    if (current() !== before) return false;
+    if (e instanceof DrawConflict && candidate) {
+      const rejected = candidate;
+      generator.conflict(e.message, () => current() === before ? suggest(async () => rejected, true) : Promise.resolve(false));
+    } else if (generator.active) generator.error(String(e));
     else tell(e);
     return false;
   } finally {
@@ -547,6 +556,7 @@ function update(fn: (d: Design, l: Level, s: WorkshopSnapshot) => void, messages
     const next = structuredClone(current());
     fn(next.design, next.design.levels[next.level], next);
     next.design = validateDesign(next.design);
+    markDrawEdits(doc(), next.design);
     const cuts = pilotEnabled && next.pilot?.engine === 'pilot' ? new Map<number,CutReview>() : undefined;
     const notes = prepareLayouts(doc(), next.design, cuts);
     if (JSON.stringify(next.design) === JSON.stringify(doc())) return true;
@@ -695,6 +705,34 @@ function travel(back: boolean) {
     changed();
   }
 }
+
+async function redrawRooms(only?: number) {
+  if (proposing || busy) return;
+  if (pilotPanel && only !== undefined) return pilotPanel.redrawFloor(only);
+  const before = current();
+  const draft = roomDrawInput(before.design, only);
+  const seed = only === undefined ? (draft.seed + 1) >>> 0 : (draft.levels[only].seed + 1) >>> 0;
+  if (only === undefined) draft.seed = seed;
+  else draft.levels[only].seed = seed;
+  for (const [i, level] of draft.levels.entries()) if (acceptsRoomDraw(before.design, i, only)) delete level.layout;
+  proposing = true;
+  refresh();
+  try {
+    const result = await propose(draft);
+    if (current() !== before) return;
+    result.plan.storeys.forEach((s, i) => { if (!draft.levels[i].fixed) draft.levels[i].layout = s; });
+    const design = validateDesign(keepRoomDraw(before.design, { ...draft, seed }, only));
+    journal.commit({ ...before, design });
+    generator.sync();
+    changed(false, result.warnings);
+  } catch (error) {
+    if (current() === before) tell(error);
+  } finally {
+    proposing = false;
+    refresh();
+  }
+}
+
 function replace(d: Design, notes: string[] = [], selection?: PilotSelection, exterior=false) {
   // Keep the selected floor when replacing a building of the same
   // function. A shorter building returns to street level.
@@ -1563,8 +1601,10 @@ function renderPanel() {
   const scope = el('div', 'scope');
   scope.append(el('strong', '', levelName), el('span', '', l.parts.reduce((sum, p) => sum + area(p), 0).toFixed(1) + ' m²'));
   panel.append(scope);
-  const again = button(t('Relancer les plans', 'Reroll all layouts'), () => update(d => d.seed++), false, t('Nouveau plan pour tous les niveaux automatiques', 'New plan for every automatic floor'));
-  again.disabled = doc().levels.every(x => !!x.fixed);
+  const siteBody = p?.siteBody === undefined ? undefined : doc().isolated?.bodies[p.siteBody];
+  if (siteBody) panel.append(el('small', '', (uses[siteBody.role] ?? siteBody.role) + ' · ' + siteBody.form));
+  const again = button(t('Relancer les plans', 'Reroll all layouts'), () => void redrawRooms(), false, t('Nouveau plan pour tous les niveaux automatiques', 'New plan for every automatic floor'));
+  again.disabled = busy || proposing || !doc().levels.some((_, i) => acceptsRoomDraw(doc(), i));
   const lock = button(
     l.fixed ? t('Déverrouiller', 'Unlock') : t('Verrouiller', 'Lock'),
     () => {
@@ -1576,10 +1616,12 @@ function renderPanel() {
       } else if (plan) update((_, l) => (l.fixed = undecorate(l, plan!.storeys[current().level])));
     },
     !!l.fixed,
+    l.fixed ? t('Autoriser un prochain tirage à remplacer les pièces et ouvertures modifiées.', 'Allow a future draw to replace edited rooms and openings.') : t('Protéger ce plan des prochains tirages.', 'Protect this layout from future draws.'),
   );
   lock.disabled = !l.fixed && (busy || !l.parts.length || !plan);
-  const roll = button(t('Autre plan', 'Reroll floor'), () => update((_, l) => l.seed++));
-  roll.disabled = !!l.fixed || !l.parts.length;
+  const roll = button(t('Refaire cet étage', 'Redraw this floor'), () => void redrawRooms(current().level), false,
+    t('Redistribuer les pièces de ce niveau et conserver les escaliers et les autres étages.', 'Redraw rooms on this floor while keeping stairs and the other floors.'));
+  roll.disabled = busy || proposing || !!pilotPanel?.loading || !acceptsRoomDraw(doc(), current().level);
   if (roofMode) {
     const available = exposedIds(doc(), current().level);
     const all = button(t('Tout sélectionner', 'Select all'), () => {
@@ -1754,7 +1796,7 @@ function renderPanel() {
     panel.append(number(t('Surélévation hors étage (m)', 'Extra wall height (m)'), ref.extra ?? 0, 0, 60, 0.1, extra => changeRoof({ extra })));
   }
   if (!roofMode && l.parts.length) {
-    panel.append(heading(t('Plan du niveau', 'Floor layout')), pilotEnabled ? row(lock) : row(roll, lock));
+    panel.append(heading(t('Plan du niveau', 'Floor layout')), row(roll, lock));
     if (l.fixed) panel.append(el('small', '', t('Plan protégé des relances.', 'Layout protected from rerolls.')));
     if (!below()) panel.append(select(t('Fenêtres du niveau', 'Floor windows'), { auto: t('Automatiques', 'Automatic'), more: t('Plus nombreuses', 'More'), none: t('Aucune', 'None') }, l.windows, v => update((_, l) => (l.windows = v))));
     if (!pilotEnabled && hasProgramme(doc().role, doc().variant)) {

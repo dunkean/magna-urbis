@@ -10,10 +10,11 @@ import { recommendedLot } from './variants';
 import type { Design, InteriorPlan, PlanStorey } from './types';
 import { fr, uses, workshopLabels } from './catalogue';
 
-export async function sheetDesign(role: string, culture: string, percent: number, seed: number) {
-  const [width, depth] = recommendedLot(role, culture, 'auto');
-  const input = { ...example(fr, true), culture, role, variant: 'auto', seed: seed - 1, lot: { width, depth, wealth: percent / 100 } };
-  const d = await catalogueExterior(input, 'auto', true, id => workshopLabels[id] ?? uses[id] ?? id);
+export async function sheetDesign(role: string, culture: string, percent: number, seed: number, comparison?: { variant: string; width: number; depth: number }) {
+  const variant = comparison?.variant ?? 'auto';
+  const [width, depth] = comparison ? [comparison.width,comparison.depth] : recommendedLot(role, culture, variant);
+  const input = { ...example(fr, true), culture, role, variant, seed: seed - 1, lot: { width, depth, wealth: percent / 100 } };
+  const d = await catalogueExterior(input, variant, true, id => workshopLabels[id] ?? uses[id] ?? id);
   // Courtyards, wells, gardens, etc. have no envelope; MU draws their
   // architectural elements in the floor recipe itself.
   return isSite(familyOf(role)) ? prepareCatalogue(d) : d;

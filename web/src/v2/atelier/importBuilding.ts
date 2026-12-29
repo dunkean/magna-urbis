@@ -2,6 +2,7 @@ import { rememberCity } from './citySource';
 import type { ArchitectureVolume, PlacedBuilding } from '../../../../rust/bridge/urbanArchitecture';
 import type { FreePlotBuilding } from '../../../../rust/bridge/urbanFreePlot';
 import { Rng } from '../../gen/core/rng';
+import { bbox } from '../../gen/core/geom';
 import type { UrbanBuilding, World } from '../../gen/types';
 import { readMassing, type MassingPiece, type MassingRoof } from '../../render/cityMassing';
 import { cultureHouseLook } from '../../render/farmRoofs';
@@ -22,7 +23,8 @@ import { t, uses } from './catalogue';
 import { fromPlan, readDesign } from './document';
 import { validateDesign } from './geometry';
 import { intactCastleParts, storeysOf } from './massing';
-import type { Design, InteriorPlan, Point, Shape } from './types';
+import { clip, size } from './planFootprint';
+import type { Design, InteriorPlan, IsolatedSite, Point, Shape } from './types';
 
 interface BuildingImport {
   name: string;
@@ -35,18 +37,33 @@ const record = (value: unknown): value is Record<string, unknown> => !!value && 
 const title = (role: string): string => (Object.hasOwn(uses, role) ? uses[role] : role);
 const invalid = (): Error => new Error(t('Fichier de bâtiment Magna Urbis invalide.', 'Invalid Magna Urbis building file.'));
 
-function importMassing(name: string, role: string, culture: string, seed: string, bodies: Body[], entrance?: Point, open = false): Design {
+function importMassing(name: string, role: string, culture: string, seed: string, bodies: Body[], entrance?: Point, open = false, isolated?: IsolatedSite): Design {
   if (!bodies.length) throw invalid();
   const floors = Math.max(...bodies.map(b => b.massing.floors));
   const height = Math.max(...bodies.map(b => b.massing.eave_m + b.massing.rise_m));
-  const levels = storeysOf({ pack: culture, function: 'collective', floors, height, parts: bodies }, isSite(familyOf(role)));
+  const native = { pack: culture, function: 'collective' as const, floors, height, parts: bodies };
+  const editable = isolated ? bodies.filter((_, i) => !isolated.bodies[i].installation) : bodies;
+  if (!editable.length) throw Error(t('Ce site ne contient que des installations.', 'This site contains only installations.'));
+  const levels = storeysOf({ ...native, parts: editable }, !isolated && isSite(familyOf(role)));
+  if (isolated) {
+    const assigned = new Set<number>();
+    for (const level of levels) for (const part of level.parts) {
+      const overlap = bodies.map((b, i) => ({ i, area: isolated.bodies[i].installation ? 0 : size(clip([part], [b.shape], 'intersection')) }))
+        .sort((a, b) => b.area - a.area);
+      if (!overlap[0]?.area || overlap[0].area - (overlap[1]?.area ?? 0) < 1e-5) throw Error(t('Un corps ne peut pas être associé au site.', 'A body cannot be matched to the site.'));
+      part.siteBody = overlap[0].i;
+      assigned.add(part.siteBody);
+    }
+    if (assigned.size !== editable.length) throw Error(t('Certains corps se superposent dans le site.', 'Some site bodies overlap.'));
+  }
   if (open) for (const level of levels) for (const part of level.parts) part.roof = 'none';
-  const design = validateDesign({ version: 1, name: name.slice(0, 90), role, culture, seed: new Rng(seed).next(), levels, entrance });
+  const design = validateDesign({ version: 1, name: name.slice(0, 90), role, culture, seed: new Rng(seed).next(), levels, entrance, isolated });
+  if (isolated) return rememberCity(design, native);
   if (open || isSite(familyOf(role)) || role === CASTLE) return design;
   // Some town records include terrain-only footings or exceed the limits of
   // a standalone placement. Preserve their editable levels in that case.
   try {
-    return rememberCity(design, { pack: culture, function:'collective', floors, height, parts:bodies });
+    return rememberCity(design, native);
   } catch {
     design.generationNote = t('Volumes importés sans le modèle de carte.', 'Imported levels without the map model.');
     return design;
@@ -115,20 +132,22 @@ function architectureRoof(system: string): MassingRoof {
   }
 }
 
-function fromPlaced(name: string, building: PlacedBuilding, role: string, culture: string): Design {
+export function fromPlaced(name: string, building: PlacedBuilding, role: string, culture: string, isolated?: IsolatedSite): Design {
   if (!Array.isArray(building.footprint) || !building.footprint[0]?.outer?.length) throw invalid();
   const house = placedHouse(building, []);
   if (!house) throw invalid();
-  const origin = house.footprint[0].outer[0];
+  const bounds = isolated && bbox(building.footprint.flatMap(p => p.outer));
+  const origin = bounds ? { x: (bounds.minX + bounds.maxX) / 2, y: (bounds.minY + bounds.maxY) / 2 } : house.footprint[0].outer[0];
   const move = (p: Point): Point => ({ x: p.x - origin.x, y: p.y - origin.y });
   const local = (shape: Shape): Shape => ({ outer: shape.outer.map(move), holes: (shape.holes ?? []).map(hole => hole.map(move)) });
   const look = cultureHouseLook(culture);
   const templates = readMassing((building as PlacedBuilding & { programme?: unknown }).programme, building.footprint, building.id);
+  if (isolated && (!templates || isolated.bodies.length !== building.footprint.length)) throw invalid();
   const bodies: Body[] = [];
   if (templates) {
     for (const [i, shape] of building.footprint.entries()) {
-      const massing = transformMassing(templates[i], { dx: -origin.x, dy: -origin.y, angle: 0 }, (x, y) => [x - origin.x, y - origin.y]);
-      bodies.push({ label: role, shape: local(shape), massing });
+      const massing = transformMassing({ ...templates[i], ridges: templates[i].ridges ?? [] }, { dx: -origin.x, dy: -origin.y, angle: 0 }, (x, y) => [x - origin.x, y - origin.y]);
+      bodies.push({ label: isolated?.bodies[i].form ?? role, shape: local(shape), massing });
     }
   } else {
     const volumes: ArchitectureVolume[] = Array.isArray(building.volumes) ? building.volumes : [];
@@ -154,7 +173,7 @@ function fromPlaced(name: string, building: PlacedBuilding, role: string, cultur
         bodies.push({ label: role, shape: local(shape), massing: { floors, eave_m, rise_m, roof, ridges: [], wall: look.wall, cover: look.cover } });
       });
   }
-  return importMassing(name, role, culture, building.id, bodies, move(house.card.entrance));
+  return importMassing(name, role, culture, building.id, bodies, move(house.card.entrance), false, isolated);
 }
 
 function mapOutline(name: string, b: UrbanBuilding, role: string, culture: string): Design {

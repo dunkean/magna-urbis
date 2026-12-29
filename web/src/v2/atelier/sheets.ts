@@ -1,4 +1,5 @@
-import { isolatedScene, isolatedNames, hasBank } from './isolatedSites';
+import { isolatedScene, isolatedNames, isolatedSiteDesign, hasBank } from './isolatedSites';
+import type { CityPlacementRequest } from '../../ui/urbanSilhouettes';
 import { loadCoreWasm } from '../../../../rust/bridge/wasmRuntime';
 import './sheets.css';
 import { fr, t, uses as roleNames, workshopLabels, cultures } from './catalogue';
@@ -18,7 +19,8 @@ const root = el('main', 'mu-sheets'),
   line = el('nav'),
   grid = el('div', 'review-grid');
 const isolated = params.get('isolated') === '1';
-const title = isolated ? t('Sites isolés de MU', 'MU isolated sites') : t('Planches de bâtiments', 'Building sheets');
+const lodging = !isolated && params.get('lodging') === '1';
+const title = lodging ? t('Auberges et relais', 'Inns and lodgings') : isolated ? t('Sites isolés de MU', 'MU isolated sites') : t('Planches de bâtiments', 'Building sheets');
 document.title = title + ' · Magna Urbis';
 document.documentElement.lang = fr ? 'fr' : 'en';
 document.querySelector('#app')!.append(root);
@@ -29,8 +31,14 @@ function menu(options: Record<string, string>, value: string) {
   if (Object.hasOwn(options, value)) node.value = value;
   return node;
 }
-const uses = isolated ? isolatedNames(fr) : { ...roleNames, ...workshopLabels };
-const ordered = isolated ? Object.keys(uses) : [...new Set(['defence.castle.european', 'arcane_alchemy_tower', 'elite.palace', 'dwelling', 'cottage', 'worship.cathedral', 'worship.temple.major', 'commerce.caravanserai', 'commerce.inn', 'defence.arsenal', 'civic.bathhouse', 'commerce.exchange', 'commerce.market', 'civic.harbour', 'craft.shipyard', 'well', 'funerary.mausoleum', 'civic.academy', ...Object.keys(uses)])].filter(r => Object.hasOwn(uses, r));
+// Paired rows use the same brief. Keep verdicts independent of the
+// general catalogue, whose suggested lot size can change by culture.
+const pairs = new Map<string,{role:string;variant:string;width:number;depth:number}>();
+for (const [role,width,depth] of [['commerce.inn',26,30],['commerce.caravanserai',44,65]] as const) {
+  for (const variant of ['mu.city','auto']) pairs.set(role+'/'+variant,{role,variant,width,depth});
+}
+const uses = lodging ? Object.fromEntries([...pairs].map(([key,{role}])=>[key,roleNames[role] ?? role])) : isolated ? isolatedNames(fr) : { ...roleNames, ...workshopLabels };
+const ordered = isolated || lodging ? Object.keys(uses) : [...new Set(['defence.castle.european', 'arcane_alchemy_tower', 'elite.palace', 'dwelling', 'cottage', 'worship.cathedral', 'worship.temple.major', 'commerce.caravanserai', 'commerce.inn', 'defence.arsenal', 'civic.bathhouse', 'commerce.exchange', 'commerce.market', 'civic.harbour', 'craft.shipyard', 'well', 'funerary.mausoleum', 'civic.academy', ...Object.keys(uses)])].filter(r => Object.hasOwn(uses, r));
 const culture = menu(cultures, params.get('culture') || 'european-organic');
 const wealth = menu(Object.fromEntries(Array.from({ length: 21 }, (_, i) => [String(i * 5), i * 5 + ' %'])), params.get('wealth') || '55');
 const scope = menu({ all: t('Toutes les fonctions', 'All uses'), local: t('Usages locaux', 'Local uses'), removed: t('Lignes retirées', 'Removed rows'), todo: t('À vérifier', 'Pending'), fix: t('À corriger', 'To fix') }, params.get('scope') || 'all');
@@ -47,7 +55,7 @@ const fault = (e: unknown) => (error.textContent = String(e));
 // A hidden use is a reversible review filter across all wealth settings
 // for this culture. It never removes the generator, comments or decisions.
 const removed = new Set<string>();
-const hiddenKey = (c: string) => 'mu-workshop-hidden/' + (isolated ? 'isolated/' : '') + c;
+const hiddenKey = (c: string) => 'mu-workshop-hidden/' + (lodging ? 'lodging/' : isolated ? 'isolated/' : '') + c;
 function hiddenUses(c: string): string[] {
   try {
     const value = JSON.parse(localStorage.getItem(hiddenKey(c)) ?? '[]');
@@ -72,11 +80,21 @@ const heading = el('div', 'headline');
 const switchSheet = button(isolated ? t('Bâtiments', 'Buildings') : t('Sites isolés MU', 'MU isolated sites'), () => {
   params.set('culture',culture.value);
   params.set('isolated', isolated ? '0' : '1');
+  params.delete('lodging');
   for(const key of ['role','scope','view','q']) params.delete(key);
   location.assign(url);
 });
-heading.append(el('strong', '', 'Magna Urbis'), el('h1', '', title), switchSheet, stats, print, dump);
+const compareLodging = button(lodging ? t('Tous les bâtiments','All buildings') : t('Comparer les auberges','Compare inns'), () => {
+  for(const key of ['role','scope','view','q','isolated']) params.delete(key);
+  if(lodging) params.delete('lodging'); else params.set('lodging','1');
+  location.assign(url);
+});
+heading.append(el('strong', '', 'Magna Urbis'), el('h1', '', title), compareLodging, switchSheet, stats, print, dump);
 controls.append(field(t('Culture', 'Culture'), culture), field(t('Richesse', 'Wealth'), wealth), field(t('Afficher', 'Show'), scope), field(t('Rechercher', 'Search'), query), field(t('Vue', 'View'), view));
+if(lodging) {
+  if(scope.value === 'local') scope.value = 'all';
+  scope.querySelector('option[value=local]')?.remove();
+}
 if (isolated) {
   wealth.replaceChildren(new Option(t('Selon MU','From MU'),'-1'));
   view.value = 'outside';
@@ -89,16 +107,17 @@ root.append(heading, controls, line, error, grid);
 const scratch = el('canvas', 'scratch');
 root.append(scratch);
 const paint = painter(scratch);
-async function edit(d: Design) {
+async function edit(input: Design | (() => Promise<Design>)) {
   const tab = window.open('about:blank', '_blank');
   if (!tab) throw Error(t('Autorisez l’ouverture de l’atelier dans un nouvel onglet.', 'Allow opening the workshop in a new tab.'));
   try {
-    tab.document.body.textContent = t('Calcul du plan et vérification des accès…', 'Generating rooms and checking access…');
-    const design = await prepareCatalogue(d).catch(error => inspectEnvelope(d, error));
+    tab.document.body.textContent = typeof input === 'function'
+      ? t('Ouverture du site…', 'Opening the site…') : t('Calcul du plan et vérification des accès…', 'Generating rooms and checking access…');
+    const design = typeof input === 'function' ? await input() : await prepareCatalogue(input).catch(error => inspectEnvelope(input, error));
     if (tab.closed) return;
     const target = new URL(location.href);
-    for (const key of ['planches', 'role', 'culture', 'wealth', 'page', 'scope', 'view', 'q', 'compare']) target.searchParams.delete(key);
-    tab.sessionStorage.setItem(pilotDraftKey, JSON.stringify({ design, pilot: { engine: 'pilot', id: 'catalogue', draw: d.seed } }));
+    for (const key of ['planches', 'isolated', 'lodging', 'role', 'culture', 'wealth', 'page', 'scope', 'view', 'q', 'compare']) target.searchParams.delete(key);
+    tab.sessionStorage.setItem(pilotDraftKey, JSON.stringify({ design, pilot: { engine: 'pilot', id: 'catalogue', draw: design.seed } }));
     tab.opener = null;
     tab.location.replace(target.href);
   } catch (e) {
@@ -141,7 +160,8 @@ function addRow(grid: HTMLElement, role: string, revision: number) {
   const c = culture.value,
     w = Number(wealth.value),
     cut = view.value === 'cut';
-  const [width, depth] = isolated ? [0,0] : recommendedLot(role, c, 'auto');
+  const pair = lodging ? pairs.get(role) : undefined;
+  const [width, depth] = pair ? [pair.width,pair.depth] : isolated ? [0,0] : recommendedLot(role, c, 'auto');
   const label = el('aside'),
     name = el('h2', '', uses[role]);
   label.dataset.index = grid.dataset.index;
@@ -149,7 +169,8 @@ function addRow(grid: HTMLElement, role: string, revision: number) {
   const approveRow = button(t('Valider la ligne', 'Approve row'), () => approve.forEach(f => f()));
   approveRow.disabled = true;
   approveRow.title = t('Valider les cases sans avis. Conserver les refus.', 'Approve pending cells. Keep rejected cases.');
-  label.append(name, el('small', '', role), el('span', '', isolated ? (hasBank(role) ? t('Rive et route','River and road') : t('Route','Road')) : width + ' × ' + depth + ' m'), approveRow);
+  const source = pair ? (pair.variant==='mu.city' ? t('MU · parcelle libre','MU · free plot') : t('Atelier · automatique','Workshop · automatic')) : role;
+  label.append(name, el('small', '', source), el('span', '', isolated ? (hasBank(role) ? t('Rive et route','River and road') : t('Route','Road')) : width + ' × ' + depth + ' m'), approveRow);
   const restore = scope.value === 'removed';
   const toggle = button(restore ? t('Rétablir la ligne', 'Restore row') : t('Retirer la ligne', 'Remove row'), () => {
     const next = new Set(hiddenUses(c));
@@ -173,7 +194,8 @@ function addRow(grid: HTMLElement, role: string, revision: number) {
     const key = cellKey(role, seed),
       entry = values.get(key);
     let status: Verdict = entry?.status ?? 'todo',
-      design: Design | undefined;
+      design: Design | undefined,
+      site: CityPlacementRequest[] | undefined;
     const tile = el('article'),
       canvas = el('canvas'),
       foot = el('footer'),
@@ -184,7 +206,22 @@ function addRow(grid: HTMLElement, role: string, revision: number) {
       () => {
         if (isolated) {
           const zoom = el('dialog', 'site-zoom'), large = el('canvas');
-          zoom.append(el('h2','',uses[role]+' · '+seed), large, button(t('Fermer','Close'),()=>zoom.close()));
+          const label = uses[role] + ' · ' + seed;
+          const status = el('p', 'site-status');
+          status.setAttribute('role', 'status');
+          const workshop = button(t('Ouvrir dans l’atelier', 'Open in workshop'), async () => {
+            if (!site) return;
+            workshop.disabled = true;
+            status.textContent = '';
+            try { await edit(() => isolatedSiteDesign(site!, label, role)); }
+            catch (e) {
+              status.textContent = t('Ouverture impossible. ', 'Could not open the site. ') + (e instanceof Error ? e.message : String(e));
+            } finally { workshop.disabled = false; }
+          });
+          workshop.disabled = !site;
+          const actions = el('div', 'site-actions');
+          actions.append(workshop, button(t('Fermer','Close'),()=>zoom.close()));
+          zoom.append(el('h2','',label), large, actions, status);
           root.append(zoom);
           zoom.onclose = () => zoom.remove();
           zoom.showModal();
@@ -246,6 +283,7 @@ function addRow(grid: HTMLElement, role: string, revision: number) {
             const engine = await loadCoreWasm();
             if(revision !== version || !tile.isConnected) return;
             const {model,requests} = isolatedScene(engine,role,c,seed);
+            site = requests;
             paint(model,canvas);
             open.disabled = yes.disabled = false;
             detail.textContent = requests.reduce((n,r)=>n+(r.preview?.length??0),0) + t(' corps',' parts');
@@ -253,7 +291,7 @@ function addRow(grid: HTMLElement, role: string, revision: number) {
           }
           design = cache.get(id);
           if (!design) {
-            const exterior = await sheetDesign(role, c, w, seed);
+            const exterior = await sheetDesign(pair?.role ?? role, c, w, seed, pair);
             if (revision !== version || !tile.isConnected) return;
             try {
               design = cut ? await prepareCatalogue(exterior) : exterior;
@@ -325,10 +363,10 @@ async function refresh(keep = false) {
   const option = scope.querySelector<HTMLOptionElement>('option[value=removed]')!;
   option.text = t('Lignes retirées', 'Removed rows') + ' (' + removed.size + ')';
   values.clear();
-  for (const entry of entries) values.set(cellKey(entry.role, entry.seed), entry);
+  for (const entry of entries) if (Object.hasOwn(uses,entry.role)) values.set(cellKey(entry.role, entry.seed), entry);
   count();
   const roles = sheetRoles(ordered, uses, new Set(cultureRoles(c)), query.value, scope.value, values, removed);
-  info.textContent = isolated ? roles.length + ' / ' + ordered.length + t(' sites · 5 graines · Volumes MU sur terrain témoin. Cliquer pour agrandir.', ' sites · 5 seeds · MU geometry on test terrain. Click to enlarge.') :
+  info.textContent = lodging ? t('Même parcelle, culture, richesse et graine pour chaque paire. Cliquer pour ouvrir le plan.', 'Same lot, culture, wealth and seed in each pair. Click to open the plan.') : isolated ? roles.length + ' / ' + ordered.length + t(' sites · 5 graines · Volumes MU sur terrain témoin. Cliquer pour agrandir.', ' sites · 5 seeds · MU geometry on test terrain. Click to enlarge.') :
     roles.length +
     ' / ' +
     ordered.length +
