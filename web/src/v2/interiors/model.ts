@@ -9,6 +9,7 @@ import { type InteriorPlan, type PlanStorey, type Point } from './contract';
 import { axisOf } from './draw';
 import { FLOOR_LOOKS, floorOf } from './floors';
 import { fittingLook, isLivedIn, pillow, shrunk } from './furniture';
+import { fittingMesh } from './fittingMesh';
 import { layOf } from './sheet';
 import { alongWall, insideRing, isArch, isPlanned, stretches, wallsOf, type Wall } from './walls';
 
@@ -166,6 +167,8 @@ export function* houseModelSteps({ card, eaves }: House, plan: InteriorPlan, sho
         top,
       );
   };
+  // A single walking visit or the building window. Keep the whole-map cutaway and workshop lightweight.
+  const detail = built?.storeys[0]?.ceiling || (!built && !onMap) ? fittingMesh(block, face, rgb, GLOW) : undefined;
   const band = (wall: Wall, from: number, to: number, t0: number, t1: number): Point[] => [alongWall(wall, from, t0), alongWall(wall, to, t0), alongWall(wall, to, t1), alongWall(wall, from, t1)];
 
   const heights = built?.storeys.map(({ height }) => height) ?? storeyHeights({ card, eaves }, plan),
@@ -282,7 +285,9 @@ export function* houseModelSteps({ card, eaves }: House, plan: InteriorPlan, sho
               lining,
             );
           }
-          if (!door) {
+          // In Walk the existing depth buffer already contains the town behind this wall.
+          // Leave the panes open between the solid jambs, sill and mullion.
+          if (!door && !level?.ceiling) {
             const glass = built?.glass ?? GLASS;
             block(band(wall, from, to, (t0 + t1) / 2 - 0.02, (t0 + t1) / 2 + 0.02), foot, high, glass, glass, undefined, false);
           }
@@ -305,7 +310,7 @@ export function* houseModelSteps({ card, eaves }: House, plan: InteriorPlan, sho
           }
         }
         if (top > base + LINTEL) part(from, to, base + LINTEL, top);
-        if (!door || (level?.ceiling ? !wall.outer : isArch(door)) || to - from < 0.07) continue;
+        if (!door || (level?.ceiling ? !wall.outer || (!s && door.front) : isArch(door)) || to - from < 0.07) continue;
         const colour = door.front ? (built?.front ?? FRONT) : WOOD;
         if (!open && (!built || shown < 0)) {
           const mid = level ? (t0 + t1) / 2 : 0.125;
@@ -329,7 +334,7 @@ export function* houseModelSteps({ card, eaves }: House, plan: InteriorPlan, sho
       continue;
     }
     for (const { outline } of storey.hearths) {
-      block(outline, base, top, STONE, WALL_CUT);
+      if (s || !detail || outline.length !== 4) block(outline, base, top, STONE, WALL_CUT);
       if (s) continue;
       // The fire, on the side of the room.
       const turn = polygonArea(outline) > 0 ? 1 : -1,
@@ -346,7 +351,14 @@ export function* houseModelSteps({ card, eaves }: House, plan: InteriorPlan, sho
           return { a, b, l, n, leans };
         }),
         front = fronts.filter(f => !f.leans).sort((p, q) => q.l - p.l)[0];
-      if (!front) continue;
+      if (!front) {
+        if (detail && outline.length === 4) block(outline, base, top, STONE, WALL_CUT);
+        continue;
+      }
+      if (detail && outline.length === 4) {
+        detail.hearth(outline, front, base, top);
+        continue;
+      }
       const { a, b, n } = front,
         spot = (t: number, y: number): V3 => [a.x + (b.x - a.x) * t + n.x * 0.01, base + y, a.y + (b.y - a.y) * t + n.y * 0.01];
       face([spot(0.18, 0.05), spot(0.82, 0.05), spot(0.82, 0.85), spot(0.18, 0.85)], [n.x, 0, n.y], FIRE, undefined, GLOW);
@@ -355,8 +367,9 @@ export function* houseModelSteps({ card, eaves }: House, plan: InteriorPlan, sho
       if (level?.ceiling) yield;
       const { colour, height, inner } = lookOf(kind),
         high = Math.min(top, base + height),
-        hue = rgb(colour),
-        lid = kind === 'bed' ? pillow(outline) : inner && shrunk(outline, inner[1]);
+        hue = rgb(colour);
+      if (detail?.piece(kind, outline, base, high - base, hue)) continue;
+      const lid = kind === 'bed' ? pillow(outline) : inner && shrunk(outline, inner[1]);
       // A stall is a manger and its two sides; what is round is wider at its foot.
       if (kind === 'tree') {
         block(shrunk(outline, 0.19), base, base + 1.6, WOOD);

@@ -31,10 +31,15 @@ export function buildingSeats(source: PlacedBuilding, ground: SeatGround, waterA
   return silhouetteSeats(source, ground, waterAt);
 }
 
+/** A card opened from the source scene can read the seated facade without retaining old meshes. */
+const facades = new WeakMap<PlacedBuilding, WeakRef<PlacedBuilding>>();
+export const streetBuilding = (source: PlacedBuilding) => facades.get(source)?.deref();
+
 export function city3dScene(scene: PlacementBatch, options: City3dSceneOptions = {}): PlacementBatch {
   // Thousands of full tree meshes exceed the page's 4 GB and kill it (elven 10k).
   const lightTrees = scene.buildings.filter(hasTreeDwelling).length > LIGHT_TREES_FROM;
   const { heightAt, waterAt, ground } = options;
   const buildings = scene.buildings.map(source => withRoleModel(source, silhouetteBuilding(source, heightAt, waterAt, lightTrees, options.terraces ?? true, ground)));
+  if (heightAt) buildings.forEach((b, i) => facades.set(scene.buildings[i], new WeakRef(b)));
   return { ...scene, materials: [...(scene.materials ?? []), ...CITY3D_MATERIALS], buildings };
 }

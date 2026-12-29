@@ -16,6 +16,7 @@ import { isRoofless, rampartBuildings } from './ramparts';
 import type { InteriorCard, Point } from './contract';
 import { surfaceTriangles } from '../../render/urbanBuildingGeometry';
 import { familyOf, isSite } from './families';
+import { streetFront } from './streetDoor';
 
 export type Home = Pick<PlacedBuilding, 'id' | 'footprint'> & { entrance?: Point; programme?: unknown; cartographic?: PlacedBuilding['cartographic']; culture?: { culture: string } };
 /** A building to open: what the planner reads, and the heights its walls are drawn with. */
@@ -226,5 +227,9 @@ export function placedHouse(placed: PlacedBuilding, others: readonly PlacedBuild
     };
   // The import knows no door.
   const doorless = (placed as Described).programme?.use !== undefined;
-  return houseOf(doorless ? { ...placed, entrance: undefined } : placed, role, around(rings, walls()), floors, height);
+  const neighbours = around(rings, walls());
+  const front = streetFront(placed, neighbours);
+  const house = houseOf({ ...placed, entrance: front ?? (doorless ? undefined : placed.entrance) }, role, neighbours, floors, height);
+  if (house && front) house.card.facadeWidth = front.width;
+  return house;
 }

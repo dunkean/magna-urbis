@@ -1,6 +1,6 @@
 /** A single occupied house. Distances are physical map metres, including the collision skin. */
 import { difference } from '../../gen/geo/bool';
-import { sweep, type Hit } from '../../render/world/terrain3dCollisions';
+import { WALK_RADIUS, sweep, type Hit } from '../../render/world/terrain3dCollisions';
 import type { House } from './card';
 import type { InteriorPlan, PlanStorey, Point } from './contract';
 import { fittingLook } from './furniture';
@@ -22,7 +22,7 @@ function barriers(storey: PlanStorey, plan: InteriorPlan, up: Flight[], down: Fl
   for (const wall of wallsOf(storey)) {
     const outer = wall.outer ? 0 : -wall.thick / 2,
       inner = outer + wall.thick;
-    for (const [a, b] of stretches(wall, o => !wall.outer && !!o.door)) solid([alongWall(wall, a, outer), alongWall(wall, b, outer), alongWall(wall, b, inner), alongWall(wall, a, inner)]);
+    for (const [a, b] of stretches(wall, o => !!o.door && (!wall.outer || (storey === plan.storeys[0] && o.door.front)))) solid([alongWall(wall, a, outer), alongWall(wall, b, outer), alongWall(wall, b, inner), alongWall(wall, a, inner)]);
   }
   for (const { outline } of storey.hearths) solid(outline);
   const look = fittingLook(plan);
@@ -73,7 +73,9 @@ function clear(p: Point, edges: Edge[]): boolean {
 export interface WalkFloor {
   model: HouseModel;
   roof: number;
-  inward: Point;
+  /** Begin on the street side, preserving both the lateral offset and the heading. */
+  enter(at: Point): boolean;
+  readonly crossing: number;
   readonly position: Point;
   readonly height: number;
   move(dx: number, dy: number): boolean;
@@ -84,7 +86,10 @@ export function* walkFloor(house: House, plan: InteriorPlan): Generator<void, Wa
   const front = wallsOf(plan.storeys[0]).find(w => w.outer && w.openings.some(o => o.door?.front));
   if (!front) return;
   const { from, to } = front.openings.find(o => o.door?.front)!;
-  const door = alongWall(front, (from + to) / 2, front.thick);
+  const door = alongWall(front, (from + to) / 2);
+  const depth = (p: Point) => (p.x - door.x) * front.inward.x + (p.y - door.y) * front.inward.y;
+  const within = (p: Point) => Math.abs((p.x - door.x) * front.along.x + (p.y - door.y) * front.along.y) <= (to - from) / 2 - RADIUS + 0.0001;
+  const threshold = (p: Point) => depth(p) >= -WALK_RADIUS - 0.12 && depth(p) <= front.thick + RADIUS && within(p);
   const heights = storeyHeights(house, plan);
   const flights = plan.storeys.map(({ stairs }, lower) =>
     stairs.flatMap(stair => {
@@ -105,6 +110,8 @@ export function* walkFloor(house: House, plan: InteriorPlan): Generator<void, Wa
     const floors = s.rooms.map(r => cut(r.outline, down));
     levels.push({ up, down, edges: barriers(s, plan, up, down), height: heights[i], floors, slab: floors.flat(), ceiling: s.rooms.flatMap(r => cut(r.outline, up)), climbs: new Set(up.map(f => f.stair)) });
   }
+  // Continue the jambs to the outdoor collision line. Sideways movement here must not slip behind the facade.
+  for (const s of [from, to]) levels[0].edges.push([alongWall(front, s, -WALK_RADIUS - 0.15), alongWall(front, s)]);
   const start = alongWall(front, (from + to) / 2, front.thick + RADIUS + 0.025);
   if (!clear(start, levels[0].edges) || !plan.storeys[0].rooms.some(r => insideRing(r.outline, start))) return;
   const built: HouseConstruction = { storeys: levels, ground: rgb('#897764'), slab: rgb('#957759'), frame: rgb('#694531'), glass: rgb('#b5d7e4'), front: rgb('#994122'), wallPattern: 0, facing: 0 };
@@ -119,7 +126,7 @@ export function* walkFloor(house: House, plan: InteriorPlan): Generator<void, Wa
       // A landing only connects to its own end. The same XY may be on three different flights/floors.
       const enters = (f: Flight) => Math.abs(across(next, f)) <= f.half - RADIUS + 1e-5;
       flight = up.find(f => enters(f) && along(position, f) <= f.from && along(next, f) > f.from) ?? down.find(f => enters(f) && along(position, f) >= f.to && along(next, f) < f.to);
-      if (!flight && !plan.storeys[level].rooms.some(r => insideRing(r.outline, next))) return;
+      if (!flight && (level || !threshold(next)) && !plan.storeys[level].rooms.some(r => insideRing(r.outline, next))) return;
       position = next;
       return;
     }
@@ -142,7 +149,15 @@ export function* walkFloor(house: House, plan: InteriorPlan): Generator<void, Wa
   return {
     model,
     roof: floorAt(heights, levels.length),
-    inward: front.inward,
+    enter(at) {
+      if (!threshold(at) || depth(at) > -0.15 || !clear(at, levels[0].edges)) return false;
+      position = at;
+      return true;
+    },
+    get crossing() {
+      if (level || flight || !threshold(position)) return 1;
+      return Math.max(0, Math.min(1, (depth(position) + WALK_RADIUS) / (WALK_RADIUS + front.thick)));
+    },
     get position() {
       return position;
     },
@@ -158,11 +173,7 @@ export function* walkFloor(house: House, plan: InteriorPlan): Generator<void, Wa
       const n = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 0.09));
       for (let i = 0; i < n; i++) {
         step(dx / n, dy / n);
-        if (!level && !flight && dx * front.inward.x + dy * front.inward.y < 0) {
-          const x = position.x - door.x,
-            y = position.y - door.y;
-          if (x * front.inward.x + y * front.inward.y <= RADIUS + 0.001 && Math.abs(x * front.along.x + y * front.along.y) < (to - from) / 2) return true;
-        }
+        if (!level && !flight && threshold(position) && depth(position) <= -WALK_RADIUS && dx * front.inward.x + dy * front.inward.y < 0) return true;
       }
       return false;
     },

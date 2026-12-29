@@ -11,6 +11,8 @@ export interface InteriorCard {
   bodies: { outline: Point[]; floors: number; eave?: number }[];
   /** Where people come from: the front door is on the wall nearest to it. */
   entrance: Point;
+  /** A measured street opening. Only used to fit the finished plan on the client. */
+  facadeWidth?: number;
   /** Walls of other buildings: nothing opens against them. */
   neighbours: Point[][];
 }

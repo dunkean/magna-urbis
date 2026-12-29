@@ -1,4 +1,5 @@
 /** The floor plan of a building, drawn once by a worker and kept: the same building and draw always give the same plan. */
+import { fitFront } from './fitFront';
 import { polygonArea } from '../../gen/core/geom';
 import { familyOf, isSite, mainUse } from './families';
 import type { InteriorCard, InteriorPlan } from './contract';
@@ -60,9 +61,9 @@ function hire(): Hand {
 }
 /** `draw`: 0 for the plan of the building, 1 and more for others of the same building. */
 export function interiorPlan(card: InteriorCard, draw = 0, keep = true): Promise<InteriorPlan> {
-  const { culture, ...asked } = card,
+  const { culture, facadeWidth, ...asked } = card,
     text = JSON.stringify(asked),
-    key = `${draw}/${culture ?? ''}/${text}`,
+    key = `${facadeWidth ?? 0}/${draw}/${culture ?? ''}/${text}`,
     known = kept.get(key);
   if (known) return known;
   const plan = new Promise<InteriorPlan>((resolve, reject) => {
@@ -70,7 +71,7 @@ export function interiorPlan(card: InteriorCard, draw = 0, keep = true): Promise
     const free = hands.find(hand => !hand.waiting) ?? (hands.length < WORKERS ? hire() : [...hands].sort((a, b) => a.waiting - b.waiting)[0]),
       job = ++last;
     free.waiting++;
-    jobs.set(job, { resolve: plan => resolve({ ...plan, culture, ...(isTent(card) && { storeys: plan.storeys.map(storey => ({ ...storey, windows: [] })) }) }), reject, hand: free });
+    jobs.set(job, { resolve: plan => resolve({ ...fitFront(plan, card), culture, ...(isTent(card) && { storeys: plan.storeys.map(storey => ({ ...storey, windows: [] })) }) }), reject, hand: free });
     free.worker.postMessage({ job, card: text, seed: String(draw) });
   });
   if (!keep) return plan;
