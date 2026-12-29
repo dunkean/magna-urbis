@@ -32,11 +32,15 @@ try {
   assert.equal(await page.locator('section.sheet-row').count(),694);
   for(const c of ['european-organic','medina','elven']){
     await menus.nth(0).selectOption(c);
-    await loaded('commerce.caravanserai');
-    await loaded('commerce.inn');
+    await loaded('elite.palace');
+    await loaded('funerary.mausoleum');
     await loaded('defence.castle.european');
     await page.locator('.review-grid').evaluate(n=>n.scrollTop=0);
-    await page.screenshot({path:dir+'sheet10-'+c+'.png'});
+    await page.screenshot({path:dir+'sheet11-'+c+'.png'});
+    await page.locator('select.jump').selectOption('dwelling');
+    await loaded('dwelling');
+    await loaded('cottage');
+    await page.screenshot({path:dir+'houses11-'+c+'.png'});
     const roles=await page.locator('section.sheet-row').evaluateAll(els=>els.map(e=>e.dataset.role));
     assert.equal(new Set(roles).size,694);
     await page.locator('select.jump').selectOption(roles[350]);
@@ -47,6 +51,8 @@ try {
     await loaded(roles[0]);
     assert((await page.locator('article').count())<100);
   }
+  await page.locator('input[type=search]').fill('commerce.caravanserai');
+  await loaded('commerce.caravanserai');
   const first=page.locator('article').first();
   await first.locator('footer button').last().click();
   await first.locator('input').fill('Entrée');
@@ -54,7 +60,7 @@ try {
   assert.equal(await page.locator('[data-status="ok"]').count(),4);
   const download=page.waitForEvent('download');
   await page.getByText('Exporter les avis').click();
-  const path=dir+'avis10.json';
+  const path=dir+'avis11.json';
   await (await download).saveAs(path);
   const saved=JSON.parse(await readFile(path,'utf8'));
   assert.equal(saved.reviews.length,5);
@@ -66,7 +72,7 @@ try {
   assert.equal(await first.locator('input').inputValue(),'Entrée');
   await menus.nth(3).selectOption('cut');
   await loaded('commerce.caravanserai');
-  await page.screenshot({path:dir+'sheet10-cut.png'});
+  await page.screenshot({path:dir+'sheet11-cut.png'});
   await menus.nth(2).selectOption('all');
   await page.locator('input[type=search]').fill('commerce.caravanserai');
   await menus.nth(0).selectOption('medina');
@@ -88,7 +94,7 @@ try {
   assert.equal(design.seed, 631);
   assert(design.levels[0].layout.rooms.length);
   assert.deepEqual(errors, []);
-  await popup.screenshot({ path: dir + 'sheet10-editor.png' });
+  await popup.screenshot({ path: dir + 'sheet11-editor.png' });
   console.log('Sheets OK');
 } finally {
   await browser.close();

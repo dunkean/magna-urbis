@@ -4,6 +4,7 @@ import { convexHull } from '../../gen/geo/poly';
 import { RoofBuilder } from '../../render/city3d/roofGeometry';
 import { treeDwelling } from '../../render/cityTrees';
 import { craftedElvenTree } from '../../render/craftedElvenTree';
+import { area } from './geometry';
 import { rgb, type HouseModel } from '../interiors/model';
 import type { Design, PlanStorey, Point, Shape } from './types';
 
@@ -21,23 +22,26 @@ export function elvenTrees(out: number[], house: HouseModel, design: Design, foo
   // Project from outside the bounding circle onto the nearest wall. Moving
   // back along that segment keeps the trunk outside even on concave lots.
   const front = design.entrance ? Math.atan2(design.entrance.x - centre.x, design.entrance.y - centre.y) : facing;
-  const spread = Math.max(2.15, Math.min(5.4, radius * 0.47));
-  for (const turn of [-1.87, 2.26, -2.72, 1.64, Math.PI]) {
+  const main=footprints[0].reduce((a,b)=>area(a)>area(b)?a:b);
+  const canopyWalls=walls.filter(w=>w.level===0&&w.line[0]===main.outer[0]);
+  const spread = Math.max(2.6, Math.min(9.5, radius * 0.57));
+  for (const turn of [-1.54, 1.68, -2.72, 2.62, Math.PI, 1.23]) {
     const angle = front + turn,
       far = add(centre, scale({ x: Math.sin(angle), y: Math.cos(angle) }, radius + 3)),
-      { pt, i, line, level } = walls.map(wall => ({ ...wall, ...nearestOn(wall.line, far) })).reduce((a, b) => (a.d < b.d ? a : b)),
+      { pt, i, line, level } = (canopyWalls.length ? canopyWalls : walls).map(wall => ({ ...wall, ...nearestOn(wall.line, far) })).reduce((a, b) => (a.d < b.d ? a : b)),
       outward = norm(sub(far, pt)),
-      size = spread * (roots.length ? 0.79 : 1),
+      size = spread * (roots.length ? 0.78 : 1),
       trunk = size * 0.19,
       center = add(pt, scale(outward, trunk * 2.05));
+    if(walls.some(w=>nearestOn(w.line,center).d<trunk*1.08))continue;
     if (roots.some(p => dist(p, center) < spread * 1.8)) continue;
     if (doors.some(({ at, width }) => dist(at, center) < width / 2 + trunk * 2 + 0.8)) continue;
 
     // Retain the seeded MU family, lobe shapes and bark/leaf palette. Scale
     // the crown separately from the stem so tall houses don't get tall, thin leaves.
     const tree = treeDwelling(house.corners, eave, 0, 'atelier:' + design.seed + ':' + roots.length),
-      height = eave + size * 0.92,
-      lean = scale(outward, -trunk * 1.05),
+      height = eave + size * 1.05,
+      lean = scale(outward, -trunk * 2.28),
       origin = add(tree.center, tree.lean),
       crown = add(center, lean),
       k = size / tree.radius;
@@ -81,7 +85,7 @@ export function elvenTrees(out: number[], house: HouseModel, design: Design, foo
       }
     points.push(...convexHull([...mesh.vertices, ...fork.vertices]));
     roots.push(center);
-    if (roots.length === (radius < 6 ? 1 : 2)) break;
+    if (roots.length === (radius < 6 ? 1 : radius<20 ? 2 : 4)) break;
   }
   if (!roots.length) return;
   return { corners: [...house.corners, ...points], radius: Math.max(radius, ...points.map(p => dist(p, centre))) };

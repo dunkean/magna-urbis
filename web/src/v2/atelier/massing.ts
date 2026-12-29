@@ -1,4 +1,6 @@
 import type { FreePlotBuilding } from '../../../../rust/bridge/urbanFreePlot';
+import { cottage } from './cottages';
+import { ceremonial } from './ceremonial';
 import { workingRanges, openBoundary, regionalRoof } from './plotForms';
 import { siteFamily, yardServices } from './siteFamily';
 import { Rng } from '../../gen/core/rng';
@@ -266,8 +268,8 @@ export async function townDesign(d: Design, width: number, depth: number, varian
   if (lot.width !== width || lot.depth !== depth) notes.push('Parcelle ajustée à ' + lot.width + ' × ' + lot.depth + ' m pour cette forme.');
   width = lot.width;
   depth = lot.depth;
-  const result = (levels: Level[], entrance = { x: 0, y: depth / 2 }): Design => {
-    if (catalogue && variant === 'auto') {
+  const result = (levels: Level[], entrance = { x: 0, y: depth / 2 }, composed = false): Design => {
+    if (catalogue && variant === 'auto' && !composed) {
       if (!site && !smallHome.test(role) && !roundRoles.has(role)) entrance = workingRanges(levels, role, culture, width, depth, lot.wealth, seed) ?? entrance;
       yardServices(levels, lot.width, lot.depth, role, culture, lot.wealth, seed);
       regionalRoof(levels, role, culture, seed, lot.wealth);
@@ -277,6 +279,12 @@ export async function townDesign(d: Design, width: number, depth: number, varian
     return generated;
   };
   if (catalogue && variant === 'auto') {
+    if ((family==='palace'||family==='tomb'||compound==='palace.courts'||compound==='tomb.galleries')&&width>=38&&depth>=42){
+      const built=ceremonial(role,culture,width,depth,lot.wealth,seed);
+      return result(built.levels,built.entrance,true);
+    }
+    const home=cottage(role,culture,width,depth,lot.wealth,seed);
+    if(home)return result(home.levels,home.entrance,true);
     const site = siteFamily(d, width, depth, lot.wealth, seed);
     if (site) return result(site.levels, site.entrance);
   }

@@ -27,7 +27,7 @@ function menu(options: Record<string, string>, value: string) {
   return node;
 }
 const uses = { ...roleNames, ...workshopLabels };
-const ordered = [...new Set(['commerce.caravanserai', 'commerce.inn', 'defence.castle.european', 'dwelling', 'civic.academy', 'worship.cathedral', ...Object.keys(uses)])].filter(r => Object.hasOwn(uses, r));
+const ordered = [...new Set(['elite.palace', 'funerary.mausoleum', 'defence.castle.european', 'dwelling', 'cottage', 'civic.academy', 'worship.cathedral', 'commerce.caravanserai', 'commerce.inn', ...Object.keys(uses)])].filter(r => Object.hasOwn(uses, r));
 const culture = menu(cultures, params.get('culture') || 'european-organic');
 const wealth = menu(Object.fromEntries(Array.from({ length: 21 }, (_, i) => [String(i * 5), i * 5 + ' %'])), params.get('wealth') || '55');
 const scope = menu({ all: t('Toutes les fonctions', 'All uses'), local: t('Usages locaux', 'Local uses'), todo: t('À vérifier', 'Pending'), fix: t('À corriger', 'To fix') }, params.get('scope') || 'all');

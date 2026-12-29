@@ -452,6 +452,16 @@ export async function propose(d: Design, bare = false, catalogue = false, yard: 
         }
       }
     }
+    if(catalogue && recipe==='fort' && !original && floor>0) {
+      // A turret aligned with the rampart walk is the through-room at
+      // its bend even when the staircase is in the neighbouring tower.
+      // Keep the tower on the envelope, mark the through-room as a gallery.
+      const s=storeys[i];
+      for(const [j,r] of s.rooms.entries()) {
+        if(r.kind!=='tower'||s.stairs.some(f=>polygonContains(r.outline,f.foot)||polygonContains(r.outline,f.head)))continue;
+        if(s.doors.filter(d=>d.rooms[1]!==null&&d.rooms.includes(j)).length>=2)r.kind='gallery';
+      }
+    }
     if (!original && d.role.startsWith('defence.')) for (const w of storeys[i].windows) w.width = Math.min(w.width, 0.4);
     if (original) losses(original, storeys[i], floor, warnings);
   }

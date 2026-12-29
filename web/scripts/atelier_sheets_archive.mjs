@@ -10,7 +10,10 @@ const escape = s => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAl
 try {
   const page = await capturePage(browser);
   console.log(captureProfile(browser).renderer);
-  page.on('pageerror', e => console.error(e.stack));
+  page.on('pageerror', e => {
+    console.error(e.stack);
+    process.exitCode = 1;
+  });
   await page.goto(base + '/v2.html?atelier=1&plans=1&lang=fr&test=1&planches=1&bake=1');
   await page.waitForFunction(() => window.workshopSheets);
   const meta = await page.evaluate(() => {
@@ -61,6 +64,9 @@ try {
     const count = (await readFile(file, 'utf8')).split('<section>').length - 1;
     if (!process.env.ATELIER_LIMIT) assert.equal(count, meta.roles.length);
     await writeFile(dir + culture + '.json', JSON.stringify({ count, issues }));
+    // Continue through all cultures for diagnostics, but never certify a
+    // sheet containing a failed mesh as a complete run.
+    if (issues.length) process.exitCode = 1;
     console.log('Saved', file, count, issues.length, Date.now() - start);
   }
 } finally {

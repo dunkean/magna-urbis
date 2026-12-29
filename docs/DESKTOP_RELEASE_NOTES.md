@@ -1,5 +1,8 @@
 ## Alpha 0.3.30
 
+- Generate monumental palace courts, mausoleums and ridge fortresses, or compact cottages with stepped wings and varied street fronts.
+- Keep steep diagonal rampart passages wide enough to reach the towers and render intersecting roof ridges on tombs.
+
 - Scroll through all workshop uses in one sheet, jump to any row, and compare five exterior studies before generating the interiors.
 - Workshops, inns, farmsteads, schools and fortifications now vary their wings, yards and upper floors by site. Elven exteriors include branching trees and canopy roofs, hidden in cutaways.
 

@@ -201,8 +201,10 @@ export function streetPlan(d:Design, wasm:Pick<Module,'pilot_plan_json'>): Inter
 export async function pilotDesign(id: string, draw: number, engine: 'mu' | 'pilot', current?: Design, core = draw, moduleForDraw = getModule): Promise<Design> {
   // A public seed identifies an ordered, bounded set of candidates. A
   // rejected candidate never alters the source drawing or a protected floor.
+  const estate = current && ['fort','palace','tomb'].includes(familyOf(current.role)) &&
+    current.levels.every(l=>!l.fixed && !l.extend);
   const retries = id==='catalogue' && current && engine==='pilot' &&
-    current.levels.length<=5 && current.levels.reduce((sum,l)=>sum+l.parts.length,0)<=16;
+    current.levels.length<=(estate?6:5) && current.levels.reduce((sum,l)=>sum+l.parts.length,0)<=(estate?80:16);
   try {
     return await drawPlan(id,draw,engine,current,core,moduleForDraw);
   } catch(error) {
