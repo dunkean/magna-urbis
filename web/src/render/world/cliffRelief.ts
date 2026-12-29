@@ -1,5 +1,6 @@
 import marble from './cliffs/marble_cliff_03_nor_gl_1k.jpg?url';
 import sediment from './cliffs/cliff_side_nor_gl_1k.jpg?url';
+import { buildingDetailFor, type ResolvedDisplayQuality } from '../displayQuality';
 import { fullMipLevels } from '../gpu/allocation';
 import { createTexture } from '../gpu/targets';
 import { checkWorldUpload, releaseWorldTexture, type WorldTexture } from './worldTexture';
@@ -16,7 +17,16 @@ export class CliffRelief {
   private texture?: WorldTexture;
   private attempted = false;
 
-  prepare(gl: WebGL2RenderingContext, invalidate: () => void): void {
+  // A draw can precede the next work slice. Retire a previous level's maps
+  // at either entry point, including images still waiting for decode.
+  private enabled(gl: WebGL2RenderingContext, quality: ResolvedDisplayQuality): boolean {
+    if (buildingDetailFor(quality) !== 'minimal') return true;
+    if (this.maps || this.attempted) this.reset(gl, false);
+    return false;
+  }
+
+  prepare(gl: WebGL2RenderingContext, invalidate: () => void, quality: ResolvedDisplayQuality): void {
+    if (!this.enabled(gl, quality)) return;
     if (this.attempted || typeof Image === 'undefined') return;
     if (!this.maps) {
       const maps = (this.maps = [marble, sediment].map(url => {
@@ -61,13 +71,14 @@ export class CliffRelief {
     if (this.texture) invalidate();
   }
 
-  bind(gl: WebGL2RenderingContext, location: WebGLUniformLocation | null): boolean {
+  bind(gl: WebGL2RenderingContext, location: WebGLUniformLocation | null, quality: ResolvedDisplayQuality): boolean {
+    const texture = this.enabled(gl, quality) && this.texture;
     // The ground page is already a complete array on unit 0. Keep it as
     // the inactive sampler until the optional detail texture is available.
-    gl.uniform1i(location, this.texture ? UNIT : 0);
-    if (!this.texture) return false;
+    gl.uniform1i(location, texture ? UNIT : 0);
+    if (!texture) return false;
     gl.activeTexture(gl.TEXTURE0 + UNIT);
-    gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.texture.handle);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, texture.handle);
     gl.activeTexture(gl.TEXTURE0);
     return true;
   }

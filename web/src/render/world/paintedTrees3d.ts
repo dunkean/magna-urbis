@@ -29,7 +29,8 @@ import type { CanopyTree, CityCanopy } from '../cityGrove';
 import { PAPER_BRUSH_SPAN } from '../ground/modules/paper/paperBrushes';
 import { PAPER_MARKS } from '../ground/modules/paper/paper.params';
 import { uniformName, type GroundParamOverrides } from '../ground/params';
-import { PATCH_CDF } from '../ground/modules/paper/paper';
+import { PATCH_CDF, scallopSalt } from '../ground/modules/paper/paper';
+import { engravedTree, PAPER_SPACING } from './engravedTrees';
 import { VEGETATION_FAMILIES, type VegetationFamily } from '../ground/modules/vegetationAtlas';
 import { SYMBOL_CELLS } from '../parchmentSymbols';
 import { penSymbol, sheetTreeMarks, TEX_SALT } from '../cartography/symbols';
@@ -181,7 +182,7 @@ export interface PaintedTreeSource {
   tufts?: { key: number; at(minX: number, minY: number, side: number): readonly GrassTuft[] };
   engravedTrees?: { key: number; at(minX: number, minY: number, side: number): readonly SheetTree[] };
   /** The parchment's mark rules (paper.ts paperWoods: uPaperDensity, uPaperTrees). */
-  paper?: { density: number; conifer: number; palm: number; larch: number; zone: ClimateZone };
+  paper?: { density: number; conifer: number; palm: number; larch: number; zone: ClimateZone; scalloped?: boolean };
 }
 export type TreeAtlas = 'painted' | 'inked' | 'paper';
 /** A grass tuft of the flat sheet: its point (m), its symbol size (m) and its variant (0..1). */
@@ -241,8 +242,6 @@ const INKED_TOWN_TREE = 1 << 21;
 const PAINTED_ORCHARD = 1 << 22;
 /** Instance float 6: the bare brush (integer part) and the brush turn as a share of a full turn. */
 const packTurn = (bare: number, turn: number): number => bare + ((((turn / (2 * Math.PI)) % 1) + 1) % 1);
-/** The parchment marks' lattice (paperWoods.glsl PAPER_SPACING) and salt (paper.params.ts paperMarks.salt). */
-const PAPER_SPACING = 6;
 /** The z of a parchment mark cell's cliff draw (paperWoods.glsl PAPER_ROCK_DRAW), apart from its placement (1201), species
  * (1202) and tone (1203) hashes. */
 const PAPER_ROCK_DRAW = 1237;
@@ -297,12 +296,17 @@ const PAINTED = family('painted'),
 export class PaintedTreePlacement {
   private readonly zone: ClimateZone;
   private readonly art: readonly number[];
+  private readonly engravingSalt: number;
+  /** A change of lattice must retire the old sprites before the next stand streams in. */
+  readonly standKey: string;
   /** Only placement and brush selection enter the block key. Pigments and season are draw uniforms. */
   readonly key: string;
   readonly palette: PaintedTreePalette;
   readonly atlas: TreeAtlas;
 
   constructor(private readonly source: PaintedTreeSource) {
+    this.engravingSalt = source.paper?.scalloped ? scallopSalt(source.seed) : 0;
+    this.standKey = JSON.stringify([source.atlas, source.spacing, source.paper, source.seed, source.zone, source.forest]);
     this.key = JSON.stringify([source.spacing, source.seed, source.climate, source.zone, source.forest, source.atlas, source.biome, source.townValue, source.paper, source.tufts?.key, source.engravedTrees?.key]);
     this.palette = source.palette;
     this.atlas = source.atlas;
@@ -464,13 +468,23 @@ export class PaintedTreePlacement {
       salt = (seed ^ (PAPER_MARKS.members.salt.value as number)) >>> 0,
       // paperMarks.glsl uPaperBrushFamily: the zone's family of each mark kind (vegetationMix.ts vegetationMarks).
       slots = vegetationMarks(rules.zone),
-      x0 = Math.floor(minX / PAPER_SPACING) - 1,
-      x1 = Math.floor((minX + side) / PAPER_SPACING),
-      y0 = Math.floor(minY / PAPER_SPACING) - 1,
-      y1 = Math.floor((minY + side) / PAPER_SPACING);
-    for (let cy = y0; cy <= y1; cy++) {
+      x0 = Math.floor(minX / PAPER_SPACING),
+      x1 = Math.ceil((minX + side) / PAPER_SPACING),
+      y0 = Math.floor(minY / PAPER_SPACING),
+      y1 = Math.ceil((minY + side) / PAPER_SPACING);
+    for (let cy = y0; cy < y1; cy++) {
       if (cy > y0 && (cy - y0) % ROW_BAND === 0) yield;
-      for (let cx = x0; cx <= x1; cx++) {
+      for (let cx = x0; cx < x1; cx++) {
+        if (rules.scalloped) {
+          const mark = engravedTree(inputs, cx, cy, this.engravingSalt, rules);
+          if (!mark || mark.x < minX || mark.y < minY || mark.x >= minX + side || mark.y >= minY + side) continue;
+          const { x, y, ground, radius, needle, variant, jitter, tone } = mark,
+            family = VEGETATION_FAMILIES[slots[needle ? 1 : 0]],
+            brush = family.first + Math.floor(variant * family.count);
+          // Scalloped crowns keep their ink in winter. Only snow changes with the season.
+          out.push(x, y, ground, radius, (2 * radius) / PAPER_BRUSH_SPAN, brush + 1, packTurn(brush, 0), jitter, 1, 1, 1, packTree(0, false, 0, needle ? 128 + Math.round(0.65 * tone) : tone, 0));
+          continue;
+        }
         const placement = forestHash(cx, cy, 1201, salt),
           species = forestHash(cx, cy, 1202, salt);
         if (byte(species, 0) >= rules.density) continue;

@@ -385,6 +385,24 @@ describe('live material ground', () => {
     expect(gpuContext(gl).ledger.stats().owners['ground:root'].bytes).toBe(0);
   });
 
+  it('surfaces a persistent scratch failure on the first root once, without marking it ready', () => {
+    const { frame, gl, layer, work, bakeFailed } = fixture();
+    const spy = vi.spyOn(groundBaker(gl), 'bake').mockImplementation(() => {
+      throw new GroundStorageError(gl, 'bake:scratch', 'incomplete');
+    });
+    try {
+      work();
+      work();
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(bakeFailed).toHaveBeenCalledTimes(1);
+      expect(bakeFailed.mock.calls[0][0]).toMatchObject({ stage: 'allocate', owner: 'bake:scratch', revision: 1 });
+      expect(layer.ready(frame)).toBe(false);
+    } finally {
+      spy.mockRestore();
+      layer.dispose();
+    }
+  });
+
   it('keeps the last good root when a replacement raises out-of-memory or an incomplete framebuffer, without throwing', () => {
     for (const code of [OUT_OF_MEMORY, INVALID_FRAMEBUFFER_OPERATION]) {
       const { frame, layer, work, change, bakeFailed, rootBaked, script, get } = fixture();
@@ -614,13 +632,13 @@ describe('live material ground', () => {
     bake.mockRestore();
   });
 
-  it('treats a refused refinement scratch as an optional refusal: the root stays, the slice stops, a view change retries', () => {
+  it.each(['budget', 'incomplete'] as const)('keeps the root and waits for a view change after a refinement scratch refusal (%s)', reason => {
     const { gl, frame, layer, work, bakeFailed } = fixture();
     work();
     const baker = groundBaker(gl),
       bake = baker.bake.bind(baker);
     const spy = vi.spyOn(baker, 'bake').mockImplementation((context, family, target, address) => {
-      if (address.level > 0) throw new GroundStorageError(gl, 'bake:scratch', 'budget');
+      if (address.level > 0) throw new GroundStorageError(gl, 'bake:scratch', reason);
       bake(context, family, target, address);
     });
     const refined = () => spy.mock.calls.filter(call => call[3].level > 0).length;
@@ -634,10 +652,27 @@ describe('live material ground', () => {
     // Same view, same room: no new attempt.
     layer.work!(100, near);
     expect(refined()).toBe(asked);
-    // The view changed: asked again.
-    layer.work!(100, { ...near, view: { ...near.view, cx: 700 } });
-    expect(refined()).toBe(asked + 1);
-    spy.mockRestore();
+    const changed = { ...near, view: { ...near.view, cx: 700 } };
+    const clock = vi.spyOn(performance, 'now');
+    try {
+      if (reason === 'incomplete') {
+        for (let i = 1; i <= 8; i++) layer.work!(100, { ...near, moving: true, view: { ...near.view, scale: 2.2 + i / 10 } });
+        layer.work!(100, changed);
+        expect(refined()).toBe(asked);
+        clock.mockReturnValue(performance.now() + 1000);
+        layer.work!(100, near);
+        expect(refined()).toBe(asked); // Time alone cannot restart a failed refinement.
+      }
+      layer.work!(100, changed);
+      expect(refined()).toBe(asked + 1);
+      layer.work!(100, { ...changed, exportBackground: false });
+      expect(layer.stats!().pending).toBeGreaterThan(0);
+      expect(layer.failure!()).toBeUndefined();
+    } finally {
+      clock.mockRestore();
+      spy.mockRestore();
+      layer.dispose();
+    }
   });
 
   it('links the default family early, holds its warm-up draws until the generation chain ends, then warms one per slice', () => {

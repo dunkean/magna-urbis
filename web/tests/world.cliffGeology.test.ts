@@ -13,7 +13,8 @@ describe('native cliff surfaces', () => {
     expect(fragment).toContain('lightMaterial(vUv');
     expect(fragment).not.toMatch(/cliffRock|massField|uMass/);
     expect(fragment).toContain('uCloseTerrain&&dryLand>0.');
-    expect(fragment).toContain('uCliffDetail?rockShare:0.');
+    expect(fragment).toContain('float rock=rockShare;');
+    expect(fragment).toContain('if(uCliffDetail&&rock>.005&&vDistance<3600.)');
     expect(fragment).toContain('smoothstep(.59,.805,masks.a)');
     expect(fragment).not.toContain('slope>1.18');
     expect(TERRAIN_VS).toContain('vWorld = vec3(at, height);');

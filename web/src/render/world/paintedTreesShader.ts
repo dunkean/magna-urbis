@@ -38,7 +38,7 @@ layout(location=2) in vec4 treeColor; // family tint rgb, packed season-free bit
 uniform mat4 uProjection;
 uniform vec4 uBlock;
 uniform vec3 uRelief;
-uniform vec3 uFacing;
+uniform vec3 uFacing; // horizontal right, cosine of pitch
 uniform vec3 eye;
 uniform float fogDistance;
 uniform float uFocal;        // device pixels per metre at 1 m
@@ -79,9 +79,18 @@ void main(){
   float grown=treeGrowth(root,side,treeShape.w);
   // Grass tufts cast no shadow.
   if(grown<=0.||(uShadow==1&&treeShape.w<0.)){gl_Position=vec4(2.,2.,2.,1.);return;}
+  // The plan-sized brushes overlap more and more towards the horizon. Keep orchard rows, small
+  // shrubs and tufts at their authored size, easing only the largest crowns back at low eye angles.
+  float profile=step(0.,treeShape.w);
+  float overlap=profile*smoothstep(3.,6.,treeBase.w)*(1.-smoothstep(.34,.72,uFacing.z));
+  grown*=1.-(uPaper==1?.11:.055)*overlap;
   side*=grown;
   vec2 right=normalize(uFacing.xy+vec2(1e-6,0.));
-  vec3 pos=uShadow==1?root+vec3((2.*corner-1.+.25*AWAY)*treeBase.w*grown,0.):root+vec3(right*(corner.x-.5)*side,(corner.y-BASE)*side*uRelief.y);
+  // At the handover an upright side projects to only sin(35°) of its height. Incline the brush
+  // towards the screen plane around its fixed foot, then straighten it as the camera lowers.
+  float lean=.30*profile*smoothstep(.70,.85,uFacing.z);
+  vec3 up=vec3(vec2(right.y,-right.x)*lean,uRelief.y);
+  vec3 pos=uShadow==1?root+vec3((2.*corner-1.+.25*AWAY)*treeBase.w*grown,0.):root+(vec3(right,0.)*(corner.x-.5)+up*(corner.y-BASE))*side;
   gl_Position=uProjection*vec4(pos,1.);
   if(uShadow==1){
     vUv=2.*corner-1.;

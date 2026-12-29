@@ -17,11 +17,12 @@ layout(location=2) in vec4 treeColor;
 uniform mat4 uProjection;
 uniform vec4 uBlock,uSurface;
 uniform vec3 eye,uSun;
-uniform vec2 uWeather;
+uniform vec3 uWeather;
 uniform float uSunLeaf;
 uniform sampler2D uHeight;
 out vec2 uv;
 out vec3 shade;
+flat out float detail;
 ${TREE_FADE_VS}
 ${contourHeightGlsl(linear)}
 void main(){
@@ -44,18 +45,33 @@ void main(){
   strength*=1.-smoothstep(.42,.85,abs(delta)/max(1.,abs(y)+r));
   uv=vec2(side,y/max(.01,r));
   shade=vec3(reach/max(.01,r),treeShape.w,strength);
+  detail=uWeather.z*(1.-smoothstep(42.,135.,d));
   gl_Position=uProjection*vec4(q,z*uSurface.w-uSurface.z+.10,1.);
 }`;
 const fragment = `#version 300 es
 precision highp float;
 in vec2 uv;
 in vec3 shade;
+flat in float detail;
 out vec4 color;
 void main(){
   float along=(uv.y-.64*shade.x)/(.98+.37*shade.x);
   float rim=length(vec2(uv.x,along));
   float lobes=.063*sin(12.*uv.x+shade.y)*cos(8.*along-shade.y);
   float crown=1.-smoothstep(.51+lobes,1.+lobes,rim);
+  if(detail>0.){
+    // Break the penumbra into overlapping sprays in shadow space, anchored
+    // at the root. Preserve the soft contact and filter the smallest gaps.
+    vec2 p=vec2(uv.x,along);
+    vec2 q=mat2(.8,.6,-.6,.8)*p;
+    float forks=sin(9.*q.x+shade.y)*cos(8.*q.y+sin(7.*p.x));
+    float fine=1.-smoothstep(.012,.065,max(fwidth(p.x),fwidth(p.y)));
+    float gaps=sin(27.*p.x+3.*forks+shade.y)*cos(33.*q.y+5.*p.x);
+    float outline=rim+.11*forks+.052*fine*gaps;
+    float volume=1.-smoothstep(.52,.98,outline);
+    float light=smoothstep(.22,.9,.55*forks+.6*fine*gaps);
+    crown=mix(crown,volume*(1.16-.74*light),detail);
+  }
   float foot=1.-smoothstep(.1,.77,length(uv));
   float stem=(1.-smoothstep(.02,.105,abs(uv.x)))*step(0.,uv.y)*(1.-smoothstep(.19,.62,uv.y/max(.01,shade.x)));
   float a=shade.z*max(.31*crown,max(.18*foot,.23*stem));
@@ -94,6 +110,7 @@ export class TreeShadows {
     canopy: number,
     individual: number,
     shadowTriangles: number,
+    extra: boolean,
   ): void {
     const gl = this.gl,
       camera = frame.camera,
@@ -120,7 +137,7 @@ export class TreeShadows {
       gl.uniform1i(u.uHeight, 0);
       gl.uniformMatrix4fv(u.uProjection, false, camera.targetViewProjection);
       gl.uniform4f(u.uSurface, x, y, z, camera.rise * relief.exaggeration);
-      gl.uniform2f(u.uWeather, 1 / relief.width, Math.min(1, sun.strength) * individual * Math.min(1, (camera.rise - 0.55) * 4));
+      gl.uniform3f(u.uWeather, 1 / relief.width, Math.min(1, sun.strength) * individual * Math.min(1, (camera.rise - 0.55) * 4), Number(extra));
       gl.uniform3f(u.uSun, ...sun.direction);
       gl.uniform1f(u.uSunLeaf, leaf);
       gl.uniform3f(u.eye, ex - x, ey - y, ez - z);

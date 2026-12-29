@@ -4,10 +4,6 @@ import { TREE_VOLUME_BLOCK } from '../../../../rust/bridge/treeOwnership';
 import { TREE_FRUIT, TREE_STRIDE, type TreeInputs } from '../terrain3dTrees';
 import { occupationAt, roomKeeps } from '../vegetation/placement';
 
-const CELL = 8,
-  SIDE = TREE_VOLUME_BLOCK / CELL,
-  CELLS = SIDE * SIDE;
-
 /** Place the canopy in a contiguous prefix so the existing nested draw ranges can thin it without a second
  * buffer. Within each part preserve the roots' spatial shuffle, including the painted grass suffix. The original
  * stream is shared with the export and root cache and must stay untouched.
@@ -16,6 +12,11 @@ const CELL = 8,
  * 1/8 for an isolated or edge crown, up to 3/8 for a group filling a gap. Painted flags already use 23 bits,
  * so a negative -(flags + 1) marks a dominant sprite, whose authored width stays unchanged. */
 export function treeCanopy(data: Float32Array, inputs: Pick<TreeInputs, 'painted' | 'occupation'>, x: number, y: number): { data: Float32Array; count: number } {
+  // The paper families already have at most one mark per 6 m cell. Their sprites have fixed
+  // widths, so silently merging marks on the 8 m mesh grid opened holes at the handover.
+  const CELL = inputs.painted ? 6 : 8,
+    SIDE = TREE_VOLUME_BLOCK / CELL,
+    CELLS = SIDE * SIDE;
   const top = new Int32Array(CELLS).fill(-1),
     area = new Float32Array(CELLS);
   let count = 0;

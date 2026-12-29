@@ -94,6 +94,16 @@ export class BakeTargets {
     return !bytes || gpuContext(this.gl).ledger.fits(bytes);
   }
 
+  /** Drop the retained attachments of a failed tile size, including their cached framebuffers.
+   * withScratch has already rolled back any new candidates from the failed attempt. */
+  discardScratch(side: number): void {
+    const pool = this.scratch.get(side);
+    if (!pool) return;
+    for (const { storage } of pool.values()) this.release(storage);
+    this.scratch.delete(side);
+    this.scratchEpoch++;
+  }
+
   /** Admit a tile's complete set before issuing any pass. On failure release only the newly made storage. */
   withScratch<T>(side: number, required: boolean, build: (get: (slot: ScratchSlot) => ScratchTarget) => T): T {
     const pool = this.scratch.get(side) ?? new Map<string, ScratchTarget>();

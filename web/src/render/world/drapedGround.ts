@@ -449,7 +449,7 @@ export class DrapedGround {
     };
     geometry(u);
     gl.uniform1i(u.uCloseTerrain, Number(physical));
-    const relief = this.cliffs.bind(gl, u.uCliffNormals);
+    const relief = this.cliffs.bind(gl, u.uCliffNormals, frame.quality);
     gl.uniform1i(u.uCliffDetail, Number(physical && relief));
     gl.uniform3f(u.uHaze, air[0], air[1], air[2]);
     if (cave && heights) {

@@ -34,4 +34,21 @@ describe('physical crown profiles', () => {
   it('tests individual branches without discarding the other hits on the same ray', () => {
     expect(TREE_CROWN_FS).not.toContain('discard');
   });
+
+  it('resolves secondary sprays only in Extra, within the original tuft at every zoom', () => {
+    expect(TREE_CROWN_FS).toContain('uExtraFoliage&&uPaper.a==0.?smoothstep(24.,94.,crownModel.x):0.');
+    expect(TREE_CROWN_FS).toContain('hub+axis*(tuft.w*detail*l)');
+    expect(TREE_CROWN_FS).toContain('tuft.w*(1.-detail*l)');
+    for (const [, , , radius] of BROAD_TUFTS) {
+      for (const detail of [0, 0.25, 0.5, 0.75, 1]) {
+        for (const travel of [0.48, 0.62]) {
+          const offset = radius * detail * travel;
+          const spray = radius * (1 - detail * travel);
+          const core = radius * (1 - 0.33 * detail);
+          expect(offset + spray).toBeCloseTo(radius);
+          expect(offset).toBeLessThan(core + spray);
+        }
+      }
+    }
+  });
 });

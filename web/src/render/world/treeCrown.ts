@@ -28,9 +28,38 @@ export const TREE_CROWN_FS = `
 ${table('broadTufts', BROAD_TUFTS)}
 const vec3 whorls[${FIR_WHORLS.length}]=vec3[${FIR_WHORLS.length}](${FIR_WHORLS.map(v => 'vec3(' + v.map(x => x.toFixed(4)).join(',') + ')').join(',')});
 
+// Resolve the woody core and the outer sprays as one union. The ray already
+// intersects the parent, so most fragments never test secondary lobes.
+// Moving the boundary of the chord (not clipping its first hit) leaves
+// the back of the cluster intact when seen through a gap.
+void sprayHit(vec3 p,vec3 v,float eyeAt,vec3 centre,float radius,float detail,
+              float invV,float height,float tone,inout float at,inout vec3 face,inout vec3 finish){
+  vec3 q=p-centre;
+  float mid=-dot(q,v)*invV;
+  vec3 nearest=q+mid*v;
+  float rr=dot(nearest,nearest),r2=radius*radius;
+  if(rr>=r2)return;
+  if(rr>.56*r2){
+    // Break the silhouette into leaf-sized sprays. The same displacement
+    // on either end of the chord avoids detached translucent rims.
+    vec3 tip=(centre+nearest)*crownAxes.xyz;
+    float fray=grainNoise(vec2(tip.x+.63*tip.z,tip.y-.78*tip.z)*4.2+crownRotation.z);
+    r2*=1.-detail*smoothstep(.56,1.,rr/r2)*(.16+.48*fray);
+    if(rr>=r2)return;
+  }
+  float reach=sqrt((r2-rr)*invV);
+  float hit=mid-reach;
+  if(hit<=eyeAt)hit=mid+reach;
+  if(hit>=at||hit<=eyeAt)return;
+  at=hit;
+  face=q+hit*v;
+  face.z/=height;
+  finish=vec3(1.,tone,0.);
+}
+
 // Keep the first positive hit, including an exit when the eye stands inside a tuft.
 void leafGroup(vec3 p,vec3 v,float eyeAt,vec4 tuft,float height,float tone,
-               inout float at,inout vec3 face,inout vec3 finish){
+               float detail,vec3 variation,inout float at,inout vec3 face,inout vec3 finish){
   vec3 q=p-tuft.xyz;
   q.z/=height;
   v.z/=height;
@@ -39,6 +68,25 @@ void leafGroup(vec3 p,vec3 v,float eyeAt,vec4 tuft,float height,float tone,
   float chord=tuft.w*tuft.w-dot(nearest,nearest);
   if(chord<=0.)return;
   float reach=sqrt(chord*ia),hit=mid-reach;
+  if(detail>0.){
+    if(hit>=at||mid+reach<=eyeAt)return;
+    vec3 origin=vec3(p.xy,p.z/height);
+    vec3 hub=vec3(tuft.xy,tuft.z/height);
+    // A solid centre supports five overlapping sprays at staggered heights.
+    // The outer bound is the original tuft at every level of detail.
+    sprayHit(origin,v,eyeAt,hub,tuft.w*(1.-.33*detail),detail,ia,height,tone*(1.-.13*detail),at,face,finish);
+    vec2 dir=normalize(vec2(.63+variation.x,variation.y*2.));
+    for(int j=0;j<uCrownCounts.w;j++){
+      float f=float(j)*.25;
+      float up=f*1.52-.76+.16*variation.z;
+      vec3 axis=vec3(dir*sqrt(1.-up*up),up);
+      float l=.48+.14*fract(variation.z*4.1+float(j)*.618);
+      vec3 centre=hub+axis*(tuft.w*detail*l);
+      sprayHit(origin,v,eyeAt,centre,tuft.w*(1.-detail*l),detail,ia,height,tone*(1.+detail*(.19*f-.087)),at,face,finish);
+      dir=mat2(-.73737,.67549,-.67549,-.73737)*dir;
+    }
+    return;
+  }
   if(hit<=eyeAt)hit=mid+reach;
   if(hit<=eyeAt||hit>=at)return;
   // A continuous silhouette. Sampling a cutout at the front intersection
@@ -78,9 +126,10 @@ float firCrown(vec3 p,vec3 v,float eyeAt,out vec3 face,out vec3 finish){
   face=vec3(0.);finish=vec3(0.);
   float phase=crownRotation.z;
   float fine=smoothstep(6.,38.,crownModel.x);
+  float sprays=uExtraFoliage&&uPaper.a==0.?smoothstep(20.,95.,crownModel.x):0.;
   float side=p.x*v.y-p.y*v.x;
   vec2 tilt=vec2(.085,.062);
-  for(int i=0;i<${FIR_WHORLS.length};i++){
+  for(int i=0;i<uCrownCounts.y;i++){
     vec3 whorl=whorls[i];
     vec3 seed=fract(phase*vec3(.39,.17,.12)+float(i)*vec3(.619,.422,.713))-.5;
     float skirt=whorl.x+.07*seed.x;
@@ -108,6 +157,13 @@ float firCrown(vec3 p,vec3 v,float eyeAt,out vec3 face,out vec3 finish){
       float spray=sin(9.*angle+1.7*sin(4.*angle)+.78*sin(3.*angle+phase));
       float tooth=sin(23.*angle+spray);
       float reach=.885+.09*spray+fine*(.047*tooth-.041+.026*sin(41.*angle+3.*tooth));
+      if(sprays>0.){
+        // Alternate long branches and recessed forks around each whorl.
+        float arm=sin(7.*angle+2.*seed.x+1.6*r/width);
+        float split=sin(34.*angle+5.*arm+seed.z);
+        reach+=sprays*(.14*arm-.08+.055*split-.12*smoothstep(.35,.91,-arm));
+        spray+=sprays*(.61*arm+.56*split);
+      }
       if(r>width*reach||abs(point.z)>1.)continue;
       at=d;
       face=vec3((dir+.35*spray*vec2(dir.y,-dir.x))*slope+tilt,1.);
@@ -127,7 +183,7 @@ float palmCrown(vec3 p,vec3 v,float eyeAt,out vec3 face,out vec3 finish){
   face=vec3(0.);finish=vec3(0.);
   float fine=smoothstep(22.,95.,crownModel.x);
   vec2 axis=vec2(1.,0.);
-  for(int i=0;i<19;i++){
+  for(int i=0;i<uCrownCounts.z;i++){
     axis=mat2(-.73737,.67549,-.67549,-.73737)*axis;
     float f=float(i)/18.,j=fract(float(i)*.359+crownRotation.z)-.5;
     float span=.97-.38*f*f*f+.06*j;
@@ -169,9 +225,12 @@ float treeGroups(vec3 p,vec3 v,float eyeAt,bool parasol,
   if(side*side>1.082*axis2)return at;
   vec3 seed=fract(crownRotation.z*vec3(.417,.715,.239));
   float resolved=smoothstep(5.,26.,crownModel.x);
+  float detail=uExtraFoliage&&uPaper.a==0.?smoothstep(24.,94.,crownModel.x):0.;
   float vigour=(seed.x-.5)*.12+.05*(1.-resolved);
   vec3 fork=vec3(0.,0.,-1.);
-  for(int i=0;i<${BROAD_TUFTS.length};i++){
+  // Keep the outer bound uniform. Statically expanding every spray of
+  // every tuft makes the first link prohibitively expensive on ANGLE.
+  for(int i=0;i<uCrownCounts.x;i++){
     vec4 tuft=broadTufts[i];
     vec3 rnd=fract(seed+float(i)*vec3(.618,.382,.754))-.5;
     float width=tuft.w;
@@ -187,7 +246,7 @@ float treeGroups(vec3 p,vec3 v,float eyeAt,bool parasol,
     tuft.w=min(tuft.w,1.04-length(tuft.xy));
     float extent=tuft.w*height;
     tuft.z=clamp(tuft.z,-1.+extent,1.-extent);
-    leafGroup(p,v,eyeAt,tuft,height,1.+.15*rnd.x,at,face,finish);
+    leafGroup(p,v,eyeAt,tuft,height,1.+.15*rnd.x,detail,rnd,at,face,finish);
     if(i<4&&resolved>0.&&side*side<=.65*axis2){
       vec3 joint=vec3(0.,0.,-.91+float(i)*.07);
       branch(p,v,eyeAt,joint,tuft.xyz,crownModel.y*resolved*.64,at,face,finish);

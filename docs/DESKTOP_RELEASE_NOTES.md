@@ -1,5 +1,8 @@
 ## Alpha 0.3.30
 
+- Keep the map visible if detailed ground tiles fail to load while zooming. Low detail skips the extra rock textures.
+- In Extra, see flared trunks, finer crowns and dappled shadows on nearby Satellite trees.
+- Follow the same trees from the flat map into tilted views in Painted Map, Parchment and Engraving, with steadier forest density.
 - In Extra, find clusters of pebbles along riverbanks and just inside the water. Grass fills more gaps, with only occasional small stones in plains and woods.
 - In tilted Satellite views, follow exposed rock across slopes and cliffs as you zoom. Nearby 3D forests hide the flat treetops beneath them.
 - Reduce stuttering when zooming out in detailed 3D views.

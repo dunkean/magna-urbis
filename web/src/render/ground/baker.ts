@@ -303,7 +303,18 @@ export class GroundBaker {
     const pixel = [x * pixels - gutter, y * pixels - gutter] as const;
     const root = level === 0 && pixels === MATERIAL_ROOT_PIXELS;
     const variant = crownFree ? this.crownFreeVariant(programs, view) : undefined;
-    const plan = this.tilePlan(programs, variant?.view ?? view, metres, side, root || visible);
+    const tileView = variant?.view ?? view;
+    let plan: TilePlan;
+    try {
+      plan = this.tilePlan(programs, tileView, metres, side, root || visible);
+    } catch (error) {
+      // Only attachment admission is replayable. No pass, page write or timer has begun for this tile.
+      if (!(error instanceof GroundStorageError && error.owner === 'bake:scratch' && error.reason === 'incomplete') || this.lost) throw error;
+      this.targets.discardScratch(side);
+      for (const family of this.families.values()) family.plans.delete(side);
+      if (this.lost) throw error;
+      plan = this.tilePlan(programs, tileView, metres, side, root || visible);
+    }
     const sample = this.timer.beginTile(family.name, { level, x, y });
     const world = this.worlds.get(programs.worldLayout);
     let complete = false;

@@ -81,6 +81,7 @@ const SLOT_WAIT_MS = 2.5 * FADE_MS;
 /** At rest and short of room, the ledger is read again after this long, then twice as long each time up to the maximum. */
 const ROOM_WATCH_MS = 250;
 const ROOM_WATCH_MAX_MS = 4000;
+const SCRATCH_RETRY_MS = 500;
 export const GROUND_VS = `#version 300 es
 layout(location=0) in vec4 aDst;
 layout(location=1) in vec4 aSrc;
@@ -280,9 +281,9 @@ export function createLiveGroundLayer(
   let copyFrame: WebGLFramebuffer | null = null;
   /** Families whose warm-up draws are all done on this context. */
   let warmed = new WeakSet<GroundFamily>();
-  /** The baker refused a refinement's scratch targets (the context is full): refinement waits until the ledger has more
-   * room or the view changes, and the view counts as complete at the coarser tiers it shows meanwhile. */
-  let scratchRefusal: RefinementRoom | undefined;
+  /** Wait for room or a different view. Rebuilding incomplete attachments also has a cooldown
+   * so a zoom cannot allocate a full scratch pool twice per frame. */
+  let scratchRefusal: (RefinementRoom & { retryAfter?: number; wakeAt?: number }) | undefined;
   /** Every slot holds a tile the view asks for or an ancestor it still shows, and it asks for more: the view rests a
    * tier coarser, which fits, until its room changes. Finer stand-ins never cause it (`standInSlot`), nor a frame that is
    * behind the tiles (`slotWait`). */
@@ -1038,7 +1039,7 @@ export function createLiveGroundLayer(
 
   /** Short of room at rest (refinement held, pages capped by the ledger), no frame is drawn and no slice runs, so
    * nothing would see the room come back before the next gesture: a timer reads the ledger again, further apart each
-   * time, and asks for a frame only when it has more room than the last slice saw. That frame's slice retries. */
+   * time. Wake only for more room or a changed view still waiting out a scratch cooldown. */
   function watchRoom(short: boolean): void {
     if (!short) {
       if (roomWatch !== undefined) clearTimeout(roomWatch);
@@ -1049,16 +1050,21 @@ export function createLiveGroundLayer(
     const ledger = gpuContext(gl).ledger;
     roomSeen.used = ledger.used();
     roomSeen.limit = ledger.limit;
-    if (roomWatch !== undefined) return;
+    const wakeAt = scratchRefusal?.wakeAt;
+    if (roomWatch !== undefined) {
+      if (wakeAt === undefined || roomWatchMs <= SCRATCH_RETRY_MS) return;
+      clearTimeout(roomWatch);
+    }
     roomWatchMs = Math.min(ROOM_WATCH_MAX_MS, Math.max(ROOM_WATCH_MS, roomWatchMs * 2));
     roomWatch = setTimeout(() => {
       roomWatch = undefined;
       if (gl.isContextLost()) return;
-      if (ledger.used() < roomSeen.used || ledger.limit > roomSeen.limit) {
+      const due = scratchRefusal?.wakeAt;
+      if (ledger.used() < roomSeen.used || ledger.limit > roomSeen.limit || (due !== undefined && performance.now() >= due)) {
         roomWatchMs = 0;
         options.invalidate();
       } else watchRoom(true);
-    }, roomWatchMs);
+    }, wakeAt === undefined ? roomWatchMs : Math.min(roomWatchMs, Math.max(1, Math.ceil(wakeAt - performance.now()))));
     // Never the reason a Node process (the tests) stays alive.
     (roomWatch as unknown as { unref?: () => void }).unref?.();
   }
@@ -1417,7 +1423,11 @@ export function createLiveGroundLayer(
         forcedRoom = undefined;
         forced = 0;
       }
-      if (scratchRefusal && sameRoom(scratchRefusal, frame)) return { arrived, more: false };
+      if (scratchRefusal) {
+        const unchanged = sameRoom(scratchRefusal, frame);
+        scratchRefusal.wakeAt = unchanged ? undefined : scratchRefusal.retryAfter;
+        if (unchanged || (scratchRefusal.wakeAt !== undefined && performance.now() < scratchRefusal.wakeAt)) return { arrived, more: false };
+      }
       scratchRefusal = undefined;
       if (slotsFull && !sameRoom(slotsFull, frame)) slotsFull = undefined;
       if (slotsFull && frame?.camera.tilted) return { arrived, more: false };
@@ -1468,14 +1478,17 @@ export function createLiveGroundLayer(
           if (!crownFree && foundTier <= PINNED_TIER) parkedOverview = undefined;
           baker!.bake(gpu.context, gpu.family, { page: pages.textures[page]!, layer: slot % LAYERS, stride: pageStride(page), levels: PAGE_MIP_LEVELS }, { level: foundTier, x: foundX, y: foundY, pixels: TILE, gutter: MATERIAL_TILE_GUTTER }, crownFree, visible);
         } catch (error) {
-          if (!(error instanceof GroundStorageError && error.owner === 'bake:scratch' && error.reason === 'budget')) throw error;
+          if (!(error instanceof GroundStorageError && error.owner === 'bake:scratch' && (error.reason === 'budget' || error.reason === 'incomplete')) || baker!.lost) throw error;
           // Refused before any draw: the slot holds nothing new, the root and the tiles on screen stay.
           if (existing?.slot !== slot && isFineSlot(slot)) returnFineSlot(slot);
-          if (!visible) {
+          // A cold retry already failed for this attachment layout. Even prefetch must
+          // wait for a change of view or room instead of rebuilding it on every slice.
+          if (!visible && error.reason === 'budget') {
             speculate = false;
             continue;
           }
           scratchRefusal = refinementRoom(frame);
+          if (error.reason === 'incomplete') scratchRefusal.retryAfter = performance.now() + SCRATCH_RETRY_MS;
           return { arrived, more: false };
         }
         storeTile(cache, key, existing, foundTier, foundX, foundY, slot);
@@ -2107,9 +2120,11 @@ export function createLiveGroundLayer(
     // says what it lacks, and at rest a timer watches for the room it needs (no frame, no slice until then).
     stats.scratchRefused = Number(!!scratchRefusal);
     stats.slotsFull = Number(!!slotsFull);
-    stats.pending = scratchRefusal || (slotsFull && frame?.camera.tilted) ? Number(needs(0, 0, 0)) : countPending(frame);
+    // readTile checks pending after work stops. Never export a coarse stand-in as a finished tile.
+    const held = frame?.exportBackground === undefined && (scratchRefusal || (slotsFull && frame?.camera.tilted));
+    stats.pending = held ? Number(needs(0, 0, 0)) : countPending(frame);
     stats.withheld = scratchRefusal || slotsFull ? countPending(frame, false) : 0;
-    watchRoom(!frame?.moving && (!!scratchRefusal || !!slotsFull || pressureCap !== Infinity));
+    watchRoom(frame?.exportBackground === undefined && !frame?.moving && (!!scratchRefusal || !!slotsFull || pressureCap !== Infinity));
     // Start tilt on a work slice once the root has landed. A compact linking check can poll in later slices.
     if (frame?.camera.tilted || (!frame?.moving && tiles.has(0))) {
       parallelTiltLink ??= !!gl.getExtension('KHR_parallel_shader_compile');
@@ -2117,7 +2132,7 @@ export function createLiveGroundLayer(
       draped ??= new DrapedGround(gl, drapeTiles);
       if (frame?.camera.tilted && frame.quality === 'full' && heights && !options.cave?.()) {
         const light = frame.materialLight ?? materialLight();
-        if (light && !light.paper && (light.mode ?? 'physical') === 'physical') draped.cliffs.prepare(gl, options.invalidate);
+        if (light && !light.paper && (light.mode ?? 'physical') === 'physical') draped.cliffs.prepare(gl, options.invalidate, frame.quality);
       }
       if (!draped.prepared(heights)) {
         const ready = !(frame?.moving && !parallelTiltLink) && draped.prepare(heights);

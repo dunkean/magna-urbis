@@ -203,12 +203,12 @@ void main() {
   vec3 wx=dFdx(vLocal),wy=dFdy(vLocal);
   float pixel=max(length(wx),length(wy));
   if(uCloseTerrain&&dryLand>0.){
-    float rock=uCliffDetail?rockShare:0.;
+    float rock=rockShare;
     if(rock<1.&&vDistance<105.&&pixel<.35){
       float grit=stoneNoise(vWorld.xy*3.7+vWorld.yx*vec2(2,-2))-.5;
       rgb+=rgb*.19*grit*dryLand*(1.-rock)*(1.-smoothstep(42.,105.,vDistance))*(1.-smoothstep(.085,.35,pixel));
     }
-    if(rock>.005&&vDistance<3600.){
+    if(uCliffDetail&&rock>.005&&vDistance<3600.){
       // Original metres preserve the dip as the user zooms or changes relief.
       // Both scales share one projection and the same continuous mip filter.
       vec3 p=vec3(vWorld.xy,-vWorld.z);

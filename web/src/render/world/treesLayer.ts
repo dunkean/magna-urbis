@@ -4,7 +4,7 @@
 import { DetailBudget } from './detailBudget';
 import { smoothstep } from '../util';
 import type { LiveFrame, LiveLayerStats, CoverageQuery } from '../live/contract';
-import { billboardTilt, CROWN_FREE_OPACITY, crownFreeWanted, treePlanAngle } from '../live/crownMode';
+import { BILLBOARD_FADE, billboardTilt, CROWN_FREE_OPACITY, crownFreeWanted, treePlanAngle } from '../live/crownMode';
 import type { RoofMode } from '../roofMode';
 import { TreeDiagnostics, layerDiagnosticsEnabled } from '../live/layerDiagnostics';
 import { TREE_LEAFLESS, TREE_STRIDE, clampTreeDistance, treeBiomeKey, treeClimateKind, treeLimits, treeSeasonUniforms, V2_ZONE_FOREST, type TreeInputs, type TreeLimits, type TreeSeason } from '../terrain3dTrees';
@@ -18,6 +18,7 @@ import { bareTreeMesh, bareMiddleMesh, bareDistantMesh } from '../../../../rust/
 import { SATELLITE_TREES, TREE_MESHES, WORLD_TREE_FS, WORLD_TREE_VS, type TreePalette } from './treesShader';
 import { TREE_MAX_BLOCKS, TREE_TIERS, canopyReach, treeMemoryBudget, treeQuota, treeTriangleBudget, treeWeight } from './treesRange';
 import { treeCanopy } from './treesCanopy';
+import { BROAD_TUFTS, FIR_WHORLS } from './treeCrown';
 import { TreeShadows } from './treeShadows';
 import { TREE_FULL_PIXELS, TREE_GRASS_RANGE, TREE_HOLD_RANGE, TREE_HOLD_SIZE, TREE_LEAST_PIXELS } from './treesFade';
 import { TreeCoverage, TreeRise } from './treesVisibility';
@@ -84,6 +85,8 @@ const UNIFORMS = [
   'uRelief',
   'uSegments',
   'uExtraFoliage',
+  'uCrownCounts',
+  'uProfileCounts',
   'uModelledCrown',
   'uFacing',
   'uTreeUp',
@@ -273,7 +276,12 @@ interface Candidate {
   weight: number;
   demand: number;
   collective: boolean;
+  tufts: boolean;
 }
+
+// Paper grass follows the tree instances in the buffer. Do not spend the stand's quota on
+// tufts which the vertex shader rejects beyond their own much shorter range.
+const prefixDemand = (slot: Slot, collective: boolean, tufts: boolean): number => (collective ? slot.canopy : tufts ? slot.count : slot.trees);
 
 // Reserve the leafy cost even in winter. Both silhouettes then fit when a season change restores the leaves.
 const SOLID_UPGRADE = TRIANGLES[1] - TRIANGLES[2];
@@ -295,7 +303,8 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
   const meshSlots = new Map<number, Slot>(),
     spriteSlots = new Map<number, Slot>();
   let slots = meshSlots;
-  let biome = '';
+  let biome = '',
+    spriteStand = '';
   // Plan scratch, reused by every pose: candidate and prefetch records come from pools.
   const candidates: Candidate[] = [],
     candidatePool: Candidate[] = [],
@@ -451,11 +460,14 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       // A new biome changes every tree of the cache: its stands go at once. Kept as a bridge until each block was rebuilt,
       // the old species stood for seconds over a ground already showing the new biome's flat crowns (they never covered
       // it: a stale block does not). The ground's crowns stand in until each new block is built and has faded in over them.
-      if (biome && nextBiome !== biome) {
+      // The sprite cache is shared by the brushed woods, the parchment and the engraving. Never
+      // draw its old roots through another atlas or at a different stamp density during streaming.
+      if ((biome && nextBiome !== biome) || (next.painted && spriteStand !== next.painted.standKey)) {
         for (const slot of slots.values()) drop(slot);
         slots.clear();
         established = false;
       }
+      if (next.painted) spriteStand = next.painted.standKey;
       biome = nextBiome;
     }
     building = undefined;
@@ -864,16 +876,17 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       distance = nextDistance;
       limits = treeLimits(distance);
     }
-    // Billboards dissolve in with the tilt past their plan angle; the flat crowns leave only once they stand whole.
+    // Tilt controls the rise of the whole stand. Applying it again to each tree's range shrank the
+    // lower storey while the flat marks were leaving, creating a persistent thin band on the slope.
     const tilt = source?.painted ? billboardTilt(camera.pitch) : 1,
-      local = coverage.opacity(frame, relief, distance, everyPitch) * tilt,
-      skyline = overhead ? 0 : coverage.canopy(frame) * tilt;
+      local = overhead ? 0 : coverage.opacity(frame, relief, distance, everyPitch),
+      skyline = overhead ? 0 : coverage.canopy(frame);
     canopy = smoothstep(0, 0.5, skyline);
     canopyFar = distance + (canopyReach(distance) - distance) * canopy;
     // Let the lower crowns give way while the skyline is still whole. Outside the canopy band keep the
     // established overhead/free-camera transition and the user's always-standing setting.
-    individual = 1 - smoothstep(0.45, 0.65, camera.pitch) * (1 - smoothstep(0, 0.65, local));
-    approach = Math.max(local, skyline);
+    individual = source?.painted ? 1 - smoothstep(0.65, 1, canopy) * (1 - smoothstep(0, 0.45, local)) : 1 - smoothstep(0.45, 0.65, camera.pitch) * (1 - smoothstep(0, 0.65, local));
+    approach = Math.max(local, skyline) * tilt;
     // Trees still lying down keep their blocks although the view has left their range.
     const showing = approach > 0 || opacity > 0;
     if (!showing && !overhead && camera.distance > 1.6 * distance) return;
@@ -928,16 +941,17 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
           const depth = volume.depth(x, y, z);
           const ex = centreX - gx,
             ey = centreY - gy,
-            candidate = (candidatePool[pooled++] ??= { key: 0, distance2: 0, depth: 0, pixels: 0, weight: 0, demand: 0, collective: false });
+            candidate = (candidatePool[pooled++] ??= { key: 0, distance2: 0, depth: 0, pixels: 0, weight: 0, demand: 0, collective: false, tufts: true });
           candidate.key = key;
           candidate.distance2 = Math.min(x * x + y * y, ex * ex + ey * ey);
           candidate.depth = depth;
           candidate.pixels = (TREE_SIZE_M * focal) / Math.max(depth, closest);
           candidate.collective = !individual || gapToDisc > limits.far ** 2;
+          candidate.tufts = source?.painted?.atlas !== 'paper' || gapToDisc <= TREE_GRASS_RANGE ** 2;
           // Keep the triangle budget centred on the foreground. The extension draws only the canopy prefix.
           const outer = smoothstep(limits.near, limits.far, Math.sqrt(gapToDisc));
           candidate.weight = treeWeight(candidate.pixels) * (1 - 0.72 * outer * individual * canopy);
-          candidate.demand = slot?.checked === revision ? Math.max(0, (candidate.collective ? slot.canopy : slot.count) - 1) : Infinity;
+          candidate.demand = slot?.checked === revision ? Math.max(0, prefixDemand(slot, candidate.collective, candidate.tufts) - 1) : Infinity;
           candidates.push(candidate);
         }
       }
@@ -990,7 +1004,10 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       plan(frame, relief);
     }
     const shownBefore = opacity;
-    opacity = standing && relief && inputs ? standUp.at(approach, frame) : standUp.reset(frame.now ?? performance.now());
+    // A rapid return overhead should never leave upright profiles over the fully painted plan for
+    // the remainder of the timed fade. In the first half of the tilt band also cap them by angle.
+    const angular = source?.painted ? Math.min(1, 2 * billboardTilt(camera.pitch)) : 1;
+    opacity = standing && relief && inputs && angular ? standUp.at(approach, frame) * angular : standUp.reset(frame.now ?? performance.now());
     if (opacity !== shownBefore) prepared = false;
     // The last tree is down: the next plan is that of a view without trees.
     if (!opacity && shownBefore) plannedRelief = -1;
@@ -1017,7 +1034,10 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     const away = drawable() && crownFreeWanted(camera.pitch, stats.opacity * individual, crownsAway, planAngle(frame));
     // At a shallow tilt the trees can finish rising inside the stamps' angle margin. TreeRise
     // already holds the transition, so the floor can follow the same plan angle as the draw.
-    const floor = drawable() && camera.pitch > planAngle(frame) && stats.opacity >= (groundAway ? CROWN_FREE_OPACITY.leave : CROWN_FREE_OPACITY.enter);
+    // Flat stamps are high contrast. Exchange them once most of the sprite area is present,
+    // before the very last branches unfold, and hold the mode through a small reversal.
+    const threshold = source?.painted ? (groundAway ? 0.65 : 0.8) : groundAway ? CROWN_FREE_OPACITY.leave : CROWN_FREE_OPACITY.enter;
+    const floor = drawable() && camera.pitch > planAngle(frame) && stats.opacity >= threshold;
     if (floor !== groundAway) {
       groundAway = floor;
       established = false;
@@ -1033,13 +1053,13 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       if (slot) slot.used = tick;
     }
     if (stats.opacity > 0 && relief && drawable()) {
-      for (const { key, pixels, weight, collective } of byDepth) {
+      for (const { key, pixels, weight, collective, tufts } of byDepth) {
         const slot = slots.get(key);
         if (!slot) continue;
         slot.used = tick;
         if (!slot.count || !slot.inView) continue;
         if (slot.checked !== revision && buildings && slot.town !== buildings.blockKey(key % 65536, Math.floor(key / 65536))) continue;
-        const demand = collective ? slot.canopy : slot.count,
+        const demand = prefixDemand(slot, collective, tufts),
           all = Math.min(1 + Math.floor(quota * weight), demand);
         if (!all) continue;
         visible[visibleCount] = slot;
@@ -1368,7 +1388,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       sync();
       if (!inputs) return false;
       const overhead = frame.camera.pitch <= planAngle(frame);
-      if (overhead && frame.moving) return false;
+      if (overhead && frame.moving && !(source?.painted && frame.camera.pitch > planAngle(frame) - BILLBOARD_FADE)) return false;
       plan(frame, terrain);
       // Nothing is built for trees that are lying down.
       if ((!approach && opacity > 0) || (!candidates.length && !prefetch.length)) return slice(started, false, false);
@@ -1468,7 +1488,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
             const u = program.u;
             try {
               if (frame.quality === 'full' && !options.night?.() && tierName === 'v2')
-                shadows.draw(frame, relief, visible, visibleKey, visibleAll, visibleCount, limits.near, limits.far, reliefPixels, opacity, appearance, seasonOf(source!).colour[0], stats, canopyFar, canopy, individual, Math.max(0, shadowTriangles));
+                shadows.draw(frame, relief, visible, visibleKey, visibleAll, visibleCount, limits.near, limits.far, reliefPixels, opacity, appearance, seasonOf(source!).colour[0], stats, canopyFar, canopy, individual, Math.max(0, shadowTriangles), options.detail?.() === 'crafted' && !options.palette?.().paper);
               gl.useProgram(program.program);
               volumeDepth(gl);
               gl.uniformMatrix4fv(u.uProjection, false, camera.targetViewProjection);
@@ -1485,6 +1505,9 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
               gl.uniform3f(u.uCanopy, canopyFar, canopy, individual);
               gl.uniform1i(u.uNight, options.night?.() ? 1 : 0);
               gl.uniform1i(u.uExtraFoliage, frame.quality === 'full' && options.detail?.() === 'crafted' ? 1 : 0);
+              // Uniform loop bounds keep ANGLE from unrolling all the ray tests into one large shader.
+              gl.uniform4i(u.uCrownCounts, BROAD_TUFTS.length, FIR_WHORLS.length, 19, 5);
+              gl.uniform3i(u.uProfileCounts, 5, 8, 6);
               gl.uniform1i(u.uModelledCrown, tierName === 'v2' ? 1 : 0);
               const palette = options.palette?.() ?? SATELLITE_TREES,
                 paper = palette.paper;
