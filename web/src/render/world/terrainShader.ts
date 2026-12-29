@@ -120,7 +120,7 @@ void main() {
   vCrownCut = aSplit.y;
   vSlope = slope * uGrid.w;
   vDistance = length(position - uEye);
-  vWorld = vec3(at, height * uGrid.w);
+  vWorld = vec3(at, height);
 }`;
 
 export const terrainFragment = (linear: boolean) => `#version 300 es
@@ -157,12 +157,16 @@ ${MATERIAL_LIGHT_GLSL}
 ${ROCK_SURFACE}
 ${contourHeightGlsl(linear)}
 ${surveyContourGlsl}
-// Two vertical projections keep the scan in metres, including on nearly vertical
-// faces. Negative image V runs uphill. Mix slopes, never the source rock colour.
-vec3 cliffNormal(vec3 p,float w,float lod,float layer){
-  vec2 a=textureLod(uCliffNormals,vec3(p.xz,layer),lod).xy*2.-1.;
-  vec2 b=textureLod(uCliffNormals,vec3(p.yz,layer),lod).xy*2.-1.;
-  return mix(vec3(a.x,0.,a.y),vec3(0.,b),w);
+// Use the ground plane on flat outcrops and vertical projections on cliffs.
+// Only blend axes around their seams. Negative image V runs uphill.
+vec3 cliffNormal(vec3 p,float w,float flatness,float lod,float layer){
+  vec3 q=vec3(0.);
+  if(flatness<1.){
+    if(w<1.)q.xz=(1.-w)*(textureLod(uCliffNormals,vec3(p.xz,layer),lod).xy*2.-1.);
+    if(w>0.)q.yz+=w*(textureLod(uCliffNormals,vec3(p.yz,layer),lod).xy*2.-1.);
+  }
+  if(flatness>0.)q=mix(q,vec3(textureLod(uCliffNormals,vec3(p.xy,layer),lod).xy*2.-1.,0.),flatness);
+  return q;
 }
 // The ground in the cave's own light (the 3D ground's cavernSection, without its texels): columnar stone on the
 // walls, read along the wall and its height; a dim ambient; the lanterns as point lights above their town.
@@ -196,39 +200,29 @@ void main() {
   vec2 drapeUv=vDrapeUv.xy;
   if(uSqueezeSide>0)drapeUv+=roadSqueeze(vWorld.xy,uGrid.w)*vPerMetre.y;
   vec3 rgb = lightMaterial(vUv, vPerMetre.x, vWorld.xy, uEye-vLocal, tileGrad);
-  // Keep the dry-ground grain off native walls even at centimetre scale.
-  // Check both the displayed and original grade when vertical scale changes.
-  vec3 wx=dFdx(vLocal), wy=dFdy(vLocal);
+  vec3 wx=dFdx(vLocal),wy=dFdy(vLocal);
   float pixel=max(length(wx),length(wy));
-  if (uCloseTerrain && vDistance<105. && dryLand>0.) {
-    vec3 n=cross(wy,wx);
-    float grade=length(n.xy)/max(1.e-12,abs(n.z)*min(1.,uGrid.w));
-    if(grade<.9){
+  if(uCloseTerrain&&dryLand>0.){
+    float rock=uCliffDetail?rockShare:0.;
+    if(rock<1.&&vDistance<105.&&pixel<.35){
       float grit=stoneNoise(vWorld.xy*3.7+vWorld.yx*vec2(2,-2))-.5;
-      if(pixel<.085) grit+=(stoneNoise(vWorld.xy*32.)-.5)*(1.-smoothstep(.012,.085,pixel));
-      rgb*=1.+.19*grit*dryLand*(1.-smoothstep(.67,.9,grade))*(1.-smoothstep(42.,105.,vDistance))*(1.-smoothstep(.085,.35,pixel));
+      rgb+=rgb*.19*grit*dryLand*(1.-rock)*(1.-smoothstep(42.,105.,vDistance))*(1.-smoothstep(.085,.35,pixel));
     }
-  }
-  if(uCliffDetail && dryLand>0. && vDistance<2950.){
-    float slope=length(vSlope)/max(1.,uGrid.w);
-    if(slope>1.18){
+    if(rock>.005&&vDistance<3600.){
+      // Original metres preserve the dip as the user zooms or changes relief.
+      // Both scales share one projection and the same continuous mip filter.
+      vec3 p=vec3(vWorld.xy,-vWorld.z);
+      p.z+=dot(p.xy,vec2(.13,-.08))+24.*stoneNoise(p.xy/168.);
       vec3 n=normalize(vec3(-vSlope,1.));
-      float w=smoothstep(.22,.78,n.x*n.x/dot(n.xy,n.xy));
-      vec3 p=vWorld*vec3(1.,1.,-1.);
-      float lod=log2(max(.125,pixel));
-      // Bend and tilt the beds over hundreds of metres, anchored to the map.
-      vec2 uv=p.xy+p.z*vec2(.73,-.84);
-      float bend=stoneNoise(uv/264.);
-      p.xy+=p.z*vec2(.23,-.14)+46.*bend;
-      p.z+=dot(p.xy,vec2(.19,.13))+38.*stoneNoise(uv/176.);
-      vec3 a=cliffNormal(p/vec3(507.,507.,361.),w,lod+1.,0.);
-      vec3 b=cliffNormal(p/vec3(178.,178.,142.),w,lod+2.6,1.);
-      vec3 q=mix(a,b,.10+.34*warmRock+.49*smoothstep(.14,.81,bend));
-      q+=.27*cliffNormal(p/29.,w,lod+5.,1.);
-      vec3 f=normalize(n+1.04*(q-n*dot(q,n)));
-      float light=dot(f-n,normalize(uMaterialSun.xyz))+.48*(f.z-n.z);
-      float amount=dryLand*min(1.,uMaterialSun.w)*smoothstep(1.18,1.95,slope)*(1.-smoothstep(1200.,2950.,vDistance));
-      rgb*=1.+amount*clamp(.65*light,-.48,.46);
+      float w=smoothstep(.29,.71,n.x*n.x/max(.001,dot(n.xy,n.xy)));
+      float t=1.-smoothstep(.42,.85,length(vSlope)/max(.001,uGrid.w));
+      float lod=log2(max(.09,pixel));
+      vec3 a=cliffNormal(p/vec3(407.,407.,297.),w,t,lod+1.6,0.);
+      vec3 b=cliffNormal(p/vec3(84.,84.,61.),w,t,lod+3.8,1.);
+      vec3 q=mix(a,b,.36+.29*warmRock);
+      vec3 f=normalize(n+q-n*dot(q,n));
+      float light=dot(f-n,normalize(uMaterialSun.xyz))+.45*(f.z-n.z);
+      rgb*=1.+dryLand*rock*min(1.,uMaterialSun.w)*(1.-smoothstep(1800.,3600.,vDistance))*clamp(.65*light,-.42,.39);
     }
   }
   float contour = 0.0;

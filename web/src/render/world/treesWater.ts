@@ -19,10 +19,10 @@ const STRIDE = 9;
 const CELL = 64;
 
 /** Whether the drawn rivers cover a point: inside the capsule of a segment, its half width interpolated along it. */
-export function riverCover(rivers: Float32Array): (x: number, y: number) => boolean {
+export function riverCover(rivers: Float32Array, padding = 0): (x: number, y: number, margin?: number) => boolean {
   const cells = new Map<number, number[]>();
   for (let i = 0; i + STRIDE <= rivers.length; i += STRIDE) {
-    const r = Math.max(rivers[i + 4], rivers[i + 5]) / 2,
+    const r = Math.max(rivers[i + 4], rivers[i + 5]) / 2 + padding,
       i0 = Math.floor((Math.min(rivers[i], rivers[i + 2]) - r) / CELL),
       i1 = Math.floor((Math.max(rivers[i], rivers[i + 2]) + r) / CELL),
       j0 = Math.floor((Math.min(rivers[i + 1], rivers[i + 3]) - r) / CELL),
@@ -35,7 +35,7 @@ export function riverCover(rivers: Float32Array): (x: number, y: number) => bool
         else cells.set(key, [i]);
       }
   }
-  return (x, y) => {
+  return (x, y, margin = 0) => {
     const list = cells.get(Math.floor(y / CELL) * 65536 + Math.floor(x / CELL));
     if (!list) return false;
     for (const i of list) {
@@ -46,7 +46,7 @@ export function riverCover(rivers: Float32Array): (x: number, y: number) => bool
         length2 = dx * dx + dy * dy,
         t = length2 > 0 ? Math.max(0, Math.min(1, ((x - x0) * dx + (y - y0) * dy) / length2)) : 0,
         half = (rivers[i + 4] + (rivers[i + 5] - rivers[i + 4]) * t) / 2;
-      if (Math.hypot(x - x0 - dx * t, y - y0 - dy * t) <= half) return true;
+      if (Math.hypot(x - x0 - dx * t, y - y0 - dy * t) <= half + margin) return true;
     }
     return false;
   };
@@ -101,6 +101,10 @@ function stillWater({ coast, lakeCoverage }: NonNullable<TreeWaterGrids['drawn']
 }
 
 const samplerGrids = new WeakMap<(x: number, y: number) => number, TreeWaterGrids>();
+export const waterChannel = (water: (x: number, y: number) => number) => channelOf.get(water);
+// Reuse the roots' channel index for the 8 m ground patches. Its padding
+// covers a patch half-diagonal plus the dry part of the bank.
+const channelOf = new WeakMap<(x: number, y: number) => number, ReturnType<typeof riverCover>>();
 /** The grids `treeWater` made a sampler from; undefined for any other function. */
 export const treeWaterGrids = (sampler: (x: number, y: number) => number): TreeWaterGrids | undefined => samplerGrids.get(sampler);
 
@@ -109,7 +113,7 @@ export function treeWater(grids: TreeWaterGrids): (x: number, y: number) => numb
   const { n, width, rock, water } = grids.raster;
   const cells = n / width;
   const index = (distance: number): number => Math.max(0, Math.min(n - 1, Math.floor(distance * cells)));
-  const river = grids.rivers && riverCover(grids.rivers);
+  const river = grids.rivers && riverCover(grids.rivers, 8);
   const codeAt = (x: number, y: number): number => {
     const i = index(y) * n + index(x);
     return rock?.[i] ? 0 : water[i];
@@ -123,5 +127,6 @@ export function treeWater(grids: TreeWaterGrids): (x: number, y: number) => numb
     return code === 1 || code === 2 ? 1 : 0;
   };
   samplerGrids.set(sample, grids);
+  if (river && grids.rivers?.length) channelOf.set(sample, river);
   return sample;
 }

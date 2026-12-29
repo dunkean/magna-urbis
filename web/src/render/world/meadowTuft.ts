@@ -61,6 +61,7 @@ export const MEADOW_TUFT_GLSL = `
       bool rush=shape.y==${TUFT.rush};
       bool sedge=shape.y==${TUFT.sedge};
       bool meadow=shape.y==${TUFT.meadow};
+      bool turf=meadow||shape.y==${TUFT.plain}.;
       bool centre=blade.x==0.;
       bool broad=variant>.81;
       bool flower=meadow&&variant<.039&&tint.a<.2;
@@ -70,6 +71,7 @@ export const MEADOW_TUFT_GLSL = `
       float h=plant.w*(centre?1.:.57+.53*vigor);
       float bend=.50+.63*variant;
       float width=(.009+.009*variant)*(1.-.78*t);
+      if(turf)width*=1.24;
       if(rush||sedge){
         // Hummocks fold back towards the mud. On the pool margin a few
         // straight rushes rise above the splayed and broken leaves.
@@ -125,7 +127,9 @@ export const MEADOW_TUFT_GLSL = `
       }
       // Seat the separate roots on the same local slope as the contact pass.
       pos.xy+=local*fade;
-      pos.z+=((rise-(grazed?.024:.047))*uRelief.y+dot(gradient,root)*uRelief.x)*fade;
+      // Uphill blades bend above the surface even on exaggerated relief.
+      float lift=turf?.82*max(0.,dot(gradient,local-root)):0.;
+      pos.z+=((rise-(grazed?.024:.047))*uRelief.y+(dot(gradient,root)+lift)*uRelief.x)*fade;
       float back=.85+.19*dot(dir,uSun.xy);
       colour=tint.rgb*mix(.41,1.29,t)*back;
       colour+=vec3(.11,.072,.022)*t*t*step(.77,fract(shape.z+blade.x));

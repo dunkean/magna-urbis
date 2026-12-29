@@ -163,6 +163,8 @@ export class MapDrape {
   /** When the tiles deferred for a source not ready are asked again (TilePyramid.deferred). */
   private deferredUntil = 0;
   private retryLayersAt = 0;
+  private compactAfter = 0;
+  private compactTimer?: ReturnType<typeof setTimeout>;
   /** Slices in a row that ended full without a bake, a resize or a moving frame (FULL_RETRIES). */
   private fullRetries = 0;
   private painted = false;
@@ -305,6 +307,9 @@ export class MapDrape {
     this.baking = undefined;
     this.openedGroup = undefined;
     this.retryLayersAt = this.fullRetries = 0;
+    this.compactAfter = 0;
+    clearTimeout(this.compactTimer);
+    this.compactTimer = undefined;
     this.wasTilted = false;
     this.pyramid.reset(0);
     this.stats.tiles = this.stats.capacity = this.stats.bytes = this.stats.pending = this.stats.full = this.stats.withheld = 0;
@@ -520,7 +525,21 @@ export class MapDrape {
     if (tilted && ((growTo - layers) * TILE_BYTES > ledger.available() || ledger.used() > ledger.limit)) this.options.releaseFlatTargets?.();
     const excess = Math.max(0, Math.ceil((ledger.used() - ledger.limit) / TILE_BYTES));
     const target = excess ? Math.max(COARSE_LAYERS, viewNeed, reserved, pyramid.presentedCapacity(), layers - excess) : layers;
-    if (layers > target && now >= this.retryLayersAt) {
+    // A shrink allocates a replacement atlas and copies every live tile. During
+    // a wheel gesture the presented footprint can drop by just a few layers
+    // every frame. Let the footprint settle through short pauses and reversals.
+    // A demotion to light quality still releases its storage immediately.
+    const fullTilt = tilted && frame.quality === 'full';
+    if (fullTilt && frame.moving) this.compactAfter = now + 800;
+    const hold = fullTilt && now < this.compactAfter;
+    if (hold && layers > target && !frame.moving && this.compactTimer === undefined) {
+      // One wake-up under pressure, no polling frames while the camera is idle.
+      this.compactTimer = setTimeout(() => {
+        this.compactTimer = undefined;
+        this.options.invalidate();
+      }, Math.ceil(this.compactAfter - now));
+    }
+    if (!hold && layers > target && now >= this.retryLayersAt) {
       this.abandon();
       if (atlas.resize(target, s.layer, pyramid)) {
         this.fullRetries = 0;

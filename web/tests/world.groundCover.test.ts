@@ -39,12 +39,54 @@ describe('dry ground around the eye', () => {
     expect(patch({ height: () => undefined }).count).toBe(0);
     expect(patch({}, 64).count).toBe(0);
   });
-  it('exposes stones instead of grass on steep scree, with valid indexed geometry', () => {
-    const steep = patch({ slope: () => 0.95 });
-    expect(steep.grass).toBe(0);
-    expect(steep.count).toBeGreaterThan(5);
+  it('keeps grassy slopes as densely covered as the plain', () => {
+    for (const grade of [0, 0.25, 0.5, 0.7]) {
+      const bank = patch({ slope: () => grade, height: x => 22 + x * grade });
+      expect(bank.count - bank.grass).toBeLessThan(12);
+      expect(bank.grass).toBe(patch().grass);
+      expect(bank.grass).toBeGreaterThan(200);
+      expect(bank.grass).toBeLessThanOrEqual(400);
+    }
+    const dry = patch({ climate: { temperature: 27, precipitation: 90 }, slope: () => 0.23 });
+    expect(dry.count - dry.grass).toBeLessThan(12);
+  });
+  it('limits loose stones to small groups on scree and keeps the cliff clear', () => {
+    const rocks: [number, number][] = [];
+    for (let bx = 0; bx < 8; bx++) {
+      const steep = patch({ slope: () => 0.95 }, bx);
+      expect(steep.grass).toBe(0);
+      for (let i = 0; i < steep.data.length; i += BANK_STRIDE) {
+        rocks.push([steep.data[i] + bx * COVER_SIDE, steep.data[i + 1]]);
+        expect(steep.data[i + 4]).toBeLessThan(0.33);
+      }
+    }
+    expect(rocks.length).toBeGreaterThan(20);
+    expect(rocks.length).toBeLessThan(8 * 38);
+    const grouped = rocks.filter(([x, y], i) => rocks.some(([u, v], j) => i !== j && Math.hypot(x - u, y - v) < 1));
+    expect(grouped.length).toBeGreaterThan(rocks.length * 0.6);
+    expect(patch({ slope: () => 1 }).count).toBe(0);
     const mesh = screeMesh();
     expect(Math.max(...mesh.indices)).toBe(mesh.vertices.length / 4 - 1);
     expect(mesh.indices.length % 3).toBe(0);
+  });
+  it('recognises the foot of a cliff and dry shingle without spreading onto sand, water or farmland', () => {
+    const beach = { ...field, beach: { x: 0, y: 0, width: 500, n: 1, data: Uint8Array.of(255) } };
+    const shore = { field: beach, height: () => 2, slope: () => 0.24 };
+    let toe = 0, shingle = 0;
+    for (let bx = 0; bx < 6; bx++) {
+      const edge = patch({ slope: (_, y) => y < 8 ? 0.52 : 1.15 }, bx);
+      toe += edge.count - edge.grass;
+      const block = patch(shore, bx);
+      expect(block.grass).toBe(0);
+      shingle += block.count;
+    }
+    expect(toe).toBeGreaterThan(0);
+    expect(shingle).toBeGreaterThan(0);
+    expect(patch({ ...shore, slope: () => 0 }).count).toBe(0);
+    expect(patch({ ...shore, water: () => 1 }).count).toBe(0);
+    for (const cls of [1, 2, 3, 6]) {
+      const protectedGround = patch({ ...shore, occupation: { ...field, rgba: Uint8Array.of(255, 0, cls, 255) } });
+      expect(protectedGround.grass).toBe(protectedGround.count);
+    }
   });
 });

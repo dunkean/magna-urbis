@@ -16,6 +16,7 @@ import { getViewDepth } from './viewDepth';
 import { smoothstep } from '../util';
 import { meadowTuftMesh, MEADOW_TUFT_GLSL } from './meadowTuft';
 import { TUFT } from './sward';
+import { SUBMERGED_STONE } from './riverGravel';
 import { REED_TUFT_GLSL } from './reedTuft';
 import { STONE_FINISH } from './rockSurface';
 import type { WorldTreesOptions } from './treesLayer';
@@ -35,7 +36,9 @@ const TRIANGLE_BUDGET = 160000;
 // Retain a margin outside the range, including behind the eye, for quick turns.
 const COVER_SLOTS = (2 * Math.ceil((COVER_MAX + COVER_SIDE) / COVER_SIDE) + 1) ** 2;
 const MAX_BLOCKS = 1024 + COVER_SLOTS;
-const CONTACT_RANGE = 46;
+// Stop drawing whole patches of contact quads once the blades themselves
+// thin out. At this distance a pebble's contact is only a few pixels wide.
+const CONTACT_RANGE = 22;
 
 /** Blades as (seed, side, height share, direction): `count` blades of two segments, widened by the shader. */
 function clump(count: number, segments: 1 | 2): { vertices: number[]; indices: number[] } {
@@ -91,6 +94,14 @@ uniform float uCoverRange;
 uniform bool uExtra;
 uniform bool uContact;
 ${PAPER_WASH_GLSL}
+// Rotate local +Z onto the terrain normal. The bottom ring stays under
+// the surface even on the downhill side, with the contact in its plane.
+vec3 seatStone(vec3 p){
+  vec2 slope=(mod(floor(shape.w/vec2(1.,256.)),256.)-128.)/64.;
+  vec3 n=normalize(vec3(-slope*uRelief.x,1.));
+  float tilt=dot(n.xy,p.xy);
+  return vec3(p.xy+n.xy*(p.z-tilt/(1.+n.z)),p.z*n.z-tilt);
+}
 void main(){
   vec2 place=uBlock.xy+plant.xy;
   float ground=plant.z*uRelief.x+uBlock.z;
@@ -103,7 +114,7 @@ void main(){
     float rank=(mod(phase*73.+19.,${COVER_BANDS}.)+.5)/${COVER_BANDS}.;
     float reach=min(uCoverRange,(shape.y<2.5?${STONE_RANGE}.:${COVER_RANGE}.)*inversesqrt(rank));
     float fade=uGrowth*(1.-smoothstep(.72*reach,reach,dist));
-    if(uContact)fade*=1.-smoothstep(30.,${CONTACT_RANGE}.,dist);
+    if(uContact)fade*=shape.y==${SUBMERGED_STONE}?0.:1.-smoothstep(14.,${CONTACT_RANGE}.,dist);
     if(fade<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
     vec3 pos=vec3(place,ground);
     float variant=floor(shape.w/65536.)/256.;
@@ -112,20 +123,25 @@ void main(){
       vec2 slope=(mod(floor(shape.w/vec2(1.,256.)),256.)-128.)/64.;
       bool rock=shape.y<2.5;
       bool bush=shape.y==${TUFT.shrub}||shape.y==${TUFT.sedge};
-      vec2 delta=(uv*(rock?1.52:bush?1.28:1.13)-(bush?.31:.19)*uSun.xy)*shape.x*fade;
-      pos.xy+=delta;
-      pos.z+=dot(slope,delta)*uRelief.x+.012;
+      vec2 delta=(uv*(rock?1.32:bush?1.28:1.13)-(rock?.075:bush?.31:.19)*uSun.xy)*shape.x*fade;
+      pos+=rock?seatStone(vec3(delta,0.)):vec3(delta,dot(slope,delta)*uRelief.x);
+      pos.z+=rock?.005:.012;
       localPos=vec3(uv,rock?.56:bush?.53:.35);
       stone=-1.;
       gl_Position=fade<=0.?vec4(2.,2.,2.,1.):uProjection*vec4(pos,1.);
       return;
     }
     if(shape.y<2.5){
-      stone=1.;
+      // Uniform per instance: skip volume noise once the stone is tiny.
+      float metre=uPixel.x/max(dist,.5);
+      stone=1.+smoothstep(4.,12.,metre*shape.x)*smoothstep(38.,92.,metre);
       vec2 axis=vec2(cos(shape.z),sin(shape.z));
       float irregular=.89+.23*fract(sin(dot(blade.xy,vec2(4.37,7.11))+shape.z)*93.71);
       vec2 foot=blade.xy*vec2(1.,.55+.41*variant)*blade.w*shape.x*irregular;
-      vec3 offset=vec3(mat2(axis,-axis.y,axis.x)*foot,plant.w*(blade.z+.13*blade.x-.12*blade.y)*uRelief.y)*fade;
+      // The water follows the terrain mesh. Lower wet pebbles through
+      // that same tangent so only the cap shows above the running water.
+      float sink=shape.y==${SUBMERGED_STONE}?.54:.15;
+      vec3 offset=seatStone(vec3(mat2(axis,-axis.y,axis.x)*foot,plant.w*(blade.z-sink+.13*blade.x-.12*blade.y)*uRelief.y))*fade;
       pos+=offset;
       // Keep sub-centimetre texture coordinates even on a 200 km map.
       localPos=vec3(plant.xy,shape.z)+offset;
@@ -186,7 +202,7 @@ void main(){
   if(stone>.5){
     vec3 dx=dFdx(localPos),dy=dFdy(localPos);
     vec3 n=normalize(cross(dy,dx));
-    rgb=exposedRock(rgb,localPos,n,max(length(dx),length(dy)),uSun);
+    if(stone>1.)rgb=mix(rgb,exposedRock(rgb,localPos,n,max(length(dx),length(dy)),uSun),stone-1.);
     rgb*=.59+.54*max(0.,dot(n,uSun))+.075*n.z;
   }
   color=vec4(rgb,1.);
@@ -197,6 +213,7 @@ interface Slot {
   planted?: number;
   grass?: number;
   ends?: Uint16Array;
+  wetPrefix?: Uint16Array;
   contact?: boolean;
   revision: number;
   vao?: WebGLVertexArrayObject;
@@ -307,6 +324,14 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
       submitted = true;
       const sorted = 'grass' in block ? coverOrder(block) : undefined;
       slot.ends = sorted?.ends;
+      if (sorted && slot.grass !== undefined) {
+        const n = block.count - slot.grass;
+        for (let i = 0; i < n; i++) {
+          const wet = sorted.data[(slot.grass + i) * BANK_STRIDE + 5] === SUBMERGED_STONE;
+          if (wet) slot.wetPrefix ??= new Uint16Array(n + 1);
+          if (slot.wetPrefix) slot.wetPrefix[i + 1] = slot.wetPrefix[i] + Number(wet);
+        }
+      }
       gl.bufferData(gl.ARRAY_BUFFER, sorted?.data ?? block.data, gl.STATIC_DRAW);
       for (let a = 0; a < 3; a++) {
         gl.enableVertexAttribArray(a);
@@ -411,7 +436,7 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
           camera = frame.camera;
         tick++;
         stats.drawCalls = stats.triangles = stats.instances = 0;
-        stats.grass = stats.rocks = 0;
+        stats.grass = stats.rocks = stats.wetRocks = 0;
         growing = false;
         wanted = 0;
         const extra = frame.quality === 'full' && options.detail?.() === 'crafted';
@@ -470,10 +495,13 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
                   if (slot?.revision !== revision && wanted < MAX_BLOCKS) {
                     // Keep the old 32 m turn margin all around. Stream the extended ring in front
                     // of the camera first, with slack on both sides for an approaching turn.
-                    const ahead = horizontal <= COVER_RANGE + COVER_SIDE || volume.sees(cx - tx, cy - ty, relief.heightAt(cx, cy) * camera.rise - tz, 3 * COVER_SIDE);
-                    if (ahead) {
+                    const z = relief.heightAt(cx, cy) * camera.rise - tz;
+                    if (horizontal <= COVER_RANGE + COVER_SIDE || volume.sees(cx - tx, cy - ty, z, 3 * COVER_SIDE)) {
+                      // On descent or a walk prioritise the ground actually
+                      // in view over the turn margin behind the camera.
+                      const hidden = horizontal > COVER_SIDE && !volume.sees(cx - tx, cy - ty, z, 1.5 * COVER_SIDE);
                       wantKey[wanted] = key;
-                      wantDepth[wanted++] = horizontal < cover ? distance * 0.02 : distance;
+                      wantDepth[wanted++] = horizontal < cover ? (distance + (hidden ? COVER_RANGE : 0)) * 0.02 : distance;
                     }
                   }
                   if (!slot) continue;
@@ -576,6 +604,7 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
                     stats.instances += instances;
                     stats.triangles += instances * TRIANGLES[kind];
                     if (near) stats[mesh ? 'rocks' : 'grass'] += instances;
+                    if (near && mesh === 1 && slot.wetPrefix) stats.wetRocks += slot.wetPrefix[instances];
                   }
                 }
               } finally {

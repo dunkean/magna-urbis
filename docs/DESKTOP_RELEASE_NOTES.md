@@ -1,5 +1,8 @@
 ## Alpha 0.3.30
 
+- In Extra, find clusters of pebbles along riverbanks and just inside the water. Grass fills more gaps, with only occasional small stones in plains and woods.
+- In tilted Satellite views, follow exposed rock across slopes and cliffs as you zoom. Nearby 3D forests hide the flat treetops beneath them.
+- Reduce stuttering when zooming out in detailed 3D views.
 - See broader arching fronds and thicker, ringed palm trunks in Satellite. Leafy crowns are continuous, firs taper and trees cast shadows in High and Extra, with softer greens on meadows, rough grazing and marshes.
 - In Extra with 3D trees on, extend the reach of grasses and small stones with View depth or tree distance. Cereal fields grow from shoots to ripe ears and leave stubble after harvest.
 - See fractured rock and sedimentary layers catch the light on steep cliffs in tilted Satellite views. The rock keeps its local colour.

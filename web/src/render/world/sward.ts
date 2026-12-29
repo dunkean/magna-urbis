@@ -22,6 +22,37 @@ function plane(px: number, py: number, salt: number): number {
   return (a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v) * 5.25;
 }
 
+/** Fully resolved landSite.glsl grove and crag, evaluated only at patch
+ * corners (the shortest wavelength is 87.5 m). The result is the factor
+ * multiplying c*(1-c) in noise.glsl cover(..., c, .35). */
+export function rockPatternAt(x: number, y: number, seed: number): number {
+  function tone(scale: number, salt: number): number {
+    let value = 0;
+    for (let k = 0; k < 4; k++) {
+      value += plane(x / scale, y / scale, salt + k * 0x9e37) / (1 << k);
+      scale *= 0.5;
+    }
+    return value / Math.sqrt(1 + 1 / 4 + 1 / 16 + 1 / 64);
+  }
+  const pattern = 0.75 * tone(700, seed + 4) + 0.25 * tone(4800, seed + 3);
+  return (0.35 * pattern) / Math.sqrt(1 + pattern * pattern);
+}
+
+/** Small deposits with a dense core and a loose skirt. Rotated world
+ * cells, unrelated to the 8 m upload grid. Each group fits its own cell. */
+export function gravelAt(x: number, y: number, seed: number, deposit: 'rare' | 'bank' | 'scree' = 'scree'): number {
+  const u = (0.8 * x + 0.6 * y) / 3.6,
+    v = (0.8 * y - 0.6 * x) / 3.6;
+  const i = Math.floor(u), j = Math.floor(v);
+  const h = forestHash(i, j, 735, seed);
+  // Away from water or exposed rock only one cell in 256 keeps a pocket.
+  if ((h >>> 24) < (deposit === 'rare' ? 255 : 52)) return 0;
+  const dx = u - i - 0.3 - (h & 255) * (0.4 / 255);
+  const dy = v - j - 0.3 - ((h >>> 8) & 255) * (0.4 / 255);
+  const radius = (deposit === 'bank' ? 1.9 : 1) * (0.21 + ((h >>> 16) & 255) * (0.09 / 255));
+  return 1 - smoothstep(0.13, 1, (dx * dx + dy * dy) / (radius * radius));
+}
+
 /** The resolved masks in occupation.glsl (swardAt and marshClass). The
  * ground material filters out the short wavelengths as it recedes. Extra
  * tufts only draw close enough to use the full, unfiltered signal. */

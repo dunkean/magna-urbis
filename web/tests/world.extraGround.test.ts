@@ -16,9 +16,12 @@ describe('Extra ground cover', () => {
     while (!result.done) result = wall.next();
     expect(result.value.count).toBe(0);
   });
-  it('does no work overhead, shows small rocks on foot, then hides them on ascent even with a warm cache', () => {
+  it.each([
+    { step: 11, cover: 'grass' },
+    { step: 15.2, cover: 'rocks' },
+  ] as const)('shows $cover on foot and reuses the same patches across motion and zoom', ({ step, cover }) => {
     const height = new TerrainHeights(
-      Float32Array.from({ length: 64 * 64 }, (_, i) => 20 + 11 * Math.floor(i / 64)),
+      Float32Array.from({ length: 64 * 64 }, (_, i) => 20 + step * Math.floor(i / 64)),
       64,
       1024,
       0,
@@ -56,15 +59,22 @@ describe('Extra ground cover', () => {
       }
       layer.draw(frame(2400, 1.7));
       expect(layer.failure?.()).toBeFalsy();
-      expect(layer.stats!().rocks).toBeGreaterThan(0);
+      const visible = layer.stats!()[cover];
+      expect(visible).toBeGreaterThan(0);
+      if (cover === 'grass') expect(layer.stats!().rocks).toBeLessThan(visible / 100);
+      else expect(layer.stats!().grass).toBe(0);
+      const uploads = vi.mocked(gl.bufferData).mock.calls.length;
+      layer.draw({ ...frame(2500, 1.7), moving: true });
+      expect(layer.stats!()[cover]).toBe(visible);
       const allocated = layer.stats!().bytes;
       layer.draw(frame(2600, 90));
-      expect(layer.stats!().rocks).toBe(0);
+      expect(layer.stats!()[cover]).toBe(0);
       layer.draw(frame(2800));
       expect(layer.stats!().drawCalls).toBe(0);
       layer.draw(frame(3000, 1.7));
       expect(layer.stats!().bytes).toBe(allocated);
-      expect(layer.stats!().rocks).toBeGreaterThan(0);
+      expect(layer.stats!()[cover]).toBe(visible);
+      expect(vi.mocked(gl.bufferData).mock.calls).toHaveLength(uploads);
       extra = false;
       layer.draw(frame(3100, 1.7));
       expect(layer.stats!()).toMatchObject({ grass: 0, rocks: 0, bytes: 0 });

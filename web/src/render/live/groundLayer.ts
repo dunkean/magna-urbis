@@ -389,11 +389,8 @@ export function createLiveGroundLayer(
   let coverage: CoverageQuery | undefined,
     coverageRevision = -1,
     bareFootprint = 0;
-  const coveredTiles = new Map<number, boolean>();
-  /** `coverage.soon` per square for the same revision: the squares whose crown-free tile is baked ahead (bareSoon). */
-  const soonTiles = new Map<number, boolean>();
-  /** `coverage.coversPart` per square for the same revision: the squares the terrain cuts at the trees' reach (bareCut). */
-  const cutTiles = new Map<number, boolean>();
+  type CrownMode = 'map' | 'bare' | 'cut' | 'soon';
+  const coveredTiles = new Map<number, CrownMode>();
   /** Bumped whenever a tile is baked, dropped or made stale (DrapeTiles.revision). */
   let tileRevision = 0;
   // Scan result of nextRequest.
@@ -417,51 +414,27 @@ export function createLiveGroundLayer(
     coverage = query;
     coverageRevision = revision;
     coveredTiles.clear();
-    soonTiles.clear();
-    cutTiles.clear();
     bareFootprint = footprint;
     tileRevision++;
   }
 
   const bareFits = (tier: number): boolean => tier > 0 && gridSize / (2 ** tier * TILE) < bareFootprint;
 
-  /** One material tile can serve several terrain patches. Only the patches actually covered by standing trees
-   * sample the bare version, so partial coverage at a visible edge cannot hide the entire tile's flat crowns. */
-  function bareTile(tier: number, square: number, ix: number, iy: number): boolean {
-    if (!coverage || !bareFits(tier)) return false;
+  /** One tile can serve several terrain patches. Cache one decision per patch: use the forest floor,
+   * cut it at the stand's radius, prepare it during streaming, or leave the painted map alone. */
+  function crownMode(tier: number, square: number, ix: number, iy: number): CrownMode {
+    if (!coverage || !bareFits(tier)) return 'map';
     const key = tileKey(square, ix, iy);
-    let covered = coveredTiles.get(key);
-    if (covered === undefined) {
-      const span = gridSize / 2 ** square;
-      coveredTiles.set(key, (covered = coverage.covers(ix * span, iy * span, (ix + 1) * span, (iy + 1) * span)));
-    }
-    return covered;
-  }
-
-  /** A square the standing trees cover in part (CoverageQuery.coversPart): it shows its crown-free twin within their reach
-   * and the crowned tile beyond, cut per pixel by the terrain (DrapeTile.bareLayer), whatever the size of the square. */
-  function bareCut(tier: number, square: number, ix: number, iy: number): boolean {
-    if (!coverage?.coversPart || !bareFits(tier)) return false;
-    const key = tileKey(square, ix, iy);
-    let cut = cutTiles.get(key);
-    if (cut === undefined) {
-      const span = gridSize / 2 ** square;
-      cutTiles.set(key, (cut = coverage.coversPart(ix * span, iy * span, (ix + 1) * span, (iy + 1) * span)));
-    }
-    return cut;
-  }
-
-  /** A square the trees are about to cover (CoverageQuery.soon: their blocks still fade in, or the crown mode is about to
-   * leave the crowns to them): its crown-free tile is baked after every visible tile and kept, but not shown yet. */
-  function bareSoon(tier: number, square: number, ix: number, iy: number): boolean {
-    if (!coverage?.soon || !bareFits(tier)) return false;
-    const key = tileKey(square, ix, iy);
-    let soon = soonTiles.get(key);
-    if (soon === undefined) {
-      const span = gridSize / 2 ** square;
-      soonTiles.set(key, (soon = coverage.soon(ix * span, iy * span, (ix + 1) * span, (iy + 1) * span)));
-    }
-    return soon;
+    const cached = coveredTiles.get(key);
+    if (cached) return cached;
+    const span = gridSize / 2 ** square,
+      x = ix * span,
+      y = iy * span,
+      X = (ix + 1) * span,
+      Y = (iy + 1) * span;
+    const mode = coverage.covers(x, y, X, Y) ? 'bare' : coverage.coversPart?.(x, y, X, Y) ? 'cut' : coverage.soon?.(x, y, X, Y) ? 'soon' : 'map';
+    coveredTiles.set(key, mode);
+    return mode;
   }
 
   /** A new content revision or producer starts a new generation, whose root replaces the old one. */
@@ -1777,18 +1750,21 @@ export function createLiveGroundLayer(
       const shift = squareTier - tier,
         ix = sx >> shift,
         iy = sy >> shift;
-      const covered = bareTile(tier, squareTier, sx, sy);
-      const cut = !covered && bareCut(tier, squareTier, sx, sy);
-      const ahead = !covered && !cut && bareSoon(tier, squareTier, sx, sy);
+      const mode = crownMode(tier, squareTier, sx, sy),
+        crownFree = mode === 'bare',
+        cut = mode === 'cut',
+        ahead = mode === 'soon';
       out.bareLayer = -1;
-      const standing = covered ? findTile(bare, squareTier, sx, sy, squareTier, previousTreeTile, recentTreeTile, Math.max(1, tier - 1)) : undefined;
-      const crownFree = covered;
+      const standing = crownFree ? findTile(bare, squareTier, sx, sy, squareTier, previousTreeTile, recentTreeTile, Math.max(1, tier - 1)) : undefined;
       const crowned = selectTile(tiles, squareTier, sx, sy, tier, out, exactTile, recentTile, pictureTile);
       wanted.add(tier, ix, iy, priority, Number(crownFree));
       if (ahead) wanted.add(tier, ix, iy, priority + AHEAD_PRIORITY, 1);
-      const counterpart = crownFree ? tiles.get(tileKey(tier, ix, iy)) : bare.get(tileKey(tier, ix, iy));
-      if (counterpart && pictureTile(counterpart) && (crownFree || ahead)) heldDrapeTiles.add(counterpart);
-      if (crownFree && (!counterpart || !exactTile(counterpart))) wanted.add(tier, ix, iy, priority + AHEAD_PRIORITY, 0);
+      // Retain a previous map tile for a turn back overhead without baking a second high-resolution
+      // map for every stand. Only a patch that straddles the radius needs both variants at once.
+      if (crownFree || ahead) {
+        const counterpart = (crownFree ? tiles : bare).get(tileKey(tier, ix, iy));
+        if (counterpart && pictureTile(counterpart)) heldDrapeTiles.add(counterpart);
+      }
 
       let tile = crowned;
       if (crownFree) {

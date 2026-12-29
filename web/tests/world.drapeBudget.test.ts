@@ -518,6 +518,13 @@ describe('resident map drape', () => {
     const ledger = gpuContext(gl).ledger;
     const filler = ledger.charge({ owner: 'test:pressure', priority: 'required', bytes: 190 * MiB })!;
     ledger.limit = 192 * MiB;
+    const moving = requests(center, 1600, 1000, 1, 'full');
+    drawDrape(drape, moving);
+    state.copyTexSubImage3D.mockClear();
+    drape.work(100, { ...moving.frame, moving: true }, [source]);
+    drape.work(100, moving.frame, [source]); // brief pause before reversing the wheel
+    expect(drape.stats.bytes).toBe(fullBytes);
+    expect(state.copyTexSubImage3D).not.toHaveBeenCalled();
     const light = requests(center, 1600, 1000, 2, 'light');
     const presented = drawDrape(drape, light),
       baked = drape.stats.baked;

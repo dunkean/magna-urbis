@@ -412,7 +412,7 @@ export class ComposedView {
         veil: () => this.groundVeil,
         cave: this.volumes.cave,
         night: this.volumes.trees.night,
-        treeCoverage: () => (this.volumes.trees.shown() ? this.trees?.coverage : undefined),
+        treeCoverage: () => (this.volumes.trees.shown() ? this.trees?.groundCoverage : undefined),
         townCanopy: () => !!map.resolved?.composition.vegetation.procedural && !cityPaletteLook(map.resolved.city.palette).noCanopyMask,
         invalidate: map.compose,
       };

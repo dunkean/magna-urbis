@@ -4,7 +4,7 @@
 import { DetailBudget } from './detailBudget';
 import { smoothstep } from '../util';
 import type { LiveFrame, LiveLayerStats, CoverageQuery } from '../live/contract';
-import { billboardTilt, crownFreeWanted, treePlanAngle } from '../live/crownMode';
+import { billboardTilt, CROWN_FREE_OPACITY, crownFreeWanted, treePlanAngle } from '../live/crownMode';
 import type { RoofMode } from '../roofMode';
 import { TreeDiagnostics, layerDiagnosticsEnabled } from '../live/layerDiagnostics';
 import { TREE_LEAFLESS, TREE_STRIDE, clampTreeDistance, treeBiomeKey, treeClimateKind, treeLimits, treeSeasonUniforms, V2_ZONE_FOREST, type TreeInputs, type TreeLimits, type TreeSeason } from '../terrain3dTrees';
@@ -19,7 +19,7 @@ import { SATELLITE_TREES, TREE_MESHES, WORLD_TREE_FS, WORLD_TREE_VS, type TreePa
 import { TREE_MAX_BLOCKS, TREE_TIERS, canopyReach, treeMemoryBudget, treeQuota, treeTriangleBudget, treeWeight } from './treesRange';
 import { treeCanopy } from './treesCanopy';
 import { TreeShadows } from './treeShadows';
-import { TREE_FULL_PIXELS, TREE_GRASS_RANGE, TREE_HOLD_RANGE, TREE_HOLD_SIZE } from './treesFade';
+import { TREE_FULL_PIXELS, TREE_GRASS_RANGE, TREE_HOLD_RANGE, TREE_HOLD_SIZE, TREE_LEAST_PIXELS } from './treesFade';
 import { TreeCoverage, TreeRise } from './treesVisibility';
 import { PAINTED_TREE_FS, PAINTED_TREE_VS } from './paintedTreesShader';
 import { SNOW_TOP, type PaintedTreePalette, type PaintedTreePlacement, type TreeAtlas, type TreeYards } from './paintedTrees3d';
@@ -69,8 +69,10 @@ export interface WorldTreesLayer extends VolumeLayer {
   standInPlan(distance: number): boolean;
   /** This view still owes a streamed block or the end of its on-screen fade. */
   pendingPresentation(): boolean;
-  /** Where the trees stand drawn: the ground removes its flat crowns only there (contract.ts CoverageQuery). */
+  /** Full individual coverage, needed by draped stamps with specific roots. */
   readonly coverage: CoverageQuery;
+  /** The material's forest floor replaces its flat crowns under both individuals and the dominant canopy. */
+  readonly groundCoverage: CoverageQuery;
   readonly yardCoverage: CoverageQuery;
   readonly grassCoverage: CoverageQuery;
   readonly sheetTreeCoverage: CoverageQuery;
@@ -225,6 +227,8 @@ interface Slot {
   /** The view revision `inView` was measured at (locateStand). */
   located?: number;
   fullSize: boolean;
+  /** At least the tallest tree can clear the shader's subpixel cutoff at this pose. */
+  projects: boolean;
   sizeBoost: number;
   fullRange: boolean;
   /** Prefix counts of the roots that may stand bare (TREE_LEAFLESS), packed after the others: in a leafless season they
@@ -311,8 +315,9 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     detail = new DetailBudget(tier.floor, tier.max, 1);
   /** The plan the coverage answers for: its disc centres, and whether the flat crowns may leave under drawn trees. */
   let coverageRevision = 0,
-    crownsAway = false;
-  /** The crown mode is established: since crownsAway last turned on, its view once stood whole (`standsWhole`). From then
+    crownsAway = false,
+    groundAway = false;
+  /** The crown mode is established: since groundAway last turned on, its view once stood whole (`standsWhole`). From then
    * on a block merely on its way (wanted and not built yet, or fading in) no longer hands its square back to the flat
    * crowns (coverageFor): a zoom-out or a pan that brings new blocks into view keeps the stand wash under them until they
    * stand. The first handover still waits for whole trees; a biome change, a new terrain or leaving the mode ends it. */
@@ -435,6 +440,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     if (nextSlots !== slots) {
       slots = nextSlots;
       biome = '';
+      established = false;
       plannedRelief = -1;
     }
     const key = next ? treeInputsKey(next) : '';
@@ -539,7 +545,9 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     slot.located = viewRevision;
     // A stand that has already replaced the flat crowns holds its ownership across a small size or range reversal.
     // The full-block draw uses those same flags, so holding coverage keeps the upright trees opaque at the boundary.
-    const pixels = (slot.standHeight * (source?.painted ? VEGETATION_BILLBOARD_SCALE.min : 1) * reliefPixels) / Math.max(0.5, volume.depth(x, y, z) + rootRadius);
+    const depth = volume.depth(x, y, z);
+    const pixels = (slot.standHeight * (source?.painted ? VEGETATION_BILLBOARD_SCALE.min : 1) * reliefPixels) / Math.max(0.5, depth + rootRadius);
+    slot.projects = slot.top * (source?.painted ? VEGETATION_BILLBOARD_SCALE.max : 1) * reliefPixels > TREE_LEAST_PIXELS * Math.max(0.5, depth - rootRadius);
     slot.fullSize = pixels >= TREE_FULL_PIXELS * (retain && slot.fullSize ? TREE_HOLD_SIZE : 1);
     slot.sizeBoost = smoothstep(0.5 * TREE_FULL_PIXELS, TREE_HOLD_SIZE * TREE_FULL_PIXELS, pixels);
     const fullReach = limits.near + (retain && slot.fullRange ? TREE_HOLD_RANGE * (limits.far - limits.near) : 0);
@@ -574,6 +582,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
         standHeight: 0,
         inView: false,
         fullSize: false,
+        projects: false,
         sizeBoost: 0,
         fullRange: false,
         first: 0,
@@ -986,7 +995,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     // The last tree is down: the next plan is that of a view without trees.
     if (!opacity && shownBefore) plannedRelief = -1;
     // Checked on every query: the last fade ends in a draw (appearance), which leaves the prepared ranges as they are.
-    if (crownsAway && !established && standsWhole()) {
+    if (groundAway && !established && standsWhole()) {
       established = true;
       coverageRevision++;
     }
@@ -1003,14 +1012,22 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     shadowTriangles = treeTriangleBudget(limits.far);
     stats.opacity = opacity;
     presentationPending = stats.opacity > 0 && !drawable();
-    // The crown mode's band (crownMode.ts), held here so the ground's tiles switch with the town's stamps.
+    // The material follows the stand's timed rise. Individual stamps and grass also require the lower
+    // trees to be fully present, which can cease to be true while the skyline is still opaque.
     const away = drawable() && crownFreeWanted(camera.pitch, stats.opacity * individual, crownsAway, planAngle(frame));
-    if (away !== crownsAway) {
-      crownsAway = away;
+    // At a shallow tilt the trees can finish rising inside the stamps' angle margin. TreeRise
+    // already holds the transition, so the floor can follow the same plan angle as the draw.
+    const floor = drawable() && camera.pitch > planAngle(frame) && stats.opacity >= (groundAway ? CROWN_FREE_OPACITY.leave : CROWN_FREE_OPACITY.enter);
+    if (floor !== groundAway) {
+      groundAway = floor;
       established = false;
       coverageRevision++;
     }
-    stats.crownsAway = crownsAway ? 1 : 0;
+    if (away !== crownsAway) {
+      crownsAway = away;
+      coverageRevision++;
+    }
+    stats.crownsAway = groundAway ? 1 : 0;
     for (const { key } of prefetch) {
       const slot = slots.get(key);
       if (slot) slot.used = tick;
@@ -1210,9 +1227,61 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       z = (slot?.centreRevision === reliefRevision ? slot.centreHeight : heights.heightAt(x, y)) * planned.rise - planned.tz;
     return volume.sees(x - planned.tx, y - planned.ty, z, Math.hypot(TREES_BLOCK * 0.71 + 16, 80 * planned.rise));
   };
-  /** Where the flat crowns may leave (`covers`); with `ahead`, where they will once the blocks fading in stand whole and the
-   * crown mode leaves them to the trees: the ground bakes those crown-free tiles beforehand (groundLayer.ts bareSoon), so
-   * the crowns go in the very frame the trees stand whole, not a bake later.
+  // Return the material to the map inside the shader's outer fade (treesFade.ts). Ordinary crowns
+  // start shrinking at 22–45% of that band, dominant crowns at 48–72% of their longer band.
+  const floorReach = (): number => limits.near + (0.55 + 0.2 * canopy) * (canopyFar - limits.near);
+  type Floor = 'map' | 'soon' | 'cut' | 'bare';
+  /** One drawn prefix already replaces the material's flat stand, even if the triangle budget omitted
+   * some lower trees. A neighbouring block still being streamed cannot put the flat stand back under it.
+   * Skip empty blocks and grass-only blocks: their tiles have no second forest drawing to bake. */
+  const forestFloor = (x: number, y: number, X: number, Y: number): Floor => {
+    if (x >= X || y >= Y || (!groundAway && (!approach || !drawable()))) return 'map';
+    const r2 = floorReach() ** 2;
+    if (nearestSquared(x, y, X, Y, planned.tx, planned.ty) > r2 && (!planned.eye || nearestSquared(x, y, X, Y, planned.gx, planned.gy) > r2)) return 'map';
+    // Include overhanging crowns at the edge of a block, using the same margin as the streamer's bound.
+    const left = Math.max(0, Math.floor((x - 16) / TREES_BLOCK)),
+      right = Math.ceil((X + 16) / TREES_BLOCK),
+      bottom = Math.ceil((Y + 16) / TREES_BLOCK);
+    let result: Floor = 'map';
+    for (let by = Math.max(0, Math.floor((y - 16) / TREES_BLOCK)); by < bottom; by++)
+      for (let bx = left; bx < right; bx++) {
+        const key = by * 65536 + bx,
+          slot = slots.get(key);
+        if (slot?.drawn === tick) {
+          // treeCanopy puts dominant trees first in every nonempty prefix, before any painted grass.
+          if (!slot.canopy || !slot.projects) continue;
+        } else if (!groundAway || !established || slot || !wanted.has(key)) continue;
+        const sx = bx * TREES_BLOCK,
+          sy = by * TREES_BLOCK;
+        if (gapSquared(sx, sy, planned.tx, planned.ty) > r2 && (!planned.eye || gapSquared(sx, sy, planned.gx, planned.gy) > r2)) continue;
+        if (!groundAway || (!established && slot?.installed !== -Infinity)) {
+          result = 'soon';
+          continue;
+        }
+        return farthestSquared(x, y, X, Y, planned.tx, planned.ty) <= r2 || (planned.eye && farthestSquared(x, y, X, Y, planned.gx, planned.gy) <= r2) ? 'bare' : 'cut';
+      }
+    return result;
+  };
+  // Ground asks covers, coversPart and soon in succession for one square. Walk its blocks only once.
+  let lastFloorRevision = -1,
+    lastX = 0,
+    lastY = 0,
+    lastRight = 0,
+    lastBottom = 0,
+    lastFloor: Floor = 'map';
+  const floorAt = (x: number, y: number, X: number, Y: number): Floor => {
+    if (drawFailure || !options.shown()) return 'map';
+    if (lastFloorRevision !== coverageRevision || x !== lastX || y !== lastY || X !== lastRight || Y !== lastBottom) {
+      lastFloorRevision = coverageRevision;
+      lastX = x;
+      lastY = y;
+      lastRight = X;
+      lastBottom = Y;
+      lastFloor = forestFloor(x, y, X, Y);
+    }
+    return lastFloor;
+  };
+  /** Individual stamps: with `ahead`, where the blocks fading in will stand whole.
    * Every block a square touches must agree. A block is current when built for this publication, or still drawn while a
    * publication revalidates it: the ground then stays crown-free under the trees that bridge it, rather than showing its
    * crowns under them until the check reaches the block. A block that cannot show holds nothing back (neither its trees
@@ -1269,6 +1338,13 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
   return {
     name: 'trees',
     coverage: coverageQuery,
+    groundCoverage: {
+      revision: queryRevision,
+      covers: (x, y, X, Y) => floorAt(x, y, X, Y) === 'bare',
+      coversPart: (x, y, X, Y) => floorAt(x, y, X, Y) === 'cut',
+      soon: (x, y, X, Y) => floorAt(x, y, X, Y) === 'soon',
+      reach: () => (groundAway && !drawFailure && options.shown() ? floorReach() : 0),
+    },
     yardCoverage: { revision: queryRevision, covers: (x, y, X, Y) => !!yards && coverageQuery.covers(x, y, X, Y), soon: (x, y, X, Y) => !!yards && standingSoon(x, y, X, Y) },
     grassCoverage: coverageFor(true),
     // Only the tiles that show such trees have a second drawing: the engraved ones of the paper sheet, the farms' of every look.
@@ -1510,7 +1586,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       } catch (error) {
         presentationPending = false;
         drawFailure = volumeFailure(gl, 'trees', error);
-        crownsAway = established = false;
+        crownsAway = groundAway = established = false;
         coverageRevision++;
         queueMicrotask(options.invalidate);
       }
@@ -1532,7 +1608,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       for (const charge of sprites?.charges ?? []) charge?.release();
       bytes = sampleBytes = 0;
       gpuReclaimed = -1;
-      crownsAway = established = false;
+      crownsAway = groundAway = established = false;
       coverageRevision++;
       program = linking = undefined;
       sprites = spriteLinking = undefined;
