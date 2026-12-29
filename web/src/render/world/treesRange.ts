@@ -10,6 +10,9 @@ export const TREE_MAX_BLOCKS = Math.ceil((2 * Math.PI * (TREE_DISTANCE_MAX + TRE
 export const treeTriangleBudget = (metres: number): number => Math.min(2100000, 250000 * (clampTreeDistance(metres) / 600) ** 2);
 /** One 48-byte instance per tree. Keep the previous number of blocks in half the GPU memory. */
 export const treeMemoryBudget = (metres: number): number => Math.min(256, 16 * (clampTreeDistance(metres) / 600) ** 2) * 1024 * 1024;
+/** Only dominant crowns cross the individual range. Bound the extra stream to four rows of existing
+ * root blocks, even at maximum depth; this extension buys no extra triangles or cache space. */
+export const canopyReach = (distance: number): number => Math.min(TREE_DISTANCE_MAX, distance + Math.min(distance * 0.65, TREES_BLOCK * 4));
 
 /** Continuously favour large silhouettes, including in an orbit crossing 60 degrees. Splitting the view into
  * two quotas at 20 px used to add or remove up to two thirds of a stand on either side of that line. */

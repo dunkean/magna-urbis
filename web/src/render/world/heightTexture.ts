@@ -22,6 +22,12 @@ interface HeightGrid {
 }
 const fields = new WeakMap<WebGL2RenderingContext, WeakMap<Float32Array, HeightGrid>>();
 
+/** Borrow only for the current draw. The terrain owns the allocation and uploads. */
+export function residentHeightTexture(gl: WebGL2RenderingContext, data: Float32Array): WebGLTexture | undefined {
+  const field = fields.get(gl)?.get(data);
+  return field && field.row === field.side && field.texture.allocation.generation === contextGeneration(gl) ? field.texture.handle : undefined;
+}
+
 /** The tilted terrain and contour overlay acquire the same in-flight or resident grid. Each keeps its last complete grid until the replacement finishes. */
 export class HeightTextureSlot {
   current?: HeightGrid;

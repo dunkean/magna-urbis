@@ -17,7 +17,7 @@ float landClassShare(int lc, float w[13]) {
   return dot(vec4(w[1], w[2], w[3], w[4]), vec4(equal(ivec4(slot), ivec4(1, 2, 3, 4)))) + dot(vec3(w[5], w[6], w[10]), vec3(equal(ivec3(slot), ivec3(5, 6, 10))));
 }
 
-// Coverage of a class mark: rows and terrace bands across the holding's rows, dots and tufts in jittered cells, bunds and
+// Coverage of a class mark: rows and terrace bands across the holding's rows, dots in jittered cells, bunds and
 // beds on a grid, mown swathes, burnt patches from noise, reed strokes, the fence a band just inside the class boundary
 // (`inside`: distance to it, mLandClass). `lc` is the class raster byte: the period is the class's scaled by the parcel's
 // row spacing level in its top three bits (style/landClasses.ts rowSpacingLevel; vine rows 1.5 to 3 m apart). Faded to
@@ -58,13 +58,12 @@ float landClassMark(int lc, vec2 world, float fp, float inside, float stripEdge)
     lcV = vec3(v, l) / width;
   }
   else if (mark == 3) m = max(lcLine(q.x, hw, aa), 0.35 * fract(q.x));
-  else if (mark == 2 || mark == 7) {
-    float radius = mark == 2 ? width : width * (0.5 + r.z);
-    m = sm(radius + aa, radius - aa, length(q - c - 0.5 - 0.3 * (r.xy - 0.5))) * (mark == 7 ? step(0.35, r.z) : 1.0);
-  } else if (mark == 4) m = max(lcLine(q.x, hw, aa), lcLine(q.y, hw, aa));
+  else if (mark == 2) m = sm(width + aa, width - aa, length(q - c - 0.5 - 0.3 * (r.xy - 0.5)));
+  else if (mark == 4) m = max(lcLine(q.x, hw, aa), lcLine(q.y, hw, aa));
   else if (mark == 5) m = max(max(lcLine(q.x, hw, aa), lcLine(q.y * 0.5, width * 0.25, aa * 0.5)), 0.5 * r.x);
   else if (mark == 6) m = sm(-0.15, 0.15, sin(q.x * 3.1416));
-  else if (mark == 9) m = sm(-0.2, 0.25, noise3(vec3(world / period, 0.5), 7907u));
+  // Rough grazing grows in connected patches, unlike the planted orchard dots.
+  else if (mark == 7 || mark == 9) m = sm(-0.2, 0.25, noise3(vec3(world / period, 0.5), 7907u) - (mark == 7 ? 1.5 - 2.0 * width : 0.0));
   else m = lcLine(q.x, hw, aa) * step(0.35, r.y);
   // The mark's mean coverage rides in the fraction of the parent slot (style/landClasses.ts markMean).
   return mix(m, fract(s.w), sm(0.35 * period, 0.8 * period, fp));

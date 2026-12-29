@@ -29,6 +29,8 @@ export const TERRAIN_UNIFORMS = [
   'uCanopyOverDrape',
   'uCloseTerrain',
   'uCliff',
+  'uRock',
+  'uMass',
   'uCrownReach',
   'uShape',
   'uShapeIndex',
@@ -64,7 +66,7 @@ export class TerrainMesh {
     return !!this.vao;
   }
 
-  // Only link the optional rock shader when Extra is requested. Both
+  // High and Extra share the rock program. Both
   // programs use the same grid, instance buffer and tile selection.
   prepare(extra = false): boolean {
     if (this.ready && this.extra === extra) return true;

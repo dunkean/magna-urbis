@@ -62,6 +62,7 @@ flat out vec3 vCrown;        // the tree's 2D crown colour, as a mean over its c
 flat out vec3 vArtMean;      // the specimen's foliage art, as a mean
 flat out float vSnow;
 flat out vec2 vFruitTilt;
+#define PAINTED_CANOPY
 ${TREE_FADE_VS}
 const float BASE=${BASE};
 // Away from the light (world x east, y south).
@@ -88,7 +89,7 @@ void main(){
     vFog=min(.62,1.-exp(-dot(d,d)*.11));
     return;
   }
-  int bits=int(treeColor.w+.5),pigment=bits&3,high=(bits>>11)&255,hue=(bits>>19)&3;
+  int bits=int((treeColor.w<0.?-1.-treeColor.w:treeColor.w)+.5),pigment=bits&3,high=(bits>>11)&255,hue=(bits>>19)&3;
   bool sheds=(bits&4)!=0,town=(bits&(1<<21))!=0;
   vFruitTilt=(bits&(1<<22))!=0 ? vec2(cos(treeShape.w),sin(treeShape.w)) : vec2(0.);
   float draw=float((bits>>3)&255)/256.;

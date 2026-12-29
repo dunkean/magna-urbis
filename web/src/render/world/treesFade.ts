@@ -9,6 +9,25 @@ export const TREE_LEAST_PIXELS = 0.75;
 export const TREE_GRASS_RANGE = 160;
 export const TREE_FADE_VS = `
 uniform vec4 uTreeFade; // full radius, outer radius, vertical relief in CSS pixels at unit depth, zoom opacity
+uniform vec3 uCanopy; // outer reach of the collective crowns, their visibility, individual tree share
+float canopyMark(){
+#ifdef PAINTED_CANOPY
+  return treeColor.w<0.?.125:0.;
+#else
+  return fract(treeColor.w);
+#endif
+}
+float treeRange(vec3 root){
+  return sqrt(min(dot(root.xy,root.xy),dot(root.xy-eye.xy,root.xy-eye.xy)));
+}
+// The standing group borrows the projected area of shorter neighbours as they disappear. No second crown,
+// moving centre or extra height. Isolated trees, fringes and the authored sprites keep their own diameter.
+float canopyWidth(vec3 root){
+  float extra=2.*max(0.,canopyMark()-.125);
+  if(extra<=0.)return 1.;
+  float individual=uCanopy.z*(1.-smoothstep(uTreeFade.x,uTreeFade.y,treeRange(root)));
+  return 1.+extra*uCanopy.y*(1.-individual);
+}
 float treeDepth(vec3 root){
   return dot(vec4(root,1.),vec4(uProjection[0].w,uProjection[1].w,uProjection[2].w,uProjection[3].w));
 }
@@ -20,10 +39,15 @@ float treeGrowth(vec3 root,float height,float phase){
   // The trees of a view stand up and lie down one after the other.
   float up=smoothstep(.55*rank,.45+.55*rank,uTreeFade.w);
   vec2 band=phase<0.?min(uTreeFade.xy,${TREE_GRASS_RANGE}.*vec2(2./3.,1.)):uTreeFade.xy;
-  float distanceM=sqrt(min(dot(root.xy,root.xy),dot(root.xy-eye.xy,root.xy-eye.xy)));
+  float distanceM=treeRange(root);
   float edge=(distanceM-band.x)/(band.y-band.x);
   float start=phase<0.?.45*rank:max(${TREE_HOLD_RANGE},.45*rank);
-  float range=1.-smoothstep(start,.55+.45*rank,edge);
+  float range=(1.-smoothstep(start,.55+.45*rank,edge))*uCanopy.z;
+  if(canopyMark()>0.){
+    // Keep dominant tops upright through the individual radius. Phase is fixed per root across all poses.
+    float reach=mix(uTreeFade.x,uCanopy.x,.48+.24*rank);
+    range=max(range,uCanopy.y*(1.-smoothstep(reach,uCanopy.x,distanceM)));
+  }
   float depth=treeDepth(root);
   float pixels=height*uTreeFade.z/max(.5,depth);
   float size=smoothstep(${TREE_LEAST_PIXELS}+rank,2.+(${TREE_FULL_PIXELS}. - 2.)*rank,pixels);

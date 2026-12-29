@@ -1,3 +1,5 @@
+import { TUFT } from './sward';
+
 /** Seven blades in the bank layer's (seed, side, height share, direction)
  * layout. Six outer leaves bend once. The centre has a folded tip, usable
  * as a seed head or a furled shoot without a second instance or draw. */
@@ -22,21 +24,42 @@ export function meadowTuftMesh(): { vertices: number[]; indices: number[] } {
   return { vertices, indices };
 }
 
-/** Body of the dry-grass branch in WORLD_BANK_VS. Variant and phase are
+/** Body of the ground cover branch in WORLD_BANK_VS. Variant and phase are
  * stable per plant. The field flag leaves the patch and row sampling intact. */
 export const MEADOW_TUFT_GLSL = `
       float t=blade.z, a=shape.z+blade.w;
       vec2 dir=vec2(cos(a),sin(a));
-      bool crop=shape.y>3.125;
+      bool crop=shape.y==${TUFT.crop};
+      bool shrub=shape.y==${TUFT.shrub};
+      bool grazed=shape.y==${TUFT.grazed};
+      bool rush=shape.y==${TUFT.rush};
+      bool sedge=shape.y==${TUFT.sedge};
+      bool meadow=shape.y==${TUFT.meadow};
       bool centre=blade.x==0.;
       bool broad=!crop&&variant>.81;
-      bool ear=centre&&!crop&&variant<.055&&plant.w>.18&&tint.a<.2;
+      bool flower=meadow&&variant<.039&&tint.a<.2;
+      bool ear=centre&&!crop&&variant<(meadow?.14:.055)&&plant.w>.18&&tint.a<.2;
       float vigor=fract(blade.x*4.31+variant);
       float spread=fract(blade.x*3.17+variant);
       float h=plant.w*(centre?1.:.57+.53*vigor);
       float bend=.50+.63*variant;
       float width=(.009+.009*variant)*(1.-.78*t);
-      if(broad){
+      if(rush||sedge){
+        // Hummocks fold back towards the mud. On the pool margin a few
+        // straight rushes rise above the splayed and broken leaves.
+        ear=rush&&centre&&variant>.42;
+        bend=rush?.22+.39*spread:.67+.51*spread;
+        width=rush?.0085:.015+.011*t;
+        if(!centre){
+          if(rush&&vigor<.27) h*=1.-.49*step(.8,t);
+          if(sedge) h*=1.-.51*t*t*spread;
+        }
+      }else if(grazed){
+        ear=centre&&plant.w>.25&&variant<.31;
+        width=.013+.008*vigor;
+        bend=.29+.42*spread;
+        if(!ear) h*=1.-.29*t;
+      }else if(broad){
         // A low rosette, broad at the shoulder and turning down at the tip.
         width=.011+.022*t;
         h*=1.-.45*t*t;
@@ -50,24 +73,55 @@ export const MEADOW_TUFT_GLSL = `
         bend*=.23;
         spread*=.15;
         if(ear){
-          h*=1.34+.20*fract(shape.z);
-          width=t>.8?.016:.0038;
+          h*=rush?1.06:1.34+.20*fract(shape.z);
+          width=t>.8?(flower?.031:.016):.0038;
         }
       }
       float rib=centre&&blade.y==0.&&t<1.?width*.8:0.;
       vec2 root=dir*(shape.x*.55*spread);
       vec2 local=root+dir*(shape.x*bend*t*t+rib);
-      local+=vec2(-dir.y,dir.x)*blade.y*width+vec2(.056,-.021)*t*t*(crop?.42:1.);
+      vec2 wind=meadow?vec2(.6,.8)*plant.w*(.08+.21*variant):vec2(.056,-.021)*(crop?.42:1.);
+      local+=vec2(-dir.y,dir.x)*blade.y*width+wind*t*t;
+      float rise=h*t;
+      if(shrub){
+        // The six outer ribbons share three woody forks. Paired blades
+        // have different bend parameters but meet at the same joint.
+        float branch=floor(blade.x*3.5-.25);
+        float axis=shape.z+2.0944*branch;
+        vec2 radial=vec2(cos(axis),sin(axis));
+        vec2 side=vec2(-radial.y,radial.x);
+        root=vec2(0.);
+        if(centre){
+          local=vec2(-dir.y,dir.x)*blade.y*mix(.024,.068,t)+dir*rib;
+          rise=plant.w*t;
+        }else{
+          float fork=step(.2,t),tip=step(.8,t);
+          float split=mod(round(blade.x*7.),2.)*2.-1.;
+          local=shape.x*(radial*(.39*fork+.35*tip)+side*.36*split*tip);
+          local+=(side+radial*.48*split)*blade.y*mix(.013,.072,fork);
+          rise=plant.w*(.12+.05*branch+.38*fork+tip*(.19+.23*vigor));
+        }
+      }
       // Seat the separate roots on the same local slope as the contact pass.
       vec2 gradient=(mod(floor(shape.w/vec2(1.,256.)),256.)-128.)/64.;
       pos.xy+=local*fade;
-      pos.z+=((h*t-.047)*uRelief.y+dot(gradient,root)*uRelief.x)*fade;
+      pos.z+=((rise-(grazed?.024:.047))*uRelief.y+dot(gradient,root)*uRelief.x)*fade;
       float back=.85+.19*dot(dir,uSun.xy);
       colour=tint.rgb*mix(.41,1.29,t)*back;
       colour+=vec3(.11,.072,.022)*t*t*step(.77,fract(shape.z+blade.x));
-      if(ear&&t>.8){
+      if(shrub){
+        vec3 woody=vec3(.21,.145,.082);
+        vec3 leaf=tint.rgb*vec3(.83,.88,.71)*(.88+.26*vigor+.16*blade.y);
+        vec3 petals=fract(variant*2.)>.49?vec3(.67,.38,.59):vec3(.91,.67,.15);
+        float bloom=step(.5,variant)*step(.82,t)*smoothstep(.07,.53,vigor);
+        colour=mix(woody,mix(leaf,petals,bloom),smoothstep(.04,.51,t))*back;
+      }else if(rush||sedge){
+        colour=mix(vec3(.18,.145,.083),tint.rgb*mix(.69,1.39,t)*back,smoothstep(.04,.52,t));
+        if(ear&&t>.8)colour=vec3(.44,.232,.119)*back*(.85+.24*blade.y);
+      }else if(ear&&t>.8){
         float hue=fract(shape.z*2.37);
         vec3 husk=hue<.19?vec3(.60,.36,.51):hue<.42?vec3(.73,.41,.23):vec3(.87,.75,.43);
+        if(flower) husk=hue<.24?vec3(.67,.55,.88):hue<.51?vec3(.98,.74,.15):vec3(.96,.92,.78);
         colour=mix(colour,husk*back*(blade.y==0.?1.12:.9),.84);
       }
       colour=mix(colour,vec3(.86,.87,.82),tint.a*t);

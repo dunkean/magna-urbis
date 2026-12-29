@@ -3,6 +3,7 @@ import fruitCrown from '../ground/modules/fruitCrown.glsl?raw';
 import { PAPER_WASH_GLSL } from '../live/materialLight';
 import { SNOW_LUT, TREE_DECIDUOUS, TREE_FRUIT, TREE_LARCH, TREE_NEEDLE, TREE_PROFILE_GLSL } from '../terrain3dTrees';
 import { TREE_FADE_VS } from './treesFade';
+import { TREE_CROWN_FS } from './treeCrown';
 
 interface TreeMesh {
   segments: number;
@@ -96,6 +97,7 @@ uniform vec4 uBlock; // origin relative to target, size boost, streaming fade
 uniform vec3 uRelief; // ground scale, tree scale, terrain height offset
 
 uniform highp int uSegments;
+uniform bool uModelledCrown;
 uniform float uFocal; // CSS pixels of a metre at a metre
 uniform vec3 uFacing; // screen-right direction on the ground (xy), vertical component toward the eye (z)
 uniform vec3 uTreeUp;
@@ -123,6 +125,7 @@ flat out vec4 crownAlbedo; // colour before the haze, and the haze
 flat out vec3 crownCentre;
 flat out vec4 crownAxes; // raycast xyz radii, w fruit -1 or fir 1. Without a raycast, w stem -2 or fir 2.
 flat out vec3 crownRotation; // cosine, sine, grain offset
+flat out vec2 crownModel; // projected diameter in CSS pixels, fork radius in crown units
 
 ${TREE_PROFILE_GLSL}
 ${TREE_FADE_VS}
@@ -176,7 +179,7 @@ void main(){
   vec3 root=vec3(place,treeBase.z*uRelief.x+uRelief.z);
   float grown=treeGrowth(root,treeShape.x,treeShape.w);
   if(grown<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
-  float h=treeShape.x*grown,r=treeBase.w*grown,bottom=clamp(h-treeShape.y*grown,.02*h,.75*h);
+  float h=treeShape.x*grown,r=treeBase.w*grown*canopyWidth(root),bottom=clamp(h-treeShape.y*grown,.02*h,.75*h);
   // Keep the map's readable stems at a distance. Around the walker the bole tapers from a slimmer
   // foot, entirely inside its former footprint. Use root distance for every vertex and every mesh.
   float nearby=1.-smoothstep(40.,90.,length(eye-root));
@@ -230,18 +233,28 @@ void main(){
   if(!trunk&&parasol)offset+=phase*(.14*r*u);
   vec2 local=offset+dir*width;
   vec3 pos=vec3(place+local,treeBase.z*uRelief.x+y*uRelief.y+uRelief.z);
-  // Bound the solid crown; the same planes define the broadleaf silhouette at every mesh budget.
+  // Every mesh budget encloses the same group of leaves. A branch seen through a gap keeps its
+  // depth, even when a neighbouring stand has used up the solid mesh budget.
   bool firCard=spire&&!trunk&&uSegments==0;
-  bool solidCrown=(form==0&&!trunk&&uSegments>=0)||firCard;
-  vec2 spread=firCard?vec2(1.):vec2(.96+.04*phase.x,.89+.075*phase.y);
+  bool solidCrown=((form==0||uModelledCrown)&&!trunk&&uSegments>=0)||firCard;
+  vec2 spread=spire?vec2(1.):vec2(.96+.04*phase.x,.89+.075*phase.y);
   bool fruit=(int(treeColor.w+.5)&${TREE_FRUIT})!=0;
-  crownAxes=solidCrown?vec4(r*spread,.5*(h-bottom)*uRelief.y,fruit?-1.:float(firCard)):vec4(0.);
+  crownAxes=solidCrown?vec4(r*spread,.5*(h-bottom)*uRelief.y,fruit?-1.:spire?1.:parasol?2.:0.):vec4(0.);
   crownCentre=vec3(place,treeBase.z*uRelief.x+uRelief.z+.5*(h+bottom)*uRelief.y);
   crownRotation=vec3(phase,treeShape.w*13.);
   if(solidCrown){
     if(uSegments==0){
       float bound=length(vec2(r,crownAxes.z));
-      pos=crownCentre+bound*(vec3(uFacing.xy,0.)*contour.x+uTreeUp*contour.y);
+      float halfWidth=bound;
+      if(uModelledCrown&&!fruit){
+        // A tall fir otherwise invokes the fragment shader across a square several times wider
+        // than its crown. Allow for the projection of the nearest side at the edge of the screen.
+        float radius=1.04*r;
+        float reach=radius*abs(uTreeUp.z)+crownAxes.z*abs(uFacing.z);
+        float offsetX=abs(dot(uFacing.xy,crownCentre.xy-eye.xy));
+        halfWidth=min(bound,radius+(radius+offsetX)*reach/max(.001,treeDepth(crownCentre)-reach));
+      }
+      pos=crownCentre+halfWidth*vec3(uFacing.xy,0.)*contour.x+bound*uTreeUp*contour.y;
     }else{
       pos=crownCentre+vec3(dir*r*1.16,(id<=2?-1.:1.)*crownAxes.z);
     }
@@ -253,7 +266,7 @@ void main(){
   if(trunk&&uSegments>=0){
     crownAxes=vec4(0.,stem,nearby,-2.);
     grain=vec3(local,y);
-  }else if(spire&&uSegments>0){
+  }else if(spire&&uSegments>0&&!solidCrown){
     crownAxes=vec4(0.,0.,.5*(h-bottom)*uRelief.y,2.);
     grain=vec3(mat2(phase.x,phase.y,-phase.y,phase.x)*local/r,2.*u-1.);
   }else if(parasol&&uSegments>0){
@@ -262,6 +275,7 @@ void main(){
   }else grain=contour;
   int flags=int(treeColor.w+.5);
   float metres=length(eye-crownCentre),share=trunk&&uSegments>=0?0.:woodShare(r,metres);
+  crownModel=vec2(2.*r*uFocal/max(1.,metres),clamp(.72*stem/max(.001,r),.039,.14));
   vec3 tint=trunk?uTrunk:seasonColour(treeColor.rgb,flags,treeShape.w/6.2831853,share);
   if(trunk&&uSegments>=0){
     float bark=fract(treeShape.w*7.31);
@@ -286,7 +300,7 @@ void main(){
   // The painted firs show their dark boughs through the snow, a standing one from above mostly its load.
   float load=lying*((flags&${TREE_NEEDLE})!=0?uFruitSnow.z*(1.-.25*share):uFruitSnow.w);
   float snow=solidCrown?min(load/.45,.95):uSegments<0?load*u:trunk?0.:min(load/.45*mix(.45,1.35,u),.95);
-  bool firMesh=spire&&!trunk&&uSegments>0;
+  bool firMesh=spire&&!trunk&&uSegments>0&&!solidCrown;
   vec2 light=firMesh?vec2(.82,.52):vec2(.9,.4);
   float lit=mix(1.,(light.x+light.y*max(dot(normal,treeLight),0.))/(light.x+light.y*max(treeLight.z,0.)),treeStrength);
   // Painted satellite: the seasoned, snowed Satellite colour through the ground's paper wash, as the 2D crown it replaces
@@ -318,7 +332,9 @@ flat in vec4 crownAlbedo;
 flat in vec3 crownCentre;
 flat in vec4 crownAxes;
 flat in vec3 crownRotation;
+flat in vec2 crownModel;
 uniform vec3 eye;
+uniform vec3 uTrunk;
 uniform vec3 treeLight;
 uniform float treeStrength;
 uniform float uFlattened; // height drawn over the height the crowns are lit with
@@ -326,6 +342,7 @@ uniform mat4 uProjection;
 uniform highp int uSegments;
 uniform highp int uNight;
 uniform bool uExtraFoliage;
+uniform bool uModelledCrown;
 out vec4 color;
 float grainHash(vec2 p){
   vec3 q=fract(vec3(p.xyx)*.1031);
@@ -345,7 +362,7 @@ float crownNoise(vec3 p){
 // boughs shade the needles beneath them. Finer leaves disappear before their spacing goes subpixel.
 float foliage(vec3 p,float footprint,float clump,bool fir){
   float light=1.;
-  if(fir){
+  if(fir&&!uModelledCrown){
     float tier=fract(p.z*1.35+.64*clump+.12*(p.x+p.y));
     float skirt=smoothstep(.03,.24,tier)*(1.-smoothstep(.24,.94,tier));
     light+=.34*(skirt-.46)*(1.-smoothstep(.12,.42,footprint));
@@ -353,7 +370,7 @@ float foliage(vec3 p,float footprint,float clump,bool fir){
   float fine=1.-smoothstep(.045,.15,footprint);
   if(fine>0.){
     vec2 uv=vec2(p.x+.61*p.y,p.z-.73*p.y)*5.2;
-    float leaves=grainNoise(uv+1.6*clump);
+    float leaves=uModelledCrown?crownNoise(p*vec3(4.4,4.4,5.1)+1.6*clump):grainNoise(uv+1.6*clump);
     light+=fine*(.37*leaves+.13*(smoothstep(-.09,.09,leaves)-.5));
   }
   return light;
@@ -421,6 +438,7 @@ void clipFace(vec3 n,float limit,vec3 p,vec3 v,inout vec2 span,inout vec3 nearN,
   if(rate>0.&&hit<span.y){span.y=hit;farN=n;}
 }
 ${fruitCrown}
+${TREE_CROWN_FS}
 const vec3 broadFaces[6]=vec3[6](
   vec3(0.,.52573,.85065),vec3(0.,-.52573,.85065),
   vec3(.52573,.85065,0.),vec3(-.52573,.85065,0.),
@@ -432,15 +450,21 @@ void main(){
     vec3 d=ray/crownAxes.xyz,start=(eye-crownCentre)/crownAxes.xyz;
     float a=dot(d,d),mid=-dot(start,d)/a;
     vec3 closest=start+mid*d;
-    bool fir=crownAxes.w>.5,fruit=crownAxes.w<-.5;
-    float disc=(fir?2.:fruit?1.45:1.)-dot(closest,closest);
+    bool fir=crownAxes.w==1.,fruit=crownAxes.w<-.5;
+    bool grouped=uModelledCrown&&!fruit;
+    float disc=(grouped?2.1:fir?2.:fruit?1.45:1.)-dot(closest,closest);
     if(disc<0.)discard;
     float invSpeed=inversesqrt(a),halfChord=sqrt(disc);
     mat2 turn=mat2(crownRotation.x,crownRotation.y,-crownRotation.y,crownRotation.x);
     vec3 v=vec3(turn*d.xy,d.z)*invSpeed,p0=vec3(turn*closest.xy,closest.z);
     vec2 span=vec2(-halfChord,halfChord);
     vec3 nearN=vec3(0.),farN=vec3(0.);
-    if(fruit){
+    vec3 finish=vec3(1.,1.,0.);
+    if(grouped){
+      float hit=treeGroups(p0,v,-mid/invSpeed,fir,crownAxes.w==2.,nearN,finish);
+      if(hit>2.)discard;
+      span=vec2(hit);
+    }else if(fruit){
       // First visible tuft on this ray, in the same frame at all three mesh budgets.
       span=vec2(2.,-2.);
       for(int i=0;i<5;i++){
@@ -484,14 +508,35 @@ void main(){
     vec3 surface=closest+(d*invSpeed)*stepAlong;
     vec3 face=inside?farN:nearN;
     face.xy=transpose(turn)*face.xy;
-    vec3 normal=normalize((fir?face:mix(surface,face,dot(face,face)>.5?.80:0.))/crownAxes.xyz*vec3(1.,1.,uFlattened));
+    vec3 normal=normalize(((fir||grouped)?face:mix(surface,face,dot(face,face)>.5?.80:0.))/crownAxes.xyz*vec3(1.,1.,uFlattened));
     vec4 clip=uProjection*vec4(eye+t*ray,1.);
     gl_FragDepth=.5+.5*clip.z/clip.w;
     // Clumps follow the surface in three dimensions, including when its silhouette is a few pixels wide.
     vec3 p=vec3(turn*surface.xy,surface.z)*4.+crownRotation.z;
     float lit=mix(1.,(.82+.52*max(dot(normal,treeLight),0.))/(.82+.52*max(treeLight.z,0.)),treeStrength);
-    base=crownAlbedo.rgb*lit;
-    base*=crownLight(p,surface*crownAxes.xyz,t*t*dot(ray,ray),fir);
+    if(grouped&&finish.z>.5){
+      base=uTrunk*(uNight==1?vec3(.149,.196,.31):vec3(1.))*lit*.87;
+    }else{
+      base=crownAlbedo.rgb*lit;
+      base*=crownLight(p,surface*crownAxes.xyz,t*t*dot(ray,ray),fir);
+      if(grouped){
+        float resolved=smoothstep(7.,32.,crownModel.x);
+        // Cut the exposed tuft edges in crown space. The openings stay on the same branches when
+        // the eye orbits them. Needle sprays are finer vertically than broadleaf clusters.
+        if(finish.x<.48*resolved){
+          float lace=crownNoise(p*vec3(2.4,2.4,fir?5.:3.2));
+          if(finish.x<resolved*max(0.,.11+.72*lace))discard;
+        }
+        // A ray to the sun passing through the core of the crown puts the lower, interior sprays
+        // into shade. Keep the edges open to skylight and the distant woods at their painted tone.
+        vec3 sun=normalize(treeLight/crownAxes.xyz);
+        vec3 across=surface+sun*max(0.,-dot(surface,sun));
+        float sheltered=1.-smoothstep(.08,.58,dot(across,across));
+        float top=smoothstep(-.78,.76,surface.z);
+        float shade=.86+.23*top+.09*max(dot(normal,treeLight),0.)-.19*sheltered;
+        base*=mix(1.,finish.y*mix(1.,shade,clamp(treeStrength,0.,1.)),resolved);
+      }
+    }
     color=vec4(mix(base,uNight==1?vec3(.018,.028,.065):vec3(.77,.85,.88),crownAlbedo.a),1.);
     return;
   }

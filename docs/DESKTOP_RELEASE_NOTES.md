@@ -1,5 +1,6 @@
 ## Alpha 0.3.30
 
+- Explore more varied cliffs in Satellite, follow treetops across distant ridges and see branching trees cast shadows in High and Extra. Meadows, rough grazing and marshes have more varied ground cover.
 - See irregular rock layers on steep cliffs at High detail and deeper gullies across valleys in Extra. The overhead Satellite view stays unchanged.
 - Choose Extra detail in Satellite for weathered cliff faces. With 3D trees enabled, see small stones, grasses, flowering reeds and finer foliage up close.
 - Keep tree cover steadier while zooming and flying, and see nearby roof shapes sooner when approaching a town.

@@ -9,7 +9,7 @@ void paintApply(Paint p, OccSite s, inout Material m) {
   m.albedo = toDisplay(paintAlbedo(p, toLinear(m.albedo), s.floor));
   m.roughness = mix(m.roughness, p.roughness, p.opacity);
   vec3 normal = mix(m.normal, normalize(vec3(-s.gradient, 1.0)), p.opacity * p.marsh * 0.6);
-  m.normal = normalize(vec3(normal.xy - p.fieldSlope * p.opacity * p.fieldShare, normal.z));
+  m.normal = normalize(vec3(normal.xy - p.slope * p.opacity, normal.z));
 }
 
 vec3 grassClass(OccSite s, float green, vec3 bare, bool grazed, float broad, float mid) {
@@ -18,34 +18,56 @@ vec3 grassClass(OccSite s, float green, vec3 bare, bool grazed, float broad, flo
   vec3 color = mix(mix(vec3(0.36, 0.38, 0.24), vec3(0.30, 0.42, 0.21), green), mix(vec3(0.40, 0.37, 0.25), vec3(0.40, 0.43, 0.24), green), 0.5 + community);
   if (grazed) {
     color = mix(color, mix(vec3(0.42, 0.39, 0.28), vec3(0.42, 0.44, 0.27), green), 0.45) * (1.0 + 0.03 * community);
-  } else {
-    float keep = 1.0 - sm(0.8, 2.2, s.footprint);
-    if (keep > 0.0) color *= 1.0 + keep * 0.03 * cos(dot(s.world, vec2(0.31, 0.95)) * 1.05 + 2.0 * broad);
   }
+  // Only actual hay meadows carry mowing stripes (landClass.glsl).
   return mix(bare, color, 0.62) * (1.0 + 0.035 * community);
 }
 
-vec3 heathClass(OccSite s, float green, vec3 bare, float broad, float mid) {
-  uint salt = s.seed + 1039u;
+vec3 heathClass(float green, vec3 bare, float broad, float mid) {
   float t = clamp(0.5 + 0.8 * broad + 0.5 * mid, 0.0, 1.0);
   vec3 gorse = mix(vec3(0.28, 0.30, 0.20), vec3(0.25, 0.32, 0.18), green);
-  vec3 ground = mix(bare, mix(mix(vec3(0.40, 0.33, 0.23), vec3(0.34, 0.37, 0.21), green), gorse, sm(0.35, 0.75, t)), 0.5);
-  if (s.footprint < 0.8 && t > 0.4) {
-    vec2 cell = s.world / 3.8 + vec2(mid, broad);
-    uint h = fhash(ivec3(floor(cell), 0), salt + 2u);
-    vec2 d = cell - floor(cell) - 0.5 - 0.34 * (vec2(h & 255u, (h >> 8) & 255u) / 255.0 - 0.5);
-    float size = 0.14 + 0.08 * float((h >> 16) & 255u) / 255.0;
-    vec2 a = d / vec2(size, 0.72 * size);
-    vec2 b = (d - vec2(0.6, -0.3) * size) / (vec2(0.67, 0.8) * size);
-    float tuft = max(1.0 - min(dot(a, a), dot(b, b)), 0.0);
-    float seen = (1.0 - sm(0.18, 0.8, s.footprint)) * sm(0.4, 0.68, t);
-    ground = mix(ground, gorse * (0.72 + 0.55 * tuft - 0.18 * a.y), seen * sm(0.0, 0.45, tuft));
-  }
-  return ground;
+  return mix(bare, mix(mix(vec3(0.40, 0.33, 0.23), vec3(0.34, 0.37, 0.21), green), gorse, sm(0.35, 0.75, t)), 0.5);
 }
 
-// marsh: colour in rgb, roughness in a.
-vec4 marshClass(OccSite s, vec3 bare, float broad, float mid, float tussockRaw) {
+// Meadow, grazed turf, heath and marsh share the same wind-swept patches.
+// The 13 m and 2.1 m samples are already in paintNoise. See sward.ts for
+// the corresponding near-ground plants. Derivatives are in map axes.
+struct Sward {
+  float seen;
+  float grass;
+  float tuft;
+  float grain;
+  vec2 slope;
+};
+
+Sward swardAt(OccSite s, float mid, float tussock) {
+  float fp = s.footprint;
+  float seen = 1.0 - sm(0.9, 3.4, fp);
+  vec2 p = rot(s.world, vec2(0.8, 0.6));
+  vec2 scale = vec2(4.2, 9.4);
+  float wind = 1.0 - sm(0.7, 1.9, fp);
+  vec3 n = vec3(0.0);
+  if (wind > 0.0) n = planeNoise(p / scale, s.seed + 1121u);
+  float small = 1.0 - sm(0.32, 0.86, fp);
+  float clump = 0.68 * n.x * wind + 0.38 * mid + 0.29 * tussock * small;
+  float grass = sm(-0.74, 0.82, clump);
+  float tuft = sm(0.12, 0.86, clump);
+  vec2 slope = 0.087 * wind * n.yz / scale;
+  float grain = 0.037 * clamp(tussock, -2.0, 2.0) * small;
+  if (fp < 0.32) {
+    // Narrow streaks follow the long axis of the patch. Let each octave
+    // disappear before it can sparkle along the edge of a bake page.
+    float fine = 1.0 - sm(0.09, 0.32, fp);
+    vec3 fibre = planeNoise(p / vec2(0.68, 1.73), s.seed + 1122u);
+    grain += 0.061 * fine * clamp(fibre.x, -2.0, 2.0);
+    slope += fine * vec2(0.014, 0.006) * fibre.yz;
+  }
+  return Sward(seen, grass, tuft, grain, rot(slope, vec2(0.8, -0.6)));
+}
+
+// marsh: colour in rgb, roughness in a. The same pool and channel masks
+// keep the geometry out of open water and flatten the reflections.
+vec4 marshClass(OccSite s, vec3 bare, float broad, float mid, float tussockRaw, Sward sw, out float pool) {
   float fp = s.footprint;
   float keep = 1.0 - sm(0.6, 1.8, fp);
   float seen = 1.0 - sm(5.0, 12.0, fp);
@@ -53,10 +75,13 @@ vec4 marshClass(OccSite s, vec3 bare, float broad, float mid, float tussockRaw) 
   float tussock = tussockRaw * keep;
   float channel = broad - 0.3 * mid;
   float thread = exp2(-1100.0 / max(fp * fp, 1.0) * channel * channel) * (1.0 - sm(2.5, 6.0, fp));
-  float pool = mix(0.33, max(sm(0.47 - ragged, 0.47 + ragged, broad + 0.45 * mid + 0.1 * tussock), 0.85 * thread), seen);
+  pool = mix(0.33, max(sm(0.47 - ragged, 0.47 + ragged, broad + 0.45 * mid + 0.1 * tussock), 0.85 * thread), seen);
   float sedge = mix(0.5, sm(-ragged, ragged, mid - 0.4 * broad + 0.3 * tussock), seen);
   vec3 rush = mix(vec3(0.30, 0.34, 0.20), vec3(0.38, 0.36, 0.22), sedge) * (1.0 + 0.09 * (sm(0.1, 0.4, tussock) - 0.4 * keep));
-  return vec4(mix(mix(bare, rush, 0.6), vec3(0.24, 0.29, 0.26), pool * 0.55), mix(0.78, 0.16, pool));
+  vec4 base = vec4(mix(mix(bare, rush, 0.6), vec3(0.24, 0.29, 0.26), pool * 0.55), mix(0.78, 0.16, pool));
+  vec3 mud = mix(vec3(0.215, 0.189, 0.135), bare, 0.14);
+  vec3 hummock = mix(mud, rush * (0.89 + sw.grain + 0.32 * sw.tuft), 0.23 + 0.77 * sw.grass);
+  return mix(base, vec4(mix(hummock, vec3(0.165, 0.244, 0.235), pool), mix(0.53 + 0.34 * sw.grass, 0.21, pool)), sw.seen);
 }
 
 float luma(vec3 c) {
@@ -98,8 +123,7 @@ vec4 classMaterial(int cls, OccSite s, float green, vec3 bare, float dry, vec4 n
   else if (cls == 2 || cls == 3) c = vec4(grassClass(s, green, bare, cls == 3, na.x, na.y), cls == 3 ? 0.87 : 0.84);
   else if (cls == 4) c = vec4(mix(bare, mix(vec3(0.45, 0.43, 0.27), vec3(0.42, 0.50, 0.27), green), 0.85), 0.87);
   else if (cls == 5) c = vec4(mix(bare, mix(vec3(0.39, 0.35, 0.25), vec3(0.33, 0.40, 0.24), green), 0.75), 0.86);
-  else if (cls == 6) c = vec4(heathClass(s, green, bare, na.z, na.w), 0.9);
-  else if (cls == 10) c = marshClass(s, bare, nb.x, nb.y, nb.z);
+  else if (cls == 6) c = vec4(heathClass(green, bare, na.z, na.w), 0.9);
   else if (cls == 7) c = vec4(townClass(s, green, bare, nb.w, nc), 0.9);
   else c = vec4(mix(bare, vec3(0.45, 0.40, 0.31), 0.55), 0.91);
   if (cls == 1) c.rgb = mix(c.rgb, fieldDry(0.32, green, bare), dry);
@@ -126,10 +150,10 @@ void addClass(inout vec3 target, inout float roughness, float weight, vec4 c, ve
 }
 
 // occupation.rs paint; `on` is false where Rust returns None.
-Paint occPaint(vec2 signedDistances, OccSite site, vec3 open, Holding hold) {
+Paint occPaint(Occupation occ, OccSite site, vec3 open, Holding hold) {
   Paint none;
   none.on = false;
-  float distance = min(signedDistances.x, -signedDistances.y);
+  float distance = min(occ.open, -occ.woods);
   if (distance <= 0.0) return none;
   vec2 world = site.world;
   float fp = site.footprint;
@@ -211,14 +235,54 @@ Paint occPaint(vec2 signedDistances, OccSite site, vec3 open, Holding hold) {
   }
   k = w[9] / covered;
   if (k > 0.0) addClass(target, roughness, k, classMaterial(9, site, green, bare, dry, na, nb, nc), micro);
+  Sward sw = Sward(0.0, 0.5, 0.0, 0.0, vec2(0.0));
+  if (fp < 3.4 && wild > 0.001) sw = swardAt(site, nb.y, nb.z);
+  float growth = sw.seen * (1.0 - 0.75 * dry);
+  float relief = 0.0;
   k = w[2] / covered;
-  if (k > 0.0) addClass(target, roughness, k, classMaterial(2, site, green, bare, dry, na, nb, nc), micro);
+  if (k > 0.0) {
+    vec4 c = classMaterial(2, site, green, bare, dry, na, nb, nc);
+    vec3 straw = mix(vec3(0.50, 0.415, 0.26), vec3(0.49, 0.485, 0.27), green);
+    vec3 thick = mix(vec3(0.32, 0.34, 0.22), vec3(0.245, 0.385, 0.16), green);
+    c.rgb = mix(c.rgb, mix(straw, thick, sw.grass), 0.54 * growth) * (1.0 + sw.grain);
+    c.a += growth * (0.12 * sw.grass - 0.06);
+    relief += k * growth * (0.32 + sw.grass);
+    addClass(target, roughness, k, c, micro);
+  }
   k = w[3] / covered;
-  if (k > 0.0) addClass(target, roughness, k, classMaterial(3, site, green, bare, dry, na, nb, nc), micro);
+  if (k > 0.0) {
+    // Exposed earth where stock wears down the sward beside paths, with
+    // taller ungrazed clumps away from the trampled margin.
+    float verge = 1.0 - sm(0.35, 3.2, occ.room);
+    float worn = clamp(0.78 * verge + 0.65 * (1.0 - sw.grass), 0.0, 1.0);
+    float tall = sw.tuft * (1.0 - verge);
+    vec4 c = classMaterial(3, site, green, bare, dry, na, nb, nc);
+    vec3 soil = mix(bare, vec3(0.43, 0.32, 0.215), 0.55);
+    vec3 grass = mix(c.rgb, vec3(0.26, 0.35, 0.155), tall * (0.3 + 0.47 * green));
+    c.rgb = mix(c.rgb, mix(grass, soil, worn), growth) * (1.0 + 0.65 * sw.grain);
+    c.a += growth * (0.06 * tall - 0.17 * worn);
+    relief += k * growth * (0.24 + 1.1 * tall);
+    addClass(target, roughness, k, c, micro);
+  }
   k = w[6] / covered;
-  if (k > 0.0) addClass(target, roughness, k, classMaterial(6, site, green, bare, dry, na, nb, nc), micro);
+  if (k > 0.0) {
+    vec4 c = classMaterial(6, site, green, bare, dry, na, nb, nc);
+    float bloom = green * sm(0.08, 0.94, nb.z) * (1.0 - sm(0.32, 0.86, fp));
+    vec3 flower = mix(vec3(0.62, 0.45, 0.14), vec3(0.48, 0.29, 0.39), sm(480.0, 930.0, rainfall()));
+    vec3 bush = mix(vec3(0.205, 0.255, 0.125), flower, 0.54 * bloom);
+    vec3 gap = mix(c.rgb, bare * vec3(1.09, 0.98, 0.91), 0.55 * (1.0 - sw.grass));
+    c.rgb = mix(c.rgb, mix(gap, bush, 0.9 * sw.tuft), growth) * (1.0 + 1.24 * sw.grain);
+    c.a -= 0.14 * growth * (1.0 - sw.grass);
+    relief += k * growth * (0.42 + 1.6 * sw.tuft);
+    addClass(target, roughness, k, c, micro);
+  }
   k = w[10] / covered;
-  if (k > 0.0) addClass(target, roughness, k, classMaterial(10, site, green, bare, dry, na, nb, nc), micro);
+  if (k > 0.0) {
+    float pool;
+    vec4 c = marshClass(site, bare, nb.x, nb.y, nb.z, sw, pool);
+    relief += k * sw.seen * (1.0 - pool) * (0.36 + 1.5 * sw.grass);
+    addClass(target, roughness, k, c, micro);
+  }
   // The refined class of the area (vineyard, paddy, hay meadow...) repaints its parent's share (landClass.glsl).
   float inside;
   int lc = mLandClass(world, inside);
@@ -247,5 +311,6 @@ Paint occPaint(vec2 signedDistances, OccSite site, vec3 open, Holding hold) {
   }
   float wildDry = 0.3 * (w[2] + w[10]) + w[3] + w[6];
   float opacity = sm(0.0, width, distance) * (1.0 - dry * wildDry / covered) * (1.0 - paintSnow) * covered;
-  return Paint(true, target, roughness, opacity, max(paintSnow - snow, 0.0) * covered, fieldShare, field ? hold.slope : vec2(0.0), w[10], clamp(2.0 * w[4] - 1.0, 0.0, 1.0), w[6]);
+  vec2 slope = (field ? hold.slope * fieldShare : vec2(0.0)) + sw.slope * relief;
+  return Paint(true, target, roughness, opacity, max(paintSnow - snow, 0.0) * covered, slope, w[10], clamp(2.0 * w[4] - 1.0, 0.0, 1.0), w[6]);
 }
