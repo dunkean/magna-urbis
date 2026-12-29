@@ -1,3 +1,4 @@
+import { readCity } from './citySource';
 import { ROOM_LOOK } from '../interiors/rooms';
 import { FITTINGS as ROOM_FITTINGS } from '../interiors/furniture';
 import { FLOOR_LOOKS } from '../interiors/floors';
@@ -436,7 +437,7 @@ export function validateDesign(value: unknown): Design {
   });
   const lot = design.lot === undefined ? undefined : record(design.lot, 'Design.lot');
   if (!levels.length) invalid('Design.levels', 'expected at least one level');
-  return {
+  return readCity({
     version: 1,
     name: text(design.name, 'Design.name', 256),
     ...(lot ? { lot: { width: number(lot.width, 'Design.lot.width', 4, 200), depth: number(lot.depth, 'Design.lot.depth', 4, 200), wealth: number(lot.wealth, 'Design.lot.wealth', 0, 1) } } : {}),
@@ -451,5 +452,5 @@ export function validateDesign(value: unknown): Design {
     seed: index(design.seed, 'Design.seed'),
     levels,
     ...(design.entrance === undefined ? {} : { entrance: snapPoint(point(design.entrance, 'Design.entrance')) }),
-  };
+  }, design.city);
 }

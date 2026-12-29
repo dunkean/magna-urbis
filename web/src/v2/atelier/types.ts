@@ -39,6 +39,7 @@ export interface Level {
 }
 export interface Design {
   version: 1;
+  city?: { shell: string; building: import('../standaloneBuildings').StandaloneBuilding };
   name: string;
   role: string;
   culture: string;

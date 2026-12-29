@@ -1,5 +1,8 @@
 ## Alpha 0.3.30
 
+- Inspect the map's close geometry in the workshop with MU view, including layered fungal dwellings and detailed elven trees. Keep native volumes through interior changes, saving and placement.
+- Use the displayed seed for MU free plots and identify substitutions when a workshop use has no exact city form.
+
 - Compare five seeded 3D options on the current plot before replacing a building. Open the review sheets at its current use.
 - Vary mills, longhouses, workshops, theatres, shrines, terraced sites and service courts. Windmills use the city's sail geometry.
 - Try the MU city free-plot variant in the workshop. Giant homes use tall stone storeys and myconid homes use fungal caps.

@@ -1,3 +1,4 @@
+import { rememberCity } from './citySource';
 import { openEstate } from './openEstates';
 import { ruralEstate } from './ruralEstates';
 import { serviceEstate } from './serviceEstates';
@@ -18,10 +19,10 @@ import { COVERS, WALLS } from '../../render/city3d/materials';
 import { orientedBox } from '../../render/city3d/roofGeometry';
 import { familyOf, isSite } from '../interiors/families';
 import { CASTLE, castlePart, castlePlan } from '../standaloneCastle';
-import { area, circle, combine, polygon, rectangle, valid } from './geometry';
+import { area, circle, combine, polygon, rectangle, valid, validateDesign } from './geometry';
 import { level, part } from './document';
 import { complexForm } from './complexForms';
-import { complexVariant, minimumLot, townForm, variantRole, variantsFor } from './variants';
+import { cityRole, complexVariant, minimumLot, townForm, variantRole, variantsFor } from './variants';
 import type { Design, Level, Part } from './types';
 
 type Body = FreePlotBuilding['parts'][number];
@@ -289,7 +290,7 @@ export async function townDesign(d: Design, width: number, depth: number, varian
   const role = variantRole(d.role, variant);
   const family = familyOf(role);
   const site = isSite(family);
-  const form = townForm(role, culture);
+  const form = variant === 'mu.city' ? cityRole(role, culture) : townForm(role, culture);
   const seed = d.seed + 1;
   const key = 'atelier-' + seed + '/' + role + '/' + variant;
   const rng = new Rng(key);
@@ -310,6 +311,7 @@ export async function townDesign(d: Design, width: number, depth: number, varian
     }
     const generated = { ...d, role, seed, variant, levels, entrance, lot, generationNote: notes.join(' ') || undefined };
     delete generated.basements;
+    delete generated.city;
     return generated;
   };
   // Ask the same Rust free-plot generator as the city. In particular,
@@ -319,7 +321,7 @@ export async function townDesign(d: Design, width: number, depth: number, varian
     (role === 'dwelling' || role === 'cottage' || role === 'housing' || role === 'civic.giant-hall');
   if (form && (variant === 'mu.city' || nativeHome)) {
     const { urbanFreePlot } = await import('../../../../rust/bridge/urbanFreePlot');
-    const building = await urbanFreePlot({ role: form, culture, width, depth, wealth: lot.wealth, seed: 'atelier-' + seed + '/' + role + '/auto' });
+    const building = await urbanFreePlot({ role: form, culture, width, depth, wealth: lot.wealth, seed: variant === 'mu.city' ? String(seed) : key });
     if (form !== role) notes.push('Forme MU adaptée de « ' + form + ' ».');
     const parts = building.parts.map(b => {
       const v = b.massing.volumes?.find(v => !v.minor && (v.form === 'tree' || v.form === 'mushroom'));
@@ -329,6 +331,7 @@ export async function townDesign(d: Design, width: number, depth: number, varian
       return { ...b, shape };
     });
     const native = storeysOf({...building, parts}, site);
+    let reshaped = false;
     if (nativeHome && role === 'civic.giant-hall') {
       // Some assemblies meet beneath one high roof, others keep a council
       // floor above the hall. Preserve the native porch and the street axis.
@@ -339,10 +342,13 @@ export async function townDesign(d: Design, width: number, depth: number, varian
         if (lower) {
           lower.extra = Math.min(60, native[1].height + (upper.extra ?? 0));
           native.pop();
+          reshaped = true;
         }
       }
     }
-    return result(native, { x: 0, y: depth / 2 }, true);
+    const design = validateDesign(result(native, { x: 0, y: depth / 2 }, true));
+    return reshaped
+      ? design : rememberCity(design, building);
   }
   if (catalogue && variant === 'auto') {
     const outdoor = openEstate(role, culture, width, depth, lot.wealth, seed);

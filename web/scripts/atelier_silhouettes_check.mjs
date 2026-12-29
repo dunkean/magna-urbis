@@ -10,12 +10,12 @@ console.log(captureProfile(b).renderer);
 const base=process.env.V2_BASE ?? 'http://127.0.0.1:5303';
 await p.goto(base+'/v2.html?atelier=1&plans=1&test=1&lang=fr&planches=1&culture=medina&role=rural.windmill&q=rural.windmill');
 await p.locator('.picture:enabled').nth(4).waitFor();
-await p.screenshot({path:'out/atelier/pilot-v4/sheet13-windmill.png'});
+await p.screenshot({path:'out/atelier/pilot-v4/sheet14-windmill.png'});
 const popup=p.waitForEvent('popup');await p.locator('.picture').first().click();
 const q=await popup; await q.waitForURL(/v2.html/,{timeout:16000});await p.close();
 q.on('pageerror',e=>errors.push(String(e)));
 await q.waitForFunction(()=>window.__v2Test?.atelier);await settleV2(q);
-const shot=async n=>q.screenshot({path:'out/atelier/pilot-v4/editor13-'+n+'.png'});
+const shot=async n=>q.screenshot({path:'out/atelier/pilot-v4/editor14-'+n+'.png'});
 const read=async()=>{await settleV2(q);return (await q.evaluate(()=>window.__v2Test.atelier())).design};
 const click=async n=>q.getByRole('button',{name:n,exact:true}).click();
 const picker=q.locator('.volume-picker'), all=picker.locator('.candidates button');
@@ -34,7 +34,20 @@ for (const culture of ['myconid-colony','giant-hold','elven']) {
  if (culture==='myconid-colony') assert.equal(await picker.locator('.draft-choice').count(),0);
  const index=await all.evaluateAll((cards,culture)=>cards.findIndex(b=>!b.disabled && !b.classList.contains('draft-choice') && (culture!=='elven'||b.dataset.seed==='3251')),culture);assert(index>=0);
  const d=await enter(index);console.log(d.role,d.culture,d.seed,d.variant,d.levels[0].coverMaterial);
- assert.equal(d.culture,culture);assert.equal(d.variant,'mu.city');await shot(culture+'-chosen');
+ assert.equal(d.culture,culture);assert.equal(d.variant,'mu.city');
+ assert(d.city?.building?.pieces?.length);
+ const map=q.getByRole('button',{name:'Vue MU',exact:true});
+ assert.equal(await map.getAttribute('aria-pressed'),'true');
+ await shot(culture+'-chosen');
+ await map.click();await settleV2(q);
+ assert.equal(await map.getAttribute('aria-pressed'),'false');
+ await shot(culture+'-levels');
+ await map.click();await settleV2(q);
+ assert.equal(await map.getAttribute('aria-pressed'),'true');
+ await click('Coupe');await settleV2(q);
+ assert.equal(await map.getAttribute('aria-pressed'),'false');
+ await click('Voir le toit');await settleV2(q);
+ assert.equal(await map.getAttribute('aria-pressed'),'true');
 }
 for (const w of [1024,640]) {
  await q.setViewportSize({width:w,height:910});await settleV2(q);
@@ -63,5 +76,22 @@ await open();
 assert.match(await picker.locator('h2').innerText(),/32 × 42/);
 await shot('giant-estate');
 await click('Fermer');
+for(const [culture,role] of [['wizard-city','dwelling'],['stilt-town','dwelling'],['native-iroquoian','dwelling'],['european-organic','worship.cathedral'],['indian-temple','elite.palace'],['medina','commerce.caravanserai']]){
+ if(!await fields.nth(1).locator('option[value="'+culture+'"]').count())continue;
+ await fields.nth(1).selectOption(culture);
+ await fields.nth(0).selectOption(role);
+ if(!await fields.nth(2).locator('option[value="mu.city"]').count())continue;
+ await fields.nth(2).selectOption('mu.city');
+ await q.locator('.generator .lot summary').click();await click('Taille conseillée');
+ await open();await shot(culture+'-'+role);
+ assert(await picker.locator('button[data-seed]:enabled').count()>0);
+ await click('Fermer');console.log(culture,role,'checked');
+}
+await fields.nth(1).selectOption('european-organic');
+await fields.nth(0).selectOption('defence.castle.european');
+await fields.nth(2).selectOption('auto');
+await open();await enter(0);await shot('castle');
+await click('Vue MU');await settleV2(q);await shot('castle-projected');
+assert.equal(await q.getByRole('button',{name:'Vue MU',exact:true}).getAttribute('aria-pressed'),'true');
 assert.deepEqual(errors,[]); console.log('Picker OK');
 }finally{await b.close()}

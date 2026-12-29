@@ -1,13 +1,10 @@
-import { mushroomDwellingCap } from '../../render/city3dMushroom';
-import { treeCrownFaces, treeDwelling } from '../../render/cityTrees';
-import { treeDetails } from '../../render/city3d/treeDwelling';
-import { TREE_CROWNS } from '../../render/city3d/materials';
 import { featureBox, featureSails } from '../../render/city3d/features';
 import { RoofBuilder } from '../../render/city3d/roofGeometry';
-import historicalStyles from '../../../../rust/crates/core/src/urban/forms/styles.json';
-import modernStyles from '../../../../rust/crates/core/src/urban/forms/styles_modern.json';
+import { cityExterior } from './cityExterior';
+import { keptCity } from './citySource';
+import { traditionOf } from './projection';
+export { traditionOf } from './projection';
 import { buildingTint, cultureIdentity } from '../../render/buildingPalette';
-import { cultureHouseLook } from '../../render/farmRoofs';
 import { surfaceTriangles } from '../../render/urbanBuildingGeometry';
 import { familyOf, isSite, mainUse } from '../interiors/families';
 import { houseModel, rgb, stairRun, STRIDE, type HouseConstruction, type HouseModel } from '../interiors/model';
@@ -17,16 +14,10 @@ import { elvenTrees } from './elvenTrees';
 import { isSpire } from './arcane';
 import { basementDepth } from './basement';
 import { pickVolume, type RoofRange, type Hit } from './pickVolume';
-import { clip } from './planFootprint';
-import { combine, has } from './geometry';
+import { clip, floorLand } from './planFootprint';
+import { has } from './geometry';
 import { roofPatches, type RoofTradition } from './sceneRoof';
 import type { Design, InteriorPlan, PlanStorey, Point, Shape, Level } from './types';
-
-const traditions: Record<string, { traits?: { tradition?: RoofTradition } }> = { ...historicalStyles.cultures, ...modernStyles.cultures } as Record<string, { traits?: { tradition?: RoofTradition } }>;
-
-export function traditionOf(id: string): RoofTradition {
-  return traditions[id]?.traits?.tradition ?? cultureHouseLook(id);
-}
 
 type Colour = ReturnType<typeof rgb>;
 const linear = (c: readonly number[]): Colour => [c[0] ** 2.2, c[1] ** 2.2, c[2] ** 2.2];
@@ -107,13 +98,13 @@ function construction(d: Design, plan: InteriorPlan, footprints: Shape[][], fini
 }
 
 /** Mesh creation is independent of the canvas so its architectural geometry can be checked directly. */
-export function atelierModel(d: Design, plan: InteriorPlan, cut: number, selectedRoom?: number, ranges?: RoofRange[]): HouseModel {
+export function atelierModel(d: Design, plan: InteriorPlan, cut: number, selectedRoom?: number, ranges?: RoofRange[], mapView?: boolean): HouseModel {
   // The closed model must not acquire a deeper plinth, stairwell or wider
   // camera framing when a cellar is added. Keep picking in document indices.
   const ground = d.basements ?? 0;
   if (ground && cut < 0) {
     const visible: RoofRange[] = [];
-    const model = atelierModel({ ...d, basements: 0, levels: d.levels.slice(ground) }, { ...plan, ground: 0, storeys: plan.storeys.slice(ground) }, cut, selectedRoom, visible);
+    const model = atelierModel({ ...d, basements: 0, levels: d.levels.slice(ground) }, { ...plan, ground: 0, storeys: plan.storeys.slice(ground) }, cut, selectedRoom, visible, mapView);
     for (const range of visible) ranges?.push(range.level < 0 ? range : { ...range, level: range.level + ground });
     return model;
   }
@@ -121,7 +112,8 @@ export function atelierModel(d: Design, plan: InteriorPlan, cut: number, selecte
     tradition = traditionOf(culture),
     finishes = d.levels.map(l => finishOf(d, culture, tradition, l)),
     finish = finishes[ground],
-    footprints = d.levels.map(level => combine(level.parts, [], 'union')),
+    showCity = cut < 0 && (mapView ?? !!keptCity(d)),
+    footprints = d.levels.map(level => showCity ? level.parts : floorLand(level.parts)),
     storeys = d.levels.map((_, s) => storeyAt(d, plan, s, footprints[s])),
     slice = cut < 0 ? -1 : Math.min(Math.max(0, d.levels.length - 1), cut),
     built = construction(d, { ...plan, storeys }, footprints, finish),
@@ -130,13 +122,8 @@ export function atelierModel(d: Design, plan: InteriorPlan, cut: number, selecte
       const { facade, wallPattern, lining, liningPattern } = finishes[i];
       return { ...level, facade, wallPattern, lining, liningPattern, selectedRoom: i === slice ? selectedRoom : undefined };
     }),
-    // The full city tree already includes its trunk, stair and galleries.
-    // Keep the editable floor plates for cuts. A conventional facade around
-    // them would conceal the whole tree in the closed view.
-    cityTree = slice < 0 && d.variant === 'mu.city' && culture === 'elven' &&
-      d.levels.every(l => l.parts.length && l.parts.every(p => p.outer.length >= 8 && !p.holes.length &&
-        p.roof === 'dome' && (p.coverMaterial ?? l.coverMaterial) === 'turf')),
-    walls = houseModel(house, { ...plan, culture, storeys }, slice, finish.facade, false, false, { ...built, storeys: cityTree ? [] : constructionLevels });
+    walls = houseModel(house, { ...plan, culture, storeys }, slice, finish.facade, false, false, { ...built, storeys: showCity ? [] : constructionLevels });
+  if (showCity) return cityExterior(d, walls, ranges);
   const roof: number[] = [];
   ranges?.push({ level: -1, id: '', end: walls.data.length });
   function appendFeatures(mesh: RoofBuilder) {
@@ -155,24 +142,6 @@ export function atelierModel(d: Design, plan: InteriorPlan, cut: number, selecte
     if (s < ground || storeys[s].wall === 0) continue;
     for (const part of roofSurfaces(d, s)) {
       const finish = part.coverMaterial ? finishOf(d, culture, tradition, { ...d.levels[s], coverMaterial: part.coverMaterial }) : defaultFinish;
-      const cover = part.coverMaterial ?? d.levels[s].coverMaterial;
-      const tree = cityTree;
-      if (part.roof === 'dome' && part.outer.length >= 8 && !part.holes.length && (tree || cover === 'fungal')) {
-        const mesh = new RoofBuilder();
-        const key = d.role + '/' + (d.massingSeed ?? d.seed) + '/' + s + '/' + part.outer[0].x;
-        const height = eave + (part.extra ?? 0);
-        const span = Math.sqrt(Math.abs(part.outer.reduce((sum,p,i,r) => sum + p.x*r[(i+1)%r.length].y - p.y*r[(i+1)%r.length].x, 0)) / (2*Math.PI));
-        const rise = span * Math.tan(part.pitch * Math.PI / 180);
-        if (tree) {
-          const crown = treeDwelling(part.outer, height, rise, key);
-          for (const c of crown.crowns) for (const face of treeCrownFaces(crown, c))
-            mesh.face(face, TREE_CROWNS[Math.min(TREE_CROWNS.length - 1, Math.floor(c.tone * TREE_CROWNS.length))]);
-          treeDetails(mesh, crown, 0, 'city3d:tree:trunk@4b5a36', 'city3d:tree:crown@5f8247');
-        } else mushroomDwellingCap(mesh, part.outer, 0, height, rise, key, 'city3d:roof:fungal', false);
-        appendFeatures(mesh);
-        ranges?.push({ level:s, id:part.id, end:walls.data.length + roof.length });
-        continue;
-      }
       for (const { points, normal, kind } of roofPatches(part, eave, tradition)) {
         const [nx, ny, nz] = normal,
           colour = kind === 'gable' ? finish.facade : kind === 'edge' ? tint(finish.cover, 0.55) : finish.cover,
@@ -235,7 +204,7 @@ export function atelierModel(d: Design, plan: InteriorPlan, cut: number, selecte
 export function createScene(
   canvas: HTMLCanvasElement,
   drawn: (project: (p: Point, height: number) => [number, number]) => void = () => {},
-): { update(d: Design, plan: InteriorPlan, cut: number, selectedRoom?: number): void; destroy(): void; reset(): void; pick(at: Point, roofOnly: boolean): Hit | undefined } {
+): { update(d: Design, plan: InteriorPlan, cut: number, selectedRoom?: number, mapView?: boolean): void; destroy(): void; reset(): void; pick(at: Point, roofOnly: boolean): Hit | undefined } {
   let matrix: Float32Array | undefined, design: Design, model: HouseModel, ranges: RoofRange[];
   const view = new HouseView(
     canvas,
@@ -249,9 +218,9 @@ export function createScene(
   if (!canvas.hasAttribute('tabindex')) canvas.tabIndex = 0;
   let fresh = true;
   return {
-    update(d, plan, cut, selectedRoom) {
+    update(d, plan, cut, selectedRoom, mapView) {
       const next: RoofRange[] = [];
-      model = atelierModel(d, plan, cut, selectedRoom, next);
+      model = atelierModel(d, plan, cut, selectedRoom, next, mapView);
       ranges = next;
       design = d;
       matrix = undefined;

@@ -40,8 +40,23 @@ export function ranges(s: Shape): Shape[] {
   });
 }
 
+// A khan's polygonal towers can touch the wings at one vertex.
+// Their union pinches at that vertex and has no single valid contour.
+// Keep the original cells only if their interiors are provably disjoint.
+export function floorLand(parts: Part[]): Shape[] {
+  try {
+    return parts.length ? combine(parts, [], 'union') : [];
+  } catch (error) {
+    if (parts.length < 2 || !parts.every(valid)) throw error;
+    for (let i=1; i<parts.length; i++) {
+      if (size(clip([parts[i]], parts.slice(0,i), 'intersection')) > 1e-7) throw error;
+    }
+    return parts;
+  }
+}
+
 export function footprint({ parts }: Level) {
-  const land = parts.length ? combine(parts, [], 'union') : [];
+  const land = floorLand(parts);
   const wings = Math.abs(size(parts) - size(land)) < 1e-7 ? parts : land;
   return footprintOf(land, wings);
 }

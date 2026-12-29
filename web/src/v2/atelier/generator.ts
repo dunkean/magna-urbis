@@ -6,7 +6,7 @@ import { cultureRoles } from '../urbanEditOptions';
 import { button, el, number, row, select } from './controls';
 import { t, uses, cultures, fr, workshopLabels as labels } from './catalogue';
 import { catalogueExterior, prepareCatalogue } from './catalogueDraw';
-import { variantsFor, recommendedLot } from './variants';
+import { cityRole, variantsFor, recommendedLot } from './variants';
 import type { Design } from './types';
 import { createCompositionDialog } from './createDialog';
 
@@ -94,8 +94,10 @@ export function createGenerator(doc: () => Design, load: (build: () => Promise<D
   const picker = unified ? volumePicker() : undefined;
   const compare = button(t('5 silhouettes','5 shapes'), () => {
     settings.open = false;
+    const form = variant === 'mu.city' ? cityRole(role, culture) : undefined;
+    const source = form ? form === role ? t(' · MU complexe', ' · MU complex') : ' · MU ≈ ' + titleOf(form) : '';
     picker?.open({
-      title: titleOf(role) + ' · ' + (cultures[culture] ?? culture) + ' · ' + width + ' × ' + depth + ' m',
+      title: titleOf(role) + source + ' · ' + (cultures[culture] ?? culture) + ' · ' + width + ' × ' + depth + ' m',
       build: n => build(role, variant, n),
       choose: candidate => load(() => Promise.resolve(candidate)),
     });
@@ -141,6 +143,9 @@ export function createGenerator(doc: () => Design, load: (build: () => Promise<D
     const node = preset.querySelector('select')!;
     node.replaceChildren(...options.map(v => new Option(fr ? v.fr : v.en, v.id)));
     node.value = variant;
+    node.title = variant === 'mu.city'
+      ? t('Générateur MU de parcelle libre, maisons complexes. Utilise la graine affichée.', 'MU free plot, complex houses. Uses the displayed seed.')
+      : node.selectedOptions[0]?.textContent ?? '';
     lotSize();
     refresh();
   }

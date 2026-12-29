@@ -9,6 +9,7 @@ import { copyKey, saveModel } from './modelLibrary';
 import { saveFile, fileName } from '../battlemap/dom';
 import { createBoard } from './board';
 import { createScene } from './scene';
+import { keptCity } from './citySource';
 import { propose } from './propose';
 import { createGenerator } from './generator';
 import { exposedIds, roofLevel, setProfile } from './roofTarget';
@@ -80,6 +81,12 @@ const header = el('header'),
   warning = el('div', 'warning'),
   notice = el('div', 'notice'),
   progress = el('span', 'waiting'),
+  mapButton = button(t('Vue MU','MU view'), () => {
+    mapView = cut || !(mapView ?? !!keptCity(doc()));
+    cut = false;
+    refresh();
+    scene?.reset();
+  }, false, t('Comparer la géométrie de pose sur carte et les volumes éditables','Compare map geometry and editable volumes')),
   cutButton = button('', () => {
     cut = !cut;
     refresh();
@@ -273,6 +280,7 @@ let plan: InteriorPlan | undefined,
   annexTool = false,
   annexUse: AnnexUse = 'workshop',
   operation: Drawing = 'add',
+  mapView: boolean | undefined,
   cut = false,
   snap = 0.5,
   labels = true,
@@ -707,6 +715,7 @@ function replace(d: Design, notes: string[] = [], selection?: PilotSelection, ex
   tool = layout ? 'pickRoom' : 'select';
   annexTool = false;
   operation = 'add';
+  mapView = undefined;
   cut = layout || (stay && cut);
   generator.sync();
   panel.scrollTop = 0;
@@ -1121,6 +1130,7 @@ const accessButton = button(
 );
 paperTools.append(home, labelButton, accessButton, upperButton);
 modelTools.append(
+  mapButton,
   cutButton,
   icon('fit', t('Recentrer la vue 3D', 'Reset 3D view'), () => scene?.reset()),
 );
@@ -1818,7 +1828,20 @@ function refresh() {
   const empty = !doc().levels.some(l => l.parts.length);
   volume.style.visibility = empty ? 'hidden' : '';
   if (empty && !proposing) progress.textContent = t('Tracez votre première forme sur le plan.', 'Draw your first shape on the plan.');
-  if (plan && !empty) safely(() => scene?.update(doc(), plan!, cut ? current().level : -1, selectedRoom));
+  mapButton.hidden = !pilotEnabled || empty || plan?.storeys[doc().basements ?? 0]?.wall === 0;
+  const showMU = !mapButton.hidden && !cut && (mapView ?? !!keptCity(doc()));
+  mapButton.setAttribute('aria-pressed',String(showMU));
+  if (plan && !empty) safely(() => {
+    try {
+      scene?.update(doc(), plan!, cut ? current().level : -1, selectedRoom, showMU);
+    } catch (error) {
+      if (!showMU) throw error;
+      mapView = false;
+      mapButton.setAttribute('aria-pressed','false');
+      scene?.update(doc(), plan!, -1, selectedRoom, false);
+      tell(t('Vue MU indisponible. Volumes éditables affichés. ','MU view unavailable. Showing editable volumes. ') + String(error));
+    }
+  });
 }
 document.addEventListener('keydown', e => {
   if (root.querySelector('dialog[open]')) return;

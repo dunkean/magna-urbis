@@ -113,6 +113,10 @@ export function townForm(role: string, culture: string): string | undefined {
   return equivalent ?? defaults[family] ?? familyForms[family]?.find(id => buildable(id, culture));
 }
 
+export function cityRole(role: string, culture: string) {
+  return Object.hasOwn(labels, role) && buildable(role, culture) ? role : townForm(role, culture);
+}
+
 export function variantsFor(role: string, culture: string): Variant[] {
   const family = familyOf(role);
   const local = new Set(cultureRoles(culture));
@@ -129,8 +133,10 @@ export function variantsFor(role: string, culture: string): Variant[] {
   const extra = complexVariant(role);
   if (extra) related.unshift(extra);
   const list = [...new Set(['auto', ...related])].map(option);
-  if (!isSite(family) && townForm(role, culture) && role !== CASTLE)
-    list.splice(1, 0, { id:'mu.city', fr:'Ville MU · parcelle libre', en:'MU city · free plot' });
+  const form = cityRole(role, culture);
+  if (!isSite(family) && form && role !== CASTLE)
+    list.splice(1, 0, form === role ? { id:'mu.city', fr:'Ville MU · parcelle libre', en:'MU city · free plot' }
+      : { id:'mu.city', fr:'Adaptation MU · ' + (labels[form] ?? form), en:'MU adaptation · ' + (names.get(form) ?? form) });
   return list;
 }
 

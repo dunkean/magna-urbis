@@ -40,6 +40,10 @@ const server = await createServer({
 });
 const load = name => server.ssrLoadModule('/src/v2/atelier/' + name + '.ts');
 async function run() {
+  if (process.argv[2] === '--parity') {
+    const { auditCity } = await import('./atelier_city_parity.mjs');
+    return auditCity(server, load, urban, dir);
+  }
   const { townDesign } = await load('massing');
   const { recommendedLot } = await load('variants');
   const { example } = await load('document');

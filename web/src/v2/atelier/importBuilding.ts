@@ -1,3 +1,4 @@
+import { rememberCity } from './citySource';
 import type { ArchitectureVolume, PlacedBuilding } from '../../../../rust/bridge/urbanArchitecture';
 import type { FreePlotBuilding } from '../../../../rust/bridge/urbanFreePlot';
 import { Rng } from '../../gen/core/rng';
@@ -40,7 +41,16 @@ function importMassing(name: string, role: string, culture: string, seed: string
   const height = Math.max(...bodies.map(b => b.massing.eave_m + b.massing.rise_m));
   const levels = storeysOf({ pack: culture, function: 'collective', floors, height, parts: bodies }, isSite(familyOf(role)));
   if (open) for (const level of levels) for (const part of level.parts) part.roof = 'none';
-  return validateDesign({ version: 1, name: name.slice(0, 90), role, culture, seed: new Rng(seed).next(), levels, entrance });
+  const design = validateDesign({ version: 1, name: name.slice(0, 90), role, culture, seed: new Rng(seed).next(), levels, entrance });
+  if (open || isSite(familyOf(role)) || role === CASTLE) return design;
+  // Some town records include terrain-only footings or exceed the limits of
+  // a standalone placement. Preserve their editable levels in that case.
+  try {
+    return rememberCity(design, { pack: culture, function:'collective', floors, height, parts:bodies });
+  } catch {
+    design.generationNote = t('Volumes importés sans le modèle de carte.', 'Imported levels without the map model.');
+    return design;
+  }
 }
 
 function standalone(building: StandaloneBuilding): BuildingImport {
