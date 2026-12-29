@@ -3,15 +3,13 @@ import { readDesign } from './document';
 import { collection, copyKey, instantiate, localModels, removeModel } from './modelLibrary';
 import { cultureRoles } from '../urbanEditOptions';
 import { button, el, number, row, select } from './controls';
-import { t, uses, cultures, fr } from './catalogue';
-import { townDesign } from './massing';
+import { t, uses, cultures, fr, workshopLabels as labels } from './catalogue';
+import { catalogueExterior } from './catalogueDraw';
 import { variantsFor, recommendedLot } from './variants';
-import { validateDesign } from './geometry';
 import type { Design } from './types';
 import { createCompositionDialog } from './createDialog';
 
 const favourites = ['defence.castle.european', 'defence.fort', 'worship.cathedral', 'worship.parish', 'worship.monastery', 'worship.mosque.friday', 'worship.temple.major', 'elite.palace', 'civic.amphitheatre', 'dwelling.courtyard', 'commerce.inn', 'defence.tower'];
-const labels: Record<string, string> = { 'defence.castle.european': t('Château européen', 'European castle'), 'defence.fort': t('Fort', 'Fort'), 'worship.parish': t('Église paroissiale', 'Parish church'), 'worship.cathedral': t('Cathédrale', 'Cathedral') };
 const titleOf = (role: string) => labels[role] ?? uses[role] ?? role;
 const normalized = (value: string) =>
   value
@@ -199,10 +197,9 @@ export function createGenerator(doc: () => Design, load: (build: () => Promise<D
       if (kind==='collection') throw Error(t('Aucun modèle compatible avec cette parcelle. Agrandissez-la ou choisissez le tirage mixte.', 'No model fits this plot. Increase its size or choose a mixed draw.'));
     }
     const input = { ...doc(), role: id, culture, seed: draw - 1, programmeSeed: undefined, variant: kind, lot: { width: w, depth: h, wealth }, generationNote: undefined };
-    const result = await townDesign(input, w, h, pool ? 'auto' : kind, wealth, {catalogue:pilot, varyOpenSite:pilot});
+    const result = await catalogueExterior(input, pool ? 'auto' : kind, pilot, titleOf);
     if (pool) result.variant = kind;
-    if (pilot) result.massingSeed = draw;
-    return validateDesign({ ...result, name: titleOf(result.role) + ' · ' + result.seed, lot: result.lot ?? input.lot });
+    return result;
   }
   async function drawBuilding() {
     const before = doc();

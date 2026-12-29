@@ -1,5 +1,7 @@
 ## Alpha 0.3.30
 
+- Review workshop buildings side by side for each use and culture across five fixed seeds. Inspect cutaways, open a design in the editor, and save or export local decisions and comments.
+
 - Generated gables and hipped roofs on new wings and outbuildings now have a visible slope. Terrace roofs stay flat.
 
 - The workshop pilot now shows use, culture and lot controls alongside New building and Redraw rooms. New buildings open with roofs visible and prefer a different arrangement of wings or floors. Room draws keep the exterior and show a cutaway.

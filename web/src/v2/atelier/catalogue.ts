@@ -21,6 +21,7 @@ const roles = new Set([
   ...Object.values(groups.sites).flat(),
   ...[...Object.values(services.families).flat(), ...Object.values(services.cultureServices).flat(), ...services.harbour, ...services.rural, ...Object.values(services.isolated)].map(s => s.role),
 ]);
+export const workshopLabels: Record<string, string> = { 'defence.castle.european': t('Château européen', 'European castle'), 'defence.fort': t('Fort', 'Fort'), 'worship.parish': t('Église paroissiale', 'Parish church'), 'worship.cathedral': t('Cathédrale', 'Cathedral') };
 export const uses = sort([...roles].map(id => [id, names.get(id) ?? human(id)]));
 export const cultures = sort([...new Set([...Object.keys(urbanCultureNames), ...Object.keys(services.cultures), ...Object.keys(services.cultureServices)])].map(id => [id, urbanCultureNames[id]?.[fr ? 1 : 0] ?? human(id)]));
 export const rooms = (plan: InteriorPlan) => sort(Object.keys(ROOM_LOOK).map(id => [id, translate(roomName(plan, id as RoomUse))]));

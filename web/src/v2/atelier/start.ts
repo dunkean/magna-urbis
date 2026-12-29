@@ -1,4 +1,5 @@
 import './atelier.css';
+import { prepareCatalogue, pilotDraftKey } from './catalogueDraw';
 import './workshop.css';
 import { addBasement } from './basement';
 import { quickWings, type Layout } from './quickWings';
@@ -47,7 +48,7 @@ import type { PilotPanel, PilotSelection } from './pilotPanel';
 
 const pilotEnabled = import.meta.env.VITE_ATELIER_PILOT === '1' && new URLSearchParams(location.search).get('plans') === '1';
 const unifiedDraw = pilotEnabled && new URLSearchParams(location.search).get('compare') !== '1';
-const pilotDraftKey = 'mu-atelier:plans-pilot:4';
+
 type WorkshopSnapshot = Snapshot & { pilot?: PilotSelection; pilotEdited?: boolean };
 let pilotPanel: PilotPanel | undefined;
 let pilotStarting = pilotEnabled;
@@ -138,6 +139,15 @@ name.maxLength = 100;
 name.setAttribute('aria-label', t('Nom du bâtiment', 'Building name'));
 library.setAttribute('aria-label', t('Bibliothèque locale', 'Local library'));
 header.append(brand, compose, name, undo, redo, library, fileButton, file, save, transfer);
+if (unifiedDraw) {
+  header.insertBefore(button(t('Planches','Sheets'), () => {
+    const url = new URL(location.href);
+    url.searchParams.set('planches','1');
+    url.searchParams.set('culture',doc().culture);
+    url.searchParams.set('wealth',String(Math.round((doc().lot?.wealth ?? .55)*100)));
+    window.open(url,'_blank','noopener');
+  }),undo);
+}
 if (pilotEnabled) {
   compose.hidden = transfer.hidden = true;
 }
@@ -220,18 +230,6 @@ function persistDraft() {
   });
 }
 let proposing = false;
-async function prepareCatalogue(d: Design) {
-  // Preserve hand-authored layouts and locks verbatim. Only a deliberate
-  // interior reroll clears editable rooms from a saved collection model.
-  if (d.levels.every(l=>l.fixed || l.layout || !l.parts.length)) return validateDesign(d);
-  const {pilotDesign} = await import('./pilot');
-  if (d.levels.some(l=>l.layout || l.fixed)) {
-    const {plan} = await propose(d,true,true);
-    d.levels.forEach((l,i)=>{ if (!l.fixed && !l.layout) l.layout=plan.storeys[i]; });
-    return validateDesign(d);
-  }
-  return pilotDesign('catalogue',d.seed,'pilot',d);
-}
 
 async function suggest(build: () => Promise<Design>): Promise<boolean> {
   const before = current();
