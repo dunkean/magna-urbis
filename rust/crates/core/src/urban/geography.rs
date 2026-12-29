@@ -451,6 +451,22 @@ impl Geography {
         let bin = bin_at(p.x, p.y, self.cell);
         !self.on_land(p, bin) || self.in_water(p, bin)
     }
+    /// The land envelope excludes the sea. The other water polygons include
+    /// rivers and lakes, which must not give a sea jetty a false frontage.
+    pub(super) fn at_sea(&self, p: Point) -> bool {
+        p.x > 0.0 && p.y > 0.0 && p.x < self.width && p.y < self.width
+            && !self.on_land(p, bin_at(p.x, p.y, self.cell))
+    }
+
+    /// Only the outer land and island shores in the settlement's search box.
+    pub(super) fn coast_edges(&self, bb: Bounds) -> Vec<(Point, Point)> {
+        let mut ids: Vec<_> = self.edge_bins.in_box(bb, self.edge_cell).filter(|&i| i < self.land_edge_count).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        ids.into_iter().map(|i| self.edges[i]).filter(|&(a, b)| {
+            g::boxes_meet(bb, (a.x.min(b.x), a.y.min(b.y), a.x.max(b.x), a.y.max(b.y)))
+        }).collect()
+    }
     /// Water shapes whose box meets this box, in index order.
     fn water_near(&self, bb: Bounds) -> BTreeSet<usize> {
         let mut ids: BTreeSet<_> = self.water_bins.in_box(bb, self.cell).collect();

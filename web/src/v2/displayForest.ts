@@ -138,7 +138,19 @@ function v2Corridors(world: World): ForestCorridor[] {
   return forestCorridors(
     world,
     false,
-    layouts.flatMap(layout => streetCorridors(layout.streets, layoutStreetPavements(layout))),
+    layouts.flatMap(layout => {
+      const ways = streetCorridors(layout.streets, layoutStreetPavements(layout));
+      // Tracks normally allow overhanging crowns. Keep the landing, its
+      // approach at the bank and the boats alongside open on both maps.
+      const works = layout.structure?.quays;
+      if (works?.some(q => q.kind === 'landing'))
+        for (const q of works) {
+          if (q.kind !== 'landing' && q.kind !== 'boat' && q.kind !== 'boat-ashore') continue;
+          const ring = q.shape.outer;
+          if (ring.length >= 3) ways.push({ path: [...ring, ring[0]], half: 3, crownSetback: true });
+        }
+      return ways;
+    }),
   );
 }
 function occupationEntry(world: World): OccupationEntry {

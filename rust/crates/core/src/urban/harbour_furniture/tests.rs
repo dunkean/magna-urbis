@@ -408,6 +408,46 @@ fn a_plain_seaside_place_lands_its_boats_even_with_a_clipped_quay() {
 }
 
 #[test]
+fn a_sea_jetty_crosses_the_vector_bank_and_moors_its_boats_in_open_water() {
+    // Sea runs to x=97.3. A narrow tributary on the beach also reads wet
+    // and lies in a cell labelled sea. It cannot serve as the sea front.
+    let (_, water) = raster(1, 0.0, 120.0);
+    let height: Vec<_> = (0..N * N).map(|i| ((i % N) as f32 * 4.0 + 2.0 - 97.3) * 0.025).collect();
+    let geography = crate::urban::Geography::new(crate::urban::VectorGeography {
+        land: vec![rectangle(97.3, 0.0, WIDTH, WIDTH).outer],
+        water: vec![vec![rectangle(112.0, 100.0, 116.0, 150.0).outer]],
+        ..Default::default()
+    }, WIDTH).unwrap();
+    let surface = Surface { geometry: Some(&geography), ..ground(&height, &water) };
+    for (population, archetype) in [(70, "plain"), (200, "harbor"), (400, "plain"), (5000, "plain")] {
+        let (_, mut layout) = cliff_port(|_| 1.0);
+        let cfg = LayoutConfig { site_archetype: archetype.into(), ..Default::default() };
+        if population == 200 {
+            layout.streets = quay(122.0).0;
+        }
+        // A fenced block covers the shortest approach. The landing must
+        // move along the front, not take a path through the enclosure.
+        layout.blocks.push(serde_json::from_value(serde_json::json!({
+            "shape": rectangle(97.5, 96.0, 110.0, 160.0), "quarter": 0, "kind": "core", "axis": {"x": 1.0, "y": 0.0}
+        })).unwrap());
+        furnish("seed", &mut layout, population, &cfg, surface, &[]);
+        let decks = of(&layout, "landing");
+        assert_eq!(decks.len(), 1, "{population}");
+        let (x0, y0, x1, y1) = bbox(&decks[0].shape.outer);
+        assert!(x0 < 89.3 && (97.3..100.0).contains(&x1) && y1 - y0 < 4.0);
+        assert!(y1 < 96.0 || y0 > 160.0);
+        let foot = Point { x: x1, y: (y0 + y1) * 0.5 };
+        assert!(layout.streets.iter().any(|s| s.path.iter().any(|&p| dist(p, foot) < 1.0)));
+        let boats = of(&layout, "boat");
+        assert!(boats.len() >= if population < 150 { 1 } else { 2 });
+        for boat in boats {
+            assert!(boat.shape.outer.iter().all(|&p| p.x < 97.3 && surface.wet(p)));
+            assert!(surface.raw_height_at(mean(&boat.shape.outer)) < -0.2);
+        }
+    }
+}
+
+#[test]
 fn a_bridge_village_can_walk_to_a_perennial_bank_beyond_25_metres() {
     let (height, water) = raster(3, 156.0, 164.0);
     for zone in ["temperate", "desert"] {

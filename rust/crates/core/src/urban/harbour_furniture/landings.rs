@@ -1,6 +1,7 @@
 //! Small landings and foot access on undeveloped shores.
 
 use super::*;
+mod jetty;
 
 /// The harbour family of a culture (`default` when no family names it).
 pub(super) fn family_of(culture: &str) -> &'static Value {
@@ -57,17 +58,8 @@ impl Stage {
     }
 }
 
-/// A plain landing on the bank at `bank` (the first water), its water side
-/// `n`: one strip along the bank, flush with it, 0.3 m above the water, a
-/// post at each end (and one in the middle of a strip of 10 m or more), and
-/// up to `stage.boats` small boats moored alongside, parallel to the bank, or
-/// drawn up on the bank behind the strip. An island trading berth also
-/// loads supplies at one end of the landing.
-fn lay_landing(seed: &str, culture: &str, surface: Surface<'_>, bank: Point, n: Point, stage: Stage) -> Vec<Quay> {
-    let Some((class, boat_length, beam)) = small_craft(culture) else { return vec![] };
-    let material = stage.material.unwrap_or(if text(family_of(culture), "material", "auto") == "stone" { "stone" } else { "timber" });
-    let (length, strip_laid) = (stage.length, stage.strip);
-    let mut b = Builder {
+fn landing_builder<'a>(seed: &str, surface: Surface<'a>, stage: Stage, material: &str) -> Builder<'a> {
+    Builder {
         surface,
         platforms: vec![],
         solid: vec![],
@@ -81,7 +73,15 @@ fn lay_landing(seed: &str, culture: &str, surface: Surface<'_>, bank: Point, n: 
         posts: 0,
         cargo: 0,
         level_at: None,
-    };
+    }
+}
+
+/// A strip parallel to the bank, for water too narrow for a projecting jetty.
+fn lay_landing(seed: &str, culture: &str, surface: Surface<'_>, bank: Point, n: Point, stage: Stage) -> Vec<Quay> {
+    let Some((class, boat_length, beam)) = small_craft(culture) else { return vec![] };
+    let material = stage.material.unwrap_or(if text(family_of(culture), "material", "auto") == "stone" { "stone" } else { "timber" });
+    let (length, strip_laid) = (stage.length, stage.strip);
+    let mut b = landing_builder(seed, surface, stage, material);
     let t = left(n);
     let half = length * 0.5;
     let strip = Obb { c: add(bank, n, (STRIP.1 - STRIP.0) * 0.5), u: t, hl: half, hw: (STRIP.0 + STRIP.1) * 0.5 };
@@ -696,6 +696,9 @@ pub(super) fn shore_landing(seed: &str, layout: &mut Layout, population: u32, cf
             row.contains(&1) || port && row.contains(&2)
         }) { return; }
     }
+    if cfg.port_type != "bare" && jetty::place(seed, layout, population, surface, if insular { fringe.max(400.0) } else { reach }) {
+        return;
+    }
     // The town: the vertices of its own streets (not its water works).
     let mut town: Vec<Point> = layout
         .streets
@@ -897,8 +900,13 @@ pub(super) fn simple_landing(seed: &str, layout: &mut Layout, population: u32, s
     }
     let Some(structure) = layout.structure.as_mut() else { return };
     structure.quays.clear();
+    if jetty::place(seed, layout, population, surface, (crate::settlements::extent_radius(population) + 70.0).max(400.0)) {
+        return;
+    }
     let Some((bank, f)) = landing else { return };
     let (length, boats) = if population < TOWN_PORT { (if population < 150 { 8.0 } else { 14.0 }, if population < 150 { 1 } else { 2 }) } else { ((14.0 + population as f64 / 250.0).min(40.0), 3) };
     let items = lay_landing(seed, &layout.culture, surface, bank, f.n, Stage::new(length.min(f.len.max(8.0)), boats));
-    structure.quays.extend(items);
+    if let Some(structure) = layout.structure.as_mut() {
+        structure.quays.extend(items);
+    }
 }

@@ -20,6 +20,26 @@ function world(): World {
 }
 
 describe('forest clearings follow edited roads', () => {
+  it('keeps crowns off a landing, its foot and moored boats', () => {
+    const w = world();
+    const work = (kind: string, y: number) => ({
+      kind,
+      shape: {
+        outer: [
+          { x: 400, y },
+          { x: 416, y },
+          { x: 416, y: y + 2 },
+          { x: 400, y: y + 2 },
+        ],
+      },
+    });
+    const layout = { culture: 'european-organic', streets: [], quarters: [], structure: { quays: [work('landing', 500), work('boat', 505), work('post', 502)] } };
+    w.debug = { v2RustCities: { main: { layouts: [layout] } } };
+    const ways = v2ForestOccupation(w)!.ways!.filter(way => way.path[0].x === 400);
+    expect(ways.map(way => way.path[0].y)).toEqual([500, 505]);
+    expect(ways.every(way => 'crownSetback' in way && way.crownSetback && way.path.at(-1) === way.path[0])).toBe(true);
+  });
+
   it('clears a road on terrain without any rural land-use layer', () => {
     const w = world(),
       t = v2ForestOccupation(w)!;

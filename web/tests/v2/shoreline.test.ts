@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SHORE_DETAIL_REACH, shoreOffset } from '../../src/render/shoreDetail';
 import { shoreRegions, splineSample } from '../../src/v2/shoreline';
-import { projectEngineTerrain, rasterizeSea } from '../../src/v2/terrainProjection';
+import { marineTerrain, projectEngineTerrain, rasterizeSea } from '../../src/v2/terrainProjection';
 import { rustSettlementRaster } from '../../src/v2/rustUrban';
 import { TerrainHeights } from '../../src/render/world/heights';
 import type { TerrainData } from '../../../rust/bridge/terrain';
@@ -34,6 +34,19 @@ describe('one coastline: the refined zero line of the display spline (v2/shoreli
       }
     return { field, width, cell, sea, n };
   }
+  it('keeps negative coastal controls when the drainage mask stops short of the traced shore', () => {
+    const n = 20,
+      width = n * 30,
+      height = Float32Array.from({ length: n * n }, (_, i) => (i % n) - 6.5),
+      seaMask = Uint8Array.from(height, (_, i) => (i % n < 6 ? 1 : 0));
+    height[10 * n + 15] = -2;
+    const field = { n, data: height, floor: 0, exact: true };
+    const terrain = { resolution: n, height, field, width, caveMask: new Uint8Array(), hydrology: { resolution: n, seaMask } } as TerrainData;
+    const drawn = marineTerrain(terrain).field!;
+    expect(splineSample(drawn, width, 210, 300)).toEqual(splineSample(field, width, 210, 300));
+    expect(drawn.data[10 * n + 15]).toBeGreaterThan(0);
+    expect(height[10 * n + 15]).toBe(-2);
+  });
   it('traces the sea on the refined zero line, islands as holes, inland depressions stay land', () => {
     const { field, width, cell, sea, n } = coast(),
       regions = shoreRegions(field, width, sea, n);

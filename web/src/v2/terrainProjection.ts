@@ -48,7 +48,7 @@ export function terrainSeaMask(data: TerrainData): { n: number; mask: Uint8Array
 type DecorWaterGrid = { n: number; water: Uint8Array };
 const coastHeights = new WeakMap<TerrainData, { decor?: DecorWaterGrid; height: Float32Array; field: TerrainData['field'] }>();
 
-/** Use the original heights at sea and raise inland depressions above the coast's zero contour. */
+/** Keep the same spline as shoreRegions at the coast. Only inland depressions need raising. */
 export function marineTerrain(data: TerrainData, decor?: DecorWaterGrid): TerrainData {
   let corrected = coastHeights.get(data);
   if (!corrected || corrected.decor !== decor) {
@@ -56,12 +56,22 @@ export function marineTerrain(data: TerrainData, decor?: DecorWaterGrid): Terrai
     if (!marine) return data;
     const raise = (height: Float32Array, n: number): Float32Array => {
       const column = Int32Array.from({ length: n }, (_, i) => Math.floor(((i + 0.5) * marine.n) / n));
+      // A cubic control affects two field cells in each direction. It may
+      // be negative on the land side of the drainage mask. Clamping it
+      // there moves the painted beach seaward over the town's vector shore.
+      const support = !decor && height === data.field?.data && !data.caveMask.length && !(data.field.floor > 0) ? Math.ceil((2 * marine.n) / n) : 0;
+      const nearSea = (x: number, y: number) => {
+        const left = Math.max(0, x - support),
+          right = Math.min(marine.n, x + support + 1);
+        for (let j = Math.max(0, y - support); j <= Math.min(marine.n - 1, y + support); j++) for (let i = left; i < right; i++) if (marine.mask[j * marine.n + i] === 1) return true;
+        return false;
+      };
       let raised = height;
       for (let y = 0; y < n; y++) {
         const row = column[y] * marine.n;
         for (let x = 0; x < n; x++) {
           const i = y * n + x;
-          if (height[i] >= 1e-3 || marine.mask[row + column[x]] === 1) continue;
+          if (height[i] >= 1e-3 || marine.mask[row + column[x]] === 1 || (support && nearSea(column[x], column[y]))) continue;
           if (raised === height) raised = height.slice();
           raised[i] = 1e-3;
         }
