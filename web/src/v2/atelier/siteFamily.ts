@@ -1,0 +1,76 @@
+import { Rng } from '../../gen/core/rng';
+import { familyOf } from '../interiors/families';
+import { level, part } from './document';
+import { rectangle } from './geometry';
+import { habitat } from './habitat';
+import type { Design, AnnexUse, Part } from './types';
+
+// Add ordinary street and yard types to the automatic MU pool. Explicit
+// variants, religious buildings, fortifications and specialist vernacular
+// dwellings keep their own native generators.
+export function siteFamily(d: Design, width: number, depth: number, wealth: number, seed: number) {
+  const family = familyOf(d.role);
+  const caravan = family === 'lodging' && /caravanserai|funduq|dharamshala/.test(d.role);
+  const inn = caravan || family === 'inn' || family === 'tavern';
+  const farm = family === 'farm';
+  const domestic = ['dwelling', 'dwelling.house', 'dwelling.row', 'dwelling.townhouse', 'housing'].includes(d.role);
+  const trade = d.role === 'commerce.shop' || family === 'shop' || family === 'craft';
+  const school = family === 'school' || family === 'hospital' || family === 'barracks';
+  if (!(inn || farm || domestic || trade || school) || width < 7 || depth < 10 || (school && Math.min(width, depth) < 18)) return;
+  const h = habitat(d.culture, wealth);
+  const rng = new Rng('site/' + d.role + '/' + d.culture + '/' + seed);
+  if (!caravan && !farm && rng.fork('native').chance(school ? 0.33 : inn ? 0.07 : 0.24)) return;
+  const row = !caravan && (d.role === 'dwelling.row' || (h.row && !farm && !school && !inn));
+  const wings = caravan || (!row && Math.min(width, depth) >= 16 && rng.chance(h.court || school ? 0.9 : 0.22 + wealth * 0.47));
+  const privy = inn || school || farm || (depth >= 14 && rng.chance(0.35 + 0.4 * wealth));
+  const service = farm || (depth >= 17 && (inn || trade || (!row && rng.chance(0.35))));
+  const yard = Math.min(depth - 7, service ? 8 : privy ? 4 : 1);
+  const maxW = school ? 44 : inn || farm ? 23 : row ? 8 : h.communal ? 10 : 16;
+  const half = (n: number) => Math.round(n * 2) / 2;
+  const w = Math.min(width, half(Math.max(6, Math.min(width, maxW) * (0.69 + 0.24 * wealth + rng.range(0, 0.07)))));
+  const span = Math.min(depth - yard, half((school ? 28 : caravan ? 24 : inn ? 17 : row || h.communal ? 14 : 11) * (0.6 + 0.35 * wealth + rng.range(0, 0.16))));
+  const south = depth / 2,
+    west = -w / 2,
+    east = w / 2;
+  const create = (x: number, y: number, a: number, b: number, use?: AnnexUse) => {
+    const p = part(rectangle({ x, y }, { x: x + a, y: y + b }));
+    p.roof = h.dry ? 'flat' : h.court ? 'hip' : 'gable';
+    if (use) p.annexUse = use;
+    return p;
+  };
+  const court = wings && w >= 14 && span >= 11;
+  const hall = court ? Math.min(9, half(span * 0.5)) : span;
+  const main: Part[] = [create(west, south - hall, w, hall)];
+  if (court) {
+    const bay = Math.min(7, half(w * 0.31));
+    const left = rng.chance(0.5);
+    main.push(create(left ? west : east - bay, south - span, bay, span - hall));
+    const returns = rng.fork('return');
+    if (returns.chance(caravan ? (h.court ? 0.96 : 0.79) : h.court ? 0.88 : 0.5)) {
+      // A shorter return frees the service entrance to the yard.
+      const back = span - hall;
+      const arm = back >= 9 && returns.chance(0.45) ? half(back * returns.range(0.55, 0.82)) : back;
+      main.push(create(left ? east - bay : west, south - hall - arm, bay, arm));
+    }
+  }
+  const levels = [level([...main], inn || school || trade ? 3.8 : 3.05)];
+  const floors = h.communal && domestic ? 1 : 1 + Number(caravan || school || family === 'inn' || rng.chance((row ? 0.55 : 0.14) + 0.62 * wealth)) + Number((row || school) && wealth > 0.72 && rng.chance(0.65));
+  for (let i = 1; i < floors; i++) {
+    const n = Math.min(levels[i - 1].parts.length, rng.chance(0.4) ? rng.int(1, main.length) : main.length);
+    levels.push(
+      level(
+        structuredClone(main.slice(0, n)).map(p => part(p, p)),
+        3,
+      ),
+    );
+  }
+  const rear = -depth / 2;
+  const mirror = rng.fork('yard').chance(0.5);
+  if (privy && yard >= 4) levels[0].parts.push(create(mirror ? east - 2 : west, rear, 2, 2, 'privy'));
+  if (service && yard >= 6) {
+    const use = farm || (inn && w >= 10) ? 'stable' : trade || school ? 'store' : 'workshop';
+    const a = Math.min(w - (privy ? 4 : 0), use === 'stable' ? 8 : 5);
+    if (a >= 3) levels[0].parts.push(create(mirror ? west : east - a, rear, a, yard - 2, use));
+  }
+  return { levels, entrance: { x: 0, y: south } };
+}

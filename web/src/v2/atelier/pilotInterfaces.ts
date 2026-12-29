@@ -58,6 +58,29 @@ function surfaces(s: PlanStorey) {
 
 type Faces = ReturnType<typeof surfaces>;
 
+/** Give the common rooms a way into the service yard. This is only
+ * called for new plans, before joining the detached ranges. Use the same
+ * threshold clearance and real outside components as manual edits. */
+export function openYard(s:PlanStorey,toward:Point) {
+  const outside=outdoorAreas(s);
+  const front=s.doors.find(d=>d.front);
+  if (!front || s.doors.some(d=>exterior(d) && !d.front && publicRoom(s.rooms[d.rooms[0]]) && outside(d)===0)) return;
+  const walls=surfaces(s).filter(({a,w})=>w.outer && publicRoom(s.rooms[a]) &&
+    dot(sub(toward,w.a),w.inward)<-0.8);
+  const rank=(face:Faces[number])=>{
+    const p=alongWall(face.w,face.w.length/2);
+    return dist(p,toward)+0.4*dist(p,front.at)-(circulationRoom(s.rooms[face.a]) ? 12 : 0);
+  };
+  walls.sort((a,b)=>rank(a)-rank(b));
+  for (const {candidates} of walls) {
+    const door=candidates().find(d=>exterior(d) && outside(d)===0 && dist(d.at,front.at)>2);
+    if (!door) continue;
+    door.pilotCourt=true;
+    s.doors.push(door);
+    return;
+  }
+}
+
 /** Group the added rooms by actual wall contact. An independent outbuilding
  * can have its own outside entrance. A wing touching the old building needs
  * an internal link, even when the street also reaches its far side. */

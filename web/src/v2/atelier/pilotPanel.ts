@@ -20,6 +20,7 @@ interface Options {
   revision(): number;
   active(): { selection?: PilotSelection; edited?: boolean; design: Design };
   open(design: Design, selection: PilotSelection, initial: boolean): void;
+  build(draw:number):Promise<Design>;
   leave(): void;
 }
 
@@ -39,6 +40,9 @@ export function createPilotPanel(options: Options): PilotPanel {
   comparison.setAttribute('aria-label', t('Plan affiché', 'Displayed plan'));
   const cases = el('select');
   for (const [id, name] of Object.entries(pilotCases)) cases.add(new Option(name, id));
+  const custom = new Option(t('Mon bâtiment','My building'),'catalogue');
+  custom.disabled = true;
+  cases.add(custom);
   const seed = el('input');
   Object.assign(seed, { type: 'number', min: 0, max: largestSeed, step: 1, required: true });
   const status = el('div', 'plans-pilot-status');
@@ -81,6 +85,7 @@ export function createPilotPanel(options: Options): PilotPanel {
 
   function show(selection = desired()) {
     const active = options.active().selection;
+    custom.hidden = selection.id !== 'catalogue';
     cases.value = selection.id;
     seed.value = String(selection.draw);
     witness.setAttribute('aria-pressed', String(active?.engine === 'mu'));
@@ -106,7 +111,7 @@ export function createPilotPanel(options: Options): PilotPanel {
   async function generate(selection: PilotSelection, initial = false, changeCase = false, retries = 0, replaceBuilding = false): Promise<void> {
     rejected = undefined;
     const { selection: active, edited, design } = options.active();
-    if (replaceBuilding && design.levels.some(l=>l.fixed)) {
+    if ((replaceBuilding || changeCase) && design.levels.some(l=>l.fixed)) {
       status.textContent = t('Déverrouillez les niveaux protégés avant de remplacer le bâtiment.', 'Unlock protected floors before replacing the building.');
       return;
     }
@@ -123,7 +128,7 @@ export function createPilotPanel(options: Options): PilotPanel {
     show(selection);
     status.textContent = t('Calcul du tirage…', 'Generating layout…');
     try {
-      const result = replaceBuilding ? await pilotBuilding(selection.id,selection.draw) : await pilotDesign(selection.id, selection.draw, selection.engine, reuse ? design : undefined, core);
+      const result = replaceBuilding ? (selection.id==='catalogue' ? await options.build(selection.draw) : await pilotBuilding(selection.id,selection.draw)) : await pilotDesign(selection.id, selection.draw, selection.engine, reuse ? design : undefined, core);
       if (pending !== request) return;
       pending = undefined;
       options.open(result, selection, initial);

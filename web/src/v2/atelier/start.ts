@@ -219,6 +219,19 @@ function persistDraft() {
   });
 }
 let proposing = false;
+async function prepareCatalogue(d: Design) {
+  // Preserve hand-authored layouts and locks verbatim. Only a deliberate
+  // interior reroll clears editable rooms from a saved collection model.
+  if (d.levels.every(l=>l.fixed || l.layout || !l.parts.length)) return validateDesign(d);
+  const {pilotDesign} = await import('./pilot');
+  if (d.levels.some(l=>l.layout || l.fixed)) {
+    const {plan} = await propose(d,true,true);
+    d.levels.forEach((l,i)=>{ if (!l.fixed && !l.layout) l.layout=plan.storeys[i]; });
+    return validateDesign(d);
+  }
+  return pilotDesign('catalogue',d.seed,'pilot',d);
+}
+
 async function suggest(build: () => Promise<Design>): Promise<boolean> {
   const before = current();
   if (proposing || busy || (doc().levels.some(l => l.fixed) && !confirm(t('Remplacer ce bâtiment et ses plans protégés ? Vous pourrez annuler.', 'Replace this building and its locked layouts? You can undo this.')))) return false;
@@ -229,6 +242,12 @@ async function suggest(build: () => Promise<Design>): Promise<boolean> {
     if (current() !== before) return false;
     // Keep the accepted building onscreen until the complete replacement,
     // including its editable layouts, can be opened from the saved file.
+    if (pilotEnabled) {
+      const result = await prepareCatalogue(generated);
+      if (current() !== before) return false;
+      replace(result,[],{id:'catalogue',draw:result.seed,engine:'pilot'});
+      return true;
+    }
     const result = await propose(generated);
     if (current() !== before) return false;
     generated.levels.forEach((l, i) => {
@@ -515,7 +534,7 @@ function displayPlan(value: InteriorPlan): InteriorPlan {
     }),
   };
 }
-function update(fn: (d: Design, l: Level, s: Snapshot) => void, messages: string[] = []): boolean {
+function update(fn: (d: Design, l: Level, s: WorkshopSnapshot) => void, messages: string[] = []): boolean {
   try {
     const next = structuredClone(current());
     fn(next.design, next.design.levels[next.level], next);
@@ -670,16 +689,17 @@ function travel(back: boolean) {
 }
 function replace(d: Design, notes: string[] = [], selection?: PilotSelection) {
   const next = snapshot(d);
+  if (pilotEnabled && !selection) selection = {id:'catalogue',draw:d.seed,engine:'pilot'};
   if (selection) {
     next.pilot = selection;
     next.pilotEdited = true;
   }
   journal.commit(next);
-  layout = !!selection;
+  layout = !!selection && d.levels.some(l=>l.parts.length);
   roofMode = false;
   roofSelection = [];
   selectedRoom = undefined;
-  tool = selection ? 'pickRoom' : 'select';
+  tool = layout ? 'pickRoom' : 'select';
   annexTool = false;
   operation = 'add';
   cut = layout;
@@ -878,8 +898,8 @@ function changeRoof(patch: Partial<Part>) {
 function libraryList() {
   library.replaceChildren(
     new Option(t('Bibliothèque', 'Library'), ''),
+    new Option(t('Nouveau · vide', 'New · blank'), 'blank'),
     ...(pilotEnabled ? [] : [
-      new Option(t('Nouveau · vide', 'New · blank'), 'blank'),
       new Option(t('Exemple · auberge', 'Sample · inn'), 'inn'),
     ]),
     new Option(t('Garder une copie', 'Keep a copy'), 'keep'),
@@ -1099,14 +1119,24 @@ modelTools.append(
   cutButton,
   icon('fit', t('Recentrer la vue 3D', 'Reset 3D view'), () => scene?.reset()),
 );
-const generator = createGenerator(doc, suggest, (role, culture) => {
+const generator = createGenerator(doc, suggest, (role, culture, wealth) => {
   if (role !== doc().role && doc().levels.some(l => l.fixed)) {
     tell(t('Le changement de fonction exige de déverrouiller les plans ou de générer un nouveau bâtiment.', 'Unlock all layouts or generate a new building to change its use.'));
     return;
   }
   selectedRoom = undefined;
   if (
-    update(d => {
+    update((d,_,next) => {
+      if (pilotEnabled) {
+        next.pilot = {id:'catalogue',draw:d.seed,engine:'pilot'};
+        if (d.lot) d.lot.wealth=wealth;
+        else {
+          const points=d.levels.flatMap(l=>l.parts.flatMap(p=>p.outer));
+          const span=(v:number[])=>Math.max(4,Math.min(200,Math.ceil(Math.max(...v)-Math.min(...v))));
+          d.lot={width:span(points.map(p=>p.x)),depth:span(points.map(p=>p.y)),wealth};
+        }
+        for (const l of d.levels) if (!l.fixed) l.seed=(l.seed+1)>>>0;
+      }
       if (d.role !== role) {
         delete d.variant;
         for (const l of d.levels) for (const p of l.parts) delete p.program;
@@ -1117,13 +1147,13 @@ const generator = createGenerator(doc, suggest, (role, culture) => {
     })
   )
     generator.sync();
-});
+}, pilotEnabled);
 root.insertBefore(generator.bar, deck);
 root.append(generator.dialog, generator.models);
-generator.toggle.textContent = t('Paramètres', 'Settings');
+generator.toggle.textContent = pilotEnabled ? t('Générateur', 'Generator') : t('Paramètres', 'Settings');
 generator.toggle.title = t('Fonction, culture, variante et parcelle', 'Use, culture, variant and lot');
 generator.toggle.addEventListener('click', () => generator.toggle.setAttribute('aria-expanded', String(generator.bar.classList.contains('expanded'))));
-if (!pilotEnabled) deck.insertBefore(generator.toggle, tabs);
+deck.insertBefore(generator.toggle, tabs);
 showView(pilotEnabled || !screenSize.matches ? 'both' : 'plan');
 function heading(s: string) {
   return el('h2', '', s);
@@ -1734,6 +1764,7 @@ function refresh() {
   compose.disabled = proposing || busy;
   transfer.disabled = pilotEnabled || proposing || busy || !plan || !doc().levels[ground()].parts.length;
   meta.textContent = [uses[doc().role] ?? doc().role, cultures[doc().culture] ?? doc().culture, doc().levels.length + t(' niv.', ' levels'), Math.round(doc().levels.reduce((sum, l) => sum + l.parts.reduce((n, p) => n + area(p), 0), 0)) + ' m²'].join('   ·   ');
+  if (pilotEnabled && doc().lot) meta.textContent += t(' · Richesse ', ' · Wealth ') + Math.round(doc().lot!.wealth*100) + ' %';
   meta.title = meta.textContent;
   undo.disabled = !journal.undoable && !pendingJoin;
   redo.disabled = !journal.redoable;
@@ -1817,6 +1848,7 @@ if (pilotEnabled) {
         root,
         revision: () => revision,
         active: () => ({ selection: current().pilot, edited: current().pilotEdited, design: doc() }),
+        build: async draw => prepareCatalogue(await generator.build(undefined,undefined,draw)),
         leave: leavePilot,
         open(design, selection, initial) {
           const d = validateDesign(design);

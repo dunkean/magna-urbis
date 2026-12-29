@@ -1,0 +1,125 @@
+// Run from web after atelier_pilot.ps1. Same worker wire format, one CPU thread.
+import { readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'vite';
+import * as solver from '../out/atelier/pilot-v4/package/magna_urbis_interiors_wasm.js';
+import * as urban from '../../rust/pkg/wasm/magna_urbis_wasm.js';
+const dir = 'out/atelier/pilot-v4/';
+solver.initSync({ module: readFileSync(dir + 'package/magna_urbis_interiors_wasm_bg.wasm') });
+urban.initSync({ module: readFileSync('../rust/pkg/wasm/magna_urbis_wasm_bg.wasm') });
+globalThis.urban = urban;
+let jobs = 0;
+globalThis.Worker = class {
+  postMessage({ job, card, seed }) {
+    jobs++;
+    queueMicrotask(() => {
+      try {
+        this.onmessage({ data: { job, plan: solver.interior_plan_json(card, seed) } });
+      } catch (e) {
+        this.onmessage({ data: { job, error: String(e) } });
+      }
+    });
+  }
+  terminate() {}
+};
+process.env.VITE_ATELIER_PILOT = '1';
+const server = await createServer({
+  configFile: false,
+  plugins: [
+    {
+      name: 'native-plot',
+      enforce: 'pre',
+      load(id) {
+        if (id.endsWith('/bridge/urbanFreePlot.ts')) return 'export const urbanFreePlot=async input=>JSON.parse(globalThis.urban.urban_free_plot(JSON.stringify(input)))';
+      },
+    },
+  ],
+  server: { middlewareMode: true, watch: null, ws: false, hmr: false },
+  appType: 'custom',
+  optimizeDeps: { noDiscovery: true },
+  cacheDir: dir + 'catalogue-cache',
+});
+const load = name => server.ssrLoadModule('/src/v2/atelier/' + name + '.ts');
+try {
+  const { townDesign } = await load('massing');
+  const { recommendedLot } = await load('variants');
+  const { example } = await load('document');
+  const { pilotDesign, streetPlan } = await load('pilot');
+  const { accessGraph, accessIssues } = await load('accessGraph');
+  const { part, level } = await load('document');
+  const { rectangle, circle, combine } = await load('geometry');
+  const all = [];
+  const base = example(true);
+  const rounds = Number(process.argv[2] ?? 2);
+  const roles = process.argv.slice(3);
+  for (const role of roles.length ? roles : ['dwelling', 'commerce.inn', 'dwelling.shop', 'dwelling.farm', 'civic.academy', 'commerce.caravanserai', 'worship.parish', 'defence.castle.european']) {
+    const t = performance.now(),
+      start = all.length;
+    for (const culture of ['medina', 'hanseatic', 'european-organic', 'barbarian-norse']) {
+      const [w, h] = recommendedLot(role, culture);
+      for (const wealth of [0.2, 0.85])
+        for (let seed = 1; seed <= rounds; seed++) {
+          const d = await townDesign({ ...base, role, culture, seed: seed - 1 }, w, h, 'auto', wealth, { catalogue: true });
+          const entry = { role, culture, wealth, seed, lot: [w, h], parts: d.levels.map(l => l.parts.length), note: d.generationNote };
+          all.push(entry);
+          try {
+            const result = await pilotDesign('catalogue', seed, 'pilot', d, seed, async () => solver);
+            const layouts = result.levels.map(l => l.layout);
+            entry.rooms = layouts.map(l => l.rooms.map(r => r.purpose ?? r.kind));
+            entry.indirect = accessGraph(layouts).reduce((n, nodes) => {
+              const a = accessIssues(nodes);
+              return n + a.disconnected.length + a.indirect.length;
+            }, 0);
+            entry.warning = result.generationNote;
+            if (entry.indirect)
+              entry.paths = accessGraph(layouts)
+                .flat()
+                .filter(n => !Number.isFinite(n.depth))
+                .map(n => n.room.kind + ' via ' + [...n.edges].map(e => e.room.kind).join('/'));
+          } catch (e) {
+            entry.error = String(e);
+          }
+        }
+    }
+    const group = all.slice(start),
+      errors = group.filter(r => r.error);
+    console.log(role, group.length - errors.length, '/', group.length, 'indirect', group.filter(r => r.indirect).length, 'ms', Math.round(performance.now() - t), 'errors', [...new Set(errors.map(r => r.error.slice(0, 68)))].slice(0, 4));
+  }
+  const box = (x, y, w, h) => rectangle({ x, y }, { x: x + w, y: y + h });
+  const shapes = [combine([box(0, 0, 14, 8)], [box(0, 8, 7, 6)], 'union'), combine([box(0, 0, 18, 18)], [box(6, 5, 6, 8)], 'difference'), [circle({ x: 7, y: 7 }, 7, 12)], [box(0, 0, 14, 8), box(0, 8, 7, 6), box(16, 0, 6, 6)]];
+  for (const [i, shapesForCase] of shapes.entries()) {
+    const d = { ...base, role: 'dwelling', levels: [level(shapesForCase.map(p => part(p)))] };
+    let ok = 0;
+    for (let n = 1; n <= 4; n++) {
+      try {
+        await pilotDesign('catalogue', n, 'pilot', d, n, async () => solver);
+        ok++;
+      } catch (error) {
+        if (n === 1) console.log('manual', i, String(error));
+      }
+    }
+    console.log('manual', i, ok, '/ 4');
+  }
+  writeFileSync(dir + 'catalogue-report.json', JSON.stringify(all, null, 2));
+  if (!jobs) throw Error('No native solver runs');
+  const sample = { ...base, role: 'dwelling', entrance: { x: 4, y: 0 }, levels: [level([part(rectangle({ x: 0, y: 0 }, { x: 8, y: 10 }))])] };
+  let skipped = 0;
+  for (const [label, build] of [
+    [
+      'simple 8x10 bare plan incl. graph',
+      async i => {
+        if (!streetPlan({ ...sample, seed: i }, solver)) skipped++;
+      },
+    ],
+    ['same incl. fallback and editor validation', async i => pilotDesign('catalogue', i, 'pilot', sample, i, async () => solver)],
+    ['street and yard massing', async i => townDesign({ ...base, seed: i, role: 'dwelling' }, 12, 18, 'auto', 0.55, { catalogue: true })],
+  ]) {
+    for (let i = 0; i < 20; i++) await build(i + 10000);
+    const t = performance.now();
+    for (let i = 0; i < 500; i++) await build(i + 20000);
+    console.log(label, Math.round(500000 / (performance.now() - t)), '/s');
+  }
+  console.log(jobs, 'native interior jobs', skipped, 'fast draws sent to fallback including 20 warmups');
+} finally {
+  await server.close();
+}
+process.exit(0);

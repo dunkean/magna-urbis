@@ -6,10 +6,13 @@ import { clip, footprint, fits, size, type Footprint } from './planFootprint';
 import { coreCard, growSite } from './pilotMassing';
 import { pilotEnvelope } from './pilotEnvelope';
 import { propose, requests } from './propose';
+import { habitat } from './habitat';
+import { allocateProgramme } from './programmeEngine';
 import { reviseWindows } from './planOpenings';
 import { link, sameFlight } from './planStairs';
 import { accessGraph, accessIssues } from './accessGraph';
 import { addBasement } from './basement';
+import { familyOf, isSite } from '../interiors/families';
 import { t } from './catalogue';
 import type { Design, InteriorPlan, Level, PlanStorey } from './types';
 import type { InteriorCard } from '../interiors/contract';
@@ -29,9 +32,9 @@ export const pilotCases: Record<string, string> = {
 export function savedSelection(raw: unknown, design: Design): PilotSelection | undefined {
   if (!raw || typeof raw !== 'object') return;
   const {id, engine, draw, core} = raw as Partial<PilotSelection>;
-  if (typeof id !== 'string' || !Object.hasOwn(pilotCases,id)) return;
+  if (typeof id !== 'string' || (id !== 'catalogue' && !Object.hasOwn(pilotCases,id))) return;
   if (engine !== 'pilot' && engine !== 'mu') return;
-  if (samples[(cellarCases[id] ?? id) as keyof typeof samples].card.role !== design.role) return;
+  if (id !== 'catalogue' && samples[(cellarCases[id] ?? id) as keyof typeof samples].card.role !== design.role) return;
   const seed = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 && v <= 0xffffffff;
   if (!seed(draw) || draw !== design.seed || (core !== undefined && !seed(core))) return;
   return {id, engine, draw, ...(core !== undefined && {core})};
@@ -125,8 +128,8 @@ export function walkEdited(plan: InteriorPlan, wasm: Pick<Module,'pilot_walk_jso
   }
 }
 
-async function inspected(d: Design) {
-  const result = await propose(d,true);
+async function inspected(d: Design, catalogue = false) {
+  const result = await propose(d,true,catalogue);
   if (result.plan.storeys.some(s=>s.pilotAccess)) {
     result.walk = walkEdited(result.plan,await getModule(),d.levels);
     if (result.walk?.length) {
@@ -141,7 +144,7 @@ async function inspected(d: Design) {
 // matching footprints borrow the existing shaft network.
 export async function pilotAddition(source: Design, id: string, core: number) {
   const sample = samples[(cellarCases[id] ?? id) as keyof typeof samples]?.card;
-  if (!sample || !source.levels.some(l => l.parts.length && !l.layout && !l.fixed)) return inspected(source);
+  if (!sample || !source.levels.some(l => l.parts.length && !l.layout && !l.fixed)) return inspected(source, id === 'catalogue');
   const d = structuredClone(source);
   const p = profile(d, d.levels.map(footprint), sample);
   const { jobs, native } = p;
@@ -166,15 +169,64 @@ export async function pilotBuilding(id: string, draw: number, moduleForDraw = ge
   return pilotDesign(id,draw,'pilot',site,draw,moduleForDraw);
 }
 
+// The pilot house kernel already checks coverage, the stair and the walk
+// in Rust. Avoid polygon Boolean operations and a second walk on its exact
+// domain. Any unsupported drawing goes through the full atelier solver.
+export function streetPlan(d:Design, wasm:Pick<Module,'pilot_plan_json'>): InteriorPlan | undefined {
+  const {levels,role,entrance,culture,seed}=d;
+  if (!entrance || d.basements || !levels.length || levels.length>2 ||
+    !['dwelling','dwelling.house','dwelling.row','dwelling.townhouse','commerce.shop','dwelling.shop'].includes(role)) return;
+  const outline=levels[0].parts[0]?.outer;
+  if (outline?.length!==4 || levels.some(l=>l.fixed || l.extend || l.looseWalls?.length || l.wallThickness!==undefined ||
+    l.partitionThickness!==undefined || l.parts.length!==1 || l.windows!=='auto' || l.parts[0].windows || l.parts[0].holes.length ||
+    l.parts[0].program || l.parts[0].outer.length!==4 || l.parts[0].outer.some((p,i)=>p.x!==outline[i].x || p.y!==outline[i].y))) return;
+  const card={id:'street/'+culture+'/'+role+'/'+Math.floor((d.lot?.wealth??0.55)*4),
+    role:role.endsWith('shop')?'commerce.shop':'dwelling', entrance, neighbours:[],
+    bodies:[{outline,floors:levels.length,eave:levels.reduce((n,l)=>n+l.height,0)}]};
+  let plan:InteriorPlan;
+  try { plan=JSON.parse(wasm.pilot_plan_json(JSON.stringify(card),String(seed))); }
+  catch {return;}
+  plan.culture=culture;
+  for (const l of plan.storeys) l.pilotAccess=true;
+  allocateProgramme(role==='commerce.shop'?'dwelling.shop':role,plan.storeys,seed,[],levels.map(l=>l.seed),d.variant,d.setting,habitat(culture,d.lot?.wealth??0.55));
+  for (const nodes of accessGraph(plan.storeys)) {
+    const issues=accessIssues(nodes);
+    if (issues.indirect.length || issues.disconnected.length || nodes.some(n=>n.incompatible || !n.reachable)) return;
+  }
+  return plan;
+}
+
 // Only a deliberate change of example replaces the envelope. Work on a
 // detached copy so a rejected or superseded request cannot alter the journal.
 export async function pilotDesign(id: string, draw: number, engine: 'mu' | 'pilot', current?: Design, core = draw, moduleForDraw = getModule): Promise<Design> {
-  if (!Object.hasOwn(pilotCases, id) || !Number.isSafeInteger(draw) || draw < 0 || draw > 0xffffffff) throw Error('Tirage inconnu');
+  // A public seed identifies an ordered, bounded set of candidates. A
+  // rejected candidate never alters the source drawing or a protected floor.
+  const retries = id==='catalogue' && current && engine==='pilot' &&
+    current.levels.length<=5 && current.levels.reduce((sum,l)=>sum+l.parts.length,0)<=16;
+  try {
+    return await drawPlan(id,draw,engine,current,core,moduleForDraw);
+  } catch(error) {
+    if (!retries || !(error instanceof UnsuitableDraw)) throw error;
+    for (const offset of [0x9e3779b9,0x3c6ef372]) {
+      try {
+        const d=await drawPlan(id,(draw+offset)>>>0,engine,current,core,moduleForDraw);
+        d.seed=draw;
+        return d;
+      } catch(other) { if (!(other instanceof UnsuitableDraw)) throw other; }
+    }
+    throw error;
+  }
+}
+
+async function drawPlan(id:string, draw:number, engine:'mu'|'pilot', current:Design|undefined, core:number, moduleForDraw:typeof getModule):Promise<Design> {
+  const catalogue = id === 'catalogue' && !!current;
+  if ((!catalogue && !Object.hasOwn(pilotCases, id)) || !Number.isSafeInteger(draw) || draw < 0 || draw > 0xffffffff) throw Error('Tirage inconnu');
   const key = cellarCases[id] ?? id;
-  const { card: sample, label } = samples[key as keyof typeof samples];
+  const sample = catalogue ? undefined : samples[key as keyof typeof samples].card;
+  const label = catalogue ? current.name : samples[key as keyof typeof samples].label;
   const design = current ? structuredClone(current) : example(key, draw);
   if (!current && cellarCases[id]) addBasement(design);
-  if (design.name === label + ' · ' + design.seed) design.name = label + ' · ' + draw;
+  if (!catalogue && design.name === label + ' · ' + design.seed) design.name = label + ' · ' + draw;
   design.seed = draw;
   const { levels } = design;
   if (levels.every(l => l.fixed || !l.parts.length))
@@ -183,16 +235,30 @@ export async function pilotDesign(id: string, draw: number, engine: 'mu' | 'pilo
     if (l.extend) throw Error(t('Attendez la fin du calcul de l’extension.', 'Wait for the extension to finish.'));
     if (!l.fixed) delete l.layout;
   }
+  if (catalogue && engine==='pilot') {
+    const fast = streetPlan(design,await moduleForDraw());
+    if (fast) {
+      levels.forEach((l,i)=>l.layout=fast.storeys[i]);
+      return validateDesign(design);
+    }
+  }
   const maps = levels.map(footprint);
   const ground = design.basements ?? 0;
   let enlarged = false;
   let checkDraw: Module | undefined;
-  if (engine === 'pilot') {
+  if (catalogue && engine === 'pilot') {
+    checkDraw = await moduleForDraw();
+    enlarged = levels.some(l=>l.fixed);
+  }
+  if (engine === 'pilot' && sample) {
     // The Rust profile owns the original ranges. An inserted floor may repeat
     // all five wings before the two upper towers. Keep their real indices.
     const p = profile(design, maps, sample);
     const { slots, native, jobs, card, additions } = p;
     enlarged = !!additions;
+    if (current && !additions && (jobs.some(j => j.card !== jobs[0].card) ||
+      card.bodies.length!==sample.bodies.length || card.bodies.some(b=>b.outline.length!==4)))
+      return pilotDesign('catalogue',draw,engine,current,core,moduleForDraw);
     if (jobs.some(j => j.card !== jobs[0].card))
       throw Error(t('Cette emprise nécessite le témoin MU. Le plan est conservé.', 'This shape needs the MU baseline. Your layout is unchanged.'));
     const wasm = await moduleForDraw();
@@ -216,6 +282,8 @@ export async function pilotDesign(id: string, draw: number, engine: 'mu' | 'pilo
         ? wasm.pilot_reroll_json(json, String(draw), String(core), JSON.stringify(fixed))
         : wasm.pilot_plan_json(json, String(draw)));
     } catch (error) {
+      if (current && !additions && !fixed.some(Boolean) && /emprise|rectangle|dimensions|profil de maison/i.test(String(error)))
+        return pilotDesign('catalogue',draw,engine,current,core,moduleForDraw);
       throw Error(t('Vérifiez l’emprise, l’entrée et les niveaux protégés.', 'Check the footprint, entrance and locked floors.') + ' ' + String(error));
     }
     if (native.length !== plan.storeys.length) throw Error(t('Nombre de niveaux incohérent.', 'The floor count does not match.'));
@@ -244,7 +312,12 @@ export async function pilotDesign(id: string, draw: number, engine: 'mu' | 'pilo
     l.extend = parts.shift();
     return parts;
   }) : [];
-  let { plan } = await propose(design, engine === 'pilot');
+  const proposal = await propose(design, engine === 'pilot', catalogue && engine === 'pilot');
+  let { plan } = proposal;
+  if (catalogue) {
+    const notes = proposal.warnings.filter(n=>n.startsWith('Programme réduit'));
+    design.generationNote = notes.join(' ') || undefined;
+  }
   // A freshly drawn stair against a former facade can occupy the entire
   // shared wall. Try fitting its two landings AFTER reserving the door.
   // Never move a locked flight, a continuous shaft, or a user's edit.
@@ -268,7 +341,7 @@ export async function pilotDesign(id: string, draw: number, engine: 'mu' | 'pilo
     }
     plan = (await propose(design,true)).plan;
   }
-  if (engine === 'pilot') {
+  if (engine === 'pilot' && !isSite(familyOf(design.role))) {
     const graph = accessGraph(plan.storeys, ground);
     for (const [i, nodes] of graph.entries()) {
       const floor = i - ground;
@@ -287,6 +360,11 @@ export async function pilotDesign(id: string, draw: number, engine: 'mu' | 'pilo
         throw new UnsuitableDraw(t(`Niveau ${floor} inaccessible. Vérifiez les portes, les escaliers et les niveaux protégés.`, `Floor ${floor} is inaccessible. Check doors, stairs and locked floors.`));
       if (nodes.some(n => n.privateCellar || n.incompatible))
         throw new UnsuitableDraw(t('Une chambre dessert une pièce de service ou la cave. Séparez les accès.', 'Sleeping quarters serve a service room or the cellar. Separate the routes.'));
+      if (catalogue && !levels[i].fixed) {
+        const issues=accessIssues(nodes);
+        if (issues.disconnected.length || issues.indirect.length || issues.privateStairs.length)
+          throw new UnsuitableDraw(t(`Niveau ${floor} — la distribution impose un passage privé.`,`Floor ${floor} — the route requires crossing a private room.`));
+      }
       if (!extended[i]) continue;
       const local = floor ? nodes : accessGraph([plan.storeys[i]])[0];
       const issues = accessIssues(local);

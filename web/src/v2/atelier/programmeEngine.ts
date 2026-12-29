@@ -3,6 +3,8 @@
  * The catalogue key stays the MU family, with a few role-specific programmes.
  * A purpose refines, but never replaces, a MU room kind. */
 import { dist, polygonCentroid, polygonContains } from '../../gen/core/geom';
+import { unsuitableNeighbours } from './pilotRoles';
+import type { Habitat } from './habitat';
 import { Rng } from '../../gen/core/rng';
 import type { FittingKind, InteriorPlan, PlanRoom, PlanStorey, RoomUse } from '../interiors/contract';
 import { familyOf } from '../interiors/families';
@@ -355,6 +357,7 @@ function inventory(s: PlanStorey, floor: number, protectedCount: number, family:
 }
 
 const names: Partial<Record<Use, string>> = {
+  privy: 'latrines',
   burial: 'chambre funéraire',
   classroom: 'salle de classe',
   dormitory: 'dortoir',
@@ -392,7 +395,7 @@ const names: Partial<Record<Use, string>> = {
 /** Saved rooms occupy the first N slots in each storey, including when
  * joinExtension appends a wing. Count those rooms, never change them.
  * Complexity after inventory is O(rooms × functions), independent of lot size. */
-export function allocateProgramme(role: string, storeys: PlanStorey[], seed: number, protectedCounts: number[], levelSeeds: number[], variant?: string, setting: 'realistic' | 'fantasy' = 'realistic'): string[] {
+export function allocateProgramme(role: string, storeys: PlanStorey[], seed: number, protectedCounts: number[], levelSeeds: number[], variant?: string, setting: 'realistic' | 'fantasy' = 'realistic', context?: Habitat, yard: Use[] = []): string[] {
   const family = familyOf(role);
   const p = profile(role, family, variant);
   if (!p) return [];
@@ -403,6 +406,40 @@ export function allocateProgramme(role: string, storeys: PlanStorey[], seed: num
   // A hospital can have many wards. A school, palace or barracks generally
   // needs one infirmary. Apply ceilings to retained native candidates as well
   // as to new draws, or repeated wings would bypass them.
+  // Protect access BEFORE choosing destinations. A landing, the front
+  // room and a through-bay cannot become bedrooms or private stores.
+  const routes = new Set<Space>();
+  if (context) for (const x of spaces) {
+    if (x.saved || circulation.has(x.room.kind) || x.room.zone !== undefined) continue;
+    if (x.node.stairs || x.node.edges.size > 1 || x.s.doors.some(d => d.rooms[0] === x.index && (d.front || (d.rooms[1]===null && x.node.edges.size>0)))) routes.add(x);
+  }
+  function fit(x: Space, use: Use) {
+    const value = score(x,use);
+    if (!context || !Number.isFinite(value)) return value;
+    const kind = kindOf(use);
+    if (routes.has(x) && kind !== 'hall' && kind !== 'shop' && !(
+      kind === 'workshop' && !x.node.stairs && x.node.edges.size <= 1 && (family === 'craft' || family === 'works')
+    )) return -Infinity;
+    if (x.neighbours.some(r => unsuitableNeighbours(r,{kind}))) return -Infinity;
+    const {wealth, communal, court, row} = context;
+    const area = x.room.area;
+    if ((use==='study' || use==='bath') && family!=='baths' && area>26) return -Infinity;
+    if ((kind==='buttery' || kind==='closet') && area>18) return -Infinity;
+    if (use==='buttery' && !x.neighbours.some(r=>r.kind==='kitchen') && ![...(x.node.parent?.edges??[])].some(n=>n.room.kind==='kitchen')) return -Infinity;
+    if (use === 'privy') return yard.includes('privy') || area < 1.4 || area > 10 || x.node.stairs ? -Infinity : value - area;
+    if (use === 'stable' && (yard.includes('stable') || area < 16 || x.floor || !x.s.doors.some(d=>d.rooms[0]===x.index && d.rooms[1]===null))) return -Infinity;
+    if (use === 'hall' && (family === 'lodging' || family === 'inn') && x.floor) return -Infinity;
+    if (use === 'chamber' && area > 55) return -Infinity;
+    let bonus = 0;
+    if (use === 'hall' || use === 'workshop' || use === 'shop') bonus += Math.min(6, area/10) - 6 * Number(!!x.floor);
+    if ((family==='inn'||family==='lodging') && x.upperHousing && !x.floor && privateUse.has(use)) bonus-=12;
+    if (use === 'dormitory') bonus += (communal ? 6 : 0) + 4 - 9*wealth + (area > 24 ? 3 : -3);
+    if (use === 'chamber' || use === 'host') bonus += 4*wealth + (x.floor ? 4 : -1) - (communal ? 3 : 0);
+    if (use === 'parlour' || use === 'study' || use === 'bath') bonus += 8*wealth - 4 + (court ? 2 : 0);
+    if (use === 'kitchen') bonus += (x.floor ? -7 : 3) + (court && x.annex ? 3 : 0);
+    if (use === 'store' || use === 'buttery') bonus += (row && !x.floor ? 3 : 0) + (area < 15 ? 3 : -area/12);
+    return value + bonus;
+  }
   const slots = spaces.filter(x => !circulation.has(x.room.kind)).length;
   const ceilings: Weights = {
     common: Math.ceil(slots / 9),
@@ -419,6 +456,8 @@ export function allocateProgramme(role: string, storeys: PlanStorey[], seed: num
   const counts: Weights = {};
   const count = (use: Use) => counts[use] ?? 0;
   const add = (use: Use) => (counts[use] = count(use) + 1);
+  for (const use of yard) add(use);
+  if (yard.includes('stable')) ceilings.stable=1;
   const pending = new Set<Space>();
   const changed = new Set<Space>();
   const warnings: string[] = [];
@@ -448,6 +487,10 @@ export function allocateProgramme(role: string, storeys: PlanStorey[], seed: num
     if (x === sanctuary) {
       if (!saved) room.purpose = 'sanctuary';
       add('sanctuary');
+    } else if (!saved && context && room.kind==='privy' && yard.includes('privy') && room.area>=2) {
+      room.kind='closet';
+      x.existing='closet';
+      pending.add(x);
     } else if (saved || circulation.has(room.kind)) add(existing);
     else if (church && (existing === 'nave' || existing === 'sanctuary') && (sameNave || (!x.floor && !x.annex && room.zone === undefined && sanctuary?.room.zone === undefined))) {
       room.kind = 'hall';
@@ -485,7 +528,8 @@ export function allocateProgramme(role: string, storeys: PlanStorey[], seed: num
   const missing: string[] = [];
   // A domestic parlour can serve as the common room in a small house.
   if (family === 'house' && count('parlour')) add('hall');
-  const priorities = [...p.priorities];
+  const additions: Use[] = [];
+  const priorities = p.priorities.filter(use=>!context || family!=='inn' || use!=='buttery');
   if (p === boarding && pending.size >= 8) priorities.push('office', 'laboratory', 'infirmary');
   if (p === boarding && pending.size >= 13) priorities.push('reception', 'common', 'study');
   // In a boarding school with a distinct great hall, reserve it for communal
@@ -498,13 +542,22 @@ export function allocateProgramme(role: string, storeys: PlanStorey[], seed: num
     }
   }
   if (family === 'house' && spaces.length >= 3) priorities.push('kitchen');
+  if (context) {
+    if (family === 'lodging' || family === 'inn' || family === 'tavern' || (['house','farm','barracks','hospital','school'].includes(family) && slots >= 5)) priorities.push('privy');
+    if ((family === 'house' || family === 'lodging' || family === 'inn') && slots >= 5) {
+      if (context.communal) additions.push('dormitory');
+      else if (context.wealth >= 0.72) additions.push(context.court ? 'bath' : 'study');
+      else if (context.row) additions.push('store');
+      else if (context.court) additions.push('parlour');
+    }
+  }
   function reserve(use: Use, optional = false) {
     if (count(use)) return true;
     let best: Space | undefined,
       top = -Infinity;
     for (const space of pending) {
       if (optional && (space.node.stairs || space.room.zone !== undefined || space.room.area < (use === 'scrying' || use === 'council' ? 14 : 8))) continue;
-      const value = score(space, use) + rng.range(0, 1.5);
+      const value = fit(space, use) + rng.range(0, 1.5);
       if (value > top) [best, top] = [space, value];
     }
     if (best) assign(best, use);
@@ -513,6 +566,8 @@ export function allocateProgramme(role: string, storeys: PlanStorey[], seed: num
   for (const use of priorities) {
     if (!reserve(use) && family !== 'house' && !(family === 'church' && !spaces.some(x => x.annex && !circulation.has(x.room.kind)))) missing.push(names[use] ?? use);
   }
+  for (const use of additions) reserve(use,true);
+  if (context && family==='inn' && !count('buttery')) reserve('buttery',true);
   if (missing.length) warnings.unshift('Programme réduit, pièces disponibles trop petites ou insuffisantes pour ' + missing.join(', ') + '.');
 
   // Count useful enclosed rooms, not passages or scraps of floor. Give
@@ -529,7 +584,8 @@ export function allocateProgramme(role: string, storeys: PlanStorey[], seed: num
 
   // Weighted sampling without building a list of every room/function pair.
   // A small preference for a compatible existing fit keeps good plans stable.
-  const options = Object.entries(p.weights) as [Use, number][];
+  const guestHouse = context && (family==='inn' || family==='lodging');
+  const options = Object.entries(guestHouse ? {...p.weights,refectory:3,common:2} : p.weights) as [Use, number][];
   for (const x of pending) {
     // A native room already furnished for its use is not a blank slot.
     // Keep traditional domestic, public and workshop suites together.
@@ -546,13 +602,14 @@ export function allocateProgramme(role: string, storeys: PlanStorey[], seed: num
       chosen: Use | undefined;
     for (const [use, weight] of options) {
       if (count(use) >= (ceilings[use] ?? Infinity)) continue;
-      const value = score(x, use);
+      const value = fit(x, use);
       if (!Number.isFinite(value)) continue;
       const mass = (weight * Math.exp(value / 2.5)) / Math.sqrt(1 + count(use));
       total += mass;
       if (draw.float() * total < mass) chosen = use;
     }
     if (chosen) assign(x, chosen);
+    else if (context && (routes.has(x) || !Number.isFinite(fit(x,x.existing)))) assign(x, x.room.area < 8 ? 'passage' : 'hall');
     else if (x.room.area < 2 && x.existing === 'hall') assign(x, 'passage');
   }
   for (const [x, owner] of continuations) {
@@ -562,6 +619,7 @@ export function allocateProgramme(role: string, storeys: PlanStorey[], seed: num
   }
   // A desk count, missing optional bench or a change of label never
   // invalidates a native set. Refit only changed uses and empty rooms.
+  if (context) return warnings;
   const redraw = storeys.map((): number[] => []);
   for (const x of spaces) {
     if (x.saved || continuations.has(x) || circulation.has(x.room.kind)) continue;

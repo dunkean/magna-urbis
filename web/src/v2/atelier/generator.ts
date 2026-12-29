@@ -1,4 +1,5 @@
-import { copyKey, instantiate, localModels, removeModel } from './modelLibrary';
+import { readDesign } from './document';
+import { collection, copyKey, instantiate, localModels, removeModel } from './modelLibrary';
 import { cultureRoles } from '../urbanEditOptions';
 import { button, el, number, row, select } from './controls';
 import { t, uses, cultures, fr } from './catalogue';
@@ -43,7 +44,7 @@ function footprint(d: Design) {
   return svg;
 }
 
-export function createGenerator(doc: () => Design, load: (build: () => Promise<Design>) => Promise<boolean>, apply: (role: string, culture: string) => void) {
+export function createGenerator(doc: () => Design, load: (build: () => Promise<Design>) => Promise<boolean>, apply: (role: string, culture: string, wealth: number) => void, pilot = false) {
   const bar = el('div', 'generator'),
     toggle = button(t('Générateur', 'Generator'), () => bar.classList.toggle('expanded'));
   toggle.className = 'generator-toggle';
@@ -75,7 +76,7 @@ export function createGenerator(doc: () => Design, load: (build: () => Promise<D
   const applyButton = button(
     t('Garder les volumes', 'Keep volumes'),
     () => {
-      apply(role, culture);
+      apply(role, culture, wealth);
       bar.classList.remove('expanded');
       refresh();
     },
@@ -86,23 +87,26 @@ export function createGenerator(doc: () => Design, load: (build: () => Promise<D
   browse.className = 'browse';
   const hint = el('div', 'draft-message');
   bar.append(browse, roleField, styleField, preset, settings, applyButton, generate, hint);
+  function describeLot() {
+    summary.textContent = width + ' × ' + depth + ' m' + (pilot ? t(' · Richesse ', ' · Wealth ') + Math.round(100*wealth) + ' %' : '');
+  }
   function lotSize() {
     if (autoLot) [width, depth] = recommendedLot(role, culture, variant);
-    summary.textContent = width + ' × ' + depth + ' m';
+    describeLot();
     lotFields.replaceChildren(
       row(
         number(t('Largeur (m)', 'Width (m)'), width, 4, 200, 1, n => {
           autoLot = false;
           width = n;
-          summary.textContent = width + ' × ' + depth + ' m';
+          describeLot();
         }),
         number(t('Profondeur (m)', 'Depth (m)'), depth, 4, 200, 1, n => {
           autoLot = false;
           depth = n;
-          summary.textContent = width + ' × ' + depth + ' m';
+          describeLot();
         }),
       ),
-      number(t('Richesse (%)', 'Wealth (%)'), Math.round(wealth * 100), 0, 100, 5, n => (wealth = n / 100)),
+      number(t('Richesse (%)', 'Wealth (%)'), Math.round(wealth * 100), 0, 100, 5, n => { wealth = n / 100; describeLot(); refresh(); }),
       number(t('Graine suivante', 'Next seed'), seed, 1, 4294967295, 1, n => (seed = Math.floor(n))),
       button(t('Taille conseillée', 'Recommended size'), () => {
         autoLot = true;
@@ -112,7 +116,12 @@ export function createGenerator(doc: () => Design, load: (build: () => Promise<D
   }
   function setVariant(id: string) {
     const options = variantsFor(role, culture);
-    for (const m of localModels(localStorage, culture).filter(m => m.role === role)) options.push({ id: m.id, fr: 'Mes modèles · ' + m.name, en: 'My models · ' + m.name });
+    const models = localModels(localStorage, culture).filter(m => m.role === role);
+    if (pilot && models.length) options.push(
+      {id:'collection',fr:'Collection · tirage',en:'Collection · draw'},
+      {id:'mixed',fr:'Procédural + collection',en:'Procedural + collection'},
+    );
+    for (const m of models) options.push({ id: m.id, fr: 'Mes modèles · ' + m.name, en: 'My models · ' + m.name });
     variant = options.some(v => v.id === id) ? id : 'auto';
     const node = preset.querySelector('select')!;
     node.replaceChildren(...options.map(v => new Option(fr ? v.fr : v.en, v.id)));
@@ -161,7 +170,7 @@ export function createGenerator(doc: () => Design, load: (build: () => Promise<D
   }
   function refresh(disabled = locked) {
     locked = disabled;
-    const pending = role !== doc().role || culture !== doc().culture;
+    const pending = role !== doc().role || culture !== doc().culture || (pilot && wealth !== (doc().lot?.wealth ?? 0.55));
     applyButton.hidden = !pending;
     bar.classList.toggle('pending', pending);
     hint.textContent = pending ? t('En cours · ', 'Editing · ') + titleOf(doc().role) + ' / ' + (cultures[doc().culture] ?? doc().culture) : '';
@@ -171,8 +180,16 @@ export function createGenerator(doc: () => Design, load: (build: () => Promise<D
   async function build(id = role, kind = variant, draw = seed) {
     if (kind.startsWith(copyKey)) return instantiate(localStorage, kind, id, culture, draw);
     const [w, h] = autoLot || id !== role ? recommendedLot(id, culture, kind) : [width, depth];
+    const pool = pilot && (kind === 'collection' || kind === 'mixed');
+    if (pool) {
+      const model = collection(localStorage,culture)(id,{width:w,depth:h,wealth},draw,kind==='mixed');
+      if (model) return model;
+      if (kind==='collection') throw Error(t('Aucun modèle compatible avec cette parcelle. Agrandissez-la ou choisissez le tirage mixte.', 'No model fits this plot. Increase its size or choose a mixed draw.'));
+    }
     const input = { ...doc(), role: id, culture, seed: draw - 1, programmeSeed: undefined, variant: kind, lot: { width: w, depth: h, wealth }, generationNote: undefined };
-    const result = await townDesign(input, w, h, kind, wealth);
+    const result = await townDesign(input, w, h, pool ? 'auto' : kind, wealth, {catalogue:pilot, varyOpenSite:pilot});
+    if (pool) result.variant = kind;
+    if (pilot) result.massingSeed = draw;
     return validateDesign({ ...result, name: titleOf(result.role) + ' · ' + result.seed, lot: result.lot ?? input.lot });
   }
   async function commit(preview?: Design) {
@@ -206,17 +223,23 @@ export function createGenerator(doc: () => Design, load: (build: () => Promise<D
     menu('');
     void show('');
   });
+  const studies = button(t('Études historiques','Historical studies'),()=>{
+    search.value='';
+    menu('#');
+    void show('#');
+  });
   const mine = button(t('Mes modèles', 'My models'), () => {
     search.value = '';
     menu('@');
     void show('@');
   });
-  side.append(search, featured, mine, list);
+  side.append(search, featured, ...(pilot ? [studies] : []), mine, list);
   body.append(name, description, resultMessage, variants);
   dialog.append(top, side, body);
   dialog.onclose = () => revision++;
   function menu(active: string) {
     featured.setAttribute('aria-pressed', String(active === ''));
+    studies.setAttribute('aria-pressed',String(active==='#'));
     mine.setAttribute('aria-pressed', String(active === '@'));
     const query = normalized(search.value);
     const matches = query ? choices.filter(k => normalized(titleOf(k) + ' ' + k).includes(query)) : [...new Set([...favourites, ...choices])];
@@ -239,6 +262,23 @@ export function createGenerator(doc: () => Design, load: (build: () => Promise<D
     const ticket = ++revision;
     body.scrollTop = 0;
     resultMessage.textContent = '';
+    if (pilot && id==='#') {
+      name.textContent=studies.textContent;
+      description.textContent=t('Esquisses éditables. Utilisez Bibliothèque pour intégrer une copie aux tirages de votre culture.', 'Editable sketches. Use Library to add a copy to your culture’s draws.');
+      variants.replaceChildren();
+      const files=import.meta.glob('./studies/*.mub.json',{query:'?raw',import:'default'});
+      for (const loadFile of Object.values(files)) {
+        const design=readDesign(await loadFile() as string);
+        if (ticket!==revision || !dialog.open) return;
+        const card=el('div','model-option');
+        const b=button(design.name,()=>void commit(structuredClone(design)));
+        b.prepend(footprint(design));
+        b.append(el('small','',titleOf(design.role)));
+        card.append(b);
+        variants.append(card);
+      }
+      return;
+    }
     name.textContent = id === '@' ? mine.textContent : id ? titleOf(id) : featured.textContent;
     description.textContent = (cultures[culture] ?? culture) + ' · ' + t('Choisis une variante pour la charger.', 'Choose a variant to load it.');
     variants.replaceChildren();

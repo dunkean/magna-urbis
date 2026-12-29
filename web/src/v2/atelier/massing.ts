@@ -1,4 +1,5 @@
 import type { FreePlotBuilding } from '../../../../rust/bridge/urbanFreePlot';
+import { siteFamily } from './siteFamily';
 import { Rng } from '../../gen/core/rng';
 import { disk } from '../../gen/geo/offset';
 import { COVERS, WALLS } from '../../render/city3d/materials';
@@ -242,7 +243,7 @@ const roundRoles = new Set(['ger', 'roundhouse', 'silo', 'pigeon-tower', 'doveco
 const roundSites = new Set(['arena', 'barrow', 'well', 'stupa', 'kiln', 'charcoal', 'pit', 'grove', 'moot', 'monument', 'shrine']);
 const smallHome = /(^|[_.-])(hut|shelter|cottage|ger|roundhouse|pit-house)$/;
 
-export async function townDesign(d: Design, width: number, depth: number, variant = 'auto', wealth = 0.55, { varyOpenSite = false } = {}): Promise<Design> {
+export async function townDesign(d: Design, width: number, depth: number, variant = 'auto', wealth = 0.55, { varyOpenSite = false, catalogue = false } = {}): Promise<Design> {
   const { culture } = d;
   if (!variantsFor(d.role, culture).some(v => v.id === variant)) variant = 'auto';
   const role = variantRole(d.role, variant);
@@ -266,6 +267,10 @@ export async function townDesign(d: Design, width: number, depth: number, varian
     delete generated.basements;
     return generated;
   };
+  if (catalogue && variant === 'auto') {
+    const site = siteFamily(d,width,depth,lot.wealth,seed);
+    if (site) return result(site.levels,site.entrance);
+  }
   const castle = () => {
     const b = europeanCastle(width, depth, key);
     return result(b.levels, b.entrance);

@@ -114,6 +114,9 @@ export function accessGraph(storeys: PlanStorey[], ground = 0, local?: { outdoor
       const high = nodes.find(n => polygonContains(n.room.outline, f.head));
       if (!low || !high) continue;
       low.stairs = high.stairs = true;
+      // A stair tower is a shared vertical route, including the belfry
+      // flights above a nave. Do not treat other tower rooms as passages.
+      for (const n of [low,high]) if (n.shared !== undefined && n.room.kind==='tower') n.shared=true;
       if (level <= ground && high.shared !== undefined) {
         high.cellar = true;
         if (sleeping(high.room)) high.privateCellar = true;
@@ -131,8 +134,12 @@ export function accessGraph(storeys: PlanStorey[], ground = 0, local?: { outdoor
   for (const root of roots) root.depth = 0;
   for (const node of queue) {
     const service = node.cellar && serviceCellar(node.room);
-    if (!service && !node.shared && !circulationRoom(node.room)) continue;
+    // The nave and choir may be polygons of the same open floor. It is
+    // possible to walk across that seam, not through a locked sacristy.
+    const choir = node.shared !== undefined && node.room.kind==='choir' && node.room.zone !== undefined;
+    if (!service && !node.shared && !circulationRoom(node.room) && !choir) continue;
     const visit = (next: AccessNode) => {
+      if (choir && (next.level!==node.level || next.room.zone!==node.room.zone || !openSeam(node.room,next.room))) return;
       if (service && next.level >= node.level) return;
       if (next.shared !== undefined && next.level === ground && node.level !== ground) return;
       if (!Number.isFinite(next.depth)) {

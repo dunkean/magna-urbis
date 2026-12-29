@@ -1,0 +1,128 @@
+import assert from 'node:assert/strict';
+import { mkdir, readFile } from 'node:fs/promises';
+import { launchV2Chrome, capturePage, captureProfile, settleV2 } from './v2_browser_driver.mjs';
+
+const base = process.env.V2_BASE ?? 'http://127.0.0.1:5303';
+const dir = 'out/atelier/pilot-v4/';
+await mkdir(dir, { recursive: true });
+const browser = await launchV2Chrome({ profileWorker: 'atelier-catalogue', backend: 'default', freshProfile: true, viewport: { width: 1680, height: 1040 } });
+try {
+  const page = await capturePage(browser);
+  console.log(captureProfile(browser).renderer);
+  const errors = [];
+  page.on('pageerror', e => {
+    errors.push(String(e));
+    console.error(e.stack);
+  });
+  page.setDefaultTimeout(10000);
+  const read = async () => {
+    try {
+      await settleV2(page);
+    } catch (e) {
+      console.error(
+        'Editor state',
+        await page
+          .locator('body')
+          .innerText()
+          .then(s => s.slice(-600)),
+      );
+      await page.screenshot({ path: dir + 'qa-failure.png' });
+      throw e;
+    }
+    return page.evaluate(() => window.__v2Test.atelier());
+  };
+  const button = name => page.getByRole('button', { name, exact: true });
+  const click = async name => {
+    await button(name).click();
+    return read();
+  };
+  const shot = async label => {
+    await settleV2(page);
+    await page.screenshot({ path: dir + label + '.png' });
+  };
+  const save = async name => {
+    const waiting = page.waitForEvent('download');
+    await button('Enregistrer').click();
+    const file = await waiting;
+    const path = dir + name + '.mub.json';
+    await file.saveAs(path);
+    return JSON.parse(await readFile(path, 'utf8'));
+  };
+  await page.goto(base + '/v2.html?atelier=1&plans=1&lang=fr&test=1');
+  await page.waitForFunction(() => window.__v2Test?.atelier);
+  const initial = await read();
+  assert.equal(initial.design.role, 'commerce.caravanserai');
+  const bar = page.locator('.generator');
+  const outline = d => d.design.levels.map(l => l.parts.map(p => p.outer));
+  async function generate(role, culture, wealth, seed, name, variant = 'auto') {
+    if (!(await bar.isVisible())) await click('Générateur');
+    const menus = bar.locator('select');
+    await menus.nth(1).selectOption(culture);
+    await menus.nth(0).selectOption(role);
+    await menus.nth(2).selectOption(variant);
+    await bar.locator('summary').click();
+    for (const [index, value] of [
+      [2, wealth],
+      [3, seed],
+    ]) {
+      const input = bar.locator('input').nth(index);
+      await input.fill(String(value));
+      await input.blur();
+    }
+    const result = await click('Générer le bâtiment');
+    console.log(name, result.design.role, result.design.lot, result.warning?.slice(0, 200));
+    await shot(name);
+    assert.equal(result.design.role, role);
+    assert.equal(result.design.culture, culture);
+    assert.equal(result.design.lot.wealth, wealth / 100);
+    assert.equal(result.design.seed, seed);
+    assert.equal((await save(name)).atelierPilot.id, 'catalogue');
+    return result;
+  }
+  const first = await generate('dwelling', 'hanseatic', 20, 1, 'rue');
+  const second = await click('Relancer le tirage');
+  assert.deepEqual(outline(first), outline(second));
+  assert.notEqual(first.design.seed, second.design.seed);
+  const third = await click('Autre bâtiment');
+  assert.notDeepEqual(outline(second), outline(third));
+  await page.keyboard.press('Control+z');
+  assert.deepEqual(outline(await read()), outline(second));
+  const library = page.getByRole('combobox', { name: 'Bibliothèque locale', exact: true });
+  await library.selectOption('culture');
+  const copy = await generate('dwelling', 'hanseatic', 20, 5, 'collection', 'collection');
+  assert.deepEqual(outline(copy), outline(second));
+  const rich=await generate('dwelling', 'hanseatic', 85, 1, 'rue-riche');
+  const courtyard=await generate('dwelling', 'medina', 85, 1, 'maison-medina');
+  assert.notDeepEqual(outline(rich),outline(first));
+  assert.notDeepEqual(outline(rich),outline(courtyard));
+  await generate('dwelling.farm', 'european-organic', 85, 1, 'ferme');
+  await generate('commerce.inn', 'medina', 85, 1, 'auberge');
+  await generate('civic.academy', 'medina', 85, 1, 'academie');
+  const caravan=await generate('commerce.caravanserai', 'european-organic', 85, 1, 'relais7');
+  const ground=caravan.plan.storeys[0];
+  for (const kind of ['privy','stable','kitchen','hall']) assert(ground.rooms.some(r=>r.kind===kind),kind);
+  assert(ground.doors.some(d=>d.pilotCourt && ['passage','hall'].includes(ground.rooms[d.rooms[0]].kind)), 'missing shortcut to yard');
+  const changed=await click('Relancer le tirage');
+  assert.deepEqual(outline(changed),outline(caravan));
+  assert.notEqual(changed.design.seed,caravan.design.seed);
+  const reopened=await click('Autre bâtiment');
+  assert.notDeepEqual(outline(reopened),outline(caravan));
+  await shot('relais-variante');
+  await save('relais-variante');
+  await click('Générateur');
+  await button('Modèles').click();
+  await button('Études historiques').click();
+  await page.locator('.model-option button').nth(3).waitFor();
+  await shot('etudes');
+  await page.getByRole('button', { name: /Chambord/ }).click();
+  const model = await read();
+  assert.match(model.design.name, /Chambord/);
+  await shot('chambord');
+  await save('chambord');
+  await library.selectOption('blank');
+  assert.equal((await read()).design.levels[0].parts.length, 0);
+  assert.deepEqual(errors, []);
+  console.log('Catalogue OK');
+} finally {
+  await browser.close();
+}

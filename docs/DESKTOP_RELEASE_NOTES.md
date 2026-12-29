@@ -1,5 +1,9 @@
 ## Alpha 0.3.30
 
+- Generate workshop pilot buildings by use, culture, wealth and plot size. Draw fresh volumes, reroll rooms within the current outline or start with an empty plot.
+- Mix local models with procedural buildings or draw from a collection by use, culture and available space. Saved models keep their authored layouts.
+- Open four editable studies in the pilot model browser, including Chambord, Edinburgh, Mont-Saint-Michel and the Taj Mahal.
+
 - Draw a separate workshop, privy or other outbuilding in the workshop pilot. An accessible yard can connect its entrance to the main building.
 - Try another building in the pilot to change the footprint, wings and outbuildings. Reroll the rooms separately to keep the chosen volumes.
 - Keep workshop pilot designs in the local library and reopen them with their seeds. Small rectangular outbuildings show usable floor area with wall corners counted once.

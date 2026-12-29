@@ -6,16 +6,17 @@ import { familyOf, isSite, mainUse } from '../interiors/families';
 import { interiorPlan } from '../interiors/plans';
 import { area, combine, has, valid } from './geometry';
 import { clip, size, contained, fits, footprint, footprintOf, shape, type Footprint } from './planFootprint';
-import { annexKind } from './annex';
+import { annexKind, detached } from './annex';
 import { academicLayout } from './academicLayout';
 import { accessGraph, accessIssues, circulationRoom } from './accessGraph';
 import { openings, incoming, finishWindows, limitNewWindows } from './planOpenings';
 import { dedicated, programme } from './planProgramme';
+import { habitat } from './habitat';
 import { allocateProgramme } from './programmeEngine';
 import { furnishRooms } from './roomFurnish';
 import { link, reserve, sameFlight } from './planStairs';
 import { extension, joinExtension, losses } from './preserve';
-import type { Design, InteriorPlan, PlanStorey, Point, Proposal } from './types';
+import type { AnnexUse, Design, InteriorPlan, PlanStorey, Point, Proposal } from './types';
 
 const empty = (): PlanStorey => ({ rooms: [], windows: [], doors: [], hearths: [], stairs: [] });
 type Request = { card: InteriorCard; index: number; bodyIds?: number[] };
@@ -171,7 +172,7 @@ function checkAccess(d: Design, plan: InteriorPlan, warnings: string[], maps?: F
   }
 }
 
-export async function propose(d: Design, bare = false): Promise<Proposal> {
+export async function propose(d: Design, bare = false, catalogue = false, yard: AnnexUse[] = []): Promise<Proposal> {
   const warnings: string[] = [];
   const ground = d.basements ?? 0;
   const recipe = familyOf(d.role),
@@ -182,6 +183,27 @@ export async function propose(d: Design, bare = false): Promise<Proposal> {
     const plan: InteriorPlan = { recipe, culture: d.culture, storeys, attic: false, fallback: 0, faults: [], ...(ground ? { ground } : {}) };
     checkAccess(d, plan, warnings);
     return { plan, warnings };
+  }
+  // Replay authored outbuildings as extensions. Their use is explicit and
+  // their threshold faces the yard, so they must not be partitioned as a
+  // second copy of the principal building by a multi-body MU recipe.
+  if (catalogue && !saved[ground] && d.levels[ground].parts.some(p=>p.annexUse)) {
+    const base = d.levels[ground];
+    const land = footprint(base).land;
+    const annexes = base.parts.filter(p=>p.annexUse && detached(p,land)
+      && ![ground-1,ground+1].some(j=>d.levels[j] && size(clip([p],d.levels[j].parts,'intersection'))>0));
+    if (annexes.length && annexes.length < base.parts.length) {
+      const levels = [...d.levels];
+      levels[ground] = {...base, parts:base.parts.filter(p=>!annexes.includes(p))};
+      const core = await propose({...d,levels},true,true,annexes.map(p=>p.annexUse!));
+      const {openYard}=await import('./pilotInterfaces');
+      const target=bbox(annexes.flatMap(p=>p.outer));
+      openYard(core.plan.storeys[ground],{x:(target.minX+target.maxX)/2,y:(target.minY+target.maxY)/2});
+      const full = d.levels.map((l,i)=>({...l,layout:core.plan.storeys[i],extend:i===ground ? annexes : undefined}));
+      const extended = await propose({...d,levels:full},true);
+      extended.warnings.push(...core.warnings.filter(n=>n.startsWith('Programme réduit')));
+      return extended;
+    }
   }
   const maps = d.levels.map(footprint);
   // Keep the worker's floor numbers, body heights and draw keys identical
@@ -239,13 +261,16 @@ export async function propose(d: Design, bare = false): Promise<Proposal> {
       for (const room of storey.rooms) if (!circulationRoom(room)) room.kind = 'store';
       return { storey, recipe, fallback: chosen?.fallback ?? 1, faults: [], galleries: chosen?.galleries };
     }
+    if (catalogue && floor > 0 && map.programs.length && map.programs.every(p=>p==='tower')) {
+      return { storey:programme(map,recipe,floor,d.seed+seed,job.card.entrance),recipe,fallback:0,faults:[] };
+    }
     if (bare && floor > 0) {
       // Additional storeys use the atelier's service galleries, even in a
       // complex whose MU ground recipe would otherwise repeat the entrance.
       const layout = galleries();
       if (layout) return layout;
     }
-    if (recipe === 'school') {
+    if (recipe === 'school' || (catalogue && !floor && size(map.land) >= 125 && ['lodging','inn','hospital','barracks','office','farm'].includes(recipe))) {
       const layout = galleries();
       if (layout) return layout;
     }
@@ -351,6 +376,10 @@ export async function propose(d: Design, bare = false): Promise<Proposal> {
       choices[i] = changed;
       storeys[i] = changed.storey;
     }
+    if (bare && !original) {
+      storeys[i].pilotAccess = true;
+      delete storeys[i].furniture;
+    }
     if (choices[i].simplified) warnings.push(`Niveau ${floor} — ${choices[i].simplified}`);
     const landings = incoming(storeys, i, ground);
     if (import.meta.env.VITE_ATELIER_PILOT === '1' && bare && original?.pilotAccess && level.extend) {
@@ -388,7 +417,7 @@ export async function propose(d: Design, bare = false): Promise<Proposal> {
     if (floor < 0) furnishCellar(d, storeys[i], i, original?.rooms.length ?? 0, warnings, bare);
     if (bare && !original) {
       const s = storeys[i];
-      if (s.rooms.length === 1 && floor !== 0) {
+      if (s.rooms.length === 1 && floor !== 0 && s.rooms[0].kind !== 'tower') {
         // In a one-room attic or cellar the stair shares the destination.
         const only = s.rooms[0];
         only.kind = floor < 0 ? 'store' : i === storeys.length - 1 ? 'chamber' : 'hall';
@@ -414,18 +443,32 @@ export async function propose(d: Design, bare = false): Promise<Proposal> {
     if (!original && d.role.startsWith('defence.')) for (const w of storeys[i].windows) w.width = Math.min(w.width, 0.4);
     if (original) losses(original, storeys[i], floor, warnings);
   }
-  if (!site && !bare)
+  if (!site && (!bare || catalogue))
     warnings.push(
       ...allocateProgramme(
-        d.role,
+        catalogue && d.role==='commerce.shop' ? 'dwelling.shop' : d.role,
         storeys.slice(ground),
         d.seed,
         saved.slice(ground).map(s => s?.rooms.length ?? 0),
         d.levels.slice(ground).map(l => l.seed),
         d.variant,
         d.setting,
+        catalogue ? habitat(d.culture, d.lot?.wealth ?? 0.55) : undefined,
+        yard,
       ),
     );
+  // A native plot can have independent doors onto the same yard (shops,
+  // detached privies, castle ranges). Authorise only actual doors of wings
+  // lacking a public route. The graph then checks pedestrian clearance
+  // and separates enclosed courts from the street via outdoorAreas.
+  if (catalogue && !saved[ground] && !site) {
+    const s = storeys[ground];
+    const side = s.doors.filter(d=>d.rooms[1]===null && !d.front);
+    if (side.length) {
+      const nodes=accessGraph(storeys,ground)[ground];
+      for (const d of side) if (!Number.isFinite(nodes[d.rooms[0]].depth)) d.pilotCourt=true;
+    }
+  }
   storeys.forEach((s,i) => limitNewWindows(s,d.levels[i],saved[i]?.rooms.length ?? 0));
   const plan: InteriorPlan = {
     recipe: choices.slice(ground).find(c => c.storey.rooms.length)?.recipe ?? recipe,
