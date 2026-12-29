@@ -46,7 +46,14 @@ export function outdoorAreas(s: PlanStorey): (door: PlanDoor, layout?: PlanStore
         shape(disk(p, capRadius, 16)),
       ]),
     ));
-    const areas = clip(free, margins, 'difference');
+    let areas;
+    try {
+      areas = clip(free, margins, 'difference');
+    } catch {
+      // Tangencies between round huts can leave coincident sweep events.
+      // Snap only the clearance masks, preserving the actual wall edges.
+      areas = clip(free, margins.map(m => shape(m.outer.map(p => ({x:round(p.x), y:round(p.y)})))), 'difference');
+    }
     const street = areas.findIndex(a => has(a, { x: minX - 1, y: minY - 1 }));
     if (street < 0) return blocked;
     [areas[0], areas[street]] = [areas[street], areas[0]];

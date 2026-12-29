@@ -144,6 +144,7 @@ if (unifiedDraw) {
     const url = new URL(location.href);
     url.searchParams.set('planches','1');
     url.searchParams.set('culture',doc().culture);
+    url.searchParams.set('role', doc().role);
     url.searchParams.set('wealth',String(Math.round((doc().lot?.wealth ?? .55)*100)));
     window.open(url,'_blank','noopener');
   }),undo);
@@ -1154,6 +1155,7 @@ const generator = createGenerator(doc, suggest, (role, culture, wealth) => {
 }, pilotEnabled, unifiedDraw);
 root.insertBefore(generator.bar, deck);
 root.append(generator.dialog, generator.models);
+if (generator.picker) root.append(generator.picker);
 generator.toggle.textContent = pilotEnabled ? t('Générateur', 'Generator') : t('Paramètres', 'Settings');
 generator.toggle.title = t('Fonction, culture, variante et parcelle', 'Use, culture, variant and lot');
 generator.toggle.addEventListener('click', () => generator.toggle.setAttribute('aria-expanded', String(generator.bar.classList.contains('expanded'))));

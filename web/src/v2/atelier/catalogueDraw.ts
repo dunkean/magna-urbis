@@ -13,6 +13,19 @@ export async function catalogueExterior(input: Design, variant: string, pilot: b
   return validateDesign({ ...result, name: title(result.role) + ' · ' + result.seed, lot: result.lot ?? input.lot });
 }
 
+// A rejected plan can still be inspected and corrected on an explicit
+// open. Keep this out of automatic draws and never replace a saved plan.
+export async function inspectEnvelope(d: Design, error: unknown): Promise<Design> {
+  if (!(error instanceof Error) || error.name !== 'UnsuitableDraw' ||
+      d.levels.some(l => l.layout || l.extend || l.fixed)) throw error;
+  const draft = structuredClone(d);
+  const { plan } = await propose(draft, true, true);
+  draft.levels.forEach((level, i) => { level.layout = plan.storeys[i]; });
+  const { t } = await import('./catalogue');
+  draft.generationNote = t('Brouillon · accès à corriger. ', 'Draft · access needs correction. ') + error.message;
+  return validateDesign(draft);
+}
+
 export async function prepareCatalogue(d: Design) {
   // Preserve hand-authored layouts and locks verbatim. Only a deliberate
   // interior reroll clears editable rooms from a saved collection model.

@@ -128,7 +128,10 @@ export function variantsFor(role: string, culture: string): Variant[] {
   else if (related.length < 2) related.push('lot.long', 'lot.wide');
   const extra = complexVariant(role);
   if (extra) related.unshift(extra);
-  return [...new Set(['auto', ...related])].map(option);
+  const list = [...new Set(['auto', ...related])].map(option);
+  if (!isSite(family) && townForm(role, culture) && role !== CASTLE)
+    list.splice(1, 0, { id:'mu.city', fr:'Ville MU · parcelle libre', en:'MU city · free plot' });
+  return list;
 }
 
 export function variantRole(role: string, variant: string) {
@@ -198,7 +201,11 @@ export function recommendedLot(role: string, culture: string, variant = 'auto'):
   const form = townForm(role, culture) ?? role;
   if (form === 'worship.parish' && role.includes('chapel')) return [12, 26];
   if (sizes[role] || sizes[form]) return [...(sizes[role] ?? sizes[form])];
-  if (form === 'dwelling' || form.startsWith('dwelling.')) return [12, 18];
+  if (form === 'dwelling' || form.startsWith('dwelling.')) {
+    if (culture === 'myconid-colony') return [18, 24];
+    if (culture === 'giant-hold') return [32, 42];
+    return [12, 18];
+  }
   const [w, d] = minimumLot(form);
   // Same two-storey allowance as the standalone building window, bounded
   // to a lot on which the workshop's interior planner can detail the rooms.

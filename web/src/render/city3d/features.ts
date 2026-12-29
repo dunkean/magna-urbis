@@ -70,7 +70,7 @@ export function featureBox(roof: RoofBuilder, x: number, y: number, w: number, d
 /** Wind-mill sails: four crossed blades in the vertical plane facing `angle`, hub at (x, y, z). Each blade is a
  * stout spar, a pale cloth at least a sixth of the blade long across (so the cross reads from afar whatever width
  * the massing sends) and the lattice that carries it (outer rail, cross bars) in dark timber over the cloth. */
-function featureSails(roof: RoofBuilder, x: number, y: number, len: number, width: number, z: number, angle: number, turn: number): void {
+export function featureSails(roof: RoofBuilder, x: number, y: number, len: number, width: number, z: number, angle: number, turn: number): void {
   const fx = Math.cos(angle),
     fy = Math.sin(angle),
     tx = -fy,

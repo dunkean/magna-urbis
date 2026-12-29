@@ -135,6 +135,33 @@ main.atelier.with-plans-pilot {
     display: block;
   }
 }
+.atelier .models.volume-picker[open] {
+  width: min(1440px,96vw); height: fit-content; max-height: 90dvh; overflow:auto;
+  display:block; padding: 0 16px 16px;
+}
+.atelier .volume-picker .row { flex-wrap:wrap; gap:8px; padding:14px 0; }
+.atelier .volume-picker .row h2 { margin-right:auto; }
+.atelier .volume-picker .row button { margin:0; }
+.atelier .volume-picker .volume-scratch { position:fixed; left:-600px; top:0; width:492px; height:300px; pointer-events:none; }
+.atelier .volume-picker .candidates { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:10px; }
+.atelier .volume-picker .candidates button { padding:0 0 10px; overflow:hidden; height:auto; display:grid; gap:6px; justify-items:center; }
+.atelier .volume-picker .candidates canvas { width:100%; aspect-ratio:41/25; height:auto; }
+.atelier .volume-picker .candidates button.draft-choice small { color:var(--gold); }
+.atelier .volume-picker .candidates strong { color:var(--gold); }
+.atelier .volume-picker .candidates small { color:var(--quiet); }
+.atelier .volume-picker .candidates button:enabled:is(:hover,:focus-visible) { border-color:var(--gold); box-shadow:0 0 0 1px var(--gold); }
+@media (max-width:1150px) {
+  .atelier.unified-draw .generator.building-draw .compare-volumes { grid-row:3; grid-column:2; }
+  .atelier .volume-picker .candidates { grid-template-columns:repeat(3,minmax(0,1fr)); }
+}
+@media (min-width:671px) and (max-width:1150px) {
+  .atelier.unified-draw .generator.building-draw .lot { grid-area:2/1; }
+  .atelier.unified-draw .generator.building-draw .compare-volumes { grid-area:2/2; }
+}
+@media (max-width:670px) {
+  .atelier.unified-draw .generator.building-draw .compare-volumes { grid-area:4/1/5/4; }
+  .atelier .volume-picker .candidates { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
 @media (max-width: 670px) {
   main.atelier.with-plans-pilot {
     grid-template-areas: 'head' 'deck' 'pilot' 'tools' 'views' 'floors' 'panel' 'help';

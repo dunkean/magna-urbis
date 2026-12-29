@@ -5,7 +5,7 @@ import { saveFile } from '../battlemap/dom';
 import { cultureRoles } from '../urbanEditOptions';
 import { painter, sheetDesign } from './sheetPreview';
 import { recommendedLot } from './variants';
-import { prepareCatalogue, pilotDraftKey } from './catalogueDraw';
+import { prepareCatalogue, inspectEnvelope, pilotDraftKey } from './catalogueDraw';
 import { round, sheetSeeds, cellKey, sheetRoles, reviewStore, type Decision, type Verdict } from './sheetReview';
 import type { Design } from './types';
 
@@ -78,7 +78,7 @@ async function edit(d: Design) {
   if (!tab) throw Error(t('Autorisez l’ouverture de l’atelier dans un nouvel onglet.', 'Allow opening the workshop in a new tab.'));
   try {
     tab.document.body.textContent = t('Calcul du plan et vérification des accès…', 'Generating rooms and checking access…');
-    const design = await prepareCatalogue(d);
+    const design = await prepareCatalogue(d).catch(error => inspectEnvelope(d, error));
     if (tab.closed) return;
     const target = new URL(location.href);
     for (const key of ['planches', 'role', 'culture', 'wealth', 'page', 'scope', 'view', 'q', 'compare']) target.searchParams.delete(key);
@@ -225,7 +225,11 @@ function addRow(grid: HTMLElement, role: string, revision: number) {
             } catch (e) {
               if (revision !== version || !tile.isConnected) return;
               paint(exterior, canvas, false);
-              open.title = t('Extérieur seul, le plan a échoué.', 'Exterior only, floor plan failed.');
+              if (e instanceof Error && e.name === 'UnsuitableDraw') {
+                design = exterior;
+                open.disabled = false;
+              }
+              open.title = t('Plan refusé · ouvrir en brouillon pour corriger les accès', 'Plan failed · open draft to fix access');
               open.setAttribute('aria-label', open.title);
               tile.classList.add('shell-only');
               throw e;

@@ -1,3 +1,4 @@
+import { volumePicker } from './compareVolumes';
 import { nextExterior } from './exteriorDraw';
 import { readDesign } from './document';
 import { collection, copyKey, instantiate, localModels, removeModel } from './modelLibrary';
@@ -90,6 +91,17 @@ export function createGenerator(doc: () => Design, load: (build: () => Promise<D
   browse.className = 'browse';
   const hint = el('div', 'draft-message');
   bar.append(browse, roleField, styleField, preset, settings, applyButton, generate, hint);
+  const picker = unified ? volumePicker() : undefined;
+  const compare = button(t('5 silhouettes','5 shapes'), () => {
+    settings.open = false;
+    picker?.open({
+      title: titleOf(role) + ' · ' + (cultures[culture] ?? culture) + ' · ' + width + ' × ' + depth + ' m',
+      build: n => build(role, variant, n),
+      choose: candidate => load(() => Promise.resolve(candidate)),
+    });
+  }, false, t('Comparer cinq bâtiments avant de choisir', 'Compare five buildings before choosing'));
+  compare.className = 'compare-volumes';
+  if (picker) bar.insertBefore(compare, generate);
   function describeLot() {
     summary.textContent = width + ' × ' + depth + ' m' + (pilot ? t(' · Richesse ', ' · Wealth ') + Math.round(100*wealth) + ' %' : '');
   }
@@ -181,6 +193,7 @@ export function createGenerator(doc: () => Design, load: (build: () => Promise<D
     hint.textContent = pending ? t('En cours · ', 'Editing · ') + titleOf(doc().role) + ' / ' + (cultures[doc().culture] ?? doc().culture) : '';
     for (const node of Array.from(bar.querySelectorAll('button, select, input'))) (node as HTMLButtonElement).disabled = disabled;
     if (unified) {
+      compare.hidden = variant.startsWith(copyKey) || variant === 'collection';
       const rooms = bar.querySelector<HTMLButtonElement>('.draw-rooms');
       if (rooms) rooms.disabled = disabled || pending || !doc().levels.some(l=>l.parts.length);
       generate.textContent=variant.startsWith(copyKey) ? t('Charger le modèle','Load model') : t('Nouveau bâtiment','New building');
@@ -381,9 +394,10 @@ export function createGenerator(doc: () => Design, load: (build: () => Promise<D
     bar,
     dialog: composition.dialog,
     models: dialog,
+    picker: picker?.dialog,
     open: composition.open,
     get active() {
-      return composition.dialog.open || dialog.open;
+      return composition.dialog.open || dialog.open || !!picker?.dialog.open;
     },
     toggle,
     sync,
@@ -391,6 +405,7 @@ export function createGenerator(doc: () => Design, load: (build: () => Promise<D
     build,
     relist: () => setVariant(variant),
     error: (message: string) => {
+      if (picker?.dialog.open) { picker.message.textContent = message; return; }
       if (composition.dialog.open) return composition.error(message);
       resultMessage.textContent = message;
       body.scrollTop = 0;

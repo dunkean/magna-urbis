@@ -1,3 +1,6 @@
+import { ruralFloors } from './ruralEstates';
+import { serviceFloors } from './serviceEstates';
+import { nativeCourt } from './openEstates';
 import { treeStoreys } from './treeHabitat';
 import { isSpire } from './arcane';
 /** The atelier asks the same worker as MU's building window. The editable design owns
@@ -212,7 +215,8 @@ export async function propose(d: Design, bare = false, catalogue = false, yard: 
     }
   }
   const maps = d.levels.map(footprint);
-  const arboreal = catalogue && bare ? treeStoreys(d, isSpire(d.role)) : undefined;
+  const dedicatedPlan = catalogue && bare ? ruralFloors(d) ?? serviceFloors(d) : undefined;
+  const composed = dedicatedPlan ?? (catalogue && bare ? treeStoreys(d, isSpire(d.role)) : undefined);
   // Keep the worker's floor numbers, body heights and draw keys identical
   // above street level, regardless of partial or successive excavations.
   const jobs: Request[] = maps
@@ -222,6 +226,12 @@ export async function propose(d: Design, bare = false, catalogue = false, yard: 
       card: { id: `atelier/${d.culture}/${d.seed}/${i - ground}`, role: 'storage', culture: d.culture, bodies: map.bodies.map(outline => ({ outline, floors: 1, eave: d.levels[i].height })), entrance: map.entrance ?? { x: 0, y: 0 }, neighbours: [] },
     }));
   jobs.push(...requests({ ...d, levels: d.levels.slice(ground) }, maps.slice(ground), site));
+  // A central yard is real ground in the editor. MU builds its sand,
+  // paving or pool from the encircling bodies rather than a fifth stand.
+  const surface = jobs[ground];
+  if (site && catalogue && surface.card.bodies.length === maps[ground].bodies.length && nativeCourt(d.role, maps[ground])) {
+    surface.card = { ...surface.card, bodies: surface.card.bodies.slice(0, -1) };
+  }
   const cache = new Map<string, Promise<InteriorPlan>>();
   const solve = async ({ card, index, bodyIds }: Request, i: number, seed: number, map: Footprint): Promise<Choice | undefined> => {
     if (!card.bodies.length) return;
@@ -236,7 +246,7 @@ export async function propose(d: Design, bare = false, catalogue = false, yard: 
   const generate = async (i: number, seed: number, map = maps[i], job = jobs[i]): Promise<Choice> => {
     const level = d.levels[i];
     const floor = i - ground;
-    if (arboreal) return { storey: structuredClone(arboreal[i]), recipe, fallback: 0, faults: [], galleries: true };
+    if (composed) return { storey: structuredClone(composed[i]), recipe, fallback: 0, faults: [], galleries: true };
     // Imported coordinates can span kilometres. MU sizes rooms by metres and
     // tests their walls pairwise. Avoid unbounded subdivision on such cards.
     const buildingScale = (card: InteriorCard) =>
@@ -374,12 +384,12 @@ export async function propose(d: Design, bare = false, catalogue = false, yard: 
       s.pilotAccess = true;
       // Let the accepted building define shafts, not the virtual MU floor
       // used as a template for an extension.
-      if (!arboreal) s.stairs = [];
+      if (!composed) s.stairs = [];
       // MU encodes the built elements of open sites (piers, wells,
       // altars, stands...) as fixtures, including in an unfurnished plan.
       if (!site || i < ground) delete s.furniture;
     });
-  if (!arboreal) link(storeys, d.levels, maps, warnings, relink, -ground);
+  if (!composed) link(storeys, d.levels, maps, warnings, relink, -ground);
   for (const [i, level] of d.levels.entries()) {
     const floor = i - ground;
     const original = saved[i];
@@ -387,7 +397,7 @@ export async function propose(d: Design, bare = false, catalogue = false, yard: 
       if (original) losses(original, storeys[i], floor, warnings);
       continue;
     }
-    if (!arboreal && level.seed && !original && needsBaseline(i)) {
+    if (!composed && level.seed && !original && needsBaseline(i)) {
       const changed = await generate(i, level.seed);
       changed.storey.stairs = [];
       for (const flight of storeys[i].stairs) reserve(changed.storey, flight);
@@ -431,12 +441,12 @@ export async function propose(d: Design, bare = false, catalogue = false, yard: 
       }
       if (missing) warnings.push(`Niveau ${floor} — accès incomplet. Vérifiez le tracé ou ouvrez une porte sur un passage.`);
       finishWindows(storeys[i], level, floor, true);
-    } else if (arboreal) finishWindows(storeys[i], level, floor, true);
+    } else if (composed) finishWindows(storeys[i], level, floor, true);
     else openings(storeys[i], level, floor, jobs[i].card.entrance, !!d.entrance, (!!choices[i].galleries || !!choices[i].simplified) && !['vault', 'tomb'].includes(recipe), warnings, landings);
     if (floor < 0) furnishCellar(d, storeys[i], i, original?.rooms.length ?? 0, warnings, bare);
     if (bare && !original) {
       const s = storeys[i];
-      if (!arboreal && s.rooms.length === 1 && floor !== 0 && s.rooms[0].kind !== 'tower') {
+      if (!composed && s.rooms.length === 1 && floor !== 0 && s.rooms[0].kind !== 'tower') {
         // In a one-room attic or cellar the stair shares the destination.
         const only = s.rooms[0];
         only.kind = floor < 0 ? 'store' : i === storeys.length - 1 ? 'chamber' : 'hall';
@@ -475,7 +485,7 @@ export async function propose(d: Design, bare = false, catalogue = false, yard: 
   }
   // A stair can take up the only possible threshold to an upper wing.
   // Reserve that door first and re-fit the flight, on fresh plans only.
-  if (bare && catalogue && !site && !arboreal && !ground && storeys.length === 2 && !saved.some(Boolean)) {
+  if (bare && catalogue && !site && !composed && !ground && storeys.length === 2 && !saved.some(Boolean)) {
     const landings = incoming(storeys, 1, ground);
     if (landings.length && accessGraph(storeys)[1].some(n => !n.reachable)) {
       const trial = structuredClone(storeys);
@@ -512,7 +522,7 @@ export async function propose(d: Design, bare = false, catalogue = false, yard: 
       finishWindows(s, d.levels[ground], 0, true);
     }
   }
-  if (!site && (!bare || catalogue))
+  if (!dedicatedPlan && !site && (!bare || catalogue))
     warnings.push(
       ...allocateProgramme(
         catalogue && d.role === 'commerce.shop' ? 'dwelling.shop' : d.role,
@@ -526,6 +536,13 @@ export async function propose(d: Design, bare = false, catalogue = false, yard: 
         yard,
       ),
     );
+  // This porch is a public approach to the great hall. The tower
+  // fallback for an unpartitioned auxiliary body must not block it.
+  if (catalogue && d.role === 'civic.giant-hall' && !saved[ground]) {
+    const s = storeys[ground];
+    const front = s.doors.find(d => d.front);
+    if (front && s.rooms[front.rooms[0]]?.kind === 'tower') s.rooms[front.rooms[0]].kind = 'porch';
+  }
   // A native plot can have independent doors onto the same yard (shops,
   // detached privies, castle ranges). Authorise only actual doors of wings
   // lacking a public route. The graph then checks pedestrian clearance
@@ -536,6 +553,10 @@ export async function propose(d: Design, bare = false, catalogue = false, yard: 
     if (side.length) {
       const nodes = accessGraph(storeys, ground)[ground];
       for (const d of side) if (!Number.isFinite(nodes[d.rooms[0]].depth)) d.pilotCourt = true;
+    }
+    if (d.variant === 'mu.city' || d.culture === 'myconid-colony' || d.culture === 'giant-hold') {
+      const { moveBlockedEntries } = await import('./pilotInterfaces');
+      if (moveBlockedEntries(s)) finishWindows(s, d.levels[ground], 0, true);
     }
   }
   // A defensive tower is not a public corridor. After assigning kitchens

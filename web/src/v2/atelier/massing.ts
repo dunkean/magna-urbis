@@ -1,3 +1,6 @@
+import { openEstate } from './openEstates';
+import { ruralEstate } from './ruralEstates';
+import { serviceEstate } from './serviceEstates';
 import { sacredSite } from './sacredSites';
 import { arcaneTower } from './arcane';
 import { treeHabitat } from './treeHabitat';
@@ -10,6 +13,7 @@ import { workingRanges, openBoundary, regionalRoof } from './plotForms';
 import { siteFamily, yardServices } from './siteFamily';
 import { Rng } from '../../gen/core/rng';
 import { disk } from '../../gen/geo/offset';
+import { distToRing } from '../../gen/geo/poly';
 import { COVERS, WALLS } from '../../render/city3d/materials';
 import { orientedBox } from '../../render/city3d/roofGeometry';
 import { familyOf, isSite } from '../interiors/families';
@@ -99,6 +103,31 @@ function nativeTiers(body: Body) {
   } catch {
     return;
   }
+}
+
+/** Reserve a lintel on small round dwellings. A 16-sided cap can sit over
+ * walls too short even for an 80 cm door. Cut a single chord on the free
+ * side, entirely inside the original footprint. Keep full-size rings. */
+export function entranceFacet(ring: Body['shape']['outer'], neighbours: Body['shape'][]) {
+  const n = ring.length;
+  const length = (i: number, span: number) => {
+    const a = ring[i], b = ring[(i + span) % n];
+    return Math.hypot(a.x - b.x, a.y - b.y);
+  };
+  if (n !== 16 || ring.some((_, i) => length(i, 1) >= 1.15)) return ring;
+  let first = -1, skip = 0, best = -Infinity;
+  for (let span = 2; span <= 4 && first < 0; span++) {
+    for (const [i, a] of ring.entries()) {
+      if (length(i, span) < 1.15) continue;
+      const b = ring[(i + span) % n], x = (a.x + b.x) / 2, y = (a.y + b.y) / 2;
+      let clearance = 3;
+      for (const neighbour of neighbours)
+        clearance = Math.min(clearance, distToRing(neighbour.outer, { x, y }));
+      const score = clearance + 0.1 * y;
+      if (score > best) { first = i; skip = span; best = score; }
+    }
+  }
+  return first < 0 ? ring : ring.filter((_, i) => i === first || (i - first + n) % n >= skip);
 }
 
 /** All town parts start on the ground. Resolve any overlap once, in descending
@@ -283,14 +312,50 @@ export async function townDesign(d: Design, width: number, depth: number, varian
     delete generated.basements;
     return generated;
   };
+  // Ask the same Rust free-plot generator as the city. In particular,
+  // the lot polygon is not the dwelling ring for fungal caps or trees.
+  const nativeHome = catalogue && variant === 'auto' &&
+    (culture === 'myconid-colony' || culture === 'giant-hold') &&
+    (role === 'dwelling' || role === 'cottage' || role === 'housing' || role === 'civic.giant-hall');
+  if (form && (variant === 'mu.city' || nativeHome)) {
+    const { urbanFreePlot } = await import('../../../../rust/bridge/urbanFreePlot');
+    const building = await urbanFreePlot({ role: form, culture, width, depth, wealth: lot.wealth, seed: 'atelier-' + seed + '/' + role + '/auto' });
+    if (form !== role) notes.push('Forme MU adaptée de « ' + form + ' ».');
+    const parts = building.parts.map(b => {
+      const v = b.massing.volumes?.find(v => !v.minor && (v.form === 'tree' || v.form === 'mushroom'));
+      if (!v) return b;
+      const ring = v.ring.map(([x, y]) => ({x, y}));
+      const shape = polygon(entranceFacet(ring, building.parts.filter(other => other !== b).map(other => other.shape)));
+      return { ...b, shape };
+    });
+    const native = storeysOf({...building, parts}, site);
+    if (nativeHome && role === 'civic.giant-hall') {
+      // Some assemblies meet beneath one high roof, others keep a council
+      // floor above the hall. Preserve the native porch and the street axis.
+      const hall = rng.fork('assembly');
+      if (native.length === 2 && native[1].parts.length === 1 && hall.chance(0.45)) {
+        const upper = native[1].parts[0];
+        const lower = native[0].parts.find(p => Math.abs(area(p) - area(upper)) < 0.01);
+        if (lower) {
+          lower.extra = Math.min(60, native[1].height + (upper.extra ?? 0));
+          native.pop();
+        }
+      }
+    }
+    return result(native, { x: 0, y: depth / 2 }, true);
+  }
   if (catalogue && variant === 'auto') {
+    const outdoor = openEstate(role, culture, width, depth, lot.wealth, seed);
+    if (outdoor) return result(outdoor.levels, outdoor.entrance, true);
     const spire = arcaneTower(role, culture, width, depth, lot.wealth, seed);
     if (spire) return result(spire.levels, spire.entrance, true);
     const fortress = stronghold(role, culture, width, depth, lot.wealth, seed);
     if (fortress) return result(fortress.levels, fortress.entrance, true);
     if (!/caravanserai|dharamshala|funduq/.test(role)) {
       const tree = treeHabitat(role, culture, width, depth, lot.wealth, seed);
-      const built = tree ?? sacredSite(role, culture, width, depth, lot.wealth, seed) ?? civicSite(role, culture, width, depth, lot.wealth, seed);
+      const built = tree ?? ruralEstate(role, culture, width, depth, lot.wealth, seed)
+        ?? serviceEstate(role, culture, width, depth, lot.wealth, seed)
+        ?? sacredSite(role, culture, width, depth, lot.wealth, seed) ?? civicSite(role, culture, width, depth, lot.wealth, seed);
       if (built) {
         if (['inn', 'lodging'].includes(family)) yardServices(built.levels, width, depth, role, culture, lot.wealth, seed);
         return result(built.levels, built.entrance, true);

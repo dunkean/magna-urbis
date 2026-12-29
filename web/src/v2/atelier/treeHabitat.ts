@@ -133,7 +133,7 @@ export function treeHabitat(role: string, culture: string, width: number, depth:
 
 // Find the actual shared chord, including a narrower opening on a long
 // tower wall. A point touch or the extension of a wall is not a doorway.
-function threshold(core: Part, wing: Part) {
+export function coreThreshold(core: Part, wing: Part) {
   for (const [i, a] of core.outer.entries()) {
     const b = core.outer[(i + 1) % core.outer.length];
     const horizontal = a.y === b.y;
@@ -175,7 +175,7 @@ export function treeStoreys(d: Design, arcane = false): PlanStorey[] | undefined
     if (destination && family === 'baths') s.rooms[0].purpose = 'bath';
     if (!floor) s.doors.push({ at: { ...d.entrance }, along: { x: 1, y: 0 }, width: 1.25, rooms: [0, null], front: true });
     for (const p of wings) {
-      const gate = threshold(core, p);
+      const gate = coreThreshold(core, p);
       if (!gate) return;
       const index = s.rooms.length;
       s.doors.push({ ...gate, rooms: [0, index], front: false });
@@ -195,6 +195,12 @@ export function treeStoreys(d: Design, arcane = false): PlanStorey[] | undefined
     floors.push(s);
   }
 
+  return stackFlights(d.levels, floors, radius);
+}
+
+/** Return flights for a single uninterrupted shaft. A ground-floor loading
+ * bay can displace the shaft from the centre of its lot. */
+export function stackFlights(levels: Level[], floors: PlanStorey[], radius: number, centre: Point = { x: 0, y: 0 }): PlanStorey[] | undefined {
   if (radius < 2.3) return;
   // Alternate left and right flights, with one continuous clear perimeter
   // around them. The 60 cm walker can reach every radial doorway and turn
@@ -205,13 +211,14 @@ export function treeStoreys(d: Design, arcane = false): PlanStorey[] | undefined
     // only starts two floors higher.
     const half = Math.min(1.65, radius - 1.5) - 0.06 * (Math.floor((i - 1) / 2) % 2);
     const side = i % 2 ? 1 : -1;
-    const x = floors.length === 2 ? 0 : side * 0.56;
+    const x = centre.x + (floors.length === 2 ? 0 : side * 0.56);
+    const y = centre.y;
     const flight = {
-      outline: [{ x: x - 0.45, y: -half }, { x: x + 0.45, y: -half }, { x: x + 0.45, y: half }, { x: x - 0.45, y: half }],
-      foot: { x, y: side * (half + 0.49) }, head: { x, y: -side * (half + 0.49) },
+      outline: [{ x: x - 0.45, y: y - half }, { x: x + 0.45, y: y - half }, { x: x + 0.45, y: y + half }, { x: x - 0.45, y: y + half }],
+      foot: { x, y: y + side * (half + 0.49) }, head: { x, y: y - side * (half + 0.49) },
     };
     for (const floor of [i - 1, i]) {
-      if (![flight.foot, flight.head, ...flight.outline].every(p => has(d.levels[floor].parts[0], p))) return;
+      if (![flight.foot, flight.head, ...flight.outline].every(p => has(levels[floor].parts[0], p))) return;
       floors[floor].stairs.push(structuredClone(flight));
     }
   }

@@ -1,5 +1,9 @@
 ## Alpha 0.3.30
 
+- Compare five seeded 3D options on the current plot before replacing a building. Open the review sheets at its current use.
+- Vary mills, longhouses, workshops, theatres, shrines, terraced sites and service courts. Windmills use the city's sail geometry.
+- Try the MU city free-plot variant in the workshop. Giant homes use tall stone storeys and myconid homes use fungal caps.
+- Open a rejected silhouette as a marked draft to correct its access. Automatic rerolls still require a usable plan.
 - Restore site structures such as wells, quays, altars and market stalls in exterior studies and the workshop.
 - Compare new castle plans, sacred buildings, exchanges, markets, arsenals, baths and inns with culture-specific wings and courtyards.
 - Explore hollow elven trees and inhabited branches, and round wizard towers with projecting rooms on different floors.

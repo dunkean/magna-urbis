@@ -58,6 +58,25 @@ function surfaces(s: PlanStorey) {
 
 type Faces = ReturnType<typeof surfaces>;
 
+/** Rehang a generated, blocked threshold on the same room. Never promote
+ * a service door to the main entrance or invent a link to a closed yard. */
+export function moveBlockedEntries(s: PlanStorey) {
+  const outside = outdoorAreas(s);
+  let changed = false;
+  for (const [i, old] of s.doors.entries()) {
+    if (!exterior(old) || (!old.front && !old.pilotCourt) || (old.width >= 0.8 && outside(old) >= 0)) continue;
+    const bare = { ...s, windows: [], doors: s.doors.filter(d => d !== old) };
+    const options = surfaces(bare).filter(f => f.w.outer && f.a === old.rooms[0])
+      .flatMap(f => f.candidates(old))
+      .filter(d => exterior(d) && d.rooms[0] === old.rooms[0] && outside(d) === 0);
+    const door = options.sort(byDistance(old))[0];
+    if (!door) continue;
+    s.doors[i] = { ...old, ...door, front: old.front };
+    changed = true;
+  }
+  return changed;
+}
+
 /** Give the common rooms a way into the service yard. This is only
  * called for new plans, before joining the detached ranges. Use the same
  * threshold clearance and real outside components as manual edits. */

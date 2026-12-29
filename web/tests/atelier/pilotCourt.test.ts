@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { outdoorAreas } from '../../src/v2/atelier/pilotCourt';
+import { entranceFacet } from '../../src/v2/atelier/massing';
+import { moveBlockedEntries } from '../../src/v2/atelier/pilotInterfaces';
 import type { PlanDoor, PlanRoom, PlanStorey } from '../../src/v2/interiors/contract';
 
 function room(x: number, y: number, right: number, bottom: number): PlanRoom {
@@ -32,6 +34,31 @@ function court(...edits: PlanRoom[]): PlanStorey {
 }
 
 describe('pilot court access', () => {
+  it('reserves one door-sized chord away from the long side of a nearby hall', () => {
+    const ring = Array.from({length: 16}, (_, i) => ({x: 1.15 * Math.cos(i*Math.PI/8), y: 1.15 * Math.sin(i*Math.PI/8)}));
+    const hall = { outer: room(-12, 1.3, 12, 5).outline, holes: [] };
+    const cut = entranceFacet(ring, [hall]);
+    const edges = cut.filter((p, i) => {
+      const q = cut[(i+1) % cut.length];
+      return Math.hypot(q.x-p.x, q.y-p.y) >= 1.15;
+    });
+    expect(edges).toHaveLength(1);
+    expect(edges[0].y).toBeLessThan(0);
+    const full = ring.map(p => ({x: p.x * 4, y: p.y * 4}));
+    expect(entranceFacet(full, [])).toBe(full);
+  });
+
+  it('moves a blocked yard door within its room and leaves the public entrance intact', () => {
+    const street = { ...front, at: {x: 3, y: 0} };
+    const side: PlanDoor = { ...front, rooms: [1, null], front: false, pilotCourt: true, at: {x: 3, y: 2.3} };
+    const s: PlanStorey = { ...court(), rooms: [room(0,0,6,2), room(0,2.3,6,6)], doors:[street,side], wall:0.2 };
+    expect(outdoorAreas(s)(side)).toBe(-1);
+    expect(moveBlockedEntries(s)).toBe(true);
+    expect(s.doors[0]).toBe(street);
+    expect(s.doors[1]).toMatchObject({rooms:[1,null], front:false, pilotCourt:true});
+    expect(outdoorAreas(s)(s.doors[1])).toBe(0);
+  });
+
   it('joins nominally identical Rust edges despite floating point drift', () => {
     const s = court();
     s.rooms.pop();

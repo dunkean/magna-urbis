@@ -39,7 +39,7 @@ const server = await createServer({
   cacheDir: dir + 'catalogue-cache',
 });
 const load = name => server.ssrLoadModule('/src/v2/atelier/' + name + '.ts');
-try {
+async function run() {
   const { townDesign } = await load('massing');
   const { recommendedLot } = await load('variants');
   const { example } = await load('document');
@@ -47,6 +47,47 @@ try {
   const { accessGraph, accessIssues } = await load('accessGraph');
   const { part, level } = await load('document');
   const { rectangle, circle, combine } = await load('geometry');
+  if (['--city', '--sheets', '--castles'].includes(process.argv[2])) {
+    const mode = process.argv[2].slice(2);
+    const { uses } = await load('catalogue');
+    const { sheetSeeds } = await load('sheetReview');
+    const { validateDesign } = await load('geometry');
+    const { footprint } = await load('planFootprint');
+    const { roofSurfaces } = await load('roofLayer');
+    const cultures = mode === 'city' ? ['giant-hold','myconid-colony','elven'] : ['european-organic','medina','elven'];
+    const roles = mode === 'city' ? ['dwelling','cottage','commerce.inn','civic.giant-hall']
+      : mode === 'castles' ? ['defence.castle','defence.castle.european'] : Object.keys(uses);
+    const rows = [];
+    for (const culture of cultures) for (const role of roles) for (const variant of mode === 'city' ? ['auto','mu.city'] : ['auto']) {
+      const [width, depth] = recommendedLot(role, culture, variant);
+      const entries = [];
+      for (const seed of sheetSeeds) {
+        const entry = {seed};
+        entries.push(entry);
+        try {
+          const d = validateDesign(await townDesign({...example(true,true), culture, role, seed: seed-1}, width, depth, variant, 0.55,
+            {catalogue:true, varyOpenSite:true}));
+          d.levels.forEach((level,i) => { footprint(level); roofSurfaces(d,i); });
+          entry.structure = d.levels.map(l => l.parts.map(p => [p.outer.length,p.holes.length,p.annexUse ?? ''].join('/')).sort().join(',')).join('|');
+          if (mode === 'sheets') continue;
+          const result = await pilotDesign('catalogue', seed, 'pilot', d, seed, async () => solver);
+          entry.rooms = result.levels.map(l => (l.fixed ?? l.layout).rooms.map(r => [r.kind,r.purpose]));
+          entry.warning = result.generationNote;
+        } catch (e) { entry.error = String(e); }
+      }
+      const distinct = new Set(entries.map(e=>e.structure).filter(Boolean)).size;
+      rows.push({culture, role, variant, width, depth, distinct, entries});
+    }
+    writeFileSync(dir + mode + '-review.json', JSON.stringify(rows));
+    for (const variant of new Set(rows.map(r => r.variant))) {
+      const group = rows.filter(r => r.variant === variant);
+      const entries = group.flatMap(r => r.entries);
+      console.log(mode, variant, entries.length, 'draws,', entries.filter(e => e.error).length, 'errors, distinct shapes per row (1 to 5)',
+        [1,2,3,4,5].map(n => group.filter(r => r.distinct === n).length));
+    }
+    if (rows.some(r => r.entries.some(e => !e.structure))) throw Error('Missing geometry in review');
+    return;
+  }
   const all = [];
   const base = example(true);
   const rounds = Number(process.argv[2] ?? 2);
@@ -119,6 +160,9 @@ try {
     console.log(label, Math.round(500000 / (performance.now() - t)), '/s');
   }
   console.log(jobs, 'native interior jobs', skipped, 'fast draws sent to fallback including 20 warmups');
+}
+try {
+  await run();
 } finally {
   await server.close();
 }

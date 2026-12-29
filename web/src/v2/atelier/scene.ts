@@ -1,3 +1,9 @@
+import { mushroomDwellingCap } from '../../render/city3dMushroom';
+import { treeCrownFaces, treeDwelling } from '../../render/cityTrees';
+import { treeDetails } from '../../render/city3d/treeDwelling';
+import { TREE_CROWNS } from '../../render/city3d/materials';
+import { featureBox, featureSails } from '../../render/city3d/features';
+import { RoofBuilder } from '../../render/city3d/roofGeometry';
 import historicalStyles from '../../../../rust/crates/core/src/urban/forms/styles.json';
 import modernStyles from '../../../../rust/crates/core/src/urban/forms/styles_modern.json';
 import { buildingTint, cultureIdentity } from '../../render/buildingPalette';
@@ -124,9 +130,24 @@ export function atelierModel(d: Design, plan: InteriorPlan, cut: number, selecte
       const { facade, wallPattern, lining, liningPattern } = finishes[i];
       return { ...level, facade, wallPattern, lining, liningPattern, selectedRoom: i === slice ? selectedRoom : undefined };
     }),
-    walls = houseModel(house, { ...plan, culture, storeys }, slice, finish.facade, false, false, { ...built, storeys: constructionLevels });
+    // The full city tree already includes its trunk, stair and galleries.
+    // Keep the editable floor plates for cuts. A conventional facade around
+    // them would conceal the whole tree in the closed view.
+    cityTree = slice < 0 && d.variant === 'mu.city' && culture === 'elven' &&
+      d.levels.every(l => l.parts.length && l.parts.every(p => p.outer.length >= 8 && !p.holes.length &&
+        p.roof === 'dome' && (p.coverMaterial ?? l.coverMaterial) === 'turf')),
+    walls = houseModel(house, { ...plan, culture, storeys }, slice, finish.facade, false, false, { ...built, storeys: cityTree ? [] : constructionLevels });
   const roof: number[] = [];
   ranges?.push({ level: -1, id: '', end: walls.data.length });
+  function appendFeatures(mesh: RoofBuilder) {
+    for (const {vertices, normal: [nx,ny,nz], material} of mesh.faces) {
+      const color = rgb('#' + material.slice(-6));
+      for (let i = 2; i < vertices.length; i++) for (const k of [0, i-1, i]) {
+        const v = mesh.vertices[vertices[k]];
+        roof.push(v.x - walls.centre.x, v.z, v.y - walls.centre.y, nx, nz, ny, ...color, 0, 0, 0);
+      }
+    }
+  }
   let eave = 0.15;
   for (const [s, defaultFinish] of finishes.entries()) {
     if (slice >= 0 && s >= slice) break;
@@ -134,6 +155,24 @@ export function atelierModel(d: Design, plan: InteriorPlan, cut: number, selecte
     if (s < ground || storeys[s].wall === 0) continue;
     for (const part of roofSurfaces(d, s)) {
       const finish = part.coverMaterial ? finishOf(d, culture, tradition, { ...d.levels[s], coverMaterial: part.coverMaterial }) : defaultFinish;
+      const cover = part.coverMaterial ?? d.levels[s].coverMaterial;
+      const tree = cityTree;
+      if (part.roof === 'dome' && part.outer.length >= 8 && !part.holes.length && (tree || cover === 'fungal')) {
+        const mesh = new RoofBuilder();
+        const key = d.role + '/' + (d.massingSeed ?? d.seed) + '/' + s + '/' + part.outer[0].x;
+        const height = eave + (part.extra ?? 0);
+        const span = Math.sqrt(Math.abs(part.outer.reduce((sum,p,i,r) => sum + p.x*r[(i+1)%r.length].y - p.y*r[(i+1)%r.length].x, 0)) / (2*Math.PI));
+        const rise = span * Math.tan(part.pitch * Math.PI / 180);
+        if (tree) {
+          const crown = treeDwelling(part.outer, height, rise, key);
+          for (const c of crown.crowns) for (const face of treeCrownFaces(crown, c))
+            mesh.face(face, TREE_CROWNS[Math.min(TREE_CROWNS.length - 1, Math.floor(c.tone * TREE_CROWNS.length))]);
+          treeDetails(mesh, crown, 0, 'city3d:tree:trunk@4b5a36', 'city3d:tree:crown@5f8247');
+        } else mushroomDwellingCap(mesh, part.outer, 0, height, rise, key, 'city3d:roof:fungal', false);
+        appendFeatures(mesh);
+        ranges?.push({ level:s, id:part.id, end:walls.data.length + roof.length });
+        continue;
+      }
       for (const { points, normal, kind } of roofPatches(part, eave, tradition)) {
         const [nx, ny, nz] = normal,
           colour = kind === 'gable' ? finish.facade : kind === 'edge' ? tint(finish.cover, 0.55) : finish.cover,
@@ -150,9 +189,25 @@ export function atelierModel(d: Design, plan: InteriorPlan, cut: number, selecte
       ranges?.push({ level: s, id: part.id, end: walls.data.length + roof.length });
     }
   }
+  // Use the city's actual mill machinery, attached to the highest shaft.
+  // Leave the cutaway and the roof picking ranges unobstructed.
+  const mill = d.role === 'rural.windmill' || d.role === 'wind_gristmill';
+  const shaft = d.levels.at(-1)?.parts[0];
+  if (mill && slice < 0 && shaft && shaft.outer.length >= 4) {
+    const xs = shaft.outer.map(p => p.x), ys = shaft.outer.map(p => p.y);
+    const x = (Math.min(...xs) + Math.max(...xs)) / 2, y = Math.max(...ys);
+    const z = eave + (shaft.extra ?? 0) - 0.6;
+    const length = Math.min(z * 0.7, (Math.max(...xs) - Math.min(...xs)) * 0.93, 8);
+    if (length > 1) {
+      const millwork = new RoofBuilder();
+      featureBox(millwork, x, y, 0.34, 1.65, 0.34, 0, z - 0.17, 'city3d:wall:wood@393126');
+      featureSails(millwork, x, y + 0.8, length, length * 0.18, z, Math.PI / 2, 0.22 + ((d.massingSeed ?? d.seed) % 17) / 17);
+      appendFeatures(millwork);
+    }
+  }
   // Keep the supporting wood and canopy after all pickable roofs. The same closed
   // model is used with a full plan and with just the catalogue envelope.
-  const trees = culture === 'elven' && slice < 0 ? elvenTrees(roof, walls, d, footprints, storeys[ground], eave) : undefined;
+  const trees = culture === 'elven' && d.variant !== 'mu.city' && slice < 0 ? elvenTrees(roof, walls, d, footprints, storeys[ground], eave) : undefined;
   const data = new Float32Array(walls.data.length + roof.length);
   data.set(walls.data);
   data.set(roof, walls.data.length);
@@ -172,7 +227,7 @@ export function atelierModel(d: Design, plan: InteriorPlan, cut: number, selecte
     data[i] -= depth;
     high = Math.max(high, data[i]);
   }
-  const tall = familyOf(d.role) === 'fort' || isSpire(d.role);
+  const tall = mill || d.variant === 'mu.city' || culture === 'myconid-colony' || familyOf(d.role) === 'fort' || isSpire(d.role);
   const pitch = slice < 0 && tall ? 0.58 : trees ? 0.51 : undefined;
   return { ...walls, ...trees, pitch, data, count: data.length / STRIDE, floor: (high + low) / 2 - 0.6, bounds: [low, high] };
 }
