@@ -1,7 +1,7 @@
 /** Connect storeys the MU card cannot describe together (setbacks, edits, rerolls). */
-import { add, bbox, dist, perp, polygonContains, scale, sub } from '../../gen/core/geom';
+import { add, bbox, dist, dot, perp, polygonContains, scale, sub } from '../../gen/core/geom';
 import { distToRing, inscribed, obb, segSegT } from '../../gen/geo/poly';
-import { OUTER_WALL } from '../interiors/contract';
+import { OUTER_WALL, PARTITION } from '../interiors/contract';
 import { area, has } from './geometry';
 import { cellarOrigin, serviceCellar, sleeping } from './pilotRoles';
 import { clip, contained, shape, type Footprint } from './planFootprint';
@@ -28,6 +28,22 @@ function overlaps(a: Point[], b: Point[]): boolean {
   const x = bbox(a),
     y = bbox(b);
   return x.minX < y.maxX && y.minX < x.maxX && x.minY < y.maxY && y.minY < x.maxY;
+}
+
+// A gallery can taper towards its facade. A flight placed against the
+// straight partition instead may fit both landings yet cut the gallery in
+// two. Identify the side serving adjoining rooms before placing any doors.
+function gallerySide(outer: Point[], box: ReturnType<typeof obb>, storey: PlanStorey) {
+  const across = (y: number) => add(box.c, scale(box.v, y));
+  const sides = [-1, 1].filter(sign => {
+    const inside = across(sign * (box.hv - 0.02));
+    if (!polygonContains(outer, inside)) return false;
+    const room = storey.rooms.find(r => polygonContains(r.outline, inside));
+    if (!room || !['passage', 'landing', 'gallery'].includes(room.kind)) return false;
+    const beyond = across(sign * (box.hv + 0.02));
+    return storey.rooms.some(r => r !== room && polygonContains(r.outline, beyond));
+  });
+  return sides.length === 1 ? sides[0] : 0;
 }
 
 /** Fit one flight and both landings inside a room on each floor. Prefer normal
@@ -63,10 +79,16 @@ function between(low: PlanStorey, high: PlanStorey, component: Shape, protectLow
       }
     }
   const clearance = Math.max(low.wall ?? OUTER_WALL, high.wall ?? OUTER_WALL);
+  const arrival = descending ? low : high;
+  const aisle = (arrival.partition ?? PARTITION) / 2 + 0.8;
   const candidates = spaces
     .sort((a, b) => priority.get(b)! - priority.get(a)! || area(b) - area(a))
     .slice(0, 32)
-    .map(s => ({ outer: s.outer, rank: priority.get(s)!, box: obb(s.outer), pole: inscribed(s.outer, [], 0.1, 2.5).c }));
+    .map(s => {
+      const box = obb(s.outer);
+      const gallery = arrival.pilotAccess ? gallerySide(s.outer, box, arrival) : 0;
+      return { outer: s.outer, rank: priority.get(s)!, box, gallery, pole: inscribed(s.outer, [], 0.1, 2.5).c };
+    });
   let best: Flight | undefined;
   let cost = Infinity;
   for (const rank of new Set(candidates.map(c => c.rank))) {
@@ -74,10 +96,12 @@ function between(low: PlanStorey, high: PlanStorey, component: Shape, protectLow
       [3, 1],
       [2.3, 0.95],
       [1.5, 0.75],
+      [1.25, 0.72],
       [0.85, 0.65],
     ]) {
-      for (const { outer, box, pole } of candidates.filter(c => c.rank === rank))
+      for (const { outer, box, gallery, pole } of candidates.filter(c => c.rank === rank))
         for (const u of [box.u, perp(box.u)]) {
+          if (length === 1.25 && !gallery) continue;
           const v = perp(u);
           const side = (u === box.u ? box.hv : box.hu) - clearance - width / 2 - 0.03;
           // A 60 cm walker needs space to turn on both landings even
@@ -97,7 +121,15 @@ function between(low: PlanStorey, high: PlanStorey, component: Shape, protectLow
             sides.sort((a, b) => facade(a) - facade(b));
           }
           const centers = [...sides, 0].flatMap(y => positions.map(x => add(box.c, add(scale(u, x), scale(v, y)))));
+          // On a rounded return the two corners of the bounding box are
+          // outside the room. Try the innermost admissible line, sliding
+          // along it to accommodate an asymmetric end wall.
+          if (gallery && u === box.u) {
+            const y = gallery * (box.hv - width / 2 - aisle);
+            for (const x of [0, -0.15, 0.15, -0.3, 0.3]) centers.push(add(box.c, add(scale(u, x), scale(v, y))));
+          }
           for (const c of [...centers, pole]) {
+            if (gallery && gallery * dot(sub(c, box.c), box.v) + (u === box.u ? width : length) / 2 + aisle > box.hv + 1e-6) continue;
             const at = (i: number, j: number): Point => add(c, add(scale(u, (i * length) / 2), scale(v, (j * width) / 2)));
             const f = { outline: [at(-1, -1), at(1, -1), at(1, 1), at(-1, 1)], foot: sub(c, scale(u, length / 2 + 0.42)), head: add(c, scale(u, length / 2 + 0.42)) };
             if (!inside(f, outer) || [...f.outline, f.foot, f.head].some(p => distToRing(outer, p) < clearance) || !free(low, f) || !free(high, f)) continue;

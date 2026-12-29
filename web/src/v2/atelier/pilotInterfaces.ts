@@ -100,6 +100,46 @@ export function openYard(s:PlanStorey,toward:Point) {
   }
 }
 
+/** An enclosed courtyard is usable only through a real threshold in an
+ * already served common space. Pair that threshold with the pavilion's
+ * door on the SAME connected patch of walkable ground. No virtual edges.
+ * Only for a fresh draw, before windows are finalized. */
+export function serveCourtPavilions(s: PlanStorey) {
+  let nodes = accessGraph([s])[0];
+  if (!nodes.some(n => !n.reachable)) return false;
+  const outside = outdoorAreas(s);
+  const added: PlanDoor[] = [];
+  const faces = surfaces({ ...s, windows: [] }).filter(f => f.w.outer &&
+    (circulationRoom(s.rooms[f.a]) || publicRoom(s.rooms[f.a])));
+  const choices = faces.flatMap(f => {
+    const door = f.candidates().find(d=>exterior(d) && outside(d)>0);
+    return door ? [{ door, area:outside(door), index:f.a }] : [];
+  });
+  for (const target of nodes) {
+    if (nodes[target.index].reachable) continue;
+    const pairs = [];
+    for (const dest of choices) {
+      if (dest.index!==target.index) continue;
+      const into = nodes.find(n=>Number.isFinite(n.depth) && n.exits?.has(dest.area) &&
+        (n.shared || circulationRoom(n.room)));
+      if (into) pairs.push({ dest, from:undefined, distance:0 });
+      else for (const from of choices) if (from.area===dest.area && Number.isFinite(nodes[from.index].depth)) {
+        pairs.push({dest,from,distance:dist(dest.door.at,from.door.at)});
+      }
+    }
+    const pair = pairs.sort((a,b)=>a.distance-b.distance)[0];
+    if (!pair) continue;
+    const doors = [pair.from?.door,pair.dest.door].flatMap(d=>d ? [{...d,front:false,pilotCourt:true as const}] : []);
+    const trial = { ...s, doors:[...s.doors,...added,...doors] };
+    const next = accessGraph([trial],0,{outdoor:outside})[0];
+    if (!Number.isFinite(next[target.index].depth)) continue;
+    added.push(...doors);
+    nodes=next;
+  }
+  s.doors.push(...added);
+  return added.length>0;
+}
+
 /** Give a stable's service lobby its own way in. A tack room directly
  * off the stalls is already served and needs no outside entrance. */
 export function openStableLobby(s: PlanStorey) {

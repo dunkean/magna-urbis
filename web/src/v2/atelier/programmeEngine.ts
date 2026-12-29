@@ -429,7 +429,16 @@ export function allocateProgramme(role: string, storeys: PlanStorey[], seed: num
     if ((use==='study' || use==='bath') && family!=='baths' && area>26) return -Infinity;
     if ((kind==='buttery' || kind==='closet') && area>18) return -Infinity;
     if (use==='buttery' && !x.neighbours.some(r=>r.kind==='kitchen') && ![...(x.node.parent?.edges??[])].some(n=>n.room.kind==='kitchen')) return -Infinity;
-    if (use === 'privy') return yard.includes('privy') || area < 1.4 || area > 10 || x.node.stairs ? -Infinity : value - area;
+    if (use === 'privy') {
+      // A detached sanitary block in a guest compound may contain several stalls.
+      const block = !x.floor && (family==='lodging'||family==='inn') && x.node.edges.size===0 &&
+        x.s.doors.some(d=>d.rooms[0]===x.index && d.rooms[1]===null && !d.front);
+      // In an elevated dwelling use a small block directly off a landing
+      // when the ground level consists entirely of stair cores.
+      const upstairs = x.floor>0 && (family==='lodging'||family==='inn') && x.node.edges.size===1 &&
+        x.node.parent && circulationRoom(x.node.parent.room);
+      return yard.includes('privy') || area < 1.4 || area > (block || upstairs ? 12 : 10) || x.node.stairs ? -Infinity : value - area - (x.floor ? 4 : 0);
+    }
     if (use === 'stable' && (yard.includes('stable') || area < 16 || x.floor || !x.s.doors.some(d=>d.rooms[0]===x.index && d.rooms[1]===null))) return -Infinity;
     if (use === 'hall' && (family === 'lodging' || family === 'inn') && x.floor) return -Infinity;
     if (use === 'chamber' && area > 55) return -Infinity;
@@ -501,6 +510,10 @@ export function allocateProgramme(role: string, storeys: PlanStorey[], seed: num
       room.kind='closet';
       x.existing='closet';
       pending.add(x);
+    } else if (context && !saved && !x.floor && (family==='inn'||family==='lodging') &&
+               room.kind==='stable' && x.s.doors.some(d=>d.rooms[0]===x.index && d.rooms[1]===null && !d.front && d.width>=1.6)) {
+      // The stall bay was reserved with its animal gate before allocation.
+      add('stable');
     } else if (saved || circulation.has(room.kind)) add(existing);
     else if (church && (existing === 'nave' || existing === 'sanctuary') && (sameNave || (!x.floor && !x.annex && room.zone === undefined && sanctuary?.room.zone === undefined))) {
       room.kind = 'hall';

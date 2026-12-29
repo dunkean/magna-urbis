@@ -13,6 +13,7 @@ import { area, combine, has, valid } from './geometry';
 import { clip, size, contained, fits, footprint, footprintOf, shape, type Footprint } from './planFootprint';
 import { annexKind, detached } from './annex';
 import { academicLayout } from './academicLayout';
+import { reserveJunctions } from './planCirculation';
 import { accessGraph, accessIssues, circulationRoom } from './accessGraph';
 import { connect, openings, incoming, finishWindows, limitNewWindows } from './planOpenings';
 import { dedicated, programme, siteDetails } from './planProgramme';
@@ -257,9 +258,13 @@ export async function propose(d: Design, bare = false, catalogue = false, yard: 
           return Math.max(maxX - minX, maxY - minY) <= 300;
         }));
     const galleries = (): Choice | undefined => {
-      if (!buildingScale(job.card) || size(map.land) < (bare && floor !== 0 ? 45 : 85)) return;
+      // When a stack tapers to its last bay, retain the court-facing
+      // landing axis of the galleries below, even for one room upstairs.
+      const setback = bare && catalogue && floor > 0 && map === maps[i] && map.bodies.length === 1 && maps[i - 1].bodies.length > 1;
+      if (!buildingScale(job.card) || (!setback && size(map.land) < (bare && floor !== 0 ? 45 : 85))) return;
       try {
-        const storey = academicLayout(map, floor, job.card.entrance, d.seed + seed, maps[ground]);
+        const above = bare && catalogue && floor >= 0 && map === maps[i] ? maps[i + 1] : undefined;
+        const storey = academicLayout(map, floor, job.card.entrance, d.seed + seed, maps[ground], undefined, above);
         if (storey) return { storey, recipe, fallback: 0, faults: [], galleries: true };
       } catch {
         // A self-touching cut can be rejected by polygon clipping. Let MU
@@ -388,6 +393,7 @@ export async function propose(d: Design, bare = false, catalogue = false, yard: 
       // MU encodes the built elements of open sites (piers, wells,
       // altars, stands...) as fixtures, including in an unfurnished plan.
       if (!site || i < ground) delete s.furniture;
+      if (catalogue && !composed && !site && choices[i].galleries && storeys.length > 1) reserveJunctions(s);
     });
   if (!composed) link(storeys, d.levels, maps, warnings, relink, -ground);
   for (const [i, level] of d.levels.entries()) {
@@ -522,6 +528,11 @@ export async function propose(d: Design, bare = false, catalogue = false, yard: 
       finishWindows(s, d.levels[ground], 0, true);
     }
   }
+  if (catalogue && bare && !dedicatedPlan && !saved[ground] && (recipe === 'inn' || recipe === 'lodging')) {
+    const { reserveLodgingServices } = await import('./lodgingServices');
+    const animals = /caravanserai|funduq/.test(d.role) || !!d.city?.building.pieces?.some(p=>p.label==='stable-range');
+    if (reserveLodgingServices(storeys[ground], yard, animals, recipe === 'lodging')) finishWindows(storeys[ground], d.levels[ground], 0, true);
+  }
   if (!dedicatedPlan && !site && (!bare || catalogue))
     warnings.push(
       ...allocateProgramme(
@@ -555,8 +566,9 @@ export async function propose(d: Design, bare = false, catalogue = false, yard: 
       for (const d of side) if (!Number.isFinite(nodes[d.rooms[0]].depth)) d.pilotCourt = true;
     }
     if (d.variant === 'mu.city' || d.culture === 'myconid-colony' || d.culture === 'giant-hold') {
-      const { moveBlockedEntries } = await import('./pilotInterfaces');
-      if (moveBlockedEntries(s)) finishWindows(s, d.levels[ground], 0, true);
+      const { moveBlockedEntries, serveCourtPavilions } = await import('./pilotInterfaces');
+      const moved = moveBlockedEntries(s);
+      if (serveCourtPavilions(s) || moved) finishWindows(s, d.levels[ground], 0, true);
     }
   }
   // A defensive tower is not a public corridor. After assigning kitchens
