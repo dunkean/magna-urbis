@@ -2,11 +2,11 @@
 import samples from '../../../../rust/crates/interiors/src/pilot/cases.json';
 import { level, part } from './document';
 import { validateDesign } from './geometry';
-import { footprint, fits, type Footprint } from './planFootprint';
+import { clip, footprint, fits, size, type Footprint } from './planFootprint';
 import { pilotEnvelope } from './pilotEnvelope';
 import { propose, requests } from './propose';
 import { reviseWindows } from './planOpenings';
-import { sameFlight } from './planStairs';
+import { link, sameFlight } from './planStairs';
 import { accessGraph, accessIssues } from './accessGraph';
 import { addBasement } from './basement';
 import { t } from './catalogue';
@@ -220,7 +220,41 @@ export async function pilotDesign(id: string, draw: number, engine: 'mu' | 'pilo
   }
   // Reuse MU's floor solver for the remaining levels. It fits flights in
   // both directions starting at ground, without replacing accepted layouts.
-  const { plan } = await propose(design, engine === 'pilot');
+  // Drawing two adjacent rectangles creates two ranges. The outline union
+  // alone loses that seam, and can leave an L-shaped hall disconnected on
+  // every draw. Reapply the independent additions in their drawing order.
+  const extended = levels.map(l => !!l.extend?.length);
+  const stages = enlarged ? levels.map(l => {
+    if (!l.extend?.length || l.fixed || l.parts.length < 2) return [];
+    const parts = l.parts.map(p => clip([p],l.extend!,'intersection')).filter(batch=>size(batch)>1e-7);
+    if (parts.length < 2 || parts.length > 12 || Math.abs(size(parts.flat())-size(l.extend))>1e-6) return [];
+    l.extend = parts.shift();
+    return parts;
+  }) : [];
+  let { plan } = await propose(design, engine === 'pilot');
+  // A freshly drawn stair against a former facade can occupy the entire
+  // shared wall. Try fitting its two landings AFTER reserving the door.
+  // Never move a locked flight, a continuous shaft, or a user's edit.
+  if (extended[ground] && !ground && levels.length === 2 && levels.every(l => l.layout?.stairs.length === 1 && !l.fixed)
+    && sameFlight(levels[0].layout!.stairs[0], levels[1].layout!.stairs[0])
+    && accessGraph([plan.storeys[0]])[0].some(n => !n.reachable)) {
+    const candidate = structuredClone(plan);
+    for (const s of candidate.storeys) s.stairs = [];
+    const { repairPartitions } = await import('./pilotInterfaces');
+    candidate.storeys[0] = repairPartitions(candidate.storeys[0], 0, []).storey;
+    link(candidate.storeys, levels, maps, [], new Set([1]));
+    if (accessGraph(candidate.storeys).every(nodes => nodes.every(n => n.reachable))) plan = candidate;
+  }
+  while (stages.some(batches=>batches.length)) {
+    for (const [i,l] of levels.entries()) {
+      if (l.fixed) continue;
+      l.layout = plan.storeys[i];
+      const batch = stages[i].shift();
+      if (batch) l.extend = batch;
+      else delete l.extend;
+    }
+    plan = (await propose(design,true)).plan;
+  }
   if (engine === 'pilot') {
     const graph = accessGraph(plan.storeys, ground);
     for (const [i, nodes] of graph.entries()) {
@@ -238,7 +272,9 @@ export async function pilotDesign(id: string, draw: number, engine: 'mu' | 'pilo
       }
       if (nodes.some(n => !n.reachable))
         throw new UnsuitableDraw(t(`Niveau ${floor} inaccessible. Vérifiez les portes, les escaliers et les niveaux protégés.`, `Floor ${floor} is inaccessible. Check doors, stairs and locked floors.`));
-      if (!levels[i].extend) continue;
+      if (nodes.some(n => n.privateCellar || n.incompatible))
+        throw new UnsuitableDraw(t('Une chambre dessert une pièce de service ou la cave. Séparez les accès.', 'Sleeping quarters serve a service room or the cellar. Separate the routes.'));
+      if (!extended[i]) continue;
       const local = floor ? nodes : accessGraph([plan.storeys[i]])[0];
       const issues = accessIssues(local);
       if (issues.disconnected.length || issues.indirect.length || (!floor && !plan.storeys[i].doors.some(d => d.front)))

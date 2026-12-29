@@ -308,7 +308,8 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents, look
     ctx.save();
     ctx.translate(width / 2 - centre.x * scale, height / 2 - centre.y * scale);
     ctx.scale(scale, scale);
-    paintStorey(ctx, renderPlan.plan, renderPlan.index, { ...look, floors: scale >= 12 && useTextures });
+    const detailed = scale >= 12 && useTextures;
+    paintStorey(ctx, renderPlan.plan, renderPlan.index, { ...look, floors: detailed || import.meta.env.VITE_ATELIER_PILOT === '1', repeatFloors: !detailed });
     ctx.restore();
   }
 

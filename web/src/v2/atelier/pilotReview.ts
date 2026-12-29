@@ -3,6 +3,7 @@ import type { PlanDoor } from '../interiors/contract';
 import { circulationRoom, displayRoutes, servicePair, type AccessNode } from './accessGraph';
 import { fr, t } from './catalogue';
 import { roomLabel } from './roomLabels';
+import { serviceCellar } from './pilotRoles';
 import type { CutReview } from './preserve';
 import type { InteriorPlan, Shape } from './types';
 
@@ -27,7 +28,7 @@ export function reviewJoin(previous: InteriorPlan, next: InteriorPlan, level: nu
   // A pre-existing manual issue elsewhere must not veto an unrelated edit.
   const worse = [...review].filter(n => {
     const before = prior.floors[n.level]?.[cut && n.level === level ? cut.sources[n.index] : n.index];
-    return !before || !prior.review.has(before) || (n.walkBlocked && !before.walkBlocked) || (before.reachable && !n.reachable)
+    return !before || !prior.review.has(before) || (n.incompatible && !before.incompatible) || (n.privateCellar && !before.privateCellar) || (n.walkBlocked && !before.walkBlocked) || (before.reachable && !n.reachable)
       || (Number.isFinite(before.depth) && !Number.isFinite(n.depth));
   });
   const blocked = worse.filter(n => n.level === level).map(n => n.index);
@@ -52,10 +53,11 @@ function between(nodes: AccessNode[], from: AccessNode, to: AccessNode) {
     const through = n === from || n.shared || circulationRoom(n.room);
     const leaveService = parent.get(n) === from && servicePair(from.room, n.room);
     const enterService = n.edges.has(to) && servicePair(to.room, n.room);
-    if (!through && !leaveService && !enterService) continue;
+    const stairs = n.cellar && serviceCellar(n.room) && (from.level < n.level || to.level < n.level);
+    if (!through && !leaveService && !enterService && !stairs) continue;
     const visit = (next: AccessNode) => {
       if (parent.has(next) || (from.level === to.level && next.level !== from.level)) return;
-      if (!through && !leaveService && next !== to) return;
+      if (!through && !leaveService && next !== to && !(stairs && (next.level < n.level || (parent.get(n)?.level ?? n.level) < n.level && next.level === n.level))) return;
       parent.set(next, n);
       queue.push(next);
     };
@@ -111,6 +113,8 @@ export function journey(plan: InteriorPlan, selected: AccessNode, origin?: Acces
 
 export function accessProblem(plan: InteriorPlan, n: AccessNode) {
   const name = roomLabel(plan, n.room, fr);
+  if (n.privateCellar) return t('La cave ne peut pas être desservie depuis une chambre. Cherchez une circulation ou une pièce de service.', 'A bedroom cannot serve the cellar. Use a passage or a service room.');
+  if (n.incompatible) return t('Une porte relie une chambre à une pièce de service. Séparez leurs accès.', 'A door links sleeping and service rooms. Separate their entrances.');
   if (!n.reachable) return t(`${name} sans accès. Ouvrez une porte vers une circulation.`, `${name} has no access. Add a door to a passage.`);
   if (n.walkBlocked) return t(`${name} difficile à traverser. Vérifiez les passages étroits et les paliers.`, `${name} is hard to walk through. Check narrow passages and landings.`);
   if (n.stairs && !n.shared && !circulationRoom(n.room)) return t(`L’escalier traverse cette pièce. Prévoyez un palier.`, 'The stair crosses this room. Add a landing.');

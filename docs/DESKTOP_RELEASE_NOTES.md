@@ -1,5 +1,8 @@
 ## Alpha 0.3.30
 
+- In the workshop pilot, attached wings seek an interior doorway and a passage to the main building. Detached annexes keep their own entrance. Large plans retain floor textures at every zoom. Reroll tries up to six seeds and identifies the floors that changed.
+- Keep bedroom doors separate from service storage in the pilot. Cellars can open off kitchens, workshops or shared circulation. Automatic windows now have one allowance per room across all facades, with a single opening for ordinary bedrooms.
+
 - In 3D Walk, keep walking at a house door to step inside. Explore furnished rooms, take the stairs and walk back out through the front door.
 - Look through framed windows at the street in daylight or at night while walking inside a house.
 - See furniture on legs, made beds, shelves, banded barrels and open hearths in Walk and the single-house view. Roofs off keeps its simpler furniture.

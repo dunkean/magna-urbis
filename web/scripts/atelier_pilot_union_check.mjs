@@ -181,6 +181,69 @@ try {
     assert.deepEqual((await undo()).design, initial.design);
   }
 
+  // The repeated drawing regression must check the actual shared seams,
+  // not just that each new room has some (possibly exterior) way in.
+  const checkWing = (before, after) => {
+    const s = after.plan.storeys[0], k = before.plan.storeys[0].rooms.length;
+    assert(s.rooms.length>k,after.warning);
+    assert(s.doors.some(({rooms:[a,b]})=>b!==null && (a<k)!==(b<k)), 'no interior link across addition');
+    assert(!s.doors.some(({rooms:[a,b]})=>b!==null && ['chamber','host'].includes(s.rooms[a].kind) && s.rooms[b].kind==='store' || b!==null && s.rooms[a].kind==='store' && ['chamber','host'].includes(s.rooms[b].kind)), 'bedroom-storage door');
+    for (const storey of after.plan.storeys) for (const [j,r] of storey.rooms.entries()) {
+      if (r.kind==='chamber') assert(storey.windows.filter(w=>w.room===j).length<=1,'too many windows in bedroom');
+    }
+    return s;
+  };
+  await click('Plan');
+  const firstWing = await draw([-17,-7],[-11.5,-2],'Ajouter');
+  checkWing(initial,firstWing);
+  const secondWing = await draw([-29,-7],[-17,5],'Ajouter');
+  const chained=checkWing(firstWing,secondWing);
+  const seen=new Set(chained.rooms.flatMap((r,i)=>i<initial.plan.storeys[0].rooms.length && ['hall','shop','passage'].includes(r.kind)?[i]:[]));
+  for (const i of seen) {
+    const r=chained.rooms[i];
+    if(!['hall','shop','passage','gallery'].includes(r.kind) && r.purpose!=='guestLounge')continue;
+    for(const door of chained.doors)if(door.rooms.includes(i)) for(const j of door.rooms)if(j!==null)seen.add(j);
+  }
+  const guest=chained.rooms.findIndex((r,i)=>i>=firstWing.plan.storeys[0].rooms.length && r.kind==='chamber');
+  assert(guest>=0 && seen.has(guest),'guest room needs an internal route');
+  await click('Cadrer');
+  await shot('rear-left');
+  await save('rear-left');
+  const redraw = await click('Relancer le tirage');
+  assert.notEqual(redraw.design.seed,2,await page.locator('.plans-pilot-status').innerText());
+  assert.deepEqual(redraw.design.levels.map(l=>l.parts),secondWing.design.levels.map(l=>l.parts));
+  assert.notDeepEqual(redraw.plan.storeys[0].rooms,secondWing.plan.storeys[0].rooms);
+  await shot('rear-left-reroll');
+  await save('rear-left-reroll');
+  await undo();await undo();assert.deepEqual((await undo()).design,initial.design);
+  const right=await draw([11.5,-2],[21.5,10],'Ajouter');
+  const east = checkWing(initial,right);
+  // From the courtyard to the new bedrooms, exclude the stable, tack
+  // room and any service exit on the opposite side of the property.
+  const court = new Set(east.doors.filter(d=>d.rooms[1]===null && d.at.x===6.5 && east.rooms[d.rooms[0]].kind==='passage').map(d=>d.rooms[0]));
+  for(const i of court) if(east.rooms[i].kind==='passage') {
+    for(const d of east.doors) if(d.rooms.includes(i)) for(const j of d.rooms) if(j!==null) court.add(j);
+  }
+  assert.equal(east.rooms.filter((r,i)=>r.kind==='chamber' && court.has(i)).length,2,'no courtyard route to both bedrooms');
+  assert(east.rooms.some(r=>r.kind==='stable' && r.area>=27),'stable became too small');
+  await click('Cadrer');
+  await shot('right-wing');
+  await save('right-wing');
+  assert.deepEqual((await undo()).design,initial.design);
+  const broad=await draw([-23,-8],[-11,12],'Ajouter');
+  const large = checkWing(initial,broad);
+  assert(large.rooms.some(r=>r.kind==='dormitory'), 'large lodging bay lacks sleeping quarters');
+  const textureArea = large.rooms.reduce((sum,r)=>sum+['x','y'].reduce((cost,axis)=>{
+    const coords=r.outline.map(p=>p[axis]);
+    return cost + (Math.max(...coords)-Math.min(...coords))**2;
+  },0),0);
+  assert(textureArea>=1500, 'test must exceed texture budget, got '+textureArea);
+  await click('Cadrer');
+  await shot('large-materials');
+  await save('large-materials');
+  assert.deepEqual((await undo()).design,initial.design);
+  await click('Double');
+  console.log('Attached wings, independent internal paths, room windows and reroll OK');
   const grown = await draw(...samples[3]);
   const exported = await save('relais');
   assert.equal(exported.atelierPilot.id, 'khan');

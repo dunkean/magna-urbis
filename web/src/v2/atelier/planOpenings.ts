@@ -10,6 +10,7 @@ import { has } from './geometry';
 import { connectPassages, isPassage } from './planCirculation';
 import { near, sameFlight } from './planStairs';
 import { doorCandidates } from './pilotThreshold';
+import windowLimits from '../../../../rust/crates/interiors/src/window-limits.json';
 import type { Level, Part, PlanStorey, Point, WindowMode } from './types';
 
 const roomAt = (s: PlanStorey, p: Point): number => s.rooms.findIndex(room => polygonContains(room.outline, p));
@@ -174,6 +175,7 @@ interface WallRange {
 interface WindowRange extends WallRange {
   pitch?: number;
   remove?: boolean;
+  automatic?: boolean;
 }
 
 /** One room and its wall can span multiple connected blocks. Read the owner
@@ -211,6 +213,7 @@ function blockRanges(parts: Part[]): (wall: Wall) => (WallRange & { part: Part }
 }
 
 function applyWindowRanges(s: PlanStorey, rangesFor: (wall: Wall) => WindowRange[], firstRoom = 0, preserveFurniture = false): void {
+  const automatic = new Set<PlanWindow>();
   const removed = new Set<PlanWindow>();
   const work = wallsOf(s)
     .filter(w => w.outer)
@@ -231,7 +234,7 @@ function applyWindowRanges(s: PlanStorey, rangesFor: (wall: Wall) => WindowRange
     const room = roomBy(s, wall);
     if (room < firstRoom || ['gateway', 'passage'].includes(s.rooms[room].kind)) continue;
     for (const [a, b] of stretches(wall, () => true)) {
-      for (const { from, to, pitch } of ranges) {
+      for (const { from, to, pitch, automatic: limited } of ranges) {
         const left = Math.max(a, from),
           right = Math.min(b, to);
         if (!pitch || right - left < 1.45) continue;
@@ -239,11 +242,49 @@ function applyWindowRanges(s: PlanStorey, rangesFor: (wall: Wall) => WindowRange
         for (let i = 0; i < count && s.windows.length < 1024; i++) {
           const at = alongWall(wall, left + ((right - left) * (i + 0.5)) / count);
           if (!clear(s, at, 0.9) || (preserveFurniture && s.furniture?.some(item => near(item.outline, at, 0.9)))) continue;
-          s.windows.push({ room, at, along: wall.along, width: Math.min(1, (right - left) / count - 0.7) });
+          const opening = { room, at, along: wall.along, width: Math.min(1, (right - left) / count - 0.7) };
+          if (limited) automatic.add(opening);
+          s.windows.push(opening);
         }
       }
     }
   }
+  trimWindows(s, automatic);
+}
+
+function trimWindows(s: PlanStorey, automatic: Set<PlanWindow>) {
+  // Only proposals belong to the automatic allowance. Existing windows
+  // and explicit "More" ranges consume space but are never discarded.
+  if (!automatic.size) return;
+  const remaining = s.rooms.map(r => {
+    const thresholds = (windowLimits as Record<string,number[]>)[r.kind];
+    return thresholds?.filter(area => area <= r.area).length ?? Infinity;
+  });
+  for (const w of s.windows) if (!automatic.has(w)) remaining[w.room]--;
+  s.windows = s.windows.filter(w => !automatic.has(w) || remaining[w.room]-- > 0);
+}
+
+/** Recheck after the final programme has turned a provisional hall into
+ * guest rooms. Leave every already accepted room and manual opening alone. */
+export function limitNewWindows(s: PlanStorey, level: Level, firstRoom: number) {
+  if (!s.windows.length || firstRoom >= s.rooms.length) return;
+  const modes = new Set(level.parts.map(p=>p.windows ?? level.windows));
+  if (!modes.has('auto')) return;
+  const automatic = new Set(s.windows.filter(w=>w.room >= firstRoom));
+  if (modes.size > 1) {
+    const ranges = blockRanges(level.parts);
+    for (const wall of wallsOf(s)) {
+      if (!wall.outer || !wall.openings.length) continue;
+      const parts = ranges(wall);
+      for (const {window,from,to} of wall.openings) {
+        if (!window) continue;
+        const x = (from+to)/2;
+        const part = parts.find(r => x >= r.from - 1e-6 && x <= r.to + 1e-6)?.part;
+        if ((part?.windows ?? level.windows) !== 'auto') automatic.delete(window);
+      }
+    }
+  }
+  trimWindows(s,automatic);
 }
 
 /** Only stairs shared with the floor toward the street are entrances. A
@@ -276,7 +317,7 @@ export function finishWindows(s: PlanStorey, level: Level, i: number, simplified
   const firstRoom = (level.fixed ?? level.layout)?.rooms.length ?? 0;
   if (i < 0 || !level.parts.some(p => (p.windows ?? level.windows) !== level.windows)) {
     if (i < 0 || level.windows === 'none') s.windows = s.windows.filter(w => w.room < firstRoom);
-    else if (level.windows === 'more' || simplified) applyWindowRanges(s, wall => [{ from: 0, to: wall.length, pitch: level.windows === 'more' ? 2.4 : 4.5 }], firstRoom);
+    else if (level.windows === 'more' || simplified) applyWindowRanges(s, wall => [{ from: 0, to: wall.length, automatic:level.windows==='auto', pitch: level.windows === 'more' ? 2.4 : 4.5 }], firstRoom);
     return;
   }
   const ranges = blockRanges(level.parts);
@@ -285,7 +326,7 @@ export function finishWindows(s: PlanStorey, level: Level, i: number, simplified
     wall =>
       ranges(wall).map(({ from, to, part }) => {
         const mode = part.windows ?? level.windows;
-        return { from, to, remove: mode === 'none', pitch: mode === 'more' ? 2.4 : mode === 'auto' && simplified ? 4.5 : undefined };
+        return { from, to, automatic: mode==='auto', remove: mode === 'none', pitch: mode === 'more' ? 2.4 : mode === 'auto' && simplified ? 4.5 : undefined };
       }),
     firstRoom,
   );
@@ -306,7 +347,7 @@ export function reviseWindows(s: PlanStorey, before: Level, level: Level): void 
     wall =>
       ranges(wall).map(({ from, to, part }) => {
         const mode = changed.get(part.id);
-        return { from, to, remove: mode === 'none' || mode === 'auto', pitch: mode === 'more' ? 2.4 : mode === 'auto' ? 4.5 : undefined };
+        return { from, to, automatic: mode==='auto', remove: mode === 'none' || mode === 'auto', pitch: mode === 'more' ? 2.4 : mode === 'auto' ? 4.5 : undefined };
       }),
     0,
     true,

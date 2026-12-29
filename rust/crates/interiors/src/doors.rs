@@ -422,8 +422,20 @@ pub(super) fn opening_clearance(door: &Door, wall: f64, arch: f64, partition: f6
     quad(step(step(door.at, door.along, -wide / 2.0), v, -deep), door.along, v, wide, 2.0 * deep)
 }
 
+/// Minimum floor area in m² for each successive automatic opening. Shared
+/// with the workshop, which also generates rooms outside the native card.
+fn window_limit(space: &Space) -> usize {
+    use std::{collections::BTreeMap, sync::LazyLock};
+    static LIMITS: LazyLock<BTreeMap<Use, Vec<f64>>> = LazyLock::new(|| {
+        serde_json::from_str(include_str!("window-limits.json")).expect("window area policy")
+    });
+    LIMITS.get(&space.kind).map_or(usize::MAX, |areas| areas.partition_point(|&a| a <= space.area))
+}
+
 pub fn windows(spaces: &[Space], borders: &[Border], doors: &[Door], fixed: &Fixed) -> Vec<Window> {
-    let mut out = vec![];
+    // Choose among unobstructed sites across the whole room. Otherwise
+    // every wall fragment adds a fresh quota, especially in corner rooms.
+    let mut sites = vec![vec![]; spaces.len()];
     for b in borders.iter().filter(|b| b.b.is_none() && b.free) {
         let kind = spaces[b.a].kind;
         let (width, pitch) = match kind {
@@ -431,7 +443,8 @@ pub fn windows(spaces: &[Space], borders: &[Border], doors: &[Door], fixed: &Fix
             Use::Gateway | Use::Porch | Use::Stage => continue,
             Use::Privy => (0.4, 4.0),
             Use::Store | Use::Buttery | Use::Tack | Use::Closet | Use::Stable | Use::Loft | Use::Lumber | Use::Servants | Use::Tower | Use::Cell => (0.6, 4.0),
-            _ => (0.9, 2.8),
+            Use::Chamber | Use::Host => (0.7, 4.5),
+            _ => (0.9, 3.5),
         };
         let l = b.length();
         let n = ((l - 0.4) / pitch).round().max(if l > width + 0.8 { 1.0 } else { 0.0 }) as usize;
@@ -443,9 +456,47 @@ pub fn windows(spaces: &[Space], borders: &[Border], doors: &[Door], fixed: &Fix
                 || fixed.hearths.iter().any(|h| contains(h, inside))
                 || kind != Use::Passage && kind != Use::Landing && fixed.flights.iter().any(|f| contains(&f.outline, inside));
             if !blocked {
-                out.push(Window { at: p, along: d, width, room: b.a });
+                let margin = dist(p,b.p).min(dist(p,b.q));
+                sites[b.a].push((margin,Window { at: p, along: d, width, room: b.a }));
             }
         }
     }
+    let mut out: Vec<Window> = Vec::new();
+    for (room, mut choices) in sites.into_iter().enumerate() {
+        let start = out.len();
+        let limit = window_limit(&spaces[room]);
+        if choices.len() <= limit {
+            out.extend(choices.into_iter().map(|(_,window)| window));
+            continue;
+        }
+        for _ in 0..limit {
+            let score = |(margin, w): &(f64,Window)| {
+                let nearest = out[start..].iter().map(|other| dist(w.at,other.at)).fold(12.0, f64::min);
+                nearest + margin.min(4.0) * 0.3
+            };
+            let best = choices.iter().enumerate().max_by(|(_,a),(_,b)| score(a).total_cmp(&score(b))).unwrap().0;
+            out.push(choices.remove(best).1);
+        }
+    }
     out
+}
+
+#[cfg(test)]
+mod room_window_tests {
+    use super::*;
+
+    #[test]
+    fn split_facades_share_one_allowance_even_for_six_window_candidates() {
+        let mut room = Space { kind: Use::Chamber, part: Part::Room, body: 0, ring: vec![], area: 15., zone: 0 };
+        let corners = [at(0.,0.),at(2.5,0.),at(5.,0.),at(5.,3.),at(2.5,3.),at(0.,3.)];
+        let borders: Vec<_> = edges(&corners).map(|(p,q)| Border {a:0, b:None, p,q, free:true}).collect();
+        let count = |s:&Space| windows(std::slice::from_ref(s),&borders,&[],&Fixed::default()).len();
+        assert_eq!(count(&room),1);
+        room.kind = Use::Store;
+        room.area = 8.;
+        assert_eq!(count(&room),0);
+        room.kind = Use::Hall;
+        room.area = 43.;
+        assert_eq!(count(&room),3);
+    }
 }

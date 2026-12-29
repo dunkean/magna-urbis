@@ -191,13 +191,20 @@ function served(s: PlanStorey, walls: ReturnType<typeof withoutOpenings>, compon
   return true;
 }
 
-export function academicLayout(map: Footprint, level: number, toward: Point, seed: number, base = map): PlanStorey | undefined {
+export function academicLayout(map: Footprint, level: number, toward: Point, seed: number, base = map, adjoining?: PlanStorey): PlanStorey | undefined {
   if (!map.bodies.length) return;
   const s: PlanStorey = { rooms: [], windows: [], doors: [], hearths: [], stairs: [], wall: OUTER_WALL };
   const bounds = bbox((base.bodies.length ? base : map).bodies.flat());
   const court = { x: (bounds.minX + bounds.maxX) / 2, y: (bounds.minY + bounds.maxY) / 2 };
   const wings = ranges(map);
-  const entry = level === 0 ? approach(wings, map, toward) : undefined;
+  // An attached range takes its circulation from the shared wall, not
+  // the notional entrance of the card used to generate the addition.
+  const contacts = adjoining && wings.flatMap(wing => adjoining.rooms.map(room => {
+    const { center, length } = shared(wing.floor, room.outline);
+    const priority = ['passage','landing','gallery','hall','shop','gateway','porch'].includes(room.kind) ? 1 : 0;
+    return { wing, point: center, length, priority };
+  })).filter(c => c.length >= 1.2).sort((a,b) => b.priority-a.priority || b.length-a.length);
+  const entry = contacts?.[0] ?? (level === 0 ? approach(wings, map, toward) : undefined);
   if (entry) entry.wing.junctions.push(entry.point);
   const largest = wings.reduce((a, b) => (area(a.floor) >= area(b.floor) ? a : b));
   for (const wing of wings) {

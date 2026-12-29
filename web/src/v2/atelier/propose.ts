@@ -8,7 +8,7 @@ import { area, combine, has, valid } from './geometry';
 import { clip, size, contained, fits, footprint, footprintOf, shape, type Footprint } from './planFootprint';
 import { academicLayout } from './academicLayout';
 import { accessGraph, accessIssues, circulationRoom } from './accessGraph';
-import { openings, incoming, finishWindows } from './planOpenings';
+import { openings, incoming, finishWindows, limitNewWindows } from './planOpenings';
 import { dedicated, programme } from './planProgramme';
 import { allocateProgramme } from './programmeEngine';
 import { furnishRooms } from './roomFurnish';
@@ -305,7 +305,7 @@ export async function propose(d: Design, bare = false): Promise<Proposal> {
       if (pilotWing && size(wing.land) < 8000) {
         // A large expansion needs its own distribution spine. Use the same
         // galleries as added upper floors instead of a second main entrance.
-        const layout = academicLayout(wing, floor, wing.entrance!, d.seed + level.seed, maps[ground]);
+        const layout = academicLayout(wing, floor, wing.entrance!, d.seed + level.seed, maps[ground], storey);
         if (layout) {
           if (floor < 0) for (const r of layout.rooms) if (!circulationRoom(r)) r.kind = 'store';
           joinExtension(storey, layout);
@@ -354,6 +354,32 @@ export async function propose(d: Design, bare = false): Promise<Proposal> {
     if (import.meta.env.VITE_ATELIER_PILOT === '1' && bare && original?.pilotAccess && level.extend) {
       const { repairInterfaces } = await import('./pilotInterfaces');
       const missing = repairInterfaces(storeys[i], original, level, floor, floor ? landings : []);
+      // First reserve the public corridor around any swallowed thresholds.
+      // A new ground-floor guest lounge can distribute a later addition;
+      // existing private parlours, studies and bedrooms remain private.
+      if (recipe === 'lodging' && floor >= 0) {
+        const s = storeys[i];
+        let dining = original.rooms.some(r => r.purpose === 'refectory');
+        const commonRoom = original.rooms.some(r => r.kind === 'hall');
+        for (const [j,r] of s.rooms.entries()) {
+          if (j < original.rooms.length || r.purpose) continue;
+          if (!floor && r.kind === 'parlour') {
+            r.kind = 'hall';
+            r.purpose = 'guestLounge';
+          } else if (r.kind === 'hall' && (floor || commonRoom)) {
+            // Large bays are provisional halls. A communal bedroom can
+            // occupy a leaf of the circulation graph, never a shortcut.
+            const doors = s.doors.filter(d => d.rooms.includes(j));
+            const leaf = doors.length === 1 && doors[0].rooms.some(n => n !== null && n !== j && circulationRoom(s.rooms[n]));
+            if (leaf && !s.stairs.some(f => polygonContains(r.outline,f.foot) || polygonContains(r.outline,f.head))) {
+              if (!floor && !dining && r.area >= 55) {
+                r.purpose = 'refectory';
+                dining = true;
+              } else r.kind = 'dormitory';
+            }
+          }
+        }
+      }
       if (missing) warnings.push(`Niveau ${floor} — accès incomplet. Vérifiez le tracé ou ouvrez une porte sur un passage.`);
       finishWindows(storeys[i], level, floor, true);
     } else openings(storeys[i], level, floor, jobs[i].card.entrance, !!d.entrance, (!!choices[i].galleries || !!choices[i].simplified) && !['vault', 'tomb'].includes(recipe), warnings, landings);
@@ -398,6 +424,7 @@ export async function propose(d: Design, bare = false): Promise<Proposal> {
         d.setting,
       ),
     );
+  storeys.forEach((s,i) => limitNewWindows(s,d.levels[i],saved[i]?.rooms.length ?? 0));
   const plan: InteriorPlan = {
     recipe: choices.slice(ground).find(c => c.storey.rooms.length)?.recipe ?? recipe,
     culture: d.culture,

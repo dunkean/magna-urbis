@@ -132,6 +132,15 @@ try {
       console.log('Resized body, height and all-locked refusal OK');
     }
   }
+  // Check real landings, independently of the editor's route badges.
+  function inside({x,y}, ring) {
+    let hit = false;
+    for (const [i,p] of ring.entries()) {
+      const q = ring[(i+1) % ring.length];
+      if ((p.y>y) !== (q.y>y) && x < p.x + (q.x-p.x)*(y-p.y)/(q.y-p.y)) hit = !hit;
+    }
+    return hit;
+  }
   const checkLevels=(a,label)=>{
     const floors=a.plan.storeys;
     const ground=a.design.basements??0;
@@ -146,6 +155,15 @@ try {
       }
       if(i!==ground) assert(s.doors.every(d=>d.rooms[1]!==null));
       if(i>0) assert(s.stairs.some(t=>floors[i-1].stairs.some(u=>JSON.stringify(u)===JSON.stringify(t))),label+' missing flight '+i);
+      if(i>0 && i<=ground) {
+        for(const t of s.stairs.filter(t=>floors[i-1].stairs.some(u=>JSON.stringify(u)===JSON.stringify(t)))){
+          const room=s.rooms.find(r=>inside(t.head,r.outline));
+          assert(room && !['host','chamber','servants','dormitory','cell'].includes(room.kind), label+' cellar stair in sleeping quarters');
+        }
+      }
+      for(const [j,r] of s.rooms.entries()) if(r.kind==='chamber') {
+        assert(s.windows.filter(w=>w.room===j).length<=1,label+' bedroom window allowance');
+      }
       if(i>ground) {
         assert.notDeepEqual(s.rooms,floors[ground].rooms);
         assert(s.rooms.some(r=>['chamber','dormitory','hall','host'].includes(r.kind)),label+' only circulation upstairs');

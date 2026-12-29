@@ -57,7 +57,7 @@ export function createPilotPanel(options: Options): PilotPanel {
   const reroll = button(t('Relancer le tirage', 'Reroll'), () => {
     const current = desired();
     const last = rejected?.revision === options.revision() ? rejected.draw : current.draw;
-    void generate({ ...current, draw: nextSeed(last) });
+    void generate({ ...current, draw: nextSeed(last) }, false, false, 5);
   });
   const reset = button(t('Rétablir la graine', 'Reset seed'), () => void generate({ ...desired(), draw: reference.draw }));
   const back = button(t('Retour à l’atelier', 'Return to workshop'), options.leave);
@@ -99,7 +99,7 @@ export function createPilotPanel(options: Options): PilotPanel {
       else status.textContent = selection ? '' : t('Choisissez un moteur pour générer un plan.', 'Choose an engine to generate a plan.');
     }
   }
-  async function generate(selection: PilotSelection, initial = false, changeCase = false) {
+  async function generate(selection: PilotSelection, initial = false, changeCase = false, retries = 0): Promise<void> {
     rejected = undefined;
     const { selection: active, edited, design } = options.active();
     const reuse = !initial && (active ? active.id === selection.id : !changeCase);
@@ -119,12 +119,27 @@ export function createPilotPanel(options: Options): PilotPanel {
       if (pending !== request) return;
       pending = undefined;
       options.open(result, selection, initial);
+      if (reuse && active?.draw !== selection.draw && selection.engine === 'pilot') {
+        const changed = result.levels.flatMap((l,i) => {
+          if (!l.layout || l.fixed) return [];
+          const old = design.levels[i]?.layout;
+          if (JSON.stringify([old?.rooms,old?.doors]) === JSON.stringify([l.layout.rooms,l.layout.doors])) return [];
+          const n = i - (result.basements ?? 0);
+          return [n === 0 ? t('RDC','Ground') : n > 0 ? t('Étage ','Floor ') + n : t('Cave ','Cellar ') + -n];
+        });
+        const message = changed.length ? t(`Graine ${selection.draw} · Plans modifiés — ${changed.join(', ')}.`, `Seed ${selection.draw} · Changed layouts — ${changed.join(', ')}.`)
+          : t(`Graine ${selection.draw} · Même disposition. Les niveaux verrouillés sont conservés.`, `Seed ${selection.draw} · Same layout. Locked floors are preserved.`);
+        status.textContent = message + (result.levels.some(l=>l.fixed) ? ' ' + status.textContent : '');
+      }
     } catch (error) {
       if (requestId !== lastRequest || request.revision !== options.revision()) return;
       pending = undefined;
       show();
       if (reuse && active?.engine === selection.engine && error instanceof UnsuitableDraw) {
         const draw = selection.draw;
+        // Only the reroll button may advance over incompatible seeds.
+        // An explicitly requested seed is always exact.
+        if (retries > 0) return generate({...selection,draw:nextSeed(draw)}, false, false, retries-1);
         rejected = { draw, revision: request.revision };
         status.textContent = t(`Graine ${draw} refusée. ${error.message} Plan conservé. Relancez pour essayer la graine ${nextSeed(draw)}.`,
           `Seed ${draw} rejected. ${error.message} Layout unchanged. Reroll to try seed ${nextSeed(draw)}.`);

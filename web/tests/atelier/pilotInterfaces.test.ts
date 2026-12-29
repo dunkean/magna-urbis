@@ -5,7 +5,8 @@ import { accessGraph, accessIssues, displayRoutes } from '../../src/v2/atelier/a
 import { editPlan } from '../../src/v2/atelier/edit';
 import { boardEditHints } from '../../src/v2/atelier/boardEditHints';
 import { savedSelection, walkEdited } from '../../src/v2/atelier/pilot';
-import { rehang } from '../../src/v2/atelier/planOpenings';
+import { rehang, finishWindows, limitNewWindows } from '../../src/v2/atelier/planOpenings';
+import { link } from '../../src/v2/atelier/planStairs';
 import { journey, reviewJoin } from '../../src/v2/atelier/pilotReview';
 import { explainBlocked, repairPartitions } from '../../src/v2/atelier/pilotInterfaces';
 import { level, part } from '../../src/v2/atelier/document';
@@ -63,6 +64,50 @@ async function join(before: Design, rect = box(-4, -1, 4, 5), operation: 'union'
 describe('pilot union interfaces', () => {
   beforeEach(() => vi.stubEnv('VITE_ATELIER_PILOT', '1'));
   afterEach(() => vi.unstubAllEnvs());
+
+  it('uses a kitchen for cellar access but never a bedroom, even at the same footprint', () => {
+    const shape = box(0,0,6,6);
+    for (const kind of ['kitchen','workshop','chamber','host'] as const) {
+      const levels = [level([part(shape)]),level([part(shape)])];
+      const floors:PlanStorey[] = (['store',kind] as const).map(kind => ({
+        rooms:[room(kind,0,0,6,6)],stairs:[],windows:[],doors:[],hearths:[],pilotAccess:true,
+      }));
+      floors[1].doors.push(door(0,null,3,0));
+      levels[1].layout = floors[1];
+      link(floors,levels,levels.map(footprint),[],new Set(),-1);
+      const permitted = kind==='kitchen' || kind==='workshop';
+      expect(floors[0].stairs.length).toBe(Number(permitted));
+      expect(Number.isFinite(accessGraph(floors,1)[0][0].depth)).toBe(permitted);
+      if (permitted) {
+        floors[1].rooms[0].kind='chamber';
+        expect(accessGraph(floors,1)[1][0].privateCellar).toBe(true);
+      }
+    }
+  });
+
+  it('flags a direct storage-to-guestroom door even when both also have public access', () => {
+    const s = courtyard().levels[0].layout!;
+    s.rooms[1].kind='chamber';
+    s.doors.push(door(1,4,-5,0));
+    const nodes = accessGraph([s])[0];
+    expect(nodes[1].reachable && nodes[4].reachable).toBe(true);
+    expect(nodes[1].incompatible && nodes[4].incompatible).toBe(true);
+  });
+
+  it('shares one automatic window across a corner bedroom, respecting deliberate overrides', () => {
+    const l=level([part(box(0,0,5,4))]);
+    const s:PlanStorey={rooms:[room('chamber',0,0,5,4)],doors:[],windows:[],stairs:[],hearths:[]};
+    finishWindows(s,l,0,true);
+    expect(s.windows).toHaveLength(1);
+    l.parts[0].windows='more';
+    finishWindows(s,l,0,true);
+    limitNewWindows(s,l,0);
+    expect(s.windows.length).toBeGreaterThan(1);
+    l.parts[0].windows='auto';
+    const saved=structuredClone(s.windows);
+    limitNewWindows(s,l,1);
+    expect(s.windows).toEqual(saved);
+  });
 
   it('resumes the saved draw and locked shaft seed only on a matching profile', () => {
     const design = courtyard();

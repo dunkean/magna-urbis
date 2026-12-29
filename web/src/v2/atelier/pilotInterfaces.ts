@@ -5,7 +5,8 @@ import { convexHull, distToRing, distToSeg, inscribed } from '../../gen/geo/poly
 import type { PlanDoor, PlanRoom, PlanStorey, Point } from '../interiors/contract';
 import { alongWall, wallsOf, type Wall } from '../interiors/walls';
 import { accessGraph, accessIssues, circulationRoom, displayRoutes, servicePair, type AccessNode } from './accessGraph';
-import { recalculate, roomSides, splitOutline } from './editGeometry';
+import { jointOutline, recalculate, roomSides, splitOutline } from './editGeometry';
+import { redraw } from './edit';
 import { area, valid } from './geometry';
 import { outdoorAreas, type Outdoor } from './pilotCourt';
 import { doorCandidates } from './pilotThreshold';
@@ -15,8 +16,9 @@ import { fr, t } from './catalogue';
 import type { InteriorPlan, Level } from './types';
 import type { JoinReview } from './pilotReview';
 import { roomLabel } from './roomLabels';
+import { common, guestLounge, unsuitableNeighbours } from './pilotRoles';
 
-const publicRoom = (r: PlanRoom) => circulationRoom(r) || r.kind === 'hall' || r.kind === 'shop';
+const publicRoom = common;
 const exterior = (d: PlanDoor) => d.rooms[1] === null;
 const samePoint = (a: PlanDoor, b: PlanDoor) => dist(a.at, b.at) < 0.02;
 const byDistance = (anchor: PlanDoor) => (a: PlanDoor, b: PlanDoor) => dist(a.at, anchor.at) - dist(b.at, anchor.at);
@@ -31,6 +33,9 @@ interface Site {
   ignored?: Set<number>;
   sources?: number[];
   turn?: Set<number>;
+  // The portion of the old building reserved for a cross passage may
+  // still need a courtyard door on its original facade.
+  crossPassage?: number;
 }
 
 function graph(s: PlanStorey, site: Site) {
@@ -52,6 +57,31 @@ function surfaces(s: PlanStorey) {
 }
 
 type Faces = ReturnType<typeof surfaces>;
+
+/** Group the added rooms by actual wall contact. An independent outbuilding
+ * can have its own outside entrance. A wing touching the old building needs
+ * an internal link, even when the street also reaches its far side. */
+function attachedRooms(s: PlanStorey, keep: number) {
+  const attached = new Set<number>();
+  const neighbours = new Map<number, number[]>();
+  const edge = (a: number, b: number) => {
+    if (a < keep) return;
+    if (b < keep) attached.add(a);
+    else {
+      if (!neighbours.has(a)) neighbours.set(a, []);
+      neighbours.get(a)!.push(b);
+    }
+  };
+  for (const w of wallsOf(s)) {
+    if (w.outer || w.loose || w.length < 0.01) continue;
+    const [a,b] = roomSides(s.rooms,w);
+    if (a < 0 || b < 0) continue;
+    edge(a,b);
+    edge(b,a);
+  }
+  for (const i of attached) for (const j of neighbours.get(i) ?? []) attached.add(j);
+  return attached;
+}
 
 /** Slide an obstructed threshold along its own exposed facade. Never
  * promote an unrelated service door on the back of the building. */
@@ -99,6 +129,7 @@ function facade(s: PlanStorey, faces: Faces, site: Site) {
 
 function connect(s: PlanStorey, site: Site) {
   const faces = surfaces(s);
+  const attached = !site.floor && s.rooms.length > site.keep ? attachedRooms(s, site.keep) : undefined;
   facade(s, faces, site);
   // One addition can cut the yard into several components. Only an
   // actual, reachable passage can open the far side of such a court.
@@ -126,6 +157,8 @@ function connect(s: PlanStorey, site: Site) {
       const to = from.index === a ? nodes[b] : nodes[a];
       if (!pending.has(to) || !Number.isFinite(from.depth) || from.edges.has(to)) continue;
       if (!publicRoom(from.room) && !servicePair(to.room, from.room)) continue;
+      if (unsuitableNeighbours(from.room,to.room)) continue;
+      if (guestLounge(from.room) && to.room.kind === 'store' && to.index >= site.keep) continue;
       const anchor = old.find(d => d.rooms[0] === a || d.rooms[0] === b);
       const score = (publicRoom(to.room) ? 0 : 20) + (circulationRoom(from.room) ? 0 : 3)
         + (anchor ? 0 : 2) + (a < site.keep && b < site.keep ? 1 : 0);
@@ -139,6 +172,11 @@ function connect(s: PlanStorey, site: Site) {
         if (!w.outer || a < site.keep) continue;
         const node = nodes[a];
         const enter = pending.has(node);
+        if (enter && attached?.has(a) && a !== site.crossPassage) {
+          // A former courtyard threshold can move to a vestibule outside
+          // that very door. It is not a licence for an unrelated side exit.
+          if (!circulationRoom(node.room) || !site.former.some(d => distToRing(node.room.outline,d.at) < 0.02)) continue;
+        }
         if (!enter && !(isolated.size && publicRoom(node.room) && Number.isFinite(node.depth))) continue;
         const score = enter ? (publicRoom(node.room) ? 8 : 35) : 6;
         if (score >= cost) continue;
@@ -196,11 +234,11 @@ export function repairCut(s: PlanStorey, before: PlanStorey, sources: number[], 
 
 /** Reserve a strip against an old wall. The rest of the user's addition
  * stays a real destination, with a different door off this passage. */
-function strip(s: PlanStorey, w: Wall, index: number, sign: number) {
+function strip(s: PlanStorey, w: Wall, index: number, sign: number, width = 1.85) {
   const room = s.rooms[index];
   if (room.area < 10 || room.zone !== undefined || s.rooms.length >= 256) return;
   const probe = alongWall(w, w.length / 2, sign * 0.3);
-  const cut = splitOutline(room.outline, alongWall(w, w.length / 2, sign * 1.85), w.along, probe);
+  const cut = splitOutline(room.outline, alongWall(w, w.length / 2, sign * width), w.along, probe);
   if (!cut || cut.some(r => !valid(shape(r)))) return;
   const [lane, rest] = polygonContains(cut[0], probe) ? cut : cut.reverse();
   if (area(shape(rest)) < 6 || area(shape(lane)) < 2.5 || inscribed(rest, [], 0.1, 1).r < 1.05) return;
@@ -215,9 +253,34 @@ function strip(s: PlanStorey, w: Wall, index: number, sign: number) {
 /** Splitting a bare, automatic room is a last resort. No locked floor,
  * fitted room, loose wall, stair, named room or custom flooring is touched. */
 function canAdapt(s: PlanStorey, room: PlanRoom) {
-  if (!['store', 'chamber', 'parlour', 'host', 'servants', 'workshop', 'brewhouse'].includes(room.kind)) return false;
+  if (!['store', 'chamber', 'parlour', 'host', 'servants', 'workshop', 'brewhouse','stable'].includes(room.kind)) return false;
   if (room.area < 13 || room.zone !== undefined || room.purpose || room.floor || room.furnishingSeed !== undefined || s.looseWalls?.length) return false;
   return ![...s.hearths, ...s.stairs, ...(s.furniture ?? [])].some(item => item.outline.some(p => polygonContains(room.outline, p)));
+}
+
+// If the return of a facade leaves a few centimetres too little for a
+// service door, trade a strip between the stable and its tack room. Use
+// the editor's wall operation so both sides, fittings and doors move together.
+function widenServiceContact(s: PlanStorey, w: Wall, a: number, b: number) {
+  const tack = s.rooms[a].kind === 'tack' ? a : b;
+  const stable = tack === a ? b : a;
+  const room = s.rooms[tack];
+  if (room.kind !== 'tack' || s.rooms[stable].kind !== 'stable' || !canAdapt(s,s.rooms[stable])) return;
+  if (room.purpose || room.floor || room.furnishingSeed !== undefined || room.zone !== undefined || s.furniture?.length) return;
+  const outline = jointOutline(s.rooms[a],s.rooms[b]);
+  if (!outline) return;
+  const by = scale(w.inward, a === tack ? 0.32 : -0.32);
+  const origin = add(w.a,by);
+  const split = splitOutline(outline,origin,w.along,add(alongWall(w,w.length/2),by));
+  if (!split) return;
+  const positive = split[0].some(p=>dot(sub(p,origin),w.inward)>1e-6);
+  const rooms = [...s.rooms];
+  rooms[a] = {...rooms[a],outline:split[positive ? 0 : 1]};
+  rooms[b] = {...rooms[b],outline:split[positive ? 1 : 0]};
+  if (area(shape(rooms[tack].outline)) < 7 || inscribed(rooms[tack].outline,[],0.05,1).r < 0.8) return;
+  try {
+    return redraw(s,rooms,()=>{throw Error('Occupied wall');},undefined,{wall:w,by});
+  } catch { return; }
 }
 
 /** Bounded alternatives. Prefer fresh space over any existing floor area.
@@ -245,10 +308,22 @@ export function repairInterfaces(joined: PlanStorey, before: PlanStorey, level: 
     doors: joined.doors.filter(d => exterior(d) ? !floor && exteriorArea(d) >= 0 : d.rooms.every(n => n !== null && n < keep)),
     windows: joined.windows.filter(w => w.room < keep),
   };
-  function attempt(rooms: PlanRoom[], windows = base.windows) {
+  function attempt(rooms: PlanRoom[], windows = base.windows, crossHost?: number) {
     const s: PlanStorey = { ...base, rooms, windows, doors: base.doors.map(d => ({...d})) };
     if (rooms !== base.rooms) rehang(s);
-    return { s, ...connect(s, { ...site, outside: d => exteriorArea(d, s) }) };
+    const crossPassage = crossHost === undefined ? undefined : rooms.length - 1;
+    const result = connect(s, { ...site, crossPassage, outside: d => exteriorArea(d, s) });
+    if (crossHost !== undefined && crossPassage !== undefined && !result.missed) {
+      // The old workplace keeps its own entrance off the new passage.
+      // Neither its street door nor its service annex can be a shortcut.
+      const links = (a:number, b:number) => (a === crossHost && b === crossPassage) || (a === crossPassage && b === crossHost);
+      if (!s.doors.some(d => links(d.rooms[0],d.rooms[1] ?? -1))) {
+        const door = surfaces(s).filter(({a,b}) => links(a,b)).flatMap(f => f.candidates())[0];
+        if (door) s.doors.push(door);
+        else result.missed++;
+      }
+    }
+    return { s, ...result };
   }
   let best = attempt(base.rooms);
   if (!floor && best.missed && site.former.some(d=>d.pilotCourt && best.blocked.includes(d.rooms[0]))) {
@@ -261,6 +336,16 @@ export function repairInterfaces(joined: PlanStorey, before: PlanStorey, level: 
     const walls = all.filter(({a,b,w}) => !w.outer && (a < keep) !== (b < keep))
       .sort((x,y) => y.w.length - x.w.length);
     const affected = new Set<number>();
+    if (!floor && !level.fixed && walls.some(({a,b})=>best.blocked.includes(Math.max(a,b)) && base.rooms[Math.min(a,b)].kind === 'stable')) {
+      for (const {a,b,w} of all) {
+        if (w.outer || a>=keep || b>=keep) continue;
+        const shifted = widenServiceContact(base,w,a,b);
+        if (!shifted) continue;
+        const result = connect(shifted, {...site,outside:d=>exteriorArea(d,shifted)});
+        if (result.missed < best.missed) best = {s:shifted,...result};
+        if (!best.missed) break;
+      }
+    }
     // Keep windows by default. When an automatic facade lost its only
     // usable door, a nearby window may be the only legal position left.
     if (!level.fixed && !floor) {
@@ -280,7 +365,14 @@ export function repairInterfaces(joined: PlanStorey, before: PlanStorey, level: 
       affected.add(index);
       const host = base.rooms[Math.min(a,b)];
       const room = base.rooms[index];
-      if (best.blocked.includes(index) && ['stable','workshop','kitchen'].includes(host.kind)) {
+      if (guestLounge(host) && room.kind === 'store' && best.blocked.includes(index)) {
+        const alternative = [...base.rooms];
+        alternative[index] = { ...room, kind: room.area < 8 ? 'closet' : 'parlour', purpose: room.area < 8 ? undefined : 'study' };
+        const result = attempt(alternative);
+        if (result.missed < best.missed) best = result;
+        if (!best.missed) break;
+      }
+      if (room.area <= 25 && base.rooms.length === keep + 1 && best.blocked.includes(index) && ['stable','workshop','kitchen'].includes(host.kind)) {
         const alternative = [...base.rooms];
         alternative[index] = { ...room, kind: 'store', purpose: undefined };
         const result = attempt(alternative);
@@ -330,12 +422,41 @@ export function repairInterfaces(joined: PlanStorey, before: PlanStorey, level: 
       let budget = 12;
       for (const index of neighbours) {
         if (!canAdapt(base, base.rooms[index])) continue;
-        for (const { a, b, w } of all) {
+        const contact = walls.find(({a,b}) => a === index || b === index);
+        const options = all.filter(({a,b})=>a===index || b===index);
+        if (contact) options.sort((a,b) => Math.abs(dot(a.w.along,contact.w.along)) - Math.abs(dot(b.w.along,contact.w.along)));
+        for (const { a, b, w } of options) {
           if (a !== index && b !== index) continue;
           if (--budget < 0) break;
           const rooms = strip(base, w, index, a === index ? 1 : -1);
-          if (!rooms || area(shape(rooms[index].outline)) < Math.max(9, base.rooms[index].area * 0.6)) continue;
-          const next = attempt(rooms);
+          const min = base.rooms[index].kind === 'stable' ? 27 : 9;
+          if (!rooms || area(shape(rooms[index].outline)) < Math.max(min, base.rooms[index].area * 0.6)) continue;
+          let next = attempt(rooms,base.windows,index);
+          // A lane on the far side of the workplace may open only onto a
+          // rear alley. Turn one end back to the original public frontage.
+          const lane = rooms.length - 1;
+          const entrance = site.former.find(d => d.rooms[0] === index && d.pilotCourt);
+          if (!next.missed && entrance && Math.abs(dot(w.along, entrance.along)) > 0.99 && next.s.doors.some(d => exterior(d) && d.rooms[0] === lane)) {
+            const onFront = (door: PlanDoor) => exterior(door) && door.rooms[0] === lane
+              && Math.abs(dot(door.along, entrance.along)) > 0.99
+              && dist(door.at, entrance.at) < 10
+              && Math.abs(dot(sub(door.at, entrance.at), w.inward)) < 0.02;
+            const side = strip(base,w,index,a===index ? 1 : -1,1.40);
+            if (side && !next.s.doors.some(onFront)) for (const end of options.filter(e => Math.abs(dot(e.w.along,w.along)) < 0.01).slice(0,4)) {
+              const turn = strip({...base,rooms:side},end.w,index,end.a===index ? 1 : -1,1.40);
+              if (!turn || area(shape(turn[index].outline)) < Math.max(min,base.rooms[index].area*0.6)) continue;
+              const last = turn.pop()!;
+              const outline = jointOutline(turn[lane],last);
+              if (!outline || !valid(shape(outline))) continue;
+              turn[lane] = {...turn[lane],outline};
+              const bent = attempt(turn,base.windows,index);
+              if (recalculate(bent.s,wallsOf(bent.s))[index].area < min) continue;
+              if (!bent.missed && bent.s.doors.some(onFront) && bent.s.doors.some(d => d.rooms.includes(lane) && d.rooms.some(n => n !== null && n >= keep && n !== lane))) {
+                next = bent;
+                break;
+              }
+            }
+          }
           if (next.missed < best.missed) best = next;
           if (!best.missed) break;
         }

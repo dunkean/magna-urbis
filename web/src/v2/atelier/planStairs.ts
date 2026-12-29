@@ -3,6 +3,7 @@ import { add, bbox, dist, perp, polygonContains, scale, sub } from '../../gen/co
 import { distToRing, inscribed, obb, segSegT } from '../../gen/geo/poly';
 import { OUTER_WALL } from '../interiors/contract';
 import { area, has } from './geometry';
+import { cellarOrigin, serviceCellar, sleeping } from './pilotRoles';
 import { clip, contained, shape, type Footprint } from './planFootprint';
 import type { Level, PlanStorey, Point, Shape } from './types';
 
@@ -38,6 +39,7 @@ function between(low: PlanStorey, high: PlanStorey, component: Shape, protectLow
   const entry = high.doors.find(d => d.front);
   for (const a of low.rooms)
     for (const b of high.rooms) {
+      if ((low.pilotAccess || high.pilotAccess) && (descending ? !cellarOrigin(b) : sleeping(a))) continue;
       if (!overlaps(a.outline, b.outline) || !overlaps(component.outer, b.outline)) continue;
       try {
         const common = clip([shape(a.outline)], [shape(b.outline)], 'intersection');
@@ -48,11 +50,11 @@ function between(low: PlanStorey, high: PlanStorey, component: Shape, protectLow
           // compact house. The new cellar below can still adapt to the stairs.
           const above = publicRoom(b.kind) ? 4 : entry && high.rooms[entry.rooms[0]] === b ? 2 : 0;
           if (low.pilotAccess || high.pilotAccess) {
-            const shared = (kind: string) => publicRoom(kind) ? 4 : ['shop', 'hall'].includes(kind) ? 3 : 0;
+            const shared = (r: typeof a) => publicRoom(r.kind) ? 4 : ['shop', 'hall'].includes(r.kind) ? 3 : descending && serviceCellar(r) ? 2 : 0;
             // Choose the shared room on the already accepted floor first.
             // A new floor can still put the landing on either side of its partition.
             const origin = descending ? b : a, target = descending ? a : b;
-            priority.set(part, shared(origin.kind) * 5 + shared(target.kind));
+            priority.set(part, shared(origin) * 5 + shared(target));
           } else priority.set(part, descending ? above + Number(publicRoom(a.kind)) : Number(publicRoom(a.kind) && publicRoom(b.kind)));
         }
       } catch {
@@ -175,6 +177,7 @@ export function link(storeys: PlanStorey[], levels: Level[], footprints: Footpri
       };
       for (const f of candidates) {
         const native = common.includes(f);
+        if (descending && (a.pilotAccess || b.pilotAccess) && !b.rooms.some(r => cellarOrigin(r) && polygonContains(r.outline, f.head))) continue;
         // An inserted floor must carry both shafts of a multi-wing building
         // through to the next existing floor, even on a connected outline.
         const through = !descending && a.pilotAccess && !saved[i] && a.stairs.includes(f)

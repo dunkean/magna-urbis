@@ -4,6 +4,7 @@ import { dist, dot, norm, perp, polygonContains, sub } from '../../gen/core/geom
 import type { InteriorPlan, PlanDoor, PlanRoom, PlanStorey, Point } from '../interiors/contract';
 import { outdoorAreas, type Outdoor } from './pilotCourt';
 import { sameFlight } from './planStairs';
+import { guestLounge, serviceCellar, sleeping, unsuitableNeighbours } from './pilotRoles';
 
 export function circulationRoom(room: PlanRoom): boolean {
   return ['passage', 'landing', 'gallery', 'gateway', 'porch', 'court'].includes(room.kind);
@@ -20,6 +21,9 @@ export interface AccessNode {
   /** Any physical route, including through private rooms and service doors. */
   reachable: boolean;
   walkBlocked?: boolean;
+  incompatible?: boolean;
+  cellar?: boolean;
+  privateCellar?: boolean;
   depth: number;
   parent?: AccessNode;
   entry?: PlanDoor;
@@ -61,7 +65,7 @@ export function accessGraph(storeys: PlanStorey[], ground = 0, local?: { outdoor
     const nodes = floors[level];
     const pilot = import.meta.env.VITE_ATELIER_PILOT === '1' && s.pilotAccess;
     if (pilot) for (const node of nodes) {
-      node.shared = ['hall', 'shop'].includes(node.room.kind);
+      node.shared = ['hall', 'shop'].includes(node.room.kind) || guestLounge(node.room);
       node.single = nodes.length === 1;
     }
     if (local?.landings) for (const p of local.landings) {
@@ -74,7 +78,10 @@ export function accessGraph(storeys: PlanStorey[], ground = 0, local?: { outdoor
     const outdoors = pilot && level === ground && (local?.outdoor ?? (s.doors.some(d => d.pilotCourt) && outdoorAreas(s)));
     for (const door of s.doors) {
       const { rooms: [a, b], front, pilotCourt } = door;
-      if (b !== null) join(nodes[a], nodes[b]);
+      if (b !== null) {
+        join(nodes[a], nodes[b]);
+        if (pilot && unsuitableNeighbours(nodes[a].room,nodes[b].room)) nodes[a].incompatible = nodes[b].incompatible = true;
+      }
       else if (level === ground) {
         const area = outdoors ? outdoors(door) : 0;
         if (pilot && area >= 0 && (front || pilotCourt || area > 0)) {
@@ -107,6 +114,10 @@ export function accessGraph(storeys: PlanStorey[], ground = 0, local?: { outdoor
       const high = nodes.find(n => polygonContains(n.room.outline, f.head));
       if (!low || !high) continue;
       low.stairs = high.stairs = true;
+      if (level <= ground && high.shared !== undefined) {
+        high.cellar = true;
+        if (sleeping(high.room)) high.privateCellar = true;
+      }
       join(low, high);
     }
   }
@@ -119,8 +130,10 @@ export function accessGraph(storeys: PlanStorey[], ground = 0, local?: { outdoor
   const queue = [...roots];
   for (const root of roots) root.depth = 0;
   for (const node of queue) {
-    if (!node.shared && !circulationRoom(node.room)) continue;
+    const service = node.cellar && serviceCellar(node.room);
+    if (!service && !node.shared && !circulationRoom(node.room)) continue;
     const visit = (next: AccessNode) => {
+      if (service && next.level >= node.level) return;
       if (next.shared !== undefined && next.level === ground && node.level !== ground) return;
       if (!Number.isFinite(next.depth)) {
         next.parent = node;
@@ -154,7 +167,8 @@ export function accessIssues(nodes: AccessNode[]) {
     const support = ['store', 'buttery', 'closet', 'privy'].includes(n.room.kind);
     return !support || ![...n.edges].some(p => Number.isFinite(p.depth) && ['kitchen', 'workshop', 'parlour', 'hall', 'chamber'].includes(p.room.kind));
   });
-  const privateStairs = nodes.filter(n => n.stairs && !n.shared && !circulationRoom(n.room)
+  const privateStairs = nodes.filter(n => n.privateCellar || n.stairs && !n.shared && !circulationRoom(n.room)
+    && !(n.cellar && serviceCellar(n.room))
     && !(n.single && n.edges.size === 1));
   return { disconnected, indirect, privateStairs };
 }
@@ -163,7 +177,7 @@ export function auditRoutes(plan: InteriorPlan, ground: number) {
   const floors = accessGraph(plan.storeys, ground);
   const nodes = floors.flat();
   const { disconnected, indirect, privateStairs } = accessIssues(nodes);
-  const review = new Set([...nodes.filter(n => !n.reachable), ...disconnected, ...indirect, ...privateStairs]);
+  const review = new Set([...nodes.filter(n => !n.reachable || n.incompatible), ...disconnected, ...indirect, ...privateStairs]);
   // A pantry has an appropriate terminal leg through its kitchen. Add it
   // for inspection only, never propagate the public BFS through a workplace.
   for (const n of nodes) {
