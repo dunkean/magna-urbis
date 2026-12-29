@@ -143,6 +143,11 @@ try {
   assert.notDeepEqual(outline(reopened), outline(caravan));
   await shot('relais-variante');
   await save('relais-variante');
+  const stable = await generate('commerce.stable', 'medina', 55, 631, 'ecurie-autonome');
+  const stalls = stable.plan.storeys[0];
+  assert(stalls.doors.some(d => d.front && stalls.rooms[d.rooms[0]].kind === 'stable'), 'horses need direct outdoor access');
+  assert(stalls.rooms.some(r => r.kind === 'tack'), 'missing tack room');
+  assert(stalls.doors.some(d => d.pilotCourt && ['passage', 'hall'].includes(stalls.rooms[d.rooms[0]].kind)), 'missing independent service entrance');
   await button('Modèles').click();
   await button('Études historiques').click();
   await page.locator('.model-option button').nth(3).waitFor();

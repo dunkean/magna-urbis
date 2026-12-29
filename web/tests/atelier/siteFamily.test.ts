@@ -51,6 +51,20 @@ describe('Seeded workshop sites', () => {
     expect(walls('medina', 0.9)).not.toEqual(walls('hanseatic', 0.9));
     expect(siteFamily({ ...base, role: 'worship.cathedral' }, 40, 60, 1, 1)).toBeUndefined();
   });
+  it('lets a standalone stable receive horses at its main door without turning the entrance of an inn into stalls', () => {
+    const edge = { width: 1.8, at: { x: 0, y: 0 }, along: { x: 1, y: 0 } };
+    const make = (role: string) => {
+      const s: PlanStorey = {
+        stairs: [], windows: [], hearths: [], pilotAccess: true,
+        doors: [{ ...edge, front: true, rooms: [0, null] }, { ...edge, front: false, rooms: [0, 1] }],
+        rooms: [60, 9].map(area => ({ area, body: 0, kind: 'hall', outline: [] })),
+      };
+      allocateProgramme(role, [s], 631, [], [], undefined, 'realistic', habitat('medina', 0.55), []);
+      return s.rooms.map(r => r.kind);
+    };
+    expect(make('commerce.stable')).toEqual(['stable', 'tack']);
+    expect(make('commerce.caravanserai')[0]).toBe('hall');
+  });
   it('reserves circulation before beds, credits service buildings and leaves the plan bare', () => {
     const s: PlanStorey = { stairs: [], windows: [], hearths: [], doors: [], rooms: [30, 9, 12, 8, 7].map(area => ({ area, body: 0, kind: 'hall', outline: [] })) };
     const edge = { width: 1, at: { x: 0, y: 0 }, along: { x: 1, y: 0 } };

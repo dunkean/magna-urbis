@@ -81,6 +81,23 @@ export function openYard(s:PlanStorey,toward:Point) {
   }
 }
 
+/** Give a stable's service lobby its own way in. A tack room directly
+ * off the stalls is already served and needs no outside entrance. */
+export function openStableLobby(s: PlanStorey) {
+  const outside = outdoorAreas(s);
+  const nodes = accessGraph([s], 0, { outdoor: outside })[0];
+  const pending = unserved(nodes);
+  if (!pending.size) return false;
+  const walls = surfaces(s).filter(({ w, a }) => w.outer && pending.has(nodes[a]) && publicRoom(s.rooms[a]));
+  for (const { candidates } of walls.sort((a, b) => b.w.length - a.w.length)) {
+    const door = candidates().find(d => exterior(d) && outside(d) === 0);
+    if (!door) continue;
+    s.doors.push({ ...door, pilotCourt: true });
+    return true;
+  }
+  return false;
+}
+
 /** Group the added rooms by actual wall contact. An independent outbuilding
  * can have its own outside entrance. A wing touching the old building needs
  * an internal link, even when the street also reaches its far side. */

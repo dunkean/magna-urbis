@@ -1,5 +1,7 @@
 ## Alpha 0.3.30
 
+- Standalone stables can open directly into the stall hall, with a separate yard entrance for the service lobby when needed.
+
 - Generate monumental palace courts, mausoleums and ridge fortresses, or compact cottages with stepped wings and varied street fronts.
 - Keep steep diagonal rampart passages wide enough to reach the towers and render intersecting roof ridges on tombs.
 

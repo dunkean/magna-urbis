@@ -491,6 +491,10 @@ export async function propose(d: Design, bare = false, catalogue = false, yard: 
       for (const d of side) if (!Number.isFinite(nodes[d.rooms[0]].depth)) d.pilotCourt = true;
     }
   }
+  if (catalogue && recipe === 'stable' && !saved[ground]) {
+    const { openStableLobby } = await import('./pilotInterfaces');
+    if (openStableLobby(storeys[ground])) finishWindows(storeys[ground], d.levels[ground], 0, true);
+  }
   storeys.forEach((s, i) => limitNewWindows(s, d.levels[i], saved[i]?.rooms.length ?? 0));
   const plan: InteriorPlan = {
     recipe: choices.slice(ground).find(c => c.storey.rooms.length)?.recipe ?? recipe,

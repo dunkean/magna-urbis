@@ -417,7 +417,10 @@ export function allocateProgramme(role: string, storeys: PlanStorey[], seed: num
     const value = score(x,use);
     if (!context || !Number.isFinite(value)) return value;
     const kind = kindOf(use);
-    if (routes.has(x) && kind !== 'hall' && kind !== 'shop' && !(
+    // The entrance to a dedicated stable opens into the stall hall.
+    // Attached stables in inns and farms remain private destinations.
+    const stallHall = family === 'stable' && kind === 'stable' && !x.node.stairs;
+    if (!stallHall && routes.has(x) && kind !== 'hall' && kind !== 'shop' && !(
       kind === 'workshop' && !x.node.stairs && x.node.edges.size <= 1 && (family === 'craft' || family === 'works')
     )) return -Infinity;
     if (x.neighbours.some(r => unsuitableNeighbours(r,{kind}))) return -Infinity;

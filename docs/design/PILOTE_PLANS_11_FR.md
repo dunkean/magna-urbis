@@ -41,4 +41,4 @@ Chaque étage est décrit par la liste triée de ses corps. Pour chaque corps on
 
 Sur les 694 fonctions, le nombre de lignes où cette signature reste identique sur les cinq graines passe de 382 à 104 en Europe organique, de 387 à 119 en Médina et de 328 à 94 en elfique. Les fonctions partagent des familles de générateurs.
 
-Le contrôle des intérieurs a porté sur 17 fonctions, les trois cultures et les cinq graines. Sur 255 tirages, 255 passent les contrôles d'accès, dont 45 avec un programme réduit. La validation visuelle des pièces et des styles reste à faire. Les 10 410 vues extérieures ne constituent pas une validation des intérieurs.
+Le contrôle des intérieurs a porté sur 17 fonctions, les trois cultures et les cinq graines. Sur 255 tirages, 255 passent les contrôles d'accès, dont 38 avec un programme réduit. Les quinze écuries autonomes ont toutes une salle pour les chevaux avec un accès extérieur. Huit manquent encore de sellerie séparée. Dans un caravansérail, l'écurie reste une destination de service. La validation visuelle des pièces et des styles reste à faire. Les 10 410 vues extérieures ne constituent pas une validation des intérieurs.
