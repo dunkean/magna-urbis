@@ -8,6 +8,8 @@ use crate::{Card, Door, PARTITION, Plan, Point, Room, Skew, Stair, Storey, Use};
 use magna_urbis_random::Rng;
 
 const WALL: f64 = 0.45;
+const STALL_ROW: f64 = 6. * 1.5;
+const STALL_DEPTH_WITH_AISLE: f64 = 3. + 1.1;
 const FLIGHT: f64 = 3.0;
 const GALLERY: f64 = 1.85;
 const SHAPE: &str = "Cinq ailes rectangulaires autour d’une cour attendues.";
@@ -17,11 +19,9 @@ const SIZE: &str = "Place insuffisante pour les circulations ou les locaux du ca
 pub(super) fn fits_stalls(rooms: &[Room]) -> bool {
     rooms.iter().filter(|r| r.kind == Use::Stable).any(|r| {
         let frame = Frame::of(&r.outline);
-        let row = 6. * 1.5;
-        let depth = 3. + 1.1;
-        r.area + 1e-6 >= row * depth
-            && frame.length() - PARTITION + 1e-6 >= row
-            && frame.depth() - 2. * WALL + 1e-6 >= depth
+        r.area + 1e-6 >= STALL_ROW * STALL_DEPTH_WITH_AISLE
+            && frame.length() - PARTITION + 1e-6 >= STALL_ROW
+            && frame.depth() - 2. * WALL + 1e-6 >= STALL_DEPTH_WITH_AISLE
     })
 }
 
@@ -255,7 +255,151 @@ impl Cores {
     }
 }
 
-fn ground(y: &Yard, cores: &Cores, rng: &mut Rng) -> Storey {
+/// Each return has its full frontage on the court. In the rear range, the
+/// first bay stands behind the return and only the stair end faces the court.
+#[derive(Clone, Copy)]
+struct Zone {
+    wing: Wing,
+    end: f64,
+    exposed_from: f64,
+    gate: Option<usize>,
+}
+
+impl Zone {
+    fn stable(self, s: &mut Storey, rng: &mut Rng) {
+        let w = self.wing;
+        // Allow for a full end wall and half a partition beyond six 1.5 m stalls.
+        let min_row = STALL_ROW + WALL + PARTITION / 2. + 0.01;
+        let tack_width = mm(rng.range(1.95, (self.end - min_row).min(2.8)));
+        let (row, tack, cut) = if rng.chance(0.5) {
+            ((tack_width, self.end), (0., tack_width), tack_width)
+        } else {
+            let cut = mm(self.end - tack_width);
+            ((0., cut), (cut, self.end), cut)
+        };
+        let stable = w.bay(s, Use::Stable, row.0, row.1);
+        let gear = w.bay(s, Use::Tack, tack.0, tack.1);
+        w.door(s, stable, gear, cut, 1.05);
+        w.yard(
+            s,
+            stable,
+            mm((row.0.max(self.exposed_from) + row.1) / 2.),
+            2.,
+            false,
+        );
+    }
+
+    fn workshop(self, s: &mut Storey, rng: &mut Rng) {
+        use Use::*;
+        let w = self.wing;
+        let privy_cut = mm(self.end - rng.range(1.95, 2.4));
+        let privy = w.bay(s, Privy, privy_cut, self.end);
+        w.yard(s, privy, mm((self.end + privy_cut) / 2.), 0.9, false);
+        if let Some(gate) = self.gate {
+            let split = mm(privy_cut * rng.range(0.42, 0.59));
+            let other = if rng.chance(0.5) { Brewhouse } else { Shop };
+            let (a, b) = if rng.chance(0.5) {
+                (Workshop, other)
+            } else {
+                (other, Workshop)
+            };
+            let first = w.bay(s, a, 0., split);
+            let second = w.bay(s, b, split, privy_cut);
+            if rng.chance(0.5) {
+                w.door(s, gate, first, 0., 1.1);
+            } else {
+                w.yard(s, first, mm(split / 2.), 1.3, false);
+            }
+            w.yard(s, second, mm((privy_cut + split) / 2.), 1.3, false);
+        } else {
+            // A sales counter gives the blind corner workshop its public access.
+            let split = mm(self.exposed_from + rng.range(0., 0.5));
+            let craft = w.bay(s, Workshop, 0., split);
+            let counter = w.bay(s, Shop, split, privy_cut);
+            w.door(s, craft, counter, split, 1.6);
+            w.yard(s, counter, mm((split + privy_cut) / 2.), 1.3, false);
+        }
+    }
+
+    /// Return the kitchen if it abuts the pantry at the rear stair.
+    fn dining(
+        self,
+        s: &mut Storey,
+        service: usize,
+        beside_pantry: bool,
+        rng: &mut Rng,
+    ) -> Option<usize> {
+        let w = self.wing;
+        let length = mm(rng.range(7.5, self.end - 4.1));
+        // At the rear the longer room must take the corner to reach the court.
+        let kitchen_first = self.gate.is_some() && rng.chance(0.5);
+        let (hall, kitchen, cut) = if kitchen_first {
+            let cut = mm(self.end - length);
+            ((cut, self.end), (0., cut), cut)
+        } else {
+            ((0., length), (length, self.end), length)
+        };
+        let common = w.bay(s, Use::Hall, hall.0, hall.1);
+        let cook = w.bay(s, Use::Kitchen, kitchen.0, kitchen.1);
+        w.door(s, common, cook, cut, 2.0);
+        if let Some(gate) = self.gate {
+            w.door(s, gate, if kitchen_first { cook } else { common }, 0., 1.1);
+        }
+        // Only reception provides a public indoor approach. A shop cannot replace it.
+        if !beside_pantry || kitchen_first || rng.chance(0.5) {
+            w.yard(
+                s,
+                common,
+                mm((hall.0.max(self.exposed_from) + hall.1) / 2.),
+                1.3,
+                false,
+            );
+        }
+        if self.gate.is_none() {
+            w.door(s, cook, service, self.end, 1.25);
+        }
+        let pantry = beside_pantry && !kitchen_first;
+        let shop_side = self.gate.is_some() && !beside_pantry;
+        if shop_side || rng.chance(0.5) {
+            w.yard(s, cook, mm((kitchen.0 + kitchen.1) / 2.), 1.1, false);
+        }
+        pantry.then_some(cook)
+    }
+}
+
+/// Assign dining, crafts and stabling to the two returns and the rear bay.
+/// Consecutive numeric draws change both public destinations, including at
+/// the end of the cycle. A shallow return cannot take stalls plus a feed aisle.
+fn assign(zones: [Zone; 3], site: &str, seed: &str, rng: &mut Rng) -> [Zone; 3] {
+    let orders: [[usize; 3]; 6] = [
+        [2, 1, 0],
+        [1, 0, 2],
+        [0, 1, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [0, 2, 1],
+    ];
+    // The site chooses both the initial permutation and the direction.
+    // The draw then advances by one without reshuffling the eligible cycle.
+    let mut site_rng = Rng::new(&format!("{site}/khan/zones"));
+    let zones = orders[site_rng.int(0, 5) as usize].map(|i| zones[i]);
+    let compatible: Vec<_> = orders
+        .into_iter()
+        .filter(|order| zones[order[2]].wing.depth + 1e-6 >= STALL_DEPTH_WITH_AISLE + 2. * WALL)
+        .collect();
+    // Yard::read guarantees that the rear bay can take the stable.
+    let draw = seed.parse::<u32>().unwrap_or_else(|_| rng.next_u32());
+    let count = compatible.len();
+    let index = draw as usize % count;
+    let index = if site_rng.chance(0.5) {
+        (count - index) % count
+    } else {
+        index
+    };
+    compatible[index].map(|i| zones[i])
+}
+
+fn ground(y: &Yard, cores: &Cores, site: &str, seed: &str, rng: &mut Rng) -> Storey {
     use Use::*;
     let mut s = Storey::default();
     let (entry, service) = cores.place(y, &mut s, true);
@@ -276,56 +420,6 @@ fn ground(y: &Yard, cores: &Cores, rng: &mut Rng) -> Storey {
     front.door(&mut s, entry, office, cores.reception, 2.0);
     rear.yard(&mut s, service, cores.rear_a + 2.5, 1.2, false);
 
-    // Keep an uninterrupted 9 x 3 m row behind the 1.1 m feed aisle.
-    let cut = mm(rng.range(2.1, (cores.rear_a - 9.2).min(2.7)));
-    let tack = rear.bay(&mut s, Tack, 0., cut);
-    let stable = rear.bay(&mut s, Stable, cut, cores.rear_a);
-    rear.door(&mut s, stable, tack, cut, 1.05);
-    rear.yard(
-        &mut s,
-        stable,
-        mm((trades.depth + cores.rear_a) * 0.5),
-        2.,
-        false,
-    );
-
-    // Guests enter through reception. Staff have either a separate kitchen
-    // door or a direct route through the rear stair hall and a service lobby.
-    let common_end = mm(rng.range(7.5, hall.len - 4.1));
-    let common = hall.bay(&mut s, Hall, 0., common_end);
-    let kitchen = hall.bay(&mut s, Kitchen, common_end, hall.len);
-    hall.door(&mut s, entry, common, 0., 1.1);
-    hall.door(&mut s, common, kitchen, common_end, 2.0);
-    if rng.chance(0.5) {
-        hall.yard(&mut s, common, mm(common_end * 0.55), 1.3, false);
-    }
-    if rng.chance(0.5) {
-        hall.yard(
-            &mut s,
-            kitchen,
-            mm((common_end + hall.len) * 0.5),
-            1.1,
-            false,
-        );
-        let pantry = rear.bay(&mut s, Store, cores.rear_b, rear.len);
-        hall.door(&mut s, kitchen, pantry, hall.len, 2.5);
-    } else {
-        let span = (cores.rear_b, rear.len);
-        let lobby = rear.room(&mut s, Passage, span, (0., 2.2));
-        let pantry = rear.room(&mut s, Store, span, (2.2, rear.depth));
-        rear.door(&mut s, service, lobby, cores.rear_b, 1.25);
-        hall.door(&mut s, kitchen, lobby, hall.len, 2.5);
-        s.doors.push(Door {
-            at: rear.point(mm((cores.rear_b + rear.len) * 0.5), 2.2),
-            along: rear.u,
-            width: 1.0,
-            rooms: (lobby, Some(pantry)),
-            front: false,
-        });
-    }
-
-    // The second gatehouse can share its shop with a back office or lead
-    // into the workshops. Privies have their own door from the court.
     let shop_end = mm(shop.len - trades.depth + rng.range(2., trades.depth - 2.85));
     let counter = shop.bay(&mut s, Shop, 0., shop_end);
     let back = shop.bay(
@@ -342,29 +436,45 @@ fn ground(y: &Yard, cores: &Cores, rng: &mut Rng) -> Storey {
         false,
     );
     shop.door(&mut s, counter, back, shop_end, 2.3);
-    let privy_cut = mm(trades.len - rng.range(1.95, 2.4));
-    let split = mm(privy_cut * rng.range(0.42, 0.59));
-    let craft = trades.bay(&mut s, Workshop, 0., split);
-    let brew = trades.bay(
-        &mut s,
-        if rng.chance(0.5) { Brewhouse } else { Shop },
-        split,
-        privy_cut,
-    );
-    let privy = trades.bay(&mut s, Privy, privy_cut, trades.len);
-    if rng.chance(0.5) {
-        trades.door(&mut s, counter, craft, 0., 1.1);
+
+    let side = |wing: Wing, gate| Zone {
+        wing,
+        end: wing.len,
+        exposed_from: 0.,
+        gate: Some(gate),
+    };
+    let zones = [
+        side(hall, entry),
+        side(trades, counter),
+        Zone {
+            wing: rear,
+            end: cores.rear_a,
+            exposed_from: trades.depth,
+            gate: None,
+        },
+    ];
+    let [meals, craft, stalls] = assign(zones, site, seed, rng);
+    stalls.stable(&mut s, rng);
+    craft.workshop(&mut s, rng);
+    let kitchen = meals.dining(&mut s, service, meals.wing.id == hall.id, rng);
+
+    if let Some(cook) = kitchen {
+        let span = (cores.rear_b, rear.len);
+        let lobby = rear.room(&mut s, Passage, span, (0., 2.2));
+        let pantry = rear.room(&mut s, Store, span, (2.2, rear.depth));
+        rear.door(&mut s, service, lobby, cores.rear_b, 1.25);
+        hall.door(&mut s, cook, lobby, hall.len, 2.5);
+        s.doors.push(Door {
+            at: rear.point(mm((cores.rear_b + rear.len) * 0.5), 2.2),
+            along: rear.u,
+            width: 1.0,
+            rooms: (lobby, Some(pantry)),
+            front: false,
+        });
     } else {
-        trades.yard(&mut s, craft, mm(split * 0.5), 1.3, false);
+        let store = rear.bay(&mut s, Store, cores.rear_b, rear.len);
+        rear.door(&mut s, service, store, cores.rear_b, 1.25);
     }
-    trades.yard(&mut s, brew, mm((privy_cut + split) * 0.5), 1.3, false);
-    trades.yard(
-        &mut s,
-        privy,
-        mm((trades.len + privy_cut) * 0.5),
-        0.9,
-        false,
-    );
     s
 }
 
@@ -499,11 +609,17 @@ fn openings(card: &Card, s: &mut Storey) -> Result<(), &'static str> {
 }
 
 pub(super) fn generate(card: &Card, seed: &str) -> Result<Plan, String> {
+    generate_with_core(card, seed, seed)
+}
+
+/// Keep stairwells aligned with levels locked to an earlier draw.
+pub(super) fn generate_with_core(card: &Card, seed: &str, core_seed: &str) -> Result<Plan, String> {
     let yard = Yard::read(card)?;
     let rng = Rng::new(&format!("{}/khan/{seed}", card.id));
-    let cores = Cores::draw(&yard, &mut rng.fork("stairs"))?;
+    let core_rng = Rng::new(&format!("{}/khan/{core_seed}", card.id));
+    let cores = Cores::draw(&yard, &mut core_rng.fork("stairs"))?;
     let mut storeys = vec![
-        ground(&yard, &cores, &mut rng.fork("ground")),
+        ground(&yard, &cores, &card.id, seed, &mut rng.fork("ground")),
         upstairs(&yard, &cores, false, &mut rng.fork("first")),
         upstairs(&yard, &cores, true, &mut rng.fork("top")),
     ];
@@ -617,6 +733,138 @@ mod tests {
             }
         }
         assert_eq!(combinations.len(), 4);
+    }
+
+    #[test]
+    fn public_rooms_change_wings_and_service_routes_on_redraw() {
+        use Use::*;
+        use std::collections::BTreeSet;
+        let card = sample();
+        let mut assignments = BTreeSet::new();
+        let mut routes = BTreeSet::new();
+        let mut positions = [BTreeSet::new(), BTreeSet::new(), BTreeSet::new()];
+        let mut previous: Option<[i32; 3]> = None;
+        for seed in 0..96 {
+            let plan = generate(&card, &seed.to_string()).unwrap();
+            let s = &plan.storeys[0];
+            let room = |kind| s.rooms.iter().position(|r| r.kind == kind).unwrap();
+            // Classify absolute centres in the sample site. Changing wall cuts,
+            // room indices or the names of the wings cannot pass this check.
+            let wing = |kind| {
+                let p = centre(&s.rooms[room(kind)].outline);
+                if p.y < -2. {
+                    0
+                } else if p.x < -6.5 {
+                    -1
+                } else {
+                    1
+                }
+            };
+            let order = [wing(Hall), wing(Workshop), wing(Stable)];
+            if let Some([hall, craft, _]) = previous {
+                assert_ne!(hall, order[0], "hall stayed in place for {seed}");
+                assert_ne!(craft, order[1], "workshop stayed in place for {seed}");
+            }
+            previous = Some(order);
+            assignments.insert(order);
+            if (2..=4).contains(&seed) {
+                for (seen, zone) in positions.iter_mut().zip(order) {
+                    assert!(seen.insert(zone), "repeated wing in draws 2–4");
+                }
+            }
+            let connections = |kind| {
+                let i = room(kind);
+                s.doors
+                    .iter()
+                    .filter_map(|d| match d.rooms {
+                        (a, b) if a == i => Some(b.map_or(Court, |j| s.rooms[j].kind)),
+                        (a, Some(b)) if b == i => Some(s.rooms[a].kind),
+                        _ => None,
+                    })
+                    .collect::<BTreeSet<_>>()
+            };
+            if wing(Hall) == 1 {
+                assert!(connections(Hall).contains(&Court));
+                assert!(connections(Kitchen).contains(&Court));
+            }
+            let kitchen = connections(Kitchen);
+            assert!(kitchen.contains(&Hall));
+            assert!(kitchen.iter().any(|k| matches!(k, Court | Passage | Shop)));
+            assert_eq!(connections(Tack), BTreeSet::from([Stable]));
+            assert_eq!(connections(Privy), BTreeSet::from([Court]));
+            routes.insert((kitchen, connections(Workshop)));
+        }
+        assert_eq!(assignments.len(), 6);
+        assert!(routes.len() >= 4);
+    }
+
+    #[test]
+    fn sites_have_distinct_starting_assignments() {
+        let mut card = sample();
+        let mut orders = std::collections::BTreeSet::new();
+        for site in 0..16 {
+            card.id = format!("cour-{site}");
+            let plan = generate(&card, "0").unwrap();
+            let rooms = &plan.storeys[0].rooms;
+            orders.insert(
+                [Use::Hall, Use::Workshop]
+                    .map(|kind| rooms.iter().find(|r| r.kind == kind).unwrap().body),
+            );
+        }
+        assert!(orders.len() >= 3);
+    }
+
+    #[test]
+    fn wide_return_leaves_usable_rear_frontage() {
+        let mut card = sample();
+        for p in &mut card.bodies[4].outline {
+            if p.x == 6.5 {
+                p.x = 6.;
+            }
+        }
+        for seed in 0..6 {
+            let plan = generate(&card, &seed.to_string()).unwrap();
+            let ground = &plan.storeys[0];
+            for d in &ground.doors {
+                if d.rooms.1.is_none() && ground.rooms[d.rooms.0].body == 1 {
+                    assert!(d.at.x + d.width / 2. + 0.1 <= 6.);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn shallow_returns_leave_the_stalls_in_the_rear_range() {
+        let mut card = sample();
+        for body in &mut card.bodies[3..] {
+            for p in &mut body.outline {
+                if p.x.abs() == 6.5 {
+                    p.x = p.x.signum() * 6.55;
+                }
+            }
+        }
+        for seed in ["2", "3", "4"] {
+            let plan = generate(&card, seed).unwrap();
+            let rooms = &plan.storeys[0].rooms;
+            assert!(fits_stalls(rooms));
+            assert!(rooms.iter().any(|r| r.kind == Use::Stable && r.body == 1));
+        }
+    }
+
+    #[test]
+    fn frozen_stairwells_allow_a_new_ground_below_existing_rooms() {
+        let card = sample();
+        let mut original = generate(&card, "2").unwrap();
+        let mut redrawn = generate_with_core(&card, "3", "2").unwrap();
+        for (old, new) in original.storeys.iter().zip(&redrawn.storeys) {
+            assert_eq!(
+                serde_json::to_value(&old.stairs).unwrap(),
+                serde_json::to_value(&new.stairs).unwrap()
+            );
+        }
+        original.storeys[0] = redrawn.storeys.remove(0);
+        super::super::validate(&card, &original).unwrap();
+        assert_eq!(crate::check::walk(&original), vec![]);
     }
 
     #[test]

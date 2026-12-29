@@ -23,7 +23,7 @@ type Choice = { storey: PlanStorey; recipe: InteriorPlan['recipe']; fallback: nu
 /** A single request for all floors expressible by MU's per-body height. An
  * upper wing with a new outline needs its own request. Give it a virtual ground
  * floor so the first real level gets the programme of an upper storey. */
-function requests(d: Design, maps: Footprint[], site: boolean): Request[] {
+export function requests(d: Design, maps: Footprint[], site: boolean): Request[] {
   const recipe = familyOf(d.role);
   const keys = maps.map(m =>
     m.bodies.map(ring => {

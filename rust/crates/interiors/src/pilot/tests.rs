@@ -26,6 +26,30 @@ fn the_six_workshop_cases_are_repeatable_and_unfurnished() {
     }
 }
 #[test]
+fn redraw_around_locked_floors_keeps_the_stair_and_original_plan() {
+    for id in ["storey", "shop", "khan"] {
+        let c = sample(id);
+        let initial = plan(&c, "2").unwrap();
+        for i in 0..initial.storeys.len() {
+            let mut floors = vec![None; initial.storeys.len()];
+            floors[i] = Some(initial.storeys[i].clone());
+            let other = if i == 0 { 1 } else { 0 };
+            let mut shapes = std::collections::BTreeSet::new();
+            for n in 3..15 {
+                let p = reroll(&c, &n.to_string(), "2", floors.clone())
+                    .unwrap_or_else(|e| panic!("{id} fixed {i}, draw {n} · {e}"));
+                assert_eq!(
+                    serde_json::to_string(&p.storeys[i]).unwrap(),
+                    serde_json::to_string(&initial.storeys[i]).unwrap()
+                );
+                shapes.insert(serde_json::to_string(&p.storeys[other].rooms).unwrap());
+            }
+            assert!(shapes.len() > 1, "{id} fixed {i}, no change on {other}");
+        }
+    }
+}
+
+#[test]
 fn reject_tampered_plans() {
     let c = sample("khan");
     let good = plan(&c, "2").unwrap();

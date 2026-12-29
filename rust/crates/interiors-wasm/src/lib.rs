@@ -12,6 +12,15 @@ pub fn pilot_plan_json(card: &str, seed: &str) -> Result<String, String> {
     serde_json::to_string(&plan).map_err(|e| e.to_string())
 }
 
+#[cfg(feature = "pilot")]
+#[wasm_bindgen]
+pub fn pilot_reroll_json(card: &str, seed: &str, core_seed: &str, fixed: &str) -> Result<String, String> {
+    let card: Card = serde_json::from_str(card).map_err(|e| e.to_string())?;
+    let floors = serde_json::from_str(fixed).map_err(|e| e.to_string())?;
+    let plan = magna_urbis_interiors::pilot::reroll(&card, seed, core_seed, floors)?;
+    serde_json::to_string(&plan).map_err(|e| e.to_string())
+}
+
 #[wasm_bindgen]
 pub fn interior_plan_json(card: &str, seed: &str) -> Result<String, String> {
     let card: Card = serde_json::from_str(card).map_err(|e| e.to_string())?;

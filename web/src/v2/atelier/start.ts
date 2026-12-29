@@ -41,7 +41,7 @@ import type { Tool, EditOptions } from './tools';
 import type { PilotPanel, PilotSelection } from './pilotPanel';
 
 const pilotEnabled = import.meta.env.VITE_ATELIER_PILOT === '1' && new URLSearchParams(location.search).get('plans') === '1';
-const pilotDraftKey = 'mu-atelier:plans-pilot:1';
+const pilotDraftKey = 'mu-atelier:plans-pilot:2';
 type WorkshopSnapshot = Snapshot & { pilot?: PilotSelection; pilotEdited?: boolean };
 let pilotPanel: PilotPanel | undefined;
 let pilotStarting = pilotEnabled;
@@ -189,6 +189,7 @@ function readPilotDraft(): WorkshopSnapshot | undefined {
     const pick = value.pilot;
     if (typeof pick?.id === 'string' && (pick.engine === 'mu' || pick.engine === 'pilot') && Number.isInteger(pick.draw) && pick.draw >= 0 && pick.draw <= 0xffffffff) {
       first.pilot = { id: pick.id, engine: pick.engine, draw: pick.draw };
+      if (Number.isInteger(pick.core) && pick.core >= 0 && pick.core <= 0xffffffff) first.pilot.core = pick.core;
     }
     first.pilotEdited = value.pilotEdited === true;
     return first;
@@ -1436,10 +1437,8 @@ function renderPanel() {
     panel.append(number(t('Surélévation hors étage (m)', 'Extra wall height (m)'), ref.extra ?? 0, 0, 60, 0.1, extra => changeRoof({ extra })));
   }
   if (!roofMode && l.parts.length) {
-    if (!pilotEnabled) {
-      panel.append(heading(t('Plan du niveau', 'Floor layout')), row(roll, lock));
-      if (l.fixed) panel.append(el('small', '', t('Plan protégé des relances.', 'Layout protected from rerolls.')));
-    }
+    panel.append(heading(t('Plan du niveau', 'Floor layout')), pilotEnabled ? row(lock) : row(roll, lock));
+    if (l.fixed) panel.append(el('small', '', t('Plan protégé des relances.', 'Layout protected from rerolls.')));
     if (!below()) panel.append(select(t('Fenêtres du niveau', 'Floor windows'), { auto: t('Automatiques', 'Automatic'), more: t('Plus nombreuses', 'More'), none: t('Aucune', 'None') }, l.windows, v => update((_, l) => (l.windows = v))));
     if (!pilotEnabled && hasProgramme(doc().role, doc().variant)) {
       const draw = button(t('Redistribuer les fonctions', 'Reassign room uses'), () => redistribute(), false, t('Conserver les cloisons et les niveaux protégés.', 'Keep partitions and locked floors.'));
@@ -1536,7 +1535,7 @@ if (pilotEnabled) {
       pilotPanel = createPilotPanel({
         root,
         revision: () => revision,
-        active: () => ({ selection: current().pilot, edited: current().pilotEdited }),
+        active: () => ({ selection: current().pilot, edited: current().pilotEdited, design: doc() }),
         leave: leavePilot,
         open(design, selection, initial) {
           const d = validateDesign(design);
@@ -1544,6 +1543,7 @@ if (pilotEnabled) {
           const sameCase = current().pilot?.id === selection.id;
           const index = sameCase ? Math.min(current().level, d.levels.length - 1) : d.basements ?? 0;
           const next = snapshot(d, index);
+          if (sameCase && d.levels[index].parts.some(p => p.id === current().selected)) next.selected = current().selected;
           next.pilot = selection;
           if (initial) journal.now = next;
           else journal.commit(next);

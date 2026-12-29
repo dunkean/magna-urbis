@@ -4,10 +4,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { once } from 'node:events';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
-import { initSync, pilot_plan_json as plan } from '../out/atelier/pilot-v1/package/magna_urbis_interiors_wasm.js';
+import { initSync, pilot_plan_json as plan, pilot_reroll_json as reroll } from '../out/atelier/pilot-v2/package/magna_urbis_interiors_wasm.js';
 
 const samples = JSON.parse(readFileSync(new URL('../../rust/crates/interiors/src/pilot/cases.json', import.meta.url), 'utf8'));
-const wasm = readFileSync(new URL('../out/atelier/pilot-v1/package/magna_urbis_interiors_wasm_bg.wasm', import.meta.url));
+const wasm = readFileSync(new URL('../out/atelier/pilot-v2/package/magna_urbis_interiors_wasm_bg.wasm', import.meta.url));
 initSync({ module: wasm });
 const cycle = ['small','small','small','home','home','home','family','family','storey','shop'];
 
@@ -30,6 +30,14 @@ if (isMainThread) {
       const result = plan(json,String(n));
       assert.equal(plan(json,String(n)),result);
       const p=JSON.parse(result);
+      if (n<16 && p.storeys.length>1) {
+        // Exercise the real browser JSON boundary before recombining floors.
+        for (const i of p.storeys.keys()) {
+          const fixed=JSON.stringify(p.storeys.map((s,k)=>k===i?s:null));
+          const next=JSON.parse(reroll(json,String(n+1),String(n),fixed));
+          assert.deepEqual(next.storeys[i].rooms.map(r=>r.kind),p.storeys[i].rooms.map(r=>r.kind));
+        }
+      }
       assert.equal(p.storeys.length, Math.max(...card.bodies.map(b => b.floors)));
       assert(p.storeys.every(s => !s.furniture?.length));
       links.add(neighbourhood(p));

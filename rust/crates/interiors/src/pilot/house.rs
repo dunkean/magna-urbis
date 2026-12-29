@@ -275,9 +275,8 @@ fn mm(m: f64) -> f64 {
     (m * 1000.).round() / 1000.
 }
 
-// One floor. In a cottage the hall includes the hearth. When the house
-// deepens, either open the rooms directly off it or group them around
-// a short passage with the privy at its end.
+// In a cottage the hall includes the hearth. A deeper house can afford
+// a distinct kitchen and a choice of where the private rooms branch off.
 fn single(
     floor: &mut Floor<'_>,
     lead: Use,
@@ -294,6 +293,35 @@ fn single(
         floor.room(Hall, 0., 0., w, y, None);
         floor.room(Privy, 0., y, x, d, Some(0));
         floor.room(Chamber, x, y, w, d, Some(0));
+    } else if lead == Hall && mm(w) >= 6. && mm(d) >= 8. && layout.chance(0.5) {
+        let y = mm(d * sizes.range(0.475, 0.495));
+        if layout.chance(0.5) {
+            // Enter through a side lobby. Only the household passes through
+            // the hall to the two back rooms.
+            let x = mm(sizes.range(2., 2.05));
+            let split = mm(w * 0.56);
+            let stop = mm(y - sizes.range(1.5, 1.55));
+            floor.room(Passage, 0., 0., x, stop, None);
+            let hall = floor.room(Hall, x, 0., w, y, Some(0));
+            floor.room(Privy, 0., stop, x, y, Some(0));
+            floor.room(Chamber, 0., y, split, d, Some(hall));
+            floor.room(Kitchen, split, y, w, d, Some(hall));
+        } else {
+            // A cross passage separates cooking and sleeping. With enough
+            // frontage it serves a second bedroom beside the first.
+            let x = mm(w * 0.55);
+            let rear = mm(y + sizes.range(1.3, 1.4));
+            let end = mm(w - sizes.range(1.5, 1.65));
+            floor.room(Hall, 0., 0., x, y, None);
+            floor.room(Kitchen, x, 0., w, y, Some(0));
+            let passage = floor.room(Passage, 0., y, w, rear, Some(0));
+            let split = if mm(w) >= 7.6 { mm(end / 2.) } else { end };
+            floor.room(Chamber, 0., rear, split, d, Some(passage));
+            if split < end {
+                floor.room(Chamber, split, rear, end, d, Some(passage));
+            }
+            floor.room(Privy, end, rear, w, d, Some(passage));
+        }
     } else if lead == Hall && layout.chance(0.5) {
         let x = mm(w * sizes.range(0.515, 0.525));
         floor.room(Hall, 0., 0., x, d, None);
@@ -353,6 +381,7 @@ fn double(
     low: &mut Floor<'_>,
     high: &mut Floor<'_>,
     lead: Use,
+    core: &mut Rng,
     layout: &mut Rng,
     sizes: &mut Rng,
 ) -> Result<Flight, String> {
@@ -360,13 +389,14 @@ fn double(
     if mm(w) < 5.9 || mm(d) < 8.5 {
         return Err("Pas assez de place pour la volée et les deux paliers.".into());
     }
-    let rear = layout.chance(0.5);
+    // Both floors must agree on the stair, its clear ends and which
+    // level contains the shopkeeper's kitchen, even on a partial reroll.
+    let rear = core.chance(0.5);
     let shop = lead == Shop;
-    let pantry = !shop && mm(d) >= 9.8 && layout.chance(0.65);
-    let length = if pantry {
-        mm(sizes.range(6.55, 6.9))
+    let length = if !shop && mm(d) >= 9.8 && core.chance(0.65) {
+        mm(core.range(6.55, 6.9))
     } else {
-        mm(sizes.range(5.85, 6.1_f64.min(d - 2.65)))
+        mm(core.range(5.85, 6.1_f64.min(d - 2.65)))
     };
     let (start, end) = if rear {
         (mm(d - length), d)
@@ -374,45 +404,103 @@ fn double(
         (0., length)
     };
     let flight = low.site.flight(
-        mm(start + sizes.range(1.4, length - RUN - 1.4)),
-        layout.chance(0.5),
+        mm(start + core.range(1.4, length - RUN - 1.4)),
+        core.chance(0.5),
     );
+    let pantry = length >= 6.5 && layout.chance(0.7);
     let aisle = mm(sizes.range(2.60, 2.77));
     let x = if rear && !shop {
         mm(aisle + (w - 6.).max(0.) * 0.40)
     } else {
         mm(w * sizes.range(0.59, 0.62))
     };
-    let access = if rear {
-        low.room(lead, 0., 0., w, start, None);
-        low.room(if shop { Hall } else { Passage }, 0., start, x, d, Some(0))
-    } else {
-        low.room(lead, 0., 0., x, end, None);
-        let inner = if !shop && mm(w) >= 7.6 && !pantry {
-            let split = mm(sizes.range(2.15, 2.55));
-            low.room(Store, 0., end, split, d, Some(0));
-            split
+    if shop && mm(w) >= 6. && mm(d) >= 9. && layout.chance(0.5) {
+        if rear {
+            // Stock at the street, leaving the full back for the household.
+            let split = mm(w - sizes.range(1.7, 1.95));
+            let hall_x = mm(w * 0.525);
+            low.room(Shop, 0., 0., split, start, None);
+            low.room(Store, split, 0., w, start, Some(0));
+            let hall = low.room(Hall, 0., start, hall_x, d, Some(0));
+            low.flank(hall, hall_x, start, d, &[Parlour, Privy], sizes)?;
         } else {
-            0.
+            // Domestic rooms share a side stair, clear of the sales room.
+            let split = mm(sizes.range(2.95, 3.05));
+            let stock = mm(end - sizes.range(1.65, 1.85));
+            low.room(Shop, split, 0., w, stock, None);
+            low.room(Store, split, stock, w, end, Some(0));
+            let passage = low.room(Passage, 0., 0., split, end, Some(0));
+            low.room(Privy, 0., end, 1.5, d, Some(passage));
+            low.room(Kitchen, 1.5, end, w, d, Some(passage));
+        }
+    } else if !shop && mm(w) >= 7.6 && mm(d) >= 9.8 && layout.chance(0.5) {
+        // Put a pantry beside the kitchen with its only door in the kitchen.
+        let split = mm(w - sizes.range(1.7, 2.05));
+        if rear {
+            low.room(Hall, 0., 0., split, start, None);
+            let passage = low.room(Passage, 0., start, x, d, Some(0));
+            let kitchen = low.room(Kitchen, x, start, w, d - 1.5, Some(passage));
+            low.room(Store, split, 0., w, start, Some(kitchen));
+            low.room(Privy, x, d - 1.5, w, d, Some(passage));
+        } else {
+            let width = mm(w * 0.52);
+            low.room(Hall, 0., 0., width, end, None);
+            let kitchen = low.room(Kitchen, 0., end, split, d, Some(0));
+            low.room(Store, split, end, w, d, Some(kitchen));
+            low.flank(0, width, 0., end, &[Parlour, Privy], sizes)?;
+        }
+    } else {
+        let access = if rear {
+            low.room(lead, 0., 0., w, start, None);
+            low.room(if shop { Hall } else { Passage }, 0., start, x, d, Some(0))
+        } else {
+            low.room(lead, 0., 0., x, end, None);
+            let inner = if !shop && mm(w) >= 7.6 && !pantry {
+                let split = mm(sizes.range(2.15, 2.55));
+                low.room(Store, 0., end, split, d, Some(0));
+                split
+            } else {
+                0.
+            };
+            low.room(
+                if shop { Kitchen } else { Parlour },
+                inner,
+                end,
+                w,
+                d,
+                Some(0),
+            );
+            0
         };
-        low.room(
-            if shop { Kitchen } else { Parlour },
-            inner,
-            end,
-            w,
-            d,
-            Some(0),
-        );
-        0
-    };
-    let mut services = vec![if shop { Store } else { Kitchen }, Privy];
-    if pantry {
-        services.insert(1, Store);
+        let mut services = vec![if shop { Store } else { Kitchen }, Privy];
+        if pantry {
+            services.insert(1, Store);
+        }
+        if !shop && layout.chance(0.5) {
+            services.reverse();
+        }
+        low.flank(access, x, start, end, &services, sizes)?;
     }
-    if !shop && layout.chance(0.5) {
-        services.reverse();
+
+    // Stop the landing at the end of the stair bay to free a full-width
+    // room on the opposite facade, or run the gallery the full depth.
+    if layout.chance(0.5) {
+        let (y, stop) = if rear { (0., start) } else { (end, d) };
+        let kind = match (shop, rear) {
+            (true, true) => Kitchen,
+            (true, false) => Hall,
+            _ => Parlour,
+        };
+        high.room(Landing, 0., start, aisle, end, None);
+        high.room(kind, 0., y, w, stop, Some(0));
+        let second = if shop && layout.chance(0.4) {
+            Closet
+        } else {
+            Chamber
+        };
+        high.flank(0, aisle, start, end, &[Chamber, second], sizes)?;
+        return Ok(flight);
     }
-    low.flank(access, x, start, end, &services, sizes)?;
 
     let living = shop && !rear;
     let upper_x = if living {
@@ -441,6 +529,10 @@ fn double(
 }
 
 pub(super) fn generate(card: &Card, seed: &str) -> Result<Plan, String> {
+    generate_with_core(card, seed, seed)
+}
+
+pub(super) fn generate_with_core(card: &Card, seed: &str, core_seed: &str) -> Result<Plan, String> {
     let [body] = card.bodies.as_slice() else {
         return Err("Un seul corps est pris en charge.".into());
     };
@@ -452,10 +544,12 @@ pub(super) fn generate(card: &Card, seed: &str) -> Result<Plan, String> {
         return Err("Profil limité aux maisons et boutiques d’un ou deux niveaux.".into());
     }
     let recipe = crate::recipes::of(&card.role, 0.).ok_or("Rôle inconnu.")?;
-    let rng = Rng::new(seed).fork("pilot/house/v1").fork(&card.id);
+    let stream = |s: &str| Rng::new(s).fork("pilot/house/v1").fork(&card.id);
+    let rng = stream(seed);
     let mut layout = rng.fork("distribution");
     let mut sizes = rng.fork("dimensions");
-    let site = Range::new(card, layout.chance(0.5))?;
+    let mut core = stream(if body.floors == 2 { core_seed } else { seed }).fork("core");
+    let site = Range::new(card, core.chance(0.5))?;
     let mut low = Floor::new(&site);
     let mut high = Floor::new(&site);
     let mut fixed = Fixed::default();
@@ -464,6 +558,7 @@ pub(super) fn generate(card: &Card, seed: &str) -> Result<Plan, String> {
             &mut low,
             &mut high,
             recipe.lead,
+            &mut core,
             &mut layout,
             &mut sizes,
         )?);
@@ -507,12 +602,13 @@ mod tests {
 
     #[test]
     fn bare_rooms_are_walkable_and_service_routes_vary() {
-        for (w, d, levels, role) in [
-            (4., 6., 1, "dwelling"),
-            (6., 8., 1, "dwelling"),
-            (8., 10., 1, "dwelling.house"),
-            (8., 10., 2, "dwelling"),
-            (6., 9., 2, "commerce.shop"),
+        // Count only connections between uses, ignoring mirrors and wall offsets.
+        for (w, d, levels, role, minimum) in [
+            (4., 6., 1, "dwelling", 1),
+            (6., 8., 1, "dwelling", 4),
+            (8., 10., 1, "dwelling.house", 4),
+            (8., 10., 2, "dwelling", 6),
+            (6., 9., 2, "commerce.shop", 6),
         ] {
             let card = sample(w, d, levels, role);
             let mut routes = BTreeSet::new();
@@ -534,7 +630,8 @@ mod tests {
                     assert_eq!(s.stairs.len(), levels as usize - 1);
                     for door in &s.doors {
                         if let (a, Some(b)) = door.rooms {
-                            links.push((i, s.rooms[a].kind, s.rooms[b].kind));
+                            let (u, v) = (s.rooms[a].kind, s.rooms[b].kind);
+                            links.push((i, u.min(v), u.max(v)));
                         }
                     }
                     for r in &s.rooms {
@@ -548,13 +645,33 @@ mod tests {
                 }
                 links.sort_unstable();
                 routes.insert(links);
-                // The detailed raster walk stays off the generation path.
-                if seed < 8 {
-                    assert_eq!(check::walk(&plan), vec![], "{w}×{d} seed {seed}");
-                }
+                // pilot::plan has already checked the complete raster walk.
+                assert!(check::outdoors(&plan.storeys[0]).is_empty());
             }
-            if w > 4. {
-                assert!(routes.len() > 1, "{w}×{d} {role}");
+            assert!(routes.len() >= minimum, "{w}×{d} {role}: {routes:?}");
+        }
+    }
+
+    #[test]
+    fn locked_floor_still_serves_a_rerolled_floor() {
+        for (w, d, role) in [(6., 9., "commerce.shop"), (8., 10., "dwelling")] {
+            let card = sample(w, d, 2, role);
+            for n in 0..16 {
+                let core = n.to_string();
+                let mut plan = generate(&card, &core).unwrap();
+                let next = generate_with_core(&card, "other", &core).unwrap();
+                let level = n % 2;
+                plan.storeys[level] = next.storeys[level].clone();
+                pilot::validate(&card, &plan).unwrap();
+                assert!(check::walk(&plan).is_empty());
+                assert_eq!(
+                    plan.storeys
+                        .iter()
+                        .flat_map(|s| &s.rooms)
+                        .filter(|r| r.kind == Kitchen)
+                        .count(),
+                    1
+                );
             }
         }
     }

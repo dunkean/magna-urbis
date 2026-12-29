@@ -10,6 +10,17 @@ use crate::geometry::{contains, dist, edges, overlap, signed_area, step, to_segm
 use crate::{Card, Plan, Point, Room, Storey, Use};
 
 pub fn plan(card: &Card, seed: &str) -> Result<Plan, String> {
+    reroll(card, seed, seed, Vec::new())
+}
+
+/// Retain the vertical circulation of the original draw while a floor is
+/// locked. Check the actual combined building, including the edited floors.
+pub fn reroll(
+    card: &Card,
+    seed: &str,
+    core_seed: &str,
+    fixed: Vec<Option<Storey>>,
+) -> Result<Plan, String> {
     let point_ok =
         |p: &Point| p.x.is_finite() && p.y.is_finite() && p.x.abs().max(p.y.abs()) <= 10_000.;
     if !point_ok(&card.entrance)
@@ -24,11 +35,42 @@ pub fn plan(card: &Card, seed: &str) -> Result<Plan, String> {
     {
         return Err("Emprise hors du domaine du prototype".into());
     }
-    let p = match card.role.as_str() {
+    let mut p = match card.role.as_str() {
+        "commerce.caravanserai" if !fixed.is_empty() => {
+            khan::generate_with_core(card, seed, core_seed)?
+        }
+        "dwelling" | "dwelling.house" | "commerce.shop" if !fixed.is_empty() => {
+            house::generate_with_core(card, seed, core_seed)?
+        }
         "commerce.caravanserai" => khan::generate(card, seed)?,
         "dwelling" | "dwelling.house" | "commerce.shop" => house::generate(card, seed)?,
         _ => return Err("Fonction non prise en charge par le prototype".into()),
     };
+    if !fixed.is_empty() && fixed.len() != p.storeys.len() {
+        return Err("Nombre de niveaux différent du plan protégé".into());
+    }
+    for (floor, locked) in p.storeys.iter_mut().zip(fixed) {
+        let Some(mut s) = locked else { continue };
+        if s.rooms.iter().any(|r| r.outline.len() < 3 || !r.outline.iter().all(point_ok))
+            || s.stairs.iter().any(|t| t.outline.len() < 3 || !t.outline.iter().all(point_ok))
+        {
+            return Err("G1 · Contour protégé invalide".into());
+        }
+        // The shared walk checker compares flight polygons exactly. Reading
+        // JSON can move a coordinate by one ulp. Canonicalise that noise in
+        // the validation copy only, without accepting a moved stair.
+        for stair in &mut s.stairs {
+            if let Some(native) = floor.stairs.iter().find(|f| {
+                dist(stair.foot, f.foot) < 1e-8
+                    && dist(stair.head, f.head) < 1e-8
+                    && stair.outline.len() == f.outline.len()
+                    && stair.outline.iter().zip(&f.outline).all(|(&a, &b)| dist(a, b) < 1e-8)
+            }) {
+                *stair = native.clone();
+            }
+        }
+        *floor = s;
+    }
     validate(card, &p)?;
     if let Some(fault) = crate::check::walk(&p).first() {
         return Err(format!("R2 · Chemin impraticable ({fault:?})"));

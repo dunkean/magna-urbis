@@ -8,6 +8,7 @@ export interface PilotSelection {
   id: string;
   draw: number;
   engine: 'mu' | 'pilot';
+  core?: number;
 }
 export interface PilotPanel {
   readonly loading: boolean;
@@ -17,7 +18,7 @@ export interface PilotPanel {
 interface Options {
   root: HTMLElement;
   revision(): number;
-  active(): { selection?: PilotSelection; edited?: boolean };
+  active(): { selection?: PilotSelection; edited?: boolean; design: Design };
   open(design: Design, selection: PilotSelection, initial: boolean): void;
   leave(): void;
 }
@@ -63,7 +64,7 @@ export function createPilotPanel(options: Options): PilotPanel {
   panel.append(controls, status);
   options.root.classList.add('with-plans-pilot');
   options.root.querySelector('.tools')!.before(panel);
-  cases.onchange = () => void generate({ ...desired(), id: cases.value });
+  cases.onchange = () => void generate({ ...desired(), id: cases.value }, false, true);
   seed.onkeydown = event => {
     if (event.key !== 'Enter') return;
     event.preventDefault();
@@ -85,13 +86,21 @@ export function createPilotPanel(options: Options): PilotPanel {
     if (interrupted) {
       status.textContent = t('Calcul écarté après une modification du plan.', 'Calculation discarded after a change to the plan.');
     } else {
-      const { selection, edited } = options.active();
-      if (edited) status.textContent = t('Plan modifié dans l’atelier.', 'Plan edited in the workshop.');
+      const { selection, edited, design } = options.active();
+      const locked = design.levels.filter(l => l.fixed).length;
+      if (locked) status.textContent = t(
+        `Niveaux protégés : ${locked}. Seuls les plans libres seront relancés. Déverrouillage dans Intérieur.`,
+        `Locked floors: ${locked}. Only unlocked layouts will change. Unlock in Interior.`,
+      );
+      else if (edited) status.textContent = t('Les volumes et leurs réglages seront conservés.', 'Building volumes and settings will be kept.');
       else status.textContent = selection ? '' : t('Choisissez un moteur pour générer un plan.', 'Choose an engine to generate a plan.');
     }
   }
-  async function generate(selection: PilotSelection, initial = false) {
-    const { selection: active, edited } = options.active();
+  async function generate(selection: PilotSelection, initial = false, changeCase = false) {
+    const { selection: active, edited, design } = options.active();
+    const reuse = !initial && (active ? active.id === selection.id : !changeCase);
+    const core = reuse && design.levels.some(l => l.fixed) ? active?.core ?? active?.draw ?? design.seed : selection.draw;
+    selection = { ...selection, core };
     if (!pending && !edited && active?.id === selection.id && active.draw === selection.draw && active.engine === selection.engine) {
       show(selection);
       return;
@@ -102,7 +111,7 @@ export function createPilotPanel(options: Options): PilotPanel {
     show(selection);
     status.textContent = t('Calcul du tirage…', 'Generating layout…');
     try {
-      const result = await pilotDesign(selection.id, selection.draw, selection.engine);
+      const result = await pilotDesign(selection.id, selection.draw, selection.engine, reuse ? design : undefined, core);
       if (pending !== request) return;
       pending = undefined;
       options.open(result, selection, initial);
