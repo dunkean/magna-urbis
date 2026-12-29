@@ -266,11 +266,11 @@ function trimWindows(s: PlanStorey, automatic: Set<PlanWindow>) {
 
 /** Recheck after the final programme has turned a provisional hall into
  * guest rooms. Leave every already accepted room and manual opening alone. */
-export function limitNewWindows(s: PlanStorey, level: Level, firstRoom: number) {
+export function limitNewWindows(s: PlanStorey, level: Level, firstRoom: number, endRoom = s.rooms.length) {
   if (!s.windows.length || firstRoom >= s.rooms.length) return;
   const modes = new Set(level.parts.map(p=>p.windows ?? level.windows));
   if (!modes.has('auto')) return;
-  const automatic = new Set(s.windows.filter(w=>w.room >= firstRoom));
+  const automatic = new Set(s.windows.filter(w=>w.room >= firstRoom && w.room < endRoom));
   if (modes.size > 1) {
     const ranges = blockRanges(level.parts);
     for (const wall of wallsOf(s)) {

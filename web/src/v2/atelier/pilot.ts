@@ -3,6 +3,7 @@ import samples from '../../../../rust/crates/interiors/src/pilot/cases.json';
 import { level, part } from './document';
 import { validateDesign } from './geometry';
 import { clip, footprint, fits, size, type Footprint } from './planFootprint';
+import { coreCard, growSite } from './pilotMassing';
 import { pilotEnvelope } from './pilotEnvelope';
 import { propose, requests } from './propose';
 import { reviseWindows } from './planOpenings';
@@ -52,8 +53,9 @@ async function load(): Promise<Module> {
 }
 const getModule = () => (pending ??= load().catch(error => { pending = undefined; throw error; }));
 
-function example(id: string, draw: number): Design {
-  const { card, label } = samples[id as keyof typeof samples];
+function example(id: string, draw: number, massingSeed?: number): Design {
+  const { card: input, label } = samples[id as keyof typeof samples];
+  const card = coreCard(input,massingSeed);
   const khan = id === 'khan';
   const levels = Array.from({ length: Math.max(...card.bodies.map(b => b.floors)) }, (_, i) =>
     level(card.bodies.filter(b => b.floors > i).map(b => part({ outer: structuredClone(b.outline), holes: [] })), khan ? 2.5 : 3.2));
@@ -66,7 +68,7 @@ function example(id: string, draw: number): Design {
 
 function profile(design: Design, maps: Footprint[], sample: InteriorCard) {
   const ground = design.basements ?? 0;
-  const envelope = pilotEnvelope(sample, maps, ground);
+  const envelope = pilotEnvelope(coreCard(sample,design.massingSeed), maps, ground);
   const slots = envelope?.slots ?? [ground];
   const bases = envelope?.bases ?? maps;
   const depth = Math.max(...sample.bodies.map(b => b.floors));
@@ -152,6 +154,17 @@ export async function pilotAddition(source: Design, id: string, core: number) {
 // A rejected draw can be retried with a different seed. This is separate
 // from a structural failure, e.g. no compatible envelope or all floors fixed.
 export class UnsuitableDraw extends Error {}
+
+// A separate action replaces the envelope. Validation is identical to
+// a hand-drawn expansion, including the native walk and public routes.
+export async function pilotBuilding(id: string, draw: number, moduleForDraw = getModule) {
+  if (!Object.hasOwn(pilotCases,id)) throw Error('Unknown pilot');
+  const key = cellarCases[id] ?? id;
+  const site = example(key,draw,draw);
+  if (cellarCases[id]) addBasement(site);
+  growSite(site,draw);
+  return pilotDesign(id,draw,'pilot',site,draw,moduleForDraw);
+}
 
 // Only a deliberate change of example replaces the envelope. Work on a
 // detached copy so a rejected or superseded request cannot alter the journal.

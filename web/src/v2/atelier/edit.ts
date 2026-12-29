@@ -87,11 +87,13 @@ function placeOpening(storey: PlanStorey, item: Opening, wallAt: Point, requireO
   if (!placed) refuse('The adjacent rooms could not be found.', 'Les pièces adjacentes sont introuvables.');
   if (isDoor(placed)) {
     if (import.meta.env.VITE_ATELIER_PILOT === '1' && storey.pilotAccess && wall.outer
-      && (placed.pilotCourt || storey.doors.some(d => d.pilotCourt))) {
+      && (placed.pilotCourt || storey.doors.some(d => d.pilotCourt) || storey.doors.some(d=>d.front))) {
       // Re-evaluate the *new* face of a moved door. A backyard service
       // exit is not a public route just because it used to face the court.
       const envelope = convexHull(storey.rooms.flatMap(r => r.outline));
-      if (insideRing(envelope, alongWall(wall, offset, -0.36))) placed.pilotCourt = true;
+      const owner = placed.rooms[0];
+      const separate = storey.rooms.length > 1 && !walls.some(w => !w.outer && !w.loose && roomSides(storey.rooms,w).includes(owner));
+      if (separate || ((placed.pilotCourt || storey.doors.some(d => d.pilotCourt)) && insideRing(envelope, alongWall(wall, offset, -0.36)))) placed.pilotCourt = true;
       else delete placed.pilotCourt;
     }
     return { ...storey, doors: [...storey.doors, placed] };

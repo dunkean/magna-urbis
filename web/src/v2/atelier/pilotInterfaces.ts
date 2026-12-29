@@ -180,6 +180,22 @@ function connect(s: PlanStorey, site: Site) {
         if (!enter && !(isolated.size && publicRoom(node.room) && Number.isFinite(node.depth))) continue;
         const score = enter ? (publicRoom(node.room) ? 8 : 35) : 6;
         if (score >= cost) continue;
+        if (enter && !attached?.has(a)) {
+          // A separate building may face a closed courtyard as long as
+          // there is already a public route into that very outdoor area.
+          const exits = nodes.filter(n => n.index < site.keep && Number.isFinite(n.depth))
+            .flatMap(n => [...(n.exits ?? [])].map(([area,door]) => ({area,door})));
+          for (const door of candidates()) {
+            const area = site.outside(door);
+            if (area < 0) continue;
+            const hosts = exits.filter(x => x.area === area);
+            if (!hosts.length && area !== 0) continue;
+            const distance = Math.min(120,...hosts.map(x => dist(door.at,x.door.at)));
+            consider({...door,pilotCourt:true}, score + distance * 0.02 + 0.1 / w.length
+              + dist(door.at,alongWall(w,w.length/2)) * 0.03);
+          }
+          continue;
+        }
         const door = candidates().find(d => enter ? site.outside(d) === 0 : isolated.has(site.outside(d)));
         if (door) consider({ ...door, pilotCourt: true }, score + 1 / w.length);
       }
@@ -518,7 +534,9 @@ export function explainBlocked(prior: InteriorPlan, proposed: InteriorPlan, repo
   });
   const close = (items: {outline:Point[]}[]) => usable.some(w => items.some(item =>
     item.outline.some(p => distToSeg(p,w.a,w.b) < 0.9)));
-  const message = !adjacent.length
+  const message = !adjacent.length && level === (proposed.ground ?? 0)
+    ? t('Aucune porte praticable vers l’extérieur. Élargissez la dépendance ou laissez au moins 70 cm de passage libre devant la porte.', 'No accessible outside door. Widen the outbuilding or leave at least 70 cm clear outside the door.')
+    : !adjacent.length
     ? t('Ce volume ne partage aucun mur avec le niveau. Il lui faut un escalier ou une liaison.', 'This wing shares no wall with the floor. Add stairs or a link.')
     : !usable.length
       ? t('La pièce ne touche aucun espace de circulation. Évitez de traverser une pièce privée ou de service.', 'No passage touches this room. Avoid routing through private or service rooms.')

@@ -102,12 +102,28 @@ export function openingAt(opening: Opening, rooms: PlanRoom[], wall: Wall, along
 
 export function recalculate(storey: PlanStorey, walls: readonly Wall[]): PlanRoom[] {
   const wallsArea = storey.rooms.map(() => 0);
+  const external = storey.rooms.map(() => 0);
   for (const wall of walls) {
     const [a, b] = roomSides(storey.rooms, wall);
+    if (a >= 0 && wall.outer) external[a] += wall.length;
     if (a >= 0) wallsArea[a] += wall.length * (wall.outer ? (storey.wall ?? OUTER_WALL) : PARTITION / 2);
     if (b >= 0) wallsArea[b] += (wall.length * PARTITION) / 2;
   }
-  return storey.rooms.map((room, i) => ({ ...room, area: Math.max(0, Math.abs(polygonArea(room.outline)) - wallsArea[i]) }));
+  return storey.rooms.map((room, i) => {
+    const ring = room.outline;
+    const gross = Math.abs(polygonArea(ring));
+    // Four wall strips overlap at their corners. In a tiny detached
+    // building, subtracting them twice can erase most of the usable area.
+    if (storey.pilotAccess && external[i] && ring.length === 4) {
+      const w = span(ring[0],ring[1]), h = span(ring[1],ring[2]);
+      if (Math.abs(gross-w*h) < 1e-6 && Math.abs(external[i]-2*(w+h)) < 1e-6
+          && Math.abs(w-span(ring[2],ring[3])) < 1e-6 && Math.abs(h-span(ring[3],ring[0])) < 1e-6) {
+        const margin = 2*(storey.wall ?? OUTER_WALL);
+        return {...room, area:Math.max(0,w-margin)*Math.max(0,h-margin)};
+      }
+    }
+    return { ...room, area: Math.max(0, gross - wallsArea[i]) };
+  });
 }
 
 export function fits(storey: PlanStorey, outline: Point[]): boolean {

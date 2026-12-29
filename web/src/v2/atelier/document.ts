@@ -10,6 +10,7 @@ export const part = (s: Shape, from?: Part): Part => ({
   turn: from?.turn ?? 0,
   ...(from?.windows === undefined ? {} : { windows: from.windows }),
   ...(from?.coverMaterial ? { coverMaterial: from.coverMaterial } : {}),
+  ...(from?.annexUse ? { annexUse: from.annexUse } : {}),
   ...(from?.program ? { program: from.program } : {}),
   ...(from?.roofGroup ? { roofGroup: from.roofGroup } : {}),
   ...(from?.extra ? { extra: from.extra } : {}),

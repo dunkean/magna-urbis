@@ -6,6 +6,7 @@ import { familyOf, isSite, mainUse } from '../interiors/families';
 import { interiorPlan } from '../interiors/plans';
 import { area, combine, has, valid } from './geometry';
 import { clip, size, contained, fits, footprint, footprintOf, shape, type Footprint } from './planFootprint';
+import { annexKind } from './annex';
 import { academicLayout } from './academicLayout';
 import { accessGraph, accessIssues, circulationRoom } from './accessGraph';
 import { openings, incoming, finishWindows, limitNewWindows } from './planOpenings';
@@ -291,13 +292,14 @@ export async function propose(d: Design, bare = false): Promise<Proposal> {
         return kept;
       }
       const floor = i - ground;
-      if (pilotWing && wing.bodies.every(r => area(shape(r)) <= 70)) {
+      const uses = pilotWing && !floor ? wing.bodies.map(r => annexKind(level,maps[i].land,r)) : [];
+      if (pilotWing && wing.bodies.every((r,j) => uses[j] || area(shape(r)) <= 70)) {
         // A modest extension is one room, not a second independent inn.
         // Keep it bare until its connections and its final use are known.
         const addition = empty();
         addition.rooms = wing.bodies.map((outline, body) => ({
           outline, body, area: area(shape(outline)),
-          kind: floor < 0 || area(shape(outline)) < 18 ? 'store' : floor > 0 ? 'chamber' : 'parlour',
+          kind: uses[body] ?? (floor < 0 || area(shape(outline)) < 18 ? 'store' : floor > 0 ? 'chamber' : 'parlour'),
         }));
         joinExtension(storey, addition);
         return kept;

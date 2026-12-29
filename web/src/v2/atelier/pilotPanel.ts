@@ -1,7 +1,7 @@
 import './pilotPanel.css';
 import { t } from './catalogue';
 import { button, el, field } from './controls';
-import { pilotCases, pilotDesign, UnsuitableDraw } from './pilot';
+import { pilotCases, pilotBuilding, pilotDesign, UnsuitableDraw } from './pilot';
 import type { Design } from './types';
 
 export interface PilotSelection {
@@ -59,11 +59,15 @@ export function createPilotPanel(options: Options): PilotPanel {
     const last = rejected?.revision === options.revision() ? rejected.draw : current.draw;
     void generate({ ...current, draw: nextSeed(last) }, false, false, 5);
   });
+  const building = button(t('Autre bâtiment','New building'), () => {
+    const current = desired();
+    void generate({...current,engine:'pilot',draw:nextSeed(current.draw)},false,false,7,true);
+  }, false, t('Remplace les volumes et les plans. Ctrl+Z pour revenir au bâtiment précédent.', 'Replace volumes and plans. Undo to return to the previous building.'));
   const reset = button(t('Rétablir la graine', 'Reset seed'), () => void generate({ ...desired(), draw: reference.draw }));
   const back = button(t('Retour à l’atelier', 'Return to workshop'), options.leave);
   back.className = 'plans-pilot-return';
   comparison.append(witness, candidate);
-  controls.append(title, field(t('Cas', 'Case'), cases), comparison, field(t('Graine', 'Seed'), seed), apply, reroll, reset, back);
+  controls.append(title, field(t('Cas', 'Case'), cases), comparison, field(t('Graine', 'Seed'), seed), apply, reroll, building, reset, back);
   panel.append(controls, status);
   options.root.classList.add('with-plans-pilot');
   options.root.querySelector('.tools')!.before(panel);
@@ -99,13 +103,17 @@ export function createPilotPanel(options: Options): PilotPanel {
       else status.textContent = selection ? '' : t('Choisissez un moteur pour générer un plan.', 'Choose an engine to generate a plan.');
     }
   }
-  async function generate(selection: PilotSelection, initial = false, changeCase = false, retries = 0): Promise<void> {
+  async function generate(selection: PilotSelection, initial = false, changeCase = false, retries = 0, replaceBuilding = false): Promise<void> {
     rejected = undefined;
     const { selection: active, edited, design } = options.active();
-    const reuse = !initial && (active ? active.id === selection.id : !changeCase);
+    if (replaceBuilding && design.levels.some(l=>l.fixed)) {
+      status.textContent = t('Déverrouillez les niveaux protégés avant de remplacer le bâtiment.', 'Unlock protected floors before replacing the building.');
+      return;
+    }
+    const reuse = !replaceBuilding && !initial && (active ? active.id === selection.id : !changeCase);
     const core = reuse && design.levels.some(l => l.fixed) ? active?.core ?? active?.draw ?? design.seed : selection.draw;
     selection = { ...selection, core };
-    if (!pending && !edited && active?.id === selection.id && active.draw === selection.draw && active.engine === selection.engine) {
+    if (!replaceBuilding && !pending && !edited && active?.id === selection.id && active.draw === selection.draw && active.engine === selection.engine) {
       show(selection);
       return;
     }
@@ -115,11 +123,14 @@ export function createPilotPanel(options: Options): PilotPanel {
     show(selection);
     status.textContent = t('Calcul du tirage…', 'Generating layout…');
     try {
-      const result = await pilotDesign(selection.id, selection.draw, selection.engine, reuse ? design : undefined, core);
+      const result = replaceBuilding ? await pilotBuilding(selection.id,selection.draw) : await pilotDesign(selection.id, selection.draw, selection.engine, reuse ? design : undefined, core);
       if (pending !== request) return;
       pending = undefined;
       options.open(result, selection, initial);
-      if (reuse && active?.draw !== selection.draw && selection.engine === 'pilot') {
+      if (replaceBuilding) status.textContent = t(
+        `Nouveaux volumes et plans · Graine ${selection.draw}. Ctrl+Z pour revenir au bâtiment précédent.`,
+        `New volumes and plans · Seed ${selection.draw}. Undo to restore the previous building.`);
+      else if (reuse && active?.draw !== selection.draw && selection.engine === 'pilot') {
         const changed = result.levels.flatMap((l,i) => {
           if (!l.layout || l.fixed) return [];
           const old = design.levels[i]?.layout;
@@ -135,6 +146,11 @@ export function createPilotPanel(options: Options): PilotPanel {
       if (requestId !== lastRequest || request.revision !== options.revision()) return;
       pending = undefined;
       show();
+      if (replaceBuilding) {
+        if (retries > 0) return generate({...selection,draw:nextSeed(selection.draw)},false,false,retries-1,true);
+        status.textContent = t('Aucune implantation praticable. Bâtiment conservé.', 'No accessible arrangement. Building unchanged.') + ' ' + String(error);
+        return;
+      }
       if (reuse && active?.engine === selection.engine && error instanceof UnsuitableDraw) {
         const draw = selection.draw;
         // Only the reroll button may advance over incompatible seeds.

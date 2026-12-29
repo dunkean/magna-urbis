@@ -6,7 +6,9 @@ export interface Shape {
 }
 export type Roof = 'auto' | import('../../render/cityMassing').MassingRoof | 'none';
 export type WindowMode = 'auto' | 'none' | 'more';
+export type AnnexUse = 'privy' | 'workshop' | 'store' | 'stable' | 'kitchen' | 'chamber';
 export interface Part extends Shape {
+  annexUse?: AnnexUse;
   id: string;
   roof: Roof;
   pitch: number;
@@ -42,6 +44,7 @@ export interface Design {
   culture: string;
   generationNote?: string;
   programmeSeed?: number;
+  massingSeed?: number;
   setting?: 'realistic' | 'fantasy';
   /** Ground floor index in bottom-to-top order. Omitted when there is no cellar. */
   basements?: number;

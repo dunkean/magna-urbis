@@ -65,6 +65,36 @@ describe('pilot union interfaces', () => {
   beforeEach(() => vi.stubEnv('VITE_ATELIER_PILOT', '1'));
   afterEach(() => vi.unstubAllEnvs());
 
+  it('routes two detached outbuildings through the yard with their own outward doors', async () => {
+    const before = courtyard();
+    const first = await join(before,box(6,0,11,5),'add');
+    const {s,design} = await join(first.design,box(1,6,3,8),'add');
+    expect(s.rooms.slice(-2).map(r=>r.kind)).toEqual(['workshop','privy']);
+    const {plan} = await propose(design,true);
+    const graph = displayRoutes(plan);
+    expect(graph.review.size).toBe(0);
+    const [shop,privy] = graph.floors[0].slice(-2);
+    const route = journey(plan,privy,shop);
+    expect(route.rooms).toEqual([shop,privy]);
+    expect(route.doors.size).toBe(2);
+    expect([...route.doors].every(d=>d.pilotCourt && !d.front && d.rooms[1]===null)).toBe(true);
+    expect(s.doors.filter(d=>d.front)).toEqual(before.levels[0].layout!.doors.filter(d=>d.front));
+  });
+
+  it('uses an inner court reached through a passage, never a sealed void', async () => {
+    const before = courtyard(), l=before.levels[0], s=l.layout!;
+    const frames: [number,number,number,number][] = [[0,0,14,3],[0,11,14,14],[0,3,3,11],[11,3,14,11]];
+    l.parts=frames.map(b=>part(box(...b)));
+    s.rooms=frames.map(b=>room('passage',...b));
+    s.doors=[door(0,null,7,0),door(0,null,7,3),door(0,2,1.5,3),door(0,3,12.5,3),door(1,2,1.5,11)];
+    const annex = box(6,5,8,7);
+    const open=await join(before,annex,'add');
+    expect(accessGraph([open.s])[0].at(-1)?.depth).toBe(1);
+    s.doors.splice(1,1);
+    const shut=await join(before,annex,'add');
+    expect(accessGraph([shut.s])[0].at(-1)?.depth).toBe(Infinity);
+  });
+
   it('uses a kitchen for cellar access but never a bedroom, even at the same footprint', () => {
     const shape = box(0,0,6,6);
     for (const kind of ['kitchen','workshop','chamber','host'] as const) {
@@ -376,6 +406,7 @@ describe('pilot union interfaces', () => {
     report.target = 5;
     expect(explainBlocked(plan,next,report).message).toMatch(/escalier|stairs/i);
     next.storeys[0].rooms[5] = room('chamber',10,10,14,14);
-    expect(explainBlocked(plan,next,report).message).toMatch(/aucun mur|shares no wall/i);
+    expect(explainBlocked(plan,next,report).message).toMatch(/porte praticable vers l’extérieur|accessible outside door/i);
+    expect(explainBlocked(plan,next,report).message).not.toMatch(/escalier|stairs/i);
   });
 });

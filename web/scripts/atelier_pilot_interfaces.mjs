@@ -12,7 +12,7 @@ process.env.VITE_ATELIER_PILOT = '1';
 const server = await createServer({ configFile: false, server: { middlewareMode: true, watch: null, ws: false, hmr: false }, appType: 'custom', optimizeDeps: { noDiscovery: true }, cacheDir: dir + 'matrix-cache' });
 const load = name => server.ssrLoadModule('/src/v2/atelier/' + name + '.ts');
 try {
-  const { pilotDesign, pilotCases, walkEdited, UnsuitableDraw } = await load('pilot');
+  const { pilotBuilding, pilotDesign, pilotCases, walkEdited, UnsuitableDraw } = await load('pilot');
   const { validateDesign, rectangle, polygon, circle } = await load('geometry');
   const { drawSurface } = await load('surfaces');
   const { duplicateFloor } = await load('volumes');
@@ -31,6 +31,43 @@ try {
     errors = [],
     walk = [];
   const physical = plan => JSON.parse(wasm.pilot_walk_json(JSON.stringify(plan.storeys), plan.ground ?? 0));
+  if (process.argv.includes('--sites')) {
+    const geometry = d => d.levels.map(l=>l.parts.map(p=>[p.outer,p.holes,p.annexUse]));
+    const outcomes = [];
+    for (const id of Object.keys(pilotCases)) {
+      let built = 0, rolled = 0;
+      const footprints = new Set();
+      for (let seed=3;seed<=14;seed++) {
+        let d;
+        try {
+          d = await pilotBuilding(id,seed,async()=>wasm);
+        } catch (e) {
+          if (!(e instanceof UnsuitableDraw)) throw e;
+          continue;
+        }
+        built++;
+        assert.equal(d.massingSeed,seed);
+        const outlines = geometry(d);
+        footprints.add(JSON.stringify(outlines));
+        assert.deepEqual(geometry(await pilotBuilding(id,seed,async()=>wasm)),outlines);
+        const plan = (await propose(d,true)).plan;
+        assert.deepEqual(walkEdited(plan,wasm,d.levels),[]);
+        const imported = validateDesign(JSON.parse(JSON.stringify(d)));
+        for(let i=1;i<=6;i++){
+          let next;
+          try { next=await draw(id,seed+i,imported); }
+          catch(e){ if (e instanceof UnsuitableDraw) continue; throw e; }
+          assert.deepEqual(geometry(next),outlines);
+          assert.equal(next.massingSeed,seed);
+          rolled++;
+          break;
+        }
+      }
+      outcomes.push({id,built,rolled,unique:footprints.size});
+      assert(built >= 6 && rolled === built && footprints.size === built,id);
+    }
+    console.table(outcomes);
+  } else {
   const reroll = process.argv.includes('--reroll');
   const stairs = process.argv.includes('--stairs');
   assert(!(reroll && stairs), 'Choose one suite');
@@ -305,6 +342,7 @@ try {
   if (errors.length) {
     console.table(errors.slice(0, 8).map(({ shape, ...r }) => r));
     throw Error(errors.length + ' invalid edits, see ' + reportPath);
+  }
   }
 } finally {
   await server.close();

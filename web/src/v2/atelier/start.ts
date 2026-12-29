@@ -11,12 +11,14 @@ import { createScene } from './scene';
 import { propose } from './propose';
 import { createGenerator } from './generator';
 import { exposedIds, roofLevel, setProfile } from './roofTarget';
-import { drawingButtons, profileButtons, repeatLevelsButton } from './toolstrip';
+import { detached, singleAnnex } from './annex';
+import type { AnnexUse } from './types';
+import { annexButton, drawingButtons, profileButtons, repeatLevelsButton } from './toolstrip';
 import { editPlan } from './edit';
 import { setFacade } from './facade';
 import { roomAt } from './editGeometry';
 import { insideRing } from '../interiors/walls';
-import { connect, incoming } from './planOpenings';
+import { connect, incoming, limitNewWindows } from './planOpenings';
 import { drawWall } from './looseWalls';
 import { distToSeg } from '../../gen/geo/poly';
 import { OUTER_WALL, PARTITION, type PlanStorey } from '../interiors/contract';
@@ -136,7 +138,7 @@ name.setAttribute('aria-label', t('Nom du bâtiment', 'Building name'));
 library.setAttribute('aria-label', t('Bibliothèque locale', 'Local library'));
 header.append(brand, compose, name, undo, redo, library, fileButton, file, save, transfer);
 if (pilotEnabled) {
-  compose.hidden = library.hidden = transfer.hidden = true;
+  compose.hidden = transfer.hidden = true;
 }
 planCanvas.setAttribute('aria-label', t('Plan modifiable', 'Editable plan'));
 volume.setAttribute('aria-label', t('Aperçu 3D', '3D preview'));
@@ -249,6 +251,8 @@ const current = (): WorkshopSnapshot => journal.now,
   chosen = () => floor().parts.find(p => p.id === current().selected);
 let plan: InteriorPlan | undefined,
   tool: Tool = 'select',
+  annexTool = false,
+  annexUse: AnnexUse = 'workshop',
   operation: Drawing = 'add',
   cut = false,
   snap = 0.5,
@@ -676,6 +680,7 @@ function replace(d: Design, notes: string[] = [], selection?: PilotSelection) {
   roofSelection = [];
   selectedRoom = undefined;
   tool = selection ? 'pickRoom' : 'select';
+  annexTool = false;
   operation = 'add';
   cut = layout;
   generator.sync();
@@ -683,6 +688,7 @@ function replace(d: Design, notes: string[] = [], selection?: PilotSelection) {
   changed(true, notes);
 }
 function setTool(next: Tool) {
+  annexTool = false;
   board.cancel();
   if (next !== 'pickRoom') selectedRoom = undefined;
   tool = next;
@@ -697,6 +703,12 @@ function addShape(shape: Shape, moving?: Part) {
     }
     l.parts = result.parts;
     s.selected = result.selected;
+    if (annexTool && !moving && s.level === (s.design.basements ?? 0)) {
+      const p = l.parts.find(p => p.id === result.selected);
+      if (!p || !detached(p, footprint(l).land) || Math.abs(area(p)-area(shape)) > 1e-6)
+        throw Error(t('Laissez un espace libre autour de la dépendance. Utilisez Ajouter pour une aile attenante.', 'Leave open space around the outbuilding. Use Add for an attached wing.'));
+      p.annexUse = annexUse;
+    }
   });
 }
 function changeShape(id: string, shape: Shape) {
@@ -714,6 +726,7 @@ function go(i: number) {
   if (pendingJoin && pendingJoin.report.level !== i) pendingJoin = undefined;
   board.cancel();
   current().level = i;
+  annexTool = false;
   if (tool === 'entrance' && i !== ground()) tool = 'select';
   current().selected = doc().levels[i].parts[0]?.id;
   if (below()) {
@@ -771,6 +784,7 @@ function resetVolumeTools() {
   roofSelection = [];
   selectedRoom = undefined;
   tool = 'select';
+  annexTool = false;
   operation = 'add';
   cut = false;
   refresh();
@@ -864,8 +878,10 @@ function changeRoof(patch: Partial<Part>) {
 function libraryList() {
   library.replaceChildren(
     new Option(t('Bibliothèque', 'Library'), ''),
-    new Option(t('Nouveau · vide', 'New · blank'), 'blank'),
-    new Option(t('Exemple · auberge', 'Sample · inn'), 'inn'),
+    ...(pilotEnabled ? [] : [
+      new Option(t('Nouveau · vide', 'New · blank'), 'blank'),
+      new Option(t('Exemple · auberge', 'Sample · inn'), 'inn'),
+    ]),
     new Option(t('Garder une copie', 'Keep a copy'), 'keep'),
     new Option(t('Ajouter aux modèles de cette culture', 'Add model for this culture'), 'culture'),
     new Option(t('Ajouter aux modèles de toutes les cultures', 'Add model for all cultures'), 'all'),
@@ -886,11 +902,21 @@ library.onchange = () =>
       if (busy || proposing || !doc().levels.some(l => l.parts.length)) return tell(t('Attends la fin du calcul ou dessine un volume.', 'Wait for the plan or draw a volume first.'));
       const key = copyKey + doc().name;
       if (localStorage.getItem(key) && !confirm(t('Remplacer cette copie ?', 'Replace this copy?'))) return;
-      saveModel(localStorage, doc(), k === 'keep' ? undefined : k);
+      const data = pilotEnabled && current().pilot ? { ...doc(), atelierPilot:current().pilot } : doc();
+      saveModel(localStorage, data, k === 'keep' ? undefined : k);
       generator.relist();
       libraryList();
       tell(k === 'keep' ? t('Copie enregistrée localement.', 'Local copy saved.') : k === 'all' ? t('Modèle disponible pour toutes les cultures.', 'Model available in every culture.') : t('Modèle ajouté à cette culture.', 'Model added to this culture.'));
-    } else if (k) replace(readDesign(localStorage.getItem(k)!));
+    } else if (k) {
+      const raw = localStorage.getItem(k)!;
+      const design = readDesign(raw);
+      const selection = pilotEnabled && JSON.parse(raw).atelierPilot;
+      if (!selection) return replace(design);
+      const ticket = revision;
+      void import('./pilot').then(m=>{
+        if (ticket === revision) replace(design, [], m.savedSelection(selection,design));
+      }).catch(tell);
+    }
   });
 function download() {
   const data = pilotEnabled && current().pilot ? { ...doc(), atelierPilot:current().pilot } : doc();
@@ -958,7 +984,7 @@ name.onchange = () => {
   if (next) update(d => (d.name = next));
   name.value = doc().name;
 };
-if (!pilotEnabled) libraryList();
+libraryList();
 
 const volumeToolKeys: Tool[] = ['select', 'rectangle', 'circle', 'polygon', 'entrance'];
 const interiorToolKeys: Tool[] = ['pickRoom', 'drawWall', 'room', 'split', 'merge', 'wall', 'door', 'window', 'furniture', 'stairs', 'move', 'erase'];
@@ -1022,6 +1048,15 @@ const booleanTools = drawingButtons(operation, key => {
   if (layout || roofMode) changeMode(false, false, 'rectangle');
   else setTool(tool === 'select' || tool === 'entrance' ? 'rectangle' : tool);
 });
+const annex = annexButton(() => {
+  if (root.dataset.view === 'model') showView(screenSize.matches ? 'plan' : 'both');
+  if (current().level !== ground()) go(ground());
+  operation = 'add';
+  changeMode(false, false, 'rectangle');
+  annexTool = true;
+  panel.scrollTop = 0;
+  refresh();
+});
 const repeat = repeatLevelsButton(openRepeatFloors, false);
 const roofToolLabel = t('Toitures', 'Roofing');
 const roofTool = button('', () => {
@@ -1033,7 +1068,7 @@ roofTool.setAttribute('aria-controls', panel.id);
 roofTool.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 14l10-9 10 9M5 12v7h14v-7M10 19v-5h4v5"/></svg>';
 roofTool.append(el('span', '', roofToolLabel));
 toolGroup(t('Volumes', 'Volumes'), ...volumeTools);
-toolGroup(t('Opérations sur les contours', 'Outline operations'), ...booleanTools, repeat);
+toolGroup(t('Opérations sur les contours', 'Outline operations'), ...booleanTools, ...(pilotEnabled ? [annex] : []), repeat);
 toolGroup(t('Intérieur', 'Interior'), ...interiorTools);
 toolGroup(t('Toits', 'Roofs'), roofTool);
 const grid = select(t('Grille', 'Grid'), { '0': t('Libre', 'Free'), '0.1': '10 cm', '0.5': '50 cm', '1': '1 m' }, String(snap), v => {
@@ -1466,7 +1501,8 @@ function joinInspector(scope: HTMLElement) {
       pickRoom(report.target);
       board.fit();
     });
-    area.append(el('strong', '', report.cut ? t('Accès ajustés', 'Access updated') : report.passages ? t('Passage aménagé', 'Passage created') : t('Extension reliée', 'Wing connected')),
+    const outside = !report.cut && index === ground() && report.doors.some(d => d.rooms[0] === report.target && d.rooms[1] === null && d.pilotCourt);
+    area.append(el('strong', '', outside ? t('Accès par l’extérieur','Outdoor access') : report.cut ? t('Accès ajustés', 'Access updated') : report.passages ? t('Passage aménagé', 'Passage created') : t('Extension reliée', 'Wing connected')),
       el('p', '', summary), focus);
     scope.after(area);
   }
@@ -1563,6 +1599,33 @@ function renderPanel() {
       }),
     );
   } else if (!layout) {
+    if (pilotEnabled && current().pilot?.engine === 'pilot' && current().level === ground()) {
+      const labels = {
+        workshop:t('Atelier','Workshop'), privy:t('Latrines','Latrines'), store:t('Réserve','Storage'),
+        kitchen:t('Cuisine','Kitchen'), stable:t('Écurie','Stable'), chamber:t('Chambre','Bedroom'),
+      };
+      if (annexTool) {
+        panel.append(select<AnnexUse>(t('Prochaine dépendance','Next outbuilding'),labels,annexUse,v=>{annexUse=v;renderPanel();}),
+          el('small','',annexUse==='privy' ? t('Tracez 2 × 2 m sur un espace libre du RDC.', 'Draw 2 × 2 m on open ground.') :
+            t('Tracez un rectangle séparé. La porte donnera sur un espace accessible.', 'Draw a separate rectangle. Its door will face accessible ground.')));
+      }
+      const room = p && singleAnnex(l,p);
+      if (p && room && detached(p,footprint(l).land)) {
+        panel.append(select<AnnexUse>(t('Usage de cette dépendance','Outbuilding use'),labels,room.kind as AnnexUse,value=>update((_,level)=>{
+          const part = level.parts.find(q=>q.id===p.id)!;
+          const target = singleAnnex(level,part)!;
+          if (target.kind === value) return;
+          const storey = (level.fixed ?? level.layout)!;
+          if (!['workshop','kitchen','stable','store'].includes(value) &&
+              storey.stairs.some(f => insideRing(target.outline,f.foot) || insideRing(target.outline,f.head)))
+            throw Error(t('Déplacez d’abord l’escalier de cette dépendance.', 'Move the stairs out of this outbuilding first.'));
+          target.kind = part.annexUse = value;
+          delete target.purpose;
+          const index = storey.rooms.indexOf(target);
+          if (!level.fixed) limitNewWindows(storey,level,index,index+1);
+        })));
+      }
+    }
     if (doc().levels.length === 1 && !l.parts.length) emptySite();
     panel.append(number(t('Hauteur (m)', 'Height (m)'), l.height, 2.2, 15, 0.1, v => update((_, l) => (l.height = v))));
     panel.append(grid);
@@ -1689,7 +1752,9 @@ function refresh() {
   }
   volumeTools[0].setAttribute('aria-label', layout ? t('Sélection de volume', 'Select volume') : commands.select[0]);
   interiorTools[0].setAttribute('aria-label', layout ? commands.pickRoom[0] : t('Sélection de pièce', 'Select room'));
-  for (const b of booleanTools) b.setAttribute('aria-pressed', String(!layout && !roofMode && b.dataset.operation === operation));
+  annex.hidden = current().pilot?.engine !== 'pilot';
+  annex.setAttribute('aria-pressed',String(annexTool));
+  for (const b of booleanTools) b.setAttribute('aria-pressed', String(!annexTool && !layout && !roofMode && b.dataset.operation === operation));
   repeat.disabled = below() || doc().levels.length >= LEVEL_LIMIT || busy || proposing;
   roofTool.setAttribute('aria-pressed', String(roofMode));
   help.textContent = roofMode ? t('Sélectionnez les surfaces à couvrir sur le plan.', 'Select surfaces to cover on the plan.') : commands[tool][1];
@@ -1756,7 +1821,7 @@ if (pilotEnabled) {
         open(design, selection, initial) {
           const d = validateDesign(design);
           if (d.levels.some(l => l.parts.length && !l.layout && !l.fixed)) throw Error(t('Le résultat ne contient pas tous les plans.', 'The result is missing one or more floor layouts.'));
-          const sameCase = current().pilot?.id === selection.id;
+          const sameCase = current().pilot?.id === selection.id && current().design.massingSeed === d.massingSeed;
           const index = sameCase ? Math.min(current().level, d.levels.length - 1) : d.basements ?? 0;
           const next = snapshot(d, index);
           if (sameCase && d.levels[index].parts.some(p => p.id === current().selected)) next.selected = current().selected;
@@ -1768,6 +1833,7 @@ if (pilotEnabled) {
           roofSelection = [];
           selectedRoom = selectedItem = undefined;
           tool = 'pickRoom';
+          annexTool = false;
           operation = 'add';
           generator.sync();
           panel.scrollTop = 0;

@@ -1,5 +1,9 @@
 ## Alpha 0.3.30
 
+- Draw a separate workshop, privy or other outbuilding in the workshop pilot. An accessible yard can connect its entrance to the main building.
+- Try another building in the pilot to change the footprint, wings and outbuildings. Reroll the rooms separately to keep the chosen volumes.
+- Keep workshop pilot designs in the local library and reopen them with their seeds. Small rectangular outbuildings show usable floor area with wall corners counted once.
+
 - In the workshop pilot, attached wings seek an interior doorway and a passage to the main building. Detached annexes keep their own entrance. Large plans retain floor textures at every zoom. Reroll tries up to six seeds and identifies the floors that changed.
 - Keep bedroom doors separate from service storage in the pilot. Cellars can open off kitchens, workshops or shared circulation. Automatic windows now have one allowance per room across all facades, with a single opening for ordinary bedrooms.
 
