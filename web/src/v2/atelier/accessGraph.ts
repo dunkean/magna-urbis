@@ -19,6 +19,7 @@ export interface AccessNode {
   stairs: boolean;
   /** Any physical route, including through private rooms and service doors. */
   reachable: boolean;
+  walkBlocked?: boolean;
   depth: number;
   parent?: AccessNode;
   entry?: PlanDoor;
@@ -175,10 +176,14 @@ export function auditRoutes(plan: InteriorPlan, ground: number) {
 /** The workshop replaces its display snapshot after each edit. Reuse its
  * route inspection across selections and repaints, never across proposals. */
 const displayed = new WeakMap<InteriorPlan, ReturnType<typeof auditRoutes>>();
-export function displayRoutes(plan: InteriorPlan, ground = plan.ground ?? 0) {
-  const found = displayed.get(plan);
-  if (found) return found;
-  const routes = auditRoutes(plan, ground);
+export function displayRoutes(plan: InteriorPlan, ground = plan.ground ?? 0, walk?: [number,number][]) {
+  const routes = displayed.get(plan) ?? auditRoutes(plan, ground);
+  for (const [level,index] of walk ?? []) {
+    const node = routes.floors[level]?.[index];
+    if (!node) continue;
+    node.walkBlocked = true;
+    routes.review.add(node);
+  }
   displayed.set(plan, routes);
   return routes;
 }

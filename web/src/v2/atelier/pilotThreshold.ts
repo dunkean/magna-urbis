@@ -1,6 +1,6 @@
 import type { PlanDoor, PlanStorey, Point } from '../interiors/contract';
 import { alongWall, stretches, wallsOf, type Wall } from '../interiors/walls';
-import { delta, dot, roomAt, roomSides, span, step } from './editGeometry';
+import { delta, dot, nearestWall, roomAt, roomSides, span, step } from './editGeometry';
 
 const CORNER = 0.1;
 const BETWEEN_OPENINGS = 0.15;
@@ -20,8 +20,9 @@ function project(a: Point, b: Point, low: number, high: number): [number, number
 }
 
 /** Find places on a current wall from wallsOf, preserving all existing openings and fittings. */
-export function doorCandidates(s: PlanStorey, wall: Wall, anchor?: PlanDoor, walls = wallsOf(s)): PlanDoor[] {
-  if (wall.loose || s.wall === 0 || wall.length + EPS < MIN_WIDTH + 2 * CORNER) return [];
+export function doorCandidates(s: PlanStorey, wall: Wall, anchor?: PlanDoor, walls = wallsOf(s), manualWidth?: number): PlanDoor[] {
+  const minimum = manualWidth ?? MIN_WIDTH;
+  if (wall.loose || s.wall === 0 || wall.length + EPS < minimum + 2 * CORNER) return [];
 
   const current = walls.find(w => w.outer === wall.outer && !w.loose && span(w.a, wall.a) < EPS && span(w.b, wall.b) < EPS);
   if (!current) return [];
@@ -88,10 +89,10 @@ export function doorCandidates(s: PlanStorey, wall: Wall, anchor?: PlanDoor, wal
   const free = stretches({ ...wall, openings: cuts.sort((a, b) => a.from - b.from) }, () => true);
   const wanted = anchor ? local(anchor.at).x : wall.length / 2;
   const along = anchor && dot(anchor.along, wall.along) < 0 ? step({ x: 0, y: 0 }, wall.along, -1) : wall.along;
-  const widths = new Set([anchor?.width ?? 0.9, 0.9, MIN_WIDTH]);
+  const widths = manualWidth === undefined ? new Set([anchor?.width ?? 0.9, 0.9, MIN_WIDTH]) : [manualWidth];
   const result: PlanDoor[] = [];
   for (const width of widths) {
-    if (!Number.isFinite(width) || width < MIN_WIDTH) continue;
+    if (!Number.isFinite(width) || width < minimum) continue;
     const positions = free.flatMap(([from, to]) => {
       if (to - from + EPS < width) return [];
       const middle = (from + to) / 2;
@@ -111,4 +112,16 @@ export function doorCandidates(s: PlanStorey, wall: Wall, anchor?: PlanDoor, wal
     }
   }
   return result;
+}
+
+/** Hover, drop and move must agree. Keep the requested width and the
+ * selected face, including when a neighbouring wall has more free space. */
+export function manualThreshold(s: PlanStorey, walls: Wall[], at: Point, width: number, reach: number, interiorOnly: boolean) {
+  const nearest = nearestWall(walls, at, w => !w.loose && !(interiorOnly && w.outer), reach);
+  if (!nearest) return;
+  const { wall, along } = nearest;
+  const anchor: PlanDoor = { at: alongWall(wall, along), width, along: wall.along, rooms: [-1, null], front: false };
+  const candidate = doorCandidates(s, wall, anchor, walls, width)[0];
+  if (!candidate || span(candidate.at, anchor.at) > Math.max(0.45, width/2 + CORNER) + EPS) return { wall, anchor };
+  return { wall, anchor, candidate };
 }

@@ -1,5 +1,6 @@
+import { samples } from './atelier_pilot_patterns.mjs';
 import assert from 'node:assert/strict';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { launchV2Chrome, capturePage, captureProfile, settleV2 } from './v2_browser_driver.mjs';
 
 const base = process.env.V2_BASE ?? 'http://127.0.0.1:5301';
@@ -10,15 +11,28 @@ try {
   const page = await capturePage(browser);
   console.log(captureProfile(browser).renderer);
   const errors = [];
-  page.on('pageerror', e => errors.push(String(e)));
+  page.on('pageerror', e => { errors.push(String(e));console.error(e.stack) });
   page.setDefaultTimeout(10000);
   const read = async () => {
-    await settleV2(page);
+    try { await settleV2(page); }
+    catch(e) {
+      console.error('Editor state', await page.locator('body').innerText().then(s=>s.slice(-600)));
+      await page.screenshot({path:dir+'qa-failure.png'});
+      throw e;
+    }
     return page.evaluate(()=>window.__v2Test.atelier());
   };
   const button = name => page.getByRole('button',{name,exact:true});
   const click = async name => {await button(name).click(); return read()};
   const shot = async label => {await settleV2(page); await page.screenshot({path:dir+label+'.png'})};
+  const save = async name => {
+    const waiting = page.waitForEvent('download');
+    await button('Enregistrer').click();
+    const file = await waiting;
+    const path = dir+name+'.mub.json';
+    await file.saveAs(path);
+    return JSON.parse(await readFile(path,'utf8'));
+  };
   await page.goto(base+'/v2.html?atelier=1&plans=1&lang=fr&test=1');
   await page.waitForFunction(()=>window.__v2Test?.atelier);
   const initial = await read();
@@ -34,6 +48,7 @@ try {
   const draw = async (from,to,op='Union') => {
     await click('Rectangle');
     await click(op);
+    move = await map(await click('Cadrer'));
     await move(from);
     await page.mouse.down();
     await move(to);
@@ -42,10 +57,6 @@ try {
   };
   const undo = async () => {await page.keyboard.press('Control+z'); return read()};
 
-  const samples = [
-    [[-7.5,-3],[2.5,3]], [[-7,-3],[1,1]], [[-7,-3],[2.5,1.5]], [[-7.5,-3],[1.5,3.5]],
-    [[-7,-3],[2.5,5]], [[-7,-3],[-1,3]], [[-1,-3],[3,2]], [[-7,1],[-3,5]], [[-7.5,7],[-2.5,12]], [[-2,9],[2,13]]
-  ];
   // Independent of the editor's own validator. Do not use any other floor.
   const check = (data, original) => {
     const s = data.plan.storeys[0], old = original.plan.storeys[0];
@@ -91,7 +102,7 @@ try {
       await read();
       await click('Cadrer');
       const path=await page.locator('.access-note').innerText();
-      console.log(path);
+      console.log(await page.locator('.access-note p').innerText());
       assert.match(path,/Couloir → Latrines/);
       await shot('joined-route');
       const hall = s.rooms.findIndex(r=>r.kind==='hall');
@@ -107,6 +118,15 @@ try {
       await page.mouse.up();
       const isolated = await read();
       assert.equal(isolated.plan.storeys[0].doors.length,s.doors.length-1);
+      await click('Porte');
+      await locate([at.x,at.y]);
+      await shot('door-hover');
+      await page.mouse.down();
+      await page.mouse.up();
+      const manual=await read();
+      assert.equal(manual.plan.storeys[0].doors.length,s.doors.length);
+      assert(manual.plan.storeys[0].doors.at(-1).rooms.includes(privy));
+      assert.deepEqual((await undo()).design,isolated.design);
       await page.getByRole('group',{name:'Intérieur',exact:true}).getByRole('button',{name:'Sélection',exact:true}).click();
       await read();
       const repaired = await click('Relier les pièces');
@@ -122,6 +142,43 @@ try {
   }
 
   const grown=await draw(...samples[3]);
+  const exported=await save('relais');
+  assert.equal(exported.atelierPilot.id,'khan');
+  assert.equal(exported.atelierPilot.engine,'pilot');
+  // Cutting an unrelated corner should not move the street door.
+  const cut = await draw([-12,-8],[-10,-4],'Retrait');
+  assert.notDeepEqual(cut.design,grown.design);
+  assert.deepEqual(cut.plan.storeys[0].doors.find(d=>d.front),grown.plan.storeys[0].doors.find(d=>d.front));
+  assert.deepEqual((await undo()).design,grown.design);
+  const severed = await draw([-7,-1],[1,2],'Retrait');
+  assert.deepEqual(severed.design,grown.design);
+  assert.match(await page.locator('.access-note').innerText(),/Découpe en attente/);
+  await shot('cut-pending');
+  await click('Abandonner');
+  const exposed = await draw([0,-4],[3,2],'Retrait');
+  assert.notDeepEqual(exposed.design,grown.design);
+  assert.deepEqual(exposed.plan.storeys[0].doors.find(d=>d.front),grown.plan.storeys[0].doors.find(d=>d.front));
+  assert.deepEqual((await undo()).design,grown.design);
+  // A second addition must not unprotect a floor or destroy furniture.
+  await click('Meuble');
+  await click('Cadrer');
+  move = await map(grown);
+  await move([-9,2]);
+  await page.mouse.down();
+  await page.mouse.up();
+  const decorated = await read();
+  assert(decorated.design.levels[0].fixed.furniture.some(f=>f.pinned));
+  const next = await draw([-7,6],[-4,9]);
+  assert(next.plan.storeys[0].rooms.length>grown.plan.storeys[0].rooms.length);
+  assert.deepEqual(next.design.levels[0].fixed.furniture,decorated.design.levels[0].fixed.furniture);
+  const locked = await click('Relancer le tirage');
+  assert.equal(locked.design.seed,3);
+  assert.deepEqual(locked.design.levels[0],next.design.levels[0]);
+  await shot('two-additions');
+  await save('deux-ailes');
+  assert.deepEqual((await undo()).design,next.design);
+  assert.deepEqual((await undo()).design,decorated.design);
+  assert.deepEqual((await undo()).design,grown.design);
   const rolled=await click('Relancer le tirage');
   assert.equal(rolled.design.seed,3);
   assert.deepEqual(rolled.design.levels.map(l=>l.parts),grown.design.levels.map(l=>l.parts));
@@ -148,6 +205,17 @@ try {
   assert.notDeepEqual(override.design,upper.design);
   assert.match(await page.locator('.access-note').innerText(),/corriger/);
   assert.deepEqual((await undo()).design,upper.design);
+  await page.locator('input[type=file]').setInputFiles(dir+'deux-ailes.mub.json');
+  await page.waitForFunction(()=>{
+    const state=window.__v2Test.atelier();
+    return !!state.plan && state.design.role==='commerce.caravanserai' && state.design.seed===3;
+  });
+  const restored = await read();
+  assert.deepEqual(JSON.parse(JSON.stringify(restored.design)),JSON.parse(JSON.stringify(locked.design)));
+  assert.equal(await page.getByRole('combobox',{name:'Cas',exact:true}).inputValue(),'khan');
+  const resumed=await click('Relancer le tirage');
+  assert.equal(resumed.design.seed,4);
+  assert.deepEqual(resumed.design.levels[0],restored.design.levels[0]);
   assert.deepEqual(errors,[]);
   console.log('Union checks passed');
 } finally { await browser.close(); }

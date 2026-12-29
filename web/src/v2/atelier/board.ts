@@ -476,8 +476,12 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents, look
         if (hit && hit !== current) markGeometry({ shape: hit }, HOVER, '#476b9f22', [5, 3]);
       }
     } else if (state.tool !== 'rectangle' && state.tool !== 'circle' && state.tool !== 'polygon' && state.tool !== 'entrance') {
-      const mark = editHints?.hover(state.tool, hover.raw);
-      if (mark) markGeometry(mark, state.tool === 'erase' ? INVALID : HOVER, state.tool === 'erase' ? '#a3453422' : '#476b9f16', [5, 3]);
+      const mark = editHints?.hover(state.tool, hover.raw, state.doorWidth);
+      if (mark && 'line' in mark && mark.threshold !== undefined) {
+        const [a,b] = mark.line.map(screen);
+        segment(a,b,PAPER,10);
+        segment(a,b,mark.threshold ? TEAL : INVALID,6);
+      } else if (mark) markGeometry(mark, state.tool === 'erase' ? INVALID : HOVER, state.tool === 'erase' ? '#a3453422' : '#476b9f16', [5, 3]);
     }
   }
 
@@ -510,7 +514,7 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents, look
     const below = (state?.level ?? 0) - 1;
     for (const part of state?.design.levels[below]?.parts ?? []) outline(part, '#84785f73', 1, undefined, [4, 5]);
     const moving = gesture?.kind === 'select' ? gesture : undefined;
-    const current = moving?.moved && moving.moving ? moving.moving : selected();
+    const current = moving?.moved && moving.moving ? moving.moving : state?.journey ? undefined : selected();
     floorPlan();
     for (const part of parts()) {
       if (part !== current) outline(part, '#706254', 1.25, renderPlan ? undefined : '#fffaf253');

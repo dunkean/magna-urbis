@@ -1,8 +1,9 @@
 import { dist } from '../../gen/core/geom';
 import type { PlanDoor } from '../interiors/contract';
-import { auditRoutes, circulationRoom, displayRoutes, servicePair, type AccessNode } from './accessGraph';
+import { circulationRoom, displayRoutes, servicePair, type AccessNode } from './accessGraph';
 import { fr, t } from './catalogue';
 import { roomLabel } from './roomLabels';
+import type { CutReview } from './preserve';
 import type { InteriorPlan, Shape } from './types';
 
 export interface JoinReview {
@@ -10,30 +11,34 @@ export interface JoinReview {
   added: Shape[];
   blocked: number[];
   affectedLevel?: number;
+  cut: boolean;
+  walkBlocked: boolean;
   doors: PlanDoor[];
   passages: number;
   target: number;
   missingFront: boolean;
 }
 
-export function reviewJoin(previous: InteriorPlan, next: InteriorPlan, level: number, added: Shape[]): JoinReview {
+export function reviewJoin(previous: InteriorPlan, next: InteriorPlan, level: number, added: Shape[], cut?: CutReview): JoinReview {
   const prior = displayRoutes(previous);
   const old = previous.storeys[level];
   const current = next.storeys[level];
-  const { review } = auditRoutes(next, next.ground ?? 0);
+  const { review } = displayRoutes(next);
   // A pre-existing manual issue elsewhere must not veto an unrelated edit.
   const worse = [...review].filter(n => {
-    const before = prior.floors[n.level]?.[n.index];
-    return !before || !prior.review.has(before) || (before.reachable && !n.reachable)
+    const before = prior.floors[n.level]?.[cut && n.level === level ? cut.sources[n.index] : n.index];
+    return !before || !prior.review.has(before) || (n.walkBlocked && !before.walkBlocked) || (before.reachable && !n.reachable)
       || (Number.isFinite(before.depth) && !Number.isFinite(n.depth));
   });
   const blocked = worse.filter(n => n.level === level).map(n => n.index);
   const affectedLevel = worse.find(n => n.level !== level)?.level;
-  const doors = current.doors.filter(d => !old.doors.some(o => o.rooms[0] === d.rooms[0] && o.rooms[1] === d.rooms[1] && dist(o.at, d.at) < 0.02));
+  const original = (i: number | null) => cut && i !== null ? cut.sources[i] : i;
+  const doors = current.doors.filter(d => !old.doors.some(o => o.rooms[0] === original(d.rooms[0]) && o.rooms[1] === original(d.rooms[1]) && dist(o.at, d.at) < 0.02));
   const passages = current.rooms.slice(old.rooms.length).filter(circulationRoom).length;
   const missingFront = old.doors.some(d => d.front) && !current.doors.some(d => d.front);
   const target = blocked[0] ?? (old.rooms.length < current.rooms.length ? old.rooms.length : doors[0]?.rooms[0] ?? 0);
-  return { level, added, blocked, affectedLevel, doors, passages, target, missingFront };
+  const walkBlocked = worse.some(n=>n.walkBlocked && Number.isFinite(n.depth));
+  return { level, added: added.length ? added : cut?.removed ?? [], cut: !!cut, walkBlocked, blocked, affectedLevel, doors, passages, target, missingFront };
 }
 
 /** An explicit origin is a destination in its own right. Only the two
@@ -107,6 +112,7 @@ export function journey(plan: InteriorPlan, selected: AccessNode, origin?: Acces
 export function accessProblem(plan: InteriorPlan, n: AccessNode) {
   const name = roomLabel(plan, n.room, fr);
   if (!n.reachable) return t(`${name} sans accès. Ouvrez une porte vers une circulation.`, `${name} has no access. Add a door to a passage.`);
+  if (n.walkBlocked) return t(`${name} difficile à traverser. Vérifiez les passages étroits et les paliers.`, `${name} is hard to walk through. Check narrow passages and landings.`);
   if (n.stairs && !n.shared && !circulationRoom(n.room)) return t(`L’escalier traverse cette pièce. Prévoyez un palier.`, 'The stair crosses this room. Add a landing.');
   const via = [...n.edges].find(p => Number.isFinite(p.depth) && !p.shared && !circulationRoom(p.room));
   return via ? t(`${name} via une pièce privée ou de service (${roomLabel(plan, via.room, fr)}). Ajoutez un accès direct.`,

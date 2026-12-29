@@ -12,6 +12,7 @@ import { addBasement } from './basement';
 import { t } from './catalogue';
 import type { Design, InteriorPlan, PlanStorey } from './types';
 import type { InteriorCard } from '../interiors/contract';
+import type { PilotSelection } from './pilotPanel';
 
 const cellarCases: Record<string, string> = { khanCellar: 'khan', houseCellar: 'storey' };
 export const pilotCases: Record<string, string> = {
@@ -20,9 +21,23 @@ export const pilotCases: Record<string, string> = {
   houseCellar: t('Maison · cave et étage', 'House · cellar and upper floor'),
 };
 
+/** Untrusted optional hint in .mub.json. Older editors can ignore it,
+ * and a file without a matching role keeps the ordinary import path. */
+export function savedSelection(raw: unknown, design: Design): PilotSelection | undefined {
+  if (!raw || typeof raw !== 'object') return;
+  const {id, engine, draw, core} = raw as Partial<PilotSelection>;
+  if (typeof id !== 'string' || !Object.hasOwn(pilotCases,id)) return;
+  if (engine !== 'pilot' && engine !== 'mu') return;
+  if (samples[(cellarCases[id] ?? id) as keyof typeof samples].card.role !== design.role) return;
+  const seed = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 && v <= 0xffffffff;
+  if (!seed(draw) || draw !== design.seed || (core !== undefined && !seed(core))) return;
+  return {id, engine, draw, ...(core !== undefined && {core})};
+}
+
 interface Module {
   default(): Promise<unknown>;
   pilot_plan_json(card: string, draw: string): string;
+  pilot_walk_json?(storeys: string, ground: number): string;
   pilot_reroll_json(card: string, draw: string, core: string, fixed: string): string;
   pilot_extension_json(card: string, draw: string, core: string, floor: number, top: boolean): string;
 }
@@ -87,18 +102,41 @@ function installExtensions(design: Design, { card, bases, additions }: ReturnTyp
   }
 }
 
+// The public graph checks who may cross a room. Independently, MU tests
+// a 60 cm walker against the bare plan. An open zone is not a partition
+// and cannot be fed to the native single-ring checker as separate rooms.
+export function walkEdited(plan: InteriorPlan, wasm: Pick<Module,'pilot_walk_json'>): [number,number][] | undefined {
+  if (!wasm.pilot_walk_json || plan.storeys.some(s => s.wall === 0 || !s.rooms.length || s.rooms.some(r=>r.zone !== undefined))) return;
+  const floors = plan.storeys.map(({rooms,doors,stairs,hearths}) => ({rooms,doors,stairs,hearths}));
+  try {
+    return JSON.parse(wasm.pilot_walk_json(JSON.stringify(floors), plan.ground ?? 0));
+  } catch (e) {
+    if (/grid budget|too many rooms|too many levels/.test(String(e))) return;
+    throw e;
+  }
+}
+
+async function inspected(d: Design) {
+  const result = await propose(d,true);
+  if (result.plan.storeys.some(s=>s.pilotAccess)) {
+    result.walk = walkEdited(result.plan,await getModule());
+    if (result.walk?.length) result.warnings.push(t('Passage insuffisant pour le test de marche MU. Vérifiez les accès.', 'MU walk check found a narrow or blocked passage. Check access.'));
+  }
+  return result;
+}
+
 // An explicit addition preserves all the plans already in the journal. Only
 // matching footprints borrow the existing shaft network.
 export async function pilotAddition(source: Design, id: string, core: number) {
   const sample = samples[(cellarCases[id] ?? id) as keyof typeof samples]?.card;
-  if (!sample || !source.levels.some(l => l.parts.length && !l.layout && !l.fixed)) return propose(source, true);
+  if (!sample || !source.levels.some(l => l.parts.length && !l.layout && !l.fixed)) return inspected(source);
   const d = structuredClone(source);
   const p = profile(d, d.levels.map(footprint), sample);
   const { jobs, native } = p;
   if (native.length === Math.max(...sample.bodies.map(b => b.floors)) && jobs.every(j => j.card === jobs[0].card)) {
     installExtensions(d, p, core, await getModule());
   }
-  return propose(d, true);
+  return inspected(d);
 }
 
 // Only a deliberate change of example replaces the envelope. Work on a

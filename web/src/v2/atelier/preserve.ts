@@ -6,7 +6,8 @@ import { localStorey } from './document';
 import { recalculate, withoutOpenings } from './editGeometry';
 import { area, combine, has, valid } from './geometry';
 import { clip, contained, fits, footprint, ranges, shape, size } from './planFootprint';
-import { entrance, openings, rehang, reviseWindows } from './planOpenings';
+import { entrance, incoming, openings, rehang, reviseWindows } from './planOpenings';
+import { repairCut } from './pilotInterfaces';
 import { link, sameFlight } from './planStairs';
 import type { Design, Level, PlanStorey, Point, Shape } from './types';
 
@@ -96,13 +97,18 @@ function cutWalls(level: Level, land: Shape[]) {
 
 /** Keep the old room's use, finish and open zone. The MU contract has one
  * ring per room, so the ranges around a new courtyard share an open zone. */
-function crop(plan: PlanStorey, land: Shape[]): void {
+function crop(plan: PlanStorey, land: Shape[]): number[] {
   const pieces = (outline: Point[]) => clip([shape(outline)], land, 'intersection').filter(p => area(p) > 1e-8);
   let zone = Math.max(0, ...plan.rooms.map(r => r.zone ?? 0));
-  plan.rooms = plan.rooms.flatMap(room => {
-    if (contained(room.outline, land)) return [room];
+  const sources: number[] = [];
+  plan.rooms = plan.rooms.flatMap((room,i) => {
+    if (contained(room.outline, land)) {
+      sources.push(i);
+      return [room];
+    }
     return pieces(room.outline).flatMap(p => {
       const parts = ranges(p);
+      for (const _ of parts) sources.push(i);
       const shared = parts.length > 1 ? { zone: room.zone ?? ++zone } : {};
       return parts.map(part => ({ ...room, ...shared, outline: part.outer }));
     });
@@ -119,6 +125,7 @@ function crop(plan: PlanStorey, land: Shape[]): void {
   plan.stairs = plan.stairs.filter(f => keep(f) && land.some(s => has(s, f.foot) && has(s, f.head)));
   rehang(plan);
   plan.rooms = recalculate(plan, withoutOpenings(plan));
+  return sources;
 }
 
 /** A shallow bay or the strip swept by dragging an exterior wall belongs
@@ -168,12 +175,16 @@ export function losses(before: PlanStorey, after: PlanStorey, i: number, warning
   if (objects(before).some(outline => !kept.has(outline))) warnings.push(`Niveau ${i} — mobilier ou foyer retiré faute de place.`);
   if (before.rooms.length > after.rooms.length) warnings.push(`Niveau ${i} — des pièces ont été supprimées par la découpe.`);
   if (before.stairs.length > after.stairs.length) warnings.push(`Niveau ${i} — escalier retiré après modification du niveau.`);
-  if (before.windows.length > after.windows.length || before.doors.length > after.doors.length) warnings.push(`Niveau ${i} — certaines ouvertures n’ont plus de mur compatible.`);
+  if (import.meta.env.VITE_ATELIER_PILOT === '1' && before.pilotAccess) {
+    if (before.windows.length > after.windows.length) warnings.push(`Niveau ${i} — fenêtres retirées sur la façade modifiée.`);
+    if (before.doors.length > after.doors.length) warnings.push(`Niveau ${i} — portes supprimées avec leur mur.`);
+  } else if (before.windows.length > after.windows.length || before.doors.length > after.doors.length) warnings.push(`Niveau ${i} — certaines ouvertures n’ont plus de mur compatible.`);
 }
 
 /** Called on a validated draft, before committing to the journal. Nothing
  * in the previous snapshot, the worker cache or the displayed plan changes. */
-export function prepareLayouts(before: Design, next: Design): string[] {
+export interface CutReview { removed: Shape[]; sources: number[] }
+export function prepareLayouts(before: Design, next: Design, cuts?: Map<number,CutReview>): string[] {
   const warnings: string[] = [];
   const previous = new Map(before.levels.map((l, i) => [l.id, i]));
   const changed = new Set<number>();
@@ -206,7 +217,8 @@ export function prepareLayouts(before: Design, next: Design): string[] {
       } else {
         const { land, entrance: approach } = footprint(level);
         const prior = footprint(old).land;
-        const cut = size(clip(prior, land, 'difference')) > 1e-8;
+        const removed = clip(prior, land, 'difference');
+        const cut = size(removed) > 1e-8;
         // Difference the two footprints on the same grid. Adjacent MU rooms
         // can differ by a few ulps and leave a false sliver inside an old wing.
         const accepted = old.extend ? combine(prior, old.extend, 'difference') : prior;
@@ -224,13 +236,21 @@ export function prepareLayouts(before: Design, next: Design): string[] {
         if (cut || added) {
           changed.add(i);
           const was = structuredClone(plan);
+          let sources: number[] | undefined;
           if (cut) {
-            crop(plan, land);
+            sources = crop(plan, land);
             cutWalls(level, land);
+            if (plan.pilotAccess && land.length) cuts?.set(i,{removed,sources});
           }
           if (additions.length) level.extend = additions;
           else delete level.extend;
-          if (!level.extend && land.length) openings(plan, level, floor, next.entrance ?? approach!, !!next.entrance, false, warnings);
+          if (!level.extend && land.length) {
+            if (import.meta.env.VITE_ATELIER_PILOT === '1' && plan.pilotAccess && sources) {
+              const floors = next.levels.map((l,k) => k === i ? plan! : saved(l) ?? {stairs:[]});
+              const missing = repairCut(plan, was, sources, level, floor, floor ? incoming(floors,i,ground) : []);
+              if (missing) warnings.push(`Niveau ${floor} — la découpe interrompt un accès.`);
+            } else openings(plan, level, floor, next.entrance ?? approach!, !!next.entrance, false, warnings);
+          }
           losses(was, plan, floor, warnings);
         }
       }

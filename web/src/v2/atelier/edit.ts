@@ -1,7 +1,8 @@
 import { canPlace, inRoom } from './roomFurnish';
+import { manualThreshold } from './pilotThreshold';
 import { convexHull, distToSeg } from '../../gen/geo/poly';
 import type { FittingKind, PlanDoor, PlanFitting, PlanRoom, PlanWindow } from '../interiors/contract';
-import { alongWall, insideRing, type Wall } from '../interiors/walls';
+import { alongWall, insideRing, wallsOf, type Wall } from '../interiors/walls';
 import { delta, dot, fits, isDoor, items, jointOutline, nearestWall, normalOf, openingAt, openingDistance, overlaps, recalculate, roomAt, roomSides, span, splitOutline, step, withoutOpenings, type Opening } from './editGeometry';
 import type { EditOptions, EditTool } from './tools';
 import type { InteriorPlan, PlanStorey, Point } from './types';
@@ -63,8 +64,15 @@ const removeOpening = (storey: PlanStorey, item: Opening): PlanStorey => (isDoor
 function placeOpening(storey: PlanStorey, item: Opening, wallAt: Point, requireOuter: boolean | undefined, refuse: Refuse): PlanStorey {
   const width = item.width;
   if (!Number.isFinite(width) || width < 0.25) refuse('Set an opening width of at least 0.25 m.', 'Indiquez une largeur d’ouverture d’au moins 0,25 m.');
-  const walls = withoutOpenings(storey),
-    found = nearestWall(walls, wallAt, wall => wall.length >= width + 2 * CORNER && (requireOuter === undefined || wall.outer === requireOuter), WALL_PICK);
+  const guided = import.meta.env.VITE_ATELIER_PILOT === '1' && storey.pilotAccess && isDoor(item);
+  const walls = guided ? wallsOf(storey) : withoutOpenings(storey);
+  const hint = guided ? manualThreshold(storey, walls, wallAt, width, WALL_PICK, requireOuter === false) : undefined;
+  if (guided && !hint) refuse('Choose a wall between rooms or on the facade.', 'Visez un mur entre pièces ou une façade.');
+  if (hint && !hint.candidate) refuse('No clear threshold at this width. Move along the wall or clear the doorway.',
+    'Seuil encombré ou trop étroit. Décalez la porte sur ce mur ou dégagez le passage.');
+  const found = hint?.candidate
+    ? { wall: hint.wall, along: dot(delta(hint.candidate.at, hint.wall.a), hint.wall.along) }
+    : nearestWall(walls, wallAt, wall => wall.length >= width + 2 * CORNER && (requireOuter === undefined || wall.outer === requireOuter), WALL_PICK);
   if (!found) refuse('Choose a wall with enough space for this opening.', 'Choisissez un mur assez long pour cette ouverture.');
   const { wall, along } = found,
     offset = Math.max(width / 2 + CORNER, Math.min(wall.length - width / 2 - CORNER, along)),

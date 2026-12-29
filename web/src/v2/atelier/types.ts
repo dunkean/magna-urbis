@@ -54,5 +54,6 @@ export interface Design {
 export interface Proposal {
   plan: InteriorPlan;
   warnings: string[];
+  walk?: [number, number][];
 }
 export type Operation = 'union' | 'intersection' | 'difference';

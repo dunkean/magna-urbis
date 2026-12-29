@@ -1,7 +1,7 @@
 /** Local repairs on joined floors. Only the new area may change programme.
  * An old facade gives us preferred thresholds, never mandatory shortcuts. */
 import { add, dist, dot, polygonContains, scale, sub } from '../../gen/core/geom';
-import { distToSeg, inscribed } from '../../gen/geo/poly';
+import { distToRing, distToSeg, inscribed } from '../../gen/geo/poly';
 import type { PlanDoor, PlanRoom, PlanStorey, Point } from '../interiors/contract';
 import { alongWall, wallsOf, type Wall } from '../interiors/walls';
 import { accessGraph, accessIssues, circulationRoom, displayRoutes, servicePair, type AccessNode } from './accessGraph';
@@ -29,6 +29,7 @@ interface Site {
   landings: Point[];
   former: PlanDoor[];
   ignored?: Set<number>;
+  sources?: number[];
 }
 
 function graph(s: PlanStorey, site: Site) {
@@ -61,12 +62,13 @@ function facade(s: PlanStorey, faces: Faces, site: Site) {
     if (current && !old.front) continue; // An enclosed court may still have a real way in.
     if (current) current.front = false;
     const owner = old.rooms[0];
+    if (owner < 0) continue;
     const moved = faces.flatMap(({ w, a, candidates }) => {
       if (!w.outer || a !== owner || Math.abs(dot(w.along, old.along)) < 0.99) return [];
-      if (!polygonContains(site.before.rooms[owner].outline, add(old.at, scale(w.inward, 0.02)))) return [];
+      if (!polygonContains(site.before.rooms[site.sources?.[owner] ?? owner].outline, add(old.at, scale(w.inward, 0.02)))) return [];
       const offset = dot(sub(old.at, w.a), w.inward);
       // The room may have grown outwards when it absorbed a shallow strip.
-      if (offset < -0.02 || offset > 2.5) return [];
+      if (offset < (site.sources ? -4 : -0.02) || offset > 2.5) return [];
       return candidates(old).filter(d => site.outside(d) === 0).slice(0, 1);
     }).sort(byDistance(old))[0];
     if (moved) s.doors.push({ ...moved, front: old.front, ...(old.pilotCourt && { pilotCourt: true as const }) });
@@ -77,7 +79,7 @@ function facade(s: PlanStorey, faces: Faces, site: Site) {
   // The original entrance has been absorbed. Prefer an actual entrance
   // vestibule on the new street edge and preserve the original inside door.
   const possible = faces.flatMap(({ w, a, candidates }) => {
-    if (!w.outer || !publicRoom(s.rooms[a]) || (a !== entry.rooms[0] && a < site.keep)) return [];
+    if (!w.outer || !publicRoom(s.rooms[a]) || (!site.sources && a !== entry.rooms[0] && a < site.keep)) return [];
     return candidates(entry).filter(d => site.outside(d) === 0).slice(0, 1);
   });
   const door = possible.sort(byDistance(entry))[0];
@@ -151,6 +153,34 @@ export function repairPartitions(s: PlanStorey, floor: number, landings: Point[]
     outside: floor ? () => -1 : outdoorAreas(s), former: [],
   });
   return { ...result, storey: copy, added: copy.doors.length - s.doors.length };
+}
+
+/** Rehang already removed the openings lost in a cut. Match each lost
+ * threshold to its nearest surviving fragment, even if indices shifted.
+ * The room purposes and all retained partitions remain authoritative. */
+export function repairCut(s: PlanStorey, before: PlanStorey, sources: number[], level: Level, floor: number, landings: Point[]) {
+  const outside = floor ? () => -1 : outdoorAreas(s);
+  const former = floor ? [] : before.doors.filter(exterior).map((door): PlanDoor => {
+    let owner = -1;
+    let best = Infinity;
+    for (const [i, old] of sources.entries()) {
+      if (old !== door.rooms[0]) continue;
+      const gap = distToRing(s.rooms[i].outline, door.at);
+      if (gap < best) [owner, best] = [i, gap];
+    }
+    return { ...door, rooms:[owner, null] };
+  });
+  const site: Site = { keep:s.rooms.length, before, floor, landings, outside, former, sources };
+  if (level.fixed) {
+    const issues = unserved(graph(before, { ...site, outside: floor ? () => -1 : outdoorAreas(before) }));
+    const existing = new Set([...issues].map(n => n.index));
+    site.ignored = new Set(sources.flatMap((src,i) => existing.has(src) ? [i] : []));
+  }
+  const copy = { ...s, wall:level.wallThickness ?? s.wall, partition:level.partitionThickness, looseWalls:level.looseWalls,
+    doors:s.doors.filter(d => !exterior(d) || outside(d) >= 0) };
+  const result = connect(copy,site);
+  s.doors = copy.doors;
+  return result.missed;
 }
 
 /** Reserve a strip against an old wall. The rest of the user's addition
@@ -247,6 +277,24 @@ export function repairInterfaces(joined: PlanStorey, before: PlanStorey, level: 
       if (next.missed < best.missed) best = next;
       if (!best.missed) break;
     }
+    // A broad wing can cover the entrances of two independent ranges.
+    // Keep an improvement on the first side while solving the second.
+    // Bound the search to one more split of a new, unprotected room.
+    if (best.missed && best.s.rooms.length > base.rooms.length) {
+      const first = best.s;
+      const candidates = surfaces(first)
+        .filter(({ a, b, w }) => !w.outer && (a < keep) !== (b < keep)
+          && !publicRoom(first.rooms[Math.max(a,b)]) && best.blocked.includes(Math.min(a,b)))
+        .sort((x,y) => y.w.length - x.w.length);
+      for (const {a,b,w} of candidates.slice(0,6)) {
+        const index = Math.max(a,b);
+        const rooms = strip(first, w, index, a === index ? 1 : -1);
+        if (!rooms) continue;
+        const next = attempt(rooms, first.windows);
+        if (next.missed < best.missed) best = next;
+        if (!best.missed) break;
+      }
+    }
     if (best.missed) for (const index of affected) {
       const rooms = [...base.rooms];
       rooms[index] = { ...rooms[index], kind: 'passage', purpose: undefined };
@@ -310,6 +358,16 @@ export function explainBlocked(prior: InteriorPlan, proposed: InteriorPlan, repo
   if (!report.blocked.length && report.affectedLevel !== undefined) {
     return reason(t('Le tracé interrompt une liaison entre niveaux. Libérez le palier.',
       'The outline interrupts a route between floors. Leave the landing clear.'));
+  }
+  if (report.walkBlocked && s.rooms[target]) {
+    const name = roomLabel(proposed, s.rooms[target], fr);
+    return reason(t(`Le test de marche MU ne passe plus dans cette pièce (${name}). Élargissez le passage ou dégagez le palier.`,
+      `The MU walker cannot move through this room (${name}). Widen the passage or clear the landing.`));
+  }
+  if (report.cut && s.rooms[target]) {
+    const name = roomLabel(proposed, s.rooms[target], fr);
+    return reason(t(`La découpe isole une pièce (${name}). Conservez une liaison avec une circulation.`,
+      `The cut isolates a room (${name}). Keep a connection to a passage.`));
   }
   if (target < before.rooms.length) {
     const name = roomLabel(prior, before.rooms[target], fr);

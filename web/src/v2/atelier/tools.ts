@@ -21,6 +21,7 @@ export interface BoardState {
   journey?: import('./pilotReview').Journey;
   blockedAddition?: Shape[];
   freeThreshold?: InteriorPlan['storeys'][number]['doors'][number];
+  doorWidth?: number;
   changedDoors?: InteriorPlan['storeys'][number]['doors'];
   french: boolean;
 }

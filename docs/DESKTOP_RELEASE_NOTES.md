@@ -8,6 +8,7 @@
 - Inspect new doors and trace the route between two rooms. If an addition blocks access, review the outline before keeping it for manual edits.
 - Reroll the local pilot examples after adding wings. The new draw keeps the enlarged footprint and checks connections to protected floors.
 - In Access, reconnect rooms after a manual edit without replacing walls or moving furniture. The local pilot also flags blocked stairs and highlights a nearby clear threshold when possible.
+- Preview a manual door at its chosen width, review cuts that isolate rooms and reopen a saved pilot building with its generator, seed and locked floors. The pilot also checks bare floor plans for narrow passages with the map's walk test.
 - In the local pilot, add and reroll cellars and upper floors around protected layouts. Bedroom doors swing inward on plans, stairs favour walls and corners, and courtyard inns can have a pantry off the kitchen.
 - Use a single workshop toolbar with Volumes, Interior and Roofs tabs in the inspector. Preview moves on the plan and set windows separately for each wing.
 - Compare six building designs by use and culture, draw connected wings, add cellars and choose realistic or fantasy rooms. Place a workshop copy on the map and reopen it from the project.

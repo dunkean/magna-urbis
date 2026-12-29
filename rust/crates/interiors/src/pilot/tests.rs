@@ -7,6 +7,41 @@ fn sample(id: &str) -> Card {
 }
 
 #[test]
+fn walk_after_edits_reports_the_actual_room_even_in_a_cellar() {
+    let mut floors = plan(&sample("storey"), "2").unwrap().storeys;
+    for r in &mut floors[1].rooms {
+        r.outline.reverse();
+    }
+    assert!(check_edit(floors.clone(), 0).unwrap().is_empty());
+    floors.reverse();
+    for stair in floors.iter_mut().flat_map(|s| &mut s.stairs) {
+        std::mem::swap(&mut stair.foot, &mut stair.head);
+    }
+    assert!(check_edit(floors.clone(), 1).unwrap().is_empty());
+    floors[0].doors.clear();
+    let issues = check_edit(floors, 1).unwrap();
+    assert!(!issues.is_empty());
+    assert!(issues.iter().all(|&(i, _)| i == 0));
+}
+
+#[test]
+fn walk_after_edits_catches_a_missing_privy_door_and_limits_the_grid() {
+    let mut floors = plan(&sample("khan"), "2").unwrap().storeys;
+    let privy = floors[0]
+        .rooms
+        .iter()
+        .position(|r| r.kind == Use::Privy)
+        .unwrap();
+    floors[0]
+        .doors
+        .retain(|d| d.rooms.0 != privy && d.rooms.1 != Some(privy));
+    assert!(check_edit(floors.clone(), 0).unwrap().contains(&(0, privy)));
+    floors[0].rooms[0].outline[0].x = 100000.;
+    assert!(check_edit(floors, 0).is_err());
+    assert!(check_edit(vec![], 0).is_err());
+}
+
+#[test]
 fn the_six_workshop_cases_are_repeatable_and_unfurnished() {
     for id in ["small", "home", "family", "storey", "shop", "khan"] {
         let c = sample(id);

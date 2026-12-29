@@ -238,7 +238,7 @@ function applyWindowRanges(s: PlanStorey, rangesFor: (wall: Wall) => WindowRange
 
 /** Only stairs shared with the floor toward the street are entrances. A
  * detached staircase up to a tower cannot serve as the way into that wing. */
-export function incoming(storeys: PlanStorey[], index: number, ground: number) {
+export function incoming(storeys: Pick<PlanStorey, 'stairs'>[], index: number, ground: number) {
   const below = index < ground;
   const from = storeys[index + (below ? 1 : -1)];
   return storeys[index].stairs.filter(f => from?.stairs.some(other => sameFlight(f, other))).map(f => (below ? f.foot : f.head));

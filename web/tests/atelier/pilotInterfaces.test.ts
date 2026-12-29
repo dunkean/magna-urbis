@@ -3,6 +3,7 @@ import type { PlanDoor, PlanRoom, PlanStorey } from '../../src/v2/interiors/cont
 import { wallsOf } from '../../src/v2/interiors/walls';
 import { accessGraph, accessIssues, displayRoutes } from '../../src/v2/atelier/accessGraph';
 import { editPlan } from '../../src/v2/atelier/edit';
+import { boardEditHints } from '../../src/v2/atelier/boardEditHints';
 import { journey, reviewJoin } from '../../src/v2/atelier/pilotReview';
 import { explainBlocked, repairPartitions } from '../../src/v2/atelier/pilotInterfaces';
 import { level, part } from '../../src/v2/atelier/document';
@@ -198,6 +199,25 @@ describe('pilot union interfaces', () => {
     expect(repairPartitions(s,0,[]).missed).toBe(0);
   });
 
+  it('keeps the existing street entrance when a cut is made on the opposite range', async () => {
+    const before = courtyard();
+    const next = structuredClone(before);
+    const l = next.levels[0];
+    l.parts = drawSurface(l.parts,box(-9,-6,-6,-3),'difference')!.parts;
+    const cuts = new Map();
+    prepareLayouts(before,next,cuts);
+    const {plan} = await propose(next,true);
+    const original = (await propose(before,true)).plan;
+    const visible = plan.storeys[0];
+    expect(visible.doors.find(d=>d.front)).toEqual(original.storeys[0].doors.find(d=>d.front));
+    const report = reviewJoin(original,plan,0,[],cuts.get(0));
+    expect(report.cut).toBe(true);
+    expect(report.blocked).toEqual([]);
+    expect(report.added).toHaveLength(1);
+    expect(report.doors).toHaveLength(0);
+    expect(fits(visible,footprint(l).land)).toBe(true);
+  });
+
   it('recognises a manually replaced court door and distinguishes a rear exit', async () => {
     const {plan} = await propose(courtyard(), true);
     const s = plan.storeys[0];
@@ -210,6 +230,30 @@ describe('pilot union interfaces', () => {
     const moved = editPlan(open,0,'move',at,{ x:-8,y:3 },opts);
     expect(moved.storeys[0].doors.at(-1)?.pilotCourt).toBeUndefined();
     expect(displayRoutes(moved).floors[0][1].depth).toBe(Infinity);
+  });
+
+  it('previews the actual door width and refuses a blocked threshold without moving the furniture', async () => {
+    const {plan} = await propose(courtyard(), true);
+    const s = plan.storeys[0];
+    s.furniture = [{kind:'bench',pinned:true,outline:box(-6.8,7.3,-4.2,7.8).outer}];
+    const options = { room:'hall', furniture:'bed', angle:0, width:1.2, french:false } as const;
+    const cursor = { x:-5.5, y:8 };
+    const guides = boardEditHints(plan,0);
+    expect(guides.hover('door',cursor,1.2)).toMatchObject({threshold:false});
+    expect(() => editPlan(plan,0,'door',cursor,cursor,options)).toThrow(/threshold/);
+    const clear = { x:-5.5,y:0 };
+    const mark = guides.hover('door',clear,1.2);
+    expect(mark).toMatchObject({threshold:true});
+    const edited = editPlan(plan,0,'door',clear,clear,options);
+    const added = edited.storeys[0].doors.at(-1)!;
+    expect(added.at).toEqual(clear);
+    expect(added.width).toBe(1.2);
+    expect(edited.storeys[0].furniture).toEqual(s.furniture);
+    expect(s.doors).not.toContain(added);
+    const preview = mark && 'line' in mark && mark.line;
+    if (!preview) throw Error('missing preview');
+    expect(Math.abs(preview[0].x-preview[1].x)).toBeCloseTo(added.width);
+    expect(boardEditHints(edited,0).hover('door',clear,1.2)).toMatchObject({threshold:false});
   });
 
   it('checks upstairs when a ground-floor change blocks a stair, ignoring an existing fault', async () => {
