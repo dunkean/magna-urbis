@@ -2139,6 +2139,10 @@ export function createLiveGroundLayer(
       parallelTiltLink ??= !!gl.getExtension('KHR_parallel_shader_compile');
       const heights = options.terrain();
       draped ??= new DrapedGround(gl, drapeTiles);
+      if (frame?.camera.tilted && frame.quality === 'full' && heights && !options.cave?.()) {
+        const light = frame.materialLight ?? materialLight();
+        if (light && !light.paper && (light.mode ?? 'physical') === 'physical') draped.cliffs.prepare(gl, options.invalidate);
+      }
       if (!draped.prepared(heights)) {
         const ready = !(frame?.moving && !parallelTiltLink) && draped.prepare(heights);
         submitted = true;

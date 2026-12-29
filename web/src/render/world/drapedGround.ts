@@ -9,6 +9,7 @@
  * drape one texture array, and the only data sent while the camera moves is the list of the squares to draw, a few
  * kilobytes; a frame whose camera and tiles are those of the previous one sends nothing.
  */
+import { CliffRelief } from './cliffRelief';
 import { createHeightTexture, HeightTextureSlot } from './heightTexture';
 import { MATERIAL_ROOT_PIXELS, type LiveFrame } from '../live/contract';
 import type { MaterialLight } from '../live/materialLight';
@@ -46,6 +47,7 @@ function quadrantOf(out: DrapeTile, parent: DrapeTile, q: number): void {
 }
 
 export class DrapedGround {
+  readonly cliffs = new CliffRelief();
   readonly stats: DrapedGroundStats = { drawCalls: 0, triangles: 0, patches: 0, uploads: 0, otherTier: 0, drapeOtherTier: 0 };
   private presented = false;
   /** The survey interval shown (contourBand). */
@@ -447,6 +449,8 @@ export class DrapedGround {
     };
     geometry(u);
     gl.uniform1i(u.uCloseTerrain, Number(physical));
+    const relief = this.cliffs.bind(gl, u.uCliffNormals);
+    gl.uniform1i(u.uCliffDetail, Number(physical && relief));
     gl.uniform3f(u.uHaze, air[0], air[1], air[2]);
     if (cave && heights) {
       const fog = caveFogRange(cave, camera, heights.exaggeration, this.fog);
@@ -527,6 +531,7 @@ export class DrapedGround {
 
   /** Every GL handle is dead; the next `prepare` builds them again. */
   contextLost(): void {
+    this.cliffs.reset(this.gl, true);
     this.releaseHeights(true);
     this.releaseVeil();
     this.presented = false;
@@ -537,6 +542,7 @@ export class DrapedGround {
   }
 
   dispose(): void {
+    this.cliffs.reset(this.gl, this.gl.isContextLost());
     this.mesh?.dispose();
     this.shape.dispose();
     this.releaseHeights(this.gl.isContextLost());

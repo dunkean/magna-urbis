@@ -127,12 +127,12 @@ float palmCrown(vec3 p,vec3 v,float eyeAt,out vec3 face,out vec3 finish){
   face=vec3(0.);finish=vec3(0.);
   float fine=smoothstep(22.,95.,crownModel.x);
   vec2 axis=vec2(1.,0.);
-  for(int i=0;i<15;i++){
+  for(int i=0;i<19;i++){
     axis=mat2(-.73737,.67549,-.67549,-.73737)*axis;
-    float f=float(i)/14.,j=fract(float(i)*.359+crownRotation.z)-.5;
-    float span=.98-.46*f*f+.06*j;
-    float rise=1.38+.52*f+.28*j;
-    float bend=1.89-1.10*f+.13*j;
+    float f=float(i)/18.,j=fract(float(i)*.359+crownRotation.z)-.5;
+    float span=.97-.38*f*f*f+.06*j;
+    float rise=1.65+.47*f+.22*j;
+    float bend=2.29-1.29*f+.12*j;
     float x=dot(p.xy,axis)/span,s=dot(v.xy,axis)/span;
     float a=bend*s*s,b=v.z+s*(2.*bend*x-rise),c=p.z+.26+x*(bend*x-rise);
     float disc=b*b-4.*a*c;
@@ -144,16 +144,16 @@ float palmCrown(vec3 p,vec3 v,float eyeAt,out vec3 face,out vec3 finish){
       float d=hits[k],t=x+s*d;
       if(d<=eyeAt||d>=at||t<0.||t>=1.)continue;
       float y=dot(p.xy+d*v.xy,lateral);
-      float w=(.024+.136*sqrt(4.*t*(1.-t)))*(1.-.32*t)*(1.+.2*j);
+      float w=(.018+.156*sqrt(4.*t*(1.-t)))*(1.-.29*t)*(1.+.2*j);
       if(abs(y)>w)continue;
-      float teeth=fract(19.*(t-.38*abs(y))+j);
-      if(abs(y)>w*(1.-fine*.78*smoothstep(.73,.99,teeth)))continue;
+      float teeth=fract((27.+6.*j)*(t-.69*abs(y))+j+.13*sin(t*47.+float(i)));
+      float blade=smoothstep(.0,.28,teeth)*(1.-smoothstep(.62,1.,teeth));
+      if(abs(y)>w*mix(1.,.095+.905*sqrt(blade),fine))continue;
       at=d;
       face=vec3(axis*((2.*bend*t-rise)/span)+lateral*(.48*sign(y)),1.);
-      finish=vec3(1.,.78+.36*f+.1*j+.14*fine*teeth+.16*(1.-smoothstep(.0,.015,abs(y))),0.);
+      finish=vec3(f,.78+.36*f+.1*j+.14*fine*teeth+.16*(1.-smoothstep(.0,.015,abs(y))),0.);
     }
   }
-  branch(p,v,eyeAt,vec3(0.,0.,-1.),vec3(0.,0.,-.19),crownModel.y,at,face,finish);
   return at;
 }
 

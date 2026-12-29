@@ -1,8 +1,8 @@
 ## Alpha 0.3.30
 
-- See continuous leafy crowns, tapered firs and arching palm fronds in Satellite. Trees cast shadows in High and Extra, with softer greens on meadows, rough grazing and marshes.
+- See broader arching fronds and thicker, ringed palm trunks in Satellite. Leafy crowns are continuous, firs taper and trees cast shadows in High and Extra, with softer greens on meadows, rough grazing and marshes.
 - In Extra with 3D trees on, extend the reach of grasses and small stones with View depth or tree distance. Cereal fields grow from shoots to ripe ears and leave stubble after harvest.
-- Steep cliffs keep the map’s own rock colours without added grain or artificial grooves.
+- See fractured rock and sedimentary layers catch the light on steep cliffs in tilted Satellite views. The rock keeps its local colour.
 - Keep tree cover steadier while zooming and flying, and see nearby roof shapes sooner when approaching a town.
 - Walk closer to see weathered masonry, roof seams and timber market stalls in detailed 3D views.
 - Finish loading the terrain on steep wooded slopes without repeatedly rebuilding the same tiles.

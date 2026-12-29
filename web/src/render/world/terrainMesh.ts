@@ -28,6 +28,8 @@ export const TERRAIN_UNIFORMS = [
   'uSurveyInk',
   'uCanopyOverDrape',
   'uCloseTerrain',
+  'uCliffNormals',
+  'uCliffDetail',
   'uCrownReach',
   'uShape',
   'uShapeIndex',

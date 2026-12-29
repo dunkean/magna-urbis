@@ -1132,10 +1132,17 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
               share = warmth * (0.03 + 0.38 * grove) * (biomeRow === 9 ? 1 : sstep(0, 0.35, gal));
             palm = u8(hf, 24) < share;
           }
+          if (palm) {
+            // Taller stipes and a radial fan for wild palms only. Respect the same
+            // parcel and clearing limits as the original root, even at forest edges.
+            tree = Math.min(32, tree * 1.14);
+            const reach = Math.min(5.8, 0.385 * tree);
+            if (reach > width && (!o || roomKeeps(o, reach)) && (!clearingRoom || clearingRoom.keeps(cx, cy, reach)) && (!orchardRoom || crownClears(orchardRoom, cx, cy, reach))) width = reach;
+          }
           const cellId = (i & 255) | ((j & 255) << 8) | (level << 16);
           if (distributed && inputs.emittedId) blockIds.push(h2, cellId);
           else inputs.emittedId?.(h2, cellId);
-          emit(cx, cy, z, width, tree, crown, form.shape, tint * 6.2831853, c[0], c[1], c[2], palm ? TREE_PALM : flags);
+          emit(cx, cy, z, width, tree, palm ? 0.4 * tree : crown, palm ? FORM_BROAD : form.shape, tint * 6.2831853, c[0], c[1], c[2], palm ? TREE_PALM : flags);
           if (!distributed && count >= cap) return out.slice(0, count);
         }
     }

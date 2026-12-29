@@ -180,12 +180,13 @@ void main(){
   vec3 root=vec3(place,treeBase.z*uRelief.x+uRelief.z);
   float grown=treeGrowth(root,treeShape.x,treeShape.w);
   if(grown<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
-  float h=treeShape.x*grown,r=treeBase.w*grown*canopyWidth(root),bottom=palm?.71*h:clamp(h-treeShape.y*grown,.02*h,.75*h);
+  float h=treeShape.x*grown,r=treeBase.w*grown*canopyWidth(root),bottom=palm?.60*h:clamp(h-treeShape.y*grown,.02*h,.75*h);
   // Keep the map's readable stems at a distance. Around the walker the bole tapers from a slimmer
   // foot, entirely inside its former footprint. Use root distance for every vertex and every mesh.
   float nearby=1.-smoothstep(40.,90.,length(eye-root));
   float mapStem=max(max(needle?h/90.:h/64.,r/(needle?8.:12.)),.17*grown);
   float stem=mix(mapStem,max(max(h/(needle?125.:110.),r/(needle?18.:16.)),.055*grown),nearby);
+  if(palm)stem=clamp(.023*h,.16*grown,.36*grown);
   float u=0.,width=stem,y=0.;
   vec3 contour=vec3(0.);
   vec2 dir,offset=vec2(0.),phase=vec2(cos(treeShape.w),sin(treeShape.w));
@@ -231,6 +232,21 @@ void main(){
     // A fir is lit as its far card is: a change of mesh shows neither in its outline nor in its tone.
     normal=trunk?vec3(dir,0.):spire?normalize(vec3(dir*(u>=1.?0.:1.)/r,.96/(h-bottom))):normalize(vec3(dir*(u>=1.?0.:1.),(u-.32)*2.6));
   }
+  // Wild palm crowns are deeper than the compact garden forms. Keep
+  // cultivated centres fixed on the plan and the lean inside the crown margin.
+  vec2 lean=palm&&treeShape.y>.3*treeShape.x?phase*(.13*r):vec2(0.);
+  if(palm&&trunk&&uSegments>=0){
+    // Reuse the middle mesh's fan as a four-cornered stem with a centre
+    // vertex. A cone would pinch to a point below the fronds.
+    if(uSegments==8){
+      dir=uFacing.xy*(meshVertex.z+meshVertex.w);
+      y=id==-3?.5*collar:meshVertex.z>meshVertex.w?-.25:collar;
+      normal=normalize(vec3(dir+vec2(-uFacing.y,uFacing.x),.08));
+    }
+    float along=clamp(y/collar,0.,1.);
+    offset=lean*along;
+    width=stem*mix(1.13,.83,along);
+  }
   if(!trunk&&parasol)offset+=phase*(.14*r*u);
   vec2 local=offset+dir*width;
   vec3 pos=vec3(place+local,treeBase.z*uRelief.x+y*uRelief.y+uRelief.z);
@@ -238,10 +254,10 @@ void main(){
   // depth, even when a neighbouring stand has used up the solid mesh budget.
   bool firCard=spire&&!trunk&&uSegments==0;
   bool solidCrown=((form==0||uModelledCrown)&&!trunk&&uSegments>=0)||firCard;
-  vec2 spread=spire?vec2(1.):vec2(.96+.04*phase.x,.89+.075*phase.y);
+  vec2 spread=(spire||palm)?vec2(1.):vec2(.96+.04*phase.x,.89+.075*phase.y);
   bool fruit=(int(treeColor.w+.5)&${TREE_FRUIT})!=0;
   crownAxes=solidCrown?vec4(r*spread,.5*(h-bottom)*uRelief.y,palm?3.:fruit?-1.:spire?1.:parasol?2.:0.):vec4(0.);
-  crownCentre=vec3(place,treeBase.z*uRelief.x+uRelief.z+.5*(h+bottom)*uRelief.y);
+  crownCentre=vec3(place+lean,treeBase.z*uRelief.x+uRelief.z+.5*(h+bottom)*uRelief.y);
   crownRotation=vec3(phase,treeShape.w*13.);
   if(solidCrown){
     if(uSegments==0){
@@ -265,8 +281,8 @@ void main(){
   // Reuse the unused axes of non-raycast surfaces. Even a low-detail stem can fill the screen
   // when a walker passes a tree in a dense block.
   if(trunk&&uSegments>=0){
-    crownAxes=vec4(0.,stem,nearby,-2.);
-    grain=vec3(local,y);
+    crownAxes=vec4(0.,stem,nearby,palm?-3.:-2.);
+    grain=vec3(dir*width,y);
   }else if(spire&&uSegments>0&&!solidCrown){
     crownAxes=vec4(0.,0.,.5*(h-bottom)*uRelief.y,2.);
     grain=vec3(mat2(phase.x,phase.y,-phase.y,phase.x)*local/r,2.*u-1.);
@@ -280,7 +296,7 @@ void main(){
   vec3 tint=trunk?uTrunk:seasonColour(treeColor.rgb,flags,treeShape.w/6.2831853,share);
   if(trunk&&uSegments>=0){
     float bark=fract(treeShape.w*7.31);
-    vec3 hue=needle?vec3(1.12,.99,.92):vec3(1.,1.06,1.12);
+    vec3 hue=palm?vec3(1.48,1.52,1.51):needle?vec3(1.12,.99,.92):vec3(1.,1.06,1.12);
     tint*=mix(vec3(1.),hue*(.99+.46*bark),nearby);
   }
   if(uSegments<0)tint=vec3(.26,.235,.21)*(uSegments==-1?meshVertex.w:1.);
@@ -535,6 +551,7 @@ void main(){
       base=uTrunk*(uNight==1?vec3(.149,.196,.31):vec3(1.))*lit*.87;
     }else{
       base=crownAlbedo.rgb*lit;
+      if(palm&&uPaper.a==0.)base*=mix(vec3(1.28,1.04,.81),vec3(1.),smoothstep(0.,.36,finish.x));
       if(!palm)base*=crownLight(p,surface*crownAxes.xyz,t*t*dot(ray,ray),fir);
       if(grouped){
         float resolved=smoothstep(7.,32.,crownModel.x);
@@ -557,7 +574,12 @@ void main(){
   }
   if(crownAxes.w< -1.5){
     float relief=crownAxes.z>0.?barkLight(grain,crownRotation.z):1.;
-    if(uSegments==0){
+    if(crownAxes.w< -2.5){
+      float ring=grain.z*4.2+.38*dot(grain.xy,crownRotation.xy)+.21*sin(grain.z*4.+crownRotation.z);
+      float scar=fract(ring);
+      relief=mix(1.,.31*relief+.67+.16*scar-.30*smoothstep(.71,.98,scar),1.-smoothstep(.10,.52,fwidth(ring)));
+    }
+    if(uSegments==0||(uSegments==8&&crownAxes.w< -2.5)){
       float edge=length(grain.xy)/max(.001,crownAxes.y);
       relief*=1.12-.33*smoothstep(.24,1.,edge);
     }

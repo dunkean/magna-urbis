@@ -24,6 +24,8 @@ it('marks palm gardens and courtyard palms as evergreen, including paper renderi
   );
   expect(data.length).toBeGreaterThan(TREE_STRIDE);
   expect(data[data.length - TREE_STRIDE]).toBe(120);
+  expect(data[data.length - TREE_STRIDE + 3]).toBe(3);
+  expect(data[data.length - TREE_STRIDE + 4]).toBeCloseTo(10.2);
   expect(new Set(flags(data))).toEqual(new Set([TREE_PALM]));
 });
 
@@ -31,6 +33,13 @@ it('keeps seasonal palm groups among tropical trees and excludes cold high groun
   const stand = buildNearTrees(inputs, view),
     palms = flags(stand).filter(f => f === TREE_PALM).length;
   expect(palms).toBeGreaterThan(0);
+  for (let i = 0; i < stand.length; i += TREE_STRIDE) {
+    if (stand[i + 11] !== TREE_PALM) continue;
+    const height = stand[i + 4];
+    expect(stand[i + 3]).toBeGreaterThanOrEqual(Math.min(5.8, 0.385 * height) - 0.00001);
+    expect(stand[i + 5]).toBeCloseTo(0.4 * height);
+    expect(stand[i + 6]).toBe(0);
+  }
   expect(palms).toBeLessThan(stand.length / TREE_STRIDE);
   expect(buildNearTrees({ ...inputs, season: 0 }, view)).toEqual(stand);
   expect(flags(buildNearTrees({ ...inputs, height: () => 2400 }, view))).not.toContain(TREE_PALM);
