@@ -15,6 +15,9 @@
 - Roads traced by hand and roads to a new town go round cliffs instead of climbing them.
 - A town placed on a blank sheet is joined to the roads and towns already there.
 - Large drawn fields are divided into parcels of varied sizes, shapes and ploughing directions.
+- Seaside villages and towns, including those placed by hand, get a landing with boats and a path when there is no usable quay.
+- Fishing boats can use more banks along year-round rivers, even on narrow streams. Seasonal beds no longer attract ordinary fishing landings.
+- Mainland shores rise more gently through the coastal smoothing zone, with rocky cliffs and inland hills still visible.
 - When you paint a lake or sea over roads, choose whether to reroute them around the water or keep their course. Undo restores the shore and roads together.
 - A right click on the map no longer drops a note: press M, or use Drop a note.
 - A page left open during an update of the site keeps its floor plans, and a house whose plan cannot be loaded keeps its roof instead of showing one bare room.

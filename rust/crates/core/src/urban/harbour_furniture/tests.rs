@@ -390,6 +390,47 @@ fn port_cfg() -> LayoutConfig {
     LayoutConfig { site_archetype: "harbor".into(), ..LayoutConfig::default() }
 }
 
+#[test]
+fn a_plain_seaside_place_lands_its_boats_even_with_a_clipped_quay() {
+    for (population, clipped) in [(150, false), (800, true), (5000, false)] {
+        let ((height, water), mut layout) = cliff_port(|_| 1.0);
+        let surface = ground(&height, &water);
+        let cfg = LayoutConfig { site_archetype: "plain".into(), ..Default::default() };
+        if clipped { layout.streets[0].role = "quay".into(); }
+        for _ in 0..2 {
+            furnish("seed", &mut layout, population, &cfg, surface, &[]);
+            assert_eq!(of(&layout, "landing").len(), 1);
+            assert!(!of(&layout, "boat").is_empty());
+            assert!(layout.streets.iter().any(|s| s.role == "track"));
+            assert!(!layout.streets.iter().any(|s| s.role == "quay"));
+        }
+    }
+}
+
+#[test]
+fn a_bridge_village_can_walk_to_a_perennial_bank_beyond_25_metres() {
+    let (height, water) = raster(3, 156.0, 164.0);
+    for zone in ["temperate", "desert"] {
+        let mut geography = crate::urban::Geography::new(crate::urban::VectorGeography {
+            land: vec![rectangle(0.0, 0.0, WIDTH, WIDTH).outer],
+            water: vec![vec![rectangle(156.0, -10.0, 164.0, WIDTH + 10.0).outer]],
+            ..Default::default()
+        }, WIDTH).unwrap();
+        geography.set_climate_zone(zone);
+        let surface = Surface { geometry: Some(&geography), ..ground(&height, &water) };
+        let (_, mut layout) = cliff_port(|_| 1.0);
+        let cfg = LayoutConfig { site_archetype: "bridge".into(), ..Default::default() };
+        furnish("seed", &mut layout, 300, &cfg, surface, &[]);
+        if zone == "desert" {
+            assert!(layout.structure.unwrap().quays.is_empty());
+        } else {
+            assert_eq!(of(&layout, "landing").len(), 1);
+            assert!(!of(&layout, "boat").is_empty() || !of(&layout, "boat-ashore").is_empty());
+            assert!(layout.streets.iter().any(|s| s.role == "track"));
+        }
+    }
+}
+
 /// A shelf at the water (12 m at 1 m) under a 30° slope: a landing at the
 /// foot and a path up to the town whose every leg keeps a footpath grade.
 #[test]

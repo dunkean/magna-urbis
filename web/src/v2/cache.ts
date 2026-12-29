@@ -1,7 +1,7 @@
 import type { TerrainLayer } from '../gen/types';
 
 /** Bump when terrain semantics change: saved worlds remain importable, cached computations expire. */
-export const V2_ENGINE_VERSION = 'mu-v2-physical-terrain-2026-12-01.2';
+export const V2_ENGINE_VERSION = 'mu-v2-physical-terrain-2026-12-29.1';
 const RETAINED_RASTER_BYTES = 48 * 1024 ** 2;
 
 /** Skip extra in-memory copies of large terrain products. Views of a common buffer count once. */

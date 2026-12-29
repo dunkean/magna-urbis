@@ -804,8 +804,8 @@ impl Coast {
     }
 
     /// Natural height limit `metres` behind the shore: a seeded slope, gentler near the water
-    /// on the gentle stretches and following the relief's ridges and valleys (`z`), plus on the
-    /// steepest stretches a cliff of limited height. An island cannot stand higher than its
+    /// on the gentle stretches and following the relief's ridges and valleys (`z`), before
+    /// adding the local cliff. An island cannot stand higher than its
     /// distance to the sea allows, whatever its size. `islet` is an islet's size in metres. The
     /// limit leaves the relief of a mainland (a land some map edge continues) `broad` metres wide
     /// free within a few hundred metres, so a plateau or a valley behind the shore keeps its level ground.
@@ -815,10 +815,9 @@ impl Coast {
         let slope = self.parameters[SLOPE] as f64 * (0.65 + 0.7 * steep) * tilt * (1.0 + 0.35 * z) / apron.sqrt();
         let beach = 0.25 + 0.75 * steep;
         let ease = beach + (1.0 - beach) * metres / (metres + (self.width * 0.012).min(120.0));
-        let cliff = self.cliff(gentle, islet);
         let surrounded = self.parameters[0] == 255.0;
         let release = if islet > 0.0 || surrounded { 0.0 } else { release(metres, 130.0 * (1500.0 / broad.max(1.0)).clamp(1.0, 6.0), (SHORE_TALUS - slope).max(0.0)) };
-        cliff * smooth(metres / (1.0 + 0.6 * cliff)) + slope * metres * ease + release
+        slope * metres * ease + release
     }
 
     /// Cliff height of a stretch, bounded by the map and by the islet it stands on.
@@ -1139,7 +1138,10 @@ impl Coast {
         }
         // Smooth minimum: the relief well under the natural limit keeps its height.
         let z = if islet { 0.0 } else { self.relief_rank(height) };
-        let limit = self.ceiling(metres, gentle, apron, z, islet_size, scale * width);
+        // Ease the mainland slope and its release together. The cliff itself
+        // rises at the waterline, and islands keep their natural slope.
+        let run = if islet || self.parameters[0] == 255.0 { metres } else { shore_run(metres, band) };
+        let limit = cliff * smooth(metres / (1.0 + 0.6 * cliff)) + self.ceiling(run, gentle, apron, z, islet_size, scale * width);
         let (low, high) = (land.min(limit), land.max(limit));
         low / (1.0 + (low / high).powi(4)).powf(0.25)
     }
@@ -1160,6 +1162,15 @@ struct Shore {
 const OUTLINE: f64 = 0.165;
 /// Least place on the sea slope a farther shore gives a point of the sea.
 const SHALLOWS: f64 = 0.02;
+
+/// Effective distance for the height ceiling. Its derivative rises linearly
+/// from 10% at the beach to 100% at the end of the smoothing band, so the
+/// ground never needs a steeper catch-up slope inland. See terrainCoast.wgsl.
+fn shore_run(metres: f64, band: f64) -> f64 {
+    if band <= 0.0 { return metres; }
+    let d = metres.min(band);
+    metres - 0.9 * d * (1.0 - 0.5 * d / band)
+}
 
 /// Extra ceiling of a mainland `metres` behind its shore: a parabola of this `radius` (its rise
 /// grows by one per `radius` metres), continued at its slope once it reaches `cap`.
@@ -1344,6 +1355,17 @@ mod open_sea_tests {
                 assert!(land > 0);
             }
         }
+    }
+
+    #[test]
+    fn a_mainland_beach_rises_slowly_then_frees_the_inland_relief() {
+        let mut coast = Coast::new(Rng::new("low-shore"), 6000.0, 10000.0, 300.0, 0.0);
+        coast.configure(16, "island").unwrap();
+        let limit = |d| coast.ceiling(shore_run(d, 250.0), 0.5, 1.0, 0.0, 0.0, 2000.0);
+        assert!(limit(30.0) < 2.0 && limit(60.0) < 5.0);
+        assert!(limit(500.0) > 160.0);
+        assert_eq!(shore_run(50.0, 0.0), 50.0);
+        assert_eq!(shore_run(251.0, 250.0) - shore_run(250.0, 250.0), 1.0);
     }
 
     /// A high range behind a mainland shore: the relief freed behind the shore never climbs out of

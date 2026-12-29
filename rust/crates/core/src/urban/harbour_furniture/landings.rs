@@ -143,6 +143,11 @@ fn lay_landing(seed: &str, culture: &str, surface: Surface<'_>, bank: Point, n: 
         let bow = if b.rng.chance(0.5) { t } else { neg(t) };
         b.float(class, c, bow);
     }
+    // On a bend the ends of the strip can be dry. Try a single craft
+    // opposite the middle before drawing the boats up on the bank.
+    if stage.afloat && b.boats == 0 {
+        b.float(class, add(bank, n, STRIP.1 + 0.9 + beam * 0.5), t);
+    }
     // Water too narrow or too dry to float a boat (a brook, a dry bed): one boat, or two side by side, drawn up on
     // the bank behind the strip.
     for k in 0..if strip_laid && b.boats == 0 { b.boat_cap.min(2) } else { 0 } {
@@ -301,7 +306,7 @@ pub(super) fn fishing_landings(seed: &str, layout: &mut Layout, population: u32,
     if held >= wanted {
         return;
     }
-    let (reach, spacing) = (num(rules, "reach", 25.0), num(rules, "spacing", 40.0));
+    let (reach, spacing) = (num(rules, "reach", LEAD_REACH).min(LEAD_REACH), num(rules, "spacing", 40.0));
     let (bridge_clear, wall_clear) = (num(rules, "bridgeClearance", 15.0), num(rules, "wallClearance", 10.0));
     let near_ring = |ring: &[Point], p: Point, r: f64| {
         let (x0, y0, x1, y1) = bbox(ring);
@@ -321,15 +326,32 @@ pub(super) fn fishing_landings(seed: &str, layout: &mut Layout, population: u32,
     };
     // The nearest river cell of the planning grid within `reach` of a point (its centre).
     let cell = surface.width / surface.n as f64;
-    let side = surface.n as isize;
+    let side = surface.n;
+    let radius = (reach / cell).ceil() as usize + 1;
     let river_cell = |p: Point| {
-        let (cx, cy, r) = ((p.x / cell).floor() as isize, (p.y / cell).floor() as isize, (reach / cell).ceil() as isize + 1);
-        (cy - r..=cy + r)
-            .flat_map(|y| (cx - r..=cx + r).map(move |x| (x, y)))
-            .filter(|&(x, y)| x >= 0 && y >= 0 && x < side && y < side && surface.water[(y * side + x) as usize] == 3)
-            .map(|(x, y)| Point { x: (x as f64 + 0.5) * cell, y: (y as f64 + 0.5) * cell })
-            .filter(|&q| dist(p, q) <= reach + cell)
-            .min_by(|a, b| dist(p, *a).total_cmp(&dist(p, *b)))
+        // Skip empty rows in one slice check, including the wider search
+        // of a village whose streets stop well short of the bank.
+        let span = |v: f64| {
+            let i = ((v / cell) as usize).min(side - 1);
+            i.saturating_sub(radius)..(i + radius + 1).min(side)
+        };
+        let xs = span(p.x);
+        let mut best = (reach + cell).powi(2);
+        let mut nearest = None;
+        for y in span(p.y) {
+            let row = &surface.water[y * side..(y + 1) * side][xs.clone()];
+            if !row.contains(&3) { continue; }
+            for (i, &code) in row.iter().enumerate() {
+                if code != 3 { continue; }
+                let q = Point { x: ((xs.start + i) as f64 + 0.5) * cell, y: (y as f64 + 0.5) * cell };
+                let d = (q.x - p.x).powi(2) + (q.y - p.y).powi(2);
+                if d < best {
+                    nearest = Some(q);
+                    best = d;
+                }
+            }
+        }
+        nearest
     };
     // A berth from a street point `p` towards the river cell `q`: the first water on the way, within `reach`; the
     // water side there (the mean of the directions that find water 3 m out) and the waterline square to it; a river
@@ -357,9 +379,10 @@ pub(super) fn fishing_landings(seed: &str, layout: &mut Layout, population: u32,
         while width < 400.0 && surface.wet(add(bank, n, width + 0.5)) {
             width += 0.5;
         }
-        let shelving = foot(surface, bank, n) == Foot::Shelf;
-        let clear = [add(bank, n, -STRIP.0), bank, add(bank, n, (width * 0.5).min(8.0))].into_iter().all(&free) && clear_walk(layout, surface, p, add(bank, n, -STRIP.0));
-        (width >= num(rules, "minWidth", 2.0) && harbour::river_perennial(surface, width) && shelving && clear).then_some(Berth { bank, n, width })
+        (width >= num(rules, "minWidth", 2.0) && harbour::river_perennial(surface, width)
+            && foot(surface, bank, n) == Foot::Shelf
+            && [add(bank, n, -STRIP.0), bank, add(bank, n, (width * 0.5).min(8.0))].into_iter().all(&free)
+            && clear_walk(layout, surface, p, add(bank, n, -STRIP.0))).then_some(Berth { bank, n, width })
     };
     let centre = layout.center;
     let mut claimed: Vec<Point> = vec![];
@@ -370,13 +393,15 @@ pub(super) fn fishing_landings(seed: &str, layout: &mut Layout, population: u32,
             let steps = (dist(w[0], w[1]) / 8.0).ceil().max(1.0) as usize;
             for k in 0..=steps {
                 let p = Point { x: w[0].x + (w[1].x - w[0].x) * k as f64 / steps as f64, y: w[0].y + (w[1].y - w[0].y) * k as f64 / steps as f64 };
-                // One try per stretch of bank: a river cell another street point already tried is passed.
+                // A failed approach (e.g. behind a house) does not reserve the bank.
                 let Some(q) = river_cell(p) else { continue };
                 if claimed.iter().any(|&c| dist(c, q) < spacing * 0.5) {
                     continue;
                 }
-                claimed.push(q);
-                berths.extend(berth(p, q));
+                if let Some(found) = berth(p, q) {
+                    claimed.push(q);
+                    berths.push(found);
+                }
             }
         }
     }
@@ -644,7 +669,7 @@ fn foot(surface: Surface<'_>, bank: Point, n: Point) -> Foot {
     }
 }
 
-/// Every island settlement has a harbour, and a fishing village at least a
+/// Every island settlement has a harbour, and a seaside village at least a
 /// landing, even when the planner laid no quay. The landing stands on the
 /// settlement's own waterfront when its streets come within 30 m of the
 /// water; otherwise it is detached at a sheltered cove with a track to
@@ -652,13 +677,25 @@ fn foot(surface: Surface<'_>, bank: Point, n: Point) -> Foot {
 /// town inland whose nearest shore is several kilometres away.
 pub(super) fn shore_landing(seed: &str, layout: &mut Layout, population: u32, cfg: &LayoutConfig, surface: Surface<'_>, land: Option<&Land>, trade: bool) {
     let centre = layout.center;
-    // Islands, fishing villages and ports (on a cliffed coast their planner laid no quay).
-    if land.is_none() && !fishing(cfg) && !harbour::port_town(cfg) {
-        return;
-    }
     let (side, cell) = coarse(surface);
     let insular = land.is_some() || cfg.site_archetype == "island";
-    let reach = if insular { surface.width * std::f64::consts::SQRT_2 } else { 400.0 };
+    // Match settlement placement's coastal fringe even for a hand-placed
+    // plain site. Only a port or fishing settlement seeks a detached cove.
+    let port = fishing(cfg) || harbour::declared_port(cfg) || matches!(cfg.site_archetype.as_str(), "harbor" | "lakeshore");
+    let fringe = crate::settlements::extent_radius(population) + 70.0;
+    let reach = if insular { surface.width * std::f64::consts::SQRT_2 } else if port { fringe.max(400.0) } else { fringe };
+    if !insular {
+        // Reject inland places on the cheap planning grid, before sampling
+        // the vector shore. Rivers have their own perennial test below.
+        let n = surface.n;
+        if n == 0 || surface.water.len() < n * n { return; }
+        let index = |v: f64| ((v / surface.width * n as f64) as usize).min(n - 1);
+        let span = |v: f64| index(v - reach - cell)..=index(v + reach + cell);
+        if !span(centre.y).any(|y| {
+            let row = &surface.water[y * n..(y + 1) * n][span(centre.x)];
+            row.contains(&1) || port && row.contains(&2)
+        }) { return; }
+    }
     // The town: the vertices of its own streets (not its water works).
     let mut town: Vec<Point> = layout
         .streets
@@ -721,11 +758,19 @@ pub(super) fn shore_landing(seed: &str, layout: &mut Layout, population: u32, cf
         // farther inland can pick the opposite bank of a narrow spit.
         let Some(bank) = (1..=(cell * 3.0).ceil() as usize).map(|k| add(p, n, k as f64 * 0.5))
             .find(|&q| surface.wet(q)) else { continue };
-        if surface.classify_water(bank) == 0 { continue; }
+        // Never turn a nearby wadi into a harbour. River berths are laid
+        // by landing/fishing_landings, or stream_landing for a declared port.
+        match surface.classify_water(bank) {
+            1 => {}
+            2 if insular || port => {}
+            _ => continue,
+        }
         if trade && bridges.iter().any(|w| shore::segment_distance(bank, w[0], w[1]) < 22.0) { continue; }
         let gap = near_town(bank);
         let score = if gap <= 30.0 + cell {
             3.0 - gap / (30.0 + cell)
+        } else if !port && !insular {
+            -gap / scale
         } else {
             shelter((p, n)) - 0.6 * dist(p, centre) / scale
         };
@@ -733,7 +778,7 @@ pub(super) fn shore_landing(seed: &str, layout: &mut Layout, population: u32, cf
     }
     // A sheltered cove can be cut off by an escarpment. Retry on other
     // stretches of coast, keeping expensive route searches bounded.
-    let (length, boats) = match population {
+    let (length, boats) = match cfg.programme.harbour_population(population) {
         0..TOWN_PORT if trade => (22.0, 3),
         0..150 => (8.0, 1),
         150..TOWN_PORT => (14.0, 2),
@@ -760,7 +805,7 @@ pub(super) fn shore_landing(seed: &str, layout: &mut Layout, population: u32, cf
         tried.push(bank);
         let stage = Stage { trade, strip: trade || shore_foot == Foot::Shelf, ..Stage::new(length, boats) };
         let items = lay_landing(seed, &layout.culture, surface, bank, n, stage);
-        if !items.is_empty() {
+        if items.iter().any(|q| matches!(q.kind.as_str(), "boat" | "boat-ashore")) {
             let access = shore_access(layout, cfg, surface, &town, bank, n);
             if let Some(path) = access {
                 track = path;

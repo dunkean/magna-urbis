@@ -177,10 +177,14 @@ fn coastalHeight(xy:vec2<f32>, terrainHeight:f32)->f32 {
   let tilt=clamp(sqrt(250.0/max(profile.x,40.0)),0.5,1.6);
   let slope=profile.z*(0.65+0.7*steep)*tilt*(1.0+0.35*rank)/sqrt(apron);
   let beach=0.25+0.75*steep;
-  let ease=beach+(1.0-beach)*metres/(metres+min(width*0.012,120.0));
-  var limit=cliff*smooth01(metres/(1.0+0.6*cliff))+slope*metres*ease;
+  // Rust shore_run: ease the mainland slope and release, leaving the cliff at the waterline.
+  let mainland=!islet&&coast[0].x!=255.0;
+  var run=metres;
+  if(mainland&&band>0.0){let d=min(metres,band);run-=0.9*d*(1.0-0.5*d/band);}
+  let ease=beach+(1.0-beach)*run/(run+min(width*0.012,120.0));
+  var limit=cliff*smooth01(metres/(1.0+0.6*cliff))+slope*run*ease;
   // Mainland release, as Rust `release`: a parabola continued at its slope once the ceiling rises at SHORE_TALUS (0.55).
-  if(!islet&&coast[0].x!=255.0){let radius=130.0*clamp(1500.0/max(scale*width,1.0),1.0,6.0);let cap=max(0.55-slope,0.0);let knee=radius*cap;limit+=select(cap*(metres-0.5*knee),metres*metres/(2.0*radius),metres<knee);}
+  if(mainland){let radius=130.0*clamp(1500.0/max(scale*width,1.0),1.0,6.0);let cap=max(0.55-slope,0.0);let knee=radius*cap;limit+=select(cap*(run-0.5*knee),run*run/(2.0*radius),run<knee);}
   let low=min(ground,limit);let ratio=low/max(ground,limit);let square=ratio*ratio;
   return low/sqrt(sqrt(1.0+square*square));
 }

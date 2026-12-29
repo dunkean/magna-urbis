@@ -24,7 +24,7 @@
     "count": [{ "below": 150, "min": 1, "max": 1 }, { "below": 2500, "min": 1, "max": 2 }, { "min": 2, "max": 4 }],
     "stage": [4, 8],
     "boats": [1, 2],
-    "reach": 25,
+    "reach": 60,
     "spacing": 40,
     "bridgeClearance": 15,
     "wallClearance": 10,
