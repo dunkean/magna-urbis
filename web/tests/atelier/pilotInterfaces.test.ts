@@ -127,4 +127,25 @@ describe('pilot union interfaces', () => {
     s.rooms[0].kind='store';
     expect(accessGraph([s])[0][1].depth).toBe(Infinity);
   });
+
+  it('grows a rectangular perimeter without filling it with slivers or moving a stair', async () => {
+    const before = courtyard();
+    const l = before.levels[0];
+    l.parts = [part(box(0,0,6,8))];
+    l.layout = {
+      rooms: [room('hall',0,0,3,8),room('chamber',3,0,6,8)],
+      doors: [door(0,null,1.5,0),door(0,1,3,5,true)],
+      hearths: [], windows: [], pilotAccess:true, stairs:[],
+      furniture: [{kind:'bed',pinned:true,outline:box(4,1,5,3).outer}],
+    };
+    const after = structuredClone(before);
+    Object.assign(after.levels[0].parts[0],box(-0.3,-0.4,6.3,8.4));
+    prepareLayouts(before,after);
+    expect(after.levels[0].extend).toBeUndefined();
+    const {plan} = await propose(after,true);
+    expect(plan.storeys[0].rooms).toHaveLength(2);
+    expect(plan.storeys[0].doors[0].at).toEqual({ x:1.5, y:-0.4 });
+    expect(plan.storeys[0].furniture).toEqual(l.layout.furniture);
+    expect(fits(plan.storeys[0],footprint(after.levels[0]).land)).toBe(true);
+  });
 });

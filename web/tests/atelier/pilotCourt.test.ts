@@ -32,6 +32,14 @@ function court(...edits: PlanRoom[]): PlanStorey {
 }
 
 describe('pilot court access', () => {
+  it('joins nominally identical Rust edges despite floating point drift', () => {
+    const s = court();
+    s.rooms.pop();
+    s.rooms[1].outline[0].y += 1e-15;
+    s.rooms[1].outline[1].y += 1e-15;
+    expect(outdoorAreas(s)(candidate)).toBe(0);
+  });
+
   it('accepts a proposed door around a 90 cm detour and excludes the street', () => {
     const s = court(room(5, 2, 7, 7.1));
     const reachable = courtReachability(s, front);

@@ -22,12 +22,14 @@ import { distToSeg } from '../../gen/geo/poly';
 import { OUTER_WALL, PARTITION, type PlanStorey } from '../interiors/contract';
 import type { FloorLook } from '../interiors/floors';
 import { duplicateBody } from './duplicateBody';
-import { accessGraph, accessIssues } from './accessGraph';
+import { accessGraph, accessIssues, displayRoutes } from './accessGraph';
+import { accessProblem, reviewJoin, routeText, type JoinReview } from './pilotReview';
 import { allocateProgramme, hasProgramme } from './programmeEngine';
 import { duplicateFloor, raiseVolume, repeatFloors, volumeLift } from './volumes';
 import { drawSurface, type Drawing } from './surfaces';
 import { wallChoices, coverChoices, floorChoices } from './catalogue';
 import { prepareLayouts } from './preserve';
+import { fits, footprint } from './planFootprint';
 import { members, mergeRoofs, splitRoofs } from './roofLayer';
 import { uid } from './document';
 import { area, LEVEL_LIMIT, transform, validateDesign } from './geometry';
@@ -46,6 +48,8 @@ type WorkshopSnapshot = Snapshot & { pilot?: PilotSelection; pilotEdited?: boole
 let pilotPanel: PilotPanel | undefined;
 let pilotStarting = pilotEnabled;
 let revision = 0;
+let lastJoin: JoinReview | undefined;
+let pendingJoin: { report: JoinReview; keep: () => void } | undefined;
 
 const root = el('main', 'atelier');
 document.documentElement.lang = fr ? 'fr' : 'en';
@@ -506,6 +510,10 @@ function update(fn: (d: Design, l: Level, s: Snapshot) => void, messages: string
     const notes = prepareLayouts(doc(), next.design);
     if (JSON.stringify(next.design) === JSON.stringify(doc())) return true;
     if (next.pilot) next.pilotEdited = true;
+    if (pilotEnabled && next.pilot?.engine === 'pilot' && next.design.levels[next.level].extend && plan && !busy) {
+      void previewJoin(next, plan, [...messages, ...notes]);
+      return true;
+    }
     journal.commit(next);
     changed(false, [...messages, ...notes]);
     return true;
@@ -513,6 +521,61 @@ function update(fn: (d: Design, l: Level, s: Snapshot) => void, messages: string
     tell(e);
     refresh();
     return false;
+  }
+}
+/** Proposed additions are computed off-journal. If all viable thresholds
+ * are blocked, leave both the file and undo stack alone until the user
+ * explicitly chooses to keep a draft for manual correction. */
+async function previewJoin(next: WorkshopSnapshot, previous: InteriorPlan, notes: string[]) {
+  const pick = next.pilot!;
+  const index = next.level;
+  const added = next.design.levels[index].extend!;
+  const ticket = ++revision;
+  pendingJoin = lastJoin = undefined;
+  busy = true;
+  pilotPanel?.sync();
+  refresh();
+  try {
+    const { pilotAddition } = await import('./pilot');
+    const result = await pilotAddition(next.design, pick.id, pick.core ?? pick.draw);
+    if (revision !== ticket || current().level !== index) return;
+    if (!fits(result.plan.storeys[index], footprint(next.design.levels[index]).land)) {
+      throw Error(t('Le plan ne recouvre pas exactement le tracé. Ajustez le contour. Votre plan est conservé.',
+        'The floor plan does not match the outline. Adjust the shape. Your previous plan is unchanged.'));
+    }
+    const report = reviewJoin(previous, result.plan, index, added);
+    for (const [j, storey] of result.plan.storeys.entries()) {
+      const l = next.design.levels[j];
+      if (!l.fixed) l.layout = storey;
+      else if (l.extend) l.fixed = storey;
+      delete l.extend;
+    }
+    next.design = validateDesign(next.design);
+    const keep = () => {
+      if (ticket !== revision) return;
+      const correction = !!pendingJoin;
+      journal.commit(next);
+      if (correction) {
+        layout = cut = showAccess = true;
+        roofMode = false;
+        tool = 'pickRoom';
+        selectedRoom = report.target;
+        selectedItem = undefined;
+      }
+      panel.scrollTop = 0;
+      changed(false, [...notes, ...result.warnings], report);
+    };
+    if (report.blocked.length || report.missingFront) {
+      pendingJoin = { report, keep };
+      panel.scrollTop = 0;
+    } else keep();
+  } catch (e) {
+    if (ticket === revision) tell(e);
+  } finally {
+    if (ticket === revision) {
+      busy = false;
+      refresh();
+    }
   }
 }
 function planMessages(messages: string[]) {
@@ -528,8 +591,10 @@ function planMessages(messages: string[]) {
     return levels.join(', ') + ' — ' + msg;
   }).join(' ');
 }
-function changed(fit = false, notes: string[] = []) {
+function changed(fit = false, notes: string[] = [], report?: JoinReview) {
   if (pilotEnabled) revision++;
+  pendingJoin = undefined;
+  lastJoin = report;
   lift.hidden = true;
   board.cancel();
   plan = undefined;
@@ -569,6 +634,11 @@ function changed(fit = false, notes: string[] = []) {
     });
 }
 function travel(back: boolean) {
+  if (pendingJoin) {
+    pendingJoin = undefined;
+    refresh();
+    return;
+  }
   if (journal.travel(back)) {
     generator.sync();
     selectedRoom = undefined;
@@ -617,6 +687,7 @@ function remove() {
   });
 }
 function go(i: number) {
+  if (pendingJoin && pendingJoin.report.level !== i) pendingJoin = undefined;
   board.cancel();
   current().level = i;
   if (tool === 'entrance' && i !== ground()) tool = 'select';
@@ -954,6 +1025,7 @@ const accessButton = button(
   t('Accès', 'Access'),
   () => {
     showAccess = !showAccess;
+    if (pilotEnabled && showAccess && (!layout || tool !== 'pickRoom')) changeMode(true);
     refresh();
   },
   false,
@@ -1199,10 +1271,8 @@ function floorActions() {
 function roomFinder() {
   const value = plan;
   if (!value) return;
-  const nodes = accessGraph(value.storeys, ground()).flat();
+  const { nodes, review } = displayRoutes(value, ground());
   if (!nodes.length) return;
-  const { disconnected, indirect, privateStairs } = accessIssues(nodes);
-  const review = new Set([...nodes.filter(n => !n.reachable), ...disconnected, ...indirect, ...privateStairs]);
   const list = el('select');
   list.add(new Option(t('Trouver une pièce…', 'Find a room…'), ''));
   const group = (label: string, items: typeof nodes) => {
@@ -1226,12 +1296,12 @@ function roomFinder() {
     if (!list.value) return;
     const [level, index] = list.value.split('/').map(Number);
     const target = nodes.find(n => n.level === level && n.index === index)!;
-    showAccess = review.has(target);
+    showAccess = review.has(target) || (pilotEnabled && showAccess);
     if (root.dataset.view === 'model') showView(screenSize.matches ? 'plan' : 'both');
     go(level);
     tool = 'pickRoom';
     pickRoom(index);
-    board.fit(target.room.outline);
+    board.fit(pilotEnabled && showAccess ? undefined : target.room.outline);
   };
   panel.append(field(nodes.length + t(' pièces', ' rooms') + (review.size ? '  ·  ' + review.size + t(' accès à vérifier', ' routes to check') : ''), list));
 }
@@ -1282,6 +1352,54 @@ function emptySite() {
   }
   group.append(options);
   panel.append(group);
+}
+
+function joinInspector(scope: HTMLElement) {
+  const index = current().level;
+  const area = el('div', 'access-note');
+  area.setAttribute('role', 'status');
+  const cancel = button(t('Abandonner', 'Discard'), () => {
+    pendingJoin = undefined;
+    refresh();
+  });
+  if (pendingJoin) {
+    area.classList.add('access-blocked');
+    area.append(
+      el('strong', '', t('Ajout en attente', 'Addition pending')),
+      el('p', '', pendingJoin.report.missingFront
+        ? t('Le tracé bloque l’entrée. Laissez un seuil dégagé ou prolongez le tracé vers un passage.', 'The outline blocks the entrance. Leave its threshold clear or extend to a passage.')
+        : t('Aucune liaison praticable. Prolongez le tracé rouge jusqu’à un couloir ou un palier. Le plan actuel est conservé.', 'No usable route. Extend the red outline to a passage or landing. Your current plan is unchanged.')),
+      row(cancel, button(t('Garder et corriger', 'Keep and edit'), pendingJoin.keep)),
+    );
+    panel.prepend(area);
+    return;
+  }
+  if (!plan?.storeys[index]?.pilotAccess) return;
+  if (showAccess && layout && tool === 'pickRoom') {
+    const { floors, review } = displayRoutes(plan, ground());
+    const selected = floors[index][selectedRoom ?? -1];
+    const issue = selected && review.has(selected);
+    if (issue) area.classList.add('access-blocked');
+    area.append(el('strong', '', issue ? t('Accès à corriger', 'Check access') : t('Trajet', 'Route')));
+    area.append(el('p', '', selected
+      ? issue ? accessProblem(plan, selected) : routeText(plan, selected)
+      : t('Choisissez une pièce pour voir le chemin. Les pièces sans accès adapté sont en rouge.', 'Pick a room to trace its route. Red marks unsuitable access.')));
+    scope.after(area);
+  } else if (lastJoin?.level === index && !roofMode && !layout && lastJoin.doors.length) {
+    const report = lastJoin;
+    const count = report.doors.length;
+    const summary = count === 1 ? t('1 porte ajoutée ou déplacée', '1 new or moved door')
+      : t(`${count} portes ajoutées ou déplacées`, `${count} new or moved doors`);
+    const focus = button(t('Voir le trajet', 'Trace route'), () => {
+      showAccess = true;
+      changeMode(true);
+      pickRoom(report.target);
+      board.fit();
+    });
+    area.append(el('strong', '', report.passages ? t('Passage aménagé', 'Passage created') : t('Extension reliée', 'Wing connected')),
+      el('p', '', summary), focus);
+    scope.after(area);
+  }
 }
 
 function renderPanel() {
@@ -1467,6 +1585,7 @@ function renderPanel() {
   }
   if (!roofMode && doc().levels.length > 1) panel.append(button(t('Supprimer le niveau', 'Delete floor'), deleteLevel));
   panel.prepend(warning);
+  if (pilotEnabled) joinInspector(scope);
   panel.scrollTop = scroll;
 }
 function refresh() {
@@ -1477,7 +1596,7 @@ function refresh() {
   transfer.disabled = pilotEnabled || proposing || busy || !plan || !doc().levels[ground()].parts.length;
   meta.textContent = [uses[doc().role] ?? doc().role, cultures[doc().culture] ?? doc().culture, doc().levels.length + t(' niv.', ' levels'), Math.round(doc().levels.reduce((sum, l) => sum + l.parts.reduce((n, p) => n + area(p), 0), 0)) + ' m²'].join('   ·   ');
   meta.title = meta.textContent;
-  undo.disabled = !journal.undoable;
+  undo.disabled = !journal.undoable && !pendingJoin;
   redo.disabled = !journal.redoable;
   exterior.setAttribute('aria-pressed', String(!layout && !roofMode));
   interior.setAttribute('aria-pressed', String(layout));
@@ -1508,7 +1627,8 @@ function refresh() {
   cutButton.setAttribute('aria-pressed', String(cut));
   info.textContent = (chosen() ? area(chosen()!) : floor().parts.reduce((s, p) => s + area(p), 0)).toFixed(1) + ' m²';
   progress.textContent = proposing ? t('Création du bâtiment…', 'Generating building…') : busy ? t('Calcul du plan…', 'Planning…') : '';
-  board.update({ design: doc(), level: current().level, selected: current().selected, selectedRoom, selectedItem, ghostAbove, roofMode, roofSelection, plan, tool, snap, labels, access: showAccess, french: fr });
+  board.update({ design: doc(), level: current().level, selected: current().selected, selectedRoom, selectedItem, ghostAbove, roofMode, roofSelection, plan, tool, snap, labels, access: showAccess, french: fr,
+    blockedAddition: pendingJoin?.report.added, changedDoors: lastJoin?.level === current().level && !showAccess && !roofMode ? lastJoin.doors : undefined });
   const empty = !doc().levels.some(l => l.parts.length);
   volume.style.visibility = empty ? 'hidden' : '';
   if (empty && !proposing) progress.textContent = t('Tracez votre première forme sur le plan.', 'Draw your first shape on the plan.');
@@ -1527,7 +1647,10 @@ document.addEventListener('keydown', e => {
       e.preventDefault();
       travel(key === 'z' && !e.shiftKey);
     }
-  } else if (key === 'escape') setTool(layout ? 'pickRoom' : 'select');
+  } else if (key === 'escape') {
+    pendingJoin = undefined;
+    setTool(layout ? 'pickRoom' : 'select');
+  }
   else if (key === 'delete') remove();
 });
 window.addEventListener('pagehide', e => {

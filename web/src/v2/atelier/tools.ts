@@ -18,6 +18,8 @@ export interface BoardState {
   snap: number;
   labels: boolean;
   access?: boolean;
+  blockedAddition?: Shape[];
+  changedDoors?: InteriorPlan['storeys'][number]['doors'];
   french: boolean;
 }
 export interface BoardEvents {

@@ -157,8 +157,7 @@ function checkAccess(d: Design, plan: InteriorPlan, warnings: string[], maps?: F
       }
     }
     if (import.meta.env.VITE_ATELIER_PILOT === '1' && plan.storeys[i].pilotAccess) {
-      const local = i === ground && floors.length > 1 ? accessGraph([plan.storeys[i]])[0] : nodes;
-      const issues = accessIssues(local);
+      const issues = accessIssues(nodes);
       const via = [...issues.disconnected, ...issues.indirect].filter(n => n.reachable);
       if (via.length) warnings.push(`Niveau ${floor} — ${via.length} accès à reprendre. Reliez la pièce à une circulation ou à la cour.`);
       continue;
@@ -285,13 +284,14 @@ export async function propose(d: Design, bare = false): Promise<Proposal> {
       relink.add(i + 1);
       // Generate the unoccupied wing as a separate card. Its virtual ground
       // floor gives it the correct programme even on a high setback.
-      const wing = footprintOf(extension(storey, combine(level.extend, maps[i].land, 'intersection')));
+      const pilotWing = import.meta.env.VITE_ATELIER_PILOT === '1' && bare && source.pilotAccess;
+      const wing = footprintOf(extension(storey, pilotWing ? clip(level.extend, maps[i].land, 'intersection') : combine(level.extend, maps[i].land, 'intersection')));
       if (!wing.land.length) {
         joinExtension(storey);
         return kept;
       }
       const floor = i - ground;
-      if (import.meta.env.VITE_ATELIER_PILOT === '1' && bare && source.pilotAccess && wing.bodies.every(r => area(shape(r)) <= 70)) {
+      if (pilotWing && wing.bodies.every(r => area(shape(r)) <= 70)) {
         // A modest extension is one room, not a second independent inn.
         // Keep it bare until its connections and its final use are known.
         const addition = empty();
@@ -301,6 +301,16 @@ export async function propose(d: Design, bare = false): Promise<Proposal> {
         }));
         joinExtension(storey, addition);
         return kept;
+      }
+      if (pilotWing && size(wing.land) < 8000) {
+        // A large expansion needs its own distribution spine. Use the same
+        // galleries as added upper floors instead of a second main entrance.
+        const layout = academicLayout(wing, floor, wing.entrance!, d.seed + level.seed, maps[ground]);
+        if (layout) {
+          if (floor < 0) for (const r of layout.rooms) if (!circulationRoom(r)) r.kind = 'store';
+          joinExtension(storey, layout);
+          return kept;
+        }
       }
       const index = floor > 0 && !site ? 1 : 0;
       const floors = index + 1;

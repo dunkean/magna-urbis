@@ -177,8 +177,8 @@ export function repairInterfaces(joined: PlanStorey, before: PlanStorey, level: 
     doors: joined.doors.filter(d => exterior(d) ? !floor && exteriorArea(d) >= 0 : d.rooms.every(n => n !== null && n < keep)),
     windows: joined.windows.filter(w => w.room < keep),
   };
-  function attempt(rooms: PlanRoom[]) {
-    const s: PlanStorey = { ...base, rooms, doors: base.doors.map(d => ({...d})) };
+  function attempt(rooms: PlanRoom[], windows = base.windows) {
+    const s: PlanStorey = { ...base, rooms, windows, doors: base.doors.map(d => ({...d})) };
     if (rooms !== base.rooms) rehang(s);
     return { s, ...connect(s, { ...site, outside: d => exteriorArea(d, s) }) };
   }
@@ -188,9 +188,32 @@ export function repairInterfaces(joined: PlanStorey, before: PlanStorey, level: 
     const walls = all.filter(({a,b,w}) => !w.outer && (a < keep) !== (b < keep))
       .sort((x,y) => y.w.length - x.w.length);
     const affected = new Set<number>();
+    // Keep windows by default. When an automatic facade lost its only
+    // usable door, a nearby window may be the only legal position left.
+    if (!level.fixed && !floor) {
+      const displaced = site.former.filter(d => best.blocked.includes(d.rooms[0]) || (d.front && !best.s.doors.some(o => o.front)));
+      const cost = (window: PlanStorey['windows'][number]) => Math.min(...displaced.map(d =>
+        d.rooms[0] === window.room ? dist(window.at, d.at) : Infinity));
+      const candidates = base.windows.filter(w => Number.isFinite(cost(w))).sort((a,b) => cost(a)-cost(b));
+      for (const window of candidates.slice(0, 6)) {
+        const next = attempt(best.s.rooms, best.s.windows.filter(w => w !== window));
+        if (next.missed < best.missed) best = next;
+        if (!best.missed) break;
+      }
+    }
     for (const { a, b, w } of walls.slice(0, 12)) {
+      if (!best.missed) break;
       const index = Math.max(a, b);
       affected.add(index);
+      const host = base.rooms[Math.min(a,b)];
+      const room = base.rooms[index];
+      if (best.blocked.includes(index) && ['stable','workshop','kitchen'].includes(host.kind)) {
+        const alternative = [...base.rooms];
+        alternative[index] = { ...room, kind: 'store', purpose: undefined };
+        const result = attempt(alternative);
+        if (result.missed < best.missed) best = result;
+        if (!best.missed) break;
+      }
       const rooms = strip(base, w, index, a === index ? 1 : -1);
       if (!rooms) continue;
       const next = attempt(rooms);
@@ -228,13 +251,13 @@ export function repairInterfaces(joined: PlanStorey, before: PlanStorey, level: 
         if (!best.missed || budget < 0) break;
       }
     }
-    if (best.missed && floor > 0) for (const index of best.blocked) {
-      // A small wing with a single bedroom for a neighbour can be a
-      // private closet. It must remain a leaf and may not serve another room.
+    if (best.missed && floor >= 0) for (const index of best.blocked) {
+      // A small wing with a bedroom for a neighbour can be a private
+      // closet or study. Neither may serve as a route to another room.
       const r = best.s.rooms[index];
-      if (index < keep || r.area > 12 || !['store', 'chamber'].includes(r.kind)) continue;
+      if (index < keep || r.area > 14 || !['store', 'chamber'].includes(r.kind)) continue;
       const rooms = [...best.s.rooms];
-      rooms[index] = { ...r, kind: 'closet', purpose: undefined };
+      rooms[index] = r.area < 8 ? { ...r, kind: 'closet', purpose: undefined } : { ...r, kind: 'parlour', purpose: 'study' };
       const next = attempt(rooms);
       if (next.missed < best.missed) best = next;
     }

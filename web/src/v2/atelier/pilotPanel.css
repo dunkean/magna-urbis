@@ -44,6 +44,34 @@ main.atelier.with-plans-pilot {
   padding-top: 5px;
   overflow-wrap: anywhere;
 }
+.atelier .access-note {
+  border-inline-start: 3px solid #6ab8a3;
+  padding: 8px 11px;
+  color: var(--paper);
+  background: #24352e;
+  margin: 10px 0;
+  font-size: 13px;
+}
+.atelier .access-note strong {
+  color: #a3dfc5;
+}
+.atelier .access-note p {
+  margin: 4px 0;
+  line-height: 1.45;
+}
+.atelier .access-note button {
+  margin-top: 5px;
+}
+.atelier .access-note.access-blocked {
+  border-color: #e48c65;
+  background: #3a2920;
+}
+.atelier .access-note.access-blocked strong {
+  color: #ffc696;
+}
+.atelier .access-note .row {
+  flex-wrap: wrap;
+}
 @media (max-width: 940px) {
   .atelier.with-plans-pilot .view-tabs [data-view='both'],
   .atelier.with-plans-pilot[data-view='both'] .model {

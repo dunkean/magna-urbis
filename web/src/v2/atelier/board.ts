@@ -1,7 +1,7 @@
 import { BOOL_GRID } from '../../gen/geo/bool';
 import { locate } from '../../gen/geo/split';
 import { heart, named, paintStorey, type StoreyLook } from '../interiors/draw';
-import { accessGraph, circulationRoom, type AccessNode } from './accessGraph';
+import { circulationRoom, displayRoutes, type AccessNode } from './accessGraph';
 import { boardEditHints, type BoardMark } from './boardEditHints';
 import { roomLabel } from './roomLabels';
 import { wallsOf, type Wall } from '../interiors/walls';
@@ -128,6 +128,7 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents, look
   let space = false;
   let lastHint = '';
   let access: AccessNode[] = [];
+  let review = new Set<AccessNode>();
   let renderPlan: ReturnType<typeof activePlan>;
   let editHints: ReturnType<typeof boardEditHints> | undefined;
   let roomLabels: { text: string; passage: boolean; at: Point; area: number; min: Point; max: Point }[] = [];
@@ -543,10 +544,19 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents, look
     if (room) outline(shapeOf(room.outline), TEAL, 2.75, '#16776f33');
     if (renderPlan && access.length) {
       const s = renderPlan.plan.storeys[renderPlan.index];
+      const pilot = import.meta.env.VITE_ATELIER_PILOT === '1' && s.pilotAccess;
       const route = new Set<AccessNode>();
       for (let n = access[state?.selectedRoom ?? -1]; n; n = n.parent!) route.add(n);
       for (const n of access) {
-        if (!circulationRoom(n.room)) continue;
+        if (pilot && review.has(n)) {
+          outline(shapeOf(n.room.outline), INVALID, 2.5, '#d9543778', [5, 3]);
+          continue;
+        }
+        if (pilot && route.has(n)) {
+          outline(shapeOf(n.room.outline), TEAL, 2.5, '#00857576');
+          continue;
+        }
+        if (!circulationRoom(n.room) && !(pilot && n.shared)) continue;
         const connected = Number.isFinite(n.depth);
         outline(shapeOf(n.room.outline), connected ? TEAL : INVALID, 1, connected ? (route.has(n) ? '#008575a6' : '#1f9f8760') : '#e5533994');
       }
@@ -556,12 +566,15 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents, look
           continue;
         }
         const [a, b] = d.rooms;
-        if (b === null || ![a, b].some(i => circulationRoom(access[i].room))) continue;
+        if (!pilot && (b === null || ![a, b].some(i => circulationRoom(access[i].room)))) continue;
+        if (b === null && !d.pilotCourt) continue;
         const p = screen(d.at);
-        const focus = route.has(access[a]) && route.has(access[b]);
+        const focus = route.has(access[a]) && (b === null ? access[a].entry === d : route.has(access[b]));
+        const clear = pilot ? !review.has(access[a]) && (b === null || !review.has(access[b]))
+          : b !== null && Number.isFinite(access[a].depth) && Number.isFinite(access[b].depth);
         ctx.beginPath();
         ctx.arc(p.x, p.y, focus ? 5 : 3, 0, 2 * Math.PI);
-        ctx.fillStyle = focus ? '#ffbc42' : Number.isFinite(access[a].depth) && Number.isFinite(access[b].depth) ? TEAL : INVALID;
+        ctx.fillStyle = focus ? '#ffbc42' : clear ? TEAL : INVALID;
         ctx.fill();
         ctx.lineWidth = 1;
         ctx.strokeStyle = PAPER;
@@ -569,6 +582,17 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents, look
       }
     }
     drawRoomLabels();
+    for (const shape of state?.blockedAddition ?? []) outline(shape, INVALID, 2.5, '#d954373d', [7, 4]);
+    for (const d of state?.changedDoors ?? []) {
+      const p = screen(d.at);
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 5, 0, 2 * Math.PI);
+      ctx.fillStyle = '#ffcb62';
+      ctx.fill();
+      ctx.strokeStyle = '#493820';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
     const item = room && renderPlan && state?.selectedItem !== undefined ? renderPlan.plan.storeys[renderPlan.index].furniture?.[state.selectedItem] : undefined;
     if (item) outline(shapeOf(item.outline), '#aa4b14', 2.5, '#ffc45c55');
     if (state?.design.entrance && state.level === (state.design.basements ?? 0)) {
@@ -942,7 +966,9 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents, look
       state = next;
       if (interrupted) cancel();
       renderPlan = activePlan(next);
-      access = renderPlan && next.access ? accessGraph(renderPlan.plan.storeys, next.design.basements)[renderPlan.index] : [];
+      const routes = renderPlan && next.access ? displayRoutes(renderPlan.plan, next.design.basements) : undefined;
+      access = routes && renderPlan ? routes.floors[renderPlan.index] : [];
+      review = routes?.review ?? new Set();
       roomLabels = [];
       useTextures = false;
       const currentLevel = next.design.levels[next.level];

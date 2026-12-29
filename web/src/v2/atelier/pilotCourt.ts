@@ -34,7 +34,10 @@ export function outdoorAreas(s: PlanStorey): (door: PlanDoor, layout?: PlanStore
       { x: maxX + 2, y: maxY + 2 },
       { x: minX - 2, y: maxY + 2 },
     ]);
-    const free = clip([frame], s.rooms.map(r => shape(r.outline)), 'difference');
+    // Rust can return -2 and -1.9999999999999991 for the same seam.
+    // Keep sub-millimetre intersections where a diagonal meets a facade.
+    const round = (v: number) => Math.round(v * 1e6) / 1e6;
+    const free = clip([frame], s.rooms.map(r => shape(r.outline.map(p => ({x:round(p.x), y:round(p.y)})))), 'difference');
     // Erode the free space by the pedestrian radius. Circumscribed caps seal
     // diagonal pinches at corners, including those of islands inside the court.
     const margins = free.flatMap(p => [p.outer, ...p.holes].flatMap(ring =>

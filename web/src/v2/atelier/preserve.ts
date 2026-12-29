@@ -1,11 +1,11 @@
 /** Reconcile the accepted floor plan with one editor gesture. Only land which
  * has no rooms yet needs to go back to MU. */
-import { add, dist, lerp, sub } from '../../gen/core/geom';
+import { add, bbox, dist, lerp, sub } from '../../gen/core/geom';
 import { distToRing, inscribed, perimeter, segSegT } from '../../gen/geo/poly';
 import { localStorey } from './document';
 import { recalculate, withoutOpenings } from './editGeometry';
 import { area, combine, has, valid } from './geometry';
-import { clip, contained, footprint, ranges, shape, size } from './planFootprint';
+import { clip, contained, fits, footprint, ranges, shape, size } from './planFootprint';
 import { entrance, openings, rehang, reviseWindows } from './planOpenings';
 import { link, sameFlight } from './planStairs';
 import type { Design, Level, PlanStorey, Point, Shape } from './types';
@@ -44,6 +44,35 @@ function movePlan(old: Level, level: Level, plan: PlanStorey, next: Design, grou
   if (level.extend) level.extend = level.extend.map(s => ({ outer: s.outer.map(move), holes: s.holes.map(h => h.map(move)) }));
   if (level.looseWalls) level.looseWalls = level.looseWalls.map(w => ({ ...w, a: move(w.a), b: move(w.b) }));
   return localStorey(plan, move);
+}
+
+/** A small resize on all sides is not a ring of new, unusably thin
+ * rooms. Extend only the perimeter, keeping stairs and contents in place. */
+function growRectangle(old: Level, level: Level, plan: PlanStorey) {
+  const [a] = old.parts, [b] = level.parts;
+  if (old.extend || old.parts.length !== 1 || level.parts.length !== 1 || a.id !== b.id) return;
+  if (![a,b].every(p => !p.holes.length && p.outer.length === 4 && p.outer.every((v,i) => {
+    const w = p.outer[(i+1)%4];
+    return v.x === w.x || v.y === w.y;
+  }))) return;
+  const left = bbox(a.outer), right = bbox(b.outer);
+  const offsets = [left.minX - right.minX, right.maxX - left.maxX, left.minY - right.minY, right.maxY - left.maxY];
+  if (offsets.some(d => d < 0.001 || d > 1.5)) return;
+  const edge = (v: number, min: number, max: number, lo: number, hi: number) =>
+    Math.abs(v - min) < 1e-6 ? lo : Math.abs(v - max) < 1e-6 ? hi : v;
+  const move = (p: Point) => ({
+    x: edge(p.x, left.minX, left.maxX, right.minX, right.maxX),
+    y: edge(p.y, left.minY, left.maxY, right.minY, right.maxY),
+  });
+  const grown = structuredClone(plan);
+  for (const room of grown.rooms) room.outline = room.outline.map(move);
+  if (!fits(grown, [b])) return;
+  for (const o of [...grown.doors, ...grown.windows]) o.at = move(o.at);
+  rehang(grown);
+  if (grown.doors.length !== plan.doors.length) return;
+  if (level.looseWalls) level.looseWalls = level.looseWalls.map(w => ({ a: move(w.a), b: move(w.b) }));
+  grown.rooms = recalculate(grown, withoutOpenings(grown));
+  return grown;
 }
 
 function cutWalls(level: Level, land: Shape[]) {
@@ -169,7 +198,8 @@ export function prepareLayouts(before: Design, next: Design): string[] {
     const groundChanged = index === undefined || (index === (before.basements ?? 0)) !== (floor === 0);
     const entryChanged = floor === 0 && !same(before.entrance, next.entrance);
     if (edited) {
-      const moved = movePlan(old, level, plan, next, floor === 0);
+      const moved = movePlan(old, level, plan, next, floor === 0)
+        ?? (import.meta.env.VITE_ATELIER_PILOT === '1' && plan.pilotAccess ? growRectangle(old, level, plan) : undefined);
       if (moved) {
         plan = moved;
         changed.add(i);
@@ -180,7 +210,11 @@ export function prepareLayouts(before: Design, next: Design): string[] {
         // Difference the two footprints on the same grid. Adjacent MU rooms
         // can differ by a few ulps and leave a false sliver inside an old wing.
         const accepted = old.extend ? combine(prior, old.extend, 'difference') : prior;
-        const addedLand = combine(land, accepted, 'difference');
+        // A diagonal overlay can meet the old wall between two grid
+        // points. Keep that exact intersection for the room seam.
+        const addedLand = import.meta.env.VITE_ATELIER_PILOT === '1' && plan.pilotAccess
+          ? clip(land, accepted, 'difference').filter(p => area(p) > 1e-8)
+          : combine(land, accepted, 'difference');
         const added = addedLand.length > 0;
         // A copied wing may already have a complete copied layout. Rehang its openings
         // as for any geometry change, but never ask MU to plan the same floor twice.

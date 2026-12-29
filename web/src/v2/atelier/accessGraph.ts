@@ -1,7 +1,7 @@
 /** Functional access is stricter than mere connectivity. A room can be a
  * destination without being a valid shortcut to another part of the building. */
 import { dist, dot, norm, perp, polygonContains, sub } from '../../gen/core/geom';
-import type { PlanRoom, PlanStorey, Point } from '../interiors/contract';
+import type { InteriorPlan, PlanDoor, PlanRoom, PlanStorey, Point } from '../interiors/contract';
 import { outdoorAreas, type Outdoor } from './pilotCourt';
 import { sameFlight } from './planStairs';
 
@@ -21,6 +21,7 @@ export interface AccessNode {
   reachable: boolean;
   depth: number;
   parent?: AccessNode;
+  entry?: PlanDoor;
 }
 
 // One zone can include several distant polygons. Like the wall renderer,
@@ -76,7 +77,10 @@ export function accessGraph(storeys: PlanStorey[], ground = 0, local?: { outdoor
         const area = outdoors ? outdoors(door) : 0;
         if (area === 0) {
           physical.add(nodes[a]);
-          if (front || (pilot && pilotCourt)) roots.push(nodes[a]);
+          if (front || (pilot && pilotCourt)) {
+            roots.push(nodes[a]);
+            if (front || !nodes[a].entry) nodes[a].entry = door;
+          }
         } else if (area > 0) {
           const group = courts.get(area) ?? new Set();
           courts.set(area, group);
@@ -112,6 +116,7 @@ export function accessGraph(storeys: PlanStorey[], ground = 0, local?: { outdoor
   for (const node of queue) {
     if (!node.shared && !circulationRoom(node.room)) continue;
     const visit = (next: AccessNode) => {
+      if (next.shared !== undefined && next.level === ground && node.level !== ground) return;
       if (!Number.isFinite(next.depth)) {
         next.parent = node;
         next.depth = node.depth + 1;
@@ -129,6 +134,7 @@ export function accessGraph(storeys: PlanStorey[], ground = 0, local?: { outdoor
 export function servicePair(room: PlanRoom, host: PlanRoom) {
   if (room.kind === 'tack') return host.kind === 'stable';
   if (room.kind === 'buttery') return host.kind === 'kitchen';
+  if (room.kind === 'parlour' && room.purpose === 'study') return ['chamber', 'host', 'parlour'].includes(host.kind);
   if (room.kind === 'closet') return ['chamber', 'parlour', 'host', 'kitchen'].includes(host.kind);
   return room.kind === 'store' && ['workshop', 'kitchen', 'stable'].includes(host.kind);
 }
@@ -146,4 +152,29 @@ export function accessIssues(nodes: AccessNode[]) {
   const privateStairs = nodes.filter(n => n.stairs && !n.shared && !circulationRoom(n.room)
     && !(n.single && n.edges.size === 1));
   return { disconnected, indirect, privateStairs };
+}
+
+export function auditRoutes(plan: InteriorPlan, ground: number) {
+  const floors = accessGraph(plan.storeys, ground);
+  const nodes = floors.flat();
+  const { disconnected, indirect, privateStairs } = accessIssues(nodes);
+  const review = new Set([...nodes.filter(n => !n.reachable), ...disconnected, ...indirect, ...privateStairs]);
+  // A pantry has an appropriate terminal leg through its kitchen. Add it
+  // for inspection only, never propagate the public BFS through a workplace.
+  for (const n of nodes) {
+    if (n.shared === undefined || review.has(n) || Number.isFinite(n.depth)) continue;
+    n.parent = [...n.edges].find(p => Number.isFinite(p.depth) && servicePair(n.room, p.room));
+  }
+  return { floors, nodes, review };
+}
+
+/** The workshop replaces its display snapshot after each edit. Reuse its
+ * route inspection across selections and repaints, never across proposals. */
+const displayed = new WeakMap<InteriorPlan, ReturnType<typeof auditRoutes>>();
+export function displayRoutes(plan: InteriorPlan, ground = plan.ground ?? 0) {
+  const found = displayed.get(plan);
+  if (found) return found;
+  const routes = auditRoutes(plan, ground);
+  displayed.set(plan, routes);
+  return routes;
 }

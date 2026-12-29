@@ -1,0 +1,106 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import samples from '../../../rust/crates/interiors/src/pilot/cases.json';
+import { level, part } from '../../src/v2/atelier/document';
+import { rectangle, validateDesign } from '../../src/v2/atelier/geometry';
+import { pilotDesign } from '../../src/v2/atelier/pilot';
+import { pilotEnvelope } from '../../src/v2/atelier/pilotEnvelope';
+import { fits, footprint, shape, size } from '../../src/v2/atelier/planFootprint';
+import { drawSurface } from '../../src/v2/atelier/surfaces';
+import type { Design, PlanStorey } from '../../src/v2/atelier/types';
+
+const box = (x: number, y: number, right: number, bottom: number) => rectangle({ x, y }, { x: right, y: bottom });
+const flight = (x: number) => ({
+  foot: { x, y: 3 }, head: { x, y: 7 }, outline: box(x - 0.5, 3.5, x + 0.5, 6.5).outer,
+});
+function hall(ground: boolean, width = 8): PlanStorey {
+  return {
+    rooms: [{ kind: 'hall', body: 0, outline: box(0, 0, width, 10).outer, area: 10 * width }],
+    doors: ground ? [{ at: { x: 3, y: 0 }, along: { x: 1, y: 0 }, width: 1, rooms: [0, null], front: true }] : [],
+    windows: [{ at: { x: 5, y: 10 }, along: { x: 1, y: 0 }, width: 1, room: 0 }],
+    stairs: [flight(2)], hearths: [], pilotAccess: true,
+  };
+}
+function house(): Design {
+  const levels = [-1, 0, 1].map(floor => {
+    const l = level([part(box(0, 0, 8, 10))], floor ? 3 : 3.6);
+    l.windows = 'none';
+    l.wallMaterial = 'brick';
+    l.parts[0].coverMaterial = 'slate';
+    l.layout = hall(!floor);
+    return l;
+  });
+  return { version: 1, name: 'Aux trois arches', culture: 'european-organic', role: 'dwelling',
+    seed: 2, entrance: { x: 3, y: -1 }, basements: 1, levels };
+}
+function fakePilot() {
+  const draw = () => JSON.stringify({ storeys: [hall(true), hall(false)] });
+  return {
+    default: async () => {},
+    pilot_plan_json: vi.fn((_card: string, _draw: string) => draw()),
+    pilot_reroll_json: vi.fn((_card: string, _draw: string, _core: string, _fixed: string) => draw()),
+    pilot_extension_json: vi.fn(() => JSON.stringify({ ...hall(false), windows: [] })),
+  };
+}
+
+describe('rerolling a larger pilot envelope', () => {
+  beforeEach(() => vi.stubEnv('VITE_ATELIER_PILOT', '1'));
+  afterEach(() => vi.unstubAllEnvs());
+
+  it.each(['union', 'add'] as const)('solves only new space after %s and preserves user settings', async op => {
+    const d = house();
+    const ground = d.levels[1];
+    ground.parts = drawSurface(ground.parts, box(7, 2, 11, 7), op)!.parts;
+    const snapshot = structuredClone(d);
+    const wasm = fakePilot();
+    const next = await pilotDesign('houseCellar', 9, 'pilot', d, 9, async () => wasm);
+    expect(d).toEqual(snapshot);
+    const [json, seed] = wasm.pilot_plan_json.mock.calls[0];
+    expect(seed).toBe('9');
+    expect(JSON.parse(json)).toMatchObject({ bodies: [{ ...samples.storey.card.bodies[0], eave: 6.6 }], entrance: d.entrance });
+    expect(next).toMatchObject({ seed: 9, name: d.name, basements: 1, entrance: d.entrance });
+    for (const [i, l] of next.levels.entries()) {
+      const { layout, ...settings } = l;
+      const { layout: old, ...original } = snapshot.levels[i];
+      expect(settings).toEqual(original);
+      expect(fits(layout!, footprint(l).land)).toBe(true);
+      expect(layout!.stairs).toEqual(old!.stairs);
+      expect(layout!.windows).toEqual([]);
+    }
+    const joined = next.levels[1].layout!;
+    expect(joined.rooms).toHaveLength(2);
+    expect(joined.doors.some(d => d.rooms[1] !== null)).toBe(true);
+    expect(joined.doors.some(d => d.front && d.at.x === 3)).toBe(true);
+  });
+
+  it('keeps a locked enlarged floor out of the Rust card and rejects a lost secondary stair', async () => {
+    const d = house();
+    const upper = d.levels[2];
+    upper.parts = [part(box(0, 0, 10, 10))];
+    upper.fixed = hall(false, 10);
+    delete upper.layout;
+    const wasm = fakePilot();
+    const reroll = () => pilotDesign('storey', 7, 'pilot', d, 2, async () => wasm);
+    const result = await reroll();
+    expect(wasm.pilot_reroll_json.mock.calls[0].slice(1)).toEqual(['7', '2', '[null,null]']);
+    expect(result.levels[2]).toEqual(validateDesign(d).levels[2]);
+    d.levels[1].layout!.stairs.push(flight(6));
+    upper.fixed.stairs.push(flight(6));
+    const snapshot = structuredClone(d);
+    await expect(reroll()).rejects.toThrow(/escalier|stair/i);
+    expect(d).toEqual(snapshot);
+  });
+
+  it('finds the original khan wings across a cellar, a repeated floor and enlarged towers', () => {
+    const card = samples.khan.card;
+    const wings = (k: number) => level(card.bodies.filter(b => b.floors > k).map(b => part(shape(b.outline))));
+    const levels = [wings(0), wings(0), wings(1), wings(1), wings(2)];
+    levels[1].parts = drawSurface(levels[1].parts, box(-8, -3, -4, 3), 'union')!.parts;
+    levels[4].parts = drawSurface(levels[4].parts, box(-3, -3, 3, 1), 'add')!.parts;
+    const result = pilotEnvelope(card, levels.map(footprint), 1)!;
+    expect(result.slots).toEqual([1, 2, 4]);
+    expect(result.bases.map(b => b.bodies.length)).toEqual([5, 5, 5, 5, 2]);
+    expect(result.additions.map(size)).toEqual([0, 12.5, 0, 0, 18]);
+    levels[1].parts = drawSurface(levels[1].parts, box(1, -6, 2, -5), 'difference')!.parts;
+    expect(pilotEnvelope(card, levels.map(footprint), 1)).toBeUndefined();
+  });
+});
