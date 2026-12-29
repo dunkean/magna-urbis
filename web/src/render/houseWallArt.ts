@@ -151,29 +151,33 @@ function masonry(style: Finish, f: Fields): Sample {
       col = Math.floor(across);
     const lot = f.cell(((col % count) + count) % count, cy, 3);
     const edge = Math.min(seam(across) / count, seam(bed * rows) / rows);
-    const grout = unit(1 - edge / (fired ? 0.0023 : 0.0038));
-    const bevel = unit(1 - edge / (rough ? 0.011 : 0.005));
+    // Chipped edges run into the bed rather than scattering dark spots over
+    // the whole block. The mortar is narrowest on pressed brick and ashlar.
+    const chip = style === 'snow' ? 0 : unit((f.noise(u, v, 64, 64, 6) + 0.25 * p.speckle - 0.26) * 2);
+    const joint = edge - chip * (rough ? 0.005 : split ? 0.0024 : 0.0012);
+    const grout = unit(1 - joint / (fired ? 0.003 : 0.0042));
+    const bevel = unit(1 - joint / (rough ? 0.011 : 0.005));
     if (fired) {
-      p.r += lot * 5;
-      p.b -= lot * 6;
+      p.r += lot * 7 - grout * 10;
+      p.b -= lot * 9 - grout * 13;
     }
     // Narrow lime joints and quiet mineral variation keep shallow walls and parapets legible.
     if (coursed || style === 'sandstone') {
       const bedding = f.noise(u, v, 4, 32, 7);
       p.r += lot * 3;
       p.b -= lot * 2;
-      return 209 + lot * 6 + bedding * 5 + p.cloud * 5 + p.speckle * 3 - grout * 13 - bevel * 3;
+      return 211 + lot * 7 + bedding * 5 + p.cloud * 5 + p.speckle * 4 - grout * 34 - bevel * 6;
     }
     if (style === 'coral') {
       const shell = unit((f.noise(u, v, 64, 64, 2) - 0.38) * 3);
       p.r += 3 * shell;
       p.b -= 2 * shell;
-      return 211 + p.cloud * 6 + lot * 3 - grout * 9 - bevel * 3 - shell * 12 + p.speckle * 5;
+      return 212 + p.cloud * 6 + lot * 3 - grout * 26 - bevel * 5 - shell * 12 + p.speckle * 5;
     }
     // Chiselling catches light on part of a dressed face. Its direction changes
     // with the block so marks never continue through a joint into the next stone.
     const tool = style === 'ashlar' ? unit((f.noise(u, v, 16, 16, 4) + lot * 0.18) * 1.8) * 3.6 * Math.sin(2 * Math.PI * (96 * u + (lot > 0 ? 48 : -48) * v + lot)) : 0;
-    return 212 + lot * (fired ? 10 : 7) + p.cloud * 7 + p.speckle * 4 + tool - grout * (style === 'snow' ? 6 : 18) - bevel * (rough ? 9 : 4);
+    return (fired ? 216 : 212) + lot * (fired ? 13 : 9) + p.cloud * 7 + p.speckle * 5 + tool - grout * (style === 'snow' ? 6 : rough ? 49 : 39) - bevel * (rough ? 12 : 5);
   };
 }
 

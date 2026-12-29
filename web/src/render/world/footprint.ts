@@ -4,6 +4,7 @@ import type { FrameCamera } from './contract';
  * ground for each square it draws.
  */
 import type { TerrainHeights } from './heights';
+import { SHAPE_BLOCK } from './shapeNodes';
 
 /** Octaves of screen density a square's tier holds past the edges of its range before it changes: a camera that
  * moves a little, or a square that sits on a boundary, does not switch tiers back and forth. */
@@ -93,21 +94,45 @@ export class SquareRanges {
     let low = heights.low,
       high = heights.high;
     if (i1 - i0 <= RANGE_CELLS && j1 - j0 <= RANGE_CELLS) {
+      const local = span * scale <= 4;
       let a = Infinity,
-        b = -Infinity;
+        b = -Infinity,
+        dx = 0,
+        dy = 0;
       for (let j = j0; j <= j1; j++)
         for (let i = i0; i <= i1; i++) {
           const value = heights.data[j * n + i];
           if (value < a) a = value;
           if (value > b) b = value;
+          if (local) {
+            if (i > i0) dx = Math.max(dx, Math.abs(value - heights.data[j * n + i - 1]));
+            if (j > j0) dy = Math.max(dy, Math.abs(value - heights.data[(j - 1) * n + i]));
+          }
         }
       // A coastal relief adds the fractal shore offset near sea level (heights.ts), bounded by the local relief.
       const shore = heights.shore && a <= b - a && b >= a - b ? (b - a) * SHORE_MARGIN : 0;
       low = Math.max(a - shore, heights.floor) * heights.exaggeration;
       high = Math.max(b + shore, heights.floor) * heights.exaggeration;
+      if (local && !shore && high > low) {
+        // A cubic B-spline derivative is a convex combination of adjacent
+        // control differences per cell. Bound both axes over the entire
+        // support, including ridges whose gradient vanishes at the centre.
+        // Near the eye a patch can be much smaller than a control cell.
+        const centre = heights.naturalAt(x + span / 2, y + span / 2);
+        const reach = 0.5 * (dx + dy) * span * scale * heights.exaggeration + 0.01;
+        low = Math.max(low, centre - reach);
+        high = Math.min(high, centre + reach);
+      }
     }
-    range[0] = low + (heights.shape?.low ?? 0) * heights.exaggeration;
-    range[1] = high + (heights.shape?.high ?? 0) * heights.exaggeration;
+    // A cut on the far side of the map cannot affect an unshaped patch.
+    // Limit this lookup to the small squares that benefit most from it.
+    const shape = heights.shape;
+    let shaped = span > SHAPE_BLOCK;
+    if (shape && !shaped) {
+      for (let j = Math.floor(y / SHAPE_BLOCK); j <= Math.floor((y + span) / SHAPE_BLOCK) && j < shape.side; j++) for (let i = Math.floor(x / SHAPE_BLOCK); i <= Math.floor((x + span) / SHAPE_BLOCK) && i < shape.side; i++) if (shape.index[j * shape.side + i] >= 0) shaped = true;
+    }
+    range[0] = low + (shaped && shape ? shape.low * heights.exaggeration : 0);
+    range[1] = high + (shaped && shape ? shape.high * heights.exaggeration : 0);
     this.keep(key, [range[0], range[1]]);
     return range;
   }

@@ -176,6 +176,33 @@ function bankDeck(volume: ArchitectureVolume, shape: Shape, engineDeck: number, 
   (volume as ArchitectureVolume & { overview_faces: [number, number] }).overview_faces = [0, faces.length];
 }
 
+/** street_furniture::rect puts the long edge first. Fit the frame to those
+ * axes so even an oblique stall keeps its posts and counter under the canvas. */
+function stallFrame(id: string, ring: Point[], ground: number, underside: number, frame: string, heightAt?: City3dHeight): ArchitectureVolume[] {
+  const [a, b, , d] = ring,
+    length = Math.hypot(b.x - a.x, b.y - a.y),
+    depth = Math.hypot(d.x - a.x, d.y - a.y);
+  if (length < 1 || depth < 1) return [];
+  const at = (u: number, v: number): Point => ({ x: a.x + ((b.x - a.x) * u) / length + ((d.x - a.x) * v) / depth, y: a.y + ((b.y - a.y) * u) / length + ((d.y - a.y) * v) / depth });
+  const box = (u: number, v: number, end: number, back: number): Shape => ({ outer: [at(u, v), at(end, v), at(end, back), at(u, back)], holes: [] });
+  const volumes: ArchitectureVolume[] = [],
+    inset = 0.18,
+    radius = 0.05;
+  for (const u of [inset, length - inset]) {
+    for (const v of [inset, depth - inset]) {
+      const p = at(u, v),
+        bed = heightAt?.(p.x, p.y),
+        foot = Math.min(ground, Number.isFinite(bed) ? bed! : ground) - 0.08;
+      volumes.push(slab(`${id}:post:${volumes.length}`, box(u - radius, v - radius, u + radius, v + radius), foot, underside + 0.02, true, frame));
+    }
+  }
+  // The projecting board and its apron lap both front posts. Leave the
+  // rear open for the vendor and keep both pieces inside the plan outline.
+  volumes.push(slab(`${id}:counter`, box(inset, 0.07, length - inset, 0.74), ground + 0.81, ground + 0.9, true, 'ad8559', '896441'));
+  volumes.push(slab(`${id}:apron`, box(inset, 0.15, length - inset, 0.21), ground + 0.36, ground + 0.81, true, '805c3b'));
+  return volumes;
+}
+
 /** Each platform of the harbour planner is one 3D structure; the furniture of a layout is grouped by 48 items. */
 const GROUP = 48;
 export function city3dQuays(layouts: readonly Layout[], heightAt?: City3dHeight, waterAt?: City3dHeight): PlacedBuilding[] {
@@ -257,7 +284,10 @@ export function city3dQuays(layouts: readonly Layout[], heightAt?: City3dHeight,
         volumes = [deck];
       if (q.kind === 'quay' && heightAt) bankDeck(deck, q.shape, deckZ, heightAt, waterAt ?? heightAt);
       if (prism.ridge && q.shape.outer.length === 4 && !q.shape.holes.length) gable(deck, q.shape, prism.top, prism.ridge);
-      if (prism.piles) {
+      const stall = street && q.kind === 'stall' && ring.length === 4 && !q.shape.holes.length;
+      if (stall) {
+        volumes.push(...stallFrame(id, ring, deckZ, prism.bottom, prism.side ?? PILE_TINT, heightAt));
+      } else if (prism.piles) {
         const ring = q.shape.outer,
           perimeter = ring.reduce((sum, a, i) => sum + Math.hypot(ring[(i + 1) % ring.length].x - a.x, ring[(i + 1) % ring.length].y - a.y), 0),
           step = Math.max(8, perimeter / 12);
@@ -293,7 +323,7 @@ export function city3dQuays(layouts: readonly Layout[], heightAt?: City3dHeight,
         }
       }
       if (harbourPlatform(q.kind)) out.push(structure(id, q.kind, layout.culture, [q.shape], volumes, prism.bottom));
-      else furniture.push({ shape: q.shape, volumes, ground: prism.bottom });
+      else furniture.push({ shape: q.shape, volumes, ground: stall ? deckZ : prism.bottom });
       // A stone quay wall stands in the 3D water: its paving is carried over the beach band in front of it.
       const apron = q.kind === 'kerb' && !prism.timber ? kerbApron(q.shape, Number.isFinite(water) ? water : deckZ - 1, heightAt) : null;
       if (apron) {

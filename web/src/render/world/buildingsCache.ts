@@ -1,7 +1,7 @@
 /** Building block/level cache owned by buildingsLayer. Builds bounded mesh parts, uploads them over work slices and evicts GPU levels without touching the last draw's resources.
  * Its geometry buffers are charged to the context's ledger (render/gpu/allocation.ts) from their allocation to their deletion: `buildings:uploads` while a level uploads, `buildings:levels` once built. */
 import { BUILDING_STRIDE, type BuildingColorSlots, type BuildingPaint, type BuildingSeat } from './buildingsMesh';
-import { BLOCK_CELLS, blockPart, type BuildingBlock } from './buildingsBlocks';
+import { BLOCK_CELLS, BUILDING_BLOCK, blockPart, type BuildingBlock } from './buildingsBlocks';
 import { expandBuildingPart, indexBuildingPart, shadowReferences, type BuildingPart } from './buildingsIndex';
 import { FacadePanels, type PanelBatch } from './buildingsPanels';
 import { SHAPE_BLOCK, SHAPE_SIDE, SHAPE_STEP } from './groundShape';
@@ -221,7 +221,7 @@ interface BuildingJob {
   indexBytes: 0 | 2 | 4;
   /** Built ahead for a bare block, not asked by a frame: it goes on while no frame asks for another level. */
   overview?: boolean;
-  /** The first level of a block that has none (its coarsest): never set aside for a block in view with nothing to draw. */
+  /** First visible mesh, including a roof overview replacing boxes on approach. */
   cover?: boolean;
   buffer?: WebGLBuffer;
   indexBuffer?: WebGLBuffer;
@@ -269,9 +269,10 @@ export class BuildingBlockCache {
    * (`ahead`: ranks 1, 3 and 3.5), made again only when the frame's requests or the point aimed at change (`requested`,
    * `aim`): a frame at a still camera after a level was built keeps them. A level built, set aside or evicted pushes its
    * block again. */
-  /** A bare block in view gets its coarsest level before the one the frame asked for. Off while the previous picture of
+  /** Give a bare block a first mesh before its detail. Off while the previous picture of
    * an edited town stands in for its blocks: nobody would see that level, and it doubled the meshing of an edit. */
   coverFirst = true;
+  private tilted = false;
   private readonly front = new JobQueue();
   private readonly ahead = new JobQueue();
   private frontStale = true;
@@ -395,9 +396,10 @@ export class BuildingBlockCache {
   }
   /** The blocks the frame's selection saw (`seen` at `tick`), after it set their `need`, `priority` and `depth`. The
    * queue of the frame's levels is made again only when they differ from the last selection's. */
-  requested(visible: readonly BuildingSlot[], count: number, tick: number): void {
+  requested(visible: readonly BuildingSlot[], count: number, tick: number, tilted = false): void {
     this.requestTick = tick;
-    let same = count === this.requestCount;
+    let same = count === this.requestCount && tilted === this.tilted;
+    this.tilted = tilted;
     for (let i = 0; same && i < count; i++) {
       const slot = visible[i];
       same = slot === this.request[i] && slot.need === this.requestNeed[i] && sameOrder(slot.priority ?? slot.depth, this.requestOrder[i]);
@@ -763,20 +765,31 @@ export class BuildingBlockCache {
     }
   };
 
-  /** The rank of a block in view that wants a level (0: it has none; 2: its coarsest; 2.5: a finer one), with
+  /** A tilted close view needs the native overview (main roof pans and gables) even if an earlier pan or top view
+   * left boxes in the cache. A distant or deliberately boxed view still uses the cheap extrusion. */
+  private firstLevel(slot: BuildingSlot): number {
+    if (!this.coverFirst) return -1;
+    if (this.tilted && slot.need & 3 && !slot.levels[0] && !slot.levels[1] && slot.block.key.endsWith('/building')) return 1;
+    return slot.levels.some(Boolean) ? -1 : slot.block.levels - 1;
+  }
+  /** The rank of a block in view that wants a level (0: first coverage and foreground houses; 2: its coarsest; 2.5: a finer one), with
    * `keyLevel` and `keyOrder`; -1 when it wants none. */
   private frontKey(slot: BuildingSlot, tick: number): number {
     if (slot.seen !== tick || !slot.need) return -1;
     const coarsest = slot.block.levels - 1;
     this.keyOrder = slot.priority ?? slot.depth;
-    if (this.coverFirst && !slot.levels.some(Boolean)) {
-      this.keyLevel = coarsest;
-      return 0;
-    }
+    this.keyLevel = this.firstLevel(slot);
+    if (this.keyLevel >= 0) return 0;
     // The finest level it lacks among those the frame wanted.
     for (let l = 0; l <= coarsest; l++)
       if (slot.need & (1 << l) && !slot.levels[l]) {
         this.keyLevel = l;
+        // Fill roughly one row of visible blocks ahead of detailed houses. A long view into town can include
+        // thousands of distant boxes, none of which should hold up the windows on the street below the eye.
+        if (this.tilted && l < 2 && slot.block.key.endsWith('/building')) {
+          this.keyOrder += BUILDING_BLOCK;
+          return 0;
+        }
         return l === coarsest ? 2 : 2.5;
       }
     return -1;
@@ -855,8 +868,7 @@ export class BuildingBlockCache {
   }
 
   /** Builds levels until `deadline`, one block at a time, in this order:
-   *  0. the coarsest level of a block the frame draws that has no level yet: it is drawn in place of the level the
-   *     frame asked for until that one is built (buildingsLayer.ts), so no district in view stays empty;
+   *  0. first coverage in view, interleaved by depth with the visible houses' detail in a tilt;
    *  1. the coarsest level of the bare blocks around the view (`neighbourhood`), nearest first: the next pan or turn
    *     lands on buildings; NEIGHBOUR_RUN of them at a time while 2 waits;
    *  2. the levels the frame asked for, the coarsest ones first, then the nearest block;
@@ -865,11 +877,15 @@ export class BuildingBlockCache {
   work(deadline: number, tick: number, paint: BuildingPaint, seat: BuildingSeat, onBuilt: () => void, prepareOverview = true): boolean {
     this.refresh(tick);
     const active = this.pending;
-    // A level the frame no longer asks for (its block left the view, the budget chose another) is set aside for the
-    // levels it does ask for. A level built ahead goes on in the views that prepare them. A finer level under way
-    // yields to a block in view that has nothing to draw.
-    if (active && (!prepareOverview || !active.overview) && (active.slot.seen !== tick || !(active.slot.need & (1 << active.level)))) this.setAside(active);
-    else if (active && !active.cover && this.top(this.front, true) && this.front.headRank === 0) this.setAside(active);
+    if (active) {
+      // The first mesh is useful across slices even when the frame ultimately wants only level 0. A pan
+      // bringing distant blocks into view must not keep interrupting the same foreground detail job.
+      const slot = active.slot,
+        wanted = slot.seen === tick && slot.need && (slot.need & (1 << active.level) || this.firstLevel(slot) === active.level),
+        urgent = this.top(this.front, true) && this.front.headRank === 0;
+      if (!wanted && (!prepareOverview || !active.overview || (this.tilted && urgent))) this.setAside(active);
+      else if (!active.cover && urgent && (!this.tilted || this.front.headOrder < (slot.priority ?? slot.depth))) this.setAside(active);
+    }
     let built = false;
     for (;;) {
       if (!this.pending) {
@@ -889,12 +905,12 @@ export class BuildingBlockCache {
           level = queue.headLevel,
           tier = queue.headRank;
         queue.pop();
-        if (tier === 2.5 && !next.levels.some(Boolean)) next.owed = true;
+        if (level < next.block.levels - 1 && !next.levels.some(Boolean)) next.owed = true;
         const held = this.resumed(next, level, paint, seat),
           job = (this.pending = held ?? this.startJob(next, level));
         job.overview = tier === 1 || tier >= 3;
-        job.cover = tier < 2 || tier >= 3;
-        countWork(held ? 'volumes.blockLevelResumed' : job.overview ? 'volumes.blockOverview' : tier === 0 ? 'volumes.blockCover' : 'volumes.blockLevel');
+        job.cover = job.overview || this.firstLevel(next) === level;
+        countWork(held ? 'volumes.blockLevelResumed' : job.overview ? 'volumes.blockOverview' : job.cover ? 'volumes.blockCover' : 'volumes.blockLevel');
       }
       const job = this.pending!;
       if (!job.paint) {

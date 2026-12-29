@@ -175,6 +175,7 @@ export class DrapedGround {
     query.high = heights ? (heights.high + (shape?.high ?? 0) * heights.exaggeration) * camera.rise : 0;
     query.tanX = frame.width / (2 * camera.focal);
     query.tanY = frame.height / (2 * camera.focal);
+    const cornerDepth = 1 / Math.hypot(1, query.tanX, query.tanY);
     const list = this.patches;
     selectPatches(list, camera, query);
     // Cells are counted from an anchor near the target, a whole number of cells of every level: the positions of a
@@ -283,6 +284,15 @@ export class DrapedGround {
         const box = along(ix * span, (ix + 1) * span, eye[0], forward[0]) + along(iy * span, (iy + 1) * span, eye[1], forward[1]) + along(range[0] * camera.rise, range[1] * camera.rise, eye[2], forward[2]);
         nearest = Math.max(nearDepth, Math.min(nearest, box));
         relief = ((range[1] - range[0]) * camera.rise) / span;
+        if (camera.free) {
+          // On foot the spline support and global town offsets can be much
+          // taller than an entire patch. Keep that safe box for clipping.
+          // No visible point projects closer than its horizontal range times
+          // the cosine at the corner of the frustum.
+          const dx = Math.max(0, ix * span - eye[0], eye[0] - (ix + 1) * span);
+          const dy = Math.max(0, iy * span - eye[1], eye[1] - (iy + 1) * span);
+          nearest = Math.max(nearest, Math.hypot(dx, dy) * cornerDepth);
+        }
       }
       const depth = drapeFootprintDepth(nearest, eyeHeight, relief);
       const priority = drapePriority(nearest, camera.distance, list.centreOffset[i]);
@@ -435,6 +445,7 @@ export class DrapedGround {
       gl.uniform1i(u.uHeights, 1);
     };
     geometry(u);
+    gl.uniform1i(u.uCloseTerrain, Number(frame.quality === 'full' && !!lighting && (lighting.mode ?? 'physical') === 'physical' && !lighting.paper && !cave && rise > 0.5));
     gl.uniform3f(u.uHaze, air[0], air[1], air[2]);
     if (cave && heights) {
       const fog = caveFogRange(cave, camera, heights.exaggeration, this.fog);

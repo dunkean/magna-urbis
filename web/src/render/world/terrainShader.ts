@@ -24,6 +24,7 @@ import { GROUND_LAMPS } from './cave';
 import { GROUND_SHAPE_GLSL, ROAD_SQUEEZE_FIELD_GLSL } from './groundShapeTexture';
 import { LATTICE } from './patches';
 import { SHORE_DETAIL_VERTEX_GLSL } from '../shoreDetail';
+import { ROCK_SURFACE } from './rockSurface';
 
 export const TERRAIN_VS = `#version 300 es
 precision highp float; precision highp sampler2D;
@@ -56,6 +57,7 @@ uniform vec4 uCave;
 ${SHORE_DETAIL_VERTEX_GLSL}
 ${GROUND_SHAPE_GLSL}
 out vec3 vUv; out vec3 vDrapeUv; out vec2 vSlope; out float vDistance; out vec3 vWorld;
+out vec3 vLocal;
 // Texture coordinates per metre of the ground tile and of the drape tile of the square.
 flat out vec2 vPerMetre;
 flat out float vCrownCut;
@@ -101,6 +103,7 @@ void main() {
   }
   vec3 position = vec3(place, height * uGrid.w - uTarget.z);
   gl_Position = uProjection * vec4(position, 1.0);
+  vLocal = position;
   vUv = vec3(aTile.xy + lattice / CELLS * aTile.z, aSquare.w);
   vDrapeUv = vec3(aDrape.xy + lattice / CELLS * aDrape.z, aDrape.w);
   vPerMetre = vec2(aTile.z, aDrape.z) / (CELLS * cell);
@@ -118,6 +121,7 @@ uniform sampler2D uHeights;
 uniform vec3 uSurveyContour; // interval, thin and index widths
 uniform vec4 uSurveyInk;
 uniform bool uCanopyOverDrape;
+uniform bool uCloseTerrain;
 // Distance of the haze (m) and its strength.
 uniform vec2 uAir;
 uniform vec3 uHaze;
@@ -129,6 +133,7 @@ uniform vec4 uCaveLamps[${GROUND_LAMPS}]; uniform int uCaveLampCount;
 uniform vec4 uGrid;
 ${ROAD_SQUEEZE_FIELD_GLSL}
 in vec3 vUv; in vec3 vDrapeUv; in vec2 vSlope; in float vDistance; in vec3 vWorld;
+in vec3 vLocal;
 flat in vec2 vPerMetre;
 flat in float vCrownCut;
 // Radius (m) within which the standing trees are whole around the target and the ground under the eye (treesFade.ts).
@@ -137,6 +142,7 @@ out vec4 outColor;
 uniform vec3 uEye;
 uniform vec3 uTarget;
 ${MATERIAL_LIGHT_GLSL}
+${ROCK_SURFACE}
 ${contourHeightGlsl(linear)}
 ${surveyContourGlsl}
 // The ground in the cave's own light (the 3D ground's cavernSection, without its texels): columnar stone on the
@@ -171,7 +177,27 @@ void main() {
   vec2 push = vec2(0.0);
   if (uSqueezeSide > 0) push = roadSqueeze(vWorld.xy, uGrid.w);
   vec2 drapeUv = vDrapeUv.xy + push * vPerMetre.y;
-  vec3 rgb = lightMaterial(vUv, vPerMetre.x, vWorld.xy, uEye + uTarget - vWorld, tileGrad);
+  vec3 rgb = lightMaterial(vUv, vPerMetre.x, vWorld.xy, uEye-vLocal, tileGrad);
+  // Use the actual face in metres, including inland slopes where the vertex
+  // shader skips slope evaluation. Keep authored ink, water and snow intact.
+  vec3 wx=dFdx(vLocal), wy=dFdy(vLocal);
+  if (uCloseTerrain && vDistance<105. && dryLand>0.) {
+    float pixel=max(length(wx),length(wy));
+    vec3 n=normalize(cross(wy,wx));
+    float weight=dryLand*(1.-smoothstep(42.,105.,vDistance))*(1.-smoothstep(.085,.35,pixel));
+    vec3 p=vWorld;
+    float grit=stoneNoise(p.xy*3.7+p.yx*vec2(2,-2))-.5;
+    if(pixel<.085) grit+=(stoneNoise(p.xy*32.)-.5)*(1.-smoothstep(.012,.085,pixel));
+    rgb*=1.+.19*grit*weight;
+    float steep=1.-smoothstep(.69,.94,abs(n.z));
+    if(steep>0.){
+      vec2 q=vec2(dot(p.xy,vec2(.81,.59)),p.z+dot(p.xy,vec2(.13,-.09)));
+      float bed=q.y*3.4+.22*stoneNoise(p.xy*1.6)+.06*grit;
+      float joint=q.x*1.32+.29*p.z+.6*stoneHash(vec2(floor(bed),1))+.08*grit;
+      vec2 cracks=1.-smoothstep(vec2(.01),vec2(.10,.033)+pixel*2.,abs(fract(vec2(bed,joint)+.5)-.5));
+      rgb*=1.+steep*weight*(.17*(stoneHash(vec2(floor(bed+.5),9))-.5)-dot(cracks,vec2(.25,.36))*(1.-smoothstep(.02,.13,pixel)));
+    }
+  }
   float contour = 0.0;
   if (uSurveyContour.x > 0.0) {
     float h = contourHeight(uHeights, vWorld.xy * (uGrid.x / uGrid.y));

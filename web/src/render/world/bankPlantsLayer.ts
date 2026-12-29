@@ -11,6 +11,8 @@ import { BANK_BLOCK, BANK_SIZE_M, BANK_STRIDE, bankBlockSteps, bankDrawShare, ba
 import type { GroundShape } from './groundShape';
 import type { TerrainHeights } from './heights';
 import { treeBuildings } from './treesBuildings';
+import { COVER_RANGE, COVER_SIDE, groundCoverSteps, screeMesh, type CoverBlock } from './groundCover';
+import { STONE_FINISH } from './rockSurface';
 import type { WorldTreesOptions } from './treesLayer';
 import { SATELLITE_TREES } from './treesShader';
 import { PAPER_WASH_GLSL } from '../live/materialLight';
@@ -25,6 +27,10 @@ const MAX_BLOCKS = 1024;
 /** Blocks kept (empty ones included); past it those drawn least recently go. */
 const KEPT_BLOCKS = 4096;
 const TRIANGLE_BUDGET = 160000;
+// Nearby patches use negative keys, separate from the coarser riverbank grid.
+// Retain a margin outside the range, including behind the eye, for quick turns.
+const WARM_RANGE = COVER_RANGE + COVER_SIDE;
+const COVER_SLOTS = (2 * Math.ceil(WARM_RANGE / COVER_SIDE) + 1) ** 2;
 
 /** Blades as (seed, side, height share, direction): `count` blades of two segments, widened by the shader. */
 function clump(count: number, segments: 1 | 2): { vertices: number[]; indices: number[] } {
@@ -42,10 +48,18 @@ function clump(count: number, segments: 1 | 2): { vertices: number[]; indices: n
   }
   return { vertices, indices };
 }
-const MESHES = [clump(9, 2), clump(3, 1)];
+// The two distances of bank plants, then the short blades and fractured stones of dry ground.
+const MESHES = [clump(9, 2), clump(3, 1), clump(7, 2), screeMesh()];
 const VERTICES = Float32Array.from(MESHES.flatMap(mesh => mesh.vertices));
-const INDICES = Uint16Array.from([...MESHES[0].indices, ...MESHES[1].indices.map(index => index + MESHES[0].vertices.length / 4)]);
-const INDEX_OFFSETS = [0, MESHES[0].indices.length * Uint16Array.BYTES_PER_ELEMENT];
+const INDEX_OFFSETS: number[] = [];
+const indices: number[] = [];
+let vertexBase = 0;
+for (const mesh of MESHES) {
+  INDEX_OFFSETS.push(indices.length * Uint16Array.BYTES_PER_ELEMENT);
+  indices.push(...mesh.indices.map(i => i + vertexBase));
+  vertexBase += mesh.vertices.length / 4;
+}
+const INDICES = Uint16Array.from(indices);
 const TRIANGLES = MESHES.map(mesh => mesh.indices.length / 3);
 
 export const WORLD_BANK_VS = `#version 300 es
@@ -64,10 +78,61 @@ uniform float uFog;
 uniform int uNight;
 uniform vec4 uPaper; // painted satellite's paper (rgb) and whether it applies (a)
 out vec3 colour;
+out vec3 localPos;
+flat out float stone;
+uniform vec3 uSun;
+uniform float uGrowth;
+uniform bool uContact;
 ${PAPER_WASH_GLSL}
 void main(){
   vec2 place=uBlock.xy+plant.xy;
   float ground=plant.z*uRelief.x+uBlock.z;
+  localPos=vec3(0.);
+  stone=0.;
+  if(shape.y>1.5){
+    float dist=length(vec3(place,ground)-uEye);
+    float fade=uGrowth*(1.-smoothstep(${COVER_RANGE * 0.6},${COVER_RANGE}.,dist));
+    vec3 pos=vec3(place,ground);
+    float variant=floor(shape.w/65536.)/256.;
+    if(uContact){
+      vec2 uv=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.;
+      vec2 slope=(mod(floor(shape.w/vec2(1.,256.)),256.)-128.)/64.;
+      bool rock=shape.y<2.5;
+      vec2 delta=(uv*(rock?1.52:1.13)-.19*uSun.xy)*shape.x*fade;
+      pos.xy+=delta;
+      pos.z+=dot(slope,delta)*uRelief.x+.012;
+      localPos=vec3(uv,rock?.56:.35);
+      stone=-1.;
+      gl_Position=fade<=0.?vec4(2.,2.,2.,1.):uProjection*vec4(pos,1.);
+      return;
+    }
+    if(shape.y<2.5){
+      stone=1.;
+      vec2 axis=vec2(cos(shape.z),sin(shape.z));
+      float irregular=.89+.23*fract(sin(dot(blade.xy,vec2(4.37,7.11))+shape.z)*93.71);
+      vec2 foot=blade.xy*vec2(1.,.55+.41*variant)*blade.w*shape.x*irregular;
+      vec3 offset=vec3(mat2(axis,-axis.y,axis.x)*foot,plant.w*(blade.z+.13*blade.x-.12*blade.y)*uRelief.y)*fade;
+      pos+=offset;
+      // Keep sub-centimetre texture coordinates even on a 200 km map.
+      localPos=vec3(plant.xy,shape.z)+offset;
+      colour=mix(tint.rgb*mix(.52,1.08,smoothstep(-.05,.72,blade.z)),vec3(.87,.9,.95),tint.a*smoothstep(.35,.8,blade.z));
+    }else{
+      float t=blade.z, a=shape.z+blade.w, h=plant.w*(.57+.53*fract(blade.x*7.31+variant));
+      vec2 dir=vec2(cos(a),sin(a));
+      float broad=step(.81,variant);
+      float width=(.009+.009*variant)*(1.-.78*t+broad*t);
+      vec2 local=dir*shape.x*(.59*fract(blade.x*3.17+variant)+(.50+.63*variant)*t*t);
+      local+=vec2(-dir.y,dir.x)*blade.y*width+vec2(.056,-.021)*t*t;
+      pos.xy+=local*fade;
+      pos.z+=(h*t*(1.-.36*broad*t)-.047)*fade*uRelief.y;
+      float back=.85+.19*dot(dir,uSun.xy);
+      colour=mix(tint.rgb*mix(.41,1.29,t)*back,vec3(.86,.87,.82),tint.a*t);
+      colour+=vec3(.11,.072,.022)*t*t*step(.77,fract(shape.z+blade.x));
+    }
+    if(uNight==1)colour*=vec3(.149,.196,.31);
+    gl_Position=fade<=0.?vec4(2.,2.,2.,1.):uProjection*vec4(pos,1.);
+    return;
+  }
   float metre=uPixel.x/max((uProjection*vec4(place,ground,1.)).w,.5);
   float stand=smoothstep(uPixel.y,uPixel.z,plant.w*metre)*(1.-smoothstep(uFade.z,uFade.w,min(distance(place,uFade.xy),length(place))));
   float t=blade.z,angle=blade.w+shape.z,u=fract(blade.x*7.31+shape.z),v=fract(blade.x*3.17+shape.w*5.3);
@@ -90,13 +155,33 @@ void main(){
   colour=mix(colour,uNight==1?vec3(.018,.028,.065):vec3(.77,.85,.88),min(.62,1.-exp(-dot(d,d)*.11)));
 }`;
 export const WORLD_BANK_FS = `#version 300 es
-precision mediump float;
+precision highp float;
 in vec3 colour;
+in vec3 localPos;
+flat in float stone;
+uniform vec3 uSun;
+${STONE_FINISH}
 out vec4 color;
-void main(){color=vec4(colour,1.);}`;
-const UNIFORMS = ['uProjection', 'uBlock', 'uRelief', 'uFade', 'uPixel', 'uEye', 'uFog', 'uNight', 'uPaper'] as const;
+void main(){
+  vec3 rgb=colour;
+  if(stone<0.){
+    float alpha=localPos.z*(1.-smoothstep(.02,1.,dot(localPos.xy,localPos.xy)));
+    color=vec4(vec3(.045,.037,.026)*alpha,alpha);
+    return;
+  }
+  if(stone>.5){
+    vec3 dx=dFdx(localPos),dy=dFdy(localPos);
+    vec3 n=normalize(cross(dy,dx));
+    rgb=exposedRock(rgb,localPos,n,max(length(dx),length(dy)),uSun);
+    rgb*=.59+.54*max(0.,dot(n,uSun))+.075*n.z;
+  }
+  color=vec4(rgb,1.);
+}`;
+const UNIFORMS = ['uProjection', 'uBlock', 'uRelief', 'uFade', 'uPixel', 'uEye', 'uFog', 'uNight', 'uPaper', 'uSun', 'uGrowth', 'uContact'] as const;
 type Program = { program: WebGLProgram; u: Record<(typeof UNIFORMS)[number], WebGLUniformLocation | null>; vertices: WebGLBuffer; indices: WebGLBuffer };
 interface Slot {
+  planted?: number;
+  grass?: number;
   revision: number;
   vao?: WebGLVertexArrayObject;
   buffer?: WebGLBuffer;
@@ -127,7 +212,9 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
     revision = 0;
   let program: Program | undefined, linking: WebGLProgram | undefined;
   let source: Omit<TreeInputs, 'height'> | undefined, heights: TerrainHeights | undefined, shape: GroundShape | undefined, scene: Building3dScene | undefined, inputs: TreeInputs | undefined;
-  let building: { key: number; steps: Generator<void, BankBlock> } | undefined;
+  let building: { key: number; steps: Generator<void, BankBlock | CoverBlock> } | undefined;
+  const warm = new Set<number>();
+  let growing = false;
   let submitted = false;
   const noteSubmission = (): void => {
     submitted = true;
@@ -143,7 +230,9 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
     const nextSource = options.inputs(),
       nextHeights = options.terrain(),
       nextScene = options.buildings?.();
-    if (nextSource === source && nextHeights === heights && nextHeights?.shape === shape && nextScene === scene) return;
+    // The trees retain their source and update the season on that same object.
+    // Both reeds and cover bake seasonal colour into the instance stream.
+    if (nextSource === source && nextHeights === heights && nextHeights?.shape === shape && nextScene === scene && inputs?.season === nextSource?.season && inputs?.calendar === nextSource?.calendar) return;
     const otherMap = nextHeights !== heights;
     source = nextSource;
     heights = nextHeights;
@@ -154,13 +243,14 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
     if (otherMap) {
       for (const slot of slots.values()) drop(slot);
       slots.clear();
+      warm.clear();
     }
     if (!nextSource || !nextHeights) {
       inputs = undefined;
       return;
     }
     const unit = nextHeights.exaggeration > 0 ? 1 / nextHeights.exaggeration : 1;
-    inputs = { ...nextSource, height: (x, y) => nextHeights.heightAt(x, y) * unit };
+    inputs = { ...nextSource, height: (x, y) => nextHeights.heightAt(x, y) * unit, slope: (x, y) => nextHeights.naturalSlopeAt(x, y) };
   };
   const link = (): boolean => {
     if (program) return true;
@@ -181,9 +271,9 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
     options.invalidate();
     return true;
   };
-  const upload = (key: number, block: BankBlock): void => {
+  const upload = (key: number, block: BankBlock | CoverBlock, now: number): void => {
     const previous = slots.get(key),
-      slot: Slot = { revision, count: block.count, bytes: 0, used: tick, low: Infinity, high: -Infinity, first: 0 };
+      slot: Slot = { revision, grass: 'grass' in block ? block.grass : undefined, count: block.count, bytes: 0, used: tick, low: Infinity, high: -Infinity, first: 0 };
     for (let i = 0; i < block.data.length; i += BANK_STRIDE) {
       slot.low = Math.min(slot.low, block.data[i + 2]);
       slot.high = Math.max(slot.high, block.data[i + 2]);
@@ -211,6 +301,21 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
     }
     if (previous) drop(previous);
     slots.set(key, slot);
+    if (key < 0) {
+      slot.planted = previous?.count ? previous.planted : now;
+      warm.add(key);
+      // Prune even during long flights where the background queue never empties.
+      if (warm.size > 2 * COVER_SLOTS) {
+        for (const candidate of warm) {
+          const held = slots.get(candidate);
+          if (held && held.used === tick) continue;
+          if (held) drop(held);
+          slots.delete(candidate);
+          warm.delete(candidate);
+          if (warm.size <= COVER_SLOTS) break;
+        }
+      }
+    }
   };
   const evict = (): void => {
     if (slots.size <= KEPT_BLOCKS) return;
@@ -218,6 +323,7 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
     for (const [key, slot] of stale.slice(0, slots.size - KEPT_BLOCKS)) {
       drop(slot);
       slots.delete(key);
+      warm.delete(key);
     }
   };
   const standing = (frame: LiveFrame): boolean => volumesDrawn(frame.camera) && options.shown();
@@ -230,6 +336,7 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
       paper = (options.palette?.() ?? SATELLITE_TREES).paper;
     gl.useProgram(p.program);
     gl.uniformMatrix4fv(u.uProjection, false, camera.targetViewProjection);
+    gl.uniform3f(u.uSun, ...(frame.sceneSun?.direction ?? ([-0.485, -0.485, 0.728] as const)));
     gl.uniform2f(u.uRelief, relief.exaggeration * camera.rise, camera.rise);
     gl.uniform4f(u.uFade, camera.eye[0] - tx, camera.eye[1] - ty, range * 0.7, range);
     gl.uniform3f(u.uPixel, camera.focal / frame.dpr, 1, 2.6);
@@ -263,16 +370,19 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
           if (best < 0) {
             wanted = 0;
             evict();
-            return false;
+            return growing;
           }
           const key = wantKey[best];
-          building = { key, steps: bankBlockSteps(inputs, key % 65536, Math.floor(key / 65536), treeBuildings(scene)) };
+          const index = key < 0 ? -1 - key : key;
+          const generator = key < 0 ? groundCoverSteps : bankBlockSteps;
+          building = { key, steps: generator(inputs, index % 65536, Math.floor(index / 65536), treeBuildings(scene)) };
         }
         const step = building.steps.next();
         if (!step.done) continue;
-        upload(building.key, step.value);
+        const redraw = step.value.count || slots.get(building.key)?.count;
+        upload(building.key, step.value, frame.now);
         building = undefined;
-        if (step.value.count) options.invalidate();
+        if (redraw) options.invalidate();
       }
     },
     draw(frame) {
@@ -282,6 +392,8 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
           camera = frame.camera;
         tick++;
         stats.drawCalls = stats.triangles = stats.instances = 0;
+        stats.grass = stats.rocks = 0;
+        growing = false;
         wanted = 0;
         if (standing(frame)) {
           sync();
@@ -303,6 +415,34 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
             volume.set(camera);
             let count = 0,
               triangles = 0;
+            // Only ground-level views of physical landscapes pay for the small instances.
+            // Warm behind the eye as well. Never choose a different density when motion stops.
+            const light = frame.materialLight;
+            const close = frame.quality === 'full' && camera.rise > 0.5 && !frame.view.indoor && !!light && (light.mode ?? 'physical') === 'physical' && !light.paper && !light.townGlow && !inputs.painted && inputs.renderV2 > 0;
+            if (close && camera.eye[2] - relief.heightAt(ex, ey) * camera.rise < WARM_RANGE) {
+              const edge = Math.ceil(relief.width / COVER_SIDE) - 1;
+              for (let by = Math.max(0, Math.floor((ey - WARM_RANGE) / COVER_SIDE)); by <= Math.min(edge, Math.floor((ey + WARM_RANGE) / COVER_SIDE)); by++) {
+                for (let bx = Math.max(0, Math.floor((ex - WARM_RANGE) / COVER_SIDE)); bx <= Math.min(edge, Math.floor((ex + WARM_RANGE) / COVER_SIDE)); bx++) {
+                  const key = -1 - (by * 65536 + bx);
+                  const cx = (bx + 0.5) * COVER_SIDE,
+                    cy = (by + 0.5) * COVER_SIDE;
+                  const distance = Math.hypot(cx - ex, cy - ey);
+                  if (distance > WARM_RANGE + COVER_SIDE * 0.71) continue;
+                  const slot = slots.get(key);
+                  if (slot?.revision !== revision && wanted < MAX_BLOCKS) {
+                    wantKey[wanted] = key;
+                    wantDepth[wanted++] = distance < COVER_RANGE ? distance * 0.02 : distance;
+                  }
+                  if (!slot) continue;
+                  slot.used = tick;
+                  if (!slot.count || distance > COVER_RANGE + COVER_SIDE * 0.71) continue;
+                  const z = (slot.low + slot.high) * 0.5 * drawn - tz;
+                  if (!volume.sees(cx - tx, cy - ty, z, COVER_SIDE * 0.71 + 2 + (slot.high - slot.low) * drawn * 0.5)) continue;
+                  visible[count] = slot;
+                  visibleKey[count++] = key;
+                }
+              }
+            }
             // Two discs, around the target and around the eye's ground point: a block in both is met once.
             for (let disc = 0; disc < 2; disc++) {
               const cx = disc ? ex : tx,
@@ -341,30 +481,51 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
             }
             visible.length = count;
             if (count && program) {
-              const kept = Math.min(1, TRIANGLE_BUDGET / triangles);
+              const kept = Math.min(1, TRIANGLE_BUDGET / Math.max(1, triangles));
               try {
                 bindFrame(frame, program, relief, range);
                 volumeDepth(gl);
                 for (let i = 0; i < count; i++) {
                   const slot = visible[i],
-                    key = visibleKey[i],
-                    all = Math.floor(visibleAll[i] * kept),
-                    full = Math.floor(visibleFull[i] * kept);
-                  gl.uniform3f(program.u.uBlock, (key % 65536) * BANK_BLOCK - tx, Math.floor(key / 65536) * BANK_BLOCK - ty, -tz);
+                    near = visibleKey[i] < 0,
+                    key = near ? -1 - visibleKey[i] : visibleKey[i],
+                    side = near ? COVER_SIDE : BANK_BLOCK,
+                    all = near ? slot.count : Math.floor(visibleAll[i] * kept),
+                    full = near ? slot.grass! : Math.floor(visibleFull[i] * kept);
+                  gl.uniform3f(program.u.uBlock, (key % 65536) * side - tx, Math.floor(key / 65536) * side - ty, -tz);
+                  if (near) {
+                    const t = Math.max(0, Math.min(1, (frame.now - slot.planted!) / 180));
+                    growing ||= t < 1;
+                    gl.uniform1f(program.u.uGrowth, t * (2 - t));
+                  }
                   gl.bindVertexArray(slot.vao!);
-                  for (let mesh = 0; mesh < 2; mesh++) {
-                    const from = mesh ? full : 0,
-                      instances = (mesh ? all : full) - from;
+                  for (let mesh = near ? -1 : 0; mesh < 2; mesh++) {
+                    const from = mesh === 1 ? full : 0,
+                      instances = (mesh === 0 ? full : all) - from;
                     if (instances <= 0) continue;
                     if (slot.first !== from) {
                       gl.bindBuffer(gl.ARRAY_BUFFER, slot.buffer!);
                       for (let a = 0; a < 3; a++) gl.vertexAttribPointer(a, 4, gl.FLOAT, false, BANK_STRIDE * 4, from * BANK_STRIDE * 4 + a * 16);
                       slot.first = from;
                     }
-                    gl.drawElementsInstanced(gl.TRIANGLES, MESHES[mesh].indices.length, gl.UNSIGNED_SHORT, INDEX_OFFSETS[mesh], instances);
+                    if (mesh < 0) {
+                      gl.uniform1i(program.u.uContact, 1);
+                      gl.enable(gl.BLEND);
+                      gl.depthMask(false);
+                      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, all);
+                      gl.depthMask(true);
+                      gl.disable(gl.BLEND);
+                      gl.uniform1i(program.u.uContact, 0);
+                      stats.drawCalls++;
+                      stats.triangles += 2 * all;
+                      continue;
+                    }
+                    const kind = near ? mesh + 2 : mesh;
+                    gl.drawElementsInstanced(gl.TRIANGLES, MESHES[kind].indices.length, gl.UNSIGNED_SHORT, INDEX_OFFSETS[kind], instances);
                     stats.drawCalls++;
                     stats.instances += instances;
-                    stats.triangles += instances * TRIANGLES[mesh];
+                    stats.triangles += instances * TRIANGLES[kind];
+                    if (near) stats[mesh ? 'rocks' : 'grass'] += instances;
                   }
                 }
               } finally {
@@ -376,6 +537,7 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
           }
         }
         stats.bytes = bytes;
+        if (growing) options.invalidate();
         stats.ms = performance.now() - started;
       } catch (error) {
         drawFailure = volumeFailure(gl, 'banks', error);
@@ -389,6 +551,9 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
       drawFailure = undefined;
       // Every handle is dead: forget them without deleting.
       slots.clear();
+      warm.clear();
+      building = undefined;
+      wanted = 0;
       bytes = 0;
       program = linking = undefined;
       visible.length = 0;
@@ -398,6 +563,7 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
       drawFailure = undefined;
       for (const slot of slots.values()) drop(slot);
       slots.clear();
+      warm.clear();
       if (program) {
         gl.deleteBuffer(program.vertices);
         gl.deleteBuffer(program.indices);

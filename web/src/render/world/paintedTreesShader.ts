@@ -37,7 +37,7 @@ layout(location=1) in vec4 treeShape; // sprite cell side (m), specimen id + 1 (
 layout(location=2) in vec4 treeColor; // family tint rgb, packed season-free bits (paintedTrees3d.ts packTree)
 uniform mat4 uProjection;
 uniform vec4 uBlock;
-uniform vec2 uRelief;
+uniform vec3 uRelief;
 uniform vec3 uFacing;
 uniform vec3 eye;
 uniform float fogDistance;
@@ -74,7 +74,7 @@ void main(){
   // leafy specimen's correction holds through the seasons, so a tree keeps its size when it stands bare.
   int leafy=int(abs(treeShape.y)-.5);
   float side=treeShape.x*(treeShape.w<0.?1.:texelFetch(uMasks,ivec2(${VEGETATION_SPRITE_META.x}+leafy,${VEGETATION_SPRITE_META.y + 1}),0).b*(255./128.));
-  vec3 root=vec3(uBlock.xy+treeBase.xy,treeBase.z*uRelief.x+uBlock.z);
+  vec3 root=vec3(uBlock.xy+treeBase.xy,treeBase.z*uRelief.x+uRelief.z);
   float grown=treeGrowth(root,side,treeShape.w);
   // Grass tufts cast no shadow.
   if(grown<=0.||(uShadow==1&&treeShape.w<0.)){gl_Position=vec4(2.,2.,2.,1.);return;}

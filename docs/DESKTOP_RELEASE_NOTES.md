@@ -1,5 +1,8 @@
 ## Alpha 0.3.30
 
+- Keep tree cover steadier while zooming and flying, and see nearby roof shapes sooner when approaching a town.
+- Walk closer to see weathered masonry, roof seams, timber market stalls, grass, crop stubble and layered rocks in detailed 3D views.
+- Finish loading the terrain on steep wooded slopes without repeatedly rebuilding the same tiles.
 - In 3D Walk, keep walking at a house door to step inside. Explore furnished rooms, take the stairs and walk back out through the front door.
 - Look through framed windows at the street in daylight or at night while walking inside a house.
 - See furniture on legs, made beds, shelves, banded barrels and open hearths in Walk and the single-house view. Roofs off keeps its simpler furniture.

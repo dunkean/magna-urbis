@@ -6,6 +6,7 @@ import type { AnyGroundBakeContext } from '../src/render/ground/module';
 import type { MaterialConfiguration } from '../src/render/ground/source';
 import type { MaterialRecipe } from '../src/render/style/spec';
 import { createFrameCamera, frameCamera } from '../src/render/world/camera';
+import { TerrainHeights } from '../src/render/world/heights';
 import { DEFAULT_TERRAIN_LIGHTING } from '../src/render/terrainLighting';
 import { roofPlaneLight, roofSceneSun } from '../src/render/roofPlaneLight';
 import { roofSnowShare } from '../src/render/roofSnow';
@@ -37,6 +38,8 @@ const CONSTANTS: Record<string, number> = {
 const ROOT_SIDE = MATERIAL_ROOT_PIXELS + 2 * MATERIAL_TILE_GUTTER;
 
 interface Script {
+  /** Exercise physical tree coverage with the mock's inexpensive flat bake. */
+  forestSlope?: TerrainHeights;
   /** Program links: false makes every program fail, 'bake' only those after the layer's own (the family's). */
   links?: boolean | 'bake';
   /** Results of getError, in order; NO_ERROR once exhausted. */
@@ -124,7 +127,7 @@ function fixture(script: Script = {}, material?: MaterialGroundTiles) {
     mapSize = 1024;
   const sun = roofSceneSun(DEFAULT_TERRAIN_LIGHTING);
   const light = () => ({ ...sun, night: false, exaggeration: 2, heightMin, heightSpan: 300, mode: 'unlit' as const });
-  const recipe: MaterialRecipe = { schemaVersion: 1, kind: 'flat', albedo: [0.4, 0.5, 0.6], height: 0 };
+  const recipe: MaterialRecipe = script.forestSlope ? ({ schemaVersion: 1, kind: 'physical' } as MaterialRecipe) : { schemaVersion: 1, kind: 'flat', albedo: [0.4, 0.5, 0.6], height: 0 };
   const source = { height: { x: 0, y: 0, width: 1024, n: 4, data: new Float32Array(16) } };
   const contexts = new Map<number, AnyGroundBakeContext>();
   const context = () => contexts.get(revision) ?? contexts.set(revision, { recipe, source, configuration: { recipe, heightEncoding: { min: heightMin, span: 300 }, waterGeometryKey: '', riverRegime: false }, heightEncoding: { min: heightMin, span: 300 } }).get(revision)!;
@@ -133,7 +136,8 @@ function fixture(script: Script = {}, material?: MaterialGroundTiles) {
   const milestone = vi.fn();
   let family = FLAT_FAMILY;
   const renderer: MaterialGroundTiles = { contentRevision: () => revision, lighting: light, groundBake: () => ({ context: context(), family }), rootBaked, bakeFailed, milestone };
-  const layer = createLiveGroundLayer(gl, { renderer: () => material ?? renderer, mapSize: () => mapSize, paper: () => '#fff', terrain: () => undefined, invalidate: () => {} });
+  const coverage = { revision: () => 1, covers: () => true };
+  const layer = createLiveGroundLayer(gl, { renderer: () => material ?? renderer, mapSize: () => mapSize, paper: () => '#fff', terrain: () => script.forestSlope, treeCoverage: script.forestSlope ? () => coverage : undefined, invalidate: () => {} });
   // Without KHR_parallel_shader_compile (this mock) a family links one program per slice: two slices start and link the
   // Flat family's single pass and bake; a third polls the miniature copy.
   const work = (view = frame) => {
@@ -512,6 +516,60 @@ describe('live material ground', () => {
     } finally {
       delete flags.__muLayerDiagnostics;
       delete flags.__muGroundBakes;
+    }
+  });
+
+  it.each([
+    ['shared', 128],
+    ['discrete', 128],
+    ['discrete', 512],
+  ] as const)('settles a steep forest walk without cycling through unusable ancestors (%s, %i controls)', (device, n) => {
+    const heights = new TerrainHeights(
+      Float32Array.from({ length: n * n }, (_, i) => 200 + 110 * Math.sin((Math.floor(i / n) * 0.18 * 128) / n)),
+      n,
+      4000,
+      0,
+      1.5,
+    );
+    const flags = globalThis as { __muLayerDiagnostics?: boolean };
+    const diagnostics = flags.__muLayerDiagnostics;
+    flags.__muLayerDiagnostics = true;
+    const { frame, gl, layer, work, resize } = fixture({ forestSlope: heights });
+    if (device === 'discrete') {
+      vi.spyOn(gpuContext(gl), 'renderer').mockReturnValue('NVIDIA GeForce RTX 3090');
+      gpuContext(gl).ledger.limit = 4 * 2 ** 30;
+    }
+    resize(4000);
+    const camera = createFrameCamera(),
+      view = { cx: 2200, cy: 1100, eye: 0, scale: 1.5, pitch: 1.19, yaw: 0.05 };
+    frameCamera(camera, view, 1440, 900, 1440, 900, 1, heights);
+    const tilted = { ...frame, camera, view, width: 1440, height: 900, cssW: 1440, cssH: 900 };
+    try {
+      work(tilted);
+      for (let i = 0; i < 180; i++) {
+        const f = { ...tilted, now: i * 20 };
+        layer.draw(f);
+        const more = layer.work(100, f);
+        // A visible view can be sharp while spare pages are still being
+        // filled with the other crown mode and the upcoming zoom-out.
+        if (i > 4 && !more && !layer.stats!().pending) break;
+      }
+      const stats = layer.stats!();
+      expect(stats.treeCovered).toBeGreaterThan(0);
+      expect(stats.pending).toBe(0);
+      expect(stats.withheld).toBe(0);
+      // Once prefetch has finished, an idle view must stop baking.
+      const baked = stats.baked;
+      for (let i = 0; i < 8; i++) {
+        const f = { ...tilted, now: 4000 + i * 20 };
+        layer.draw(f);
+        layer.work(100, f);
+      }
+      expect(layer.stats!().baked).toBe(baked);
+      expect(layer.stats!().otherTier).toBe(0);
+    } finally {
+      flags.__muLayerDiagnostics = diagnostics;
+      layer.dispose();
     }
   });
 

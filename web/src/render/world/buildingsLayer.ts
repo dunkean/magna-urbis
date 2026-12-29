@@ -5,10 +5,10 @@ import { cityPaletteLook, joineryTones } from '../style/cityPalette';
 import { roofSnowGrade } from '../cityBuildingPalette';
 /**
  * Building volumes created by worldVolumes and drawn by the live compositor after the draped town, against its terrain depth.
- * Selects block/cell levels by screen size, protecting buildings over DETAILED_PIXELS from budget demotion. A block
- * keeps the levels it shows until every level the camera asks of it is built, then switches on its own: a large town
- * refines block by block, nearest first, never as one set. A block that shows nothing yet draws the nearest level it
- * has in the meantime (its boxes, built first and ahead for the whole town), so a district in view is never empty
+ * Selects block/cell levels by screen size, protecting buildings over DETAILED_PIXELS from budget demotion. A large
+ * town refines block by block, nearest first. In a tilt, near houses show their roof overview as soon as it arrives
+ * and each cell can switch to its finished mesh independently. A block that shows nothing yet draws the nearest
+ * level it has in the meantime (including boxes built ahead), so a district in view is never empty
  * while its detailed houses are meshed. buildingsCache owns mesh jobs, staged uploads and level eviction;
  * buildingsGrain owns roof marks. Draws build and upload no geometry.
  */
@@ -783,12 +783,8 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
           diagnostics?.demoted();
         }
     }
-    // Queue only the camera's chosen levels. A block switches once all of its units' levels are built; meanwhile it
-    // keeps the levels it shows, so a block on screen never steps through an intermediate set (boxes, then roof
-    // silhouettes). Each block switches as it completes: neither all together when the camera stops, nor only once the
-    // whole view is built (a large town at the crafted detail kept its districts back for minutes, and for as long as
-    // the camera kept asking for new blocks). A block that shows nothing yet stands on the nearest level it has
-    // (addDraw): its boxes come first and are built ahead for the whole town, so no district in view is empty.
+    // Queue only the camera's chosen levels. Missing levels keep the frame unsettled even when the cache can
+    // already draw a roof overview. Most blocks switch as a whole; tilted houses can refine earlier below.
     let changes = 0;
     for (let i = 0; i < unitCount; i++) {
       const slot = unitSlot[i],
@@ -809,14 +805,18 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
     for (let i = 0; i < unitCount; i++) {
       const slot = unitSlot[i],
         cell = unitCell[i],
-        level = unitLevel[i],
+        selected = unitLevel[i],
         record = slot.chosen!;
-      if (level >= blockHidden(slot.block)) {
-        if (cell < 0) record.fill(level);
-        else record[cell + 1] = level;
+      if (selected >= blockHidden(slot.block)) {
+        if (cell < 0) record.fill(selected);
+        else record[cell + 1] = selected;
         continue;
       }
-      if (slot.unbuilt === tick) {
+      // On approach the block may still be showing the boxes of a distant view. Publish the roof immediately,
+      // even while another cell waits for detail. Remember the mesh actually shown for the next moving fade.
+      const refining = slot.unbuilt === tick && !flat && selected < 2 && slot.block.key.endsWith('/building'),
+        level = refining && selected === 0 && !slot.levels[0] && slot.levels[1] ? 1 : selected;
+      if (slot.unbuilt === tick && !(refining && slot.levels[level])) {
         // Not switched yet: the next frame weighs its hysteresis against the levels it still shows.
         const held = slot.shown;
         if (cell < 0) {
@@ -827,15 +827,18 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
         else if (cell >= 0 || held[0] >= 0) addDraw(slot, held[cell + 1] >= 0 ? held[cell + 1] : level, cell);
         else for (let c = 0; c < CELLS; c++) addDraw(slot, held[c + 1] >= 0 ? held[c + 1] : level, c);
       } else {
-        if (cell < 0) record.fill(level);
-        else record[cell + 1] = level;
-        const held = (slot.shown ??= new Int8Array(CELLS + 1).fill(-1));
+        // Hysteresis follows the requested level. Recording a temporary overview here could cancel a pending
+        // detailed job for a building just above the detail threshold. Fades follow the actual visible level.
+        if (cell < 0) record.fill(selected);
+        else record[cell + 1] = selected;
+        const held = (slot.shown ??= new Int8Array(CELLS + 1).fill(-1)),
+          previous = unitPrevious[i] < 0 ? -1 : held[0] >= 0 ? held[0] : held[cell + 1];
         if (cell < 0) held.fill(level);
         else {
           held[0] = -1;
           held[cell + 1] = level;
         }
-        if (slot.fades || (fading && unitPrevious[i] >= 0 && unitPrevious[i] !== level)) addChange(slot, level, cell, unitPrevious[i]);
+        if (slot.fades || (fading && previous >= 0 && previous !== level)) addChange(slot, level, cell, previous);
         else addDraw(slot, level, cell);
       }
     }
@@ -944,7 +947,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
     }
     // The levels by screen size, the far end coarser while the frame passes its triangle budget.
     select(tx, ty, focal, boxed, keepFar, flat, rise * Math.abs(camera.up[2]), publish, !!frame.moving);
-    cache.requested(visible, visibleCount, tick);
+    cache.requested(visible, visibleCount, tick, !flat);
   };
 
   // Publish only whole block draws. A held scene, an unbuilt cell or a refused upload

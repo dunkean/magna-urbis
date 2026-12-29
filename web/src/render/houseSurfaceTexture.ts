@@ -168,12 +168,19 @@ vec3 houseSurface(vec3 base, float layer, vec3 N, vec3 p, vec3 surfaceMetres){
   vec3 rx=cross(py,N),ry=cross(N,px);
   float determinant=dot(px,rx);
   if(footprint<.035&&abs(determinant)>1e-10){
-    const float t=1./256.;
+    const float t=1./${HOUSE_TILE_SIZE}.;
     const vec3 luma=vec3(.2126,.7152,.0722);
     vec3 plusU=textureGrad(uHouseSurface,vec3(uv+vec2(t,0.),layer-1.),dx,dy).rgb;
     vec3 plusV=textureGrad(uHouseSurface,vec3(uv+vec2(0.,t),layer-1.),dx,dy).rgb;
-    // About two centimetres between the darkest recess and brightest raised unit.
+    // At arm's length a central difference keeps highlights centred on both
+    // sides of a joint. Retain the cheaper forward sample on smaller houses.
     vec2 dh=vec2(dot(plusU-ink,luma),dot(plusV-ink,luma))*(.022/t);
+    if(footprint<.011){
+      vec3 minusU=textureGrad(uHouseSurface,vec3(uv-vec2(t,0.),layer-1.),dx,dy).rgb;
+      vec3 minusV=textureGrad(uHouseSurface,vec3(uv-vec2(0.,t),layer-1.),dx,dy).rgb;
+      vec2 central=vec2(dot(plusU-minusU,luma),dot(plusV-minusV,luma))*(.046/(2.*t));
+      dh=mix(central,dh,smoothstep(.004,.011,footprint));
+    }
     vec3 gradient=(dot(dh,dx)*rx+dot(dh,dy)*ry)/determinant;
     gradient/=max(1.,length(gradient)/.5);
     vec3 bumped=normalize(N-gradient);

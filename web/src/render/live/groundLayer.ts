@@ -980,6 +980,9 @@ export function createLiveGroundLayer(
           continue;
         }
         const stale = tile.generation !== generation;
+        // A visible request can be ready but not presented yet (in particular
+        // while its crown variant catches up). Don't rebake it every slice.
+        if (drewTilted && !stale && !twin && requested(tile)) continue;
         // `heldTier` is the top view's: a tilt's foreground tiles are finer than it, and were evicted first by its rule.
         const rank = twin ? 3 : stale ? 0 : !drewTilted && heldTier >= 0 && tile.tier > heldTier + 1 ? 1 : 2;
         if (rank < victimRank || (rank === victimRank && (tile.used < victim!.used || (tile.used === victim!.used && tile.tier > victim!.tier)))) {
@@ -1194,14 +1197,15 @@ export function createLiveGroundLayer(
         iy = wanted.y[i],
         ax = ix >> COVER_TIERS,
         ay = iy >> COVER_TIERS;
-      const useBare = wanted.variant[i] === 1;
-      if (cover < 1 || (useBare && !bareFits(cover))) continue;
-      const cache = useBare ? bare : tiles;
-      if (!needs(tier, ix, iy, cache) || !needs(cover, ax, ay, cache) || (!useBare && standInTier(tier, ix, iy) >= cover)) continue;
+      // The upright presentation only accepts bare tiles down to tier - 1.
+      // A bare cover two levels up cannot stand in by itself and keeps
+      // displacing the requested tiles on steep, densely forested slopes.
+      if (cover < 1 || wanted.variant[i] === 1) continue;
+      if (!needs(tier, ix, iy) || !needs(cover, ax, ay) || standInTier(tier, ix, iy) >= cover) continue;
       foundTier = cover;
       foundX = ax;
       foundY = ay;
-      foundBare = useBare;
+      foundBare = false;
       return true;
     }
     return false;

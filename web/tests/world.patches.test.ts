@@ -151,6 +151,25 @@ describe('terrain heights', () => {
     expect(drawn.heightAt(-500, 420)).toBe(drawn.heightAt(0, 420));
   });
 
+  it('bounds the full spline surface across a ridge, including tiny squares at the map edge', () => {
+    const n = 16,
+      span = 2;
+    const data = Float32Array.from({ length: n * n }, (_, i) => 70 + 45 * Math.sin(i % n) + 10 * Math.cos(Math.floor(i / n)));
+    const heights = new TerrainHeights(data, n, 512, 0, 1.8);
+    const ranges = new SquareRanges();
+    for (const x of [0, 18, 65, 112, 256, 510])
+      for (const y of [0, 27, 111, 510]) {
+        const [lo, hi] = ranges.of(heights, x + y * 512, x, y, span);
+        expect(hi - lo).toBeLessThan(8);
+        for (let dx = 0; dx <= span; dx += 0.5)
+          for (let dy = 0; dy <= span; dy += 0.5) {
+            const z = heights.heightAt(x + dx, y + dy);
+            expect(z).toBeGreaterThanOrEqual(lo);
+            expect(z).toBeLessThanOrEqual(hi);
+          }
+      }
+  });
+
   it('keeps the square ranges of a long flight bounded, and gives a dropped square the same range again', () => {
     const n = 64,
       grid = new Float32Array(n * n);

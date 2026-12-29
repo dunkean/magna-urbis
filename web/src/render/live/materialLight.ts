@@ -132,6 +132,8 @@ vec4 materialTap(vec3 p, int stride, int plane, vec2 offset, float lod) {
 }
 // tileGrad: screen derivatives of tile.xy (dFdx, dFdy), zero for one level-0 sample (the top view and its resolved tiles).
 // world: the map position (m) of the point. The light of a world point does not depend on the tier or mip that carries it.
+// Reuse the mask tap for close terrain detail. Paper and unlit surfaces never expose soil.
+float dryLand=0.;
 vec3 lightMaterial(vec3 tile, float uvPerMetre, vec2 world, vec3 eye, vec4 tileGrad) {
   ivec3 size = textureSize(uTiles, 0);
   int layers = size.z / 3;
@@ -156,6 +158,7 @@ vec3 lightMaterial(vec3 tile, float uvPerMetre, vec2 world, vec3 eye, vec4 tileG
     return gradeMaterial(rgb);
   }
   vec4 masks = materialPlane(p, layers, 2, grad);
+  dryLand=1.-smoothstep(.02,.36,max(max(masks.r,masks.g),masks.b));
   surface.rgb = paperMaterial(surface.rgb, masks.r, surface.a);
   float height = materialHeight(relief), shadow = 0.;
   // Metres per texel of the level read.
