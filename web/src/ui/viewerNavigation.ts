@@ -3,7 +3,7 @@ import { View, fitView, clampView, zoomAt, panBy, type Rect4 } from '../render/v
 import { clampLook, clampPitch, panOnGround, screenProjection, turnAtGround, wrapYaw, zoomAtGround, type ScreenProjection } from '../render/world/camera';
 import type { WorldRelief } from '../render/world/contract';
 import type { Terrain3dCollisions } from '../render/world/terrain3dCollisions';
-import { enterFreeEye, leaveFreeEye, lookFreeEye, moveFreeEye, switchFreeEye, walkingEye, type Navigation } from '../render/world/navigation';
+import { enterFreeEye, leaveFreeEye, lookFreeEye, moveFreeEye, switchFreeEye, walkingEye, type Navigation, type WalkInteriors } from '../render/world/navigation';
 
 const sameView = (a: View, b: View): boolean => a.cx === b.cx && a.cy === b.cy && a.scale === b.scale;
 /** Time in which eased zoom covers 63% of the remaining distance. */
@@ -32,6 +32,22 @@ export function createViewerNavigation(capable: () => boolean, invalidate: () =>
     tiltStamp = 0;
   let relief: (() => WorldRelief | undefined) | undefined;
   let walkCollisions: (() => Terrain3dCollisions | undefined) | undefined;
+  let visit: WalkInteriors | undefined;
+  const leaveHouse = (): void => {
+    const street = visit?.reset();
+    visit = undefined;
+    if (!street) return;
+    view = { cx: street.cx, cy: street.cy, scale: view.scale };
+    yaw = street.yaw ?? yaw;
+    held.clear();
+    invalidate();
+  };
+  const obstacles = () => {
+    const index = walkCollisions?.();
+    if (visit && (visit !== index?.interiors || !visit.valid())) leaveHouse();
+    visit = navigation === 'walk' ? index?.interiors : undefined;
+    return index;
+  };
   const cameraListeners = new Set<(view: View) => void>();
   /** Pitch, yaw and navigation last told to the listeners. */
   let toldPitch = 0,
@@ -56,6 +72,7 @@ export function createViewerNavigation(capable: () => boolean, invalidate: () =>
   const withTilt = (v: View): View => {
     if (!tilted()) return v;
     if (navigation === 'orbit') return { ...v, pitch, yaw };
+    if (visit?.eye !== undefined) return { ...v, pitch, yaw, eye: visit.eye, indoor: true };
     return { ...v, pitch, yaw, eye: navigation === 'walk' ? walkingEye(relief?.(), v.cx, v.cy) : flightAltitude };
   };
   /** The free eye of `next` becomes the camera's (where it stands, its look and its altitude). */
@@ -133,15 +150,20 @@ export function createViewerNavigation(capable: () => boolean, invalidate: () =>
       right = key('KeyD', 'ArrowRight') - key('KeyA', 'KeyQ', 'ArrowLeft'),
       up = navigation === 'fly' ? key('Space', 'KeyE') - key('KeyC') : 0;
     // Shift alone moves nothing: no frame until a moving key comes.
-    if (forward || right || up) takeEye(moveFreeEye(withTilt(view), navigation as 'walk' | 'fly', forward, right, up, seconds, !!key('ShiftLeft', 'ShiftRight'), relief?.(), walkCollisions?.()));
+    if (forward || right || up) move(forward, right, up, seconds, !!key('ShiftLeft', 'ShiftRight'));
+  }
+  function move(forward: number, right: number, up: number, seconds: number, fast: boolean): void {
+    const index = obstacles();
+    takeEye(moveFreeEye(withTilt(view), navigation as 'walk' | 'fly', forward, right, up, seconds, fast, relief?.(), index));
   }
   /** A step of a free eye forward (negative: back) for `seconds`: the wheel, the zoom buttons and keys, two fingers. */
   const stride = (forward: number, right: number, seconds: number, fast = false): void => {
-    if (forward || right) takeEye(moveFreeEye(withTilt(view), navigation as 'walk' | 'fly', forward, right, 0, seconds, fast, relief?.(), walkCollisions?.()));
+    if (forward || right) move(forward, right, 0, seconds, fast);
   };
   /** Walk, fly or orbit (Viewer.setNavigation). */
   function setNavigation(mode: Navigation): void {
     if (mode === navigation || (mode !== 'orbit' && !tilts())) return;
+    leaveHouse();
     held.clear();
     tiltTarget = null;
     zoomTarget = null;
@@ -158,7 +180,7 @@ export function createViewerNavigation(capable: () => boolean, invalidate: () =>
     if (navigation === 'orbit') orbitPitch = pitch || 1;
     const next = navigation === 'orbit' ? enterFreeEye(camera, mode, h, relief?.()) : switchFreeEye(camera, mode, relief?.());
     navigation = mode;
-    takeEye(mode === 'walk' ? moveFreeEye(next, mode, 0, 0, 0, 0, false, relief?.(), walkCollisions?.()) : next);
+    takeEye(mode === 'walk' ? moveFreeEye(next, mode, 0, 0, 0, 0, false, relief?.(), obstacles()) : next);
   }
   /** Tells the listeners the pitch, the yaw and the navigation of the view on screen when they changed. */
   function tellCamera(): void {
@@ -179,6 +201,7 @@ export function createViewerNavigation(capable: () => boolean, invalidate: () =>
   };
   /** The top view at once. */
   const level = (): void => {
+    leaveHouse();
     pitch = yaw = 0;
     tiltTarget = null;
     navigation = 'orbit';
@@ -289,6 +312,7 @@ export function createViewerNavigation(capable: () => boolean, invalidate: () =>
       h = height;
     },
     contentChanged(size: number, keepView: boolean, nextBounds?: Rect4) {
+      leaveHouse();
       const changed = size !== mapSize || bounds?.minX !== nextBounds?.minX || bounds?.minY !== nextBounds?.minY;
       mapSize = size;
       bounds = nextBounds;
@@ -305,6 +329,7 @@ export function createViewerNavigation(capable: () => boolean, invalidate: () =>
       zoomTarget = target;
     },
     step(stamp?: number) {
+      if (visit?.eye !== undefined && (!free() || !visit.valid() || walkCollisions?.()?.interiors !== visit)) leaveHouse();
       if (zoomTarget) stepZoom(typeof stamp === 'number' ? Math.max(stamp, zoomStamp) : performance.now());
       if (tiltTarget) stepTilt(typeof stamp === 'number' ? Math.max(stamp, tiltStamp) : performance.now());
       if (held.size) stepHeld(typeof stamp === 'number' ? Math.max(stamp, heldStamp) : performance.now());
@@ -330,6 +355,7 @@ export function createViewerNavigation(capable: () => boolean, invalidate: () =>
       held.clear();
       const flat = tiltLocked,
         eye = !flat && Number.isFinite(v.eye);
+      if (!eye || v.cx !== view.cx || v.cy !== view.cy) leaveHouse();
       if (eye && navigation === 'orbit') orbitPitch = pitch || 1;
       navigation = eye ? (navigation === 'walk' ? 'walk' : 'fly') : 'orbit';
       if (eye) flightAltitude = v.eye!;

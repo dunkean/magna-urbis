@@ -28,6 +28,7 @@ import { displayTerrainSettings } from '../displayBiome';
 import { createWorldTreesLayer, type WorldTreesLayer } from '../../render/world/treesLayer';
 import { createWorldBankPlantsLayer } from '../../render/world/bankPlantsLayer';
 import { createOpenHousesLayer, type OpenHouseMesh, type OpenHousesLayer } from '../../render/world/openHousesLayer';
+import { walkHouses } from '../interiors/walkHouses';
 import { createWorldCaveLayer } from '../../render/world/caveLayer';
 import { buildingDetailFor, getDisplayQuality } from '../../render/displayQuality';
 import { LIVE_LOOK_QUALITY, liveLookPixelRatio } from '../../render/style/defaults';
@@ -240,7 +241,15 @@ export class ComposedView {
   }
   /** Walking uses the current town scene, independently of visible mesh LOD. */
   walkCollisions(): Terrain3dCollisions | undefined {
-    return this.map.exportLayers.city !== false ? this.volumes.walkCollisions() : undefined;
+    const index = this.map.exportLayers.city !== false ? this.volumes.walkCollisions() : undefined;
+    if (index && !index.interiors)
+      index.interiors = walkHouses(
+        index,
+        this.map,
+        () => this.openLayer,
+        () => this.relief(),
+      );
+    return index;
   }
   /** The compositor's canvas is in the page. */
   get shown(): boolean {
@@ -636,7 +645,7 @@ export class ComposedView {
     }
     const moving = now < this.tiltMovingUntil;
     if (!moving) {
-      this.placeTiltedNames(view, w, h);
+      if (!view.indoor) this.placeTiltedNames(view, w, h);
       this.volumes.refresh();
     }
     // The furniture of a plan view follows the content, as its picture at rest does.
@@ -676,7 +685,7 @@ export class ComposedView {
     live.setLayerShown('ground', true);
     live.setLayerShown('water', true);
     live.setLayerShown('overlay', true);
-    live.setLayerShown('text', true);
+    live.setLayerShown('text', !view.indoor);
     live.setLayerShown('city', map.exportLayers.city !== false || map.exportLayers.streets !== false);
     live.setLayerShown('buildings', map.exportLayers.city !== false);
     this.frameNames = [];

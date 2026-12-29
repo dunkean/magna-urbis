@@ -1,5 +1,6 @@
 ## Alpha 0.3.30
 
+- In 3D Walk, keep walking at a house door to step inside. Explore furnished rooms, take the stairs and walk back out through the front door.
 - Trace public routes in the workshop’s Access view. Academies lay out galleries and stair landings before assigning rooms. Furniture follows the map’s original room layouts.
 - The building workshop plans rooms across the whole building and furnishes each room by use. Change one room, pin or rotate its furniture and redraw the rest.
 - Explore new layouts for boarding schools, churches with a rectory, palaces, fortresses and mausoleums. Pick a wing in 3D, copy it in mirror image or repeat a range of floors.

@@ -145,7 +145,7 @@ function poseFreeEye(pose: CameraPose, view: View, cssH: number, relief?: WorldR
   pose.rise = pose.stand = 1;
   pose.focal = cssH / (2 * TAN_HALF_FIELD);
   pose.distance = Math.max(FREE_REACH, relief?.width ?? 0);
-  pose.clearance = altitude - ground;
+  pose.clearance = view.indoor ? WALK_EYE_HEIGHT : altitude - ground;
   pose.plane = ground;
   return pose;
 }

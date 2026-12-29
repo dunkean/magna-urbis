@@ -22,6 +22,9 @@ export interface OpenHouseMesh {
   /** The corners of the house: it stands on the highest ground under them, or a slope would come through its floor. */
   corners: readonly { x: number; y: number }[];
 }
+export function houseGround(mesh: OpenHouseMesh, terrain: Pick<TerrainHeights, 'heightAt'>): number {
+  return mesh.corners.reduce((high, corner) => Math.max(high, terrain.heightAt(corner.x, corner.y)), terrain.heightAt(mesh.x, mesh.y));
+}
 
 /** Boards, stones, trodden earth, tiles, tatami, metal plates, no joint and rugs (patterns 1 to 8: v2/interiors/floors.ts),
  * from the place on the floor in metres. What gets finer than a pixel fades into its mean, or the floors shimmer as the
@@ -67,6 +70,8 @@ void main(){
 const UNIFORMS = ['uProjection', 'uPlace', 'uRise', 'uTop', 'uNight'] as const;
 
 export interface OpenHousesLayer extends VolumeLayer {
+  /** Switch from the street only when the room can be drawn in the very same frame. */
+  enter(mesh: OpenHouseMesh): boolean;
   /** The houses to show, in place of the previous ones. */
   show(houses: readonly OpenHouseMesh[]): void;
 }
@@ -107,9 +112,30 @@ export function createOpenHousesLayer(gl: WebGL2RenderingContext, options: { ter
     stats.bytes += mesh.data.byteLength;
     held.set(mesh.id, { mesh, vao, buffer });
   }
+  function prepared(): boolean {
+    if (program) return true;
+    linking ??= startVolumeProgram(gl, OPEN_HOUSE_VS, OPEN_HOUSE_FS);
+    if (!volumeProgramLinked(gl, linking, 'Open houses')) return false;
+    program = { program: linking, u: uniformsOf(gl, linking, UNIFORMS) };
+    linking = undefined;
+    options.invalidate();
+    return true;
+  }
   return {
     name: 'open',
     tilts: true,
+    enter(mesh) {
+      if (failed || gl.isContextLost()) return false;
+      try {
+        if (!prepared()) return false;
+        upload(mesh);
+        this.show([mesh]);
+        return true;
+      } catch (error) {
+        failed = volumeFailure(gl, 'open', error, 'warm');
+        return false;
+      }
+    },
     show(houses) {
       wanted = houses;
       const ids = new Set(houses.map(house => house.id));
@@ -123,13 +149,7 @@ export function createOpenHousesLayer(gl: WebGL2RenderingContext, options: { ter
     work(budgetMs) {
       if (!wanted.length || failed) return false;
       try {
-        if (!program) {
-          linking ??= startVolumeProgram(gl, OPEN_HOUSE_VS, OPEN_HOUSE_FS);
-          if (!volumeProgramLinked(gl, linking, 'Open houses')) return true;
-          program = { program: linking, u: uniformsOf(gl, linking, UNIFORMS) };
-          linking = undefined;
-          options.invalidate();
-        }
+        if (!prepared()) return true;
         const end = performance.now() + budgetMs,
           missing = wanted.filter(mesh => held.get(mesh.id)?.mesh.key !== mesh.key);
         if (!missing.length) return false;
@@ -166,7 +186,7 @@ export function createOpenHousesLayer(gl: WebGL2RenderingContext, options: { ter
       for (const { mesh, vao } of held.values()) {
         const x = mesh.x - tx,
           y = mesh.y - ty,
-          ground = mesh.corners.reduce((high, corner) => Math.max(high, terrain.heightAt(corner.x, corner.y)), terrain.heightAt(mesh.x, mesh.y)),
+          ground = houseGround(mesh, terrain),
           z = ground * camera.rise - tz;
         if (camera.tilted && !volume.sees(x, y, z, mesh.radius + 6)) continue;
         gl.uniform3f(u.uPlace, x, y, z);

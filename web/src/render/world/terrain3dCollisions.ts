@@ -10,6 +10,7 @@ const CELL = 32,
   SKIN = 1e-5;
 const flatHeight = (): number => 0;
 interface Entry {
+  building: Building3dVisual;
   shape: Polygon;
   rings: Point[][];
   ground: number;
@@ -24,7 +25,7 @@ export interface CollisionBody {
   feet: number;
   tall: number;
 }
-interface Hit {
+export interface Hit {
   t: number;
   nx: number;
   ny: number;
@@ -44,7 +45,7 @@ function accept(hit: Hit, dx: number, dy: number, t: number, nx: number, ny: num
 }
 /** Earliest contact with a segment's capsule, including its round ends. Continuous
  * sweeps prevent even fast wheel/touch steps from crossing a thin palisade. */
-function sweep(x: number, y: number, dx: number, dy: number, a: Point, b: Point, hit: Hit): void {
+export function sweep(x: number, y: number, dx: number, dy: number, a: Point, b: Point, hit: Hit, radius = WALK_RADIUS): void {
   hit.t = Infinity;
   const ex = b.x - a.x,
     ey = b.y - a.y,
@@ -56,7 +57,7 @@ function sweep(x: number, y: number, dx: number, dy: number, a: Point, b: Point,
       v = dx * nx + dy * ny;
     if (Math.abs(v) > 1e-12)
       for (let sign = -1; sign <= 1; sign += 2) {
-        const t = (sign * WALK_RADIUS - d) / v;
+        const t = (sign * radius - d) / v;
         const along = ((x + dx * t - a.x) * ex + (y + dy * t - a.y) * ey) / length;
         if (along >= 0 && along <= length) accept(hit, dx, dy, t, nx * sign, ny * sign);
       }
@@ -68,10 +69,10 @@ function sweep(x: number, y: number, dx: number, dy: number, a: Point, b: Point,
       const px = x - p.x,
         py = y - p.y,
         dot = px * dx + py * dy;
-      const disc = dot * dot - speed2 * (px * px + py * py - WALK_RADIUS ** 2);
+      const disc = dot * dot - speed2 * (px * px + py * py - radius ** 2);
       if (disc < 0) continue;
       const t = (-dot - Math.sqrt(disc)) / speed2;
-      accept(hit, dx, dy, t, (px + dx * t) / WALK_RADIUS, (py + dy * t) / WALK_RADIUS);
+      accept(hit, dx, dy, t, (px + dx * t) / radius, (py + dy * t) / radius);
     }
 }
 
@@ -79,6 +80,9 @@ function sweep(x: number, y: number, dx: number, dy: number, a: Point, b: Point,
  * never parcel bounds or roof overhangs; retain courtyards and gate passages.
  * Optional terrain selects the single camera's worldSeat height rules. */
 export class Terrain3dCollisions {
+  interiors?: import('./navigation').WalkInteriors;
+  /** Last solid touched by the sweep. Only a contact can ask for a door. */
+  touched?: Building3dVisual;
   private cells = new Map<number, Map<number, Entry[]>>();
   private buildings = new Map<string, Entry[]>();
   /** Capacity is reserved on insertion; movement reuses this list and contact. */
@@ -121,7 +125,7 @@ export class Terrain3dCollisions {
         const rings = [shape.outer, ...shape.holes];
         // ringContains lazily buckets long rings: prepare that cache with the index.
         for (const ring of rings) ringContains(ring, x0, y0);
-        const entry: Entry = { shape, rings, ground: building.ground_z_m, low, high, scaled, cells: [], seen: 0 };
+        const entry: Entry = { building, shape, rings, ground: building.ground_z_m, low, high, scaled, cells: [], seen: 0 };
         entries.push(entry);
         if (++this.entryCount > this.candidates.length) this.candidates.push(undefined);
         for (let cy = Math.floor(y0 / CELL); cy <= Math.floor(y1 / CELL); cy++) {
@@ -203,6 +207,12 @@ export class Terrain3dCollisions {
     return count;
   }
 
+  /** For the planner, only when touching a door. The arrays of a normal sweep stay allocation-free. */
+  neighbours(x: number, y: number, reach: number): Building3dVisual[] {
+    const count = this.nearby(x - reach, y - reach, reach * 2, reach * 2);
+    return [...new Set(this.candidates.slice(0, count).map(entry => entry!.building))];
+  }
+
   /** Native storeys keep physical height. Old-view fortifications scale whole;
    * world-view fortifications retain their height above the local terrain. */
   private overlaps(entry: Entry, feet: number, exaggeration: number, body?: CollisionBody): boolean {
@@ -241,6 +251,7 @@ export class Terrain3dCollisions {
   /** Callers in animation loops supply `out`; all query/contact scratch is retained. `body`: a flyer's instead of a walker's
    * (feet on the ground, eye height). */
   move(x: number, y: number, dx: number, dy: number, heightAt: (x: number, y: number) => number = flatHeight, exaggeration = 1, out: [number, number] = [0, 0], body?: CollisionBody): [number, number] {
+    this.touched = undefined;
     if (this.terrain) exaggeration = this.terrainExaggeration;
     // Orbit/fly can place the initial eye inside a building. Move it to the
     // closest free edge rather than leaving the walker trapped behind walls.
@@ -308,6 +319,7 @@ export class Terrain3dCollisions {
             if (contact.t >= t) continue;
             const feet = this.feetAt(x + dx * contact.t, y + dy * contact.t, heightAt, exaggeration);
             if (this.overlaps(entry, feet, exaggeration, body)) {
+              this.touched = entry.building;
               t = contact.t;
               nx = contact.nx;
               ny = contact.ny;

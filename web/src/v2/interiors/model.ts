@@ -1,6 +1,7 @@
 /** A house opened at one storey, as triangles: the storeys below are whole, the one shown is cut at the height of a head. */
 import type { Surface } from '../../../../rust/bridge/housesContract';
 import { surfaceTriangles } from '../../render/urbanBuildingGeometry';
+import { runSteps } from '../../render/cityGlBuild';
 import { OPEN_HOUSE_STRIDE } from '../../render/world/openHousesLayer';
 import { polygonArea } from '../../gen/core/geom';
 import type { House } from './card';
@@ -76,8 +77,13 @@ export function stairRun({ foot, head, outline }: Stair) {
         [high, half],
         [low, half],
       ].map(([l, w]) => ({ x: foot.x + ux * l - uy * w, y: foot.y + uy * l + ux * w }));
-  return { from, to, ring };
+  return { from, to, ring, ux, uy, half };
 }
+
+/** The lowest eaves of the bodies still standing give the height of each storey. */
+export const storeyHeights = ({ card, eaves }: Pick<House, 'card' | 'eaves'>, plan: InteriorPlan): number[] => plan.storeys.map((_, s) => Math.max(2.3, Math.min(3.4, ...card.bodies.flatMap(({ floors }, i) => (floors > s ? [eaves[i] / floors] : [])))));
+export const floorAt = (heights: number[], s: number): number => heights.slice(0, s).reduce((sum, h) => sum + h, 0.15);
+export const treadCount = (height: number): number => Math.max(1, Math.ceil(height / 0.21));
 
 interface BuiltStorey {
   selectedRoom?: number;
@@ -87,6 +93,8 @@ interface BuiltStorey {
   liningPattern?: number;
   height: number;
   slab: Surface;
+  /** Enclosed walk view. The stairwell is cut through both ceiling and floor. */
+  ceiling?: Surface;
   /** Floor away from the wells of the arriving stairs, by room. */
   floors: Surface[];
   climbs: ReadonlySet<Stair>;
@@ -119,7 +127,12 @@ export function widened(ring: readonly Point[], by: number): Point[] {
 }
 
 /** `onMap`: stands on the map among its neighbours, instead of on a ground of its own. `bare`: a house too far to see its furniture. */
-export function houseModel({ card, eaves }: House, plan: InteriorPlan, shown: number, facade: Rgb, onMap = false, bare = false, built?: HouseConstruction): HouseModel {
+export function houseModel(...args: Parameters<typeof houseModelSteps>): HouseModel {
+  return runSteps(houseModelSteps(...args));
+}
+
+/** A walking visit builds all storeys. Let the camera advance during construction. */
+export function* houseModelSteps({ card, eaves }: House, plan: InteriorPlan, shown: number, facade: Rgb, onMap = false, bare = false, built?: HouseConstruction): Generator<void, HouseModel> {
   const out: number[] = [],
     lookOf = fittingLook(plan),
     all = card.bodies.flatMap(body => body.outline),
@@ -155,9 +168,7 @@ export function houseModel({ card, eaves }: House, plan: InteriorPlan, shown: nu
   };
   const band = (wall: Wall, from: number, to: number, t0: number, t1: number): Point[] => [alongWall(wall, from, t0), alongWall(wall, to, t0), alongWall(wall, to, t1), alongWall(wall, from, t1)];
 
-  /** Storeys stand on each other: the body with the lowest eaves gives the height of a floor. */
-  const heights = built?.storeys.map(({ height }) => height) ?? plan.storeys.map((_, s) => Math.max(2.3, Math.min(3.4, ...card.bodies.flatMap(({ floors }, i) => (floors > s ? [eaves[i] / floors] : []))))),
-    floorAt = (s: number): number => heights.slice(0, s).reduce((sum, h) => sum + h, 0.15),
+  const heights = built?.storeys.map(({ height }) => height) ?? storeyHeights({ card, eaves }, plan),
     last = built && shown === -1 ? heights.length - 1 : shown;
 
   // The ground, and the neighbours up to the knee.
@@ -168,7 +179,7 @@ export function houseModel({ card, eaves }: House, plan: InteriorPlan, shown: nu
   if (!onMap) for (const ring of card.neighbours) if (ring.every(p => Math.hypot(p.x - centre.x, p.y - centre.y) < reach)) block(ring, 0, 0.5, BESIDE);
 
   // What has no rooms stays shut beside them.
-  if (!built && plan.storeys[0].wall !== 0) card.bodies.forEach(({ outline }, i) => isPlanned(outline, plan) || block(outline, 0, Math.min(eaves[i], floorAt(shown) + CUT), BESIDE, COVER));
+  if (!built && plan.storeys[0].wall !== 0) card.bodies.forEach(({ outline }, i) => isPlanned(outline, plan) || block(outline, 0, Math.min(eaves[i], floorAt(heights, shown) + CUT), BESIDE, COVER));
   // A terrace ends a step under the floor it bears.
   const putGrounds = (storey: PlanStorey | undefined, low: number, onFloor = false): void => {
     for (const { kind, outline } of storey?.grounds ?? []) {
@@ -182,13 +193,21 @@ export function houseModel({ card, eaves }: House, plan: InteriorPlan, shown: nu
   for (let s = 0; s <= last; s++) {
     const storey = plan.storeys[s],
       level = built?.storeys[s],
-      base = floorAt(s),
+      base = floorAt(heights, s),
       open = s === shown,
       attic = plan.attic && s === plan.storeys.length - 1,
       top = base + (level ? (open ? Math.min(heights[s], CUT) : heights[s]) : open ? (attic ? 1.5 : CUT) : heights[s] - UNDER),
       walls = wallsOf(storey);
     if (level) putGrounds(storey, storey.wall === 0 || s ? base : 0, storey.wall === 0);
     if (level && built) {
+      if (level.ceiling) yield;
+      if (level.ceiling)
+        for (const triangle of surfaceTriangles(level.ceiling))
+          face(
+            triangle.map(p => [p.x, top - SLAB, p.y]),
+            [0, -1, 0],
+            PLASTER,
+          );
       const low = s ? base - SLAB : 0,
         high = base - 0.008;
       for (const { outer, holes } of level.slab) {
@@ -202,7 +221,7 @@ export function houseModel({ card, eaves }: House, plan: InteriorPlan, shown: nu
           [0, 1, 0],
           built.slab,
         );
-        if (s)
+        if (s && !level.ceiling)
           face(
             triangle.map(p => [p.x, low, p.y]),
             [0, -1, 0],
@@ -226,6 +245,7 @@ export function houseModel({ card, eaves }: House, plan: InteriorPlan, shown: nu
           );
     }
     for (const wall of walls) {
+      if (level?.ceiling) yield;
       // Nobody sees the rooms of a closed storey.
       if (!level && !open && !wall.outer) continue;
       const [t0, t1] = wall.outer ? [0, wall.thick] : [-wall.thick / 2, wall.thick / 2],
@@ -236,6 +256,10 @@ export function houseModel({ card, eaves }: House, plan: InteriorPlan, shown: nu
         lining = level?.lining ?? PLASTER,
         part = (from: number, to: number, y0: number, y1: number, head = cut): void => block(band(wall, from, to, t0, t1), y0, Math.min(y1, top), lining, head, outside, !!wall.loose, false, 0, level?.liningPattern);
       for (const [from, to] of stretches(wall, () => true)) part(from, to, low, top);
+      if (level?.ceiling) {
+        // A timber skirting shows where a pale wall meets the floor, especially along a landing.
+        for (const [a, b] of stretches(wall, opening => !!opening.door)) block(band(wall, a, b, t0 - 0.012, t1 + 0.012), base, base + 0.095, WOOD, WOOD, undefined, false);
+      }
       for (const { from, to, door } of wall.openings) {
         // The ends of a stretch of wall show in its openings alone: elsewhere they would shine through the joints.
         const foot = base + (door ? UNDER : SILL),
@@ -262,9 +286,15 @@ export function houseModel({ card, eaves }: House, plan: InteriorPlan, shown: nu
             const glass = built?.glass ?? GLASS;
             block(band(wall, from, to, (t0 + t1) / 2 - 0.02, (t0 + t1) / 2 + 0.02), foot, high, glass, glass, undefined, false);
           }
-          if (built && wall.outer) {
+          if (built && (wall.outer || level?.ceiling)) {
             const edge = Math.min(0.055, (to - from) / 5),
-              frame = (a: number, b: number, y0: number, y1: number): void => block(band(wall, a, b, -0.035, t1 + 0.025), y0, Math.min(y1, top), built.frame);
+              frame = (a: number, b: number, y0: number, y1: number): void => block(band(wall, a, b, t0 - 0.035, t1 + 0.025), y0, Math.min(y1, top), built.frame);
+            if (level?.ceiling)
+              face(
+                band(wall, from, to, t0 - 0.035, t1 + 0.025).map(p => [p.x, high - edge, p.y]),
+                [0, -1, 0],
+                built.frame,
+              );
             frame(from, from + edge, foot, high);
             frame(to - edge, to, foot, high);
             if (top >= base + LINTEL) frame(from + edge, to - edge, high - edge, high);
@@ -275,7 +305,7 @@ export function houseModel({ card, eaves }: House, plan: InteriorPlan, shown: nu
           }
         }
         if (top > base + LINTEL) part(from, to, base + LINTEL, top);
-        if (!door || isArch(door) || to - from < 0.07) continue;
+        if (!door || (level?.ceiling ? !wall.outer : isArch(door)) || to - from < 0.07) continue;
         const colour = door.front ? (built?.front ?? FRONT) : WOOD;
         if (!open && (!built || shown < 0)) {
           const mid = level ? (t0 + t1) / 2 : 0.125;
@@ -322,6 +352,7 @@ export function houseModel({ card, eaves }: House, plan: InteriorPlan, shown: nu
       face([spot(0.18, 0.05), spot(0.82, 0.05), spot(0.82, 0.85), spot(0.18, 0.85)], [n.x, 0, n.y], FIRE, undefined, GLOW);
     }
     for (const { kind, outline } of (bare && isLivedIn(plan) ? [] : storey.furniture) ?? []) {
+      if (level?.ceiling) yield;
       const { colour, height, inner } = lookOf(kind),
         high = Math.min(top, base + height),
         hue = rgb(colour),
@@ -367,21 +398,40 @@ export function houseModel({ card, eaves }: House, plan: InteriorPlan, shown: nu
       if (lid && inner) block(lid, high, high + 0.03, rgb(inner[0]), kind === 'fire' ? FIRE : rgb(inner[0]));
     }
     for (const stair of storey.stairs) {
+      if (level?.ceiling) yield;
       const run = stairRun(stair);
       if (!run) continue;
       const climbs = level ? level.climbs.has(stair) : s + 1 < plan.storeys.length;
       if (level && !climbs) continue;
       const { from, to, ring } = run,
-        steps = level ? Math.max(1, Math.ceil(heights[s] / 0.21)) : 13;
+        steps = level ? treadCount(heights[s]) : 13;
       for (let k = 0; k < steps; k++) {
         const tread = ring(from + ((to - from) * k) / steps, from + ((to - from) * (k + 1)) / steps),
           rise = (heights[s] * (k + 1)) / steps;
         if (level && open && rise > top - base + 1e-6) break;
-        if (climbs) block(tread, base, base + rise, TREAD);
+        if (climbs) {
+          // Stacked flights need headroom beneath the next flight.
+          const low = level?.ceiling && s ? base + rise - heights[s] / steps - 0.035 : base;
+          block(tread, low, base + rise, TREAD);
+          if (level?.ceiling) {
+            if (s)
+              face(
+                tread.map(p => [p.x, low, p.y]),
+                [0, -1, 0],
+                WOOD,
+              );
+            const edge = ring(from + ((to - from) * k) / steps, from + ((to - from) * (k + 0.12)) / steps);
+            face(
+              edge.map(p => [p.x, base + rise + 0.002, p.y]),
+              [0, 1, 0],
+              WOOD,
+            );
+          }
+        }
         // Seen from the floor they arrive at, the steps sink into the dark.
         else block(tread, base, base + UNDER, TREAD.map(c => c * (0.12 + (0.88 * (k + 1)) / steps)) as unknown as Rgb);
       }
     }
   }
-  return { data: new Float32Array(out), count: out.length / STRIDE, centre, radius, floor: shown < 0 ? 0 : floorAt(shown), facing: built?.facing ?? layOf(card, plan).angle, corners: all };
+  return { data: new Float32Array(out), count: out.length / STRIDE, centre, radius, floor: shown < 0 ? 0 : floorAt(heights, shown), facing: built?.facing ?? layOf(card, plan).angle, corners: all };
 }

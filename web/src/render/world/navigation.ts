@@ -14,6 +14,15 @@ import type { Terrain3dCollisions } from './terrain3dCollisions';
 
 export type Navigation = 'orbit' | 'walk' | 'fly';
 
+/** A visit belongs to one collision scene. The street position is kept for exit and invalidation. */
+export interface WalkInteriors {
+  readonly eye?: number;
+  valid(): boolean;
+  contact(view: View, dx: number, dy: number): View | undefined;
+  move(view: View, dx: number, dy: number): View;
+  reset(): View | undefined;
+}
+
 /** Metres per second, and the factor of Shift (the separate 3D view's). */
 export const WALK_SPEED = 12,
   FLIGHT_SPEED = 60,
@@ -79,10 +88,13 @@ export function moveFreeEye(view: View, mode: 'walk' | 'fly', forward: number, r
     const step = (WALK_SPEED * speedFactor * (fast ? WALK_FAST : 1) * seconds) / Math.max(1, Math.hypot(forward, right)),
       dx = (forward * sinYaw + right * cosYaw) * step,
       dy = (-forward * cosYaw + right * sinYaw) * step;
+    const interiors = collisions?.interiors;
+    if (interiors?.eye !== undefined) return interiors.move(view, dx, dy);
     let cx = view.cx + dx,
       cy = view.cy + dy;
     if (collisions) [cx, cy] = collisions.move(view.cx, view.cy, dx, dy, undefined, 1, walkPoint);
-    return { ...view, cx, cy, eye: walkingEye(relief, cx, cy) };
+    const next = { ...view, cx, cy, eye: walkingEye(relief, cx, cy) };
+    return interiors?.contact(next, dx, dy) ?? next;
   }
   const pitch = clampLook(view.pitch),
     along = Math.sin(pitch),
