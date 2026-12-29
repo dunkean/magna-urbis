@@ -10,13 +10,17 @@ import { area, valid } from './geometry';
 import { outdoorAreas } from './pilotCourt';
 import { doorCandidates } from './pilotThreshold';
 import { shape } from './planFootprint';
-import type { AnnexUse, PlanStorey } from './types';
+import type { AnnexUse, PlanStorey, Point } from './types';
 
-function sanitation(s:PlanStorey):PlanStorey | undefined {
+export function sanitation(s:PlanStorey, landings?: Point[]):PlanStorey | undefined {
   if (s.rooms.some(r=>r.kind==='privy') || s.rooms.length >= 127) return;
-  const nodes=accessGraph([s])[0];
+  // Service ranges entered from the open yard are valid hosts too.
+  const routes: PlanStorey = landings ? s : {...s, doors:s.doors.map(d =>
+    d.rooms[1]===null && !d.front ? {...d,pilotCourt:true} : d)};
+  const nodes=accessGraph([routes],0,{landings})[0];
   const bare={...s,windows:[]};
-  const faces=wallsOf(bare).flatMap(w=>{
+  const boundaries=wallsOf(bare);
+  const faces=boundaries.flatMap(w=>{
     if (w.outer || w.loose || w.length<3.6) return [];
     const [a,b]=roomSides(s.rooms,w);
     if(a<0 || b<0) return [];
@@ -29,11 +33,23 @@ function sanitation(s:PlanStorey):PlanStorey | undefined {
     if(doors.length!==1 || !doors[0].rooms.includes(hall)) return [];
     return [{w,hall,room,r}];
   });
+  // A compound of single-room huts has no gallery. A small bay
+  // partitioned at the rear can instead be reached from the yard.
+  const detached = landings || faces.length ? [] : boundaries.flatMap(w=>{
+    if(!w.outer||w.loose||w.length<1.1) return [];
+    const [room]=roomSides(s.rooms,w), r=s.rooms[room];
+    if(!r || r.zone!==undefined || r.area<18 || circulationRoom(r) ||
+       s.stairs.some(f=>polygonContains(r.outline,f.foot)||polygonContains(r.outline,f.head)))return [];
+    const doors=s.doors.filter(d=>d.rooms.includes(room));
+    if(doors.length!==1||doors[0].front||doors[0].rooms[1]!==null)return [];
+    return [{w,hall:-1,room,r}];
+  });
+  const outside=detached.length ? outdoorAreas(s) : undefined;
   // Keep the larger side, including the original threshold, in its old slot.
-  for(const {w,hall,room,r} of faces.sort((a,b)=>b.w.length-a.w.length).slice(0,12)) {
-    for(const pos of [1.65,w.length-1.65]) {
-      const at=alongWall(w,pos);
-      const parts=splitOutline(r.outline,at,w.inward,at);
+  for(const {w,hall,room,r} of [...faces,...detached].sort((a,b)=>b.w.length-a.w.length).slice(0,12)) {
+    for(const pos of w.outer ? [1.9,1.7] : [1.65,w.length-1.65,1.5,w.length-1.5]) {
+      const at=w.outer ? alongWall(w,w.length/2,pos) : alongWall(w,pos);
+      const parts=splitOutline(r.outline,at,w.outer?w.along:w.inward,at);
       if(!parts) continue;
       const [cubicle,rest]=parts.map(shape).sort((a,b)=>area(a)-area(b));
       if(!valid(cubicle)|| !valid(rest)||area(rest)<8||area(cubicle)<2.2||area(cubicle)>10 ||
@@ -49,11 +65,12 @@ function sanitation(s:PlanStorey):PlanStorey | undefined {
       if(trial.doors.some(d=>d.rooms.includes(index)))continue;
       const walls=wallsOf(trial);
       for(const wall of walls){
-        if(wall.outer) continue;
+        if(wall.outer!==w.outer) continue;
         const sides=roomSides(trial.rooms,wall);
-        if(!sides.includes(hall)||!sides.includes(index)) continue;
+        if(!sides.includes(index)||(!wall.outer&&!sides.includes(hall))) continue;
         const door=doorCandidates(trial,wall,undefined,walls)[0];
-        if(!door)continue;
+        if(!door || (wall.outer && outside?.(door,trial)!==0))continue;
+        if(wall.outer)door.pilotCourt=true;
         trial.doors.push(door);
         return trial;
       }
@@ -125,7 +142,7 @@ function stableEntrance(s:PlanStorey, required:boolean) {
 }
 
 export function reserveLodgingServices(s:PlanStorey, yard:AnnexUse[], animals:boolean, required:boolean) {
-  if(s.rooms.length<4||s.furniture?.length||!s.pilotAccess) return false;
+  if(s.rooms.length<3||s.furniture?.length||!s.pilotAccess) return false;
   const moved=enterByLobby(s);
   const partition=yard.includes('privy')?undefined:sanitation(s);
   if(partition) Object.assign(s,partition);

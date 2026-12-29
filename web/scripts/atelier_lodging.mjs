@@ -26,6 +26,12 @@ export async function auditLodging(load,urban,solver,dir) {
       const blocked=walkEdited({storeys},solver,d.levels);
       assert.deepEqual(blocked,[]);
       row.rooms=storeys.map(s=>s.rooms.map(r=>r.purpose||r.kind));
+      const uses=row.rooms.flat();
+      assert(uses.includes('privy'),'Missing sanitation');
+      if(role==='commerce.inn') assert(!d.generationNote,d.generationNote);
+      if(role==='commerce.caravanserai' && !uses.includes('stable')) {
+        assert(d.generationNote?.includes('écurie'),'Missing stable was not reported');
+      }
       row.stairs=storeys.map(s=>s.stairs.length);
       row.reduced=d.generationNote;
     } catch(e) { row.error=String(e); }

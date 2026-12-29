@@ -1,5 +1,6 @@
 ## Alpha 0.3.30
 
+- MU inns can now have side courts or detached stables, and large caravanserais can include a second yard. Guest facilities can open directly onto a shared outdoor space.
 - Improve circulation around stair landings and enclosed courtyard pavilions. Guest buildings can reserve a sanitary room and a stable with a separate yard entrance.
 
 - Compare isolated buildings and activity sites in their own five-seed sheets using MU settlement generation.

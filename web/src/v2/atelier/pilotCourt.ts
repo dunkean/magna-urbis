@@ -1,4 +1,5 @@
 import { add, bbox, norm, perp, polygonContains, scale } from '../../gen/core/geom';
+import { convexHull } from '../../gen/geo/poly';
 import { disk, ribbon } from '../../gen/geo/offset';
 import type { PlanDoor, PlanStorey, Point } from '../interiors/contract';
 import { has } from './geometry';
@@ -52,7 +53,19 @@ export function outdoorAreas(s: PlanStorey): (door: PlanDoor, layout?: PlanStore
     } catch {
       // Tangencies between round huts can leave coincident sweep events.
       // Snap only the clearance masks, preserving the actual wall edges.
-      areas = clip(free, margins.map(m => shape(m.outer.map(p => ({x:round(p.x), y:round(p.y)})))), 'difference');
+      const snap = margins.map(m => shape(m.outer.map(p => ({x:round(p.x), y:round(p.y)}))));
+      try {
+        areas = clip(free, snap, 'difference');
+      } catch {
+        // Partition cuts on curved façades can leave nearly coincident
+        // strips. A single convex capsule per segment removes those seams.
+        // Circumscribed end caps keep at least the requested clearance.
+        const capsules = free.flatMap(p => [p.outer,...p.holes].flatMap(ring => {
+          const caps = ring.map(v => disk(v, capRadius, 16));
+          return caps.map((cap,i) => shape(convexHull([...cap, ...caps[(i+1)%caps.length]])));
+        }));
+        areas = clip(free, capsules, 'difference');
+      }
     }
     const street = areas.findIndex(a => has(a, { x: minX - 1, y: minY - 1 }));
     if (street < 0) return blocked;

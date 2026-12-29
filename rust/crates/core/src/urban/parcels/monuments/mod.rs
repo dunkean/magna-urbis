@@ -23,6 +23,7 @@ mod civic;
 mod classical;
 mod fantasy;
 mod islamic;
+mod lodging;
 mod medieval;
 mod metropolis;
 mod modern;

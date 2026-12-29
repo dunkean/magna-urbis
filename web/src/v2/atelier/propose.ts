@@ -529,9 +529,22 @@ export async function propose(d: Design, bare = false, catalogue = false, yard: 
     }
   }
   if (catalogue && bare && !dedicatedPlan && !saved[ground] && (recipe === 'inn' || recipe === 'lodging')) {
-    const { reserveLodgingServices } = await import('./lodgingServices');
+    const { reserveLodgingServices, sanitation } = await import('./lodgingServices');
     const animals = /caravanserai|funduq/.test(d.role) || !!d.city?.building.pieces?.some(p=>p.label==='stable-range');
     if (reserveLodgingServices(storeys[ground], yard, animals, recipe === 'lodging')) finishWindows(storeys[ground], d.levels[ground], 0, true);
+    // A small group of round huts can have no interior corridor on the
+    // ground floor. Use a landing above it before sacrificing a guest room.
+    if (!yard.includes('privy') && !storeys.some(s=>s.rooms.some(r=>r.kind==='privy'))) {
+      for (let i=ground+1;i<storeys.length;i++) {
+        const s=storeys[i];
+        if (saved[i] || s.furniture?.length || !s.pilotAccess) continue;
+        const split=sanitation(s,incoming(storeys,i,ground));
+        if (!split) continue;
+        storeys[i]=split;
+        finishWindows(split, d.levels[i], i-ground, true);
+        break;
+      }
+    }
   }
   if (!dedicatedPlan && !site && (!bare || catalogue))
     warnings.push(
