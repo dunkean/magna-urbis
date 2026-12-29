@@ -52,7 +52,7 @@ import { applyExternalCity, parseExternalCity } from './externalCity';
 import { fmgBurgSettings } from './externalCity/fmgBurgSettings';
 import { payloadOptions } from './cityEmbedOptions';
 import { readSettingPath, writeSettingPath, type ParameterField } from './parameterForm';
-import { codeParameters, CULTURES, type CodeParameter } from './cityCodeParams';
+import { codeParameters, CULTURES, listedParameterKeys, type CodeParameter } from './cityCodeParams';
 import { CODE_BASE, CODE_DIGITS, POPULATION_WIDTH, levelPopulation, populationLevel, digit, digitValue, intWidth, isCodeDigit, levelValue, parameterLevels, readInt, readParamId, valueLevel, valueWidth, writeInt, writeParamId } from './cityCodeFormat';
 import { CLIMATE_ZONES, type ClimateZone } from '../../../rust/bridge/terrainClimate';
 import { BLOCK_POSITION_KEY, blockPositionKey } from '../../../rust/bridge/urbanBlockEdits';
@@ -136,7 +136,11 @@ function parameter(id: number): CodeParameter {
   return found;
 }
 const domain = (field: ParameterField): number => (field.type === 'boolean' ? 2 : field.type === 'select' ? field.options!.length : parameterLevels(field));
-const writeParams = (params: readonly [number, number][]): string => params.map(([id, level]) => writeParamId(id) + writeInt(level, valueWidth(domain(parameter(id).field)))).join('');
+// Earlier cities may include the retired two-choice field. Consume its digit
+// without applying it or reusing its index in new codes.
+const retiredHouseMode = listedParameterKeys().indexOf('urban.layout.houseComplexity');
+const paramWidth = (id: number) => valueWidth(id === retiredHouseMode ? 2 : domain(parameter(id).field));
+const writeParams = (params: readonly [number, number][]): string => params.map(([id, level]) => writeParamId(id) + writeInt(level, paramWidth(id))).join('');
 /** Region size in metres for a header size digit. */
 function headerExtent(header: readonly number[]): 'auto' | number {
   const size = SIZE_TABLE[header[4]];
@@ -229,7 +233,7 @@ export function parseCode(code: string): CodeModel {
     while (isCodeDigit(code[i])) {
       const [id, used] = readParamId(code, i);
       i += used;
-      out.push([id, fixed(valueWidth(domain(parameter(id).field)))]);
+      out.push([id, fixed(paramWidth(id))]);
     }
     if (!out.length) throw new Error(INVALID_CODE);
     return out;
@@ -354,6 +358,10 @@ function readParams(roots: Roots<unknown>, base: Roots<unknown> = {}): [number, 
 }
 function applyParams(roots: Roots<() => object>, params: readonly [number, number][]): void {
   for (const [id, level] of params) {
+    if (id === retiredHouseMode) {
+      if (level > 1 || !roots.urban) throw new Error(INVALID_CODE);
+      continue;
+    }
     const found = parameter(id),
       root = roots[found.scope];
     if (!root) throw new Error(INVALID_CODE);

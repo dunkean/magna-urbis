@@ -62,10 +62,9 @@ pub fn building(request: Request) -> Result<Value, String> {
             family: "frontage".into(), reason: String::new(), contacts: vec![], block: 0,
             use_kind: "plot".into(), access: None,
         };
-        let mut morph = ["village", "hamlet", "core"].into_iter().find_map(|recipe| {
+        let morph = ["village", "hamlet", "core"].into_iter().find_map(|recipe| {
             super::resolve(&culture, "culture", recipe, "village", 1.0, &json!({}), "parcels").ok()
         }).ok_or("No building tradition for this culture.")?;
-        morph.value[super::forms::COMPLEX] = json!(true);
         let occupancy = parcels::Occupancy {
             morph: &morph, zone: "village", function, role: &role, landmark, party_walls: false,
             wealth, seed: &seed, pack, court_lot: false, court_kept: None, ward: None,
@@ -86,7 +85,7 @@ pub fn building(request: Request) -> Result<Value, String> {
         role: &role, function, landmark, wealth, pressure: 0.0, small_home: false, population: 0,
         fronts: &[front], low_rural: true, distance: 2.0, seed: &seed,
         archetype: if role == "defence.tower" { "" } else { activity },
-        complex: true, user_core: false,
+        user_core: false,
     });
     if overrides.get("floors").is_some_and(|v| !v.is_null() && !v.is_u64()) {
         return Err("Storeys must be a whole number.".into());

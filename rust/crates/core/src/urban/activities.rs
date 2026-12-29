@@ -334,7 +334,7 @@ pub(crate) fn building_massing(archetype_id: &str, culture: &str, ring: &[super:
         distance: 2.0,
         seed,
         archetype: archetype_id,
-        complex: false, user_core: false,
+        user_core: false,
     })
 }
 
@@ -375,7 +375,7 @@ pub(crate) fn object_massing(label: &str, culture: &str, ring: &[super::Point], 
         distance: 2.0,
         seed,
         archetype: "",
-        complex: false, user_core: false,
+        user_core: false,
     });
     if let Some(piece) = pieces.as_array_mut().and_then(|p| p.first_mut()).and_then(|p| p.as_object_mut()) {
         piece.insert("ground_m".into(), serde_json::json!((ground_m * 100.0).round() / 100.0));
@@ -433,7 +433,7 @@ pub(in crate::urban) fn labelled_buildings(archetype: &str, culture: &str, seed:
         parts: &parts, arch: culture_arch(culture), culture, zone: "village", role: archetype,
         function: "collective", landmark: true, wealth: 0.8, pressure: 0.0, small_home: false,
         population: 0, fronts: &[], low_rural: false, distance: 0.0, seed, archetype: "",
-        complex: true, user_core: false,
+        user_core: false,
     });
     parts.into_iter().enumerate().map(|(i, (shape, label))| ActivityBuilding {
         archetype: archetype.into(), look: label.into(), ring: shape.outer,
@@ -634,7 +634,7 @@ pub(crate) fn formed(id: &str, culture: &str, yard: Vec<crate::settlements::acti
                 distance: 2.0,
                 seed: &seed,
                 archetype: "",
-                complex: true, user_core: false,
+                user_core: false,
             });
             // Every absorbed building gives its archetype to one part: one of its own label
             // when the form has it (the belfry is the tower), else the last one free
@@ -737,7 +737,7 @@ pub(crate) fn ruined(id: &str, culture: &str, yard: Vec<crate::settlements::acti
         distance: 2.0,
         seed: &seed,
         archetype: "",
-        complex: false, user_core: false,
+        user_core: false,
     });
     parts
         .iter()
@@ -933,7 +933,7 @@ pub(crate) fn farm_yard(id: &str, culture: &str, centre: super::Point, angle: f6
     let front = [at(-lw / 2.0, -ld / 2.0), at(lw / 2.0, -ld / 2.0)];
     let massing = super::massing::massing(&super::massing::Input {
         parts: &best, arch: culture_arch(culture), culture, zone: "rural", role: "dwelling.farm", function: "dwelling",
-        landmark: false, wealth, pressure: 0.0, small_home: false, population: 0, fronts: &[front], low_rural: true, distance: 2.0, complex: false, user_core: false,
+        landmark: false, wealth, pressure: 0.0, small_home: false, population: 0, fronts: &[front], low_rural: true, distance: 2.0, user_core: false,
         seed: &best_seed, archetype: "",
     });
     let kind = super::farmsteads::farm_type(culture, &best_seed);
@@ -1010,7 +1010,7 @@ pub(crate) fn countryside_farm_massing(culture: &str, kind: &str, bodies: &[(Vec
     let seed = super::farmsteads::pinned(seed, kind);
     match super::massing::massing(&super::massing::Input {
         parts: &parts, arch: culture_arch(culture), culture, zone: "rural", role: "dwelling.farm", function: "dwelling",
-        landmark: false, wealth, pressure: 0.0, small_home: false, population: 0, fronts: &fronts, low_rural: true, distance: 2.0, complex: false, user_core: false,
+        landmark: false, wealth, pressure: 0.0, small_home: false, population: 0, fronts: &fronts, low_rural: true, distance: 2.0, user_core: false,
         seed: &seed, archetype: "",
     }) {
         serde_json::Value::Array(pieces) => pieces,

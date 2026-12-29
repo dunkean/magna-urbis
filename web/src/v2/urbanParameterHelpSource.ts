@@ -56,7 +56,6 @@ export const urbanParameterHelp: Record<string, string> = {
   polishRoadEnds: 'Cleans street endings and short leftover road pieces after generating the network.',
   lowRuralHouses: 'Favours low buildings in countryside settlements and rural lots.',
   outbuildings: 'Share of eligible rural, village and suburb homes keeping their outbuildings: 0 removes them, 1 keeps all.',
-  houseComplexity: 'Simple creates one main body per home. Complex allows wings, composite roofs, chimneys and dormers.',
   singularDensity: 'Amount of landmarks and utility buildings: 1 uses catalogue counts, 0 keeps only the nucleus landmark, up to 3 adds more.',
   backBuildings: 'Share of eligible town lots that build behind the front house. The remaining lots keep a court or garden.',
   roadMouths: 'Experimental: aligns local access-way entrances with the road axis.',

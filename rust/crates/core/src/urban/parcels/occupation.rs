@@ -1292,7 +1292,7 @@ fn street_home_body(
 }
 
 /// A detached house, a farmstead or a long house: the house square to its
-/// street or to its lot's sides, its plan's parts in a complex tissue, and
+/// street or to its lot's sides, its plan's parts when space permits, and
 /// its barn, byre or shed.
 fn home(lot: &Site, d: &Domain, o: &Occupancy) -> Vec<Piece> {
     let mut lay = lot.lay(d);
@@ -1430,12 +1430,12 @@ fn home(lot: &Site, d: &Domain, o: &Occupancy) -> Vec<Piece> {
     lay.f = frame;
     let (width, plot_depth) = (s1 - s0, t1 - tf);
     let farm = kind == Kind::Farm;
-    // In a complex tissue the home is the plan its kit composes
-    // around that body (forms/plan.rs): the body first, then wings,
+    // The kit selects a main body or a compound based on the space
+    // around the body (forms/plan.rs): the body first, then wings,
     // cross-wings and extras, each a whole frame rectangle keeping
     // its own label.
     let parts = match house {
-        Some(r) if kind != Kind::Long && super::super::forms::is_complex(o.morph) => {
+        Some(r) if kind != Kind::Long => {
             use super::super::forms::plan;
             // The lot's street line in the chosen frame.
             let street = if frame.n == main.n { main.t0 } else { frame.range(ring).2 };

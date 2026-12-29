@@ -398,7 +398,6 @@ export interface LayoutConfig extends Omit<ParcelConfig, 'operator' | 'zoneOpera
   polishRoadEnds: boolean;
   lowRuralHouses: boolean;
   /** Share (0..1) of village, hamlet and faubourg homes keeping their outbuildings (farms included). */ outbuildings: number;
-  /** House plans: one body per home (`simple`) or the forms grammar (`complex`: wings, cross-wings, composite roofs, chimneys, dormers). */ houseComplexity: 'simple' | 'complex';
   /** Density of singular and utility buildings (monuments, inns, stables, warehouses…): 1 the catalogue's counts, 0 only the nucleus landmark, up to 3. */ singularDensity: number;
   /** Back buildings of town lots (0..1): share of the under-built core and middle lots that build the ground behind their house (the others keep their court or garden); only a body on a street or a lane is a house, the others are low dependencies. */ backBuildings: number;
   /** Style sheet of a hybrid place: per facet, the cultures it draws from (empty facet: the place's own culture). */ styleSheet: StyleSheet;
@@ -536,7 +535,6 @@ export const defaultLayoutConfig = (): LayoutConfig => ({
   polishRoadEnds: true,
   lowRuralHouses: true,
   outbuildings: 0.5,
-  houseComplexity: 'simple',
   singularDensity: 1,
   backBuildings: 0.5,
   styleSheet: {},

@@ -1082,7 +1082,7 @@ impl BuildingSiteIndex {
                 let radius = layout_index.radius(layout);
                 (center.x - layout.center.x).hypot(center.y - layout.center.y) / radius
             },
-            complex: super::super::forms::complex_houses(layout), user_core: super::super::massing::user_core(layout, parcel.block),
+            user_core: super::super::massing::user_core(layout, parcel.block),
         });
         if let Some(m) = activity_massing {
             programme["massing"] = Value::Array(m);

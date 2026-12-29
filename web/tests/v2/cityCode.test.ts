@@ -26,6 +26,14 @@ const outline = (x: number, y: number) => ({
 });
 
 describe('short city code', () => {
+  it('consumes the old house mode without shifting or writing neighbouring fields', () => {
+    const id = listedParameterKeys().indexOf('urban.layout.houseComplexity');
+    const active = codeParameters().byKey.get('urban.layout.lowRuralHouses')!;
+    const tail = writeParamId(active.id) + '0';
+    const code = 'magnas-' + writeParamId(id) + '1' + tail;
+    expect(decodeCityCode(code).settings).toEqual(decodeCityCode('magnas-' + tail).settings);
+    expect(encodeCityCode(decodeCityCode('magnas-' + writeParamId(id) + '1').settings)).toBe('magnas');
+  });
   it('is the bare seed for the default city', () => {
     expect(encodeCityCode(codeBaseline())).toBe('magnas');
     expect(decodeCityCode('magnas').settings.options.seed).toBe('magnas');
