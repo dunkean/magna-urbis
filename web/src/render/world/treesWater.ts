@@ -19,7 +19,7 @@ const STRIDE = 9;
 const CELL = 64;
 
 /** Whether the drawn rivers cover a point: inside the capsule of a segment, its half width interpolated along it. */
-export function riverCover(rivers: Float32Array, padding = 0): (x: number, y: number, margin?: number) => boolean {
+export function riverCover(rivers: Float32Array, padding = 0): (x: number, y: number, margin?: number, minWidth?: number) => boolean {
   const cells = new Map<number, number[]>();
   for (let i = 0; i + STRIDE <= rivers.length; i += STRIDE) {
     const r = Math.max(rivers[i + 4], rivers[i + 5]) / 2 + padding,
@@ -35,7 +35,7 @@ export function riverCover(rivers: Float32Array, padding = 0): (x: number, y: nu
         else cells.set(key, [i]);
       }
   }
-  return (x, y, margin = 0) => {
+  return (x, y, margin = 0, minWidth = 0) => {
     const list = cells.get(Math.floor(y / CELL) * 65536 + Math.floor(x / CELL));
     if (!list) return false;
     for (const i of list) {
@@ -46,7 +46,7 @@ export function riverCover(rivers: Float32Array, padding = 0): (x: number, y: nu
         length2 = dx * dx + dy * dy,
         t = length2 > 0 ? Math.max(0, Math.min(1, ((x - x0) * dx + (y - y0) * dy) / length2)) : 0,
         half = (rivers[i + 4] + (rivers[i + 5] - rivers[i + 4]) * t) / 2;
-      if (Math.hypot(x - x0 - dx * t, y - y0 - dy * t) <= half + margin) return true;
+      if (half * 2 >= minWidth && Math.hypot(x - x0 - dx * t, y - y0 - dy * t) <= half + margin) return true;
     }
     return false;
   };

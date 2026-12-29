@@ -457,7 +457,11 @@ export class ComposedView {
       this.openLayer.show(this.open);
       const vegetation = { ...this.volumes.trees, treeModel: getTreeModelPreference, detail: () => buildingDetailFor(getDisplayQuality()) };
       live.setLayer('trees', (this.trees = createWorldTreesLayer(gl, vegetation)));
-      live.setLayer('banks', createWorldBankPlantsLayer(gl, vegetation));
+      live.setLayer('banks', createWorldBankPlantsLayer(gl, {
+        ...vegetation,
+        towns: () => map.resolved?.city.visible && map.exportLayers.city !== false ? this.parts.town.city?.scenes() : undefined,
+        readableGardens: () => !!map.resolved?.city.readableGardens,
+      }));
       live.setLayer('cave', createWorldCaveLayer(gl, { cave: this.volumes.cave, terrain: () => this.relief(), invalidate: map.compose }));
     }
     if (owners.cartography !== cartography.renderer) {

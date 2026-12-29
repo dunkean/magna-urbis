@@ -31,11 +31,11 @@ describe('river gravel on the drawn ribbon', () => {
     const gravel = stones();
     const wet = gravel.filter(p => p.wet);
     expect(wet.length).toBeGreaterThan(5);
-    expect(gravel.filter(p => !p.wet && Math.abs(p.y - 4) <= 3.15).length).toBeGreaterThan(5);
+    expect(gravel.filter(p => !p.wet && Math.abs(p.y - 4) <= 3.5).length).toBeGreaterThan(5);
     for (const p of gravel) {
       expect(p.z).toBeCloseTo(source.height(p.x, p.y)!, 4);
       if (p.wet) {
-        expect(Math.abs(p.y - 4)).toBeGreaterThanOrEqual(1.35);
+        expect(Math.abs(p.y - 4)).toBeGreaterThanOrEqual(1.05);
         expect(Math.abs(p.y - 4)).toBeLessThanOrEqual(2);
       } else expect(Math.abs(p.y - 4)).toBeGreaterThan(2);
     }
@@ -52,12 +52,47 @@ describe('river gravel on the drawn ribbon', () => {
     expect(bridge.every(p => Math.abs(p.x - 5) > 3 + p.radius)).toBe(true);
   });
 
+  it('keeps stones on the dry banks of major rivers, including tributary mouths', () => {
+    // The lower bank is at y=2, with a tributary crossing the channel.
+    for (const width of [60, 110]) {
+      const centre = 2 + width / 2;
+      const main = [0, centre, 1024, centre, width, width, 1, 0, 0];
+      const gravel = stones({ water: treeWater({ raster, rivers: Float32Array.of(...main, ...rivers) }) });
+      expect(gravel.length).toBeGreaterThan(10);
+      expect(gravel.every(p => !p.wet && p.y < 2)).toBe(true);
+    }
+  });
+
+  it('uses only dry shores beside the sea and lakes without river segments', () => {
+    for (const code of [1, 2]) {
+      const water = new Uint8Array(256 * 256);
+      water.fill(code, 256);
+      const gravel = stones({ water: treeWater({ raster: { n: 256, width: 1024, water } }), height: () => 0.45 });
+      expect(gravel.length).toBeGreaterThan(10);
+      expect(gravel.every(p => !p.wet && p.y >= 2.5 && p.y < 4)).toBe(true);
+    }
+  });
+
+  it('reaches low streams through meadows, pastures and commons', () => {
+    for (const cls of [2, 3, 6]) {
+      const occupation = { ...field, rgba: Uint8Array.of(0, 0, cls, 255) };
+      const gravel = stones({ occupation, height: () => 0.4 });
+      expect(gravel.filter(p => p.wet).length).toBeGreaterThan(10);
+      expect(gravel.filter(p => !p.wet).length).toBeGreaterThan(10);
+      expect(stones({ occupation, height: () => 0.4, water: () => 0 })).toHaveLength(0);
+    }
+  });
+
   it('keeps only occasional small pockets among uninterrupted grass and under trees', () => {
     const water = () => 0;
     const plain = stones({ water }, 128);
     const woods = stones({ water, occupation: { ...field, rgba: Uint8Array.of(0, 255, 0, 255) } }, 128);
     expect(woods).toEqual(plain);
+    expect(plain.length).toBeGreaterThan(4);
     expect(plain.length).toBeLessThan(80);
+    for (const cls of [2, 3, 6]) {
+      expect(stones({ water, occupation: { ...field, rgba: Uint8Array.of(0, 0, cls, 255) } }, 128)).toEqual(plain);
+    }
     expect(plain.every(p => !p.wet && p.radius < 0.09)).toBe(true);
   });
 });

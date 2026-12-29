@@ -20,12 +20,17 @@ import { SUBMERGED_STONE } from './riverGravel';
 import { REED_TUFT_GLSL } from './reedTuft';
 import { STONE_FINISH } from './rockSurface';
 import type { WorldTreesOptions } from './treesLayer';
+import type { CityScene } from '../city/model/contract';
+import { TownGrass } from './townGrass';
 import { SATELLITE_TREES } from './treesShader';
 import { PAPER_WASH_GLSL } from '../live/materialLight';
 import { ViewVolume, hazeDistance, startVolumeProgram, uniformsOf, volumeDepth, volumeDepthEnd, volumeFailure, volumeProgramLinked, volumesDrawn, type VolumeLayer } from './volumes';
 
 /** What the trees read of the map and its look: the plants follow the same. */
-export type WorldBankPlantsOptions = Pick<WorldTreesOptions, 'inputs' | 'terrain' | 'buildings' | 'distance' | 'shown' | 'detail' | 'night' | 'palette' | 'invalidate'>;
+export type WorldBankPlantsOptions = Pick<WorldTreesOptions, 'inputs' | 'terrain' | 'buildings' | 'distance' | 'shown' | 'detail' | 'night' | 'palette' | 'invalidate'> & {
+  towns?(): readonly CityScene[] | undefined;
+  readableGardens?(): boolean;
+};
 
 /** Farthest plant (m), under the tree distance. */
 const RANGE = 420;
@@ -140,7 +145,7 @@ void main(){
       vec2 foot=blade.xy*vec2(1.,.55+.41*variant)*blade.w*shape.x*irregular;
       // The water follows the terrain mesh. Lower wet pebbles through
       // that same tangent so only the cap shows above the running water.
-      float sink=shape.y==${SUBMERGED_STONE}?.54:.15;
+      float sink=shape.y==${SUBMERGED_STONE}?.36:.15;
       vec3 offset=seatStone(vec3(mat2(axis,-axis.y,axis.x)*foot,plant.w*(blade.z-sink+.13*blade.x-.12*blade.y)*uRelief.y))*fade;
       pos+=offset;
       // Keep sub-centimetre texture coordinates even on a 200 km map.
@@ -246,6 +251,8 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
   let program: Program | undefined, linking: WebGLProgram | undefined;
   let source: Omit<TreeInputs, 'height'> | undefined, heights: TerrainHeights | undefined, shape: GroundShape | undefined, scene: Building3dScene | undefined, inputs: TreeInputs | undefined;
   let building: { key: number; steps: Generator<void, BankBlock | CoverBlock> } | undefined;
+  let riverBed: TerrainHeights['riverBed'];
+  let townGrass: TownGrass | undefined;
   const warm = new Set<number>();
   let growing = false;
   let submitted = false;
@@ -262,14 +269,19 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
   const sync = (): void => {
     const nextSource = options.inputs(),
       nextHeights = options.terrain(),
-      nextScene = options.buildings?.();
+      nextScene = options.buildings?.(),
+      towns = options.towns?.(),
+      beds = !!towns && !!options.readableGardens?.(),
+      samePlan = towns === townGrass?.towns && beds === !!townGrass?.beds;
     // The trees retain their source and update the season on that same object.
     // Both reeds and cover bake seasonal colour into the instance stream.
-    if (nextSource === source && nextHeights === heights && nextHeights?.shape === shape && nextScene === scene && inputs?.season === nextSource?.season && inputs?.calendar === nextSource?.calendar) return;
+    if (nextSource === source && nextHeights === heights && nextHeights?.shape === shape && nextHeights?.riverBed === riverBed && nextScene === scene && samePlan && inputs?.season === nextSource?.season && inputs?.calendar === nextSource?.calendar) return;
+    if (nextScene !== scene || !samePlan) townGrass = towns && new TownGrass(towns, nextScene, beds);
     const otherMap = nextHeights !== heights;
     source = nextSource;
     heights = nextHeights;
     shape = nextHeights?.shape;
+    riverBed = nextHeights?.riverBed;
     scene = nextScene;
     revision++;
     building = undefined;
@@ -418,8 +430,8 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
           }
           const key = wantKey[best];
           const index = key < 0 ? -1 - key : key;
-          const generator = key < 0 ? groundCoverSteps : bankBlockSteps;
-          building = { key, steps: generator(inputs, index % 65536, Math.floor(index / 65536), treeBuildings(scene)) };
+          const bx = index % 65536, by = Math.floor(index / 65536), buildings = treeBuildings(scene);
+          building = { key, steps: key < 0 ? groundCoverSteps(inputs, bx, by, buildings, townGrass) : bankBlockSteps(inputs, bx, by, buildings) };
         }
         const step = building.steps.next();
         if (!step.done) continue;
@@ -650,6 +662,7 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
       }
       if (linking) gl.deleteProgram(linking);
       program = linking = undefined;
+      riverBed = undefined;
       source = heights = inputs = scene = undefined;
     },
   };

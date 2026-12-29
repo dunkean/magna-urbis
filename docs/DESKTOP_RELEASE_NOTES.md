@@ -1,5 +1,6 @@
 ## Alpha 0.3.30
 
+- Extra adds grass to town gardens and open yards, gravel along shorelines and in shallow streams, and occasional stones below cliffs and in grassland.
 - Keep ground textures visible through rapid 3D zoom changes and see bridge decks and parapets more clearly from afar.
 - Satellite towns use overhead views of the tree models. Large forests show the nearest trees first and keep distant crowns at lower detail.
 - In Extra, see seasonal rice, oilseeds, legumes, terrace crops and vegetable gardens up close.

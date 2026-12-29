@@ -9,6 +9,7 @@ import { CROP, cropCalendar, plantingAt } from './cropPlants';
 import { smoothstep } from '../util';
 import { BANK_STRIDE, type BankBlock } from './bankPlants';
 import type { TreeBuildings } from './treesBuildings';
+import { SITE, type TownGrass } from './townGrass';
 import { gravelAt, rockPatternAt, swardAt, TUFT } from './sward';
 import { riverEdgeOf, SUBMERGED_STONE } from './riverGravel';
 
@@ -58,12 +59,13 @@ const channel = (seed: number, bit: number) => ((seed >>> bit) & 255) / 256;
 export interface CoverBlock extends BankBlock {
   grass: number;
 }
-export function* groundCoverSteps(inputs: TreeInputs, bx: number, by: number, buildings?: TreeBuildings): Generator<void, CoverBlock> {
+export function* groundCoverSteps(inputs: TreeInputs, bx: number, by: number, buildings?: TreeBuildings, towns?: TownGrass): Generator<void, CoverBlock> {
   const { climate, field, occupation, seed } = inputs;
   const left = bx * COVER_SIDE,
     top = by * COVER_SIDE;
   const ways = occupation?.ways?.length ? wayRoomOf(occupation.ways) : undefined;
   const riverEdge = riverEdgeOf(inputs.water, left, top, COVER_SIDE);
+  const townAt = towns?.patch(left, top, COVER_SIDE);
   const year = calendarSeason(inputs.climateZone ?? 'temperate', inputs.calendar);
   const weights = seasonWeights(inputs.season);
   const tint = [0, 1, 2].map(c => weights.reduce((sum, w, k) => sum + w * year.herb[k][c], 0));
@@ -106,10 +108,16 @@ export function* groundCoverSteps(inputs: TreeInputs, bx: number, by: number, bu
         y = top + dy;
       if (x >= field.width || y >= field.width) continue;
       const { cls, room } = occupationAt(occupation, x, y);
+      if (room <= 0) continue;
       const fieldCrop = cls === 1 || cls === 5;
-      if ((!fieldCrop && cls !== 0 && cls !== 2 && cls !== 3 && cls !== 6 && cls !== 10) || room <= 0) continue;
+      const site = townAt?.(x, y) ?? SITE.outside;
+      if (site === SITE.hard) continue;
+      // Class 8 covers every texel touched by a building. Only resolve
+      // its unbuilt corners with both precise geometry indexes present.
+      const urban = site > SITE.outside && (cls === 0 || cls === 7 || (cls === 8 && !!buildings && !!towns?.buildings));
+      if (!urban && !fieldCrop && cls !== 0 && cls !== 2 && cls !== 3 && cls !== 6 && cls !== 10) continue;
       const r = channel(h, 16);
-      const sw = cls === 0 || fieldCrop ? undefined : swardAt(x, y, seed, cls === 10);
+      const sw = (cls === 0 && !urban) || fieldCrop ? undefined : swardAt(x, y, seed, cls === 10);
       if (sw && sw.pool > 0.34) continue;
       const patch = sw ? 1 - sw.grass : 0.5 + 0.24 * Math.sin(x * 0.71 + y * 0.29 + phase) + 0.17 * Math.sin(y * 1.65 - x * 0.54) + 0.09 * Math.sin(x * 3.1 + y * 2.7);
       // The short turf between tall tufts survives even in the thinner
@@ -119,6 +127,7 @@ export function* groundCoverSteps(inputs: TreeInputs, bx: number, by: number, bu
       const verge = cls === 3 ? 1 - smoothstep(0.35, 3.2, room) : 0;
       let grassChance = (0.14 + 0.84 * damp) * cover;
       if (sw) {
+        if (urban) grassChance *= site === SITE.yard ? 0.21 + 0.24 * sw.tuft : site === SITE.garden ? 0.78 : 0.93;
         if (cls === 3) grassChance *= (1 - 0.88 * verge) * (0.48 + 0.52 * sw.grass);
         // A low grassy floor also fills the intervals between islands of heather.
         if (cls === 6) grassChance = Math.max(grassChance * (0.31 + 0.48 * sw.tuft), 0.33 * damp * (1 - snow));
@@ -137,7 +146,9 @@ export function* groundCoverSteps(inputs: TreeInputs, bx: number, by: number, bu
       }
       // On dry ground reject candidates outside a deposit before the
       // water and spline lookups. Keep this bound above all stone chances.
-      let gravel = cls === 0 && r < 0.8 ? gravelAt(x, y, seed, riverEdge ? 'bank' : 'scree') : 0;
+      const natural = cls === 0 && !urban;
+      const grassy = !urban && (cls === 2 || cls === 3 || cls === 6);
+      let gravel = (natural || grassy) && r < 0.8 ? gravelAt(x, y, seed, riverEdge ? 'bank' : natural ? 'scree' : 'rare') : 0;
       if (r >= grassChance && r >= 0.8 * gravel) continue;
       const wet = inputs.water(x, y) > 0.08;
       if (wet && (!riverEdge || r >= 0.8 * gravel)) continue;
@@ -145,10 +156,10 @@ export function* groundCoverSteps(inputs: TreeInputs, bx: number, by: number, bu
       // Loose stones collect at the foot of a cliff, not on its recessed wall.
       if (slope >= 1) continue;
       const z = inputs.height(x, y);
-      if (z === undefined || !Number.isFinite(z) || z < 0.8) continue;
+      if (z === undefined || !Number.isFinite(z) || z <= 0 || (z < 0.8 && !riverEdge)) continue;
       const mean = climate.temperature - z * 0.0065;
       let stone = false, rock = 0, beach = 0, river = false, stray = false;
-      if (cls === 0) {
+      if (natural) {
         // Approximate landSite.glsl's substrate from the natural gradient
         // and local climate. Only confidently exposed rock sheds gravel.
         if (slope > 0.32) {
@@ -158,36 +169,45 @@ export function* groundCoverSteps(inputs: TreeInputs, bx: number, by: number, bu
           const c = Math.min(1, smoothstep(0.5, 1.3, slope / threshold) + 0.45 * alpine * smoothstep(0.15, 0.7, slope / threshold));
           if (c > 0.5) rock = smoothstep(0.62, 0.84, c + c * (1 - c) * rockPattern(dx, dy));
         }
+      }
+      if (natural || (grassy && gravel > 0)) {
         if (z < 12 && field.beach) beach = forestBeachAt(field.beach, x, y) * (1 - smoothstep(4, 12, z));
         if (r < 0.8 * gravel) {
-          river = !!riverEdge && slope < 0.8 && beach < 0.12 && riverEdge(x, y, wet);
+          river = !!riverEdge && slope < 0.8 && riverEdge(x, y, wet);
           if (river) {
             // Gravel bars are more common along sloping reaches. Keep
             // small groups where flat streams enter the lowlands too.
             stone = r < gravel * (0.67 + 0.13 * smoothstep(0.01, 0.14, slope));
-          } else if (!wet) {
+          } else if (!wet && natural) {
             if (riverEdge) gravel = gravelAt(x, y, seed);
             const shingle = smoothstep(0.25, 0.8, beach) * Math.max(1 - smoothstep(4, 14, mean + 6), smoothstep(0.04, 0.22, slope));
             let chance = Math.max(0.64 * rock, 0.45 * shingle);
             // Look for a nearby rock face only for potential loose stones.
             // A uniform grassy incline never qualifies as a talus by itself.
-            if (slope > 0.32 && chance < 0.36 && r < 0.36 * gravel && inputs.slope) {
-              const wall = Math.max(inputs.slope(x - 5, y), inputs.slope(x + 5, y), inputs.slope(x, y - 5), inputs.slope(x, y + 5));
-              chance = Math.max(chance, 0.36 * smoothstep(0.87, 1.1, wall) * smoothstep(0.32, 0.5, slope));
+            if (slope > 0.2 && chance < 0.36 && r < 0.36 * gravel && inputs.slope) {
+              const wall = Math.max(inputs.slope(x - 7, y), inputs.slope(x + 7, y), inputs.slope(x, y - 7), inputs.slope(x, y + 7));
+              chance = Math.max(chance, 0.36 * smoothstep(0.8, 1.1, wall) * smoothstep(0.2, 0.45, slope));
             }
             stone = r < chance * gravel;
             stray = !stone && chance === 0 && beach < 0.05 && r < 0.56 * gravelAt(x, y, seed, 'rare');
             stone ||= stray;
+          } else if (!wet && beach < 0.05) {
+            // Meadows, pastures and commons have the same scattered
+            // pockets as flat wilderness, never the dense scree mask.
+            stray = r < 0.56 * (riverEdge ? gravelAt(x, y, seed, 'rare') : gravel);
+            stone = stray;
           }
         }
       }
+      if (z < 0.8 && !(river && stone)) continue;
       if (!stone && (wet || mean < -6 || r >= grassChance * (1 - beach) * (1 - rock) * (1 - smoothstep(0.72, 0.94, slope)))) continue;
       const size = channel(k, 0),
         angle = channel(k, 8) * Math.PI * 2;
       const shrub = cls === 6 && !!sw && sw.tuft > 0.36 && channel(k, 24) < 0.66 * sw.tuft;
-      const radius = stray ? 0.03 + 0.056 * size ** 2
-        : river && stone ? 0.067 + 0.173 * size ** 2
-        : stone ? 0.038 + size ** 3 * (0.105 + 0.185 * rock)
+      const radius = stray ? 0.048 + 0.041 * size
+        : river && stone ? 0.09 + 0.18 * size ** 2
+        : stone ? 0.052 + size ** 2 * (0.115 + 0.15 * rock)
+        : urban ? 0.095 + 0.064 * size
         : shrub ? 0.21 + 0.14 * size
         : cls === 0 || cls === 2 || cls === 6 ? 0.16 + 0.11 * size : 0.11 + 0.105 * size;
       if (room < radius || (ways && !ways.keepsCrown(x, y, radius + (river ? 0.55 : 0.16), 0)) || (buildings && !buildings.keeps(x, y, radius + 0.18))) continue;
@@ -205,7 +225,12 @@ export function* groundCoverSteps(inputs: TreeInputs, bx: number, by: number, bu
         let height = (0.12 + 0.36 * size) * (0.62 + 0.52 * damp);
         let kind: number = TUFT.plain,
           form = variation;
-        if (stage) {
+        if (urban && sw) {
+          const park = site === SITE.common;
+          kind = park ? TUFT.meadow : TUFT.grazed;
+          height = (site === SITE.yard ? 0.08 : 0.1) + (park ? 0.21 : site === SITE.garden ? 0.13 : 0.08) * size * (0.65 + 0.35 * sw.tuft);
+          if (site === SITE.yard) straw += 0.12;
+        } else if (stage) {
           kind = crop;
           height = standing ? 0.11 + stage.height * stage.growth * (0.85 + 0.29 * size) : 0.11 + 0.07 * size;
           const grain = crop === CROP.rice || crop === CROP.terrace;

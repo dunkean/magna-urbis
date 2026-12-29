@@ -45,8 +45,8 @@ export function gravelAt(x: number, y: number, seed: number, deposit: 'rare' | '
     v = (0.8 * y - 0.6 * x) / 3.6;
   const i = Math.floor(u), j = Math.floor(v);
   const h = forestHash(i, j, 735, seed);
-  // Away from water or exposed rock only one cell in 256 keeps a pocket.
-  if ((h >>> 24) < (deposit === 'rare' ? 255 : 52)) return 0;
+  // Away from water or exposed rock one 3.6 m cell in 64 keeps a pocket (~830 m²).
+  if ((h >>> 24) < (deposit === 'rare' ? 252 : 52)) return 0;
   const dx = u - i - 0.3 - (h & 255) * (0.4 / 255);
   const dy = v - j - 0.3 - ((h >>> 8) & 255) * (0.4 / 255);
   const radius = (deposit === 'bank' ? 1.9 : 1) * (0.21 + ((h >>> 16) & 255) * (0.09 / 255));
