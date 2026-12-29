@@ -157,7 +157,7 @@ export function paintStorey(ctx: Ctx, plan: InteriorPlan, index: number, { floor
     ctx.restore();
   }
   paintFurniture(ctx, look, storey.furniture);
-  const ground = index === 0;
+  const ground = index === (plan.ground ?? 0);
   for (const { outline } of storey.hearths) {
     const c = middle(outline);
     ctx.beginPath();
@@ -262,7 +262,7 @@ export function paintStorey(ctx: Ctx, plan: InteriorPlan, index: number, { floor
 
 /** The rooms to name: an open space of several parts is named once for each use, on its largest part, with all its floor. */
 export function named({ rooms }: PlanStorey): PlanRoom[] {
-  const alike = (room: PlanRoom): PlanRoom[] => (room.zone === undefined ? [room] : rooms.filter(({ zone, kind }) => zone === room.zone && kind === room.kind));
+  const alike = (room: PlanRoom): PlanRoom[] => (room.zone === undefined ? [room] : rooms.filter(({ zone, kind, purpose }) => zone === room.zone && kind === room.kind && purpose === room.purpose));
   return rooms.flatMap(room => {
     const parts = alike(room),
       largest = parts.reduce((a, b) => (b.area > a.area ? b : a));

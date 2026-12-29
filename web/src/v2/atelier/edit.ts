@@ -207,8 +207,10 @@ export function editPlan(plan: InteriorPlan, level: number, tool: EditTool, from
 
   if (tool === 'door' || tool === 'window') {
     const fields = { at: from, along: { x: 0, y: 0 }, width: opts.width };
-    const item: PlanDoor | PlanWindow = tool === 'door' ? { ...fields, rooms: [-1, null], front: level === 0 && !storey.doors.some(door => door.front) } : { ...fields, room: -1 };
-    return write(placeOpening(storey, item, from, tool === 'window' ? true : undefined, refuse));
+    const item: PlanDoor | PlanWindow = tool === 'door' ? { ...fields, rooms: [-1, null], front: level === (plan.ground ?? 0) && !storey.doors.some(door => door.front) } : { ...fields, room: -1 };
+    const cellar = level < (plan.ground ?? 0);
+    if (cellar && tool === 'window') refuse('Cellars have no exterior windows.', 'Pas de fenêtre extérieure en sous-sol.');
+    return write(placeOpening(storey, item, from, cellar ? false : tool === 'window' ? true : undefined, refuse));
   }
 
   if (tool === 'furniture' || tool === 'stairs') {

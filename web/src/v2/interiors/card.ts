@@ -21,6 +21,8 @@ export type Home = Pick<PlacedBuilding, 'id' | 'footprint'> & { entrance?: Point
 /** A building to open: what the planner reads, and the heights its walls are drawn with. */
 export interface House {
   card: InteriorCard;
+  /** Editable source, only when inspecting a standalone workshop building. */
+  atelier?: import('../standaloneBuildings').StandaloneBuilding['atelier'];
   /** Height (m) of the walls of each body, up to its roof. */
   eaves: number[];
   /** What it covers on the map, courts left out. */

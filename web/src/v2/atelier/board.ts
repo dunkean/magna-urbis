@@ -149,13 +149,13 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents): Boa
     frame = view.requestAnimationFrame(paint);
   }
 
-  function fitCamera(): void {
-    const all = state?.design.levels.flatMap(level => level.parts.flatMap(part => part.outer)) ?? [];
+  function fitCamera(outline?: Point[]): void {
+    const all = outline ?? state?.design.levels.flatMap(level => level.parts.flatMap(part => part.outer)) ?? [];
     if (!all.length && renderPlan) {
       for (const room of renderPlan.plan.storeys[renderPlan.index].rooms) all.push(...room.outline);
     }
     const entrance = state?.design.entrance;
-    if (entrance) all.push(entrance);
+    if (!outline && entrance) all.push(entrance);
     if (!all.length) {
       scale = width / 32;
       centre = { x: 0, y: 0 };
@@ -269,6 +269,8 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents): Boa
       ? { 'Salle de classe': 'Classe', 'Salle d’étude': 'Étude', 'Salle commune': 'Salon', Laboratoire: 'Labo', Bibliothèque: 'Biblio.', Réfectoire: 'Réfect.', Infirmerie: 'Inf.', Chambre: 'Ch.', Réserve: 'Rés.' }
       : { Classroom: 'Class', 'Study room': 'Study', 'Common room': 'Lounge', Laboratory: 'Lab', Library: 'Lib.', Refectory: 'Dining', Infirmary: 'Ward', Bedroom: 'Bed' };
     const overview = roomLabels.length >= 12 && scale < 10;
+    const occupied: { x: number; y: number; w: number; h: number }[] = [];
+    // Give small rooms priority over redundant labels in adjoining galleries.
     for (const label of roomLabels) {
       if (overview && label.passage) continue;
       const at = screen(label.at);
@@ -281,9 +283,14 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents): Boa
       const text = ctx.measureText(label.text).width > available ? (short[label.text] ?? label.text) : label.text;
       const span = ctx.measureText(text).width;
       if (span > available || Math.min(w, h) < fontSize + 2) continue;
+      const vertical = span > w - 5;
+      const halfW = (vertical ? fontSize : span) / 2 + 2;
+      const halfH = (vertical ? span : fontSize) / 2 + 2;
+      if (occupied.some(b => Math.abs(b.x - at.x) < b.w + halfW && Math.abs(b.y - at.y) < b.h + halfH)) continue;
+      occupied.push({ ...at, w: halfW, h: halfH });
       ctx.save();
       ctx.translate(at.x, at.y);
-      if (span > w - 5) ctx.rotate(-Math.PI / 2);
+      if (vertical) ctx.rotate(-Math.PI / 2);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.strokeStyle = '#fff6e3d9';
@@ -471,8 +478,8 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents): Boa
     drawRoomLabels();
     const item = room && renderPlan && state?.selectedItem !== undefined ? renderPlan.plan.storeys[renderPlan.index].furniture?.[state.selectedItem] : undefined;
     if (item) outline(shapeOf(item.outline), '#aa4b14', 2.5, '#ffc45c55');
-    if (state?.design.entrance && state.level === 0) {
-      const door = renderPlan?.plan.storeys[0]?.doors.find(d => d.front);
+    if (state?.design.entrance && state.level === (state.design.basements ?? 0)) {
+      const door = renderPlan?.plan.storeys[state.level]?.doors.find(d => d.front);
       entranceMark(door?.at ?? state.design.entrance);
     }
     drawPreview();
@@ -831,7 +838,7 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents): Boa
       state = next;
       if (interrupted) cancel();
       renderPlan = activePlan(next);
-      access = renderPlan && next.access ? accessGraph(renderPlan.plan.storeys)[renderPlan.index] : [];
+      access = renderPlan && next.access ? accessGraph(renderPlan.plan.storeys, next.design.basements)[renderPlan.index] : [];
       roomLabels = [];
       useTextures = false;
       const currentLevel = next.design.levels[next.level];
@@ -854,14 +861,18 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents): Boa
           textureArea += (max.x - min.x) ** 2 + (max.y - min.y) ** 2;
         }
         useTextures = textureArea < 1500;
-        if (next.labels) roomLabels = named(storey).map(room => ({ text: roomLabel(plan, room, next.french), passage: room.kind === 'passage', at: heart(room.outline), area: room.area, ...bounds(room.outline) }));
+        if (next.labels)
+          roomLabels = named(storey)
+            .map(room => ({ text: roomLabel(plan, room, next.french), passage: room.kind === 'passage', at: heart(room.outline), area: room.area, ...bounds(room.outline) }))
+            .sort((a, b) => Number(a.passage) - Number(b.passage) || a.area - b.area);
       }
       sendHint();
       setCursor(hover?.raw);
       schedule();
     },
-    fit() {
-      needsFit = true;
+    fit(outline) {
+      if (outline?.length) fitCamera(outline);
+      else needsFit = true;
       schedule();
     },
     cancel,

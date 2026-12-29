@@ -439,6 +439,8 @@ export function validateDesign(value: unknown): Design {
     role: text(design.role, 'Design.role', 128),
     culture: text(design.culture, 'Design.culture', 128),
     ...(design.programmeSeed === undefined ? {} : { programmeSeed: index(design.programmeSeed, 'Design.programmeSeed') }),
+    ...(design.setting === undefined ? {} : { setting: choice(design.setting, 'Design.setting', ['realistic', 'fantasy'] as const) }),
+    ...(design.basements === undefined ? {} : { basements: index(design.basements, 'Design.basements', levels.length - 1) }),
     seed: index(design.seed, 'Design.seed'),
     levels,
     ...(design.entrance === undefined ? {} : { entrance: snapPoint(point(design.entrance, 'Design.entrance')) }),

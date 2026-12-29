@@ -40,6 +40,9 @@ export interface Design {
   culture: string;
   generationNote?: string;
   programmeSeed?: number;
+  setting?: 'realistic' | 'fantasy';
+  /** Ground floor index in bottom-to-top order. Omitted when there is no cellar. */
+  basements?: number;
   variant?: string;
   lot?: { width: number; depth: number; wealth: number };
   seed: number;

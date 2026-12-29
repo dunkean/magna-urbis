@@ -2,6 +2,7 @@ import { distToRing } from '../../gen/geo/poly';
 import { STRIDE, type HouseModel } from '../interiors/model';
 import type { Design } from './types';
 import { has } from './geometry';
+import { basementDepth } from './basement';
 
 export type Hit = { level: number; id: string };
 export type RoofRange = Hit & { end: number };
@@ -49,9 +50,11 @@ export function pickVolume(d: Design, m: HouseModel, roofs: RoofRange[], camera:
   if (roofOnly) return;
   const at = (r: number) => a * v[hit + r] + b * v[hit + STRIDE + r] + (1 - a - b) * v[hit + 2 * STRIDE + r];
   const p = { x: m.centre.x + at(0), y: m.centre.y + at(2) };
-  let eave = 0.15;
+  const closed = m.bounds?.[0] === -0.4;
+  let eave = 0.15 - basementDepth(d);
   for (const [level, l] of d.levels.entries()) {
     eave += l.height;
+    if (closed && level < (d.basements ?? 0)) continue;
     if (at(1) > eave + 0.001) continue;
     const body = l.parts.find(part => has(part, p)) ?? l.parts.find(part => [part.outer, ...part.holes].some(r => distToRing(r, p) < 0.15));
     if (body) return { level, id: body.id };

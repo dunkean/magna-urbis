@@ -1,8 +1,9 @@
 /** A storey as a picture, turned square to the table with its front door at the bottom, and as a scene of a virtual one. */
 import { orientedBox } from '../../render/city3d/roofGeometry';
 import { polygonArea } from '../../gen/core/geom';
-import { translate } from '../i18n';
-import type { InteriorCard, InteriorPlan, PlanStorey, Point } from './contract';
+import { getLanguage, translate } from '../i18n';
+import { roomLabel } from '../atelier/roomLabels';
+import type { InteriorCard, InteriorPlan, PlanRoom, PlanStorey, Point } from './contract';
 import { heart, named, paintStorey, type StoreyLook } from './draw';
 import { roomName } from './rooms';
 import { alongWall, isArch, isPlanned, stretches, wallsOf } from './walls';
@@ -39,7 +40,7 @@ export function layOf(card: InteriorCard, plan: InteriorPlan, margin = 1): Lay {
   const bodies = card.bodies.map(body => body.outline),
     main = [...bodies].sort((a, b) => Math.abs(polygonArea(b)) - Math.abs(polygonArea(a)))[0],
     axis = orientedBox(main)?.axis ?? { x: 1, y: 0 },
-    front = plan.storeys[0].doors.find(door => door.front)?.at ?? card.entrance,
+    front = plan.storeys[plan.ground ?? 0].doors.find(door => door.front)?.at ?? card.entrance,
     rooms = plan.storeys.flatMap(storey => storey.rooms.flatMap(room => room.outline)),
     // The wall round the yard of a keep stands outside every room.
     beside = card.bodies.filter(body => !isPlanned(body.outline, plan)).flatMap(body => body.outline),
@@ -94,9 +95,9 @@ export function paintSheet(ctx: CanvasRenderingContext2D, card: InteriorCard, pl
   ctx.fillStyle = 'rgb(120 96 60 / 0.5)';
   ctx.fill();
   // The rest of the house, under a storey smaller than it.
-  if (index) {
+  if (index > (plan.ground ?? 0)) {
     ctx.beginPath();
-    for (const { outline } of plan.storeys[0].rooms) {
+    for (const { outline } of plan.storeys[plan.ground ?? 0].rooms) {
       outline.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
       ctx.closePath();
     }
@@ -126,7 +127,7 @@ export function paintSheet(ctx: CanvasRenderingContext2D, card: InteriorCard, pl
   if (look.names)
     for (const room of named(plan.storeys[index])) {
       const p = lay.put(heart(room.outline));
-      nameRoom(ctx, plan, room.kind, room.area, left + (p.x - lay.x) * scale, top + (p.y - lay.y) * scale, Math.max(9, Math.min(scale * 0.42, 15 * (scale > 60 ? scale / 34 : 1))), room.area * scale * scale, across(room.outline.map(lay.put), p) * scale);
+      nameRoom(ctx, plan, room, left + (p.x - lay.x) * scale, top + (p.y - lay.y) * scale, Math.max(9, Math.min(scale * 0.42, 15 * (scale > 60 ? scale / 34 : 1))), room.area * scale * scale, across(room.outline.map(lay.put), p) * scale);
     }
   ctx.restore();
 }
@@ -143,8 +144,8 @@ function across(ring: readonly Point[], p: Point): number {
   return Math.max(0, high - low);
 }
 /** The name of a room and its floor, when there is room for them. `extent`: of the room, in square pixels; `breadth`: of the room at that place, in pixels. */
-export function nameRoom(ctx: CanvasRenderingContext2D, plan: InteriorPlan, kind: InteriorPlan['storeys'][number]['rooms'][number]['kind'], area: number, x: number, y: number, size: number, extent: number, breadth = Infinity): void {
-  const name = translate(roomName(plan, kind));
+export function nameRoom(ctx: CanvasRenderingContext2D, plan: InteriorPlan, room: PlanRoom, x: number, y: number, size: number, extent: number, breadth = Infinity): void {
+  const name = room.purpose ? roomLabel(plan, room, getLanguage() === 'fr') : translate(roomName(plan, room.kind));
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
@@ -155,7 +156,7 @@ export function nameRoom(ctx: CanvasRenderingContext2D, plan: InteriorPlan, kind
   const least = Math.max(...name.split(' ').map(word => ctx.measureText(word).width));
   if (least > breadth) {
     const smaller = (size * breadth) / least;
-    if (size > 8.5 && smaller >= 7.5) nameRoom(ctx, plan, kind, area, x, y, smaller * 0.98, extent, breadth);
+    if (size > 8.5 && smaller >= 7.5) nameRoom(ctx, plan, room, x, y, smaller * 0.98, extent, breadth);
     return;
   }
   const words = name.split(' '),
@@ -172,7 +173,7 @@ export function nameRoom(ctx: CanvasRenderingContext2D, plan: InteriorPlan, kind
   lines.forEach((text, i) => write(text, first + i * size));
   if (!tell) return;
   ctx.font = `${size * 0.8}px Georgia, serif`;
-  write(`${Math.round(area)} m²`, first + lines.length * size);
+  write(`${Math.round(room.area)} m²`, first + lines.length * size);
 }
 
 /** A picture of a storey with a whole number of squares, and the scene that goes with it (Universal VTT). */
@@ -189,7 +190,7 @@ export function storeySheet(card: InteriorCard, plan: InteriorPlan, index: numbe
   return {
     canvas,
     scene(image) {
-      const { walls, doors, fires } = obstacles(plan.storeys[index], index === 0),
+      const { walls, doors, fires } = obstacles(plan.storeys[index], index === (plan.ground ?? 0)),
         yard = index ? [] : card.bodies.filter(body => !isPlanned(body.outline, plan)).flatMap(({ outline }) => outline.map((a, i): Segment => [a, outline[(i + 1) % outline.length]])),
         put = (p: Point): Point => {
           const q = lay.put(p);

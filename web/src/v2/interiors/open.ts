@@ -19,6 +19,7 @@ import { polygonContains } from '../../gen/core/geom';
 import { ringCentroid } from '../buildingPlacement';
 import { familyOf, isSite } from './families';
 import { rampart, rampartScene } from './ramparts';
+import { standaloneBuildingsOf, standaloneIdOf, type StandaloneBuilding } from '../standaloneBuildings';
 
 /** From the click on a gate to the middle of its passage (m). */
 const GATE_REACH = 25;
@@ -138,6 +139,11 @@ export function compound(parts: PlacedBuilding[], entrance?: House['card']['entr
   return { ...parts[0], footprint: parts.flatMap(b => b.footprint), entrance: entrance ?? parts[0].entrance, programme: { massing: parts.flatMap(b => readMassing((b as { programme?: unknown }).programme, b.footprint, b.id) ?? []) } } as PlacedBuilding;
 }
 export const canOpen = (world: World, entity: Entity): boolean => (entity.hit ? !!houseAt(world, entity.hit) : !!aloneAt(world, entity));
+export function selectedStandalone(state: PageState, entity: Entity): StandaloneBuilding | undefined {
+  const farm = entity.kind === 'farm' && state.world?.landuse?.farmsteads?.[entity.index];
+  const id = farm && standaloneIdOf(farm);
+  return id ? standaloneBuildingsOf(state.settings).find(b => b.id === id) : undefined;
+}
 export function insideOf(state: PageState, entity: Entity): Inside | undefined {
   const { world } = state;
   if (!world) return;
@@ -148,6 +154,7 @@ export function insideOf(state: PageState, entity: Entity): Inside | undefined {
       alone.home,
       loneBuildings(world).filter(b => !alone.scene.buildings.includes(b)),
     );
+    if (house) house.atelier = selectedStandalone(state, entity)?.atelier;
     return house && insideHouse(state, house, alone.scene);
   }
   const hit = refreshedBuildingPick(world, entity.hit) ?? entity.hit;
@@ -163,6 +170,6 @@ export function insideOf(state: PageState, entity: Entity): Inside | undefined {
 export function openInteriorOf(state: PageState, actions: PageActions, entity: Entity, title: string, battle?: () => void): boolean {
   const inside = insideOf(state, entity);
   if (!inside) return false;
-  void import('./window').then(({ openInterior }) => openInterior(state, actions, { ...inside, title, battle })).catch(error => actions.toast(String(error instanceof Error ? error.message : error), true));
+  void import('./window').then(({ openInterior }) => openInterior(state, actions, { ...inside, title: inside.house.atelier?.name ?? title, battle })).catch(error => actions.toast(String(error instanceof Error ? error.message : error), true));
   return true;
 }

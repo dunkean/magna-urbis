@@ -9,6 +9,7 @@ import { houseModel, rgb } from './model';
 import { paintPlanCanvas } from './sheet';
 import { planForDisplay } from './plans';
 import { storeyName } from './rooms';
+import { workshopLevelName, workshopPlan } from './workshop';
 import type { HouseView } from './view';
 import './interiors.css';
 
@@ -31,6 +32,7 @@ export class HouseShow {
   private view?: HouseView;
   private inside?: Inside;
   private plan?: InteriorPlan;
+  private workshop?: Awaited<ReturnType<typeof workshopPlan>>;
   private level = ROOF;
   private timer = 0;
   private asked = 0;
@@ -66,14 +68,14 @@ export class HouseShow {
     const mine = ++this.asked;
     if (!inside) {
       this.element.hidden = true;
-      this.inside = this.plan = undefined;
+      this.inside = this.plan = this.workshop = undefined;
       return;
     }
-    const same = this.inside?.house.card.id === inside.house.card.id;
+    const same = this.inside?.house.card.id === inside.house.card.id && this.inside?.house.atelier?.source === inside.house.atelier?.source;
     if (!same) {
       this.level = ROOF;
       this.flat = false;
-      this.plan = undefined;
+      this.plan = this.workshop = undefined;
       this.storeys.replaceChildren();
       this.rooms.hidden = this.paper.hidden = this.shell.hidden = true;
     }
@@ -85,7 +87,6 @@ export class HouseShow {
     const fresh = this.inside?.house.card.id !== inside.house.card.id;
     this.inside = inside;
     this.exterior = false;
-    const pending = planForDisplay(inside.house.card, draw);
     if (inside.outside) {
       try {
         const { BuildingTurntable } = await import('../buildingPreview');
@@ -101,7 +102,16 @@ export class HouseShow {
         // The plan canvas is independent of WebGL.
       }
     }
-    const plan = await pending;
+    let plan: InteriorPlan;
+    try {
+      const workshop = inside.house.atelier && (await workshopPlan(inside.house.atelier));
+      if (mine !== this.asked) return;
+      this.workshop = workshop;
+      plan = workshop?.plan ?? (await planForDisplay(inside.house.card, draw));
+    } catch (error) {
+      if (mine === this.asked) this.say(String(error), true);
+      return;
+    }
     if (mine !== this.asked) return;
     this.plan = plan;
     if (this.flat) {
@@ -116,7 +126,7 @@ export class HouseShow {
         () => {},
         () => this.showPaper(),
       );
-      this.open(Math.max(this.exterior ? ROOF : 0, Math.min(this.level, plan.storeys.length - 1)), fresh);
+      this.open(!this.exterior && this.level === ROOF ? (this.workshop?.ground ?? 0) : Math.min(this.level, plan.storeys.length - 1), fresh);
     } catch {
       if (mine === this.asked) {
         if (this.exterior) this.open(ROOF, fresh);
@@ -126,7 +136,7 @@ export class HouseShow {
   }
 
   private paint(): void {
-    if (this.inside && this.plan && this.flat) paintPlanCanvas(this.paper, this.inside.house.card, this.plan, Math.max(0, this.level));
+    if (this.inside && this.plan && this.flat) paintPlanCanvas(this.paper, this.workshop?.card ?? this.inside.house.card, this.plan, this.level === ROOF ? (this.workshop?.ground ?? 0) : this.level);
   }
   private showPaper(): void {
     if (!this.plan) return;
@@ -156,7 +166,7 @@ export class HouseShow {
       if (from && turntable && !fresh) turntable.orbit = from;
     } else if (view && plan) {
       try {
-        view.show(houseModel(inside.house, plan, level, rgb(inside.facade)), fresh);
+        view.show(this.workshop ? this.workshop.model(level) : houseModel(inside.house, plan, level, rgb(inside.facade)), fresh);
       } catch {
         return this.showPaper();
       }
@@ -175,7 +185,7 @@ export class HouseShow {
         item.onclick = () => (level === -2 ? this.showPaper() : this.open(level, false));
         return item;
       };
-    this.storeys.replaceChildren(...(inside && this.exterior ? [chip(M.exterior, ROOF)] : []), ...(plan ? [chip(M.planTab, -2)] : []), ...(plan?.storeys.map((_, i) => chip(storeyName(plan, i), i)).reverse() ?? []));
+    this.storeys.replaceChildren(...(inside && this.exterior ? [chip(M.exterior, ROOF)] : []), ...(plan ? [chip(M.planTab, -2)] : []), ...(plan?.storeys.map((_, i) => chip(this.workshop ? workshopLevelName(i - this.workshop.ground) : storeyName(plan, i), i)).reverse() ?? []));
   }
 
   dispose(): void {

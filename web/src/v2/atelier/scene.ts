@@ -7,6 +7,7 @@ import { familyOf, isSite, mainUse } from '../interiors/families';
 import { houseModel, rgb, stairRun, STRIDE, type HouseConstruction, type HouseModel } from '../interiors/model';
 import { HouseView } from '../interiors/view';
 import { roofSurfaces } from './roofLayer';
+import { basementDepth } from './basement';
 import { pickVolume, type RoofRange, type Hit } from './pickVolume';
 import { clip } from './planFootprint';
 import { combine, has } from './geometry';
@@ -15,7 +16,7 @@ import type { Design, InteriorPlan, PlanStorey, Point, Shape, Level } from './ty
 
 const traditions: Record<string, { traits?: { tradition?: RoofTradition } }> = { ...historicalStyles.cultures, ...modernStyles.cultures } as Record<string, { traits?: { tradition?: RoofTradition } }>;
 
-function traditionOf(id: string): RoofTradition {
+export function traditionOf(id: string): RoofTradition {
   return traditions[id]?.traits?.tradition ?? cultureHouseLook(id);
 }
 
@@ -75,7 +76,7 @@ function storeyAt(d: Design, plan: InteriorPlan, index: number, shapes: Shape[])
 }
 
 function construction(d: Design, plan: InteriorPlan, footprints: Shape[][], finish: ReturnType<typeof finishOf>): HouseConstruction {
-  const ground = plan.storeys[0],
+  const ground = plan.storeys[d.basements ?? 0],
     front = ground?.doors.find(door => door.front)?.at ?? d.entrance,
     points = footprints.flatMap(foot => foot.flatMap(shape => shape.outer)),
     centre = points.length ? { x: (Math.min(...points.map(p => p.x)) + Math.max(...points.map(p => p.x))) / 2, y: (Math.min(...points.map(p => p.y)) + Math.max(...points.map(p => p.y))) / 2 } : { x: 0, y: 0 },
@@ -98,10 +99,19 @@ function construction(d: Design, plan: InteriorPlan, footprints: Shape[][], fini
 
 /** Mesh creation is independent of the canvas so its architectural geometry can be checked directly. */
 export function atelierModel(d: Design, plan: InteriorPlan, cut: number, selectedRoom?: number, ranges?: RoofRange[]): HouseModel {
+  // The closed model must not acquire a deeper plinth, stairwell or wider
+  // camera framing when a cellar is added. Keep picking in document indices.
+  const ground = d.basements ?? 0;
+  if (ground && cut < 0) {
+    const visible: RoofRange[] = [];
+    const model = atelierModel({ ...d, basements: 0, levels: d.levels.slice(ground) }, { ...plan, ground: 0, storeys: plan.storeys.slice(ground) }, cut, selectedRoom, visible);
+    for (const range of visible) ranges?.push(range.level < 0 ? range : { ...range, level: range.level + ground });
+    return model;
+  }
   const culture = d.culture === 'maghreb' ? 'medina' : d.culture === 'medieval-england' ? 'european-organic' : d.culture,
     tradition = traditionOf(culture),
     finishes = d.levels.map(l => finishOf(d, culture, tradition, l)),
-    finish = finishes[0],
+    finish = finishes[ground],
     footprints = d.levels.map(level => combine(level.parts, [], 'union')),
     storeys = d.levels.map((_, s) => storeyAt(d, plan, s, footprints[s])),
     slice = cut < 0 ? -1 : Math.min(Math.max(0, d.levels.length - 1), cut),
@@ -118,7 +128,7 @@ export function atelierModel(d: Design, plan: InteriorPlan, cut: number, selecte
   for (const [s, defaultFinish] of finishes.entries()) {
     if (slice >= 0 && s >= slice) break;
     eave += built.storeys[s].height;
-    if (storeys[s].wall === 0) continue;
+    if (s < ground || storeys[s].wall === 0) continue;
     for (const part of roofSurfaces(d, s)) {
       const finish = part.coverMaterial ? finishOf(d, culture, tradition, { ...d.levels[s], coverMaterial: part.coverMaterial }) : defaultFinish;
       for (const { points, normal, kind } of roofPatches(part, eave, tradition)) {
@@ -140,9 +150,16 @@ export function atelierModel(d: Design, plan: InteriorPlan, cut: number, selecte
   const data = new Float32Array(walls.data.length + roof.length);
   data.set(walls.data);
   data.set(roof, walls.data.length);
-  let high = 0;
-  for (let i = 1; i < data.length; i += STRIDE) high = Math.max(high, data[i]);
-  return { ...walls, data, count: data.length / STRIDE, floor: (high - 0.4) / 2 - 0.6, bounds: [-0.4, high] };
+  // MU stacks from the first slab. Sink the cutaway so the street floor
+  // remains at 0.15 m, even when the entire selected level is underground.
+  const depth = basementDepth(d);
+  const low = -0.4 - depth;
+  let high = low;
+  for (let i = 1; i < data.length; i += STRIDE) {
+    data[i] -= depth;
+    high = Math.max(high, data[i]);
+  }
+  return { ...walls, data, count: data.length / STRIDE, floor: (high + low) / 2 - 0.6, bounds: [low, high] };
 }
 
 export function createScene(
@@ -154,7 +171,8 @@ export function createScene(
     canvas,
     (project, camera) => {
       matrix = camera;
-      drawn(project);
+      const depth = basementDepth(design);
+      drawn((point, height) => project(point, height - depth));
     },
     () => {},
   );

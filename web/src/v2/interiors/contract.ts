@@ -142,6 +142,8 @@ export interface PlanStorey {
   looseWalls?: { a: Point; b: Point }[];
 }
 export interface InteriorPlan {
+  /** Ground-floor index when the workshop includes basements. */
+  ground?: number;
   storeys: PlanStorey[];
   /** The table of rooms it follows (rust/crates/interiors: halls.rs, recipes.rs, then plain.rs). */
   recipe: keyof (typeof import('../../../../rust/crates/interiors/src/families.json'))['buildings'] | keyof (typeof import('../../../../rust/crates/interiors/src/families.json'))['sites'] | 'worship';

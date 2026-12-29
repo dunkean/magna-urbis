@@ -50,6 +50,7 @@ export interface RoofSurface extends Part {
 /** Plan and scene share the same derived surfaces. A split contour keeps a
  * source part ID for picking. No roof operation changes the floor or its rooms. */
 export function roofSurfaces(d: Design, index: number): RoofSurface[] {
+  if (index < (d.basements ?? 0)) return [];
   const level = d.levels[index];
   if (!level) return [];
   let base = 0;

@@ -149,7 +149,9 @@ export function prepareLayouts(before: Design, next: Design): string[] {
   const previous = new Map(before.levels.map((l, i) => [l.id, i]));
   const changed = new Set<number>();
   const reroll = next.seed !== before.seed || next.role !== before.role;
+  const ground = next.basements ?? 0;
   next.levels.forEach((level, i) => {
+    const floor = i - ground;
     const index = previous.get(level.id);
     const old = index === undefined ? undefined : before.levels[index];
     if (!level.fixed && old && (reroll || level.seed !== old.seed || !old.parts.length)) {
@@ -164,10 +166,10 @@ export function prepareLayouts(before: Design, next: Design): string[] {
     plan = structuredClone(plan);
     if (level.fixed) delete level.layout;
     const edited = old && geometry(old) !== geometry(level);
-    const groundChanged = index === undefined || (index === 0) !== (i === 0);
-    const entryChanged = i === 0 && !same(before.entrance, next.entrance);
+    const groundChanged = index === undefined || (index === (before.basements ?? 0)) !== (floor === 0);
+    const entryChanged = floor === 0 && !same(before.entrance, next.entrance);
     if (edited) {
-      const moved = movePlan(old, level, plan, next, !i);
+      const moved = movePlan(old, level, plan, next, floor === 0);
       if (moved) {
         plan = moved;
         changed.add(i);
@@ -194,8 +196,8 @@ export function prepareLayouts(before: Design, next: Design): string[] {
           }
           if (additions.length) level.extend = additions;
           else delete level.extend;
-          if (!level.extend && land.length) openings(plan, level, i, next.entrance ?? approach!, !!next.entrance, false, warnings);
-          losses(was, plan, i, warnings);
+          if (!level.extend && land.length) openings(plan, level, floor, next.entrance ?? approach!, !!next.entrance, false, warnings);
+          losses(was, plan, floor, warnings);
         }
       }
     }
@@ -205,14 +207,17 @@ export function prepareLayouts(before: Design, next: Design): string[] {
       delete level.extend;
       return;
     }
-    if (groundChanged && i) plan.doors = plan.doors.filter(d => d.rooms[1] !== null);
-    else if (groundChanged) openings(plan, level, i, next.entrance ?? footprint(level).entrance!, !!next.entrance, false, warnings);
+    if (groundChanged && floor) plan.doors = plan.doors.filter(d => d.rooms[1] !== null);
+    else if (groundChanged) openings(plan, level, floor, next.entrance ?? footprint(level).entrance!, !!next.entrance, false, warnings);
     else if (entryChanged && plan.wall !== 0) {
       const was = structuredClone(plan);
       entrance(plan, next.entrance ?? footprint(level).entrance!, true, true);
-      losses(was, plan, i, warnings);
+      losses(was, plan, floor, warnings);
     }
-    if (old && old.windows !== level.windows) setWindows(plan, level.windows);
+    if (floor < 0 && (groundChanged || old?.windows !== level.windows)) {
+      level.windows = 'none';
+      plan.windows = [];
+    } else if (old && old.windows !== level.windows) setWindows(plan, level.windows);
     if (level.fixed) level.fixed = plan;
     else level.layout = plan;
   });
@@ -229,7 +234,7 @@ export function prepareLayouts(before: Design, next: Design): string[] {
     if (!stale) return;
     const stairs = s.stairs;
     s.stairs = stairs.filter(f => adjacent.some(l => l?.parts.length && (!saved(l) || !previous.has(l.id) || saved(l)!.stairs.some(t => sameFlight(f, t)))));
-    if (s.stairs.length < stairs.length) warnings.push(`Niveau ${i} — escalier sans palier retiré.`);
+    if (s.stairs.length < stairs.length) warnings.push(`Niveau ${i - ground} — escalier sans palier retiré.`);
   });
   // A cut or deletion can bring two already-designed floors together. New
   // floors and pending additions get their links after the worker finishes.
@@ -239,8 +244,8 @@ export function prepareLayouts(before: Design, next: Design): string[] {
     if (pair.some(l => !saved(l) || l.extend)) continue;
     const plans = pair.map(l => saved(l)!);
     const was = plans.map(p => structuredClone(p));
-    link(plans, pair, pair.map(footprint), warnings, new Set([1]), i - 1);
-    plans.forEach((s, j) => losses(was[j], s, i - 1 + j, warnings));
+    link(plans, pair, pair.map(footprint), warnings, new Set([1]), i - 1 - ground);
+    plans.forEach((s, j) => losses(was[j], s, i - 1 + j - ground, warnings));
   }
   return warnings;
 }

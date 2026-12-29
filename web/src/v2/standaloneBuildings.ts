@@ -40,6 +40,8 @@ export interface StandaloneBuilding {
   roof?: RoofKind;
   storeys?: number;
   height?: number;
+  /** Original workshop document, in its own coordinates. Never transform or regenerate it on a map edit. */
+  atelier?: { name: string; source: string };
   /** Its way to the nearest road, laid again when it moves. */
   road?: 'road' | 'path';
 }
@@ -51,6 +53,7 @@ export const RUIN_TAG = 'ruin';
 const MAX_BUILDINGS = 2000;
 const MAX_RINGS = 64;
 const MAX_VERTICES = 512;
+export const MAX_WORKSHOP_BYTES = 8_000_000;
 /** A generated building stays within this distance of its origin (the largest lots are 200 m). */
 const MAX_REACH = 400;
 const ROOFS: readonly RoofKind[] = ['gable', 'hip', 'flat', 'dome', 'pyramidal', 'pagoda', 'thatch-round', 'none', 'tiled-hip', 'conical', 'barrel', 'terraced'];
@@ -132,6 +135,13 @@ export function validateStandaloneBuilding(input: unknown): StandaloneBuilding {
   if (!Array.isArray(rings) || !rings.length || rings.length > MAX_RINGS) throw new Error('Invalid standalone building footprint.');
   const out: StandaloneBuilding = { id, culture, role, ruin, seed, lot: [lot[0] as number, lot[1] as number], center: point(input.center, 1e7), angle: angle as number, rings: rings.map(checkedRing) };
   if (input.pieces !== undefined) out.pieces = checkedPieces(input.pieces, rings.length);
+  if (input.atelier !== undefined) {
+    // The full document is checked by readDesign on import and before use. Keep
+    // cursor motion and project loading independent of the workshop modules.
+    const doc = input.atelier;
+    if (!isRecord(doc) || !text(doc.name, 256) || !text(doc.source, MAX_WORKSHOP_BYTES)) throw new Error('Invalid workshop document.');
+    out.atelier = { name: doc.name, source: doc.source };
+  }
   if (input.road === 'road' || input.road === 'path') out.road = input.road;
   if (input.entrance !== undefined) out.entrance = point(input.entrance, MAX_REACH);
   if (roof !== undefined) {
@@ -232,9 +242,10 @@ function relativeMiddle(rings: readonly Vec2[][]): Vec2 {
 
 /** Preview outlines on the map: the footprint rings, then an arrow at the entrance pointing out of the building (its
  * orientation). Without a known entrance, the arrow marks the front (the generated lot's street side, +y). */
-export function previewRings(b: Pick<StandaloneBuilding, 'center' | 'angle' | 'rings' | 'entrance'>): Vec2[][] {
+export function previewRings(b: Pick<StandaloneBuilding, 'center' | 'angle' | 'rings' | 'entrance' | 'pieces'>): Vec2[][] {
   const rings = placedRings(b),
     middle = relativeMiddle(b.rings);
+  for (const piece of b.pieces ?? []) for (const hole of piece.holes) rings.push(hole.map(p => place(b, p)));
   let front = b.entrance;
   if (!front) {
     let y = -Infinity;
@@ -377,7 +388,8 @@ export function checkStandalonePlacement(world: World, others: readonly Standalo
 
 const signatureTag = (b: StandaloneBuilding): string => {
   let h = 2166136261;
-  const s = JSON.stringify(b);
+  // Only the projection travels in the world. The potentially large interiors stay in the recipe.
+  const s = JSON.stringify(b.atelier ? { ...b, atelier: undefined } : b);
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
   return `standalone-sig:${(h >>> 0).toString(36)}`;
 };
@@ -387,7 +399,7 @@ export function standaloneFarmstead(b: StandaloneBuilding): Farmstead {
   const rings = placedRings(b),
     roof: RoofKind = b.ruin ? 'none' : (b.roof ?? 'gable');
   const parts: FarmBuilding[] = rings.map((poly, i) => {
-    if (b.role === CASTLE) return castlePart(poly, i, b.ruin, b.seed);
+    if (b.role === CASTLE && !b.atelier) return castlePart(poly, i, b.ruin, b.seed);
     const piece = b.pieces?.[i];
     const massing =
       !b.ruin && piece

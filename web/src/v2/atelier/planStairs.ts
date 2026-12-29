@@ -31,10 +31,11 @@ function overlaps(a: Point[], b: Point[]): boolean {
 
 /** Fit one flight and both landings inside a room on each floor. Prefer normal
  * steps, then the steeper compact stairs used for a small tower in MU. */
-function between(low: PlanStorey, high: PlanStorey, component: Shape, protectLow: boolean, protectHigh: boolean): Flight | undefined {
+function between(low: PlanStorey, high: PlanStorey, component: Shape, protectLow: boolean, protectHigh: boolean, descending: boolean): Flight | undefined {
   const spaces: Shape[] = [];
-  const publicLandings = new Set<Shape>();
+  const priority = new Map<Shape, number>();
   const publicRoom = (kind: string) => ['passage', 'landing', 'gallery', 'porch', 'gateway'].includes(kind);
+  const entry = high.doors.find(d => d.front);
   for (const a of low.rooms)
     for (const b of high.rooms) {
       if (!overlaps(a.outline, b.outline) || !overlaps(component.outer, b.outline)) continue;
@@ -43,7 +44,10 @@ function between(low: PlanStorey, high: PlanStorey, component: Shape, protectLow
         for (const part of common) {
           if (area(part) <= 2 || !has(component, inscribed(part.outer, [], 0.1, 0.6).c)) continue;
           spaces.push(part);
-          if (publicRoom(a.kind) && publicRoom(b.kind)) publicLandings.add(part);
+          // Descend from the shared distribution, or the entry room of a
+          // compact house. The new cellar below can still adapt to the stairs.
+          const above = publicRoom(b.kind) ? 4 : entry && high.rooms[entry.rooms[0]] === b ? 2 : 0;
+          priority.set(part, descending ? above + Number(publicRoom(a.kind)) : Number(publicRoom(a.kind) && publicRoom(b.kind)));
         }
       } catch {
         // A numerically ambiguous contact is not a suitable stairwell.
@@ -52,19 +56,19 @@ function between(low: PlanStorey, high: PlanStorey, component: Shape, protectLow
     }
   const clearance = Math.max(low.wall ?? OUTER_WALL, high.wall ?? OUTER_WALL);
   const candidates = spaces
-    .sort((a, b) => Number(publicLandings.has(b)) - Number(publicLandings.has(a)) || area(b) - area(a))
+    .sort((a, b) => priority.get(b)! - priority.get(a)! || area(b) - area(a))
     .slice(0, 32)
-    .map(s => ({ outer: s.outer, shared: publicLandings.has(s), box: obb(s.outer), pole: inscribed(s.outer, [], 0.1, 2.5).c }));
+    .map(s => ({ outer: s.outer, rank: priority.get(s)!, box: obb(s.outer), pole: inscribed(s.outer, [], 0.1, 2.5).c }));
   let best: Flight | undefined;
   let cost = Infinity;
-  for (const shared of [true, false])
+  for (const rank of new Set(candidates.map(c => c.rank))) {
     for (const [length, width] of [
       [3, 1],
       [2.3, 0.95],
       [1.5, 0.75],
       [0.85, 0.65],
     ]) {
-      for (const { outer, box, pole } of candidates.filter(c => c.shared === shared))
+      for (const { outer, box, pole } of candidates.filter(c => c.rank === rank))
         for (const u of [box.u, perp(box.u)]) {
           const v = perp(u);
           const side = (u === box.u ? box.hv : box.hu) - clearance - width / 2 - 0.03;
@@ -82,6 +86,8 @@ function between(low: PlanStorey, high: PlanStorey, component: Shape, protectLow
           }
         }
     }
+    if (best && descending) return best;
+  }
   return best;
 }
 
@@ -113,25 +119,35 @@ export function link(storeys: PlanStorey[], levels: Level[], footprints: Footpri
   storeys.forEach((s, i) => {
     if (!saved[i]) s.stairs = [];
   });
-  for (let i = 1; i < storeys.length; i++) {
+  // Connect the existing superstructure first, then reuse the stairwells
+  // downwards from the street. Offset is the signed number of the first floor.
+  const pairs = storeys.map((_, i) => i).slice(1);
+  for (const i of [...pairs.filter(j => offset + j > 0), ...pairs.filter(j => offset + j <= 0).reverse()]) {
     // A cached pair is authoritative, even if a staircase was deliberately erased.
     if (saved[i - 1] && saved[i] && !relink.has(i)) continue;
     const a = storeys[i - 1],
       b = storeys[i];
-    if (a.wall === 0 || b.wall === 0 || !b.rooms.length) continue;
+    const descending = offset + i <= 0;
+    if (a.wall === 0 || b.wall === 0 || !(descending ? a : b).rooms.length) continue;
     const fixedA = levels[i - 1].fixed,
       fixedB = levels[i].fixed;
     const common = (fixedB ? suggested[i] : suggested[i - 1]).filter(f => (fixedB ? suggested[i - 1] : suggested[i]).some(t => sameFlight(t, f)));
-    const candidates = fixedA && fixedB ? common : fixedA ? [...common, ...a.stairs] : fixedB ? [...common, ...b.stairs] : [...common, ...a.stairs, ...b.stairs, ...suggested[i - 1], ...suggested[i]];
-    for (const component of footprints[i].land) {
+    const candidates = [...common];
+    if (!fixedA && !fixedB) {
+      if (descending) candidates.push(...b.stairs, ...a.stairs);
+      else candidates.push(...a.stairs, ...b.stairs, ...suggested[i - 1], ...suggested[i]);
+    } else if (!fixedA) candidates.push(...b.stairs);
+    else if (!fixedB) candidates.push(...a.stairs);
+    const [target, origin] = descending ? [i - 1, i] : [i, i - 1];
+    for (const component of footprints[target].land) {
       let served = false;
       const connect = (f: Flight, native = false) => {
-        for (const [s, fixed] of [
-          [a, fixedA],
-          [b, fixedB],
+        for (const [s, fixed, protectedPlan] of [
+          [a, fixedA, saved[i - 1]],
+          [b, fixedB, saved[i]],
         ] as const) {
           if (fixed || s.stairs.some(t => sameFlight(t, f))) continue;
-          if (native) s.stairs.push(structuredClone(f));
+          if (native || protectedPlan) s.stairs.push(structuredClone(f));
           else reserve(s, f);
         }
         served = true;
@@ -139,7 +155,7 @@ export function link(storeys: PlanStorey[], levels: Level[], footprints: Footpri
       for (const f of candidates) {
         const native = common.includes(f);
         if (served && !native) break;
-        if (!has(component, f.head) || !has(component, f.foot) || !footprints[i - 1].land.some(s => has(s, f.foot) && has(s, f.head)) || !contained(f.outline, [component]) || !contained(f.outline, footprints[i - 1].land)) continue;
+        if (!has(component, f.head) || !has(component, f.foot) || !footprints[origin].land.some(s => has(s, f.foot) && has(s, f.head)) || !contained(f.outline, [component]) || !contained(f.outline, footprints[origin].land)) continue;
         if ([a, b].some(s => s.stairs.some(t => !sameFlight(f, t) && crosses(f.outline, t.outline)))) continue;
         // A shared native flight can belong to a discarded room or pass over
         // a terrace. Its matching position alone does not ensure a landing.
@@ -151,7 +167,7 @@ export function link(storeys: PlanStorey[], levels: Level[], footprints: Footpri
         connect(f, native);
       }
       if (!served && !fixedA && !fixedB) {
-        const stairs = between(a, b, component, saved[i - 1], saved[i]);
+        const stairs = between(a, b, component, saved[i - 1], saved[i], descending);
         if (stairs) connect(stairs);
       }
       if (!served) warnings.push(`Niveaux ${offset + i - 1} et ${offset + i} — ${fixedA || fixedB ? 'aucun escalier compatible avec le plan corrigé.' : 'pas de place commune pour un escalier et ses paliers.'}`);

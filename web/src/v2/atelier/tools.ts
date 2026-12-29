@@ -30,7 +30,7 @@ export interface BoardEvents {
 }
 export interface Board {
   update(state: BoardState): void;
-  fit(): void;
+  fit(outline?: Point[]): void;
   cancel(): void;
   destroy(): void;
 }

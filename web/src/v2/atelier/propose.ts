@@ -1,17 +1,18 @@
 /** The atelier asks the same worker as MU's building window. The editable design owns
  * the number of storeys and their footprints, including empty ones. */
-import { bbox } from '../../gen/core/geom';
+import { bbox, polygonContains } from '../../gen/core/geom';
 import type { InteriorCard } from '../interiors/contract';
 import { familyOf, isSite, mainUse } from '../interiors/families';
 import { interiorPlan } from '../interiors/plans';
-import { area, combine, valid } from './geometry';
+import { area, combine, has, valid } from './geometry';
 import { clip, size, contained, fits, footprint, footprintOf, shape, type Footprint } from './planFootprint';
 import { academicLayout } from './academicLayout';
-import { accessGraph, accessIssues } from './accessGraph';
-import { openings } from './planOpenings';
+import { accessGraph, accessIssues, circulationRoom } from './accessGraph';
+import { openings, incoming } from './planOpenings';
 import { dedicated, programme } from './planProgramme';
 import { allocateProgramme } from './programmeEngine';
-import { link, reserve } from './planStairs';
+import { furnishRooms } from './roomFurnish';
+import { link, reserve, sameFlight } from './planStairs';
 import { extension, joinExtension, losses } from './preserve';
 import type { Design, InteriorPlan, PlanStorey, Point, Proposal } from './types';
 
@@ -53,6 +54,30 @@ function requests(d: Design, maps: Footprint[], site: boolean): Request[] {
     start = end;
   }
   return out;
+}
+
+/** Storage below street level has its own area budget and never consumes
+ * a house or institution's above-ground rooms. Fit the actual MU furniture
+ * after openings and stairwells are known, respecting any existing wing. */
+function furnishCellar(d: Design, s: PlanStorey, i: number, keep: number, warnings: string[]) {
+  const floor = i - (d.basements ?? 0);
+  const family = familyOf(d.role);
+  const rooms: number[] = [];
+  for (const [j, room] of s.rooms.entries()) {
+    if (j < keep || circulationRoom(room)) continue;
+    const landing = s.stairs.some(f => polygonContains(room.outline, f.foot) || polygonContains(room.outline, f.head));
+    if (landing && s.rooms.some(r => r !== room && r.body === room.body)) {
+      room.kind = 'landing';
+      continue;
+    }
+    room.kind = 'store';
+    if (['church', 'monastery', 'tomb'].includes(family)) room.purpose = 'burial';
+    else if (['fort', 'barracks', 'watch', 'gate'].includes(family) && !rooms.length) room.purpose = 'armoury';
+    else if (['library', 'office', 'school', 'public'].includes(family) && !rooms.length) room.purpose = 'archive';
+    else if (['tavern', 'inn', 'kitchen', 'farm', 'house'].includes(family) && rooms.length % 2 === 0) room.kind = 'buttery';
+    rooms.push(j);
+  }
+  for (const note of furnishRooms(s, rooms, d.seed + d.levels[i].seed - floor, d.role, family)) warnings.push(`Niveau ${floor} — ${note}`);
 }
 
 /** MU caps houses at three floors and great halls at four. Repeat the last
@@ -110,34 +135,75 @@ function select(plan: InteriorPlan, index: number, map: Footprint, i: number, to
   return { storey, recipe: plan.recipe, fallback: plan.fallback, faults, simplified: partial ? 'aménagement simplifié des seules ailes absentes du plan MU.' : undefined };
 }
 
+/** Recheck access after loading and manual edits as well as generation.
+ * A connected overhang is legitimate. Flag an entire isolated mass only
+ * when there is no bearing surface anywhere beneath it. */
+function checkAccess(d: Design, plan: InteriorPlan, warnings: string[], maps?: Footprint[]) {
+  const ground = d.basements ?? 0;
+  const floors = accessGraph(plan.storeys, ground);
+  const land = maps?.map(m => m.land) ?? d.levels.map(l => (l.parts.length > 1 ? combine(l.parts, [], 'union') : l.parts));
+  for (const [i, nodes] of floors.entries()) {
+    if (plan.storeys[i].wall === 0) continue;
+    const floor = i - ground;
+    const blocked = nodes.filter(n => !n.reachable);
+    if (blocked.length) warnings.push(`Niveau ${floor} — ${blocked.length} pièce(s) sans accès depuis la rue.`);
+    if (floor > 0) {
+      // A shared stair already proves overlap. Some wings can be reached
+      // via a bridge one floor higher, so connectivity alone isn't enough.
+      const lower = land[i - 1];
+      const heads = plan.storeys[i].stairs.filter(f => plan.storeys[i - 1].stairs.some(t => sameFlight(f, t))).map(f => f.head);
+      if (land[i].some(part => !heads.some(p => has(part, p) && lower.some(base => has(base, p))) && (!lower.length || !clip([part], lower, 'intersection').length))) {
+        warnings.push(`Niveau ${floor} — volume sans appui sur le niveau inférieur.`);
+      }
+    }
+    if (plan.recipe !== 'school') continue;
+    const issues = accessIssues(nodes);
+    if (issues.disconnected.length) warnings.push(`Niveau ${floor} — ${issues.disconnected.length} circulation(s) sans trajet public depuis l’entrée.`);
+    if (issues.privateStairs.length) warnings.push(`Niveau ${floor} — escalier accessible par une pièce.`);
+    if (issues.indirect.length && nodes.some(n => n.room.kind === 'passage')) warnings.push(`Niveau ${floor} — ${issues.indirect.length} pièce(s) en enfilade.`);
+  }
+}
+
 export async function propose(d: Design): Promise<Proposal> {
   const warnings: string[] = [];
+  const ground = d.basements ?? 0;
   const recipe = familyOf(d.role),
     site = isSite(recipe);
   const saved = d.levels.map(l => l.fixed ?? l.layout);
   if (d.levels.every((l, i) => !l.extend && (saved[i] || !l.parts.length))) {
     const storeys = saved.map(s => (s ? structuredClone(s) : empty()));
-    return { plan: { recipe, culture: d.culture, storeys, attic: false, fallback: 0, faults: [] }, warnings };
+    const plan: InteriorPlan = { recipe, culture: d.culture, storeys, attic: false, fallback: 0, faults: [], ...(ground ? { ground } : {}) };
+    checkAccess(d, plan, warnings);
+    return { plan, warnings };
   }
   const maps = d.levels.map(footprint);
-  const jobs = requests(d, maps, site);
+  // Keep the worker's floor numbers, body heights and draw keys identical
+  // above street level, regardless of partial or successive excavations.
+  const jobs: Request[] = maps
+    .slice(0, ground)
+    .map((map, i) => ({
+      index: 0,
+      card: { id: `atelier/${d.culture}/${d.seed}/${i - ground}`, role: 'storage', culture: d.culture, bodies: map.bodies.map(outline => ({ outline, floors: 1, eave: d.levels[i].height })), entrance: map.entrance ?? { x: 0, y: 0 }, neighbours: [] },
+    }));
+  jobs.push(...requests({ ...d, levels: d.levels.slice(ground) }, maps.slice(ground), site));
   const cache = new Map<string, Promise<InteriorPlan>>();
   const solve = async ({ card, index, bodyIds }: Request, i: number, seed: number, map: Footprint): Promise<Choice | undefined> => {
     if (!card.bodies.length) return;
     const key = `${card.id}/${seed}`;
     try {
       if (!cache.has(key)) cache.set(key, interiorPlan(card, seed));
-      return select(await cache.get(key)!, index, map, i, card.entrance, d.seed + seed, bodyIds);
+      return select(await cache.get(key)!, index, map, i - ground, card.entrance, d.seed + seed, bodyIds);
     } catch {
       return undefined;
     }
   };
   const generate = async (i: number, seed: number, map = maps[i], job = jobs[i]): Promise<Choice> => {
     const level = d.levels[i];
+    const floor = i - ground;
     // Imported coordinates can span kilometres. MU sizes rooms by metres and
     // tests their walls pairwise. Avoid unbounded subdivision on such cards.
     const buildingScale = (card: InteriorCard) =>
-      site ||
+      (site && floor >= 0) ||
       (card.bodies.reduce((sum, b) => sum + area(shape(b.outline)), 0) <= 8000 &&
         card.bodies.every(({ outline }) => {
           const { minX, maxX, minY, maxY } = bbox(outline);
@@ -146,13 +212,26 @@ export async function propose(d: Design): Promise<Proposal> {
     const galleries = (): Choice | undefined => {
       if (!buildingScale(job.card) || size(map.land) < 85) return;
       try {
-        const storey = academicLayout(map, i, job.card.entrance, d.seed + seed, maps[0]);
+        const storey = academicLayout(map, floor, job.card.entrance, d.seed + seed, maps[ground]);
         if (storey) return { storey, recipe, fallback: 0, faults: [], galleries: true };
       } catch {
         // A self-touching cut can be rejected by polygon clipping. Let MU
         // solve the original footprint instead of discarding the level.
       }
     };
+    if (floor < 0) {
+      // Wide cellars have service galleries. Compact ones reuse MU's
+      // warehouse partitions, without the loading door, daylight or attic.
+      const chosen = galleries() ?? (buildingScale(job.card) ? await solve(job, i, seed, map) : undefined);
+      const storey = chosen?.storey ?? programme(map, 'store', 0, d.seed + seed, job.card.entrance);
+      storey.doors = storey.doors.filter(door => door.rooms[1] !== null);
+      storey.windows = [];
+      storey.stairs = [];
+      storey.hearths = [];
+      storey.furniture = [];
+      for (const room of storey.rooms) if (!circulationRoom(room)) room.kind = 'store';
+      return { storey, recipe, fallback: chosen?.fallback ?? 1, faults: [], galleries: chosen?.galleries };
+    }
     if (recipe === 'school') {
       const layout = galleries();
       if (layout) return layout;
@@ -161,9 +240,9 @@ export async function propose(d: Design): Promise<Proposal> {
       const chosen = await solve(job, i, seed, map);
       if (chosen) return chosen;
     }
-    const card = { ...job.card, id: `${job.card.id}/upper/${i}`, bodies: map.bodies.map((outline, j) => ({ outline, floors: 2, eave: 2 * (level.height + map.heights[j]) })).filter((_, j) => !dedicated(map, j, recipe, i)) };
+    const card = { ...job.card, id: `${job.card.id}/upper/${floor}`, bodies: map.bodies.map((outline, j) => ({ outline, floors: 2, eave: 2 * (level.height + map.heights[j]) })).filter((_, j) => !dedicated(map, j, recipe, floor)) };
     if (job.index > 0 && buildingScale(card)) {
-      const bodyIds = map.bodies.flatMap((_, j) => (dedicated(map, j, recipe, i) ? [] : [j]));
+      const bodyIds = map.bodies.flatMap((_, j) => (dedicated(map, j, recipe, floor) ? [] : [j]));
       const own = await solve({ card, index: 1, bodyIds }, i, seed, map);
       if (own) return own;
     }
@@ -173,7 +252,7 @@ export async function propose(d: Design): Promise<Proposal> {
       const layout = galleries();
       if (layout) return layout;
     }
-    const storey = programme(map, recipe, i, d.seed + seed, job.card.entrance);
+    const storey = programme(map, recipe, floor, d.seed + seed, job.card.entrance);
     const simplified = !buildingScale(card) ? 'très grande emprise, aménagement simplifié.' : 'plan simplifié pour respecter le contour dessiné.';
     return { storey, recipe, fallback: 1, faults: [], simplified };
   };
@@ -181,7 +260,7 @@ export async function propose(d: Design): Promise<Proposal> {
   // The unvaried draw owns vertical circulation. Changing one seed can never
   // move a staircase, a partition or a piece of furniture on another level.
   const relink = new Set<number>();
-  const needsBaseline = (i: number) => [i - 1, i + 1].some(j => !saved[j] && maps[j]?.land.length);
+  const needsBaseline = (i: number) => [i - 1, i + 1].some(j => !(i === ground && j < ground) && !saved[j] && maps[j]?.land.length);
   const choices = await Promise.all(
     d.levels.map(async (level, i): Promise<Choice> => {
       const source = saved[i];
@@ -198,21 +277,23 @@ export async function propose(d: Design): Promise<Proposal> {
         joinExtension(storey);
         return kept;
       }
-      const index = i && !site ? 1 : 0;
+      const floor = i - ground;
+      const index = floor > 0 && !site ? 1 : 0;
       const floors = index + 1;
-      const card = { ...jobs[i].card, id: `${jobs[i].card.id}/wing/${i}`, bodies: wing.bodies.map(outline => ({ outline, floors, eave: floors * level.height })), entrance: wing.entrance! };
+      const card = { ...jobs[i].card, id: `${jobs[i].card.id}/wing/${floor}`, bodies: wing.bodies.map(outline => ({ outline, floors, eave: floors * level.height })), entrance: wing.entrance! };
       // Extend the presbytery without creating a second nave and altar.
-      const addition: Choice = recipe === 'church' || recipe === 'monastery' ? { ...kept, storey: programme(wing, recipe, i, d.seed + level.seed, card.entrance, undefined, true) } : await generate(i, level.seed, wing, { card, index });
+      const addition: Choice = floor >= 0 && (recipe === 'church' || recipe === 'monastery') ? { ...kept, storey: programme(wing, recipe, floor, d.seed + level.seed, card.entrance, undefined, true) } : await generate(i, level.seed, wing, { card, index });
       joinExtension(storey, addition.storey);
       return { ...addition, storey };
     }),
   );
   const storeys = choices.map(c => c.storey);
-  link(storeys, d.levels, maps, warnings, relink);
+  link(storeys, d.levels, maps, warnings, relink, -ground);
   for (const [i, level] of d.levels.entries()) {
+    const floor = i - ground;
     const original = saved[i];
     if ((original && !level.extend) || !maps[i].land.length) {
-      if (original) losses(original, storeys[i], i, warnings);
+      if (original) losses(original, storeys[i], floor, warnings);
       continue;
     }
     if (level.seed && !original && needsBaseline(i)) {
@@ -222,31 +303,33 @@ export async function propose(d: Design): Promise<Proposal> {
       choices[i] = changed;
       storeys[i] = changed.storey;
     }
-    if (choices[i].simplified) warnings.push(`Niveau ${i} — ${choices[i].simplified}`);
-    openings(storeys[i], level, i, jobs[i].card.entrance, !!d.entrance, (!!choices[i].galleries || !!choices[i].simplified) && !['vault', 'tomb'].includes(recipe), warnings);
+    if (choices[i].simplified) warnings.push(`Niveau ${floor} — ${choices[i].simplified}`);
+    openings(storeys[i], floor < 0 ? { ...level, windows: 'none' } : level, floor, jobs[i].card.entrance, !!d.entrance, (!!choices[i].galleries || !!choices[i].simplified) && !['vault', 'tomb'].includes(recipe), warnings, incoming(storeys, i, ground));
+    if (floor < 0) furnishCellar(d, storeys[i], i, original?.rooms.length ?? 0, warnings);
     if (!original && d.role.startsWith('defence.')) for (const w of storeys[i].windows) w.width = Math.min(w.width, 0.4);
-    if (original) losses(original, storeys[i], i, warnings);
+    if (original) losses(original, storeys[i], floor, warnings);
   }
   if (!site)
     warnings.push(
       ...allocateProgramme(
         d.role,
-        storeys,
+        storeys.slice(ground),
         d.seed,
-        saved.map(s => s?.rooms.length ?? 0),
-        d.levels.map(l => l.seed),
+        saved.slice(ground).map(s => s?.rooms.length ?? 0),
+        d.levels.slice(ground).map(l => l.seed),
         d.variant,
+        d.setting,
       ),
     );
-  if (recipe === 'school') {
-    for (const [i, nodes] of accessGraph(storeys).entries()) {
-      if (saved[i] && !d.levels[i].extend) continue;
-      const issues = accessIssues(nodes);
-      if (issues.disconnected.length) warnings.push(`Niveau ${i} — ${issues.disconnected.length} circulation(s) sans trajet public depuis l’entrée.`);
-      if (issues.privateStairs.length) warnings.push(`Niveau ${i} — escalier accessible par une pièce.`);
-      if (issues.indirect.length && nodes.some(n => n.room.kind === 'passage')) warnings.push(`Niveau ${i} — ${issues.indirect.length} pièce(s) en enfilade.`);
-    }
-  }
-  const plan: InteriorPlan = { recipe: choices.find(c => c.storey.rooms.length)?.recipe ?? recipe, culture: d.culture, storeys, attic: false, fallback: Math.max(0, ...choices.map(c => c.fallback)), faults: choices.flatMap(c => c.faults) };
+  const plan: InteriorPlan = {
+    recipe: choices.slice(ground).find(c => c.storey.rooms.length)?.recipe ?? recipe,
+    culture: d.culture,
+    storeys,
+    attic: false,
+    fallback: Math.max(0, ...choices.map(c => c.fallback)),
+    faults: choices.flatMap((c, i) => c.faults.map(f => (f && typeof f === 'object' && 'storey' in f ? { ...f, storey: i } : f))),
+    ...(ground ? { ground } : {}),
+  };
+  checkAccess(d, plan, warnings, maps);
   return { plan, warnings: [...new Set(warnings)] };
 }

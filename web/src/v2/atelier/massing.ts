@@ -242,7 +242,7 @@ const roundRoles = new Set(['ger', 'roundhouse', 'silo', 'pigeon-tower', 'doveco
 const roundSites = new Set(['arena', 'barrow', 'well', 'stupa', 'kiln', 'charcoal', 'pit', 'grove', 'moot', 'monument', 'shrine']);
 const smallHome = /(^|[_.-])(hut|shelter|cottage|ger|roundhouse|pit-house)$/;
 
-export async function townDesign(d: Design, width: number, depth: number, variant = 'auto', wealth = 0.55): Promise<Design> {
+export async function townDesign(d: Design, width: number, depth: number, variant = 'auto', wealth = 0.55, { varyOpenSite = false } = {}): Promise<Design> {
   const { culture } = d;
   if (!variantsFor(d.role, culture).some(v => v.id === variant)) variant = 'auto';
   const role = variantRole(d.role, variant);
@@ -261,7 +261,11 @@ export async function townDesign(d: Design, width: number, depth: number, varian
   if (lot.width !== width || lot.depth !== depth) notes.push('Parcelle ajustée à ' + lot.width + ' × ' + lot.depth + ' m pour cette forme.');
   width = lot.width;
   depth = lot.depth;
-  const result = (levels: Level[], entrance = { x: 0, y: depth / 2 }): Design => ({ ...d, role, seed, variant, levels, entrance, lot, generationNote: notes.join(' ') || undefined });
+  const result = (levels: Level[], entrance = { x: 0, y: depth / 2 }): Design => {
+    const generated = { ...d, role, seed, variant, levels, entrance, lot, generationNote: notes.join(' ') || undefined };
+    delete generated.basements;
+    return generated;
+  };
   const castle = () => {
     const b = europeanCastle(width, depth, key);
     return result(b.levels, b.entrance);
@@ -282,7 +286,12 @@ export async function townDesign(d: Design, width: number, depth: number, varian
   if (variant === 'lot.wide') depth = Math.max(minD, depth * 0.65);
   if (family === 'gate') return result(gate(width, depth, rng));
 
-  const open = () => result([siteLevel(width, depth, variant === 'site.round' || (variant !== 'site.rect' && roundSites.has(family)))]);
+  const open = () => {
+    const setback = rng.fork('open-site');
+    const w = varyOpenSite ? width * setback.range(0.78, 0.98) : width;
+    const h = varyOpenSite ? depth * setback.range(0.78, 0.98) : depth;
+    return result([siteLevel(w, h, variant === 'site.round' || (variant !== 'site.rect' && roundSites.has(family)))], { x: 0, y: h / 2 });
+  };
   if (site && (!form || variant.startsWith('site.'))) return open();
   if (form === 'defence.keep') {
     // At 30 m the native keep becomes a full bailey. Keep a yard on larger lots.

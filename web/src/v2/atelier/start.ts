@@ -1,4 +1,8 @@
 import './atelier.css';
+import './workshop.css';
+import { addBasement } from './basement';
+import { quickWings, type Layout } from './quickWings';
+import { roomLabel } from './roomLabels';
 import { copyKey, saveModel } from './modelLibrary';
 
 import { saveFile, fileName } from '../battlemap/dom';
@@ -12,7 +16,7 @@ import { editPlan } from './edit';
 import { setFacade } from './facade';
 import { roomAt } from './editGeometry';
 import { insideRing } from '../interiors/walls';
-import { connect } from './planOpenings';
+import { connect, incoming } from './planOpenings';
 import { drawWall } from './looseWalls';
 import { distToSeg } from '../../gen/geo/poly';
 import { OUTER_WALL, PARTITION, type PlanStorey } from '../interiors/contract';
@@ -28,7 +32,7 @@ import { members, mergeRoofs, splitRoofs } from './roofLayer';
 import { uid } from './document';
 import { area, LEVEL_LIMIT, transform, validateDesign } from './geometry';
 import { Journal, draftKey, example, level, readDesign, transferKey, type Snapshot } from './document';
-import { t, fr, roofs, fittings } from './catalogue';
+import { t, fr, roofs, fittings, uses, cultures } from './catalogue';
 import { clearRoom, functionsOf, refurnish, roomUse, turnItem } from './roomEdit';
 import { inRoom, lightenRoom } from './roomFurnish';
 import { el, row, icon, button, field, select, number, commands } from './controls';
@@ -69,19 +73,52 @@ const undo = icon('undo', t('Annuler', 'Undo') + ' (Ctrl+Z)', () => travel(true)
   redo = icon('redo', t('Rétablir', 'Redo') + ' (Ctrl+Y)', () => travel(false));
 const fileButton = button(t('Importer', 'Import'), () => file.click());
 const save = button(t('Enregistrer', 'Save'), () => download());
-const viewSwitch = button('3D', () => {
-  root.classList.toggle('view3d');
-  viewSwitch.textContent = root.classList.contains('view3d') ? 'Plan' : '3D';
+const compose = button(t('Composer un bâtiment', 'Create a building'), () => generator.open());
+compose.className = 'compose primary';
+compose.setAttribute('aria-label', compose.textContent!);
+const transfer = button(t('Vers la carte', 'Send to map'), async () => {
+  try {
+    const { preparePlacement } = await import('./placement');
+    preparePlacement(doc());
+    tell(
+      t(
+        'Copie prête. Sur la carte de ce navigateur, ouvrez Bâtiment → Générer → Dernier envoi de l’atelier. Sur un autre serveur, utilisez le fichier .mub.json.',
+        'Copy ready. On the map in this browser, choose Building → Generate → Latest workshop transfer. For another server use the .mub.json file.',
+      ),
+    );
+  } catch (e) {
+    tell(e);
+  }
 });
-viewSwitch.className = 'switch';
-save.className = 'primary';
+transfer.className = 'to-map';
+transfer.setAttribute('aria-label', transfer.textContent!);
+const deck = el('div', 'deck');
+const meta = el('span', 'identity');
+const tabs = el('div', 'view-tabs');
+const screenSize = matchMedia('(max-width: 940px)');
+function showView(which: string) {
+  root.dataset.view = which;
+  for (const b of Array.from(tabs.children)) b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.view === which));
+  if (which !== 'model') board.fit();
+}
+for (const [key, label] of [
+  ['plan', t('Plan', 'Plan')],
+  ['both', t('Double', 'Both')],
+  ['model', '3D'],
+]) {
+  const b = button(label, () => showView(key));
+  b.dataset.view = key;
+  tabs.append(b);
+}
+screenSize.onchange = () => showView(screenSize.matches ? 'plan' : 'both');
+deck.append(mode, meta, tabs);
 file.type = 'file';
 file.accept = '.json,.mub,.muproj';
 file.hidden = true;
 name.maxLength = 100;
 name.setAttribute('aria-label', t('Nom du bâtiment', 'Building name'));
 library.setAttribute('aria-label', t('Bibliothèque locale', 'Local library'));
-header.append(brand, name, undo, redo, viewSwitch, library, fileButton, file, save);
+header.append(brand, compose, name, undo, redo, library, fileButton, file, save, transfer);
 planCanvas.setAttribute('aria-label', t('Plan modifiable', 'Editable plan'));
 volume.setAttribute('aria-label', t('Aperçu 3D', '3D preview'));
 views.append(planBox, viewBox);
@@ -90,7 +127,7 @@ viewBox.append(volume, modelTools, progress);
 status.append(help);
 warning.setAttribute('role', 'status');
 notice.setAttribute('role', 'status');
-root.append(header, mode, tools, views, panel, floors, status, notice);
+root.append(header, deck, tools, views, panel, floors, status, notice);
 document.querySelector('#boot-splash')?.remove();
 
 let timer: number | undefined;
@@ -123,7 +160,7 @@ function initial() {
   return example(fr);
 }
 const first = initial(),
-  journal = new Journal({ design: first, level: 0, selected: first.levels[0].parts[0]?.id });
+  journal = new Journal({ design: first, level: first.basements ?? 0, selected: first.levels[first.basements ?? 0].parts[0]?.id });
 let proposing = false;
 async function suggest(build: () => Promise<Design>): Promise<boolean> {
   const before = current();
@@ -143,7 +180,7 @@ async function suggest(build: () => Promise<Design>): Promise<boolean> {
     replace(validateDesign(generated), result.warnings);
     return true;
   } catch (e) {
-    if (generator.dialog.open) generator.error(String(e));
+    if (generator.active) generator.error(String(e));
     else tell(e);
     return false;
   } finally {
@@ -234,7 +271,7 @@ volume.addEventListener('pointerup', e => {
 safely(() => {
   scene = createScene(volume, project => {
     projectRoom = project;
-    if (layout || roofMode || cut || busy || plan?.storeys[current().level]?.wall === 0) {
+    if (below() || layout || roofMode || cut || busy || plan?.storeys[current().level]?.wall === 0) {
       lift.hidden = true;
       return;
     }
@@ -335,7 +372,7 @@ const board = createBoard(planCanvas, {
     safely(() => changeShape(id, shape));
   },
   entrance(at) {
-    if (current().level !== 0 || floor().fixed) return tell(t('Sélectionnez un rez-de-chaussée déverrouillé.', 'Select an unlocked ground floor.'));
+    if (current().level !== ground() || floor().fixed) return tell(t('Sélectionnez un rez-de-chaussée déverrouillé.', 'Select an unlocked ground floor.'));
     update(d => (d.entrance = at));
     setTool('select');
   },
@@ -365,7 +402,7 @@ const board = createBoard(planCanvas, {
       if (revised.storeys[i].rooms.length > storey.rooms.length) {
         // Reuse MU's access repair without creating a new exterior door or deleting any fitting.
         const split = (revised.storeys[i] = structuredClone(revised.storeys[i]));
-        if (!connect(split, i === 0, true, true)) notes.push(t('Vérifiez les accès après la division. Ajoutez une porte ou un escalier.', 'Check access after splitting. Add a door or stairs.'));
+        if (!connect(split, i === ground(), true, true, incoming(revised.storeys, i, ground()))) notes.push(t('Vérifiez les accès après la division. Ajoutez une porte ou un escalier.', 'Check access after splitting. Add a door or stairs.'));
         selectedItem = undefined;
       }
       if (kind === 'room') {
@@ -391,7 +428,12 @@ const board = createBoard(planCanvas, {
     help.textContent = text || commands[tool][1];
   },
 });
-const title = (i: number) => (i === 0 ? t('RDC', 'Ground') : t('Étage ', 'Floor ') + i);
+const ground = () => doc().basements ?? 0;
+const below = () => current().level < ground();
+function title(index: number) {
+  const i = index - ground();
+  return i < 0 ? t('Cave ', 'Cellar ') + -i : i === 0 ? t('RDC', 'Ground') : t('Étage ', 'Floor ') + i;
+}
 // Store only the underlying MU layout. Thickness and unfinished partitions
 // belong to the level and are shared by both renderers.
 function undecorate(l: Level, s: PlanStorey): PlanStorey {
@@ -427,15 +469,14 @@ function update(fn: (d: Design, l: Level, s: Snapshot) => void, messages: string
 function planMessages(messages: string[]) {
   const grouped = new Map<string, string[]>();
   for (const message of new Set(messages)) {
-    const match = /^Niveau (\d+) — (.+)$/.exec(message);
+    const match = /^Niveau (-?\d+) — (.+)$/.exec(message);
     const key = match?.[2] ?? message;
     if (!grouped.has(key)) grouped.set(key, []);
-    if (match) grouped.get(key)!.push(match[1]);
+    if (match) grouped.get(key)!.push(title(Number(match[1]) + ground()));
   }
   return Array.from(grouped, ([msg, levels]) => {
     if (!levels.length) return msg;
-    const title = levels.length === 1 ? t('Niveau', 'Level') : t('Niveaux', 'Levels');
-    return title + ' ' + levels.join(', ') + ' — ' + msg;
+    return levels.join(', ') + ' — ' + msg;
   }).join(' ');
 }
 function changed(fit = false, notes: string[] = []) {
@@ -481,7 +522,7 @@ function travel(back: boolean) {
   }
 }
 function replace(d: Design, notes: string[] = []) {
-  journal.commit({ design: d, level: 0, selected: d.levels[0].parts[0]?.id });
+  journal.commit({ design: d, level: d.basements ?? 0, selected: d.levels[d.basements ?? 0].parts[0]?.id });
   layout = roofMode = false;
   roofSelection = [];
   selectedRoom = undefined;
@@ -523,19 +564,40 @@ function remove() {
 function go(i: number) {
   board.cancel();
   current().level = i;
+  if (tool === 'entrance' && i !== ground()) tool = 'select';
   current().selected = doc().levels[i].parts[0]?.id;
-  if (layout) cut = true;
+  if (below()) {
+    roofMode = false;
+    if (tool === 'entrance') tool = 'select';
+    if (tool === 'window') tool = 'pickRoom';
+    cut = true;
+  } else cut = layout;
   selectedRoom = undefined;
   if (roofMode) selectExposed();
   panel.scrollTop = 0;
   refresh();
 }
-function ascend(copy: 'empty' | 'selected' | 'all') {
+function excavate(id?: string) {
+  if (
+    !update((d, _, s) => {
+      addBasement(d, id);
+      s.level = 0;
+      s.selected = d.levels[0].parts[0]?.id;
+    })
+  )
+    return;
+  changeMode(true);
+  board.fit();
+}
+function ascend(copy: 'empty' | 'selected' | 'all', count = 1) {
+  if (below()) return;
   if (
     !update((d, l, s) => {
       if (copy === 'selected') {
-        s.selected = raiseVolume(d, s.level, s.selected).id;
-        s.level++;
+        for (let i = 0; i < count; i++) {
+          s.selected = raiseVolume(d, s.level, s.selected).id;
+          s.level++;
+        }
         return;
       }
       const upper = copy === 'all' ? duplicateFloor(l) : level([], l.height);
@@ -563,7 +625,9 @@ function openRepeatFloors() {
   const first = el('select');
   const last = el('select');
   for (const control of [first, last]) {
-    choices.forEach((text, i) => control.add(new Option(text, String(i))));
+    choices.forEach((text, i) => {
+      if (i >= ground()) control.add(new Option(text, String(i)));
+    });
     control.value = String(current().level);
   }
   const count = el('input');
@@ -608,8 +672,10 @@ function openRepeatFloors() {
   picker.showModal();
 }
 function deleteLevel() {
+  if (ground() && current().level === ground()) return tell(t('Conservez le RDC tant que le bâtiment comporte des caves.', 'Keep the ground floor while the building has cellars.'));
   if (doc().levels.length < 2 || !confirm(t('Supprimer ce niveau et son plan ?', 'Delete this floor and its layout?'))) return;
   update((d, _, s) => {
+    if (s.level < (d.basements ?? 0)) d.basements = (d.basements ?? 0) - 1;
     d.levels.splice(s.level, 1);
     s.level = Math.min(s.level, d.levels.length - 1);
     s.selected = d.levels[s.level].parts[0]?.id;
@@ -752,7 +818,7 @@ function changeMode(inside: boolean, roofs = false) {
   }
   tools.scrollLeft = 0;
   layout = inside;
-  cut = inside;
+  cut = inside || below();
   setTool(inside ? 'pickRoom' : 'select');
 }
 const exterior = button(t('Volumes', 'Volumes'), () => changeMode(false)),
@@ -772,10 +838,15 @@ const upperButton = button(t('Étage supérieur', 'Floor above'), () => {
   ghostAbove = !ghostAbove;
   refresh();
 });
-const accessButton = button(t('Accès', 'Access'), () => {
-  showAccess = !showAccess;
-  refresh();
-}, false, t('En vert, les circulations reliées à l’entrée. En rouge, celles qui obligent à traverser une pièce ou restent isolées.', 'Green routes lead to the front entrance. Red routes require crossing a room or are disconnected.'));
+const accessButton = button(
+  t('Accès', 'Access'),
+  () => {
+    showAccess = !showAccess;
+    refresh();
+  },
+  false,
+  t('En vert, les circulations reliées à l’entrée. En rouge, celles qui obligent à traverser une pièce ou restent isolées.', 'Green routes lead to the front entrance. Red routes require crossing a room or are disconnected.'),
+);
 paperTools.append(home, labelButton, accessButton, upperButton);
 modelTools.append(
   cutButton,
@@ -800,9 +871,13 @@ const generator = createGenerator(doc, suggest, (role, culture) => {
   )
     generator.sync();
 });
-root.insertBefore(generator.bar, mode);
-root.append(generator.dialog);
-header.insertBefore(generator.toggle, library);
+root.insertBefore(generator.bar, deck);
+root.append(generator.dialog, generator.models);
+generator.toggle.textContent = t('Paramètres', 'Settings');
+generator.toggle.title = t('Fonction, culture, variante et parcelle', 'Use, culture, variant and lot');
+generator.toggle.addEventListener('click', () => generator.toggle.setAttribute('aria-expanded', String(generator.bar.classList.contains('expanded'))));
+deck.insertBefore(generator.toggle, tabs);
+showView(screenSize.matches ? 'plan' : 'both');
 function heading(s: string) {
   return el('h2', '', s);
 }
@@ -970,23 +1045,129 @@ function duplicateControls(id: string) {
   return box;
 }
 
-function redistribute() {
+function redistribute(setting = doc().setting) {
   if (!plan || busy) return;
   const notes: string[] = [];
   update(d => {
-    const floors = d.levels.map(l => l.fixed ?? l.layout!);
+    d.setting = setting;
+    const levels = d.levels.slice(d.basements ?? 0);
+    const floors = levels.map(l => l.fixed ?? l.layout!);
     d.programmeSeed = ((d.programmeSeed ?? d.seed) + 1) >>> 0;
     notes.push(
       ...allocateProgramme(
         d.role,
         floors,
         d.programmeSeed,
-        d.levels.map(l => l.fixed?.rooms.length ?? 0),
-        d.levels.map(l => l.seed),
+        levels.map(l => l.fixed?.rooms.length ?? 0),
+        levels.map(l => l.seed),
         d.variant,
+        d.setting,
       ),
     );
   }, notes);
+}
+
+function floorActions() {
+  const full = doc().levels.length >= LEVEL_LIMIT;
+  const cave = button(t('+ Cave', '+ Cellar'), () => excavate(), false, t('Sous toute l’emprise du niveau le plus bas', 'Under the full lowest floor'));
+  cave.disabled = busy || full || !doc().levels[0].parts.length;
+  const actions = [cave];
+  if (!below()) {
+    const upper = button(t('+ Étage', '+ Floor'), () => ascend('all'), false, t('Reprendre le contour et le plan de ce niveau', 'Duplicate this floor and its layout'));
+    upper.disabled = full || busy || !floor().parts.length;
+    const empty = button(t('+ Vide', '+ Empty'), () => ascend('empty'));
+    empty.disabled = full;
+    actions.push(upper, empty);
+  }
+  return actions;
+}
+
+function roomFinder() {
+  const value = plan;
+  if (!value) return;
+  const nodes = accessGraph(value.storeys, ground()).flat();
+  if (!nodes.length) return;
+  const { disconnected, indirect, privateStairs } = accessIssues(nodes);
+  const review = new Set([...nodes.filter(n => !n.reachable), ...disconnected, ...indirect, ...privateStairs]);
+  const list = el('select');
+  list.add(new Option(t('Trouver une pièce…', 'Find a room…'), ''));
+  const group = (label: string, items: typeof nodes) => {
+    if (!items.length) return;
+    const g = el('optgroup');
+    g.label = label;
+    for (const n of items) {
+      const room = roomLabel(value, n.room, fr);
+      const option = new Option((review.has(n) ? '⚠ ' : '') + room + ' · ' + title(n.level) + ' · ' + Math.round(n.room.area) + ' m²', n.level + '/' + n.index);
+      g.append(option);
+    }
+    list.append(g);
+  };
+  group(t('Accès à vérifier', 'Check access'), [...review]);
+  for (const i of doc().levels.keys())
+    group(
+      title(i),
+      nodes.filter(n => n.level === i && !review.has(n)),
+    );
+  list.onchange = () => {
+    if (!list.value) return;
+    const [level, index] = list.value.split('/').map(Number);
+    const target = nodes.find(n => n.level === level && n.index === index)!;
+    showAccess = review.has(target);
+    if (root.dataset.view === 'model') showView(screenSize.matches ? 'plan' : 'both');
+    go(level);
+    tool = 'pickRoom';
+    pickRoom(index);
+    board.fit(target.room.outline);
+  };
+  panel.append(field(nodes.length + t(' pièces', ' rooms') + (review.size ? '  ·  ' + review.size + t(' accès à vérifier', ' routes to check') : ''), list));
+}
+
+function emptySite() {
+  let width = 42,
+    depth = 36,
+    floors = 3;
+  const group = el('div', 'quick-site');
+  group.append(heading(t('Tracer des ailes', 'Lay out wings')), el('small', '', t('Dessinez sur le plan ou posez une première structure. Chaque aile reste indépendante.', 'Draw on the plan or start with a structure. Each wing stays editable.')));
+  group.append(
+    row(
+      number(t('Largeur (m)', 'Width (m)'), width, 18, 120, 1, v => (width = v)),
+      number(t('Profondeur (m)', 'Depth (m)'), depth, 18, 120, 1, v => (depth = v)),
+    ),
+    number(t('Niveaux hors sol', 'Above ground floors'), floors, 1, LEVEL_LIMIT, 1, v => (floors = v)),
+  );
+  const options = el('div', 'outlines');
+  const patterns: [Layout, string, string][] = [
+    ['court', t('Cour fermée', 'Courtyard'), 'M1 1h40v30H1Z M10 10v12h22V10Z'],
+    ['open', t('En U', 'U plan'), 'M1 1h40v30h-9V10H10v21H1Z'],
+    ['cross', t('En H', 'H plan'), 'M1 1h9v10h22V1h9v30h-9V21H10v10H1Z'],
+    ['keep', t('Quatre tours', 'Four towers'), 'M1 1h11v3h18V1h11v10h-3v10h3v10H30v-3H12v3H1V21h3V11H1Z M12 11v10h18V11Z'],
+  ];
+  for (const [pattern, label, path] of patterns) {
+    const b = button(label, () => {
+      if (
+        update((d, _, s) => {
+          quickWings(d, pattern, width, depth, floors);
+          s.selected = d.levels[0].parts[0].id;
+        })
+      ) {
+        resetVolumeTools();
+        board.fit();
+        scene?.reset();
+        generator.sync();
+      }
+    });
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 42 32');
+    svg.setAttribute('aria-hidden', 'true');
+    const outline = document.createElementNS(svg.namespaceURI, 'path');
+    outline.setAttribute('d', path);
+    outline.setAttribute('fill-rule', 'evenodd');
+    svg.append(outline);
+    b.prepend(svg);
+    options.append(b);
+  }
+  group.append(options);
+  panel.append(group);
 }
 
 function renderPanel() {
@@ -1075,10 +1256,14 @@ function renderPanel() {
       }),
     );
   } else if (!layout) {
+    if (doc().levels.length === 1 && !l.parts.length) emptySite();
     panel.append(number(t('Hauteur (m)', 'Height (m)'), l.height, 2.2, 15, 0.1, v => update((_, l) => (l.height = v))));
   }
   if (layout) {
-    if (tool === 'pickRoom') showRoom();
+    if (tool === 'pickRoom') {
+      roomFinder();
+      showRoom();
+    }
     if (selectedRoom === undefined) panel.append(heading(commands[tool][0]));
     if (tool === 'room' && plan)
       panel.append(
@@ -1104,6 +1289,18 @@ function renderPanel() {
   } else if (!roofMode && l.parts.length) {
     const ref = p ?? l.parts[0];
     panel.append(heading(p ? t('Surface choisie', 'Selected surface') : t('Toutes les surfaces', 'All surfaces')));
+    if (p && !below()) {
+      const quick = row(
+        ...[1, 2, 3].map(n => {
+          const b = button('+' + n + (n === 1 ? t(' étage', ' floor') : t(' étages', ' floors')), () => ascend('selected', n), false, t('Monter uniquement ce corps', 'Raise just this wing'));
+          b.disabled = busy || current().level + n >= LEVEL_LIMIT;
+          return b;
+        }),
+      );
+      quick.classList.add('rise');
+      panel.append(quick);
+    }
+    if (p && current().level === 0 && l.parts.length > 1) panel.append(button(t('Cave sous cette aile', 'Cellar under this wing'), () => excavate(p.id)));
     if (p) {
       const adjust = (angle = 0, scale = 1, mirror = false) => safely(() => changeShape(p.id, transform(p, { x: 0, y: 0 }, angle, scale, mirror)));
       panel.append(
@@ -1115,7 +1312,7 @@ function renderPanel() {
         row(
           button('− 10 %', () => adjust(0, 0.9)),
           button('+ 10 %', () => adjust(0, 1.1)),
-          button(t('Monter', 'Raise'), () => ascend('selected')),
+          button(t('Cadrer ici', 'Focus here'), () => board.fit(p.outer)),
         ),
         duplicateControls(p.id),
       );
@@ -1125,11 +1322,14 @@ function renderPanel() {
   if (!roofMode && l.parts.length) {
     panel.append(heading(t('Plan du niveau', 'Floor layout')), row(roll, lock));
     if (l.fixed) panel.append(el('small', '', t('Plan protégé des relances.', 'Layout protected from rerolls.')));
-    else panel.append(select(t('Fenêtres', 'Windows'), { auto: t('Automatiques', 'Automatic'), more: t('Plus nombreuses', 'More'), none: t('Aucune', 'None') }, l.windows, v => update((_, l) => (l.windows = v))));
+    else if (!below()) panel.append(select(t('Fenêtres', 'Windows'), { auto: t('Automatiques', 'Automatic'), more: t('Plus nombreuses', 'More'), none: t('Aucune', 'None') }, l.windows, v => update((_, l) => (l.windows = v))));
     if (hasProgramme(doc().role, doc().variant)) {
-      const draw = button(t('Redistribuer les fonctions', 'Reassign room uses'), redistribute, false, t('Conserver les cloisons et les niveaux protégés.', 'Keep partitions and locked floors.'));
+      const draw = button(t('Redistribuer les fonctions', 'Reassign room uses'), () => redistribute(), false, t('Conserver les cloisons et les niveaux protégés.', 'Keep partitions and locked floors.'));
       draw.disabled = again.disabled || busy || !plan || doc().levels.some(l => !l.fixed && !l.layout);
-      panel.append(draw);
+      panel.append(
+        select<'realistic' | 'fantasy'>(t('Programme', 'Programme'), { realistic: t('Réaliste', 'Realistic'), fantasy: t('Fantastique', 'Fantasy') }, doc().setting ?? 'realistic', v => redistribute(v)),
+        draw,
+      );
     }
     panel.append(again);
     showMaterials(l);
@@ -1141,6 +1341,11 @@ function renderPanel() {
 function refresh() {
   if (document.activeElement !== name) name.value = doc().name;
   generator.refresh(proposing || busy);
+  generator.toggle.setAttribute('aria-expanded', String(generator.bar.classList.contains('expanded')));
+  compose.disabled = proposing || busy;
+  transfer.disabled = proposing || busy || !plan || !doc().levels[ground()].parts.length;
+  meta.textContent = [uses[doc().role] ?? doc().role, cultures[doc().culture] ?? doc().culture, doc().levels.length + t(' niv.', ' levels'), Math.round(doc().levels.reduce((sum, l) => sum + l.parts.reduce((n, p) => n + area(p), 0), 0)) + ' m²'].join('   ·   ');
+  meta.title = meta.textContent;
   undo.disabled = !journal.undoable;
   redo.disabled = !journal.redoable;
   exterior.setAttribute('aria-pressed', String(!layout && !roofMode));
@@ -1149,11 +1354,13 @@ function refresh() {
   upperButton.hidden = !doc().levels[current().level + 1];
   upperButton.setAttribute('aria-pressed', String(ghostAbove));
   tools.replaceChildren(
-    ...toolset[Number(layout)].map(k => {
-      const b = icon(k, commands[k][0], () => setTool(k), tool === k);
-      b.append(el('span', '', commands[k][0]));
-      return b;
-    }),
+    ...toolset[Number(layout)]
+      .filter(k => (k !== 'entrance' || current().level === ground()) && (!below() || k !== 'window'))
+      .map(k => {
+        const b = icon(k, commands[k][0], () => setTool(k), tool === k);
+        b.append(el('span', '', commands[k][0]));
+        return b;
+      }),
   );
   if (roofMode) {
     const active = chosen()?.roof;
@@ -1171,15 +1378,13 @@ function refresh() {
         else refresh();
       }),
       grid,
-      repeatLevelsButton(openRepeatFloors, doc().levels.length >= LEVEL_LIMIT || busy || proposing),
+      repeatLevelsButton(openRepeatFloors, below() || doc().levels.length >= LEVEL_LIMIT || busy || proposing),
     );
   } else if (tool === 'drawWall' || tool === 'split') tools.append(grid);
   help.textContent = roofMode ? t('Sélectionnez les surfaces à couvrir sur le plan.', 'Select surfaces to cover on the plan.') : commands[tool][1];
-  floors.replaceChildren(
-    ...doc().levels.map((l, i) => button(title(i) + (l.fixed ? ' ◆' : ''), () => go(i), i === current().level)),
-    button(t('+ Vide', '+ Empty'), () => ascend('empty')),
-    button(t('+ Dupliquer', '+ Duplicate'), () => ascend('all')),
-  );
+  floors.replaceChildren(...doc().levels.map((l, i) => button(title(i) + (l.fixed ? ' ◆' : ''), () => go(i), i === current().level)), ...floorActions());
+  const active = floors.querySelector<HTMLButtonElement>('[aria-pressed=true]');
+  if (active && (active.offsetLeft < floors.scrollLeft || active.offsetLeft + active.offsetWidth > floors.scrollLeft + floors.clientWidth)) active.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   renderPanel();
   accessButton.setAttribute('aria-pressed', String(showAccess));
   labelButton.setAttribute('aria-pressed', String(labels));
@@ -1237,7 +1442,7 @@ if (new URLSearchParams(location.search).get('test') === '1') {
           validateDesign(d);
           return {
             recipe: result.plan.recipe,
-            access: accessGraph(result.plan.storeys).map(nodes => {
+            access: accessGraph(result.plan.storeys, d.basements).map(nodes => {
               const { disconnected, indirect, privateStairs } = accessIssues(nodes);
               return { disconnected: disconnected.length, indirect: indirect.length, privateStairs: privateStairs.length, passages: nodes.filter(n => n.room.kind === 'passage').length };
             }),

@@ -7,9 +7,9 @@ import { Rng } from '../../gen/core/rng';
 import type { FittingKind, InteriorPlan, PlanRoom, PlanStorey, RoomUse } from '../interiors/contract';
 import { familyOf } from '../interiors/families';
 import { accessGraph, circulationRoom, type AccessNode } from './accessGraph';
-import { furnishRooms } from './roomFurnish';
+import { furnishRooms, refinements } from './roomFurnish';
 
-export const purposeKinds = {
+const baseKinds = {
   burial: 'store',
   classroom: 'parlour',
   library: 'parlour',
@@ -30,6 +30,13 @@ export const purposeKinds = {
   prayer: 'hall',
   reception: 'hall',
 } as const satisfies Record<string, RoomUse>;
+type Refinement = keyof typeof refinements;
+function withRefinements<T>(base: Record<keyof typeof baseKinds, T>) {
+  const all = { ...base } as Record<keyof typeof baseKinds | Refinement, T>;
+  for (const key of Object.keys(refinements) as Refinement[]) all[key] = base[refinements[key]];
+  return all;
+}
+export const purposeKinds = withRefinements<RoomUse>(baseKinds);
 type Purpose = keyof typeof purposeKinds;
 type Use = RoomUse | Purpose;
 type Weights = Partial<Record<Use, number>>;
@@ -91,16 +98,65 @@ function profile(role: string, family: InteriorPlan['recipe'], variant?: string)
 }
 
 export const hasProgramme = (role: string, variant?: string) => !!profile(role, familyOf(role), variant);
+
+// These are optional functions, in order of importance. A larger building
+// can support a second speciality. Dedicated MU recipes never enter this pass.
+const extras = (ordinary: Use[], fantasy: Refinement[]) => ({ ordinary, fantasy });
+const specialities: Partial<Record<InteriorPlan['recipe'], ReturnType<typeof extras>>> = {
+  house: extras(['buttery', 'study'], ['divination', 'reagents']),
+  farm: extras(['kitchen', 'store'], ['reagents', 'potions']),
+  mansion: extras(['servants', 'library'], ['divination', 'relics']),
+  shop: extras(['workshop', 'office'], ['talismans', 'reagents']),
+  inn: extras(['stable', 'store'], ['divination', 'talismans']),
+  tavern: extras(['buttery', 'store'], ['potions', 'divination']),
+  lodging: extras(['store', 'common'], ['divination', 'talismans']),
+  craft: extras(['shop', 'office'], ['runes', 'reagents']),
+  works: extras(['office', 'store'], ['runes', 'reagents']),
+  mill: extras(['loft', 'office'], ['runes']),
+  store: extras(['office', 'guardroom'], ['reagents', 'wards']),
+  stable: extras(['store', 'loft'], ['potions', 'reagents']),
+  watch: extras(['armoury', 'chamber'], ['scrying', 'wards']),
+  fort: extras(['council', 'infirmary'], ['wards', 'scrying']),
+  barracks: extras(['infirmary', 'office'], ['wards', 'runes']),
+  palace: extras(['council', 'guardroom'], ['divination', 'scrying']),
+  public: extras(['council', 'reception'], ['divination', 'grimoire']),
+  library: extras(['library', 'scriptorium'], ['grimoire', 'scrying']),
+  hospital: extras(['dispensary', 'office'], ['potions', 'reagents']),
+  school: extras(['kitchen', 'refectory'], ['runes', 'grimoire']),
+  prison: extras(['kitchen', 'infirmary'], ['wards', 'scrying']),
+  church: extras(['office', 'archive'], ['relics', 'grimoire']),
+  monastery: extras(['scriptorium', 'library'], ['relics', 'grimoire']),
+  mosque: extras(['bath', 'library'], ['grimoire', 'divination']),
+  temple: extras(['sacristy', 'archive'], ['scrying', 'relics']),
+  tomb: extras(['prayer', 'guardroom'], ['relics', 'wards']),
+  market: extras(['office', 'guardroom'], ['talismans', 'reagents']),
+  office: extras(['archive', 'council'], ['divination', 'grimoire']),
+  habitat: extras(['common', 'infirmary'], ['scrying', 'potions']),
+  station: extras(['store', 'workshop'], ['scrying', 'wards']),
+  kitchen: extras(['store', 'refectory'], ['potions', 'reagents']),
+  power: extras(['store', 'office'], ['runes', 'wards']),
+  growing: extras(['store', 'laboratory'], ['reagents', 'potions']),
+  wash: extras(['store', 'office'], ['reagents', 'runes']),
+  vault: extras(['guardroom', 'office'], ['wards', 'relics']),
+  gate: extras(['armoury', 'store'], ['wards', 'scrying']),
+};
+function specialitiesFor(role: string, family: InteriorPlan['recipe']) {
+  if (/alchem/.test(role)) return extras(['library', 'office'], ['reagents', 'grimoire']);
+  if (/brewery|bakery/.test(role)) return extras(['shop', 'buttery'], ['potions', 'reagents']);
+  if (/arsenal/.test(role)) return extras(['workshop', 'office'], ['runes', 'wards']);
+  if (/wizard-tower|lore\.magic/.test(role)) return extras(['library', 'laboratory'], ['scrying', 'grimoire']);
+  return specialities[family];
+}
 const limits: Weights = { burial: 1, sanctuary: 1, prayer: 1, sacristy: 1, kitchen: 1, refectory: 1, throne: 1, reception: 1, host: 1, stable: 2 };
 const minima: Weights = { stable: 10, classroom: 9, dormitory: 10, refectory: 10, library: 7, kitchen: 5, chamber: 5, host: 6, infirmary: 9, laboratory: 7 };
 const isPurpose = (use: string): use is Purpose => Object.hasOwn(purposeKinds, use);
 const kindOf = (use: Use) => (isPurpose(use) ? purposeKinds[use] : use);
 const circulation = new Set<RoomUse>(['passage', 'landing', 'gallery', 'gateway', 'tower', 'porch', 'court', 'ground', 'stage', 'privy']);
-const front = new Set<Use>(['hall', 'reception', 'shop', 'guardroom', 'throne', 'classroom', 'prayer', 'sanctuary']);
-const service = new Set<Use>(['kitchen', 'stable', 'workshop', 'armoury', 'store', 'tack', 'brewhouse', 'buttery', 'refectory']);
-const privateUse = new Set<Use>(['chamber', 'servants', 'cell', 'host', 'dormitory', 'loft']);
+const front = new Set<Use>(['hall', 'reception', 'shop', 'guardroom', 'throne', 'classroom', 'prayer', 'sanctuary', 'talismans']);
+const service = new Set<Use>(['kitchen', 'stable', 'workshop', 'armoury', 'store', 'tack', 'brewhouse', 'buttery', 'refectory', 'wards', 'potions', 'runes', 'reagents', 'dispensary']);
+const privateUse = new Set<Use>(['chamber', 'servants', 'cell', 'host', 'dormitory', 'loft', 'divination', 'relics', 'scrying', 'grimoire', 'scriptorium']);
 const spacious = new Set<Use>(['classroom', 'hall', 'refectory', 'dormitory', 'infirmary', 'library', 'throne', 'shop', 'workshop', 'stable', 'prayer', 'sanctuary']);
-const equipment: Record<Purpose, FittingKind> = {
+const equipment = withRefinements<FittingKind>({
   burial: 'grave',
   classroom: 'desk',
   library: 'shelf',
@@ -120,7 +176,7 @@ const equipment: Record<Purpose, FittingKind> = {
   bath: 'pool',
   prayer: 'rug',
   reception: 'counter',
-};
+});
 
 interface Space {
   s: PlanStorey;
@@ -176,6 +232,18 @@ const related: Partial<Record<Use, Use[]>> = {
   guardroom: ['gateway', 'armoury'],
   tack: ['stable'],
   sacristy: ['nave', 'sanctuary'],
+  scriptorium: ['archive', 'library'],
+  dispensary: ['infirmary', 'store'],
+  council: ['throne', 'office', 'hall'],
+  grimoire: ['library', 'archive', 'study', 'classroom'],
+  potions: ['infirmary', 'reagents', 'kitchen', 'brewhouse', 'stable'],
+  runes: ['workshop', 'armoury', 'laboratory', 'classroom'],
+  scrying: ['guardroom', 'sanctuary', 'divination', 'library'],
+  relics: ['sanctuary', 'sacristy', 'burial', 'guardroom'],
+  reagents: ['laboratory', 'workshop', 'potions', 'store', 'runes'],
+  wards: ['guardroom', 'armoury', 'gateway'],
+  divination: ['throne', 'parlour', 'office', 'hall'],
+  talismans: ['shop', 'hall', 'reception'],
 };
 function score(space: Space, use: Use) {
   const { existing, floor, access, annex, room, items } = space;
@@ -237,12 +305,14 @@ function score(space: Space, use: Use) {
 
 function inventory(s: PlanStorey, floor: number, protectedCount: number, family: InteriorPlan['recipe'], rng: Rng, nodes: AccessNode[], boarding: boolean, upperHousing: boolean): Space[] {
   const fixtures = s.rooms.map(() => new Set<FittingKind>());
+  const pinned = new Set<number>();
 
   for (const piece of s.furniture ?? []) {
     const center = polygonCentroid(piece.outline);
     const index = s.rooms.findIndex(room => polygonContains(room.outline, center));
     if (index >= 0) {
       fixtures[index].add(piece.kind);
+      if (piece.pinned) pinned.add(index);
     }
   }
   const access = s.rooms.map(() => 0);
@@ -275,7 +345,7 @@ function inventory(s: PlanStorey, floor: number, protectedCount: number, family:
     access: Math.min(4, Math.max(0, access[index] - 1)),
     annex: sizes.get(room.body)! < largest || (protectedCount > 0 && index >= protectedCount),
     existing: readUse(room, family, fixtures[index]),
-    saved: index < protectedCount,
+    saved: index < protectedCount || pinned.has(index),
     seed: rng.next(),
   }));
 }
@@ -318,7 +388,7 @@ const names: Partial<Record<Use, string>> = {
 /** Saved rooms occupy the first N slots in each storey, including when
  * joinExtension appends a wing. Count those rooms, never change them.
  * Complexity after inventory is O(rooms × functions), independent of lot size. */
-export function allocateProgramme(role: string, storeys: PlanStorey[], seed: number, protectedCounts: number[], levelSeeds: number[], variant?: string): string[] {
+export function allocateProgramme(role: string, storeys: PlanStorey[], seed: number, protectedCounts: number[], levelSeeds: number[], variant?: string, setting: 'realistic' | 'fantasy' = 'realistic'): string[] {
   const family = familyOf(role);
   const p = profile(role, family, variant);
   if (!p) return [];
@@ -383,7 +453,13 @@ export function allocateProgramme(role: string, storeys: PlanStorey[], seed: num
       const owner = secondary.get(x.floor)!.get(room.zone)!;
       if (owner === x) pending.add(x);
       else continuations.set(x, owner);
-    } else if ((room.zone !== undefined && !church && family !== 'tomb' && family !== 'temple' && family !== 'mosque') || x.items.has('millstone') || x.items.has('bell') || (x.items.has('fire') && existing === 'kitchen' && !count('kitchen')) || x.items.has('furnace')) {
+    } else if (
+      (room.zone !== undefined && !church && family !== 'tomb' && family !== 'temple' && family !== 'mosque') ||
+      x.items.has('millstone') ||
+      x.items.has('bell') ||
+      (x.items.has('fire') && existing === 'kitchen' && !count('kitchen')) ||
+      (x.items.has('furnace') && !Object.hasOwn(refinements, existing))
+    ) {
       // Retain an open ensemble or fixed plant as planned by MU.
       if (isPurpose(existing)) room.purpose = existing;
       add(existing);
@@ -418,18 +494,34 @@ export function allocateProgramme(role: string, storeys: PlanStorey[], seed: num
     }
   }
   if (family === 'house' && spaces.length >= 3) priorities.push('kitchen');
-  for (const use of priorities) {
-    if (count(use)) continue;
+  function reserve(use: Use, optional = false) {
+    if (count(use)) return true;
     let best: Space | undefined,
       top = -Infinity;
     for (const space of pending) {
+      if (optional && (space.node.stairs || space.room.zone !== undefined || space.room.area < (use === 'scrying' || use === 'council' ? 14 : 8))) continue;
       const value = score(space, use) + rng.range(0, 1.5);
       if (value > top) [best, top] = [space, value];
     }
     if (best) assign(best, use);
-    else if (family !== 'house' && !(family === 'church' && !spaces.some(x => x.annex && !circulation.has(x.room.kind)))) missing.push(names[use] ?? use);
+    return !!best;
+  }
+  for (const use of priorities) {
+    if (!reserve(use) && family !== 'house' && !(family === 'church' && !spaces.some(x => x.annex && !circulation.has(x.room.kind)))) missing.push(names[use] ?? use);
   }
   if (missing.length) warnings.unshift('Programme réduit, pièces disponibles trop petites ou insuffisantes pour ' + missing.join(', ') + '.');
+
+  // Count useful enclosed rooms, not passages or scraps of floor. Give
+  // specialities only spare capacity after every required function has fitted.
+  const capacity = spaces.filter(x => !circulation.has(x.room.kind) && x.room.zone === undefined && x.room.area >= 8).length;
+  const extra = specialitiesFor(role, family);
+  if (extra && capacity >= 5 && priorities.every(use => count(use))) {
+    const tiers = capacity >= 12 ? 2 : 1;
+    for (let i = 0; i < tiers; i++) {
+      if (setting === 'fantasy' && extra.fantasy[i]) reserve(extra.fantasy[i], true);
+      if (extra.ordinary[i]) reserve(extra.ordinary[i], true);
+    }
+  }
 
   // Weighted sampling without building a list of every room/function pair.
   // A small preference for a compatible existing fit keeps good plans stable.
@@ -437,7 +529,7 @@ export function allocateProgramme(role: string, storeys: PlanStorey[], seed: num
   for (const x of pending) {
     // A native room already furnished for its use is not a blank slot.
     // Keep traditional domestic, public and workshop suites together.
-    if (x.items.size && !['school', 'fort', 'church', 'monastery', 'palace', 'tomb', 'barracks'].includes(family) && count(x.existing) < (ceilings[x.existing] ?? Infinity)) {
+    if (x.items.size && !Object.hasOwn(refinements, x.existing) && !['school', 'fort', 'church', 'monastery', 'palace', 'tomb', 'barracks'].includes(family) && count(x.existing) < (ceilings[x.existing] ?? Infinity)) {
       assign(x, x.existing);
       continue;
     }

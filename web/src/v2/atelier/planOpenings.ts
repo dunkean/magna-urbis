@@ -1,12 +1,12 @@
 /** Keep the MU openings wherever possible. A detached upper storey has no street
  * door. A simplified plan still needs a way through every shared wall on its route. */
 import { dist, dot, polygonContains, sub } from '../../gen/core/geom';
-import { distToRing } from '../../gen/geo/poly';
+import { openSeam } from './accessGraph';
 import { alongWall, stretches, wallsOf, type Wall } from '../interiors/walls';
 import type { PlanDoor } from '../interiors/contract';
 import { isDoor, items, nearestWall, openingAt, withoutOpenings } from './editGeometry';
 import { connectPassages, isPassage } from './planCirculation';
-import { near } from './planStairs';
+import { near, sameFlight } from './planStairs';
 import type { Level, PlanStorey, Point } from './types';
 
 const roomAt = (s: PlanStorey, p: Point): number => s.rooms.findIndex(room => polygonContains(room.outline, p));
@@ -89,7 +89,7 @@ function throughGate(s: PlanStorey): void {
 
 /** Repair access after replacing a ground entrance with stairs or discarding a
  * partition. Connected zones are already open and require no extra doors. */
-export function connect(s: PlanStorey, ground: boolean, preserve: boolean, internalOnly = false): boolean {
+export function connect(s: PlanStorey, ground: boolean, preserve: boolean, internalOnly = false, landings?: Point[]): boolean {
   const group = s.rooms.map((_, i) => i);
   const openZones: [number, number][] = [];
   const join = (i: number, j: number): void => {
@@ -100,14 +100,13 @@ export function connect(s: PlanStorey, ground: boolean, preserve: boolean, inter
         if (g === from) group[k] = to;
       });
   };
-  s.rooms.forEach(({ zone, outline }, i) => {
+  s.rooms.forEach(({ zone }, i) => {
     if (zone === undefined) return;
     // A cut may have separated two pieces of the same originally open zone.
     for (let j = 0; j < i; j++) {
       const other = s.rooms[j];
       if (other.zone !== zone) continue;
-      const touches = (a: Point[], b: Point[]) => a.filter(p => distToRing(b, p) < 0.001).length >= 2;
-      if (touches(outline, other.outline) || touches(other.outline, outline)) {
+      if (openSeam(s.rooms[i], other)) {
         join(i, j);
         openZones.push([i, j]);
       }
@@ -117,7 +116,7 @@ export function connect(s: PlanStorey, ground: boolean, preserve: boolean, inter
     rooms: [a, b],
   } of s.doors)
     if (b !== null) join(a, b);
-  const roots = ground ? s.doors.filter(d => d.rooms[1] === null).map(d => d.rooms[0]) : s.stairs.map(f => roomAt(s, f.head)).filter(i => i >= 0);
+  const roots = ground ? s.doors.filter(d => d.rooms[1] === null).map(d => d.rooms[0]) : (landings ?? s.stairs.map(f => f.head)).map(p => roomAt(s, p)).filter(i => i >= 0);
   const served = (i: number): boolean => roots.some(j => group[i] === group[j]);
   const hasPassages = s.rooms.some(room => isPassage(room.kind));
   if (!hasPassages && group.every((_, i) => served(i))) return true;
@@ -172,7 +171,15 @@ function addWindows(s: PlanStorey, pitch: number, firstRoom = 0): void {
   }
 }
 
-export function openings(s: PlanStorey, level: Level, i: number, toward: Point, explicit: boolean, simplified: boolean, warnings: string[]): void {
+/** Only stairs shared with the floor toward the street are entrances. A
+ * detached staircase up to a tower cannot serve as the way into that wing. */
+export function incoming(storeys: PlanStorey[], index: number, ground: number) {
+  const below = index < ground;
+  const from = storeys[index + (below ? 1 : -1)];
+  return storeys[index].stairs.filter(f => from?.stairs.some(other => sameFlight(f, other))).map(f => (below ? f.foot : f.head));
+}
+
+export function openings(s: PlanStorey, level: Level, i: number, toward: Point, explicit: boolean, simplified: boolean, warnings: string[], landings?: Point[]): void {
   if (!s.rooms.length) return;
   if (i) s.doors = s.doors.filter(d => d.rooms[1] !== null);
   if (s.wall === 0) return;
@@ -183,7 +190,7 @@ export function openings(s: PlanStorey, level: Level, i: number, toward: Point, 
     entrance(s, toward, explicit, preserve);
     if (!preserve && (gate || simplified)) throughGate(s);
   }
-  if (!connect(s, !i, preserve) && (!i || s.stairs.length)) warnings.push(`Niveau ${i} — une partie du plan reste sans accès intérieur.`);
+  if (!connect(s, !i, preserve, false, landings) && (!i || s.stairs.length)) warnings.push(`Niveau ${i} — une partie du plan reste sans accès intérieur.`);
   if (!i && !s.doors.some(d => d.front)) warnings.push('Niveau 0 — aucune entrée principale dégagée.');
   // Persisted walls already have their window choices. A simplified addition
   // or 'more windows' on the new wing must not re-space the accepted facade.

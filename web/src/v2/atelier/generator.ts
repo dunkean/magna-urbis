@@ -6,6 +6,7 @@ import { townDesign } from './massing';
 import { variantsFor, recommendedLot } from './variants';
 import { validateDesign } from './geometry';
 import type { Design } from './types';
+import { createCompositionDialog } from './createDialog';
 
 const favourites = ['defence.castle.european', 'defence.fort', 'worship.cathedral', 'worship.parish', 'worship.monastery', 'worship.mosque.friday', 'worship.temple.major', 'elite.palace', 'civic.amphitheatre', 'dwelling.courtyard', 'commerce.inn', 'defence.tower'];
 const labels: Record<string, string> = { 'defence.castle.european': t('Château européen', 'European castle'), 'defence.fort': t('Fort', 'Fort'), 'worship.parish': t('Église paroissiale', 'Parish church'), 'worship.cathedral': t('Cathédrale', 'Cathedral') };
@@ -165,6 +166,7 @@ export function createGenerator(doc: () => Design, load: (build: () => Promise<D
     bar.classList.toggle('pending', pending);
     hint.textContent = pending ? t('En cours · ', 'Editing · ') + titleOf(doc().role) + ' / ' + (cultures[doc().culture] ?? doc().culture) : '';
     for (const node of Array.from(bar.querySelectorAll('button, select, input'))) (node as HTMLButtonElement).disabled = disabled;
+    composition.refresh(disabled);
   }
   async function build(id = role, kind = variant, draw = seed) {
     if (kind.startsWith(copyKey)) return instantiate(localStorage, kind, id, culture, draw);
@@ -304,16 +306,34 @@ export function createGenerator(doc: () => Design, load: (build: () => Promise<D
     search.focus();
     void show('');
   }
+  const composition = createCompositionDialog(
+    () => ({ role, culture, variant, width, depth, wealth, seed, autoLot, setting: doc().setting ?? 'realistic' }),
+    doc,
+    async design => {
+      const accepted = await load(() => Promise.resolve(design));
+      if (accepted) bar.classList.remove('expanded');
+      return accepted;
+    },
+    titleOf,
+    choices,
+    favourites,
+  );
   sync();
   return {
     bar,
-    dialog,
+    dialog: composition.dialog,
+    models: dialog,
+    open: composition.open,
+    get active() {
+      return composition.dialog.open || dialog.open;
+    },
     toggle,
     sync,
     refresh,
     build,
     relist: () => setVariant(variant),
     error: (message: string) => {
+      if (composition.dialog.open) return composition.error(message);
       resultMessage.textContent = message;
       body.scrollTop = 0;
     },

@@ -22,8 +22,17 @@ try {
     await settleV2(page);
     return page.evaluate(() => window.__v2Test.atelier());
   };
-  const click = label => page.getByRole('button', { name: label, exact: true }).click();
-  const choose = (label, value) => page.getByRole('combobox', { name: label, exact: true }).selectOption(value);
+  const reveal = async () => {
+    if (!(await page.locator('.generator').isVisible())) await page.locator('.generator-toggle').click();
+  };
+  const click = async label => {
+    if (['Générer le bâtiment', 'Garder les volumes', 'Modèles'].includes(label)) await reveal();
+    await page.getByRole('button', { name: label, exact: true }).click();
+  };
+  const choose = async (label, value) => {
+    if (['Fonction', 'Architecture', 'Variante'].includes(label)) await reveal();
+    return page.getByRole('combobox', { name: label, exact: true }).selectOption(value);
+  };
   const drag = async (x, y, x1, y1) => {
     const b = await page.locator('.drawing canvas').boundingBox();
     await page.mouse.move(b.x + b.width * x, b.y + b.height * y);
@@ -40,6 +49,7 @@ try {
   const summary = s => s.plan.storeys.map(x => [x.rooms.length, x.windows.length, x.doors.length, x.furniture?.length, x.stairs.length]);
   console.log('inn', summary(initial), initial.warning);
   assert(initial.scene);
+  await reveal();
   const widths = await page.locator('.generator > label select').evaluateAll(nodes => nodes.map(n => n.clientWidth));
   assert.equal(widths.length, 3);
   assert(
@@ -176,7 +186,7 @@ try {
   await page.keyboard.press('Control+z');
   assert.equal((await read()).design.levels[0].parts[0].holes.length, 0);
   await page.keyboard.press('Control+y');
-  await click('+ Dupliquer');
+  await click('+ Étage');
   await show('courtyard');
   assert.equal((await read()).design.levels[1].parts[0].holes.length, 1);
   await choose('Architecture', 'japanese-jokamachi');
@@ -250,6 +260,7 @@ try {
   await show('cathedral');
   await choose('Bibliothèque locale', 'culture');
   const custom = 'mu-atelier:item:' + church.design.name;
+  await reveal();
   const localVariant = page.getByRole('combobox', { name: 'Variante', exact: true });
   assert(await localVariant.evaluate((node, value) => Array.from(node.options).some(o => o.value === value), custom));
   await choose('Architecture', 'japanese-jokamachi');
@@ -368,7 +379,7 @@ try {
   assert((await read()).design.name.includes('standalone-2'));
   await page.setViewportSize({ width: 390, height: 844 });
   await show('mobile');
-  assert(await page.locator('header').evaluate(el => el.scrollWidth <= el.clientWidth));
+  assert(await page.locator('.atelier > header').evaluate(el => el.scrollWidth <= el.clientWidth));
   await page.setViewportSize({ width: 1480, height: 920 });
   await page.goto(V2_BASE + '/v2.html?test=1&lang=fr');
   await page.waitForFunction(() => window.__v2Test && !window.__v2Test.atelier);

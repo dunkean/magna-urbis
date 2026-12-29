@@ -23,6 +23,18 @@ export const specialRooms: Record<string, [string, string]> = {
   bath: ['Salle de bains', 'Bathing room'],
   prayer: ['Salle de prière', 'Prayer hall'],
   reception: ['Accueil', 'Reception'],
+  scriptorium: ['Scriptorium', 'Scriptorium'],
+  dispensary: ['Apothicairerie', 'Dispensary'],
+  council: ['Salle du conseil', 'Council chamber'],
+  grimoire: ['Bibliothèque de grimoires', 'Grimoire library'],
+  potions: ['Laboratoire de potions', 'Potion laboratory'],
+  runes: ['Atelier de gravure runique', 'Runecarving workshop'],
+  scrying: ['Bassin de vision', 'Scrying pool'],
+  relics: ['Chambre des reliques enchantées', 'Enchanted reliquary'],
+  reagents: ['Réserve de réactifs magiques', 'Arcane reagent store'],
+  wards: ['Arsenal de protections magiques', 'Ward armoury'],
+  divination: ['Cabinet de divination', 'Divination chamber'],
+  talismans: ['Comptoir des talismans', 'Talisman counter'],
 };
 export function roomLabel(plan: InteriorPlan, room: PlanRoom, french: boolean) {
   return (room.purpose && Object.hasOwn(specialRooms, room.purpose) && specialRooms[room.purpose][french ? 0 : 1]) || translate(roomName(plan, room.kind), french ? 'fr' : 'en');

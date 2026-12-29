@@ -43,6 +43,8 @@ function importMassing(name: string, role: string, culture: string, seed: string
 }
 
 function standalone(building: StandaloneBuilding): BuildingImport {
+  const copy = building.atelier;
+  if (copy) return { name: `${copy.name} · ${building.id}`, load: () => readDesign(copy.source) };
   const name = `${title(building.role)} · ${building.id}`;
   return {
     name,

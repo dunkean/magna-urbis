@@ -29,14 +29,15 @@ import { HOUSE_PREVIEW_EVENT, housePreview } from './housePreview';
 import type { BuildingTurntable } from '../buildingPreview';
 import { drawBuildingPlan, type BuildingPlan } from '../buildingPreviewPlan';
 import { houseAt, houseOf, placedAt, placedHouse, roleOf, shownScene, type House } from '../interiors/card';
-import { aloneAt, buildingAppearance, compound, displayScene, openHouse, openInteriorOf } from '../interiors/open';
+import { aloneAt, buildingAppearance, compound, displayScene, openHouse, openInteriorOf, selectedStandalone } from '../interiors/open';
+import { editWorkshopCopy, workshopPlan } from '../interiors/workshop';
 import { paintPlanCanvas } from '../interiors/sheet';
 import { planForDisplay } from '../interiors/plans';
 import { M as INSIDE } from '../interiors/messages';
 import { $ } from './dom';
 import { farmPlacedBuildings } from '../../render/farmRoofs';
 import { CASTLE, CASTLE_MIN, castlePlan } from '../standaloneCastle';
-import { standaloneFarmstead, nextStandaloneId, standaloneBuildingsOf, standaloneVolume, validateStandaloneBuilding, checkStandalonePlacement, type StandaloneBuilding } from '../standaloneBuildings';
+import { standaloneFarmstead, standaloneIdOf, nextStandaloneId, standaloneBuildingsOf, standaloneVolume, validateStandaloneBuilding, checkStandalonePlacement, MAX_WORKSHOP_BYTES, type StandaloneBuilding } from '../standaloneBuildings';
 import { cancelStandalonePlacement, checkMessage, deleteStandalone, mountStandaloneSync, rotatedPlan, saveStandalone, startStandalonePlacement } from './standalonePlacement';
 import '../buildingWindow.css';
 
@@ -51,6 +52,15 @@ registerMessages(
       'Castle lots must measure at least 36 m on each side.': 'Le lot du château doit mesurer au moins 36 m de côté.',
       'Selected building': 'Bâtiment sélectionné',
       'Generated building': 'Bâtiment généré',
+      'Workshop building': 'Bâtiment de l’atelier',
+      'Load a .mub.json': 'Charger un .mub.json',
+      'Last workshop transfer': 'Dernier envoi de l’atelier',
+      'Open in workshop': 'Ouvrir dans l’atelier',
+      'Inspect placement': 'Inspecter le bâtiment',
+      'Loading the workshop document…': 'Chargement du document de l’atelier…',
+      'Send a building from the workshop first.': 'Envoyez d’abord un bâtiment depuis l’atelier.',
+      'The map projects overhangs to the ground and simplifies courtyard roofs. Floor plans include the original basements.': 'Sur la carte, les porte-à-faux sont projetés au sol et les toits sur cour sont simplifiés. Les plans conservent les sous-sols d’origine.',
+      'The floor plans show the original building before it fell into ruin.': 'Les plans montrent le bâtiment d’origine avant sa mise en ruine.',
       'Lot width (m)': 'Largeur du lot (m)',
       'Lot depth (m)': 'Profondeur du lot (m)',
       'Building seed': 'Graine du bâtiment',
@@ -332,6 +342,11 @@ function openWindow(state: PageState, actions: PageActions, placing: boolean, cl
     `<header class="building-window-head"><div><span class="eyebrow" id="building-window-type" data-l10n-keep></span><h2 id="building-window-title" data-l10n-keep></h2></div><button type="button" class="quiet building-window-close" aria-label="Close the building window" title="Close the building window">×</button></header>
 <div class="building-window-tabs" role="tablist"><button type="button" role="tab" data-mode="generate">Generate</button><button type="button" role="tab" data-mode="inspect">Selected building</button></div>
 <div class="building-window-body" tabindex="0">
+<div class="building-window-placed-actions" id="building-window-import" hidden>
+  <input id="building-window-file" type="file" accept=".json,application/json" hidden>
+  <button type="button" class="small quiet" id="building-window-load">Load a .mub.json</button>
+  <button type="button" class="small quiet" id="building-window-transfer">Last workshop transfer</button>
+</div>
 <div class="building-window-3d-error" hidden><p class="hint" role="status" data-l10n-keep></p><button type="button" class="small building-window-retry">Retry 3D preview</button></div>
 <div class="building-window-views" hidden>
   <div class="building-window-3d" hidden>
@@ -343,6 +358,7 @@ function openWindow(state: PageState, actions: PageActions, placing: boolean, cl
   <canvas class="building-window-plan building-window-floor" hidden></canvas></div>
 </div>
 <button type="button" class="small building-window-inside" hidden></button>
+<button type="button" class="small quiet" id="building-window-workshop" hidden>Open in workshop</button>
 <p class="hint building-window-note" role="status" data-l10n-keep hidden></p>
 <section class="building-window-generate" hidden><label class="label" for="building-window-culture">Culture</label><select id="building-window-culture"></select><label class="label" for="building-window-role">Building type</label><select id="building-window-role"></select><details><summary>Lot, seed and architecture</summary><p class="hint">Leave the dimensions empty to vary the lot with the seed.</p><div class="control-grid"><div><label class="label" for="building-window-width">Lot width (m)</label><input id="building-window-width" type="number" min="4" max="200" step="1"></div><div><label class="label" for="building-window-depth">Lot depth (m)</label><input id="building-window-depth" type="number" min="4" max="200" step="1"></div></div><label class="label" for="building-window-seed">Building seed</label><input id="building-window-seed" type="text" maxlength="200" spellcheck="false"><div class="building-window-form"></div></details></section>
 <section class="building-window-place" hidden><p class="hint">Choose a spot outside the towns.</p><label class="checkline"><input id="building-window-ruin" type="checkbox"><span>Ruin</span></label><label class="label" for="building-window-angle">Rotation (°)</label><input id="building-window-angle" type="number" min="-360" max="360" step="15" value="0" title="Turn with R / Shift+R while placing."><label class="label" for="building-window-placed">Placed buildings</label><select id="building-window-placed"></select><p class="hint building-window-placed-empty">No building placed yet.</p><div class="building-window-placed-actions"><button type="button" class="small quiet" data-placed="move">Move</button><button type="button" class="small quiet" data-placed="apply">Apply rotation and ruin</button><button type="button" class="small quiet" data-placed="replace">Replace with this building</button><button type="button" class="small quiet" data-placed="delete">Delete</button></div><p class="hint building-window-place-status" role="status" data-l10n-keep hidden></p></section>
@@ -358,6 +374,8 @@ function openWindow(state: PageState, actions: PageActions, placing: boolean, cl
     previewError = q<HTMLElement>('.building-window-3d-error'),
     previewLoading = q<HTMLElement>('.building-window-loading'),
     insideButton = q<HTMLButtonElement>('.building-window-inside'),
+    workshopButton = q<HTMLButtonElement>('#building-window-workshop'),
+    imports = q<HTMLElement>('#building-window-import'),
     note = q<HTMLElement>('.building-window-note'),
     facts = q<HTMLElement>('.building-window-facts'),
     planCanvas = q<HTMLCanvasElement>('.building-window-plan'),
@@ -459,6 +477,16 @@ function openWindow(state: PageState, actions: PageActions, placing: boolean, cl
 
   /** The architecture rows of a retained building, after the facts its caller already gives. */
   function architectureRows(shown: Shown): [string, string][] {
+    if (shown.made?.atelier) {
+      const { role, culture, lot, storeys, height } = shown.made;
+      return [
+        [translate('Building type'), roleLabel(role)],
+        ...(!shown.entity ? [[translate('Culture'), translate(urbanCultureLabel(culture))] as [string, string]] : []),
+        [translate('Dimensions'), `${metres(lot[0])} × ${metres(lot[1])}`],
+        [translate('Floors'), number(storeys ?? 1)],
+        [translate('Height'), height === undefined ? '—' : metres(height)],
+      ];
+    }
     const building = shown.scene?.buildings[0];
     if (!building || !shown.rows) return [];
     const { skip = new Set(), role } = shown.rows,
@@ -497,13 +525,16 @@ function openWindow(state: PageState, actions: PageActions, placing: boolean, cl
       return;
     }
     root.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach(tab => tab.setAttribute('aria-selected', String(tab.dataset.mode === mode)));
-    q<HTMLElement>('.building-window-buttons').hidden = q<HTMLElement>('.building-window-generate').hidden = q<HTMLElement>('.building-window-place').hidden = mode !== 'generate';
+    imports.hidden = q<HTMLElement>('.building-window-buttons').hidden = q<HTMLElement>('.building-window-place').hidden = mode !== 'generate';
+    q<HTMLElement>('.building-window-generate').hidden = mode !== 'generate' || !!generated?.made?.atelier;
     if (mode === 'generate') syncPlacement();
     q<HTMLElement>('.building-window-inspect').hidden = mode !== 'inspect' || !!inspected;
     const shown = active();
+    const copy = shown?.made?.atelier ?? shown?.house?.atelier;
+    workshopButton.hidden = !copy;
     const sheet = shown?.entity && state.world ? entityFacts(shown.entity, { world: state.world, settings: state.settings, reachedPopulation: actions.reachedPopulation }) : undefined,
-      title = sheet?.title ?? shown?.title;
-    q('#building-window-type').textContent = sheet?.type ?? translate(shown ? 'Generated building' : 'Building window');
+      title = copy?.name ?? sheet?.title ?? shown?.title;
+    q('#building-window-type').textContent = copy ? translate('Workshop building') : (sheet?.type ?? translate(shown ? 'Generated building' : 'Building window'));
     q('#building-window-title').textContent = title ?? '';
     q('#building-window-title').hidden = !title;
     facts.replaceChildren();
@@ -536,7 +567,7 @@ function openWindow(state: PageState, actions: PageActions, placing: boolean, cl
     insideButton.hidden = !scene?.buildings.length;
     insideButton.textContent = translate(INSIDE.open);
     insideButton.title = translate(INSIDE.openHelp);
-    const message = shown?.note;
+    const message = copy ? translate(broken || shown?.made?.ruin ? 'The floor plans show the original building before it fell into ruin.' : 'The map projects overhangs to the ground and simplifies courtyard roofs. Floor plans include the original basements.') : shown?.note;
     note.hidden = !message;
     note.textContent = message ?? '';
     updateSpin();
@@ -581,8 +612,9 @@ function openWindow(state: PageState, actions: PageActions, placing: boolean, cl
     placeButton = q<HTMLButtonElement>('.building-window-place-run'),
     placedList = q<HTMLSelectElement>('#building-window-placed'),
     placedEmpty = q<HTMLElement>('.building-window-placed-empty'),
-    placedActions = q<HTMLElement>('.building-window-placed-actions'),
+    placedActions = q<HTMLElement>('.building-window-place .building-window-placed-actions'),
     placeStatus = q<HTMLElement>('.building-window-place-status');
+  insertHTML(placedActions, 'afterbegin', '<button type="button" class="small quiet" data-placed="inspect">Inspect placement</button>');
   let onMap = false;
   function placementAngle(): number {
     const value = angleInput.valueAsNumber;
@@ -591,7 +623,7 @@ function openWindow(state: PageState, actions: PageActions, placing: boolean, cl
   const placedBuildings = (): StandaloneBuilding[] => standaloneBuildingsOf(state.settings);
   const selectedPlaced = (): StandaloneBuilding | undefined => placedBuildings().find(b => b.id === placedList.value);
   const placedLabel = (b: StandaloneBuilding): string => {
-    const type = `${roleLabel(b.role)} · ${translate(urbanCultureLabel(b.culture))}`;
+    const type = b.atelier ? `${b.atelier.name} · ${b.id}` : `${roleLabel(b.role)} · ${translate(urbanCultureLabel(b.culture))}`;
     return b.ruin ? translate('{type} in ruins').replace('{type}', type) : type;
   };
   /** The generated building as a standalone record (no position yet). */
@@ -607,10 +639,15 @@ function openWindow(state: PageState, actions: PageActions, placing: boolean, cl
       current = placedList.value;
     placedList.replaceChildren(...list.map(b => new Option(placedLabel(b), b.id)));
     if (list.some(b => b.id === current)) placedList.value = current;
+    else if (list[0]?.atelier && !generated?.made?.atelier) {
+      angleInput.value = String(list[0].angle);
+      ruin.checked = list[0].ruin;
+    }
     placedList.hidden = placedActions.hidden = !list.length;
     placedEmpty.hidden = !!list.length;
     const busy = onMap || state.busy || !state.world;
     run.disabled = onMap || state.busy || !!generation;
+    imports.inert = onMap || state.busy;
     q<HTMLElement>('.building-window-generate').inert = onMap || state.busy;
     q<HTMLElement>('.building-window-place').inert = onMap || state.busy;
     q<HTMLButtonElement>('[data-mode="generate"]').disabled = onMap || state.busy;
@@ -667,7 +704,11 @@ function openWindow(state: PageState, actions: PageActions, placing: boolean, cl
       if (!b || onMap || state.busy) return;
       status();
       const action = button.dataset.placed;
-      if (action === 'move') placeInteractively({ ...b, angle: placementAngle(), ruin: ruin.checked });
+      if (action === 'inspect') {
+        const farms = state.world?.landuse?.farmsteads ?? [];
+        const index = farms.findIndex(farm => standaloneIdOf(farm) === b.id);
+        if (index >= 0) pickBuilding(state, null, { kind: 'farm', index, point: b.center, rings: farms[index].buildings });
+      } else if (action === 'move') placeInteractively({ ...b, angle: placementAngle(), ruin: ruin.checked });
       else if (action === 'delete') {
         if (await deleteStandalone(state, actions, b.id)) syncPlacement();
       } else {
@@ -686,6 +727,45 @@ function openWindow(state: PageState, actions: PageActions, placing: boolean, cl
       }
     };
   });
+
+  const fileInput = q<HTMLInputElement>('#building-window-file');
+  q<HTMLButtonElement>('#building-window-load').onclick = () => fileInput.click();
+  fileInput.onchange = () => {
+    const file = fileInput.files?.[0];
+    fileInput.value = '';
+    if (file) void loadWorkshop(file);
+  };
+  q<HTMLButtonElement>('#building-window-transfer').onclick = () => void loadWorkshop();
+  workshopButton.onclick = () => {
+    const shown = active();
+    const copy = shown?.made?.atelier ?? shown?.house?.atelier;
+    if (copy) void editWorkshopCopy(copy.name, copy, (message, error) => actions.toast(message, error));
+  };
+  async function loadWorkshop(file?: File): Promise<void> {
+    cancelGeneration();
+    const call = (generation = new AbortController());
+    status();
+    body.scrollTop = 0;
+    generated = { note: translate('Loading the workshop document…') };
+    render();
+    try {
+      if (file && file.size > MAX_WORKSHOP_BYTES) throw Error('8 MB maximum');
+      const { placementKey, readPlacement } = await loadEditScript(() => import('../atelier/placement'));
+      const source = file ? await file.text() : localStorage.getItem(placementKey);
+      if (call.signal.aborted) return;
+      if (source === null) throw Error(translate('Send a building from the workshop first.'));
+      const made = readPlacement(source, { x: LOT_CENTRE, y: LOT_CENTRE });
+      const fn = buildingTypeOf(made.culture, made.role).function;
+      generated = { made, ...standalonePreview(made, Object.hasOwn(FUNCTION_NAMES, fn) ? (fn as ArchitectureFunction) : 'collective') };
+      ruin.checked = false;
+      angleInput.value = '0';
+    } catch (error) {
+      if (call.signal.aborted) return;
+      generated = { note: String(error instanceof Error ? error.message : error) };
+    }
+    generation = undefined;
+    render();
+  }
 
   async function generate(reroll = false): Promise<void> {
     cancelGeneration();
@@ -801,7 +881,9 @@ function openWindow(state: PageState, actions: PageActions, placing: boolean, cl
     if (!made || !scene?.buildings.length) return;
     const building = scene.buildings.length > 1 ? compound(scene.buildings, shown.plan?.entrance) : scene.buildings[0];
     const role = broken ? 'ruin' : made.role || roleOf(building);
-    return (shown[broken ? 'brokenHouse' : 'house'] = houseOf({ ...building, id: 'generated:' + made.seed }, role, [], made.storeys ?? 1, made.height));
+    const house = houseOf({ ...building, id: 'generated:' + made.seed }, role, [], made.storeys ?? 1, made.height);
+    if (house) house.atelier = made.atelier;
+    return (shown[broken ? 'brokenHouse' : 'house'] = house);
   }
   let floorRequest = 0;
   function drawFloor(): void {
@@ -812,6 +894,19 @@ function openWindow(state: PageState, actions: PageActions, placing: boolean, cl
     if (!house) return;
     floorCanvas.title = translate(INSIDE.open);
     floorCanvas.setAttribute('aria-label', translate(INSIDE.plan));
+    if (house.atelier) {
+      void workshopPlan(house.atelier)
+        .then(({ plan, card, ground }) => {
+          if (alive && mine === floorRequest) paintPlanCanvas(floorCanvas, card, plan, ground);
+        })
+        .catch(error => {
+          if (!alive || mine !== floorRequest) return;
+          floorCanvas.hidden = true;
+          note.hidden = false;
+          note.textContent = String(error);
+        });
+      return;
+    }
     void planForDisplay(house.card, state.settings.interiors?.[house.card.id] ?? 0).then(plan => {
       if (alive && mine === floorRequest) paintPlanCanvas(floorCanvas, house.card, plan, 0);
     });
@@ -960,7 +1055,17 @@ function openWindow(state: PageState, actions: PageActions, placing: boolean, cl
       mode = 'inspect';
       inspectedWorld = state.world;
       inspectedBatch = alone.scene;
-      inspected = { entity, scene: alone.scene, house: placedHouse(alone.home, []), plan: { footprint: alone.home.footprint, entrance: alone.home.entrance, function: alone.home.function } };
+      const house = placedHouse(alone.home, []),
+        made = selectedStandalone(state, entity);
+      if (house) house.atelier = made?.atelier;
+      if (made) {
+        if (!placedList.options.length) syncPlacement();
+        placedList.value = made.id;
+        angleInput.value = String(made.angle);
+        ruin.checked = made.ruin;
+      }
+      if (inspected?.entity?.index !== entity.index || inspected?.entity?.kind !== entity.kind) body.scrollTop = 0;
+      inspected = { entity, scene: alone.scene, house, made, plan: { footprint: alone.home.footprint, entrance: alone.home.entrance, function: alone.home.function } };
       render();
       return;
     }

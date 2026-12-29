@@ -13,6 +13,26 @@ import { alongWall, wallsOf } from '../interiors/walls';
 // once so a room edit and its undo snapshot remain one synchronous operation.
 await init({ module_or_path: await compileWasm(wasmUrl) });
 
+// Keep the editor's precise function on the plan. Only MU's input and the
+// manual "remove one" control need the corresponding furnishing recipe.
+export const refinements = {
+  scriptorium: 'office',
+  dispensary: 'laboratory',
+  council: 'common',
+  grimoire: 'library',
+  potions: 'laboratory',
+  runes: 'laboratory',
+  scrying: 'bath',
+  relics: 'sacristy',
+  reagents: 'archive',
+  wards: 'armoury',
+  divination: 'study',
+  talismans: 'reception',
+} as const;
+function nativePurpose(purpose: string) {
+  return Object.hasOwn(refinements, purpose) ? refinements[purpose as keyof typeof refinements] : purpose;
+}
+
 // Only used by the manual “remove one” control, never for placement.
 const recipes: Record<RoomUse, FittingKind[]> = {
   hall: ['table', 'bench'],
@@ -153,7 +173,7 @@ export function canPlace(s: PlanStorey, index: number, item: PlanFitting, ignore
  * required type and all manually pinned items in place. */
 export function lightenRoom(s: PlanStorey, index: number, seed: number): boolean {
   const room = s.rooms[index];
-  const recipe = special.get(room.purpose ?? '') ?? recipes[room.kind];
+  const recipe = special.get(nativePurpose(room.purpose ?? '')) ?? recipes[room.kind];
   const local = (s.furniture ?? []).filter(f => inRoom(s, index, f));
   const required = new Set<PlanFitting>();
   for (const kind of recipe) {
@@ -173,7 +193,8 @@ export function lightenRoom(s: PlanStorey, index: number, seed: number): boolean
 export function furnishRooms(s: PlanStorey, rooms: number[], seed: number, role: string, recipe: string): string[] {
   if (!rooms.length) return [];
   const keep = (s.furniture ?? []).filter(f => f.pinned || !rooms.some(i => inRoom(s, i, f)));
-  const input = JSON.stringify({ storey: { ...s, furniture: keep }, rooms, seed: String(seed), role, recipe });
+  const nativeRooms = s.rooms.map(r => (r.purpose && Object.hasOwn(refinements, r.purpose) ? { ...r, purpose: nativePurpose(r.purpose) } : r));
+  const input = JSON.stringify({ storey: { ...s, rooms: nativeRooms, furniture: keep }, rooms, seed: String(seed), role, recipe });
   const result = JSON.parse(furnish_rooms_json(input)) as PlanFitting[];
   const available = 1024 - keep.length;
   s.furniture = keep.concat(result.slice(0, Math.max(0, available)));

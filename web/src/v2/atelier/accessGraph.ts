@@ -14,13 +14,15 @@ export interface AccessNode {
   index: number;
   edges: Set<AccessNode>;
   stairs: boolean;
+  /** Any physical route, including through private rooms and service doors. */
+  reachable: boolean;
   depth: number;
   parent?: AccessNode;
 }
 
 // One zone can include several distant polygons. Like the wall renderer,
 // collapse only an actual open seam, never a shared corner or a courtyard.
-function openSeam(a: PlanRoom, b: PlanRoom) {
+export function openSeam(a: PlanRoom, b: PlanRoom) {
   return a.outline.some((p, i) => {
     const end = a.outline[(i + 1) % a.outline.length];
     const axis = norm(sub(end, p)),
@@ -37,13 +39,14 @@ function openSeam(a: PlanRoom, b: PlanRoom) {
   });
 }
 
-export function accessGraph(storeys: PlanStorey[]) {
-  const floors = storeys.map((s, level) => s.rooms.map((room, index): AccessNode => ({ room, index, level, edges: new Set(), stairs: false, depth: Infinity })));
+export function accessGraph(storeys: PlanStorey[], ground = 0) {
+  const floors = storeys.map((s, level) => s.rooms.map((room, index): AccessNode => ({ room, index, level, edges: new Set(), stairs: false, reachable: false, depth: Infinity })));
   const join = (a: AccessNode, b: AccessNode) => {
     a.edges.add(b);
     b.edges.add(a);
   };
   const roots: AccessNode[] = [];
+  const physical = new Set<AccessNode>();
   for (const [level, s] of storeys.entries()) {
     const nodes = floors[level];
     for (const {
@@ -51,7 +54,10 @@ export function accessGraph(storeys: PlanStorey[]) {
       front,
     } of s.doors) {
       if (b !== null) join(nodes[a], nodes[b]);
-      else if (!level && front) roots.push(nodes[a]);
+      else if (level === ground) {
+        physical.add(nodes[a]);
+        if (front) roots.push(nodes[a]);
+      }
     }
     for (const a of nodes) {
       if (a.room.zone === undefined) continue;
@@ -66,6 +72,10 @@ export function accessGraph(storeys: PlanStorey[]) {
       low.stairs = high.stairs = true;
       join(low, high);
     }
+  }
+  for (const node of physical) {
+    node.reachable = true;
+    for (const next of node.edges) physical.add(next);
   }
   // A service exit cannot make an isolated corridor look connected.
   const queue = [...roots];
