@@ -149,6 +149,10 @@ export async function pilotAddition(source: Design, id: string, core: number) {
   return inspected(d);
 }
 
+// A rejected draw can be retried with a different seed. This is separate
+// from a structural failure, e.g. no compatible envelope or all floors fixed.
+export class UnsuitableDraw extends Error {}
+
 // Only a deliberate change of example replaces the envelope. Work on a
 // detached copy so a rejected or superseded request cannot alter the journal.
 export async function pilotDesign(id: string, draw: number, engine: 'mu' | 'pilot', current?: Design, core = draw, moduleForDraw = getModule): Promise<Design> {
@@ -169,6 +173,7 @@ export async function pilotDesign(id: string, draw: number, engine: 'mu' | 'pilo
   const maps = levels.map(footprint);
   const ground = design.basements ?? 0;
   let enlarged = false;
+  let checkDraw: Module | undefined;
   if (engine === 'pilot') {
     // The Rust profile owns the original ranges. An inserted floor may repeat
     // all five wings before the two upper towers. Keep their real indices.
@@ -178,6 +183,7 @@ export async function pilotDesign(id: string, draw: number, engine: 'mu' | 'pilo
     if (jobs.some(j => j.card !== jobs[0].card))
       throw Error(t('Cette emprise nécessite le témoin MU. Le plan est conservé.', 'This shape needs the MU baseline. Your layout is unchanged.'));
     const wasm = await moduleForDraw();
+    if (current && (enlarged || levels.some(l => l.wallThickness !== undefined || l.partitionThickness !== undefined || l.looseWalls?.length))) checkDraw = wasm;
     // A flight that only goes to a cellar or an extension is not an orphan
     // in the actual design. Omit it only from the native validation copy.
     const fixed = native.map((l, k) => {
@@ -227,16 +233,33 @@ export async function pilotDesign(id: string, draw: number, engine: 'mu' | 'pilo
           const before = other?.fixed ?? other?.layout;
           if (before && levels[i].fixed!.stairs.some(f => before.stairs.some(s => sameFlight(f, s))
             && !plan.storeys[j].stairs.some(s => sameFlight(f, s))))
-            throw Error(t(`Escalier incompatible avec le niveau protégé ${floor}.`, `A stair no longer connects to locked floor ${floor}.`));
+            throw new UnsuitableDraw(t(`Escalier incompatible avec le niveau protégé ${floor}.`, `A stair no longer connects to locked floor ${floor}.`));
         }
       }
       if (nodes.some(n => !n.reachable))
-        throw Error(t(`Niveau ${floor} inaccessible. Vérifiez les portes, les escaliers et les niveaux protégés.`, `Floor ${floor} is inaccessible. Check doors, stairs and locked floors.`));
+        throw new UnsuitableDraw(t(`Niveau ${floor} inaccessible. Vérifiez les portes, les escaliers et les niveaux protégés.`, `Floor ${floor} is inaccessible. Check doors, stairs and locked floors.`));
       if (!levels[i].extend) continue;
       const local = floor ? nodes : accessGraph([plan.storeys[i]])[0];
       const issues = accessIssues(local);
       if (issues.disconnected.length || issues.indirect.length || (!floor && !plan.storeys[i].doors.some(d => d.front)))
-        throw Error(t(`Niveau ${floor} — reliez l’extension à une circulation ou dégagez l’entrée.`, `Floor ${floor} — connect the addition to a passage or clear the entrance.`));
+        throw new UnsuitableDraw(t(`Niveau ${floor} — reliez l’extension à une circulation ou dégagez l’entrée.`, `Floor ${floor} — connect the addition to a passage or clear the entrance.`));
+    }
+    // Rust generated the original ranges. Validate the real footprint and
+    // actual wall widths after adding wings, before changing the journal.
+    if (checkDraw && current) {
+      const faults = walkEdited(plan, checkDraw, levels) ?? [];
+      let existing: [number, number][] = [];
+      if (faults.some(([i]) => levels[i].fixed)) {
+        const old = current.levels.map(l => l.fixed ?? l.layout);
+        if (old.every((s): s is PlanStorey => !!s))
+          existing = walkEdited({ ...plan, storeys: old }, checkDraw, current.levels) ?? [];
+      }
+      const blocked = faults.find(([i, j]) => !levels[i].fixed || !existing.some(([a, b]) => a === i && b === j));
+      if (blocked) {
+        const floor = blocked[0] - ground;
+        throw new UnsuitableDraw(t(`Passage trop étroit ou bloqué vers le niveau ${floor}. Vérifiez les paliers et l’épaisseur des murs.`,
+          `Narrow or blocked route to floor ${floor}. Check landings and wall thickness.`));
+      }
     }
   }
   for (const [i, storey] of plan.storeys.entries()) {

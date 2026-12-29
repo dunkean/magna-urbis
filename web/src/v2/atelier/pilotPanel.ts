@@ -1,7 +1,7 @@
 import './pilotPanel.css';
 import { t } from './catalogue';
 import { button, el, field } from './controls';
-import { pilotCases, pilotDesign } from './pilot';
+import { pilotCases, pilotDesign, UnsuitableDraw } from './pilot';
 import type { Design } from './types';
 
 export interface PilotSelection {
@@ -25,6 +25,7 @@ interface Options {
 
 const reference: PilotSelection = { id: 'khan', draw: 2, engine: 'pilot' };
 const largestSeed = 0xffffffff;
+const nextSeed = (draw: number) => draw === largestSeed ? 0 : draw + 1;
 
 export function createPilotPanel(options: Options): PilotPanel {
   const panel = el('div', 'plans-pilot');
@@ -45,6 +46,7 @@ export function createPilotPanel(options: Options): PilotPanel {
   status.setAttribute('aria-atomic', 'true');
   let pending: { selection: PilotSelection; revision: number } | undefined;
   let lastRequest = 0;
+  let rejected: { draw: number; revision: number } | undefined;
 
   const desired = () => pending?.selection ?? options.active().selection ?? reference;
   const witness = button(t('Témoin MU nu', 'Bare MU baseline'), () => void generate({ ...desired(), engine: 'mu' }));
@@ -54,7 +56,8 @@ export function createPilotPanel(options: Options): PilotPanel {
   });
   const reroll = button(t('Relancer le tirage', 'Reroll'), () => {
     const current = desired();
-    void generate({ ...current, draw: current.draw === largestSeed ? 0 : current.draw + 1 });
+    const last = rejected?.revision === options.revision() ? rejected.draw : current.draw;
+    void generate({ ...current, draw: nextSeed(last) });
   });
   const reset = button(t('Rétablir la graine', 'Reset seed'), () => void generate({ ...desired(), draw: reference.draw }));
   const back = button(t('Retour à l’atelier', 'Return to workshop'), options.leave);
@@ -97,6 +100,7 @@ export function createPilotPanel(options: Options): PilotPanel {
     }
   }
   async function generate(selection: PilotSelection, initial = false, changeCase = false) {
+    rejected = undefined;
     const { selection: active, edited, design } = options.active();
     const reuse = !initial && (active ? active.id === selection.id : !changeCase);
     const core = reuse && design.levels.some(l => l.fixed) ? active?.core ?? active?.draw ?? design.seed : selection.draw;
@@ -119,6 +123,13 @@ export function createPilotPanel(options: Options): PilotPanel {
       if (requestId !== lastRequest || request.revision !== options.revision()) return;
       pending = undefined;
       show();
+      if (reuse && active?.engine === selection.engine && error instanceof UnsuitableDraw) {
+        const draw = selection.draw;
+        rejected = { draw, revision: request.revision };
+        status.textContent = t(`Graine ${draw} refusée. ${error.message} Plan conservé. Relancez pour essayer la graine ${nextSeed(draw)}.`,
+          `Seed ${draw} rejected. ${error.message} Layout unchanged. Reroll to try seed ${nextSeed(draw)}.`);
+        return;
+      }
       status.textContent = t('Échec du tirage. ', 'Generation failed. ') + (error instanceof Error ? error.message : String(error));
     }
   }

@@ -137,6 +137,7 @@ try {
     const ground=a.design.basements??0;
     console.log(label,a.design.seed,ground,floors.map(f=>f.rooms.map(r=>r.kind).join(',')).join(' / '),a.warning);
     assert(!a.warning.includes('sans accès'),a.warning);
+    assert(!a.warning.includes('test de marche'),a.warning);
     for (const [i,s] of floors.entries()){
       assert(!s.furniture?.length);
       if(i<ground) {

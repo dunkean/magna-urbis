@@ -9,6 +9,7 @@ import { isDoor, items, nearestWall, openingAt, withoutOpenings } from './editGe
 import { has } from './geometry';
 import { connectPassages, isPassage } from './planCirculation';
 import { near, sameFlight } from './planStairs';
+import { doorCandidates } from './pilotThreshold';
 import type { Level, Part, PlanStorey, Point, WindowMode } from './types';
 
 const roomAt = (s: PlanStorey, p: Point): number => s.rooms.findIndex(room => polygonContains(room.outline, p));
@@ -136,6 +137,15 @@ export function connect(s: PlanStorey, ground: boolean, preserve: boolean, inter
       .map(v => alongWall(w, v))
       .filter(p => clear(s, p, 0.9));
     const at = positions.find(p => !s.furniture?.some(item => near(item.outline, p, 0.9))) ?? (preserve ? undefined : positions.find(p => !s.furniture?.some(item => item.pinned && near(item.outline, p, 0.9))));
+    if (!at && import.meta.env.VITE_ATELIER_PILOT === '1' && s.pilotAccess && !ground && !preserve && s.stairs.length) {
+      // The centre of a narrow bay may face the stair. Fit the full
+      // threshold beside it before giving up on an added floor.
+      const door = doorCandidates(s, w, undefined, walls)[0];
+      if (!door) continue;
+      s.doors.push(door);
+      join(a, b);
+      continue;
+    }
     if (!at) continue;
     s.doors.push({ at, along: w.along, width, rooms: [a, b], front: false });
     if (s.furniture) s.furniture = s.furniture.filter(item => !near(item.outline, at, 0.9));

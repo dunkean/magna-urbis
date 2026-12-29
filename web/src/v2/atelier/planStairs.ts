@@ -78,16 +78,28 @@ function between(low: PlanStorey, high: PlanStorey, component: Shape, protectLow
         for (const u of [box.u, perp(box.u)]) {
           const v = perp(u);
           const side = (u === box.u ? box.hv : box.hu) - clearance - width / 2 - 0.03;
-          const end = (u === box.u ? box.hu : box.hv) - clearance - length / 2 - 0.7;
+          // A 60 cm walker needs space to turn on both landings even
+          // after snapping to the native walker's 15 cm grid.
+          const margin = low.pilotAccess || high.pilotAccess ? 0.9 : 0.7;
+          const end = (u === box.u ? box.hu : box.hv) - clearance - length / 2 - margin;
           if (side < 0 || end < 0) continue;
           // Keep the side against a wall and try either corner first, with
           // the full landing left clear. Compact hatches retain more freedom.
           const positions = length >= 1.5 && (low.pilotAccess || high.pilotAccess) ? [-end, end, 0] : [0, -end, end];
-          const centers = [-side, side, 0].flatMap(y => positions.map(x => add(box.c, add(scale(u, x), scale(v, y)))));
+          // When one edge is a thick facade and the other a partition,
+          // keep the free aisle on the partition side. The same shaft can
+          // then be approached from both directions on a later cellar.
+          const sides = [-side, side];
+          if (low.pilotAccess || high.pilotAccess) {
+            const facade = (y: number) => distToRing(component.outer, add(box.c, scale(v, y)));
+            sides.sort((a, b) => facade(a) - facade(b));
+          }
+          const centers = [...sides, 0].flatMap(y => positions.map(x => add(box.c, add(scale(u, x), scale(v, y)))));
           for (const c of [...centers, pole]) {
             const at = (i: number, j: number): Point => add(c, add(scale(u, (i * length) / 2), scale(v, (j * width) / 2)));
             const f = { outline: [at(-1, -1), at(1, -1), at(1, 1), at(-1, 1)], foot: sub(c, scale(u, length / 2 + 0.42)), head: add(c, scale(u, length / 2 + 0.42)) };
             if (!inside(f, outer) || [...f.outline, f.foot, f.head].some(p => distToRing(outer, p) < clearance) || !free(low, f) || !free(high, f)) continue;
+            if ((low.pilotAccess || high.pilotAccess) && [f.foot, f.head].some(p => distToRing(outer, p) < clearance + 0.38)) continue;
             if ((protectLow && low.furniture?.some(item => blocked(f, item.outline))) || (protectHigh && high.furniture?.some(item => blocked(f, item.outline)))) continue;
             const lost = [low, high].reduce((n, s) => n + (s.furniture?.filter(item => blocked(f, item.outline)).length ?? 0), 0);
             if (!lost) return f;

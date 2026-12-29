@@ -72,6 +72,23 @@ describe('rerolling a larger pilot envelope', () => {
     expect(joined.doors.some(d => d.front && d.at.x === 3)).toBe(true);
   });
 
+  it('checks actual edited thicknesses and rejects a blocked reroll before it replaces the previous plan', async () => {
+    const d = house();
+    d.levels[1].wallThickness = 0.9;
+    d.levels[1].partitionThickness = 0.5;
+    const snapshot = structuredClone(d);
+    const wasm = { ...fakePilot(), pilot_walk_json: vi.fn((_floors: string, _ground: number, _widths?: Float64Array) => '[[2,0]]') };
+    const roll = () => pilotDesign('houseCellar', 11, 'pilot', d, 11, async () => wasm);
+    await expect(roll()).rejects.toThrow(/étroit|blocked/);
+    const [json, ground, widths] = wasm.pilot_walk_json.mock.calls[0];
+    expect(ground).toBe(1);
+    expect(JSON.parse(json)[ground].wall).toBe(0.9);
+    expect(widths![ground]).toBe(0.5);
+    expect(d).toEqual(snapshot);
+    wasm.pilot_walk_json.mockReturnValue('[]');
+    expect((await roll()).seed).toBe(11);
+  });
+
   it('keeps a locked enlarged floor out of the Rust card and rejects a lost secondary stair', async () => {
     const d = house();
     const upper = d.levels[2];
