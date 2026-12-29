@@ -1,5 +1,6 @@
 ## Alpha 0.3.30
 
+- Choose Extra detail in Satellite for weathered cliff faces. With 3D trees enabled, see small stones, grasses, flowering reeds and finer foliage up close.
 - Keep tree cover steadier while zooming and flying, and see nearby roof shapes sooner when approaching a town.
 - Walk closer to see weathered masonry, roof seams, timber market stalls, grass, crop stubble and layered rocks in detailed 3D views.
 - Finish loading the terrain on steep wooded slopes without repeatedly rebuilding the same tiles.

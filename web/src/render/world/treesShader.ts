@@ -254,7 +254,7 @@ void main(){
     crownAxes=vec4(0.,stem,nearby,-2.);
     grain=vec3(local,y);
   }else if(spire&&uSegments>0){
-    crownAxes.w=2.;
+    crownAxes=vec4(0.,0.,.5*(h-bottom)*uRelief.y,2.);
     grain=vec3(mat2(phase.x,phase.y,-phase.y,phase.x)*local/r,2.*u-1.);
   }else if(parasol&&uSegments>0){
     vec2 chart=mat2(phase.x,-phase.y,phase.y,phase.x)*local;
@@ -325,6 +325,7 @@ uniform float uFlattened; // height drawn over the height the crowns are lit wit
 uniform mat4 uProjection;
 uniform highp int uSegments;
 uniform highp int uNight;
+uniform bool uExtraFoliage;
 out vec4 color;
 float grainHash(vec2 p){
   vec3 q=fract(vec3(p.xyx)*.1031);
@@ -356,6 +357,45 @@ float foliage(vec3 p,float footprint,float clump,bool fir){
     light+=fine*(.37*leaves+.13*(smoothstep(-.09,.09,leaves)-.5));
   }
   return light;
+}
+// A near crown is sampled in metres from its centre, at the actual surface hit. In particular,
+// the underside joins the stem (grain.z in metres) to the first fir ring (grain.z = -1).
+// That interpolation cannot serve as height: every metre of trunk became several concentric tiers.
+// The same 3D field covers the underside and sides without stretching a planar leaf texture.
+const float WALK_FULL=16.*16.,WALK_END=24.*24.;
+float walkFoliage(vec3 local,float distance2,float mapLight,bool fir){
+  if(distance2>=WALK_END)return mapLight;
+  float fp=max(length(dFdx(local)),length(dFdy(local)));
+  // Turn the field off the world axes, then break up each bough into smaller, offset sprays.
+  vec3 p=mat3(2.,2.,-1., -1.,2.,2., 2.,-1.,2.)*local/3.;
+  vec3 seed=vec3(1.,-.7,.43)*crownRotation.z;
+  float bough=crownNoise(1.45*p+seed);
+  float shade=.42*bough*(1.-smoothstep(.2,.52,fp));
+  if(fp<.15){
+    float spray=crownNoise(4.7*p.zxy+seed.yzx+1.35*bough);
+    float tips=smoothstep(-.16,.19,spray+.38*bough)-.5;
+    shade+=(.24*spray+.19*tips)*(1.-smoothstep(.045,.15,fp));
+    if(fp<.048){
+      // Narrow needle clusters or rounder leaf groups. Filter out the smallest marks first.
+      vec3 scale=fir?vec3(7.,16.,13.):vec3(11.,13.,10.);
+      float leaf=crownNoise(scale*p.yzx+seed.zxy+1.8*spray);
+      float fleck=smoothstep(-.12,.14,leaf+.3*spray)-.5;
+      shade+=(.2*leaf+.14*fleck)*(1.-smoothstep(.014,.048,fp));
+    }
+  }
+  return mix(1.+shade,mapLight,smoothstep(WALK_FULL,WALK_END,distance2));
+}
+float crownLight(vec3 p,vec3 local,float distance2,bool fir){
+  if(!uExtraFoliage)distance2=WALK_END;
+  float footprint=max(length(dFdx(p)),length(dFdy(p)));
+  float light=1.;
+  // The original aerial shading is unchanged. Skip its noise and tier evaluation under the canopy.
+  if(distance2>WALK_FULL&&footprint<.9){
+    float noise=crownNoise(p);
+    light+=(fir?.22:.48)*(1.-smoothstep(.35,.9,footprint))*noise;
+    if(footprint<.42)light*=foliage(p,footprint,noise,fir);
+  }
+  return walkFoliage(local,distance2,light,fir);
 }
 // Bark in local metres. The creases wander slowly up each trunk. Two horizontal coordinates keep
 // the ridges legible around the facets, including on the stems drawn with a single quad.
@@ -449,15 +489,9 @@ void main(){
     gl_FragDepth=.5+.5*clip.z/clip.w;
     // Clumps follow the surface in three dimensions, including when its silhouette is a few pixels wide.
     vec3 p=vec3(turn*surface.xy,surface.z)*4.+crownRotation.z;
-    float footprint=max(length(dFdx(p)),length(dFdy(p)));
-    float detail=1.-smoothstep(.35,.9,footprint);
     float lit=mix(1.,(.82+.52*max(dot(normal,treeLight),0.))/(.82+.52*max(treeLight.z,0.)),treeStrength);
     base=crownAlbedo.rgb*lit;
-    if(detail>0.){
-      float noise=crownNoise(p);
-      base*=1.+(fir?.22:.48)*detail*noise;
-      if(footprint<.42)base*=foliage(p,footprint,noise,fir);
-    }
+    base*=crownLight(p,surface*crownAxes.xyz,t*t*dot(ray,ray),fir);
     color=vec4(mix(base,uNight==1?vec3(.018,.028,.065):vec3(.77,.85,.88),crownAlbedo.a),1.);
     return;
   }
@@ -469,13 +503,11 @@ void main(){
     }
     base*=mix(1.,relief,crownAxes.z);
   }else if(crownAxes.w>1.5){
-    vec3 p=grain*4.+crownRotation.z;
-    float footprint=max(length(dFdx(p)),length(dFdy(p)));
-    float seen=1.-smoothstep(.35,.9,footprint);
-    if(seen>0.){
-      float noise=crownNoise(p);
-      base*=(1.+.22*seen*noise)*foliage(p,footprint,noise,true);
-    }
+    vec3 local=ray+(eye-crownCentre);
+    // When looking up at distant firs, keep the underside in the crown's height chart too.
+    vec3 chart=grain;
+    chart.z=mix(chart.z,local.z/max(.001,crownAxes.z),smoothstep(0.,1.,ray.z));
+    base*=crownLight(chart*4.+crownRotation.z,local,dot(ray,ray),true);
   }else if(uSegments==0&&grain.z>.5){
     float rr=dot(grain.xy,grain.xy);
     if(rr>1.)discard;
@@ -483,7 +515,9 @@ void main(){
   }else if(uSegments>0){
     vec2 fp=fwidth(grain.xy);
     float seen=1.-smoothstep(.30,.88,max(fp.x,fp.y));
-    if(seen>0.)base*=1.+grain.z*seen*grainNoise(grain.xy);
+    float distance2=uExtraFoliage?dot(ray,ray):WALK_END;
+    float light=distance2>WALK_FULL&&seen>0.?1.+grain.z*seen*grainNoise(grain.xy):1.;
+    base*=walkFoliage(ray+(eye-crownCentre),distance2,light,false);
   }
   color=vec4(base,1.);
 }`;

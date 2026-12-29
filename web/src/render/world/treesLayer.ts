@@ -79,6 +79,7 @@ const UNIFORMS = [
   'uBlock',
   'uRelief',
   'uSegments',
+  'uExtraFoliage',
   'uFacing',
   'uTreeUp',
   'uFocal',
@@ -1336,6 +1337,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
               gl.uniform1f(u.uFocal, camera.focal / frame.dpr);
               gl.uniform4f(u.uTreeFade, limits.near, far, reliefPixels, opacity);
               gl.uniform1i(u.uNight, options.night?.() ? 1 : 0);
+              gl.uniform1i(u.uExtraFoliage, frame.quality === 'full' && options.detail?.() === 'crafted' ? 1 : 0);
               const palette = options.palette?.() ?? SATELLITE_TREES,
                 paper = palette.paper;
               gl.uniform3f(u.uTrunk, palette.trunk[0], palette.trunk[1], palette.trunk[2]);

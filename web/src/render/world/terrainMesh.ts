@@ -4,7 +4,7 @@
  * Built once per context by the draped ground (drapedGround.ts), which fills the instances and the uniforms.
  */
 import { LATTICE, MAX_PATCHES } from './patches';
-import { terrainFragment, TERRAIN_VS } from './terrainShader';
+import { CLIFF_VS, terrainFragment, TERRAIN_VS } from './terrainShader';
 import { noteMaterialLightLink, materialLightUniforms } from '../live/materialLight';
 import { startVolumeProgram, uniformsOf, volumeProgramLinked } from './volumes';
 
@@ -28,6 +28,7 @@ export const TERRAIN_UNIFORMS = [
   'uSurveyInk',
   'uCanopyOverDrape',
   'uCloseTerrain',
+  'uCliff',
   'uCrownReach',
   'uShape',
   'uShapeIndex',
@@ -43,8 +44,12 @@ export const TERRAIN_UNIFORMS = [
 type UniformName = (typeof TERRAIN_UNIFORMS)[number];
 export type TerrainUniforms = Record<UniformName, WebGLUniformLocation | null>;
 
+type TerrainProgram = { program: WebGLProgram; vertex: string; fragment: string; started: number; uniforms?: TerrainUniforms; light?: ReturnType<typeof materialLightUniforms> };
+
 export class TerrainMesh {
-  readonly program: WebGLProgram;
+  private readonly programs = new Map<boolean, TerrainProgram>();
+  private current?: TerrainProgram;
+  extra = false;
   uniforms = {} as TerrainUniforms;
   lightUniforms?: ReturnType<typeof materialLightUniforms>;
   private vao?: WebGLVertexArrayObject;
@@ -53,26 +58,35 @@ export class TerrainMesh {
   private instances?: WebGLBuffer;
   private readonly sent = new Float32Array(MAX_PATCHES * SQUARE_FLOATS);
   private sentLength = 0;
-  private readonly fragment: string;
-  private readonly started: number;
-
-  constructor(private readonly gl: WebGL2RenderingContext) {
-    this.fragment = terrainFragment(!!gl.getExtension('OES_texture_float_linear'));
-    this.started = performance.now();
-    this.program = startVolumeProgram(gl, TERRAIN_VS, this.fragment);
-  }
+  constructor(private readonly gl: WebGL2RenderingContext) {}
 
   get ready(): boolean {
     return !!this.vao;
   }
 
-  prepare(): boolean {
-    if (this.ready) return true;
+  // Only link the optional rock shader when Extra is requested. Both
+  // programs use the same grid, instance buffer and tile selection.
+  prepare(extra = false): boolean {
+    if (this.ready && this.extra === extra) return true;
     const gl = this.gl;
-    if (!volumeProgramLinked(gl, this.program, 'World terrain')) return false;
-    noteMaterialLightLink('tilted', this.started, TERRAIN_VS, this.fragment);
-    this.uniforms = uniformsOf(gl, this.program, TERRAIN_UNIFORMS);
-    this.lightUniforms = materialLightUniforms(gl, this.program);
+    let pass = this.programs.get(extra);
+    if (!pass) {
+      const vertex = extra ? CLIFF_VS : TERRAIN_VS,
+        fragment = terrainFragment(!!gl.getExtension('OES_texture_float_linear'), extra);
+      pass = { started: performance.now(), vertex, fragment, program: startVolumeProgram(gl, vertex, fragment) };
+      this.programs.set(extra, pass);
+    }
+    if (!pass.uniforms) {
+      if (!volumeProgramLinked(gl, pass.program, 'World terrain')) return false;
+      noteMaterialLightLink('tilted', pass.started, pass.vertex, pass.fragment);
+      pass.uniforms = uniformsOf(gl, pass.program, TERRAIN_UNIFORMS);
+      pass.light = materialLightUniforms(gl, pass.program);
+    }
+    this.current = pass;
+    this.extra = extra;
+    this.uniforms = pass.uniforms;
+    this.lightUniforms = pass.light;
+    if (this.ready) return true;
     const side = LATTICE + 1,
       points = new Float32Array(side * side * 2),
       triangles = new Uint16Array(INDICES);
@@ -134,7 +148,7 @@ export class TerrainMesh {
   /** Before `drawSquares`: the program and the mesh; the caller sets the uniforms and the textures. */
   bind(): void {
     const gl = this.gl;
-    gl.useProgram(this.program);
+    gl.useProgram(this.current!.program);
     gl.bindVertexArray(this.vao!);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.instances!);
   }
@@ -157,7 +171,8 @@ export class TerrainMesh {
 
   dispose(): void {
     const gl = this.gl;
-    gl.deleteProgram(this.program);
+    for (const pass of this.programs.values()) gl.deleteProgram(pass.program);
+    this.programs.clear();
     gl.deleteVertexArray(this.vao ?? null);
     gl.deleteBuffer(this.lattice ?? null);
     gl.deleteBuffer(this.indices ?? null);

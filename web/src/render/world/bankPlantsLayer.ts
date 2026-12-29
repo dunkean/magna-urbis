@@ -12,6 +12,8 @@ import type { GroundShape } from './groundShape';
 import type { TerrainHeights } from './heights';
 import { treeBuildings } from './treesBuildings';
 import { COVER_RANGE, COVER_SIDE, groundCoverSteps, screeMesh, type CoverBlock } from './groundCover';
+import { meadowTuftMesh, MEADOW_TUFT_GLSL } from './meadowTuft';
+import { REED_TUFT_GLSL } from './reedTuft';
 import { STONE_FINISH } from './rockSurface';
 import type { WorldTreesOptions } from './treesLayer';
 import { SATELLITE_TREES } from './treesShader';
@@ -19,7 +21,7 @@ import { PAPER_WASH_GLSL } from '../live/materialLight';
 import { ViewVolume, hazeDistance, startVolumeProgram, uniformsOf, volumeDepth, volumeDepthEnd, volumeFailure, volumeProgramLinked, volumesDrawn, type VolumeLayer } from './volumes';
 
 /** What the trees read of the map and its look: the plants follow the same. */
-export type WorldBankPlantsOptions = Pick<WorldTreesOptions, 'inputs' | 'terrain' | 'buildings' | 'distance' | 'shown' | 'night' | 'palette' | 'invalidate'>;
+export type WorldBankPlantsOptions = Pick<WorldTreesOptions, 'inputs' | 'terrain' | 'buildings' | 'distance' | 'shown' | 'detail' | 'night' | 'palette' | 'invalidate'>;
 
 /** Farthest plant (m), under the tree distance. */
 const RANGE = 420;
@@ -49,7 +51,7 @@ function clump(count: number, segments: 1 | 2): { vertices: number[]; indices: n
   return { vertices, indices };
 }
 // The two distances of bank plants, then the short blades and fractured stones of dry ground.
-const MESHES = [clump(9, 2), clump(3, 1), clump(7, 2), screeMesh()];
+const MESHES = [clump(9, 2), clump(3, 1), meadowTuftMesh(), screeMesh()];
 const VERTICES = Float32Array.from(MESHES.flatMap(mesh => mesh.vertices));
 const INDEX_OFFSETS: number[] = [];
 const indices: number[] = [];
@@ -82,6 +84,7 @@ out vec3 localPos;
 flat out float stone;
 uniform vec3 uSun;
 uniform float uGrowth;
+uniform bool uExtra;
 uniform bool uContact;
 ${PAPER_WASH_GLSL}
 void main(){
@@ -117,17 +120,7 @@ void main(){
       localPos=vec3(plant.xy,shape.z)+offset;
       colour=mix(tint.rgb*mix(.52,1.08,smoothstep(-.05,.72,blade.z)),vec3(.87,.9,.95),tint.a*smoothstep(.35,.8,blade.z));
     }else{
-      float t=blade.z, a=shape.z+blade.w, h=plant.w*(.57+.53*fract(blade.x*7.31+variant));
-      vec2 dir=vec2(cos(a),sin(a));
-      float broad=step(.81,variant);
-      float width=(.009+.009*variant)*(1.-.78*t+broad*t);
-      vec2 local=dir*shape.x*(.59*fract(blade.x*3.17+variant)+(.50+.63*variant)*t*t);
-      local+=vec2(-dir.y,dir.x)*blade.y*width+vec2(.056,-.021)*t*t;
-      pos.xy+=local*fade;
-      pos.z+=(h*t*(1.-.36*broad*t)-.047)*fade*uRelief.y;
-      float back=.85+.19*dot(dir,uSun.xy);
-      colour=mix(tint.rgb*mix(.41,1.29,t)*back,vec3(.86,.87,.82),tint.a*t);
-      colour+=vec3(.11,.072,.022)*t*t*step(.77,fract(shape.z+blade.x));
+      ${MEADOW_TUFT_GLSL}
     }
     if(uNight==1)colour*=vec3(.149,.196,.31);
     gl_Position=fade<=0.?vec4(2.,2.,2.,1.):uProjection*vec4(pos,1.);
@@ -148,6 +141,7 @@ void main(){
   vec3 pos=vec3(place+local*stand,ground+(y-.08)*stand*uRelief.y);
   gl_Position=stand<=0.?vec4(2.,2.,2.,1.):uProjection*vec4(pos,1.);
   colour=mix(tint.rgb*mix(.55,1.12,t)*mix(.88,1.1,v),vec3(.84,.88,.90),tint.a*t);
+  ${REED_TUFT_GLSL}
   // Painted satellite: its ground's wash by colour alone, as the 2D bank plants under it take it (materialLight.ts paperMaterial).
   if(uPaper.a>0.)colour=paperWash(colour,0.,0.,uPaper.rgb);
   if(uNight==1)colour*=vec3(.149,.196,.31);
@@ -177,7 +171,7 @@ void main(){
   }
   color=vec4(rgb,1.);
 }`;
-const UNIFORMS = ['uProjection', 'uBlock', 'uRelief', 'uFade', 'uPixel', 'uEye', 'uFog', 'uNight', 'uPaper', 'uSun', 'uGrowth', 'uContact'] as const;
+const UNIFORMS = ['uProjection', 'uBlock', 'uRelief', 'uFade', 'uPixel', 'uEye', 'uFog', 'uNight', 'uPaper', 'uSun', 'uGrowth', 'uContact', 'uExtra'] as const;
 type Program = { program: WebGLProgram; u: Record<(typeof UNIFORMS)[number], WebGLUniformLocation | null>; vertices: WebGLBuffer; indices: WebGLBuffer };
 interface Slot {
   planted?: number;
@@ -342,6 +336,7 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
     gl.uniform3f(u.uPixel, camera.focal / frame.dpr, 1, 2.6);
     gl.uniform3f(u.uEye, camera.eye[0] - tx, camera.eye[1] - ty, camera.eye[2] - camera.target[2]);
     gl.uniform1f(u.uFog, hazeDistance(camera));
+    gl.uniform1i(u.uExtra, frame.quality === 'full' && options.detail?.() === 'crafted' ? 1 : 0);
     gl.uniform1i(u.uNight, options.night?.() ? 1 : 0);
     gl.uniform4f(u.uPaper, paper?.[0] ?? 0, paper?.[1] ?? 0, paper?.[2] ?? 0, paper ? 1 : 0);
   };
@@ -395,6 +390,17 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
         stats.grass = stats.rocks = 0;
         growing = false;
         wanted = 0;
+        const extra = frame.quality === 'full' && options.detail?.() === 'crafted';
+        // Changing the preference also releases the close-up buffers. Merely
+        // flying above the slope keeps them for the next descent.
+        if (!extra && warm.size) {
+          for (const key of warm) {
+            const slot = slots.get(key);
+            if (slot) drop(slot);
+            slots.delete(key);
+          }
+          warm.clear();
+        }
         if (standing(frame)) {
           sync();
           const relief = heights,
@@ -418,8 +424,10 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
             // Only ground-level views of physical landscapes pay for the small instances.
             // Warm behind the eye as well. Never choose a different density when motion stops.
             const light = frame.materialLight;
-            const close = frame.quality === 'full' && camera.rise > 0.5 && !frame.view.indoor && !!light && (light.mode ?? 'physical') === 'physical' && !light.paper && !light.townGlow && !inputs.painted && inputs.renderV2 > 0;
-            if (close && camera.eye[2] - relief.heightAt(ex, ey) * camera.rise < WARM_RANGE) {
+            const close = extra && camera.rise > 0.5 && !frame.view.indoor && !!light && (light.mode ?? 'physical') === 'physical' && !light.paper && !light.townGlow && !inputs.painted && inputs.renderV2 > 0;
+            const nearGround = close && camera.eye[2] - relief.heightAt(ex, ey) * camera.rise < WARM_RANGE;
+            if (!nearGround && building && building.key < 0) building = undefined;
+            if (nearGround) {
               const edge = Math.ceil(relief.width / COVER_SIDE) - 1;
               for (let by = Math.max(0, Math.floor((ey - WARM_RANGE) / COVER_SIDE)); by <= Math.min(edge, Math.floor((ey + WARM_RANGE) / COVER_SIDE)); by++) {
                 for (let bx = Math.max(0, Math.floor((ex - WARM_RANGE) / COVER_SIDE)); bx <= Math.min(edge, Math.floor((ex + WARM_RANGE) / COVER_SIDE)); bx++) {

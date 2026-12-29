@@ -2,7 +2,7 @@
 import { button, enter, legend, make, press, query, setPlain, setTitle } from './dom';
 import { getBuildingDetailPreference, getDisplayQuality, onDisplayQualityChange, setBuildingDetailPreference, setDisplayQualityPreference } from '../../render/displayQuality';
 import { ROOF_MODES } from '../../render/roofMode';
-import { DETAIL_LABELS } from '../page/qualityControl';
+import { DETAIL_HELP, DETAIL_LABELS } from '../page/qualityControl';
 import type { Loan } from './loan';
 import { lookGroups, onSlotsChange } from './slots';
 import minimal from '../simple/assets/style-minimal.webp';
@@ -26,9 +26,9 @@ export function mountLook(loan: Loan, host: HTMLElement) {
     slots: Record<'scene' | 'quality' | 'towns' | 'layers' | 'more', HTMLElement> = { scene: make('div', 'bt-scene'), quality: make('div', 'bt-quality'), towns: make('div'), layers: make('div', 'bt-layers'), more: make('div') };
   towns.append(legend('House colours'), slots.towns);
   host.append(legend('Style'), styles, legend('Level of detail'), detail, slots.quality, towns, legend('Season and light'), slots.scene, legend('Layers'), slots.layers, slots.more);
-  // How much of a building is drawn, in 2D and 3D. The light display draws the lowest: another level asks for the full one.
+  // Buildings and close-up scenery. Asking for a higher level also enables full quality.
   detail.setAttribute('role', 'group');
-  setTitle(detail, 'Level of detail');
+  setTitle(detail, DETAIL_HELP);
   for (const mode of ROOF_MODES) {
     const choice = button(DETAIL_LABELS[mode], () => {
       if (mode !== 'minimal' && getDisplayQuality() === 'light') setDisplayQualityPreference('full');

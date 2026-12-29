@@ -1,6 +1,6 @@
 /**
  * The toolbar's Quality control: one place for how much the map draws, in 2D and 3D. Quality (Auto, Full, Light) picks
- * the flat Light display or the style's full one, the box buildings and the modelled trees; Detail is the building
+ * the flat Light display or the style's full one, the box buildings and the modelled trees; Detail is the scene
  * detail level (low … extra) that Full draws, Light always drawing low. Both are choices of this browser
  * (render/displayQuality.ts), never of the map's style: a change redraws the map (main.ts) without touching the project.
  * Auto follows the device's performance level (Settings › Performance); an explicit Full or Light stays across levels.
@@ -26,11 +26,13 @@ const T = {
     'Complète dessine le style en entier. Légère est un affichage allégé : chaque style abandonne son détail le plus coûteux (Satellite les houppiers précalculés, Parchemin ses lavis, en gardant ses bois gravés), avec des routes simples, des bâtiments en blocs et sans arbres modélisés. Auto suit le niveau de performance de l’appareil, réglé dans Réglages › Performance ; il peut changer quand l’appareil mesure sa vitesse. Les exports sont toujours en qualité complète.',
   ),
   detailHelp: copy(
-    'Building detail at Full quality. Low: flat-topped blocks. Medium: roof slopes and shading on plain surfaces. High: 3D shading. Extra: regional entrances, roof details and materials, visible up close in 3D. Light quality always draws low.',
-    'Détail des bâtiments en qualité complète. Faible : volumes à toit plat. Moyen : pentes et ombrage sur des surfaces unies. Élevé : ombrage 3D. Maximal : entrées, détails de toiture et matériaux propres à chaque culture, visibles de près en 3D. La qualité légère dessine toujours en faible.',
+    'Low shows flat blocks, Medium adds sloping roofs and High adds 3D shading. Extra adds regional entrances, roofs and materials. In Satellite, Extra also details cliff faces. Enable 3D trees for grass, small stones, flowering reeds and finer foliage up close. Light quality always uses Low.',
+    'Faible affiche des blocs, Moyen ajoute les pentes des toits et Élevé les ombres 3D. Maximal enrichit les entrées, toitures et matériaux selon la culture. En vue Satellite, Maximal détaille aussi les parois des falaises. Activez les arbres 3D pour voir les herbes, petites pierres, roseaux en fleurs et feuillages de près. La qualité légère impose le niveau Faible.',
   ),
   detailLight: copy('Light quality draws low detail.', 'La qualité légère dessine un détail faible.'),
 };
+
+export const DETAIL_HELP = T.detailHelp;
 
 export function mountQualityControl(): { element: HTMLElement; sync(): void } {
   registerMessages(messages);

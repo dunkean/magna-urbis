@@ -66,6 +66,8 @@ export function* groundCoverSteps(inputs: TreeInputs, bx: number, by: number, bu
       if (inputs.water(x, y) > 0.08) continue;
       // Thin on scree and above the grass line. Small outcrops and swathes of grass share a patch boundary.
       const slope = inputs.slope?.(x, y) ?? 0;
+      // Loose stones collect at the foot of a cliff, not on its recessed wall.
+      if (slope >= 1) continue;
       const rock = smoothstep(0.22, 0.85, slope);
       const size = channel(k, 0),
         angle = channel(k, 8) * Math.PI * 2;
@@ -88,7 +90,7 @@ export function* groundCoverSteps(inputs: TreeInputs, bx: number, by: number, bu
         const straw = fieldCrop ? 0.74 + 0.25 * variation : (1 - damp) * 0.7 + patch * 0.27 + 0.17 * variation;
         const height = fieldCrop ? 0.17 + 0.12 * size : (0.12 + 0.36 * size) * (0.62 + 0.52 * damp) * (cls === 3 ? 0.6 : 1);
         const tone = 0.79 + 0.35 * channel(h, 24);
-        grass.push(dx, dy, z, height, radius, 3, angle, slopeCode + variation * 16777216, (0.27 + 0.38 * straw) * tone * tint[0], (0.405 + 0.13 * straw) * tone * tint[1], (0.155 + 0.125 * straw) * tone * tint[2], snow);
+        grass.push(dx, dy, z, height, radius, fieldCrop ? 3.25 : 3, angle, slopeCode + variation * 16777216, (0.27 + 0.38 * straw) * tone * tint[0], (0.405 + 0.13 * straw) * tone * tint[1], (0.155 + 0.125 * straw) * tone * tint[2], snow);
       }
     }
     if (j % 2 === 1) yield;

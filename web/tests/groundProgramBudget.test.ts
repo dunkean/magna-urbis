@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { GROUND_FS, GROUND_VS } from '../src/render/live/groundLayer';
-import { TERRAIN_FS, TERRAIN_VS } from '../src/render/world/terrainShader';
+import { CLIFF_VS, terrainFragment, TERRAIN_FS, TERRAIN_VS } from '../src/render/world/terrainShader';
 import { assembleFamily, glslBytes } from '../src/render/ground/assemble';
 import { GROUND_FAMILIES, gpuFamilyFor } from '../src/render/ground/registry';
 import { PHYSICAL_FAMILY } from '../src/render/ground/families/physical';
@@ -10,6 +10,15 @@ import { FLAT_FAMILY } from '../src/render/ground/families/flat';
 import { CAVERN_FAMILY } from '../src/render/ground/families/cavern';
 
 describe('display ground program budget', () => {
+  it('only links the cliff material for Extra, in the same pass without more textures', () => {
+    expect(TERRAIN_FS).not.toContain('cliffRock');
+    expect(TERRAIN_VS).not.toContain('wallCut');
+    const extra = terrainFragment(true, true);
+    expect(extra).toContain('cliffRock');
+    expect(CLIFF_VS).toContain('wallCut');
+    expect(glslBytes(CLIFF_VS) + glslBytes(extra)).toBeLessThanOrEqual(24000);
+    expect(extra.match(/uniform sampler/g)).toEqual(TERRAIN_FS.match(/uniform sampler/g));
+  });
   it.each([
     ['overhead', GROUND_VS, GROUND_FS],
     ['tilted', TERRAIN_VS, TERRAIN_FS],

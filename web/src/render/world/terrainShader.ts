@@ -25,8 +25,9 @@ import { GROUND_SHAPE_GLSL, ROAD_SQUEEZE_FIELD_GLSL } from './groundShapeTexture
 import { LATTICE } from './patches';
 import { SHORE_DETAIL_VERTEX_GLSL } from '../shoreDetail';
 import { ROCK_SURFACE } from './rockSurface';
+import { CLIFF_FRAGMENT, CLIFF_VERTEX } from './cliffFace';
 
-export const TERRAIN_VS = `#version 300 es
+const terrainVertex = (extra: boolean) => `#version 300 es
 precision highp float; precision highp sampler2D;
 layout(location=0) in vec2 aLattice;
 // Origin of the square in cells of its level from the anchor of the frame, cell size (m), tile layer.
@@ -53,6 +54,7 @@ uniform vec4 uGrid;
 uniform sampler2D uHeights;
 // 1 on a coastal map (TerrainHeights.shore).
 uniform float uShore;
+${extra ? 'uniform float uCliff;' + ROCK_SURFACE + CLIFF_VERTEX : ''}
 uniform vec4 uCave;
 ${SHORE_DETAIL_VERTEX_GLSL}
 ${GROUND_SHAPE_GLSL}
@@ -75,7 +77,8 @@ void main() {
   vec2 b = floor(g), t = g - b;
   ivec2 first = ivec2(b) - 1, last = ivec2(int(uGrid.y) - 1);
   vec4 wx = weights(t.x), wy = weights(t.y);
-  bool needSlope = uShore > 0.5 || uCave.x > 0.0;
+  ${extra ? 'bool wall=uCliff>0. && distance(place,uEye.xy)<640.;' : ''}
+  bool needSlope = uShore > 0.5 || uCave.x > 0.0${extra ? ' || wall' : ''};
   vec4 sx = needSlope ? slopes(t.x) : vec4(0.0), sy = needSlope ? slopes(t.y) : vec4(0.0);
   float height = 0.0; vec2 slope = vec2(0.0);
   for (int j = 0; j < 4; j++) {
@@ -97,11 +100,20 @@ void main() {
     ivec2 block = shapeBlock(at);
     int slot = shapeSlot(block);
     if (slot >= 0) {
-      height += shapeMove(at, block, slot);
+      ${extra ? 'float moved=shapeMove(at, block, slot);height+=moved;if(wall)slope*=1.-smoothstep(.01,.12,abs(moved));' : 'height += shapeMove(at, block, slot);'}
       if (uCave.x > 0.0) slope += 0.5 * vec2(shapeMove(at + vec2(1.0, 0.0)) - shapeMove(at - vec2(1.0, 0.0)), shapeMove(at + vec2(0.0, 1.0)) - shapeMove(at - vec2(0.0, 1.0)));
     }
   }
   vec3 position = vec3(place, height * uGrid.w - uTarget.z);
+  ${
+    extra
+      ? `if(wall && height>0. && dot(slope,slope)>1.){
+    float d=distance(position,uEye);
+    float mask=smoothstep(1.,2.2,length(slope))*smoothstep(0.,6.,height)*(1.-smoothstep(210.,600.,d));
+    if(mask>0.)position.xy+=normalize(slope)*uCliff*mask*wallCut(vec3(uTarget.xy+place,height),d);
+  }`
+      : ''
+  }
   gl_Position = uProjection * vec4(position, 1.0);
   vLocal = position;
   vUv = vec3(aTile.xy + lattice / CELLS * aTile.z, aSquare.w);
@@ -113,7 +125,10 @@ void main() {
   vWorld = vec3(uTarget.xy + place, height * uGrid.w);
 }`;
 
-export const terrainFragment = (linear: boolean) => `#version 300 es
+export const TERRAIN_VS = terrainVertex(false);
+export const CLIFF_VS = terrainVertex(true);
+
+export const terrainFragment = (linear: boolean, extra = false) => `#version 300 es
 precision highp float; precision highp int; precision highp sampler2DArray; precision highp sampler2D;
 uniform sampler2DArray uTiles;
 uniform sampler2DArray uDrape;
@@ -122,6 +137,7 @@ uniform vec3 uSurveyContour; // interval, thin and index widths
 uniform vec4 uSurveyInk;
 uniform bool uCanopyOverDrape;
 uniform bool uCloseTerrain;
+${extra ? 'uniform float uCliff;' : ''}
 // Distance of the haze (m) and its strength.
 uniform vec2 uAir;
 uniform vec3 uHaze;
@@ -143,6 +159,7 @@ uniform vec3 uEye;
 uniform vec3 uTarget;
 ${MATERIAL_LIGHT_GLSL}
 ${ROCK_SURFACE}
+${extra ? CLIFF_FRAGMENT : ''}
 ${contourHeightGlsl(linear)}
 ${surveyContourGlsl}
 // The ground in the cave's own light (the 3D ground's cavernSection, without its texels): columnar stone on the
@@ -181,6 +198,17 @@ void main() {
   // Use the actual face in metres, including inland slopes where the vertex
   // shader skips slope evaluation. Keep authored ink, water and snow intact.
   vec3 wx=dFdx(vLocal), wy=dFdy(vLocal);
+  ${
+    extra
+      ? `float face=uCliff*smoothstep(1.,2.2,length(vSlope)/max(.001,uGrid.w))*(1.-smoothstep(270.,620.,vDistance))*dryLand;
+  if(face>0.){
+    vec3 n=normalize(cross(wy,wx));
+    float pixel=max(length(wx),length(wy));
+    vec3 rock=cliffRock(rgb,vLocal+uTarget,n,pixel,wx,wy);
+    rgb=mix(rgb,rock,face*(1.-smoothstep(.85,2.4,pixel)));
+  }`
+      : ''
+  }
   if (uCloseTerrain && vDistance<105. && dryLand>0.) {
     float pixel=max(length(wx),length(wy));
     vec3 n=normalize(cross(wy,wx));
@@ -190,6 +218,7 @@ void main() {
     if(pixel<.085) grit+=(stoneNoise(p.xy*32.)-.5)*(1.-smoothstep(.012,.085,pixel));
     rgb*=1.+.19*grit*weight;
     float steep=1.-smoothstep(.69,.94,abs(n.z));
+    ${extra ? 'steep*=1.-face;' : ''}
     if(steep>0.){
       vec2 q=vec2(dot(p.xy,vec2(.81,.59)),p.z+dot(p.xy,vec2(.13,-.09)));
       float bed=q.y*3.4+.22*stoneNoise(p.xy*1.6)+.06*grit;

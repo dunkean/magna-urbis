@@ -455,8 +455,9 @@ export class ComposedView {
       this.buildings.highlight(this.highlighted);
       live.setLayer('open', (this.openLayer = createOpenHousesLayer(gl, { terrain: () => this.relief(), night: () => this.volumes.buildings.appearance().ambience === 'night', opened: ids => this.buildings?.conceal(ids), invalidate: map.compose })));
       this.openLayer.show(this.open);
-      live.setLayer('trees', (this.trees = createWorldTreesLayer(gl, { ...this.volumes.trees, detail: () => buildingDetailFor(getDisplayQuality()) })));
-      live.setLayer('banks', createWorldBankPlantsLayer(gl, this.volumes.trees));
+      const vegetation = { ...this.volumes.trees, detail: () => buildingDetailFor(getDisplayQuality()) };
+      live.setLayer('trees', (this.trees = createWorldTreesLayer(gl, vegetation)));
+      live.setLayer('banks', createWorldBankPlantsLayer(gl, vegetation));
       live.setLayer('cave', createWorldCaveLayer(gl, { cave: this.volumes.cave, terrain: () => this.relief(), invalidate: map.compose }));
     }
     if (owners.cartography !== cartography.renderer) {
