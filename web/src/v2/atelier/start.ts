@@ -41,7 +41,7 @@ import type { Tool, EditOptions } from './tools';
 import type { PilotPanel, PilotSelection } from './pilotPanel';
 
 const pilotEnabled = import.meta.env.VITE_ATELIER_PILOT === '1' && new URLSearchParams(location.search).get('plans') === '1';
-const pilotDraftKey = 'mu-atelier:plans-pilot:2';
+const pilotDraftKey = 'mu-atelier:plans-pilot:3';
 type WorkshopSnapshot = Snapshot & { pilot?: PilotSelection; pilotEdited?: boolean };
 let pilotPanel: PilotPanel | undefined;
 let pilotStarting = pilotEnabled;
@@ -475,7 +475,7 @@ const board = createBoard(planCanvas, {
   hint(text) {
     help.textContent = text || commands[tool][1];
   },
-});
+}, { bedroomDoorSwing: pilotEnabled });
 const ground = () => doc().basements ?? 0;
 const below = () => current().level < ground();
 function title(index: number) {
@@ -542,7 +542,11 @@ function changed(fit = false, notes: string[] = []) {
   refresh();
   if (fit) board.fit();
   void journal
-    .compute(propose)
+    .compute(d => {
+      const pick = current().pilot;
+      if (pilotEnabled && pick?.engine === 'pilot') return import('./pilot').then(m => m.pilotAddition(d, pick.id, pick.core ?? pick.draw));
+      return propose(d, pilotEnabled && !!pick);
+    })
     .then(value => {
       if (!value) return;
       value.plan.storeys.forEach((storey, i) => {
@@ -652,12 +656,20 @@ function ascend(copy: 'empty' | 'selected' | 'all', count = 1) {
         return;
       }
       const upper = copy === 'all' ? duplicateFloor(l) : level([], l.height);
+      if (pilotEnabled && current().pilot && copy === 'all') {
+        delete upper.layout;
+        delete upper.looseWalls;
+        delete upper.extend;
+      }
       d.levels.splice(++s.level, 0, upper);
       s.selected = upper.parts[0]?.id;
     })
   )
     return;
-  resetVolumeTools();
+  if (pilotEnabled && current().pilot && copy !== 'empty') {
+    changeMode(true);
+    board.fit();
+  } else resetVolumeTools();
 }
 function resetVolumeTools() {
   layout = roofMode = false;
@@ -1173,7 +1185,9 @@ function floorActions() {
   cave.disabled = busy || full || !doc().levels[0].parts.length;
   const actions = [cave];
   if (!below()) {
-    const upper = button(t('+ Étage', '+ Floor'), () => ascend('all'), false, t('Reprendre le contour et le plan de ce niveau', 'Duplicate this floor and its layout'));
+    const upper = button(t('+ Étage', '+ Floor'), () => ascend('all'), false, pilotEnabled && current().pilot
+      ? t('Reprendre le contour et générer un nouveau plan', 'Reuse the outline and generate a new layout')
+      : t('Reprendre le contour et le plan de ce niveau', 'Duplicate this floor and its layout'));
     upper.disabled = full || busy || !floor().parts.length;
     const empty = button(t('+ Vide', '+ Empty'), () => ascend('empty'));
     empty.disabled = full;

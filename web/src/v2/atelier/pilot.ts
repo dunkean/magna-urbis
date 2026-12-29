@@ -5,15 +5,25 @@ import { validateDesign } from './geometry';
 import { footprint, fits } from './planFootprint';
 import { propose, requests } from './propose';
 import { reviseWindows } from './planOpenings';
+import { sameFlight } from './planStairs';
+import { accessGraph } from './accessGraph';
+import { addBasement } from './basement';
 import { t } from './catalogue';
-import type { Design, InteriorPlan } from './types';
+import type { Design, InteriorPlan, PlanStorey } from './types';
+import type { InteriorCard } from '../interiors/contract';
 
-export const pilotCases: Record<string, string> = Object.fromEntries(Object.entries(samples).map(([k, v]) => [k, v.label]));
+const cellarCases: Record<string, string> = { khanCellar: 'khan', houseCellar: 'storey' };
+export const pilotCases: Record<string, string> = {
+  ...Object.fromEntries(Object.entries(samples).map(([k, v]) => [k, v.label])),
+  khanCellar: t('Caravansérail · cave', 'Caravanserai · cellar'),
+  houseCellar: t('Maison · cave et étage', 'House · cellar and upper floor'),
+};
 
 interface Module {
   default(): Promise<unknown>;
   pilot_plan_json(card: string, draw: string): string;
   pilot_reroll_json(card: string, draw: string, core: string, fixed: string): string;
+  pilot_extension_json(card: string, draw: string, core: string, floor: number, top: boolean): string;
 }
 let pending: Promise<Module> | undefined;
 async function load(): Promise<Module> {
@@ -35,12 +45,65 @@ function example(id: string, draw: number): Design {
   };
 }
 
+function profile(design: Design, maps: ReturnType<typeof footprint>[], sample: InteriorCard) {
+  const ground = design.basements ?? 0;
+  const slots = [ground];
+  const depth = Math.max(...sample.bodies.map(b => b.floors));
+  for (let k = 1; k < depth; k++) {
+    const count = sample.bodies.filter(b => b.floors > k).length;
+    const i = maps.findIndex((m, j) => j > slots[slots.length - 1] && m.bodies.length === count);
+    if (i < 0) break;
+    slots.push(i);
+  }
+  const native = slots.map(i => design.levels[i]);
+  const jobs = requests({ ...design, levels: native }, slots.map(i => maps[i]), false);
+  return { slots, native, jobs, card: { ...jobs[0].card, id: sample.id } };
+}
+
+function installExtensions(design: Design, card: InteriorCard, core: number, wasm: Module) {
+  const ground = design.basements ?? 0;
+  const khan = card.role === 'commerce.caravanserai';
+  if (!khan && card.bodies[0]?.floors !== 2) return;
+  const json = JSON.stringify(card);
+  for (const [i, l] of design.levels.entries()) {
+    if (i === ground || l.layout || l.fixed || !l.parts.length) continue;
+    const map = footprint(l);
+    const top = khan && i > ground && map.bodies.length === 2;
+    if (!top && map.bodies.length !== card.bodies.length) continue;
+    const s: PlanStorey = JSON.parse(wasm.pilot_extension_json(json, String(design.seed), String(core), i-ground, top));
+    if (!fits(s, map.land)) continue;
+    s.pilotAccess = true;
+    if (i < ground) {
+      const stores = s.rooms.filter(r => r.kind === 'store');
+      if (stores.length > 1) stores[(design.seed + ground - i) % stores.length].purpose = 'wineCellar';
+      for (const r of s.rooms) if (r.kind === 'buttery') r.purpose = 'pantry';
+    } else reviseWindows(s, { ...l, windows: 'auto', parts: l.parts.map(p => ({ ...p, windows: undefined })) }, l);
+    l.layout = s;
+  }
+}
+
+// An explicit addition preserves all the plans already in the journal. Only
+// matching footprints borrow the existing shaft network.
+export async function pilotAddition(source: Design, id: string, core: number) {
+  const sample = samples[(cellarCases[id] ?? id) as keyof typeof samples]?.card;
+  if (!sample || !source.levels.some(l => l.parts.length && !l.layout && !l.fixed)) return propose(source, true);
+  const d = structuredClone(source);
+  const { card, jobs, native } = profile(d, d.levels.map(footprint), sample);
+  if (native.length === Math.max(...sample.bodies.map(b => b.floors)) && jobs.every(j => j.card === jobs[0].card)) {
+    const wasm = await (pending ??= load().catch(error => { pending = undefined; throw error; }));
+    installExtensions(d, card, core, wasm);
+  }
+  return propose(d, true);
+}
+
 // Only a deliberate change of example replaces the envelope. Work on a
 // detached copy so a rejected or superseded request cannot alter the journal.
 export async function pilotDesign(id: string, draw: number, engine: 'mu' | 'pilot', current?: Design, core = draw): Promise<Design> {
-  if (!Object.hasOwn(samples, id) || !Number.isSafeInteger(draw) || draw < 0 || draw > 0xffffffff) throw Error('Tirage inconnu');
-  const { card: sample, label } = samples[id as keyof typeof samples];
-  const design = current ? structuredClone(current) : example(id, draw);
+  if (!Object.hasOwn(pilotCases, id) || !Number.isSafeInteger(draw) || draw < 0 || draw > 0xffffffff) throw Error('Tirage inconnu');
+  const key = cellarCases[id] ?? id;
+  const { card: sample, label } = samples[key as keyof typeof samples];
+  const design = current ? structuredClone(current) : example(key, draw);
+  if (!current && cellarCases[id]) addBasement(design);
   if (design.name === label + ' · ' + design.seed) design.name = label + ' · ' + draw;
   design.seed = draw;
   const { levels } = design;
@@ -51,35 +114,52 @@ export async function pilotDesign(id: string, draw: number, engine: 'mu' | 'pilo
     if (!l.fixed) delete l.layout;
   }
   const maps = levels.map(footprint);
-  let plan: InteriorPlan;
-  if (engine === 'mu') {
-    // Use the ordinary atelier proposal, including its floor and programme rules.
-    plan = (await propose(design)).plan;
-  } else {
-    const jobs = requests(design, maps, false);
-    if (design.basements || jobs.some(j => j.card !== jobs[0].card))
+  const ground = design.basements ?? 0;
+  if (engine === 'pilot') {
+    // The Rust profile owns the original ranges. An inserted floor may repeat
+    // all five wings before the two upper towers. Keep their real indices.
+    const { slots, native, jobs, card } = profile(design, maps, sample);
+    if (jobs.some(j => j.card !== jobs[0].card))
       throw Error(t('Cette emprise nécessite le témoin MU. Le plan est conservé.', 'This shape needs the MU baseline. Your layout is unchanged.'));
-    const card = { ...jobs[0].card, id: sample.id };
     const wasm = await (pending ??= load().catch(error => { pending = undefined; throw error; }));
-    const fixed = levels.map(l => l.fixed ?? null);
+    // A flight that only goes to a cellar or an extension is not an orphan
+    // in the actual design. Omit it only from the native validation copy.
+    const fixed = native.map((l, k) => {
+      if (!l.fixed) return null;
+      const stairs = l.fixed.stairs.filter(f => [k-1, k+1].some(n => {
+        const other = current?.levels[slots[n]];
+        return (other?.fixed ?? other?.layout)?.stairs.some(t => sameFlight(f, t));
+      }));
+      return { ...l.fixed, stairs };
+    });
     const json = JSON.stringify(card);
-    plan = JSON.parse(fixed.some(Boolean)
+    const plan: InteriorPlan = JSON.parse(fixed.some(Boolean) || core !== draw
       ? wasm.pilot_reroll_json(json, String(draw), String(core), JSON.stringify(fixed))
       : wasm.pilot_plan_json(json, String(draw)));
+    if (native.length !== plan.storeys.length) throw Error('Nombre de niveaux incohérent');
+    for (const [i, layout] of plan.storeys.entries()) {
+      const l = native[i];
+      if (l.fixed) continue;
+      layout.pilotAccess = true;
+      if (design.role === 'commerce.caravanserai' && !i) for (const door of layout.doors) if (door.rooms[1] === null) door.pilotCourt = true;
+      for (const room of layout.rooms) if (room.kind === 'buttery') room.purpose = 'pantry';
+      reviseWindows(layout, { ...l, windows: 'auto', parts: l.parts.map(p => ({ ...p, windows: undefined })) }, l);
+      l.layout = layout;
+    }
+    installExtensions(design, card, core, wasm);
   }
-  if (levels.length !== plan.storeys.length) throw Error('Nombre de niveaux incohérent');
+  // Reuse MU's floor solver for the remaining levels. It fits flights in
+  // both directions starting at ground, without replacing accepted layouts.
+  const { plan } = await propose(design, engine === 'pilot');
+  if (engine === 'pilot' && accessGraph(plan.storeys, ground).some(f => f.some(n => !n.reachable))) {
+    throw Error(t('Un niveau est inaccessible. Vérifiez les escaliers et les niveaux protégés.', 'A floor is inaccessible. Check stairs and locked floors.'));
+  }
   for (const [i, storey] of plan.storeys.entries()) {
     const l = levels[i];
     if (l.fixed || !l.parts.length) continue;
     if (!fits(storey, maps[i].land)) throw Error('Surface incorrecte au niveau ' + i);
-    const layout = structuredClone(storey);
-    delete layout.furniture;
-    if (engine === 'pilot') {
-      layout.pilotAccess = true;
-      if (design.role === 'commerce.caravanserai' && !i) for (const door of layout.doors) if (door.rooms[1] === null) door.pilotCourt = true;
-      reviseWindows(layout, { ...l, windows: 'auto', parts: l.parts.map(p => ({ ...p, windows: undefined })) }, l);
-    }
-    l.layout = layout;
+    l.layout = structuredClone(storey);
+    delete l.layout.furniture;
   }
   return validateDesign(design);
 }

@@ -13,6 +13,38 @@ pub fn plan(card: &Card, seed: &str) -> Result<Plan, String> {
     reroll(card, seed, seed, Vec::new())
 }
 
+/// Extend a supported shaft without drawing another street entrance.
+pub fn extension(
+    card: &Card,
+    seed: &str,
+    core_seed: &str,
+    floor: i32,
+    top: bool,
+) -> Result<Storey, String> {
+    if card.role == "commerce.caravanserai" {
+        return khan::extension(card, seed, core_seed, floor, top);
+    }
+    let extra = format!("{seed}/extra/{floor}");
+    let mut plan = house::generate_with_core(card, &extra, core_seed)?;
+    if plan.storeys.len() != 2 {
+        return Err("Étage non pris en charge".into());
+    }
+    let mut s = plan.storeys.pop().unwrap();
+    for r in &mut s.rooms {
+        if matches!(r.kind, Use::Hall | Use::Landing | Use::Passage) {
+            r.kind = Use::Landing;
+        } else if floor < 0 {
+            r.kind = Use::Store;
+        } else if r.kind == Use::Kitchen {
+            r.kind = Use::Chamber;
+        }
+    }
+    if floor < 0 {
+        s.windows.clear();
+    }
+    Ok(s)
+}
+
 /// Retain the vertical circulation of the original draw while a floor is
 /// locked. Check the actual combined building, including the edited floors.
 pub fn reroll(
@@ -51,8 +83,12 @@ pub fn reroll(
     }
     for (floor, locked) in p.storeys.iter_mut().zip(fixed) {
         let Some(mut s) = locked else { continue };
-        if s.rooms.iter().any(|r| r.outline.len() < 3 || !r.outline.iter().all(point_ok))
-            || s.stairs.iter().any(|t| t.outline.len() < 3 || !t.outline.iter().all(point_ok))
+        if s.rooms
+            .iter()
+            .any(|r| r.outline.len() < 3 || !r.outline.iter().all(point_ok))
+            || s.stairs
+                .iter()
+                .any(|t| t.outline.len() < 3 || !t.outline.iter().all(point_ok))
         {
             return Err("G1 · Contour protégé invalide".into());
         }
@@ -64,7 +100,11 @@ pub fn reroll(
                 dist(stair.foot, f.foot) < 1e-8
                     && dist(stair.head, f.head) < 1e-8
                     && stair.outline.len() == f.outline.len()
-                    && stair.outline.iter().zip(&f.outline).all(|(&a, &b)| dist(a, b) < 1e-8)
+                    && stair
+                        .outline
+                        .iter()
+                        .zip(&f.outline)
+                        .all(|(&a, &b)| dist(a, b) < 1e-8)
             }) {
                 *stair = native.clone();
             }

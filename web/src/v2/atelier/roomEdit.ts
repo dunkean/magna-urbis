@@ -8,6 +8,10 @@ import type { InteriorPlan } from './types';
 export function functionsOf(plan: InteriorPlan) {
   const values = rooms(plan);
   for (const [id, [fr, en]] of Object.entries(specialRooms)) if (Object.hasOwn(purposeKinds, id)) values[id] = t(fr, en);
+  if (!plan.storeys.some(s => s.pilotAccess)) {
+    delete values.pantry;
+    delete values.wineCellar;
+  }
   return values;
 }
 export function roomUse(id: string): Pick<PlanRoom, 'kind' | 'purpose'> {

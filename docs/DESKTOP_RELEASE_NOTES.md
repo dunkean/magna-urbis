@@ -4,7 +4,7 @@
 - Look through framed windows at the street in daylight or at night while walking inside a house.
 - See furniture on legs, made beds, shelves, banded barrels and open hearths in Walk and the single-house view. Roofs off keeps its simpler furniture.
 - Walk straight through the front door without a camera jump or turn. Roofs off and the building window use the same street entrance.
-- In the local pilot, reroll room groups around protected floors while keeping the building, finishes and stair connections. Compare six unfurnished cases with the regular workshop.
+- In the local pilot, add and reroll cellars and upper floors around protected layouts. Bedroom doors swing inward on plans, stairs favour walls and corners, and courtyard inns can have a pantry off the kitchen.
 - Use a single workshop toolbar with Volumes, Interior and Roofs tabs in the inspector. Preview moves on the plan and set windows separately for each wing.
 - Compare six building designs by use and culture, draw connected wings, add cellars and choose realistic or fantasy rooms. Place a workshop copy on the map and reopen it from the project.
 - Trace public routes in the workshop’s Access view. Academies lay out galleries and stair landings before assigning rooms. Furniture follows the map’s original room layouts.

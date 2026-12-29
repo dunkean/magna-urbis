@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { launchV2Chrome, capturePage, captureProfile, settleV2 } from './v2_browser_driver.mjs';
 
-const base = process.env.V2_BASE ?? 'http://127.0.0.1:5299';
+const base = process.env.V2_BASE ?? 'http://127.0.0.1:5300';
 const browser = await launchV2Chrome({profileWorker:'atelier-pilot',backend:'default',freshProfile:true,viewport:{width:1680,height:1040}});
 try {
   const page=await capturePage(browser);
@@ -19,7 +19,7 @@ try {
   };
   const button=name=>page.getByRole('button',{name,exact:true});
   const click=async name=>{await button(name).click();return read()};
-  const shot=async label=>{await page.screenshot({path:'out/atelier/pilot-v2/'+label+'.png'})};
+  const shot=async label=>{await page.screenshot({path:'out/atelier/pilot-v3/'+label+'.png'})};
   const inspect=async name=>{
     const a=await read();
     console.log(name,a.design.name,a.plan?.storeys.map(s=>s.rooms.length),a.warning,await page.locator('aside label').allTextContents().then(ls=>ls.find(l=>l.includes('pièces'))?.slice(0,40)));
@@ -28,7 +28,7 @@ try {
     await shot(name);
     return a;
   };
-  await mkdir('out/atelier/pilot-v2',{recursive:true});
+  await mkdir('out/atelier/pilot-v3',{recursive:true});
   await page.goto(base+'/v2.html?atelier=1&plans=1&lang=fr&test=1');
   await page.waitForFunction(()=>window.__v2Test?.atelier);
   const khan=await inspect('khan');
@@ -39,6 +39,7 @@ try {
   assert.equal(khan.plan.storeys.length,3);
   assert.equal(khan.design.seed,2);
   assert(khan.plan.storeys[0].rooms.some(r=>r.kind==='stable'&&r.area>=27));
+  assert(khan.plan.storeys[0].rooms.some(r=>r.purpose==='pantry'));
   await click('Étage 1'); await inspect('gallery');
   await click('Étage 2'); await inspect('top');
   await click('RDC');
@@ -131,12 +132,74 @@ try {
       console.log('Resized body, height and all-locked refusal OK');
     }
   }
+  const checkLevels=(a,label)=>{
+    const floors=a.plan.storeys;
+    const ground=a.design.basements??0;
+    console.log(label,a.design.seed,ground,floors.map(f=>f.rooms.map(r=>r.kind).join(',')).join(' / '),a.warning);
+    assert(!a.warning.includes('sans accès'),a.warning);
+    for (const [i,s] of floors.entries()){
+      assert(!s.furniture?.length);
+      if(i<ground) {
+        assert(!s.windows.length);
+        assert(s.rooms.some(r=>r.kind==='store'||r.kind==='buttery'),label+' missing storage');
+      }
+      if(i!==ground) assert(s.doors.every(d=>d.rooms[1]!==null));
+      if(i>0) assert(s.stairs.some(t=>floors[i-1].stairs.some(u=>JSON.stringify(u)===JSON.stringify(t))),label+' missing flight '+i);
+      if(i>ground) {
+        assert.notDeepEqual(s.rooms,floors[ground].rooms);
+        assert(s.rooms.some(r=>['chamber','dormitory','hall','host'].includes(r.kind)),label+' only circulation upstairs');
+      }
+    }
+  };
+  for (const id of ['khanCellar','houseCellar','home','small']) {
+    await page.getByRole('combobox',{name:'Cas',exact:true}).selectOption(id);
+    const before=await read();
+    if(id.endsWith('Cellar')) checkLevels(before,id);
+    const raised=await click('+ Étage');
+    assert.equal(raised.design.levels.length,before.design.levels.length+1);
+    checkLevels(raised,id+' upstairs');
+    await shot(id+'-upper');
+    const dug=await click('+ Cave');
+    assert.equal(dug.design.basements,(before.design.basements??0)+1);
+    checkLevels(dug,id+' downstairs');
+    const changed=await click('Relancer le tirage');
+    assert.equal(changed.design.seed,dug.design.seed+1);
+    assert.deepEqual(changed.design.levels.map(l=>l.parts),dug.design.levels.map(l=>l.parts));
+    checkLevels(changed,id+' rerolled');
+    await shot(id+'-cellar');
+    await page.keyboard.press('Control+z');
+    // The generation fallback counter is transient. Compare all stored levels.
+    assert.deepEqual((await read()).design,dug.design);
+    if(id==='khanCellar'){
+      const locked=await click('Verrouiller');
+      const around=await click('Relancer le tirage');
+      assert.deepEqual(around.design.levels[0],locked.design.levels[0]);
+      checkLevels(around,'locked cellar');
+      await click('Déverrouiller');
+      await click('Étage 3');
+      const extra=await click('+ Étage');
+      checkLevels(extra,'tower extension');
+      assert.equal(extra.design.levels.at(-1).parts.length,2);
+      checkLevels(await click('Relancer le tirage'),'tower rerolled');
+    }
+  }
   await page.getByRole('spinbutton',{name:'Graine',exact:true}).fill('71');
   const b=await click('Appliquer la graine');
   assert.equal(b.design.seed,71);
   await page.reload();
   await page.waitForFunction(()=>window.__v2Test?.atelier);
   assert.deepEqual((await read()).plan,JSON.parse(JSON.stringify(b.plan)));
+  await page.getByRole('combobox',{name:'Cas',exact:true}).selectOption('khan');
+  await read();
+  await click('Volumes');
+  const underWing=await click('Cave sous cette aile');
+  assert.equal(underWing.design.levels[0].parts.length,1);
+  assert.equal(underWing.design.levels[1].parts.length,5);
+  checkLevels(underWing,'cellar under one wing');
+  const wingReroll=await click('Relancer le tirage');
+  assert.deepEqual(wingReroll.design.levels[0].parts,underWing.design.levels[0].parts);
+  checkLevels(wingReroll,'partial cellar rerolled');
+  await shot('wing-cellar');
   assert.equal(await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith('mu-atelier:')).length),0);
   await button('Retour à l’atelier').click();
   await page.waitForURL(url=>!url.searchParams.has('plans'));

@@ -47,7 +47,13 @@ function between(low: PlanStorey, high: PlanStorey, component: Shape, protectLow
           // Descend from the shared distribution, or the entry room of a
           // compact house. The new cellar below can still adapt to the stairs.
           const above = publicRoom(b.kind) ? 4 : entry && high.rooms[entry.rooms[0]] === b ? 2 : 0;
-          priority.set(part, descending ? above + Number(publicRoom(a.kind)) : Number(publicRoom(a.kind) && publicRoom(b.kind)));
+          if (low.pilotAccess || high.pilotAccess) {
+            const shared = (kind: string) => publicRoom(kind) ? 4 : ['shop', 'hall'].includes(kind) ? 3 : 0;
+            // Choose the shared room on the already accepted floor first.
+            // A new floor can still put the landing on either side of its partition.
+            const origin = descending ? b : a, target = descending ? a : b;
+            priority.set(part, shared(origin.kind) * 5 + shared(target.kind));
+          } else priority.set(part, descending ? above + Number(publicRoom(a.kind)) : Number(publicRoom(a.kind) && publicRoom(b.kind)));
         }
       } catch {
         // A numerically ambiguous contact is not a suitable stairwell.
@@ -74,7 +80,10 @@ function between(low: PlanStorey, high: PlanStorey, component: Shape, protectLow
           const side = (u === box.u ? box.hv : box.hu) - clearance - width / 2 - 0.03;
           const end = (u === box.u ? box.hu : box.hv) - clearance - length / 2 - 0.7;
           if (side < 0 || end < 0) continue;
-          const centers = [-side, side, 0].flatMap(y => [0, -end, end].map(x => add(box.c, add(scale(u, x), scale(v, y)))));
+          // Keep the side against a wall and try either corner first, with
+          // the full landing left clear. Compact hatches retain more freedom.
+          const positions = length >= 1.5 && (low.pilotAccess || high.pilotAccess) ? [-end, end, 0] : [0, -end, end];
+          const centers = [-side, side, 0].flatMap(y => positions.map(x => add(box.c, add(scale(u, x), scale(v, y)))));
           for (const c of [...centers, pole]) {
             const at = (i: number, j: number): Point => add(c, add(scale(u, (i * length) / 2), scale(v, (j * width) / 2)));
             const f = { outline: [at(-1, -1), at(1, -1), at(1, 1), at(-1, 1)], foot: sub(c, scale(u, length / 2 + 0.42)), head: add(c, scale(u, length / 2 + 0.42)) };
@@ -154,7 +163,11 @@ export function link(storeys: PlanStorey[], levels: Level[], footprints: Footpri
       };
       for (const f of candidates) {
         const native = common.includes(f);
-        if (served && !native) break;
+        // An inserted floor must carry both shafts of a multi-wing building
+        // through to the next existing floor, even on a connected outline.
+        const through = !descending && a.pilotAccess && !saved[i] && a.stairs.includes(f)
+          && storeys[i + 1]?.stairs.some(t => sameFlight(f, t));
+        if (served && !native && !through) continue;
         if (!has(component, f.head) || !has(component, f.foot) || !footprints[origin].land.some(s => has(s, f.foot) && has(s, f.head)) || !contained(f.outline, [component]) || !contained(f.outline, footprints[origin].land)) continue;
         if ([a, b].some(s => s.stairs.some(t => !sameFlight(f, t) && crosses(f.outline, t.outline)))) continue;
         // A shared native flight can belong to a discarded room or pass over

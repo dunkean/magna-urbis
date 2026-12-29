@@ -1,7 +1,7 @@
 /** A storey seen from above, in map metres: floors, walls, doors, windows, stairs and hearths. */
 import { floorOf, type FloorLook } from './floors';
 import { ROOM_LOOK } from './rooms';
-import { OUTER_WALL, type InteriorPlan, type PlanDoor, type PlanRoom, type PlanStorey, type Point } from './contract';
+import { OUTER_WALL, type InteriorPlan, type PlanDoor, type PlanRoom, type PlanStorey, type Point, type RoomUse } from './contract';
 import { fittingLook, paintFurniture } from './furniture';
 import { alongWall, insideRing, isArch, stretches, wallsOf, type Wall } from './walls';
 
@@ -81,10 +81,18 @@ function paintFloor(ctx: Ctx, ring: readonly Point[], look: FloorLook): void {
   ctx.restore();
 }
 
-function doorLeaf(ctx: Ctx, storey: PlanStorey, door: PlanDoor): void {
+const SLEEPING_ROOMS = new Set<RoomUse>(['chamber', 'dormitory', 'host', 'servants', 'cell']);
+
+function doorLeaf(ctx: Ctx, storey: PlanStorey, door: PlanDoor, bedroomDoorSwing: boolean): void {
   if (isArch(door)) return;
   const { at, along, width, rooms } = door,
-    turned = insideRing(storey.rooms[rooms[0]].outline, { x: at.x - along.y * 0.45, y: at.y + along.x * 0.45 }) ? 1 : -1,
+    first = storey.rooms[rooms[0]],
+    bedroom = bedroomDoorSwing && rooms[1] !== null
+      ? [first, storey.rooms[rooms[1]]].find(room => SLEEPING_ROOMS.has(room.kind))
+      : undefined,
+    // Check near the boundary so the probe stays inside shallow rooms.
+    probe = bedroom ? 0.1 : 0.45,
+    turned = insideRing((bedroom ?? first).outline, { x: at.x - along.y * probe, y: at.y + along.x * probe }) ? 1 : -1,
     to = (s: number, t: number): Point => ({ x: at.x + along.x * s - along.y * turned * t, y: at.y + along.y * s + along.x * turned * t }),
     from = rooms[1] === null ? (storey.wall ?? OUTER_WALL) : 0,
     hinge = to(-width / 2, from),
@@ -113,11 +121,13 @@ export interface StoreyLook {
   squares?: number;
   /** Doors ajar; a virtual table draws its own. */
   leaves?: boolean;
+  /** Swing doors between rooms into sleeping quarters. */
+  bedroomDoorSwing?: boolean;
   /** The way up drawn on the stairs; an image model would paint it on the steps. */
   arrows?: boolean;
 }
 /** `ctx` counts in map metres. */
-export function paintStorey(ctx: Ctx, plan: InteriorPlan, index: number, { floors = false, squares, leaves = true, arrows = true }: StoreyLook = {}): void {
+export function paintStorey(ctx: Ctx, plan: InteriorPlan, index: number, { floors = false, squares, leaves = true, arrows = true, bedroomDoorSwing = false }: StoreyLook = {}): void {
   const storey = plan.storeys[index],
     walls = wallsOf(storey),
     house = (): void => {
@@ -256,7 +266,7 @@ export function paintStorey(ctx: Ctx, plan: InteriorPlan, index: number, { floor
       ctx.lineWidth = 0.18;
       ctx.stroke();
     }
-  } else if (leaves) for (const door of storey.doors) doorLeaf(ctx, storey, door);
+  } else if (leaves) for (const door of storey.doors) doorLeaf(ctx, storey, door, bedroomDoorSwing);
   ctx.restore();
 }
 

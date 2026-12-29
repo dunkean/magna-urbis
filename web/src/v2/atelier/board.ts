@@ -1,6 +1,6 @@
 import { BOOL_GRID } from '../../gen/geo/bool';
 import { locate } from '../../gen/geo/split';
-import { heart, named, paintStorey } from '../interiors/draw';
+import { heart, named, paintStorey, type StoreyLook } from '../interiors/draw';
 import { accessGraph, circulationRoom, type AccessNode } from './accessGraph';
 import { boardEditHints, type BoardMark } from './boardEditHints';
 import { roomLabel } from './roomLabels';
@@ -102,7 +102,7 @@ function activePlan(state: BoardState | undefined): { plan: InteriorPlan; index:
   if (fixed) return { plan: { storeys: [fixed], recipe: 'house', attic: false, fallback: 0, faults: [], culture: state.design.culture }, index: 0 };
 }
 
-export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents): Board {
+export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents, look: Pick<StoreyLook, 'bedroomDoorSwing'> = {}): Board {
   const context = canvas.getContext('2d');
   if (!context) throw new Error('The drafting board needs a 2D canvas');
   const ctx: CanvasRenderingContext2D = context;
@@ -307,7 +307,7 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents): Boa
     ctx.save();
     ctx.translate(width / 2 - centre.x * scale, height / 2 - centre.y * scale);
     ctx.scale(scale, scale);
-    paintStorey(ctx, renderPlan.plan, renderPlan.index, { floors: scale >= 12 && useTextures });
+    paintStorey(ctx, renderPlan.plan, renderPlan.index, { ...look, floors: scale >= 12 && useTextures });
     ctx.restore();
   }
 

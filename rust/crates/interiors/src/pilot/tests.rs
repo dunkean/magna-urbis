@@ -26,6 +26,30 @@ fn the_six_workshop_cases_are_repeatable_and_unfurnished() {
     }
 }
 #[test]
+fn extra_floors_keep_the_cores_and_cellars_have_usable_rooms() {
+    for id in ["storey", "shop", "khan"] {
+        let c = sample(id);
+        for n in 0..12 {
+            let core = n.to_string();
+            let mut p = plan(&c, &core).unwrap();
+            let basement = extension(&c, "33", &core, -1, false).unwrap();
+            let next = extension(&c, "33", &core, 1, false).unwrap();
+            for floor in [&basement, &next] {
+                assert!(floor.doors.iter().all(|d| d.rooms.1.is_some()));
+                assert_eq!(
+                    serde_json::to_string(&floor.stairs).unwrap(),
+                    serde_json::to_string(&p.storeys[0].stairs).unwrap()
+                );
+            }
+            assert!(basement.windows.is_empty());
+            assert!(basement.rooms.iter().any(|r| r.kind == Use::Store));
+            p.storeys.insert(1, next);
+            assert!(crate::check::walk(&p).is_empty());
+        }
+    }
+}
+
+#[test]
 fn redraw_around_locked_floors_keeps_the_stair_and_original_plan() {
     for id in ["storey", "shop", "khan"] {
         let c = sample(id);

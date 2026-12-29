@@ -59,14 +59,14 @@ export function requests(d: Design, maps: Footprint[], site: boolean): Request[]
 /** Storage below street level has its own area budget and never consumes
  * a house or institution's above-ground rooms. Fit the actual MU furniture
  * after openings and stairwells are known, respecting any existing wing. */
-function furnishCellar(d: Design, s: PlanStorey, i: number, keep: number, warnings: string[]) {
+function furnishCellar(d: Design, s: PlanStorey, i: number, keep: number, warnings: string[], bare: boolean) {
   const floor = i - (d.basements ?? 0);
   const family = familyOf(d.role);
   const rooms: number[] = [];
   for (const [j, room] of s.rooms.entries()) {
     if (j < keep || circulationRoom(room)) continue;
     const landing = s.stairs.some(f => polygonContains(room.outline, f.foot) || polygonContains(room.outline, f.head));
-    if (landing && s.rooms.some(r => r !== room && r.body === room.body)) {
+    if (landing && (bare || s.rooms.some(r => r !== room && r.body === room.body))) {
       room.kind = 'landing';
       continue;
     }
@@ -77,7 +77,7 @@ function furnishCellar(d: Design, s: PlanStorey, i: number, keep: number, warnin
     else if (['tavern', 'inn', 'kitchen', 'farm', 'house'].includes(family) && rooms.length % 2 === 0) room.kind = 'buttery';
     rooms.push(j);
   }
-  for (const note of furnishRooms(s, rooms, d.seed + d.levels[i].seed - floor, d.role, family)) warnings.push(`Niveau ${floor} — ${note}`);
+  if (!bare) for (const note of furnishRooms(s, rooms, d.seed + d.levels[i].seed - floor, d.role, family)) warnings.push(`Niveau ${floor} — ${note}`);
 }
 
 /** MU caps houses at three floors and great halls at four. Repeat the last
@@ -164,7 +164,7 @@ function checkAccess(d: Design, plan: InteriorPlan, warnings: string[], maps?: F
   }
 }
 
-export async function propose(d: Design): Promise<Proposal> {
+export async function propose(d: Design, bare = false): Promise<Proposal> {
   const warnings: string[] = [];
   const ground = d.basements ?? 0;
   const recipe = familyOf(d.role),
@@ -210,7 +210,7 @@ export async function propose(d: Design): Promise<Proposal> {
           return Math.max(maxX - minX, maxY - minY) <= 300;
         }));
     const galleries = (): Choice | undefined => {
-      if (!buildingScale(job.card) || size(map.land) < 85) return;
+      if (!buildingScale(job.card) || size(map.land) < (bare && floor !== 0 ? 45 : 85)) return;
       try {
         const storey = academicLayout(map, floor, job.card.entrance, d.seed + seed, maps[ground]);
         if (storey) return { storey, recipe, fallback: 0, faults: [], galleries: true };
@@ -231,6 +231,12 @@ export async function propose(d: Design): Promise<Proposal> {
       storey.furniture = [];
       for (const room of storey.rooms) if (!circulationRoom(room)) room.kind = 'store';
       return { storey, recipe, fallback: chosen?.fallback ?? 1, faults: [], galleries: chosen?.galleries };
+    }
+    if (bare && floor > 0) {
+      // Additional storeys use the atelier's service galleries, even in a
+      // complex whose MU ground recipe would otherwise repeat the entrance.
+      const layout = galleries();
+      if (layout) return layout;
     }
     if (recipe === 'school') {
       const layout = galleries();
@@ -288,6 +294,14 @@ export async function propose(d: Design): Promise<Proposal> {
     }),
   );
   const storeys = choices.map(c => c.storey);
+  if (bare) storeys.forEach((s, i) => {
+    if (saved[i]) return;
+    s.pilotAccess = true;
+    // Let the accepted building define shafts, not the virtual MU floor
+    // used as a template for an extension.
+    s.stairs = [];
+    delete s.furniture;
+  });
   link(storeys, d.levels, maps, warnings, relink, -ground);
   for (const [i, level] of d.levels.entries()) {
     const floor = i - ground;
@@ -305,11 +319,36 @@ export async function propose(d: Design): Promise<Proposal> {
     }
     if (choices[i].simplified) warnings.push(`Niveau ${floor} — ${choices[i].simplified}`);
     openings(storeys[i], level, floor, jobs[i].card.entrance, !!d.entrance, (!!choices[i].galleries || !!choices[i].simplified) && !['vault', 'tomb'].includes(recipe), warnings, incoming(storeys, i, ground));
-    if (floor < 0) furnishCellar(d, storeys[i], i, original?.rooms.length ?? 0, warnings);
+    if (floor < 0) furnishCellar(d, storeys[i], i, original?.rooms.length ?? 0, warnings, bare);
+    if (bare && !original) {
+      const s = storeys[i];
+      if (s.rooms.length === 1 && floor !== 0) {
+        // In a one-room attic or cellar the stair shares the destination.
+        const only = s.rooms[0];
+        only.kind = floor < 0 ? 'store' : i === storeys.length - 1 ? 'chamber' : 'hall';
+        delete only.purpose;
+      }
+      if (floor !== 0) for (const [j, room] of s.rooms.entries()) {
+        if (circulationRoom(room)) continue;
+        const landing = s.stairs.some(f => polygonContains(room.outline, f.foot) || polygonContains(room.outline, f.head));
+        if (landing && s.rooms.length > 1) room.kind = 'landing';
+        else if (s.doors.filter(d => d.rooms.includes(j)).length > 1 && room.kind !== 'hall') room.kind = 'passage';
+        else if (floor > 0 && recipe === 'lodging' && room.kind === 'hall' && !landing) room.kind = 'dormitory';
+      }
+      // On a compact two-bay floor the incoming shaft can land in the
+      // larger bay. The other bay is then a destination, not a dead corridor.
+      if (floor !== 0 && s.rooms.length === 2 && s.rooms.every(circulationRoom)) {
+        const free = s.rooms.find(r => !s.stairs.some(f => polygonContains(r.outline, f.foot) || polygonContains(r.outline, f.head)));
+        if (free) {
+          free.kind = floor < 0 ? 'store' : 'chamber';
+          delete free.purpose;
+        }
+      }
+    }
     if (!original && d.role.startsWith('defence.')) for (const w of storeys[i].windows) w.width = Math.min(w.width, 0.4);
     if (original) losses(original, storeys[i], floor, warnings);
   }
-  if (!site)
+  if (!site && !bare)
     warnings.push(
       ...allocateProgramme(
         d.role,

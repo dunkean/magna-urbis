@@ -106,6 +106,7 @@ export function accessIssues(nodes: AccessNode[]) {
     const support = ['store', 'buttery', 'closet', 'privy'].includes(n.room.kind);
     return !support || ![...n.edges].some(p => Number.isFinite(p.depth) && ['kitchen', 'workshop', 'parlour', 'hall', 'chamber'].includes(p.room.kind));
   });
-  const privateStairs = nodes.filter(n => n.stairs && !n.shared && !circulationRoom(n.room));
+  const privateStairs = nodes.filter(n => n.stairs && !n.shared && !circulationRoom(n.room)
+    && !(n.shared === false && nodes.length === 1 && n.edges.size === 1));
   return { disconnected, indirect, privateStairs };
 }

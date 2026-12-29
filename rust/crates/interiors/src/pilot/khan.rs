@@ -101,7 +101,9 @@ impl Wing {
     }
 
     fn stair(self, s: &mut Storey, a: f64, b: f64, up: bool) {
-        let start = mm((a + b - FLIGHT) / 2.);
+        // Slide towards an end wall without taking space from either landing.
+        let margin = WALL + CLEAR + 0.05;
+        let start = mm(if up { a + margin } else { b - margin - FLIGHT });
         let y = self.depth - WALL - STAIR_W - 0.05;
         let end = |x| self.point(x, y + STAIR_W / 2.);
         let low = end(start - CLEAR / 2.);
@@ -340,8 +342,26 @@ impl Zone {
             ((0., length), (length, self.end), length)
         };
         let common = w.bay(s, Use::Hall, hall.0, hall.1);
-        let cook = w.bay(s, Use::Kitchen, kitchen.0, kitchen.1);
-        w.door(s, common, cook, cut, 2.0);
+        // Keep the working kitchen facing the yard. A food store can take
+        // the back strip only if both rooms retain their usable dimensions.
+        let depth = mm(w.depth - 2.);
+        let clear = depth - WALL - PARTITION / 2.;
+        let cook = if clear >= 2.2 && clear * (kitchen.1 - kitchen.0 - WALL - PARTITION / 2.) >= 7.
+        {
+            let cook = w.room(s, Use::Kitchen, kitchen, (0., depth));
+            let food = w.room(s, Use::Buttery, kitchen, (depth, w.depth));
+            s.doors.push(Door {
+                at: w.point(mm((kitchen.0 + kitchen.1) / 2.), depth),
+                along: w.u,
+                width: 0.9,
+                rooms: (cook, Some(food)),
+                front: false,
+            });
+            cook
+        } else {
+            w.bay(s, Use::Kitchen, kitchen.0, kitchen.1)
+        };
+        w.door(s, common, cook, cut, 1.5);
         if let Some(gate) = self.gate {
             w.door(s, gate, if kitchen_first { cook } else { common }, 0., 1.1);
         }
@@ -463,7 +483,7 @@ fn ground(y: &Yard, cores: &Cores, site: &str, seed: &str, rng: &mut Rng) -> Sto
         let lobby = rear.room(&mut s, Passage, span, (0., 2.2));
         let pantry = rear.room(&mut s, Store, span, (2.2, rear.depth));
         rear.door(&mut s, service, lobby, cores.rear_b, 1.25);
-        hall.door(&mut s, cook, lobby, hall.len, 2.5);
+        hall.door(&mut s, cook, lobby, hall.len, 1.65);
         s.doors.push(Door {
             at: rear.point(mm((cores.rear_b + rear.len) * 0.5), 2.2),
             along: rear.u,
@@ -480,7 +500,15 @@ fn ground(y: &Yard, cores: &Cores, site: &str, seed: &str, rng: &mut Rng) -> Sto
 
 /// A row of sleeping rooms, each with a separate door on a common gallery.
 /// The short return can run its gallery against either long wall.
-fn row(s: &mut Storey, wing: Wing, a: f64, b: f64, outer: bool, rng: &mut Rng) -> usize {
+fn row(
+    s: &mut Storey,
+    wing: Wing,
+    a: f64,
+    b: f64,
+    outer: bool,
+    rng: &mut Rng,
+    cellar: bool,
+) -> usize {
     let (gallery, rooms, cut) = if outer {
         let cut = wing.depth - GALLERY;
         ((cut, wing.depth), (0., cut), cut)
@@ -489,9 +517,12 @@ fn row(s: &mut Storey, wing: Wing, a: f64, b: f64, outer: bool, rng: &mut Rng) -
     };
     let passage = wing.room(s, Use::Gallery, (a, b), gallery);
     let max_count = ((b - a) / 2.9).floor().max(1.);
-    let count = ((b - a) / rng.range(3.0, 4.25))
-        .round()
-        .clamp(1., max_count) as usize;
+    let pitch = if cellar {
+        rng.range(4.6, 8.)
+    } else {
+        rng.range(3.0, 4.25)
+    };
+    let count = ((b - a) / pitch).round().clamp(1., max_count) as usize;
     let mut from = a;
     for i in 0..count {
         let to = if i + 1 == count {
@@ -499,7 +530,9 @@ fn row(s: &mut Storey, wing: Wing, a: f64, b: f64, outer: bool, rng: &mut Rng) -
         } else {
             mm(from + (b - from) / (count - i) as f64)
         };
-        let kind = if i == 0 && count > 2 && rng.chance(0.35) {
+        let kind = if cellar {
+            Use::Store
+        } else if i == 0 && count > 2 && rng.chance(0.35) {
             Use::Privy
         } else {
             Use::Chamber
@@ -517,7 +550,9 @@ fn row(s: &mut Storey, wing: Wing, a: f64, b: f64, outer: bool, rng: &mut Rng) -
     passage
 }
 
-fn upstairs(y: &Yard, cores: &Cores, top: bool, rng: &mut Rng) -> Storey {
+fn range_floor(y: &Yard, cores: &Cores, top: bool, cellar: bool, rng: &mut Rng) -> Storey {
+    let row =
+        |s: &mut Storey, wing, a, b, outer, rng: &mut Rng| row(s, wing, a, b, outer, rng, cellar);
     let mut s = Storey::default();
     let (entry, service) = cores.place(y, &mut s, false);
     let Yard {
@@ -527,7 +562,12 @@ fn upstairs(y: &Yard, cores: &Cores, top: bool, rng: &mut Rng) -> Storey {
         trades,
         shop,
     } = *y;
-    let chamber = front.bay(&mut s, Use::Chamber, cores.reception, front.len);
+    let chamber = front.bay(
+        &mut s,
+        if cellar { Use::Buttery } else { Use::Chamber },
+        cores.reception,
+        front.len,
+    );
     front.door(&mut s, entry, chamber, cores.reception, 1.5);
     let left = row(&mut s, rear, 0., cores.rear_a, false, rng);
     rear.door(&mut s, left, service, cores.rear_a, 1.1);
@@ -550,7 +590,12 @@ fn upstairs(y: &Yard, cores: &Cores, top: bool, rng: &mut Rng) -> Storey {
             trades.door(&mut s, street, return_gallery, 0., offset);
         } else {
             // A shared dormitory replaces the private rooms and their corridor.
-            let dorm = shop.bay(&mut s, Use::Dormitory, 0., shop.len);
+            let dorm = shop.bay(
+                &mut s,
+                if cellar { Use::Store } else { Use::Dormitory },
+                0.,
+                shop.len,
+            );
             trades.door(&mut s, dorm, return_gallery, 0., offset);
         }
     }
@@ -620,8 +665,8 @@ pub(super) fn generate_with_core(card: &Card, seed: &str, core_seed: &str) -> Re
     let cores = Cores::draw(&yard, &mut core_rng.fork("stairs"))?;
     let mut storeys = vec![
         ground(&yard, &cores, &card.id, seed, &mut rng.fork("ground")),
-        upstairs(&yard, &cores, false, &mut rng.fork("first")),
-        upstairs(&yard, &cores, true, &mut rng.fork("top")),
+        range_floor(&yard, &cores, false, false, &mut rng.fork("first")),
+        range_floor(&yard, &cores, true, false, &mut rng.fork("top")),
     ];
     for s in &mut storeys {
         openings(card, s)?;
@@ -635,6 +680,25 @@ pub(super) fn generate_with_core(card: &Card, seed: &str, core_seed: &str) -> Re
         score: 0.,
         faults: vec![],
     })
+}
+
+pub(super) fn extension(
+    card: &Card,
+    seed: &str,
+    core_seed: &str,
+    floor: i32,
+    top: bool,
+) -> Result<Storey, String> {
+    let yard = Yard::read(card)?;
+    let core_rng = Rng::new(&format!("{}/khan/{core_seed}", card.id));
+    let cores = Cores::draw(&yard, &mut core_rng.fork("stairs"))?;
+    let mut rng = Rng::new(&format!("{}/khan/{seed}/extra/{floor}", card.id));
+    let mut s = range_floor(&yard, &cores, top, floor < 0, &mut rng);
+    openings(card, &mut s)?;
+    if floor < 0 {
+        s.windows.clear();
+    }
+    Ok(s)
 }
 
 #[cfg(test)]
@@ -789,6 +853,7 @@ mod tests {
             }
             let kitchen = connections(Kitchen);
             assert!(kitchen.contains(&Hall));
+            assert_eq!(connections(Buttery), BTreeSet::from([Kitchen]));
             assert!(kitchen.iter().any(|k| matches!(k, Court | Passage | Shop)));
             assert_eq!(connections(Tack), BTreeSet::from([Stable]));
             assert_eq!(connections(Privy), BTreeSet::from([Court]));
