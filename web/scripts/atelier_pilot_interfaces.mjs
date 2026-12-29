@@ -30,6 +30,7 @@ try {
   const summary = {}, pending = [], errors = [], walk = [];
   const physical = plan => JSON.parse(wasm.pilot_walk_json(JSON.stringify(plan.storeys),plan.ground??0));
   const seeds = process.argv.slice(2).map(Number);
+  const reportPath = dir + (seeds.length ? 'interfaces-'+seeds[0]+'-'+seeds.at(-1)+'.json' : 'interfaces.json');
   if (!seeds.length) seeds.push(2,3,4,5,6,9,13,22);
   const routes = new Set(['porch','court','hall','shop','passage','landing','gallery','gateway']);
   const privates = new Set(['privy','chamber','stable','store','kitchen','tack','buttery']);
@@ -155,12 +156,12 @@ try {
       }
     }
   }
-  writeFileSync(dir+'interfaces.json',JSON.stringify({seeds,summary,errors,pending,walk},null,2));
+  writeFileSync(reportPath,JSON.stringify({seeds,summary,errors,pending,walk},null,2));
   console.table(summary);
   console.log('Additional physical walk failures:', walk.length);
   assert.equal(walk.length,0,'accepted plan introduces a physical obstruction');
   if (errors.length) {
     console.table(errors.slice(0,8).map(({shape,...r})=>r));
-    throw Error(errors.length+' invalid edits, see '+dir+'interfaces.json');
+    throw Error(errors.length+' invalid edits, see '+reportPath);
   }
 } finally { await server.close(); }

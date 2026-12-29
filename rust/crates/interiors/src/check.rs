@@ -128,7 +128,7 @@ struct Ground {
 }
 
 impl Ground {
-    fn of(storey: &Storey) -> Self {
+    fn of(storey: &Storey, outer: f64, partition: f64) -> Self {
         let all = storey.rooms.iter().flat_map(|r| &r.outline);
         let (x0, y0, x1, y1) = all.fold((f64::MAX, f64::MAX, f64::MIN, f64::MIN), |(a, b, c, d), p| (a.min(p.x), b.min(p.y), c.max(p.x), d.max(p.y)));
         let (w, h) = (((x1 - x0) / STEP) as usize + 3, ((y1 - y0) / STEP) as usize + 3);
@@ -142,7 +142,7 @@ impl Ground {
                 let m = crate::geometry::lerp(a, b, 0.5);
                 let behind = at(m.x + d.y * 0.32, m.y - d.x * 0.32);
                 let shared = storey.rooms.iter().enumerate().any(|(j, o)| j != i && contains(&o.outline, behind));
-                (a, b, if shared { PARTITION / 2.0 } else { OUTER_WALL })
+                (a, b, if shared { partition / 2.0 } else { outer })
             })
         }).collect()).collect();
         for (i, r) in storey.rooms.iter().enumerate() {
@@ -154,10 +154,12 @@ impl Ground {
                         continue;
                     }
                     let solid = storey.hearths.iter().any(|h| contains(&h.outline, p)) || storey.stairs.iter().any(|s| contains(&s.outline, p));
-                    let wall = walls[i].iter().any(|&(a, b, t)| (p.x - a.x).abs() < 0.8 && (p.y - a.y).abs() < 0.8 && to_segment(p, a, b) < t)
+                    let near = (outer + 0.4).max(0.8);
+                    let wall = walls[i].iter().any(|&(a, b, t)| (p.x - a.x).abs() < near && (p.y - a.y).abs() < near && to_segment(p, a, b) < t)
                         && !storey.doors.iter().any(|o| {
                             let v = at(p.x - o.at.x, p.y - o.at.y);
-                            (o.rooms.0 == i || o.rooms.1 == Some(i)) && dot(v, o.along).abs() <= o.width / 2.0 && dot(v, at(-o.along.y, o.along.x)).abs() < 0.5
+                            let depth = if o.rooms.1.is_none() { outer.max(0.5) } else { 0.5 };
+                            (o.rooms.0 == i || o.rooms.1 == Some(i)) && dot(v, o.along).abs() <= o.width / 2.0 && dot(v, at(-o.along.y, o.along.x)).abs() < depth
                         });
                     if !solid && !wall {
                         g.room[j * w + k] = i as u16;
@@ -204,10 +206,17 @@ impl Ground {
 }
 
 pub fn walk(plan: &Plan) -> Vec<Fault> {
+    walk_floors(&plan.storeys, &[])
+}
+
+/// The city generator uses the original constants. The standalone
+/// workshop can additionally supply the actual edited wall thicknesses.
+pub(crate) fn walk_floors(storeys: &[Storey], thickness: &[(f64, f64)]) -> Vec<Fault> {
     let mut out = vec![];
     let mut below: Vec<Point> = vec![];
-    for (s, storey) in plan.storeys.iter().enumerate() {
-        let mut ground = Ground::of(storey);
+    for (s, storey) in storeys.iter().enumerate() {
+        let (outer, partition) = thickness.get(s).copied().unwrap_or((OUTER_WALL, PARTITION));
+        let mut ground = Ground::of(storey, outer, partition);
         if s == 0 {
             // The yard joins the outer doors.
             for d in storey.doors.iter().filter(|d| d.rooms.1.is_none()) {
@@ -230,7 +239,7 @@ pub fn walk(plan: &Plan) -> Vec<Fault> {
                 out.push(Fault::Unreached { storey: s, room: i });
             }
         }
-        let above = plan.storeys.get(s + 1).map_or(&[][..], |n| &n.stairs);
+        let above = storeys.get(s + 1).map_or(&[][..], |n| &n.stairs);
         below = storey.stairs.iter().filter(|f| above.iter().any(|a| a.outline == f.outline) && ground.stands(f.foot)).map(|f| f.head).collect();
     }
     out

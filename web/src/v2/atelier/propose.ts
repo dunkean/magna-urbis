@@ -146,7 +146,7 @@ function checkAccess(d: Design, plan: InteriorPlan, warnings: string[], maps?: F
     if (plan.storeys[i].wall === 0) continue;
     const floor = i - ground;
     const blocked = nodes.filter(n => !n.reachable);
-    if (blocked.length) warnings.push(`Niveau ${floor} — ${blocked.length} pièce(s) sans accès depuis la rue.`);
+    if (blocked.length) warnings.push(`Niveau ${floor} — ${blocked.length} pièce${blocked.length === 1 ? '' : 's'} sans accès depuis la rue.`);
     if (floor > 0) {
       // A shared stair already proves overlap. Some wings can be reached
       // via a bridge one floor higher, so connectivity alone isn't enough.

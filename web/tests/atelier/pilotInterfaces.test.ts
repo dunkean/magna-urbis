@@ -4,6 +4,8 @@ import { wallsOf } from '../../src/v2/interiors/walls';
 import { accessGraph, accessIssues, displayRoutes } from '../../src/v2/atelier/accessGraph';
 import { editPlan } from '../../src/v2/atelier/edit';
 import { boardEditHints } from '../../src/v2/atelier/boardEditHints';
+import { savedSelection, walkEdited } from '../../src/v2/atelier/pilot';
+import { rehang } from '../../src/v2/atelier/planOpenings';
 import { journey, reviewJoin } from '../../src/v2/atelier/pilotReview';
 import { explainBlocked, repairPartitions } from '../../src/v2/atelier/pilotInterfaces';
 import { level, part } from '../../src/v2/atelier/document';
@@ -61,6 +63,54 @@ async function join(before: Design, rect = box(-4, -1, 4, 5), operation: 'union'
 describe('pilot union interfaces', () => {
   beforeEach(() => vi.stubEnv('VITE_ATELIER_PILOT', '1'));
   afterEach(() => vi.unstubAllEnvs());
+
+  it('resumes the saved draw and locked shaft seed only on a matching profile', () => {
+    const design = courtyard();
+    const pick = {id:'khan',draw:2,core:1,engine:'pilot'};
+    expect(savedSelection({...pick,unknown:'ignored'},design)).toEqual(pick);
+    for (const invalid of [{id:'__proto__'},{id:'small'},{core:-1},{draw:3},{engine:'bad'}]) {
+      expect(savedSelection({...pick,...invalid},design)).toBeUndefined();
+    }
+  });
+
+  it('never counts a partially clipped opening as a full door on a new partition', () => {
+    const s: PlanStorey = {
+      rooms:[room('landing',0,0,3,3),room('passage',0,3,1.85,7),room('chamber',1.85,3,6,7)],
+      stairs:[],windows:[],hearths:[],pilotAccess:true,
+      doors:[{...door(0,1,1.416,3),width:0.9},door(0,null,1.5,0)],
+    };
+    rehang(s);
+    expect(s.doors).toHaveLength(1);
+    const fixed=repairPartitions(s,0,[]);
+    expect(fixed.missed).toBe(0);
+    for (const wall of wallsOf(fixed.storey)) for (const slot of wall.openings) {
+      if (slot.door) expect(slot.to-slot.from).toBeCloseTo(slot.door.width,6);
+    }
+  });
+
+  it('reports a blocked walk even when all symbolic links still exist', async () => {
+    const before = courtyard();
+    const {plan} = await propose(before,true);
+    const next = structuredClone(plan);
+    const levels = before.levels;
+    levels[0].wallThickness=0.56;
+    levels[0].partitionThickness=0.3;
+    levels[0].looseWalls=[{a:{x:-7,y:3},b:{x:-3,y:3}}];
+    const walk=walkEdited(next,{pilot_walk_json:(json,ground,partitions)=>{
+      expect(ground).toBe(0);
+      expect(partitions?.[0]).toBe(0.3);
+      const [s]=JSON.parse(json);
+      expect(s.wall).toBe(0.56);
+      expect(s.hearths).toHaveLength(1);
+      return '[[0,1]]';
+    }},levels);
+    displayRoutes(next,0,walk);
+    const report=reviewJoin(plan,next,0,[]);
+    expect(report.walkBlocked).toBe(true);
+    expect(report.blocked).toContain(1);
+    expect(reviewJoin(next,next,0,[]).blocked).toHaveLength(0);
+    expect(next.storeys[0].hearths).toHaveLength(0);
+  });
 
   it('distinguishes a physical path through a store from a public path to the privy', () => {
     const s = courtyard().levels[0].layout!;

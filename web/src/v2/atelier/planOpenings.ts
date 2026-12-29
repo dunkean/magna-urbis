@@ -312,7 +312,10 @@ export function rehang(s: PlanStorey): void {
   s.doors = [];
   for (const o of old) {
     const found = nearestWall(walls, o.at, w => (isDoor(o) ? o.rooms[1] === null || !w.outer : w.outer) && Math.abs(dot(o.along, w.along)) > 0.98, 0.08);
-    if (!found || Math.min(found.along, found.wall.length - found.along) < o.width / 2 - 0.02) continue;
+    // A clipped jamb can otherwise survive a split and the renderer will
+    // silently shorten its opening. Let the pilot re-site that door.
+    const tolerance = import.meta.env.VITE_ATELIER_PILOT === '1' && s.pilotAccess && isDoor(o) ? 1e-6 : 0.02;
+    if (!found || Math.min(found.along, found.wall.length - found.along) < o.width / 2 - tolerance) continue;
     const placed = openingAt(o, s.rooms, found.wall, found.along);
     if (!placed) continue;
     if (isDoor(placed)) s.doors.push(placed);

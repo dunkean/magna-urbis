@@ -10,9 +10,11 @@ import { sameFlight } from './planStairs';
 import { accessGraph, accessIssues } from './accessGraph';
 import { addBasement } from './basement';
 import { t } from './catalogue';
-import type { Design, InteriorPlan, PlanStorey } from './types';
+import type { Design, InteriorPlan, Level, PlanStorey } from './types';
 import type { InteriorCard } from '../interiors/contract';
 import type { PilotSelection } from './pilotPanel';
+import { PARTITION } from '../interiors/contract';
+import { ribbon } from '../../gen/geo/offset';
 
 const cellarCases: Record<string, string> = { khanCellar: 'khan', houseCellar: 'storey' };
 export const pilotCases: Record<string, string> = {
@@ -37,7 +39,7 @@ export function savedSelection(raw: unknown, design: Design): PilotSelection | u
 interface Module {
   default(): Promise<unknown>;
   pilot_plan_json(card: string, draw: string): string;
-  pilot_walk_json?(storeys: string, ground: number): string;
+  pilot_walk_json?(storeys: string, ground: number, partitions?: Float64Array): string;
   pilot_reroll_json(card: string, draw: string, core: string, fixed: string): string;
   pilot_extension_json(card: string, draw: string, core: string, floor: number, top: boolean): string;
 }
@@ -105,11 +107,16 @@ function installExtensions(design: Design, { card, bases, additions }: ReturnTyp
 // The public graph checks who may cross a room. Independently, MU tests
 // a 60 cm walker against the bare plan. An open zone is not a partition
 // and cannot be fed to the native single-ring checker as separate rooms.
-export function walkEdited(plan: InteriorPlan, wasm: Pick<Module,'pilot_walk_json'>): [number,number][] | undefined {
+export function walkEdited(plan: InteriorPlan, wasm: Pick<Module,'pilot_walk_json'>, levels?: Level[]): [number,number][] | undefined {
   if (!wasm.pilot_walk_json || plan.storeys.some(s => s.wall === 0 || !s.rooms.length || s.rooms.some(r=>r.zone !== undefined))) return;
-  const floors = plan.storeys.map(({rooms,doors,stairs,hearths}) => ({rooms,doors,stairs,hearths}));
+  const partitions = Float64Array.from(plan.storeys,(s,i)=>levels?.[i]?.partitionThickness ?? s.partition ?? PARTITION);
+  const floors = plan.storeys.map((s,i) => {
+    const level = levels?.[i];
+    const walls = (level?.looseWalls ?? s.looseWalls ?? []).map(({a,b}) => ({outline:ribbon([a,b],partitions[i])}));
+    return {rooms:s.rooms,doors:s.doors,stairs:s.stairs,wall:level?.wallThickness ?? s.wall,hearths:[...s.hearths,...walls]};
+  });
   try {
-    return JSON.parse(wasm.pilot_walk_json(JSON.stringify(floors), plan.ground ?? 0));
+    return JSON.parse(wasm.pilot_walk_json(JSON.stringify(floors), plan.ground ?? 0, partitions));
   } catch (e) {
     if (/grid budget|too many rooms|too many levels/.test(String(e))) return;
     throw e;
@@ -119,8 +126,11 @@ export function walkEdited(plan: InteriorPlan, wasm: Pick<Module,'pilot_walk_jso
 async function inspected(d: Design) {
   const result = await propose(d,true);
   if (result.plan.storeys.some(s=>s.pilotAccess)) {
-    result.walk = walkEdited(result.plan,await getModule());
-    if (result.walk?.length) result.warnings.push(t('Passage insuffisant pour le test de marche MU. Vérifiez les accès.', 'MU walk check found a narrow or blocked passage. Check access.'));
+    result.walk = walkEdited(result.plan,await getModule(),d.levels);
+    if (result.walk?.length) {
+      const floors = accessGraph(result.plan.storeys,d.basements);
+      if (result.walk.some(([i,j])=>floors[i][j].reachable)) result.warnings.push(t('Le test de marche MU signale un passage trop étroit.', 'MU walk check found a narrow or blocked passage.'));
+    }
   }
   return result;
 }

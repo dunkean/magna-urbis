@@ -1702,9 +1702,10 @@ function refresh() {
   cutButton.textContent = cut ? t('Voir le toit', 'Show roof') : t('Coupe', 'Cutaway');
   cutButton.setAttribute('aria-pressed', String(cut));
   const focusedRoom = pilotEnabled && layout && selectedRoom !== undefined ? plan?.storeys[current().level]?.rooms[selectedRoom] : undefined;
-  info.textContent = (focusedRoom?.area ?? (chosen() ? area(chosen()!) : floor().parts.reduce((s, p) => s + area(p), 0))).toFixed(1) + ' m²';
+  const selectedVolume = pilotEnabled && layout ? undefined : chosen();
+  info.textContent = (focusedRoom?.area ?? (selectedVolume ? area(selectedVolume) : floor().parts.reduce((s, p) => s + area(p), 0))).toFixed(1) + ' m²';
   progress.textContent = proposing ? t('Création du bâtiment…', 'Generating building…') : busy ? t('Calcul du plan…', 'Planning…') : '';
-  board.update({ design: doc(), level: current().level, selected: current().selected, selectedRoom, selectedItem, ghostAbove, roofMode, roofSelection, plan, tool, snap, labels, access: showAccess, french: fr,
+  board.update({ design: doc(), level: current().level, selected: pilotEnabled && layout ? undefined : current().selected, selectedRoom, selectedItem, ghostAbove, roofMode, roofSelection, plan, tool, snap, labels, access: showAccess, french: fr,
     journey: inspectedJourney, blockedAddition: pendingJoin?.report.added, freeThreshold: pendingJoin?.advice.hint, doorWidth: options.width,
     changedDoors: lastJoin?.level === current().level && !showAccess && !roofMode ? lastJoin.doors : undefined });
   const empty = !doc().levels.some(l => l.parts.length);

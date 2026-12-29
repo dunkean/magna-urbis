@@ -1,7 +1,7 @@
 /** Local repairs on joined floors. Only the new area may change programme.
  * An old facade gives us preferred thresholds, never mandatory shortcuts. */
 import { add, dist, dot, polygonContains, scale, sub } from '../../gen/core/geom';
-import { distToRing, distToSeg, inscribed } from '../../gen/geo/poly';
+import { convexHull, distToRing, distToSeg, inscribed } from '../../gen/geo/poly';
 import type { PlanDoor, PlanRoom, PlanStorey, Point } from '../interiors/contract';
 import { alongWall, wallsOf, type Wall } from '../interiors/walls';
 import { accessGraph, accessIssues, circulationRoom, displayRoutes, servicePair, type AccessNode } from './accessGraph';
@@ -30,6 +30,7 @@ interface Site {
   former: PlanDoor[];
   ignored?: Set<number>;
   sources?: number[];
+  turn?: Set<number>;
 }
 
 function graph(s: PlanStorey, site: Site) {
@@ -63,7 +64,7 @@ function facade(s: PlanStorey, faces: Faces, site: Site) {
     if (current) current.front = false;
     const owner = old.rooms[0];
     if (owner < 0) continue;
-    const moved = faces.flatMap(({ w, a, candidates }) => {
+    let moved = faces.flatMap(({ w, a, candidates }) => {
       if (!w.outer || a !== owner || Math.abs(dot(w.along, old.along)) < 0.99) return [];
       if (!polygonContains(site.before.rooms[site.sources?.[owner] ?? owner].outline, add(old.at, scale(w.inward, 0.02)))) return [];
       const offset = dot(sub(old.at, w.a), w.inward);
@@ -71,6 +72,16 @@ function facade(s: PlanStorey, faces: Faces, site: Site) {
       if (offset < (site.sources ? -4 : -0.02) || offset > 2.5) return [];
       return candidates(old).filter(d => site.outside(d) === 0).slice(0, 1);
     }).sort(byDistance(old))[0];
+    // A corner shop may lose its entire frontage to a wing but keep a
+    // return wall on the same courtyard. Exclude the back of the plot.
+    if (!moved && old.pilotCourt && site.turn?.has(owner)) {
+      const envelope = convexHull(s.rooms.flatMap(r => r.outline));
+      moved = faces.flatMap(({ w, a, candidates }) => {
+        if (!w.outer || a !== owner || Math.abs(dot(w.along, old.along)) > 0.7) return [];
+        return candidates(old).filter(d => dist(old.at,d.at) <= 6 && site.outside(d) === 0 &&
+          polygonContains(envelope,add(d.at,scale(w.inward,-0.4))));
+      }).sort(byDistance(old))[0];
+    }
     if (moved) s.doors.push({ ...moved, front: old.front, ...(old.pilotCourt && { pilotCourt: true as const }) });
   }
   if (s.doors.some(d => d.front)) return;
@@ -204,7 +215,7 @@ function strip(s: PlanStorey, w: Wall, index: number, sign: number) {
 /** Splitting a bare, automatic room is a last resort. No locked floor,
  * fitted room, loose wall, stair, named room or custom flooring is touched. */
 function canAdapt(s: PlanStorey, room: PlanRoom) {
-  if (!['store', 'chamber', 'parlour', 'host', 'servants', 'workshop'].includes(room.kind)) return false;
+  if (!['store', 'chamber', 'parlour', 'host', 'servants', 'workshop', 'brewhouse'].includes(room.kind)) return false;
   if (room.area < 13 || room.zone !== undefined || room.purpose || room.floor || room.furnishingSeed !== undefined || s.looseWalls?.length) return false;
   return ![...s.hearths, ...s.stairs, ...(s.furniture ?? [])].some(item => item.outline.some(p => polygonContains(room.outline, p)));
 }
@@ -240,6 +251,11 @@ export function repairInterfaces(joined: PlanStorey, before: PlanStorey, level: 
     return { s, ...connect(s, { ...site, outside: d => exteriorArea(d, s) }) };
   }
   let best = attempt(base.rooms);
+  if (!floor && best.missed && site.former.some(d=>d.pilotCourt && best.blocked.includes(d.rooms[0]))) {
+    site.turn = new Set(best.blocked);
+    const turned = attempt(base.rooms);
+    if (turned.missed < best.missed) best = turned;
+  }
   if (best.missed) {
     const all = surfaces(base);
     const walls = all.filter(({a,b,w}) => !w.outer && (a < keep) !== (b < keep))

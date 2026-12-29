@@ -134,6 +134,12 @@ export function extension(plan: PlanStorey, missing: Shape[]): Shape[] {
   return missing.filter(piece => {
     if (area(piece) < 1e-8) return false;
     if (piece.holes.length || (area(piece) > 4 && inscribed(piece.outer, [], 0.1, 1).r > 0.85)) return true;
+    // A small infill over two different courtyard doors can still fit
+    // a vestibule. Giving it all to the longest wall seals its neighbour.
+    if (import.meta.env.VITE_ATELIER_PILOT === '1' && plan.pilotAccess && area(piece) >= 2.5) {
+      const covered = plan.doors.filter(d => d.rooms[1] === null && distToRing(piece.outer,d.at) < 0.02);
+      if (new Set(covered.map(d=>d.rooms[0])).size >= 2 && inscribed(piece.outer,[],0.05,1).r >= 0.62) return true;
+    }
     let best = 0;
     let winner: (() => void) | undefined;
     for (const room of plan.rooms) {

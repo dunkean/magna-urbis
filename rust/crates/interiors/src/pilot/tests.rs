@@ -12,16 +12,54 @@ fn walk_after_edits_reports_the_actual_room_even_in_a_cellar() {
     for r in &mut floors[1].rooms {
         r.outline.reverse();
     }
-    assert!(check_edit(floors.clone(), 0).unwrap().is_empty());
+    assert!(check_edit(floors.clone(), 0, &[]).unwrap().is_empty());
     floors.reverse();
     for stair in floors.iter_mut().flat_map(|s| &mut s.stairs) {
         std::mem::swap(&mut stair.foot, &mut stair.head);
     }
-    assert!(check_edit(floors.clone(), 1).unwrap().is_empty());
+    assert!(check_edit(floors.clone(), 1, &[]).unwrap().is_empty());
     floors[0].doors.clear();
-    let issues = check_edit(floors, 1).unwrap();
+    let issues = check_edit(floors, 1, &[]).unwrap();
     assert!(!issues.is_empty());
     assert!(issues.iter().all(|&(i, _)| i == 0));
+}
+
+#[test]
+fn walker_uses_the_partition_width_of_the_edited_floor() {
+    use crate::{Door, geometry::at};
+    let room = |x, end| Room {
+        kind: Use::Passage,
+        area: 5. * (end - x),
+        body: 0,
+        zone: None,
+        outline: vec![at(x, 0.), at(end, 0.), at(end, 5.), at(x, 5.)],
+    };
+    let door = |x, y, rooms: (usize, Option<usize>)| Door {
+        at: at(x, y),
+        along: at(0., 1.),
+        width: 1.,
+        front: rooms.1.is_none(),
+        rooms,
+    };
+    let floor = Storey {
+        rooms: vec![room(0., 3.), room(3., 4.1), room(4.1, 7.)],
+        doors: vec![
+            door(0., 1., (0, None)),
+            door(3., 1., (0, Some(1))),
+            door(4.1, 4., (1, Some(2))),
+        ],
+        ..Default::default()
+    };
+    assert!(
+        check_edit(vec![floor.clone()], 0, &[0.15])
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        check_edit(vec![floor], 0, &[0.8])
+            .unwrap()
+            .contains(&(0, 2))
+    );
 }
 
 #[test]
@@ -35,10 +73,14 @@ fn walk_after_edits_catches_a_missing_privy_door_and_limits_the_grid() {
     floors[0]
         .doors
         .retain(|d| d.rooms.0 != privy && d.rooms.1 != Some(privy));
-    assert!(check_edit(floors.clone(), 0).unwrap().contains(&(0, privy)));
+    assert!(
+        check_edit(floors.clone(), 0, &[])
+            .unwrap()
+            .contains(&(0, privy))
+    );
     floors[0].rooms[0].outline[0].x = 100000.;
-    assert!(check_edit(floors, 0).is_err());
-    assert!(check_edit(vec![], 0).is_err());
+    assert!(check_edit(floors, 0, &[]).is_err());
+    assert!(check_edit(vec![], 0, &[]).is_err());
 }
 
 #[test]
