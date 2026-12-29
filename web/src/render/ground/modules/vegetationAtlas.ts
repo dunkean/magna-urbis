@@ -83,6 +83,13 @@ export const VEGETATION_SPRITE_LEVELS = [
   { cell: 8, x: 1792, y: 768 },
 ] as const;
 export const VEGETATION_SPRITE_META = { x: 1920, y: 768 } as const;
+// The rectangles immediately below the side-view mips exactly fit the plan brushes.
+// The spatial trees can share the same texture binding and the same allocation.
+export const VEGETATION_BOUGH_LEVELS = [
+  { cell: 64, x: 1024, y: 960 },
+  { cell: 32, x: 1536, y: 864 },
+  { cell: 16, x: 1792, y: 816 },
+] as const;
 
 interface AtlasPixels {
   width: number;
@@ -294,6 +301,21 @@ export const loadVegetationSprites = oncePerStyle(async (style): Promise<AtlasPi
     const side = silhouette(art.data, art.width, (id % columns) * cell, Math.floor(id / columns) * cell, cell);
     data[below + 2] = Math.round(128 * billboardScale(style, id, diameter[id], area[id], side));
     data[below + 3] = 255;
+    // Measure the tree within its transparent border, so the skeleton reaches the same
+    // height and girth as its profile. The plan diameter normalises the foliage cutouts.
+    const shape = below + width * 4;
+    data[shape] = Math.round(255 * side.width);
+    data[shape + 1] = Math.round(255 * side.height);
+    data[shape + 2] = Math.round(255 * diameter[id]);
+    data[shape + 3] = 255;
+  }
+  for (const level of VEGETATION_BOUGH_LEVELS) {
+    const first = crowns.height - 2 * VEGETATION_CROWN_ROWS * (VEGETATION_CROWN_CELL - level.cell) - VEGETATION_CROWN_ROWS * level.cell;
+    const bytes = VEGETATION_CROWN_COLUMNS * level.cell * 4;
+    for (let row = 0; row < VEGETATION_CROWN_ROWS * level.cell; row++) {
+      const offset = (first + row) * crowns.width * 4;
+      data.set(crowns.data.subarray(offset, offset + bytes), ((level.y + row) * width + level.x) * 4);
+    }
   }
   return { width, height: VEGETATION_SPRITE_HEIGHT, data };
 });

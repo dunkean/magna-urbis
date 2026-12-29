@@ -1,0 +1,40 @@
+import { describe, expect, it } from 'vitest';
+import { FOREST_MESHES } from '../src/render/world/forestSheets';
+import { TREE_MESHES } from '../src/render/world/treesShader';
+
+describe('spatial Satellite profiles', () => {
+  it('keeps all three instanced ranges inside their previous triangle and index budgets', () => {
+    expect(FOREST_MESHES.map(m => m.indices.length / 3)).toEqual([82, 34, 6]);
+    for (const [level, mesh] of FOREST_MESHES.entries()) {
+      expect(mesh.indices.length).toBeLessThanOrEqual(TREE_MESHES[level].indices.length);
+      expect(Math.max(...mesh.indices)).toBeLessThan(mesh.vertices.length / 4);
+      expect(mesh.vertices.every(Number.isFinite)).toBe(true);
+    }
+  });
+
+  it('can draw a palm or an orchard tree in a mixed range with the original profile vertices', () => {
+    for (const mesh of FOREST_MESHES) {
+      expect(mesh.indices.slice(0, 18).map(i => mesh.vertices[i * 4])).toEqual(TREE_MESHES[2].indices);
+      expect(mesh.indices.slice(18).every(i => mesh.vertices[4 * i] < 0)).toBe(true);
+    }
+  });
+
+  it('anchors every section to a complete sheet and every root ring to the next', () => {
+    for (const [level, mesh] of FOREST_MESHES.entries()) {
+      const cards = level === 2 ? 3 : 9;
+      for (let card = 0; card < cards; card++) {
+        const vertices = mesh.vertices.slice(card * 16, card * 16 + 16);
+        expect(vertices.filter((_, i) => i % 4 === 1)).toEqual(Array(4).fill((level === 2 ? 10 : 13) + card));
+        expect(vertices.filter((_, i) => i % 4 >= 2)).toEqual([0, 0, 1, 0, 0, 1, 1, 1]);
+      }
+      const sides = [8, 4, 0][level];
+      const stem = mesh.vertices.slice(cards * 16);
+      for (let i = 0; i < stem.length; i += sides * 4) {
+        const ring = stem.slice(i, i + sides * 4);
+        const adjacent = mesh.indices.slice(cards * 6 + (i / 4) * 6, cards * 6 + (i / 4 + sides) * 6);
+        expect(new Set(ring.filter((_, j) => j % 4 === 1)).size).toBe(1);
+        if (ring[1] < 25) expect(new Set(adjacent).size).toBe(sides * 2);
+      }
+    }
+  });
+});

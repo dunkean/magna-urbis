@@ -2,8 +2,7 @@
  * The 3D trees of the Painted map and the Parchment stand on the 2D trees: the Painted map's woods stamps (paintedPlacement.ts,
  * the TS mirror of paintedTrees.glsl paintRoot and paintWoodsKeep; vegetationMix.ts vegetationPick for the brush) and the
  * parchment's wood marks (paperMarks.glsl paperMark at true size), with the same brush, variant, pigment and size. The tilted
- * view draws them as billboards of that specimen's authored side view (paintedTreesShader.ts), its foliage at the 2D crown's
- * colour, so a tree of the flat map becomes the same tree upright.
+ * view uses those very brushes on branches in space, retaining their side profiles at small projected sizes.
  *
  * Instances use the tree layer's TREE_STRIDE layout: x, y (m), ground height (m), crown radius (m) | sprite cell side (m), brush
  * (index + 1, negative when mirrored), bare brush + turn share (packTurn), range jitter (rad, read by the layer's distance
@@ -297,6 +296,7 @@ export class PaintedTreePlacement {
   private readonly zone: ClimateZone;
   private readonly art: readonly number[];
   private readonly engravingSalt: number;
+  readonly engraved: boolean;
   /** A change of lattice must retire the old sprites before the next stand streams in. */
   readonly standKey: string;
   /** Only placement and brush selection enter the block key. Pigments and season are draw uniforms. */
@@ -305,7 +305,8 @@ export class PaintedTreePlacement {
   readonly atlas: TreeAtlas;
 
   constructor(private readonly source: PaintedTreeSource) {
-    this.engravingSalt = source.paper?.scalloped ? scallopSalt(source.seed) : 0;
+    this.engraved = !!source.paper?.scalloped;
+    this.engravingSalt = this.engraved ? scallopSalt(source.seed) : 0;
     this.standKey = JSON.stringify([source.atlas, source.spacing, source.paper, source.seed, source.zone, source.forest]);
     this.key = JSON.stringify([source.spacing, source.seed, source.climate, source.zone, source.forest, source.atlas, source.biome, source.townValue, source.paper, source.tufts?.key, source.engravedTrees?.key]);
     this.palette = source.palette;

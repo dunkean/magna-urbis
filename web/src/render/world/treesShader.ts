@@ -4,6 +4,7 @@ import { PAPER_WASH_GLSL } from '../live/materialLight';
 import { SNOW_LUT, TREE_DECIDUOUS, TREE_FRUIT, TREE_LARCH, TREE_NEEDLE, TREE_PALM, TREE_PROFILE_GLSL } from '../terrain3dTrees';
 import { TREE_FADE_VS } from './treesFade';
 import { TREE_CROWN_FS } from './treeCrown';
+import { FOREST_FS, FOREST_VS } from './forestSheets';
 
 interface TreeMesh {
   segments: number;
@@ -173,6 +174,7 @@ float snowCover(float z){
   int i=min(int(t),${SNOW_LUT - 2});
   return mix(uSnowLut[i],uSnowLut[i+1],t-float(i));
 }
+${FOREST_VS}
 void main(){
   vec2 place=uBlock.xy+treeBase.xy;
   int id=int(meshVertex.x),form=int(treeShape.z+.5);
@@ -182,6 +184,14 @@ void main(){
   float grown=treeGrowth(root,treeShape.x,treeShape.w);
   if(grown<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
   float h=treeShape.x*grown,r=treeBase.w*grown*canopyWidth(root),bottom=palm?.60*h:clamp(h-treeShape.y*grown,.02*h,.75*h);
+  if(uSegments==0&&meshVertex.y>=10.){
+    int attributes=int(treeColor.w+.5);
+    if(!palm&&(attributes&${TREE_FRUIT})==0){
+      standTree(root,h,r,needle,parasol,attributes);
+      return;
+    }
+    if(id<0){gl_Position=vec4(2.,2.,2.,1.);return;}
+  }
   // Keep the map's readable stems at a distance. Around the walker the bole tapers from a slimmer
   // foot, entirely inside its former footprint. Use root distance for every vertex and every mesh.
   float nearby=1.-smoothstep(40.,90.,length(eye-root));
@@ -546,6 +556,7 @@ void clipFace(vec3 n,float limit,vec3 p,vec3 v,inout vec2 span,inout vec3 nearN,
 }
 ${fruitCrown}
 ${TREE_CROWN_FS}
+${FOREST_FS}
 const vec3 broadFaces[6]=vec3[6](
   vec3(0.,.52573,.85065),vec3(0.,-.52573,.85065),
   vec3(.52573,.85065,0.),vec3(-.52573,.85065,0.),
@@ -553,6 +564,10 @@ const vec3 broadFaces[6]=vec3[6](
 void main(){
   vec3 base=colour;
   gl_FragDepth=gl_FragCoord.z;
+  if(crownAxes.w==4.){
+    color=vec4(forestColour(),1.);
+    return;
+  }
   if(crownAxes.x>0.){
     vec3 d=ray/crownAxes.xyz,start=(eye-crownCentre)/crownAxes.xyz;
     float a=dot(d,d),mid=-dot(start,d)/a;

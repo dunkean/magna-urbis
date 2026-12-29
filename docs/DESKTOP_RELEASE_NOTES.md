@@ -1,5 +1,7 @@
 ## Alpha 0.3.30
 
+- In Extra Satellite, explore oaks, ash, aspen and pines with open branches and layered foliage.
+- In tilted Painted Map, Parchment and Engraving views, nearby trees now have trunks and branching crowns drawn with the map's own brushwork.
 - Keep the map visible if detailed ground tiles fail to load while zooming. Low detail skips the extra rock textures.
 - In Extra, see flared trunks, finer crowns and dappled shadows on nearby Satellite trees.
 - Follow the same trees from the flat map into tilted views in Painted Map, Parchment and Engraving, with steadier forest density.
