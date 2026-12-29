@@ -2,6 +2,60 @@ main.atelier.with-plans-pilot {
   grid-template-areas: 'head head' 'generator generator' 'deck deck' 'pilot pilot' 'tools tools' 'views panel' 'floors panel' 'help panel';
   grid-template-rows: 58px auto 49px auto auto minmax(0, 1fr) 55px 28px;
 }
+
+/* Editing uses a single draw bar. The benchmark is opt-in. */
+.atelier.unified-draw .generator.building-draw {
+  align-items: end;
+  display: flex;
+  gap: 9px;
+  position: relative;
+  top: auto;
+  padding: 8px 15px 10px;
+}
+.atelier.unified-draw .generator > label { flex: 1 1 160px; }
+.atelier.unified-draw .generator > label:first-of-type { flex-grow: 1.4; }
+.atelier.unified-draw .generator.pending .draw-rooms,
+.atelier.unified-draw .draft-message,
+.atelier.unified-draw .plans-pilot:has(.plans-pilot-status:empty) { display:none; }
+.atelier.unified-draw .plans-pilot-status { padding:0; }
+.atelier.unified-draw .generator .build-model { background:var(--gold); color:var(--ink); }
+.atelier.unified-draw .generator .build-model:hover { filter:brightness(1.12); }
+.atelier.unified-draw .generator :is(.build-model,.draw-rooms,.apply-current) { font-weight:600; min-height:34px; }
+.atelier.unified-draw .generator .build-model { order:1; }
+.atelier.unified-draw .generator :is(.draw-rooms,.apply-current) { order:2; }
+.atelier.unified-draw .layout-seed { position:relative; font-size:13px; flex:none; }
+.atelier.unified-draw .layout-seed summary { cursor:pointer; padding:6px; color:var(--quiet); }
+.atelier.unified-draw .layout-seed-fields {
+  position:absolute; z-index:4; top:calc(100% + 6px); right:0; display:grid;
+  padding:14px; gap:10px; background:var(--ink); border:1px solid var(--line); border-radius:5px;
+}
+.atelier.unified-draw .layout-seed-fields input { display:block; margin-top:5px; width:160px; }
+@media (max-width: 1150px) {
+  .atelier.unified-draw .generator.building-draw { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px; padding:6px 9px; }
+  .atelier.unified-draw .generator.building-draw > label { grid-area:auto; grid-row:1; }
+  .atelier.unified-draw .generator.building-draw .lot { grid-area:2/1; }
+  .atelier.unified-draw .generator.building-draw .lot-fields { left:0; right:auto; }
+  .atelier.unified-draw .generator .lot summary { overflow:hidden; text-overflow:ellipsis; }
+  .atelier.unified-draw .generator.building-draw .browse { grid-area:3/1; }
+  .atelier.unified-draw .generator.building-draw :is(.build-model,.draw-rooms,.apply-current) { grid-row:2; grid-column:auto; }
+}
+@media (min-width:671px) and (max-width:1150px) {
+  .atelier.unified-draw .generator.building-draw { grid-template-columns:auto repeat(3,minmax(0,1fr)); }
+  .atelier.unified-draw .generator.building-draw .browse { grid-area:1/1; }
+  .atelier.unified-draw .generator.building-draw .lot { grid-area:2/1/3/3; }
+}
+@media (max-width:670px) {
+  main.atelier.with-plans-pilot.unified-draw {
+    grid-template-areas:'head' 'generator' 'deck' 'pilot' 'tools' 'views' 'floors' 'panel' 'help';
+    grid-template-rows:auto auto 36px auto auto minmax(110px,1fr) 46px minmax(115px,25dvh) 25px;
+  }
+  .atelier.unified-draw .generator.building-draw .lot { grid-area:3/2/4/4; }
+  .atelier.unified-draw .generator.building-draw .lot-fields { left:auto; right:0; }
+  .atelier.unified-draw .generator.building-draw .build-model { grid-column:1/3; }
+  .atelier.unified-draw .generator.building-draw button { padding:3px; white-space:normal; font-size:12px; }
+  .atelier.unified-draw .deck { overflow:visible; justify-content:space-between; }
+  .atelier.unified-draw .layout-seed-fields { right:auto; left:0; }
+}
 .atelier .plans-pilot {
   grid-area: pilot;
   min-width: 0;

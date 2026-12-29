@@ -3,6 +3,7 @@ import { Rng } from '../../gen/core/rng';
 import { familyOf } from '../interiors/families';
 import { level, part } from './document';
 import { rectangle } from './geometry';
+import { setProfile } from './roofTarget';
 import { habitat } from './habitat';
 import type { Level, Design, AnnexUse, Part } from './types';
 
@@ -33,9 +34,13 @@ export function siteFamily(d: Design, width: number, depth: number, wealth: numb
   const south = depth / 2,
     west = -w / 2,
     east = w / 2;
+  // Use one roof tradition per site and a separate random stream. The
+  // renderer correctly interprets an explicit pitch of zero as a terrace.
+  const roofs = rng.fork('roofs');
+  const profile = h.dry ? 'flat' : h.court || (!row && !h.communal && roofs.chance(0.15+wealth*0.35)) ? 'hip' : 'gable';
   const create = (x: number, y: number, a: number, b: number, use?: AnnexUse) => {
     const p = part(rectangle({ x, y }, { x: x + a, y: y + b }));
-    p.roof = h.dry ? 'flat' : h.court ? 'hip' : 'gable';
+    setProfile(p, use && !h.dry ? 'gable' : profile);
     if (use) p.annexUse = use;
     return p;
   };
@@ -103,7 +108,7 @@ export function yardServices(levels: Level[], w: number, d: number, role: string
     if (!p) return;
     const building = part(rectangle({ x: p.x - a / 2, y: p.y - b / 2 }, { x: p.x + a / 2, y: p.y + b / 2 }));
     building.annexUse = use;
-    building.roof = habitat(culture, wealth).dry ? 'flat' : 'gable';
+    setProfile(building, habitat(culture, wealth).dry ? 'flat' : 'gable');
     levels[0].parts.push(building);
     boxes.push(bbox(building.outer));
   };

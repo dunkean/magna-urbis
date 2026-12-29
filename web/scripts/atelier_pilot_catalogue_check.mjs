@@ -54,8 +54,32 @@ try {
   assert.equal(initial.design.role, 'commerce.caravanserai');
   const bar = page.locator('.generator');
   const outline = d => d.design.levels.map(l => l.parts.map(p => p.outer));
+  assert.equal(await page.getByText('Comparaison des plans').count(),0);
+  let before=initial;
+  await shot('depart8');
+  for(let i=1;i<=4;i++) {
+    const next=await click('Nouveau bâtiment');
+    console.log('Draw',i,next.design.seed,next.design.levels.map(l=>l.parts.length),next.warning);
+    assert.notDeepEqual(outline(next),outline(before));
+    assert.deepEqual(next.design.lot,initial.design.lot);
+    assert.equal(next.design.role,initial.design.role);
+    assert.equal(next.design.culture,initial.design.culture);
+    for(const level of next.design.levels) for(const part of level.parts)
+      if(['gable','hip'].includes(part.roof)) assert(part.pitch>0,'Pitched roof with zero rise');
+    assert(await button('Coupe').isVisible());
+    await shot('tirage8-'+i);
+    await save('tirage8-'+i);
+    before=next;
+  }
+  const rooms=await click('Refaire les pièces');
+  assert.deepEqual(outline(before),outline(rooms));
+  assert.equal(rooms.design.massingSeed,before.design.massingSeed);
+  assert.notDeepEqual(rooms.plan.storeys.map(s=>s.rooms),before.plan.storeys.map(s=>s.rooms));
+  assert(await button('Voir le toit').isVisible());
+  await shot('pieces8');
+  await save('pieces8');
   async function generate(role, culture, wealth, seed, name, variant = 'auto') {
-    if (!(await bar.isVisible())) await click('Générateur');
+    assert(await bar.isVisible());
     const menus = bar.locator('select');
     await menus.nth(1).selectOption(culture);
     await menus.nth(0).selectOption(role);
@@ -69,7 +93,7 @@ try {
       await input.fill(String(value));
       await input.blur();
     }
-    const result = await click('Générer le bâtiment');
+    const result = await click('Nouveau bâtiment');
     console.log(name, result.design.role, result.design.lot, result.warning?.slice(0, 200));
     await shot(name);
     assert.equal(result.design.role, role);
@@ -80,10 +104,10 @@ try {
     return result;
   }
   const first = await generate('dwelling', 'hanseatic', 20, 1, 'rue');
-  const second = await click('Relancer le tirage');
+  const second = await click('Refaire les pièces');
   assert.deepEqual(outline(first), outline(second));
   assert.notEqual(first.design.seed, second.design.seed);
-  const third = await click('Autre bâtiment');
+  const third = await click('Nouveau bâtiment');
   assert.notDeepEqual(outline(second), outline(third));
   await page.keyboard.press('Control+z');
   assert.deepEqual(outline(await read()), outline(second));
@@ -99,7 +123,7 @@ try {
   await generate('commerce.inn', 'medina', 85, 1, 'auberge');
   await generate('civic.academy', 'medina', 85, 1, 'academie');
   await generate('defence.castle.european', 'european-organic', 85, 1, 'chateau');
-  await click('Voir le toit');
+  assert(await button('Coupe').isVisible());
   await shot('chateau-toits');
   const caravan = await generate('commerce.caravanserai', 'european-organic', 85, 1, 'relais7');
   const ground = caravan.plan.storeys[0];
@@ -112,14 +136,13 @@ try {
     ground.doors.some(d => d.pilotCourt && ['passage', 'hall'].includes(ground.rooms[d.rooms[0]].kind)),
     'missing shortcut to yard',
   );
-  const changed = await click('Relancer le tirage');
+  const changed = await click('Refaire les pièces');
   assert.deepEqual(outline(changed), outline(caravan));
   assert.notEqual(changed.design.seed, caravan.design.seed);
-  const reopened = await click('Autre bâtiment');
+  const reopened = await click('Nouveau bâtiment');
   assert.notDeepEqual(outline(reopened), outline(caravan));
   await shot('relais-variante');
   await save('relais-variante');
-  await click('Générateur');
   await button('Modèles').click();
   await button('Études historiques').click();
   await page.locator('.model-option button').nth(3).waitFor();
@@ -132,6 +155,14 @@ try {
   await library.selectOption('blank');
   assert.equal((await read()).design.levels[0].parts.length, 0);
   assert.deepEqual(errors, []);
+  for (const width of [1366,1024,640]) {
+    await page.setViewportSize({width,height:900});
+    await read();
+    for(const action of ['Nouveau bâtiment','Refaire les pièces']){
+      const box=await button(action).boundingBox();
+      assert(box && box.x>=0 && box.x+box.width<=width+1 && box.y<260,action+' outside viewport at '+width);
+    }
+  }
   console.log('Catalogue OK');
 } finally {
   await browser.close();

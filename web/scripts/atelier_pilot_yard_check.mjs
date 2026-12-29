@@ -48,7 +48,7 @@ try {
     await file.saveAs(path);
     return JSON.parse(await readFile(path, 'utf8'));
   };
-  await page.goto(base + '/v2.html?atelier=1&plans=1&lang=fr&test=1');
+  await page.goto(base + '/v2.html?atelier=1&plans=1&compare=1&lang=fr&test=1');
   await page.waitForFunction(() => window.__v2Test?.atelier);
   const initial = await read();
   const map = async data => {

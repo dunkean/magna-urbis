@@ -19,6 +19,15 @@ describe('Seeded workshop sites', () => {
     expect(annex.outer.every(p => Math.abs(p.x) > 9.5 || Math.abs(p.y) > 6.5)).toBe(true);
     expect(tight.levels[1].parts).toHaveLength(1);
   });
+  it('gives pitched roofs a real rise, including annexes, while retaining flat terraces',()=>{
+    for (const culture of ['medina','european-organic','chinese']) {
+      const site=siteFamily({...base,culture,role:'commerce.caravanserai'},25,33,0.55,3)!;
+      for(const p of site.levels.flatMap(l=>l.parts)) {
+        if (culture==='medina') expect([p.roof,p.pitch]).toEqual(['flat',0]);
+        else expect(p.pitch).toBeGreaterThan(0);
+      }
+    }
+  });
   it('respects the lot and repeats the same outlines independently of ephemeral ids', () => {
     for (const role of ['dwelling', 'dwelling.farm', 'commerce.inn', 'civic.academy', 'commerce.caravanserai']) {
       const types = new Set<string>();

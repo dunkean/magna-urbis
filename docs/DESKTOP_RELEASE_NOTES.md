@@ -1,5 +1,9 @@
 ## Alpha 0.3.30
 
+- Generated gables and hipped roofs on new wings and outbuildings now have a visible slope. Terrace roofs stay flat.
+
+- The workshop pilot now shows use, culture and lot controls alongside New building and Redraw rooms. New buildings open with roofs visible and prefer a different arrangement of wings or floors. Room draws keep the exterior and show a cutaway.
+
 - Workshop pilot castles vary the keep, guard towers and hall by seed and wealth. Larger plots can fit service buildings in the bailey and outdoor privies around schools and inns.
 
 - Generate workshop pilot buildings by use, culture, wealth and plot size. Draw fresh volumes, reroll rooms within the current outline or start with an empty plot.

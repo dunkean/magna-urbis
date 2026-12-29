@@ -29,7 +29,7 @@ try {
     return a;
   };
   await mkdir('out/atelier/pilot-v4',{recursive:true});
-  await page.goto(base+'/v2.html?atelier=1&plans=1&lang=fr&test=1');
+  await page.goto(base+'/v2.html?atelier=1&plans=1&compare=1&lang=fr&test=1');
   await page.waitForFunction(()=>window.__v2Test?.atelier);
   const khan=await inspect('khan');
   for (const name of ['Relancer les plans','Autre plan','Redistribuer les fonctions']) {

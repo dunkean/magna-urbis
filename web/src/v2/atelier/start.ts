@@ -46,6 +46,7 @@ import type { Tool, EditOptions } from './tools';
 import type { PilotPanel, PilotSelection } from './pilotPanel';
 
 const pilotEnabled = import.meta.env.VITE_ATELIER_PILOT === '1' && new URLSearchParams(location.search).get('plans') === '1';
+const unifiedDraw = pilotEnabled && new URLSearchParams(location.search).get('compare') !== '1';
 const pilotDraftKey = 'mu-atelier:plans-pilot:4';
 type WorkshopSnapshot = Snapshot & { pilot?: PilotSelection; pilotEdited?: boolean };
 let pilotPanel: PilotPanel | undefined;
@@ -245,7 +246,7 @@ async function suggest(build: () => Promise<Design>): Promise<boolean> {
     if (pilotEnabled) {
       const result = await prepareCatalogue(generated);
       if (current() !== before) return false;
-      replace(result,[],{id:'catalogue',draw:result.seed,engine:'pilot'});
+      replace(result,[],{id:'catalogue',draw:result.seed,engine:'pilot'}, unifiedDraw);
       return true;
     }
     const result = await propose(generated);
@@ -687,7 +688,7 @@ function travel(back: boolean) {
     changed();
   }
 }
-function replace(d: Design, notes: string[] = [], selection?: PilotSelection) {
+function replace(d: Design, notes: string[] = [], selection?: PilotSelection, exterior=false) {
   const next = snapshot(d);
   if (pilotEnabled && !selection) selection = {id:'catalogue',draw:d.seed,engine:'pilot'};
   if (selection) {
@@ -695,7 +696,8 @@ function replace(d: Design, notes: string[] = [], selection?: PilotSelection) {
     next.pilotEdited = true;
   }
   journal.commit(next);
-  layout = !!selection && d.levels.some(l=>l.parts.length);
+  if (exterior && root.dataset.view==='plan') showView('both');
+  layout = !exterior && !!selection && d.levels.some(l=>l.parts.length);
   roofMode = false;
   roofSelection = [];
   selectedRoom = undefined;
@@ -1147,13 +1149,13 @@ const generator = createGenerator(doc, suggest, (role, culture, wealth) => {
     })
   )
     generator.sync();
-}, pilotEnabled);
+}, pilotEnabled, unifiedDraw);
 root.insertBefore(generator.bar, deck);
 root.append(generator.dialog, generator.models);
 generator.toggle.textContent = pilotEnabled ? t('Générateur', 'Generator') : t('Paramètres', 'Settings');
 generator.toggle.title = t('Fonction, culture, variante et parcelle', 'Use, culture, variant and lot');
 generator.toggle.addEventListener('click', () => generator.toggle.setAttribute('aria-expanded', String(generator.bar.classList.contains('expanded'))));
-deck.insertBefore(generator.toggle, tabs);
+if (!unifiedDraw) deck.insertBefore(generator.toggle, tabs);
 showView(pilotEnabled || !screenSize.matches ? 'both' : 'plan');
 function heading(s: string) {
   return el('h2', '', s);
@@ -1765,6 +1767,7 @@ function refresh() {
   transfer.disabled = pilotEnabled || proposing || busy || !plan || !doc().levels[ground()].parts.length;
   meta.textContent = [uses[doc().role] ?? doc().role, cultures[doc().culture] ?? doc().culture, doc().levels.length + t(' niv.', ' levels'), Math.round(doc().levels.reduce((sum, l) => sum + l.parts.reduce((n, p) => n + area(p), 0), 0)) + ' m²'].join('   ·   ');
   if (pilotEnabled && doc().lot) meta.textContent += t(' · Richesse ', ' · Wealth ') + Math.round(doc().lot!.wealth*100) + ' %';
+  if (unifiedDraw) meta.textContent += (doc().massingSeed!==undefined ? t(' · Bâtiment ', ' · Building ') + doc().massingSeed : '') + t(' · Plan ', ' · Layout ') + doc().seed;
   meta.title = meta.textContent;
   undo.disabled = !journal.undoable && !pendingJoin;
   redo.disabled = !journal.redoable;
@@ -1835,8 +1838,8 @@ window.addEventListener('pagehide', e => {
   }
 });
 if (pilotEnabled) {
-  layout = cut = true;
-  tool = 'pickRoom';
+  layout = cut = !unifiedDraw;
+  tool = layout ? 'pickRoom' : 'select';
   const leavePilot = () => {
     const url = new URL(location.href);
     url.searchParams.delete('plans');
@@ -1846,6 +1849,7 @@ if (pilotEnabled) {
     .then(({ createPilotPanel }) => {
       pilotPanel = createPilotPanel({
         root,
+        drawBar: unifiedDraw ? generator.bar : undefined,
         revision: () => revision,
         active: () => ({ selection: current().pilot, edited: current().pilotEdited, design: doc() }),
         build: async draw => prepareCatalogue(await generator.build(undefined,undefined,draw)),
@@ -1860,11 +1864,11 @@ if (pilotEnabled) {
           next.pilot = selection;
           if (initial) journal.now = next;
           else journal.commit(next);
-          layout = cut = true;
+          layout = cut = !(unifiedDraw && initial);
           roofMode = false;
           roofSelection = [];
           selectedRoom = selectedItem = undefined;
-          tool = 'pickRoom';
+          tool = layout ? 'pickRoom' : 'select';
           annexTool = false;
           operation = 'add';
           generator.sync();

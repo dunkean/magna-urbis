@@ -17,6 +17,7 @@ export interface PilotPanel {
 }
 interface Options {
   root: HTMLElement;
+  drawBar?: HTMLElement;
   revision(): number;
   active(): { selection?: PilotSelection; edited?: boolean; design: Design };
   open(design: Design, selection: PilotSelection, initial: boolean): void;
@@ -59,9 +60,10 @@ export function createPilotPanel(options: Options): PilotPanel {
     if (seed.reportValidity()) void generate({ ...desired(), draw: seed.valueAsNumber });
   });
   const reroll = button(t('Relancer le tirage', 'Reroll'), () => {
+    if (pending) return;
     const current = desired();
     const last = rejected?.revision === options.revision() ? rejected.draw : current.draw;
-    void generate({ ...current, draw: nextSeed(last) }, false, false, 5);
+    void generate({ ...current, ...(options.drawBar && {engine:'pilot' as const}), draw: nextSeed(last) }, false, false, 5);
   });
   const building = button(t('Autre bâtiment','New building'), () => {
     const current = desired();
@@ -72,7 +74,23 @@ export function createPilotPanel(options: Options): PilotPanel {
   back.className = 'plans-pilot-return';
   comparison.append(witness, candidate);
   controls.append(title, field(t('Cas', 'Case'), cases), comparison, field(t('Graine', 'Seed'), seed), apply, reroll, building, reset, back);
-  panel.append(controls, status);
+  if (options.drawBar) {
+    options.root.classList.add('unified-draw');
+    reroll.className='draw-rooms';
+    reroll.textContent=t('Refaire les pièces','Redraw rooms');
+    reroll.title=t('Redistribuer les pièces en conservant les volumes, les toits et les niveaux protégés.', 'Redraw rooms while keeping volumes, roofs and locked floors.');
+    options.drawBar.append(reroll);
+    const details=el('details','layout-seed');
+    const summary=el('summary','',t('Graine du plan','Layout seed'));
+    const pop=el('div','layout-seed-fields');
+    pop.append(field(t('Graine des pièces','Room seed'),seed),apply);
+    details.append(summary,pop);
+    options.root.querySelector('.view-tabs')!.before(details);
+    apply.addEventListener('click',()=>{if(seed.checkValidity())details.open=false;});
+    document.addEventListener('pointerdown',e=>{ if (!details.contains(e.target as Node)) details.open=false; });
+    panel.setAttribute('aria-label',t('Résultat du tirage','Draw result'));
+    panel.append(status);
+  } else panel.append(controls, status);
   options.root.classList.add('with-plans-pilot');
   options.root.querySelector('.tools')!.before(panel);
   cases.onchange = () => void generate({ ...desired(), id: cases.value }, false, true);
@@ -104,6 +122,7 @@ export function createPilotPanel(options: Options): PilotPanel {
         `Niveaux protégés : ${locked}. Seuls les plans libres seront relancés. Déverrouillage dans Intérieur.`,
         `Locked floors: ${locked}. Only unlocked layouts will change. Unlock in Interior.`,
       );
+      else if (options.drawBar) status.textContent='';
       else if (edited) status.textContent = t('Les volumes et leurs réglages seront conservés.', 'Building volumes and settings will be kept.');
       else status.textContent = selection ? '' : t('Choisissez un moteur pour générer un plan.', 'Choose an engine to generate a plan.');
     }

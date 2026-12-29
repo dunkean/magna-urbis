@@ -1,3 +1,4 @@
+import { nextExterior } from './exteriorDraw';
 import { readDesign } from './document';
 import { collection, copyKey, instantiate, localModels, removeModel } from './modelLibrary';
 import { cultureRoles } from '../urbanEditOptions';
@@ -44,10 +45,12 @@ function footprint(d: Design) {
   return svg;
 }
 
-export function createGenerator(doc: () => Design, load: (build: () => Promise<Design>) => Promise<boolean>, apply: (role: string, culture: string, wealth: number) => void, pilot = false) {
+export function createGenerator(doc: () => Design, load: (build: () => Promise<Design>) => Promise<boolean>, apply: (role: string, culture: string, wealth: number) => void, pilot = false, unified = false) {
   const bar = el('div', 'generator'),
     toggle = button(t('Générateur', 'Generator'), () => bar.classList.toggle('expanded'));
   toggle.className = 'generator-toggle';
+  if (unified) bar.classList.add('expanded','building-draw');
+  let manualSeed = false;
   let role = '',
     culture = '',
     variant = 'auto',
@@ -66,23 +69,25 @@ export function createGenerator(doc: () => Design, load: (build: () => Promise<D
     if (!settings.contains(e.target as Node)) settings.open = false;
   });
   const roleField = select<string>(t('Fonction', 'Use'), { ...uses, ...labels }, doc().role, v => pick(v));
-  const styleField = select<string>(t('Architecture', 'Architecture'), cultures, doc().culture, v => {
+  const styleField = select<string>(unified ? t('Culture','Culture') : t('Architecture', 'Architecture'), cultures, doc().culture, v => {
     culture = v;
     pick(role);
   });
   const preset = select<string>(t('Variante', 'Variant'), {}, 'auto', setVariant);
-  const generate = button(t('Générer le bâtiment', 'Generate building'), () => void commit());
+  const generate = button(unified ? t('Nouveau bâtiment','New building') : t('Générer le bâtiment', 'Generate building'), () => void commit());
   generate.className = 'primary build-model';
+  if (unified) generate.title=t('Remplacer les volumes, les toits et les pièces. Ctrl+Z pour annuler.', 'Replace volumes, roofs and rooms. Undo with Ctrl+Z.');
   const applyButton = button(
-    t('Garder les volumes', 'Keep volumes'),
+    unified ? t('Appliquer aux volumes actuels','Apply to current volumes') : t('Garder les volumes', 'Keep volumes'),
     () => {
       apply(role, culture, wealth);
-      bar.classList.remove('expanded');
+      if (!unified) bar.classList.remove('expanded');
       refresh();
     },
     false,
     t('Appliquer la fonction et le style au dessin actuel. Les pièces protégées restent en place.', 'Apply use and style to the current footprint. Locked rooms stay in place.'),
   );
+  if (unified) applyButton.className='apply-current';
   const browse = button(t('Modèles', 'Models'), openBrowser);
   browse.className = 'browse';
   const hint = el('div', 'draft-message');
@@ -107,7 +112,7 @@ export function createGenerator(doc: () => Design, load: (build: () => Promise<D
         }),
       ),
       number(t('Richesse (%)', 'Wealth (%)'), Math.round(wealth * 100), 0, 100, 5, n => { wealth = n / 100; describeLot(); refresh(); }),
-      number(t('Graine suivante', 'Next seed'), seed, 1, 4294967295, 1, n => (seed = Math.floor(n))),
+      number(unified ? t('Graine du prochain bâtiment','Next building seed') : t('Graine suivante', 'Next seed'), seed, 1, 4294967295, 1, n => { seed = Math.floor(n); manualSeed = true; }),
       button(t('Taille conseillée', 'Recommended size'), () => {
         autoLot = true;
         lotSize();
@@ -158,7 +163,9 @@ export function createGenerator(doc: () => Design, load: (build: () => Promise<D
     const d = doc();
     role = d.role;
     culture = d.culture;
-    seed = d.seed >= 4294967295 ? 1 : d.seed + 1;
+    manualSeed=false;
+    const last = unified ? d.massingSeed ?? d.seed : d.seed;
+    seed = last >= 4294967295 ? 1 : last + 1;
     autoLot = !d.lot;
     if (d.lot) ({ width, depth, wealth } = d.lot);
     else wealth = 0.55;
@@ -175,6 +182,11 @@ export function createGenerator(doc: () => Design, load: (build: () => Promise<D
     bar.classList.toggle('pending', pending);
     hint.textContent = pending ? t('En cours · ', 'Editing · ') + titleOf(doc().role) + ' / ' + (cultures[doc().culture] ?? doc().culture) : '';
     for (const node of Array.from(bar.querySelectorAll('button, select, input'))) (node as HTMLButtonElement).disabled = disabled;
+    if (unified) {
+      const rooms = bar.querySelector<HTMLButtonElement>('.draw-rooms');
+      if (rooms) rooms.disabled = disabled || pending || !doc().levels.some(l=>l.parts.length);
+      generate.textContent=variant.startsWith(copyKey) ? t('Charger le modèle','Load model') : t('Nouveau bâtiment','New building');
+    }
     composition.refresh(disabled);
   }
   async function build(id = role, kind = variant, draw = seed) {
@@ -192,13 +204,22 @@ export function createGenerator(doc: () => Design, load: (build: () => Promise<D
     if (pilot) result.massingSeed = draw;
     return validateDesign({ ...result, name: titleOf(result.role) + ' · ' + result.seed, lot: result.lot ?? input.lot });
   }
+  async function drawBuilding() {
+    const before = doc();
+    const sameSettings = before.role===role && before.culture===culture && (before.variant??'auto')===variant &&
+      (!before.lot || (before.lot.width===width && before.lot.depth===depth && before.lot.wealth===wealth));
+    if (!unified || manualSeed || !sameSettings || variant.startsWith(copyKey) || variant==='mixed' || variant==='collection') return build();
+    const different = await nextExterior(before,seed,n=>build(role,variant,n));
+    if (different) return different;
+    throw Error(t('Même silhouette sur huit essais. Changez de variante ou de taille de parcelle.', 'Same silhouette after eight tries. Change the variant or lot size.'));
+  }
   async function commit(preview?: Design) {
     if (locked) return;
     settings.open = false;
     dialog.classList.add('loading');
-    if (await load(() => (preview ? Promise.resolve(preview) : build()))) {
+    if (await load(() => (preview ? Promise.resolve(preview) : drawBuilding()))) {
       if (dialog.open) dialog.close();
-      bar.classList.remove('expanded');
+      if (!unified) bar.classList.remove('expanded');
     }
     dialog.classList.remove('loading');
   }
@@ -351,7 +372,7 @@ export function createGenerator(doc: () => Design, load: (build: () => Promise<D
     doc,
     async design => {
       const accepted = await load(() => Promise.resolve(design));
-      if (accepted) bar.classList.remove('expanded');
+      if (accepted && !unified) bar.classList.remove('expanded');
       return accepted;
     },
     titleOf,
