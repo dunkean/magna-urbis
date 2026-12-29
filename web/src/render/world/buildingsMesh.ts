@@ -410,7 +410,7 @@ function faceLook(ink: BuildingInk, face: FaceOf, raw: string, aperture: Apertur
   }
   // A face of the volume's cover takes its pan's paint; one of its walls (not an opening) the town's wall colour.
   let townRoof: { color: Vec3; gain: number; family: number } | undefined;
-  const mushroomCap = (culture === 'myconid' || culture === 'myconid-colony') && face.surface === 'roof' && tm?.[1].length === 6 && raw !== face.materials.cladding;
+  const mushroomCap = face.surface === 'roof' && tm?.[1].length === 6 && (raw.startsWith('city3d:cover:cuticle@') || raw.startsWith('city3d:cover:pores@'));
   const explicitDetailPaint = mushroomCap || (ink.crafted && !!tm && (id?.includes('@') || (raw !== face.materials.cladding && raw !== face.materials.coating)));
   if (massing && face.surface === 'roof' && id?.startsWith('city3d:cover:') && !explicitDetailPaint) {
     if (face.normal !== ink.lastNormal || face.materials !== ink.lastSlots) {

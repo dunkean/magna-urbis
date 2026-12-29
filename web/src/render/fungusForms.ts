@@ -1,6 +1,5 @@
 /**
- * The parametric mushroom family shared by the Underdark's wild mushrooms (render/terrain3dFungi.ts) and the myconid
- * dwellings (render/city3dMushroom.ts), so the town and the groves belong together.
+ * The parametric family of wild Underdark mushrooms (render/terrain3dFungi.ts).
  *
  * Each form is nine rings from the foot to the apex (a stalactite from its tip to the roof): (stem factor, cap factor,
  * height share); radius = a · stem radius + b · cap radius. Rings 0-2 are the stem, 3-4 the cap underside (gills),
@@ -134,17 +133,4 @@ export const FUNGUS_PARTS: readonly (readonly [number, number])[] = [
   [-1, -1],
   [-1, 4],
   [-1, -1],
-];
-/** Amanita cap of the myconid dwellings (render/city3dMushroom.ts): from the gills at the stem, the deep rounded gill
- * skirt down to its belly and out to the rim, then the broad, nearly flat top. (stem factor, cap factor, share of the
- * cap height above the eave.) */
-export const FUNGUS_AMANITA: readonly (readonly [number, number, number])[] = [
-  [1.15, 0, 0.02],
-  [0, 0.42, -0.28],
-  [0, 0.78, -0.2],
-  [0, 1, 0.02],
-  [0, 1.03, 0.22],
-  [0, 0.88, 0.4],
-  [0, 0.5, 0.48],
-  [0, 0, 0.5],
 ];

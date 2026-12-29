@@ -1,5 +1,7 @@
 ## Alpha 0.3.30
 
+- Myconid dwellings build their layered crowns directly at each level of detail.
+
 - Inspect the map's close geometry in the workshop with MU view, including layered fungal dwellings and detailed elven trees. Keep native volumes through interior changes, saving and placement.
 - Use the displayed seed for MU free plots and identify substitutions when a workshop use has no exact city form.
 

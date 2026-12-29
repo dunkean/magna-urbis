@@ -2,7 +2,6 @@
  * Silhouette footprints converted to display building volumes. Called by the City 3D scene adapter and sibling mesh builders.
  * Reads/writes: Reads source building, massing and height/water samplers; constructs local roof/volume records without changing the source.
  */
-import { mushroomDwellingCap } from '../city3dMushroom';
 import type { ArchitectureVolume, PlacedBuilding } from '../../../../rust/bridge/urbanArchitecture';
 import { surfaceTriangles, MINOR_VOLUME_ROLE, type OverviewVolume, type SeatedVolume } from '../urbanBuildingGeometry';
 import { pieceTerrace, pieceVolumes, readMassing, scaledRing, shedWalls, stiltDeck, stiltSupports, volumeRoof } from '../cityMassing';
@@ -139,9 +138,8 @@ export function silhouetteBuilding(building: PlacedBuilding, heightAt?: City3dHe
         const greens = form === 'tree',
           crown = greens ? 'city3d:tree:crown@5f8247' : materials.cladding,
           roofStart = roof.faces.length;
-        // Myconid dwellings: a cap of the Underdark mushroom family instead of the dome (city3dMushroom.ts).
-        if (form === 'mushroom') mushroomDwellingCap(roof, v.shape.outer, base, v.eave_m, Math.max(0, v.rise_m), `${building.id}:${i}:${j}`, materials.cladding, !!programme?.landmark);
-        else
+        // fungalRoofMesh builds the crown directly at the requested detail.
+        if (form !== 'mushroom')
           for (const face of volumeRoof(v, i, j)) {
             const points = face.points.map(p => ({ ...p, z: p.z + base }));
             if (face.holes?.length)
@@ -206,6 +204,7 @@ export function silhouetteBuilding(building: PlacedBuilding, heightAt?: City3dHe
         volume.overhang_m = over;
         if (lift > 0) volume.stiltHeight_m = lift;
         volume.displayRoofForm = v.roof;
+        if (form === 'mushroom') volume.fruiting = true;
         if (ground < site) (volume as SeatedVolume).ground_m = ground;
         if (form === 'battered') volume.envelope = 'open';
         // Keep the main pans and gables without the small details added to the roof and facade.

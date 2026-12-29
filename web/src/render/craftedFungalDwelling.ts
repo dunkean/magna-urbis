@@ -1,4 +1,4 @@
-import type { ArchitectureVolume } from '../../../rust/bridge/urbanArchitecture';
+import type { OverviewVolume } from './urbanBuildingGeometry';
 import { annexShell, fanPoint, fanShell, FAN_RIM, fungalForm, LOW_RING_POINTS, type FungalDetail, type FungalForm } from './fungalForm';
 import { buildHouseFront, type HouseFront } from './houseFrontKit';
 import type { BuildingVector } from './urbanBuildingGeometry';
@@ -104,13 +104,12 @@ function plainBody(g: HouseFront, ring: XY[], cx: number, cy: number, h: number,
  * the glazed bays (the volume's own openings stay); the overview keeps the shells alone, on fewer rings; the lowest
  * detail keeps a crown, a rim and an underside round each fan over a plain six-sided stalk, and stands for the whole
  * volume (its walls are the stalk's faces, made walls: see fungalLowBuilding) (fungalForm.ts). */
-export function fungalDwelling(volume: ArchitectureVolume, detail: FungalDetail = 'extra') {
+export function fungalDwelling(volume: OverviewVolume, detail: FungalDetail = 'extra') {
   const source = volume.roof_mesh,
     ring = volume.footprint[0]?.outer;
   if (!ring?.length) return source;
   const raw = volume.materials.cladding;
-  // The main fruiting body has gills and secondary cap tints. A plain domed side cell has ordinary roof pans.
-  const fruiting = source.faces.some(f => f.material.startsWith(raw + '@'));
+  const fruiting = volume.fruiting === true;
   if (!fruiting && (!source.faces.some(f => f.material === raw) || ring.length < 5 || volume.footprint[0].holes.length)) return source;
   const form = fungalForm(volume.id, ring, volume.wall_height_m, volume.roof_height_m),
     { cx, cy, r, h, rise, seed, oyster } = form;
@@ -183,7 +182,7 @@ export function fungalDwelling(volume: ArchitectureVolume, detail: FungalDetail 
   // fittings, and discard the previous spotted cap, gills and collar together.
   if (detail === 'overview') return mesh;
   if (detail === 'low') return { ...mesh, faces: mesh.faces.map(f => (f.material === volume.materials.coating ? { ...f, kind: 'gable' as const } : f)) };
-  const keep = source.faces.filter(f => (fruiting ? !f.material.startsWith(raw + '@') : f.material !== raw));
+  const keep = fruiting ? source.faces : source.faces.filter(f => f.material !== raw);
   if (!keep.length) return mesh;
   const offset = mesh.vertices.length;
   return { ...source, vertices: [...mesh.vertices, ...source.vertices], faces: [...mesh.faces, ...keep.map(f => ({ ...f, vertices: f.vertices.map(i => i + offset) }))] };

@@ -29,6 +29,8 @@ export interface OverviewVolume extends ArchitectureVolume {
   displayTree?: import('./cityTrees').TreeDwelling;
   /** Raised deck height above its source seat, for stairs and ladders. */
   stiltHeight_m?: number;
+  /** The primary fruiting body, distinct from domed side cells. */
+  fruiting?: true;
   /** The massing roof shape, including profiles sharing the same native family (a barrel and a gable). */
   displayRoofForm?: import('./cityMassing').MassingRoof;
   /** Main roof pans and gables to draw in place of the overview cap. */

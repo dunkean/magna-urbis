@@ -145,7 +145,7 @@ function longhouse(volume: ArchitectureVolume): Mesh {
 }
 
 /** A myconid dwelling's dome or fungal cover is a fruiting body (craftedFungalDwelling.ts). */
-const isFungalCap = (volume: OverviewVolume, culture: string): boolean => isMyconidCulture(culture) && (volume.materials.cladding.startsWith('city3d:cover:fungal') || volume.displayRoofForm === 'dome');
+const isFungalCap = (volume: OverviewVolume, culture: string): boolean => volume.fruiting === true || isMyconidCulture(culture) && (volume.materials.cladding.startsWith('city3d:cover:fungal') || volume.displayRoofForm === 'dome');
 const fungalCache: Record<FungalDetail, RecentCache<ArchitectureVolume, Mesh>> = { extra: new RecentCache(), standard: new RecentCache(), overview: new RecentCache(), low: new RecentCache() };
 /** The fruiting bodies of a myconid volume at a building detail: Extra's model at every detail, coarser below Extra
  * (fungalForm.ts). Undefined for any other volume, or when the volume keeps its own roof. */
@@ -157,13 +157,16 @@ export function fungalRoofMesh(volume: OverviewVolume, culture: string, detail: 
   return mesh === volume.roof_mesh ? undefined : mesh;
 }
 
+export const hasFungalCrown = (building: PlacedBuilding) =>
+  isMyconidCulture(building.culture?.culture ?? '') || building.volumes.some((v: OverviewVolume) => v.fruiting);
+
 const lowBuildings = new WeakMap<PlacedBuilding, PlacedBuilding | null>();
 /** A myconid building at the lowest building detail (Low, and the Light quality), instead of a box: each fruiting body
  * or side cell as its light model (fungalForm.ts 'low': few contour points and rings, a plain stalk, no detail), drawn as
  * the authored exterior of its volume. Undefined for any other building. */
 export function fungalLowBuilding<B extends PlacedBuilding>(building: B): B | undefined {
   const culture = building.culture?.culture ?? '';
-  if (!isMyconidCulture(culture)) return undefined;
+  if (!hasFungalCrown(building)) return undefined;
   let low = lowBuildings.get(building);
   if (low === undefined) {
     let found = false;

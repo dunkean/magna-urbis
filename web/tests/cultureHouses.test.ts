@@ -1,3 +1,4 @@
+import { fungalLowBuilding, fungalRoofMesh } from '../src/render/craftedRoofMesh';
 import { describe, expect, it } from 'vitest';
 import { silhouetteBuilding } from '../src/render/city3d/silhouette';
 import { surfaceArea } from '../src/render/city3d/roofGeometry';
@@ -136,8 +137,9 @@ describe('culture house exteriors', () => {
       expect(share).toBeGreaterThanOrEqual(0.15 ** 2);
       expect(share).toBeLessThanOrEqual(0.3 ** 2);
     } else expect(share).toBeCloseTo(scale ** 2);
-    expect(v.roof_mesh.faces.some(f => f.normal[2] > 0.1)).toBe(true);
-    expect(v.roof_mesh.faces.every(f => /@[0-9a-f]{6}$/.test(f.material))).toBe(true);
+    const crown = form === 'mushroom' ? fungalRoofMesh(v, culture, 'standard')! : v.roof_mesh;
+    expect(crown.faces.some(f => f.normal[2] > 0.1)).toBe(true);
+    expect(crown.faces.every(f => /@[0-9a-f]{6}$/.test(f.material))).toBe(true);
   });
 
   it.each(['mongol-ordu', 'tibetan-monastery'])('%s produces finite nonempty roof and wall geometry', culture => {
@@ -179,10 +181,23 @@ describe('culture house exteriors', () => {
     expect(counts.roof).toBeGreaterThan(15);
   });
 
-  it('keeps the classic mushroom skin in V2 and paints the detailed shelves with their own mineral and ivory tones', () => {
+  it('uses the fungal model for mushroom volumes in mixed cultures without changing their ordinary domes', () => {
+    const culture = 'biopunk-organic-city';
+    const fungal = silhouetteBuilding(house(culture, circle(), { form: 'mushroom' }));
+    const plain = silhouetteBuilding(house(culture, circle(), {}, 'dome'));
+    expect(fungalLowBuilding(fungal)).toBeDefined();
+    expect(fungalLowBuilding(plain)).toBeUndefined();
+    expect(fungalRoofMesh(plain.volumes[0], culture, 'extra')).toBeUndefined();
+  });
+
+  it('builds fungal shelves at every detail without generating an obsolete cap', () => {
     const b = silhouetteBuilding(house('myconid-colony', circle(), { form: 'mushroom' }));
     const colors = new Set(b.volumes[0].roof_mesh.faces.flatMap(f => f.material.match(/@[a-f0-9]{6}@([a-f0-9]{6})$/)?.slice(1) ?? []));
-    expect(colors.size).toBe(3);
+    expect(colors.size).toBe(0);
+    for (const detail of ['low', 'overview', 'standard', 'extra'] as const) {
+      const mesh = fungalRoofMesh(b.volumes[0], 'myconid-colony', detail);
+      expect(mesh?.faces.some(f => f.material.startsWith('city3d:cover:cuticle@'))).toBe(true);
+    }
     const meshes = buildingBatches([b], [0, 0], { appearance: { style: 'cartographic', diagnostic: 'none', roof: 'crafted' }, materials: [], snowAltitudes: new Map() }, false);
     const textured = new Set<string>();
     for (const { data } of meshes) {
@@ -192,7 +207,6 @@ describe('culture house exteriors', () => {
         textured.add(color);
       }
     }
-    expect([...colors].filter(c => textured.has(c))).toHaveLength(0);
     expect([...textured].some(c => ['c6b99e', 'bdaa87'].includes(c))).toBe(true);
   });
 
