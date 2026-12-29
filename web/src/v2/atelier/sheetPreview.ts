@@ -1,3 +1,4 @@
+import type { HouseModel } from '../interiors/model';
 import { familyOf, isSite, mainUse } from '../interiors/families';
 import { HouseView } from '../interiors/view';
 import { catalogueExterior, prepareCatalogue } from './catalogueDraw';
@@ -34,7 +35,7 @@ function previewPlan(d: Design): InteriorPlan {
 }
 export function painter(scratch: HTMLCanvasElement) {
   let scene: HouseView | undefined;
-  return (d: Design, canvas: HTMLCanvasElement, cut = false) => {
+  return (d: Design | HouseModel, canvas: HTMLCanvasElement, cut = false) => {
     scene ??= new HouseView(
       scratch,
       () => {},
@@ -42,7 +43,7 @@ export function painter(scratch: HTMLCanvasElement) {
         scene = undefined;
       },
     );
-    const model = atelierModel(d, previewPlan(d), cut ? (d.basements ?? 0) : -1);
+    const model = 'data' in d ? d : atelierModel(d, previewPlan(d), cut ? (d.basements ?? 0) : -1);
     if (!scratch.clientWidth || !scratch.clientHeight || !model.count) throw Error('Empty frame');
     scene.drawStill(model);
     canvas.width = scratch.width;

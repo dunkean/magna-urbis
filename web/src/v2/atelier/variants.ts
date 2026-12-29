@@ -4,6 +4,7 @@
 import groups from '../../../../rust/crates/interiors/src/families.json';
 import modern from '../../../../rust/crates/core/src/urban/forms/styles_modern.json';
 import services from '../../../../rust/crates/core/src/urban/services.json';
+import { roleGroup } from './roleGroups';
 import { familyOf, isSite } from '../interiors/families';
 import { CASTLE, CASTLE_MIN } from '../standaloneCastle';
 import { buildingTypeOf, cultureRoles } from '../urbanEditOptions';
@@ -59,15 +60,14 @@ const defaults: Record<string, string> = {
   craft: 'craft.workshop',
   kitchen: 'craft.bakery',
   wash: 'craft.fullonica',
-  latrine: 'civic.bathhouse',
   temple: 'worship.temple',
   market: 'commerce.market.hall',
   palace: 'elite.palace',
   baths: 'civic.bathhouse',
   tomb: 'funerary.mausoleum',
-  gate: 'defence.tower',
 };
 const aliases: Record<string, string> = {
+  cottage: 'dwelling.house',
   'worship.church': 'worship.parish',
   'defence.castle.european': CASTLE,
   garrison_keep: 'defence.keep',
@@ -86,16 +86,9 @@ const aliases: Record<string, string> = {
   boat_house: 'craft.boatshed',
   canoe_house: 'craft.boatshed',
   customs_house: 'civic.customs',
-  minaret: 'defence.tower',
   arcane_alchemy_tower: 'civic.wizard-tower',
-  'pigeon-tower': 'defence.tower',
-  dovecote: 'defence.tower',
-  'rural.dovecote': 'defence.tower',
-  'rural.windmill': 'defence.tower',
-  wind_gristmill: 'defence.tower',
   silo: 'storage.elevator',
   longhouse: 'civic.longhall',
-  monastic_dormitory: 'defence.barracks',
   road_hospice: 'civic.hospital',
   court_house: 'civic.courthouse',
 };
@@ -103,8 +96,11 @@ function buildable(role: string, culture: string) {
   return names.has(role) && !['common', 'market', 'open_space'].includes(buildingTypeOf(culture, role).function);
 }
 
+const ownShapes = new Set(['minaret', 'pigeon-tower', 'dovecote', 'rural.dovecote', 'rural.windmill', 'wind_gristmill', 'public_latrine', 'monastic_dormitory']);
+
 export function townForm(role: string, culture: string): string | undefined {
   const family = familyOf(role);
+  if (ownShapes.has(role)) return undefined;
   if ((role === 'worship.chapel' || aliases[role] === 'worship.chapel') && !Object.hasOwn(modern.cultures, culture)) return 'worship.parish';
   if (aliases[role]) return aliases[role];
   if ((role.includes('.') || role === 'dwelling' || role === 'housing') && buildable(role, culture)) return role;
@@ -114,7 +110,13 @@ export function townForm(role: string, culture: string): string | undefined {
 }
 
 export function cityRole(role: string, culture: string) {
-  return Object.hasOwn(labels, role) && buildable(role, culture) ? role : townForm(role, culture);
+  // A shared interior family alone is never evidence of a matching city model.
+  const direct = (id: string) => Object.hasOwn(labels, id) && buildable(id, culture);
+  if (direct(role)) return role;
+  const equivalent = roleGroup(role).find(direct);
+  if (equivalent) return equivalent;
+  const adaptation = aliases[role];
+  return adaptation && direct(adaptation) ? adaptation : undefined;
 }
 
 export function variantsFor(role: string, culture: string): Variant[] {

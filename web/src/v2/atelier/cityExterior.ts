@@ -1,6 +1,6 @@
 import { standaloneFarmstead } from '../standaloneBuildings';
 import { city3dFarmBuildings, city3dFarmSources } from '../../render/city3d/display';
-import { eachBuildingTriangle, type BuildingTriangle } from '../../render/urbanBuildingGeometry';
+import { eachBuildingTriangle, type BuildingTriangle, type Building3dVisual } from '../../render/urbanBuildingGeometry';
 import { rgb, STRIDE, type HouseModel } from '../interiors/model';
 import type { RoofRange } from './pickVolume';
 import { projectCity } from './projection';
@@ -13,6 +13,10 @@ export function cityExterior(d: Design, base: HouseModel, ranges?: RoofRange[]):
   const native = keptCity(d);
   const city = native ?? projectCity(d, base.centre);
   const buildings = city3dFarmBuildings(city3dFarmSources([standaloneFarmstead(city)], undefined, undefined), {});
+  return mapExterior(buildings, base, d, ranges);
+}
+
+export function mapExterior(buildings: readonly Building3dVisual[], base: HouseModel, d?: Design, ranges?: RoofRange[]): HouseModel {
   const colors = new Map<string, ReturnType<typeof rgb>>();
   const buffer: number[] = [];
   let radius = base.radius, high = 0;
@@ -32,7 +36,7 @@ export function cityExterior(d: Design, base: HouseModel, ranges?: RoofRange[]):
   };
   for (const b of buildings) {
     eachBuildingTriangle(b, emit, false, undefined, 0, false, true, true);
-    if (!ranges) continue;
+    if (!ranges || !d) continue;
     // A placed body can represent several stacked levels. Pick its roof
     // using the closest exposed body, even beyond an overhanging canopy.
     const ring = b.footprint[0].outer;

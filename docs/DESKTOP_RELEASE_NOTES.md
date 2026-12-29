@@ -1,5 +1,7 @@
 ## Alpha 0.3.30
 
+- Compare isolated buildings and activity sites in their own five-seed sheets using MU settlement generation.
+- Find workshop uses under a single entry for each group of synonyms. Search Models to access original names. The MU preview now requires a matching form or a named adaptation.
 - Houses adapt their wings, roof junctions and details to the plot without a separate house complexity setting.
 - Myconid dwellings build their layered crowns directly at each level of detail.
 

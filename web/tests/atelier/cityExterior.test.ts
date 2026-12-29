@@ -47,7 +47,10 @@ describe('city geometry in the workshop', () => {
     const d=sample();
     d.city!.building.rings[0][0].x=10000;
     expect(()=>readDesign(JSON.stringify(d))).toThrow();
-    expect(variantsFor('rural.windmill','medina').find(v=>v.id==='mu.city')?.fr).toContain('Adaptation');
+    for (const role of ['rural.windmill', 'dovecote', 'minaret', 'public_latrine', 'monastic_dormitory']) {
+      expect(variantsFor(role, 'medina').some(v => v.id === 'mu.city')).toBe(false);
+    }
+    expect(variantsFor('inn','medina').find(v=>v.id==='mu.city')?.fr).toContain('Adaptation');
     expect(variantsFor('dwelling','medina').find(v=>v.id==='mu.city')?.fr).toContain('Ville MU');
   });
 });

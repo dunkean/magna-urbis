@@ -1,3 +1,4 @@
+import { visibleRoles, workshopEssentials } from './roleGroups';
 import { volumePicker } from './compareVolumes';
 import { nextExterior } from './exteriorDraw';
 import { readDesign } from './document';
@@ -67,7 +68,16 @@ export function createGenerator(doc: () => Design, load: (build: () => Promise<D
   document.addEventListener('pointerdown', e => {
     if (!settings.contains(e.target as Node)) settings.open = false;
   });
-  const roleField = select<string>(t('Fonction', 'Use'), { ...uses, ...labels }, doc().role, v => pick(v));
+  let expandedUses = false;
+  const roleField = select<string>(t('Fonction', 'Use'), {}, doc().role, v => {
+    if (v !== '@more') return pick(v);
+    expandedUses = !expandedUses;
+    fillRoles();
+    const field = roleField.querySelector('select')!;
+    if (field.showPicker && navigator.userActivation?.isActive) {
+      try { field.showPicker(); } catch { field.focus(); }
+    }
+  });
   const styleField = select<string>(unified ? t('Culture','Culture') : t('Architecture', 'Architecture'), cultures, doc().culture, v => {
     culture = v;
     pick(role);
@@ -95,7 +105,7 @@ export function createGenerator(doc: () => Design, load: (build: () => Promise<D
   const compare = button(t('5 silhouettes','5 shapes'), () => {
     settings.open = false;
     const form = variant === 'mu.city' ? cityRole(role, culture) : undefined;
-    const source = form ? form === role ? t(' · MU complexe', ' · MU complex') : ' · MU ≈ ' + titleOf(form) : '';
+    const source = form ? form === role ? t(' · Parcelle MU', ' · MU plot') : ' · MU ≈ ' + titleOf(form) : '';
     picker?.open({
       title: titleOf(role) + source + ' · ' + (cultures[culture] ?? culture) + ' · ' + width + ' × ' + depth + ' m',
       build: n => build(role, variant, n),
@@ -144,7 +154,7 @@ export function createGenerator(doc: () => Design, load: (build: () => Promise<D
     node.replaceChildren(...options.map(v => new Option(fr ? v.fr : v.en, v.id)));
     node.value = variant;
     node.title = variant === 'mu.city'
-      ? t('Générateur MU de parcelle libre, maisons complexes. Utilise la graine affichée.', 'MU free plot, complex houses. Uses the displayed seed.')
+      ? t('Générateur MU de parcelle libre. Utilise la graine affichée.', 'MU free plot. Uses the displayed seed.')
       : node.selectedOptions[0]?.textContent ?? '';
     lotSize();
     refresh();
@@ -152,6 +162,10 @@ export function createGenerator(doc: () => Design, load: (build: () => Promise<D
   function pick(id: string) {
     if (id !== role) autoLot = true;
     role = id;
+    fillRoles();
+    setVariant('auto');
+  }
+  function fillRoles() {
     const node = roleField.querySelector('select')!;
     const local = new Set(cultureRoles(culture));
     const group = (label: string, keys: string[]) => {
@@ -160,8 +174,10 @@ export function createGenerator(doc: () => Design, load: (build: () => Promise<D
       g.append(...keys.map(k => new Option(titleOf(k), k)));
       return g;
     };
-    const ordered = [...new Set([...choices, role])].sort((a, b) => titleOf(a).localeCompare(titleOf(b), fr ? 'fr' : 'en'));
+    const ordered = (expandedUses ? visibleRoles : workshopEssentials)([...new Set([...choices, role])], local, role).sort((a, b) => titleOf(a).localeCompare(titleOf(b), fr ? 'fr' : 'en'));
+    const all = expandedUses ? t('Revenir aux fonctions principales', 'Back to main uses') : t('Toutes les fonctions…', 'All uses…');
     node.replaceChildren(
+      new Option(all, '@more'),
       group(
         t('Dans cette culture', 'In this culture'),
         ordered.filter(k => local.has(k)),
@@ -172,7 +188,6 @@ export function createGenerator(doc: () => Design, load: (build: () => Promise<D
       ),
     );
     node.value = role;
-    setVariant('auto');
   }
   function sync() {
     const d = doc();
@@ -254,7 +269,7 @@ export function createGenerator(doc: () => Design, load: (build: () => Promise<D
   );
   const side = el('div', 'catalogue'),
     body = el('div', 'previews');
-  const featured = button(t('Édifices complexes', 'Complex buildings'), () => {
+  const featured = button(t('Sélection architecturale', 'Featured buildings'), () => {
     search.value = '';
     menu('');
     void show('');
@@ -278,11 +293,11 @@ export function createGenerator(doc: () => Design, load: (build: () => Promise<D
     studies.setAttribute('aria-pressed',String(active==='#'));
     mine.setAttribute('aria-pressed', String(active === '@'));
     const query = normalized(search.value);
-    const matches = query ? choices.filter(k => normalized(titleOf(k) + ' ' + k).includes(query)) : [...new Set([...favourites, ...choices])];
+    const matches = query ? choices.filter(k => normalized(titleOf(k) + ' ' + k).includes(query)) : visibleRoles(choices, new Set(cultureRoles(culture)), active);
     list.replaceChildren(
       ...matches.map(id =>
         button(
-          titleOf(id),
+          query ? titleOf(id) + ' · ' + id : titleOf(id),
           () => {
             menu(id);
             void show(id);
@@ -322,7 +337,7 @@ export function createGenerator(doc: () => Design, load: (build: () => Promise<D
     if (id === '@' && !own.length) description.textContent = t('Dans Bibliothèque, ajoute le bâtiment actuel à cette culture ou à toutes les cultures.', 'Use Library to add your current building to this culture or all cultures.');
     const cards: { role: string; id: string; label: string; custom?: string; scope?: string }[] = own.map(m => ({ role: m.role, id: m.id, label: m.name, custom: m.name, scope: m.scope }));
     if (id && id !== '@') cards.push(...variantsFor(id, culture).map(v => ({ role: id, id: v.id, label: fr ? v.fr : v.en })));
-    if (!id) cards.push(...complex.map(role => ({ role, id: 'auto', label: titleOf(role) })));
+    if (!id) cards.push(...visibleRoles(complex, new Set(cultureRoles(culture))).map(role => ({ role, id: 'auto', label: titleOf(role) })));
     async function batch(offset: number) {
       for (const choice of cards.slice(offset, offset + 12)) {
         if (ticket !== revision || !dialog.open) return;

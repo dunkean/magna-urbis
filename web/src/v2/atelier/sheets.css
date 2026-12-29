@@ -352,3 +352,7 @@ body:has(.mu-sheets) {
     padding: 3px;
   }
 }
+
+.mu-sheets .site-zoom { text-align:center; color:inherit; border:1px solid var(--line); background:var(--slate); }
+.mu-sheets .site-zoom::backdrop { background:#15150fd9; }
+.mu-sheets .site-zoom canvas { display:block; width:min(80vw,100vh); max-height:72vh; object-fit:contain; margin:1rem auto; }

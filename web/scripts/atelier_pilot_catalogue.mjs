@@ -40,6 +40,14 @@ const server = await createServer({
 });
 const load = name => server.ssrLoadModule('/src/v2/atelier/' + name + '.ts');
 async function run() {
+  if (process.argv[2] === '--isolated') {
+    const { auditIsolated } = await import('./atelier_isolated.mjs');
+    return auditIsolated(server,load,urban,dir);
+  }
+  if (process.argv[2] === '--roles') {
+    const { auditRoles } = await import('./atelier_roles.mjs');
+    return auditRoles(load, urban, dir);
+  }
   if (process.argv[2] === '--parity') {
     const { auditCity } = await import('./atelier_city_parity.mjs');
     return auditCity(server, load, urban, dir);

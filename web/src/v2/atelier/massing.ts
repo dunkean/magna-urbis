@@ -316,12 +316,14 @@ export async function townDesign(d: Design, width: number, depth: number, varian
   };
   // Ask the same Rust free-plot generator as the city. In particular,
   // the lot polygon is not the dwelling ring for fungal caps or trees.
-  const nativeHome = catalogue && variant === 'auto' &&
-    (culture === 'myconid-colony' || culture === 'giant-hold') &&
-    (role === 'dwelling' || role === 'cottage' || role === 'housing' || role === 'civic.giant-hall');
+  const nativeHome = catalogue && variant === 'auto' && (
+    role === 'dwelling' ||
+    (['myconid-colony', 'giant-hold', 'elven'].includes(culture) &&
+      ['dwelling.house', 'cottage', 'housing', 'civic.giant-hall'].includes(role))
+  );
   if (form && (variant === 'mu.city' || nativeHome)) {
     const { urbanFreePlot } = await import('../../../../rust/bridge/urbanFreePlot');
-    const building = await urbanFreePlot({ role: form, culture, width, depth, wealth: lot.wealth, seed: variant === 'mu.city' ? String(seed) : key });
+    const building = await urbanFreePlot({ role: form, culture, width, depth, wealth: lot.wealth, seed: String(seed) });
     if (form !== role) notes.push('Forme MU adaptée de « ' + form + ' ».');
     const parts = building.parts.map(b => {
       const v = b.massing.volumes?.find(v => !v.minor && (v.form === 'tree' || v.form === 'mushroom'));
