@@ -261,7 +261,9 @@ export async function propose(d: Design, bare = false, catalogue = false, yard: 
       for (const room of storey.rooms) if (!circulationRoom(room)) room.kind = 'store';
       return { storey, recipe, fallback: chosen?.fallback ?? 1, faults: [], galleries: chosen?.galleries };
     }
-    if (catalogue && floor > 0 && map.programs.length && map.programs.every(p=>p==='tower')) {
+    // A tower has its own shaft. Use the existing keep and tower
+    // partitions rather than inserting a school gallery across each shaft.
+    if (catalogue && floor > 0 && map.programs.length && (map.programs.every(p=>p==='tower') || (recipe==='fort' && (map.programs.includes('tower') || map.programs.includes('keep'))))) {
       return { storey:programme(map,recipe,floor,d.seed+seed,job.card.entrance),recipe,fallback:0,faults:[] };
     }
     if (bare && floor > 0) {
@@ -306,8 +308,12 @@ export async function propose(d: Design, bare = false, catalogue = false, yard: 
       const storey = source ? structuredClone(source) : empty();
       const kept = { storey, recipe, fallback: 0, faults: [] };
       if (!level.extend || !source) return kept;
-      relink.add(i);
-      relink.add(i + 1);
+      // A detached yard service has no new vertical interface. Relinking
+      // its host can discard secondary flights serving separate towers.
+      if (!(bare && source.pilotAccess && i===ground && level.extend.every(p=>detached(p,maps[i].land)))) {
+        relink.add(i);
+        relink.add(i + 1);
+      }
       // Generate the unoccupied wing as a separate card. Its virtual ground
       // floor gives it the correct programme even on a high setback.
       const pilotWing = import.meta.env.VITE_ATELIER_PILOT === '1' && bare && source.pilotAccess;
@@ -424,7 +430,7 @@ export async function propose(d: Design, bare = false, catalogue = false, yard: 
         delete only.purpose;
       }
       if (floor !== 0) for (const [j, room] of s.rooms.entries()) {
-        if (circulationRoom(room)) continue;
+        if (circulationRoom(room) || (catalogue && room.kind==='tower')) continue;
         const landing = s.stairs.some(f => polygonContains(room.outline, f.foot) || polygonContains(room.outline, f.head));
         if (landing && s.rooms.length > 1) room.kind = 'landing';
         else if (s.doors.filter(d => d.rooms.includes(j)).length > 1 && room.kind !== 'hall') room.kind = 'passage';

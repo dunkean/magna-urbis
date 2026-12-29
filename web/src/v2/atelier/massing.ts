@@ -1,5 +1,5 @@
 import type { FreePlotBuilding } from '../../../../rust/bridge/urbanFreePlot';
-import { siteFamily } from './siteFamily';
+import { siteFamily, yardServices } from './siteFamily';
 import { Rng } from '../../gen/core/rng';
 import { disk } from '../../gen/geo/offset';
 import { COVERS, WALLS } from '../../render/city3d/materials';
@@ -161,9 +161,21 @@ export function intactCastleParts(pieces: Body[]): Body[] {
   return [...pieces.filter(p => p.label !== 'wall'), ...spans];
 }
 
-function europeanCastle(width: number, depth: number, seed: string) {
+function europeanCastle(width: number, depth: number, seed: string, wealth?: number) {
   const { rings, entrance } = castlePlan([width, depth], seed);
   const pieces = rings.map((ring, i) => ({ shape: polygon(ring), massing: castlePart(ring, i, false, seed).massing![0] as Body['massing'], label: i === 0 ? 'keep' : i === 1 ? 'hall' : i < 8 ? 'tower' : 'wall' }));
+  if (wealth!==undefined) {
+    const rng=new Rng(seed+'/garrison');
+    const keep=(wealth>=0.65 ? 5 : 4)+rng.int(0,1);
+    const gate=rng.int(2,Math.min(4,keep-1));
+    const corner=rng.int(2,Math.min(4,keep-1));
+    const hall=wealth>=0.65 && rng.chance(0.65) ? 3 : 2;
+    for (const [i,p] of pieces.slice(0,8).entries()) {
+      const n=i===0 ? keep : i===1 ? hall : i===4 || i===7 ? gate : i===2 || i===5 ? corner : Math.max(2,corner-rng.int(0,1));
+      p.massing.floors=n;
+      p.massing.eave_m=3.2*n;
+    }
+  }
   const parts = intactCastleParts(pieces);
   return { entrance, levels: storeysOf({ pack: CASTLE, function: 'collective', height: 25, floors: pieces[0].massing.floors, parts }) };
 }
@@ -263,6 +275,7 @@ export async function townDesign(d: Design, width: number, depth: number, varian
   width = lot.width;
   depth = lot.depth;
   const result = (levels: Level[], entrance = { x: 0, y: depth / 2 }): Design => {
+    if (catalogue && variant==='auto') yardServices(levels,lot.width,lot.depth,role,culture,lot.wealth,seed);
     const generated = { ...d, role, seed, variant, levels, entrance, lot, generationNote: notes.join(' ') || undefined };
     delete generated.basements;
     return generated;
@@ -272,7 +285,7 @@ export async function townDesign(d: Design, width: number, depth: number, varian
     if (site) return result(site.levels,site.entrance);
   }
   const castle = () => {
-    const b = europeanCastle(width, depth, key);
+    const b = europeanCastle(width, depth, key, catalogue ? lot.wealth : undefined);
     return result(b.levels, b.entrance);
   };
   if (form === CASTLE) return castle();

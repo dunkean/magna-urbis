@@ -91,22 +91,32 @@ try {
   await library.selectOption('culture');
   const copy = await generate('dwelling', 'hanseatic', 20, 5, 'collection', 'collection');
   assert.deepEqual(outline(copy), outline(second));
-  const rich=await generate('dwelling', 'hanseatic', 85, 1, 'rue-riche');
-  const courtyard=await generate('dwelling', 'medina', 85, 1, 'maison-medina');
-  assert.notDeepEqual(outline(rich),outline(first));
-  assert.notDeepEqual(outline(rich),outline(courtyard));
+  const rich = await generate('dwelling', 'hanseatic', 85, 1, 'rue-riche');
+  const courtyard = await generate('dwelling', 'medina', 85, 1, 'maison-medina');
+  assert.notDeepEqual(outline(rich), outline(first));
+  assert.notDeepEqual(outline(rich), outline(courtyard));
   await generate('dwelling.farm', 'european-organic', 85, 1, 'ferme');
   await generate('commerce.inn', 'medina', 85, 1, 'auberge');
   await generate('civic.academy', 'medina', 85, 1, 'academie');
-  const caravan=await generate('commerce.caravanserai', 'european-organic', 85, 1, 'relais7');
-  const ground=caravan.plan.storeys[0];
-  for (const kind of ['privy','stable','kitchen','hall']) assert(ground.rooms.some(r=>r.kind===kind),kind);
-  assert(ground.doors.some(d=>d.pilotCourt && ['passage','hall'].includes(ground.rooms[d.rooms[0]].kind)), 'missing shortcut to yard');
-  const changed=await click('Relancer le tirage');
-  assert.deepEqual(outline(changed),outline(caravan));
-  assert.notEqual(changed.design.seed,caravan.design.seed);
-  const reopened=await click('Autre bâtiment');
-  assert.notDeepEqual(outline(reopened),outline(caravan));
+  await generate('defence.castle.european', 'european-organic', 85, 1, 'chateau');
+  await click('Voir le toit');
+  await shot('chateau-toits');
+  const caravan = await generate('commerce.caravanserai', 'european-organic', 85, 1, 'relais7');
+  const ground = caravan.plan.storeys[0];
+  for (const kind of ['privy', 'stable', 'kitchen', 'hall'])
+    assert(
+      ground.rooms.some(r => r.kind === kind),
+      kind,
+    );
+  assert(
+    ground.doors.some(d => d.pilotCourt && ['passage', 'hall'].includes(ground.rooms[d.rooms[0]].kind)),
+    'missing shortcut to yard',
+  );
+  const changed = await click('Relancer le tirage');
+  assert.deepEqual(outline(changed), outline(caravan));
+  assert.notEqual(changed.design.seed, caravan.design.seed);
+  const reopened = await click('Autre bâtiment');
+  assert.notDeepEqual(outline(reopened), outline(caravan));
   await shot('relais-variante');
   await save('relais-variante');
   await click('Générateur');

@@ -1,9 +1,10 @@
+import { bbox } from '../../gen/core/geom';
 import { Rng } from '../../gen/core/rng';
 import { familyOf } from '../interiors/families';
 import { level, part } from './document';
 import { rectangle } from './geometry';
 import { habitat } from './habitat';
-import type { Design, AnnexUse, Part } from './types';
+import type { Level, Design, AnnexUse, Part } from './types';
 
 // Add ordinary street and yard types to the automatic MU pool. Explicit
 // variants, religious buildings, fortifications and specialist vernacular
@@ -73,4 +74,42 @@ export function siteFamily(d: Design, width: number, depth: number, wealth: numb
     if (a >= 3) levels[0].parts.push(create(mirror ? west : east - a, rear, a, yard - 2, use));
   }
   return { levels, entrance: { x: 0, y: south } };
+}
+
+// Search a bounded grid. Conservative bounding boxes avoid both the
+// upper overhangs and the occupied corners of irregular wings.
+export function yardServices(levels: Level[], w: number, d: number, role: string, culture: string, wealth: number, seed: number) {
+  const family = familyOf(role),
+    castle = role === 'defence.castle.european';
+  if (!(castle || ['school', 'hospital', 'barracks', 'inn', 'lodging'].includes(family))) return;
+  if (levels[0].parts.some(p => p.annexUse) || Math.min(w, d) < 12) return;
+  const rng = new Rng('service/' + culture + '/' + role + '/' + seed);
+  const boxes = levels.flatMap(l => l.parts.map(p => bbox(p.outer)));
+  const gap = 1.6;
+  const place = (use: AnnexUse, a: number, b: number) => {
+    const sign = rng.chance(0.5) ? 1 : -1;
+    const points: { x: number; y: number; score: number }[] = [];
+    for (let j = 0; j <= 12; j++)
+      for (let i = 0; i <= 12; i++) {
+        if (!castle && i !== 0 && i !== 12 && j !== 0) continue;
+        const x = Math.round((w - a - 0.5) * (i / 12 - 0.5) * 4) / 4;
+        const y = Math.round((d - b - 0.5) * (j / 12 - 0.5) * 4) / 4;
+        if (Math.abs(x) < a / 2 + 2 && y > -d / 4) continue;
+        if (castle && (Math.abs(x) + a / 2 > w * 0.39 || Math.abs(y) + b / 2 > d * 0.39)) continue;
+        if (boxes.some(r => x + a / 2 + gap > r.minX && x - a / 2 - gap < r.maxX && y + b / 2 + gap > r.minY && y - b / 2 - gap < r.maxY)) continue;
+        points.push({ x, y, score: sign * x + (use === 'stable' ? 0.6 : -0.5) * y + rng.range(0, 3) });
+      }
+    const p = points.sort((a, b) => b.score - a.score)[0];
+    if (!p) return;
+    const building = part(rectangle({ x: p.x - a / 2, y: p.y - b / 2 }, { x: p.x + a / 2, y: p.y + b / 2 }));
+    building.annexUse = use;
+    building.roof = habitat(culture, wealth).dry ? 'flat' : 'gable';
+    levels[0].parts.push(building);
+    boxes.push(bbox(building.outer));
+  };
+  if (castle) {
+    place('stable', 5, 7);
+    if (rng.chance(0.25 + wealth * 0.65)) place(rng.chance(0.5) ? 'workshop' : 'store', 4, 4);
+  }
+  place('privy', 2, 2);
 }

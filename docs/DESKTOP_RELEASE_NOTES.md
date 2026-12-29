@@ -1,5 +1,7 @@
 ## Alpha 0.3.30
 
+- Workshop pilot castles vary the keep, guard towers and hall by seed and wealth. Larger plots can fit service buildings in the bailey and outdoor privies around schools and inns.
+
 - Generate workshop pilot buildings by use, culture, wealth and plot size. Draw fresh volumes, reroll rooms within the current outline or start with an empty plot.
 - Mix local models with procedural buildings or draw from a collection by use, culture and available space. Saved models keep their authored layouts.
 - Open four editable studies in the pilot model browser, including Chambord, Edinburgh, Mont-Saint-Michel and the Taj Mahal.

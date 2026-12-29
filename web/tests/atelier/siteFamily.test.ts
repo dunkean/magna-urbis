@@ -1,13 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import { example } from '../../src/v2/atelier/document';
 import { validateDesign } from '../../src/v2/atelier/geometry';
-import { siteFamily } from '../../src/v2/atelier/siteFamily';
+import { siteFamily, yardServices } from '../../src/v2/atelier/siteFamily';
 import { habitat } from '../../src/v2/atelier/habitat';
 import { allocateProgramme } from '../../src/v2/atelier/programmeEngine';
 import type { PlanStorey } from '../../src/v2/atelier/types';
 
 describe('Seeded workshop sites', () => {
   const base = example(true);
+  it('only adds service buildings when there is space beyond all storeys', () => {
+    const tight = example(true);
+    yardServices(tight.levels, 16, 10, 'civic.academy', 'medina', 0.6, 4);
+    expect(tight.levels[0].parts).toHaveLength(1);
+    yardServices(tight.levels, 32, 28, 'civic.academy', 'medina', 0.6, 4);
+    const annex = tight.levels[0].parts[1];
+    expect(annex.annexUse).toBe('privy');
+    expect(annex.roof).toBe('flat');
+    expect(annex.outer.every(p => Math.abs(p.x) > 9.5 || Math.abs(p.y) > 6.5)).toBe(true);
+    expect(tight.levels[1].parts).toHaveLength(1);
+  });
   it('respects the lot and repeats the same outlines independently of ephemeral ids', () => {
     for (const role of ['dwelling', 'dwelling.farm', 'commerce.inn', 'civic.academy', 'commerce.caravanserai']) {
       const types = new Set<string>();
