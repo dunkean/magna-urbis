@@ -126,6 +126,8 @@ export interface PageWork {
   /** True while updateWorld reopens the open selection on the new world: the inspector keeps the user's tab and tool. */
   restoringSelection: boolean;
   workbenchLayout: ReturnType<typeof mountWorkbenchLayout> | undefined;
+  /** Shared by the tilted toolbar and the camera panel when the interface changes. */
+  syncWorldTrees?: () => void;
   smallPlaces: SmallPlaceQueue | undefined;
   regionalParents: WeakMap<V2Settings, string>;
 }

@@ -3,11 +3,16 @@ import { gpuContext } from '../src/render/gpu/context';
 import { ForestAtlas } from '../src/render/world/forestAtlas';
 
 /** Exercise the real optional allocation and upload checks against a stateful WebGL stub. */
-function fixture(width = 3328) {
+function fixture(width?: number) {
   const decode = vi.fn(async () => {});
   vi.stubGlobal('Image', class {
-    naturalWidth = width;
-    naturalHeight = width === 1664 ? 768 : 1536;
+    src = '';
+    get naturalWidth() {
+      return width ?? (this.src.includes('crowns-small') ? 896 : this.src.includes('crowns-compact') ? 1792 : 3584);
+    }
+    get naturalHeight() {
+      return this.naturalWidth * 6 / 14;
+    }
     decode = decode;
   });
   const state = new Map<number, unknown>();
@@ -26,7 +31,7 @@ function fixture(width = 3328) {
     bindTexture: (_target: number, texture: unknown) => bindings.set(active, texture),
     bindBuffer: (_target: number, buffer: unknown) => state.set(5, buffer),
     pixelStorei: (name: number, value: number) => state.set(name, value),
-    createTexture: vi.fn(() => ({})),
+    createTexture: vi.fn((): object | null => ({})),
     deleteTexture: vi.fn(),
     texStorage2D: vi.fn(),
     texParameteri: vi.fn(),
@@ -48,6 +53,7 @@ describe('optional forest atlas', () => {
 
   it('decodes on demand, uploads in work, and binds a trilinear RGBA8 sheet on a dedicated unit', async () => {
     const { atlas, gl, mock, decode, prepare, invalidate, ledger, bindings } = fixture();
+    expect(atlas.side).toBe(0);
     expect(atlas.bind(gl, null)).toBe(false);
     expect(mock.uniform1i).toHaveBeenCalledWith(null, 1);
     expect(bindings.get(gl.TEXTURE0 + 1)).toBeNull();
@@ -60,7 +66,7 @@ describe('optional forest atlas', () => {
     expect(mock.createTexture).not.toHaveBeenCalled();
     prepare();
     prepare();
-    expect(mock.texStorage2D).toHaveBeenCalledWith(gl.TEXTURE_2D, 12, gl.RGBA8, 3328, 1536);
+    expect(mock.texStorage2D).toHaveBeenCalledWith(gl.TEXTURE_2D, 12, gl.RGBA8, 3584, 1536);
     expect(mock.texParameteri).toHaveBeenCalledWith(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     expect(mock.texParameteri).toHaveBeenCalledWith(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     for (const axis of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) expect(mock.texParameteri).toHaveBeenCalledWith(gl.TEXTURE_2D, axis, gl.CLAMP_TO_EDGE);
@@ -68,10 +74,12 @@ describe('optional forest atlas', () => {
     expect(mock.generateMipmap).toHaveBeenCalledWith(gl.TEXTURE_2D);
     expect(ledger.stats().owners['world:forest-atlas'].count).toBe(1);
     expect(atlas.bind(gl, null)).toBe(true);
+    expect(atlas.side).toBe(256);
     expect(bindings.get(gl.TEXTURE0 + 1)).toBe(mock.createTexture.mock.results[0].value);
     expect(gl.getParameter(gl.ACTIVE_TEXTURE)).toBe(gl.TEXTURE0);
     atlas.reset(gl, false);
     atlas.reset(gl, false);
+    expect(atlas.side).toBe(0);
     expect(mock.deleteTexture).toHaveBeenCalledTimes(1);
     expect(ledger.used()).toBe(0);
   });
@@ -107,27 +115,122 @@ describe('optional forest atlas', () => {
   });
 
   it('uses the compact sheet under eight MiB of headroom without exceeding it', async () => {
-    const { atlas, gl, mock, prepare, ledger } = fixture(1664);
+    const { atlas, gl, mock, prepare, ledger } = fixture();
     ledger.limit = 8 * 1024 * 1024;
     prepare();
     await Promise.resolve();
     prepare();
     expect(atlas.bind(gl, null)).toBe(true);
-    expect(mock.texStorage2D).toHaveBeenCalledWith(gl.TEXTURE_2D, 11, gl.RGBA8, 1664, 768);
+    expect(mock.texStorage2D).toHaveBeenCalledWith(gl.TEXTURE_2D, 11, gl.RGBA8, 1792, 768);
+    expect(atlas.side).toBe(128);
     expect(ledger.used()).toBeLessThan(ledger.limit);
     atlas.reset(gl, false);
     expect(ledger.used()).toBe(0);
   });
 
-  it.each(['decode', 'size', 'budget'])('retains the old rendering without repeated work on %s failure', async reason => {
-    const { atlas, gl, mock, prepare, decode, ledger } = fixture(reason === 'size' ? 2048 : reason === 'budget' ? 1664 : 3328);
-    if (reason === 'decode') decode.mockRejectedValueOnce(new Error('missing'));
-    if (reason === 'budget') ledger.limit = 1;
+  it('charges only the required 64px sheet when the ledger is already full', async () => {
+    const { atlas, gl, mock, prepare, decode, ledger } = fixture();
+    ledger.limit = 0;
+    prepare();
+    await Promise.resolve();
+    for (let i = 0; i < 50; i++) prepare();
+    expect(mock.texStorage2D).toHaveBeenCalledWith(gl.TEXTURE_2D, 10, gl.RGBA8, 896, 384);
+    expect(atlas.side).toBe(64);
+    expect(decode).toHaveBeenCalledTimes(1);
+    expect(ledger.used()).toBeGreaterThan(ledger.limit);
+    expect(ledger.used()).toBeLessThanOrEqual(1.75 * 1024 * 1024);
+    expect(ledger.stats().refused).toBe(0);
+    atlas.reset(gl, false);
+    expect(ledger.used()).toBe(0);
+  });
+
+  it('retries a denied required sheet only after enough space returns', async () => {
+    const { atlas, gl, mock, prepare, decode, ledger } = fixture();
+    ledger.limit = 0;
+    mock.createTexture.mockReturnValueOnce(null);
     prepare();
     await Promise.resolve();
     prepare();
-    prepare();
+    for (let i = 0; i < 10; i++) {
+      ledger.limit += 1024;
+      prepare();
+      await Promise.resolve();
+    }
     expect(decode).toHaveBeenCalledTimes(1);
+    expect(atlas.side).toBe(0);
+    ledger.limit = 2 * 1024 * 1024;
+    prepare();
+    await Promise.resolve();
+    prepare();
+    expect(decode).toHaveBeenCalledTimes(2);
+    expect(atlas.side).toBe(64);
+    atlas.reset(gl, false);
+  });
+
+  it('steps down again if work elsewhere takes the remaining space during decode', async () => {
+    const { atlas, gl, mock, prepare, decode, ledger } = fixture();
+    prepare();
+    await Promise.resolve();
+    ledger.limit = 8 * 1024 * 1024;
+    prepare();
+    await Promise.resolve();
+    ledger.limit = 2 * 1024 * 1024;
+    prepare();
+    await Promise.resolve();
+    prepare();
+    expect(atlas.side).toBe(64);
+    expect(decode).toHaveBeenCalledTimes(3);
+    expect(mock.createTexture).toHaveBeenCalledTimes(1);
+    atlas.reset(gl, false);
+  });
+
+  it.each(['decode', 'allocation', 'upload'])('tries the next sheet after a single %s failure', async reason => {
+    const { atlas, gl, mock, prepare, decode, ledger } = fixture();
+    if (reason === 'decode') decode.mockRejectedValueOnce(new Error('missing'));
+    if (reason === 'allocation') mock.createTexture.mockReturnValueOnce(null);
+    if (reason === 'upload') mock.texSubImage2D.mockImplementationOnce(() => { throw new Error('upload refused'); });
+    prepare();
+    await Promise.resolve();
+    prepare();
+    await Promise.resolve();
+    prepare();
+    expect(decode).toHaveBeenCalledTimes(2);
+    expect(atlas.side).toBe(128);
+    expect(ledger.stats().owners['world:forest-atlas'].count).toBe(1);
+    atlas.reset(gl, false);
+    expect(ledger.used()).toBe(0);
+  });
+
+  it('stops after three allocation refusals and resumes after budget grows', async () => {
+    const { atlas, gl, mock, prepare, decode, ledger } = fixture();
+    ledger.limit = 32 * 1024 * 1024;
+    mock.createTexture.mockReturnValue(null);
+    for (let i = 0; i < 12; i++) {
+      prepare();
+      await Promise.resolve();
+    }
+    expect(atlas.side).toBe(0);
+    expect(decode).toHaveBeenCalledTimes(3);
+    expect(ledger.used()).toBe(0);
+    mock.createTexture.mockReturnValue({});
+    ledger.limit *= 2;
+    prepare();
+    await Promise.resolve();
+    prepare();
+    expect(atlas.side).toBe(256);
+    expect(decode).toHaveBeenCalledTimes(4);
+    atlas.reset(gl, false);
+  });
+
+  it.each(['decode', 'size'])('does not retry unusable files (%s) even when more room appears', async reason => {
+    const { atlas, gl, mock, prepare, decode, ledger } = fixture(reason === 'size' ? 2048 : undefined);
+    if (reason === 'decode') decode.mockRejectedValue(new Error('missing'));
+    for (let i = 0; i < 12; i++) {
+      prepare();
+      await Promise.resolve();
+      ledger.limit += 1024;
+    }
+    expect(decode).toHaveBeenCalledTimes(3);
     expect(mock.createTexture).not.toHaveBeenCalled();
     expect(atlas.bind(gl, null)).toBe(false);
     expect(ledger.used()).toBe(0);

@@ -21,6 +21,7 @@ import { treeCanopy } from './treesCanopy';
 import { BROAD_TUFTS, FIR_WHORLS } from './treeCrown';
 import { TreeShadows } from './treeShadows';
 import { ForestAtlas } from './forestAtlas';
+import { FOREST_TIPS } from './forest/tips';
 import { FOREST_MESHES } from './forestSheets';
 import { TREE_FULL_PIXELS, TREE_GRASS_RANGE, TREE_HOLD_RANGE, TREE_HOLD_SIZE, TREE_LEAST_PIXELS } from './treesFade';
 import { TreeCoverage, TreeRise } from './treesVisibility';
@@ -56,6 +57,7 @@ export interface WorldTreesOptions {
   shown(): boolean;
   /** The building detail level. Extra uses the High tree budget. */
   detail?(): RoofMode;
+  treeModel?(): 'blob' | 'billboard';
   /** Night ambience: the trees take the night tint. */
   night?(): boolean;
   /** The colours of the look (SATELLITE_TREES when absent): uniforms, so a change of look rebuilds no block. */
@@ -89,6 +91,7 @@ const UNIFORMS = [
   'uSegments',
   'uExtraFoliage',
   'uForest',
+  'uTips[0]',
   'uCrownCounts',
   'uProfileCounts',
   'uModelledCrown',
@@ -305,7 +308,8 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
   const diagnostics = layerDiagnosticsEnabled() ? new TreeDiagnostics(stats) : undefined;
   const volume = new ViewVolume();
   const forest = new ForestAtlas();
-  const forestWanted = (frame: LiveFrame) => frame.quality === 'full' && options.detail?.() === 'crafted' && !options.palette?.().paper;
+  let tipsProgram: WebGLProgram | undefined;
+  const forestWanted = (frame: LiveFrame) => frame.quality === 'full' && (options.treeModel ? options.treeModel() === 'billboard' : options.detail?.() === 'crafted') && !options.palette?.().paper;
   const coverage = new TreeCoverage(),
     standUp = new TreeRise(),
     shadows = new TreeShadows(gl);
@@ -1446,8 +1450,8 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       // Nothing is built for trees that are lying down.
       if ((!approach && opacity > 0) || (!candidates.length && !prefetch.length)) return slice(started, false, false);
       const linked = link();
-      if (!source?.painted && forestWanted(frame)) forest.prepare(gl, options.invalidate);
-      else forest.reset(gl, false);
+      if (!source?.painted && forestWanted(frame) && (approach > 0 || opacity > 0)) forest.prepare(gl, options.invalidate);
+      else if (source?.painted || !forestWanted(frame)) forest.reset(gl, false);
       if (workerSource && workers!.failed) {
         workerSource = undefined;
         flights.clear();
@@ -1524,7 +1528,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
         }
         stats.drawCalls = stats.triangles = stats.instances = 0;
         stats.brushTrees = 0;
-        stats.forestAtlas = 0;
+        stats.forestAtlas = stats.atlasSide = 0;
         stats.detail = detail.value;
         diagnostics?.selection();
         const camera = frame.camera,
@@ -1550,6 +1554,11 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
               volumeDepth(gl);
               const layered = forest.bind(gl, u.uForest) && forestWanted(frame);
               stats.forestAtlas = Number(layered);
+              stats.atlasSide = layered ? forest.side : 0;
+              if (layered && tipsProgram !== program.program) {
+                gl.uniform3fv(u['uTips[0]'], FOREST_TIPS);
+                tipsProgram = program.program;
+              }
               gl.uniformMatrix4fv(u.uProjection, false, camera.targetViewProjection);
               gl.uniform3f(u.uRelief, drawnPerMetre, stand, -tz);
               // Trees standing at every pitch keep the light of their full height while the relief rises.
@@ -1682,6 +1691,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       drawFailure = undefined;
       shadows.dispose(true);
       forest.reset(gl, true);
+      tipsProgram = undefined;
       // Every handle is dead: forget them without deleting (the block being built goes on). Their charges go back to the
       // ledger (nothing once it was cleared for the lost generation), and the samples go with their blocks.
       for (const cache of [meshSlots, spriteSlots]) {

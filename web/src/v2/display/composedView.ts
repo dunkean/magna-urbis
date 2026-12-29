@@ -30,7 +30,7 @@ import { createWorldBankPlantsLayer } from '../../render/world/bankPlantsLayer';
 import { createOpenHousesLayer, type OpenHouseMesh, type OpenHousesLayer } from '../../render/world/openHousesLayer';
 import { walkHouses } from '../interiors/walkHouses';
 import { createWorldCaveLayer } from '../../render/world/caveLayer';
-import { buildingDetailFor, getDisplayQuality } from '../../render/displayQuality';
+import { buildingDetailFor, getDisplayQuality, getTreeModelPreference } from '../../render/displayQuality';
 import { LIVE_LOOK_QUALITY, liveLookPixelRatio } from '../../render/style/defaults';
 import { handheldDevice } from '../../../../rust/bridge/deviceClass';
 import { RESTORE_TIMEOUT_MS } from '../../ui/glContextRecovery';
@@ -455,7 +455,7 @@ export class ComposedView {
       this.buildings.highlight(this.highlighted);
       live.setLayer('open', (this.openLayer = createOpenHousesLayer(gl, { terrain: () => this.relief(), night: () => this.volumes.buildings.appearance().ambience === 'night', opened: ids => this.buildings?.conceal(ids), invalidate: map.compose })));
       this.openLayer.show(this.open);
-      const vegetation = { ...this.volumes.trees, detail: () => buildingDetailFor(getDisplayQuality()) };
+      const vegetation = { ...this.volumes.trees, treeModel: getTreeModelPreference, detail: () => buildingDetailFor(getDisplayQuality()) };
       live.setLayer('trees', (this.trees = createWorldTreesLayer(gl, vegetation)));
       live.setLayer('banks', createWorldBankPlantsLayer(gl, vegetation));
       live.setLayer('cave', createWorldCaveLayer(gl, { cave: this.volumes.cave, terrain: () => this.relief(), invalidate: map.compose }));

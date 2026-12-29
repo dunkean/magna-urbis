@@ -1,6 +1,6 @@
 ## Alpha 0.3.30
 
-- In Extra Satellite, explore oaks, ash, aspen and pines with open branches and layered foliage.
+- Choose Blob 3D or Billboard 3D trees in either interface. Satellite billboards now have individual leafy branches up close and a compact fallback when graphics memory is tight.
 - In tilted Painted Map, Parchment and Engraving views, nearby trees now have trunks and branching crowns drawn with the map's own brushwork.
 - Keep the map visible if detailed ground tiles fail to load while zooming. Low detail skips the extra rock textures.
 - In Extra, see flared trunks, finer crowns and dappled shadows on nearby Satellite trees.

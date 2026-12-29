@@ -125,4 +125,71 @@ describe('3D machine capability in the page', () => {
     expect(state.projectRevision).toBe(1);
     expect(scheduleAppearance).toHaveBeenCalledOnce();
   });
+
+  it('keeps the tree selector and switch together when the camera bar moves between interfaces', async () => {
+    await setup('capable');
+    const { defaultSettings } = await import('../src/v2/settings');
+    const settings = defaultSettings();
+    settings.appearance!.city = { trees3d: false, treeDistance: 1400 };
+    vi.doMock('../src/v2/display/worldVolumes', () => ({ worldTreesAvailable: () => true }));
+    const { mountWorldTreeControls, showModelledTrees } = await import('../src/v2/page/worldTrees');
+    vi.doUnmock('../src/v2/display/worldVolumes');
+    const quality = await import('../src/render/displayQuality');
+    const automatic = Object.assign(new Control(), { textContent: '' });
+    const field = () => {
+      const label = { dataset: {}, hidden: true };
+      return { value: '', checked: false, disabled: false, onchange: () => {}, closest: () => label, querySelector: () => automatic };
+    };
+    const on = field(), model = field(), distance = field(), lock = field();
+    const fields: Record<string, unknown> = {
+      '[data-trees]': on, '[data-tree-model]': model, '[data-tree-distance]': distance, '[data-trees-lock]': lock, '[data-tree-distance-label]': distance.closest(),
+    };
+    const bar = { querySelector: (selector: string) => fields[selector] };
+    vi.stubGlobal('document', { querySelector: (selector: string) => (selector === '#world-bar' ? bar : new EventTarget()) });
+    const events = new EventTarget();
+    vi.stubGlobal('window', events);
+    const stopCamera = vi.fn(), onCamera = vi.fn((_listener: (view: { pitch: number; yaw: number }) => void) => stopCamera), actions = { scheduleAppearance: vi.fn() };
+    const state = { settings, projectRevision: 0, client: { viewer: { onCamera } } };
+    mountWorldTreeControls(state as never, actions as never);
+    const camera = onCamera.mock.calls[0][0];
+    camera({ pitch: 1, yaw: 0 });
+    expect(model.value).toBe('off');
+    expect(model.closest().hidden).toBe(false);
+    model.value = 'billboard';
+    model.onchange();
+    expect(on.checked).toBe(true);
+    expect(distance.closest().hidden).toBe(false);
+    expect(settings.appearance!.city).toMatchObject({ trees3d: true, treeDistance: 1400 });
+    expect(quality.getTreeModelPreference()).toBe('billboard');
+    model.value = 'blob';
+    model.onchange();
+    expect(state.projectRevision).toBe(1); // The second choice changed only this browser.
+    showModelledTrees(state as never, actions as never, false);
+    expect(on.checked).toBe(false);
+    expect(model.value).toBe('off');
+    model.value = 'blob';
+    model.onchange();
+    expect(on.checked).toBe(true);
+    expect(model.value).toBe('blob');
+    settings.appearance!.city!.trees3d = false;
+    events.dispatchEvent(new Event('v2-interface'));
+    expect(on.checked).toBe(false);
+    expect(distance.closest().hidden).toBe(true);
+    const { presetComposition } = await import('../src/render/composition');
+    for (const style of ['painted-map', 'parchment', 'engraving', 'satellite-2'] as const) {
+      settings.appearance!.composition = presetComposition(style);
+      events.dispatchEvent(new Event('v2-interface'));
+      expect(model.closest().hidden).toBe(true);
+      expect(on.closest().hidden).toBe(false);
+    }
+    quality.setDisplayQualityPolicy('light');
+    expect(model.disabled).toBe(true);
+    expect(on.disabled).toBe(true);
+    camera({ pitch: 0, yaw: 0 });
+    expect(model.closest().hidden).toBe(true);
+    events.dispatchEvent(new Event('pagehide'));
+    expect(stopCamera).toHaveBeenCalledOnce();
+    quality.setDisplayQualityPolicy('full');
+    expect(on.disabled).toBe(true);
+  });
 });

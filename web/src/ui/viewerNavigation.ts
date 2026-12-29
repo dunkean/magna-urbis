@@ -307,7 +307,15 @@ export function createViewerNavigation(capable: () => boolean, invalidate: () =>
     look(dx: number, dy: number) {
       takeEye(lookFreeEye(withTilt(view), dx, dy));
     },
-    resize(width: number, height: number) {
+    resize(width: number, height: number, preserveOrbit = false) {
+      // The vertical field of view is fixed. Keep height / scale (the orbit distance
+      // and the terrain footprint used for aiming) when the interface changes.
+      if (preserveOrbit && height !== h && h > 1 && height > 1 && navigation === 'orbit' && pitch > 0 && tilts()) {
+        const ratio = height / h;
+        const adjust = (v: View) => clampView({ ...v, scale: v.scale * ratio }, mapSize, width, height, undefined, bounds);
+        view = adjust(view);
+        if (zoomTarget) zoomTarget = adjust(zoomTarget);
+      }
       w = width;
       h = height;
     },

@@ -1,54 +1,85 @@
 import { gpuContext } from '../gpu/context';
 import crowns from './forest/crowns.webp?url';
 import compact from './forest/crowns-compact.webp?url';
+import small from './forest/crowns-small.webp?url';
 import { fullMipLevels, shapeBytes } from '../gpu/allocation';
 import { createTexture } from '../gpu/targets';
 import { checkWorldUpload, releaseWorldTexture, type WorldTexture } from './worldTexture';
 
-const WIDTH = 13 * 256, HEIGHT = 6 * 256;
 function storage(width: number, height: number) {
   return { format: 'RGBA8' as const, width, height, levels: fullMipLevels(width, height) };
 }
-const fullBytes = shapeBytes(storage(WIDTH, HEIGHT));
+function sheet(url: string, side: 256 | 128 | 64) {
+  const width = 14 * side, height = 6 * side;
+  // Visible Extra trees retain the 1.75 MiB sheet even if ground pages fill the ledger.
+  const priority: 'required' | 'optional' = side === 64 ? 'required' : 'optional';
+  return { url, side, width, height, priority, bytes: shapeBytes(storage(width, height)) };
+}
+const sheets = [sheet(crowns, 256), sheet(compact, 128), sheet(small, 64)];
+type Sheet = (typeof sheets)[number];
+interface Request {
+  sheet: Sheet;
+  image?: HTMLImageElement;
+}
+const fits = (sheet: Sheet, room: number): boolean => sheet.priority === 'required' || sheet.bytes <= room;
 const UNIT = 1;
 
-/** The crown sheet is optional. Only work slices start the decode and upload its result.
- * A failure leaves the existing tree shader in charge until the next reset. */
+/** Keep the old shader until a complete sheet is resident. Only work slices start
+ * decodes and uploads. No timer or invalidation loop while waiting for room. */
 export class ForestAtlas {
-  private request?: object;
-  private decoded?: HTMLImageElement;
+  private request?: Request;
   private texture?: WorldTexture;
+  private resident: 0 | Sheet['side'] = 0;
+  // A refused upload waits for more headroom. Broken files wait for reset.
+  private readonly refusedAt = new Map<Sheet, number>();
 
-  prepare(gl: WebGL2RenderingContext, invalidate: () => void): void {
-    if (!this.request) {
-      if (typeof Image === 'undefined' || gl.isContextLost()) return;
-      this.request = {};
-      void this.decode(this.request, invalidate, gpuContext(gl).ledger.fits(fullBytes) ? 1 : 2);
-      return;
-    }
-    if (!this.decoded || gl.isContextLost()) return;
-    const image = this.decoded;
-    this.decoded = undefined;
-    // The ground can claim room while the full sheet is decoding. Fall
-    // back once, keeping the previous renderer until the upload succeeds.
-    if (image.naturalWidth === WIDTH && !gpuContext(gl).ledger.fits(fullBytes)) {
-      void this.decode(this.request, invalidate, 2);
-      return;
-    }
-    this.texture = upload(gl, image);
-    if (this.texture) invalidate();
+  get side(): 0 | 64 | 128 | 256 {
+    return this.resident;
   }
 
-  private async decode(request: object, invalidate: () => void, divisor: number): Promise<void> {
+  prepare(gl: WebGL2RenderingContext, invalidate: () => void): void {
+    if (this.texture || typeof Image === 'undefined' || gl.isContextLost()) return;
+    const gpu = gpuContext(gl);
+    const room = gpu.ledger.available();
+    if (this.request) {
+      const { sheet, image } = this.request;
+      if (!image) return;
+      this.request = undefined;
+      // Ground pages can take the room between decode and upload.
+      if (fits(sheet, room)) {
+        this.texture = upload(gl, image, sheet);
+        if (this.texture) {
+          this.resident = sheet.side;
+          invalidate();
+          return;
+        }
+        if (gl.isContextLost()) return;
+        // A failed required allocation below budget needs real room for the sheet
+        // before retrying. Tiny releases by other layers must not restart decoding.
+        this.refusedAt.set(sheet, Math.max(room, sheet.bytes - 1));
+      }
+    }
+    const next = sheets.find(s => fits(s, room) && room > (this.refusedAt.get(s) ?? -1) && s.width <= gpu.limits().maxTextureSize);
+    if (!next) return;
+    this.request = { sheet: next };
+    void this.decode(this.request, invalidate);
+  }
+
+  private async decode(request: Request, invalidate: () => void): Promise<void> {
+    const { sheet } = request;
     try {
       const image = new Image();
       image.decoding = 'async';
-      image.src = divisor === 1 ? crowns : compact;
+      image.src = sheet.url;
       await image.decode();
-      if (this.request !== request || image.naturalWidth !== WIDTH / divisor || image.naturalHeight !== HEIGHT / divisor) return;
-      this.decoded = image;
+      if (this.request !== request) return;
+      if (image.naturalWidth === sheet.width && image.naturalHeight === sheet.height) request.image = image;
     } catch {
-      return;
+      if (this.request !== request) return;
+    }
+    if (!request.image) {
+      this.refusedAt.set(sheet, Infinity);
+      this.request = undefined;
     }
     invalidate();
   }
@@ -64,11 +95,13 @@ export class ForestAtlas {
 
   reset(gl: WebGL2RenderingContext, lost: boolean): void {
     if (this.texture) releaseWorldTexture(gl, this.texture, lost);
-    this.request = this.decoded = this.texture = undefined;
+    this.request = this.texture = undefined;
+    this.resident = 0;
+    this.refusedAt.clear();
   }
 }
 
-function upload(gl: WebGL2RenderingContext, image: HTMLImageElement): WorldTexture | undefined {
+function upload(gl: WebGL2RenderingContext, image: HTMLImageElement, sheet: Sheet): WorldTexture | undefined {
   // createTexture uses unit zero. Save state only on this one upload, never per draw.
   const active = gl.getParameter(gl.ACTIVE_TEXTURE);
   gl.activeTexture(gl.TEXTURE0);
@@ -80,7 +113,7 @@ function upload(gl: WebGL2RenderingContext, image: HTMLImageElement): WorldTextu
   let texture: WorldTexture | undefined;
   try {
     const made = createTexture(gl, {
-      owner: 'world:forest-atlas', priority: 'optional', ...storage(image.naturalWidth, image.naturalHeight), filter: 'mipmap',
+      owner: 'world:forest-atlas', priority: sheet.priority, ...storage(sheet.width, sheet.height), filter: 'mipmap',
     });
     if (!made.ok) return;
     texture = made;

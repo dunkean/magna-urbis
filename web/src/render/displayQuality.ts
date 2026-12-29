@@ -15,9 +15,11 @@ export type DisplayQuality = (typeof DISPLAY_QUALITIES)[number];
 export type ResolvedDisplayQuality = Exclude<DisplayQuality, 'auto'>;
 export const DISPLAY_QUALITY_STORAGE_KEY = 'magna-urbis-display-quality';
 export const BUILDING_DETAIL_STORAGE_KEY = 'magna-urbis-building-detail';
-/** `changed`: the effective quality or building detail differs from the last notice (a redraw is due). A policy notice
+export const TREE_MODEL_STORAGE_KEY = 'magna-urbis-tree-model';
+export type TreeModel = 'blob' | 'billboard';
+/** `changed`: the effective quality, building detail or tree model differs from the last notice (a redraw is due). A policy notice
  * also comes when an explicit choice masks it, so the Auto label can follow the performance level. */
-export type DisplayQualityChange = { quality: ResolvedDisplayQuality; detail: RoofMode; reason: 'policy' | 'preference' | 'detail'; changed: boolean };
+export type DisplayQualityChange = { quality: ResolvedDisplayQuality; detail: RoofMode; treeModel: TreeModel; reason: 'policy' | 'preference' | 'detail' | 'tree-model'; changed: boolean };
 const listeners = new Set<(change: DisplayQualityChange) => void>();
 const valid = (value: unknown): value is DisplayQuality => DISPLAY_QUALITIES.includes(value as DisplayQuality);
 const read = (key: string): string | null => {
@@ -35,11 +37,13 @@ const write = (key: string, value: string): void => {
   }
 };
 const stored = read(DISPLAY_QUALITY_STORAGE_KEY),
-  storedDetail = read(BUILDING_DETAIL_STORAGE_KEY);
+  storedDetail = read(BUILDING_DETAIL_STORAGE_KEY),
+  storedTreeModel = read(TREE_MODEL_STORAGE_KEY);
 let override = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('quality');
 if (override !== 'full' && override !== 'light') override = null;
 let preference: DisplayQuality = valid(stored) ? stored : 'auto';
 let detail: RoofMode = ROOF_MODES.includes(storedDetail as RoofMode) ? (storedDetail as RoofMode) : DEFAULT_ROOF_MODE;
+let treeModel: TreeModel | 'auto' = storedTreeModel === 'blob' || storedTreeModel === 'billboard' ? storedTreeModel : 'auto';
 const LIVE_PIXEL_RATIO_CAP = 1.5;
 let policy: ResolvedDisplayQuality | undefined,
   pixelRatioCap = LIVE_PIXEL_RATIO_CAP;
@@ -59,6 +63,17 @@ export function setBuildingDetailPreference(next: RoofMode): void {
   detail = next;
   write(BUILDING_DETAIL_STORAGE_KEY, next);
   emit('detail');
+}
+/** Before an explicit choice, keep each detail level's historical tree model. */
+export const defaultTreeModel = (): TreeModel => (detail === 'crafted' ? 'billboard' : 'blob');
+export const getTreeModelChoice = (): TreeModel | 'auto' => treeModel;
+export const getTreeModelPreference = (): TreeModel => (treeModel === 'auto' ? defaultTreeModel() : treeModel);
+export function setTreeModelPreference(next: TreeModel | 'auto'): void {
+  // Compare choices so pinning the currently automatic model survives later detail changes.
+  if (next === treeModel) return;
+  treeModel = next;
+  write(TREE_MODEL_STORAGE_KEY, next);
+  emit('tree-model');
 }
 /** Quality chosen by the page's performance level; undefined restores Full for Auto. */
 export function setDisplayQualityPolicy(quality: ResolvedDisplayQuality | undefined): void {
@@ -89,11 +104,11 @@ export function onDisplayQualityChange(listener: (change: DisplayQualityChange) 
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
-let notified = { quality: getDisplayQuality(), detail: buildingDetailFor(getDisplayQuality()) };
+let notified = { quality: getDisplayQuality(), detail: buildingDetailFor(getDisplayQuality()), treeModel: getTreeModelPreference() };
 function emit(reason: DisplayQualityChange['reason']): void {
   const quality = getDisplayQuality(),
-    effective = { quality, detail: buildingDetailFor(quality) };
-  const change = { ...effective, reason, changed: effective.quality !== notified.quality || effective.detail !== notified.detail };
+    effective = { quality, detail: buildingDetailFor(quality), treeModel: getTreeModelPreference() };
+  const change = { ...effective, reason, changed: effective.quality !== notified.quality || effective.detail !== notified.detail || effective.treeModel !== notified.treeModel };
   notified = effective;
   for (const listener of listeners) listener(change);
 }

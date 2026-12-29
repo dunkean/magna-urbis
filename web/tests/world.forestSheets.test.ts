@@ -1,15 +1,27 @@
 import { describe, expect, it } from 'vitest';
 import { FOREST_MESHES } from '../src/render/world/forestSheets';
+import { FOREST_TIPS } from '../src/render/world/forest/tips';
 import { TREE_MESHES } from '../src/render/world/treesShader';
 
 describe('spatial Satellite profiles', () => {
   it('keeps all three instanced ranges inside their previous triangle and index budgets', () => {
-    expect(FOREST_MESHES.map(m => m.indices.length / 3)).toEqual([82, 34, 6]);
+    expect(FOREST_MESHES.map(m => m.indices.length / 3)).toEqual([130, 34, 6]);
     for (const [level, mesh] of FOREST_MESHES.entries()) {
       expect(mesh.indices.length).toBeLessThanOrEqual(TREE_MESHES[level].indices.length);
       expect(Math.max(...mesh.indices)).toBeLessThan(mesh.vertices.length / 4);
       expect(mesh.vertices.every(Number.isFinite)).toBe(true);
     }
+  });
+
+  it('places 24 unique sprays on the generated scaffold of each close tree', () => {
+    expect(FOREST_TIPS).toHaveLength(6 * 24 * 3);
+    expect(FOREST_TIPS.every(n => n >= -1 && n <= 1)).toBe(true);
+    for (let row = 0; row < 6; row++) {
+      const centres = Array.from({ length: 24 }, (_, i) => FOREST_TIPS.slice(row * 72 + 3 * i, row * 72 + 3 * i + 3).join());
+      expect(new Set(centres).size).toBe(24);
+    }
+    const leaves = FOREST_MESHES[0].vertices.slice(-24 * 16);
+    for (let i = 0; i < 24; i++) expect(leaves.slice(i * 16, i * 16 + 16).filter((_, j) => j % 4 === 1)).toEqual(Array(4).fill(30 + i));
   });
 
   it('can draw a palm or an orchard tree in a mixed range with the original profile vertices', () => {
@@ -28,7 +40,7 @@ describe('spatial Satellite profiles', () => {
         expect(vertices.filter((_, i) => i % 4 >= 2)).toEqual([0, 0, 1, 0, 0, 1, 1, 1]);
       }
       const sides = [8, 4, 0][level];
-      const stem = mesh.vertices.slice(cards * 16);
+      const stem = mesh.vertices.slice(cards * 16, cards * 16 + sides * [5, 3, 0][level] * 4);
       for (let i = 0; i < stem.length; i += sides * 4) {
         const ring = stem.slice(i, i + sides * 4);
         const adjacent = mesh.indices.slice(cards * 6 + (i / 4) * 6, cards * 6 + (i / 4 + sides) * 6);
