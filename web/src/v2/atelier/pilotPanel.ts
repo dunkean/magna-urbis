@@ -1,0 +1,125 @@
+import './pilotPanel.css';
+import { t } from './catalogue';
+import { button, el, field } from './controls';
+import { pilotCases, pilotDesign } from './pilot';
+import type { Design } from './types';
+
+export interface PilotSelection {
+  id: string;
+  draw: number;
+  engine: 'mu' | 'pilot';
+}
+export interface PilotPanel {
+  readonly loading: boolean;
+  start(): void;
+  sync(): void;
+}
+interface Options {
+  root: HTMLElement;
+  revision(): number;
+  active(): { selection?: PilotSelection; edited?: boolean };
+  open(design: Design, selection: PilotSelection, initial: boolean): void;
+  leave(): void;
+}
+
+const reference: PilotSelection = { id: 'khan', draw: 2, engine: 'pilot' };
+const largestSeed = 0xffffffff;
+
+export function createPilotPanel(options: Options): PilotPanel {
+  const panel = el('div', 'plans-pilot');
+  const label = t('Comparaison des plans', 'Plan comparison');
+  panel.setAttribute('role', 'region');
+  panel.setAttribute('aria-label', label);
+  const title = el('strong', 'plans-pilot-title', label);
+  const controls = el('div', 'plans-pilot-controls');
+  const comparison = el('div', 'plans-pilot-engines');
+  comparison.setAttribute('role', 'group');
+  comparison.setAttribute('aria-label', t('Plan affiché', 'Displayed plan'));
+  const cases = el('select');
+  for (const [id, name] of Object.entries(pilotCases)) cases.add(new Option(name, id));
+  const seed = el('input');
+  Object.assign(seed, { type: 'number', min: 0, max: largestSeed, step: 1, required: true });
+  const status = el('div', 'plans-pilot-status');
+  status.setAttribute('role', 'status');
+  status.setAttribute('aria-atomic', 'true');
+  let pending: { selection: PilotSelection; revision: number } | undefined;
+  let lastRequest = 0;
+
+  const desired = () => pending?.selection ?? options.active().selection ?? reference;
+  const witness = button(t('Témoin MU nu', 'Bare MU baseline'), () => void generate({ ...desired(), engine: 'mu' }));
+  const candidate = button(t('Nouveau plan nu', 'New bare plan'), () => void generate({ ...desired(), engine: 'pilot' }));
+  const apply = button(t('Appliquer la graine', 'Apply seed'), () => {
+    if (seed.reportValidity()) void generate({ ...desired(), draw: seed.valueAsNumber });
+  });
+  const reroll = button(t('Relancer le tirage', 'Reroll'), () => {
+    const current = desired();
+    void generate({ ...current, draw: current.draw === largestSeed ? 0 : current.draw + 1 });
+  });
+  const reset = button(t('Rétablir la graine', 'Reset seed'), () => void generate({ ...desired(), draw: reference.draw }));
+  const back = button(t('Retour à l’atelier', 'Return to workshop'), options.leave);
+  back.className = 'plans-pilot-return';
+  comparison.append(witness, candidate);
+  controls.append(title, field(t('Cas', 'Case'), cases), comparison, field(t('Graine', 'Seed'), seed), apply, reroll, reset, back);
+  panel.append(controls, status);
+  options.root.classList.add('with-plans-pilot');
+  options.root.querySelector('.tools')!.before(panel);
+  cases.onchange = () => void generate({ ...desired(), id: cases.value });
+  seed.onkeydown = event => {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    if (seed.checkValidity()) apply.focus();
+    apply.click();
+  };
+
+  function show(selection = desired()) {
+    const active = options.active().selection;
+    cases.value = selection.id;
+    seed.value = String(selection.draw);
+    witness.setAttribute('aria-pressed', String(active?.engine === 'mu'));
+    candidate.setAttribute('aria-pressed', String(active?.engine === 'pilot'));
+  }
+  function sync() {
+    const interrupted = pending && pending.revision !== options.revision();
+    if (interrupted) pending = undefined;
+    show();
+    if (interrupted) {
+      status.textContent = t('Calcul écarté après une modification du plan.', 'Calculation discarded after a change to the plan.');
+    } else {
+      const { selection, edited } = options.active();
+      if (edited) status.textContent = t('Plan modifié dans l’atelier.', 'Plan edited in the workshop.');
+      else status.textContent = selection ? '' : t('Choisissez un moteur pour générer un plan.', 'Choose an engine to generate a plan.');
+    }
+  }
+  async function generate(selection: PilotSelection, initial = false) {
+    const { selection: active, edited } = options.active();
+    if (!pending && !edited && active?.id === selection.id && active.draw === selection.draw && active.engine === selection.engine) {
+      show(selection);
+      return;
+    }
+    const requestId = ++lastRequest;
+    const request = { selection, revision: options.revision() };
+    pending = request;
+    show(selection);
+    status.textContent = t('Calcul du tirage…', 'Generating layout…');
+    try {
+      const result = await pilotDesign(selection.id, selection.draw, selection.engine);
+      if (pending !== request) return;
+      pending = undefined;
+      options.open(result, selection, initial);
+    } catch (error) {
+      if (requestId !== lastRequest || request.revision !== options.revision()) return;
+      pending = undefined;
+      show();
+      status.textContent = t('Échec du tirage. ', 'Generation failed. ') + (error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  sync();
+  return {
+    get loading() {
+      return !!pending;
+    },
+    start: () => void generate(reference, true),
+    sync,
+  };
+}

@@ -9,6 +9,7 @@ export function circulationRoom(room: PlanRoom): boolean {
 }
 
 export interface AccessNode {
+  shared?: boolean;
   room: PlanRoom;
   level: number;
   index: number;
@@ -49,14 +50,17 @@ export function accessGraph(storeys: PlanStorey[], ground = 0) {
   const physical = new Set<AccessNode>();
   for (const [level, s] of storeys.entries()) {
     const nodes = floors[level];
+    if (import.meta.env.VITE_ATELIER_PILOT === '1' && s.pilotAccess)
+      for (const node of nodes) node.shared = ['hall', 'shop'].includes(node.room.kind);
     for (const {
       rooms: [a, b],
       front,
+      pilotCourt,
     } of s.doors) {
       if (b !== null) join(nodes[a], nodes[b]);
       else if (level === ground) {
         physical.add(nodes[a]);
-        if (front) roots.push(nodes[a]);
+        if (front || (import.meta.env.VITE_ATELIER_PILOT === '1' && s.pilotAccess && pilotCourt)) roots.push(nodes[a]);
       }
     }
     for (const a of nodes) {
@@ -81,7 +85,7 @@ export function accessGraph(storeys: PlanStorey[], ground = 0) {
   const queue = [...roots];
   for (const root of roots) root.depth = 0;
   for (const node of queue) {
-    if (!circulationRoom(node.room)) continue;
+    if (!node.shared && !circulationRoom(node.room)) continue;
     for (const next of node.edges)
       if (!Number.isFinite(next.depth)) {
         next.parent = node;
@@ -97,9 +101,11 @@ export function accessIssues(nodes: AccessNode[]) {
   const disconnected = nodes.filter(n => circulationRoom(n.room) && !Number.isFinite(n.depth));
   const indirect = nodes.filter(n => {
     if (Number.isFinite(n.depth) || circulationRoom(n.room)) return false;
+    if (import.meta.env.VITE_ATELIER_PILOT === '1' && n.shared !== undefined && n.room.kind === 'tack')
+      return ![...n.edges].some(p => Number.isFinite(p.depth) && p.room.kind === 'stable');
     const support = ['store', 'buttery', 'closet', 'privy'].includes(n.room.kind);
     return !support || ![...n.edges].some(p => Number.isFinite(p.depth) && ['kitchen', 'workshop', 'parlour', 'hall', 'chamber'].includes(p.room.kind));
   });
-  const privateStairs = nodes.filter(n => n.stairs && !circulationRoom(n.room));
+  const privateStairs = nodes.filter(n => n.stairs && !n.shared && !circulationRoom(n.room));
   return { disconnected, indirect, privateStairs };
 }

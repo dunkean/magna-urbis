@@ -116,6 +116,8 @@ export interface PlanRoom {
   zone?: number;
 }
 export interface PlanDoor {
+  /** Local pilot only, an opening onto the shared walkable courtyard. */
+  pilotCourt?: true;
   at: Point;
   along: Point;
   width: number;
@@ -130,6 +132,8 @@ export interface PlanWindow {
   room: number;
 }
 export interface PlanStorey {
+  /** The bare-plan experiment permits transit through a hall or shop. */
+  pilotAccess?: true;
   rooms: PlanRoom[];
   doors: PlanDoor[];
   windows: PlanWindow[];

@@ -1,0 +1,65 @@
+main.atelier.with-plans-pilot {
+  grid-template-areas: 'head head' 'generator generator' 'deck deck' 'pilot pilot' 'tools tools' 'views panel' 'floors panel' 'help panel';
+  grid-template-rows: 58px auto 49px auto auto minmax(0, 1fr) 55px 28px;
+}
+.atelier .plans-pilot {
+  grid-area: pilot;
+  min-width: 0;
+  padding: 8px 16px;
+  background: #1c1e19;
+  border-bottom: 1px solid var(--line);
+}
+.atelier .plans-pilot-controls,
+.atelier .plans-pilot-engines,
+.atelier .plans-pilot label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.atelier .plans-pilot-controls {
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+.atelier .plans-pilot-title {
+  color: var(--gold);
+  font-weight: 650;
+}
+.atelier .plans-pilot :is(label, .plans-pilot-status) {
+  color: var(--quiet);
+}
+.atelier .plans-pilot :is(input, select) {
+  color: var(--paper);
+}
+.atelier .plans-pilot input {
+  width: 7.5rem;
+  font-variant-numeric: tabular-nums;
+}
+.atelier .plans-pilot select {
+  max-width: min(230px, 64vw);
+}
+.atelier .plans-pilot-return {
+  margin-left: auto;
+}
+.atelier .plans-pilot-status:not(:empty) {
+  padding-top: 5px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 940px) {
+  .atelier.with-plans-pilot .view-tabs [data-view='both'],
+  .atelier.with-plans-pilot[data-view='both'] .model {
+    display: block;
+  }
+}
+@media (max-width: 670px) {
+  main.atelier.with-plans-pilot {
+    grid-template-areas: 'head' 'deck' 'pilot' 'tools' 'views' 'floors' 'panel' 'help';
+    grid-template-rows: auto 40px auto auto minmax(110px, 1fr) 46px minmax(115px, 29dvh) 25px;
+  }
+  .atelier .plans-pilot {
+    padding: 5px 7px;
+  }
+  .atelier .plans-pilot :is(button, input, select) {
+    min-height: 28px;
+    padding: 4px 6px;
+  }
+}

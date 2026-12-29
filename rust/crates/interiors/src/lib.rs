@@ -19,6 +19,9 @@ mod solve;
 mod sites;
 mod families;
 
+#[cfg(feature = "pilot")]
+pub mod pilot;
+
 pub use check::Fault;
 pub use geometry::Point;
 pub use furnish::atelier::{FurnishRequest, furnish_rooms};

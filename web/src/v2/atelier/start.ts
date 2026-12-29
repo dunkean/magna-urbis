@@ -38,6 +38,14 @@ import { inRoom, lightenRoom } from './roomFurnish';
 import { el, row, icon, button, field, select, number, commands } from './controls';
 import type { Design, InteriorPlan, Part, Shape, Roof, Level, Point } from './types';
 import type { Tool, EditOptions } from './tools';
+import type { PilotPanel, PilotSelection } from './pilotPanel';
+
+const pilotEnabled = import.meta.env.VITE_ATELIER_PILOT === '1' && new URLSearchParams(location.search).get('plans') === '1';
+const pilotDraftKey = 'mu-atelier:plans-pilot:1';
+type WorkshopSnapshot = Snapshot & { pilot?: PilotSelection; pilotEdited?: boolean };
+let pilotPanel: PilotPanel | undefined;
+let pilotStarting = pilotEnabled;
+let revision = 0;
 
 const root = el('main', 'atelier');
 document.documentElement.lang = fr ? 'fr' : 'en';
@@ -111,7 +119,7 @@ for (const [key, label] of [
   b.dataset.view = key;
   tabs.append(b);
 }
-screenSize.onchange = () => showView(screenSize.matches ? 'plan' : 'both');
+if (!pilotEnabled) screenSize.onchange = () => showView(screenSize.matches ? 'plan' : 'both');
 deck.append(meta, tabs);
 file.type = 'file';
 file.accept = '.json,.mub,.muproj';
@@ -120,6 +128,9 @@ name.maxLength = 100;
 name.setAttribute('aria-label', t('Nom du bâtiment', 'Building name'));
 library.setAttribute('aria-label', t('Bibliothèque locale', 'Local library'));
 header.append(brand, compose, name, undo, redo, library, fileButton, file, save, transfer);
+if (pilotEnabled) {
+  compose.hidden = library.hidden = transfer.hidden = true;
+}
 planCanvas.setAttribute('aria-label', t('Plan modifiable', 'Editable plan'));
 volume.setAttribute('aria-label', t('Aperçu 3D', '3D preview'));
 views.append(planBox, viewBox);
@@ -150,7 +161,7 @@ function safely(run: () => void) {
     tell(error);
   }
 }
-const storage = sessionStorage.getItem(transferKey) || sessionStorage.getItem('mu-atelier:copy-tab') ? sessionStorage : localStorage;
+const storage = pilotEnabled || sessionStorage.getItem(transferKey) || sessionStorage.getItem('mu-atelier:copy-tab') ? sessionStorage : localStorage;
 function initial() {
   try {
     const transfer = sessionStorage.getItem(transferKey);
@@ -166,8 +177,37 @@ function initial() {
   }
   return example(fr);
 }
-const first = initial(),
-  journal = new Journal({ design: first, level: first.basements ?? 0, selected: first.levels[first.basements ?? 0].parts[0]?.id });
+function snapshot(design: Design, index = design.basements ?? 0): WorkshopSnapshot {
+  return { design, level: index, selected: design.levels[index].parts[0]?.id };
+}
+function readPilotDraft(): WorkshopSnapshot | undefined {
+  try {
+    const saved = storage.getItem(pilotDraftKey);
+    if (!saved) return;
+    const value = JSON.parse(saved);
+    const first = snapshot(validateDesign(value.design));
+    const pick = value.pilot;
+    if (typeof pick?.id === 'string' && (pick.engine === 'mu' || pick.engine === 'pilot') && Number.isInteger(pick.draw) && pick.draw >= 0 && pick.draw <= 0xffffffff) {
+      first.pilot = { id: pick.id, engine: pick.engine, draw: pick.draw };
+    }
+    first.pilotEdited = value.pilotEdited === true;
+    return first;
+  } catch (e) {
+    tell(e);
+  }
+}
+const pilotDraft = pilotEnabled ? readPilotDraft() : undefined;
+const journal = new Journal(pilotEnabled ? pilotDraft ?? snapshot(example(fr, true)) : snapshot(initial()));
+function persistDraft() {
+  safely(() => {
+    if (pilotEnabled) {
+      const { design, pilot, pilotEdited } = current();
+      if (pilotDraft || pilot || revision > 1) storage.setItem(pilotDraftKey, JSON.stringify({ design, pilot, pilotEdited }));
+    } else {
+      storage.setItem(draftKey, JSON.stringify(doc()));
+    }
+  });
+}
 let proposing = false;
 async function suggest(build: () => Promise<Design>): Promise<boolean> {
   const before = current();
@@ -195,7 +235,7 @@ async function suggest(build: () => Promise<Design>): Promise<boolean> {
     refresh();
   }
 }
-const current = () => journal.now,
+const current = (): WorkshopSnapshot => journal.now,
   doc = () => current().design,
   floor = () => doc().levels[current().level],
   chosen = () => floor().parts.find(p => p.id === current().selected);
@@ -464,6 +504,7 @@ function update(fn: (d: Design, l: Level, s: Snapshot) => void, messages: string
     next.design = validateDesign(next.design);
     const notes = prepareLayouts(doc(), next.design);
     if (JSON.stringify(next.design) === JSON.stringify(doc())) return true;
+    if (next.pilot) next.pilotEdited = true;
     journal.commit(next);
     changed(false, [...messages, ...notes]);
     return true;
@@ -487,6 +528,7 @@ function planMessages(messages: string[]) {
   }).join(' ');
 }
 function changed(fit = false, notes: string[] = []) {
+  if (pilotEnabled) revision++;
   lift.hidden = true;
   board.cancel();
   plan = undefined;
@@ -494,7 +536,8 @@ function changed(fit = false, notes: string[] = []) {
   warning.textContent = planMessages(notes);
   roofSelection = roofSelection.filter(id => floor().parts.some(p => p.id === id));
   busy = true;
-  safely(() => storage.setItem(draftKey, JSON.stringify(doc())));
+  persistDraft();
+  pilotPanel?.sync();
   refresh();
   if (fit) board.fit();
   void journal
@@ -508,7 +551,7 @@ function changed(fit = false, notes: string[] = []) {
         delete l.extend;
       });
       plan = displayPlan(value.plan);
-      safely(() => storage.setItem(draftKey, JSON.stringify(doc())));
+      persistDraft();
       busy = false;
       warning.textContent = planMessages([...notes, ...value.warnings]);
       refresh();
@@ -529,7 +572,7 @@ function travel(back: boolean) {
   }
 }
 function replace(d: Design, notes: string[] = []) {
-  journal.commit({ design: d, level: d.basements ?? 0, selected: d.levels[d.basements ?? 0].parts[0]?.id });
+  journal.commit(snapshot(d));
   layout = roofMode = false;
   roofSelection = [];
   selectedRoom = undefined;
@@ -803,7 +846,7 @@ name.onchange = () => {
   if (next) update(d => (d.name = next));
   name.value = doc().name;
 };
-libraryList();
+if (!pilotEnabled) libraryList();
 
 const volumeToolKeys: Tool[] = ['select', 'rectangle', 'circle', 'polygon', 'entrance'];
 const interiorToolKeys: Tool[] = ['pickRoom', 'drawWall', 'room', 'split', 'merge', 'wall', 'door', 'window', 'furniture', 'stairs', 'move', 'erase'];
@@ -932,8 +975,8 @@ root.append(generator.dialog, generator.models);
 generator.toggle.textContent = t('Paramètres', 'Settings');
 generator.toggle.title = t('Fonction, culture, variante et parcelle', 'Use, culture, variant and lot');
 generator.toggle.addEventListener('click', () => generator.toggle.setAttribute('aria-expanded', String(generator.bar.classList.contains('expanded'))));
-deck.insertBefore(generator.toggle, tabs);
-showView(screenSize.matches ? 'plan' : 'both');
+if (!pilotEnabled) deck.insertBefore(generator.toggle, tabs);
+showView(pilotEnabled || !screenSize.matches ? 'both' : 'plan');
 function heading(s: string) {
   return el('h2', '', s);
 }
@@ -1393,10 +1436,12 @@ function renderPanel() {
     panel.append(number(t('Surélévation hors étage (m)', 'Extra wall height (m)'), ref.extra ?? 0, 0, 60, 0.1, extra => changeRoof({ extra })));
   }
   if (!roofMode && l.parts.length) {
-    panel.append(heading(t('Plan du niveau', 'Floor layout')), row(roll, lock));
-    if (l.fixed) panel.append(el('small', '', t('Plan protégé des relances.', 'Layout protected from rerolls.')));
+    if (!pilotEnabled) {
+      panel.append(heading(t('Plan du niveau', 'Floor layout')), row(roll, lock));
+      if (l.fixed) panel.append(el('small', '', t('Plan protégé des relances.', 'Layout protected from rerolls.')));
+    }
     if (!below()) panel.append(select(t('Fenêtres du niveau', 'Floor windows'), { auto: t('Automatiques', 'Automatic'), more: t('Plus nombreuses', 'More'), none: t('Aucune', 'None') }, l.windows, v => update((_, l) => (l.windows = v))));
-    if (hasProgramme(doc().role, doc().variant)) {
+    if (!pilotEnabled && hasProgramme(doc().role, doc().variant)) {
       const draw = button(t('Redistribuer les fonctions', 'Reassign room uses'), () => redistribute(), false, t('Conserver les cloisons et les niveaux protégés.', 'Keep partitions and locked floors.'));
       draw.disabled = again.disabled || busy || !plan || doc().levels.some(l => !l.fixed && !l.layout);
       panel.append(
@@ -1404,7 +1449,7 @@ function renderPanel() {
         draw,
       );
     }
-    panel.append(again);
+    if (!pilotEnabled) panel.append(again);
     showMaterials(l);
   }
   if (!roofMode && doc().levels.length > 1) panel.append(button(t('Supprimer le niveau', 'Delete floor'), deleteLevel));
@@ -1416,7 +1461,7 @@ function refresh() {
   generator.refresh(proposing || busy);
   generator.toggle.setAttribute('aria-expanded', String(generator.bar.classList.contains('expanded')));
   compose.disabled = proposing || busy;
-  transfer.disabled = proposing || busy || !plan || !doc().levels[ground()].parts.length;
+  transfer.disabled = pilotEnabled || proposing || busy || !plan || !doc().levels[ground()].parts.length;
   meta.textContent = [uses[doc().role] ?? doc().role, cultures[doc().culture] ?? doc().culture, doc().levels.length + t(' niv.', ' levels'), Math.round(doc().levels.reduce((sum, l) => sum + l.parts.reduce((n, p) => n + area(p), 0), 0)) + ' m²'].join('   ·   ');
   meta.title = meta.textContent;
   undo.disabled = !journal.undoable;
@@ -1478,6 +1523,49 @@ window.addEventListener('pagehide', e => {
     scene?.destroy();
   }
 });
+if (pilotEnabled) {
+  layout = cut = true;
+  tool = 'pickRoom';
+  const leavePilot = () => {
+    const url = new URL(location.href);
+    url.searchParams.delete('plans');
+    location.assign(url);
+  };
+  void import('./pilotPanel')
+    .then(({ createPilotPanel }) => {
+      pilotPanel = createPilotPanel({
+        root,
+        revision: () => revision,
+        active: () => ({ selection: current().pilot, edited: current().pilotEdited }),
+        leave: leavePilot,
+        open(design, selection, initial) {
+          const d = validateDesign(design);
+          if (d.levels.some(l => l.parts.length && !l.layout && !l.fixed)) throw Error(t('Le résultat ne contient pas tous les plans.', 'The result is missing one or more floor layouts.'));
+          const sameCase = current().pilot?.id === selection.id;
+          const index = sameCase ? Math.min(current().level, d.levels.length - 1) : d.basements ?? 0;
+          const next = snapshot(d, index);
+          next.pilot = selection;
+          if (initial) journal.now = next;
+          else journal.commit(next);
+          layout = cut = true;
+          roofMode = false;
+          roofSelection = [];
+          selectedRoom = selectedItem = undefined;
+          tool = 'pickRoom';
+          operation = 'add';
+          generator.sync();
+          panel.scrollTop = 0;
+          changed(!sameCase);
+        },
+      });
+      if (!pilotDraft && revision === 1) pilotPanel.start();
+    })
+    .catch(error => {
+      deck.insertBefore(button(t('Retour à l’atelier', 'Return to workshop'), leavePilot), tabs);
+      tell(error);
+    })
+    .finally(() => (pilotStarting = false));
+}
 changed(true);
 
 if (new URLSearchParams(location.search).get('test') === '1') {
@@ -1488,7 +1576,7 @@ if (new URLSearchParams(location.search).get('test') === '1') {
         do {
           if (performance.now() - start > timeout) throw Error('Workshop did not settle');
           await new Promise(requestAnimationFrame);
-        } while (busy || proposing);
+        } while (busy || proposing || pilotStarting || pilotPanel?.loading);
         await new Promise(requestAnimationFrame);
         if (!plan) throw Error(warning.textContent ?? 'No plan');
       },

@@ -3,6 +3,15 @@
 use magna_urbis_interiors::{Card, furnish_rooms, plan};
 use wasm_bindgen::prelude::*;
 
+/// Isolated workshop experiment. Never included in the shipped module.
+#[cfg(feature = "pilot")]
+#[wasm_bindgen]
+pub fn pilot_plan_json(card: &str, seed: &str) -> Result<String, String> {
+    let card: Card = serde_json::from_str(card).map_err(|e| e.to_string())?;
+    let plan = magna_urbis_interiors::pilot::plan(&card, seed)?;
+    serde_json::to_string(&plan).map_err(|e| e.to_string())
+}
+
 #[wasm_bindgen]
 pub fn interior_plan_json(card: &str, seed: &str) -> Result<String, String> {
     let card: Card = serde_json::from_str(card).map_err(|e| e.to_string())?;
