@@ -233,6 +233,13 @@ export async function pilotTown(source: PlacementBatch, cities: readonly RustTow
     const errorsBefore = failed;
     const trySeed = async (value: string, patch?: HouseEditConfig) => {
       try {
+        // A targeted reroll can reject several seeds within a single parcel.
+        // Leave the same time slice for input as between two different plots.
+        if (performance.now() - last > 12) {
+          await new Promise(resolve => setTimeout(resolve, 0));
+          last = performance.now();
+          if (!current()) return;
+        }
         return await replace(b, parcel, hash(value) % 999999, patch);
       } catch (error) {
         if (++failed <= 3) console.warn('Workshop plot retained', b.programme?.role, error);

@@ -375,7 +375,7 @@ const lift = el('button', 'lift');
 lift.type = 'button';
 lift.hidden = true;
 viewBox.append(lift);
-let raising: { start: number; height: number; current: number; px: number; level: Level; part?: string } | undefined;
+let raising: { frame?: number; previewed?: boolean; start: number; height: number; current: number; px: number; level: Level; part?: string } | undefined;
 let liftBody: string | undefined;
 let pixelsPerMetre = 30;
 let projectRoom: ((p: Point, height: number) => [number, number]) | undefined;
@@ -493,19 +493,28 @@ lift.onpointermove = e => {
   const h = clampLiftHeight(drag.height + (drag.start - e.clientY) / drag.px, drag.part);
   if (h === drag.current) return;
   drag.current = h;
-  const preview = { ...doc(), levels: [...doc().levels] };
-  const raised = structuredClone(drag.level);
-  setLiftHeight(raised, h, drag.part);
-  preview.levels[current().level] = raised;
-  scene.update(preview, plan, cut ? current().level : -1, undefined, detail !== 'editing', detail === 'ultra', roofModeForView());
+  if (drag.frame !== undefined) return;
+  drag.frame = requestAnimationFrame(() => {
+    drag.frame = undefined;
+    if (raising !== drag || !scene || !plan || drag.level !== floor()) return;
+    const preview = { ...doc(), levels: [...doc().levels] };
+    drag.previewed = true;
+    const raised = structuredClone(drag.level);
+    setLiftHeight(raised, drag.current, drag.part);
+    preview.levels[current().level] = raised;
+    scene.update(preview, plan, cut ? current().level : -1, undefined, detail !== 'editing', detail === 'ultra', roofModeForView());
+  });
 };
 lift.onpointerup = () => {
   const drag = raising;
+  if (drag?.frame !== undefined) cancelAnimationFrame(drag.frame);
   raising = undefined;
   if (drag?.level === floor() && drag.current !== drag.height) update((_, l) => setLiftHeight(l, drag.current, drag.part));
+  else if (drag?.previewed) refresh();
 };
 lift.onlostpointercapture = () => {
   if (raising) {
+    if (raising.frame !== undefined) cancelAnimationFrame(raising.frame);
     raising = undefined;
     refresh();
   }
@@ -1233,16 +1242,16 @@ toolGroup(t('Intérieur', 'Interior'), ...interiorTools);
 toolGroup(t('Toits', 'Roofs'), roofTool);
 const grid = select(t('Grille', 'Grid'), { '0': t('Libre', 'Free'), '0.1': '10 cm', '0.5': '50 cm', '1': '1 m' }, String(snap), v => {
   snap = +v;
-  refresh();
+  refreshBoard();
 });
 const home = icon('fit', t('Cadrer', 'Fit'), () => board.fit());
 const labelButton = button(t('Noms', 'Names'), () => {
   labels = !labels;
-  refresh();
+  refreshBoard();
 });
 const upperButton = button(t('Étage supérieur', 'Floor above'), () => {
   ghostAbove = !ghostAbove;
-  refresh();
+  refreshBoard();
 });
 const accessButton = button(
   t('Accès', 'Access'),
@@ -1962,6 +1971,14 @@ function renderPanel() {
   if (pilotEnabled) joinInspector(scope);
   panel.scrollTop = scroll;
 }
+// Changes confined to the plan must not rebuild the exterior or invalidate its shadow map.
+function refreshBoard() {
+  upperButton.setAttribute('aria-pressed', String(ghostAbove));
+  labelButton.setAttribute('aria-pressed', String(labels));
+  board.update({ design: doc(), plot: plotOf(current()), level: current().level, selected: pilotEnabled && layout ? undefined : current().selected, selectedRoom, selectedItem, ghostAbove, roofMode, roofSelection, plan, tool, snap, labels, access: showAccess, french: fr,
+    journey: inspectedJourney, blockedAddition: pendingJoin?.report.added, freeThreshold: pendingJoin?.advice.hint, doorWidth: options.width,
+    changedDoors: lastJoin?.level === current().level && !showAccess && !roofMode ? lastJoin.doors : undefined });
+}
 function refresh() {
   if (document.activeElement !== name) name.value = doc().name;
   generator.refresh(proposing || busy);
@@ -1986,7 +2003,6 @@ function refresh() {
   interior.setAttribute('aria-pressed', String(layout));
   roofTab.setAttribute('aria-pressed', String(roofMode));
   upperButton.hidden = !doc().levels[current().level + 1];
-  upperButton.setAttribute('aria-pressed', String(ghostAbove));
   for (const b of volumeTools) {
     b.disabled = b.dataset.action === 'entrance' && current().level !== ground();
     b.setAttribute('aria-pressed', String(!layout && !roofMode && b.dataset.action === tool));
@@ -2008,16 +2024,13 @@ function refresh() {
   if (active && (active.offsetLeft < floors.scrollLeft || active.offsetLeft + active.offsetWidth > floors.scrollLeft + floors.clientWidth)) active.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   renderPanel();
   accessButton.setAttribute('aria-pressed', String(showAccess));
-  labelButton.setAttribute('aria-pressed', String(labels));
   cutButton.textContent = cut ? t('Voir le toit', 'Show roof') : t('Coupe', 'Cutaway');
   cutButton.setAttribute('aria-pressed', String(cut));
   const focusedRoom = pilotEnabled && layout && selectedRoom !== undefined ? plan?.storeys[current().level]?.rooms[selectedRoom] : undefined;
   const selectedVolume = pilotEnabled && layout ? undefined : chosen();
   info.textContent = (focusedRoom?.area ?? (selectedVolume ? area(selectedVolume) : floor().parts.reduce((s, p) => s + area(p), 0))).toFixed(1) + ' m²';
   progress.textContent = proposing ? t('Création du bâtiment…', 'Generating building…') : busy ? t('Calcul du plan…', 'Planning…') : '';
-  board.update({ design: doc(), plot: plotOf(current()), level: current().level, selected: pilotEnabled && layout ? undefined : current().selected, selectedRoom, selectedItem, ghostAbove, roofMode, roofSelection, plan, tool, snap, labels, access: showAccess, french: fr,
-    journey: inspectedJourney, blockedAddition: pendingJoin?.report.added, freeThreshold: pendingJoin?.advice.hint, doorWidth: options.width,
-    changedDoors: lastJoin?.level === current().level && !showAccess && !roofMode ? lastJoin.doors : undefined });
+  refreshBoard();
   const empty = !doc().levels.some(l => l.parts.length);
   volume.style.visibility = empty || !plan ? 'hidden' : '';
   if (empty && !proposing) progress.textContent = t('Tracez votre première forme sur le plan.', 'Draw your first shape on the plan.');
