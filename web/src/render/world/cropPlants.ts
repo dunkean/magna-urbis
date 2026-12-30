@@ -41,8 +41,12 @@ export function plantingAt(rows: LandDetail | undefined, garden: boolean, x: num
     if (id === 'paddy' && !garden) {
       // The parcel and every interior return share a single distance field.
       const cell = rows.width / rows.n;
-      if ((rows.rgba[at + 3] - 127.5) * Math.max(6, 2.5 * cell) / 127.5 < Math.max(edge + 0.1, 0.48 * cell)) return 0;
-      return margin(across, 0.52) < 0.15 && margin(along, 0.48) < 0.2 ? CROP.rice : 0;
+      // Take the lower edge of the quantised bin. Byte 128 touches
+      // the berm even when the map cell is tens of metres across.
+      if ((rows.rgba[at + 3] - 128) * Math.max(6, 2.5 * cell) / 127.5 < edge + 0.1) return 0;
+      // Candidates are already jittered in both directions. A second gate
+      // along the drill punched holes in the stand, especially at grazing angles.
+      return margin(across, 0.52) < 0.15 ? CROP.rice : 0;
     }
     if (id === 'terrace' && !garden) {
       // Level 7 uses the real curved risers in the strip-distance field.
@@ -79,7 +83,7 @@ export function cropCalendar(date: number) {
     return { growth, harvest, flowers, height, density: density * (0.13 + 0.87 * growth) * (1 - 0.68 * harvest) };
   };
   return {
-    [CROP.rice]: stage(0.16, 0.45, 0.51, 0.72, 0.66, 0.96, 1),
+    [CROP.rice]: stage(0.16, 0.45, 0.46, 0.72, 0.66, 0.96, 1),
     [CROP.terrace]: stage(0.14, 0.4, 0.49, 0.69, 0.63, 0.72, 0.88),
     [CROP.rape]: stage(0.09, 0.29, 0.31, 0.4, 0.58, 1.09, 0.87),
     [CROP.sunflower]: stage(0.25, 0.49, 0.5, 0.6, 0.76, 1.68, 0.56),

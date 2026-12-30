@@ -60,12 +60,27 @@ const channel = (seed: number, bit: number) => ((seed >>> bit) & 255) / 256;
 export interface CoverBlock extends BankBlock {
   grass: number;
 }
-export function* groundCoverSteps(inputs: TreeInputs, bx: number, by: number, buildings?: TreeBuildings, towns?: TownGrass): Generator<void, CoverBlock> {
+// High only streams cultivated ground. Test the same nearest class texels
+// as occupationAt before paying for the 400 candidates of an 8 m patch.
+function hasCrop(o: TreeInputs['occupation'], x: number, y: number): boolean {
+  if (!o) return false;
+  const scale = o.n / o.width;
+  const first = Math.max(0, Math.floor((x - o.x) * scale)), last = Math.min(o.n, Math.ceil((x + COVER_SIDE - o.x) * scale));
+  const top = Math.max(0, Math.floor((y - o.y) * scale)), bottom = Math.min(o.n, Math.ceil((y + COVER_SIDE - o.y) * scale));
+  for (let j = top; j < bottom; j++) for (let i = first; i < last; i++) {
+    const cls = o.rgba[(j * o.n + i) * 4 + 2];
+    if (cls === 1 || cls === 5) return true;
+  }
+  return false;
+}
+
+export function* groundCoverSteps(inputs: TreeInputs, bx: number, by: number, buildings?: TreeBuildings, towns?: TownGrass, cropsOnly = false): Generator<void, CoverBlock> {
   const { climate, field, occupation, seed } = inputs;
   const left = bx * COVER_SIDE,
     top = by * COVER_SIDE;
+  if (cropsOnly && !hasCrop(occupation, left, top)) return { grass: 0, count: 0, data: new Float32Array(0) };
   const ways = occupation?.ways?.length ? wayRoomOf(occupation.ways) : undefined;
-  const riverEdge = riverEdgeOf(inputs.water, left, top, COVER_SIDE);
+  const riverEdge = cropsOnly ? undefined : riverEdgeOf(inputs.water, left, top, COVER_SIDE);
   const townAt = towns?.patch(left, top, COVER_SIDE);
   const year = calendarSeason(inputs.climateZone ?? 'temperate', inputs.calendar);
   const weights = seasonWeights(inputs.season);
@@ -112,6 +127,7 @@ export function* groundCoverSteps(inputs: TreeInputs, bx: number, by: number, bu
       const { cls, room } = occupationAt(occupation, x, y);
       if (room <= 0) continue;
       const fieldCrop = cls === 1 || cls === 5;
+      if (cropsOnly && !fieldCrop) continue;
       const site = townAt?.(x, y) ?? SITE.outside;
       if (site === SITE.hard) continue;
       // Class 8 covers every texel touched by a building. Only resolve
@@ -161,7 +177,11 @@ export function* groundCoverSteps(inputs: TreeInputs, bx: number, by: number, bu
       // Loose stones collect at the foot of a cliff, not on its recessed wall.
       if (slope >= 1) continue;
       const z = inputs.height(x, y);
-      if (z === undefined || !Number.isFinite(z) || z <= 0 || (z < 0.8 && !riverEdge)) continue;
+      // A cultivated delta can sit only centimetres above sea level.
+      // The water mask above still excludes rivers, lakes and the sea.
+      if (z === undefined || !Number.isFinite(z) || z <= 0) continue;
+      const lowShore = crop !== CROP.rice && z < 0.8;
+      if (lowShore && !riverEdge) continue;
       const mean = climate.temperature - z * 0.0065;
       let stone = false, rock = 0, beach = 0, river = false, stray = false;
       if (natural) {
@@ -204,7 +224,7 @@ export function* groundCoverSteps(inputs: TreeInputs, bx: number, by: number, bu
           }
         }
       }
-      if (z < 0.8 && !(river && stone)) continue;
+      if (lowShore && !(river && stone)) continue;
       if (!stone && (wet || mean < -6 || r >= grassChance * (1 - beach) * (1 - rock) * (1 - smoothstep(0.72, 0.94, slope)))) continue;
       const size = channel(k, 0),
         angle = channel(k, 8) * Math.PI * 2;
@@ -212,6 +232,7 @@ export function* groundCoverSteps(inputs: TreeInputs, bx: number, by: number, bu
       const radius = stray ? 0.048 + 0.041 * size
         : river && stone ? 0.09 + 0.18 * size ** 2
         : stone ? 0.052 + size ** 2 * (0.115 + 0.15 * rock)
+        : crop === CROP.rice ? 0.135 + 0.115 * size
         : urban ? 0.095 + 0.064 * size
         : shrub ? 0.21 + 0.14 * size
         : cls === 0 || cls === 2 || cls === 6 ? 0.16 + 0.11 * size : 0.11 + 0.105 * size;
@@ -239,7 +260,9 @@ export function* groundCoverSteps(inputs: TreeInputs, bx: number, by: number, bu
           kind = crop;
           height = standing ? 0.11 + stage.height * stage.growth * (0.85 + 0.29 * size) : 0.11 + 0.07 * size;
           const grain = crop === CROP.rice || crop === CROP.terrace;
-          straw = standing ? (grain ? 0.62 * smoothstep(0.49, 0.64, date) : 0.055) + 0.12 * variation : 0.94;
+          const age = crop === CROP.rice && occupation?.detail ? date + RICE_OFFSETS[ricePhase(occupation.detail, x, y)] : date;
+          straw = standing ? (grain ? 0.62 * smoothstep(0.49, 0.64, age) : 0.055) + 0.12 * variation : 0.94;
+          if (crop === CROP.rice && standing) height *= 0.91 + 0.18 * patch;
           form = standing ? stage.flowers * (0.78 + 0.21 * variation) : 0;
         } else if (fieldCrop) {
           kind = TUFT.crop;

@@ -69,13 +69,32 @@ float landClassMark(int lc, vec2 world, float fp, float inside, float stripEdge,
     float b = abs(stripEdge), a = max(.19,.65*fp);
     float bank = min(1.,edge/a)*(1.-sm(.18,.58,aa));
     float u = leaf.a;
-    // Plant spacing 52 x 48 cm. Retire the individual stools first, then the
-    // rows. Different transplant dates keep some mirrors of sky between stands.
-    float rows = cos(p.x*12.08305)*(1.-sm(.09,.39,fp));
-    rows += .38*cos(p.y*13.08997)*(1.-sm(.07,.28,fp));
-    float cover = clamp(u + .19*rows*sqrt(4.*u*(1.-u)),0.,1.);
-    rice = mix(water.rgb,leaf.rgb,cover);
-    rice *= 1.+(.012*cos(p.x*1.007+.5*sin(p.y*.058))+.007*cos(p.x*2.013))*(1.-sm(.55,2.4,fp));
+    rice = mix(water.rgb,leaf.rgb,u);
+    if (fp < .43) {
+      // Stagger the hills along each drill. Each clump has a different
+      // centre, spread and bent tip. Keep the edges inside its own cell.
+      vec2 drill = p / vec2(.52,.48);
+      drill.x += .13*sin(p.y*1.52+.71*p.x);
+      drill.y += .37*floor(drill.x+.5)+.28*sin(p.x*1.9+.68*p.y);
+      vec2 hill = floor(drill+.5);
+      uint key = fhash(ivec3(ivec2(hill),phase),5179u);
+      vec3 pick = vec3(uvec3(key,key>>8,key>>16)&255u)/255.-.5;
+      vec2 local = drill-hill-pick.xy*vec2(.30,.39);
+      local.x += .29*local.y;
+      float tuft = 1.-sm(.05+.07*u,.30+.06*u+.12*pick.z,length(local*vec2(1.13,.91)));
+      float detail = 1.-sm(.045,.21,fp);
+      float planted = sm(.08,.48,u);
+      // Calm water between seedlings. As the canopy closes the rows
+      // merge, leaving only clusters of grain above the darker leaves.
+      float row = cos(p.x*12.08305+.32*sin(p.y*.89))*(1.-sm(.12,.43,fp));
+      rice *= 1.+.045*row*planted*(1.-u);
+      rice += (leaf.rgb-water.rgb)*(.34*planted*(1.-u)*(tuft-.22)*detail);
+      rice *= 1.+(.08+.13*pick.z)*planted*(tuft-.22)*detail;
+      vec2 tip = local-vec2(.055,.105);
+      tip.x += tip.y*pick.x;
+      float ear = 1.-sm(.023,.081+.35*fp,length(tip*vec2(1.,.48)));
+      rice = mix(rice,leaf.rgb*vec3(1.38,1.19,.88),(.36+.51*pick.z)*ear*sm(.66,.88,u)*detail);
+    }
     // A wet toe below the grassy shoulders and a worn earthen crest.
     rice *= 1.-.19*sm(edge+.30+a,edge+.30-a,b)*bank;
     vec3 path = mix(vec3(.24,.313,.126),vec3(.48,.444,.22),sm(.55*edge+a,.55*edge-a,b));

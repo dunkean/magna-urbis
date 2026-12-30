@@ -1,3 +1,5 @@
+import forestFrame from './forestFrame.glsl?raw';
+
 /**
  * Each row describes one generated tree. Its three orthogonal projections
  * have three depth slabs and a complete profile each (scripts/bake_forest.mjs).
@@ -44,6 +46,7 @@ const tableOffset = 'float tableOffset(float row){return row==3.?.345:row==6.?.3
 
 export const FOREST_VS = `
 ${tableOffset}
+${forestFrame}
 // The dry species use their own fine foliage. Omit additional twig sprites.
 uniform vec3 uTips[144];
 // The most frontal axis always contributes every branch. Edge-on
@@ -60,14 +63,8 @@ void standTree(vec3 root,float h,float r,bool needle,bool parasol,bool palm,int 
   mat2 turn=mat2(phase.x,phase.y,-phase.y,phase.x);
   float variant=fract(seed*3.77);
   bool acacia=parasol&&!needle&&!palm;
-  float row=palm?7.+step(.52,variant):needle?4.+step(.5,variant):acacia?(variant<.54?3.:6.):r<.19*h&&variant<.46?1.:floor(variant*3.);
-  // Keep the generator's individual heights and root positions. Limit how
-  // much of a very narrow crown is stretched vertically.
-  float radius=clamp(h*(needle?.305:parasol?.44:.41),r*1.12,r*(needle?1.77:1.85));
-  // Preserve the planting radius in tight groves. Solitary crowns can spread
-  // enough to show the tiered branches and the long arch of a frond.
-  if(acacia)radius=clamp(h*(row==3.?.86:.76),r*1.16,r*2.08);
-  if(palm)radius=clamp(h*(row==7.?.37:.46),r*1.03,r*1.39);
+  vec2 model=forestFrame(seed,needle,acacia,palm);
+  float row=model.x,radius=model.y*r;
   float height=h*uRelief.y;
   float marker=meshVertex.y;
   float width=min(radius,.35*h)*(row==0.?.049:row==1.?.05:row==2.?.054:row==3.?.042:row==4.?.043:.041);
@@ -136,10 +133,13 @@ void standTree(vec3 root,float h,float r,bool needle,bool parasol,bool palm,int 
       // The sparse umbrella exposes every cut bough if partial slices are
       // drawn over the intact tree. Use one complete profile per axis and
       // put the horizontal one at the canopy instead of bisecting the fork.
+      // Use column 11 for every overhead LOD, exactly as on the ground.
+      // The two vertical axes keep their depth slices for oblique views.
+      if(axis==2&&!full&&layer!=1){gl_Position=vec4(2.,2.,2.,1.);return;}
       if(acacia&&!full&&layer!=1){gl_Position=vec4(2.,2.,2.,1.);return;}
       float depth=full?0.:(palm?.30:.435)*(float(layer)-1.);
       if(acacia&&axis==2)depth=1.94*tableOffset(row);
-      if((acacia||palm)&&layer==1)layer=3;
+      if((acacia||palm||axis==2)&&layer==1)layer=3;
       vec2 p=2.*meshVertex.zw-1.;
       vec3 loc=axis==0?vec3(p.x,-depth,p.y):axis==1?vec3(depth,p.x,p.y):vec3(p,depth);
       vec2 offset=turn*loc.xy*radius;
@@ -153,11 +153,9 @@ void standTree(vec3 root,float h,float r,bool needle,bool parasol,bool palm,int 
     }
     float share=woodShare(r,metres);
     vec3 leaf=seasonColour(treeColor.rgb,flags,seed/6.2831853,share);
-    leaf*=mix(vec3(1.),needle?uWoodNeedle:uWoodTint,share);
+    leaf*=uSheetTint;
     float snow=min(.95,snowCover(treeBase.z)*(needle?uFruitSnow.z:uFruitSnow.w)/.45);
-    if(palm)leaf*=vec3(1.17,1.22,1.21);
-    leaf=mix(leaf,vec3(dot(leaf,vec3(.24,.62,.14))),mix(.065,.16,uRelief.y));
-    colour=mix(leaf*vec3(1.02,.96,.96),vec3(.83,.87,.89),snow);
+    colour=mix(leaf,vec3(.83,.87,.89),snow);
     crownAlbedo=vec4(colour*night,fog);
   }
   ray=pos-eye;

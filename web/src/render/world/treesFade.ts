@@ -1,5 +1,5 @@
-/** Both tree programs hand a root back to the ground over the same horizontal and projected-size bands. A tree in a band
- * is drawn smaller, down to nothing at its root: a screen-door dissolve crawled over the woods at every camera movement. */
+/** Both tree programs hand a root back to the ground over the same horizontal and projected-size bands.
+ * Solid meshes scale by length, Satellite sheets blend their area over the matching plan. */
 export const TREE_FULL_PIXELS = 4;
 /** A stand may keep the flat crowns off the ground this far into the size and range fades. */
 export const TREE_HOLD_SIZE = 0.8;

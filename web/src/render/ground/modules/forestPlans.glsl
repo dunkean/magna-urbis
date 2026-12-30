@@ -6,26 +6,21 @@ uniform highp sampler2D uForestPlans;
 // The ground owns only the canopy height estimate, before the standing model's biome height cap.
 vec2 planFrame(Crown c) {
   float phase = draw(c.id * 0x9e3779b9u, 0) * 6.2831853;
-  float pick = fract(phase * 3.77);
   float r = c.radius, h = c.height;
-  float row = c.needle ? 4.0 + step(0.5, pick) : r < 0.19 * h && pick < 0.46 ? 1.0 : floor(pick * 3.0);
-  float span = clamp(h * (c.needle ? 0.305 : 0.41), r * 1.12, r * (c.needle ? 1.77 : 1.85));
+  bool acacia = false, palm = false;
   if (!c.needle) {
-    bool acacia = draw(c.formDraw, 0) < (zone() == 7 ? 0.75 : forestClimate().kind.z);
-    if (acacia) {
-      row = pick < 0.54 ? 3.0 : 6.0;
-      span = clamp(h * (row == 3.0 ? 0.86 : 0.76), 1.16 * r, 2.08 * r);
-    }
+    acacia = draw(c.formDraw, 0) < (zone() == 7 ? 0.75 : forestClimate().kind.z);
     if ((zone() == 9 || (c.riparian && (zone() == 7 || zone() == 8 || zone() == 10))) &&
         h >= 4.0 && h <= 32.0 && r <= 0.7 * h && draw(c.formDraw, 24) < 0.41) {
       float grove = sm(-0.06, 0.28, forestNoise(c.centre / 80.0, ivec2(0), landSeed() + 2617u).x);
       if (draw(c.formDraw, 24) < sm(16.0, 23.0, temperature()) * (0.03 + 0.38 * grove)) {
-        row = 7.0 + step(0.52, pick);
-        span = clamp(h * (row == 7.0 ? 0.37 : 0.46), 1.03 * r, 1.39 * r);
+        palm = true;
       }
     }
-    if (row < 3.0 && uClimateSeason.y < 0.5) row += 9.0;
   }
+  vec2 model = forestFrame(phase, c.needle, acacia, palm);
+  float row = model.x, span = model.y * r;
+  if (row < 3.0 && uClimateSeason.y < 0.5) row += 9.0;
   // Stay within the existing cell search even for a very wide acacia.
   return vec2(row, min(span, 1.36 * c.spacing));
 }

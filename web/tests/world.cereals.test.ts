@@ -5,12 +5,12 @@ import { COVER_SIDE, groundCoverSteps } from '../src/render/world/groundCover';
 import { TUFT } from '../src/render/world/sward';
 import { CROP, plantingAt } from '../src/render/world/cropPlants';
 
-function fieldAt(season: number, tone = 0.32, angle = 128, land = 0, rain = 0.1) {
+function fieldAt(season: number, tone = 0.32, angle = 128, land = 0, rain = 0.1, cropsOnly = false, cls = 1) {
   const field = { x: 0, y: 0, width: 16, n: 1, rgba: new Uint8Array(4), key: 'field' };
   const detail = { ...field, rgba: Uint8Array.of(Math.round(tone * 255), angle, 255, 255), classes: { ...field, data: Uint8Array.of(land) } };
-  const occupation = { ...field, rgba: Uint8Array.of(255, 0, 1, 255), detail };
+  const occupation = { ...field, rgba: Uint8Array.of(255, 0, cls, 255), detail };
   const inputs = { field, occupation, seed: 27, season, calendar: { rain }, climate: { temperature: 14, precipitation: 890 }, zone: 1, renderV2: 1, water: () => 0, height: () => 22 };
-  const steps = groundCoverSteps(inputs, 1, 1);
+  const steps = groundCoverSteps(inputs, 1, 1, undefined, undefined, cropsOnly);
   let step = steps.next();
   while (!step.done) step = steps.next();
   const { count, data } = step.value;
@@ -21,6 +21,15 @@ function fieldAt(season: number, tone = 0.32, angle = 128, land = 0, rain = 0.1)
 }
 
 describe('Extra cereal fields', () => {
+  it('keeps the same crops on High but reserves pasture cover for Extra', () => {
+    for (const land of [0, (4 << 5) | (LAND_CLASSES.indexOf('paddy') + 1)]) {
+      const field = fieldAt(0.52, 0.41, 128, land);
+      expect(field.length).toBeGreaterThan(0);
+      expect(fieldAt(0.52, 0.41, 128, land, 0.1, true)).toEqual(field);
+    }
+    expect(fieldAt(0.52, 0.41, 128, 0, 0.1, true, 2)).toHaveLength(0);
+  });
+
   it('grows shoots, fills ears, then leaves shorter and sparser cut stems', () => {
     const spring = fieldAt(0.25),
       ripe = fieldAt(0.5),

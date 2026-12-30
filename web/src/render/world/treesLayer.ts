@@ -112,6 +112,7 @@ const UNIFORMS = [
   'uSnowBand',
   'uSnowLut[0]',
   'uWoodTint',
+  'uSheetTint',
   'uWoodNeedle',
   'uWoodFloor',
   'uWoodOpen',
@@ -127,6 +128,7 @@ const RESOLVED_SHARE = 0.36;
  * between them (forestTypes.glsl forestFloor of the zone's sward, brighter by the share of light the measured woods return from it), and the open sward
  * with its share in the thin woods of a dry or cold zone. */
 interface WoodLook {
+  sheet: readonly number[];
   tint: number[];
   needle: number[];
   floor: number[];
@@ -140,7 +142,7 @@ function woodLook({ climate, climateZone, calendar, season, renderV2, zone }: Om
   const [cover, needle, weight] = V2_ZONE_FOREST[Math.min(10, Math.max(0, zone - 1))],
     firs = 0.3 + (needle - 0.3) * weight,
     lift = [1.22, 1.36, 1.1].map(v => v + (1 - v) * firs);
-  return { tint: canopy.map(v => 1 + RESOLVED_SHARE * (v - 1)), needle: canopy.map((v, i) => 1 + RESOLVED_SHARE * (v * lift[i] - 1)), floor: toward(open, litter, 0.65 * (1 - 0.6 * dry)).map((v, i) => [1.35, 1.29, 1.22][i] * v), open: [...open, 0.5 * (1 - cover)] };
+  return { sheet: canopy, tint: canopy.map(v => 1 + RESOLVED_SHARE * (v - 1)), needle: canopy.map((v, i) => 1 + RESOLVED_SHARE * (v * lift[i] - 1)), floor: toward(open, litter, 0.65 * (1 - 0.6 * dry)).map((v, i) => [1.35, 1.29, 1.22][i] * v), open: [...open, 0.5 * (1 - cover)] };
 }
 /** The season uniforms of the last inputs drawn: the season is a draw input only (terrain3dTrees.ts treeSeasonUniforms). */
 let seasonHeld: { key: string; season: TreeSeason & { wood: WoodLook } } | undefined;
@@ -1627,10 +1629,13 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
             const u = program.u;
             try {
               if (frame.quality === 'full' && !options.night?.() && tierName === 'v2')
-                shadows.draw(frame, relief, visible, visibleKey, visibleAll, visibleCount, limits.near, limits.far, reliefPixels, opacity, appearance, seasonOf(source!).colour[0], stats, canopyFar, canopy, individual, Math.max(0, shadowTriangles), options.detail?.() === 'crafted' && !options.palette?.().paper);
+                shadows.draw(frame, relief, visible, visibleKey, visibleAll, visibleCount, limits.near, limits.far, reliefPixels, opacity, appearance, seasonOf(source!).colour[0], stats, canopyFar, canopy, individual, Math.max(0, shadowTriangles), options.detail?.() === 'crafted' && !options.palette?.().paper, !!forest.side && forestWanted(frame));
               gl.useProgram(program.program);
               volumeDepth(gl);
               const layered = forest.bind(gl, u.uForest) && forestWanted(frame);
+              // Only the hand-off is translucent. Atlas cutouts still discard
+              // empty pixels and use the compositor's premultiplied blend.
+              if (layered) gl.enable(gl.BLEND);
               stats.forestAtlas = Number(layered);
               stats.atlasSide = layered ? forest.side : 0;
               if (layered && tipsProgram !== program.program) {
@@ -1666,6 +1671,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
               gl.uniform4fv(u.uSeasonColour, season.colour);
               gl.uniform4fv(u.uFruitSnow, season.fruitSnow);
               gl.uniform3fv(u.uWoodTint, season.wood.tint);
+              gl.uniform3f(u.uSheetTint, season.wood.sheet[0], season.wood.sheet[1], season.wood.sheet[2]);
               gl.uniform3fv(u.uWoodNeedle, season.wood.needle);
               gl.uniform3fv(u.uWoodFloor, season.wood.floor);
               gl.uniform4fv(u.uWoodOpen, season.wood.open);

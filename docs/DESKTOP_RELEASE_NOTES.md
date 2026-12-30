@@ -1,5 +1,8 @@
 ## Alpha 0.3.30
 
+- See seasonal 3D crops on High as well as Extra. Rice paddies have fuller plants and less regular rows up close.
+- Satellite billboard trees fade in at full size and use matching overhead crowns and foliage colours across detail levels. Tropical greens are softer.
+
 - Nearby rivers lie level across the channel, with raised banks that follow the waterline.
 - Painted Map oaks, lindens, spruces and pines change angle with the camera and keep their crown size as you zoom. Satellite and Painted Map foliage is greener.
 - Walk across bridge decks and moat crossings. The ground keeps nearby textures ready when you turn or step backwards.

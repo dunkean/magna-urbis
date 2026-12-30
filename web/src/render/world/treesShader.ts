@@ -118,6 +118,7 @@ uniform vec2 uSnowBand;     // altitudes (m) of the first and last snow samples
 uniform float uSnowLut[${SNOW_LUT}];
 // The painted woods of the zone from afar (treesLayer.ts woodLook): tints of the broadleaves and the firs, floor, and open sward with its share in leaf.
 uniform vec3 uWoodTint;
+uniform vec3 uSheetTint;
 uniform vec3 uWoodNeedle;
 uniform vec3 uWoodFloor;
 uniform vec4 uWoodOpen;
@@ -129,6 +130,7 @@ flat out vec3 crownCentre;
 flat out vec4 crownAxes; // raycast xyz radii, w fruit -1 or fir 1. Without a raycast, w stem -2 or fir 2.
 flat out vec3 crownRotation; // cosine, sine, grain offset
 flat out vec2 crownModel; // projected diameter in CSS pixels, fork radius in crown units
+flat out float sheetOpacity;
 
 ${TREE_PROFILE_GLSL}
 ${TREE_FADE_VS}
@@ -185,15 +187,19 @@ void main(){
   vec3 root=vec3(place,treeBase.z*uRelief.x+uRelief.z);
   float grown=treeGrowth(root,treeShape.x,treeShape.w);
   if(grown<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
-  float h=treeShape.x*grown,r=treeBase.w*grown*canopyWidth(root),bottom=palm?.60*h:clamp(h-treeShape.y*grown,.02*h,.75*h);
+  sheetOpacity=1.;
   if(uSegments==0&&meshVertex.y>=10.){
     int attributes=int(treeColor.w+.5);
     if((attributes&${TREE_FRUIT})==0){
-      standTree(root,h,r,needle,parasol,palm,attributes);
+      // treeGrowth is a length factor for solid meshes. Transfer its
+      // covered area to opacity without moving the projected silhouette.
+      sheetOpacity=grown*grown;
+      standTree(root,treeShape.x,treeBase.w*canopyWidth(root),needle,parasol,palm,attributes);
       return;
     }
     if(id<0){gl_Position=vec4(2.,2.,2.,1.);return;}
   }
+  float h=treeShape.x*grown,r=treeBase.w*grown*canopyWidth(root),bottom=palm?.60*h:clamp(h-treeShape.y*grown,.02*h,.75*h);
   // Keep the map's readable stems at a distance. Around the walker the bole tapers from a slimmer
   // foot, entirely inside its former footprint. Use root distance for every vertex and every mesh.
   float nearby=1.-smoothstep(40.,90.,length(eye-root));
@@ -430,6 +436,7 @@ flat in vec3 crownCentre;
 flat in vec4 crownAxes;
 flat in vec3 crownRotation;
 flat in vec2 crownModel;
+flat in float sheetOpacity;
 uniform vec3 eye;
 uniform vec3 uTrunk;
 uniform vec3 treeLight;
@@ -587,11 +594,11 @@ void main(){
   vec3 base=colour;
   gl_FragDepth=gl_FragCoord.z;
   if(crownAxes.w==4.){
-    color=vec4(forestColour(),1.);
+    color=vec4(forestColour(),1.)*sheetOpacity;
     return;
   }
   if(crownAxes.w==5.){
-    color=vec4(forestProfile(),1.);
+    color=vec4(forestProfile(),1.)*sheetOpacity;
     return;
   }
   if(crownAxes.x>0.){
@@ -749,7 +756,7 @@ void main(){
     float light=distance2>WALK_FULL&&seen>0.?1.+grain.z*seen*grainNoise(grain.xy):1.;
     base*=walkFoliage(ray+(eye-crownCentre),distance2,light,false);
   }
-  color=vec4(base,1.);
+  color=vec4(base,1.)*sheetOpacity;
 }`;
 }
 export const WORLD_TREE_FS = treeFragment(false);

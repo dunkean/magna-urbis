@@ -54,14 +54,14 @@ export const MEADOW_TUFT_GLSL = `
             float s=centre?t:t==0.?0.:t==1.?1.:.79;
             float load=variant*smoothstep(.72,1.,s);
             float tip=smoothstep(.71,.81,s);
-            width=.006+.022*tip*variant;
+            width=(rice?.009:.006)+(rice?.038:.022)*tip*variant;
             local=dir*plant.w*((centre?.063:.135)*s*s+.18*load);
             rise=plant.w*(s-(rice?.265:.16)*load)*(centre?1.:.77+.14*vigor);
             vec3 hull=mix(vec3(.63,.71,.24),vec3(.89,.71,.31),smoothstep(.45,.99,variant));
             colour=mix(leaf*mix(.54,1.16,s),hull*(blade.y==0.?1.13:.9+.12*blade.y),tip*variant);
             localPos=vec3(blade.y,s,variant);
           }else{
-            width=(rice?.013:.021)*mix(.83,1.28,t);
+            width=(rice?.025:.021)*mix(.83,1.28,t);
             local=dir*shape.x*(.09+1.24*t*t);
             rise*=.71+.28*vigor-.25*t*t;
           }

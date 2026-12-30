@@ -36,9 +36,8 @@ describe('rice basins', () => {
     for (const source of [physical.find(p => p.pass === 'land-paint')!.source, painted]) {
       expect(source).toContain(`bool paddyClass(int lc) { return (lc & 31) == ${LAND_CLASSES.indexOf('paddy') + 1}; }`);
       expect(source).toContain('int(plot.x) >> 5');
-      const [, across, along] = source.match(/cos\(p\.x\*([\d.]+)\)[^;]+;\s*rows .*?cos\(p\.y\*([\d.]+)\)/)!.map(Number);
-      expect(2 * Math.PI / across).toBeCloseTo(0.52, 5);
-      expect(2 * Math.PI / along).toBeCloseTo(0.48, 5);
+      expect(source).toContain('p / vec2(.52,.48)');
+      expect(source).toContain('fhash(ivec3(ivec2(hill),phase)');
     }
   });
 });

@@ -2,6 +2,7 @@ import type { GroundModule, GroundTextureData } from '../module';
 import { FOREST_PLANS, loadForestPlans } from '../../world/forestPlans';
 import glsl from './crownHit.glsl?raw';
 import plans from './forestPlans.glsl?raw';
+import frame from '../../world/forestFrame.glsl?raw';
 
 // Keep the sampler complete for the analytic style and after a decode failure. Never block the landscape on art.
 const plain: GroundTextureData[] = [{ name: 'uForestPlans', width: 1, height: 1, format: 'rgba8', filter: 'nearest', data: new Uint8Array(4) }];
@@ -14,4 +15,4 @@ const textures: NonNullable<GroundModule['textures']> = ({ configuration, recipe
 };
 
 // forest.rs crown search, second half: builds the alive crowns of the land-crown-cells table and adds them to the pixel's Hit.
-export const crownHit: GroundModule = { name: 'crownHit', glsl: plans + '\n' + glsl, requires: ['crowns', 'crownCells'], inputs: [], uniforms: () => ({}), textures };
+export const crownHit: GroundModule = { name: 'crownHit', glsl: [frame, plans, glsl].join('\n'), requires: ['crowns', 'crownCells'], inputs: [], uniforms: () => ({}), textures };

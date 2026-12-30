@@ -254,6 +254,7 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
   let riverBed: TerrainHeights['riverBed'];
   let townGrass: TownGrass | undefined;
   const warm = new Set<number>();
+  let coverMode: 'v2' | 'crafted' | undefined;
   let growing = false;
   let submitted = false;
   const noteSubmission = (): void => {
@@ -431,7 +432,7 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
           const key = wantKey[best];
           const index = key < 0 ? -1 - key : key;
           const bx = index % 65536, by = Math.floor(index / 65536), buildings = treeBuildings(scene);
-          building = { key, steps: key < 0 ? groundCoverSteps(inputs, bx, by, buildings, townGrass) : bankBlockSteps(inputs, bx, by, buildings) };
+          building = { key, steps: key < 0 ? groundCoverSteps(inputs, bx, by, buildings, townGrass, coverMode === 'v2') : bankBlockSteps(inputs, bx, by, buildings) };
         }
         const step = building.steps.next();
         if (!step.done) continue;
@@ -451,10 +452,13 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
         stats.grass = stats.rocks = stats.wetRocks = 0;
         growing = false;
         wanted = 0;
-        const extra = frame.quality === 'full' && options.detail?.() === 'crafted';
-        // Changing the preference also releases the close-up buffers. Merely
-        // flying above the slope keeps them for the next descent.
-        if (!extra && warm.size) {
+        const detail = frame.quality === 'full' ? options.detail?.() : undefined;
+        const mode = detail === 'crafted' || detail === 'v2' ? detail : undefined;
+        // A High patch and an Extra patch at the same address have different
+        // contents. Drop even an unfinished patch, but retain the bank reeds.
+        if (mode !== coverMode) {
+          coverMode = mode;
+          if (building && building.key < 0) building = undefined;
           for (const key of warm) {
             const slot = slots.get(key);
             if (slot) drop(slot);
@@ -467,7 +471,7 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
           const relief = heights,
             treeRange = treeLimits(options.distance()).far,
             range = Math.min(RANGE, treeRange),
-            cover = coverReach(treeRange, getViewDepth()),
+            cover = mode === 'v2' ? COVER_RANGE * 1.5 : coverReach(treeRange, getViewDepth()),
             warmRange = cover + COVER_SIDE;
           if (inputs && relief) {
             const tx = camera.target[0],
@@ -488,9 +492,9 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
             // Only ground-level views of physical landscapes pay for the small instances.
             // Warm behind the eye as well. Never choose a different density when motion stops.
             const light = frame.materialLight;
-            const close = extra && camera.rise > 0.5 && !frame.view.indoor && !!light && (light.mode ?? 'physical') === 'physical' && !light.paper && !light.townGlow && !inputs.painted && inputs.renderV2 > 0;
+            const close = !!mode && camera.rise > 0.5 && !frame.view.indoor && !!light && (light.mode ?? 'physical') === 'physical' && !light.paper && !light.townGlow && !inputs.painted && inputs.renderV2 > 0;
             const altitude = close ? camera.eye[2] - relief.heightAt(ex, ey) * camera.rise : Infinity;
-            const nearGround = altitude < 80;
+            const nearGround = altitude < (mode === 'v2' ? cover : 80);
             const groundFade = 1 - smoothstep(56, 80, altitude);
             if (!nearGround && building && building.key < 0) building = undefined;
             if (nearGround) {

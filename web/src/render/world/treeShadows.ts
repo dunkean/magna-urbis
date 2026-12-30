@@ -19,6 +19,7 @@ uniform vec4 uBlock,uSurface;
 uniform vec3 eye,uSun;
 uniform vec3 uWeather;
 uniform float uSunLeaf;
+uniform bool uSheets;
 uniform sampler2D uHeight;
 out vec2 uv;
 out vec3 shade;
@@ -30,7 +31,8 @@ void main(){
   float d=distance(eye,root);
   float size=treeGrowth(root,treeShape.x,treeShape.w);
   if(size<.08||d>=660.||treeShape.w<0.){gl_Position=vec4(2.,2.,2.,1.);return;}
-  float h=treeShape.x*size,r=treeBase.w*size*canopyWidth(root);
+  float scale=uSheets?1.:size;
+  float h=treeShape.x*scale,r=treeBase.w*scale*canopyWidth(root);
   vec2 dir=-uSun.xy/max(.001,length(uSun.xy));
   if(dot(dir,dir)<.5)dir=vec2(1,0);
   float reach=h*min(1.95,length(uSun.xy)/max(.18,uSun.z));
@@ -39,6 +41,7 @@ void main(){
   vec2 q=root.xy+dir*y+vec2(-dir.y,dir.x)*r*side*1.17;
   float z=contourHeight(uHeight,(q+uSurface.xy)*uWeather.x);
   float strength=uWeather.y*(1.-smoothstep(335.,660.,d));
+  if(uSheets)strength*=size*size;
   if((int(treeColor.w)&${TREE_DECIDUOUS | TREE_LARCH})!=0)strength*=.28+.72*uSunLeaf;
   // Do not project the crown through cliffs or over an unrelated terrace.
   float delta=z-treeBase.z;
@@ -86,7 +89,7 @@ interface ShadowSlot {
   barePrefix?: Uint32Array;
   sizeBoost: number;
 }
-const names = ['uProjection', 'uHeight', 'uBlock', 'uSurface', 'uWeather', 'uSun', 'uSunLeaf', 'eye', 'uTreeFade', 'uCanopy'] as const;
+const names = ['uProjection', 'uHeight', 'uBlock', 'uSurface', 'uWeather', 'uSun', 'uSunLeaf', 'uSheets', 'eye', 'uTreeFade', 'uCanopy'] as const;
 
 export class TreeShadows {
   private program?: WebGLProgram;
@@ -111,6 +114,7 @@ export class TreeShadows {
     individual: number,
     shadowTriangles: number,
     extra: boolean,
+    sheets: boolean,
   ): void {
     const gl = this.gl,
       camera = frame.camera,
@@ -140,6 +144,7 @@ export class TreeShadows {
       gl.uniform3f(u.uWeather, 1 / relief.width, Math.min(1, sun.strength) * individual * Math.min(1, (camera.rise - 0.55) * 4), Number(extra));
       gl.uniform3f(u.uSun, ...sun.direction);
       gl.uniform1f(u.uSunLeaf, leaf);
+      gl.uniform1i(u.uSheets, Number(sheets));
       gl.uniform3f(u.eye, ex - x, ey - y, ez - z);
       gl.uniform4f(u.uTreeFade, near, far, pixels, opacity);
       gl.uniform3f(u.uCanopy, reach, canopy, individual);
