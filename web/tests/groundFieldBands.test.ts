@@ -32,6 +32,7 @@ describe('Satellite crop strips', () => {
   it('uses the same calendar as the standing grain and separates the field margin from inner seams', () => {
     expect(source).toContain('site.date - 0.062 * uClimateSeason.w - 0.036 * sm(2.0, 12.0, uClimateYear.x)');
     expect(source).toContain('mLandDetailLevel(world, 0).b - 1.0) * detailEdgeRange()');
+    expect(source).toContain('aa = max(aa, 0.6 * cell * sm(1.0, 3.0, cell))');
     expect(source).toMatch(/float earth = [^;]*, edge\)/);
     expect(source).toMatch(/float verge = [^;]*, outer\)/);
   });

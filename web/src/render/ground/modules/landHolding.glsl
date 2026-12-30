@@ -117,6 +117,12 @@ Holding holding(OccSite site, float green, vec3 bare, float dry) {
     limit = (1.0 - sm(0.0, max(fp * 0.8, 1.2), edge)) * (1.0 - close) * (1.0 - sm(14.0, 40.0, fp));
     margin = (close > 0.0 && edge < 2.0) || limit > 0.0;
   } else if (fp < 36.0) {
+    // At a junction the unsigned distance can miss a sub-cell headland
+    // between adjacent plots. Filter the soil line at the precision of
+    // the parcel grid even when the camera resolves individual furrows.
+    // Keep fine parcels and authored classes at their original precision.
+    float cell = byteCell(uLandDetail, uLandDetailRect);
+    aa = max(aa, 0.6 * cell * sm(1.0, 3.0, cell));
     outer = (2.0 * mLandDetailLevel(world, 0).b - 1.0) * detailEdgeRange();
     margin = outer < 4.0 + aa;
   }
