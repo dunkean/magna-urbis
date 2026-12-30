@@ -7,7 +7,7 @@
  * point and the drawn ground agree, and the geometry is the surface whose shading the baked ground tiles carry. The
  * towns' shaped ground (groundShape.ts) is added to it on both sides.
  *
- * Built by the composed view (v2/display/composedView.ts), once per terrain and vertical exaggeration.
+ * Built by the composed view once per terrain. Scaled views inherit the live grid and town ground.
  */
 import type { WorldRelief } from './contract';
 import type { GroundShape } from './groundShape';
@@ -89,6 +89,24 @@ export class TerrainHeights implements WorldRelief {
     // The spline stays within the range of its control points.
     this.low = (Number.isFinite(low) ? Math.max(low, floor) : 0) * exaggeration;
     this.high = (Number.isFinite(high) ? Math.max(high, floor) : 0) * exaggeration;
+  }
+
+  /** A change of viewing scale never changes the town's physical support.
+   * Inherit the grid, edit revision and shape (also when published later).
+   * A river cut stays local to the drawn view because it is in display metres. */
+  readonly unscaled?: TerrainHeights;
+  atScale(scale: number): TerrainHeights {
+    const source = this.unscaled ?? this;
+    if (source.exaggeration !== 1 || !(scale > 0) || !Number.isFinite(scale)) throw new RangeError('Expected physical terrain and positive relief scale');
+    if (this.exaggeration === scale) return this;
+    if (scale === 1) return source;
+    return Object.create(source, {
+      unscaled: { value: source },
+      exaggeration: { value: scale },
+      low: { get: () => source.low * scale },
+      high: { get: () => source.high * scale },
+      riverBed: { writable: true, value: undefined },
+    }) as TerrainHeights;
   }
 
   /** The relief brush moved the ground inside `rect` (sculpt/session.ts). While the stroke lasts what stands on the map keeps its

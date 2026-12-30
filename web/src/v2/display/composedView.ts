@@ -216,14 +216,20 @@ export class ComposedView {
     const held = this.heights;
     const kept = held?.terrain === terrain && held.cave === cave?.data && held.roof === roof ? held : undefined;
     if (kept?.relief.exaggeration === exaggeration) return kept.relief;
-    // Another exaggeration keeps the section. A different roof or mask rebuilds it.
-    const field = kept || !cave || roof === undefined ? undefined : cavernField({ x: 0, y: 0, width: terrain.width, n: grid.n, data: grid.data, cave: sectionMask(cave, grid.n) }, roof);
-    const section = kept ? kept.section : field && { field, raw: new TerrainHeights(grid.data, grid.n, terrain.width, -Infinity, 1) };
-    const data = kept?.data ?? (field ? cavernSectionHeights(grid.data, field) : grid.data);
+    // Keep the physical grid and the town sitting on it, including an
+    // in-flight publication. Only the displayed heights change with the slider.
+    if (kept) {
+      kept.relief = kept.relief.atScale(exaggeration);
+      return kept.relief;
+    }
+    const field = !cave || roof === undefined ? undefined : cavernField({ x: 0, y: 0, width: terrain.width, n: grid.n, data: grid.data, cave: sectionMask(cave, grid.n) }, roof);
+    const section = field && { field, raw: new TerrainHeights(grid.data, grid.n, terrain.width, -Infinity, 1) };
+    const data = field ? cavernSectionHeights(grid.data, field) : grid.data;
     // The sea covers what lies below its level. The Underdark is drawn down to its floors.
     const shore = !underdark && !!terrain.field && !terrain.caveMask.length && !(terrain.field.floor > 0) && (this.map.world?.terrain.seaFraction ?? 0) > 0;
-    const relief = new TerrainHeights(data, grid.n, terrain.width, underdark ? -Infinity : 0, exaggeration, shore);
-    if (section) relief.solidAt = (x, y) => cavernTexelAt(section.field, x, y, 0) > 0.5;
+    const physical = new TerrainHeights(data, grid.n, terrain.width, underdark ? -Infinity : 0, 1, shore);
+    if (section) physical.solidAt = (x, y) => cavernTexelAt(section.field, x, y, 0) > 0.5;
+    const relief = physical.atScale(exaggeration);
     this.heights = { terrain, cave: cave?.data, roof, data, section, relief };
     return relief;
   }
@@ -234,7 +240,7 @@ export class ComposedView {
       data = to.field?.data ?? to.height,
       rect = held?.terrain === from && !held.section ? heightPatch(held.relief.data, data) : undefined;
     if (!held || !rect) return;
-    held.relief.follow(data, rect);
+    (held.relief.unscaled ?? held.relief).follow(data, rect);
     this.heights = { ...held, terrain: to, data };
   }
   /** The section cut the relief of an Underdark map was made from, and its heights before the cut. */

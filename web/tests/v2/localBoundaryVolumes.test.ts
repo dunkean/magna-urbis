@@ -78,7 +78,8 @@ it('publishes fresh boundaries and flights after an interrupted local edit and a
       water: {},
     } as unknown as ConstructorParameters<typeof WorldVolumes>[1];
     const grid = Float32Array.from({ length: 64 }, (_, i) => (i % 8) * 23 + (i >> 3) * 8);
-    let relief = new TerrainHeights(grid, 8, 1024, -Infinity, 1.75);
+    const terrain = new TerrainHeights(grid, 8, 1024, -Infinity, 1);
+    let relief = terrain.atScale(1.75);
     const view = () => new WorldVolumes(map, parts, () => relief);
     const active = view();
     const begin = (v: WorldVolumes) => {
@@ -106,6 +107,20 @@ it('publishes fresh boundaries and flights after an interrupted local edit and a
       if (!('volumes' in b) || !b.volumes?.length) throw new Error('Missing stair flight mesh');
       return b.volumes[0].roof_mesh.faces[0].material;
     };
+    // Even a rapid reversal across 1× retains the exact scene, grid and
+    // levelled ground. Only display heights and the collision index move.
+    const originalScene = active.buildings.scene(), originalShape = relief.shape;
+    for (const scale of [5, .2, 1, 1.75]) {
+      relief = relief.atScale(scale);
+      map.settings = { ...settings, appearance: { ...appearance, city: { exaggeration: scale } } };
+      begin(active);
+      expect(active.pending()).toBe(false);
+      expect(active.buildings.scene()).toBe(originalScene);
+      expect(active.buildings.terrain()).toBe(terrain);
+      expect(active.buildings.displayTerrain!()).toBe(relief);
+      expect(relief.shape).toBe(originalShape);
+      expect(relief.groundAt(350, 240)).toBeCloseTo(terrain.groundAt(350, 240) * scale);
+    }
     const dayPaint = active.buildings.structurePaint!()!.color(stairs.id, tread(stairs));
     const changeSeasonAndTrees = { ...appearance, city: { trees3d: true }, composition: { ...day, effects: { ...day.effects, season: 0 } } };
     map.settings = { ...settings, appearance: changeSeasonAndTrees };

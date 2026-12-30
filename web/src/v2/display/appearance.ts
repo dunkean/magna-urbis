@@ -45,7 +45,9 @@ const MAP_PASSES = PASS_ORDER.filter(name => !GROUND_PASSES.includes(name) && na
 
 /** Plan marks and labels can change over the currently visible roofs. */
 function townPicture(r: ResolvedAppearance): string {
-  const { layers: _layers, ...city } = r.city;
+  // The relief slider changes a vertex uniform. Freezing the whole previous
+  // frame here would force a synchronous readback for each input.
+  const { layers: _layers, exaggeration: _scale, ...city } = r.city;
   return JSON.stringify([r.styleId, r.quality, city, cityBuildingAppearance(r), r.ground.season, r.ground.calendar, r.ground.lighting, r.ground.layers.relief]);
 }
 

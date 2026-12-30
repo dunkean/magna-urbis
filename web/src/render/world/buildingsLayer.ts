@@ -19,7 +19,7 @@ import type { Building3dScene } from '../urbanBuildingGeometry';
 import { showsCraftedHouses, type UrbanBuildingAppearance } from '../urbanBuildingStyle';
 import type { LiveFrame, LiveLayerStats } from '../live/contract';
 import { BUILDING_STRIDE, LOOK_TABLE_WIDTH, BuildingColorSlots, type BuildingPaint, type BuildingSeat } from './buildingsMesh';
-import { BLOCK_CELL, BLOCK_CELLS, BUILDING_BLOCK, BlockGrouping, YARD_HOUSE, blockHidden, blockLevelHeld, lookBoxing, meshKey, worldPaint, worldSeat, yardBlockLevel, yardRise, type BuildingBlock } from './buildingsBlocks';
+import { BLOCK_CELL, BLOCK_CELLS, BUILDING_BLOCK, BlockGrouping, YARD_HOUSE, blockHigh, blockLow, blockHidden, blockLevelHeld, lookBoxing, meshKey, worldPaint, worldSeat, yardBlockLevel, yardRise, type BuildingBlock } from './buildingsBlocks';
 import { BuildingLookTable } from './buildingsLookTable';
 import { WORLD_BUILDING_FS, WORLD_HOUSE_FS, WORLD_BUILDING_VS } from './buildingsShader';
 import { sameReliefFrame, type TerrainHeights } from './heights';
@@ -56,6 +56,8 @@ export interface WorldBuildingsOptions {
   structurePaint?(): { key: string; color: NonNullable<BuildingPaint['structureColor']> } | undefined;
   /** The relief of the map, the draped ground's; undefined: nothing to stand on yet. */
   terrain(): TerrainHeights | undefined;
+  /** When set, terrain() supplies stable physical metres for the mesh cache. */
+  displayTerrain?(): TerrainHeights | undefined;
   /** The Underdark of the map (cave.ts): the town is lit by its lanterns and dissolves into the cave's darkness. */
   cave?(): WorldCave | undefined;
   /** A fast look: the buildings are drawn as boxes however near (blockLevel). */
@@ -112,6 +114,7 @@ const UNIFORMS = [
   'uProjection',
   'uBlock',
   'uRise',
+  'uSeatScale',
   'uStand',
   'uTop',
   'uPlanRoof',
@@ -535,7 +538,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
       dormant = left;
     }
     cache = back?.cache ?? newCache(heights);
-    seat = heights && worldSeat(heights, heights.exaggeration, cache.sampledGround);
+    seat = heights && worldSeat(heights, heights.exaggeration, cache.sampledGround, !!options.displayTerrain && heights.exaggeration === 1);
     if (!adopting) {
       slots = back?.slots ?? new BuildingColorSlots();
       tables = back?.tables ?? new Map();
@@ -949,13 +952,15 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
       detailed = showsCraftedHouses(appearance),
       boxed = lookBoxing(roof, !!options.boxed?.()),
       depthSetting = detailDepth();
+    const display = options.displayTerrain?.();
+    const scale = display?.unscaled ? display.exaggeration : 1;
     for (let s = 0; s < cache.slots.length && visibleCount < visibleZ.length; s++) {
       const slot = cache.slots[s],
         b = slot.block;
       // The flat town already draws antialiased fence strokes, including the gate jambs.
       if (flat && b.yard) continue;
-      const low = b.low * rise,
-        high = b.high * rise;
+      const low = blockLow(b, scale) * rise,
+        high = blockHigh(b, scale) * rise;
       const x = (b.minX + b.maxX) / 2 - tx,
         y = (b.minY + b.maxY) / 2 - ty,
         z = (low + high) / 2 - tz,
@@ -1181,6 +1186,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
           keepFar = !!options.topView?.(),
           flat = !camera.tilted,
           drawn = keepFar || volumesDrawn(camera);
+        const displayTerrain = options.displayTerrain?.();
         if (keepFar && (dirty || scene !== options.scene() || heights !== options.terrain() || appearance !== options.appearance() || look !== options.look?.())) sync(frame.sceneSun);
         missingDraw = false;
         tick++;
@@ -1214,6 +1220,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
               volumeDepth(gl);
               gl.uniformMatrix4fv(u.uProjection, false, camera.targetViewProjection);
               gl.uniform1f(u.uRise, rise);
+              gl.uniform1f(u.uSeatScale, displayTerrain?.unscaled ? displayTerrain.exaggeration : 1);
               gl.uniform1f(u.uStand, camera.stand);
               // The same camera ramp raises the relief over the first 14 degrees. Keep close-up material detail.
               const palette = pictured.paint.look?.frame.palette;
@@ -1244,7 +1251,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
               gl.uniform2f(u.uAir, hazeDistance(camera), rise);
               const cave = flat ? undefined : options.cave?.();
               if (cave) {
-                const fog = caveFogRange(cave, camera, heights?.exaggeration ?? 1, caveFog);
+                const fog = caveFogRange(cave, camera, displayTerrain?.exaggeration ?? heights?.exaggeration ?? 1, caveFog);
                 gl.uniform3f(u.uHaze, CAVE_DUSK[0], CAVE_DUSK[1], CAVE_DUSK[2]);
                 gl.uniform4f(u.uCave, cave.lightsOn ? 1 : 2, cave.lightsOn ? 1.25 - 0.35 * cave.settings.darkness : 0.08, fog[0], fog[1]);
               } else {
@@ -1424,7 +1431,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
             }
           }
         }
-        if (drawn && scene?.grove && !grove?.draw(scene.grove, frame, heights?.exaggeration ?? 1, night, stats, flat ? undefined : options.cave?.(), groveInk(look?.frame.palette, appearance?.edges, appearance?.diagnostic, frame.dpr))) missingDraw = true;
+        if (drawn && scene?.grove && !grove?.draw(scene.grove, frame, displayTerrain?.exaggeration ?? heights?.exaggeration ?? 1, night, stats, flat ? undefined : options.cave?.(), groveInk(look?.frame.palette, appearance?.edges, appearance?.diagnostic, frame.dpr))) missingDraw = true;
         const previousPresentation = presented;
         presented = !drawn || (!grouping && !missingDraw && (!scene || !!program) && (!drawTotal || (lookTable.current && (!needsGrain(frame) || grainFilled) && (!showsCraftedHouses(appearance) || (houseSurfaces?.ready ?? 0) >= houseSurfaceCount()))));
         if (traceStyle && presented && !previousPresentation && scene) performance.mark('v2work:buildings-presented', { detail: { draws: drawTotal, tilted: camera.tilted } });
@@ -1441,7 +1448,8 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
       dirty = true;
     },
     pick(origin, direction, rise, limit, accept) {
-      return heights && cache.slots.length ? pickBuilding(cache.blocks, origin, direction, rise, heights, heights.exaggeration, limit, accept, showsCraftedHouses(appearance)) : undefined;
+      const display = options.displayTerrain?.(), terrain = display ?? heights;
+      return terrain && cache.slots.length ? pickBuilding(cache.blocks, origin, direction, rise, terrain, terrain.exaggeration, limit, accept, showsCraftedHouses(appearance), display?.unscaled ? display.exaggeration : 1) : undefined;
     },
     highlight(id) {
       if (id === selected) return;

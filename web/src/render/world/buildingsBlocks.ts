@@ -189,10 +189,17 @@ export class BlockGrouping {
  * their real height; its footing below the ground is exaggerated with the slope it fills, as the 3D view does. A lot
  * boundary follows the terrain under each of its points; a terrain structure (wall, bridge, quay) keeps its height
  * above the terrain drawn there. */
-export function worldSeat(relief: WorldRelief, exaggeration: number, sampledGround?: (x: number, y: number) => void): BuildingSeat {
+export function worldSeat(relief: WorldRelief, exaggeration: number, sampledGround?: (x: number, y: number) => void, scaleInShader = false): BuildingSeat {
   const unit = exaggeration > 0 ? 1 / exaggeration : 1;
   return (_building, ground, x, y, z, faceGround, out) => {
     if (faceGround === undefined && Number.isFinite(ground)) {
+      // In the live map a footing follows the slope, while the walls above
+      // grade retain their height. Put the buried part in the scaled channel.
+      if (scaleInShader && z < ground) {
+        out[0] = 0;
+        out[1] = z;
+        return;
+      }
       out[0] = z >= ground ? z - ground : (z - ground) * exaggeration;
       out[1] = ground * exaggeration;
       return;
@@ -202,6 +209,16 @@ export function worldSeat(relief: WorldRelief, exaggeration: number, sampledGrou
     out[0] = z - (faceGround ?? t * unit);
     out[1] = t;
   };
+}
+
+/** Conservative vertical bounds of a block stored in physical metres.
+ * A vertex at z moves by (scale - 1) times its seat. Include a seat
+ * anywhere in the block, also for downhill sites and scale below one. */
+export function blockLow(block: BuildingBlock, scale: number): number {
+  return block.low + (scale - 1) * (scale >= 1 ? block.low : block.high);
+}
+export function blockHigh(block: BuildingBlock, scale: number): number {
+  return block.high + (scale - 1) * (scale >= 1 ? block.high : block.low);
 }
 
 /** The mean ground of each town, which sets the snow of its roofs: townRoofAltitudes (roofSnow.ts) gathered one

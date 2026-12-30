@@ -10,7 +10,7 @@
 import { isBuildingProjection, type Building3dVisual } from '../urbanBuildingGeometry';
 import { buildingBounds, buildingGround, type BuildingBounds } from './buildingsMesh';
 import { CRAFTED_BLOCK_MARGIN } from '../craftedMassingBounds';
-import { buildingSpan, type BuildingBlock } from './buildingsBlocks';
+import { blockHigh, blockLow, buildingSpan, type BuildingBlock } from './buildingsBlocks';
 import type { WorldRelief } from './contract';
 import { pointInRing } from '../../gen/geo/poly';
 
@@ -113,12 +113,13 @@ export function pickBuilding(
   limit: number,
   accept: (building: Building3dVisual) => boolean,
   crafted = false,
+  blockScale = 1,
 ): BuildingPick | undefined {
   const entered: { block: BuildingBlock; t: number }[] = [];
   const margin = crafted ? CRAFTED_BLOCK_MARGIN : 0;
   for (const block of blocks) {
     if (block.yard || !block.buildings.length) continue;
-    const t = rayBox(origin, direction, block.minX - margin, block.minY - margin, block.low * rise, block.maxX + margin, block.maxY + margin, (block.high + margin) * rise);
+    const t = rayBox(origin, direction, block.minX - margin, block.minY - margin, blockLow(block, blockScale) * rise, block.maxX + margin, block.maxY + margin, (blockHigh(block, blockScale) + margin) * rise);
     if (t < limit) entered.push({ block, t });
   }
   entered.sort((a, b) => a.t - b.t);

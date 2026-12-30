@@ -168,7 +168,7 @@ export class WorldVolumes {
   private caveOf?: WorldCave;
 
   private display?: City3dDisplayScene;
-  private readonly collisions = new WeakMap<City3dDisplayScene, Terrain3dCollisions>();
+  private readonly collisions = new WeakMap<City3dDisplayScene, { terrain: TerrainHeights; index: Terrain3dCollisions }>();
   private appearance: UrbanBuildingAppearance = { style: 'cartographic', diagnostic: 'none' };
   private structurePaint?: StructurePaint;
   private structureLayouts?: RustTownSnapshot['layouts'];
@@ -281,7 +281,8 @@ export class WorldVolumes {
       appearance: () => this.appearance,
       look: () => this.townLook(),
       structurePaint: () => this.structurePaint,
-      terrain: () => this.townOf?.heights ?? relief(),
+      terrain: () => this.townOf?.heights ?? relief()?.unscaled ?? relief(),
+      displayTerrain: () => this.townTerrain(),
       cave: this.cave,
       topView,
       // The fast looks draw the town as boxes.
@@ -325,18 +326,24 @@ export class WorldVolumes {
     return this.moatCuts;
   }
 
+  /** Keep an old town on its old terrain during publication, but follow a
+   * change of display scale immediately when it still has the same grid. */
+  private townTerrain(): TerrainHeights | undefined {
+    const drawn = this.relief(), held = this.townOf?.heights;
+    return held && held !== (drawn?.unscaled ?? drawn) ? held : drawn;
+  }
+
   /** Walking uses a separate spatial index of the drawn geometry. Build it on the first walk in this scene. */
   walkCollisions(): Terrain3dCollisions | undefined {
     this.refresh();
     const scene = this.display,
-      heights = this.townOf?.heights;
+      heights = this.townTerrain();
     if (!scene || !heights) return undefined;
-    let collisions = this.collisions.get(scene);
-    if (!collisions) {
-      collisions = new Terrain3dCollisions(scene, heights, heights.exaggeration);
-      this.collisions.set(scene, collisions);
-    }
-    return collisions;
+    const held = this.collisions.get(scene);
+    if (held?.terrain === heights) return held.index;
+    const index = new Terrain3dCollisions(scene, heights, heights.exaggeration);
+    this.collisions.set(scene, { terrain: heights, index });
+    return index;
   }
 
   /** The town and the trees of the map on display are made again, in the background, when the map, the appearance or
@@ -346,7 +353,8 @@ export class WorldVolumes {
       world = map.world,
       settings = map.settings,
       resolved = map.resolved,
-      heights = this.relief(),
+      drawn = this.relief(),
+      heights = drawn?.unscaled ?? drawn,
       city = this.parts.town.city,
       made = this.madeFor,
       sameInputs = world === made.world && map.townContent === made.content && resolved === made.resolved && heights === made.heights && city === made.city,

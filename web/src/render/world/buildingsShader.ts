@@ -330,7 +330,7 @@ uniform vec3 uHouseInset; // world target x/y and whether the look table carries
 uniform vec4 uRoofSun;
 uniform vec2 uPlanRoof; // plan strength and street-scale material simplification
 flat out float planGrainFade;
-uniform float uRise,uStand;
+uniform float uRise,uStand,uSeatScale;
 uniform bool uTop;
 uniform float uRoofInkDpr;
 uniform vec3 uHouseShadow; // map x/y displacement and opacity
@@ -360,6 +360,7 @@ void main(){
     albedo=vec3(end?seatOrUv.z:seatOrUv.x,high?seatOrUv.w:seatOrUv.y,panel.y);
     seat=panel.x;
   }
+  seat*=uSeatScale;
   n=normalize(normal);
   float code=floor((length(normal)-1.)*32.+.5);
   houseLayer=floor(code/1024.);code-=houseLayer*1024.;
