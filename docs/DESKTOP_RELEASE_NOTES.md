@@ -1,5 +1,7 @@
 ## Alpha 0.3.32
 
+- Editing a street during a guided building tour keeps the camera over the edited area.
+
 - Tune Extra and Ultra independently in Effects. Try lighting, shadows, ambient occlusion, surface relief, patina, cultural finishes, entrance lights, planting, roof trim and paving. Optional supersampling covers the whole map.
 - Looking straight down keeps the roof colours of the map without the dark grid from close-up lighting.
 - Necropolis buildings have stone floors and open passages, with no glazing, door leaves, domestic furnishings or hearths.

@@ -3,13 +3,16 @@ import { rollTownWorld, townDraw } from '../atelier/townPilot';
 import { getLanguage } from '../i18n';
 
 let selected: string | undefined;
+// The URL describes the initial camera, not an instruction to abandon a
+// street or parcel edit every time the map acquires a new scene.
+let visitOpened = false;
 let lastDraw: ReturnType<typeof townDraw>;
 export function mountUltraTour(state: PageState, actions: PageActions) {
   const draw = townDraw(state.world);
   if (lastDraw === draw) return;
   lastDraw = draw;
   document.getElementById('ultra-tour')?.remove();
-  if (!draw) {
+  if (!draw || !draw.stops.length) {
     selected = undefined;
     return;
   }
@@ -135,8 +138,10 @@ export function mountUltraTour(state: PageState, actions: PageActions) {
           stops.findIndex(s => s.role === wanted),
         );
   menu.selectedIndex = index;
-  if (!edited && (wanted || selected))
+  if (!edited && !visitOpened && wanted && stops.length)
     requestAnimationFrame(() => {
-      if (panel.isConnected) focus(index);
+      if (!panel.isConnected || visitOpened) return;
+      visitOpened = true;
+      focus(index);
     });
 }
