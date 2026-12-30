@@ -27,6 +27,8 @@ export const specialRooms: Record<string, [string, string]> = {
   prayer: ['Salle de prière', 'Prayer hall'],
   reception: ['Accueil', 'Reception'],
   guestLounge: ['Salon des voyageurs', 'Guest lounge'],
+  openWorkshop: ['Atelier et comptoir', 'Workshop and counter'],
+  openBrewery: ['Brasserie et comptoir', 'Brewhouse and counter'],
   scriptorium: ['Scriptorium', 'Scriptorium'],
   dispensary: ['Apothicairerie', 'Dispensary'],
   council: ['Salle du conseil', 'Council chamber'],

@@ -1,14 +1,16 @@
-import { facadeDetails } from './facadeDetails';
+import { clip } from './planFootprint';
+import { area } from './geometry';
+import { planExterior } from './planExterior';
+import { aaaDetails } from './aaaDetails';
+import type { RoofBuilder } from '../../render/city3d/roofGeometry';
 import type { InteriorPlan } from './types';
 import { millRole } from './millSites';
-import { houseSurfaceMapper } from '../../render/houseSurfaceUv';
-import { houseSurfaceLayer, HOUSE_TILE_LAYERS } from '../../render/houseSurfaceTexture';
 import { CITY3D_MATERIALS } from '../../render/city3d/materials';
-import { craftedLayer } from '../../render/world/buildingsMesh';
+import { buildingBatches, type BuildingPaint } from '../../render/world/buildingsMesh';
 import { standaloneFarmstead } from '../standaloneBuildings';
 import { city3dFarmBuildings, city3dFarmSources } from '../../render/city3d/display';
 import { city3dScene } from '../../render/city3d/scene';
-import { eachBuildingTriangle, type BuildingTriangle, type Building3dVisual } from '../../render/urbanBuildingGeometry';
+import { type Building3dVisual } from '../../render/urbanBuildingGeometry';
 import { rgb, STRIDE, type HouseModel } from '../interiors/model';
 import type { RoofRange } from './pickVolume';
 import { familyOf, isSite } from '../interiors/families';
@@ -17,7 +19,6 @@ import { projectCity } from './projection';
 import { keptCity, keptIsolatedScene } from './citySource';
 import type { Design } from './types';
 
-const patterns = new Map(CITY3D_MATERIALS.map(m=>[m.id,m.pattern]));
 export function exposure(d?:Design) {
   return ({new:-1, maintained:0, weathered:0.52, neglected:1, ruin:1} as const)[d?.condition ?? 'maintained'];
 }
@@ -27,61 +28,61 @@ export function exposure(d?:Design) {
 // projecting their roofs onto the ground would fill the voids below.
 export function detailedExterior(d:Design):boolean {
   if (keptCity(d)) return true;
-  if (!d.variant || (millRole(d.role) && (d.variant==="auto" || d.variant.startsWith("mill."))) || d.isolated || d.culture==='elven' || isSpire(d.role) ||
+  if ((millRole(d.role) && (d.variant==="auto" || d.variant?.startsWith("mill."))) || d.isolated || d.culture==='elven' || isSpire(d.role) ||
       d.role==='commerce.skyscraper' || d.role==='rural.windmill' || d.role==='wind_gristmill' || isSite(familyOf(d.role)) ||
-      d.levels.some(l=>l.authored || l.fixed || l.looseWalls?.length)) return false;
+      d.levels.some(l=>l.looseWalls?.length)) return false;
+  if (!d.variant || d.levels.some(l=>l.authored || l.fixed)) {
+    for(let i=(d.basements??0)+1; i<d.levels.length;i++){
+      const upper=d.levels[i].parts, lower=d.levels[i-1].parts;
+      if(upper.length && (!lower.length || clip(upper,lower,'difference').some(p=>area(p)>.01)))return false;
+    }
+  }
   return true;
 }
 
 // Same placed sources, silhouette stage and final Extra geometry as the
 // world's standalone pass. The workshop owns the ground disc and camera.
-export function cityExterior(d: Design, base: HouseModel, ranges?: RoofRange[], plan?: InteriorPlan): HouseModel {
+export function cityExterior(d: Design, base: HouseModel, ranges?: RoofRange[], plan?: InteriorPlan, aaa=false): HouseModel {
+  const measured = d.condition !== 'ruin' && plan?.storeys.length === d.levels.length &&
+    plan.storeys.some(s=>s.wall!==0 && s.rooms.some(r=>r.area>0)) ? plan : undefined;
   const site = d.condition==='ruin' ? undefined : keptIsolatedScene(d);
-  if (site) return mapExterior(city3dScene(site).buildings, base, d, ranges);
-  const native = d.condition==='ruin' ? undefined : keptCity(d);
-  const city = native ?? projectCity(d, base.centre);
-  // Preserve native and isolated city geometry verbatim. On workshop
-  // projections use only the openings of the current plan.
-  const measured= !native && !d.isolated && d.condition!=='ruin' && plan?.storeys.length===d.levels.length ? plan : undefined;
-  if(measured)for(const piece of city.pieces??[])piece.massing.openings='none';
-  const buildings = city3dFarmBuildings(city3dFarmSources([standaloneFarmstead(city)], undefined, undefined), {});
-  return mapExterior(buildings, base, d, ranges, measured);
+  if (site) return mapExterior(city3dScene(site).buildings, base, d, ranges, measured, aaa);
+  const city = (d.condition==='ruin' ? undefined : keptCity(d)) ?? projectCity(d, base.centre);
+  // A massing piece with sub-volumes reads the opening policy of each volume.
+  // Never write a preview policy back into the imported city model.
+  const source = measured ? { ...city, pieces:city.pieces?.map(p=>({...p,massing:{
+    ...p.massing, openings:'none' as const,
+    volumes:p.massing.volumes?.map(v=>({...v,openings:'none' as const})),
+  }})) } : city;
+  const buildings = city3dFarmBuildings(city3dFarmSources([standaloneFarmstead(source)], undefined, undefined), {});
+  return mapExterior(buildings, base, d, ranges, measured, aaa);
 }
 
-export function mapExterior(buildings: readonly Building3dVisual[], base: HouseModel, d?: Design, ranges?: RoofRange[], measured?: InteriorPlan): HouseModel {
-  const colors = new Map<string, ReturnType<typeof rgb>>();
+export function mapExterior(input: readonly Building3dVisual[], base: HouseModel, d?: Design, ranges?: RoofRange[], measured?: InteriorPlan, aaa=false): HouseModel {
+  const resolved = d && measured ? planExterior(input,d,measured,aaa) : undefined;
   const buffer: number[] = [];
   let radius = base.radius, high = 0;
   ranges?.push({level:-1, id:'', end:base.data.length});
-  let mapper:ReturnType<typeof houseSurfaceMapper>;
-  let culture = '';
-  const emit = (face:BuildingTriangle) => {
-    const {points,normal,material,materials,surface}=face;
-    const raw = material ?? (surface === 'roof' ? materials.cladding : materials.coating);
-    const tint = /@([0-9a-f]{6})$/i.exec(raw)?.[1] ??
-      (/opening|lit|door/.test(raw) ? '382919' : surface === 'roof' ? '957454' : 'bdad96');
-    let c = colors.get(tint);
-    if (!c) colors.set(tint, c = rgb('#' + tint));
-    const id=raw.replace(/@[0-9a-f]{6}$/i,'');
-    const aperture=/^city3d:wall:(opening|lit)$/.test(id) && Math.abs(normal[2])<0.5;
-    const drawing=aperture
-      ? houseSurfaceLayer('wall',culture,face.entrance || points.some(p=>p[2]<=(face.ground?.[0]??0)+0.3) ? 'door':'window')
-      : face.surface==='yard' ? 0 : craftedLayer(face,id,culture,patterns,d?.role??'');
-    const layer=drawing && !aperture ? drawing+((d?.seed??0)%4)*HOUSE_TILE_LAYERS : drawing;
-    const project=layer ? mapper(face,id,aperture) : undefined;
-    for (const point of points) {
-      const [x,y,z]=point;
-      const uv=project?.(point);
-      const dx = x - base.centre.x, dy = y - base.centre.y;
-      radius = Math.max(radius, Math.hypot(dx,dy));
-      high = Math.max(high,z);
-      buffer.push(dx,z,dy,normal[0],normal[2],normal[1],...c,uv?.[0]??0,uv?.[1]??0,project ? -layer-(project.underEave?0.25:0) : 0);
+  // Use the city pass through paint, metric UVs, joinery and grain class.
+  // Only the last packing step differs for the editable viewer (linear RGB).
+  const paint: BuildingPaint = {
+    appearance: {roof:'crafted', style:'geometric', diagnostic:'none'},
+    materials:CITY3D_MATERIALS, snowAltitudes:new Map(), collectPalette:false,
+    onFace(face,c,cls,layer,project) {
+      const [nx,ny,nz]=face.normal;
+      const pattern=project ? -layer-(project.underEave ? .25 : 0)-(cls>0 && cls<32 ? cls/256:0) : 0;
+      const red=c[0]**2.2, green=c[1]**2.2, blue=c[2]**2.2;
+      for(const point of face.points){
+        const [x,y,z]=point, uv=project?.(point);
+        const dx=x-base.centre.x, dy=y-base.centre.y;
+        radius=Math.max(radius,Math.hypot(dx,dy));
+        high=Math.max(high,z);
+        buffer.push(dx,z,dy,nx,nz,ny,red,green,blue,uv?.[0]??0,uv?.[1]??0,pattern);
+      }
     }
   };
-  for (const b of buildings) {
-    mapper=houseSurfaceMapper(b);
-    culture=b.culture?.culture??d?.culture??'';
-    eachBuildingTriangle(b, emit, false, undefined, 0, false, true, true);
+  for (const b of resolved?.buildings ?? input) {
+    buildingBatches([b],[0,0],paint,false);
     if (!ranges || !d) continue;
     // A placed body can represent several stacked levels. Pick its roof
     // using the closest exposed body, even beyond an overhanging canopy.
@@ -96,8 +97,7 @@ export function mapExterior(buildings: readonly Building3dVisual[], base: HouseM
     }
     ranges.push({level,id,end:base.data.length+buffer.length});
   }
-  if(d&&measured){
-    const accents=facadeDetails(d,measured);
+  function detail(accents:RoofBuilder){
     for(const {vertices,normal:[nx,ny,nz],material} of accents.faces){
       const color=rgb('#'+material.slice(-6));
       for(let j=2;j<vertices.length;j++)for(const k of [0,j-1,j]){
@@ -106,6 +106,8 @@ export function mapExterior(buildings: readonly Building3dVisual[], base: HouseM
       }
     }
   }
+  if(resolved) detail(resolved.accents);
+  if(aaa && measured && d) detail(aaaDetails(d,measured));
   if (!buffer.length || !Number.isFinite(radius+high)) throw Error('MU · Invalid map exterior');
   const data = new Float32Array(base.data.length + buffer.length);
   data.set(base.data);
@@ -120,5 +122,5 @@ export function mapExterior(buildings: readonly Building3dVisual[], base: HouseM
     data[i] *= factor;
     data[i+2] *= factor;
   }
-  return {...base, exposure:exposure(d), data, count:data.length/STRIDE, radius, pitch:d && familyOf(d.role)==='fort' ? 0.53 : 0.58, bounds:[-0.4,high], floor:high/2-0.8};
+  return {...base, exposure:exposure(d), data, count:data.length/STRIDE, radius, pitch:d && familyOf(d.role)==='fort' ? 0.53 : 0.36, bounds:[-0.4,high], floor:high/2-0.8};
 }

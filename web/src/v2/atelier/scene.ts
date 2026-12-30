@@ -1,3 +1,4 @@
+import { aaaDetails } from './aaaDetails';
 import { workingMill } from './millSites';
 import { houseSurfaceLayer } from '../../render/houseSurfaceTexture';
 import { featureBox, featureSails } from '../../render/city3d/features';
@@ -100,13 +101,13 @@ function construction(d: Design, plan: InteriorPlan, footprints: Shape[][], fini
 }
 
 /** Mesh creation is independent of the canvas so its architectural geometry can be checked directly. */
-export function atelierModel(d: Design, plan: InteriorPlan, cut: number, selectedRoom?: number, ranges?: RoofRange[], mapView?: boolean): HouseModel {
+export function atelierModel(d: Design, plan: InteriorPlan, cut: number, selectedRoom?: number, ranges?: RoofRange[], mapView?: boolean, aaa=false): HouseModel {
   // The closed model must not acquire a deeper plinth, stairwell or wider
   // camera framing when a cellar is added. Keep picking in document indices.
   const ground = d.basements ?? 0;
   if (ground && cut < 0) {
     const visible: RoofRange[] = [];
-    const model = atelierModel({ ...d, basements: 0, levels: d.levels.slice(ground) }, { ...plan, ground: 0, storeys: plan.storeys.slice(ground) }, cut, selectedRoom, visible, mapView);
+    const model = atelierModel({ ...d, basements: 0, levels: d.levels.slice(ground) }, { ...plan, ground: 0, storeys: plan.storeys.slice(ground) }, cut, selectedRoom, visible, mapView, aaa);
     for (const range of visible) ranges?.push(range.level < 0 ? range : { ...range, level: range.level + ground });
     return model;
   }
@@ -126,7 +127,7 @@ export function atelierModel(d: Design, plan: InteriorPlan, cut: number, selecte
       return { ...level, facade, wallPattern, lining, liningPattern, selectedRoom: i === slice ? selectedRoom : undefined };
     }),
     walls = houseModel(house, { ...plan, culture, storeys }, slice, finish.facade, false, false, { ...built, storeys: showCity ? [] : constructionLevels });
-  if (showCity) return cityExterior(d, walls, ranges, plan);
+  if (showCity) return cityExterior(d, walls, ranges, plan, aaa);
   const roof: number[] = [];
   ranges?.push({ level: -1, id: '', end: walls.data.length });
   function appendFeatures(mesh: RoofBuilder) {
@@ -161,6 +162,7 @@ export function atelierModel(d: Design, plan: InteriorPlan, cut: number, selecte
       ranges?.push({ level: s, id: part.id, end: walls.data.length + roof.length });
     }
   }
+  if(aaa && extra && d.condition!=='ruin')appendFeatures(aaaDetails(d,plan));
   const machinery=slice<0?workingMill(d):undefined;
   if(machinery)appendFeatures(machinery);
   // Use the city's actual mill machinery, attached to the highest shaft.
@@ -209,7 +211,7 @@ export function atelierModel(d: Design, plan: InteriorPlan, cut: number, selecte
 export function createScene(
   canvas: HTMLCanvasElement,
   drawn: (project: (p: Point, height: number) => [number, number]) => void = () => {},
-): { update(d: Design, plan: InteriorPlan, cut: number, selectedRoom?: number, mapView?: boolean): void; destroy(): void; reset(): void; pick(at: Point, roofOnly: boolean): Hit | undefined } {
+): { update(d: Design, plan: InteriorPlan, cut: number, selectedRoom?: number, mapView?: boolean, aaa?: boolean): void; destroy(): void; reset(): void; pick(at: Point, roofOnly: boolean): Hit | undefined } {
   let matrix: Float32Array | undefined, design: Design, model: HouseModel, ranges: RoofRange[];
   const view = new HouseView(
     canvas,
@@ -223,9 +225,9 @@ export function createScene(
   if (!canvas.hasAttribute('tabindex')) canvas.tabIndex = 0;
   let fresh = true;
   return {
-    update(d, plan, cut, selectedRoom, mapView) {
+    update(d, plan, cut, selectedRoom, mapView, aaa) {
       const next: RoofRange[] = [];
-      model = atelierModel(d, plan, cut, selectedRoom, next, mapView);
+      model = atelierModel(d, plan, cut, selectedRoom, next, mapView, aaa);
       ranges = next;
       const reframe=fresh||design?.role!==d.role||design?.culture!==d.culture||design?.massingSeed!==d.massingSeed;
       design = d;

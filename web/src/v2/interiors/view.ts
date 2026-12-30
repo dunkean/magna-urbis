@@ -1,3 +1,5 @@
+import { STREET_SURFACE_GLSL } from '../../render/world/streetSurface';
+import { BUILDING_GRAIN_GLSL } from '../../render/world/buildingsShader';
 import { HOUSE_SURFACE_GLSL, HouseSurfaceTexture } from '../../render/houseSurfaceTexture';
 /** The opened house on a canvas of its own: turned by hand, drawn only when something changes. */
 import { FLOOR_PATTERN_GLSL } from '../../render/world/openHousesLayer';
@@ -17,7 +19,10 @@ void main(){ vn=n; vc=c; vf=f; vp=p; vec4 s=sun*vec4(p+n*.03,1.); vs=s.xyz*.5+.5
 const EXTRA = `
 uniform float exposure;
 float buildingLight(vec3 n){return .5+max(0.,dot(n,light));}
+vec3 roofSunDirection(){return light;}
+${BUILDING_GRAIN_GLSL}
 ${HOUSE_SURFACE_GLSL}
+${STREET_SURFACE_GLSL}
 float wearNoise(vec2 p){
   vec2 i=floor(p),a=smoothstep(vec2(0.),vec2(1.),fract(p));
   return mix(mix(floorHash(i),floorHash(i+vec2(1,0)),a.x),
@@ -26,7 +31,13 @@ float wearNoise(vec2 p){
 vec3 exterior(vec3 c){
   float layer=floor(-vf.z+.5);
   vec3 chart=vec3(vf.xy, -vf.z-layer>.125 ? vf.y : 2.);
-  vec3 ink=houseSurface(c,layer,normalize(vn),vp,chart);
+  // Match the metric material class, relief and street finish of MU.
+  int cls=int(floor(fract(-vf.z-layer+.001)*256.))%64;
+  vec3 n=normalize(vn);
+  float fp=length(abs(dFdx(vp))+abs(dFdy(vp)));
+  vec3 paint=pow(max(c,vec3(0.)),vec3(1./2.2));
+  vec3 skin=craftedSurface(paint,layer,n,vp,chart,float(cls),fp);
+  vec3 ink=pow(max(skin,vec3(0.)),vec3(2.2));
   if(exposure<=0.)return mix(ink,c,-exposure*.38);
   vec3 p=vp;
   vec2 uv=abs(vn.y)>.72 ? p.xz : vec2(p.x*vn.z-p.z*vn.x,p.y*.37);

@@ -4,7 +4,7 @@ import { dist, dot, norm, perp, polygonContains, sub } from '../../gen/core/geom
 import type { InteriorPlan, PlanDoor, PlanRoom, PlanStorey, Point } from '../interiors/contract';
 import { outdoorAreas, type Outdoor } from './pilotCourt';
 import { sameFlight } from './planStairs';
-import { guestLounge, serviceCellar, sleeping, unsuitableNeighbours } from './pilotRoles';
+import { openWorkshop, serviceCellar, sleeping, unsuitableNeighbours } from './pilotRoles';
 
 export function circulationRoom(room: PlanRoom): boolean {
   return ['passage', 'landing', 'gallery', 'gateway', 'porch', 'court'].includes(room.kind);
@@ -65,7 +65,7 @@ export function accessGraph(storeys: PlanStorey[], ground = 0, local?: { outdoor
     const nodes = floors[level];
     const pilot = import.meta.env.VITE_ATELIER_PILOT === '1' && s.pilotAccess;
     if (pilot) for (const node of nodes) {
-      node.shared = ['hall', 'shop'].includes(node.room.kind) || guestLounge(node.room);
+      node.shared = ['hall', 'shop'].includes(node.room.kind) || openWorkshop(node.room);
       node.single = nodes.length === 1;
     }
     if (local?.landings) for (const p of local.landings) {

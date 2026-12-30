@@ -3,7 +3,8 @@
 import { polygonContains } from '../../gen/core/geom';
 import { inscribed } from '../../gen/geo/poly';
 import { alongWall, wallsOf } from '../interiors/walls';
-import { accessGraph, circulationRoom } from './accessGraph';
+import { accessGraph, circulationRoom, type AccessNode } from './accessGraph';
+import { sleeping } from './pilotRoles';
 import { redraw } from './edit';
 import { roomSides, splitOutline } from './editGeometry';
 import { area, valid } from './geometry';
@@ -153,7 +154,7 @@ export function reserveLodgingServices(s:PlanStorey, yard:AnnexUse[], animals:bo
 // Large suites are too deep for a full-width partition. Reserve a small
 // rectangular corner instead, with a threshold in a shared interior wall.
 // Try a bounded number of placements and preserve all existing openings.
-export function indoorCubicle(s:PlanStorey, landings:Point[]=[]): PlanStorey|undefined {
+export function indoorCubicle(s:PlanStorey, landings:Point[]=[], assigned?: AccessNode[]): PlanStorey|undefined {
   if(s.rooms.length>=127||s.furniture?.length||s.rooms.some(r=>r.kind==='privy'))return;
   const bare={...s,windows:[]};
   const hosts=new Set(['passage','landing','gallery','hall','parlour']);
@@ -164,6 +165,8 @@ export function indoorCubicle(s:PlanStorey, landings:Point[]=[]): PlanStorey|und
     return sides.flatMap((room,i)=>{
       const hall=sides[1-i], host=s.rooms[hall], r=s.rooms[room];
       if(!hosts.has(host.kind)||r.zone!==undefined||r.area<12||r.kind==='stable'||circulationRoom(r))return [];
+      if (assigned && (!Number.isFinite(assigned[hall].depth) || host.kind === 'parlour' ||
+          assigned[room].stairs || !(sleeping(r) || ['store','parlour','closet'].includes(r.kind)))) return [];
       return [{room,hall,w,sign:i===0?1:-1,priority:circulationRoom(host)?0:1}];
     });
   }).sort((a,b)=>a.priority-b.priority||b.w.length-a.w.length);
@@ -190,6 +193,34 @@ export function indoorCubicle(s:PlanStorey, landings:Point[]=[]): PlanStorey|und
           if(door){trial.doors.push(door);return trial;}
         }
       }catch{ /* Geometry, a door or an existing stair occupies this corner. */ }
+    }
+  }
+}
+
+// Bedrooms may be optional draws, decided only after the common halls,
+// sanctuary and workshops have their final uses. Share one WC across the
+// occupied floors. Never make a private room its route or cut a saved plan.
+export async function sleepingService(storeys: PlanStorey[], ground: number, saved: (PlanStorey | undefined)[]) {
+  const graph = accessGraph(storeys, ground);
+  const stores = storeys.slice(ground).reduce((sum, s) => sum + s.rooms.filter(r => r.kind === 'store').length, 0);
+  const floors = storeys.map((s, i) => ({ s, i, occupied: s.rooms.some(sleeping) }))
+    .filter(({ s, i }) => i >= ground && !saved[i] && s.pilotAccess && !s.furniture?.length)
+    .sort((a,b) => Number(b.occupied) - Number(a.occupied));
+  for (const {s, i} of floors) {
+    // Prefer a small spare service bay with a door off a shared route.
+    const spare = graph[i].find(n => !n.stairs && n.room.zone === undefined && !n.room.purpose &&
+      (n.room.kind === 'closet' || (stores > 1 && n.room.kind === 'store')) && n.room.area >= 1.6 && n.room.area <= 8 &&
+      Number.isFinite(n.depth) && n.parent && (circulationRoom(n.parent.room) || n.parent.room.kind === 'hall') &&
+      s.doors.filter(d => d.rooms.includes(n.index)).length === 1 &&
+      s.doors.some(d => d.rooms.includes(n.index) && d.rooms[1] !== null));
+    if (spare) {
+      spare.room.kind = 'privy';
+      return i;
+    }
+    const split = indoorCubicle(s, [], graph[i]) ?? (await import('./fortQuarters')).sanitaryBay(s);
+    if (split) {
+      storeys[i] = split;
+      return i;
     }
   }
 }

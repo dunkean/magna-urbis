@@ -107,6 +107,9 @@ const viewSeat: BuildingSeat = (_building, ground, _x, _y, z, faceGround, out) =
 
 /** What paints the faces: the appearance, the scene's material catalogue, the town altitudes that set the snow. */
 export interface BuildingPaint {
+  /** A cutaway viewer needs the very same painted exterior, in its pickable
+   * vertex format. Consume the face here before the static GPU packing. */
+  onFace?: (face: BuildingTriangle, color: Vec3, cls: number, layer: number, uv: ReturnType<ReturnType<typeof houseSurfaceMapper>> | undefined) => void;
   appearance: UrbanBuildingAppearance;
   sun?: RoofSun;
   materials: readonly HouseMaterial[];
@@ -725,7 +728,7 @@ export function buildingBatches(
       rise = house && !textured && inhabited && culture !== 'post-apocalyptic-ruins' ? building3dHeight(building) : 0,
       storeyed = rise > 13 && !WINDOWLESS.test(`${programme?.role ?? ''} ${building.function}`),
       electric = storeyed ? 13 + (h & 1) + (rise > 25 ? 1 : 0) : rise > 0 && ((h >>> 20) & 15) < 14 ? 11 + (h & 1) : 0,
-      tower = storeyed && electricCulture;
+      tower = storeyed && electricCulture && !paint.onFace;
     litWalls.length = litOpenings.length = 0;
     const role = `${programme?.role ?? ''}${programme?.landmark ? ' monument' : ''}`;
     let front: FrontPaint | undefined;
@@ -828,6 +831,10 @@ export function buildingBatches(
         // Codes 35..63 carry a roof and its underlying grain class.
         code = fixed >= 0 ? fixed : roofCode(paint, ink!, face.surface, look.cls);
         key = textured ? `${c.join(',')}|${layer}|${recolored}|${!!snow}` : snow ? 'vertex-colour|true' : 'vertex-colour|false';
+      }
+      if (paint.onFace && c) {
+        paint.onFace(face, c, code, finish, project);
+        return;
       }
       const unit = (1 + (faceCode(code, gain) + finish * 1024) / 32) / (lateral ? 1 : Math.hypot(face.normal[0], face.normal[1], face.normal[2]) || 1);
       let group = groups.get(key);

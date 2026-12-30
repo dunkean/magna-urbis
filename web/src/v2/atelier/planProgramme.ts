@@ -1,12 +1,12 @@
 /** Compact programmes for ranges MU cannot plan. Keep the actual body outline,
  * ordering the rooms along its own axis from the approach to the far end. */
-import { add, dist, dot, perp, polygonCentroid, scale, sub } from '../../gen/core/geom';
-import { inscribed, obb } from '../../gen/geo/poly';
+import { add, dist, dot, norm, perp, polygonCentroid, polygonContains, scale, sub } from '../../gen/core/geom';
+import { distToSeg, inscribed, obb } from '../../gen/geo/poly';
 import type { FittingKind, RoomUse } from '../interiors/contract';
 import { isSite, mainUse } from '../interiors/families';
 import { recalculate, splitOutline, withoutOpenings } from './editGeometry';
 import { area, valid } from './geometry';
-import { shape, type Footprint } from './planFootprint';
+import { fits, shape, type Footprint } from './planFootprint';
 import type { InteriorPlan, PlanStorey, Point } from './types';
 
 type Recipe = InteriorPlan['recipe'];
@@ -180,6 +180,46 @@ const fittings: Partial<Record<RoomUse, FittingKind>> = {
   stage: 'stage',
   tower: 'rack',
 };
+
+/** A street workshop sells at its own counter. Keep the entrance, work
+ * floor and stair together, with a single stockroom across the rear.
+ * The outer roof ranges can step in or out without forcing corridors. */
+export function compactWorkshop(map: Footprint, toward: Point, seed: number, yardStore: boolean): PlanStorey | undefined {
+  if (map.land.length !== 1 || map.land[0].holes.length || map.bodies.length > 2 || map.programs.some(Boolean)) return;
+  const land = map.land[0], gross = area(land);
+  if (gross < 24 || gross > 160) return;
+  const front = land.outer.map((a, i) => {
+    const b = land.outer[(i + 1) % land.outer.length];
+    return { a, b, distance: distToSeg(toward, a, b) };
+  }).filter(w => dist(w.a, w.b) >= 1.5).sort((a,b) => a.distance - b.distance)[0];
+  if (!front) return;
+  const axis = norm(sub(front.b, front.a)), normal = perp(axis);
+  const depth = (p: Point) => dot(sub(p, front.a), normal);
+  const back = land.outer.map(depth).reduce((a,b) => Math.abs(a) > Math.abs(b) ? a : b);
+  const plan: PlanStorey = { rooms: [], windows: [], doors: [], stairs: [], hearths: [] };
+  const room = (outline: Point[], kind: 'hall' | 'store') => {
+    const pole = inscribed(outline, [], 0.1, 1.6).c;
+    const body = Math.max(0, map.bodies.findIndex(ring => polygonContains(ring, pole)));
+    plan.rooms.push({ body, outline, kind, area: 0, ...(kind === 'hall' && { purpose: 'openWorkshop' }) });
+  };
+  if (yardStore || gross < 38) room(land.outer, 'hall');
+  else {
+    for (const fraction of [0.72 + (seed % 5) * 0.01, 0.68, 0.8, 0.62]) {
+      const at = add(front.a, scale(normal, back * fraction));
+      const cut = splitOutline(land.outer, at, axis, toward);
+      if (!cut || cut.some(r => !valid(shape(r)) || inscribed(r, [], 0.1, 1.3).r < 1.1)) continue;
+      const [work, stock] = cut.sort((a,b) => area(shape(b)) - area(shape(a)));
+      if (area(shape(stock)) < 8 || area(shape(stock)) > gross * 0.36 ||
+          !work.some(p => dist(p, front.a) < 1e-6) || !work.some(p => dist(p, front.b) < 1e-6)) continue;
+      room(work, 'hall');
+      room(stock, 'store');
+      break;
+    }
+  }
+  if (!fits(plan, map.land)) return;
+  plan.rooms = recalculate(plan, withoutOpenings(plan));
+  return plan;
+}
 
 function partition(outline: Point[], kinds: RoomUse[], toward: Point, seed: number) {
   const pieces = [outline];

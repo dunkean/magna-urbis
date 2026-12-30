@@ -140,7 +140,7 @@ function narrowRange({ floor, junctions }: Wing, court: Point, service: boolean)
   };
 }
 
-function divide({ floor, junctions }: Wing, rng: Rng, greatHall: boolean, court: Point): { gallery: Shape; rooms: Shape[] } {
+function divide({ floor, junctions }: Wing, rng: Rng, greatHall: boolean, court: Point, workshopFront?: Point): { gallery: Shape; rooms: Shape[] } {
   const { c, u, hu, hv } = axes(floor);
   const v = perp(u);
   const at = (x: number, y: number) => add(c, add(scale(u, x), scale(v, y)));
@@ -154,8 +154,10 @@ function divide({ floor, junctions }: Wing, rng: Rng, greatHall: boolean, court:
   const width = hv >= 4.9 ? 2.45 : 2.3;
   // Face the same court on every floor. When an adjoining wing ends at
   // a setback its missing junction must not move the entire corridor.
-  const side = dot(sub(court, c), v) < 0 ? -1 : 1;
-  const axis = hv >= 4.9 ? 0 : side * (hv - width / 2);
+  const side = dot(sub(workshopFront ?? court, c), v) < 0 ? -1 : 1;
+  // Face the work floor with a lane along the approach. A central
+  // corridor would divide the forge into two equally shallow strips.
+  const axis = hv >= 4.9 && !workshopFront ? 0 : side * (hv - width / 2);
   const half = width / 2;
   const cuts = [rect(-hu - 1, axis - half - (axis < 0 ? 1 : 0), hu + 1, axis + half + (axis > 0 ? 1 : 0))];
   for (const p of junctions) {
@@ -181,6 +183,21 @@ function divide({ floor, junctions }: Wing, rng: Rng, greatHall: boolean, court:
     const x = bank.outer.map(p => dot(sub(p, c), u));
     const l = Math.min(...x),
       r = Math.max(...x);
+    if (workshopFront && greatHall && !rooms.length) {
+      // Keep one large working bay and a smaller stockroom, both with
+      // independent access. If the cut fails keep the whole work floor.
+      const end = dot(sub(workshopFront, c), u) < 0;
+      const fraction = rng.range(0.65, 0.73);
+      const cut = l + (r - l) * (end ? 1 - fraction : fraction);
+      const bays = [rect(l - 1, -hv - 1, cut, hv + 1), rect(cut, -hv - 1, r + 1, hv + 1)]
+        .flatMap(half => clip([bank], [half], 'intersection'));
+      if (bays.length === 2 && bays.every(b => valid(b) && !b.holes.length && area(b) >= 8 &&
+          inscribed(b.outer, [], 0.1, 1.3).r >= 1.15 && shared(b, gallery.outer).length >= 1.8) &&
+          Math.max(...bays.map(area)) >= 18) rooms.push(...bays);
+      else if (shared(bank, gallery.outer).length >= 1.8) rooms.push(bank);
+      else return open;
+      continue;
+    }
     const generous = greatHall && !rooms.length && area(bank) > 90;
     const pitch = generous ? 24 : rng.int(7, 10);
     let count = Math.min(20, Math.round((r - l) / pitch), Math.floor(area(bank) / 24));
@@ -223,7 +240,7 @@ function served(s: PlanStorey, walls: ReturnType<typeof withoutOpenings>, compon
   return true;
 }
 
-export function academicLayout(map: Footprint, level: number, toward: Point, seed: number, base = map, adjoining?: PlanStorey, above?: Footprint): PlanStorey | undefined {
+export function academicLayout(map: Footprint, level: number, toward: Point, seed: number, base = map, adjoining?: PlanStorey, above?: Footprint, production = false): PlanStorey | undefined {
   if (!map.bodies.length) return;
   const s: PlanStorey = { rooms: [], windows: [], doors: [], hearths: [], stairs: [], wall: OUTER_WALL };
   const bounds = bbox((base.bodies.length ? base : map).bodies.flat());
@@ -260,7 +277,10 @@ export function academicLayout(map: Footprint, level: number, toward: Point, see
     // upper component. Reserve their junction on both sides.
     const pair = level > 0 && wing.junctions.length === 1 && wings.some(other =>
       other !== wing && other.junctions.length === 1 && other.junctions[0] === wing.junctions[0]);
-    if (!pair && wings.length > 2 && wing !== entry?.wing && wing.junctions.length === 1 && area(floor) < 90 && occupied(floor)) {
+    // The rear bay over a compact shop is a destination. Its only
+    // connection already faces the landing in the main range.
+    const rear = production && pair && wings.length === 2 && wing !== largest && !above;
+    if ((rear || (!pair && wings.length > 2)) && wing !== entry?.wing && wing.junctions.length === 1 && area(floor) < 90 && occupied(floor)) {
       // An end bay in plan can still carry the only flight to a setback.
       // Leave its use open until link() reserves the stair. The programme
       // can assign a bedroom only if the bay really remains a destination.
@@ -268,7 +288,7 @@ export function academicLayout(map: Footprint, level: number, toward: Point, see
       addRoom(floor, supportsUpper ? 'hall' : 'chamber');
       continue;
     }
-    const { gallery, rooms } = divide(wing, new Rng([seed, level, body].join('/')), wing === largest && level === 0, court);
+    const { gallery, rooms } = divide(wing, new Rng([seed, level, body].join('/')), wing === largest && level === 0, court, production && wing === largest ? toward : undefined);
     addRoom(gallery, 'passage');
     for (const room of rooms) addRoom(room, area(room) >= 34 ? 'hall' : 'chamber');
   }

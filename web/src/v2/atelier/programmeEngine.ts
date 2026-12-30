@@ -3,7 +3,7 @@
  * The catalogue key stays the MU family, with a few role-specific programmes.
  * A purpose refines, but never replaces, a MU room kind. */
 import { dist, polygonCentroid, polygonContains } from '../../gen/core/geom';
-import { unsuitableNeighbours } from './pilotRoles';
+import { openWorkshop, unsuitableNeighbours } from './pilotRoles';
 import type { Habitat } from './habitat';
 import { Rng } from '../../gen/core/rng';
 import type { FittingKind, InteriorPlan, PlanRoom, PlanStorey, RoomUse } from '../interiors/contract';
@@ -403,6 +403,13 @@ export function allocateProgramme(role: string, storeys: PlanStorey[], seed: num
   const graph = accessGraph(storeys);
   const upperHousing = graph.slice(1).some(nodes => nodes.some(n => !circulationRoom(n.room) && n.room.area >= 10));
   const spaces = storeys.flatMap((s, i) => inventory(s, i, protectedCounts[i] ?? 0, family, rng.fork(i + '/' + levelSeeds[i]), graph[i], p === boarding, upperHousing));
+  const production = context && (family === 'craft' || family === 'works') ? p.priorities[0] : undefined;
+  let workArea = 0, ancillaryArea = 0;
+  function recordArea(use: Use, area: number) {
+    if (!production) return;
+    if (use === production) workArea += area;
+    if (use === 'shop' || use === 'store') ancillaryArea += area;
+  }
   // A hospital can have many wards. A school, palace or barracks generally
   // needs one infirmary. Apply ceilings to retained native candidates as well
   // as to new draws, or repeated wings would bypass them.
@@ -423,9 +430,16 @@ export function allocateProgramme(role: string, storeys: PlanStorey[], seed: num
     if (!stallHall && routes.has(x) && kind !== 'hall' && kind !== 'shop' && !(
       kind === 'workshop' && !x.node.stairs && x.node.edges.size <= 1 && (family === 'craft' || family === 'works')
     )) return -Infinity;
-    if (x.neighbours.some(r => unsuitableNeighbours(r,{kind}))) return -Infinity;
+    // At the first allocation the other rooms still have provisional
+    // labels. A bedroom to be reassigned is not a locked neighbour.
+    if (x.neighbours.some(r => unsuitableNeighbours(r,{kind}) && !provisional?.has(r))) return -Infinity;
     const {wealth, communal, court, row} = context;
     const area = x.room.area;
+    if (production) {
+      if (use === production && area < 8) return -Infinity;
+      if (use === 'shop' && (x.floor || area < 6)) return -Infinity;
+      if ((use === 'shop' || use === 'store') && ancillaryArea + area > workArea) return -Infinity;
+    }
     if (family==='fort') {
       if(use==='chamber'||use==='host')return value+(x.floor?12:-9)-Math.abs(area-21)/5;
       if(use==='kitchen'||use==='armoury'||use==='guardroom')return value+(x.floor?-14:6)-Math.abs(area-26)/7;
@@ -513,6 +527,10 @@ export function allocateProgramme(role: string, storeys: PlanStorey[], seed: num
       room.kind = 'hall';
       room.purpose = family === 'mosque' ? 'prayer' : x === sanctuary ? 'sanctuary' : 'nave';
       add(room.purpose as Use);
+    } else if (!saved && !x.floor && production && room.purpose === 'openWorkshop') {
+      room.kind = kindOf(production);
+      room.purpose = production === 'brewhouse' ? 'openBrewery' : 'openWorkshop';
+      add(production);
     } else if (x === sanctuary) {
       if (!saved) room.purpose = 'sanctuary';
       add('sanctuary');
@@ -544,11 +562,15 @@ export function allocateProgramme(role: string, storeys: PlanStorey[], seed: num
       if (isPurpose(existing)) room.purpose = existing;
       add(existing);
     } else pending.add(x);
+    if (!pending.has(x)) recordArea(openWorkshop(room) ? room.kind : existing, room.area);
   }
 
+  const provisional = production ? new Set([...pending].map(x => x.room)) : undefined;
   function assign(space: Space, use: Use) {
     const { room, existing } = space;
     add(use);
+    recordArea(use, room.area);
+    provisional?.delete(room);
     pending.delete(space);
     if (use !== existing) {
       changed.add(space);
@@ -559,6 +581,17 @@ export function allocateProgramme(role: string, storeys: PlanStorey[], seed: num
   }
 
   const missing: string[] = [];
+  // Production gets first choice of the ground floor. Do not trade a
+  // large, accessible forge for the native label of a tiny back room.
+  // A yard shed counts towards the programme, but cannot take the
+  // place of the principal production floor inside the building.
+  if (production && !workArea) {
+    let bay: Space | undefined;
+    for (const x of pending) {
+      if (!x.floor && x.room.area > (bay?.room.area ?? 0) && Number.isFinite(fit(x, production))) bay = x;
+    }
+    if (bay) assign(bay, production);
+  }
   // A domestic parlour can serve as the common room in a small house.
   if (family === 'house' && count('parlour')) add('hall');
   const additions: Use[] = [];

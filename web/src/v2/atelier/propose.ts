@@ -17,8 +17,9 @@ import { annexKind, detached } from './annex';
 import { academicLayout } from './academicLayout';
 import { reserveJunctions } from './planCirculation';
 import { accessGraph, accessIssues, circulationRoom } from './accessGraph';
+import { sleeping } from './pilotRoles';
 import { connect, openings, incoming, finishWindows, limitNewWindows } from './planOpenings';
-import { dedicated, programme, siteDetails } from './planProgramme';
+import { compactWorkshop, dedicated, programme, siteDetails } from './planProgramme';
 import { habitat, indoorSanitation } from './habitat';
 import { allocateProgramme } from './programmeEngine';
 import { furnishRooms } from './roomFurnish';
@@ -259,14 +260,15 @@ export async function propose(d: Design, bare = false, catalogue = false, yard: 
           const { minX, maxX, minY, maxY } = bbox(outline);
           return Math.max(maxX - minX, maxY - minY) <= 300;
         }));
+    const production = bare && catalogue && (recipe === 'craft' || recipe === 'works');
     const galleries = (): Choice | undefined => {
       // When a stack tapers to its last bay, retain the court-facing
       // landing axis of the galleries below, even for one room upstairs.
       const setback = bare && catalogue && floor > 0 && map === maps[i] && map.bodies.length === 1 && maps[i - 1].bodies.length > 1;
-      if (!buildingScale(job.card) || (!setback && size(map.land) < (bare && floor !== 0 ? 45 : 85))) return;
+      if (!buildingScale(job.card) || (!setback && size(map.land) < (production || (bare && floor !== 0) ? 45 : 85))) return;
       try {
         const above = bare && catalogue && floor >= 0 && map === maps[i] ? maps[i + 1] : undefined;
-        const storey = academicLayout(map, floor, job.card.entrance, d.seed + seed, maps[ground], undefined, above);
+        const storey = academicLayout(map, floor, job.card.entrance, d.seed + seed, maps[ground], undefined, above, production);
         if (storey) return { storey, recipe, fallback: 0, faults: [], galleries: true };
       } catch {
         // A self-touching cut can be rejected by polygon clipping. Let MU
@@ -300,7 +302,11 @@ export async function propose(d: Design, bare = false, catalogue = false, yard: 
       const layout = galleries();
       if (layout) return layout;
     }
-    if (recipe === 'school' || (catalogue && !floor && size(map.land) >= 125 && ['lodging', 'inn', 'hospital', 'barracks', 'office', 'farm', 'store', 'baths'].includes(recipe))) {
+    if (production && !floor && !/alchem/.test(d.role) && !d.levels[i].looseWalls?.length) {
+      const storey = compactWorkshop(map, job.card.entrance, d.seed + seed, yard.includes('store'));
+      if (storey) return { storey, recipe, fallback: 0, faults: [], galleries: true };
+    }
+    if ((production && !floor) || recipe === 'school' || (catalogue && !floor && size(map.land) >= 125 && ['lodging', 'inn', 'hospital', 'barracks', 'office', 'farm', 'store', 'baths'].includes(recipe))) {
       const layout = galleries();
       if (layout) return layout;
     }
@@ -587,6 +593,16 @@ export async function propose(d: Design, bare = false, catalogue = false, yard: 
         yard,
       ),
     );
+  // An optional bedroom is not known when the native service rooms are
+  // reserved. Check the actual programme, including facilities in the yard.
+  if (bare && catalogue && !site && recipe !== 'prison' && !yard.includes('privy') &&
+      (yard.includes('chamber') || storeys.slice(ground).some(s => s.rooms.some(sleeping))) &&
+      !storeys.slice(ground).some(s => s.rooms.some(r => r.kind === 'privy'))) {
+    const { sleepingService } = await import('./lodgingServices');
+    const floor = await sleepingService(storeys, ground, saved);
+    if (floor !== undefined) finishWindows(storeys[floor], d.levels[floor], floor-ground, true);
+    else warnings.push('Programme réduit, place insuffisante pour des latrines accessibles.');
+  }
   // This porch is a public approach to the great hall. The tower
   // fallback for an unpartitioned auxiliary body must not block it.
   if (catalogue && d.role === 'civic.giant-hall' && !saved[ground]) {

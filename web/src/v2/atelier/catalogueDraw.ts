@@ -2,6 +2,7 @@ import type { Design } from './types';
 import { validateDesign } from './geometry';
 import { townDesign } from './massing';
 import { propose } from './propose';
+import { catalogueCellar, connectCellar } from './catalogueCellar';
 
 export const pilotDraftKey = 'mu-atelier:plans-pilot:4';
 
@@ -30,7 +31,7 @@ export async function prepareCatalogue(d: Design) {
   // Preserve hand-authored layouts and locks verbatim. Only a deliberate
   // interior reroll clears editable rooms from a saved collection model.
   if (d.levels.every(l => l.fixed || l.layout || !l.parts.length)) return validateDesign(d);
-  const { pilotDesign } = await import('./pilot');
+  const { pilotDesign, checkPilotWalk } = await import('./pilot');
   if (d.levels.some(l => l.layout || l.fixed)) {
     const { plan } = await propose(d, true, true);
     d.levels.forEach((l, i) => {
@@ -38,5 +39,14 @@ export async function prepareCatalogue(d: Design) {
     });
     return validateDesign(d);
   }
-  return pilotDesign('catalogue', d.seed, 'pilot', d);
+  const surface = await pilotDesign('catalogue', d.seed, 'pilot', d);
+  // An excavation is optional. A full vertex budget or an unusable landing
+  // must never reject a valid building or replace it with a different draw.
+  try {
+    const cellar = catalogueCellar(surface);
+    if (cellar) return await connectCellar(surface, cellar, checkPilotWalk) ?? surface;
+  } catch (error) {
+    if (!(error instanceof Error && /too many .*vertices/.test(error.message))) throw error;
+  }
+  return surface;
 }

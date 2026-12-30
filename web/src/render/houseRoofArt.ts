@@ -136,7 +136,7 @@ function fittedCourses(ctx: Brush, style: string, seed: number): void {
     sandstone = style === 'sandstone-flags';
   const cols = brick ? 12 : fired ? 10 : style === 'paving' ? 6 : 4;
   const rows = brick ? 31 : fired ? 12 : style === 'dressed-courses' ? 11 : style === 'roof-slabs' ? 7 : 5;
-  const mortar = style === 'roof-slabs' ? 1.2 : 0.55;
+  const mortar = style === 'roof-slabs' ? 1.45 : brick ? 0.75 : 0.95;
   const shift = (c: number, r: number): number => random(seed ^ Math.imul(wrap(c, cols) + 1, 0x68bc21eb) ^ Math.imul(wrap(r, rows) + 1, 0x2c1b3c6d))() - 0.5;
   courses(ctx, cols, rows, true, seed, (w, h, rand, c, r) => {
     const x = shift(c, r) * w * 0.3,
@@ -146,8 +146,9 @@ function fittedCourses(ctx: Brush, style: string, seed: number): void {
     const tone = 207 + (rand() - 0.5) * (fired ? 17 : 9);
     ctx.fillStyle = fired ? pigment(tone, 13, -3, -13) : sandstone ? pigment(tone, 8, 1, -11) : pigment(tone, 1, 0, -2);
     ctx.fillRect(x, y, end - x + 0.2, bottom - y + 0.2);
-    stroke(ctx, tone - 32, mortar, x + 0.2, y, x + 0.2, bottom);
-    stroke(ctx, tone - 34, mortar, x, bottom - 0.4, end, bottom - 0.4);
+    stroke(ctx, tone - 45, mortar, x + 0.2, y, x + 0.2, bottom);
+    stroke(ctx, tone - 53, mortar, x, bottom - 0.4, end, bottom - 0.4);
+    if (!brick) stroke(ctx, tone + 19, 0.85, x + 1, bottom - 1.6, end - 1, bottom - 1.6);
     if (!fired) {
       for (let i = 0; i < 8; i++) {
         const px = x + (end - x) * rand(),
@@ -306,6 +307,21 @@ function roofUnits(ctx: Brush, style: string, seed: number): void {
       }
     }
     if (!scale) stroke(ctx, tint + 15, 0.8, w * 0.13, end - 1.6, w * (0.53 + rand() * 0.31), end - 1.5);
+    // Occasional fractures from the exposed lip, clipped to a single tile.
+    // The bright edge and the split share the same wrapped course seed.
+    if ((style === 'tile' || style === 'slate' || style === 'slab') && rand() < 0.085) {
+      let x = w * (0.25 + 0.5 * rand()),
+        y = end;
+      const drift = (rand() - 0.5) * w * 0.17;
+      for (let i = 0; i < 4; i++) {
+        const tx = x + drift + (rand() - 0.5) * 3,
+          ty = y - h * (0.055 + rand() * 0.1);
+        stroke(ctx, tint + 25, 0.8, x + 0.9, y, tx + 0.9, ty);
+        stroke(ctx, tint - 82, 1.1 - i * 0.2, x, y, tx, ty);
+        x = tx;
+        y = ty;
+      }
+    }
   });
 }
 

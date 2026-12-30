@@ -82,11 +82,18 @@ const header = el('header'),
   notice = el('div', 'notice'),
   progress = el('span', 'waiting'),
   mapButton = button(t('Extra MU','MU Extra'), () => {
-    mapView = cut || !(mapView ?? true);
+    mapView = cut || aaa || !(mapView ?? true);
+    aaa = false;
     cut = false;
     refresh();
     scene?.reset();
   }, false, t('Afficher les matières et les détails de Magna Urbis','Show Magna Urbis materials and details')),
+  aaaButton = button('AAA', () => {
+    aaa = cut || !aaa;
+    cut = false;
+    mapView = true;
+    refresh();
+  }, false, t('Détails supplémentaires de proximité, uniquement dans l’atelier','Additional close detail, workshop only')),
   cutButton = button('', () => {
     cut = !cut;
     refresh();
@@ -289,6 +296,7 @@ let plan: InteriorPlan | undefined,
   annexUse: AnnexUse = 'workshop',
   operation: Drawing = 'add',
   mapView: boolean | undefined,
+  aaa = false,
   cut = false,
   snap = 0.5,
   labels = true,
@@ -429,7 +437,7 @@ lift.onpointermove = e => {
   const raised = structuredClone(drag.level);
   setLiftHeight(raised, h, drag.part);
   preview.levels[current().level] = raised;
-  scene.update(preview, plan, cut ? current().level : -1);
+  scene.update(preview, plan, cut ? current().level : -1, undefined, mapView ?? true, aaa);
 };
 lift.onpointerup = () => {
   const drag = raising;
@@ -1184,6 +1192,7 @@ const stateMenu=stateControl.querySelector('select')!;
 stateMenu.title=t('État du bâtiment · rendu Extra','Building condition · Extra detail');
 modelTools.append(
   mapButton,
+  aaaButton,
   stateControl,
   cutButton,
   icon('fit', t('Recentrer la vue 3D', 'Reset 3D view'), () => scene?.reset()),
@@ -1850,7 +1859,7 @@ function refresh() {
   meta.textContent = [workshopLabels[doc().role] ?? uses[doc().role] ?? doc().role, cultures[doc().culture] ?? doc().culture, doc().levels.length + t(' niv.', ' levels'), Math.round(doc().levels.reduce((sum, l) => sum + l.parts.reduce((n, p) => n + area(p), 0), 0)) + ' m²'].join('   ·   ');
   if (pilotEnabled && doc().lot) meta.textContent += t(' · Richesse ', ' · Wealth ') + Math.round(doc().lot!.wealth*100) + ' %';
   if (unifiedDraw) meta.textContent += (doc().massingSeed!==undefined ? t(' · Bâtiment ', ' · Building ') + doc().massingSeed : '') + t(' · Plan ', ' · Layout ') + doc().seed;
-  if (unifiedDraw && plan && /caravanserai|funduq|dharamshala|castle|kasbah/.test(doc().role)) {
+  if (unifiedDraw && plan && (/caravanserai|funduq|dharamshala|castle|kasbah/.test(doc().role) || plan.storeys.some(s=>s.rooms.some(r=>['chamber','privy','dormitory'].includes(r.kind))))) {
     const toilets = plan.storeys.flatMap((s, i) => s.rooms.some(r => r.kind === 'privy') ? [title(i)] : []);
     meta.textContent += toilets.length ? ' · WC ' + toilets.join(', ') : t(' · Latrines manquantes', ' · Missing privy');
   }
@@ -1901,13 +1910,18 @@ function refresh() {
   stateControl.hidden=mapButton.hidden;
   stateMenu.disabled=busy||proposing||!!pendingJoin;
   stateMenu.value=doc().condition??'maintained';
-  mapButton.setAttribute('aria-pressed',String(showMU));
+  aaaButton.hidden=mapButton.hidden;
+  aaaButton.disabled=doc().condition==='ruin';
+  const premium=showMU && aaa && !aaaButton.disabled;
+  aaaButton.setAttribute('aria-pressed',String(premium));
+  mapButton.setAttribute('aria-pressed',String(showMU && !premium));
   if (plan && !empty) safely(() => {
     try {
-      scene?.update(doc(), plan!, cut ? current().level : -1, selectedRoom, showMU);
+      scene?.update(doc(), plan!, cut ? current().level : -1, selectedRoom, showMU, premium);
     } catch (error) {
       if (!showMU) throw error;
       mapView = false;
+      aaaButton.setAttribute('aria-pressed','false');
       mapButton.setAttribute('aria-pressed','false');
       scene?.update(doc(), plan!, -1, selectedRoom, false);
       tell(t('Vue MU indisponible. Volumes éditables affichés. ','MU view unavailable. Showing editable volumes. ') + String(error));

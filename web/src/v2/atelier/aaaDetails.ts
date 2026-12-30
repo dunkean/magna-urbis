@@ -1,0 +1,280 @@
+import { pointInRing, segSegT } from '../../gen/geo/poly';
+import { Rng } from '../../gen/core/rng';
+import { featureBox } from '../../render/city3d/features';
+import { RoofBuilder } from '../../render/city3d/roofGeometry';
+import { familyOf } from '../interiors/families';
+import { alongWall, stretches, wallsOf, type Wall } from '../interiors/walls';
+import { habitat } from './habitat';
+import type { Design, InteriorPlan, Point, Shape } from './types';
+
+const material = (name: string, tint: string) => `city3d:detail:${name}@${tint}`;
+const iron = material('forged-iron', '3b3730');
+const oak = material('oiled-oak', '77563a');
+const stone = material('dressed-stone', 'aa9780');
+const zinc = material('anodized-metal', '747d7d');
+const leaves = ['405635', '5c7040', '6e7c45', '879452'].map(tint => material('leaf', tint));
+const flowers = ['b34651', 'd67f85', 'ebc599', 'e2d9bf', '926b9f'].map(tint => material('flower', tint));
+
+type Interval = [number, number];
+
+function approach(wall: Wall): Point[][] {
+  return wall.openings.flatMap(({ door, from, to }) => door ? [[
+    alongWall(wall, from - 0.28),
+    alongWall(wall, to + 0.28),
+    alongWall(wall, to + 0.28, -0.95),
+    alongWall(wall, from - 0.28, -0.95),
+  ]] : []);
+}
+
+function facade(mesh: RoofBuilder, wall: Wall, base: number, parts: readonly Shape[], approaches: Point[][]) {
+  const angle = Math.atan2(wall.along.y, wall.along.x);
+  const inside = (p: Point) => parts.some(part => pointInRing(part.outer, p) && !part.holes.some(hole => pointInRing(hole, p)));
+  const rings = parts.flatMap(part => [part.outer, ...part.holes]);
+  const p = (s: number, z: number, out: number) => ({ ...alongWall(wall, s, -out), z: base + z });
+  const box = (s: number, width: number, out: number, depth: number, z: number, height: number, mat: string) => {
+    const at = p(s, z, out);
+    featureBox(mesh, at.x, at.y, width, depth, height, angle, at.z, mat);
+  };
+  const front = (s: number, out: number, points: [number, number][], mat: string) =>
+    mesh.gable(points.map(([u, z]) => p(s + u, z, out)), mat, p(s, 0, out - 1));
+
+  // A plan wall can face a terrace, gap in a layout, or another wing. Anchor
+  // each fitting to a continuous physical edge and keep its projection clear.
+  const supported = (lo: number, hi: number, depth: number) => {
+    if (lo < 0.12 || hi > wall.length - 0.12) return false;
+    const eps = 0.018;
+    const onEdge = (ring: Point[]) => ring.some((a, i) => {
+      const b = ring[(i + 1) % ring.length];
+      const project = (q: Point) => (q.x - wall.a.x) * wall.along.x + (q.y - wall.a.y) * wall.along.y;
+      const offset = (q: Point) => (q.x - wall.a.x) * wall.inward.x + (q.y - wall.a.y) * wall.inward.y;
+      if (Math.max(Math.abs(offset(a)), Math.abs(offset(b))) > eps) return false;
+      const u = project(a), v = project(b);
+      return Math.min(u, v) <= lo + eps && Math.max(u, v) >= hi - eps;
+    });
+    if (!rings.some(onEdge)) return false;
+    const outer = [p(lo, 0, 0.025), p(hi, 0, 0.025), p(hi, 0, depth), p(lo, 0, depth)];
+    if ([lo, (lo + hi) / 2, hi].some(s => !inside(p(s, 0, -0.024))) || outer.some(inside)) return false;
+    const crosses = (ring: Point[]) => ring.some((a, i) => outer.some((b, j) => segSegT(a, ring[(i + 1) % ring.length], b, outer[(j + 1) % outer.length])));
+    return !rings.some(crosses) && !approaches.some(path => crosses(path) || path.some(q => pointInRing(outer, q)) || outer.some(q => pointInRing(path, q)));
+  };
+  return { p, box, front, supported };
+}
+type Facade = ReturnType<typeof facade>;
+
+/** Free space between the actual apertures, including their joinery and approach. */
+function clearIntervals(wall: Wall): Interval[] {
+  return stretches(wall, () => true).map(([lo, hi]) => [
+    lo + (lo === 0 ? 0.26 : 0.53),
+    hi - (hi === wall.length ? 0.26 : 0.53),
+  ]);
+}
+
+function lantern(mesh: RoofBuilder, f: Facade, x: number, z: number, modern: boolean, paper: boolean) {
+  if (modern) {
+    f.box(x, 0.25, 0.045, 0.14, z - 0.2, 0.31, zinc);
+    f.box(x, 0.19, 0.105, 0.028, z - 0.145, 0.18, material('opal-diffuser', 'f3e0ac'));
+    return;
+  }
+  f.box(x, 0.12, 0.022, 0.084, z - 0.12, 0.37, iron);
+  f.box(x, 0.052, 0.225, 0.49, z + 0.21, 0.055, iron);
+  mesh.gable([f.p(x - 0.018, z - 0.11, 0.045), f.p(x - 0.018, z + 0.21, 0.37), f.p(x - 0.018, z + 0.15, 0.37)], iron, f.p(x + 0.1, z, 0.2));
+  f.box(x, 0.036, 0.415, 0.04, z + 0.11, 0.11, iron);
+  if (paper) {
+    const ring = (u: number, r: number) => Array.from({ length: 8 }, (_, j) => {
+      const a = (j * Math.PI) / 4;
+      return f.p(x + Math.cos(a) * r, z + u, 0.415 + Math.sin(a) * r);
+    });
+    const foot = ring(-0.25, 0.067), waist = ring(-0.09, 0.123), cap = ring(0.09, 0.068);
+    for (let j = 0; j < 8; j++) {
+      const k = (j + 1) % 8;
+      const mat = material('lantern-paper', j % 2 ? 'dba66a' : 'e8bd7d');
+      mesh.gable([foot[j], foot[k], waist[k], waist[j]], mat, f.p(x, z, 0.415));
+      mesh.gable([waist[j], waist[k], cap[k], cap[j]], mat, f.p(x, z, 0.415));
+    }
+    f.box(x, 0.12, 0.415, 0.12, z + 0.085, 0.044, iron);
+    f.box(x, 0.12, 0.415, 0.12, z - 0.29, 0.045, iron);
+    return;
+  }
+  f.box(x, 0.2, 0.415, 0.19, z - 0.23, 0.27, material('lantern-horn', 'd7ad60'));
+  f.box(x, 0.24, 0.415, 0.23, z - 0.26, 0.045, iron);
+  f.box(x, 0.25, 0.415, 0.24, z + 0.026, 0.04, iron);
+  f.box(x, 0.137, 0.415, 0.14, z + 0.066, 0.051, iron);
+  for (const shift of [-0.093, 0.093]) {
+    f.box(x + shift, 0.021, 0.415, 0.204, z - 0.227, 0.254, iron);
+    f.box(x + shift, 0.025, 0.517, 0.025, z - 0.227, 0.254, iron);
+  }
+}
+
+function plaque(f: Facade, x: number, z: number, inn: boolean, ceramic: boolean, modern: boolean) {
+  const finish = modern ? zinc : ceramic ? material('glazed-border', '287372') : oak;
+  const sign = modern ? material('enamel-sign', '254f57') : ceramic ? material('glazed-tile', 'c5b88b') : material('painted-sign', inn ? '536154' : '824b3b');
+  f.box(x, 0.59, 0.038, 0.105, z - 0.21, 0.42, finish);
+  f.box(x, 0.52, 0.085, 0.028, z - 0.18, 0.36, sign);
+  const mark = material('sign-paint', modern ? 'e1e4dc' : 'e1c98d');
+  if (inn) {
+    f.front(x, 0.102, [[-0.09, z + 0.105], [0.07, z + 0.105], [0.038, z + 0.004], [-0.057, z + 0.004]], mark);
+    f.box(x - 0.01, 0.025, 0.107, 0.012, z - 0.077, 0.1, mark);
+    f.box(x - 0.01, 0.115, 0.107, 0.012, z - 0.089, 0.024, mark);
+  } else {
+    f.front(x, 0.103, [[-0.12, z], [0, z - 0.12], [0.12, z], [0, z + 0.12]], mark);
+    f.front(x, 0.107, [[-0.055, z], [0, z - 0.056], [0.055, z], [0, z + 0.056]], sign);
+  }
+}
+
+function leaf(f: Facade, s: number, z: number, out: number, size: number, rng: Rng, pigment: string) {
+  const turn = rng.range(-2.2, 2.2);
+  const dx = Math.cos(turn) * size, dz = Math.sin(turn) * size;
+  f.front(s, out, [[-dx, z - dz], [-dz * 0.52, z + dx * 0.52], [dx, z + dz], [dz * 0.52, z - dx * 0.52]], pigment);
+}
+
+function planter(f: Facade, x: number, w: number, z: number, rng: Rng, modern: boolean, dry: boolean) {
+  const body = modern ? zinc : dry ? material('unglazed-terracotta', 'a76443') : oak;
+  const trim = modern ? material('planter-rim', '939a95') : dry ? material('terracotta-rim', 'b77a51') : material('planter-rim', '8c6342');
+  for (const end of [-0.35, 0.35]) f.box(x + end * w, 0.075, 0.095, 0.24, z - 0.092, 0.1, modern ? zinc : iron);
+  f.box(x, w - 0.06, 0.145, 0.32, z, 0.16, body);
+  f.box(x, w, 0.148, 0.35, z + 0.135, 0.047, trim);
+  f.box(x, w - 0.095, 0.148, 0.26, z + 0.171, 0.022, material('potting-soil', '514336'));
+  const blooms = [rng.pick(flowers), rng.pick(flowers)];
+  for (let j = 0; j < 8; j++) {
+    const s = x + w * ((j + 0.55) / 8 - 0.5);
+    const top = z + rng.range(0.24, 0.37), out = rng.range(0.18, 0.34);
+    f.box(s, 0.013, out, 0.013, z + 0.18, top - z - 0.18, leaves[0]);
+    leaf(f, s - 0.015, top - 0.037, out + 0.015, rng.range(0.045, 0.083), rng, rng.pick(leaves));
+    leaf(f, s + 0.021, top - 0.073, out + 0.025, rng.range(0.042, 0.067), rng, rng.pick(leaves));
+    if (dry && j % 2) continue;
+    leaf(f, s, top, out + 0.035, rng.range(0.027, 0.05), rng, rng.pick(blooms));
+    leaf(f, s, top + 0.015, out + 0.036, 0.014, rng, blooms[1]);
+  }
+}
+
+function ivy(f: Facade, x: number, height: number, rng: Rng) {
+  const stem = material('ivy-stem', '5c563c');
+  let prev = x;
+  let low = 0.025;
+  const steps = Math.ceil(height / 0.17);
+  for (let j = 1; j <= steps; j++) {
+    const z = (j * height) / steps;
+    const s = x + Math.sin(j * 0.89) * 0.14;
+    f.front(x, 0.045, [[prev - x - 0.013, low], [prev - x + 0.013, low], [s - x + 0.013, z], [s - x - 0.013, z]], stem);
+    const spread = 0.13 + 0.21 * Math.sin((j / (steps + 3)) * Math.PI);
+    for (const dir of [-1, 1]) {
+      const u = s + dir * rng.range(0.08, spread);
+      f.front(s, 0.047, [[0, z - 0.025], [u - s, z + 0.035], [u - s, z + 0.047], [0, z - 0.008]], stem);
+      leaf(f, u, z + 0.047, rng.range(0.057, 0.098), rng.range(0.072, 0.129), rng, rng.pick(leaves));
+      leaf(f, u + dir * 0.04, z - 0.026, rng.range(0.1, 0.16), rng.range(0.05, 0.088), rng, rng.pick(leaves));
+    }
+    prev = s;
+    low = z;
+  }
+}
+
+/** Close-up props on the measured workshop facade, in ground-relative metres. */
+export function aaaDetails(d: Design, plan: InteriorPlan): RoofBuilder {
+  const mesh = new RoofBuilder();
+  const ground = d.basements ?? plan.ground ?? 0;
+  const culture = d.culture === 'maghreb' ? 'medina' : d.culture;
+  const style = habitat(culture, d.lot?.wealth ?? 0.5);
+  const modern = style.indoorSanitation;
+  const paper = /japan|chinese|korean/.test(culture);
+  const family = familyOf(d.role);
+  const inn = family === 'inn' || family === 'tavern';
+  const commercial = inn || family === 'shop' || family === 'craft' || family === 'market';
+  const domestic = inn || family === 'house' || family === 'mansion' || family === 'farm';
+  const fort = family === 'fort' || family === 'gate';
+  const neglected = d.condition === 'neglected' || d.condition === 'ruin';
+  const weathered = d.condition === 'weathered' || neglected;
+  let lit = 0, signed = false, planted = 0, vines = 0, courses = 0;
+  let base = 0;
+
+  for (let i = ground; i < d.levels.length && mesh.faces.length < 1_100; i++) {
+    const level = d.levels[i], storey = plan.storeys[i];
+    if (!storey) break;
+    const masonry = fort || family === 'temple' || family === 'church' || family === 'monastery' || ['ashlar', 'stone', 'brick', 'plaster', 'concrete'].includes(level.wallMaterial ?? '') || style.court;
+    const frontage = (wall: Wall) => wall.openings.some(o => o.door?.front) ? 2 : wall.openings.some(o => o.door) ? 1 : 0;
+    const outside = wallsOf(storey).filter(wall => wall.outer && !wall.loose);
+    const approaches = outside.flatMap(approach);
+    const walls = outside.filter(wall => wall.length > 1.15);
+    walls.sort((a, b) => frontage(b) - frontage(a) || b.length - a.length);
+    for (const wall of walls) {
+      if (mesh.faces.length >= 1_100) break;
+      const f = facade(mesh, wall, base, level.parts, approaches);
+      const rng = new Rng(`${d.massingSeed ?? d.seed}/aaa/${i - ground}/${wall.a.x.toFixed(2)}/${wall.a.y.toFixed(2)}/${wall.length.toFixed(2)}`);
+      const clear = clearIntervals(wall);
+      const available = (s: number, w: number, depth: number) =>
+        clear.some(([lo, hi]) => s - w / 2 >= lo && s + w / 2 <= hi) && f.supported(s - w / 2, s + w / 2, depth);
+      const reserved: Interval[] = [];
+      const spare = (s: number, w: number) => !reserved.some(([lo, hi]) => s + w / 2 > lo - 0.12 && s - w / 2 < hi + 0.12);
+      const occupy = (s: number, w: number) => reserved.push([s - w / 2, s + w / 2]);
+
+      if (i === ground && !neglected && level.height > 2.4) {
+        for (const { from, to, door } of wall.openings) {
+          if (!door || (!door.front && !fort)) continue;
+          const sides = [to + 0.85, from - 0.85];
+          for (const s of sides) {
+            if (lit >= (fort || commercial ? 2 : 1) || !available(s, 0.36, 0.56) || !spare(s, 0.36)) continue;
+            lantern(mesh, f, s, Math.min(2.15, level.height - 0.42), modern, paper);
+            occupy(s, 0.36);
+            lit++;
+            if (!fort) break;
+          }
+          if (door.front && commercial && !signed) {
+            const s = [from - 0.88, to + 0.88, from - 1.54, to + 1.54].find(x => spare(x, 0.61) && available(x, 0.61, 0.14));
+            if (s !== undefined) {
+              plaque(f, s, Math.min(1.86, level.height - 0.43), inn, style.court, modern);
+              occupy(s, 0.61);
+              signed = true;
+            }
+          }
+        }
+      }
+
+      if (i === ground && masonry && courses < 24 && level.height > 1.8) {
+        for (const [lo, hi] of clear) {
+          const width = hi - lo;
+          if (width < 0.8 || !f.supported(lo, hi, 0.12)) continue;
+          const s = (lo + hi) / 2;
+          f.box(s, width, 0.013, 0.08, 0.04, modern ? 0.18 : 0.25, modern ? material('precast-plinth', '92948a') : stone);
+          if (!modern) f.box(s, width, 0.035, 0.13, 0.28, 0.065, material('drip-course', 'bca98e'));
+          if (++courses >= 24) break;
+        }
+      }
+
+      if (domestic && !neglected && planted < 7 && wall.openings.some(o => o.window) && level.height > 2.15) {
+        // Keep the entire planting beside the bay. Even low or full-height
+        // glazing remains free, and the window can still open outwards.
+        const w = modern ? 0.95 : 0.82;
+        const s = wall.openings.flatMap(o => o.window ? [o.to + 0.56 + w / 2, o.from - 0.56 - w / 2] : []).find(x => spare(x, w) && available(x, w + 0.04, 0.41));
+        if (s !== undefined) {
+          planter(f, s, w, 0.53, rng, modern, style.dry);
+          occupy(s, w);
+          planted++;
+        }
+      }
+
+      if (i === ground && weathered && !style.dry && !modern && vines < (neglected ? 3 : 1)) {
+        const s = clear.map(([lo, hi]) => lo + Math.min((hi - lo) / 2, 0.76)).find(x => spare(x, 1.24) && available(x, 1.24, 0.2));
+        if (s !== undefined && level.height >= 1.8) {
+          ivy(f, s, Math.min(level.height - 0.25, rng.range(1.15, neglected ? 3.2 : 2.15)), rng);
+          vines++;
+        }
+      }
+
+      if (!modern && !masonry && !style.dry && i > ground && courses < 24 && level.height > 1.8 && wall.length > 2.5) {
+        // Exposed joist ends are grouped along the floor line on timber work.
+        for (const [lo, hi] of clear) {
+          const width = hi - lo;
+          if (width < 1.12 || !f.supported(lo, hi, 0.18)) continue;
+          const count = Math.min(7, Math.floor(width / 0.6));
+          for (let k = 0; k < count; k++) {
+            const s = lo + ((k + 0.5) * width) / count;
+            f.box(s, 0.18, 0.055, 0.161, 0.08, 0.19, oak);
+            f.box(s, 0.034, 0.139, 0.02, 0.15, 0.036, material('oak-peg', '52432e'));
+          }
+          if (++courses >= 24) break;
+        }
+      }
+    }
+    base += level.height;
+  }
+  return mesh;
+}

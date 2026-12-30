@@ -12,6 +12,7 @@ import { reviseWindows } from './planOpenings';
 import { link, sameFlight } from './planStairs';
 import { accessGraph, accessIssues } from './accessGraph';
 import { addBasement } from './basement';
+import { connectCellar } from './catalogueCellar';
 import { familyOf, isSite } from '../interiors/families';
 import { t } from './catalogue';
 import type { Design, InteriorPlan, Level, PlanStorey } from './types';
@@ -128,10 +129,14 @@ export function walkEdited(plan: InteriorPlan, wasm: Pick<Module,'pilot_walk_jso
   }
 }
 
+export async function checkPilotWalk(plan: InteriorPlan, levels: Level[]) {
+  return walkEdited(plan, await getModule(), levels);
+}
+
 async function inspected(d: Design, catalogue = false) {
   const result = await propose(d,true,catalogue);
   if (result.plan.storeys.some(s=>s.pilotAccess)) {
-    result.walk = walkEdited(result.plan,await getModule(),d.levels);
+    result.walk = await checkPilotWalk(result.plan,d.levels);
     if (result.walk?.length) {
       const floors = accessGraph(result.plan.storeys,d.basements);
       if (result.walk.some(([i,j])=>floors[i][j].reachable)) result.warnings.push(t('Le test de marche MU signale un passage trop étroit.', 'MU walk check found a narrow or blocked passage.'));
@@ -223,6 +228,17 @@ export async function pilotDesign(id: string, draw: number, engine: 'mu' | 'pilo
 async function drawPlan(id:string, draw:number, engine:'mu'|'pilot', current:Design|undefined, core:number, moduleForDraw:typeof getModule):Promise<Design> {
   const catalogue = id === 'catalogue' && !!current;
   if ((!catalogue && !Object.hasOwn(pilotCases, id)) || !Number.isSafeInteger(draw) || draw < 0 || draw > 0xffffffff) throw Error('Tirage inconnu');
+  // Regenerate the same above-ground typology as the original catalogue
+  // draw. The house, service and farm solvers require ground at index zero.
+  // Scoped and locked draws still use the ordinary anchored-flight path.
+  if (catalogue && engine === 'pilot' && current.basements === 1 && current.levels[0].layout?.pilotAccess && current.massingSeed !== undefined &&
+      !current.authored?.levels && current.levels.every(l => !l.authored && !l.fixed && !l.extend)) {
+    const above = { ...current, basements: undefined, levels: current.levels.slice(1) };
+    const surface = await drawPlan(id, draw, engine, above, core, moduleForDraw);
+    const result = await connectCellar(surface, current.levels[0], async (plan, levels) => walkEdited(plan, await moduleForDraw(), levels));
+    if (!result) throw new UnsuitableDraw(t('Aucun accès compatible avec la cave.', 'No compatible route to the cellar.'));
+    return result;
+  }
   const key = cellarCases[id] ?? id;
   const sample = catalogue ? undefined : samples[key as keyof typeof samples].card;
   const label = catalogue ? current.name : samples[key as keyof typeof samples].label;

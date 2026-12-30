@@ -63,6 +63,35 @@ async function run() {
   const { accessGraph, accessIssues } = await load('accessGraph');
   const { part, level } = await load('document');
   const { rectangle, circle, combine } = await load('geometry');
+  if (process.argv[2] === '--programme') {
+    const {sheetSeeds} = await load('sheetReview');
+    const {catalogueExterior}=await load('catalogueDraw');
+    const {catalogueCellar,connectCellar} = await load('catalogueCellar');
+    const {walkEdited} = await load('pilot');
+    const rows=[];
+    for (const culture of ['european-organic','medina','elven','european-contemporary','cyberpunk','dwarven']) {
+      for (const role of ['worship.temple','worship.temple.major','craft.smithy','craft.workshop','commerce.inn','dwelling']) {
+        const [width,depth] = recommendedLot(role,culture,'auto');
+        for (const seed of sheetSeeds) {
+          const shell = await catalogueExterior({...example(true,true),culture,role,seed:seed-1,lot:{width,depth,wealth:.55}},'auto',true,id=>id);
+          const d = await pilotDesign('catalogue',seed,'pilot',shell,seed,async()=>solver);
+          const level = catalogueCellar(d);
+          const cellar = level && await connectCellar(d,level,async(plan,levels)=>walkEdited(plan,solver,levels));
+          const rooms=d.levels.flatMap(l=>(l.layout??l.fixed)?.rooms??[]);
+          const size=(...uses)=>rooms.reduce((a,r)=>a+(uses.includes(r.kind)?r.area:0),0);
+          const beds=size('chamber','dormitory'), wc=size('privy'), work=size('workshop','brewhouse');
+          const missing = beds>0 && !wc;
+          const undersized = role.startsWith('craft.') && (!work || work < Math.max(size('store'),size('shop')));
+          rows.push({culture,role,seed,cellar:!!cellar,missing,undersized,beds,wc,work});
+        }
+      }
+    }
+    writeFileSync(dir+'programme.json',JSON.stringify(rows));
+    const failed=rows.filter(r=>r.missing||r.undersized);
+    console.log(rows.length,'draws,',rows.filter(r=>r.cellar).length,'cellars,',rows.filter(r=>r.beds).length,'with sleeping quarters,',failed.length,'failures');
+    if(failed.length || !rows.some(r=>r.cellar))throw Error('Check programme.json '+JSON.stringify(failed.slice(0,3)));
+    return;
+  }
   if (['--city', '--sheets', '--castles', '--indoor'].includes(process.argv[2])) {
     const mode = process.argv[2].slice(2);
     const { uses, workshopLabels } = await load('catalogue');

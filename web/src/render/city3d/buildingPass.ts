@@ -1,3 +1,4 @@
+import { STREET_SURFACE_GLSL } from '../world/streetSurface';
 /**
  * The WebGL2 building pass of a standalone 3D view: a building scene in sectors of 256 m with levels of detail, the
  * flat-colour, textured and crafted-house programs, the town grove and ray picking. It builds its vertex groups with
@@ -125,11 +126,13 @@ ${BUILDING_NIGHT_GLSL}
 ${BUILDING_GRAIN_GLSL}
 ${ROOF_SNOW_GLSL}
 ${HOUSE_SURFACE_GLSL}
+${STREET_SURFACE_GLSL}
 ${ROOF_INK_GLSL}
 void main(){vec3 N=normalize(n);vec3 gx=dFdx(grainPosition),gy=dFdy(grainPosition);float fp=length(abs(gx)+abs(gy));
   // Class 32 marks a lit window (no grain of its own).
   bool lit=materialClass>31.5;float cls=lit?0.:materialClass;
-  vec3 albedo=houseLayer>.5?houseSurface(base,houseLayer,N,grainPosition,houseUv):materialGrain(base,cls,N,grainPosition,fp);
+  vec3 albedo=houseLayer>.5?craftedSurface(base,houseLayer,N,grainPosition,houseUv,cls,fp):materialGrain(base,cls,N,grainPosition,fp);
+  if(houseLayer<.5 && fp<.14 && cls>.5 && cls<30.5)albedo=streetSurface(albedo,base,int(cls+.5),N,grainPosition,fp,false,0.,0.);
   if(uCave.x<.5)albedo=storeyWindows(albedo,extra,cls,N,grainPosition,facadePosition.y,fp);
   if(extra.x>.5&&extra.x<15.5&&uCave.x<.5){vec4 snow=roofSnow(extra.x,N,grainPosition,fp);albedo=mix(albedo,snow.rgb,snow.a);}
   float light=buildingLight(N);vec3 rgb=buildingNight(albedo*light*baseOcclusion(n,facadePosition),facadePosition,lit,wallGlow(extra,N,grainPosition,facadePosition.y,fp))+cityWindows(extra,cls,N,grainPosition,facadePosition.y,fp);

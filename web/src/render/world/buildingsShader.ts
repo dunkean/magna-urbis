@@ -1,3 +1,4 @@
+import { STREET_SURFACE_GLSL } from './streetSurface';
 /**
  * GLSL of town buildings, for the two views that draw them: the shading shared by both (base occlusion, night,
  * underdark, the procedural grain of covers and walls, and daylight), and the program of the tilted
@@ -124,6 +125,14 @@ vec3 materialGrain(vec3 color,float cls,vec3 N,vec3 p,float fp){
   else if(c==12||c==21)w=vec3(.03,2.5,.4);                                                               // bark sheets, boards, logs: along
   else if(c==29)w=vec3(.02,1.,1.);                                                                       // ashlar: little
   else if(c==31)w=vec3(.008,1.,1.);                                                                      // glass: smooth
+  // Course drift is continuous over a whole face. Keep the bed, ends and
+  // individual stone tints on this one grid, including at the broken bond.
+  bool masonry=c==22||c==23||c==27||c==29;
+  float close=1.-smoothstep(.025,.105,fp);
+  if(masonry&&close>0.){
+    float rough=c==23||c==27?1.:.16;
+    q+=close*rough*vec2(.054*grainNoise(q*vec2(1.7,3.8)),.016*grainNoise(q*2.7+11.));
+  }
   float row=floor(q.y/cw.y);
   vec2 u=vec2(q.x/cw.x+bond*mod(row,2.),q.y/cw.y),f=fract(u);
   float keepRow=grainKeep(cw.y,fp),keepColumn=grainKeep(cw.x,fp);
@@ -135,6 +144,23 @@ vec3 materialGrain(vec3 color,float cls,vec3 N,vec3 p,float fp){
   g+=w.x*(1.-min(keepRow,keepColumn))*(1.-smoothstep(.5,1.,fp))*mix(grainNoise(s*exp2(-lo)+cls*3.7),grainNoise(s*exp2(-lo-1.)+cls*9.1),level-lo);
   // From the street, the joints of masonry and boards are plain to see, and the posts, rails and braces of a frame are dark.
   if((c>20&&c<24)||c==29)g*=1.+.9*(1.-smoothstep(.03,.15,fp));
+  if(masonry&&close>0.){
+    // Recessed mortar with an irregular arris. A cut at the top of a stone
+    // exposes a sunward bevel, the underside remains in ambient shade.
+    bool rough=c==23||c==27;
+    float chip=max(0.,grainNoise(q*19.)-.24)*grainKeep(.065,fp);
+    float radius=(c==22?.005:rough?.012:.007)+chip*(rough?.024:.008);
+    vec2 edge=min(f,1.-f)*cw.xy;
+    float dist=min(edge.x,edge.y),aa=max(.002,.38*fp);
+    float joint=1.-smoothstep(radius-aa,radius+aa,dist);
+    float lip=1.-smoothstep(0.,(rough?.017:.008)+aa,abs(dist-radius));
+    vec3 sun=roofSunDirection();
+    float side=edge.x<edge.y?dot(sun.xz,vec2(-d.y,d.x))*sign(f.x-.5):sun.y*sign(f.y-.5);
+    float strength=close*min(keepColumn,keepRow);
+    g+=strength*(.12*side*lip-.22*joint+.013);
+    // A trace of lime desaturates the joint between fired bricks.
+    if(c==22)color=mix(color,vec3(dot(color,vec3(.3,.59,.11))),.52*strength*joint);
+  }
   if(c==20&&fp<.5){
     // Braces come in mirrored pairs of bays, alike along a storey: one drawn at random in each bay read as a scribble.
     float brace=grainHash(vec2(floor(u.x*.125),row)+3.3),mirrored=mod(u.x,2.)<1.?f.x:1.-f.x;
@@ -440,6 +466,7 @@ ${OPENING_GLSL}
 ${ROOF_SNOW_GLSL}
 ${COVER_GRAIN_GLSL}
 ${HOUSE_SURFACE_GLSL}
+${STREET_SURFACE_GLSL}
 ${ROOF_INK_GLSL}
 void main(){
   if(uHouseShadow.z>0.){
@@ -453,9 +480,10 @@ void main(){
   bool lit=materialClass>31.5;float cls=lit?0.:materialClass;
   bool front=houseLayer<.5&&extra.z>63.5&&extra.x<.5;
   vec3 rgb;
-  if(houseLayer>.5)rgb=houseSurface(base,houseLayer,N,grainPosition,houseUv);
+  if(houseLayer>.5)rgb=craftedSurface(base,houseLayer,N,grainPosition,houseUv,cls,fp);
   else if(townGain>0.&&cls>.5&&cls<18.5)rgb=coverGrainMarks(base,cls,N,grainPosition,townGain,flatCoverDirection);
   else rgb=materialGrain(base,cls,N,grainPosition,fp);
+  if(houseLayer<.5 && !front && fp<.14 && cls>.5 && cls<30.5) rgb=streetSurface(rgb,base,int(cls+.5),N,grainPosition,fp,false,townGain,flatCoverDirection);
   rgb=mix(rgb,base,planGrainFade);
   if(front){vec4 opening=openingFront(base,houseUv.xy,extra.z-64.);rgb=mix(opening.rgb,mix(uJoineryInk.rgb,uJoineryPaper,min(1.,1.15*dot(opening.rgb,vec3(.3,.59,.11)))),uJoineryInk.a);lit=lit&&opening.a>.5;}
   if(uCave.x<.5)rgb=storeyWindows(rgb,extra,cls,N,grainPosition,facadePosition.y,fp);
