@@ -201,7 +201,7 @@ export class TilePyramid {
   tier = 0;
   ix = 0;
   iy = 0;
-  private readonly tiles = new TileTable<Tile>();
+  private readonly tiles = new Map<number, Tile>();
   private readonly free: number[] = [];
   private generation = 0;
   private victim?: number;
@@ -211,7 +211,14 @@ export class TilePyramid {
   /** A parent prepared speculatively becomes hot once a tile in its view is drawn. */
   private parentKey = -1;
   private spareParent = false;
+  /** Projection and eviction exclusions depend on the ranked requests and
+   * orbit target, not on the bakes that fill the cache between calls. */
   private readonly forecast = new Set<number>();
+  private readonly projected = Array.from({ length: RETREAT_TILES }, () => ({ key: 0, tier: 0, ix: 0, iy: 0 }));
+  private projectedCount = 0;
+  private projectedRevision = -1;
+  private projectedX = 0;
+  private projectedY = 0;
   private forecastVictim?: number;
   private rootGeneration = -1;
   /** Frame counter: the tiles the last frame showed (`used === stamp`) are never evicted. */
@@ -466,12 +473,12 @@ export class TilePyramid {
         }
       }
       this.hasMissingRequests ||= this.needs(tier, ix, iy);
-    }
-    // A neighbouring view may fill the atlas before the zoom-out reaches its parent levels. Touch those
-    // addresses with their child, while letting an exact visible request reclaim them under real pressure.
-    for (let up = 1; up <= COVER_TIERS && tier - up >= this.coarseTiers; up++) {
-      const parent = this.tiles.get(tileKey(tier - up, ix >> up, iy >> up));
-      if (parent) parent.used = this.stamp;
+      // Touch the parents once per requested address, even when several
+      // mesh patches share the same image. Exact requests can reclaim them.
+      for (let up = 1; up <= COVER_TIERS && tier - up >= this.coarseTiers; up++) {
+        const parent = this.tiles.get(tileKey(tier - up, ix >> up, iy >> up));
+        if (parent) parent.used = this.stamp;
+      }
     }
     if (!tile) return false;
     tile.used = tile.shown = this.stamp;
@@ -593,11 +600,13 @@ export class TilePyramid {
   /** Parents alone cover only the old footprint. For a stationary orbit
    * target, halving the scale doubles the distance of each ground point
    * from that target. In the next tier's grid this is just a translation.
-   * Cover the whole footprint at half density before refining the foreground.
-   * A full cache can recycle old predictions without cycling through this
-   * view's forecast, parents or recently visited addresses. */
-  nextRetreat(cx: number, cy: number): boolean {
+   * Cover the whole footprint at half density before refining the foreground. */
+  private projectRetreat(cx: number, cy: number): void {
     const { wanted, forecast } = this;
+    this.projectedRevision = wanted.revision;
+    this.projectedX = cx;
+    this.projectedY = cy;
+    this.projectedCount = 0;
     forecast.clear();
     // The requests can still belong to a prior camera or a cropped view.
     let centred = false;
@@ -608,8 +617,7 @@ export class TilePyramid {
         break;
       }
     }
-    if (!centred) return false;
-    let missing = false;
+    if (!centred) return;
     project: for (let half = 1; half >= 0; half--) {
       for (const i of wanted.ranked()) {
         const n = 2 ** wanted.tier[i];
@@ -621,21 +629,39 @@ export class TilePyramid {
           const iy = (wanted.y[i] - Math.round(cy * (n - side))) >> half;
           if (ix < 0 || iy < 0 || ix >= (side >> half) || iy >= (side >> half)) continue;
           const key = tileKey(tier, ix, iy);
+          if (forecast.has(key)) continue;
           forecast.add(key);
-          if (!missing && !this.tiles.has(key) && !this.deferred.has(key)) {
-            this.found(tier, ix, iy);
-            this.parentKey = key;
-            missing = true;
-            if (this.tiles.size < this.capacity - 1) return true;
-          }
-          if (forecast.size >= RETREAT_TILES) break project;
+          const entry = this.projected[this.projectedCount++];
+          entry.key = key;
+          entry.tier = tier;
+          entry.ix = ix;
+          entry.iy = iy;
+          if (this.projectedCount === RETREAT_TILES) break project;
         }
       }
     }
-    if (!missing) return false;
-    // Keep the immediate parents even if they were baked after the last draw.
-    for (let i = 0; i < wanted.count; i++) {
-      for (let up = 1; up <= COVER_TIERS; up++) forecast.add(tileKey(wanted.tier[i] - up, wanted.x[i] >> up, wanted.y[i] >> up));
+  }
+  /** Recheck residency, deferrals and the oldest victim on every call.
+   * A full cache can recycle old predictions without cycling through this
+   * view's forecast, parents or recently visited addresses. */
+  nextRetreat(cx: number, cy: number): boolean {
+    if (this.projectedRevision !== this.wanted.revision || this.projectedX !== cx || this.projectedY !== cy) this.projectRetreat(cx, cy);
+    for (let i = 0; i < this.projectedCount; i++) {
+      const { key, tier, ix, iy } = this.projected[i];
+      if (this.tiles.has(key) || this.deferred.has(key)) continue;
+      this.found(tier, ix, iy);
+      this.parentKey = key;
+      return this.tiles.size < this.capacity - 1 || this.chooseForecastVictim();
+    }
+    return false;
+  }
+  private chooseForecastVictim(): boolean {
+    const { wanted, forecast } = this;
+    // Only a full table needs to exclude the parents baked since the last draw.
+    if (forecast.size === this.projectedCount) {
+      for (let i = 0; i < wanted.count; i++) {
+        for (let up = 1; up <= COVER_TIERS && wanted.tier[i] - up >= this.coarseTiers; up++) forecast.add(tileKey(wanted.tier[i] - up, wanted.x[i] >> up, wanted.y[i] >> up));
+      }
     }
     let oldest = Math.max(0, this.stamp - RETREAT_KEEP_FRAMES);
     for (const [key, tile] of this.tiles) {

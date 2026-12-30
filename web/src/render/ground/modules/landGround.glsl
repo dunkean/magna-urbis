@@ -81,9 +81,10 @@ Micro overviewMicro(Site site, Environment env, Substrate base, uint seed, float
       float ledges = 0.0;
       for (int i = 0; i < 3 + uLoopZero; i++) {
         float thickness = i == 0 ? 18.0 : i == 1 ? 4.5 : 1.1;
+        float k = 1.0 - sm(0.125, 0.25, fp * (slope + 0.3) / (0.55 * thickness));
+        if (k == 0.0) break; // all subsequent strata are thinner
         float z = base.rise / thickness;
         z = z + 0.25 * sin(2.1 * z) + 0.08 * sin(5.3 * z + 1.7) + (i == 0 ? 0.3 * band : 0.0);
-        float k = 1.0 - sm(0.125, 0.25, fp * (slope + 0.3) / (0.55 * thickness));
         ledges += (i == 0 ? 0.30 : i == 1 ? 0.22 : 0.14) * bed(z, seed + uint(41 + i)) * k * (0.25 + 0.75 * sm(-0.5, 0.5, i == 2 ? 0.0 : -band));
       }
       tone += face * relief * ledges * dry;
@@ -140,13 +141,15 @@ vec2 windSand(inout vec3 colour, vec2 world, float fp, uint seed, Environment en
   vec2 p = rot(world, vec2(wind.x, -wind.y));
   vec2 slope = vec2(0.0);
   float tone = 0.0, shelter = 0.0;
+  float ripple = fp < 0.30 * 1.65 ? 0.72 * sqrt(sand) + 0.28 * dune : 0.0;
   // Secondary dunes, low drifts and fine ripples share the wind of the
   // existing large forms. Warp the crest lines more across than along it.
   // Use the local phase gradient for both the light and the sampling limit.
   for (int i = 0; i < 3 + uLoopZero; i++) {
     float period = i == 0 ? 18.5 : i == 1 ? 1.65 : 0.36;
-    float amount = i == 0 ? sqrt(dune) : (0.72 * sqrt(sand) + 0.28 * dune);
-    if (amount < 0.01 || fp >= 0.30 * period) continue;
+    if (fp >= 0.30 * period) break;
+    float amount = i == 0 ? sqrt(dune) : ripple;
+    if (amount < 0.01) continue;
     vec2 scale = period * vec2(3.9, 2.25);
     vec3 warp = planeNoise(p / scale, seed + 785u + uint(i));
     float wave = TAU / period;
@@ -154,6 +157,7 @@ vec2 windSand(inout vec3 colour, vec2 world, float fp, uint seed, Environment en
     vec2 rate = vec2(wave, 0.0) + 1.65 * warp.yz / scale;
     float pixel = fp * max(wave, length(rate)) / TAU;
     float keep = amount * (1.0 - sm(0.095, 0.30, pixel));
+    if (keep == 0.0) continue;
     // Break the ridges into tongues with a long rising windward face,
     // a rolled lip and a steeper, slightly darker lee. Differentiate the
     // profile analytically instead of sampling neighbouring ground texels.
@@ -184,16 +188,17 @@ vec3 panFloor(Site site, vec4 color, float tone, uint seed) {
   vec3 clay = color.rgb * mix(vec3(0.79, 0.68, 0.56), vec3(1.02, 0.90, 0.76), sm(-1.0, 1.2, clayTone + 0.32 * basin));
   vec3 crust = mix(vec3(0.78, 0.75, 0.67), vec3(0.91, 0.90, 0.83), sm(-1.0, 1.0, basin + 0.65 * clayTone));
   vec3 pan = mix(clay, crust, salt) * (0.97 + 0.06 * tone);
-  if (fp < 3.0) {
+  if (fp < 8.0 * 0.26) {
     vec2 q = rot(world, vec2(0.85, 0.53)) + 1.05 * vec2(clayTone, pattern(world, 17.0, fp, seed + 1703u));
     float grain = pattern(world, 1.3, fp, seed + 1704u);
     for (int i = 0; i < 2 + uLoopZero; i++) {
       float size = i == 0 ? 8.0 : 1.35;
       float pixel = fp / size;
-      if (pixel > 0.3) continue;
+      if (pixel >= 0.26) break;
+      float broken = sm(-0.9, 0.65, clayTone + 0.5 * grain + (i == 0 ? 0.65 : -0.45));
+      if (broken == 0.0) continue;
       vec2 p = i == 0 ? vec2(q.x, q.y / 0.73) : rot(q, vec2(0.79, -0.62));
       vec4 fc = facets((p + vec2(0.12, -0.09) * grain) / size, seed + uint(1705 + i));
-      float broken = sm(-0.9, 0.65, clayTone + 0.5 * grain + (i == 0 ? 0.65 : -0.45));
       float width = (i == 0 ? 0.024 : 0.040) * (0.65 + 0.7 * broken);
       float aa = max(pixel, 0.006);
       float gap = 1.0 - sm(max(width - aa, 0.0), width + aa, fc.y);
@@ -211,7 +216,7 @@ vec3 paintLandforms(vec3 color, Site site, Environment env, vec3 micro, uint see
   float tone = 0.93 + 0.14 * env.tone;
   float fp = site.footprint;
   float block = 0.0, joint = 0.0, border = 0.0;
-  if (u.gravel + u.pavement > 0.01 && fp < 7.5) {
+  if (u.gravel + u.pavement > 0.01 && fp < 14.0 * 0.25) {
     for (int i = 0; i < 2 + uLoopZero; i++) {
       float size = i == 0 ? 14.0 : 3.2;
       float keep = 1.0 - sm(size * 0.1, size * 0.25, fp);
@@ -421,7 +426,9 @@ vec4 groundDetail(vec2 world, uint seed, float footprint, float dry, float rock)
     float keep = detailVisibility(wavelength * aspect * BAND[band].w, footprint);
     float slope = BAND[band].y / wavelength;
     variance += slope * slope * (1.0 + 1.0 / (aspect * aspect)) * DIR[band].z * (1.0 - keep * keep);
-    if (keep <= 0.0 || dry <= 0.0) continue;
+    // Keep the unresolved variance above even where gravel contributes
+    // no clasts. The nine neighbouring stones would all be weighted zero.
+    if (keep <= 0.0 || dry <= 0.0 || (band == 2 && rock <= 0.30)) continue;
     vec2 cs = DIR[band].xy;
     uint q = (seed >> 29) & 3u;
     cs = q == 1u ? vec2(-cs.y, cs.x) : q == 2u ? -cs : q == 3u ? vec2(cs.y, -cs.x) : cs;

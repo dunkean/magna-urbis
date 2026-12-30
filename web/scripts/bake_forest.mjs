@@ -39,7 +39,7 @@ try {
     const variants = [
       ['Oak Medium', 461, 1.17, 1.24],
       ['Ash Medium', 8167, 1.31, 1.34],
-      ['Oak Large', 763, 1.23, 1.12],
+      ['Oak Large', 1043, 1.23, 1.12],
       ['Table acacia', 3394],
       ['Pine Medium', 5619, 1.18, 1.21],
       ['Pine Large', 703, 1.12, 1.26],
@@ -361,6 +361,34 @@ try {
       return model;
     }
 
+    // Each growing season creates a loose whorl. Bring nearby attachments
+    // together along the actual trunk and turn each tier relative to the last.
+    function tieredBoughs(tree, seed, tiers) {
+      const generate = tree.generateChildBranches;
+      tree.generateChildBranches = function (count, level, sections) {
+        const start = this.branchQueue.length;
+        generate.call(this, count, level, sections);
+        if (level !== 1) return;
+        const branches = this.branchQueue.slice(start).sort((a, b) => a.origin.y - b.origin.y);
+        let state = seed;
+        const rand = () => (state = Math.imul(state, 1664525) + 1013904223 >>> 0) / 4294967296;
+        for (let i = 0; i < tiers; i++) {
+          const begin = Math.round(i * count / tiers), end = Math.round((i + 1) * count / tiers);
+          const anchor = branches[(begin + end) >> 1];
+          const centre = anchor.origin.clone(), reach = anchor.length;
+          const turn = 2.39996 * i + .7 * rand();
+          for (let j = begin; j < end; j++) {
+            const branch = branches[j];
+            branch.origin.lerp(centre, .73 + .19 * rand());
+            const azimuth = turn + 2 * Math.PI * (j - begin + .34 * rand()) / (end - begin);
+            const dip = .31 * (1 - i / tiers) - .16 + .22 * (rand() - .5);
+            branch.orientation.set(Math.PI / 2 + dip, azimuth, 0, 'YXZ');
+            branch.length = reach * (.71 + .42 * rand());
+          }
+        }
+      };
+    }
+
     function presetTree(row, name, seed, size, density) {
       const model = new Tree();
       model.loadPreset(name);
@@ -369,13 +397,23 @@ try {
       opts.leaves.size *= size;
       opts.leaves.count = Math.round(opts.leaves.count * density);
       opts.branch.gnarliness[0] *= .35;
-      if (row === 0) opts.branch.start[1] = .34;
-      if (row === 1) opts.branch.children[0] = 12;
-      if (row === 2) opts.branch.angle[1] = 62;
-      if (row >= 4) {
+      if (row < 3) {
+        // Concentrate smaller leaf fans near the ends of secondary branches,
+        // keeping windows through the crown between the main forks.
+        opts.leaves.size *= row === 1 ? .81 : .76;
+        opts.leaves.sizeVariance = .36;
+        opts.leaves.count = Math.round(opts.leaves.count * 1.32);
+        opts.leaves.start = row === 1 ? .24 : .34;
+        opts.branch.start[1] = [.33, .29, .28][row];
+        opts.branch.children[0] = [8, 10, 11][row];
+        opts.branch.angle[1] = [60, 42, 62][row];
+        opts.branch.children[2] = row === 1 ? 4 : 5;
+        opts.branch.start[2] = .32;
+        opts.branch.length[3] *= .84;
+      } else {
         opts.branch.start[1] = row === 4 ? .17 : .27;
-        opts.branch.children[0] = row === 4 ? 104 : 89;
-        opts.branch.angle[1] = row === 4 ? 104 : 99;
+        opts.branch.children[0] = row === 4 ? 91 : 76;
+        tieredBoughs(model, seed, row === 4 ? 15 : 12);
         opts.branch.radius[0] *= .83;
       }
       model.generate();
@@ -474,9 +512,22 @@ try {
               exposure+=1.-smoothstep(.02,.58,h-local.y);
             }
             float ao=.58+.55*exposure/13.+.1*local.y;
+            #ifndef DRY_TREE
+            // A second sky cone spans entire boughs. Mip levels keep the
+            // large patches of shade even when individual leaves disappear.
+            float openSky=0.;
+            for(int j=0;j<20;j++){
+              float angle=float(j)*2.39996;
+              float radius=.07+.18*sqrt(float(j)/19.);
+              vec2 tap=uv+.5*radius*vec2(cos(angle),sin(angle));
+              float h=2.9-5.9*texture2D(skyMap,tap).r;
+              openSky+=1.-smoothstep(.01,.08+1.65*radius,h-local.y);
+            }
+            ao=.44+.26*exposure/13.+.48*openSky/20.+.075*local.y;
+            #endif
             vec3 c=pow(max(texel.rgb,vec3(.001)),vec3(.4545));
             float leaf=dot(c,vec3(.2,.72,.08));
-            float intensity=clamp(.24+1.35*leaf,.4,1.3);
+            float intensity=clamp(.45+.89*leaf,.48,1.19);
             vec3 rgb=wood?mix(c,vec3(.37,.275,.21),.38):vec3(.56,.70,.37)*intensity*(.82+.23*abs(n.y));
             #ifdef DRY_TREE
             // Only the sky is baked. Keep green above red on every living
@@ -578,14 +629,22 @@ try {
           renderer.render(scene,camera);
         }
       }
-      // Keep one unmixed, cut-out branch per species for the nearest mesh.
+      // Several shoots share the same stem. This preserves holes and
+      // smaller leaf scales where the camera passes just inside the crown.
       renderer.setViewport(13*side,bottom,side,side);
-      sprig.position.set(0,0,0);
-      sprig.rotation.z=0;
-      sprig.scale.setScalar(1.94);
-      sprig.material.uniforms.tint.value=1;
-      sprig.material.uniformsNeedUpdate=true;
-      renderer.render(scene,camera);
+      const sprays = custom ? [[0, 0, 0, 1.94, 1]] : [
+        [-.27, -.38, 1.05, .85, .79], [.26, -.28, -.96, .91, .88],
+        [-.24, .01, .81, .95, .95], [.22, .18, -.69, .86, 1.04],
+        [-.035, .46, .10, 1.02, 1.1],
+      ];
+      for (const [x, y, angle, scale, tint] of sprays) {
+        sprig.position.set(x, y, y * .1);
+        sprig.rotation.z = angle;
+        sprig.scale.setScalar(scale);
+        sprig.material.uniforms.tint.value = tint;
+        sprig.material.uniformsNeedUpdate = true;
+        renderer.render(scene, camera);
+      }
       scene.remove(sprig);
       if (custom) meshes[1].material.uniforms.pigment.value.dispose();
       sprig.material.dispose();

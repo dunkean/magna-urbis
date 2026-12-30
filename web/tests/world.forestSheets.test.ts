@@ -20,7 +20,7 @@ describe('spatial Satellite profiles', () => {
   });
 
   it('keeps all three instanced ranges inside their previous triangle and index budgets', () => {
-    expect(FOREST_MESHES.map(m => m.indices.length / 3)).toEqual([130, 34, 6]);
+    expect(FOREST_MESHES.map(m => m.indices.length / 3)).toEqual([126, 30, 6]);
     for (const [level, mesh] of FOREST_MESHES.entries()) {
       expect(mesh.indices.length).toBeLessThanOrEqual(TREE_MESHES[level].indices.length);
       expect(Math.max(...mesh.indices)).toBeLessThan(mesh.vertices.length / 4);
@@ -48,10 +48,11 @@ describe('spatial Satellite profiles', () => {
 
   it('anchors every section to a complete sheet and every root ring to the next', () => {
     for (const [level, mesh] of FOREST_MESHES.entries()) {
-      const cards = level === 2 ? 3 : 9;
+      const markers = level === 2 ? [10, 11, 12] : [13, 14, 15, 16, 17, 18, 20];
+      const cards = markers.length;
       for (let card = 0; card < cards; card++) {
         const vertices = mesh.vertices.slice(card * 16, card * 16 + 16);
-        expect(vertices.filter((_, i) => i % 4 === 1)).toEqual(Array(4).fill((level === 2 ? 10 : 13) + card));
+        expect(vertices.filter((_, i) => i % 4 === 1)).toEqual(Array(4).fill(markers[card]));
         expect(vertices.filter((_, i) => i % 4 >= 2)).toEqual([0, 0, 1, 0, 0, 1, 1, 1]);
       }
       const sides = [8, 4, 0][level];

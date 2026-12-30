@@ -131,6 +131,17 @@ export class TerrainHeights implements WorldRelief {
       by = Math.floor(gy);
     splineWeights(gx - bx, wx);
     splineWeights(gy - by, wy);
+    // Most inland samples have four consecutive controls in each row.
+    // Preserve the row sums and their order. Coasts need the indices
+    // again for the gradient, and the outer cells repeat edge controls.
+    if (!this.shore && bx >= 1 && by >= 1 && bx + 2 < n && by + 2 < n) {
+      let height = 0;
+      for (let j = 0, at = (by - 1) * n + bx - 1; j < 4; j++, at += n) {
+        const sum = data[at] * wx[0] + data[at + 1] * wx[1] + data[at + 2] * wx[2] + data[at + 3] * wx[3];
+        height += sum * wy[j];
+      }
+      return Math.max(height, this.floor);
+    }
     for (let i = 0; i < 4; i++) {
       columns[i] = Math.max(0, Math.min(n - 1, bx + i - 1));
       rows[i] = Math.max(0, Math.min(n - 1, by + i - 1)) * n;

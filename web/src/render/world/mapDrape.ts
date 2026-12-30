@@ -506,8 +506,12 @@ export class MapDrape {
     const finest = Math.min(this.finestTier(frame.dpr), tilted ? MAX_TIER : DRAPE_COARSE_TIERS - 1);
     const layers = atlas.layers;
     const cacheLimit = tilted ? drapeLayers(frame.quality) : COARSE_LAYERS;
+    const fullTilt = tilted && frame.quality === 'full';
+    // Growth waits for rest. A full-quality gesture also holds the entire
+    // atlas, so neither the requested nor the presented footprint can resize it.
+    const keepSize = fullTilt && frame.moving;
     // At high DPR a single visible footprint can exceed the historical tile cache. Count distinct requests only under pressure.
-    const demand = tilted && pyramid.hasMissingRequests && layers >= cacheLimit && pyramid.size >= layers - 1 ? pyramid.requestedCapacity(finest, cacheLimit) : 0;
+    const demand = tilted && !frame.moving && pyramid.hasMissingRequests && layers >= cacheLimit && pyramid.size >= layers - 1 ? pyramid.requestedCapacity(finest, cacheLimit) : 0;
     const limit = Math.max(cacheLimit, Math.ceil(demand / 16) * 16);
     const ledger = gpuContext(gl).ledger,
       maxLayers = gpuContext(gl).limits().maxArrayLayers;
@@ -516,11 +520,11 @@ export class MapDrape {
     // storage, the atlas waited for room the other owners of the context did not give back: it stayed at a few dozen
     // layers, filled from the centre of the view outwards, and the foreground at the edges of a steep 1440p tilt kept the
     // coarse tiers, its town plan missing in tile-shaped holes.
-    const viewNeed = tilted ? Math.min(2 * drapeLayers(frame.quality), Math.ceil(pyramid.requestedCapacity(finest) / 16) * 16) : 0;
+    const viewNeed = tilted && !keepSize ? Math.min(2 * cacheLimit, Math.ceil(pyramid.requestedCapacity(finest) / 16) * 16) : 0;
     // The baseline cache is the drape's own: it holds the view just left beside this one, at a quarter of what the ground
     // pays per tile. Given up for the other owners' overdraft, every pan or turn back showed the map (rivers, roads,
     // streets) from tier 0 or 1 until its tiles were baked again.
-    const reserved = tilted && frame.quality === 'full' ? cacheLimit : 0;
+    const reserved = fullTilt ? cacheLimit : 0;
     const growTo =
       frame.moving || now < this.retryLayersAt || this.baking
         ? 0
@@ -534,13 +538,12 @@ export class MapDrape {
               : 0;
     if (tilted && ((growTo - layers) * TILE_BYTES > ledger.available() || ledger.used() > ledger.limit)) this.options.releaseFlatTargets?.();
     const excess = Math.max(0, Math.ceil((ledger.used() - ledger.limit) / TILE_BYTES));
-    const target = excess ? Math.max(COARSE_LAYERS, viewNeed, reserved, pyramid.presentedCapacity(), layers - excess) : layers;
+    const target = excess && !keepSize ? Math.max(COARSE_LAYERS, viewNeed, reserved, pyramid.presentedCapacity(), layers - excess) : layers;
     // A shrink allocates a replacement atlas and copies every live tile. During
     // a wheel gesture the presented footprint can drop by just a few layers
     // every frame. Let the footprint settle through short pauses and reversals.
     // A demotion to light quality still releases its storage immediately.
-    const fullTilt = tilted && frame.quality === 'full';
-    if (fullTilt && frame.moving) this.compactAfter = now + 800;
+    if (keepSize) this.compactAfter = now + 800;
     const hold = fullTilt && now < this.compactAfter;
     if (hold && layers > target && !frame.moving && this.compactTimer === undefined) {
       // One wake-up under pressure, no polling frames while the camera is idle.

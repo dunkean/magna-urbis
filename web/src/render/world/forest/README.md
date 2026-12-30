@@ -12,7 +12,7 @@ Rows are numbered from zero at the top. Keep the order in sync with `forestSheet
 | --- | --- | ---: | --- |
 | 0 | Medium oak | 461 | Rounded deciduous crown |
 | 1 | Ash | 8167 | Narrow upright crown |
-| 2 | Large oak | 763 | Heavy spreading crown |
+| 2 | Large oak | 1043 | Heavy spreading crown |
 | 3 | Table acacia | 3394 | High fork at 3.3 m and a spreading umbrella |
 | 4 | Medium pine | 5619 | Low branches |
 | 5 | Large pine | 703 | Higher branches |
@@ -26,7 +26,7 @@ Acacia limbs split into secondary forks and shallow irregular pads of compound f
 
 The script reports each model's height and horizontal half-extent in source units. It scales horizontal axes together to a maximum half-extent of 0.965 and places the foot at −0.97 and the highest shoot at +0.97 along the vertical axis. The client scales that frame to each planted tree. The 24 shoot centres per row in `tips.ts` come from the projected model's own foliage in local east, south and up coordinates.
 
-Each row contains 14 cells. The first 12 hold three mutually perpendicular projections, each split into three depth intervals followed by an unsplit profile. The last two hold a periodic twig texture and one isolated shoot. The closest two meshes use the split projections and a separate tapering stem. The far mesh uses the three complete profiles. All three are anchored to the root and rotate with the tree. The bake uses the complete tree's sky exposure to shade every slice. The client adds time of day, haze, seasonal colours and relief.
+Each row contains 14 cells. The first 12 hold three mutually perpendicular projections, each split into three depth intervals followed by an unsplit profile. The last two hold a periodic twig texture and a cut-out spray of five shoots for close oak, ash and pine foliage. The closest two meshes use the six vertical slices, one whole overhead projection and a separate tapering stem. Pine boughs share 12 or 15 irregular whorls. Oaks and ash carry smaller fans concentrated around the ends of secondary branches. Two sky exposure radii shade the leaf clusters during baking. The far mesh uses the three complete profiles. All three are anchored to the root and rotate with the tree. The bake uses the complete tree's sky exposure to shade every slice. The client adds time of day, haze, seasonal colours and relief.
 
 The GPU budget determines the cell size. Cells of 256, 128 and 64 pixels give sheets of 3584 × 2304, 1792 × 1152 and 896 × 576 pixels, costing about 42, 10.5 and 2.625 MiB respectively in RGBA8 with mipmaps.
 

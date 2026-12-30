@@ -135,20 +135,26 @@ vec3 materialGrain(vec3 color,float cls,vec3 N,vec3 p,float fp){
   }
   float row=floor(q.y/cw.y);
   vec2 u=vec2(q.x/cw.x+bond*mod(row,2.),q.y/cw.y),f=fract(u);
-  float keepRow=grainKeep(cw.y,fp),keepColumn=grainKeep(cw.x,fp);
+  float keepRow=grainKeep(cw.y,fp),keepColumn=grainKeep(cw.x,fp),keepUnit=min(keepRow,keepColumn);
   float g=-k.x*grainJoint(f.y,cw.z)*keepRow-k.y*grainJoint(f.x,cw.w)*keepColumn;
-  g+=k.z*(grainHash(floor(u)+cls*17.)*2.-1.)*min(keepRow,keepColumn);
-  g+=k.w*grainNoise(q/run+cls)*grainKeep(min(run.x,run.y),fp);
+  // Each noise takes four sine hashes. Skip only terms with zero weight after filtering.
+  if(k.z*keepUnit>0.)g+=k.z*(grainHash(floor(u)+cls*17.)*2.-1.)*keepUnit;
+  float keepSoft=grainKeep(min(run.x,run.y),fp);
+  if(k.w*keepSoft>0.)g+=k.w*grainNoise(q/run+cls)*keepSoft;
   // Two octaves around six pixels, cross-faded: the tone of groups of units, as fine as the pixel at every distance.
-  float level=log2(max(fp,.002)*6.),lo=floor(level);vec2 s=q/w.yz;
-  g+=w.x*(1.-min(keepRow,keepColumn))*(1.-smoothstep(.5,1.,fp))*mix(grainNoise(s*exp2(-lo)+cls*3.7),grainNoise(s*exp2(-lo-1.)+cls*9.1),level-lo);
+  float weather=w.x*(1.-keepUnit)*(1.-smoothstep(.5,1.,fp));
+  if(weather>0.){
+    float level=log2(max(fp,.002)*6.),lo=floor(level);vec2 s=q/w.yz;
+    g+=weather*mix(grainNoise(s*exp2(-lo)+cls*3.7),grainNoise(s*exp2(-lo-1.)+cls*9.1),level-lo);
+  }
   // From the street, the joints of masonry and boards are plain to see, and the posts, rails and braces of a frame are dark.
   if((c>20&&c<24)||c==29)g*=1.+.9*(1.-smoothstep(.03,.15,fp));
-  if(masonry&&close>0.){
+  if(masonry&&close>0.&&keepUnit>0.){
     // Recessed mortar with an irregular arris. A cut at the top of a stone
     // exposes a sunward bevel, the underside remains in ambient shade.
     bool rough=c==23||c==27;
-    float chip=max(0.,grainNoise(q*19.)-.24)*grainKeep(.065,fp);
+    float keepChip=grainKeep(.065,fp),chip=0.;
+    if(keepChip>0.)chip=max(0.,grainNoise(q*19.)-.24)*keepChip;
     float radius=(c==22?.005:rough?.012:.007)+chip*(rough?.024:.008);
     vec2 edge=min(f,1.-f)*cw.xy;
     float dist=min(edge.x,edge.y),aa=max(.002,.38*fp);
@@ -156,7 +162,7 @@ vec3 materialGrain(vec3 color,float cls,vec3 N,vec3 p,float fp){
     float lip=1.-smoothstep(0.,(rough?.017:.008)+aa,abs(dist-radius));
     vec3 sun=roofSunDirection();
     float side=edge.x<edge.y?dot(sun.xz,vec2(-d.y,d.x))*sign(f.x-.5):sun.y*sign(f.y-.5);
-    float strength=close*min(keepColumn,keepRow);
+    float strength=close*keepUnit;
     g+=strength*(.12*side*lip-.22*joint+.013);
     // A trace of lime desaturates the joint between fired bricks.
     if(c==22)color=mix(color,vec3(dot(color,vec3(.3,.59,.11))),.52*strength*joint);
@@ -497,7 +503,8 @@ vec3 hedgeFoliage(vec3 paint,vec3 p,vec3 normal,float fp){
   vec2 a=vec2(.83*p.x+.56*p.z,p.y+.27*p.z);
   vec2 b=vec2(.83*p.z-.56*p.x,p.y-.33*p.x);
   float crown=grainNoise(a*3.3)+.72*grainNoise(b*5.2);
-  float buds=grainNoise((a+b)*7.3)*grainKeep(.105,fp);
+  float keepBuds=grainKeep(.105,fp),buds=0.;
+  if(keepBuds>0.)buds=grainNoise((a+b)*7.3)*keepBuds;
   float light=.98+.25*crown+.28*buds;
   float warm=.06*crown+.04*buds;
   if(fp<.033){

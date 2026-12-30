@@ -17,7 +17,7 @@ import { TREES_BLOCK, TREE_SIZE_M, treeBlockSteps, treeCloseShare, treeInputsKey
 import { bareTreeMesh, bareMiddleMesh, bareDistantMesh } from '../../../../rust/bridge/bareTree';
 import { BILLBOARD_TREE_FS, SATELLITE_TREES, TREE_MESHES, WORLD_TREE_FS, WORLD_TREE_VS, type TreePalette } from './treesShader';
 import { TREE_MAX_BLOCKS, TREE_TIERS, canopyReach, treeMemoryBudget, treeQuota, treeTriangleBudget, treeWeight } from './treesRange';
-import { treeCanopy } from './treesCanopy';
+import { CanopyScratch, treeCanopy } from './treesCanopy';
 import { BROAD_TUFTS, FIR_WHORLS } from './treeCrown';
 import { TreeShadows } from './treeShadows';
 import { ForestAtlas } from './forestAtlas';
@@ -593,12 +593,13 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     slot.fullRange = Math.min(farthestSquared(minX, minY, minX + TREES_BLOCK, minY + TREES_BLOCK, tx, ty), farthestSquared(minX, minY, minX + TREES_BLOCK, minY + TREES_BLOCK, gx, gy)) <= fullReach ** 2;
   }
 
+  const canopyScratch = new CanopyScratch();
   const upload = (key: number, block: TreeBlock, signature: string, frame: LiveFrame): boolean => {
     const previous = slots.get(key);
     const relief = heights!;
     const bx = key % 65536,
       by = Math.floor(key / 65536),
-      grouped = treeCanopy(block.data, inputs!, bx * TREES_BLOCK, by * TREES_BLOCK),
+      grouped = treeCanopy(block.data, inputs!, bx * TREES_BLOCK, by * TREES_BLOCK, canopyScratch),
       data = grouped.data,
       count = block.count,
       centreHeight = relief.heightAt((bx + 0.5) * TREES_BLOCK, (by + 0.5) * TREES_BLOCK),
@@ -644,7 +645,12 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     }
     if (count) {
       let ordered = data;
-      if (bare) {
+      if (bare === count) {
+        // A purely deciduous block already has the right order for every
+        // season. Its winter range starts at zero, on the ordinary VAO.
+        const prefix = (slot.barePrefix = new Uint32Array(count + 1));
+        for (let i = 1; i <= count; i++) prefix[i] = i;
+      } else if (bare) {
         const prefix = (slot.barePrefix = new Uint32Array(count + 1));
         ordered = new Float32Array(data.length);
         let leafAt = 0,
@@ -653,10 +659,11 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
           const start = root * TREE_STRIDE,
             leafless = !!(data[start + 11] & TREE_LEAFLESS);
           prefix[root + 1] = prefix[root] + Number(leafless);
-          ordered.set(data.subarray(start, start + TREE_STRIDE), (leafless ? bareAt++ : leafAt++) * TREE_STRIDE);
+          const dest = (leafless ? bareAt++ : leafAt++) * TREE_STRIDE;
+          for (let k = 0; k < TREE_STRIDE; k++) ordered[dest + k] = data[start + k];
         }
       }
-      writeInstances(slot, ordered, bare ? count - bare : undefined);
+      writeInstances(slot, ordered, bare && bare < count ? count - bare : undefined);
       slot.charge = gpuContext(gl).ledger.charge({ owner: 'trees:blocks', bytes: slot.bytes, priority: 'required' });
       // A block rebuilt in place (a publication it failed to revalidate) keeps the size and range hysteresis of the stand
       // it replaces: judged afresh at the strict thresholds, a stand holding the crowns near the boundary handed them back.
@@ -1700,6 +1707,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
               let previousLevel = -1,
                 leastDensity = 1,
                 fading = false;
+              let bound: WebGLVertexArrayObject | undefined;
               const draw = (slot: Slot, level: number, first: number, count: number) => {
                 if (!count) return;
                 if (layered && level === PROFILE_LEVEL) level++;
@@ -1709,9 +1717,12 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
                   gl.uniform1i(u.uSegments, mesh.segments);
                   previousLevel = level;
                 }
-                if (slot.bareFirst === first && first) gl.bindVertexArray(slot.bareVao!);
-                else if (slot.bareFirst !== undefined) gl.bindVertexArray(slot.vao!);
-                if (slot.first !== first && (slot.bareFirst !== first || !first)) {
+                // Select the actual prefix before binding. In a mixed wood
+                // the default range was rebound once per block and per band.
+                const bare = first !== 0 && slot.bareFirst === first;
+                const vao = bare ? slot.bareVao! : slot.vao!;
+                if (bound !== vao) gl.bindVertexArray((bound = vao));
+                if (!bare && slot.first !== first) {
                   gl.bindBuffer(gl.ARRAY_BUFFER, slot.buffer!);
                   for (let a = 0; a < 3; a++) gl.vertexAttribPointer(a, 4, gl.FLOAT, false, TREE_STRIDE * 4, first * TREE_STRIDE * 4 + a * 16);
                   slot.first = first;
@@ -1734,7 +1745,6 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
                 const appear = appearance(slot, frame);
                 gl.uniform4f(u.uBlock, minX - tx, minY - ty, slot.sizeBoost, appear);
                 if (appear < 1) fading = true;
-                gl.bindVertexArray(slot.vao!);
                 let first = 0;
                 for (let band = 0; first < all; band++) {
                   const level = band === 3 ? PROFILE_LEVEL : band;

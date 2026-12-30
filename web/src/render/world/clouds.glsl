@@ -17,8 +17,16 @@ float lattice(vec3 p) {
   vec2 slice=textureLod(uNoise,(cell.xy+vec2(37.,17.)*cell.z+f.xy+.5)/256.,0.).rg;
   return mix(slice.r,slice.g,f.z);
 }
-float mass(vec3 p) {
-  return .54*lattice(p)+.28*lattice(p.yxz*2.13+13.)+.13*lattice(p*4.29+7.)+.05*lattice(p.zyx*9.1);
+float coarseMass(vec3 p) {
+  return .54*lattice(p)+.28*lattice(p.yxz*2.13+13.);
+}
+float mass(vec3 p,float cutoff) {
+  float coarse=coarseMass(p);
+  // RG8 lattice values stay in [0,1]. Allow a rounding margin over the
+  // remaining .13 + .05 before rejecting an entirely empty density sample.
+  // Light probes need the full field even in clear air (cutoff zero).
+  if(cutoff>0. && coarse+.1801<cutoff) return 0.;
+  return coarse+.13*lattice(p*4.29+7.)+.05*lattice(p.zyx*9.1);
 }
 float profile(float h) {
   return smoothstep(0.,.16,h)*(1.-smoothstep(.42,1.,h));
@@ -53,10 +61,11 @@ vec4 deck(vec3 ray) {
     float h=1.-(float(i)+.5)/8.;
     float dz=uCloudSize*.46*(h-.5);
     vec3 p=vec3(centre-slope*dz,uCloudSize+dz)*axes;
-    float field=mass(p);
-    float rho=smoothstep(.54,.77,field-.24*(1.-profile(h)));
+    float falloff=.24*(1.-profile(h));
+    float field=mass(p,.54+falloff);
+    float rho=smoothstep(.54,.77,field-falloff);
     if(rho<.01) continue;
-    float ahead=mass(p+toSun);
+    float ahead=mass(p+toSun,0.);
     float light=clamp(.17+.62*h+1.6*(field-ahead),0.,1.);
     vec3 tint=mix(vec3(.58,.68,.77),vec3(1.,.992,.96),light);
     if(uPaper) tint*=vec3(1.,.966,.88);
@@ -68,10 +77,10 @@ vec4 deck(vec3 ray) {
   // A soft offset shadow of the same volume projected along the sun to the
   // reference ground plane. Drop the fine octaves to imitate diffuse light.
   float shadow=0.;
-  if(!uNight && uSun.z>.02){
+  if(!uNight && uSun.z>.02 && groundFade>0.){
     vec2 shift=uSun.xy*level/max(.32,uSun.z);
     vec3 p=vec3(ground-uWind+shift,uCloudSize)*axes;
-    float broad=.54*lattice(p)+.28*lattice(p.yxz*2.13+13.)+.09;
+    float broad=coarseMass(p)+.09;
     shadow=groundFade*.135*smoothstep(.50,.75,broad)*smoothstep(.02,.24,uSun.z);
   }
   float opacity=.45*cloudFade;
@@ -107,11 +116,12 @@ void main() {
     for(int i=0;i<16;++i) {
       float h=(float(i)+.5+.7*(jitter-.5))*dh;
       vec3 p=(origin+h*along)*scale;
-      float field=mass(p);
-      float rho=smoothstep(.45,.64,field-.24*(1.-profile(h)));
+      float falloff=.24*(1.-profile(h));
+      float field=mass(p,.45+falloff);
+      float rho=smoothstep(.45,.64,field-falloff);
       if(rho<.005) continue;
       // One probe towards the actual light gives a bright rim and a shaded belly.
-      float ahead=mass(p+shadowStep);
+      float ahead=mass(p+shadowStep,0.);
       float cover=smoothstep(.43,.64,ahead)*profile(h+uSun.z/3.);
       float light=clamp(.19+.51*h+.58*(1.-cover)+.75*(field-ahead),0.,1.);
       vec3 tint=uNight?mix(vec3(.046,.060,.102),vec3(.18,.217,.3),light):

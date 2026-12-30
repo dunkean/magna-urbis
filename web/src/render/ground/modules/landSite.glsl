@@ -106,10 +106,16 @@ Substrate substrate(Site site, float temperature, float rainfall, uint seed) {
   s.streakWeight = mix(0.85, 1.0, frost) * (1.0 - 0.2 * arid) * (1.0 - 0.35 * massive);
   s.facetWeight = mix(1.0, 0.6, frost) * (0.7 - 0.5 * massive + 0.6 * shatter);
   float bedRate = fp * (grade + 0.3);
-  float fold = bed(geoRise / 170.0, seed + 26u);
-  float thick = bed(geoRise / 300.0 + 0.9 * fold, seed + 24u) * (1.0 - sm(0.125, 0.25, bedRate / 110.0));
-  float thin = bed(geoRise / 80.0 + 1.1 * bed(geoRise / 47.0, seed + 28u), seed + 29u) * (1.0 - sm(0.125, 0.25, bedRate / 40.0));
-  float layered = (0.24 * thick + 0.2 * thin * (1.0 + 0.9 * fold) * (0.35 + 0.65 * sm(-0.5, 0.5, fineTone - 0.3))) * s.strataWeight * mix(0.3 + 0.5 * arid, 1.0, sm(0.25, 0.7, grade)) * mix(1.0, 0.55, sm(2.5, 6.0, fp));
+  float layered = 0.0;
+  float thickKeep = 1.0 - sm(0.125, 0.25, bedRate / 110.0);
+  if (thickKeep > 0.0) {
+    float fold = bed(geoRise / 170.0, seed + 26u);
+    float thick = bed(geoRise / 300.0 + 0.9 * fold, seed + 24u) * thickKeep;
+    float thinKeep = 1.0 - sm(0.125, 0.25, bedRate / 40.0);
+    float thin = 0.0;
+    if (thinKeep > 0.0) thin = bed(geoRise / 80.0 + 1.1 * bed(geoRise / 47.0, seed + 28u), seed + 29u) * thinKeep;
+    layered = (0.24 * thick + 0.2 * thin * (1.0 + 0.9 * fold) * (0.35 + 0.65 * sm(-0.5, 0.5, fineTone - 0.3))) * s.strataWeight * mix(0.3 + 0.5 * arid, 1.0, sm(0.25, 0.7, grade)) * mix(1.0, 0.55, sm(2.5, 6.0, fp));
+  }
   float gullyKeep = (1.0 - sm(14.0, 28.0, fp)) * sm(ROCK_TAN * 0.3, ROCK_TAN * 0.8, grade) * s.streakWeight;
   float gully = 0.0;
   s.rockSlope = vec2(0.0);
@@ -183,8 +189,8 @@ LandSiteSub landSite(vec2 world) {
     mean += tileHeight(world + d, fp);
   }
   mean *= 0.25;
-  vec2 ring = mHasShore() ? mShore(world) : vec2(1e9, 0.0);
-  if (!(landHeight < 12.0 && slope < 0.5)) ring = vec2(1e9, 0.0);
+  vec2 ring = vec2(1e9, 0.0);
+  if (mHasShore() && landHeight < 12.0 && slope < 0.5) ring = mShore(world);
   s.base = base;
   s.surfaceGradient = surface.gradient;
   s.landHeight = landHeight;

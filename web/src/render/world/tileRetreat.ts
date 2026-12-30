@@ -53,15 +53,20 @@ export class TileRetreat {
     const mask = this.next.get(key) ?? 0;
     if ((mask & flag) === flag) return;
     this.next.set(key, mask | flag);
+    const below = flag << 3;
     for (let d = 1; d <= DEPTH && d < tier; d++) {
       const parent = tileKey(tier - d, x >> d, y >> d);
-      this.next.set(parent, (this.next.get(parent) ?? 0) | (flag << 3));
+      const held = this.next.get(parent) ?? 0;
+      // Another branch may have set these bits but stopped one level earlier.
+      if ((held & below) !== below) this.next.set(parent, held | below);
     }
   }
 
   shown(tier: number, x: number, y: number, tile: DrapeTile, ink?: DrapeTile): void {
     const floor = tile.crownFree || (tile.bareLayer ?? -1) >= 0;
-    this.remember(tier, x, y, tile.span, floor ? MATERIAL | FLOOR : MATERIAL);
+    const material = floor ? MATERIAL | FLOOR : MATERIAL;
+    if (ink?.span === tile.span) return this.remember(tier, x, y, tile.span, material | INK);
+    this.remember(tier, x, y, tile.span, material);
     if (ink) this.remember(tier, x, y, ink.span, INK);
   }
 

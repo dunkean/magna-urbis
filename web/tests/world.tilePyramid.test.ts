@@ -408,6 +408,27 @@ describe('tile pyramid of the map drape', () => {
     expect(p.needs(6, 34, 32)).toBe(false);
   });
 
+  it('rechecks deferred predictions and follows a new orbit target or foreground priority within a selection', () => {
+    const p = new TilePyramid(2), out = tile();
+    p.reset(16);
+    bakeAll(p, 1);
+    p.begin();
+    p.resolve(6, 32, 32, 6, 2, out);
+    p.resolve(6, 34, 32, 6, 1, out);
+    const next = (cx = 0.5) => {
+      expect(p.nextRetreat(cx, 0.5)).toBe(true);
+      return [p.tier, p.ix, p.iy];
+    };
+    expect(next()).toEqual([4, 9, 8]);
+    p.deferred.add(tileKey(4, 9, 8));
+    expect(next()).toEqual([3, 5, 4]);
+    p.deferred.clear();
+    expect(next()).toEqual([4, 9, 8]);
+    expect(next(34 / 64)).toEqual([4, 8, 8]);
+    p.resolve(6, 32, 32, 6, 0, out);
+    expect(next(34 / 64)).toEqual([4, 7, 8]);
+  });
+
   it('sharpens exposed roads before replacing a finer tile during the same gesture', () => {
     const p = new TilePyramid(2), out = tile();
     p.reset(10);

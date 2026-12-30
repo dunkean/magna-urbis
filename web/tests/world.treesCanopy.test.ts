@@ -3,7 +3,7 @@ import type { LiveFrame } from '../src/render/live/contract';
 import { TREE_DECIDUOUS, TREE_LEAFLESS, TREE_STRIDE, type TreeInputs } from '../src/render/terrain3dTrees';
 import { createFrameCamera, frameCamera } from '../src/render/world/camera';
 import { TerrainHeights } from '../src/render/world/heights';
-import { treeCanopy } from '../src/render/world/treesCanopy';
+import { CanopyScratch, treeCanopy } from '../src/render/world/treesCanopy';
 import { createWorldTreesLayer } from '../src/render/world/treesLayer';
 import { canopyReach, treeTriangleBudget } from '../src/render/world/treesRange';
 import { mockGl } from './helpers/worldBuildings';
@@ -25,6 +25,17 @@ vi.mock('../src/render/world/treesBlocks', async importOriginal => {
 const root = (x: number, y: number, ground = 10, h = 15, flags = 0, phase = 1) => [x, y, ground, 2, h, 8, 0, phase, 0.2, 0.3, 0.1, flags];
 
 describe('collective forest canopy', () => {
+  it('reuses scratch without leaking leaders or edge widths across block and style changes', () => {
+    const scratch = new CanopyScratch();
+    const previous = Float32Array.from([...root(7, 7), ...root(8, 8), ...root(8, 16)]);
+    const printed = treeCanopy(previous, { painted: {} as TreeInputs['painted'] }, 0, 0, scratch);
+    const snapshot = printed.data.slice();
+    const next = Float32Array.from([...root(1, 1, 0, 4), ...root(2, 2, 0, 17)]);
+    expect(treeCanopy(next, {}, 0, 0, scratch)).toEqual(treeCanopy(next, {}, 0, 0));
+    expect(printed.data).toEqual(snapshot);
+    expect(treeCanopy(new Float32Array(), {}, 0, 0, scratch).count).toBe(0);
+  });
+
   it('keeps the skyline, seasonal flags, openings and original cache, widening only a closed group', () => {
     const flags = TREE_DECIDUOUS | TREE_LEAFLESS;
     const data = Float32Array.from([...root(10, 10, 2, 19), ...root(14, 14, 12, 14, flags), ...root(4, 12), ...root(20, 12), ...root(12, 4), ...root(12, 20)]),

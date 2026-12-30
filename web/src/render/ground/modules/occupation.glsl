@@ -118,11 +118,14 @@ vec3 townClass(OccSite s, float green, vec3 bare, float mid, float fineRaw) {
 // Every surface noise of occupation.rs paint from one noise3 call site (each surf() call was an inlined noise copy for FXC):
 // nw = the two scales of wild-ground wander (43 ws, salts +0/+1 and 13 ws, +2/+3); then the palettes of grass (120, 34 m),
 // heath (58, 15), marsh (41, 13, 2.1) and town (19, 5.3). Tussock and town grain are unfaded here; their classes apply the keep.
-void paintNoise(OccSite s, float ws, out vec4 nw, out vec4 na, out vec4 nb, out float nc) {
+void paintNoise(OccSite s, float ws, bool wild, bool town, out vec4 nw, out vec4 na, out vec4 nb, out float nc) {
   const vec2 P[9] = vec2[9](vec2(120.0, 1013.0), vec2(34.0, 1014.0), vec2(58.0, 1039.0), vec2(15.0, 1040.0), vec2(41.0, 1061.0), vec2(13.0, 1062.0), vec2(2.1, 1063.0), vec2(19.0, 1103.0), vec2(5.3, 1104.0));
   nw = na = nb = vec4(0.0);
   nc = 0.0;
-  for (int k = 0; k < 13 + uLoopZero; k++) {
+  // Samples 0..10 affect only wandering and wild classes. Town uses
+  // 11..12, with the last one fully faded by townClass at 3 m/texel.
+  int end = town ? (s.footprint < 3.0 ? 13 : 12) : 11;
+  for (int k = wild ? 0 : 11; k < end + uLoopZero; k++) {
     int j = max(k - 4, 0);
     vec2 p = k < 4 ? vec2((k < 2 ? 43.0 : 13.0) * ws, float(1091 + k)) : P[j];
     float v = surf(s.world, p.x, s.seed + uint(p.y));
@@ -180,10 +183,6 @@ Paint occPaint(Occupation occ, OccSite site, vec3 open, Holding hold) {
   vec3 bare = open / micro;
   float cell = byteCell(uOccupation, uOccupationRect);
   float ws = max(cell / 24.0, 1.0);
-  vec4 nw, na, nb;
-  float nc;
-  paintNoise(site, ws, nw, na, nb, nc);
-  vec2 broad = nw.xy;
   // Plots keep their surveyed edges. Only the wild colour lookup wanders.
   float vacantTown;
   float w[13] = occClasses(world, vacantTown);
@@ -212,8 +211,11 @@ Paint occPaint(Occupation occ, OccSite site, vec3 open, Holding hold) {
   float wild = max(1.0 - tended - hard, 0.0);
   float covered = tended + wild;
   if (covered <= 0.0) return none;
+  vec4 nw, na, nb;
+  float nc;
+  paintNoise(site, ws, wild > 0.001, w[7] > 0.0, nw, na, nb, nc);
   if (wild > 0.001) {
-    vec2 wandered = world + (broad * 16.0 + nw.zw * 6.0) * ws;
+    vec2 wandered = world + (nw.xy * 16.0 + nw.zw * 6.0) * ws;
     float ww[13] = occClasses(wandered);
     w[2] = wild * max(1.0 - ww[3] - ww[6] - ww[10], 0.0);
     w[3] = wild * ww[3];

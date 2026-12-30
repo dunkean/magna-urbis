@@ -68,8 +68,6 @@ Holding holding(OccSite site, float green, vec3 bare, float dry) {
   h.hasCrop = true;
   h.crop = cropByte;
   uint salt = site.seed + 977u;
-  float patchy = noise3(vec3(world / 70.0, cropByte * 23.0), salt);
-  float soil = noise3(vec3(world / 23.0, cropByte * 23.0), salt + 1u);
   // Noise may change the light on a crop, never which crop occupies the plot.
   float crop = cropByte;
   // Same climatic shift as the raised ears in world/groundCover.ts.
@@ -108,15 +106,32 @@ Holding holding(OccSite site, float green, vec3 bare, float dry) {
   }
   float speck = 1.0 - sm(0.25, 0.7, fp);
   if (speck > 0.0) color *= 1.0 + speck * 0.016 * surf(world, 1.0 / 1.7, salt + 4u);
+  // Both 3D fields belong to the margins alone. Each axis of noise3
+  // contributes at most 0.5 before scaling: the nearer lattice plane
+  // carries the larger interpolation weight. Thus |noise3| <= 7.875.
+  float close = 0.0, limit = 0.0, outer = 0.0;
+  float aa = max(0.29, 0.55 * fp);
+  bool margin = false;
+  if (landClass != 0) {
+    close = 1.0 - sm(0.7, 2.6, fp);
+    limit = (1.0 - sm(0.0, max(fp * 0.8, 1.2), edge)) * (1.0 - close) * (1.0 - sm(14.0, 40.0, fp));
+    margin = (close > 0.0 && edge < 2.0) || limit > 0.0;
+  } else if (fp < 36.0) {
+    outer = (2.0 * mLandDetailLevel(world, 0).b - 1.0) * detailEdgeRange();
+    margin = outer < 4.0 + aa;
+  }
+  float patchy = 0.0, soil = 0.0;
+  if (margin) {
+    patchy = noise3(vec3(world / 70.0, cropByte * 23.0), salt);
+    soil = noise3(vec3(world / 23.0, cropByte * 23.0), salt + 1u);
+  }
   if (landClass != 0) {
     // Keep the existing parcel margins beneath authored class marks.
-    float close = 1.0 - sm(0.7, 2.6, fp);
     if (close > 0.0) {
       float balk = close * sm(-0.15, 0.35, patchy) * (1.0 - sm(0.12, 0.55, edge + 0.15 * soil));
       color = mix(color, mix(vec3(0.33, 0.31, 0.21), vec3(0.32, 0.38, 0.22), green) * (1.0 + 0.08 * patchy), balk * 0.45);
       h.roughness = mix(0.94, 0.86, balk);
     }
-    float limit = (1.0 - sm(0.0, max(fp * 0.8, 1.2), edge)) * (1.0 - close) * (1.0 - sm(14.0, 40.0, fp));
     if (limit > 0.0) {
       float lod = max(log2(fp / byteCell(uLandDetail, uLandDetailRect)), 0.0);
       float contrast = sm(0.04, 0.15, abs(mLandDetailSample(world, lod + 1.5).r - cropByte));
@@ -125,8 +140,6 @@ Holding holding(OccSite site, float green, vec3 bare, float dry) {
   } else if (fp < 36.0) {
     // Narrow soil line between strips. A wider unploughed margin only
     // follows the outer parcel limit (blue), never the internal strips.
-    float outer = (2.0 * mLandDetailLevel(world, 0).b - 1.0) * detailEdgeRange();
-    float aa = max(0.29, 0.55 * fp);
     float fade = 1.0 - sm(12.0, 36.0, fp);
     float earth = (1.0 - sm(0.04, 0.42 + aa, edge)) * min(1.0, 0.72 / aa) * fade;
     float width = 1.55 + 0.28 * patchy;

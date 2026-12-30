@@ -8,14 +8,16 @@ import forestFrame from './forestFrame.glsl?raw';
  */
 function forestMesh(sides: number, rings: number) {
   const vertices: number[] = [], indices: number[] = [];
-  const cards = sides ? 9 : 3;
+  // The overhead projection is always whole. Omit its two unused slices
+  // from the buffer instead of projecting and clipping eight vertices.
+  const cards = sides ? 7 : 3;
   for (let i = 0; i < cards; i++) {
     const start = vertices.length / 4;
     // The first three quads can instead carry the established six-triangle
     // orchard proxy. Mixed blocks need no sorting or extra draw calls.
     const first = [0, 4, 6][i];
     for (let k = 0; k < 4; k++)
-      vertices.push(i < 3 ? first + k : -9, (sides ? 13 : 10) + i, k % 2, k >> 1);
+      vertices.push(i < 3 ? first + k : -9, i === 6 ? 20 : (sides ? 13 : 10) + i, k % 2, k >> 1);
     indices.push(start, start + 1, start + 2, start + 1, start + 3, start + 2);
   }
   for (let j = 0; j < rings; j++) {
@@ -78,6 +80,7 @@ void standTree(vec3 root,float h,float r,bool needle,bool parasol,bool palm,int 
   vec3 night=uNight==1?vec3(.149,.196,.31):vec3(1.);
   vec3 pos;
   if(marker>=24.&&marker<30.){
+    // Taper and root flare remain continuous across the two close meshes.
     float t=marker-24.;
     float z=t*t;
     vec2 dir=turn*meshVertex.zw;
@@ -105,6 +108,9 @@ void standTree(vec3 root,float h,float r,bool needle,bool parasol,bool palm,int 
       float z=clamp((tip.z+.97)/1.94,0.,1.);
       vec3 centre=root+vec3(turn*tip.xy*radius,z*height);
       float span=reach*(.235+.165*t)*radius;
+      // Avoid magnifying a single flat spray across the screen when
+      // walking through a bough. Keep its attachment fixed.
+      span=min(span,256.*length(centre-eye)/max(1.,uFocal));
       vec2 q=(meshVertex.zw-.5)*span;
       vec2 radial=turn*tip.xy;
       float lean=1.28*dot(radial,uFacing.xy)+.72*(t-.5);
@@ -135,7 +141,6 @@ void standTree(vec3 root,float h,float r,bool needle,bool parasol,bool palm,int 
       // put the horizontal one at the canopy instead of bisecting the fork.
       // Use column 11 for every overhead LOD, exactly as on the ground.
       // The two vertical axes keep their depth slices for oblique views.
-      if(axis==2&&!full&&layer!=1){gl_Position=vec4(2.,2.,2.,1.);return;}
       if(acacia&&!full&&layer!=1){gl_Position=vec4(2.,2.,2.,1.);return;}
       float depth=full?0.:(palm?.30:.435)*(float(layer)-1.);
       if(acacia&&axis==2)depth=1.94*tableOffset(row);
@@ -257,7 +262,7 @@ vec3 forestColour(){
   vec3 c=texel.rgb/texel.a;
   bool shoot=crownAxes.x==13.;
   float leaf=shoot?1.:smoothstep(-.012,.045,c.g-c.r);
-  float light=shoot?1.11:1.;
+  float light=shoot?1.03:1.;
   // Resolve actual twigs only inside a close crown. Coordinates in metres
   // follow the tree through a change of mip, camera angle or texture budget.
   float close=1.-smoothstep(.0018,.005,sqrt(footprint));
