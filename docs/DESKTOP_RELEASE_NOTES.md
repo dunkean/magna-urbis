@@ -1,5 +1,7 @@
 ## Alpha 0.3.32
 
+- Regional views reveal the terrain in complete layers. Small zoom-outs keep ready ground tiles, and close overhead Satellite roofs retain their material colours.
+
 - Editing a street during a guided building tour keeps the camera over the edited area.
 
 - Tune Extra and Ultra independently in Effects. Try lighting, shadows, ambient occlusion, surface relief, patina, cultural finishes, entrance lights, planting, roof trim and paving. Optional supersampling covers the whole map.

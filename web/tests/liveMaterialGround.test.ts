@@ -924,6 +924,48 @@ describe('live material ground', () => {
     expect(layer.stats!()).toMatchObject({ tier: 6, farItems: 0, fading: 0, baked: bakes });
   });
 
+  it('reveals all four regional quarters together over the provisional ground at rest', () => {
+    const { frame, layer } = fixture();
+    for (let i = 0; i < 10 && !layer.ready(frame); i++) layer.work!(100, frame);
+    // The first slice holds the root and at most three of its four quarters.
+    expect(layer.stats!().tiles).toBeGreaterThan(1);
+    expect(layer.stats!().tiles).toBeLessThan(5);
+    const now = performance.now() + 500;
+    layer.draw({ ...frame, now });
+    expect(layer.stats!()).toMatchObject({ tier: 0, triangles: 2 });
+    layer.work!(100, frame);
+    layer.draw({ ...frame, now: now + 16 });
+    expect(layer.stats!()).toMatchObject({ tier: 1, fading: 4 });
+    layer.draw({ ...frame, now: now + 300 });
+    expect(layer.stats!()).toMatchObject({ tier: 1, triangles: 8, fading: 0 });
+  });
+
+  it('keeps the same physical forest cover at region fit and one notch closer', () => {
+    const { frame, layer, work } = fixture({ forestSlope: new TerrainHeights(new Float32Array(16), 4, 1024, 0, 1) });
+    const at = (scale: number): LiveFrame => ({ ...frame, width: 1200, height: 900, view: { cx: 512, cy: 512, scale }, worldToPixel: [scale, scale, 600 - 512 * scale, 450 - 512 * scale] });
+    for (let i = 0; i < 12; i++) work(at(0.82));
+    const now = performance.now() + 500;
+    layer.draw({ ...at(0.82), now });
+    expect(layer.stats!()).toMatchObject({ tier: 2, triangles: 32, pending: 0 });
+    layer.draw({ ...at(1.13), now: now + 16, moving: true });
+    expect(layer.stats!()).toMatchObject({ tier: 2, fading: 0 });
+  });
+
+  it('keeps the same regional ground during a small zoom-out even with finer cached tiles', () => {
+    const { frame, layer, work } = fixture();
+    for (let i = 0; i < 16; i++) work();
+    const now = performance.now() + 500;
+    layer.draw({ ...frame, now });
+    const still = layer.stats!();
+    expect(still.tiles).toBeGreaterThan(5);
+    expect(still.triangles).toBe(8);
+    const moving = { ...frame, view: { ...frame.view, scale: 0.59 }, worldToPixel: [0.59, 0.59, -153, -153] as LiveFrame['worldToPixel'], moving: true, now: now + 16 };
+    layer.draw(moving);
+    expect(layer.stats!()).toMatchObject({ tier: 1, triangles: 8, fading: 0 });
+    layer.draw({ ...moving, moving: false, now: now + 32 });
+    expect(layer.stats!()).toMatchObject({ tier: 1, triangles: 8, fading: 0 });
+  });
+
   it('keeps the finer view tier a little past its boundary when zooming out, never when zooming in', () => {
     const { frame, layer, work } = fixture();
     const at = (scale: number): LiveFrame => ({ ...frame, view: { cx: 512, cy: 512, scale }, worldToPixel: [scale, scale, 300 - 512 * scale, 300 - 512 * scale] });

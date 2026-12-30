@@ -222,6 +222,7 @@ export function createLiveGroundLayer(
   let heldTier = -1;
   /** Tier of the last top view, and when a zoom last raised it by one. */
   let topTier = -1,
+    overviewShown = 0,
     raisedAt = -Infinity;
   /** Refinement pages the device refused to create (storage, limits) in this context: no more are asked for. */
   let pageCeiling = Infinity;
@@ -251,7 +252,7 @@ export function createLiveGroundLayer(
    * look differs only where the content changed (the land use around a town, a river's channel), so its tiles stand in
    * wherever they are asked for; another look's only where they are still shown (retireStale). */
   let look = 0,
-    lookRecipe: unknown,
+    lookRecipe: GroundBakeRevision['context']['recipe'] | undefined,
     lookKey = '';
   let rootGeometry: GroundGeometry | undefined;
   /** The recipe the root was baked with (GroundBakeRevision.styleKey). */
@@ -320,6 +321,7 @@ export function createLiveGroundLayer(
    * and the crown-free tile baked ahead for a square the trees are about to cover. */
   const heldDrapeTiles = new Set<Tile>();
   const drawnTopTiles = new Set<Tile>();
+  const retreatPatches = new Set<number>();
   const litUse: number[] = [];
   let resolver: ReturnType<typeof createMaterialLightResolver> | undefined;
   /** The relief's long cast shadows for the current terrain and sun, baked from a work slice (sunHorizon.ts). */
@@ -578,6 +580,12 @@ export function createLiveGroundLayer(
     // alternate between two tiers, each rebaking the other's tiles.
     if (heldTier === tier + 1 && tier + 1 <= max && level > tier - TIER_HOLD) tier++;
     if (max > 0 && tier === 0 && density > MATERIAL_ROOT_PIXELS / gridSize) tier = 1;
+    // A fitted Satellite region straddles the 1024 px boundary on common
+    // screens. Use the same pinned 2048 px cover on both sides: otherwise
+    // whole forests alternate between averaged pigment and visible crowns.
+    // These pages already warm at rest. Leave light mode and exports alone.
+    if (tier === 1 && max >= PINNED_TIER && frame.exportBackground === undefined && frame.quality === 'full'
+        && density * gridSize >= (heldTier === PINNED_TIER ? 512 : 640) && lookRecipe?.kind === 'physical') tier = PINNED_TIER;
     // Pages kept from another mode hold tiles too.
     const admitted = Math.max(pageLimit(), Math.min(pages.refinementPages, residentLimit()));
     if (frame.exportBackground === undefined) {
@@ -688,6 +696,7 @@ export function createLiveGroundLayer(
   /** Forgets every tile (new map size); pages stay allocated. */
   function resetTiles(size: number): void {
     gridSize = size;
+    overviewShown = 0;
     slotsFull = undefined;
     staleHeld = false;
     rootGeometry = rootFamily = undefined;
@@ -707,6 +716,7 @@ export function createLiveGroundLayer(
 
   /** Different terrain or material encoding cannot share the same draw. */
   function retireMaterialRefinements(): void {
+    overviewShown = 0;
     slotsFull = undefined;
     staleHeld = false;
     for (const key of tiles.keys()) if (key !== 0) tiles.delete(key);
@@ -1307,8 +1317,9 @@ export function createLiveGroundLayer(
     // tiles: the first zoom-out of a look then always lands on a baked ancestor, never on a 128 px root or the paper
     // (fb5 Painted map first zoom-out).
     const live = frame.exportBackground === undefined;
-    // On arrival the rivers of the view come before every coarser tile: a stand-in draws them at its own least width.
-    if (live && rivers && !frame.moving && tier > 0 && scan(tier, minX, minY, maxX, maxY, cx, cy, 0, true, false, true)) return 'visible';
+    // At region scale finish the four overview quarters first. A river tile
+    // drawn alone over the 128 px preview would expose its entire square.
+    if (live && rivers && !frame.moving && tier > PINNED_TIER && scan(tier, minX, minY, maxX, maxY, cx, cy, 0, true, false, true)) return 'visible';
     if (live) for (let coarse = 1; coarse <= Math.min(tier - 1, PINNED_TIER); coarse++) if (scan(coarse, 0, 0, gridSize, gridSize, cx, cy, 0)) return 'visible';
     const projected = live && speculate && frame.moving ? projectedView(frame) : undefined,
       landingTier = projected ? Math.max(1, Math.min(finestTier(frame.dpr), Math.ceil(viewLevel(projected.scale, frame)))) : 0,
@@ -1409,13 +1420,20 @@ export function createLiveGroundLayer(
       for (const tile of tiles.values()) if (tile.tier > 0 && tile.tier <= PINNED_TIER && tile.generation === shown.generation) overview.push(tile);
       parkedOverview = { material: tiledMaterial, tiles: overview };
     }
+    if (shown?.look !== look) overviewShown = 0;
     const replaced = shown?.generation;
     tiledMaterial = !directIdle && gpu.materialKey !== undefined ? { renderer, key: gpu.materialKey } : undefined;
     tiles.set(0, { tier: 0, ix: 0, iy: 0, slot, generation, look, used: stamp });
     tileRevision++;
     const geometry = groundGeometry(gpu.context);
     const edit = replaced !== undefined && rootGeometry && rootFamily === gpu.family && rootStyle !== undefined && rootStyle === gpu.styleKey ? groundDifference(rootGeometry, geometry) : undefined;
-    if (edit) {
+    // A provisional terrain without the land grids has no woods or field
+    // colours. It must not be interleaved with the populated map. Local
+    // edits with the same grids still retain all unaffected refinements.
+    const before = rootGeometry?.source;
+    const filled = before && (['forest', 'occupation', 'landDetail'] as const).some(name => !before[name] && geometry.source[name]);
+    if (filled) retireMaterialRefinements();
+    else if (edit) {
       keepUneditedTiles(edit, replaced!);
       staleHeld = retireStale();
     } else if ((rootGeometry && groundGeometryChanged(rootGeometry, geometry)) || (rootFamily && rootFamily !== gpu.family)) retireMaterialRefinements();
@@ -1735,8 +1753,31 @@ export function createLiveGroundLayer(
     return true;
   }
 
+  /** Publish the initial regional cover one complete level at a time.
+   * In particular, never put isolated 512 px quarters over the 128 px
+   * preview. Once shown, a pan or a local edit cannot demote the view. */
+  function overviewTier(k: number, x0: number, y0: number, x1: number, y1: number): number {
+    if (k <= overviewShown || k > (wideCover ? WIDE_TIER : PINNED_TIER) || scratchRefusal || slotsFull) return k;
+    if (x1 <= 0 || y1 <= 0 || x0 >= gridSize || y0 >= gridSize || Math.min(x1 - x0, y1 - y0) < gridSize * 0.5) return k;
+    for (let tier = k; tier > overviewShown; tier--) {
+      const n = 2 ** tier, span = gridSize / n;
+      const right = Math.min(n, Math.ceil(x1 / span)), bottom = Math.min(n, Math.ceil(y1 / span));
+      let complete = true;
+      for (let y = Math.max(0, Math.floor(y0 / span)); complete && y < bottom; y++)
+        for (let x = Math.max(0, Math.floor(x0 / span)); x < right; x++) {
+          const tile = tiles.get(tileKey(tier, x, y));
+          if (!tile || !pictureTile(tile)) { complete = false; break; }
+        }
+      if (complete) {
+        overviewShown = tier;
+        break;
+      }
+    }
+    return overviewShown;
+  }
+
   /** The items of view tile (k, ix, iy): its own tile, else finer resident tiles (pushFiner), else its ancestor. */
-  function pushViewTile(k: number, ix: number, iy: number, ts: number, now: number, fade: boolean, zoomingOut: boolean): void {
+  function pushViewTile(k: number, ix: number, iy: number, ts: number, now: number, fade: boolean): void {
     // Edges in world metres, from the same expression for both neighbours: no gap, no overlap.
     const wx0 = ix * ts,
       wx1 = (ix + 1) * ts,
@@ -1749,7 +1790,9 @@ export function createLiveGroundLayer(
       if (!pushFiner(k, ix, iy, wx0, wy0, wx1, wy1)) pushAncestor(k, ix, iy, wx0, wy0, wx1, wy1);
       return;
     }
-    if (zoomingOut && pushFiner(k, ix, iy, wx0, wy0, wx1, wy1)) return;
+    // A previous revision can still carry the sharp road shown last frame.
+    // Never swap a current tile for arbitrary cached children during a wheel gesture.
+    if (tile.generation !== generation && retreatPatches.has(key) && pushFiner(k, ix, iy, wx0, wy0, wx1, wy1)) return;
     markDrawn(tile);
     // Blend in new material only. On a tier change a resident tile is already ready to draw; blending it over an
     // unrelated ancestor would visibly drop detail even though the cache can cover the frame.
@@ -1771,7 +1814,7 @@ export function createLiveGroundLayer(
    * several tiers over a large view), the outer squares show their nearest resident ancestor until their tile is
    * baked: drawn all or nothing, one overflow sent every view tile to its ancestor, the root after a fast zoom-out,
    * while the tiles of the tier just left were resident. */
-  function buildTopItems(k: number, minX: number, minY: number, maxX: number, maxY: number, cx: number, cy: number, now: number, fade: boolean, zoomingOut: boolean): void {
+  function buildTopItems(k: number, minX: number, minY: number, maxX: number, maxY: number, cx: number, cy: number, now: number, fade: boolean): void {
     const n = 2 ** k,
       ts = gridSize / n;
     drawnTopTiles.clear();
@@ -1792,7 +1835,7 @@ export function createLiveGroundLayer(
       for (let iy = Math.max(y0, my - ring); iy <= Math.min(y1, my + ring); iy++) {
         // The top and bottom rows of the ring are whole; the rows between have its two end tiles.
         const step = Math.abs(iy - my) === ring ? 1 : 2 * ring;
-        for (let ix = mx - ring; ix <= mx + ring; ix += step) if (ix >= x0 && ix <= x1) pushViewTile(k, ix, iy, ts, now, fade, zoomingOut);
+        for (let ix = mx - ring; ix <= mx + ring; ix += step) if (ix >= x0 && ix <= x1) pushViewTile(k, ix, iy, ts, now, fade);
       }
   }
 
@@ -2334,14 +2377,20 @@ export function createLiveGroundLayer(
         maxY = (frame.height - ty) / sy;
       // The view's tiles, each from its own tile, finer stand-ins or its ancestor, within one list of items. More view
       // tiles than the list holds (a huge export): drawn again at coarser tiers, so the view is always covered whole.
-      const zoomingOut = live && !!frame.moving && frame.view.scale < restScale;
-      let k = wanted;
+      retreatPatches.clear();
+      if (live && frame.moving && frame.view.scale < restScale) {
+        for (const tile of drawnTopTiles) {
+          const shift = tile.tier - wanted;
+          if (shift > 0) retreatPatches.add(tileKey(wanted, tile.ix >> shift, tile.iy >> shift));
+        }
+      }
+      let k = live ? overviewTier(wanted, minX, minY, maxX, maxY) : wanted;
       if (live && k !== topTier) {
-        raisedAt = k === topTier + 1 && frame.moving ? frame.now : -Infinity;
+        raisedAt = topTier >= 0 && k === topTier + 1 && (frame.moving || k <= WIDE_TIER) ? frame.now : -Infinity;
         topTier = k;
       }
       for (;;) {
-        buildTopItems(k, minX, minY, maxX, maxY, frame.view.cx, frame.view.cy, frame.now, live, zoomingOut);
+        buildTopItems(k, minX, minY, maxX, maxY, frame.view.cx, frame.view.cy, frame.now, live);
         if (!itemsOverflowed || k === 0) break;
         k--;
       }

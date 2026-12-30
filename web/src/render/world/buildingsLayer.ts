@@ -1238,8 +1238,11 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
                 joineryPaper = parseInt(joinery.paper.slice(1), 16);
               gl.uniform4f(u.uJoineryInk, (joineryInk >> 16) / 255, ((joineryInk >> 8) & 255) / 255, (joineryInk & 255) / 255, joinery.share);
               gl.uniform3f(u.uJoineryPaper, (joineryPaper >> 16) / 255, ((joineryPaper >> 8) & 255) / 255, (joineryPaper & 255) / 255);
-              const planRoof = night || appearance?.cave || look?.frame.cave || look?.frame.custom || appearance?.diagnostic !== 'none' ? 0 : strength * (1 - rise);
               const streetScale = Math.max(0, Math.min(1, (5 - frame.view.scale) / 4));
+              // The plan contrast is for little roof symbols. At street scale
+              // use the same material and facet light as a tilted close-up.
+              const contrast = paletteLook.naturalMaterials ? streetScale * streetScale * (3 - 2 * streetScale) : 1;
+              const planRoof = night || appearance?.cave || look?.frame.cave || look?.frame.custom || appearance?.diagnostic !== 'none' ? 0 : strength * (1 - rise) * contrast;
               const groundKey = roadGroundKey();
               gl.uniform2f(u.uPlanRoof, planRoof, streetScale);
               gl.uniform1i(u.uTop, flat ? 1 : 0);
