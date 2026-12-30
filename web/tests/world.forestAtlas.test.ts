@@ -70,7 +70,7 @@ describe('optional forest atlas', () => {
     atlas.reset(gl, false);
   });
 
-  it('uses the normal sheet if Ultra exceeds the texture size limit', async () => {
+  it('uses the smaller Ultra artwork when the largest sheet exceeds the texture size limit', async () => {
     const { atlas, gl, invalidate, decode } = fixture();
     atlas.prepare(gl, invalidate, true);
     await Promise.resolve();
@@ -78,6 +78,26 @@ describe('optional forest atlas', () => {
     atlas.prepare(gl, invalidate, true);
     expect(atlas.side).toBe(256);
     expect(decode).toHaveBeenCalledTimes(1);
+    expect(atlas.detailed).toBe(true);
+    atlas.reset(gl, false);
+  });
+
+  it('switches both ways with no spare bytes after loading the standard sheet', async () => {
+    const { atlas, gl, prepare, invalidate, ledger, mock } = fixture(undefined, 8192);
+    prepare();
+    await Promise.resolve();
+    prepare();
+    ledger.limit = ledger.used();
+    for (const high of [true, false]) {
+      atlas.prepare(gl, invalidate, high);
+      await Promise.resolve();
+      atlas.prepare(gl, invalidate, high);
+      expect(atlas.side).toBe(256);
+      expect(atlas.detailed).toBe(high);
+      expect(ledger.used()).toBe(ledger.limit);
+    }
+    expect(mock.createTexture).toHaveBeenCalledTimes(1);
+    expect(mock.texSubImage2D).toHaveBeenCalledTimes(3);
     atlas.reset(gl, false);
   });
 

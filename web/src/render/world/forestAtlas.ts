@@ -1,6 +1,7 @@
 import { gpuContext } from '../gpu/context';
 import crowns from './forest/crowns.webp?url';
 import ultra from './forest/crowns-ultra.webp?url';
+import detail from './forest/crowns-detail.webp?url';
 import compact from './forest/crowns-compact.webp?url';
 import small from './forest/crowns-small.webp?url';
 import { fullMipLevels, shapeBytes } from '../gpu/allocation';
@@ -17,7 +18,8 @@ function sheet(url: string, side: 512 | 256 | 128 | 64) {
   return { url, side, width, height, priority, bytes: shapeBytes(storage(width, height)) };
 }
 const sheets = [sheet(crowns, 256), sheet(compact, 128), sheet(small, 64)];
-const ultraSheets = [sheet(ultra, 512), ...sheets];
+const large = sheet(ultra, 512), reduced = sheet(detail, 256);
+const ultraSheets = [large, reduced, ...sheets];
 type Sheet = (typeof sheets)[number];
 interface Request {
   high: boolean;
@@ -32,32 +34,41 @@ const UNIT = 1;
 export class ForestAtlas {
   private request?: Request;
   private texture?: WorldTexture;
-  private resident: 0 | Sheet['side'] = 0;
+  private resident?: Sheet;
+  private selectedUltra = false;
   // A refused upload waits for more headroom. Broken files wait for reset.
   private readonly refusedAt = new Map<Sheet, number>();
 
   get side(): 0 | Sheet['side'] {
-    return this.resident;
+    return this.resident?.side ?? 0;
+  }
+
+  get detailed(): boolean {
+    return this.resident === large || this.resident === reduced;
   }
 
   prepare(gl: WebGL2RenderingContext, invalidate: () => void, high = false): void {
     if (typeof Image === 'undefined' || gl.isContextLost()) return;
     if (this.request && this.request.high !== high) this.request = undefined;
-    if (this.texture && high === (this.resident === 512)) return;
+    if (this.texture && high === this.selectedUltra) return;
     const gpu = gpuContext(gl);
     const room = gpu.ledger.available();
+    // With a full map cache both models can share the same 256-pixel
+    // storage. Replace the pixels only once the other artwork is ready.
+    const reuse = (s: Sheet) => s.side === this.side && s !== this.resident;
     if (this.request) {
       const { sheet, image } = this.request;
       if (!image) return;
       this.request = undefined;
       // Ground pages can take the room between decode and upload.
-      if (fits(sheet, room)) {
-        const made = upload(gl, image, sheet);
+      if (fits(sheet, room) || reuse(sheet)) {
+        const made = upload(gl, image, sheet, reuse(sheet) ? this.texture : undefined);
         if (made) {
           // A change of model must not flash the fallback meshes while decoding.
-          if (this.texture) releaseWorldTexture(gl, this.texture, false);
+          if (this.texture && made !== this.texture) releaseWorldTexture(gl, this.texture, false);
           this.texture = made;
-          this.resident = sheet.side;
+          this.resident = sheet;
+          this.selectedUltra = high;
           invalidate();
           return;
         }
@@ -67,8 +78,9 @@ export class ForestAtlas {
         this.refusedAt.set(sheet, Math.max(room, sheet.bytes - 1));
       }
     }
-    const next = (high ? ultraSheets : sheets).find(s => fits(s, room) && room > (this.refusedAt.get(s) ?? -1) && s.width <= gpu.limits().maxTextureSize);
-    if (!next || (this.texture && high && next.side !== 512)) return;
+    const next = (high ? ultraSheets : sheets).find(s => (fits(s, room) || reuse(s)) && room > (this.refusedAt.get(s) ?? -1) && s.width <= gpu.limits().maxTextureSize);
+    if (!next) return;
+    if (high && this.texture && next !== large && next !== reduced) return;
     this.request = { sheet: next, high };
     void this.decode(this.request, invalidate);
   }
@@ -104,12 +116,13 @@ export class ForestAtlas {
   reset(gl: WebGL2RenderingContext, lost: boolean): void {
     if (this.texture) releaseWorldTexture(gl, this.texture, lost);
     this.request = this.texture = undefined;
-    this.resident = 0;
+    this.resident = undefined;
+    this.selectedUltra = false;
     this.refusedAt.clear();
   }
 }
 
-function upload(gl: WebGL2RenderingContext, image: HTMLImageElement, sheet: Sheet): WorldTexture | undefined {
+function upload(gl: WebGL2RenderingContext, image: HTMLImageElement, sheet: Sheet, reuse?: WorldTexture): WorldTexture | undefined {
   // createTexture uses unit zero. Save state only on this one upload, never per draw.
   const active = gl.getParameter(gl.ACTIVE_TEXTURE);
   gl.activeTexture(gl.TEXTURE0);
@@ -120,7 +133,7 @@ function upload(gl: WebGL2RenderingContext, image: HTMLImageElement, sheet: Shee
   const saved = names.map(name => Number(gl.getParameter(name)));
   let texture: WorldTexture | undefined;
   try {
-    const made = createTexture(gl, {
+    const made = reuse ?? createTexture(gl, {
       owner: 'world:forest-atlas', priority: sheet.priority, ...storage(sheet.width, sheet.height), filter: 'mipmap',
     });
     if (!made.ok) return;
@@ -137,7 +150,7 @@ function upload(gl: WebGL2RenderingContext, image: HTMLImageElement, sheet: Shee
     });
     return made;
   } catch {
-    if (texture) releaseWorldTexture(gl, texture);
+    if (texture && texture !== reuse) releaseWorldTexture(gl, texture);
     return;
   } finally {
     names.forEach((name, i) => gl.pixelStorei(name, saved[i]));

@@ -217,8 +217,8 @@ vec3 sheetLight(vec3 c,vec3 local,float z,float leaf,float light){
     float sky=clamp(.17+.85*c.g+.23*(z-.5),0.,1.);
     vec3 hue=mix(vec3(.82,.94,1.08),vec3(1.13,1.04,.89),sky);
     hue.rb+=clamp(c.rb-vec2(.78,.50)*c.g,vec2(-.12),vec2(.12));
-    float warmth=.12*sin(crownRotation.z);
-    foliage*=hue*vec3(1.+warmth,1.+warmth*.24,1.-warmth);
+    float warmth=.09*sin(crownRotation.z);
+    foliage*=hue*vec3(.91+warmth,.88+warmth*.24,1.02-warmth);
   }
   vec3 base=mix(bark,foliage,leaf)*lit;
   return mix(base,uNight==1?vec3(.018,.028,.065):vec3(.77,.85,.88),crownAlbedo.a);

@@ -49,3 +49,21 @@ Le temps CPU mesure le travail du moteur par image. L’intervalle entre deux ra
 - Les deux maillages proches utilisent 126 et 30 triangles par arbre au lieu de 130 et 34. Les deux plans supprimés étaient écartés dans le shader. Les trois résolutions de la feuille de textures et les vues de dessus des arbres urbains sont identiques à celles de la 0.3.31.
 
 Ces parcours courts ne mesurent ni le chargement à froid d’une carte de 40 km ni les performances sur un autre matériel.
+
+## Nouvelle passe de navigation et de rendu
+
+Sur la même carte de 4 km et les cinq mêmes mouvements de 120 images, la référence est le pilote d0478b08a avec les billboards rétablis. Le second passage correspond à 094dbceba, avant intégration de l’atelier. Les deux utilisent le même générateur local, Chrome, la RTX 3090, Satellite, 1 920 × 1 080 et 5 km de portée. Les mesures portent sur Billboard 3D standard. Chaque couple indique la référence puis le nouveau rendu, en millisecondes.
+
+| Vue | CPU moyen par image | Intervalle p95 | Plus grand intervalle |
+|---|---:|---:|---:|
+| Lisière | 3,59 → 2,81 | 18,77 → 18,87 | 22 → 21 |
+| Marche au pont | 3,84 → 2,86 | 22,41 → 23,46 | 43 → 373 |
+| Ville | 3,46 → 3,05 | 22,89 → 31,07 | 93 → 75 |
+| Orbite | 5,60 → 5,40 | 19,38 → 19,15 | 29 → 31 |
+| Massif éloigné | 2,78 → 2,76 | 17,86 → 19,02 | 84 → 66 |
+
+La dernière image garde le même nombre d’arbres dans chaque vue. La répartition des niveaux de détail varie en marche et dans le massif éloigné. Le profilage et les captures restent actifs dans les deux séries. L’intervalle entre deux images peut donc inclure une attente extérieure à la boucle du moteur. La pause isolée au pont et le p95 en ville restent à surveiller. Un seul passage par version ne permet pas de conclure à un gain de fluidité global.
+
+- La préparation des blocs de berges et d’herbes classe les demandes une fois par vue. Les blocs vides évitent le calcul de projection et de niveau de détail. Les caches bornés de relief sont invalidés sur modification du terrain ou du lit de rivière.
+- La forêt réutilise les voisins déjà chargés et reprend les évictions interrompues en revalidant chaque bloc. Le rendu peut regrouper les fondus de sol sur les mêmes pages. Les tuiles de routes demandées restent protégées même quand une image plus fine les recouvre.
+- Les projections Ultra emploient les mêmes implantations et le même budget de triangles. La texture de 512 pixels par cellule occupe environ 168 Mio avec les mipmaps. Celle de 256 pixels occupe environ 42 Mio. Les deux partagent les mêmes rameaux, les mêmes ombres internes et la même position de couronne.

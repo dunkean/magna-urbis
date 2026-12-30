@@ -1668,7 +1668,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
         }
         stats.drawCalls = stats.triangles = stats.instances = 0;
         stats.brushTrees = 0;
-        stats.forestAtlas = stats.atlasSide = 0;
+        stats.forestAtlas = stats.atlasSide = stats.ultra = 0;
         stats.detail = detail.value;
         diagnostics?.selection();
         const camera = frame.camera,
@@ -1698,9 +1698,10 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
               // Only the hand-off is translucent. Atlas cutouts still discard
               // empty pixels and use the compositor's premultiplied blend.
               if (layered) gl.enable(gl.BLEND);
-              gl.uniform1i(u.uUltraForest, layered && forest.side === 512 ? 1 : 0);
+              gl.uniform1i(u.uUltraForest, layered && forest.detailed ? 1 : 0);
               stats.forestAtlas = Number(layered);
               stats.atlasSide = layered ? forest.side : 0;
+              stats.ultra = Number(layered && forest.detailed);
               if (layered && tipsProgram !== program.program) {
                 gl.uniform3fv(u['uTips[0]'], FOREST_TIPS, 0, 6 * 24 * 3);
                 tipsProgram = program.program;
