@@ -231,5 +231,7 @@ export function placedHouse(placed: PlacedBuilding, others: readonly PlacedBuild
   const front = streetFront(placed, neighbours);
   const house = houseOf({ ...placed, entrance: front ?? (doorless ? undefined : placed.entrance) }, role, neighbours, floors, height);
   if (house && front) house.card.facadeWidth = front.width;
+  const edited = (placed as { programme?: { workshop?: House['atelier'] } }).programme?.workshop;
+  if (house && edited) house.atelier = edited;
   return house;
 }

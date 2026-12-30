@@ -1,3 +1,4 @@
+import { visualEffects } from '../../visualEffects';
 import { DrapeCoverage } from '../../world/contract';
 /** Retained town geometry shares the compositor context with the ground, its drape and the volume buildings. */
 import type { LiveCityEnv, LiveFrame, LiveLayer, LiveLayerStats } from '../../live/contract';
@@ -247,7 +248,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       visibility = env.visibility(),
       planOnlyLook = planOnly(),
       roads = appearance.composition.networks.roads,
-      paintStamp = [!planOnlyLook || cityPaletteLook(appearance.city.palette).engravedPlan ? roofSeasonKey() : '', roads.look === 'natural' || roads.look === 'rendered' ? roadGroundKey() + '|' + mapLandSnowKey() : ''].join('|');
+      paintStamp = [visualEffects(cityBuildingAppearance(appearance).roof).courts, !planOnlyLook || cityPaletteLook(appearance.city.palette).engravedPlan ? roofSeasonKey() : '', roads.look === 'natural' || roads.look === 'rendered' ? roadGroundKey() + '|' + mapLandSnowKey() : ''].join('|');
     if (look && look.appearance === appearance && look.visibility === visibility && look.planOnly === planOnlyLook && look.paintStamp === paintStamp) return look;
     const city = appearance.city,
       buildingAppearance = cityBuildingAppearance(appearance),

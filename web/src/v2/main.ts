@@ -1,3 +1,4 @@
+import { onEffectsChange } from '../render/visualEffects';
 /**
  * Entry of the V2 page (web/v2.html): loads the page's styles and modules, then runs the start-up below, top to
  * bottom. Each step mounts one part of the page. Every operation a control calls (`actions`) is built before the first
@@ -105,9 +106,19 @@ mountExports(state, actions);
 mountPageDisposal(state, actions);
 // Quality and Detail are browser choices: one redraw when the effective value changes, and the project stays clean.
 const unlistenQuality = onDisplayQualityChange(({ changed }) => {
-  if (changed && state.world) actions.scheduleAppearance(true);
+  if (changed && state.world) {
+    state.client.viewer.resizeForInterface();
+    actions.scheduleAppearance(true);
+  }
 });
 onPageLeft(unlistenQuality);
+onPageLeft(onEffectsChange(resize => {
+  if (resize) state.client.viewer.resizeForInterface();
+  if (state.world) {
+    state.client.viewer.invalidate();
+    actions.scheduleAppearance(true);
+  }
+}));
 // Mounted after every form it syncs; it also runs initializeLanguage once every language listener exists.
 mountPreferences(state, actions);
 startJournal(String(import.meta.env.VITE_BUILD_COMMIT ?? 'local'));

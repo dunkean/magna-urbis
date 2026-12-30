@@ -204,7 +204,7 @@ export function createPlacesActions(state: PageState, actions: PageActions) {
 
   /** `keepInspector`: a background place arrived; the user's open inspector stays as it is. */
   function updateWorld(keepInspector = false): void {
-    if (ultraTown) void import('./ultraTour').then(({ mountUltraTour }) => mountUltraTour(state, actions));
+    if (ultraTown && new URLSearchParams(location.search).get('villeUltra') === '1') void import('./ultraTour').then(({ mountUltraTour }) => mountUltraTour(state, actions));
     const world = state.world;
     $('#preview-close').hidden = !state.previewBase || !world?.stats['v2.previewStage'];
     $('#map-attribution').hidden = !world?.stats['osm.attribution'];

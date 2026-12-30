@@ -111,6 +111,7 @@ const BY_CULTURE = new Map(SETS.flatMap(([cultures, set]) => cultures.split(' ')
 
 /** The floor of a room; without a culture, that of an old European house. */
 export function floorOf(culture: string | undefined, kind: RoomUse, override?: FloorLook): Floor {
+  if (culture === 'necropolis' && kind !== 'ground' && kind !== 'court') return ['#89877f', 'stones'];
   if (override) {
     for (const set of BY_CULTURE.values()) for (const floor of Object.values(set)) if (floor?.[1] === override) return floor;
   }

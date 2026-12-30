@@ -312,7 +312,7 @@ export function* houseModelSteps({ card, eaves }: House, plan: InteriorPlan, sho
             const glass = built?.glass ?? GLASS;
             block(band(wall, from, to, (t0 + t1) / 2 - 0.02, (t0 + t1) / 2 + 0.02), foot, high, glass, glass, undefined, false);
           }
-          if (built && (wall.outer || level?.ceiling || detailedCut)) {
+          if (built && !door?.arch && (wall.outer || level?.ceiling || detailedCut)) {
             const edge = Math.min(0.055, (to - from) / 5),
               frame = (a: number, b: number, y0: number, y1: number): void => block(band(wall, a, b, t0 - 0.035, t1 + 0.025), y0, Math.min(y1, top), built.frame);
             if (level?.ceiling)
@@ -335,7 +335,7 @@ export function* houseModelSteps({ card, eaves }: House, plan: InteriorPlan, sho
           }
         }
         if (top > base + LINTEL) part(from, to, base + LINTEL, top);
-        if (!door || (level?.ceiling ? !wall.outer || (!s && door.front) : isArch(door)) || to - from < 0.07) continue;
+        if (!door || door.arch || (level?.ceiling ? !wall.outer || (!s && door.front) : isArch(door)) || to - from < 0.07) continue;
         const colour = door.front ? (built?.front ?? FRONT) : WOOD;
         if (!open && (!built || shown < 0)) {
           const mid = level ? (t0 + t1) / 2 : 0.125;

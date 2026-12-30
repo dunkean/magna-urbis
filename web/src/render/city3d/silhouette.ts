@@ -74,6 +74,8 @@ export function silhouetteBuilding(building: PlacedBuilding, heightAt?: City3dHe
     // ground under it (a barn downhill of its house stands on its own ground, not lifted to the house floor); on a stilt
     // site every piece stays above the water under it.
     const pieces = footprint.map((shape, i) => pieceVolumes(shape, massing[i]));
+    if (culture === 'necropolis') for (const piece of pieces) for (const volume of piece)
+      volume.detail = { ...volume.detail, openings: 'none' };
     const seats = silhouetteSeats(building, ground, waterAt);
     // The building's ground is its highest seat: the terrain cut under the footprint never digs
     // below a floor, and a piece seated lower names its own ground (SeatedVolume).

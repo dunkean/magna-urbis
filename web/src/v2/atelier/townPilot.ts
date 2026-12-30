@@ -1,3 +1,5 @@
+import { readDesign } from './document';
+import { getLanguage } from '../i18n';
 import type { PlacementBatch, PlacedBuilding } from '../../../../rust/bridge/urbanArchitecture';
 import type { Parcel } from '../../../../rust/bridge/urban';
 import type { RustTownSnapshot } from '../rustUrban';
@@ -274,7 +276,19 @@ export async function pilotTown(source: PlacementBatch, cities: readonly RustTow
       last = performance.now();
     }
   }
-  if (!current() || !stops.length) return source;
+  if (current() && recipe?.settings.workshopBuildings) {
+    for (const b of source.buildings) {
+      const edit = recipe.settings.workshopBuildings[recipe.town + '/' + b.id];
+      const parcel = lots.get(b.parcel_id);
+      if (!edit || !parcel || edit.parcel !== b.parcel_id || counts.get(b.parcel_id) !== 1) continue;
+      try {
+        replacements.set(b, projectWorkshopEdit(b, parcel, edit));
+      } catch {
+        // A later street edit can shrink the parcel. Keep the document for undo.
+      }
+    }
+  }
+  if (!current() || !replacements.size) return source;
   const scene = { ...source, buildings: source.buildings.map(b => replacements.get(b) ?? b) };
   draws.set(scene, { source, stops, roll, recipe });
   return scene;
@@ -336,12 +350,12 @@ export async function rollTownWorld(world: World, roll: number, current: () => b
   return shown;
 }
 
-function projectScene(world: World, place: NonNullable<ReturnType<typeof primary>>, town: RustTownSnapshot, scene: PlacementBatch) {
+export function projectScene(world: World, place: NonNullable<ReturnType<typeof primary>>, town: RustTownSnapshot, scene: PlacementBatch) {
   const records = nativeCityRecords(world);
   const snapshot = { ...town, scene };
   const projection = projectRustTown(snapshot, place.population, place.culture);
   const urban = { ...(place.urban ?? projection), buildings: projection.buildings, masses: projection.masses };
-  return { ...world, urban, settlements: world.settlements?.map(p => (p === place ? { ...p, urban } : p)), debug: { ...world.debug, v2RustCities: { ...records, [place.key]: snapshot } } };
+  return { ...world, urban: place === primary(world) ? urban : world.urban, settlements: world.settlements?.map(p => (p === place ? { ...p, urban } : p)), debug: { ...world.debug, v2RustCities: { ...records, [place.key]: snapshot } } };
 }
 
 export async function previewLot(base: World, settings: V2Settings, town: string, lot: PlacementBatch) {
@@ -367,4 +381,36 @@ export async function seedTown(world: World, current: () => boolean, settings?: 
     console.warn('Using native city', error);
     return world;
   }
+}
+
+export type WorkshopEdit = NonNullable<V2Settings['workshopBuildings']>[string];
+
+export function projectWorkshopEdit(b: Source, parcel: Parcel, edit: WorkshopEdit) {
+  const d = readDesign(edit.source);
+  const model = projectCity(d, edit.center, edit.source);
+  const site = standaloneFarmstead({ ...model, angle: edit.angle });
+  const parts = site.parts ?? [];
+  const footprint = parts.map(p => ({ outer:p.poly, holes:p.holes ?? [] }));
+  if (!parts.length || parts.some(p=>p.massing?.length !== 1) || !insidePlot(footprint, parcel.shape))
+    throw Error(getLanguage()==='fr' ? 'Le bâtiment déborde de la parcelle. Réduisez son emprise.' : 'The building extends beyond its plot.');
+  const programme = { ...b.programme, role:d.role, atelierSeed:d.massingSeed ?? d.seed, workshop:model.atelier, workshopFrame:{center:edit.center,angle:edit.angle},
+    massing:parts.map(p => p.massing![0]) };
+  return { ...b, culture:{...b.culture,culture:d.culture}, transform:{...b.transform,orientation_deg:edit.angle},
+    footprint, roof_footprint:footprint, entrance:site.entry ?? b.entrance, programme };
+}
+
+export function changeWorkshopBuilding(world: World, townKey: string, id: string, edit: WorkshopEdit): World {
+  const place = world.settlements?.find(p=>p.key === townKey);
+  const town = nativeCityRecords(world)?.[townKey];
+  const scene = town?.scene;
+  const parcel = town?.partitions?.flatMap(p=>p.parcels).find(p=>p.id === edit.parcel);
+  const before = scene?.buildings.find(b=>b.id === id);
+  if (!place || !town || !scene || !parcel || !before || before.parcel_id !== edit.parcel ||
+      scene.buildings.some(b=>b !== before && b.parcel_id === before.parcel_id))
+    throw Error(getLanguage()==='fr' ? 'La parcelle a changé ou elle est partagée.' : 'The plot changed or is shared.');
+  const building = projectWorkshopEdit(before, parcel, edit);
+  const after = {...scene, buildings:scene.buildings.map(b=>b===before ? building : b)};
+  const original = draws.get(scene) ?? {source:scene, stops:[], roll:0};
+  draws.set(after, original);
+  return projectScene(world,place,town,after);
 }

@@ -77,6 +77,7 @@ vec3 closeSurface(vec3 paint,float layer,vec3 n,vec3 vp,vec3 chart,int cls,float
     if(abs(det)>1e-10)reliefNormal=normalize(reliefNormal-slope/det*(mineral?.0019:.00094));
   }
   vec3 ink=pow(max(skin,vec3(0.)),vec3(2.2));
+  if(exposure < -1.) return ink;
   // Grain and tool marks belong to the stock, even when it is new.
   // Exposure controls bleaching, runoff and dirt, never texture opacity.
   float age=exposure<0. ? .07 : .31+.69*exposure;

@@ -1,3 +1,4 @@
+import { editOnMap } from '../interiors/editOnMap';
 /**
  * The house inspector: a building's metadata edits (kept as project mods) or, for an engine-built house, its generation
  * form, parcel content and regeneration. Opened from a map click, the 3D view and the runs that kept a selected house.
@@ -125,6 +126,12 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
           });
         };
       }
+      const discardWorkshop = (settings: typeof state.settings) => {
+        const id = (b as UrbanBuilding & { nativeId?: string }).nativeId;
+        if (!id || !settings.workshopBuildings?.[hit.settlement + '/' + id]) return;
+        const { [hit.settlement + '/' + id]: _replaced, ...remaining } = settings.workshopBuildings;
+        settings.workshopBuildings = remaining;
+      };
       const scopedId = `${hit.settlement}/${requestId}`;
       insertHTML(
         $('#building-inspector'),
@@ -137,6 +144,7 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
           return;
         }
         const next = withHouseEdit(state.settings, scopedId, value);
+        if (variation) discardWorkshop(next);
         validateSettings(next);
         state.settings = next;
         actions.touchRecipe();
@@ -356,6 +364,7 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
           if (state.busy) return;
           const buildings = { ...state.settings.urban?.buildings };
           delete buildings[scopedId];
+          discardWorkshop(state.settings);
           if (parcelId) {
             const edit = state.settings.urban?.local?.[hit.settlement]?.parcels?.overrides?.parcels?.[parcelId];
             if (edit) {
@@ -377,6 +386,16 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
     organizeInspector($('#building-inspector'));
     insertHTML($('#building-inspector'), 'afterbegin', '<button id="back-to-city" class="quiet small">← ' + 'Back to city' + '</button>');
     $('#back-to-city').onclick = () => actions.showInspector(hit.settlement);
+    const workshop = document.createElement('button');
+    workshop.id = 'house-workshop';
+    workshop.type = 'button';
+    workshop.className = 'small';
+    workshop.textContent = getLanguage() === 'fr' ? 'Modifier dans l’atelier' : 'Edit in workshop';
+    workshop.onclick = () => editOnMap(state, actions, {
+      kind:'building', hit, index:hit.index, town:hit.settlement,
+      point:b.poly[0], rings:[b.poly,...(b.courtyards ?? [])],
+    }, $('#building-inspector h3')?.textContent?.trim() || b.kind);
+    $('#back-to-city').after(workshop);
     $('#building-inspector').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
   return { showBuilding };

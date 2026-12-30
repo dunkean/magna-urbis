@@ -1,3 +1,4 @@
+import { funeraryPlan } from '../interiors/funerary';
 import type { RoofMode } from '../../render/roofMode';
 import './atelier.css';
 import { prepareCatalogue, pilotDraftKey } from './catalogueDraw';
@@ -100,10 +101,29 @@ const save = button(t('Enregistrer', 'Save'), () => download());
 const compose = button(t('Composer un bâtiment', 'Create a building'), () => generator.open());
 compose.className = 'compose primary';
 compose.setAttribute('aria-label', compose.textContent!);
-const transfer = button(t('Vers la carte', 'Send to map'), async () => {
+const targetKey = sessionStorage.getItem('mu-atelier:target');
+const link = targetKey && typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(targetKey) : undefined;
+let applying = false;
+const transfer = button(link ? t('Appliquer sur la carte', 'Apply to map') : t('Vers la carte', 'Send to map'), async () => {
   const design = doc();
   try {
     const { preparePlacement } = await import('./placement');
+    if (link) {
+      if (applying) return;
+      applying = true;
+      transfer.disabled = true;
+      const finish = (message: string) => {
+        applying = transfer.disabled = false;
+        window.clearTimeout(timeout);
+        tell(message);
+      };
+      const timeout = window.setTimeout(() => finish(t('Carte sans réponse. Gardez son onglet ouvert.', 'No response. Keep the map tab open.')), 20000);
+      link.onmessage = ({ data }) => finish(data.ok ? t('Bâtiment mis à jour sur la carte.', 'Map building updated.') : data.error);
+      // Keep the approved layout, including furniture and manual locks.
+      const levels = design.levels.map((l,i) => l.fixed || !plan?.storeys[i] ? l : {...l,layout:plan.storeys[i]});
+      link.postMessage(JSON.stringify({...design,levels}));
+      return;
+    }
     preparePlacement(design);
     tell(
       t(
@@ -155,7 +175,7 @@ if (unifiedDraw) {
   }),undo);
 }
 if (pilotEnabled) {
-  compose.hidden = transfer.hidden = true;
+  compose.hidden = true;
 }
 planCanvas.setAttribute('aria-label', t('Plan modifiable', 'Editable plan'));
 volume.setAttribute('aria-label', t('Aperçu 3D', '3D preview'));
@@ -223,7 +243,7 @@ function readPilotDraft(): WorkshopSnapshot | undefined {
     tell(e);
   }
 }
-const pilotDraft = pilotEnabled ? readPilotDraft() : undefined;
+const pilotDraft = pilotEnabled ? (sessionStorage.getItem(transferKey) ? snapshot(initial()) : readPilotDraft()) : undefined;
 const journal = new Journal(pilotEnabled ? pilotDraft ?? snapshot(example(fr, true)) : snapshot(initial()));
 function persistDraft() {
   safely(() => {
@@ -566,6 +586,7 @@ function undecorate(l: Level, s: PlanStorey): PlanStorey {
   return clean;
 }
 function displayPlan(value: InteriorPlan): InteriorPlan {
+  value = funeraryPlan(value);
   return {
     ...value,
     storeys: value.storeys.map((s, i) => {
@@ -1914,7 +1935,7 @@ function refresh() {
   generator.refresh(proposing || busy);
   generator.toggle.setAttribute('aria-expanded', String(generator.bar.classList.contains('expanded')));
   compose.disabled = proposing || busy;
-  transfer.disabled = pilotEnabled || proposing || busy || !plan || !doc().levels[ground()].parts.length;
+  transfer.disabled = applying || proposing || busy || !plan || !doc().levels[ground()].parts.length;
   meta.textContent = [workshopLabels[doc().role] ?? uses[doc().role] ?? doc().role, cultures[doc().culture] ?? doc().culture, doc().levels.length + t(' niv.', ' levels'), Math.round(doc().levels.reduce((sum, l) => sum + l.parts.reduce((n, p) => n + area(p), 0), 0)) + ' m²'].join('   ·   ');
   if (pilotEnabled && doc().lot) meta.textContent += t(' · Richesse ', ' · Wealth ') + Math.round(doc().lot!.wealth*100) + ' %';
   if (unifiedDraw) meta.textContent += (doc().massingSeed!==undefined ? t(' · Bâtiment ', ' · Building ') + doc().massingSeed : '') + t(' · Plan ', ' · Layout ') + doc().seed;

@@ -1,3 +1,5 @@
+import { effectsControl } from './effectsControl';
+import './effectsControl.css';
 /**
  * The toolbar's Quality control: one place for how much the map draws, in 2D and 3D. Quality (Auto, Full, Light) picks
  * the flat Light display or the style's full one, the box buildings and the modelled trees; Detail is the scene
@@ -71,6 +73,7 @@ export function mountQualityControl(): { element: HTMLElement; sync(): void } {
   );
   const auto = quality.querySelector<HTMLOptionElement>('option[value="auto"]')!;
   bindTree(element);
+  const effects = effectsControl(element);
   function sync(): void {
     const light = getDisplayQuality() === 'light',
       // What choosing Auto gives, whatever is chosen now.
@@ -80,6 +83,7 @@ export function mountQualityControl(): { element: HTMLElement; sync(): void } {
     auto.text = translate(autoLabel);
     detail.value = light ? 'minimal' : getBuildingDetailPreference();
     detail.disabled = light;
+    effects(detail.value as RoofMode, light);
     if (light) {
       detail.dataset.i18nTitle = T.detailLight;
       detail.title = translate(T.detailLight);

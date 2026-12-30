@@ -1,8 +1,9 @@
+import { visualEffects } from '../render/visualEffects';
 /** Canvas presentation for createViewer: synchronous renderer, worker bitmaps or direct layers, plus the minimap. Owns source requests and canvas resources. */
 import type { CanvasRenderer } from '../render/canvas';
 import { type View, type Rect4, viewRect } from '../render/view';
 import { viewFootprint, type ScreenProjection } from '../render/world/camera';
-import { liveDevicePixelRatio } from '../render/displayQuality';
+import { buildingDetailFor, getDisplayQuality, liveDevicePixelRatio } from '../render/displayQuality';
 import type { ViewerOptions, FrameSource, DirectFrameSource, PresentedFrame } from './viewer';
 import type { ViewerNavigation } from './viewerNavigation';
 const sameView = (a: View, b: View): boolean => a.cx === b.cx && a.cy === b.cy && a.scale === b.scale;
@@ -97,6 +98,11 @@ export function createViewerPresentation(o: ViewerOptions, nav: ViewerNavigation
   const size = (preserveOrbit = false): void => {
     const r = container.getBoundingClientRect();
     dpr = liveDevicePixelRatio();
+    const quality = getDisplayQuality();
+    if (quality !== 'light' && visualEffects(buildingDetailFor(quality)).sample) {
+      // Cap the additional colour and depth targets on very large displays.
+      dpr = Math.max(dpr, Math.min(2, dpr * 1.5, Math.sqrt(12000000 / Math.max(1, r.width * r.height))));
+    }
     w = Math.max(1, Math.round(r.width));
     h = Math.max(1, Math.round(r.height));
     nav.resize(w, h, preserveOrbit);

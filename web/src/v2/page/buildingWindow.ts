@@ -1,3 +1,4 @@
+import { editOnMap } from '../interiors/editOnMap';
 /**
  * The building window: one building at a time, generated (culture, building type, seed) or
  * inspected (the building selected on the map), with its name and key data, a slowly turning 3D view and its plan.
@@ -527,12 +528,12 @@ function openWindow(state: PageState, actions: PageActions, placing: boolean, cl
     }
     root.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach(tab => tab.setAttribute('aria-selected', String(tab.dataset.mode === mode)));
     imports.hidden = q<HTMLElement>('.building-window-buttons').hidden = q<HTMLElement>('.building-window-place').hidden = mode !== 'generate';
-    q<HTMLElement>('.building-window-generate').hidden = mode !== 'generate' || !!generated?.made?.atelier;
+    q<HTMLElement>('.building-window-generate').hidden = mode !== 'generate' || (!!generated?.made?.atelier && !generated.rows);
     if (mode === 'generate') syncPlacement();
     q<HTMLElement>('.building-window-inspect').hidden = mode !== 'inspect' || !!inspected;
     const shown = active();
     const copy = shown?.made?.atelier ?? shown?.house?.atelier;
-    workshopButton.hidden = !copy;
+    workshopButton.hidden = !copy && !(shown?.entity && shownHouse(shown, false));
     const sheet = shown?.entity && state.world ? entityFacts(shown.entity, { world: state.world, settings: state.settings, reachedPopulation: actions.reachedPopulation }) : undefined,
       title = copy?.name ?? sheet?.title ?? shown?.title;
     q('#building-window-type').textContent = copy ? translate('Workshop building') : (sheet?.type ?? translate(shown ? 'Generated building' : 'Building window'));
@@ -740,6 +741,7 @@ function openWindow(state: PageState, actions: PageActions, placing: boolean, cl
   workshopButton.onclick = () => {
     const shown = active();
     const copy = shown?.made?.atelier ?? shown?.house?.atelier;
+    if (shown?.entity) return editOnMap(state, actions, shown.entity, shown.title ?? roleOf(shown.scene?.buildings[0] ?? {}));
     if (copy) void editWorkshopCopy(copy.name, copy, (message, error) => actions.toast(message, error));
   };
   async function loadWorkshop(file?: File): Promise<void> {
@@ -788,7 +790,7 @@ function openWindow(state: PageState, actions: PageActions, placing: boolean, cl
       lot = rectangle(lotWidth, lotDepth);
     cultures.hidden = q<HTMLElement>('[for="building-window-culture"]').hidden = kind === CASTLE;
     q<HTMLElement>('.building-window-form').hidden = kind === CASTLE;
-    if (kind === CASTLE) {
+    if (kind === CASTLE && (!ultraTown || Math.min(lotWidth, lotDepth) < CASTLE_MIN)) {
       generation = undefined;
       if (Math.min(lotWidth, lotDepth) < CASTLE_MIN) {
         generated = { note: translate('Castle lots must measure at least 36 m on each side.') };

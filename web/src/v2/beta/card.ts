@@ -1,3 +1,4 @@
+import { editOnMap } from '../interiors/editOnMap';
 /**
  * The card of the selected object, beside it on the map: its address (house, lot, block, quarter, town, map), its name
  * (shown on the map or not) and key facts, a few settings and its usual actions (cardParts.ts). The page's own form and sheet stay whole, borrowed
@@ -9,6 +10,7 @@ import { entitiesAt, townOutline, type Entity, type EntityKind, type TownHit } f
 import { sameBody, townUrban } from '../edits';
 import { areaOf, type EntityFacts, entityFacts, entityLabel, isPlaced, surface } from '../entityFacts';
 import { centreOnEntity, EMPTY_PICK_EVENT, entityEditor, entityEditors, nameSwitch, renameEntity, SHEET_EVENT } from '../page/entitySheet';
+import { showPlanView } from '../page/editingToolbar';
 import { selectionOfEntity, shapeToolsOf } from '../page/shapeTools';
 import { landTypeOf } from '../landEdits';
 import { LAND_TYPE_LABELS, landAt as areaAt, landShapes } from '../landShapes';
@@ -155,8 +157,25 @@ export function mountCard(
     const [entity] = chain;
     if (action.edit) {
       const editor = entity && entityEditor(entity.kind);
-      if (editor) editors[editor](entity);
+      if (editor === 'road' || editor === 'street') {
+        // Leave selection first, otherwise closing the picked sheet can take
+        // the pointer back between the mode event and the panel opening.
+        close();
+        choose('road');
+        editors[editor](entity);
+      } else if (editor === 'subdivision' && entity.kind === 'parcel') {
+        const selection = selectionOfEntity(state, entity);
+        if (!selection) return actions.toast('This area cannot be edited locally.', true);
+        showPlanView(state, entity.point);
+        centreOnEntity(state, entity);
+        shapeToolsOf(state)?.select(selection);
+        placedFor = '';
+        placeSoon();
+      } else if (editor) editors[editor](entity);
       return;
+    }
+    if (action.workshop) {
+      return editOnMap(state,actions,entity,entityFacts(entity,input()).title);
     }
     if (action.copy) {
       const hit = entity?.hit;
@@ -350,14 +369,20 @@ export function mountCard(
     const width = element.offsetWidth,
       fitsRight = right + GAP + width <= area.right,
       fitsLeft = left - GAP - width >= area.left;
-    const x = fitsRight ? right + GAP : fitsLeft ? left - GAP - width : area.right - width;
+    const network = entity.kind === 'road' || entity.kind === 'street';
+    // Keep the entire stroke accessible. If the picked point itself is in
+    // the lower left, use the other corner instead of covering it.
+    const bottom = area.bottom - element.offsetHeight;
+    const overPick = left < area.left + width + GAP && top > bottom - GAP;
+    const x = network ? (overPick ? area.right - width : area.left)
+      : fitsRight ? right + GAP : fitsLeft ? left - GAP - width : area.right - width;
     const from = Math.round(Math.max(area.left, Math.min(area.right - width, x))),
       title = query('.bt-title'),
       // On the left, under the title of the map.
       above = title && from < title.offsetLeft + title.offsetWidth ? Math.max(area.top, title.offsetTop + title.offsetHeight + 10) : area.top;
     element.style.left = `${from}px`;
     element.style.maxHeight = `${Math.round(area.bottom - above)}px`;
-    const y = Math.max(above, Math.min(Number.isFinite(top) ? top - 40 : above, area.bottom - element.offsetHeight));
+    const y = Math.max(above, Math.min(!network && Number.isFinite(top) ? top - 40 : area.bottom, area.bottom - element.offsetHeight));
     element.style.top = `${Math.round(y)}px`;
   }
 

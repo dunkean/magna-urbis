@@ -341,7 +341,7 @@ uniform vec3 uYard;
 uniform vec3 uEye;
 out vec3 n; out vec3 base; out vec3 facadePosition; out vec3 grainPosition; flat out float materialClass; flat out float townGain; out float vDistance;
 flat out float flatCoverDirection;
-flat out float houseLayer; flat out vec3 extra;
+flat out float finishProfile; flat out float houseLayer; flat out vec3 extra;
 out vec3 houseUv;
 out vec3 roofEdge;
 flat out int roofSeams;
@@ -364,6 +364,8 @@ void main(){
   n=normalize(normal);
   float code=floor((length(normal)-1.)*32.+.5);
   houseLayer=floor(code/1024.);code-=houseLayer*1024.;
+  finishProfile=floor(max(0.,houseLayer-1.)/512.);
+  houseLayer-=finishProfile*512.;
   bool swatch=houseLayer>.5;
   houseUv=vec3(albedo.xy,albedo.z<0.?albedo.y:100.);
   // The face's paint in the look on screen: a crafted face holds its slot on z (negative under the eaves), any other on x.
@@ -509,7 +511,7 @@ precision highp float;
 precision highp int;
 in vec3 n; in vec3 base; in vec3 facadePosition; in vec3 grainPosition; flat in float materialClass; flat in float townGain; in float vDistance;
 flat in float flatCoverDirection;
-flat in float houseLayer; flat in vec3 extra;
+flat in float finishProfile; flat in float houseLayer; flat in vec3 extra;
 in vec3 houseUv;
 flat in float planGrainFade;
 in vec3 roofEdge; flat in int roofSeams;
@@ -533,6 +535,8 @@ uniform mat4 uProjection;
 uniform vec2 uScreenSize;
 uniform vec3 uEye;
 uniform bool uSunReady;
+uniform bool uTop;
+uniform vec4 uEffects;
 float localSun(vec3 normal){
   vec3 world=uEye-toCamera.xzy;
   vec3 q=(uSunClip*vec4(world+normal.xzy*.035,1.)).xyz*.5+.5;
@@ -628,18 +632,22 @@ void main(){
   else ${inspection ? `
   // Keep the map's own daylight, weather, shadows and fog. Stop paying for
   // inspection below the point where individual courses cease to resolve.
-  if(houseLayer>.5 && fp<.115 && vDistance<185. && uCave.x<.5){
+  if(!uTop && houseLayer>.5 && fp<.115 && vDistance<185. && uCave.x<.5){
     float weight=(1.-smoothstep(.062,.115,fp))*(1.-smoothstep(105.,185.,vDistance));
-    premium=true; ultra=weight>.5;
+    premium=true; ultra=uEffects.y>.5 && weight>.5;
+    float tradition=mod(finishProfile,4.);
+    medina=uEffects.w>.5 && tradition==1.;
+    exposure=uEffects.z<.5 ? -2. : (finishProfile>=4. ? .94 : .38);
     light=normalize(roofSunDirection());
     eye=grainPosition+toCamera;
     reliefNormal=N;
-    modernStudio=cls==16. || cls==30. || cls==31.;
+    modernStudio=uEffects.w>.5 && (tradition==2. || cls==16. || cls==30. || cls==31.);
     vec3 surface=closeSurface(base,houseLayer,N,grainPosition,houseUv,int(cls+.5),fp);
+    if(uEffects.y<.5){reliefNormal=N;cavity=1.;}
     float incidence=dot(light,N),bump=dot(light,reliefNormal);
     float relief=clamp(1.+.45*(bump-incidence),.6,1.35);
     vec3 rich=pow(max(surface,vec3(0.)),vec3(1./2.2))*cavity*relief;
-    if(uNight==0){
+    if(uNight==0 && uEffects.x>.5){
       rich*=nearDaylight(N,reliefNormal,incidence,fp);
       // The map keeps its sun angle, sky strength and haze. The BRDF,
       // material cavities, reflected light and highlights match HouseView.
@@ -660,7 +668,7 @@ void main(){
   rgb=mix(rgb,base,planGrainFade<0.?smoothstep(.035,.14,fp):planGrainFade);
   if(front){vec4 opening=openingFront(base,houseUv.xy,extra.z-64.);rgb=mix(opening.rgb,mix(uJoineryInk.rgb,uJoineryPaper,min(1.,1.15*dot(opening.rgb,vec3(.3,.59,.11)))),uJoineryInk.a);lit=lit&&opening.a>.5;}
   ${inspection ? `
-  if(front && uNight==0 && uCave.x<.5 && fp<.115 && vDistance<185.){
+  if(!uTop && uEffects.x>.5 && front && uNight==0 && uCave.x<.5 && fp<.115 && vDistance<185.){
     float closeWeight=(1.-smoothstep(.062,.115,fp))*(1.-smoothstep(105.,185.,vDistance));
     rgb*=openingShade(houseUv.xy,N,fp,closeWeight);
   }` : ''}

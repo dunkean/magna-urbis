@@ -1,3 +1,4 @@
+import { getLanguage } from '../i18n';
 /**
  * Placement of standalone buildings (backlog E30) on the map: the building window's generated building, intact or in
  * ruins, follows the pointer with its footprint, entrance and orientation; R / Shift+R turn it, a click places it
@@ -118,7 +119,7 @@ const snapshot = (state: PageState) => {
 export function saveStandalone(state: PageState, actions: PageActions, building: StandaloneBuilding): Promise<boolean> {
   const before = standaloneBuildingsOf(state.settings).find(b => b.id === building.id),
     // A road follows its building; turning it to ruins or changing its look leaves the road alone.
-    again = before?.road !== building.road || (!!building.road && (before!.center.x !== building.center.x || before!.center.y !== building.center.y || before!.angle !== building.angle));
+    again = before?.road !== building.road || (!!building.road && (before!.center.x !== building.center.x || before!.center.y !== building.center.y || before!.angle !== building.angle || before!.entrance?.x !== building.entrance?.x || before!.entrance?.y !== building.entrance?.y));
   return commit(state, actions, before ? 'Building changed' : 'Building placed', () => putStandaloneBuilding(state.settings, building), snapshot(state), again ? world => withBuildingRoad(state, actions, world, building) : undefined);
 }
 
@@ -161,7 +162,9 @@ export function startStandalonePlacement(state: PageState, actions: PageActions,
   const preview = (): void => {
     if (!last || !state.world) return;
     const b = candidate(last);
-    state.selectionOutline.set(previewRings(b), checkMessage(check(b)));
+    const valid = check(b);
+    const hint = getLanguage() === 'fr' ? 'R / Maj + R · tourner' : 'R / Shift + R · rotate';
+    state.selectionOutline.set(previewRings(b), valid.ok ? hint + ' · ' + angle + '°' : checkMessage(valid));
   };
   const onMove = (event: PointerEvent): void => {
     if (!state.world) return;
@@ -178,7 +181,8 @@ export function startStandalonePlacement(state: PageState, actions: PageActions,
       event.stopImmediatePropagation();
       event.preventDefault();
       cancel();
-    } else if (event.key === 'r' || event.key === 'R') {
+    } else if ((event.key === 'r' || event.key === 'R') && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      event.stopImmediatePropagation();
       event.preventDefault();
       angle = (((angle + (event.shiftKey ? -15 : 15)) % 360) + 360) % 360;
       events.turned?.(angle);

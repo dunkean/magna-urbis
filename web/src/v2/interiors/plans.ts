@@ -1,3 +1,4 @@
+import { funeraryPlan } from './funerary';
 /** The floor plan of a building, drawn once by a worker and kept: the same building and draw always give the same plan. */
 import { fitFront } from './fitFront';
 import { polygonArea } from '../../gen/core/geom';
@@ -71,7 +72,7 @@ export function interiorPlan(card: InteriorCard, draw = 0, keep = true): Promise
     const free = hands.find(hand => !hand.waiting) ?? (hands.length < WORKERS ? hire() : [...hands].sort((a, b) => a.waiting - b.waiting)[0]),
       job = ++last;
     free.waiting++;
-    jobs.set(job, { resolve: plan => resolve({ ...fitFront(plan, card), culture, ...(isTent(card) && { storeys: plan.storeys.map(storey => ({ ...storey, windows: [] })) }) }), reject, hand: free });
+    jobs.set(job, { resolve: plan => resolve(funeraryPlan({ ...fitFront(plan, card), culture, ...(isTent(card) && { storeys: plan.storeys.map(storey => ({ ...storey, windows: [] })) }) })), reject, hand: free });
     free.worker.postMessage({ job, card: text, seed: String(draw) });
   });
   if (!keep) return plan;
@@ -105,5 +106,5 @@ export async function planForDisplay(card: InteriorCard, draw: number): Promise<
     })
     .sort((a, b) => a.distance - b.distance);
   doors[0].front = true;
-  return { recipe, culture: card.culture, attic: false, fallback: 1, faults: [], storeys: [{ rooms, doors: open ? doors.slice(0, 1) : doors, windows: [], stairs: [], hearths: [], wall: open ? 0 : undefined }] };
+  return funeraryPlan({ recipe, culture: card.culture, attic: false, fallback: 1, faults: [], storeys: [{ rooms, doors: open ? doors.slice(0, 1) : doors, windows: [], stairs: [], hearths: [], wall: open ? 0 : undefined }] });
 }

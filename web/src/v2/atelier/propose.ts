@@ -1,3 +1,4 @@
+import { funeraryPlan } from '../interiors/funerary';
 import { courtRole, plantPlots } from './sitePlots';
 import { highRiseFloors } from './highRise';
 import { ruralFloors } from './ruralEstates';
@@ -190,6 +191,13 @@ export async function propose(d: Design, bare = false, catalogue = false, yard: 
  * The graph is cyclic and must stay outside the serializable proposal. */
 export async function proposeWithAccess(d: Design, bare: boolean, catalogue: boolean, envelope?: Footprint[], yard: AnnexUse[] = []):
   Promise<{ proposal: Proposal; graph: ReturnType<typeof accessGraph> }> {
+  const dead = d.culture === 'necropolis';
+  const result = await generatePlan(d, bare || dead, catalogue, envelope, yard);
+  if (dead) result.proposal.plan = funeraryPlan(result.proposal.plan);
+  return result;
+}
+
+async function generatePlan(d: Design, bare: boolean, catalogue: boolean, envelope: Footprint[] | undefined, yard: AnnexUse[]) {
   const warnings: string[] = [];
   const ground = d.basements ?? 0;
   const indoor = indoorSanitation(d.culture);

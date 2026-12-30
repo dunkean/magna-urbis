@@ -1,3 +1,6 @@
+import { bbox } from '../../gen/core/geom';
+import { keptCity } from './citySource';
+import { localStorey } from './document';
 import type { InteriorCard } from '../interiors/contract';
 import { MAX_WORKSHOP_BYTES, type StandaloneBuilding } from '../standaloneBuildings';
 import { t } from './catalogue';
@@ -47,5 +50,25 @@ export async function workshopInterior(source: string) {
     if (level.partitionThickness) s.partition = level.partitionThickness;
     if (level.looseWalls?.length) s.looseWalls = level.looseWalls;
   });
-  return { card, plan, ground, model: (index: number) => atelierModel(design, plan, index) };
+  return { design, card, plan, ground, model: (index: number) => atelierModel(design, plan, index) };
+}
+
+/** Undo the same centring as projectCity, then apply the map placement.
+ * Roofless maps count up from ground level. Basements stay in the editor. */
+export function planAt({design,plan,ground}: Awaited<ReturnType<typeof workshopInterior>>, center:Point, angle:number) {
+  const b = bbox(design.levels.slice(ground).flatMap(l=>l.parts.flatMap(p=>p.outer)));
+  const native = keptCity(design);
+  const x = native ? 0 : (b.minX + b.maxX)/2, y = native ? 0 : (b.minY + b.maxY)/2;
+  const c = Math.cos(angle*Math.PI/180), s = Math.sin(angle*Math.PI/180);
+  function rotate(p:Point) { return {x:c*p.x-s*p.y,y:s*p.x+c*p.y}; }
+  function move(p:Point) {
+    const q = rotate({x:p.x-x,y:p.y-y});
+    return {x:q.x+center.x,y:q.y+center.y};
+  }
+  return {...plan,ground:0,storeys:plan.storeys.slice(ground).map(storey=>{
+    const level = localStorey(storey,move);
+    for(const o of [...level.windows,...level.doors]) o.along=rotate(o.along);
+    if(level.looseWalls) level.looseWalls=level.looseWalls.map(w=>({a:move(w.a),b:move(w.b)}));
+    return level;
+  })};
 }

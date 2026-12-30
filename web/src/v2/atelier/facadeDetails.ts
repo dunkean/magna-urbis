@@ -11,6 +11,7 @@ const trim = 'wall@97836c';
 // building instead takes each threshold and jamb from the measured wall.
 export function facadeDetails(d: Design, plan: InteriorPlan, lift?: (wall: Wall) => number) {
   const mesh = new RoofBuilder();
+  if (d.culture === 'necropolis') return mesh;
   const fort = familyOf(d.role) === 'fort';
   let floor = 0;
   for (let i = d.basements ?? 0; i < d.levels.length; i++) {

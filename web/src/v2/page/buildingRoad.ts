@@ -1,3 +1,6 @@
+import { getLanguage, translate } from '../i18n';
+import { editableRuralRoads } from '../ruralRoadEditing';
+import { editableUrbanRoads } from '../urbanRoadEditing';
 /**
  * The road of a building placed by hand: a small choice after placing it (road, path or nothing), the last answer
  * offered first. The road is an ordinary drawn road of the map (`draw:<building>`): it can be edited like the others,
@@ -52,13 +55,29 @@ export function nearestRoad(world: World, from: Vec2, ways: readonly Polyline[] 
 export async function wayToRoad(settings: V2Settings, world: World, from: Vec2, cls: 'local' | 'track', ways: readonly Polyline[] = []): Promise<Polyline | undefined> {
   const target = nearestRoad(world, from, ways);
   if (!target) return undefined;
-  if (Math.hypot(target.x - from.x, target.y - from.y) < 3) return [from, target];
-  try {
-    const { path } = await withRoadRouter(settings, route => route(world, [from, target], cls));
-    return endAtFirstRoad(world, { center: from, radius: 6 }, path, 4);
-  } catch {
+  const distance = (p: Vec2) => Math.hypot(p.x - from.x, p.y - from.y);
+  if (distance(target) < 3) return [from, target];
+  return withRoadRouter(settings, async route => {
+    const targets = [target];
+    for (const point of targets) {
+      try {
+        const { path } = await route(world, [from, point], cls);
+        if (path.length > 1) return endAtFirstRoad(world, { center: from, radius: 6 }, path, 4);
+      } catch (e) {
+        // Only a failed route can be cured by another destination. Worker
+        // and data errors must be reported instead of being called an island.
+        if (!/unreachable|route could be found|cannot reach|no path|no route|water|steep|cross|tunnel|slope|blocked/i.test(String(e))) throw e;
+      }
+      if (point !== target) continue;
+      const near = [...(world.roads ?? []).map(r => r.path), ...ways].filter(p => p.length > 1)
+        .map(p => nearestOnPolyline(p, from)).sort((a,b) => a.distance-b.distance);
+      for (const {point:p,distance:d} of near) {
+        if (targets.length >= 5 || d > Math.max(120, distance(target)*3)) break;
+        if (targets.every(q => Math.hypot(q.x-p.x,q.y-p.y)>8)) targets.push({x:p.x,y:p.y});
+      }
+    }
     return undefined;
-  }
+  });
 }
 
 const sourceOf = (id: string): string => `draw:${id}`;
@@ -79,14 +98,19 @@ export function withoutBuildingRoad(settings: V2Settings, world: World, id: stri
 export async function withBuildingRoad(state: PageState, actions: PageActions, world: World, building: StandaloneBuilding): Promise<World> {
   const bare = withoutBuildingRoad(state.settings, world, building.id);
   if (!building.road) return bare;
+  // Generated streets and farm drives are not necessarily in world.roads.
+  // Read them from the editor graph, without committing its temporary roads.
+  const network = editableUrbanRoads(editableRuralRoads(bare));
+  const nativePaths = new Set((bare.roads ?? []).map(r => r.path));
+  const ways = network === bare ? [] : (network.roads ?? []).filter(r => !nativePaths.has(r.path)).map(r => r.path);
   const cls = building.road === 'road' ? 'local' : 'track',
-    path = await editFeedback.update('roads', () => wayToRoad(state.settings, bare, placedEntrance(building) ?? building.center, cls));
+    path = await editFeedback.update('roads', () => wayToRoad(state.settings, bare, placedEntrance(building) ?? building.center, cls, ways));
   if (!path) {
-    actions.toast(NO_WAY, true);
-    return bare;
+    if (!ways.length && !bare.roads?.length) throw Error(getLanguage() === 'fr' ? 'Aucune route sur la carte. Tracez d’abord une route.' : 'Draw a road on the map first.');
+    throw Error(translate(NO_WAY));
   }
   const source = sourceOf(building.id),
-    { world: next } = addRoad(bare, path, { snap: 5, cls, editorSource: source }),
+    { world: next } = addRoad(bare, path, { snap: Math.min(5, Math.hypot(path[0].x-path.at(-1)!.x, path[0].y-path.at(-1)!.y)*.35), cls, editorSource: source }),
     pieces = (next.roads ?? []).flatMap((road, i) => (road.editorSource === source ? [{ path: road.path, width: road.width, cls: roadClassOf(next, i) }] : []));
   if (pieces.length) state.settings.roadOverrides = { ...state.settings.roadOverrides, routes: { ...state.settings.roadOverrides?.routes, [source]: pieces } };
   return next;

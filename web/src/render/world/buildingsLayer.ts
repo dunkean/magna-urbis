@@ -1,3 +1,4 @@
+import { visualEffects, fittingsKey } from '../visualEffects';
 import type { CoverageQuery } from '../live/contract';
 import { Retained } from '../live/retained';
 import { ambienceLook } from '../style/ambience';
@@ -144,6 +145,7 @@ const UNIFORMS = [
   'uSunClip',
   'uSunDepth',
   'uSunReady',
+  'uEffects',
   'uLook',
   'uSelection',
   'uSelected',
@@ -454,7 +456,10 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
       nextStructure = options.structurePaint?.(),
       nextSun = roofSunKey(sun),
       season = `${roofSeasonKey()}|${mapSeasonKey()}`; // the roofs' snow, and the leaves of the town crowns
-    const inspect = nextAppearance.roof === 'ultra' && showsCraftedHouses(nextAppearance);
+    const fx = visualEffects(nextAppearance.roof);
+    const inspect = showsCraftedHouses(nextAppearance) && (fx.light || fx.bump || fx.patina || fx.shadows || fx.ao || fx.culture);
+    if (!fx.shadows && sunMap) { sunMap.dispose(); sunMap = undefined; }
+    if (!fx.ao && cameraMap) { cameraMap.dispose(); cameraMap = undefined; }
     if (inspect !== inspection) {
       inspection = inspect;
       if (linking) gl.deleteProgram(linking);
@@ -474,7 +479,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
       appearanceText = JSON.stringify({ ...nextAppearance, ambience: undefined, lightsOn: undefined, edges: undefined });
     }
     const key = appearanceText + season + (nextLook ? '|' + nextLook.frame.key : '') + '|' + nextSun + '|' + (nextStructure?.key ?? ''),
-      shape = meshKey(nextAppearance);
+      shape = meshKey(nextAppearance) + ':' + fittingsKey(fx);
     const isNight = ambienceLook(nextAppearance.ambience).moonlight;
     night = isNight ? ((nextAppearance.lightsOn ?? isNight) ? 1 : 2) : 0;
     if (!dirty && nextScene === scene && nextHeights === heights && key === appearanceKey && nextLook?.paints === look?.paints && shape === shapeKey && (nextScene || !adopting || options.composing?.())) {
@@ -1345,28 +1350,30 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
               // The far view and Extra only use the usual ground shadows. At street
               // scale the visible houses can also shade one another and their own walls.
               if (inspection) {
+                const fx = visualEffects(appearance?.roof);
+                gl.uniform4f(u.uEffects, +fx.light, +fx.bump, +fx.patina, +fx.culture);
                 gl.uniform1i(u.uSunReady, 0);
                 gl.uniform1i(u.uSunDepth, 2);
                 gl.uniform1i(u.cameraDepth, 2);
                 gl.uniform2f(u.depthRange, 0, 1);
                 gl.uniform2f(u.uScreenSize, frame.width, frame.height);
-                if (!flat && !night && !cave && !h && frame.view.scale >= 7 && (roofSun?.strength ?? 1) > 0) {
-                  sunMap ??= new HouseDepth(gl);
-                  cameraMap ??= new HouseDepth(gl,true);
+                if ((fx.ao || fx.shadows) && !flat && !night && !cave && !h && frame.view.scale >= 7 && (roofSun?.strength ?? 1) > 0) {
+                  if (fx.shadows) sunMap ??= new HouseDepth(gl);
+                  if (fx.ao) cameraMap ??= new HouseDepth(gl,true);
                   const direction = roofSun?.direction ?? [-.70,-.36,.62];
                   const depthPass = (projection: Float32Array) => {
                     gl.uniformMatrix4fv(u.uProjection, false, projection);
                     gl.uniform3f(u.uHouseShadow, 0, 0, -1);
                     drawBlocks(false, true);
                   };
-                  const ready = sunMap.render(frame, direction, depthPass);
-                  if (cameraMap.render(frame, direction, depthPass)) {
+                  const ready = fx.shadows && sunMap?.render(frame, direction, depthPass);
+                  if (fx.ao && cameraMap?.render(frame, direction, depthPass)) {
                     gl.uniform1i(u.cameraDepth, 5);
                     gl.uniform2f(u.depthRange, camera.near, camera.far);
                   }
                   gl.uniform3f(u.uHouseShadow, 0, 0, 0);
                   gl.uniformMatrix4fv(u.uProjection, false, camera.targetViewProjection);
-                  if (ready) {
+                  if (ready && sunMap) {
                     gl.uniformMatrix4fv(u.uSunClip, false, sunMap.matrix);
                     gl.uniform1i(u.uSunDepth, 4);
                     gl.uniform1i(u.uSunReady, 1);

@@ -1,3 +1,5 @@
+import { visualEffects } from '../visualEffects';
+import { houseFittings } from './houseFittings';
 import { craftedMode } from '../roofMode';
 import { createUltraRoof } from '../../v2/atelier/ultraRoof';
 /**
@@ -703,6 +705,7 @@ export function buildingBatches(
   const appearance = paint.appearance,
     groups = new Map<string, { batch: BuildingBatchData; length: number; seen?: Set<Vec3> }>(),
     crafted = craftedMode(appearance.roof),
+    fx = visualEffects(appearance.roof),
     ultra = paint.ultra ?? appearance.roof === 'ultra',
     ruinDetail = overview || appearance.roof === 'minimal' ? 0 : !crafted ? 1 : ultra ? 3 : 2,
     textured = !!appearance.textured && !crafted,
@@ -738,7 +741,9 @@ export function buildingBatches(
     const craftedHouse = house ? patterns : undefined;
     const mapper = craftedHouse ? houseSurfaceMapper(building) : undefined;
     const condition = building.historicalCondition;
-    const inhabited = !condition || condition === 'occupied' || condition === 'underoccupied';
+    const inhabited = culture !== 'necropolis' && (!condition || condition === 'occupied' || condition === 'underoccupied');
+    const finishProfile = slots && craftedHouse ?
+      (culture === 'medina' || culture === 'maghreb' ? 1 : electricTown(culture) ? 2 : 0) + (inhabited ? 0 : 4) : 0;
     const glow = house && !textured && inhabited ? nightGlow(building.function, building3dHeight(building), ((h >>> 8) & 255) / 256, !!programme?.landmark) : 0;
     // Modern towns light nearly every building, offices too; a tall one has its storeys of windows drawn by the shader.
     const electricCulture = electricTown(culture),
@@ -755,6 +760,7 @@ export function buildingBatches(
     const ink = slots ? undefined : buildingInk(building, paint);
     const paintFace = (face: BuildingTriangle, edges = 0, snow = 0, share = 0): void => {
       const sourceMaterial = face.material ?? (face.surface === 'roof' ? face.materials.cladding : face.materials.coating);
+      if (culture === 'necropolis' && /^city3d:wall:(opening|lit|door|window)(@|$)/.test(sourceMaterial)) return;
       const raw = inhabited ? sourceMaterial : sourceMaterial.replace(/^city3d:wall:lit(?=@|$)/, 'city3d:wall:opening'),
         tm = materialTint(raw);
       const id = tm ? raw.slice(0, tm.index) : raw;
@@ -854,7 +860,10 @@ export function buildingBatches(
         paint.onFace(face, c, code, finish, project);
         return;
       }
-      const unit = (1 + (faceCode(code, gain) + finish * 1024) / 32) / (lateral ? 1 : Math.hypot(face.normal[0], face.normal[1], face.normal[2]) || 1);
+      // The material occupies 4 banks of 128 tiles. Keep the local finish
+      // separate for lookups and pack only the GPU copy of its index.
+      const packed = finish ? finish + finishProfile * 512 : 0;
+      const unit = (1 + (faceCode(code, gain) + packed * 1024) / 32) / (lateral ? 1 : Math.hypot(face.normal[0], face.normal[1], face.normal[2]) || 1);
       let group = groups.get(key);
       if (!group) {
         const mean = MATERIALS.layers[layer]?.mean_rgb;
@@ -954,7 +963,7 @@ export function buildingBatches(
       eachBuildingTriangle(building, face => triangles.push(face), overview, featureLod, yardLevel, paint.yardStrips, detailed, !!(slots || roofFittings) && house, ruinDetail);
       // The world view inks living surfaces too; its look table leaves the crowns bare in the styles without that ink (slotLooks).
       const seed = (programme as { atelierSeed?: number } | undefined)?.atelierSeed;
-      if (ultra && slots && craftedHouse && !overview && seed !== undefined) appendRoofDetails(triangles, seed);
+
       const ink = (): Uint8Array => roofEdgeMasks(triangles, wall, !!slots && house, !!slots && house);
       let masks: Uint8Array | undefined;
       // The meshes of the world view alone: their detail is one of a few, not a scale.
@@ -965,7 +974,15 @@ export function buildingBatches(
         masks = kept.get(detail);
         if (!masks) kept.set(detail, (masks = ink()));
       } else masks = ink();
-      for (let i = 0; i < triangles.length; i++) paintTriangle(triangles[i], masks[i]);
+      if (slots && craftedHouse && !overview && triangles.length && ruinDetail >= 2 && !wall) {
+        if (fx.roofTrim && (seed !== undefined || programme?.landmark)) appendRoofDetails(triangles, seed ?? h);
+        if (inhabited && !isBuildingProjection(building)) {
+          const wealth = (programme as {wealth?: number} | undefined)?.wealth ?? .5;
+          const props = houseFittings(triangles, building.footprint, culture, programme?.role ?? '', seed ?? h, ground, wealth, fx);
+          if (props) appendDetails(triangles, props, triangles[0].materials, 'wall');
+        }
+      }
+      for (let i = 0; i < triangles.length; i++) paintTriangle(triangles[i], masks[i] ?? 0);
     } else eachBuildingTriangle(building, paintTriangle, overview, featureLod, yardLevel, paint.yardStrips, detailed, false, ruinDetail);
     if (litWalls.length) lightWalls(litWalls, tower ? [] : litOpenings, overview || tower ? (h >>> 16) % 32 : undefined, !!craftedHouse && !tower, !!slots);
   }
@@ -991,13 +1008,16 @@ export function appendRoofDetails(triangles: BuildingTriangle[], seed: number) {
     roof.face(face, [(rgb >> 16) / 255, ((rgb >> 8) & 255) / 255, (rgb & 255) / 255]);
   }
   if (!slots) return;
-  const mesh = roof.finish();
+  appendDetails(triangles, roof.finish(), slots, 'roof');
+}
+
+function appendDetails(triangles: BuildingTriangle[], mesh: ReturnType<ReturnType<typeof createUltraRoof>['finish']>, slots: BuildingTriangle['materials'], surface: 'wall'|'roof') {
   const point = (i: number): [number, number, number] => {
     const v = mesh.vertices[i];
     return [v.x, v.y, v.z];
   };
   for (const face of mesh.faces) {
     const { vertices, normal, material } = face;
-    for (let i = 2; i < vertices.length; i++) triangles.push({ points: [point(vertices[0]), point(vertices[i - 1]), point(vertices[i])], normal: [...normal], material, materials: slots, surface: 'roof' });
+    for (let i = 2; i < vertices.length; i++) triangles.push({ points: [point(vertices[0]), point(vertices[i - 1]), point(vertices[i])], normal: [...normal], material, materials: slots, surface });
   }
 }

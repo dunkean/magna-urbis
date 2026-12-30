@@ -1,5 +1,12 @@
 ## Alpha 0.3.32
 
+- Tune Extra and Ultra independently in Effects. Try lighting, shadows, ambient occlusion, surface relief, patina, cultural finishes, entrance lights, planting, roof trim and paving. Optional supersampling covers the whole map.
+- Looking straight down keeps the roof colours of the map without the dark grid from close-up lighting.
+- Necropolis buildings have stone floors and open passages, with no glazing, door leaves, domestic furnishings or hearths.
+- In the workshop pilot, castles use the same generator as the workshop. Edit a selected building in the workshop and apply it back to its plot.
+- Building placement shows the angle and rotation shortcuts. Connecting a building checks streets and farm drives and tries other nearby approaches if the closest route fails.
+- Road and street cards stay clear of the selected point. Open the street editor or focus the handles of a lot from its card.
+
 - Dragging an inner street updates its junctions and previews the adjoining lots. Releasing it rebuilds the affected blocks, and neighbouring lots share the boundary you move.
 - Changing the relief slider keeps the current town and its 3D buildings on screen while the terrain changes height.
 - Switch between five building detail levels without reloading the map. Use Extra to navigate and Ultra for close-up surface relief, detailed roofs, courtyard paving, ambient occlusion and local shadows between buildings.

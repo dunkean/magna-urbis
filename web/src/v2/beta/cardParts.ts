@@ -24,6 +24,7 @@ export type CardAction = {
   edit?: true;
   /** A copy of the house follows the pointer. */
   copy?: true;
+  workshop?: true;
   /** Said on hover, when the name is not enough. */
   title?: string;
   /** Takes the roof off the house. */
@@ -75,6 +76,7 @@ export const CARDS: Record<EntityKind | 'land', CardDef> = {
       { from: '#inspector [data-house-protect]', as: 'switch', label: 'Protect' },
     ],
     actions: [
+      { label: 'Edit in workshop', icon: 'move', workshop: true },
       { label: 'Reroll house', icon: 'dice', press: '#inspector #house-reroll' },
       { label: 'Duplicate', icon: 'copy', copy: true },
       { label: INSIDE.open, title: INSIDE.openHelp, icon: 'door', inside: true },
@@ -85,7 +87,10 @@ export const CARDS: Record<EntityKind | 'land', CardDef> = {
     apply: '#house-native-apply, #house-apply',
     replaces: 'this building',
   },
-  parcel: area('display-ground', [{ from: field('role') }, { from: field('culture') }, { from: field('enclosure') }]),
+  parcel: {
+    ...area('display-ground', [{ from: field('role') }, { from: field('culture') }, { from: field('enclosure') }]),
+    actions: [{ label: 'Move a lot boundary', icon: 'move', edit: true }, ...AREA_ACTIONS],
+  },
   block: area('display-ground', [{ from: field('culture') }, { from: field('density') }, { from: field('operator') }]),
   quarter: area('family-city', [{ from: field('tissue'), as: 'patterns' }, { from: field('culture') }, { from: field('zone') }, { from: field('density') }]),
   settlement: {
@@ -156,7 +161,7 @@ export const CARDS: Record<EntityKind | 'land', CardDef> = {
 };
 
 /** A building placed by hand, outside the towns. */
-export const PLACED: CardDef = { icon: 'display-buildings', actions: [{ label: 'Building window', icon: 'eye', press: '#building-window-tool', opens: true }] };
+export const PLACED: CardDef = { icon: 'display-buildings', actions: [{ label: 'Edit in workshop', icon: 'move', workshop: true }, { label: 'Building window', icon: 'eye', press: '#building-window-tool', opens: true }] };
 
 const ROOFS: Record<string, string> = {
   gable: '<path fill="#c4663f" d="M3 5h42v12H3z"/><path fill="#a94f30" d="M3 17h42v12H3z"/><path d="M3 17h42"/>',

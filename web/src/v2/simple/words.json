@@ -1403,6 +1403,19 @@
   "ko": "이 도로 편집",
   "pl": "Edytuj tę drogę"
  },
+ "Edit in workshop": {
+  "fr": "Modifier dans l’atelier",
+  "es": "Editar en el taller",
+  "pt": "Editar na oficina",
+  "zh": "在工坊中编辑",
+  "ar": "تحرير في الورشة",
+  "ru": "Изменить в мастерской",
+  "ja": "工房で編集",
+  "de": "In der Werkstatt bearbeiten",
+  "it": "Modifica in officina",
+  "ko": "작업장에서 편집",
+  "pl": "Edytuj w warsztacie"
+ },
  "Edit this street": {
   "fr": "Modifier la rue",
   "es": "Editar esta calle",

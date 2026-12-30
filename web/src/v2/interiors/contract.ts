@@ -116,6 +116,8 @@ export interface PlanRoom {
   zone?: number;
 }
 export interface PlanDoor {
+  /** Open passage, with no door leaf even in an enclosed interior. */
+  arch?: true;
   /** Local pilot only, an opening onto the shared walkable courtyard. */
   pilotCourt?: true;
   at: Point;
