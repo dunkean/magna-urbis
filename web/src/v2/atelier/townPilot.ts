@@ -156,7 +156,7 @@ async function replace(b: Source, parcel: Parcel, seed: number, edit?: HouseEdit
 
 // Automatic draws use whole lots. A targeted draw supplies its own
 // clipped sublot and never mutates the native allocation.
-type Recipe = { settings: V2Settings; town: string };
+type Recipe = { settings: V2Settings; town: string; manualOnly?: boolean };
 // Scope membership belongs to the immutable source geometry, independently
 // of the chosen material or seed. Do not retain obsolete layouts or lots.
 function membership(locate: typeof siteQuarter) {
@@ -205,6 +205,7 @@ export async function pilotTown(source: PlacementBatch, cities: readonly RustTow
   for (const b of source.buildings) counts.set(b.parcel_id, (counts.get(b.parcel_id) ?? 0) + 1);
   const candidates = (source.buildings as Source[]).filter(b => {
     const role = b.programme?.role;
+    if (recipe?.manualOnly && !edits.get(b.parcel_id)?.seed) return false;
     return role && uses[role] && b.recipe_id === 'silhouette' && visualUse(b) && !b.historicalCondition && !b.programme?.state && counts.get(b.parcel_id) === 1 && lots.has(b.parcel_id);
   });
   const rank = (b: Source) => (b.programme?.landmark || ['hospital','stable'].includes(familyOf(b.programme!.role!)) ? 0 : /^(dwelling\.(row|shop|house)|dwelling)$/.test(b.programme!.role!) ? 2 : 1);
@@ -314,8 +315,8 @@ function primary(world?: World) {
   return world?.settlements?.find(place => place.main || place.key === 'main');
 }
 
-export function townDraw(world?: World) {
-  const place = primary(world);
+export function townDraw(world?: World, key?: string) {
+  const place = key ? world?.settlements?.find(p => p.key === key) : primary(world);
   const town = place && nativeCityRecords(world)?.[place.key];
   const scene = town?.scene;
   if (!scene) return;
@@ -371,14 +372,19 @@ export function projectScene(world: World, place: NonNullable<ReturnType<typeof 
   return { ...world, urban: place === primary(world) ? urban : world.urban, settlements: world.settlements?.map(p => (p === place ? { ...p, urban } : p)), debug: { ...world.debug, v2RustCities: { ...records, [place.key]: snapshot } } };
 }
 
+// Ignore the emission order of towers and wings. A shuffle is not a new plan.
+function outlineSignature(building: PlacedBuilding) {
+  return building.footprint.map(({ outer }) => outer.map(p => Math.round(p.x * 100) + ',' + Math.round(p.y * 100)).sort().join(';')).sort().join('|');
+}
+
 // A die in the inspector changes one allocation. Keep all other buildings
 // by identity, including those outside the automatic workshop cohort.
-export async function rollBuilding(world: World, settings: V2Settings, townKey: string, id: string, current: () => boolean) {
+export async function rollBuilding(world: World, settings: V2Settings, townKey: string, id: string, current: () => boolean, preview?: PlacedBuilding) {
   const town = nativeCityRecords(world)?.[townKey];
   const place = world.settlements?.find(p => p.key === townKey);
   const scene = town?.scene;
   if (!town || !place || !scene || !town.layouts?.length) return;
-  const previous = draws.get(scene) ?? (place === primary(world) ? townDraw(world) : undefined);
+  const previous = townDraw(world, townKey);
   const source = previous?.source ?? scene;
   const home = source.buildings.find(b => b.id === id) as Source | undefined;
   const before = scene.buildings.find(b => b.id === id);
@@ -420,21 +426,25 @@ export async function rollBuilding(world: World, settings: V2Settings, townKey: 
   // arrangement first, then a different footprint, never a tint alone.
   let fallback: { building: PlacedBuilding; stop: TourStop; seed: string } | undefined;
   let seed = own.seed;
-  const footprint = JSON.stringify(before.footprint);
+  const footprint = outlineSignature(before);
+  const last = preview && outlineSignature(preview);
   for (let attempt=0; attempt<4 && current(); attempt++) {
     const edited = attempt === 0 ? drawSettings : withHouseEdit(drawSettings,key,{...own,seed});
     const result = await pilotTown(lot,[local],current,roll,{settings:edited,town:townKey});
     const stop = draws.get(result)?.stops[0];
     const building = result.buildings[0];
-    if (!stop) break;
-    if (JSON.stringify(building.footprint) !== footprint) {
+    const candidate = stop && outlineSignature(building);
+    if (stop && candidate !== footprint && candidate !== last) {
       const match = {building,stop,seed};
-      if (before.footprint.length !== building.footprint.length) { fallback=match; break; }
+      if ((preview ?? before).footprint.length !== building.footprint.length) { fallback=match; break; }
       fallback ??= match;
     }
     seed = rerollSeed(seed,['house']);
   }
   if (!current()) return;
+  if (!fallback && home.programme?.role === 'defence.kasbah') throw new HouseFitError(getLanguage() === 'fr'
+    ? 'Aucun autre plan de kasbah ne tient ici. Relancez le dé pour essayer un autre plan.'
+    : 'No other kasbah plan fits here. Roll again to try another plan.');
   if (!fallback && shared) throw new HouseFitError(getLanguage() === 'fr'
     ? 'Aucune variante ne tient dans la sous-parcelle disponible. Le bâtiment est conservé.'
     : 'No variant fits the available sublot. The building was kept.');
@@ -474,7 +484,20 @@ export function allocation(world: World) {
 export async function seedTown(world: World, current: () => boolean, settings?: V2Settings, retainedRoll?: number) {
   const roll = retainedRoll ?? Number(new URLSearchParams(location.search).get('tirage'));
   try {
-    return await rollTownWorld(world, Number.isSafeInteger(roll) && roll > 0 && roll <= 999999 ? roll : 0, current, settings);
+    let result = await rollTownWorld(world, Number.isSafeInteger(roll) && roll > 0 && roll <= 999999 ? roll : 0, current, settings);
+    // Secondary towns keep native silhouettes except for explicitly drawn lots.
+    if (!settings) return result;
+    const keys = new Set([...Object.keys(settings.urban?.buildings ?? {}), ...Object.keys(settings.workshopBuildings ?? {})].map(key => key.split('/')[0]));
+    for (const key of keys) {
+      if (!current()) return world;
+      const place = result.settlements?.find(p => p.key === key);
+      const town = nativeCityRecords(result)?.[key];
+      if (!place || place === primary(result) || !town?.scene || !town.partitions || !town.layouts?.length) continue;
+      const source = townDraw(result, key)?.source ?? town.scene;
+      const scene = await pilotTown(source, [town], current, 0, { settings, town: key, manualOnly: true });
+      if (scene !== source) result = projectScene(result, place, town, scene);
+    }
+    return result;
   } catch (error) {
     console.warn('Using native city', error);
     return world;

@@ -21,6 +21,7 @@ import { buildingAt, townUrban, sameBody } from '../edits';
 import { TownFirstDisplay } from '../townFirstDisplay';
 import type { StageFamily } from '../stageRegistry';
 import { $, esc } from './dom';
+import { dropHousePreview } from './housePreview';
 import { shapeToolsOf } from './shapeTools';
 
 registerMessages({
@@ -160,6 +161,7 @@ export function createPlacesActions(state: PageState, actions: PageActions) {
     disposeInspectorForms();
     $('#inspector').hidden = true;
     state.selectedBuilding = null;
+    dropHousePreview();
     state.selectedSubdivision = undefined;
     state.selectionOutline.set();
     shapeToolsOf(state)?.select();

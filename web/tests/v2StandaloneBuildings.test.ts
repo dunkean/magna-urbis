@@ -167,6 +167,15 @@ describe('standalone buildings', () => {
     expect(Math.min(...rings[1].map(p => p.x))).toBeLessThan(690);
   });
 
+  it('allows crossing only the moved building’s own rerouted access', () => {
+    const w = world();
+    const candidate = castle({ center: { x: 700, y: 1505 } });
+    w.roads![0].editorSource = 'draw:' + candidate.id;
+    expect(checkStandalonePlacement(w, [], candidate, candidate.id).ok).toBe(true);
+    expect(checkStandalonePlacement(w, [], candidate, 'neighbour').conflicts).toContain('road');
+    expect(checkStandalonePlacement(w, [], candidate).conflicts).toContain('road');
+  });
+
   it('refuses collisions with town buildings, farms, roads, other placements and the map edge', () => {
     const w = world();
     expect(checkStandalonePlacement(w, [], castle()).ok).toBe(true);

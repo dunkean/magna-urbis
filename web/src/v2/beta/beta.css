@@ -1003,6 +1003,18 @@ body.beta-ui [data-beta-hover] path:last-child {
 body:has(#progress-card:not([hidden])) .bt-feedback[data-state='updating'] {
   display: none;
 }
+.bt-feedback-handle {
+  display: flex;
+  justify-content: center;
+  margin: -12px 0 -7px;
+}
+.bt-feedback-handle .bt-panel-grip {
+  flex-basis: 48px;
+  height: 12px;
+}
+.bt-feedback:not([data-state='pending']) {
+  translate: none !important;
+}
 .bt-feedback small {
   display: block;
 }
@@ -1165,6 +1177,24 @@ body.beta-ui .bt-root .area-use-grid button[aria-pressed='true'] {
 }
 .bt-card[data-kind='settlement'] {
   width: 460px;
+}
+.bt-movable {
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+}
+.bt-movable:active {
+  cursor: grabbing;
+}
+.bt-panel-grip {
+  flex: 0 0 16px;
+  height: 24px;
+  margin: 4px 6px 0 0;
+  background: radial-gradient(circle, currentColor 1.2px, transparent 1.5px) center / 6px 6px;
+  opacity: .58;
+}
+.bt-tabs .bt-panel-grip {
+  align-self: center;
 }
 .bt-card > header {
   display: flex;
@@ -1611,7 +1641,11 @@ body.beta-ui .bt-root button:disabled {
 .bt-card-foot[hidden] {
   display: none;
 }
+.bt-card-foot:has(button:not([hidden]) + button:not([hidden])) {
+  grid-template-columns: 1fr auto;
+}
 .bt-card-foot p {
+  grid-column: 1 / -1;
   margin: 0;
 }
 body.beta-ui .bt-root .bt-card-advanced {

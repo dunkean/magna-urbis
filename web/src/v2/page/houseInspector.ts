@@ -21,12 +21,11 @@ import { compatibleBuildingTypes, floorsForHeight, polygonArea } from '../urbanE
 import { editableMassingBodies, massingRoofs, siteQuarter, siteBlock } from '../../../../rust/bridge/urbanHouseEdits';
 import type { PlacementRequest, PlacedBuilding } from '../../../../rust/bridge/urbanArchitecture';
 import { buildingAt, townUrban, buildingSignature, validateBuildingPatch, isBuildingEdit, sameSourceBuilding, type BuildingEdit } from '../edits';
-import { followHouse, withHouseEdit } from './housePreview';
+import { cancelHouseRoll, dropHousePreview, followHouse, housePreview, stageHouseRoll, HOUSE_PREVIEW_EVENT, withHouseEdit, type HousePreview } from './housePreview';
 import { commitHouseEdit, confirmParcelScope, houseEditTarget, mountHouseEditTools, parcelEditScope } from './houseEditTools';
 import { mountHouseGroupTools } from './houseGroupTools';
 import { mountUrbanControls, writeUrbanControl, type UrbanControlScope } from '../urbanControls';
 import { resetSubdivisionChildren } from '../subdivisionEdits';
-import { rerollSeed } from '../../../../rust/bridge/generationSeed';
 import { $, esc, options } from './dom';
 import { registerTexts } from '../editTexts';
 import { shapeToolsOf } from './shapeTools';
@@ -48,6 +47,21 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
       shown = state.selectedBuilding;
     if (hit && shown && (hit.settlement !== shown.settlement || hit.index !== shown.index)) showBuilding(hit);
   });
+  function syncRoll(): void {
+    const preview = housePreview(state, state.selectedBuilding);
+    const cancel = document.querySelector<HTMLButtonElement>('#house-roll-cancel');
+    const apply = document.querySelector<HTMLButtonElement>('#house-native-apply');
+    if (!cancel || !apply) return;
+    cancel.hidden = !preview?.roll;
+    apply.disabled = !!preview?.roll && (preview.waiting || !preview.scene || !!preview.refusal);
+    const label = apply.querySelector('span')!;
+    const text = preview?.roll ? 'Apply' : 'Regenerate building';
+    if (label.dataset.i18n !== text) {
+      label.dataset.i18n = text;
+      label.textContent = translate(text);
+    }
+  }
+  window.addEventListener(HOUSE_PREVIEW_EVENT, syncRoll);
   window.addEventListener('v2-recipe-change', () => followHouse(state));
   function showBuilding(hit: NonNullable<ReturnType<typeof buildingAt>>): void {
     actions.openInspector(hit.settlement, 'house');
@@ -136,17 +150,22 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
       insertHTML(
         $('#building-inspector'),
         'beforeend',
-        `<div class="edit-building"><div class="v2-edit-actions"><button id="house-native-apply" class="small selection-rebuild">↻ <span data-i18n="Regenerate building">${translate('Regenerate building')}</span></button><button id="house-native-reset" class="quiet small selection-reset" data-i18n="Use parent settings">${translate('Use parent settings')}</button><button id="house-reroll" class="settlement-reroll subdivision-reroll" aria-label="${translate('Reroll house')}"><i class="art art-dice" aria-hidden="true"></i></button></div><div id="house-native-controls" data-request-id="${esc(requestId)}"></div></div>`,
+        `<div class="edit-building"><div class="v2-edit-actions"><button id="house-native-apply" class="small selection-rebuild">↻ <span data-i18n="Regenerate building">${translate('Regenerate building')}</span></button><button id="house-roll-cancel" class="quiet small" hidden data-i18n="Cancel">${translate('Cancel')}</button><button id="house-native-reset" class="quiet small selection-reset" data-i18n="Use parent settings">${translate('Use parent settings')}</button><button id="house-reroll" class="settlement-reroll subdivision-reroll" aria-label="${translate('Reroll house')}"><i class="art art-dice" aria-hidden="true"></i></button></div><div id="house-native-controls" data-request-id="${esc(requestId)}"></div></div>`,
       );
-      const apply = (value: unknown, variation = false) => {
+      const apply = (value: unknown, variation?: HousePreview['roll']) => {
         if (state.busy) {
           actions.toast('Wait for the current generation to finish.', true);
           return;
         }
         const previous = state.settings;
         const next = withHouseEdit(previous, scopedId, value);
-        if (variation) discardWorkshop(next);
+        if (variation) {
+          discardWorkshop(next);
+          const id = (b as UrbanBuilding & { nativeId?: string }).nativeId;
+          if (variation.workshop && id) next.workshopBuildings = { ...next.workshopBuildings, [hit.settlement + '/' + id]: variation.workshop };
+        }
         validateSettings(next);
+        if (variation) dropHousePreview();
         state.settings = next;
         actions.touchRecipe();
         // Never keep the old building silently: say so when the regenerated house is identical.
@@ -168,7 +187,7 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
         };
         const before = identity(b);
         const id = (b as UrbanBuilding & { nativeId?: string }).nativeId;
-        const local = variation && ultraTown && id ? {reroll:id} : true;
+        const local = variation && ultraTown && id ? {reroll:id, base:variation.base, prepared:variation.prepared} : true;
         void actions.generate('town', hit.settlement, 'buildings', undefined, undefined, undefined, false, local).then(done => {
           // A refused draw must not discard the saved workshop document.
           if (!done && variation && state.settings === next) {
@@ -349,19 +368,24 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
           .then(() => {
             if (houseControls.isConnected) mountHouseControls();
           });
+      syncRoll();
+      $('#house-roll-cancel').onclick = () => cancelHouseRoll(state);
       $('#house-reroll').title = translate('Reroll house');
       $('#house-reroll').onclick = () => {
         try {
           const current = state.settings.urban?.buildings?.[scopedId] ?? {};
           const base = String(current.seed ?? nativeRequest?.config?.seed ?? state.settings.options.seed);
-          apply({ ...current, seed: rerollSeed(base, ['house']) }, true);
+          stageHouseRoll(state, hit, base);
         } catch (e) {
           actions.toast(String(e), true);
         }
       };
       $('#house-native-apply').onclick = () => {
         try {
-          apply(state.settings.urban?.buildings?.[scopedId] ?? {});
+          const preview = housePreview(state, hit);
+          const edit = state.settings.urban?.buildings?.[scopedId] ?? {};
+          if (!preview?.roll) apply(edit);
+          else if (!preview.waiting && preview.scene && !preview.refusal) apply({ ...edit, seed: preview.roll.seed }, preview.roll);
         } catch (e) {
           actions.toast(String(e), true);
         }

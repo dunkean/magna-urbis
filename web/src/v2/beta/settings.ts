@@ -3,6 +3,7 @@
  * setting, the "Changed" filter and the button that redraws the family. The forms are the page's live ones, borrowed:
  * this module only shows one group at a time, marks what is changed and finds things.
  */
+import { movable } from './movable';
 import type { PageActions, PageState } from '../page/contract';
 import type { V2Settings } from '../contracts';
 import type { IconId } from '../stageIcons';
@@ -95,6 +96,7 @@ export function mountSettings(state: PageState, actions: PageActions, loan: Loan
     index = make('nav', 'bt-index'),
     body = make('div', 'bt-settings-body'),
     foot = make('footer', 'bt-settings-foot bt-advanced');
+  movable(element, tabs);
   tabs.setAttribute('role', 'tablist');
   find.type = 'search';
   const choice = make('div', 'bt-segments');

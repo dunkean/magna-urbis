@@ -24,6 +24,7 @@ import { canOpen, insideOf, openInteriorOf } from '../interiors/open';
 import { HouseShow } from '../interiors/show';
 import { M } from '../interiors/messages';
 import { HOUSE_PREVIEW_EVENT, housePreview } from '../page/housePreview';
+import { movable } from './movable';
 import { onLanguageChange } from '../i18n';
 import { inscribed, pointInRing } from '../../gen/geo/poly';
 import { onPickLevel, pickLevel } from './level';
@@ -84,6 +85,7 @@ export function mountCard(
   advanced.append(toggle, body);
   scroll.append(lead, house.element, short, parts, advanced);
   element.append(head, scroll);
+  const parked = movable(element, head, () => { placedFor = ''; place(); });
   const editors = entityEditors(state, actions);
   let chain: readonly Entity[] = [],
     empty = (): void => {},
@@ -299,16 +301,20 @@ export function mountCard(
   const foot = make('div', 'bt-card-foot'),
     footText = make('p'),
     apply = button('', () => press(CARDS[chain[0]?.kind]?.apply ?? ''), 'bt-redraw', make('span'));
-  foot.append(footText, apply);
+  const cancel = button('Cancel', () => press('#house-roll-cancel'), 'bt-quiet');
+  foot.append(footText, apply, cancel);
   /** The button of the form, said once the card holds a change the map does not show yet. */
   function drawFoot(): void {
     const def = chain[0] && (CARDS[chain[0].kind] ?? CARDS.land),
       source = def?.apply && formShown() ? query<HTMLButtonElement>(def.apply) : null;
-    foot.hidden = !source || !unapplied.has(held());
+    const preview = chain[0]?.kind === 'building' && housePreview(state, state.selectedBuilding);
+    const rolling = !!preview && !!preview.roll;
+    cancel.hidden = !rolling;
+    foot.hidden = !source || (!rolling && !unapplied.has(held()));
     if (!source) return;
     footText.replaceChildren(make('b', 'bt-red', 'Replaces'), document.createTextNode(' '), make('span', '', def!.replaces!));
     setPlain(apply.firstElementChild as HTMLElement, source.textContent?.replace('↻', '').trim() ?? '');
-    apply.disabled = source.disabled;
+    apply.disabled = source.disabled || (!!preview && rolling && (preview.waiting || !preview.scene || !!preview.refusal));
     apply.classList.add('bt-waiting');
   }
   function unfold(next: boolean): void {
@@ -350,6 +356,10 @@ export function mountCard(
     if (!entity || element.hidden) return;
     const area = room(),
       key = `${entity.kind}/${entity.town}/${entity.index}/${open}/${area.left}/${area.right}/${area.bottom}`;
+    if (parked()) {
+      element.style.maxHeight = `${Math.max(160, area.bottom - area.top)}px`;
+      return;
+    }
     if (placedFor === key) return;
     placedFor = key;
     const projection = state.client.viewer.projection(),
@@ -434,7 +444,12 @@ export function mountCard(
     house.show(insideOf(state, chain[0]), state.settings.interiors);
     house.say(next && (next.refusal ?? words(next.waiting ? M.previewWait : M.previewReady)), !!next?.refusal);
   }
-  window.addEventListener(HOUSE_PREVIEW_EVENT, () => active() && chain.length && drawHouse());
+  window.addEventListener(HOUSE_PREVIEW_EVENT, () => {
+    if (!active() || !chain.length) return;
+    drawHouse();
+    drawFoot();
+    placeSoon();
+  });
   /** The house of the card in the displayed world, by its own identity, when it no longer covers the point it was picked at. */
   function movedHouse({ hit, town, point }: Entity): { point: Vec2; hit: TownHit } | undefined {
     const id = (hit?.building as { nativeId?: string } | undefined)?.nativeId,

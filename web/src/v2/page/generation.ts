@@ -119,7 +119,7 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
 
   /** `local`: an edit made from a selection inside the built town `key` (quarter, block, parcel, building). Only that
    * town is rebuilt: its neighbours, the countryside, the terrain and the land use are kept. */
-  async function generate(action: Action, key?: string, townStage?: V2TownStage, terrainStage?: string, keys?: string[], cityOutput?: string, keepCustom = false, local: boolean | {reroll:string} = false, history?: HistoryChange): Promise<boolean> {
+  async function generate(action: Action, key?: string, townStage?: V2TownStage, terrainStage?: string, keys?: string[], cityOutput?: string, keepCustom = false, local: boolean | { reroll: string; prepared?: World; base?: World } = false, history?: HistoryChange): Promise<boolean> {
     const localEdit = !!local && action === 'town' && !!key;
     const trace = localEdit ? beginLocalEditTrace?.({ action: 'town', town: key!, stage: townStage }) : undefined;
     if (state.busy) {
@@ -193,7 +193,9 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
       }
       const workshop = ultraTown && !history && !terrainStage && (action === 'town' || action === 'towns' || action === 'all') ? await import('../atelier/townPilot') : undefined;
       const single = workshop && base && key && typeof local === 'object'
-        ? await workshop.rollBuilding(base,settings,key,local.reroll,()=>!state.cancelled)
+        ? local.prepared && local.base === base
+          ? { world: local.prepared, settings }
+          : await workshop.rollBuilding(base, settings, key, local.reroll, () => !state.cancelled)
         : undefined;
       if (single) {
         settings = single.settings;

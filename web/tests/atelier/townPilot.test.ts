@@ -1,7 +1,7 @@
 import { example, level, part } from '../../src/v2/atelier/document';
 import { designInside, fitOrigin, localPlot, offset, projectionOffset } from '../../src/v2/atelier/plotLimit';
 import { editingPlot } from '../../src/v2/atelier/sharedPlot';
-import { changeWorkshopBuilding, rollBuilding, projectWorkshopEdit } from '../../src/v2/atelier/townPilot';
+import { changeWorkshopBuilding, rollBuilding, projectWorkshopEdit, seedTown } from '../../src/v2/atelier/townPilot';
 import type { V2Settings } from '../../src/v2/contracts';
 import { rerollUrbanSeeds } from '../../src/v2/urbanSeeds';
 import type { World } from '../../src/gen/types';
@@ -43,6 +43,25 @@ const source = {
     },
   ],
 } as unknown as PlacementBatch;
+
+it('previews distinct compact kasbahs in a secondary town without editing the map, then replays the accepted design', async () => {
+  const shape = rectangle({ x: 100, y: 100 }, { x: 133.2, y: 133.2 });
+  const home = { ...source.buildings[0], culture: { culture: 'medina' }, programme: { role: 'defence.kasbah', landmark: true, wealth: 0.38 } };
+  const scene = { ...source, buildings: [home], open_spaces: [] };
+  const city = { scene, partitions: [{ parcels: [{ ...parcel, shape, front: shape.outer.slice(0, 2) }] }],
+    sites: [{ id: home.id, parcel_id: 'p', surface: home.footprint }], layouts: [{ blocks: [], quarters: [], streets: [], culture: 'medina' }] };
+  const world = { stats: {}, debug: { v2RustCities: { village: city } }, settlements: [{ key: 'village', population: 900, culture: 'medina' }] } as unknown as World;
+  const settings = (seed: string) => ({ options: { seed: 'seed' }, urban: { buildings: { ['village/' + home.id]: { seed } } }, local: {} }) as unknown as V2Settings;
+  const first = (await rollBuilding(world, settings('A'), 'village', home.id, () => true))!;
+  const shown = nativeCityRecords(first.world)!.village.scene!.buildings[0];
+  const next = (await rollBuilding(world, settings('B'), 'village', home.id, () => true, shown))!;
+  const accepted = nativeCityRecords(next.world)!.village.scene!.buildings[0];
+  expect(nativeCityRecords(world)!.village.scene!.buildings[0]).toBe(home);
+  expect(insidePlot(accepted.footprint, shape)).toBe(true);
+  expect(accepted.footprint.map(p => JSON.stringify(p)).sort()).not.toEqual(shown.footprint.map(p => JSON.stringify(p)).sort());
+  const reopened = await seedTown(world, () => true, next.settings, 0);
+  expect(nativeCityRecords(reopened)!.village.scene!.buildings[0]).toEqual(accepted);
+});
 
 describe('Shared MU plots', () => {
   const box = (x: number, x2: number, y = 110, y2 = 120) => rectangle({ x, y }, { x: x2, y: y2 });

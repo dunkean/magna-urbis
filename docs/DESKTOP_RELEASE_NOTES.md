@@ -1,5 +1,8 @@
 ## Alpha 0.3.32
 
+- Preview successive building rolls and apply the chosen design when ready. Small kasbahs have distinct courtyard plans, and secondary towns retain hand-picked workshop designs.
+- Move, turn and resize a building before applying the placement in one step. Move across a private access path and drag map cards, settings and confirmation panels out of the way.
+
 - Courtyards stay open under flat and pitched roofs, including in saved cities. Floor plans follow the wings around irregular courtyards instead of splitting them into triangular rooms.
 
 - Workshop bridges and projecting floors keep the open space underneath on the map. Selecting a tower outlines the whole building, and cutaways follow the edited floors and stairwells. Isolated workshop buildings open all their wings together.

@@ -242,7 +242,7 @@ export interface PageActions {
   /** `keepCustom`: a run that places the settlements keeps the custom places without asking. */
   selectHistoryStage(key: string, population: number, recipe?: import('../contracts').TownGrowth): Promise<boolean>;
   applyFmgRegionUpdate(update: import('../fmg/fmgRegionContinuation').FmgRegionUpdate): Promise<boolean>;
-  generate(action: Action, key?: string, townStage?: V2TownStage, terrainStage?: string, keys?: string[], cityOutput?: string, keepCustom?: boolean, local?: boolean | { reroll: string }): Promise<boolean>;
+  generate(action: Action, key?: string, townStage?: V2TownStage, terrainStage?: string, keys?: string[], cityOutput?: string, keepCustom?: boolean, local?: boolean | { reroll: string; prepared?: World; base?: World }): Promise<boolean>;
   smallPlaceRecipeKey(): string;
   // inspectors
   openInspector(key: string, scope: 'settlement' | 'house' | 'quarter' | 'block' | 'parcel'): void;

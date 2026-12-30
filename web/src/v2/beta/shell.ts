@@ -22,6 +22,7 @@ import { createLoan } from './loan';
 import { mountSettings } from './settings';
 import { mountSheets } from './sheets';
 import { mountTools } from './tools';
+import { movable } from './movable';
 import { mountWindows } from './windows';
 import { liveRoofsOf, ROOFS_EVENT } from '../interiors/live';
 import { M as INSIDE } from '../interiors/messages';
@@ -427,6 +428,8 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
 
   // ---- the state of the last edit
   const status = make('div', 'bt-pane bt-feedback');
+  const statusHandle = make('div', 'bt-feedback-handle');
+  const parkStatus = movable(status, statusHandle);
   status.setAttribute('role', 'status');
   const UPDATING: Record<string, string> = {
     building: 'Updating the building…',
@@ -454,7 +457,8 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
       status.replaceChildren(make('i', 'bt-turning'), make('span', '', UPDATING[now.scope]));
       return;
     }
-    status.replaceChildren(...now.updates.map(waitingLine));
+    status.replaceChildren(statusHandle, ...now.updates.map(waitingLine));
+    parkStatus();
     card.sync();
   }
   /** One edit that waits: why, what its run replaces, and the two ways out. */
@@ -466,6 +470,7 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
       parts = [replaces?.buildings && words('{n} buildings', { n: replaces.buildings }), replaces?.lots && words('{n} lots', { n: replaces.lots }), replaces?.roads && words('{n} roads', { n: replaces.roads })].filter(Boolean);
     setPlain(reason, translate(update.reason));
     setPlain(run, translate(update.action ?? words('Update')));
+    run.disabled = !!update.blocked;
     item.append(reason);
     if (parts.length) {
       const list = make('small');
@@ -476,7 +481,7 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
     bar.append(run);
     if (update.drop) {
       const back = make('button', 'bt-quiet');
-      setPlain(back, translate('Put the outline back'));
+      setPlain(back, translate(update.scope === 'building' ? 'Cancel' : 'Put the outline back'));
       back.onclick = () => update.drop!();
       bar.append(back);
     }

@@ -14,7 +14,9 @@ type Cap = { roof: Roof; pitch: number; extra: number; cover?: string };
  * recipe. Upper rooms belong to the residential nucleus, while a wall walk,
  * a vaulted gateway and a sentry platform are single high spaces. */
 export function stronghold(role: string, culture: string, width: number, depth: number, wealth: number, seed: number): { levels: Level[]; entrance: Point } | undefined {
-  if (familyOf(role) !== 'fort' || role === 'defence.keep' || role === 'garrison_keep' || width < 32 || depth < 36) return;
+  // A compact adobe courtyard fits smaller lots than the full castle.
+  const compact = role === 'defence.kasbah' && Math.min(width, depth) >= 28;
+  if (familyOf(role) !== 'fort' || role === 'defence.keep' || role === 'garrison_keep' || (!compact && (width < 32 || depth < 36))) return;
   const rng = new Rng('stronghold/' + role + '/' + culture + '/' + seed);
   const { groups } = traditions;
   const oasis = role === 'defence.kasbah' || groups.islamic.cultures.includes(culture) || ['maghreb', 'sahel', 'egyptian-planned'].includes(culture);

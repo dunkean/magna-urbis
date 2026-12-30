@@ -375,6 +375,8 @@ export function checkStandalonePlacement(world: World, others: readonly Standalo
     if (theirs.some(poly => rings.some(ring => footprintsOverlap(ring, poly)))) conflicts.add('standalone');
   }
   for (const road of world.roads ?? []) {
+    // The private access is rerouted from the new door on confirmation.
+    if (ignoreId && !road.urban && road.editorSource === `draw:${ignoreId}`) continue;
     if (road.path.length < 2) continue;
     const roadBox = boxOf([road.path]),
       half = Math.max(0, road.width) / 2;
