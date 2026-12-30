@@ -416,7 +416,9 @@ void main(){
   float painted=floor(code/64.);
   materialClass=code-64.*painted;townGain=painted/15.;
   bool roof=materialClass>=35.;
-  roofSeams=roof&&!swatch?(int(a.y)&7):-1;
+  // Negative seam codes use the plain outline. -2 identifies a textured
+  // roof so that plan lighting never changes wall finishes or the grove.
+  roofSeams=roof?(swatch?-2:(int(a.y)&7)):-1;
   if(roof)materialClass-=35.;
   if(roof&&uAuthoredRoofs)townGain=max(townGain,.001);
   vec3 place=position;
@@ -665,6 +667,14 @@ void main(){
   else if(townGain>0.&&cls>.5&&cls<18.5)rgb=coverGrainMarks(base,cls,N,grainPosition,townGain,flatCoverDirection);
   else rgb=materialGrain(base,cls,N,grainPosition,fp);
   if(planGrainFade> -1.5 && houseLayer<.5 && !front && fp<.14 && cls>.5 && cls<30.5) rgb=streetSurface(rgb,base,int(cls+.5),N,grainPosition,fp,false,townGain,flatCoverDirection);
+  // In a straight-down view the close swatch replaces the pan colour
+  // without the sky fill of the inspection pass. Keep the pigment and
+  // soften deep joints before snow and ink. Fade out as the map tilts.
+  if(roofSeams==-2 && houseLayer>.5 && N.y>.05 && uAir.y<1. && uNight==0 && uCave.x<.5){
+    float resolved=(1.-smoothstep(.18,.48,fp))*(1.-uAir.y);
+    vec3 fill=.34*base*(1.-base);
+    rgb+=resolved*(fill+.48*max(base-rgb,vec3(0.)));
+  }
   rgb=mix(rgb,base,planGrainFade<0.?smoothstep(.035,.14,fp):planGrainFade);
   if(front){vec4 opening=openingFront(base,houseUv.xy,extra.z-64.);rgb=mix(opening.rgb,mix(uJoineryInk.rgb,uJoineryPaper,min(1.,1.15*dot(opening.rgb,vec3(.3,.59,.11)))),uJoineryInk.a);lit=lit&&opening.a>.5;}
   ${inspection ? `

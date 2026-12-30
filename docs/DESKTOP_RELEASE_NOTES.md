@@ -1,6 +1,6 @@
 ## Alpha 0.3.32
 
-- Regional views reveal the terrain in complete layers. Small zoom-outs keep ready ground tiles, and close overhead Satellite roofs retain their material colours.
+- Regional views reveal the terrain in complete layers. Small zoom-outs keep ready ground tiles. Close overhead views soften excessively dark roof textures while preserving tile joints and slate colours.
 
 - Editing a street during a guided building tour keeps the camera over the edited area.
 
