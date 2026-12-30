@@ -8,6 +8,8 @@
 - Fewer flat treetops show through 3D forests and gardens while moving or zooming.
 - Reduce pauses when loading terrain and house textures during navigation.
 
+The experimental Apple Silicon DMG is signed ad hoc and distributed without Apple notarization. Native neural GPU inference has not been verified on a physical Mac for this version.
+
 ## Alpha 0.3.30
 
 - Arctic ground now shows low heath, pale lichen and darker damp hollows in Satellite. Short grass casts softer shadows. Extra adds scattered pebbles on tundra and stony desert plains and keeps grass off salt flats, dunes and exposed mineral ground.
