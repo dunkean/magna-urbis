@@ -93,6 +93,8 @@ precision highp float;
 layout(location=0) in vec4 treeBase;
 layout(location=1) in vec4 treeShape;
 layout(location=2) in vec4 treeColor;
+layout(location=4) in vec4 meshNormal;
+layout(location=5) in vec2 meshUV;
 layout(location=3) in vec4 meshVertex; // profile ring, bough parity, unit cross-section direction
 uniform mat4 uProjection;
 uniform vec4 uBlock; // origin relative to target, size boost, streaming fade
@@ -188,7 +190,7 @@ void main(){
   float grown=treeGrowth(root,treeShape.x,treeShape.w);
   if(grown<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
   sheetOpacity=1.;
-  if(uSegments==0&&meshVertex.y>=10.){
+  if(uSegments==-5||(uSegments==0&&meshVertex.y>=10.)){
     int attributes=int(treeColor.w+.5);
     if((attributes&${TREE_FRUIT})==0){
       // treeGrowth is a length factor for solid meshes. Transfer its
@@ -593,6 +595,10 @@ const vec3 broadFaces[6]=vec3[6](
 void main(){
   vec3 base=colour;
   gl_FragDepth=gl_FragCoord.z;
+  if(crownAxes.w==6.){
+    color=vec4(nearTreeColour(),1.)*sheetOpacity;
+    return;
+  }
   if(crownAxes.w==4.){
     color=vec4(forestColour(),1.)*sheetOpacity;
     return;

@@ -14,7 +14,7 @@ describe('Satellite trees beyond the detailed prefixes', () => {
       expect(mesh.vertices.filter((_, i) => i % 4 === 0)).toEqual([4, 5, 8, 9]);
     }
     expect(TREE_MESHES.map(m => m.indices.length / 3)).toEqual([130, 36, 6]);
-    expect(FOREST_MESHES.map(m => m.indices.length / 3)).toEqual([130, 34, 6]);
+    expect(FOREST_MESHES.map(m => m.indices.length / 3)).toEqual([126, 30, 6]);
   });
 
   it('reserves distinct markers outside the atlas and keeps the specialist palm and orchard paths', () => {

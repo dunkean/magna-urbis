@@ -70,6 +70,19 @@ vec3 sheetVisibility(vec3 sight,mat2 turn,float radius,float height){
   float strongest=max(.001,max(max(incidence.x,incidence.y),incidence.z));
   return smoothstep(vec3(.32),vec3(.89),incidence/strongest);
 }
+// Use a single seasonal reflectance in the mesh and every distant projection.
+// Compress the lime highlights on living foliage without tinting snow or bark.
+vec3 standPigment(vec3 root,float r,float metres,int flags,float seed,bool needle){
+  vec3 leaf=seasonColour(treeColor.rgb,flags,seed/6.2831853,woodShare(r,metres))*uSheetTint;
+  if(uUltraForest!=0){
+    float green=smoothstep(.01,.12,leaf.g-leaf.b);
+    vec3 canopy=leaf*vec3(.82,.83,.97);
+    canopy=mix(vec3(dot(canopy,vec3(.26,.65,.09))),canopy,.75);
+    leaf=mix(leaf,canopy,green);
+  }
+  float snow=min(.95,snowCover(treeBase.z)*(needle?uFruitSnow.z:uFruitSnow.w)/.45);
+  return mix(leaf,vec3(.83,.87,.89),snow);
+}
 void standTree(vec3 root,float h,float r,bool needle,bool parasol,bool palm,int flags){
   float seed=treeShape.w;
   vec2 phase=vec2(cos(seed),sin(seed));
@@ -90,7 +103,23 @@ void standTree(vec3 root,float h,float r,bool needle,bool parasol,bool palm,int 
   vec3 air=uNight==1?vec3(.018,.028,.065):vec3(.77,.85,.88);
   vec3 night=uNight==1?vec3(.149,.196,.31):vec3(1.);
   vec3 pos;
-  if(marker>=24.&&marker<30.){
+  if(uSegments==-5){
+    bool wood=meshVertex.w<.5;
+    vec2 offset=turn*meshVertex.xy*radius;
+    float z=meshVertex.z;
+    pos=root+vec3(offset,z*height);
+    vec3 n=vec3(turn*meshNormal.xy,meshNormal.z);
+    float direct=dot(n,treeLight);
+    // Foliage transmits some backlight. The baked sky exposure gives the
+    // inside of the crown and each branch its own ambient occlusion.
+    float lit=wood?.65+.72*max(0.,direct):.83+.41*abs(direct)+.24*dot(offset,treeLight.xy)/max(radius,.01);
+    vec3 tint=wood?uTrunk*(1.15+.25*variant):standPigment(root,r,metres,flags,seed,needle);
+    colour=tint*night*mix(1.,lit,treeStrength)*(.39+.91*meshNormal.w);
+    crownAlbedo=vec4(air,fog);
+    grain=vec3(meshUV*16.,z);
+    crownAxes=vec4(meshVertex.w,row,radius,6.);
+    crownModel=vec2(0.);
+  }else if(marker>=24.&&marker<30.){
     // Taper and root flare remain continuous across the two close meshes.
     float t=marker-24.;
     float z=t*t;
@@ -164,11 +193,7 @@ void standTree(vec3 root,float h,float r,bool needle,bool parasol,bool palm,int 
       crownAxes=vec4(float(4*axis+layer),row,radius,4.);
       crownModel=vec2(visible,axis==2?2.*radius:height);
     }
-    float share=woodShare(r,metres);
-    vec3 leaf=seasonColour(treeColor.rgb,flags,seed/6.2831853,share);
-    leaf*=uSheetTint;
-    float snow=min(.95,snowCover(treeBase.z)*(needle?uFruitSnow.z:uFruitSnow.w)/.45);
-    colour=mix(leaf,vec3(.83,.87,.89),snow);
+    colour=standPigment(root,r,metres,flags,seed,needle);
     crownAlbedo=vec4(colour*night,fog);
   }
   ray=pos-eye;
@@ -211,15 +236,6 @@ vec3 sheetLight(vec3 c,vec3 local,float z,float leaf,float light){
   float lit=mix(1.,.66+.60*max(0.,dot(n,treeLight)),treeStrength);
   vec3 bark=c*(uNight==1?vec3(.149,.196,.31):vec3(1.));
   vec3 foliage=crownAlbedo.rgb*clamp(2.04*c.g-.08,.22,1.79)*light;
-  if(uUltraForest!=0){
-    // Retain cool shaded sprays and warmer outer leaves in the seasonal
-    // palette. The same tint follows a specimen through every projection.
-    float sky=clamp(.17+.85*c.g+.23*(z-.5),0.,1.);
-    vec3 hue=mix(vec3(.82,.94,1.08),vec3(1.13,1.04,.89),sky);
-    hue.rb+=clamp(c.rb-vec2(.78,.50)*c.g,vec2(-.12),vec2(.12));
-    float warmth=.09*sin(crownRotation.z);
-    foliage*=hue*vec3(.91+warmth,.88+warmth*.24,1.02-warmth);
-  }
   vec3 base=mix(bark,foliage,leaf)*lit;
   return mix(base,uNight==1?vec3(.018,.028,.065):vec3(.77,.85,.88),crownAlbedo.a);
 }
@@ -262,6 +278,29 @@ vec3 forestProfile(){
   vec3 local=from+best*ray;
   vec3 c=texel.rgb/texel.a;
   return sheetLight(c,local,.5+local.z/height,smoothstep(-.012,.045,c.g-c.r),1.);
+}
+vec3 nearTreeColour(){
+  vec3 c=colour;
+  if(crownAxes.x<.5){
+    // Grain follows branch UVs through forks. Suppress unresolved ridges.
+    vec2 st=grain.xy*vec2(30.,4.);
+    float detail=1.-smoothstep(.2,1.3,length(fwidth(st)));
+    st.x+=1.2*grainNoise(st*.26);
+    float fibre=grainNoise(st);
+    c*=1.+detail*(.52*fibre+.26*grainNoise(st*vec2(3.1,2.4)));
+  }else if(crownAxes.y<7.){
+    // Same unmixed cutout as the projection. Palm pinnae are solid geometry.
+    vec2 uv=.015+.97*grain.xy;
+    float side=float(textureSize(uForest,0).x)/14.;
+    float width=side*max(length(dFdx(uv)),length(dFdy(uv)));
+    float lod=clamp(log2(max(1.,width))-.55,0.,log2(side)-3.);
+    float edge=.51*exp2(ceil(lod))/side;
+    vec2 cell=clamp(uv,vec2(edge),vec2(1.-edge));
+    vec4 spray=textureLod(uForest,(vec2(13.,crownAxes.y)+cell)/vec2(14.,9.),lod);
+    if(spray.a<mix(.48,.25,smoothstep(1.,5.,lod)))discard;
+    c*=clamp(2.15*spray.g/spray.a-.14,.48,1.52);
+  }
+  return mix(c,crownAlbedo.rgb,crownAlbedo.a);
 }
 vec3 forestColour(){
   vec2 uv=grain.xy;

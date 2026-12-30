@@ -2,7 +2,7 @@
  * Bake the Satellite forest atlas from EZ Tree and original dryland tree models.
  * From web/, install the generator in a private tool directory (no app dependency):
  *   npm install --prefix out/forest-tool --ignore-scripts --no-audit @dgreenheck/ez-tree@1.1.0 three@0.167.1
- *   node scripts/bake_forest.mjs out/forest-tool [--ultra]
+ *   node scripts/bake_forest.mjs out/forest-tool [--ultra | --models]
  * One local Chromium page, no HTTP server or remote assets. See world/forest/README.md.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -13,6 +13,7 @@ const modules = resolve(process.argv[2] ?? 'out/forest-tool', 'node_modules');
 const tree = resolve(modules, '@dgreenheck/ez-tree');
 const three = resolve(modules, 'three');
 const out = 'src/render/world/forest';
+const models = process.argv.includes('--models');
 const ultra = process.argv.includes('--ultra');
 const context = await launchV2Chrome({ freshProfile: true, backend: 'd3d11', viewport: { width: 1200, height: 900 } });
 try {
@@ -28,7 +29,7 @@ try {
   page.on('console', msg => console.log(msg.text().slice(0, 340)));
   await page.goto('http://forest.local/');
   console.log(await requireCaptureGpu(page));
-  const result = await page.evaluate(async ultra => {
+  const result = await page.evaluate(async ({ultra, models}) => {
     const T = await import('/three');
     const loaded = new Promise((ok, fail) => {
       T.DefaultLoadingManager.onLoad = ok;
@@ -66,7 +67,7 @@ try {
       ['Tall date palm', 7829],
       ['Short date palm', 17173],
     ];
-    renderer.setSize(14 * side, variants.length * side);
+    if (!models) renderer.setSize(14 * side, variants.length * side);
     renderer.setClearColor(0, 0);
     renderer.autoClear = false;
     renderer.clear();
@@ -401,6 +402,38 @@ try {
       return model;
     }
 
+    // The walk model uses the same tree-space frame as its three projections.
+    // Quantise an interleaved vertex to 20 bytes (position, material, normal,
+    // openness, UV). The header gives the index count of each atlas row.
+    const counts = [], vertices = [], indices = [];
+    function pack(row, meshes, radius, height) {
+      const first = indices.length;
+      const roof = new Float32Array(40 * 40);
+      const cell = v => Math.max(1, Math.min(38, Math.floor(20 + 18 * v / radius)));
+      const leaf = meshes[1].geometry.attributes.position;
+      for (let i=0; i<leaf.count; i++) {
+        const k = cell(leaf.getX(i)) + 40 * cell(leaf.getZ(i));
+        roof[k] = Math.max(roof[k], leaf.getY(i) / height);
+      }
+      const snorm = v => Math.round(Math.max(-1, Math.min(1, v)) * 32767);
+      for (const [part, mesh] of meshes.entries()) {
+        const { position: p, normal: n, uv, tint } = mesh.geometry.attributes;
+        const offset = vertices.length / 10;
+        for (const index of mesh.geometry.index.array) indices.push(index + offset);
+        for (let i=0; i<p.count; i++) {
+          const x = p.getX(i), y = p.getY(i) / height, z = p.getZ(i);
+          const k = cell(x) + 40 * cell(z);
+          let exposure = 0;
+          for (let a=-1;a<=1;a++) for (let b=-1;b<=1;b++)
+            exposure += Math.max(0, 1 - 4 * Math.max(0,roof[k+a+40*b]-y)) / 9;
+          const shade = (.48 + .42*exposure + .10*y) * (tint?.getX(i) ?? 1);
+          vertices.push(snorm(.965*x/radius), snorm(-.965*z/radius), snorm(y), part ? 32767 : 0,
+            snorm(n.getX(i)), snorm(-n.getZ(i)), snorm(n.getY(i)), snorm(shade),
+            snorm(uv.getX(i) / 16), snorm((1-uv.getY(i)) / 16));
+        }
+      }
+      counts.push(indices.length-first);
+    }
     for (const [row, [name, seed, size, density]] of variants.entries()) {
       const custom = size === undefined;
       const model = custom ? drylandTree(row, seed) : presetTree(row, name, seed, size, density);
@@ -436,6 +469,11 @@ try {
       const meshes = [model.branchesMesh, model.leavesMesh];
       console.log(name, seed, meshes.map(m => m.geometry.index.count / 3).join(' + '), height.toFixed(2), radius.toFixed(2));
       if (!custom) await Promise.all(meshes.map(m => m.material.map.image.decode()));
+      if (models) {
+        pack(row, meshes, radius, height);
+        scene.remove(model);
+        continue;
+      }
       for (const mesh of meshes) {
         const wood = mesh === model.branchesMesh;
         const texture = ultra && !custom && !wood ? foliage(row) : mesh.material.map;
@@ -627,6 +665,12 @@ try {
         mesh.material.dispose();
       }
     }
+    if (models) {
+      const bytes = new Uint8Array(await new Blob([new Uint32Array(counts), new Uint32Array(indices), new Int16Array(vertices)]).arrayBuffer());
+      let data = '';
+      for (let i=0;i<bytes.length;i+=16384) data += String.fromCharCode(...bytes.subarray(i,i+16384));
+      return { data: btoa(data) };
+    }
     // Downsample from the very same projections to keep the smaller Ultra
     // sheet aligned on devices with 4096-pixel textures or little headroom.
     const images = [renderer.domElement];
@@ -639,13 +683,14 @@ try {
     }
     if (!ultra) images.push(plan);
     return { images: images.map(c => c.toDataURL('image/webp', .96)), tips };
-  }, ultra);
+  }, {ultra, models});
+  if (models) writeFileSync(out + '/near.mesh', Buffer.from(result.data, 'base64'));
   const outputNames = ultra ? ['crowns-ultra', 'crowns-detail'] : ['crowns', 'crowns-compact', 'crowns-small', 'town-plans'];
-  for (const [i, name] of outputNames.entries()) {
+  for (const [i, name] of (models ? [] : outputNames).entries()) {
     if (!result.images[i].startsWith('data:image/webp;base64,')) throw Error('WebP unavailable');
     writeFileSync(out + '/' + name + '.webp', Buffer.from(result.images[i].split(',')[1], 'base64'));
   }
-  if (!ultra) {
+  if (!ultra && !models) {
     const rows = Array.from({ length: result.tips.length / 72 }, (_, i) => result.tips.slice(i*72, i*72+72).join(', '));
     writeFileSync(out + '/tips.ts', '// Generated by scripts/bake_forest.mjs. 24 crown positions per species in tree space.\nexport const FOREST_TIPS = new Float32Array([\n  ' + rows.join(',\n  ') + ',\n]);\n');
     writeFileSync('src/ui/public/licenses/ez-tree.txt', readFileSync(resolve(tree, 'LICENSE')));
