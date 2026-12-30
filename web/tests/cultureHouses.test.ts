@@ -52,6 +52,37 @@ function house(culture: string, footprint: Surface, detail: VolumeDetail, roof: 
 }
 
 describe('culture house exteriors', () => {
+  it.each([['thatch',2.75],['turf',2.4]] as const)('clads the ends with boards and keeps %s on its two slopes', (cover,rise) => {
+    const source=house('barbarian',rect(7.18,8.66),{},'gable',2.2);
+    const piece=(source as unknown as {programme:{massing:MassingPiece[]}}).programme.massing[0];
+    for (const v of [piece,piece.volumes![0]]) {
+      v.ridges=[[3.59,.05,3.59,8.61]];
+      v.rise_m=rise;
+      v.cover=cover;
+    }
+    const b=silhouetteBuilding(source);
+    let ends=0,pans=0;
+    eachBuildingTriangle(b,face=>{
+      if(!face.points.some(p=>p[2]>2.1+rise)||!face.points.some(p=>p[2]<2.25))return;
+      if(Math.abs(face.normal[2])<.1) {
+        expect(face.material).toMatch(/^city3d:wall:wood/);
+        ends++;
+      } else {
+        expect(face.material).toContain('city3d:cover:'+cover);
+        pans++;
+      }
+    });
+    expect(ends).toBeGreaterThanOrEqual(2);
+    expect(pans).toBeGreaterThanOrEqual(2);
+  });
+  it('lays radial thatch courses at constant slant distance from the eaves', () => {
+    const b=silhouetteBuilding(house('barbarian',circle(),{},'cone',3));
+    const mapper=houseSurfaceMapper(b);
+    const materials=b.volumes[0].materials;
+    const project=mapper({points:[[11,6,3],[6,11,3],[6,6,7]],surface:'roof',materials,normal:[.5,.5,.707]},'city3d:cover:thatch',false);
+    expect(project([11,6,3])[1]).toBeCloseTo(project([6,11,3])[1]);
+    expect(project([6,6,7])[1]).toBeCloseTo(-Math.hypot(4,5));
+  });
   it('places capped flues on a seeded subset of large European roof pans', () => {
     const fitted: boolean[] = [];
     for (let seed = 0; seed < 16; seed++) {

@@ -1,6 +1,8 @@
 import { clip } from './planFootprint';
 import { area } from './geometry';
 import { planExterior } from './planExterior';
+import { createUltraRoof } from './ultraRoof';
+import { houseSurfaceLayer } from '../../render/houseSurfaceTexture';
 import { aaaDetails } from './aaaDetails';
 import type { RoofBuilder } from '../../render/city3d/roofGeometry';
 import type { InteriorPlan } from './types';
@@ -42,11 +44,11 @@ export function detailedExterior(d:Design):boolean {
 
 // Same placed sources, silhouette stage and final Extra geometry as the
 // world's standalone pass. The workshop owns the ground disc and camera.
-export function cityExterior(d: Design, base: HouseModel, ranges?: RoofRange[], plan?: InteriorPlan, aaa=false): HouseModel {
+export function cityExterior(d: Design, base: HouseModel, ranges?: RoofRange[], plan?: InteriorPlan, aaa=false, ultra=false): HouseModel {
   const measured = d.condition !== 'ruin' && plan?.storeys.length === d.levels.length &&
     plan.storeys.some(s=>s.wall!==0 && s.rooms.some(r=>r.area>0)) ? plan : undefined;
   const site = d.condition==='ruin' ? undefined : keptIsolatedScene(d);
-  if (site) return mapExterior(city3dScene(site).buildings, base, d, ranges, measured, aaa);
+  if (site) return mapExterior(city3dScene(site).buildings, base, d, ranges, measured, aaa, ultra);
   const city = (d.condition==='ruin' ? undefined : keptCity(d)) ?? projectCity(d, base.centre);
   // A massing piece with sub-volumes reads the opening policy of each volume.
   // Never write a preview policy back into the imported city model.
@@ -55,22 +57,27 @@ export function cityExterior(d: Design, base: HouseModel, ranges?: RoofRange[], 
     volumes:p.massing.volumes?.map(v=>({...v,openings:'none' as const})),
   }})) } : city;
   const buildings = city3dFarmBuildings(city3dFarmSources([standaloneFarmstead(source)], undefined, undefined), {});
-  return mapExterior(buildings, base, d, ranges, measured, aaa);
+  return mapExterior(buildings, base, d, ranges, measured, aaa, ultra);
 }
 
-export function mapExterior(input: readonly Building3dVisual[], base: HouseModel, d?: Design, ranges?: RoofRange[], measured?: InteriorPlan, aaa=false): HouseModel {
+export function mapExterior(input: readonly Building3dVisual[], base: HouseModel, d?: Design, ranges?: RoofRange[], measured?: InteriorPlan, aaa=false, ultra=false): HouseModel {
   const resolved = d && measured ? planExterior(input,d,measured,aaa) : undefined;
+  const ridges=ultra && d ? createUltraRoof(d) : undefined;
   const buffer: number[] = [];
   let radius = base.radius, high = 0;
   ranges?.push({level:-1, id:'', end:base.data.length});
   // Use the city pass through paint, metric UVs, joinery and grain class.
   // Only the last packing step differs for the editable viewer (linear RGB).
   const paint: BuildingPaint = {
-    appearance: {roof:'crafted', style:'geometric', diagnostic:'none'},
+    // The MU cartographic pass carries the material class alongside the UV layer.
+    appearance: {roof:'crafted', style:'cartographic', diagnostic:'none'},
     materials:CITY3D_MATERIALS, snowAltitudes:new Map(), collectPalette:false,
     onFace(face,c,cls,layer,project) {
+      ridges?.face(face,c,cls);
       const [nx,ny,nz]=face.normal;
-      const pattern=project ? -layer-(project.underEave ? .25 : 0)-(cls>0 && cls<32 ? cls/256:0) : 0;
+      const glass=ultra && !face.entrance && /^city3d:wall:(opening|lit)(@|$)/.test(face.material??'')
+        && face.points.every(p=>p[2]>(face.ground?.[0]??0)+.3);
+      const pattern=glass ? 16 : project ? -layer-(project.underEave ? .25 : 0)-(cls>0 && cls<32 ? cls/256:0) : 0;
       const red=c[0]**2.2, green=c[1]**2.2, blue=c[2]**2.2;
       for(const point of face.points){
         const [x,y,z]=point, uv=project?.(point);
@@ -100,14 +107,30 @@ export function mapExterior(input: readonly Building3dVisual[], base: HouseModel
   function detail(accents:RoofBuilder){
     for(const {vertices,normal:[nx,ny,nz],material} of accents.faces){
       const color=rgb('#'+material.slice(-6));
+      const straw=d && material.includes('stitched-thatch-ridge') ? houseSurfaceLayer('roof',d.culture,'thatch') : 0;
+      const oak=d && material.includes('oiled-oak') ? houseSurfaceLayer('wall',d.culture,'joinery') : 0;
+      const h=Math.hypot(nx,ny)||1;
+      // Plane the rails along their longest edge. Share the local axes
+      // between the triangles, including on rotated and pitched trim.
+      let ax=0,ay=0,az=1,longest=0;
+      if(oak)for(let k=0;k<vertices.length;k++){
+        const a=accents.vertices[vertices[k]],b=accents.vertices[vertices[(k+1)%vertices.length]];
+        const dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z,len=Math.hypot(dx,dy,dz);
+        if(len>longest){ax=dx/len;ay=dy/len;az=dz/len;longest=len;}
+      }
       for(let j=2;j<vertices.length;j++)for(const k of [0,j-1,j]){
         const v=accents.vertices[vertices[k]];
-        buffer.push(v.x-base.centre.x,v.z,v.y-base.centre.y,nx,nz,ny,...color,0,0,0);
+        const u=(ny*az-nz*ay)*v.x+(nz*ax-nx*az)*v.y+(nx*ay-ny*ax)*v.z;
+        const along=ax*v.x+ay*v.y+az*v.z;
+        buffer.push(v.x-base.centre.x,v.z,v.y-base.centre.y,nx,nz,ny,...color,
+          straw ? (v.y*nx-v.x*ny)/h : oak ? u*1.6 : 0, straw ? -v.z : oak ? along : 0,
+          straw ? -straw-7/256 : oak ? -oak-21/256 : 0);
       }
     }
   }
+  if(ridges)detail(ridges.finish());
   if(resolved) detail(resolved.accents);
-  if(aaa && measured && d) detail(aaaDetails(d,measured));
+  if(aaa && measured && d) detail(aaaDetails(d,measured,ultra));
   if (!buffer.length || !Number.isFinite(radius+high)) throw Error('MU · Invalid map exterior');
   const data = new Float32Array(base.data.length + buffer.length);
   data.set(base.data);

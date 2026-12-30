@@ -5,6 +5,7 @@ import { RoofBuilder } from '../../render/city3d/roofGeometry';
 import { familyOf } from '../interiors/families';
 import { alongWall, stretches, wallsOf, type Wall } from '../interiors/walls';
 import { habitat } from './habitat';
+import { traditionOf } from './projection';
 import type { Design, InteriorPlan, Point, Shape } from './types';
 
 const material = (name: string, tint: string) => `city3d:detail:${name}@${tint}`;
@@ -40,7 +41,7 @@ function facade(mesh: RoofBuilder, wall: Wall, base: number, parts: readonly Sha
 
   // A plan wall can face a terrace, gap in a layout, or another wing. Anchor
   // each fitting to a continuous physical edge and keep its projection clear.
-  const supported = (lo: number, hi: number, depth: number) => {
+  const supported = (lo: number, hi: number, depth: number, overhead = false) => {
     if (lo < 0.12 || hi > wall.length - 0.12) return false;
     const eps = 0.018;
     const onEdge = (ring: Point[]) => ring.some((a, i) => {
@@ -55,11 +56,65 @@ function facade(mesh: RoofBuilder, wall: Wall, base: number, parts: readonly Sha
     const outer = [p(lo, 0, 0.025), p(hi, 0, 0.025), p(hi, 0, depth), p(lo, 0, depth)];
     if ([lo, (lo + hi) / 2, hi].some(s => !inside(p(s, 0, -0.024))) || outer.some(inside)) return false;
     const crosses = (ring: Point[]) => ring.some((a, i) => outer.some((b, j) => segSegT(a, ring[(i + 1) % ring.length], b, outer[(j + 1) % outer.length])));
-    return !rings.some(crosses) && !approaches.some(path => crosses(path) || path.some(q => pointInRing(outer, q)) || outer.some(q => pointInRing(path, q)));
+    return !rings.some(crosses) && (overhead || !approaches.some(path => crosses(path) || path.some(q => pointInRing(outer, q)) || outer.some(q => pointInRing(path, q))));
   };
   return { p, box, front, supported };
 }
 type Facade = ReturnType<typeof facade>;
+
+/** A solid, bevelled section bonded into the wall, with individually closed ends. */
+function moulding(mesh: RoofBuilder, f: Facade, [lo, hi]: Interval, z: number, profile: readonly Interval[], body: string, lip: string) {
+  const back = profile[0][0];
+  const middle = (lo + hi) / 2;
+  for (let i = 1; i < profile.length; i++) {
+    const [out0, h0] = profile[i - 1], [out1, h1] = profile[i];
+    const lower = z + h0, upper = z + h1;
+    const finish = i >= profile.length - 2 ? lip : body;
+    mesh.gable([f.p(lo, lower, out0), f.p(hi, lower, out0), f.p(hi, upper, out1), f.p(lo, upper, out1)], finish, f.p(middle, z, back - 1));
+    for (const [end, inset] of [[lo, 1], [hi, -1]]) {
+      const points = [f.p(end, lower, out0), f.p(end, upper, out1)];
+      if (out1 !== back) points.push(f.p(end, upper, back));
+      if (out0 !== back) points.push(f.p(end, lower, back));
+      mesh.gable(points, finish, f.p(end + inset, z, 0));
+    }
+  }
+}
+
+type ReliefKind = 'stone' | 'brick' | 'wood' | 'render' | 'metal';
+const reliefFinishes: Record<ReliefKind, [string, string, string]> = {
+  stone: ['moulded-stone', 'b7a58d', 'c5b399'],
+  brick: ['pressed-brick', '9c6148', 'ad7154'],
+  wood: ['carved-timber', '684f39', '8a6746'],
+  render: ['rendered-course', 'b4a388', 'c4b598'],
+  metal: ['folded-drip-cap', '727876', '9a9f98'],
+};
+
+function wallRelief(mesh: RoofBuilder, f: Facade, span: Interval, height: number, kind: ReliefKind, elaborate: boolean) {
+  const [name, main, edge] = reliefFinishes[kind];
+  const face = material(name, main), lip = material(name, edge);
+  const z = height - 0.39;
+  const profile: Interval[] = kind === 'metal'
+    ? [[-0.022, 0], [0.073, 0.036], [0.073, 0.084], [0.048, 0.12], [-0.022, 0.143]]
+    : kind === 'wood'
+      ? [[-0.022, 0], [0.084, 0.037], [0.084, 0.133], [0.128, 0.168], [0.128, 0.207], [-0.022, 0.24]]
+      : [[-0.022, 0], [0.068, 0.036], [0.084, 0.09], [0.132, 0.125], [0.147, 0.184], [-0.022, 0.228]];
+  moulding(mesh, f, span, z, profile, face, lip);
+  if (!elaborate || kind === 'metal' || kind === 'render') return;
+  const [lo, hi] = span, width = hi - lo;
+  const spacing = kind === 'wood' ? 0.62 : kind === 'brick' ? 0.29 : 0.4;
+  const count = Math.min(12, Math.max(2, Math.floor(width / spacing)));
+  for (let i = 0; i < count; i++) {
+    const s = lo + ((i + 0.5) * width) / count;
+    if (kind === 'wood') {
+      // Square peg heads stand proud of the timber plate at its joint line.
+      f.box(s, 0.038, 0.087, 0.026, z + 0.068, 0.04, material('oak-peg-head', 'aa875f'));
+    } else {
+      // Dentils meet the bottom bevel and leave a shadow between each block.
+      const half = kind === 'brick' ? 0.049 : 0.069;
+      moulding(mesh, f, [s - half, s + half], z - 0.079, [[-0.016, 0], [0.079, 0.044], [0.079, 0.1], [-0.016, 0.126]], face, lip);
+    }
+  }
+}
 
 /** Free space between the actual apertures, including their joinery and approach. */
 function clearIntervals(wall: Wall): Interval[] {
@@ -169,7 +224,7 @@ function ivy(f: Facade, x: number, height: number, rng: Rng) {
 }
 
 /** Close-up props on the measured workshop facade, in ground-relative metres. */
-export function aaaDetails(d: Design, plan: InteriorPlan): RoofBuilder {
+export function aaaDetails(d: Design, plan: InteriorPlan, ultra = false): RoofBuilder {
   const mesh = new RoofBuilder();
   const ground = d.basements ?? plan.ground ?? 0;
   const culture = d.culture === 'maghreb' ? 'medina' : d.culture;
@@ -183,6 +238,8 @@ export function aaaDetails(d: Design, plan: InteriorPlan): RoofBuilder {
   const fort = family === 'fort' || family === 'gate';
   const neglected = d.condition === 'neglected' || d.condition === 'ruin';
   const weathered = d.condition === 'weathered' || neglected;
+  const reliefs: (() => void)[] = [];
+  const reliefWall = ultra ? traditionOf(culture === 'medieval-england' ? 'european-organic' : culture).wall : '';
   let lit = 0, signed = false, planted = 0, vines = 0, courses = 0;
   let base = 0;
 
@@ -255,6 +312,7 @@ export function aaaDetails(d: Design, plan: InteriorPlan): RoofBuilder {
         const s = clear.map(([lo, hi]) => lo + Math.min((hi - lo) / 2, 0.76)).find(x => spare(x, 1.24) && available(x, 1.24, 0.2));
         if (s !== undefined && level.height >= 1.8) {
           ivy(f, s, Math.min(level.height - 0.25, rng.range(1.15, neglected ? 3.2 : 2.15)), rng);
+          occupy(s, 1.24);
           vines++;
         }
       }
@@ -273,8 +331,28 @@ export function aaaDetails(d: Design, plan: InteriorPlan): RoofBuilder {
           if (++courses >= 24) break;
         }
       }
+
+      if (ultra && d.condition !== 'ruin' && wall.length >= 2 && level.height >= 2.15 && reliefs.length < 12) {
+        const wallFinish = level.wallMaterial ?? reliefWall;
+        const kind: ReliefKind = /glass|steel/.test(wallFinish) ? 'metal'
+          : /wood|timber|bamboo/.test(wallFinish) ? 'wood'
+            : wallFinish === 'brick' ? 'brick'
+              : /stone|ashlar|coral/.test(wallFinish) ? 'stone' : modern ? 'metal' : 'render';
+        // Once the lowest dentil clears the lanterns and lintels the
+        // course runs over the whole bay, including above the entrance.
+        const span: Interval | undefined = level.height >= 2.95 && f.supported(0.14, wall.length-0.14, 0.16, true)
+          ? [0.14, wall.length-0.14]
+          : clear.filter(([lo, hi]) => hi - lo >= Math.max(1.32,wall.length*.6) &&
+              spare((lo + hi) / 2, hi - lo) && f.supported(lo, hi, 0.16))
+            .sort((a, b) => b[1] - b[0] - (a[1] - a[0]))[0];
+        if (span) reliefs.push(() => wallRelief(mesh, f, span, level.height, kind, !neglected && (kind === 'wood' || style.wealth >= 0.58)));
+      }
     }
     base += level.height;
+  }
+  for (const draw of reliefs) {
+    if (mesh.faces.length >= 1_500) break;
+    draw();
   }
   return mesh;
 }

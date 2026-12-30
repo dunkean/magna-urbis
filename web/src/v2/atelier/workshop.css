@@ -223,6 +223,14 @@ main.atelier {
 .atelier .tools button:focus-visible {
   outline-offset: -2px;
 }
+.atelier .model:has(canvas.ultra) {
+  background: radial-gradient(ellipse at 47% 47%, #e8decb 4%, #b7b7a9 48%, #747f80 82%, #566264);
+}
+.atelier .model .viewport-tools {
+  max-width: calc(100% - 20px);
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
 .atelier .viewport-tools {
   padding: 3px;
   background: #fffcf1ec;

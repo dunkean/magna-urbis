@@ -367,25 +367,100 @@ function channels(ctx: Brush, style: string, seed: number): void {
   });
 }
 
-function thatching(ctx: Brush, style: string, seed: number): void {
-  const palm = style === 'palm',
-    reed = style === 'reed';
-  courses(ctx, palm ? 10 : 13, palm ? 6 : 4, true, seed, (w, h, rand) => {
+function palmThatch(ctx: Brush, seed: number): void {
+  courses(ctx, 10, 6, true, seed, (w, h, rand) => {
     const center = w * (0.4 + rand() * 0.2),
       swing = (rand() - 0.5) * w * 0.29;
     const bottom = h * (0.95 + rand() * 0.17);
-    for (let i = 0; i < (palm ? 34 : 71); i++) {
+    for (let i = 0; i < 34; i++) {
       const t = rand() - 0.5;
       const x = center + t * w * 1.33;
-      const y = bottom - (palm ? Math.abs(t) * h * 0.45 : 0) + rand() * h * 0.12;
-      const startX = palm ? center : x + swing + (rand() - 0.5) * 3;
-      const startY = palm ? Math.abs(t) * -h * 0.6 : -h * rand() * 0.22;
+      const y = bottom - Math.abs(t) * h * 0.45 + rand() * h * 0.12;
+      const startY = Math.abs(t) * -h * 0.6;
       const tone = 160 + rand() * 81;
-      stroke(ctx, tone, palm ? 2.1 : reed ? 0.65 : 0.9, startX, startY, x + swing, y);
-      stroke(ctx, tone - 32, palm ? 0.75 : 0.5, x + swing, y - 1.3, x + swing, y + 0.25);
+      stroke(ctx, tone, 2.1, center, startY, x + swing, y);
+      stroke(ctx, tone - 32, 0.75, x + swing, y - 1.3, x + swing, y + 0.25);
     }
-    if (palm) stroke(ctx, 225, 1, center, 0, center + swing, bottom);
+    stroke(ctx, 225, 1, center, 0, center + swing, bottom);
   });
+}
+
+/** Combed straw forms a continuous mass. Only the irregular cut ends mark the laps,
+ * with individual stalks breaking up the line in both directions. */
+function combedThatch(ctx: Brush, reed: boolean, seed: number): void {
+  const rows = reed ? 5 : 6;
+  const height = SIDE / rows;
+  const straw = (tone: number, warm = 0): string => reed ? pigment(tone, 5 + warm, 0, -9 - warm) : pigment(tone, 8 + warm, -1, -12 - warm);
+  ctx.fillStyle = straw(191);
+  ctx.fillRect(0, 0, SIDE, SIDE);
+  ctx.lineCap = 'round';
+
+  // Wrapped copies use the same cuts and stalks. Paint from the eaves upward so that
+  // the exposed tips of each layer sit over the fibres emerging from underneath.
+  for (let row = rows + 1; row >= -1; row--) {
+    const rand = random(seed ^ Math.imul(wrap(row, rows) + 1, 0x2c1b3c6d));
+    const bottom = (row + 1) * height + (rand() - 0.5) * 8;
+    const cut = noiseField(reed ? 17 : 12, 1, rand);
+    const clumps = noiseField(29, 1, rand);
+    const grainFlow = noiseField(19, 1, rand);
+    const edge = (x: number): number => bottom + cut(wrap(x, SIDE) / SIDE, 0) * (reed ? 10 : 17);
+
+    for (let n = 0; n < 82; n++) {
+      const x = rand() * SIDE;
+      const endX = x + 1 + rand() * 5;
+      const contact = 1 + rand() * 2.2;
+      ctx.strokeStyle = straw(139 + rand() * 29);
+      ctx.lineWidth = 0.9 + rand() * 1.1;
+      ctx.globalAlpha = 0.12 + rand() * 0.2;
+      for (let shift = x < 10 ? SIDE : 0; shift >= (endX > SIDE - 3 ? -SIDE : 0); shift -= SIDE) {
+        ctx.beginPath();
+        ctx.moveTo(x + shift, edge(x) + contact);
+        ctx.quadraticCurveTo((x + endX) / 2 + shift, edge((x + endX) / 2) + contact + 0.6, endX + shift, edge(endX) + contact);
+        ctx.stroke();
+      }
+    }
+
+    for (let n = 0; n < (reed ? 420 : 495); n++) {
+      const x = rand() * SIDE;
+      const phase = x / SIDE;
+      const cluster = clumps(phase, 0);
+      const warm = 3 * cluster + (rand() - 0.5) * 5;
+      const tipY = edge(x) + (rand() - 0.5) * (reed ? 8 : 13) - (rand() < 0.23 ? rand() * height * 0.64 : 0);
+      const length = height * (rand() < 0.25 ? 0.15 + rand() * 0.47 : 0.69 + rand() * 0.43);
+      const lean = grainFlow(phase, 0) * (reed ? 4 : 7) + (rand() - 0.5) * (reed ? 1.9 : 6);
+      const curl = (rand() - 0.5) * (reed ? 1.0 : 4.3);
+      const width = (reed ? 0.36 : 0.29) + rand() * (reed ? 0.72 : 0.87);
+      const tone = 197 + cluster * 28 + (rand() - 0.44) * 53;
+      const struck = rand() < 0.31;
+      if (tipY < -2 || tipY - length > SIDE + 2) continue;
+      for (let shift = x < 10 ? SIDE : 0; shift >= (x > SIDE - 10 ? -SIDE : 0); shift -= SIDE) {
+        const tip = x + shift;
+        ctx.beginPath();
+        ctx.moveTo(tip + lean, tipY - length);
+        ctx.bezierCurveTo(tip + lean * 0.8 + curl, tipY - length * 0.68, tip + curl, tipY - length * 0.3, tip, tipY);
+        ctx.strokeStyle = straw(tone - 36, warm);
+        ctx.lineWidth = width + 0.88;
+        ctx.globalAlpha = reed ? 0.24 : 0.31;
+        ctx.stroke();
+        ctx.strokeStyle = straw(tone, warm);
+        ctx.lineWidth = width;
+        ctx.globalAlpha = 0.84;
+        ctx.stroke();
+
+        if (struck) {
+          const fibre = tip + curl * 0.17;
+          ctx.beginPath();
+          ctx.moveTo(fibre, tipY - Math.min(7, length * 0.4));
+          ctx.quadraticCurveTo(fibre, tipY - 2, tip - (reed ? 0.12 : 0.35), tipY + (reed ? 0.1 : 0.6));
+          ctx.strokeStyle = straw(tone + 25, warm + 2);
+          ctx.lineWidth = reed ? 0.42 : 0.47;
+          ctx.globalAlpha = 0.72;
+          ctx.stroke();
+        }
+      }
+    }
+  }
+  ctx.globalAlpha = 1;
 }
 
 /** Leaf clusters grow out along branching shoots at several depths. Cross-boundary branches and
@@ -547,6 +622,30 @@ function noiseField(cols: number, rows: number, rand: Random): (u: number, v: nu
   };
 }
 
+// Individual clumps of sod on a pitched roof. Keep the roots dark
+// and the tips sun-bleached. Copy crossed edges into the adjacent tile.
+function sod(ctx: Brush, seed: number) {
+  const rand=random(seed), wind=noiseField(6,5,rand);
+  for(let i=0;i<3200;i++){
+    const x=rand()*SIDE, y=rand()*SIDE;
+    const lean=wind(x/SIDE,y/SIDE)*.74;
+    const size=2+rand()*5;
+    const tone=rand()*37;
+    const blades=Array.from({length:4},()=>({
+      dx:(lean+rand()-.5)*size, dy:size*(.5+.55*rand()), base:rand()*3-1.5
+    }));
+    for(const ox of [0,x<10?SIDE:-SIDE])for(const oy of [0,y<10?SIDE:-SIDE]){
+      const u=x+ox,v=y+oy;
+      if(u < -10 || u > SIDE+10 || v < -10 || v > SIDE+10)continue;
+      for(const blade of blades){
+        const left=u+blade.base, tip=left+blade.dx;
+        stroke(ctx,126+tone,1.14,left,v,tip,v-blade.dy);
+        stroke(ctx,215+tone,.89,left-.45+blade.dx*.25,v-blade.dy*.26,tip-.45,v-blade.dy);
+      }
+    }
+  }
+}
+
 /** Paint one opaque tile whose average sRGB luminance is approximately .82. */
 export function paintHouseRoof(ctx: Brush, size: number, style: string, variant = 0): void {
   let seed = variant | 0;
@@ -593,9 +692,14 @@ export function paintHouseRoof(ctx: Brush, size: number, style: string, variant 
       channels(ctx, style, seed);
       break;
     case 'palm':
+      palmThatch(ctx, seed);
+      break;
     case 'thatch':
     case 'reed':
-      thatching(ctx, style, seed);
+      combedThatch(ctx, style === 'reed', seed);
+      break;
+    case 'turf':
+      sod(ctx,seed);
       break;
     case 'canopy':
       canopy(ctx, seed);
@@ -617,11 +721,12 @@ export function paintHouseRoof(ctx: Brush, size: number, style: string, variant 
     turf = style === 'turf',
     skin = style === 'fungal' || style === 'membrane';
   const soft = style === 'felt' || style === 'hide';
+  const straw = style === 'thatch' || style === 'reed';
   const grit = style === 'earth' || style === 'bitumen',
     wood = style === 'shingle' || style === 'bark';
   const clouds = noiseField(5, style === 'snow' ? 9 : 5, rand);
-  const spots = noiseField(turf ? 39 : style === 'fungal' ? 10 : 18, turf ? 30 : style === 'fungal' ? 9 : 16, rand);
-  const grain = noiseField(wood ? 112 : 84, wood ? 9 : 79, rand);
+  const spots = noiseField(turf ? 39 : style === 'fungal' ? 10 : 18, turf ? 30 : style === 'fungal' ? 9 : straw ? 6 : 16, rand);
+  const grain = noiseField(straw ? 146 : wood ? 112 : 84, straw ? 19 : wood ? 9 : 79, rand);
   const pixels = ctx.getImageData(0, 0, size, size),
     data = pixels.data;
   let sum = 0;
@@ -668,11 +773,18 @@ export function paintHouseRoof(ctx: Brush, size: number, style: string, variant 
         relief = -11 * Math.max(0, (pore - 0.4) / 0.6);
       } else if (turf) {
         // Dry tufts warm to straw while the hollows hold damp moss.
-        red = 46 * spot - 6;
+        red = 26 * spot - 4;
         green = 10;
         blue = -18 - 18 * spot;
+      } else if (straw) {
+        // Fine grain follows the stalks, while intermittent rain streaks mute the warm straw.
+        const damp = Math.max(0, clouds(u, v) * 0.55 + spot * 0.65 - 0.1);
+        relief = -24 * damp + 13 * fleck;
+        red = -11 * damp;
+        green = 5 * damp;
+        blue = 6 * damp;
       } else if (style === 'earth' && Math.abs(spot + 0.07 * fleck) < 0.015 && clouds(u, v) > 0.1) relief = -23;
-      const weather = relief + (turf ? 38 : soft ? 12 : 19) * clouds(u, v) + (turf ? 60 : soft ? 5 : 11) * spot + (turf || wood ? 31 : grit ? 22 : soft ? 6 : 10) * fleck + (rand() - 0.5) * (grit ? 24 : turf ? 19 : soft ? 5 : 9);
+      const weather = relief + (turf ? 38 : soft ? 12 : 19) * clouds(u, v) + (turf ? 28 : soft ? 5 : 11) * spot + (turf ? 18 : wood ? 31 : grit ? 22 : soft ? 6 : 10) * fleck + (rand() - 0.5) * (grit ? 24 : turf ? 19 : soft ? 5 : 9);
       data[offset] += weather + red;
       data[offset + 1] += weather + green;
       data[offset + 2] += weather + blue;

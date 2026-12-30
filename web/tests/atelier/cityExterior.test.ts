@@ -18,6 +18,20 @@ function sample() {
 }
 const plan:InteriorPlan={recipe:'house',culture:'myconid-colony',storeys:[],attic:false,fallback:0,faults:[]};
 describe('city geometry in the workshop', () => {
+  it('carries distinct earthen wall and terrace grain through the editable city mesh', () => {
+    const body=part(rectangle({x:-5,y:-4},{x:5,y:4}));
+    body.roof='flat';
+    const storey=level([body],3.2);
+    storey.wallMaterial=storey.coverMaterial='earth';
+    const d: Design={version:1,role:'dwelling',name:'Maison',culture:'sahel',seed:631,levels:[storey]};
+    for(const aaa of [false,true]){
+      const {data}=atelierModel(d,{...plan,culture:d.culture},-1,undefined,[],true,aaa);
+      const classes=new Set<number>();
+      for(let i=11;i<data.length;i+=12)if(data[i]<-.5)classes.add(Math.round(-data[i]*256)%64);
+      expect(classes).toContain(24);
+      expect(classes).toContain(14);
+    }
+  });
   it('uses the current close mesh and retains the editable cutaway', () => {
     const d = sample();
     const model = atelierModel(d,plan,-1);

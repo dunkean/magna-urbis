@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { example, level, part } from '../../src/v2/atelier/document';
+import { rectangle } from '../../src/v2/atelier/geometry';
 import { nextExterior } from '../../src/v2/atelier/exteriorDraw';
 
 describe('New building',()=>{
@@ -13,6 +14,16 @@ describe('New building',()=>{
       return next;
     });
     expect(chosen?.seed).toBe(5);
+  });
+  it('rejects a floating wing but accepts an attached overhang, ignoring partial cellars',async()=>{
+    const wing=(x:number)=>part(rectangle({x,y:0},{x:x+5,y:5}));
+    const checked:number[]=[];
+    const d=await nextExterior(undefined,12,async seed=>({
+      ...example(true),seed,basements:1,
+      levels:[level([wing(1)]),level([wing(0),wing(12)]),level([wing(0),wing(seed===12?30:5)])],
+    }),async d=>{checked.push(d.seed);return d;});
+    expect(d?.seed).toBe(13);
+    expect(checked).toEqual([13]);
   });
   it('does not silently reroll the rooms on a fixed form and wraps seeds safely',async()=>{
     const seeds:number[]=[];

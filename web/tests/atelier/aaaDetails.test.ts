@@ -59,4 +59,27 @@ describe('AAA facade details', () => {
     expect(abandoned.some(m => /flower|lantern|painted-sign/.test(m))).toBe(false);
     expect(finishes({ ...design, culture: 'medina', condition: 'neglected' }).some(m => m.includes('ivy-stem'))).toBe(false);
   });
+
+  it('adds bevelled, style-specific geometry below the measured wall top in Ultra', () => {
+    const { design, plan, floor } = fixture();
+    const base = aaaDetails(design, plan);
+    const rich = { ...design, lot: { width: 10, depth: 6, wealth: 0.75 } };
+    const ultra = aaaDetails(rich, plan, true);
+    expect(ultra).toEqual(aaaDetails(rich, plan, true));
+    expect(ultra.faces.slice(0, base.faces.length)).toEqual(base.faces);
+    const added = ultra.faces.slice(base.faces.length);
+    expect(added.length).toBeGreaterThan(20);
+    expect(added.every(face => face.material.startsWith('city3d:detail:moulded-stone@'))).toBe(true);
+    const relief = added.flatMap(face => face.vertices.map(index => ultra.vertices[index]));
+    expect(relief.every(v => Number.isFinite(v.x + v.y + v.z) && v.z > floor.height - 0.48 && v.z < floor.height)).toBe(true);
+    expect(relief.some(v => v.y > 6.1)).toBe(true);
+    expect(relief.every(v => v.y > 0.15 || Math.abs(v.x) > 4.7 || v.z > 2.45)).toBe(true);
+
+    for (const [wallMaterial, finish] of [['timber', 'oak-peg-head'], ['steel', 'folded-drip-cap']]) {
+      const current = { ...rich, levels: [floor, { ...floor, wallMaterial }] };
+      expect(aaaDetails(current, plan, true).faces.some(face => face.material.startsWith(`city3d:detail:${finish}@`))).toBe(true);
+    }
+    const setback = part(rectangle({ x: -4, y: 1 }, { x: 4, y: 5 }));
+    expect(aaaDetails({ ...rich, levels: [floor, { ...floor, parts: [setback] }] }, plan, true).faces).toHaveLength(0);
+  });
 });

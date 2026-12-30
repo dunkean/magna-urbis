@@ -1,5 +1,11 @@
 ## Alpha 0.3.30
 
+- Wood keeps its growth rings, knots and hewn edges when new. Exposure silvers boards and adds rain marks, damp and moss as they age.
+- Workshop AAA and Ultra now show earthen render, compacted earth and material-specific grain in raking light. The city material classes once again reach the editable façade.
+- Inspect combed thatch, reed and tufted sod, wall-clad gables and roof courses aligned to curved pitches. Ultra adds fitted ridge caps, sky reflections, contact shadows and a stone courtyard.
+- Switch to Ultra in the building workshop for textured relief, finer shadows, sculpted trim and detailed cutaway fittings. Furnish empty rooms on one floor without replacing existing furniture.
+- New building draws open at ground level with the complete exterior. Cutaways keep courtyards level with the street above partial cellars. Room draws keep the selected floor and vary partitions and work areas. Medieval layouts reserve automatic latrines for the ground floor or yard.
+
 - Workshop façades use the city’s materials and joinery, with doors, windows and chimneys matched to the floor plan. Inspect close-up weathering in building previews or switch on workshop-only AAA details.
 - Generate accessible cellars where appropriate, reserve space for sanitation in sleeping quarters and give working areas priority in craft buildings.
 

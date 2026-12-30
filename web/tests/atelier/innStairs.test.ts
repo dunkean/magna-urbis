@@ -50,7 +50,8 @@ describe('vertical access in separate ranges', () => {
     const nodes = accessGraph(plan.storeys).flat();
     expect(nodes.every(n => n.reachable)).toBe(true);
     expect(accessIssues(nodes)).toEqual({ privateStairs: [], disconnected: [], indirect: [] });
-    expect(nodes.some(n => n.room.kind === 'privy')).toBe(true);
+    expect(plan.storeys[0].rooms.some(r => r.kind === 'privy')).toBe(true);
+    expect(plan.storeys.slice(1).some(s => s.rooms.some(r => r.kind === 'privy'))).toBe(false);
   });
 
   function rounded(kind: 'hall' | 'chamber') {

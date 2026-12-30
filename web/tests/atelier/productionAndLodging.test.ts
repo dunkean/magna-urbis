@@ -1,13 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { auditRoutes } from '../../src/v2/atelier/accessGraph';
+import { academicLayout } from '../../src/v2/atelier/academicLayout';
 import { example, level, part } from '../../src/v2/atelier/document';
 import { rectangle } from '../../src/v2/atelier/geometry';
-import { habitat } from '../../src/v2/atelier/habitat';
+import { habitat, reuseUpperServices } from '../../src/v2/atelier/habitat';
 import { sleepingService } from '../../src/v2/atelier/lodgingServices';
 import { fits, footprint } from '../../src/v2/atelier/planFootprint';
+import { compactWorkshop, programme } from '../../src/v2/atelier/planProgramme';
 import { allocateProgramme } from '../../src/v2/atelier/programmeEngine';
 import { propose } from '../../src/v2/atelier/propose';
+import { treeHabitat } from '../../src/v2/atelier/treeHabitat';
 import type { PlanStorey } from '../../src/v2/atelier/types';
+import { recommendedLot } from '../../src/v2/atelier/variants';
 import * as plans from '../../src/v2/interiors/plans';
 
 const box = (x: number, y: number, right: number, bottom: number) => rectangle({ x, y }, { x: right, y: bottom });
@@ -119,5 +123,69 @@ describe('Working space and shared sanitation in the catalogue', () => {
     const floors = [fixed];
     expect(await sleepingService(floors, 0, [fixed])).toBeUndefined();
     expect(floors).toEqual([before]);
+  });
+
+  it('reserves the actual street floor above a cellar and never cuts a protected floor', async () => {
+    const cellar = temple(), ground = temple(), upper = temple();
+    const floors = [cellar, ground, upper];
+    const before = structuredClone(floors);
+    expect(await sleepingService(floors, 1, [undefined, ground])).toBeUndefined();
+    expect(floors).toEqual(before);
+    expect(await sleepingService(floors, 1, [])).toBe(1);
+    expect(floors[1].rooms.some(r => r.kind === 'privy')).toBe(true);
+    expect([floors[0], floors[2]]).toEqual([before[0], before[2]]);
+  });
+
+  it('reuses new upper sanitary bays and preserves the manual part of an extension', () => {
+    const s = temple();
+    s.rooms[2].kind = s.rooms[3].kind = 'privy';
+    const before = structuredClone(s);
+    expect(reuseUpperServices(s, 3)).toEqual([3]);
+    expect(s.rooms.slice(0, 3)).toEqual(before.rooms.slice(0, 3));
+    expect(s.rooms[3]).toEqual({ ...before.rooms[3], kind: 'closet' });
+    expect(s.doors).toEqual(before.doors);
+  });
+
+  it('allows upper services in modern buildings, elven canopies and protected rooms', () => {
+    const draw = (culture: string, locked: boolean) => {
+      const floors = [temple(), temple()];
+      floors[1].rooms[2].kind = 'privy';
+      allocateProgramme('commerce.inn', floors, 631, [0, locked ? 4 : 0], [], undefined, 'realistic', habitat(culture, 0.6));
+      return floors[1].rooms.some(r => r.kind === 'privy');
+    };
+    expect(draw('european-organic', false)).toBe(false);
+    expect(draw('european-organic', true)).toBe(true);
+    expect(draw('cyberpunk', false)).toBe(true);
+    expect(draw('elven', false)).toBe(true);
+  });
+
+  it('serves sleeping quarters in an elven temple above the hollow trunk', async () => {
+    const role = 'worship.temple', culture = 'elven', seed = 631;
+    const [width, depth] = recommendedLot(role, culture);
+    const design = { ...example(true), role, culture, seed, variant: 'auto', lot: { width, depth, wealth: 0.55 },
+      ...treeHabitat(role, culture, width, depth, 0.55, seed)! };
+    const { plan } = await propose(design, true, true);
+    const upper = plan.storeys.slice(1).flatMap(s => s.rooms);
+    expect(upper.some(r => r.kind === 'chamber')).toBe(true);
+    expect(upper.some(r => r.kind === 'privy')).toBe(true);
+    expect(plan.storeys.every((s, i) => fits(s, footprint(design.levels[i]).land))).toBe(true);
+    expect(auditRoutes(plan, 0).review.size).toBe(0);
+  });
+
+  it('varies the partitions on a fixed envelope and replays the same draw exactly', () => {
+    const map = footprint(level([part(box(0, 0, 17, 9))]));
+    const entrance = { x: 8.5, y: 9 };
+    const draw = (seed: number) => [
+      academicLayout(map, 1, entrance, seed)!,
+      compactWorkshop(map, entrance, seed, false)!,
+      programme(map, 'house', 0, seed, entrance),
+    ];
+    const first = draw(631), other = draw(632);
+    expect(first).toEqual(draw(631));
+    for (const [i, s] of first.entries()) {
+      expect(fits(s, map.land) && fits(other[i], map.land)).toBe(true);
+      expect(s.rooms.map(r => r.outline)).not.toEqual(other[i].rooms.map(r => r.outline));
+    }
+    expect(first[0].rooms[0].outline).toEqual(other[0].rooms[0].outline);
   });
 });

@@ -119,7 +119,19 @@ export function houseSurfaceMapper(building: Building3dVisual): (face: BuildingT
         return [x * f.ax + y * f.ay, angle * (f.halfWidth + f.rise) * 0.5];
       };
     }
-    if (organic || f.round || f.form === 'dome' || f.form === 'tent' || f.form === 'cone' || h < 0.02) {
+    const radial = f.round || f.form === 'dome' || f.form === 'tent' || f.form === 'cone';
+    if (cover && radial && !organic && h>.02 && /:(thatch|reed|palm|shingle|tile|slate)(@|$)/.test(material)) {
+      // The eave is a closed course. Unwrap the angle per face to keep
+      // straw flowing downslope and avoid a UV jump at the meridian.
+      const centreAngle = Math.atan2(ny,nx);
+      return p => {
+        const x=p[0]-f.cx, y=p[1]-f.cy, r=Math.hypot(x,y);
+        const angle = r<.001 ? centreAngle : Math.atan2(y,x);
+        const turn=angle/TURN+Math.round((centreAngle-angle)/TURN);
+        return [turn*f.loop,-Math.hypot(r-f.radius,p[2]-f.eave)];
+      };
+    }
+    if (organic || radial || h < 0.02) {
       // A single sheet over the crown, with no angular singularity at the pole.
       const stretch = f.radius > 0.01 ? Math.min(1.45, Math.hypot(f.radius, f.rise) / f.radius) : 1;
       return p => {

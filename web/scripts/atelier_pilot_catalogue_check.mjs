@@ -57,11 +57,16 @@ try {
   assert.equal(await page.getByText('Comparaison des plans').count(),0);
   let before=initial;
   await shot('depart8');
-  const wc = d => d.plan.storeys[0].rooms.some(r => r.kind === 'privy');
+  const wc = d => d.plan.storeys[d.design.basements??0].rooms.some(r => r.kind === 'privy');
+  const ultra = await click('Ultra');
+  assert(ultra.scene && ultra.ultra && !ultra.cut);
+  assert.equal(await button('Ultra').getAttribute('aria-pressed'),'true');
   assert(wc(initial), 'missing caravanserai ground-floor toilets');
   await click('Étage 1');
   const redraw = await click('Refaire les pièces');
   assert.equal(redraw.active, 1);
+  assert(redraw.cut && redraw.ultra);
+  assert(!redraw.plan.storeys[1].rooms.some(r=>r.kind==='privy'));
   assert.notEqual(redraw.design.seed, initial.design.seed);
   assert(wc(redraw));
   const arrangement = (d, i) => {
@@ -70,6 +75,13 @@ try {
   };
   assert.notDeepEqual(arrangement(redraw, 1), arrangement(initial, 1), 'upper floor unchanged');
   assert.deepEqual(outline(redraw),outline(initial));
+  const furnished=await click('Meubler les pièces vides');
+  assert(furnished.design.levels[1].fixed);
+  assert(furnished.plan.storeys[1].furniture?.length);
+  assert.deepEqual(arrangement(furnished,1),arrangement(redraw,1));
+  assert.deepEqual(furnished.design.levels[0],redraw.design.levels[0]);
+  await page.keyboard.press('Control+z');
+  assert.deepEqual((await read()).design,redraw.design);
   await click('RDC');
   const toggled = await click('Étage supérieur');
   if (!toggled.ghostAbove) await click('Étage supérieur');
@@ -89,7 +101,11 @@ try {
     assert.equal(next.design.culture,initial.design.culture);
     for(const level of next.design.levels) for(const part of level.parts)
       if(['gable','hip'].includes(part.roof)) assert(part.pitch>0,'Pitched roof with zero rise');
-    if (i===1 && next.design.levels.length>1) assert.equal(next.active,1);
+    assert.equal(next.active,next.design.basements??0);
+    assert.equal(next.cut,false);
+    assert(next.ultra);
+    assert.equal(next.plan.storeys.length,next.design.levels.length);
+    assert(!next.plan.storeys.slice(next.active+1).some(l=>l.rooms.some(r=>r.kind==='privy')));
     if (await button('Voir le toit').isVisible()) await click('Voir le toit');
     assert(await button('Coupe').isVisible());
     await shot('tirage8-'+i);
@@ -107,6 +123,11 @@ try {
   assert(await button('Voir le toit').isVisible());
   await shot('pieces8');
   await save('pieces8');
+  if (process.argv.includes('--rerolls')) {
+    assert.deepEqual(errors,[]);
+    console.log('Ultra, room furnishing, undo and upper-floor redraws OK');
+  } else await fullCatalogue();
+  async function fullCatalogue() {
   async function generate(role, culture, wealth, seed, name, variant = 'auto') {
     assert(await bar.isVisible());
     const menus = bar.locator('select');
@@ -202,6 +223,7 @@ try {
     }
   }
   console.log('Catalogue OK');
+  }
 } finally {
   await browser.close();
 }

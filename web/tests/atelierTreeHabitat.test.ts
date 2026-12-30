@@ -60,7 +60,8 @@ describe('Inhabited elven crowns', () => {
     const plan: InteriorPlan = { recipe: 'house', storeys: treeStoreys(d)!, attic: false, fallback: 0, faults: [] };
     const whole = atelierModel(d, plan, -1), open = atelierModel(d, plan, 0);
     expect(whole.pitch).toBeLessThan(0.7);
-    expect(open.pitch).toBeUndefined();
+    // A cut looks down onto the rooms, clear of the low exterior viewpoint.
+    expect(open.pitch).toBeGreaterThan(0.9);
     expect(whole.data.every(Number.isFinite)).toBe(true);
     expect(whole.bounds![1]).toBeGreaterThan(d.levels.reduce((sum, l) => sum + l.height, 0));
     expect(open.bounds![1]).toBeLessThan(d.levels[0].height);

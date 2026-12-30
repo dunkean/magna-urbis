@@ -6,7 +6,7 @@ import { clip, footprint, fits, size, type Footprint } from './planFootprint';
 import { coreCard, growSite } from './pilotMassing';
 import { pilotEnvelope } from './pilotEnvelope';
 import { propose, requests } from './propose';
-import { habitat } from './habitat';
+import { habitat, upperSanitation, reuseUpperServices } from './habitat';
 import { allocateProgramme } from './programmeEngine';
 import { reviseWindows } from './planOpenings';
 import { link, sameFlight } from './planStairs';
@@ -100,6 +100,7 @@ function installExtensions(design: Design, { card, bases, additions }: ReturnTyp
     const s: PlanStorey = JSON.parse(wasm.pilot_extension_json(json, String(design.seed), String(core), i-ground, top));
     if (!fits(s, map.land)) continue;
     s.pilotAccess = true;
+    if (i > ground && !upperSanitation(design.culture)) reuseUpperServices(s);
     if (i < ground) {
       const stores = s.rooms.filter(r => r.kind === 'store');
       if (stores.length > 1) stores[(design.seed + ground - i) % stores.length].purpose = 'wineCellar';
@@ -309,6 +310,7 @@ async function drawPlan(id:string, draw:number, engine:'mu'|'pilot', current:Des
       const l = native[i];
       if (l.fixed) continue;
       layout.pilotAccess = true;
+      if (slots[i] > ground && !upperSanitation(design.culture)) reuseUpperServices(layout);
       if (design.role === 'commerce.caravanserai' && !i) for (const door of layout.doors) if (door.rooms[1] === null) door.pilotCourt = true;
       for (const room of layout.rooms) if (room.kind === 'buttery') room.purpose = 'pantry';
       reviseWindows(layout, { ...l, windows: 'auto', parts: l.parts.map(p => ({ ...p, windows: undefined })) }, l);

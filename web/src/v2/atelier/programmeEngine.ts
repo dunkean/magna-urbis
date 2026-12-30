@@ -395,7 +395,7 @@ const names: Partial<Record<Use, string>> = {
 /** Saved rooms occupy the first N slots in each storey, including when
  * joinExtension appends a wing. Count those rooms, never change them.
  * Complexity after inventory is O(rooms × functions), independent of lot size. */
-export function allocateProgramme(role: string, storeys: PlanStorey[], seed: number, protectedCounts: number[], levelSeeds: number[], variant?: string, setting: 'realistic' | 'fantasy' = 'realistic', context?: Habitat, yard: Use[] = []): string[] {
+export function allocateProgramme(role: string, storeys: PlanStorey[], seed: number, protectedCounts: number[], levelSeeds: number[], variant?: string, setting: 'realistic' | 'fantasy' = 'realistic', context?: Habitat, yard: Use[] = [], upperSanitation = context?.upperSanitation ?? false): string[] {
   const family = familyOf(role);
   const p = profile(role, family, variant);
   if (!p) return [];
@@ -421,6 +421,7 @@ export function allocateProgramme(role: string, storeys: PlanStorey[], seed: num
     if (x.node.stairs || x.node.edges.size > 1 || x.s.doors.some(d => d.rooms[0] === x.index && (d.front || (d.rooms[1]===null && x.node.edges.size>0)))) routes.add(x);
   }
   function fit(x: Space, use: Use) {
+    if (use === 'privy' && x.floor > 0 && !upperSanitation) return -Infinity;
     const value = score(x,use);
     if (!context || !Number.isFinite(value)) return value;
     const kind = kindOf(use);
@@ -534,8 +535,10 @@ export function allocateProgramme(role: string, storeys: PlanStorey[], seed: num
     } else if (x === sanctuary) {
       if (!saved) room.purpose = 'sanctuary';
       add('sanctuary');
-    } else if (!saved && context && room.kind==='privy' && ((yard.includes('privy') && room.area>=2) || (context.indoorSanitation && !x.node.edges.size))) {
+    } else if (!saved && context && room.kind==='privy' && ((x.floor > 0 && !upperSanitation) ||
+               (yard.includes('privy') && room.area>=2) || (context.indoorSanitation && !x.node.edges.size))) {
       room.kind='closet';
+      delete room.purpose;
       x.existing='closet';
       pending.add(x);
     } else if (context && !saved && !x.floor && (family==='inn'||family==='lodging') &&

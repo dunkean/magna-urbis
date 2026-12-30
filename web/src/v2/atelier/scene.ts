@@ -101,33 +101,38 @@ function construction(d: Design, plan: InteriorPlan, footprints: Shape[][], fini
 }
 
 /** Mesh creation is independent of the canvas so its architectural geometry can be checked directly. */
-export function atelierModel(d: Design, plan: InteriorPlan, cut: number, selectedRoom?: number, ranges?: RoofRange[], mapView?: boolean, aaa=false): HouseModel {
+export function atelierModel(d: Design, plan: InteriorPlan, cut: number, selectedRoom?: number, ranges?: RoofRange[], mapView?: boolean, aaa=false, ultra=false): HouseModel {
   // The closed model must not acquire a deeper plinth, stairwell or wider
   // camera framing when a cellar is added. Keep picking in document indices.
   const ground = d.basements ?? 0;
   if (ground && cut < 0) {
     const visible: RoofRange[] = [];
-    const model = atelierModel({ ...d, basements: 0, levels: d.levels.slice(ground) }, { ...plan, ground: 0, storeys: plan.storeys.slice(ground) }, cut, selectedRoom, visible, mapView, aaa);
+    const model = atelierModel({ ...d, basements: 0, levels: d.levels.slice(ground) }, { ...plan, ground: 0, storeys: plan.storeys.slice(ground) }, cut, selectedRoom, visible, mapView, aaa, ultra);
     for (const range of visible) ranges?.push(range.level < 0 ? range : { ...range, level: range.level + ground });
     return model;
   }
   const culture = d.culture === 'maghreb' ? 'medina' : d.culture === 'medieval-england' ? 'european-organic' : d.culture,
     tradition = traditionOf(culture),
     extra = cut < 0 && (mapView ?? !!keptCity(d)),
-    finishes = d.levels.map(l => finishOf(d, culture, tradition, l, extra)),
+    finishes = d.levels.map(l => finishOf(d, culture, tradition, l, extra || ultra)),
     finish = finishes[ground],
     showCity = extra && (d.condition==='ruin' || detailedExterior(d)),
     footprints = d.levels.map(level => showCity ? level.parts : floorLand(level.parts)),
     storeys = d.levels.map((_, s) => storeyAt(d, plan, s, footprints[s])),
     slice = cut < 0 ? -1 : Math.min(Math.max(0, d.levels.length - 1), cut),
     built = construction(d, { ...plan, storeys }, footprints, finish),
+    streetLevel = Math.min(ground,slice),
+    street = streetLevel>0 ? {
+      level:streetLevel,
+      outside:(disc:Point[])=>clip([{outer:disc,holes:[]}],footprints[streetLevel],'difference'),
+    } : undefined,
     house = { card: { id: 'atelier', role: d.role, culture, entrance: d.entrance ?? { x: 0, y: 0 }, neighbours: [], bodies: footprints.flatMap(foot => foot.map(({ outer }) => ({ outline: outer, floors: 1 }))) }, footprint: footprints[0] ?? [], eaves: [] },
     constructionLevels = built.storeys.map((level, i) => {
       const { facade, wallPattern, lining, liningPattern } = finishes[i];
       return { ...level, facade, wallPattern, lining, liningPattern, selectedRoom: i === slice ? selectedRoom : undefined };
     }),
-    walls = houseModel(house, { ...plan, culture, storeys }, slice, finish.facade, false, false, { ...built, storeys: showCity ? [] : constructionLevels });
-  if (showCity) return cityExterior(d, walls, ranges, plan, aaa);
+    walls = houseModel(house, { ...plan, culture, storeys }, slice, finish.facade, false, false, { ...built, street, detailedFloor: ultra && slice>=0 ? slice : undefined, storeys: showCity ? [] : constructionLevels });
+  if (showCity) return cityExterior(d, walls, ranges, plan, aaa, ultra);
   const roof: number[] = [];
   ranges?.push({ level: -1, id: '', end: walls.data.length });
   function appendFeatures(mesh: RoofBuilder) {
@@ -145,7 +150,7 @@ export function atelierModel(d: Design, plan: InteriorPlan, cut: number, selecte
     eave += built.storeys[s].height;
     if (s < ground || storeys[s].wall === 0) continue;
     for (const part of roofSurfaces(d, s)) {
-      const finish = part.coverMaterial ? finishOf(d, culture, tradition, { ...d.levels[s], coverMaterial: part.coverMaterial }, extra) : defaultFinish;
+      const finish = part.coverMaterial ? finishOf(d, culture, tradition, { ...d.levels[s], coverMaterial: part.coverMaterial }, extra || ultra) : defaultFinish;
       for (const { points, normal, kind } of roofPatches(part, eave, tradition)) {
         const [nx, ny, nz] = normal,
           colour = kind === 'gable' ? finish.facade : kind === 'edge' ? tint(finish.cover, 0.55) : finish.cover,
@@ -155,14 +160,14 @@ export function atelierModel(d: Design, plan: InteriorPlan, cut: number, selecte
           for (const k of [0, i - 1, i]) {
             const { x, y, z } = points[k],
               u = x * across.x + y * across.y,
-              v = kind === 'gable' ? z : (y * across.x - x * across.y) * nz + Math.hypot(nx, ny) * z;
+              v = kind === 'gable' ? eave-z : (x * across.y - y * across.x) * nz - Math.hypot(nx, ny) * (z-eave);
             roof.push(x - walls.centre.x, z, y - walls.centre.y, nx, nz, ny, ...colour, u, v, pattern);
           }
       }
       ranges?.push({ level: s, id: part.id, end: walls.data.length + roof.length });
     }
   }
-  if(aaa && extra && d.condition!=='ruin')appendFeatures(aaaDetails(d,plan));
+  if(aaa && extra && d.condition!=='ruin')appendFeatures(aaaDetails(d,plan,ultra));
   const machinery=slice<0?workingMill(d):undefined;
   if(machinery)appendFeatures(machinery);
   // Use the city's actual mill machinery, attached to the highest shaft.
@@ -190,7 +195,8 @@ export function atelierModel(d: Design, plan: InteriorPlan, cut: number, selecte
   // MU stacks from the first slab. Sink the cutaway so the street floor
   // remains at 0.15 m, even when the entire selected level is underground.
   const depth = basementDepth(d);
-  const low = -0.4 - depth;
+  const grade = street ? d.levels.slice(0,streetLevel).reduce((h,l)=>h+l.height,0) : 0;
+  const low = -0.4 + grade - depth;
   let high = low;
   for (let i = 1; i < data.length; i += STRIDE) {
     // HouseView fades the ground disc at model.radius + 7. Extend its rim
@@ -204,14 +210,14 @@ export function atelierModel(d: Design, plan: InteriorPlan, cut: number, selecte
     high = Math.max(high, data[i]);
   }
   const tall = mill || d.variant === 'mu.city' || culture === 'myconid-colony' || familyOf(d.role) === 'fort' || isSpire(d.role);
-  const pitch = slice < 0 && d.role === 'commerce.skyscraper' ? 0.35 : slice < 0 && tall ? 0.58 : trees ? 0.51 : undefined;
+  const pitch = slice >= 0 ? 1.06 : d.role === 'commerce.skyscraper' ? 0.35 : tall ? 0.58 : trees ? 0.51 : undefined;
   return { ...walls, ...trees, ...(extra && {exposure:exposure(d)}), pitch, data, count: data.length / STRIDE, floor: (high + low) / 2 - 0.6, bounds: [low, high] };
 }
 
 export function createScene(
   canvas: HTMLCanvasElement,
   drawn: (project: (p: Point, height: number) => [number, number]) => void = () => {},
-): { update(d: Design, plan: InteriorPlan, cut: number, selectedRoom?: number, mapView?: boolean, aaa?: boolean): void; destroy(): void; reset(): void; pick(at: Point, roofOnly: boolean): Hit | undefined } {
+): { update(d: Design, plan: InteriorPlan, cut: number, selectedRoom?: number, mapView?: boolean, aaa?: boolean, ultra?: boolean): void; destroy(): void; reset(): void; pick(at: Point, roofOnly: boolean): Hit | undefined } {
   let matrix: Float32Array | undefined, design: Design, model: HouseModel, ranges: RoofRange[];
   const view = new HouseView(
     canvas,
@@ -223,16 +229,17 @@ export function createScene(
     () => {},
   );
   if (!canvas.hasAttribute('tabindex')) canvas.tabIndex = 0;
-  let fresh = true;
+  let fresh = true, lastCut = -1;
   return {
-    update(d, plan, cut, selectedRoom, mapView, aaa) {
+    update(d, plan, cut, selectedRoom, mapView, aaa, ultra) {
       const next: RoofRange[] = [];
-      model = atelierModel(d, plan, cut, selectedRoom, next, mapView, aaa);
+      model = atelierModel(d, plan, cut, selectedRoom, next, mapView, aaa, ultra);
       ranges = next;
-      const reframe=fresh||design?.role!==d.role||design?.culture!==d.culture||design?.massingSeed!==d.massingSeed;
+      const reframe=fresh||(cut<0)!==(lastCut<0)||design?.role!==d.role||design?.culture!==d.culture||design?.massingSeed!==d.massingSeed;
+      lastCut = cut;
       design = d;
       matrix = undefined;
-      view.show(model, reframe);
+      view.show(model, reframe, ultra, aaa && cut < 0 && d.condition !== 'ruin');
       // Picking must reach the roof or wall behind any overhanging leaves.
       const end = ranges.at(-1)?.end;
       if (end && end < model.data.length) model = { ...model, data: model.data.subarray(0, end), count: end / STRIDE };

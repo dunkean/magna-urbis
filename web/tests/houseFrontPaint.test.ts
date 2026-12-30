@@ -1,11 +1,33 @@
 import { describe, expect, it } from 'vitest';
 import { frontPaint, frontRhythm, frontTimber, openingStyle } from '../src/render/houseFrontPaint';
-import { houseWallStyle } from '../src/render/houseWallArt';
+import { houseWallStyle, paintHouseWall } from '../src/render/houseWallArt';
 import { cityPaletteLook, joineryTones } from '../src/render/style/cityPalette';
 
 const street = Array.from({ length: 200 }, (_, i) => `building-${i}`);
 
 describe('fronts of houses', () => {
+  it('cuts the wood grain along vertical boards and horizontal logs without changing it between draws', () => {
+    const size = 256;
+    function tile(culture: string, material = 'wood') {
+      const data = new Uint8ClampedArray(size * size * 4);
+      const canvas = { createImageData: () => ({ data }), putImageData: () => {} };
+      paintHouseWall(canvas as unknown as CanvasRenderingContext2D, size, culture, material);
+      return data;
+    }
+    function contrast(data: Uint8ClampedArray, stride: number) {
+      let sum = 0;
+      for (let i=0; i<data.length; i+=4) sum += Math.abs(data[i]-data[(i+4*stride)%data.length]);
+      return sum;
+    }
+    const boards = tile('barbarian'), logs = tile('barbarian-norse');
+    expect(contrast(boards, 1)).toBeGreaterThan(2 * contrast(boards, size));
+    expect(contrast(logs, size)).toBeGreaterThan(2 * contrast(logs, 1));
+    const repeated = tile('barbarian');
+    expect(boards.every((v,i)=>v===repeated[i])).toBe(true);
+    const render = tile('sahel','earth'), lifts = tile('medina','earth');
+    expect(contrast(render, 1)).toBeGreaterThan(2*size*size);
+    expect(contrast(lifts, size)).toBeGreaterThan(contrast(lifts, 1));
+  });
   it('renders over most timber frames and rarely exposes the ground floor', () => {
     const framed = street.filter(id => frontTimber(id));
     const full = framed.filter(id => frontTimber(id) === 'full');

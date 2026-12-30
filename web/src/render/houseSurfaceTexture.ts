@@ -151,8 +151,40 @@ vec3 houseSurface(vec3 base, float layer, vec3 N, vec3 p, vec3 surfaceMetres){
   if(layer<.5||layer>uHouseSurfaceReady)return base;
   vec2 uv=surfaceMetres.xy/3.+vec2(variation*.237,0.);
   vec2 dx=dFdx(uv),dy=dFdy(uv);
+#ifdef HOUSE_CLOSE_INSPECTION
+  // Keep the original metric UVs. Sample slightly more finely at grazing
+  // angles in inspection without changing tile size as the camera moves.
+  if(premium){ dx*=.83;dy*=.83; }
+#endif
   float footprint=max(length(dx),length(dy));
   float fade=1.-smoothstep(.055,.34,footprint);
+  vec3 px=dFdx(p),py=dFdy(p);
+  vec3 rx=cross(py,N),ry=cross(N,px);
+  float determinant=dot(px,rx);
+#ifdef HOUSE_CLOSE_INSPECTION
+  // Use the very same UV chart, mip footprint and pigment as the city. March
+  // only on a resolved surface, in metres projected onto its tangent plane.
+  float closeWeight=ultra ? 1.-smoothstep(.006,.026,footprint) : 0.;
+  if(closeWeight>0. && abs(determinant)>1e-10){
+    vec3 V=normalize(eye-p);
+    float facing=dot(N,V);
+    vec2 shift=(dx*dot(V,rx)+dy*dot(V,ry))/determinant;
+    shift*=reliefDepth*closeWeight*smoothstep(.04,.33,facing)/max(.33,facing);
+    float previous=1.;
+    for(int i=0;i<=10;i++){
+      float stepDepth=float(i)*.1;
+      float inkHeight=dot(textureGrad(uHouseSurface,vec3(uv-shift*stepDepth,layer-1.),dx,dy).rgb,vec3(.2126,.7152,.0722));
+      float delta=1.-smoothstep(.36,.92,inkHeight)-stepDepth;
+      if(delta<=0.){
+        float depth=max(0.,stepDepth+.1*delta/max(previous-delta,.0001));
+        uv-=shift*depth;
+        cavity=1.-.34*depth*closeWeight;
+        break;
+      }
+      previous=delta;
+    }
+  }
+#endif
   vec3 ink=textureGrad(uHouseSurface,vec3(uv,layer-1.),dx,dy).rgb;
   vec3 pigment=mix(vec3(1.),ink/.82,.9);
   // Slow changes of exposure across the whole building, independent of the repeating units.
@@ -164,9 +196,6 @@ vec3 houseSurface(vec3 base, float layer, vec3 N, vec3 p, vec3 surfaceMetres){
   pigment*=vec3(1.)+weather*vec3(.023,.019,.014)-variation*vec3(.006,.009,.012);
   // Z carries distance below a real overhanging eave, or a value beyond its reach.
   pigment*=mix(.85,1.,smoothstep(0.,.48,surfaceMetres.z));
-  vec3 px=dFdx(p),py=dFdy(p);
-  vec3 rx=cross(py,N),ry=cross(N,px);
-  float determinant=dot(px,rx);
   if(footprint<.035&&abs(determinant)>1e-10){
     const float t=1./${HOUSE_TILE_SIZE}.;
     const vec3 luma=vec3(.2126,.7152,.0722);
@@ -182,6 +211,15 @@ vec3 houseSurface(vec3 base, float layer, vec3 N, vec3 p, vec3 surfaceMetres){
       dh=mix(central,dh,smoothstep(.004,.011,footprint));
     }
     vec3 gradient=(dot(dh,dx)*rx+dot(dh,dy)*ry)/determinant;
+#ifdef HOUSE_CLOSE_INSPECTION
+    // Supply the perturbed normal to the complete lighting pass exactly once.
+    if(premium){
+      gradient*=mix(.91+reliefDepth*19.,1.23+reliefDepth*34.,closeWeight);
+      gradient/=max(1.,length(gradient)/.95);
+      reliefNormal=normalize(N-gradient*(1.-smoothstep(.009,.035,footprint)));
+      return base*mix(vec3(1.),pigment,fade);
+    }
+#endif
     gradient/=max(1.,length(gradient)/.5);
     vec3 bumped=normalize(N-gradient);
     float relief=buildingLight(bumped)/buildingLight(N);

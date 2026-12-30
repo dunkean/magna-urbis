@@ -1,3 +1,4 @@
+import { floorLand, lacksSupport } from './planFootprint';
 import type { Design } from './types';
 
 // Compare occupied mass, not UUIDs, room functions, furniture or materials.
@@ -18,6 +19,17 @@ export async function nextExterior(before:Design | undefined, seed:number, build
   const changed:Design[]=[];
   let rejected: unknown;
   const accept = async (candidate:Design) => {
+    // Do this before room planning. Entrances via a bridge on a higher
+    // floor can make a floating wing reachable despite having no support.
+    const above = candidate.levels.slice(candidate.basements??0);
+    if (above.length>1) {
+      let lower=floorLand(above[0].parts);
+      for (const l of above.slice(1)) {
+        const upper=floorLand(l.parts);
+        if (lacksSupport(upper,lower)) return undefined;
+        lower=upper;
+      }
+    }
     try { return check ? await check(candidate) : candidate; }
     catch (error) {
       if (!(error instanceof Error) || error.name !== 'UnsuitableDraw') throw error;

@@ -21,6 +21,8 @@ for (const seed of sheetSeeds) {
       const { plan } = await propose(d, true, true);
       const rooms = plan.storeys.flatMap(s => s.rooms.map(r => r.purpose ?? r.kind));
       expect(rooms).toEqual(expect.arrayContaining(['chamber', 'privy', 'kitchen', 'dormitory']));
+      expect(plan.storeys[0].rooms.some(r => r.kind === 'privy')).toBe(true);
+      expect(plan.storeys.slice(1).some(s => s.rooms.some(r => r.kind === 'privy'))).toBe(false);
       const graph = accessGraph(plan.storeys);
       for (const [i, nodes] of graph.entries()) {
         const s = plan.storeys[i];

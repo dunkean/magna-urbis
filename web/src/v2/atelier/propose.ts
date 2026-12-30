@@ -11,8 +11,8 @@ import { bbox, polygonContains } from '../../gen/core/geom';
 import type { InteriorCard } from '../interiors/contract';
 import { familyOf, isSite, mainUse } from '../interiors/families';
 import { interiorPlan } from '../interiors/plans';
-import { area, combine, has, valid } from './geometry';
-import { clip, size, contained, fits, footprint, footprintOf, shape, type Footprint } from './planFootprint';
+import { area, combine, valid } from './geometry';
+import { clip, size, contained, fits, lacksSupport, footprint, footprintOf, shape, type Footprint } from './planFootprint';
 import { annexKind, detached } from './annex';
 import { academicLayout } from './academicLayout';
 import { reserveJunctions } from './planCirculation';
@@ -20,7 +20,7 @@ import { accessGraph, accessIssues, circulationRoom } from './accessGraph';
 import { sleeping } from './pilotRoles';
 import { connect, openings, incoming, finishWindows, limitNewWindows } from './planOpenings';
 import { compactWorkshop, dedicated, programme, siteDetails } from './planProgramme';
-import { habitat, indoorSanitation } from './habitat';
+import { habitat, indoorSanitation, reuseUpperServices, upperSanitation } from './habitat';
 import { allocateProgramme } from './programmeEngine';
 import { furnishRooms } from './roomFurnish';
 import { link, reserve, sameFlight } from './planStairs';
@@ -163,7 +163,7 @@ function checkAccess(d: Design, plan: InteriorPlan, warnings: string[], maps?: F
       // via a bridge one floor higher, so connectivity alone isn't enough.
       const lower = land[i - 1];
       const heads = plan.storeys[i].stairs.filter(f => plan.storeys[i - 1].stairs.some(t => sameFlight(f, t))).map(f => f.head);
-      if (land[i].some(part => !heads.some(p => has(part, p) && lower.some(base => has(base, p))) && (!lower.length || !clip([part], lower, 'intersection').length))) {
+      if (lacksSupport(land[i],lower,heads)) {
         warnings.push(`Niveau ${floor} — volume sans appui sur le niveau inférieur.`);
       }
     }
@@ -184,6 +184,8 @@ function checkAccess(d: Design, plan: InteriorPlan, warnings: string[], maps?: F
 export async function propose(d: Design, bare = false, catalogue = false, yard: AnnexUse[] = []): Promise<Proposal> {
   const warnings: string[] = [];
   const ground = d.basements ?? 0;
+  const indoor = indoorSanitation(d.culture);
+  const upstairs = upperSanitation(d.culture);
   const recipe = familyOf(d.role),
     site = isSite(recipe);
   const saved = d.levels.map(l => l.fixed ?? l.layout);
@@ -357,7 +359,7 @@ export async function propose(d: Design, bare = false, catalogue = false, yard: 
         return kept;
       }
       const floor = i - ground;
-      const uses = pilotWing && !floor ? wing.bodies.map(r => annexKind(level, maps[i].land, r, indoorSanitation(d.culture))) : [];
+      const uses = pilotWing && !floor ? wing.bodies.map(r => annexKind(level, maps[i].land, r, indoor)) : [];
       if (pilotWing && wing.bodies.every((r, j) => uses[j] || area(shape(r)) <= 70)) {
         // A modest extension is one room, not a second independent inn.
         // Keep it bare until its connections and its final use are known.
@@ -461,6 +463,13 @@ export async function propose(d: Design, bare = false, catalogue = false, yard: 
     } else if (composed) finishWindows(storeys[i], level, floor, true);
     else openings(storeys[i], level, floor, jobs[i].card.entrance, !!d.entrance, (!!choices[i].galleries || !!choices[i].simplified) && !['vault', 'tomb'].includes(recipe), warnings, landings);
     if (floor < 0) furnishCellar(d, storeys[i], i, original?.rooms.length ?? 0, warnings, bare);
+    if (floor > 0 && !upstairs && !site) {
+      const changed = reuseUpperServices(storeys[i], original?.rooms.length ?? 0);
+      if (!bare && changed.length) {
+        for (const note of furnishRooms(storeys[i], changed, d.seed + level.seed + floor, d.role, recipe))
+          warnings.push(`Niveau ${floor} — ${note}`);
+      }
+    }
     if (bare && !original) {
       const s = storeys[i];
       if (!composed && s.rooms.length === 1 && floor !== 0 && s.rooms[0].kind !== 'tower') {
@@ -539,7 +548,7 @@ export async function propose(d: Design, bare = false, catalogue = false, yard: 
       finishWindows(s, d.levels[ground], 0, true);
     }
   }
-  if (catalogue && bare && !site && !dedicatedPlan && !saved[ground] && indoorSanitation(d.culture) &&
+  if (catalogue && bare && !site && !dedicatedPlan && !saved[ground] && indoor &&
       storeys[ground].rooms.some(r=>r.kind==='privy')) {
     const {indoorServiceDoor}=await import('./lodgingServices');
     indoorServiceDoor(storeys[ground]);
@@ -547,10 +556,10 @@ export async function propose(d: Design, bare = false, catalogue = false, yard: 
   if (catalogue && bare && !dedicatedPlan && !saved[ground] && (recipe === 'inn' || recipe === 'lodging')) {
     const { reserveLodgingServices, sanitation } = await import('./lodgingServices');
     const animals = /caravanserai|funduq/.test(d.role) || !!d.city?.building.pieces?.some(p=>p.label==='stable-range');
-    if (reserveLodgingServices(storeys[ground], yard, animals, recipe === 'lodging', indoorSanitation(d.culture))) finishWindows(storeys[ground], d.levels[ground], 0, true);
+    if (reserveLodgingServices(storeys[ground], yard, animals, recipe === 'lodging', indoor)) finishWindows(storeys[ground], d.levels[ground], 0, true);
     // A small group of round huts can have no interior corridor on the
     // ground floor. Use a landing above it before sacrificing a guest room.
-    if (!yard.includes('privy') && !storeys.some(s=>s.rooms.some(r=>r.kind==='privy'))) {
+    if (upstairs && !yard.includes('privy') && !storeys.some(s=>s.rooms.some(r=>r.kind==='privy'))) {
       for (let i=ground+1;i<storeys.length;i++) {
         const s=storeys[i];
         if (saved[i] || s.furniture?.length || !s.pilotAccess) continue;
@@ -562,11 +571,11 @@ export async function propose(d: Design, bare = false, catalogue = false, yard: 
       }
     }
   }
-  if (catalogue && bare && !dedicatedPlan && !site && indoorSanitation(d.culture) &&
+  if (catalogue && bare && !dedicatedPlan && !site && !yard.includes('privy') &&
       ['inn','lodging','house','office','tavern','school','barracks','hospital'].includes(recipe) &&
       !storeys.some(s=>s.rooms.some(r=>r.kind==='privy'))) {
     const {indoorCubicle}=await import('./lodgingServices');
-    for(let i=ground;i<storeys.length;i++){
+    for(let i=ground;i<storeys.length && (i === ground || upstairs);i++){
       if(saved[i])continue;
       const split=indoorCubicle(storeys[i],incoming(storeys,i,ground));
       if(!split)continue;
@@ -577,7 +586,7 @@ export async function propose(d: Design, bare = false, catalogue = false, yard: 
   }
   if (bare && catalogue && recipe==='fort' && !dedicatedPlan && maps[ground].programs.includes('keep')) {
     const { reserveQuarters } = await import('./fortQuarters');
-    reserveQuarters(storeys,ground,saved,d.seed);
+    reserveQuarters(storeys,ground,saved,d.seed,upstairs);
   }
   if (!dedicatedPlan && !site && (!bare || catalogue))
     warnings.push(
@@ -591,6 +600,7 @@ export async function propose(d: Design, bare = false, catalogue = false, yard: 
         d.setting,
         catalogue ? habitat(d.culture, d.lot?.wealth ?? 0.55) : undefined,
         yard,
+        upstairs,
       ),
     );
   // An optional bedroom is not known when the native service rooms are
@@ -599,7 +609,7 @@ export async function propose(d: Design, bare = false, catalogue = false, yard: 
       (yard.includes('chamber') || storeys.slice(ground).some(s => s.rooms.some(sleeping))) &&
       !storeys.slice(ground).some(s => s.rooms.some(r => r.kind === 'privy'))) {
     const { sleepingService } = await import('./lodgingServices');
-    const floor = await sleepingService(storeys, ground, saved);
+    const floor = await sleepingService(storeys, ground, saved, upstairs);
     if (floor !== undefined) finishWindows(storeys[floor], d.levels[floor], floor-ground, true);
     else warnings.push('Programme réduit, place insuffisante pour des latrines accessibles.');
   }

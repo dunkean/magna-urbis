@@ -3,7 +3,7 @@
 import { bbox, dist, lerp, polygonArea } from '../../gen/core/geom';
 import { fromGeom, toGeom } from '../../gen/geo/bool';
 import polygonClipping from '../../vendor/polygonClipping';
-import { area, combine, valid } from './geometry';
+import { area, combine, has, valid } from './geometry';
 import type { Level, Part, PlanStorey, Point, Shape } from './types';
 
 export const shape = (outer: Point[]): Shape => ({ outer, holes: [] });
@@ -53,6 +53,13 @@ export function floorLand(parts: Part[]): Shape[] {
     }
     return parts;
   }
+}
+
+// Test connected floor masses, not individual parts. A projecting window
+// or a bridge joined to a supported wing can legitimately have no base.
+export function lacksSupport(upper: Shape[], lower: Shape[], landings: Point[] = []) {
+  return upper.some(part => !landings.some(p => has(part,p) && lower.some(base=>has(base,p))) &&
+    (!lower.length || size(clip([part], lower, 'intersection')) < 1e-5));
 }
 
 export function footprint({ parts }: Level) {

@@ -41,7 +41,8 @@ import { area, LEVEL_LIMIT, transform, validateDesign } from './geometry';
 import { Journal, draftKey, example, level, readDesign, transferKey, type Snapshot } from './document';
 import { t, fr, roofs, fittings, uses, cultures, workshopLabels } from './catalogue';
 import { clearRoom, functionsOf, refurnish, roomUse, turnItem } from './roomEdit';
-import { inRoom, lightenRoom } from './roomFurnish';
+import { upperSanitation } from './habitat';
+import { furnishRooms, inRoom, lightenRoom } from './roomFurnish';
 import { el, row, icon, button, field, select, number, commands } from './controls';
 import type { Design, InteriorPlan, Part, Shape, Roof, Level, Point } from './types';
 import type { Tool, EditOptions } from './tools';
@@ -83,17 +84,24 @@ const header = el('header'),
   progress = el('span', 'waiting'),
   mapButton = button(t('Extra MU','MU Extra'), () => {
     mapView = cut || aaa || !(mapView ?? true);
-    aaa = false;
+    aaa = ultra = false;
     cut = false;
     refresh();
     scene?.reset();
   }, false, t('Afficher les matières et les détails de Magna Urbis','Show Magna Urbis materials and details')),
   aaaButton = button('AAA', () => {
-    aaa = cut || !aaa;
+    aaa = cut || ultra || !aaa;
+    ultra = false;
     cut = false;
     mapView = true;
     refresh();
   }, false, t('Détails supplémentaires de proximité, uniquement dans l’atelier','Additional close detail, workshop only')),
+  ultraButton = button('Ultra', () => {
+    ultra = !ultra;
+    aaa = ultra;
+    mapView = true;
+    refresh();
+  }, false, t('Relief des matériaux, ombres fines et géométrie détaillée en façade et en coupe', 'Material relief, fine shadows and detailed geometry outside and in cutaway')),
   cutButton = button('', () => {
     cut = !cut;
     refresh();
@@ -297,6 +305,7 @@ let plan: InteriorPlan | undefined,
   operation: Drawing = 'add',
   mapView: boolean | undefined,
   aaa = false,
+  ultra = false,
   cut = false,
   snap = 0.5,
   labels = true,
@@ -437,7 +446,7 @@ lift.onpointermove = e => {
   const raised = structuredClone(drag.level);
   setLiftHeight(raised, h, drag.part);
   preview.levels[current().level] = raised;
-  scene.update(preview, plan, cut ? current().level : -1, undefined, mapView ?? true, aaa);
+  scene.update(preview, plan, cut ? current().level : -1, undefined, mapView ?? true, aaa, ultra);
 };
 lift.onpointerup = () => {
   const drag = raising;
@@ -741,11 +750,9 @@ async function redrawRooms(only?: number) {
 }
 
 function replace(d: Design, notes: string[] = [], selection?: PilotSelection, exterior=false) {
-  // Keep the selected floor when replacing a building of the same
-  // function. A shorter building returns to street level.
-  const target = current().level - ground() + (d.basements ?? 0);
-  const stay = exterior && unifiedDraw && doc().role === d.role && !!d.levels[target];
-  const next = snapshot(d, stay ? target : d.basements ?? 0);
+  // The replacement owns its own floors. A matching storey number is
+  // not a reference to the same floor, especially across a cellar change.
+  const next = snapshot(d, d.basements ?? 0);
   if (pilotEnabled && !selection) selection = {id:'catalogue',draw:d.seed,engine:'pilot'};
   if (selection) {
     next.pilot = selection;
@@ -753,7 +760,7 @@ function replace(d: Design, notes: string[] = [], selection?: PilotSelection, ex
   }
   journal.commit(next);
   if (exterior && root.dataset.view==='plan') showView('both');
-  layout = stay ? layout : !exterior && !!selection && d.levels.some(l=>l.parts.length);
+  layout = !exterior && !!selection && d.levels.some(l=>l.parts.length);
   roofMode = false;
   roofSelection = [];
   selectedRoom = undefined;
@@ -761,7 +768,8 @@ function replace(d: Design, notes: string[] = [], selection?: PilotSelection, ex
   annexTool = false;
   operation = 'add';
   mapView = undefined;
-  cut = layout || (stay && cut);
+  cut = layout;
+  selectedItem = inspectedJourney = pickStart = projectRoom = undefined;
   generator.sync();
   panel.scrollTop = 0;
   changed(true, notes);
@@ -805,6 +813,7 @@ function go(i: number) {
   if (pendingJoin && pendingJoin.report.level !== i) pendingJoin = undefined;
   board.cancel();
   current().level = i;
+  selectedItem = undefined;
   annexTool = false;
   if (tool === 'entrance' && i !== ground()) tool = 'select';
   current().selected = doc().levels[i].parts[0]?.id;
@@ -1193,6 +1202,7 @@ stateMenu.title=t('État du bâtiment · rendu Extra','Building condition · Ext
 modelTools.append(
   mapButton,
   aaaButton,
+  ultraButton,
   stateControl,
   cutButton,
   icon('fit', t('Recentrer la vue 3D', 'Reset 3D view'), () => scene?.reset()),
@@ -1417,7 +1427,7 @@ function redistribute(setting = doc().setting) {
         levels.map(l => l.fixed?.rooms.length ?? 0),
         levels.map(l => l.seed),
         d.variant,
-        d.setting,
+        d.setting, undefined, [], upperSanitation(d.culture),
       ),
     );
   }, notes);
@@ -1832,6 +1842,24 @@ function renderPanel() {
   }
   if (!roofMode && l.parts.length) {
     panel.append(heading(t('Plan du niveau', 'Floor layout')), row(roll, lock));
+    if (pilotEnabled && layout && storey?.rooms.length && storey.wall !== 0 && plan) {
+      // Only populate empty rooms. A floor-wide action must never discard
+      // objects the user has already placed or moved.
+      const emptyRooms = storey.rooms.flatMap((r,i) =>
+        r.furnishingSeed !== undefined || storey.furniture?.some(f=>inRoom(storey,i,f)) ? [] : [i]);
+      const fill = button(t('Meubler les pièces vides','Furnish empty rooms'), () => {
+        const notes:string[]=[];
+        update((d,l,s) => {
+          const copy = structuredClone(storey);
+          notes.push(...furnishRooms(copy,emptyRooms,(d.seed+l.seed+s.level)>>>0,d.role,plan!.recipe));
+          if ((copy.furniture?.length??0) <= (storey.furniture?.length??0))
+            throw Error(t('Aucun meuble adapté à l’espace libre.', 'No fittings match the available space.'));
+          l.fixed = undecorate(l,copy);
+        },notes);
+      },false,t('Meuble ce niveau et protège le plan. Les pièces déjà meublées sont conservées.', 'Furnishes this floor and locks its layout. Existing furnished rooms are preserved.'));
+      fill.disabled=busy||proposing||!emptyRooms.length;
+      panel.append(fill);
+    }
     if (l.fixed) panel.append(el('small', '', t('Plan protégé des relances.', 'Layout protected from rerolls.')));
     if (!below()) panel.append(select(t('Fenêtres du niveau', 'Floor windows'), { auto: t('Automatiques', 'Automatic'), more: t('Plus nombreuses', 'More'), none: t('Aucune', 'None') }, l.windows, v => update((_, l) => (l.windows = v))));
     if (!pilotEnabled && hasProgramme(doc().role, doc().variant)) {
@@ -1903,7 +1931,7 @@ function refresh() {
     journey: inspectedJourney, blockedAddition: pendingJoin?.report.added, freeThreshold: pendingJoin?.advice.hint, doorWidth: options.width,
     changedDoors: lastJoin?.level === current().level && !showAccess && !roofMode ? lastJoin.doors : undefined });
   const empty = !doc().levels.some(l => l.parts.length);
-  volume.style.visibility = empty ? 'hidden' : '';
+  volume.style.visibility = empty || !plan ? 'hidden' : '';
   if (empty && !proposing) progress.textContent = t('Tracez votre première forme sur le plan.', 'Draw your first shape on the plan.');
   mapButton.hidden = !pilotEnabled || empty || plan?.storeys[doc().basements ?? 0]?.wall === 0;
   const showMU = !mapButton.hidden && !cut && (mapView ?? true);
@@ -1912,15 +1940,20 @@ function refresh() {
   stateMenu.value=doc().condition??'maintained';
   aaaButton.hidden=mapButton.hidden;
   aaaButton.disabled=doc().condition==='ruin';
-  const premium=showMU && aaa && !aaaButton.disabled;
+  ultraButton.hidden=mapButton.hidden;
+  ultraButton.disabled=aaaButton.disabled;
+  const highDetail=ultra && !ultraButton.disabled && !ultraButton.hidden && (cut || showMU);
+  const premium=showMU && aaa && !aaaButton.disabled && !highDetail;
+  ultraButton.setAttribute('aria-pressed',String(highDetail));
   aaaButton.setAttribute('aria-pressed',String(premium));
-  mapButton.setAttribute('aria-pressed',String(showMU && !premium));
+  mapButton.setAttribute('aria-pressed',String(showMU && !premium && !highDetail));
   if (plan && !empty) safely(() => {
     try {
-      scene?.update(doc(), plan!, cut ? current().level : -1, selectedRoom, showMU, premium);
+      scene?.update(doc(), plan!, cut ? current().level : -1, selectedRoom, showMU, premium || highDetail, highDetail);
     } catch (error) {
       if (!showMU) throw error;
       mapView = false;
+      ultraButton.setAttribute('aria-pressed','false');
       aaaButton.setAttribute('aria-pressed','false');
       mapButton.setAttribute('aria-pressed','false');
       scene?.update(doc(), plan!, -1, selectedRoom, false);
@@ -1974,7 +2007,8 @@ if (pilotEnabled) {
         open(design, selection, initial) {
           const d = validateDesign(design);
           if (d.levels.some(l => l.parts.length && !l.layout && !l.fixed)) throw Error(t('Le résultat ne contient pas tous les plans.', 'The result is missing one or more floor layouts.'));
-          const sameCase = current().pilot?.id === selection.id && current().design.massingSeed === d.massingSeed;
+          const sameCase = current().pilot?.id === selection.id && current().design.massingSeed === d.massingSeed
+            && current().design.levels.length === d.levels.length && d.levels.every((l,i)=>l.id===doc().levels[i].id);
           const index = sameCase ? Math.min(current().level, d.levels.length - 1) : d.basements ?? 0;
           const next = snapshot(d, index);
           if (sameCase && d.levels[index].parts.some(p => p.id === current().selected)) next.selected = current().selected;
@@ -2037,7 +2071,7 @@ if (new URLSearchParams(location.search).get('test') === '1') {
         }
         return { levels: d.levels.length, parts: d.levels[0]?.parts.length, note: d.generationNote };
       },
-      atelier: () => structuredClone({ design: doc(), plan, warning: warning.textContent, scene: !!scene, selected: current().selected, selectedRoom, selectedItem, roofSelection, ghostAbove, active: current().level }),
+      atelier: () => structuredClone({ design: doc(), plan, warning: warning.textContent, scene: !!scene, selected: current().selected, selectedRoom, selectedItem, roofSelection, ghostAbove, cut, ultra, active: current().level }),
     },
   });
 }

@@ -11,6 +11,7 @@ import { indoorCubicle, sanitation } from './lodgingServices';
 import { clip, shape } from './planFootprint';
 import { incoming } from './planOpenings';
 import { doorCandidates } from './pilotThreshold';
+import { openWorkshop } from './pilotRoles';
 import type { PlanStorey } from './types';
 
 // A hall with multiple thresholds must still serve every tower. Cut bays
@@ -22,8 +23,9 @@ function bay(s: PlanStorey, service: boolean, rng: Rng, curved = false, compact 
       if (!w.outer || w.loose || w.length < (curved ? .7 : service ? 2.3 : 4.2)) return [];
       const host = s.rooms.findIndex(
         r =>
-          ['hall', 'landing', 'gallery', 'tower', 'passage'].includes(r.kind) &&
-          r.zone === undefined && (!curved || !r.purpose || r.kind === 'landing') &&
+          (['hall', 'landing', 'gallery', 'tower', 'passage'].includes(r.kind) ||
+            (service && openWorkshop(r) && r.area >= 32)) &&
+          r.zone === undefined && (!curved || !r.purpose || r.kind === 'landing' || openWorkshop(r)) &&
           r.area >= (service ? 15 : 32) &&
           polygonContains(r.outline, alongWall(w, w.length / 2, 0.08)),
       );
@@ -104,7 +106,7 @@ export function sanitaryBay(s:PlanStorey) {
   return bay(bare, true, rng, true) ?? bay(bare, true, rng, true, true);
 }
 
-export function reserveQuarters(storeys: PlanStorey[], ground: number, saved: (PlanStorey | undefined)[], seed: number) {
+export function reserveQuarters(storeys: PlanStorey[], ground: number, saved: (PlanStorey | undefined)[], seed: number, upperSanitation = false) {
   const rng = new Rng('quarters/' + seed);
   for (let i = ground; i < storeys.length; i++) {
     const s = storeys[i];
@@ -133,9 +135,9 @@ export function reserveQuarters(storeys: PlanStorey[], ground: number, saved: (P
       storeys[i] = split;
     }
   }
-  // One common facility, then an upper one for a large household.
+  // An additional facility upstairs depends on the habitat.
   let served = storeys.some(s => s.rooms.some(r => r.kind === 'privy'));
-  for (let i = ground; i < storeys.length; i++) {
+  for (let i = ground; i < storeys.length && (i === ground || upperSanitation); i++) {
     const s = storeys[i];
     if (saved[i] || s.furniture?.length || s.rooms.some(r => r.kind === 'privy')) continue;
     if (served && (i === ground || s.rooms.length < 5)) continue;

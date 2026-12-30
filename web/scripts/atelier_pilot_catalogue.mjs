@@ -68,26 +68,31 @@ async function run() {
     const {catalogueExterior}=await load('catalogueDraw');
     const {catalogueCellar,connectCellar} = await load('catalogueCellar');
     const {walkEdited} = await load('pilot');
+    const {upperSanitation}=await load('habitat');
+    const {sleeping}=await load('pilotRoles');
     const rows=[];
     for (const culture of ['european-organic','medina','elven','european-contemporary','cyberpunk','dwarven']) {
       for (const role of ['worship.temple','worship.temple.major','craft.smithy','craft.workshop','commerce.inn','dwelling']) {
         const [width,depth] = recommendedLot(role,culture,'auto');
-        for (const seed of sheetSeeds) {
+        for (const seed of (process.env.ATELIER_MORE ? [...sheetSeeds,1764,4790] : sheetSeeds)) {
           const shell = await catalogueExterior({...example(true,true),culture,role,seed:seed-1,lot:{width,depth,wealth:.55}},'auto',true,id=>id);
           const d = await pilotDesign('catalogue',seed,'pilot',shell,seed,async()=>solver);
           const level = catalogueCellar(d);
           const cellar = level && await connectCellar(d,level,async(plan,levels)=>walkEdited(plan,solver,levels));
           const rooms=d.levels.flatMap(l=>(l.layout??l.fixed)?.rooms??[]);
           const size=(...uses)=>rooms.reduce((a,r)=>a+(uses.includes(r.kind)?r.area:0),0);
-          const beds=size('chamber','dormitory'), wc=size('privy'), work=size('workshop','brewhouse');
+          const beds=rooms.filter(sleeping).reduce((a,r)=>a+r.area,0), wc=size('privy'), work=size('workshop','brewhouse');
           const missing = beds>0 && !wc;
           const undersized = role.startsWith('craft.') && (!work || work < Math.max(size('store'),size('shop')));
-          rows.push({culture,role,seed,cellar:!!cellar,missing,undersized,beds,wc,work});
+          const upstairs=!upperSanitation(culture) && d.levels.slice(1).some(l=>l.layout?.rooms.some(r=>r.kind==='privy'));
+          rows.push({culture,role,seed,cellar:!!cellar,missing,undersized,upstairs,beds,wc,work});
+          if (culture==='european-organic' && process.env.ATELIER_EXAMPLES)
+            writeFileSync(dir+process.env.ATELIER_EXAMPLES+'-'+role+'-'+seed+'.json',JSON.stringify(cellar??d));
         }
       }
     }
     writeFileSync(dir+'programme.json',JSON.stringify(rows));
-    const failed=rows.filter(r=>r.missing||r.undersized);
+    const failed=rows.filter(r=>r.missing||r.undersized||r.upstairs);
     console.log(rows.length,'draws,',rows.filter(r=>r.cellar).length,'cellars,',rows.filter(r=>r.beds).length,'with sleeping quarters,',failed.length,'failures');
     if(failed.length || !rows.some(r=>r.cellar))throw Error('Check programme.json '+JSON.stringify(failed.slice(0,3)));
     return;

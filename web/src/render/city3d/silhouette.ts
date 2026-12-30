@@ -142,6 +142,15 @@ export function silhouetteBuilding(building: PlacedBuilding, heightAt?: City3dHe
         if (form !== 'mushroom')
           for (const face of volumeRoof(v, i, j)) {
             const points = face.points.map(p => ({ ...p, z: p.z + base }));
+            // Lofting a gable also emits its triangular end walls. A
+            // vertical panel carries the wall finish, never courses of
+            // thatch or tile, nor a second flat skirt at the threshold.
+            // Some generated ridges stop 5 cm inside the end wall, even
+            // for a shallow loft. Accept a batter of up to 1 in 16.
+            if (v.roof === 'gable' && Math.abs(face.normal[2]) < 1 / 16) {
+              roof.gable(points, wallId, centre);
+              continue;
+            }
             if (face.holes?.length)
               for (const triangle of surfaceTriangles([{ outer: points, holes: face.holes }]))
                 roof.face(

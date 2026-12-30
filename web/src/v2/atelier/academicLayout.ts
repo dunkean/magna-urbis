@@ -108,11 +108,21 @@ function occupied(s: Shape): boolean {
   return !s.holes.length && area(s) >= 13 && valid(s) && inscribed(s.outer, [], 0.1, 1.6).r >= 1.4;
 }
 
+// Offset only the internal partitions. Both adjacent rooms must use the
+// same cut, even on an oblique facade. Each shift consumes at most half
+// the spare width of a bay, leaving a usable bed wall and door frontage.
+function bayEdges(left: number, right: number, count: number, rng: Rng, minimum: number) {
+  const pitch = (right - left) / count;
+  const shift = Math.min(1.65, pitch * 0.21, Math.max(0, (pitch - minimum) / 2));
+  return Array.from({ length: count + 1 }, (_, i) =>
+    i === 0 ? left : i === count ? right : left + pitch * i + rng.range(-shift, shift));
+}
+
 // A narrow range can support a gallery or a flight, but not both abreast.
 // Put the stair hall across the full width at the junction, and start the
 // room bank beyond it. Keep the two circulation spaces separate so link()
 // sees the real width of each instead of the bounding box of an L.
-function narrowRange({ floor, junctions }: Wing, court: Point, service: boolean) {
+function narrowRange({ floor, junctions }: Wing, court: Point, service: boolean, rng: Rng) {
   if (junctions.length > 1 || floor.outer.length !== 4) return;
   const { c, u, hu, hv } = axes(floor);
   if (hv < 2.2 || hv >= 2.6 || hu < 5.5 || Math.abs(area(floor) - 4 * hu * hv) > 1e-6) return;
@@ -131,8 +141,8 @@ function narrowRange({ floor, junctions }: Wing, court: Point, service: boolean)
   const width = Math.min(1.75, 2 * hv - 2.85);
   const first = service && end - start >= 7.5 ? start + 2.2 : start;
   const count = Math.max(1, Math.min(20, Math.floor((end - first) / 5)));
-  const edge = (i: number) => first + (end - first) * i / count;
-  const rooms = Array.from({ length: count }, (_, i) => bay(edge(i), width, edge(i + 1), 2 * hv));
+  const edges = bayEdges(first, end, count, rng, 4.8);
+  const rooms = Array.from({ length: count }, (_, i) => bay(edges[i], width, edges[i + 1], 2 * hv));
   if (!rooms.every(occupied)) return;
   return {
     landing: bay(0, 0, start, 2 * hv), gallery: bay(start, 0, end, width),
@@ -199,14 +209,20 @@ function divide({ floor, junctions }: Wing, rng: Rng, greatHall: boolean, court:
       continue;
     }
     const generous = greatHall && !rooms.length && area(bank) > 90;
-    const pitch = generous ? 24 : rng.int(7, 10);
-    let count = Math.min(20, Math.round((r - l) / pitch), Math.floor(area(bank) / 24));
+    const pitch = generous ? rng.range(19, 26) : rng.range(6.3, 10.5);
+    let count = Math.min(20, Math.round((r - l) / pitch), Math.floor(area(bank) / (generous ? 36 : 22)));
     for (; count > 1; count--) {
-      const edge = (i: number) => l + ((r - l) * i) / count;
-      const pieces = Array.from({ length: count }, (_, i) => clip([bank], [rect(i ? edge(i) : l - 1, -hv - 1, i + 1 === count ? r + 1 : edge(i + 1), hv + 1)], 'intersection')).flat();
-      if (pieces.length !== count || !pieces.every(s => occupied(s) && shared(s, gallery.outer).length >= 2.4)) continue;
-      rooms.push(...pieces);
-      break;
+      const edges = bayEdges(l, r, count, rng.fork('bank/' + rooms.length + '/' + count), 4.2);
+      const split = (cuts: number[]) => {
+        const pieces = Array.from({ length: count }, (_, i) => clip([bank], [rect(i ? cuts[i] : l - 1, -hv - 1, i + 1 === count ? r + 1 : cuts[i + 1], hv + 1)], 'intersection')).flat();
+        return pieces.length === count && pieces.every(s => occupied(s) && shared(s, gallery.outer).length >= 2.4) ? pieces : undefined;
+      };
+      // Revert to even bays before losing a room on an irregular bank.
+      const pieces = split(edges) ?? split(edges.map((_, i) => l + ((r - l) * i) / count));
+      if (pieces) {
+        rooms.push(...pieces);
+        break;
+      }
     }
     if (count < 2) {
       if (shared(bank, gallery.outer).length < 1.8) return open;
@@ -261,8 +277,9 @@ export function academicLayout(map: Footprint, level: number, toward: Point, see
     const addRoom = (part: Shape, kind: 'hall' | 'chamber' | 'passage' | 'closet') => {
       s.rooms.push({ body, kind, outline: part.outer, area: area(part) });
     };
+    const rng = new Rng([seed, level, body].join('/'));
     if (level > 0 && !adjoining) {
-      const range = narrowRange(wing, court, level === 1 && !s.rooms.some(r => r.kind === 'closet'));
+      const range = narrowRange(wing, court, level === 1 && !s.rooms.some(r => r.kind === 'closet'), rng.fork('narrow'));
       if (range) {
         addRoom(range.landing, 'passage');
         addRoom(range.gallery, 'passage');
@@ -288,7 +305,7 @@ export function academicLayout(map: Footprint, level: number, toward: Point, see
       addRoom(floor, supportsUpper ? 'hall' : 'chamber');
       continue;
     }
-    const { gallery, rooms } = divide(wing, new Rng([seed, level, body].join('/')), wing === largest && level === 0, court, production && wing === largest ? toward : undefined);
+    const { gallery, rooms } = divide(wing, rng, wing === largest && level === 0, court, production && wing === largest ? toward : undefined);
     addRoom(gallery, 'passage');
     for (const room of rooms) addRoom(room, area(room) >= 34 ? 'hall' : 'chamber');
   }

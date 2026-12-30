@@ -200,11 +200,11 @@ export function indoorCubicle(s:PlanStorey, landings:Point[]=[], assigned?: Acce
 // Bedrooms may be optional draws, decided only after the common halls,
 // sanctuary and workshops have their final uses. Share one WC across the
 // occupied floors. Never make a private room its route or cut a saved plan.
-export async function sleepingService(storeys: PlanStorey[], ground: number, saved: (PlanStorey | undefined)[]) {
+export async function sleepingService(storeys: PlanStorey[], ground: number, saved: (PlanStorey | undefined)[], upperSanitation = false) {
   const graph = accessGraph(storeys, ground);
   const stores = storeys.slice(ground).reduce((sum, s) => sum + s.rooms.filter(r => r.kind === 'store').length, 0);
   const floors = storeys.map((s, i) => ({ s, i, occupied: s.rooms.some(sleeping) }))
-    .filter(({ s, i }) => i >= ground && !saved[i] && s.pilotAccess && !s.furniture?.length)
+    .filter(({ s, i }) => (i === ground || (upperSanitation && i > ground)) && !saved[i] && s.pilotAccess && !s.furniture?.length)
     .sort((a,b) => Number(b.occupied) - Number(a.occupied));
   for (const {s, i} of floors) {
     // Prefer a small spare service bay with a door off a shared route.
