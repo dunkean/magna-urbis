@@ -73,7 +73,7 @@ export function createViewerNavigation(capable: () => boolean, invalidate: () =>
     if (!tilted()) return v;
     if (navigation === 'orbit') return { ...v, pitch, yaw };
     if (visit?.eye !== undefined) return { ...v, pitch, yaw, eye: visit.eye, indoor: true };
-    return { ...v, pitch, yaw, eye: navigation === 'walk' ? walkingEye(relief?.(), v.cx, v.cy) : flightAltitude };
+    return { ...v, pitch, yaw, eye: navigation === 'walk' ? walkingEye(relief?.(), v.cx, v.cy, walkCollisions?.()) : flightAltitude };
   };
   /** The free eye of `next` becomes the camera's (where it stands, its look and its altitude). */
   const takeEye = (next: View): void => {

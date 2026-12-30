@@ -379,6 +379,13 @@ void main(){
   // The table's code (buildingsMesh.ts faceCode: the material class, plus 64 x the grain gain in sixteenths of a face the
   // town look painted) unless the face has its own. Block-local metres keep the grain's hashes exact.
   float lookCode=floor(ink.a/16.);
+  // Lot masonry, boards and wattle carry a grain class directly. House
+  // classes come from the look table below.
+  // Explicit class 17 on a yard face denotes foliage. Decode before
+  // fetching roof classes from the look table, which also uses 17.
+  bool hedge=!swatch&&code==17.;
+  if(hedge)code=0.;
+  bool lotGrain=!swatch&&code>20.5&&code<25.5;
   if(code<.5)code=lookCode;
   // extra: the snow (1 to 15) of the table, or the night light of a wall (16 to 31) with the place of its lit opening.
   float glow=mod(a.y,32.);
@@ -410,7 +417,7 @@ void main(){
     if(uTop&&roof&&n.y>.05)gl_Position.z=clamp(-seat*.00001,-.95,.95);
     return;
   }
-  planGrainFade=0.;
+  planGrainFade=hedge?-2.:lotGrain?-1.:0.;
   if(roof&&n.y>.05&&uPlanRoof.x>0.){
     // A gently sloped luma adjustment keeps the order of light and dark pans.
     float luma=dot(base,vec3(.30,.59,.11));
@@ -423,11 +430,10 @@ void main(){
     planGrainFade=.55*uPlanRoof.x*uPlanRoof.y;
   }
   if(materialClass>32.5){
-    // A strip of lot boundary: its normal is the side of the line the vertex lies on. It stays about a pixel wide however
-    // far, and sinks into the ground before its block is left out: no width or presence ever jumps.
+    // Let distant parcel lines fall below a pixel, then sink before the block is left out.
     float pixels=uYard.x/max((uProjection*vec4(uBlock.xy+place.xz,seat*uRise+place.y*uStand+uBlock.z,1.)).w,1.);
     float stand=smoothstep(uYard.y,uYard.z,pixels);
-    place.xz+=n.xz*(stand*clamp(.42/pixels-.1,0.,1.2));
+    place.xz+=n.xz*(stand*clamp(.22/pixels-.1,0.,.42));
     place.y*=stand;
     n=materialClass>33.5?vec3(0.,1.,0.):n;
     materialClass=0.;
@@ -480,12 +486,22 @@ void main(){
   bool lit=materialClass>31.5;float cls=lit?0.:materialClass;
   bool front=houseLayer<.5&&extra.z>63.5&&extra.x<.5;
   vec3 rgb;
-  if(houseLayer>.5)rgb=houseSurface(base,houseLayer,N,grainPosition,houseUv);
+  if(planGrainFade< -1.5&&fp<.14){
+    // Leaf groups on the clipped surface. Both orientations meet at the
+    // shoulders, and the fine leaves disappear before becoming subpixel.
+    vec3 p=grainPosition;
+    vec2 a=vec2(.83*p.x+.56*p.z,p.y+.27*p.z);
+    vec2 b=vec2(.83*p.z-.56*p.x,p.y-.33*p.x);
+    float tuft=grainNoise(a*4.8)+grainNoise(b*5.9);
+    float leaf=grainNoise(a*24.)+grainNoise(b*32.);
+    rgb=base*(1.08+.135*tuft+.115*leaf*(1.-smoothstep(.012,.049,fp)));
+  }
+  else if(houseLayer>.5)rgb=houseSurface(base,houseLayer,N,grainPosition,houseUv);
   else if(townGain>0.&&cls>.5&&cls<18.5)rgb=coverGrainMarks(base,cls,N,grainPosition,townGain,flatCoverDirection);
   else rgb=materialGrain(base,cls,N,grainPosition,fp);
   if(fp<.14&&cls>.5&&cls<30.5&&!front)
     rgb=streetSurface(rgb,base,int(cls+.5),N,grainPosition,fp,houseLayer>.5,townGain,flatCoverDirection);
-  rgb=mix(rgb,base,planGrainFade);
+  rgb=mix(rgb,base,planGrainFade<0.?smoothstep(.035,.14,fp):planGrainFade);
   if(front){vec4 opening=openingFront(base,houseUv.xy,extra.z-64.);rgb=mix(opening.rgb,mix(uJoineryInk.rgb,uJoineryPaper,min(1.,1.15*dot(opening.rgb,vec3(.3,.59,.11)))),uJoineryInk.a);lit=lit&&opening.a>.5;}
   if(uCave.x<.5)rgb=storeyWindows(rgb,extra,cls,N,grainPosition,facadePosition.y,fp);
   // Snow over the cover, in the light the cover is in: a face the town look painted carries its night already.

@@ -1,5 +1,6 @@
 /**
- * The Painted map, Parchment and Engraving stand their plan brushes on a branching skeleton. A distant
+ * Painted Map uses a set of views for its broadleaf and conifer families. Other trees and the
+ * paper styles stand their plan brushes on a branching skeleton. A distant
  * crown becomes the specimen's side view. Both read one atlas, placement, season and streamed instance.
  *
  * Colour: the foliage keeps the art's own strokes and hues, scaled so that its mean is the tree's 2D crown colour (the same
@@ -16,7 +17,7 @@
  * the foot of each tree, a little away from the northwest light that shades the 2D crowns. No silhouette: a flat side view laid
  * on the ground read as a second, fallen tree.
  */
-import { VEGETATION_BILLBOARD_BASE, VEGETATION_BILLBOARD_CELL, VEGETATION_BILLBOARD_COLUMNS, VEGETATION_BOUGH_LEVELS, VEGETATION_CROWN_COLUMNS, VEGETATION_SPRITE_LEVELS, VEGETATION_SPRITE_META } from '../ground/modules/vegetationAtlas';
+import { PAINTED_VIEWS, VEGETATION_SPRITE_HEIGHT, VEGETATION_BILLBOARD_BASE, VEGETATION_BILLBOARD_CELL, VEGETATION_BILLBOARD_COLUMNS, VEGETATION_BOUGH_LEVELS, VEGETATION_CROWN_COLUMNS, VEGETATION_SPRITE_LEVELS, VEGETATION_SPRITE_META } from '../ground/modules/vegetationAtlas';
 import paperTreeWash from '../ground/modules/paper/paperTreeWash.glsl?raw';
 import { AUTUMN_LEAF, SPRING_LEAF } from '../cityGrove';
 
@@ -27,6 +28,7 @@ const CELL = VEGETATION_BILLBOARD_CELL;
 const COLUMNS = VEGETATION_BILLBOARD_COLUMNS;
 /** The share of the cell under the root (the art's base row). */
 const BASE = ((CELL - VEGETATION_BILLBOARD_BASE) / CELL).toFixed(4);
+const VIEW_LAYOUT = PAINTED_VIEWS.map(({ x, cell, columns }) => `ivec3(${x},${cell},${columns})`).join(',');
 const ORIGINS = VEGETATION_SPRITE_LEVELS.map(({ x, y }) => `ivec2(${x},${y})`).join(',');
 const BOUGH_ORIGINS = VEGETATION_BOUGH_LEVELS.map(({ x, y }) => `ivec2(${x},${y})`).join(',');
 
@@ -61,7 +63,7 @@ uniform vec2 uBoughRange;
 out vec2 vUv;
 out float vFog;
 out float vLight;
-flat out vec2 vBough; // x: profile, wood, foliage. y: spatial share of this tree
+flat out vec2 vBough; // x: negative for views, 0 profile, 1 wood, 2 foliage. y: view blend or spatial share
 flat out ivec2 vCell;        // specimen id, sprite level
 flat out vec3 vCrown;        // the tree's 2D crown colour, as a mean over its crown
 flat out vec3 vArtMean;      // the specimen's foliage art, as a mean
@@ -107,14 +109,6 @@ void main(){
   }
   float depth=max(treeDepth(root),.5);
   float pixels=side*uFocal/depth;
-  float amount=0.;
-  if(gl_InstanceID<uBoughCount&&upright>0.&&!(leafy>=21&&leafy<=23)&&!(leafy>=44&&leafy<=45)){
-    // Independent phases stop a row of equally tall trees changing together during a zoom.
-    float shift=fract(treeShape.w*.15915494);
-    float range=mix(uBoughRange.x,uBoughRange.y,shift*.74);
-    amount=smoothstep(21.+21.*shift,29.+21.*shift,pixels)*(1.-smoothstep(range,range+.26*(uBoughRange.y-uBoughRange.x),depth));
-  }
-  if((part>=0&&amount<=0.)||(part<0&&amount>=1.)){gl_Position=vec4(2.,2.,2.,1.);return;}
   int bits=int((treeColor.w<0.?-1.-treeColor.w:treeColor.w)+.5),pigment=bits&3,high=(bits>>11)&255,hue=(bits>>19)&3;
   bool sheds=(bits&4)!=0,town=(bits&(1<<21))!=0;
   vFruitTilt=(bits&(1<<22))!=0 ? vec2(cos(treeShape.w),sin(treeShape.w)) : vec2(0.);
@@ -123,7 +117,41 @@ void main(){
   float foliage=town?uTownSeason.x:uPaper>0?uSeason.x:mix(uSeason.x,1.,float(high)/255.*(1.-uSeason.y));
   bool bare=sheds&&draw>=foliage;
   int id=int((bare?floor(treeShape.z):abs(treeShape.y)-1.)+.5);
-  if(part>=0){
+  bool views=uPaper==0&&leafy<8&&!bare&&textureSize(uMasks,0).y>${VEGETATION_SPRITE_HEIGHT};
+  float amount=0.;
+  if(!views&&gl_InstanceID<uBoughCount&&upright>0.&&!(leafy>=21&&leafy<=23)&&!(leafy>=44&&leafy<=45)){
+    // Independent phases stop a row of equally tall trees changing together during a zoom.
+    float shift=fract(treeShape.w*.15915494);
+    float range=mix(uBoughRange.x,uBoughRange.y,shift*.74);
+    amount=smoothstep(21.+21.*shift,29.+21.*shift,pixels)*(1.-smoothstep(range,range+.26*(uBoughRange.y-uBoughRange.x),depth));
+  }
+  if((part>=0&&amount<=0.)||(part<0&&amount>=1.)){gl_Position=vec4(2.,2.,2.,1.);return;}
+  if(views){
+    // All four paintings have the same measured diameter in world space.
+    // Zoom changes only the mip. While the foot is visible, pivot around
+    // the root. When looking down, centre the canopy over that same root.
+    float diameter=treeShape.x*grown*texelFetch(uMasks,ivec2(${VEGETATION_SPRITE_META.x}+leafy,${VEGETATION_SPRITE_META.y + 2}),0).b;
+    int species=(leafy<4?0:2)+(leafy&1);
+    float aspect=species==0?1.05:species==1?1.32:species==2?1.81:1.26;
+    float h=diameter*aspect;
+    vec3 centre=root+vec3(0.,0.,.5*h);
+    vec3 toEye=eye-centre;
+    float elevation=clamp(toEye.z/max(.1,length(toEye)),0.,1.);
+    float vertical=sqrt(max(0.,1.-elevation*elevation));
+    float high=smoothstep(.42,.93,elevation);
+    float height=mix(h,diameter,high);
+    vec3 lift=vec3(vec2(right.y,-right.x)*elevation,vertical);
+    centre=mix(root+.5*lift*height,centre,high);
+    pos=centre+(vec3(right,0.)*(corner.x-.5)*diameter+lift*(corner.y-.5)*height)/.95;
+    float stage=smoothstep(.18,.56,elevation)+smoothstep(.59,.83,elevation)+smoothstep(.84,.985,elevation);
+    int row=min(2,int(stage));
+    int frame=4*row+species;
+    float blend=stage-float(row);
+    vBough=vec2(-1.,blend);
+    vCell=ivec2(frame,clamp(int(floor(log2(160./max(height*uFocal/depth,1.))+.38)),0,${PAINTED_VIEWS.length - 1}));
+    vUv=vec2(treeShape.y<0.?1.-corner.x:corner.x,1.-corner.y);
+    vLight=1.;
+  }else if(part>=0){
     vec3 measure=texelFetch(uMasks,ivec2(${VEGETATION_SPRITE_META.x}+leafy,${VEGETATION_SPRITE_META.y + 2}),0).rgb;
     vec3 brush;
     float material;
@@ -169,7 +197,10 @@ void main(){
   if(part<0||uPaper>0){
     vec2 weights=texelFetch(uMasks,meta+ivec2(0,1),0).rg;
     vCrown=leaf*weights.x+uInk*weights.y;
-    if(part<0)vArtMean=max(texelFetch(uMasks,meta,0).rgb,vec3(.02));
+    if(views){
+      ivec2 at=ivec2(${VEGETATION_SPRITE_META.x}+vCell.x,${VEGETATION_SPRITE_META.y + 3});
+      vArtMean=vec3(max(.08,mix(texelFetch(uMasks,at,0).r,texelFetch(uMasks,at+ivec2(4,0),0).r,vBough.y)));
+    }else if(part<0)vArtMean=max(texelFetch(uMasks,meta,0).rgb,vec3(.02));
   }
   vec3 d=(pos-eye)/fogDistance;
   vFog=min(.62,1.-exp(-dot(d,d)*.11));
@@ -258,6 +289,15 @@ vec4 atmosphere(vec3 c){
   if(uNight==1)c*=vec3(.149,.196,.31);
   return vec4(mix(c,uNight==1?vec3(.018,.028,.065):vec3(.77,.85,.88),vFog),1.);
 }
+// A pair of adjacent elevations share one root and one colour reference.
+// Only the short transition between paintings needs a second filtered read.
+const ivec3 VIEWS[${PAINTED_VIEWS.length}]=ivec3[${PAINTED_VIEWS.length}](${VIEW_LAYOUT});
+vec4 elevationArt(int frame){
+  ivec3 level=VIEWS[vCell.y];
+  vec2 origin=vec2(level.x,${VEGETATION_SPRITE_HEIGHT}.)+float(level.y)*vec2(frame%level.z,frame/level.z);
+  vec2 uv=origin+clamp(vUv*float(level.y),.5,float(level.y)-.5);
+  return textureLod(uMasks,uv/vec2(textureSize(uMasks,0)),0.);
+}
 // The specimen's art (premultiplied) and bark coverage at cell uv, bilinear within its cell of the level.
 vec4 sprite(vec2 uv,out float bark){
   int s=${CELL}>>vCell.y;
@@ -282,6 +322,17 @@ void main(){
   // Complementary coverage during a handover. The silhouette and the sculpture
   // cannot both cover a pixel. At either endpoint only one reaches rasterization.
   float stipple=fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))));
+  if(vBough.x<0.){
+    vec4 t=elevationArt(vCell.x);
+    if(vBough.y>.001)t=mix(t,elevationArt(vCell.x+4),vBough.y);
+    if(t.a<.32+.34*stipple)discard;
+    vec3 art=t.rgb/t.a;
+    float bark=smoothstep(.012,.085,art.r-art.g);
+    float shade=clamp(art.g/vArtMean.g,.28,2.1);
+    vec3 leaf=vCrown*shade+vec3(.11,.035,-.035)*max(0.,art.g-.52);
+    color=atmosphere(mix(leaf,art*.84,bark));
+    return;
+  }
   if(vBough.y>0.&&vBough.y<1.){
     // Use uncorrelated coverage across the two silhouettes. Multiplying the
     // contour's regular stipple would draw a diagonal mesh across the forest.

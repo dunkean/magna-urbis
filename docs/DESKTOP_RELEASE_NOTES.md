@@ -1,5 +1,9 @@
 ## Alpha 0.3.30
 
+- Nearby rivers lie level across the channel, with raised banks that follow the waterline.
+- Painted Map oaks, lindens, spruces and pines change angle with the camera and keep their crown size as you zoom. Satellite and Painted Map foliage is greener.
+- Walk across bridge decks and moat crossings. The ground keeps nearby textures ready when you turn or step backwards.
+- Garden walls and railings have slimmer profiles and finer details up close. Hedges follow the climate and have a continuous leafy crown.
 - See slowly drifting clouds and soft shadows from orbit or overhead in Satellite and Painted Satellite. Toggle them in the camera bar or style options.
 - Satellite and Painted Satellite show Billboard trees from above. Savanna acacias have new branching silhouettes.
 - Rice basins follow each farm with curved banks, varied shapes and staggered planting dates. Cultivated fields have cleaner colours.

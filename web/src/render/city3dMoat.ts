@@ -14,6 +14,7 @@ import { moatForm, moatScarp, moatSpec, moatState, moatWaterColour, type MoatFor
  * (moatLine.ts `runFrame`). */
 export const MOAT_WATER_DEFAULT = '#6f8f98';
 export const MOAT_WATER_MATERIAL = 'city3d:water:moat:';
+export const MOAT_DECK_THICKNESS = 0.7;
 export type MoatWaterPaint = (fill: import('./moatModel').MoatFill) => string;
 type Shape = { outer: Point[]; holes: Point[][] };
 type Face = (points: Vertex3[], material: string) => void;
@@ -194,7 +195,7 @@ export function moatDecks(moat: MoatLine | undefined, g: (p: Point) => number, p
         t1 = i + 2 < path.length ? 0.5 : 0;
       prism(
         band(a, b, -hw - 0.4, hw + 0.4, t0, t1),
-        () => z - 0.7,
+        () => z - MOAT_DECK_THICKNESS,
         () => z,
         side,
         deck,

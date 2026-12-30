@@ -156,7 +156,7 @@ void standTree(vec3 root,float h,float r,bool needle,bool parasol,bool palm,int 
     leaf*=mix(vec3(1.),needle?uWoodNeedle:uWoodTint,share);
     float snow=min(.95,snowCover(treeBase.z)*(needle?uFruitSnow.z:uFruitSnow.w)/.45);
     if(palm)leaf*=vec3(1.17,1.22,1.21);
-    leaf=mix(leaf,vec3(dot(leaf,vec3(.24,.62,.14))),mix(.09,.22,uRelief.y));
+    leaf=mix(leaf,vec3(dot(leaf,vec3(.24,.62,.14))),mix(.065,.16,uRelief.y));
     colour=mix(leaf*vec3(1.02,.96,.96),vec3(.83,.87,.89),snow);
     crownAlbedo=vec4(colour*night,fog);
   }

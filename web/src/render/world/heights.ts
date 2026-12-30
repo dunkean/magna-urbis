@@ -111,7 +111,7 @@ export class TerrainHeights implements WorldRelief {
   heightAt(x: number, y: number): number {
     const natural = this.naturalAt(x, y);
     const level = this.shape ? natural + this.shape.drawnAt(x, y) * this.exaggeration : natural;
-    return this.riverBed && level > 0 ? Math.max(0, level - this.riverBed.depthAt(x, y)) : level;
+    return this.riverBed && level > 0 ? this.riverBed.levelAt(x, y, level) : level;
   }
   groundAt(x: number, y: number): number {
     const natural = this.naturalAt(x, y);

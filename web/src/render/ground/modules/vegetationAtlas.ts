@@ -69,7 +69,7 @@ const VEGETATION_BILLBOARD_MAX_MIP = 4;
 /**
  * The 3D tree sprites (render/world/paintedTreesShader.ts), built from the billboard PNG at load: per level, the authored side
  * views premultiplied (8 columns, 6 rows of 48 specimens), then beside them the bark plane (R: bark x coverage). The levels are
- * prefiltered here because the tree layer uploads one nearest-filtered level. Two meta rows hold per specimen the mean colour of
+ * prefiltered here because the tree layer uploads one level. Two meta rows hold per specimen the mean colour of
  * its foliage art, then the 2D crown's mean shade and ink weights (crownPlans), which tie the 3D foliage to the 2D crown colour,
  * and in blue the billboard's size correction (billboardScale x 128), which ties its width to the 2D crown's diameter.
  */
@@ -239,13 +239,60 @@ function billboardScale(style: VegetationStyle, id: number, diameter: number, ar
   return Math.min(VEGETATION_BILLBOARD_SCALE.max, Math.max(VEGETATION_BILLBOARD_SCALE.min, fit));
 }
 
+// The four elevations of each Painted Map specimen share one normalized
+// silhouette frame. Pack premultiplied mips below the main atlas, preserving
+// the existing binding and avoiding a separate draw for every view or species.
+export const PAINTED_VIEWS = [
+  { cell: 160, x: 0, columns: 8 },
+  { cell: 80, x: 1280, columns: 4 },
+  { cell: 40, x: 1600, columns: 4 },
+  { cell: 20, x: 1760, columns: 4 },
+  { cell: 10, x: 1840, columns: 4 },
+  { cell: 5, x: 1880, columns: 4 },
+] as const;
+// GPT Image sheet, ordered by elevation and species (oak, linden, spruce, pine).
+// A 4 px transparent border leaves 95% of the 160 px frame for the silhouette.
+const elevations = oncePerStyle(() => decodeVegetationAtlas(() => import('../../assets/vegetation/painted-turns.png?inline'), 640, 640));
+
+function appendElevations(data: Uint8Array, art: AtlasPixels): void {
+  const width = VEGETATION_SPRITE_WIDTH;
+  const offset = (level: typeof PAINTED_VIEWS[number], id: number) =>
+    4 * (width * (VEGETATION_SPRITE_HEIGHT + Math.floor(id / level.columns) * level.cell) + level.x + (id % level.columns) * level.cell);
+  for (let id = 0; id < 16; id++) {
+    const base = PAINTED_VIEWS[0], start = offset(base, id);
+    const origin = 4 * base.cell * (Math.floor(id / 4) * art.width + id % 4);
+    let sum = 0, coverage = 0;
+    for (let y = 0; y < base.cell; y++) for (let x = 0; x < base.cell; x++) {
+      const from = origin + 4 * (y * art.width + x), to = start + 4 * (y * width + x);
+      const alpha = art.data[from + 3];
+      for (let c = 0; c < 3; c++) data[to + c] = Math.round(art.data[from + c] * alpha / 255);
+      data[to + 3] = alpha;
+      if (art.data[from + 1] >= art.data[from]) {
+        sum += data[to + 1];
+        coverage += alpha;
+      }
+    }
+    // Normalise brightness against the green channel of the foliage alone.
+    data[4 * ((VEGETATION_SPRITE_META.y + 3) * width + VEGETATION_SPRITE_META.x + id)] = Math.round(255 * sum / Math.max(coverage, 1));
+    for (let l = 1; l < PAINTED_VIEWS.length; l++) {
+      const src = offset(PAINTED_VIEWS[l - 1], id), dst = offset(PAINTED_VIEWS[l], id), n = PAINTED_VIEWS[l].cell;
+      for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+        const a = src + 8 * (y * width + x), b = dst + 4 * (y * width + x);
+        for (let c = 0; c < 4; c++) data[b + c] = (data[a + c] + data[a + c + 4] + data[a + c + width * 4] + data[a + c + width * 4 + 4] + 2) >> 2;
+      }
+    }
+  }
+}
+
 /** The 3D tree sprites of a style (VEGETATION_SPRITE_LEVELS layout), built once from the billboard and crown PNGs. */
 export const loadVegetationSprites = oncePerStyle(async (style): Promise<AtlasPixels> => {
   const cell = VEGETATION_BILLBOARD_CELL,
     size = [VEGETATION_BILLBOARD_COLUMNS * cell, VEGETATION_BILLBOARD_ROWS * cell] as const,
-    [art, crowns] = await Promise.all([decodeVegetationAtlas(BILLBOARDS[style], ...size), crownAtlas(style)]),
+    [art, crowns, views] = await Promise.all([decodeVegetationAtlas(BILLBOARDS[style], ...size), crownAtlas(style),
+      style === 'paper' ? undefined : elevations('painted').catch(() => undefined)]),
     width = VEGETATION_SPRITE_WIDTH,
-    data = new Uint8Array(width * VEGETATION_SPRITE_HEIGHT * 4),
+    height = VEGETATION_SPRITE_HEIGHT + (views ? 320 : 0),
+    data = new Uint8Array(width * height * 4),
     columns = VEGETATION_BILLBOARD_COLUMNS,
     rows = Math.ceil(VEGETATION_COUNT / columns),
     plane = columns * cell,
@@ -317,7 +364,8 @@ export const loadVegetationSprites = oncePerStyle(async (style): Promise<AtlasPi
       data.set(crowns.data.subarray(offset, offset + bytes), ((level.y + row) * width + level.x) * 4);
     }
   }
-  return { width, height: VEGETATION_SPRITE_HEIGHT, data };
+  if (views) appendElevations(data, views);
+  return { width, height, data };
 });
 
 /** The PNG holds straight RGB. This descriptor holds premultiplied bytes, suitable for GL mip generation and ONE blending. */

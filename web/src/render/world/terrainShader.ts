@@ -51,7 +51,7 @@ uniform vec3 uLevel;
 // Height grid: cells per metre, cells per side, lowest height drawn (m), metres drawn per metre of height.
 uniform vec4 uGrid;
 uniform sampler2D uHeights;
-uniform sampler2D uBed;
+uniform highp sampler2D uBed;
 uniform vec3 uChannel;
 // 1 on a coastal map (TerrainHeights.shore).
 uniform float uShore;
@@ -118,7 +118,16 @@ void main() {
   // Apply it before projection, identically on shared vertices and the veil.
   if(uChannel.z>0.){
     float d=distance(pos,uEye);
-    if(d<96.)pos.z-=min(max(0.,height*uGrid.w),uChannel.z*textureLod(uBed,(at-uChannel.xy)/256.,0.).r*(1.-smoothstep(56.,96.,d)));
+    if(d<96.&&height>0.){
+      // RG32F is nearest-only on baseline WebGL2. Interpolate the weighted
+      // level and influence together, then restore the map's vertical scale.
+      vec2 coord=clamp(2.*(at-uChannel.xy)-.5,vec2(0.),vec2(510.999));
+      ivec2 ij=ivec2(coord);
+      vec2 f=fract(coord);
+      vec2 water=mix(mix(texelFetch(uBed,ij,0).rg,texelFetch(uBed,ij+ivec2(1,0),0).rg,f.x),
+                     mix(texelFetch(uBed,ij+ivec2(0,1),0).rg,texelFetch(uBed,ij+ivec2(1),0).rg,f.x),f.y);
+      pos.z+=(water.x*uChannel.z-water.y*height*uGrid.w)*(1.-smoothstep(56.,96.,d));
+    }
   }
   gl_Position=uProjection*vec4(pos,1.);
   vLocal=pos;

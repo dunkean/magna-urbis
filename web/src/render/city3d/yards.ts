@@ -137,7 +137,7 @@ export function city3dLotEnclosures(enclosures: readonly LotEnclosure[], heightA
       group = groupAt(e, path[path.length >> 1]);
     group.runs.push(run);
     if (reuse) {
-      group.inputs.push('run', e.material, e.fenceStyle, e.culture, e.height, run.closed, gatePosts.has(path[0]), gatePosts.has(path[path.length - 1]), path.length);
+      group.inputs.push('run', e.material, e.side, e.fenceStyle, e.culture, e.height, run.closed, gatePosts.has(path[0]), gatePosts.has(path[path.length - 1]), path.length);
       for (const p of path) group.inputs.push(p.x, p.y);
     }
   }
@@ -234,8 +234,8 @@ function yardBatch(key: string, { runs, gates }: YardGroup, gatePosts: Set<Point
     let half: number, height: number;
     if (e.material === 'wall') {
       const H = Math.max(0.8, e.height ?? 1.3);
-      half = H > 2 ? 0.22 : 0.18;
-      height = H + 0.1;
+      half = H > 2 ? 0.15 : 0.115;
+      height = H + 0.065;
       band(
         line,
         st => st.g - 0.3,
@@ -249,20 +249,21 @@ function yardBatch(key: string, { runs, gates }: YardGroup, gatePosts: Set<Point
       band(
         line,
         st => st.g + H,
-        st => st.g + H + 0.1,
-        () => -half - 0.04,
-        () => half + 0.04,
+        st => st.g + height,
+        () => -half - 0.018,
+        () => half + 0.018,
         t.top,
         true,
         ends,
       );
     } else if (e.material === 'hedge') {
-      // A base under a narrower crown (0.5-0.6 m wide): the crown bulges and its top undulates every 3 m.
+      // The detail mesh replaces both bands with a single clipped hedge.
+      const start = batch.roof.faces.length;
       const H = 1.1 + 0.25 * (noise(line[0].x, line[0].y, 7) - 0.5),
         ss = yardFiner(line, POST_M);
-      const w = ss.map(st => 0.2 + 0.06 * noise(st.x, st.y, 3)),
+      const w = ss.map(st => 0.18 + 0.05 * noise(st.x, st.y, 3)),
         crown = ss.map(st => H + 0.2 * (noise(st.x, st.y, 5) - 0.5));
-      half = 0.28;
+      half = 0.21;
       height = H;
       band(
         line,
@@ -285,25 +286,29 @@ function yardBatch(key: string, { runs, gates }: YardGroup, gatePosts: Set<Point
         ends,
         t.top,
       );
+      batch.sheetFaces.push([start, batch.roof.faces.length]);
     } else {
       const wattle = e.fenceStyle === 'wattle',
         ss = yardFiner(line, PANEL_M),
         top = wattle ? ss.map(st => 0.8 + 0.06 * noise(st.x, st.y, 9)) : ss.map(st => 0.98 + 0.05 * noise(st.x, st.y, 11));
-      half = 0.05;
+      half = 0.033;
       height = wattle ? 0.85 : 1;
       const start = batch.roof.faces.length;
       sheet(ss, (_, j) => top[j], wattle ? (_, j) => (j % 2 && !(run.closed && j === ss.length - 1) ? 0.05 : -0.05) : () => 0, t.body, t.alt);
-      batch.sheetFaces.push([start, batch.roof.faces.length]);
       // Each jamb replaces the regular post at its endpoint. A closed run's last station repeats its first post.
       const posts = yardFiner(line, POST_M),
         first = gatePosts.has(run.path[0]) ? 1 : 0,
         end = posts.length - (run.closed || gatePosts.has(run.path[run.path.length - 1]) ? 1 : 0);
       for (let i = first; i < end; i++) {
         const st = posts[i];
-        post(st, st.g, wattle ? 0.95 : 1.12, wattle ? 0.035 : 0.05, t.wood);
+        post(st, st.g, wattle ? 0.91 : 1.06, wattle ? 0.027 : 0.037, t.wood);
       }
+      // The close panels supply their own solid uprights as well as their infill.
+      batch.sheetFaces.push([start, batch.roof.faces.length]);
     }
-    batch.details.push({ points: line, closed: run.closed, kind: e.material === 'hedge' ? 'hedge' : e.material === 'wall' ? 'stone' : e.fenceStyle === 'plank' ? 'boards' : 'woven', height, half, side: t.body, cap: t.top });
+    batch.details.push({ points: line, closed: run.closed, parcel: e.side,
+      kind: e.material === 'hedge' ? 'hedge' : e.material === 'wall' ? 'stone' : e.fenceStyle === 'wattle' ? 'woven' : 'boards',
+      height, half, side: t.body, cap: t.top });
     batch.lines.push({ stations: line, closed: run.closed, height, half, side: t.body, top: t.top });
     for (const p of run.path) extend(p, half + 0.1);
   }
@@ -314,24 +319,26 @@ function yardBatch(key: string, { runs, gates }: YardGroup, gatePosts: Set<Point
     for (const p of [g.a, g.b]) {
       const ground = heightAt?.(p.x, p.y) || 0;
       if (e.material === 'wall') {
-        const H = Math.max(0.8, e.height ?? 1.3) + 0.3,
+        const H = Math.max(0.8, e.height ?? 1.3) + 0.19,
           l = Math.hypot(g.b.x - g.a.x, g.b.y - g.a.y),
           ux = (g.b.x - g.a.x) / l,
           uy = (g.b.y - g.a.y) / l,
-          out = p === g.a ? -0.6 : 0.6;
+          out = p === g.a ? -0.36 : 0.36;
         const st: YardStation = { x: p.x, y: p.y, mx: -uy, my: ux, s: 0, g: ground };
+        const pier = [st, { ...st, x: p.x + ux * out, y: p.y + uy * out }];
         band(
-          [st, { ...st, x: p.x + ux * out, y: p.y + uy * out }],
+          pier,
           () => ground - 0.3,
           () => ground + H,
-          () => -0.31,
-          () => 0.31,
+          () => -0.185,
+          () => 0.185,
           t.body,
-          true,
+          false,
           true,
           t.top,
         );
-      } else post(p, ground, e.material === 'hedge' ? 1.45 : 1.3, 0.09, t.wood);
+        band(pier, () => ground + H, () => ground + H + 0.065, () => -0.21, () => 0.21, t.top, true, true);
+      } else post(p, ground, e.material === 'hedge' ? 1.35 : 1.17, 0.055, t.wood);
       extend(p, 0.4);
     }
   }

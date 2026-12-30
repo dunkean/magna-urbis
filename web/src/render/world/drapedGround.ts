@@ -10,6 +10,7 @@
  * kilobytes; a frame whose camera and tiles are those of the previous one sends nothing.
  */
 import { CliffRelief } from './cliffRelief';
+import { WALK_EYE_HEIGHT } from './camera';
 import type { CloudSky } from './clouds';
 import { CHANNEL_DEPTH, RiverWindow } from './riverBed';
 import { createHeightTexture, HeightTextureSlot } from './heightTexture';
@@ -41,6 +42,12 @@ const MAX_PAGES = 64;
 /** First of the three texture units of the shaped ground (GroundShapeTexture.bind). */
 const SHAPE_UNIT = 3;
 const CROWN_COVERAGE = (1 << DrapeCoverage.YardTrees) | (1 << DrapeCoverage.SheetTrees);
+
+/** Free cameras share the same pose on foot and at touchdown. */
+export function walkingGround(frame: LiveFrame): boolean {
+  const { camera } = frame;
+  return camera.free && !frame.view.indoor && frame.exportBackground === undefined && camera.eye[2] - camera.target[2] <= WALK_EYE_HEIGHT + .01;
+}
 
 export class DrapedGround {
   readonly cliffs = new CliffRelief();
@@ -168,6 +175,9 @@ export class DrapedGround {
     // walk still emits coarse squares in the distance and retains its patch budget.
     const finest = tiles.finestTier(frame.dpr);
     const eyeHeight = lodEyeHeight(camera);
+    // For a walker distance is the reach of the entire map. Using it as the focus depth ranked
+    // a central patch hundreds of metres away before the ground alongside the walker.
+    const focusDepth = walkingGround(frame) ? 16 : camera.distance;
     // The walk's floor on square depths (patches.ts).
     const nearDepth = Math.hypot(camera.eye[0] - camera.target[0], camera.eye[1] - camera.target[1], camera.eye[2] - camera.target[2]) * 0.05;
     const textureLevels = drapeLevels(camera.focal, eyeHeight, mapSize, tiles.tilePixels, finest);
@@ -318,7 +328,7 @@ export class DrapedGround {
         }
       }
       const depth = drapeFootprintDepth(nearest, eyeHeight, relief);
-      const priority = drapePriority(nearest, camera.distance, list.centreOffset[i]);
+      const priority = drapePriority(nearest, focusDepth, list.centreOffset[i]);
       let childTiers = -1,
         childCrowns = 0;
       if (!previous.has(key) && previous.size)

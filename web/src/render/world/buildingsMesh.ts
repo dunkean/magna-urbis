@@ -703,6 +703,7 @@ export function buildingBatches(
     const programme = (building as unknown as { programme?: { role?: string; landmark?: boolean } }).programme;
     const ground = buildingGround(building);
     const house = Number.isFinite(ground) && !building.id.startsWith('city3d-') && !isYardMesh(building);
+    const parcel = slots && isYardMesh(building) ? building.variant_id : '';
     let houseScale = 1,
       cx = 0,
       cy = 0;
@@ -770,9 +771,8 @@ export function buildingBatches(
           opening = { points, end, low, style: openingStyle(building.id, door, leaves) };
         }
       }
-      // Thin enclosures already carry their final yard colours. A roof/wall
-      // atlas and its normal-map highlights turn subpixel copings into white
-      // parcel outlines; retain the same matte material at every yard LOD.
+      // Keep lot boundaries matte. Only the near mesh carries metric grain,
+      // never a house atlas or reflective normal map.
       // The shader draws the windows of a tower: the mesh keeps its doors.
       if (tower && (id === 'city3d:wall:opening' || id === 'city3d:wall:lit') && face.points.every(p => p[2] > ground + 2.6)) return;
       const solid = house && (appearance.roof === 'minimal' || (appearance.roof === 'flat' && face.surface === 'roof'));
@@ -788,8 +788,10 @@ export function buildingBatches(
       const finish = drawing && !aperture ? drawing + finishOffset : drawing;
       const project = drawing && mapper ? mapper(face, id ?? '', !!aperture) : undefined;
       const lateral = face.lateral,
+        grain = parcel === 'yard:hedge' && id === 'city3d:yard:hedge' ? 17 : parcel === 'yard:wall' ? WALL_CLASS.stone
+          : parcel === 'yard:fence' && !id.includes('ironwork') ? (id.endsWith(':wattle') ? WALL_CLASS.wattle : WALL_CLASS.wood) : -1,
         // Codes 32 to 34 belong to the face whatever its look: a lit window, the side and top of a lot boundary strip.
-        fixed = lateral ? (face.normal[2] > 0.5 ? STRIP_TOP_CLASS : STRIP_SIDE_CLASS) : id === 'city3d:wall:lit' ? LIT_CLASS : -1;
+        fixed = lateral ? (face.normal[2] > 0.5 ? STRIP_TOP_CLASS : STRIP_SIDE_CLASS) : id === 'city3d:wall:lit' ? LIT_CLASS : grain;
       let c: Vec3 | undefined,
         recolored = false,
         gain: number | undefined,

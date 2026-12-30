@@ -66,6 +66,21 @@ describe('3D boundaries on generated ground', () => {
       ).toBe(true);
     }
   });
+  it('opens industrial side railings between the bars, keeping timber on rear boundaries', () => {
+    const make = (side: YardBoundary['side']) => {
+      const yard: YardBoundary = {
+        material: 'fence', fenceStyle: 'plank', culture: 'industrial-victorian', side,
+        path: [{ x: 0, y: 0 }, { x: 4, y: 0 }],
+      };
+      return city3dLotEnclosures([yard], ground)[0];
+    };
+    const side = make('side'), back = make('back');
+    const near = triangles(side, true);
+    expect(near.length).toBeGreaterThan(0);
+    expect(near.every(t => t.material?.includes('ironwork'))).toBe(true);
+    expect(triangles(back, true).some(t => t.material?.includes('ironwork'))).toBe(false);
+    expect(triangles(side, true, false, 2)).toEqual(triangles(back, true, false, 2));
+  });
   it('keeps parcel ribbons at distance and changes the actual near mesh for each fence material', () => {
     for (const [material, fenceStyle] of [
       ['fence', 'plank'],

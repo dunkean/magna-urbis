@@ -129,9 +129,9 @@ vec3 snowed(vec3 crown, float load) {
 }
 
 vec3 forestPalette(Stand st, float needle) {
-  vec3 broad = mix(vec3(0.21, 0.31, 0.13), vec3(0.16, 0.30, 0.11), st.climate.trop);
-  broad = mix(broad, vec3(0.31, 0.32, 0.19), st.climate.dry * (1.0 - 0.5 * st.climate.trop));
-  return mix(broad, mix(vec3(0.15, 0.25, 0.16), vec3(0.20, 0.24, 0.15), st.climate.dry), needle);
+  vec3 broad = mix(vec3(0.20, 0.33, 0.12), vec3(0.15, 0.32, 0.11), st.climate.trop);
+  broad = mix(broad, vec3(0.31, 0.33, 0.18), st.climate.dry * (1.0 - 0.5 * st.climate.trop));
+  return mix(broad, mix(vec3(0.15, 0.27, 0.15), vec3(0.20, 0.25, 0.15), st.climate.dry), needle);
 }
 
 float autumnFall() {

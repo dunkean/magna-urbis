@@ -10,7 +10,7 @@ import { Retained } from './retained';
 import type { LiveFrame, LiveGroundOptions, LiveLayer, LiveLayerStats, MaterialGroundTiles, CoverageQuery } from './contract';
 import { clampView, MAX_SCALE, viewRect, type Rect4, type View } from '../view';
 import { GROUND_PAGE_LAYERS as LAYERS, type DrapeTile, type DrapeTiles } from '../world/contract';
-import { DrapedGround } from '../world/drapedGround';
+import { DrapedGround, walkingGround } from '../world/drapedGround';
 import { CloudSky } from '../world/clouds';
 import { riverTilesOf } from './riverTiles';
 import { COVER_TIERS, findTile, selectTile, TileRequests, TileTable, tileKey } from '../world/tilePyramid';
@@ -157,7 +157,7 @@ interface RefinementRoom {
   coverage: number;
 }
 
-type TileRequest = 'visible' | 'ahead' | 'prefetch';
+type TileRequest = 'visible' | 'ahead' | 'prefetch' | 'walk';
 
 type GroundBakeRevision = NonNullable<ReturnType<NonNullable<MaterialGroundTiles['groundBake']>>>;
 interface GlState {
@@ -310,6 +310,8 @@ export function createLiveGroundLayer(
   let stamp = 0;
   /** The last frame this layer drew was tilted (`yieldTopView` keeps a tilt's tiles). */
   let drewTilted = false;
+  // One 3x3 neighbourhood a tier below walking detail. Its tiles can stand in for all four children.
+  let walkTier = -1, walkX = 0, walkY = 0;
   let interval = DEFAULT_FRAME_MS,
     lastFrame = -Infinity;
   const drawnDrapeTiles = new Set<Tile>();
@@ -845,7 +847,14 @@ export function createLiveGroundLayer(
 
   function refinementRoom(frame: LiveFrame | undefined): RefinementRoom {
     const ledger = gpuContext(gl).ledger;
-    return { used: ledger.used(), limit: ledger.limit, pages: pageLimit(), view: frame && { ...frame.view }, width: frame?.width, height: frame?.height, dpr: frame?.dpr, quality: frame?.quality, tilted: frame?.camera.tilted, moving: frame?.moving, coverage: coverageRevision };
+    // The live frame's view holds the plan coordinates. A turn in place only changes the camera.
+    const view = frame && { ...frame.view };
+    if (frame?.camera.free && view) {
+      view.pitch = frame.camera.pitch;
+      view.yaw = frame.camera.yaw;
+      view.eye = frame.camera.eye[2];
+    }
+    return { used: ledger.used(), limit: ledger.limit, pages: pageLimit(), view, width: frame?.width, height: frame?.height, dpr: frame?.dpr, quality: frame?.quality, tilted: frame?.camera.tilted, moving: frame?.moving, coverage: coverageRevision };
   }
 
   /** A pan, gesture end, resize or more room can make a previously refused refinement possible. So can a new tree
@@ -870,9 +879,9 @@ export function createLiveGroundLayer(
       a?.cx === b?.cx &&
       a?.cy === b?.cy &&
       a?.scale === b?.scale &&
-      a?.pitch === b?.pitch &&
-      a?.yaw === b?.yaw &&
-      a?.eye === b?.eye
+      a?.pitch === (frame?.camera.free ? frame.camera.pitch : b?.pitch) &&
+      a?.yaw === (frame?.camera.free ? frame.camera.yaw : b?.yaw) &&
+      a?.eye === (frame?.camera.free ? frame.camera.eye[2] : b?.eye)
     );
   }
 
@@ -902,6 +911,7 @@ export function createLiveGroundLayer(
    * drawn evictable tile (for speculative work, a stand-in of an older content only); -1 when none. */
   function allocate(tier: number, ix: number, iy: number, request: TileRequest, crownFree: boolean): number {
     waitingForSlot = false;
+    if (request === 'walk') return freeFineSlot();
     if (tier <= PINNED_TIER || (tier === WIDE_TIER && wideCover && !crownFree)) {
       const slot = pinnedSlot(tier, ix, iy, crownFree);
       const refused = pages.ensureCover(slot, request === 'visible');
@@ -959,7 +969,10 @@ export function createLiveGroundLayer(
         // while its crown variant catches up). Don't rebake it every slice.
         if (drewTilted && !stale && !twin && requested(tile)) continue;
         // `heldTier` is the top view's: a tilt's foreground tiles are finer than it, and were evicted first by its rule.
-        const rank = twin ? 3 : stale ? 0 : !drewTilted && heldTier >= 0 && tile.tier > heldTier + 1 ? 1 : 2;
+        // Prefer reusing the nearby floor on a U-turn. Never pin it: visible tiles can still take every slot.
+        const shift = tile.tier - walkTier;
+        const nearby = walkTier >= 0 && (shift === 0 || shift === 1) && Math.abs((tile.ix >> shift) - walkX) <= 1 && Math.abs((tile.iy >> shift) - walkY) <= 1;
+        const rank = twin ? 3 : stale ? 0 : nearby ? 2.5 : !drewTilted && heldTier >= 0 && tile.tier > heldTier + 1 ? 1 : 2;
         if (rank < victimRank || (rank === victimRank && (tile.used < victim!.used || (tile.used === victim!.used && tile.tier > victim!.tier)))) {
           victim = tile;
           victimCache = cache;
@@ -1238,6 +1251,27 @@ export function createLiveGroundLayer(
       // A resting tilt bakes the pinned tiers as the top view does. Its squares only ask for their own tiers, so after
       // a revision met while tilted the first zoom-out or turn had nothing between those tiers and the root.
       if (speculate && !frame.moving && frame.exportBackground === undefined) {
+        // Off-screen floor behind and beside the walker. Only spare slots, no new pages or visible
+        // requests. Start at the rear edge so a backward step can immediately reuse its parent tile.
+        if (walkTier > WIDE_TIER && pages.free.length > 2 && walkingGround(frame)) {
+          const n = 2 ** walkTier;
+          let best = -Infinity;
+          for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+            const x = walkX + dx, y = walkY + dy;
+            const behind = -dx * frame.camera.forward[0] - dy * frame.camera.forward[1];
+            if (behind < 0 || behind <= best || x < 0 || y < 0 || x >= n || y >= n) continue;
+            const mode = crownMode(walkTier, walkTier, x, y);
+            const floor = mode === 'bare' || mode === 'soon';
+            // Even a stale address can be a visible stand-in. Only fill genuinely absent addresses.
+            if ((floor ? bare : tiles).has(tileKey(walkTier, x, y))) continue;
+            foundTier = walkTier;
+            foundX = x;
+            foundY = y;
+            foundBare = floor;
+            best = behind;
+          }
+          if (best > -Infinity) return 'walk';
+        }
         foundBare = false;
         for (let coarse = 1; coarse <= Math.min(wideCover ? WIDE_TIER : PINNED_TIER, finestTier(frame.dpr)); coarse++) if (scan(coarse, 0, 0, gridSize, gridSize, frame.view.cx, frame.view.cy, 0)) return 'prefetch';
         // Keep a useful next zoom-out even where the current view had no reason to sample its parents.
@@ -1517,6 +1551,8 @@ export function createLiveGroundLayer(
         baked++;
         stats.baked++;
         stats.bakeMs = performance.now() - t;
+        // One speculative walking tile per fenced work slice. It changes no pixel until the next gesture.
+        if (request === 'walk') return { arrived, more: true };
         if (frame && shown(frame, foundTier, foundX, foundY)) arrived = true;
       }
     } finally {
@@ -2243,9 +2279,16 @@ export function createLiveGroundLayer(
       }
       stamp++;
       drewTilted = frame.camera.tilted;
+      walkTier = -1;
       if (frame.camera.tilted) {
         if (!draped) return;
         noteTreeCoverage(frame, options.renderer()?.groundBake());
+        if (walkingGround(frame)) {
+          walkTier = shownTier(finestTier(frame.dpr)) - 1;
+          const span = gridSize / 2 ** walkTier;
+          walkX = Math.floor(frame.camera.eye[0] / span);
+          walkY = Math.floor(frame.camera.eye[1] / span);
+        }
         const terrain = options.terrain();
         draped.draw(frame, terrain, paperRgb(), options.cave?.(), options.night?.(), lighting, overlayCanopy, options.surveyContours?.(), sunHorizon.current(terrain, lighting), options.veil?.(), atmosphere(frame));
         for (const tile of heldDrapeTiles) tile.used = stamp;
