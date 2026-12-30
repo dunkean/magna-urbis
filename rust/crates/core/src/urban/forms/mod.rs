@@ -31,26 +31,11 @@ pub(super) mod roles;
 pub(super) mod roof;
 pub(super) mod sheet;
 
-/// Morph key carrying `houseComplexity: complex` to the occupation stage.
-pub(super) const COMPLEX: &str = "_complexHouses";
-
-/// Whether homes are composed by the plan grammar: `houseComplexity: complex`
-/// of the layout's applied configuration, and always for a single isolated
-/// structure (a lone farm, mill or inn has all the room it wants).
-pub(super) fn complex_houses(layout: &Layout) -> bool {
-    layout.config.as_ref().is_some_and(|c| c.house_complexity == "complex")
-        || layout.programme.as_ref().is_some_and(|p| super::roles::is_isolated(&p.context.intent))
-}
-
 /// Morph key carrying `backBuildings` (0..1) to the occupation stage.
 const BACK: &str = "_backBuildings";
 
-/// The lot tissue with the layout's house complexity and back-building
-/// share, as the occupation reads them.
+/// Apply the requested share of rear buildings to this tissue.
 pub(super) fn flagged(mut morph: Morph, layout: &Layout) -> Morph {
-    if complex_houses(layout) {
-        morph.value[COMPLEX] = serde_json::json!(true);
-    }
     if let Some(c) = &layout.config {
         morph.value[BACK] = serde_json::json!(c.back_buildings.clamp(0.0, 1.0));
     }
@@ -61,9 +46,4 @@ pub(super) fn flagged(mut morph: Morph, layout: &Layout) -> Morph {
 /// a tissue read outside a layout takes the whole rule.
 pub(super) fn back_buildings(morph: &Morph) -> f64 {
     morph.value[BACK].as_f64().unwrap_or(1.0)
-}
-
-/// Whether the occupation composes this tissue's homes with the plan grammar.
-pub(super) fn is_complex(morph: &Morph) -> bool {
-    morph.value[COMPLEX].as_bool().unwrap_or(false)
 }

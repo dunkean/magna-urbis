@@ -1,3 +1,4 @@
+import { indoorSanitation } from './habitat';
 import { translate } from '../i18n';
 import { roomName } from '../interiors/rooms';
 import type { InteriorPlan, PlanRoom } from '../interiors/contract';
@@ -25,6 +26,9 @@ export const specialRooms: Record<string, [string, string]> = {
   bath: ['Salle de bains', 'Bathing room'],
   prayer: ['Salle de prière', 'Prayer hall'],
   reception: ['Accueil', 'Reception'],
+  guestLounge: ['Salon des voyageurs', 'Guest lounge'],
+  openWorkshop: ['Atelier et comptoir', 'Workshop and counter'],
+  openBrewery: ['Brasserie et comptoir', 'Brewhouse and counter'],
   scriptorium: ['Scriptorium', 'Scriptorium'],
   dispensary: ['Apothicairerie', 'Dispensary'],
   council: ['Salle du conseil', 'Council chamber'],
@@ -39,5 +43,6 @@ export const specialRooms: Record<string, [string, string]> = {
   talismans: ['Comptoir des talismans', 'Talisman counter'],
 };
 export function roomLabel(plan: InteriorPlan, room: PlanRoom, french: boolean) {
+  if (room.kind === 'privy' && indoorSanitation(plan.culture??'')) return 'WC';
   return (room.purpose && Object.hasOwn(specialRooms, room.purpose) && specialRooms[room.purpose][french ? 0 : 1]) || translate(roomName(plan, room.kind), french ? 'fr' : 'en');
 }

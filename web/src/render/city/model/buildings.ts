@@ -105,13 +105,13 @@ export const cityBuildingBins = (items: readonly CityBuilding[]): SpatialBins =>
 /** The plan of each fruiting body of a myconid building (fungalForm.ts fungalPlan): its faces as pans of its volume,
  * and its outline as the building's surface. The volumes and seeds are those city3d/silhouette.ts stands in 3D: a
  * mushroom form is a fruiting body, a fungal or domed volume a side cell's shell. */
-function fungalPlans(id: string, byPiece: readonly (readonly ResolvedVolume[])[]): Map<ResolvedVolume, { faces: PlanRoofFace[]; outline: Shape[] }> | undefined {
+function fungalPlans(id: string, myconid: boolean, byPiece: readonly (readonly ResolvedVolume[])[]): Map<ResolvedVolume, { faces: PlanRoofFace[]; outline: Shape[] }> | undefined {
   let out: Map<ResolvedVolume, { faces: PlanRoofFace[]; outline: Shape[] }> | undefined;
   byPiece.forEach((volumes, i) =>
     volumes.forEach((v, j) => {
       const ring = v.shape.outer,
         fruiting = v.detail?.form === 'mushroom';
-      if (!fruiting && (v.tree || !(v.cover === 'fungal' || v.roof === 'dome') || ring.length < 5 || v.shape.holes.length)) return;
+      if (!fruiting && (!myconid || v.tree || !(v.cover === 'fungal' || v.roof === 'dome') || ring.length < 5 || v.shape.holes.length)) return;
       const raised = v.base_m ?? 0,
         plan = fungalPlan(`${id}:city3d:${i}:${j}`, ring, v.eave_m - raised, Math.max(0, v.rise_m), fruiting, (v.detail?.stilts_m ?? 0) + raised);
       const faces = plan.faces.flatMap(({ points, lines }) => {
@@ -158,7 +158,9 @@ export function buildCityBuildings(batch: Pick<PlacementBatch, 'buildings'> | un
       first = volumes?.[0];
     const culture = options.cultures ? options.cultures[bi] : cityBuildingCulture(building, plan);
     // Myconid dwellings: the plan of the fruiting bodies their volumes stand in 3D (fungalForm.ts), outlined by their rims.
-    const fungal = byPiece && isMyconidCulture(culture) ? fungalPlans(building.id, byPiece) : undefined;
+    const myconid = isMyconidCulture(culture);
+    const fungal = byPiece && (myconid || volumes?.some(v => v.detail?.form === 'mushroom'))
+      ? fungalPlans(building.id, myconid, byPiece) : undefined;
     if (volumes) {
       if (fungal || volumes.some(v => v.detail?.stilts_m || ['tree', 'mushroom', 'yurt', 'igloo', 'tower'].includes(v.detail?.form ?? '')))
         surface = volumes.flatMap(

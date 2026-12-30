@@ -658,9 +658,9 @@ export const STAGES: readonly StageDef[] = [
     run: town('buildings'),
     variation: 'buildings',
     label: { en: 'Building sites and massing', fr: 'Emprises et volumes bâtis' },
-    summary: { en: 'Building culture and roof complexity', fr: 'Culture et complexité des toitures' },
+    summary: { en: 'Building culture and rear buildings', fr: 'Culture et bâtiments en fond de parcelle' },
     controls: [U('placement')],
-    quick: ['urban.layout.houseComplexity'],
+    quick: ['urban.layout.backBuildings'],
     progress: ['urban-building-sites', 'urban-built-capacity'],
   },
   {

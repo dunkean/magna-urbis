@@ -1,3 +1,4 @@
+import { ultraTown } from '../../render/ultraPilot';
 /**
  * Runs: `generate` (one action of the chain, then the world swap and the inspector it kept), and the background
  * queue that builds the small places while the user does not touch the map. The queue is mounted by main.ts after
@@ -190,7 +191,9 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
         if (settings === state.settings) settings = structuredClone(settings);
         settings.urban!.local![town].growth = { ...control.growth, protectedBuildings };
       }
-      let result = await state.client.run(action, settings, base, key, townStage, terrainStage, keys, cityOutput, undefined, false, undefined, localEdit, trace);
+      const workshop = ultraTown && !history && !terrainStage && (action === 'town' || action === 'towns' || action === 'all') ? await import('../atelier/townPilot') : undefined;
+      const engineBase = workshop && base ? workshop.allocation(base) : base;
+      let result = await state.client.run(action, settings, engineBase, key, townStage, terrainStage, keys, cityOutput, undefined, false, undefined, localEdit, trace);
       // A wall, a street or a quarter cuts lots again: what was made by hand on them follows its ground, in a second short run.
       const carried = localEdit && !state.cancelled ? carryLotEdits(settings, base, result, key) : undefined;
       if (carried) {
@@ -200,10 +203,14 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
         });
         if (kept && !state.cancelled) {
           result = kept;
+          settings = carried;
           state.settings = carried;
           actions.touchRecipe();
           revision = state.projectRevision;
         }
+      }
+      if (workshop && !state.cancelled) {
+        result = await workshop.seedTown(result, () => !state.cancelled, settings, base ? workshop.townDraw(base)?.roll : undefined);
       }
       trace?.phase('engineEnd');
       if (state.cancelled) return false;

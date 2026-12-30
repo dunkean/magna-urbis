@@ -40,7 +40,6 @@ it('generates deterministic Copper Bastide buildings through the procedural WASM
   );
   const seed = 'copper-bastide-pilot';
   const config = defaultCityLayoutConfig();
-  config.houseComplexity = 'complex';
   config.footprint.budget = 'radius';
   const generate = (culture: string) => {
     const site: UrbanSite & { name: string } = { key: 'main', name: 'Copper Bastide Pilot', culture, population: 1800, center: { x: 1200, y: 1200 }, radius: 240 };

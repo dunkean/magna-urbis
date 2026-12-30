@@ -1,7 +1,7 @@
 import { BOOL_GRID } from '../../gen/geo/bool';
 import { locate } from '../../gen/geo/split';
 import { heart, named, paintStorey, type StoreyLook } from '../interiors/draw';
-import { accessGraph, circulationRoom, type AccessNode } from './accessGraph';
+import { circulationRoom, displayRoutes, type AccessNode } from './accessGraph';
 import { boardEditHints, type BoardMark } from './boardEditHints';
 import { roomLabel } from './roomLabels';
 import { wallsOf, type Wall } from '../interiors/walls';
@@ -128,9 +128,10 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents, look
   let space = false;
   let lastHint = '';
   let access: AccessNode[] = [];
+  let review = new Set<AccessNode>();
   let renderPlan: ReturnType<typeof activePlan>;
   let editHints: ReturnType<typeof boardEditHints> | undefined;
-  let roomLabels: { text: string; passage: boolean; at: Point; area: number; min: Point; max: Point }[] = [];
+  let roomLabels: { text: string; privy: boolean; passage: boolean; at: Point; area: number; min: Point; max: Point }[] = [];
   let roofSurfaces: { part: Part; source: string }[] = [];
   let upperWalls: Wall[] = [];
   let wallSnapRings: Point[][] = [];
@@ -307,7 +308,8 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents, look
     ctx.save();
     ctx.translate(width / 2 - centre.x * scale, height / 2 - centre.y * scale);
     ctx.scale(scale, scale);
-    paintStorey(ctx, renderPlan.plan, renderPlan.index, { ...look, floors: scale >= 12 && useTextures });
+    const detailed = scale >= 12 && useTextures;
+    paintStorey(ctx, renderPlan.plan, renderPlan.index, { ...look, floors: detailed || import.meta.env.VITE_ATELIER_PILOT === '1', repeatFloors: !detailed });
     ctx.restore();
   }
 
@@ -321,16 +323,16 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents, look
     for (const label of roomLabels) {
       if (overview && label.passage) continue;
       const at = screen(label.at);
-      if (at.x < 0 || at.x > width || at.y < 0 || at.y > height || label.area * scale * scale < 450) continue;
+      if (at.x < 0 || at.x > width || at.y < 0 || at.y > height || (!label.privy && label.area * scale * scale < 450)) continue;
       const fontSize = overview ? 9 : Math.min(14, Math.max(10, scale * 0.43));
       ctx.font = `600 ${fontSize}px Georgia, serif`;
       const w = (label.max.x - label.min.x) * scale,
         h = (label.max.y - label.min.y) * scale;
       const available = Math.min(Math.max(w, h), Math.sqrt(label.area) * scale * 1.5) - 5;
-      const text = ctx.measureText(label.text).width > available ? (short[label.text] ?? label.text) : label.text;
+      const text = ctx.measureText(label.text).width > available ? (label.privy ? 'WC' : short[label.text] ?? label.text) : label.text;
       const span = ctx.measureText(text).width;
-      if (span > available || Math.min(w, h) < fontSize + 2) continue;
-      const vertical = span > w - 5;
+      if (!label.privy && (span > available || Math.min(w, h) < fontSize + 2)) continue;
+      const vertical = !label.privy && span > w - 5;
       const halfW = (vertical ? fontSize : span) / 2 + 2;
       const halfH = (vertical ? span : fontSize) / 2 + 2;
       if (occupied.some(b => Math.abs(b.x - at.x) < b.w + halfW && Math.abs(b.y - at.y) < b.h + halfH)) continue;
@@ -475,8 +477,12 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents, look
         if (hit && hit !== current) markGeometry({ shape: hit }, HOVER, '#476b9f22', [5, 3]);
       }
     } else if (state.tool !== 'rectangle' && state.tool !== 'circle' && state.tool !== 'polygon' && state.tool !== 'entrance') {
-      const mark = editHints?.hover(state.tool, hover.raw);
-      if (mark) markGeometry(mark, state.tool === 'erase' ? INVALID : HOVER, state.tool === 'erase' ? '#a3453422' : '#476b9f16', [5, 3]);
+      const mark = editHints?.hover(state.tool, hover.raw, state.doorWidth);
+      if (mark && 'line' in mark && mark.threshold !== undefined) {
+        const [a,b] = mark.line.map(screen);
+        segment(a,b,PAPER,10);
+        segment(a,b,mark.threshold ? TEAL : INVALID,6);
+      } else if (mark) markGeometry(mark, state.tool === 'erase' ? INVALID : HOVER, state.tool === 'erase' ? '#a3453422' : '#476b9f16', [5, 3]);
     }
   }
 
@@ -509,7 +515,7 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents, look
     const below = (state?.level ?? 0) - 1;
     for (const part of state?.design.levels[below]?.parts ?? []) outline(part, '#84785f73', 1, undefined, [4, 5]);
     const moving = gesture?.kind === 'select' ? gesture : undefined;
-    const current = moving?.moved && moving.moving ? moving.moving : selected();
+    const current = moving?.moved && moving.moving ? moving.moving : state?.journey ? undefined : selected();
     floorPlan();
     for (const part of parts()) {
       if (part !== current) outline(part, '#706254', 1.25, renderPlan ? undefined : '#fffaf253');
@@ -543,12 +549,21 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents, look
     if (room) outline(shapeOf(room.outline), TEAL, 2.75, '#16776f33');
     if (renderPlan && access.length) {
       const s = renderPlan.plan.storeys[renderPlan.index];
-      const route = new Set<AccessNode>();
-      for (let n = access[state?.selectedRoom ?? -1]; n; n = n.parent!) route.add(n);
+      const pilot = import.meta.env.VITE_ATELIER_PILOT === '1' && s.pilotAccess;
+      const route = new Set<AccessNode>(state?.journey?.rooms);
+      if (!state?.journey) for (let n = access[state?.selectedRoom ?? -1]; n; n = n.parent!) route.add(n);
       for (const n of access) {
-        if (!circulationRoom(n.room)) continue;
+        if (pilot && review.has(n)) {
+          outline(shapeOf(n.room.outline), INVALID, 2.5, '#d9543778', [5, 3]);
+          continue;
+        }
+        if (pilot && route.has(n)) {
+          outline(shapeOf(n.room.outline), TEAL, 2.5, '#00857588');
+          continue;
+        }
+        if (!circulationRoom(n.room) && !(pilot && n.shared)) continue;
         const connected = Number.isFinite(n.depth);
-        outline(shapeOf(n.room.outline), connected ? TEAL : INVALID, 1, connected ? (route.has(n) ? '#008575a6' : '#1f9f8760') : '#e5533994');
+        outline(shapeOf(n.room.outline), connected ? TEAL : INVALID, 1, connected ? (route.has(n) ? '#008575a6' : pilot && route.size ? '#1f9f8720' : '#1f9f8760') : '#e5533994');
       }
       for (const d of s.doors) {
         if (d.front) {
@@ -556,12 +571,15 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents, look
           continue;
         }
         const [a, b] = d.rooms;
-        if (b === null || ![a, b].some(i => circulationRoom(access[i].room))) continue;
+        if (!pilot && (b === null || ![a, b].some(i => circulationRoom(access[i].room)))) continue;
+        if (b === null && !d.pilotCourt && !state?.journey?.doors.has(d)) continue;
         const p = screen(d.at);
-        const focus = route.has(access[a]) && route.has(access[b]);
+        const focus = state?.journey ? state.journey.doors.has(d) : route.has(access[a]) && (b === null ? access[a].entry === d : route.has(access[b]));
+        const clear = pilot ? !review.has(access[a]) && (b === null || !review.has(access[b]))
+          : b !== null && Number.isFinite(access[a].depth) && Number.isFinite(access[b].depth);
         ctx.beginPath();
         ctx.arc(p.x, p.y, focus ? 5 : 3, 0, 2 * Math.PI);
-        ctx.fillStyle = focus ? '#ffbc42' : Number.isFinite(access[a].depth) && Number.isFinite(access[b].depth) ? TEAL : INVALID;
+        ctx.fillStyle = focus ? '#ffbc42' : clear ? TEAL : INVALID;
         ctx.fill();
         ctx.lineWidth = 1;
         ctx.strokeStyle = PAPER;
@@ -569,6 +587,24 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents, look
       }
     }
     drawRoomLabels();
+    for (const shape of state?.blockedAddition ?? []) outline(shape, INVALID, 2.5, '#d954373d', [7, 4]);
+    if (state?.freeThreshold) {
+      const { at, along, width } = state.freeThreshold;
+      const start = screen(step(at, along, -width/2));
+      const end = screen(step(at, along, width/2));
+      segment(start, end, PAPER, 10);
+      segment(start, end, TEAL, 6);
+    }
+    for (const d of state?.changedDoors ?? []) {
+      const p = screen(d.at);
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 5, 0, 2 * Math.PI);
+      ctx.fillStyle = '#ffcb62';
+      ctx.fill();
+      ctx.strokeStyle = '#493820';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
     const item = room && renderPlan && state?.selectedItem !== undefined ? renderPlan.plan.storeys[renderPlan.index].furniture?.[state.selectedItem] : undefined;
     if (item) outline(shapeOf(item.outline), '#aa4b14', 2.5, '#ffc45c55');
     if (state?.design.entrance && state.level === (state.design.basements ?? 0)) {
@@ -942,7 +978,9 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents, look
       state = next;
       if (interrupted) cancel();
       renderPlan = activePlan(next);
-      access = renderPlan && next.access ? accessGraph(renderPlan.plan.storeys, next.design.basements)[renderPlan.index] : [];
+      const routes = renderPlan && next.access ? displayRoutes(renderPlan.plan, next.design.basements) : undefined;
+      access = routes && renderPlan ? routes.floors[renderPlan.index] : [];
+      review = routes?.review ?? new Set();
       roomLabels = [];
       useTextures = false;
       const currentLevel = next.design.levels[next.level];
@@ -967,8 +1005,8 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents, look
         useTextures = textureArea < 1500;
         if (next.labels)
           roomLabels = named(storey)
-            .map(room => ({ text: roomLabel(plan, room, next.french), passage: room.kind === 'passage', at: heart(room.outline), area: room.area, ...bounds(room.outline) }))
-            .sort((a, b) => Number(a.passage) - Number(b.passage) || a.area - b.area);
+            .map(room => ({ text: roomLabel(plan, room, next.french), privy: room.kind === 'privy', passage: room.kind === 'passage', at: heart(room.outline), area: room.area, ...bounds(room.outline) }))
+            .sort((a, b) => Number(b.privy) - Number(a.privy) || Number(a.passage) - Number(b.passage) || a.area - b.area);
       }
       sendHint();
       setCursor(hover?.raw);

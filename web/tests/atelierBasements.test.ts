@@ -8,6 +8,7 @@ import { prepareLayouts } from '../src/v2/atelier/preserve';
 import { propose } from '../src/v2/atelier/propose';
 import { atelierModel } from '../src/v2/atelier/scene';
 import type { Design, PlanStorey } from '../src/v2/atelier/types';
+import { STRIDE } from '../src/v2/interiors/model';
 import { interiorPlan } from '../src/v2/interiors/plans';
 
 vi.mock('../src/v2/interiors/plans', () => ({ interiorPlan: vi.fn() }));
@@ -193,6 +194,15 @@ describe('Atelier cellars', () => {
     const below = atelierModel(d, plan, 0);
     expect(below.bounds![0]).toBeCloseTo(-0.4 - basementDepth(d));
     expect(below.bounds![1]).toBeLessThan(0);
-    expect(atelierModel(d, plan, 1).bounds![1]).toBeCloseTo(2.15);
+    const street = atelierModel(d,plan,1);
+    expect(street.bounds![1]).toBeCloseTo(2.15);
+    expect(street.bounds![0]).toBeCloseTo(-0.4);
+    // The top of the yard must stay under the street door, even if the
+    // building has a deep cellar. Test the actual triangles, not the camera.
+    const yard: number[] = [];
+    for (let k=0;k<street.data.length;k+=STRIDE)
+      if (street.data[k+4]>.99 && Math.hypot(street.data[k],street.data[k+2])>street.radius+6)
+        yard.push(street.data[k+1]);
+    expect(Math.max(...yard)).toBeCloseTo(0);
   });
 });

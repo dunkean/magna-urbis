@@ -210,7 +210,7 @@ export function createCompositionDialog(selection: () => Selection, current: () 
   const boardHead = el('div', 'create-board-head');
   boardHead.append(boardTitle, recast);
   const boardHint = el('p', 'create-board-hint');
-  const protectedNote = el('p', 'create-protected', t('Ce bâtiment contient des plans protégés. Le remplacement demandera votre accord et pourra être annulé.', 'This building contains locked layouts. Replacing it requires confirmation and can be undone.'));
+  const protectedNote = el('p', 'create-protected', t('Les modifications sont conservées si le candidat peut les accueillir. En cas de conflit, vous pourrez choisir explicitement de remplacer le bâtiment.', 'Compatible candidates keep your edits. If there is a conflict, you can explicitly choose to replace the building.'));
   const status = el('p', 'create-status');
   status.setAttribute('role', 'status');
   const alert = el('p', 'create-error');
@@ -317,7 +317,7 @@ export function createCompositionDialog(selection: () => Selection, current: () 
     recast.hidden = exact;
     recast.disabled = busy || applying;
     for (const card of Array.from(cards.querySelectorAll<HTMLButtonElement>('button[data-proposal]'))) card.disabled = busy || applying;
-    protectedNote.hidden = !current().levels.some(l => l.fixed);
+    protectedNote.hidden = !current().authored && !current().levels.some(l => l.fixed || l.authored);
   }
   function schedule(delay = 100) {
     ticket++;

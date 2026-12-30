@@ -79,6 +79,40 @@ function wallProjection(f: Frame, normal: BuildingVector, middle: Point): Projec
   return p => [(-(p[0] - f.cx) * normal[1] + (p[1] - f.cy) * normal[0]) / h, f.eave - p[2]];
 }
 
+/** A secondary face (porch, fin, dormer) can share the material slots of a
+ * curved shell without sharing its axis. Keep the continuous chart where
+ * usable. Fall back to the actual plane if it flattens or magnifies a face.
+ * A and B span the triangle, U and V are the two texture gradients times
+ * its double area. The same test applies to the inverse mapping. */
+function curvedChart(face: BuildingTriangle, f: Frame, project: Project): Project {
+  const [a,b,c]=face.points;
+  const ax=b[0]-a[0], ay=b[1]-a[1], az=b[2]-a[2];
+  const bx=c[0]-a[0], by=c[1]-a[1], bz=c[2]-a[2];
+  const x=ay*bz-az*by, y=az*bx-ax*bz, z=ax*by-ay*bx;
+  const area2=x*x+y*y+z*z;
+  if (area2 < 1e-14) return project;
+  const origin=project(a), q=project(b), r=project(c);
+  const u=q[0]-origin[0], v=q[1]-origin[1], s=r[0]-origin[0], t=r[1]-origin[1];
+  const norm=(u*u+v*v)*(bx*bx+by*by+bz*bz)+(s*s+t*t)*(ax*ax+ay*ay+az*az)
+    -2*(u*s+v*t)*(ax*bx+ay*by+az*bz);
+  if (norm < 16*Math.min(area2,(u*t-v*s)**2)) {
+    // Reuse the three projections when packing this face.
+    const cached:Project=p=>p===a ? origin : p===b ? q : p===c ? r : project(p);
+    cached.underEave=project.underEave;
+    return cached;
+  }
+  const sign=x*face.normal[0]+y*face.normal[1]+z*face.normal[2]<0 ? -1 : 1;
+  const length=Math.sqrt(area2), h=Math.hypot(x,y);
+  if (h < .01*length) return p=>[p[0]-f.cx,p[1]-f.cy];
+  const dx=sign*x/h, dy=sign*y/h, nz=sign*z/length;
+  const local:Project=p=>[
+    (p[1]-f.cy)*dx-(p[0]-f.cx)*dy,
+    ((p[0]-f.cx)*dx+(p[1]-f.cy)*dy)*nz-(p[2]-f.eave)*h/length,
+  ];
+  local.underEave=project.underEave;
+  return local;
+}
+
 /** One volume frame per slot set, prepared only for the detailed-material option. */
 export function houseSurfaceMapper(building: Building3dVisual): (face: BuildingTriangle, material: string, aperture: boolean) => Project {
   const frames = new Map<MaterialSlots, Frame>();
@@ -103,30 +137,47 @@ export function houseSurfaceMapper(building: Building3dVisual): (face: BuildingT
     }
     const organic = material.startsWith('city3d:tree:crown') || material.startsWith('city3d:cover:fungal');
     const cover = material.startsWith('city3d:cover:') || material === face.materials.cladding;
-    if (!organic && ((!cover && Math.abs(nz) < 0.85) || (Math.abs(nz) < 0.09 && f.form !== 'barrel'))) {
+    const barrelEnd = f.form === 'barrel' && Math.abs(nx * f.ax + ny * f.ay) > .85;
+    if (!organic && (barrelEnd || (!cover && Math.abs(nz) < 0.85) || (Math.abs(nz) < 0.09 && f.form !== 'barrel'))) {
       const [a, b, c] = face.points;
       const project = wallProjection(f, face.normal, { x: (a[0] + b[0] + c[0]) / 3, y: (a[1] + b[1] + c[1]) / 3 });
       const gableEnd = f.form === 'gable' && Math.abs(nx * f.ax + ny * f.ay) > 0.7;
       project.underEave = face.surface === 'wall' && !gableEnd && f.overhang > 0.09 && !face.material;
-      return project;
+      return f.round ? curvedChart(face,f,project) : project;
     }
     if (cover && f.form === 'barrel' && f.rise > 0.01) {
       // Unroll the continuous arch through the crown. No change of texture origin as the curved skin turns.
-      return p => {
+      return curvedChart(face,f,p => {
         const x = p[0] - f.cx,
           y = p[1] - f.cy;
         const angle = Math.atan2((-x * f.ay + y * f.ax) / f.halfWidth, Math.max(0, p[2] - f.eave) / f.rise);
         return [x * f.ax + y * f.ay, angle * (f.halfWidth + f.rise) * 0.5];
-      };
+      });
     }
-    if (organic || f.round || f.form === 'dome' || f.form === 'tent' || f.form === 'cone' || h < 0.02) {
+    // A 'cone' on a rectangular lot is a pyramid. Lay each of its
+    // faces from the eave up, as on a hip. A radial chart would shear
+    // the straw as soon as the apex is off-centre by a few millimetres.
+    const radial = f.round || f.form === 'dome';
+    if (cover && radial && !organic && h>.02 && /:(thatch|reed|palm|shingle|tile|slate)(@|$)/.test(material)) {
+      // The eave is a closed course. Unwrap the angle per face to keep
+      // straw flowing downslope and avoid a UV jump at the meridian.
+      const centreAngle = Math.atan2(ny,nx);
+      return curvedChart(face,f,p => {
+        const x=p[0]-f.cx, y=p[1]-f.cy, r=Math.hypot(x,y);
+        const angle = r<Math.max(.015,f.radius*.002) ? centreAngle : Math.atan2(y,x);
+        const turn=angle/TURN+Math.round((centreAngle-angle)/TURN);
+        return [turn*f.loop,-Math.hypot(r-f.radius,p[2]-f.eave)];
+      });
+    }
+    if (organic || radial || h < 0.02) {
       // A single sheet over the crown, with no angular singularity at the pole.
       const stretch = f.radius > 0.01 ? Math.min(1.45, Math.hypot(f.radius, f.rise) / f.radius) : 1;
-      return p => {
+      const sheet:Project=p => {
         const x = p[0] - f.cx,
           y = p[1] - f.cy;
         return [(x * f.ax + y * f.ay) * stretch, (-x * f.ay + y * f.ax) * stretch];
       };
+      return h < .02 ? sheet : curvedChart(face,f,sheet);
     }
     // Actual roof pans have directional courses along their ridge, with an architectural datum at the eaves.
     const dx = nx / h,

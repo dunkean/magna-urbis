@@ -72,7 +72,6 @@ export const urbanFieldNames: Record<string, readonly [string, string]> = {
   polishRoadEnds: ['Clean street ends', 'Nettoyer les bouts de rue'],
   lowRuralHouses: ['Low houses in the countryside', 'Maisons basses en campagne'],
   outbuildings: ['House outbuildings (share kept)', 'Dépendances des maisons (part conservée)'],
-  houseComplexity: ['House plans', 'Plans des maisons'],
   singularDensity: ['Singular buildings (monuments, inns, stables, warehouses)', 'Bâtiments singuliers (monuments, auberges, écuries, entrepôts)'],
   backBuildings: ['Back buildings of town lots', 'Bâtiments de fond de parcelle'],
   roadMouths: ['Testing · access-way mouths on the axis', 'À tester · entrées d’impasses sur l’axe'],
@@ -359,7 +358,6 @@ const enums: Record<string, readonly string[]> = {
   mode: ['strict', 'inspired', 'fantasy'],
   state: ['thriving', 'declining', 'abandoned', 'ruined'],
   operator: ['culture', 'strips', 'oriented', 'compact', 'inherited', 'courtyard', 'frontage', 'compound', 'wholeBlock', 'garden'],
-  houseComplexity: ['simple', 'complex'],
   enclosureMaterial: ['', 'wall', 'hedge', 'fence'],
   streetOp: ['organic', 'grid'],
   closeOp: ['closes', 'culDeSacTree', 'hutong', 'roji', 'none'],
@@ -509,7 +507,7 @@ export function scalarLeaves(value: unknown, prefix = ''): { path: string; value
   return [{ path: prefix, value }];
 }
 function layoutSection(key: string): UrbanControlSection {
-  if (/^(houseComplexity|lowRuralHouses|outbuildings|backBuildings)$/.test(key)) return 'placement';
+  if (/^(lowRuralHouses|outbuildings|backBuildings)$/.test(key)) return 'placement';
   if (key === 'footprint') return 'footprint';
   if (/^(programme|singularDensity)$/.test(key)) return 'programme';
   if (/^(fortification|wall|plannedWall|heightsCastle|castleSeat|powerHighGround|ditch|moat|oldEnclosure|medieval|dryDitches|gateVillage|riverControl)/.test(key)) return 'fortifications';
@@ -748,7 +746,7 @@ const fieldOrder: Partial<Record<UrbanControlSection, readonly string[]>> = {
   ],
   programme: ['intent', 'template', 'state', 'decay', 'mode', 'period', 'navigableAccess', 'singularDensity', 'functions', 'resources', 'lore'],
   ports: ['portType', 'portEnclosure', 'portDetachment', 'portShelter', 'shelteredHarbour', 'lagoonCanals', 'siteArchetype'],
-  placement: ['houseComplexity', 'culture', 'lowRuralHouses', 'outbuildings', 'backBuildings'],
+  placement: ['culture', 'lowRuralHouses', 'outbuildings', 'backBuildings'],
 };
 function fieldPriority(field: UrbanParameterField): number {
   const section = urbanSectionOrder.indexOf(field.section);

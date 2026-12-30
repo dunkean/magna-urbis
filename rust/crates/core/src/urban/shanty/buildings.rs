@@ -212,23 +212,13 @@ pub(in super::super) fn request(
     let arch =
         json!({"roof":if rng.chance(0.6){"shed"}else{"gable"},"material":"wood","storeys":[1,1]});
     let mut masses = massing::massing(&massing::Input {
-        parts: &parts,
-        arch: &arch,
-        culture: &layout.culture,
         zone: "shanty",
-        role: "dwelling.shanty",
-        function: "domestic",
-        landmark: false,
-        wealth: 0.08,
         pressure: 0.8,
         small_home: true,
         population: layout.programme.as_ref().map_or(0, |p| p.population),
         fronts: &[hut.front],
-        low_rural: true,
         distance: 1.3,
-        seed,
-        archetype: "",
-        complex: false, user_core: false,
+        ..massing::Input::new(&parts, &layout.culture, &arch, "dwelling.shanty", "domestic", 0.08, seed)
     });
     let eave = rng.range(2.0, 2.7);
     if let Some(masses) = masses.as_array_mut() {

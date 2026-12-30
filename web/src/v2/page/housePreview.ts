@@ -2,6 +2,7 @@
  * What the changes of the open house will put on the map, before they are applied: the engine builds the lot with the
  * current settings and the map keeps its own. The run that applies them takes the same result (engine.worker.ts).
  */
+import { ultraTown } from '../../render/ultraPilot';
 import type { PlacementBatch } from '../../../../rust/bridge/urbanArchitecture';
 import type { World } from '../../gen/types';
 import type { V2Settings } from '../contracts';
@@ -86,7 +87,9 @@ async function compute(state: PageState): Promise<void> {
   try {
     const settings = withHouseEdit(state.settings, asked.house, state.settings.urban?.buildings?.[asked.house] ?? {});
     validateSettings(settings);
-    const lot = await state.client.previewHouse(base, settings, hit.settlement, building.nativeParcelId!);
+    const workshop = ultraTown ? await import('../atelier/townPilot') : undefined;
+    const native = await state.client.previewHouse(workshop ? workshop.allocation(base) : base, settings, hit.settlement, building.nativeParcelId!);
+    const lot = workshop ? await workshop.previewLot(base, settings, hit.settlement, native) : native;
     if (current === asked) {
       const scene = state.world ? withHandEdits(state.world, hit.settlement, lot) : lot,
         area = ({ footprint }: PlacementBatch['buildings'][number]): number => footprint.reduce((sum, { outer }) => sum + Math.abs(outer.reduce((twice, p, i) => twice + p.x * outer[(i + 1) % outer.length].y - outer[(i + 1) % outer.length].x * p.y, 0)), 0),

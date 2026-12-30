@@ -17,6 +17,7 @@ type Finish =
   | 'lime'
   | 'whitewash'
   | 'clay'
+  | 'joinery'
   | 'boards'
   | 'logs'
   | 'oiledWood'
@@ -48,6 +49,7 @@ const MATERIALS: Record<string, Finish> = {
   brick: 'brick',
   timber: 'boards',
   wood: 'boards',
+  joinery: 'joinery',
   wattle: 'wattle',
   bamboo: 'bamboo',
   hide: 'hide',
@@ -80,7 +82,7 @@ finishes('drow-enclave', { rubble: 'obsidian' });
 finishes('medina persian al-andalus hadhrami-tower roman-core byzantine-greek', { lime: 'whitewash', brick: 'handBrick' });
 finishes('sahel ksar-oasis hausa-kano native-pueblo egyptian-planned', { earth: 'clay' });
 finishes('newar ottoman chinese korean japanese-jokamachi vietnamese-citadel javanese-courts', { boards: 'oiledWood', brick: 'handBrick' });
-finishes('norse-ringfort barbarian-norse slavic-gord russian-kremlin', { boards: 'logs' });
+finishes('barbarian barbarian-celtic norse-ringfort barbarian-norse slavic-gord russian-kremlin', { boards: 'logs' });
 finishes('goblin-warren orcish lizardfolk-swamp', { boards: 'salvagedWood' });
 finishes('industrial-victorian hanseatic flemish-cloth-town italian-comune', { brick: 'handBrick' });
 finishes('dystopian-brutalism modernist-functionalist', { concrete: 'boardConcrete', door: 'metalDoor', window: 'metalWindow' });
@@ -101,7 +103,8 @@ type Noise = (u: number, v: number, across: number, down: number, salt?: number)
 function fields(seed: number) {
   let state = (seed + 1) >>> 0;
   const rand = () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296;
-  const lattice = Float32Array.from({ length: 256 * 256 }, () => rand() * 2 - 1);
+  const lattice = new Float32Array(256 * 256);
+  for (let i = 0; i < lattice.length; i++) lattice[i] = rand() * 2 - 1;
   const cell = (x: number, y: number, salt = 0) => lattice[(((y + 37 * salt) & 255) << 8) + ((x + 61 * salt) & 255)];
   // Every octave closes on the tile boundary, including directional fields on
   // bent grain. Grid sizes are powers of two; negative coordinates wrap too.
@@ -136,17 +139,18 @@ const seam = (x: number) => Math.min(fract(x), 1 - fract(x));
 function masonry(style: Finish, f: Fields): Sample {
   const fired = style === 'brick' || style === 'handBrick';
   const coursed = style === 'coursedStone';
-  const rough = coursed || style === 'rubble' || style === 'slate' || style === 'coral';
-  const rows = fired ? 36 : style === 'slate' ? 18 : rough ? 12 : 8;
-  const cols = fired ? 13 : rough ? 6 : 4;
+  const cut = style === 'ashlar' || coursed;
+  const rough = style === 'rubble' || style === 'slate' || style === 'coral';
+  const rows = fired ? 36 : style === 'slate' ? 18 : rough ? 11 : cut ? 9 : 8;
+  const cols = fired ? 13 : rough ? 6 : cut ? 5 : 4;
   const split = style === 'handBrick';
   return (u, v, p) => {
-    const bed = v + (rough ? 0.011 : 0.0016) * f.noise(u, v, 8, 8, 1);
+    const bed = v + (rough ? 0.0045 : 0.0011) * f.noise(u, v, 8, 8, 1);
     const row = Math.floor(bed * rows),
       cy = ((row % rows) + rows) % rows;
-    const dx = rough ? 0.048 * f.noise(u, v, 8, 16, 4) : 0;
+    const dx = rough ? 0.013 * f.noise(u, v, 8, 16, 4) : 0;
     const count = cols * (split && cy % 4 === 3 ? 2 : 1);
-    const offset = (cy % 2) * 0.5 + (rough ? f.cell(1, cy, 9) * 0.26 : 0);
+    const offset = (cy % 2) * 0.5 + (rough || cut ? f.cell(1, cy, 9) * (rough ? 0.23 : 0.075) : 0);
     const across = (u + dx) * count + offset,
       col = Math.floor(across);
     const lot = f.cell(((col % count) + count) % count, cy, 3);
@@ -155,7 +159,7 @@ function masonry(style: Finish, f: Fields): Sample {
     // the whole block. The mortar is narrowest on pressed brick and ashlar.
     const chip = style === 'snow' ? 0 : unit((f.noise(u, v, 64, 64, 6) + 0.25 * p.speckle - 0.26) * 2);
     const joint = edge - chip * (rough ? 0.005 : split ? 0.0024 : 0.0012);
-    const grout = unit(1 - joint / (fired ? 0.003 : 0.0042));
+    const grout = unit(1 - joint / (fired ? 0.003 : cut || rough ? 0.0058 : 0.0042));
     const bevel = unit(1 - joint / (rough ? 0.011 : 0.005));
     if (fired) {
       p.r += lot * 7 - grout * 10;
@@ -177,6 +181,12 @@ function masonry(style: Finish, f: Fields): Sample {
     // Chiselling catches light on part of a dressed face. Its direction changes
     // with the block so marks never continue through a joint into the next stone.
     const tool = style === 'ashlar' ? unit((f.noise(u, v, 16, 16, 4) + lot * 0.18) * 1.8) * 3.6 * Math.sin(2 * Math.PI * (96 * u + (lot > 0 ? 48 : -48) * v + lot)) : 0;
+    if(cut||style==='rubble'){
+      // Recessed mortar and a thin lit arris. Vary whole blocks,
+      // keeping horizontal bedding continuous across every tile.
+      const arris=unit(1-Math.abs(seam(bed*rows)/rows-.006)/.003);
+      return 213+lot*(cut?11:14)+p.cloud*4+p.speckle*3+tool+arris*8-grout*53-bevel*7;
+    }
     return (fired ? 216 : 212) + lot * (fired ? 13 : 9) + p.cloud * 7 + p.speckle * 5 + tool - grout * (style === 'snow' ? 6 : rough ? 49 : 39) - bevel * (rough ? 12 : 5);
   };
 }
@@ -235,15 +245,69 @@ function wood(style: Finish, f: Fields): Sample {
       p.b -= 3 * bow;
       return 210 + p.cloud * 10 + bow * 9 + grain * 6 - cleft * 26 - cut * 12 + p.speckle * 5;
     }
+    // Cut marks and growth rings turn around a knot in the same piece of
+    // timber. Use wrapped distances even for a knot across the tile edge.
     const plank = a * boards,
-      plankId = Math.floor(plank) % boards;
-    const joint = unit(1 - seam(plank) * (logs ? 11 : 19));
-    const tint = f.cell(plankId, 3, 1);
-    p.r += tint * 3 + 2;
-    p.b -= tint * 5 + 3;
-    const hewn = logs ? 8 * Math.cos((fract(plank) - 0.4) * 2 * Math.PI) : 0;
-    const amplitude = style === 'salvagedWood' ? 18 : style === 'oiledWood' ? 8 : 12;
-    return 210 + hewn + grain * amplitude + tint * 7 + p.cloud * 6 + p.speckle * 3 - joint * (style === 'door' ? 36 : 22);
+      id = Math.floor(plank) % boards,
+      x = fract(plank),
+      joinery = style === 'joinery',
+      tint = f.cell(id, 3, 1),
+      knotX = x - .5 - .19*f.cell(id, 8, 3),
+      knotY = (fract(b + .5 + f.cell(id, 6, 9)) - .5)*boards,
+      radius = Math.hypot(knotX, knotY*.72),
+      active = !joinery && f.cell(id, 9, 5) > -.18 ? 1 : 0,
+      root = active*unit(1-radius*1.6)**2,
+      core = active*unit((.14-radius)*16),
+      eye = active*unit(1-Math.abs(radius-.16)*26),
+      bendKnot = .16*knotX*root,
+      growth = f.noise(bend+bendKnot,b,128,4,11),
+      ring = Math.sin(2*Math.PI*(96*(bend+bendKnot) + .43*grain + .21*wave)),
+      check = unit(1-Math.abs(x-.48-.31*tint-.023*wave)*36)*unit((f.noise(a,b,16,8,2)-.38)*5),
+      groove = joinery ? 0 : seam(plank),
+      joint = joinery ? 0 : unit(1-groove*(logs?10:14)),
+      lip = joinery ? 0 : unit(1-Math.abs(x-.068)*19);
+    const hewn = logs ? 15*Math.cos((x-.46)*2*Math.PI) : 0;
+    const amplitude = style==='salvagedWood' ? 23 : style==='oiledWood' ? 12 : 17;
+    p.r += 3*tint + 3*grain;
+    p.g -= 3*core;
+    p.b -= 7*tint + 3*grain + 6*core;
+    return 209 + hewn + grain*amplitude + 8*growth + 4*ring + (joinery?0:tint*14)
+      + p.cloud*7 + p.speckle*4 - joint*(logs?65:53) + 10*lip - 47*core - 23*eye - (joinery?0:check*45);
+  };
+}
+
+// A clay render is smoothed in overlapping passes over an adobe core.
+// Exposed rammed earth keeps traces of the compacted lifts. Build both in
+// tile space so joints meet across the corners of a wrapped volume.
+function earthenWall(rendered: boolean, f: Fields): Sample {
+  return (u,v,p) => {
+    const drag = f.noise(u,v,8,16,7);
+    const rough = f.noise(u,v,64,64,3);
+    const warp = v + 0.008*p.cloud + 0.003*drag + 0.0015*rough;
+    const bed = f.noise(u,warp,4,64,9);
+    const strokes = f.noise(u,warp+0.022*drag,16,64,4);
+    const sand = f.noise(u,v,128,128,10);
+    const relief = unit((rough + 0.46*p.speckle + 0.26*drag - 0.52)*3.1);
+    const scrape = unit((strokes+0.2*bed-0.31)*2.8);
+    const salt = unit((p.cloud+0.25*drag+0.2*rough-.24)*2.3);
+    const erosion = f.noise(u+.004*drag,v,64,8,6);
+    let coat = 0;
+    if(rendered){
+      // Rounded footprints of the trowel, with narrow lips where the
+      // previous coat has set. Wind erosion exposes pockets of aggregate.
+      const sweep = f.noise(u,warp+0.018*drag,8,16,8);
+      const lip = unit(1-Math.abs(sweep+.06*rough-.16)*11);
+      coat = 7*sweep + 6*strokes + 6*scrape + 8*lip - 7*erosion*unit(.55-drag);
+    }else{
+      const course = 8*warp;
+      const lift = f.cell(3,Math.floor(course)&7,13);
+      const edge = unit(1-seam(course)*14);
+      coat = 9*lift + 9*bed + 4*strokes - edge*(9+7*rough) + 3*scrape;
+    }
+    p.r += 3*drag - 2*salt;
+    p.g += 2*salt + 2*bed;
+    p.b += 8*salt - 6*drag - 3*bed;
+    return 209 + coat + 12*p.cloud + 9*salt + 8*sand + 11*p.speckle - 22*relief;
   };
 }
 
@@ -255,7 +319,7 @@ function mineral(style: Finish, f: Fields): Sample {
     const chalk = Math.max(0, bloom * 0.65 + p.cloud * 0.65 - 0.16);
     p.r += (lime ? 2 : 5) * dragged;
     p.b -= (lime ? 2 : 4) * dragged;
-    const aggregate = lime ? 0 : Math.max(0, p.speckle - 0.35) * (style === 'clay' ? 6 : 14);
+    const aggregate = lime ? 0 : Math.max(0, p.speckle - 0.35) * 14;
     return (style === 'whitewash' ? 217 : 211) + p.cloud * 7 + dragged * (lime ? 4 : 7) + chalk * 12 + p.speckle * 4 - aggregate;
   };
 }
@@ -297,13 +361,28 @@ function organic(style: Finish, f: Fields): Sample {
 }
 
 function woven(style: Finish, f: Fields): Sample {
+  if (style === 'bamboo') return (u, v, p) => {
+    // Split culms lashed to horizontal rails. Each culm has its own
+    // colour and node spacing, while the rails continue around corners.
+    const a = u*32 + .065*f.noise(u,v,16,2,4);
+    const id = Math.floor(a) & 31;
+    const age = f.cell(id,0,19);
+    const node = seam(v*(7+(id%3)) + f.cell(id,1,13));
+    const rib = unit(1 - seam(v*4+.52)*35);
+    const tie = rib * unit(1-seam(a*.5)*10);
+    p.r += age*5;
+    p.b -= 6 + age*6;
+    return 201 + 16*age + 15*Math.sin(fract(a)*Math.PI) - 53*unit(1-seam(a)*7)
+      + 7*f.noise(u,v,128,4,1) + p.cloud*9 + p.speckle*5
+      - 29*unit(1-node*22) - rib*42 + tie*56;
+  };
   return (u, v, p) => {
     const warp = v + 0.002 * f.noise(u, v, 8, 16, 1);
-    const n = style === 'bamboo' ? 48 : 62,
+    const n = 48,
       y = warp * n;
     const crossing = Math.floor(v * n) + Math.floor(u * 16);
-    const weft = style === 'wattle' ? unit(1 - seam(u * 16 + 0.012 * p.cloud) * 26) * (crossing & 1 ? 8 : -8) : 0;
-    return 213 + p.cloud * 6 + p.speckle * 4 + 4 * Math.sin(y * 2 * Math.PI) - 15 * unit(1 - seam(y) * 10) + weft;
+    const weft = unit(1 - seam(u * 16 + 0.012 * p.cloud) * 12) * (crossing & 1 ? 22 : -31);
+    return 205 + p.cloud * 12 + p.speckle * 6 + 13 * Math.sin(y * 2 * Math.PI) - 28 * unit(1 - seam(y) * 7) + weft;
   };
 }
 
@@ -346,6 +425,9 @@ function panels(style: Finish, f: Fields): Sample {
 
 function sampler(style: Finish, f: Fields): Sample {
   switch (style) {
+    case 'clay':
+    case 'earth':
+      return earthenWall(style === 'clay', f);
     case 'brick':
     case 'handBrick':
     case 'coursedStone':
@@ -358,6 +440,7 @@ function sampler(style: Finish, f: Fields): Sample {
       return masonry(style, f);
     case 'cyclopean':
       return megalith(f);
+    case 'joinery':
     case 'boards':
     case 'logs':
     case 'oiledWood':

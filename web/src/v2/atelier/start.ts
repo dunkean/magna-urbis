@@ -1,4 +1,5 @@
 import './atelier.css';
+import { prepareCatalogue, pilotDraftKey } from './catalogueDraw';
 import './workshop.css';
 import { addBasement } from './basement';
 import { quickWings, type Layout } from './quickWings';
@@ -11,41 +12,54 @@ import { createScene } from './scene';
 import { propose } from './propose';
 import { createGenerator } from './generator';
 import { exposedIds, roofLevel, setProfile } from './roofTarget';
-import { drawingButtons, profileButtons, repeatLevelsButton } from './toolstrip';
+import { detached, singleAnnex } from './annex';
+import type { AnnexUse } from './types';
+import { annexButton, drawingButtons, profileButtons, repeatLevelsButton } from './toolstrip';
 import { editPlan } from './edit';
 import { setFacade } from './facade';
 import { roomAt } from './editGeometry';
 import { insideRing } from '../interiors/walls';
-import { connect, incoming } from './planOpenings';
+import { connect, incoming, limitNewWindows } from './planOpenings';
 import { drawWall } from './looseWalls';
 import { distToSeg } from '../../gen/geo/poly';
 import { OUTER_WALL, PARTITION, type PlanStorey } from '../interiors/contract';
 import type { FloorLook } from '../interiors/floors';
 import { duplicateBody } from './duplicateBody';
-import { accessGraph, accessIssues } from './accessGraph';
+import { accessGraph, accessIssues, displayRoutes } from './accessGraph';
+import { accessProblem, journey, reviewJoin, type JoinReview, type Journey } from './pilotReview';
+import { explainBlocked, repairPartitions } from './pilotInterfaces';
 import { allocateProgramme, hasProgramme } from './programmeEngine';
 import { duplicateFloor, raiseVolume, repeatFloors, volumeLift } from './volumes';
 import { drawSurface, type Drawing } from './surfaces';
 import { wallChoices, coverChoices, floorChoices } from './catalogue';
-import { prepareLayouts } from './preserve';
+import { prepareLayouts, type CutReview } from './preserve';
+import { acceptsRoomDraw, checkPreservedRoutes, DrawConflict, keepBuildingEdits, keepRoomDraw, markDrawEdits, roomDrawInput } from './drawEdits';
+import { fits, footprint } from './planFootprint';
 import { members, mergeRoofs, splitRoofs } from './roofLayer';
 import { uid } from './document';
 import { area, LEVEL_LIMIT, transform, validateDesign } from './geometry';
 import { Journal, draftKey, example, level, readDesign, transferKey, type Snapshot } from './document';
-import { t, fr, roofs, fittings, uses, cultures } from './catalogue';
+import { t, fr, roofs, fittings, uses, cultures, workshopLabels } from './catalogue';
 import { clearRoom, functionsOf, refurnish, roomUse, turnItem } from './roomEdit';
-import { inRoom, lightenRoom } from './roomFurnish';
+import { upperSanitation } from './habitat';
+import { furnishRooms, inRoom, lightenRoom } from './roomFurnish';
 import { el, row, icon, button, field, select, number, commands } from './controls';
 import type { Design, InteriorPlan, Part, Shape, Roof, Level, Point } from './types';
 import type { Tool, EditOptions } from './tools';
 import type { PilotPanel, PilotSelection } from './pilotPanel';
 
 const pilotEnabled = import.meta.env.VITE_ATELIER_PILOT === '1' && new URLSearchParams(location.search).get('plans') === '1';
-const pilotDraftKey = 'mu-atelier:plans-pilot:3';
+const unifiedDraw = pilotEnabled && new URLSearchParams(location.search).get('compare') !== '1';
+
 type WorkshopSnapshot = Snapshot & { pilot?: PilotSelection; pilotEdited?: boolean };
 let pilotPanel: PilotPanel | undefined;
 let pilotStarting = pilotEnabled;
 let revision = 0;
+let planRevision = 0;
+let lastJoin: JoinReview | undefined;
+let pendingJoin: { report: JoinReview; keep: () => void; advice: ReturnType<typeof explainBlocked> } | undefined;
+let routeStart = '';
+let inspectedJourney: Journey | undefined;
 
 const root = el('main', 'atelier');
 document.documentElement.lang = fr ? 'fr' : 'en';
@@ -69,6 +83,26 @@ const header = el('header'),
   warning = el('div', 'warning'),
   notice = el('div', 'notice'),
   progress = el('span', 'waiting'),
+  mapButton = button(t('Extra MU','MU Extra'), () => {
+    mapView = cut || aaa || !(mapView ?? true);
+    aaa = ultra = false;
+    cut = false;
+    refresh();
+    scene?.reset();
+  }, false, t('Afficher les matières et les détails de Magna Urbis','Show Magna Urbis materials and details')),
+  aaaButton = button('AAA', () => {
+    aaa = cut || ultra || !aaa;
+    ultra = false;
+    cut = false;
+    mapView = true;
+    refresh();
+  }, false, t('Détails supplémentaires de proximité, uniquement dans l’atelier','Additional close detail, workshop only')),
+  ultraButton = button('Ultra', () => {
+    ultra = !ultra;
+    aaa = ultra;
+    mapView = true;
+    refresh();
+  }, false, t('Relief des matériaux, ombres fines et géométrie détaillée en façade et en coupe', 'Material relief, fine shadows and detailed geometry outside and in cutaway')),
   cutButton = button('', () => {
     cut = !cut;
     refresh();
@@ -86,9 +120,10 @@ const compose = button(t('Composer un bâtiment', 'Create a building'), () => ge
 compose.className = 'compose primary';
 compose.setAttribute('aria-label', compose.textContent!);
 const transfer = button(t('Vers la carte', 'Send to map'), async () => {
+  const design = doc();
   try {
     const { preparePlacement } = await import('./placement');
-    preparePlacement(doc());
+    preparePlacement(design);
     tell(
       t(
         'Copie prête. Sur la carte de ce navigateur, ouvrez Bâtiment → Générer → Dernier envoi de l’atelier. Sur un autre serveur, utilisez le fichier .mub.json.',
@@ -128,8 +163,18 @@ name.maxLength = 100;
 name.setAttribute('aria-label', t('Nom du bâtiment', 'Building name'));
 library.setAttribute('aria-label', t('Bibliothèque locale', 'Local library'));
 header.append(brand, compose, name, undo, redo, library, fileButton, file, save, transfer);
+if (unifiedDraw) {
+  header.insertBefore(button(t('Planches','Sheets'), () => {
+    const url = new URL(location.href);
+    url.searchParams.set('planches','1');
+    url.searchParams.set('culture',doc().culture);
+    url.searchParams.set('role', doc().role);
+    url.searchParams.set('wealth',String(Math.round((doc().lot?.wealth ?? .55)*100)));
+    window.open(url,'_blank','noopener');
+  }),undo);
+}
 if (pilotEnabled) {
-  compose.hidden = library.hidden = transfer.hidden = true;
+  compose.hidden = transfer.hidden = true;
 }
 planCanvas.setAttribute('aria-label', t('Plan modifiable', 'Editable plan'));
 volume.setAttribute('aria-label', t('Aperçu 3D', '3D preview'));
@@ -210,30 +255,70 @@ function persistDraft() {
   });
 }
 let proposing = false;
-async function suggest(build: () => Promise<Design>): Promise<boolean> {
-  const before = current();
-  if (proposing || busy || (doc().levels.some(l => l.fixed) && !confirm(t('Remplacer ce bâtiment et ses plans protégés ? Vous pourrez annuler.', 'Replace this building and its locked layouts? You can undo this.')))) return false;
-  proposing = true;
+let joining = false;
+
+function cancelPreview() {
+  pendingJoin = undefined;
+  journal.cancelReplacement();
+  if (joining || pilotPanel?.loading) {
+    revision++;
+    if (joining) joining = busy = false;
+    pilotPanel?.sync();
+  }
+}
+function beginReplacement(draw = false) {
+  cancelPreview();
+  if (pilotStarting && !pilotPanel) revision++;
+  const signal = journal.beginReplacement();
+  if (draw) {
+    proposing = true;
+    signal.addEventListener('abort', () => { proposing = false; }, { once: true });
+  }
   refresh();
+  return signal;
+}
+
+async function suggest(build: (signal: AbortSignal) => Promise<Design>, abandonEdits = false): Promise<boolean> {
+  const before = current();
+  if (proposing || busy) return false;
+  const fromModels = generator.models.open;
+  const signal = beginReplacement(true);
+  const stale = () => signal.aborted || (fromModels && !generator.models.open);
+  let candidate: Design | undefined;
   try {
-    const generated = await build();
-    if (current() !== before) return false;
+    candidate = await build(signal);
+    if (stale()) return false;
+    const generated = abandonEdits ? structuredClone(candidate) : keepBuildingEdits(before.design, candidate);
     // Keep the accepted building onscreen until the complete replacement,
     // including its editable layouts, can be opened from the saved file.
+    if (pilotEnabled) {
+      const result = await prepareCatalogue(generated);
+      if (stale()) return false;
+      if (!abandonEdits) checkPreservedRoutes(before.design, result);
+      replace(result,[],{id:'catalogue',draw:result.seed,engine:'pilot'}, unifiedDraw);
+      return true;
+    }
     const result = await propose(generated);
-    if (current() !== before) return false;
+    if (stale()) return false;
     generated.levels.forEach((l, i) => {
       if (!l.fixed) l.layout = result.plan.storeys[i];
     });
+    if (!abandonEdits) checkPreservedRoutes(before.design, generated);
     replace(validateDesign(generated), result.warnings);
     return true;
   } catch (e) {
-    if (generator.active) generator.error(String(e));
+    if (stale()) return false;
+    if (e instanceof DrawConflict && candidate) {
+      const rejected = candidate;
+      generator.conflict(e.message, () => !stale() ? suggest(async () => rejected, true) : Promise.resolve(false));
+    } else if (generator.active) generator.error(String(e));
     else tell(e);
     return false;
   } finally {
-    proposing = false;
-    refresh();
+    if (!signal.aborted) {
+      proposing = false;
+      refresh();
+    }
   }
 }
 const current = (): WorkshopSnapshot => journal.now,
@@ -242,7 +327,12 @@ const current = (): WorkshopSnapshot => journal.now,
   chosen = () => floor().parts.find(p => p.id === current().selected);
 let plan: InteriorPlan | undefined,
   tool: Tool = 'select',
+  annexTool = false,
+  annexUse: AnnexUse = 'workshop',
   operation: Drawing = 'add',
+  mapView: boolean | undefined,
+  aaa = false,
+  ultra = false,
   cut = false,
   snap = 0.5,
   labels = true,
@@ -383,7 +473,7 @@ lift.onpointermove = e => {
   const raised = structuredClone(drag.level);
   setLiftHeight(raised, h, drag.part);
   preview.levels[current().level] = raised;
-  scene.update(preview, plan, cut ? current().level : -1);
+  scene.update(preview, plan, cut ? current().level : -1, undefined, mapView ?? true, aaa, ultra);
 };
 lift.onpointerup = () => {
   const drag = raising;
@@ -450,7 +540,13 @@ const board = createBoard(planCanvas, {
       if (revised.storeys[i].rooms.length > storey.rooms.length) {
         // Reuse MU's access repair without creating a new exterior door or deleting any fitting.
         const split = (revised.storeys[i] = structuredClone(revised.storeys[i]));
-        if (!connect(split, i === ground(), true, true, incoming(revised.storeys, i, ground()))) notes.push(t('Vérifiez les accès après la division. Ajoutez une porte ou un escalier.', 'Check access after splitting. Add a door or stairs.'));
+        const landings = incoming(revised.storeys, i, ground());
+        if (pilotEnabled && split.pilotAccess) {
+          if (wall) split.looseWalls = wall.walls;
+          const repair = repairPartitions(split, i - ground(), landings);
+          revised.storeys[i] = repair.storey;
+          if (repair.missed) showAccess = true;
+        } else if (!connect(split, i === ground(), true, true, landings)) notes.push(t('Vérifiez les accès après la division. Ajoutez une porte ou un escalier.', 'Check access after splitting. Add a door or stairs.'));
         selectedItem = undefined;
       }
       if (kind === 'room') {
@@ -498,14 +594,25 @@ function displayPlan(value: InteriorPlan): InteriorPlan {
     }),
   };
 }
-function update(fn: (d: Design, l: Level, s: Snapshot) => void, messages: string[] = []): boolean {
+function update(fn: (d: Design, l: Level, s: WorkshopSnapshot) => void, messages: string[] = []): boolean {
   try {
     const next = structuredClone(current());
     fn(next.design, next.design.levels[next.level], next);
     next.design = validateDesign(next.design);
-    const notes = prepareLayouts(doc(), next.design);
+    markDrawEdits(doc(), next.design);
+    const cuts = pilotEnabled && next.pilot?.engine === 'pilot' ? new Map<number,CutReview>() : undefined;
+    const notes = prepareLayouts(doc(), next.design, cuts);
     if (JSON.stringify(next.design) === JSON.stringify(doc())) return true;
     if (next.pilot) next.pilotEdited = true;
+    const cut = cuts?.get(next.level);
+    if (pilotEnabled && next.pilot?.engine === 'pilot' && (next.design.levels[next.level].extend || cut)) {
+      if (!plan || busy) {
+        tell(t('Calcul en cours. Attendez la fin du calcul avant d’ajouter une surface.', 'Planning in progress. Wait before adding another surface.'));
+        return false;
+      }
+      void previewJoin(next, plan, [...messages, ...notes], cut);
+      return true;
+    }
     journal.commit(next);
     changed(false, [...messages, ...notes]);
     return true;
@@ -513,6 +620,64 @@ function update(fn: (d: Design, l: Level, s: Snapshot) => void, messages: string
     tell(e);
     refresh();
     return false;
+  }
+}
+/** Proposed additions are computed off-journal. If all viable thresholds
+ * are blocked, leave both the file and undo stack alone until the user
+ * explicitly chooses to keep a draft for manual correction. */
+async function previewJoin(next: WorkshopSnapshot, previous: InteriorPlan, notes: string[], crop?: CutReview) {
+  journal.cancelReplacement();
+  const pick = next.pilot!;
+  const index = next.level;
+  const added = next.design.levels[index].extend ?? [];
+  const ticket = ++revision;
+  pendingJoin = lastJoin = undefined;
+  joining = busy = true;
+  pilotPanel?.sync();
+  refresh();
+  try {
+    const { pilotAddition } = await import('./pilot');
+    if (revision !== ticket || current().level !== index) return;
+    const result = await pilotAddition(next.design, pick.id, pick.core ?? pick.draw);
+    if (revision !== ticket || current().level !== index) return;
+    if (!fits(result.plan.storeys[index], footprint(next.design.levels[index]).land)) {
+      throw Error(t('Le plan ne recouvre pas exactement le tracé. Ajustez le contour. Votre plan est conservé.',
+        'The floor plan does not match the outline. Adjust the shape. Your previous plan is unchanged.'));
+    }
+    displayRoutes(result.plan, result.plan.ground, result.walk);
+    const report = reviewJoin(previous, result.plan, index, added, crop);
+    for (const [j, storey] of result.plan.storeys.entries()) {
+      const l = next.design.levels[j];
+      if (!l.fixed) l.layout = storey;
+      else if (l.extend) l.fixed = storey;
+      delete l.extend;
+    }
+    next.design = validateDesign(next.design);
+    const keep = () => {
+      if (ticket !== revision) return;
+      const correction = !!pendingJoin;
+      journal.commit(next);
+      if (correction) {
+        layout = cut = showAccess = true;
+        roofMode = false;
+        tool = 'pickRoom';
+        selectedRoom = report.target;
+        selectedItem = undefined;
+      }
+      panel.scrollTop = 0;
+      changed(false, [...notes, ...result.warnings], report);
+    };
+    if (report.blocked.length || report.missingFront || report.affectedLevel !== undefined) {
+      pendingJoin = { report, keep, advice: explainBlocked(previous, result.plan, report) };
+      panel.scrollTop = 0;
+    } else keep();
+  } catch (e) {
+    if (ticket === revision) tell(e);
+  } finally {
+    if (ticket === revision) {
+      joining = busy = false;
+      refresh();
+    }
   }
 }
 function planMessages(messages: string[]) {
@@ -528,8 +693,13 @@ function planMessages(messages: string[]) {
     return levels.join(', ') + ' — ' + msg;
   }).join(' ');
 }
-function changed(fit = false, notes: string[] = []) {
-  if (pilotEnabled) revision++;
+function changed(fit = false, notes: string[] = [], report?: JoinReview) {
+  revision++;
+  const ticket = ++planRevision;
+  joining = false;
+  pendingJoin = undefined;
+  lastJoin = report;
+  routeStart = '';
   lift.hidden = true;
   board.cancel();
   plan = undefined;
@@ -548,7 +718,7 @@ function changed(fit = false, notes: string[] = []) {
       return propose(d, pilotEnabled && !!pick);
     })
     .then(value => {
-      if (!value) return;
+      if (ticket !== planRevision || !value) return;
       value.plan.storeys.forEach((storey, i) => {
         const l = doc().levels[i];
         if (!l.fixed) l.layout = storey;
@@ -556,6 +726,7 @@ function changed(fit = false, notes: string[] = []) {
         delete l.extend;
       });
       plan = displayPlan(value.plan);
+      if (value.walk?.length) displayRoutes(plan,ground(),value.walk);
       persistDraft();
       busy = false;
       warning.textContent = planMessages([...notes, ...value.warnings]);
@@ -563,32 +734,81 @@ function changed(fit = false, notes: string[] = []) {
       if (fit) scene?.reset();
     })
     .catch(e => {
+      if (ticket !== planRevision) return;
       busy = false;
       warning.textContent = String(e);
       refresh();
     });
 }
 function travel(back: boolean) {
+  if (pendingJoin || joining || proposing || pilotPanel?.loading) {
+    cancelPreview();
+    refresh();
+    return;
+  }
   if (journal.travel(back)) {
     generator.sync();
-    selectedRoom = undefined;
+    selectedRoom = selectedItem = inspectedJourney = pickStart = projectRoom = undefined;
     roofSelection = roofMode && current().selected ? roofMembers([current().selected!]) : [];
     changed();
   }
 }
-function replace(d: Design, notes: string[] = []) {
-  journal.commit(snapshot(d));
-  layout = roofMode = false;
+
+async function redrawRooms(only?: number) {
+  if (proposing || busy) return;
+  if (pilotPanel && only !== undefined) return pilotPanel.redrawFloor(only);
+  const before = current();
+  const draft = roomDrawInput(before.design, only);
+  const seed = only === undefined ? (draft.seed + 1) >>> 0 : (draft.levels[only].seed + 1) >>> 0;
+  if (only === undefined) draft.seed = seed;
+  else draft.levels[only].seed = seed;
+  for (const [i, level] of draft.levels.entries()) if (acceptsRoomDraw(before.design, i, only)) delete level.layout;
+  const signal = beginReplacement(true);
+  try {
+    const result = await propose(draft);
+    if (signal.aborted) return;
+    result.plan.storeys.forEach((s, i) => { if (!draft.levels[i].fixed) draft.levels[i].layout = s; });
+    const design = validateDesign(keepRoomDraw(before.design, { ...draft, seed }, only));
+    journal.commit({ ...before, design });
+    generator.sync();
+    changed(false, result.warnings);
+  } catch (error) {
+    if (!signal.aborted) tell(error);
+  } finally {
+    if (!signal.aborted) {
+      proposing = false;
+      refresh();
+    }
+  }
+}
+
+function replace(d: Design, notes: string[] = [], selection?: PilotSelection, exterior=false) {
+  // The replacement owns its own floors. A matching storey number is
+  // not a reference to the same floor, especially across a cellar change.
+  const next = snapshot(d, d.basements ?? 0);
+  if (pilotEnabled && !selection) selection = {id:'catalogue',draw:d.seed,engine:'pilot'};
+  if (selection) {
+    next.pilot = selection;
+    next.pilotEdited = true;
+  }
+  journal.commit(next);
+  if (exterior && root.dataset.view==='plan') showView('both');
+  layout = !exterior && !!selection && d.levels.some(l=>l.parts.length);
+  roofMode = false;
   roofSelection = [];
   selectedRoom = undefined;
-  tool = 'select';
+  tool = layout ? 'pickRoom' : 'select';
+  annexTool = false;
   operation = 'add';
-  cut = false;
+  mapView = undefined;
+  cut = layout;
+  selectedItem = inspectedJourney = pickStart = projectRoom = undefined;
   generator.sync();
   panel.scrollTop = 0;
   changed(true, notes);
 }
 function setTool(next: Tool) {
+  annexTool = false;
   board.cancel();
   if (next !== 'pickRoom') selectedRoom = undefined;
   tool = next;
@@ -603,6 +823,12 @@ function addShape(shape: Shape, moving?: Part) {
     }
     l.parts = result.parts;
     s.selected = result.selected;
+    if (annexTool && !moving && s.level === (s.design.basements ?? 0)) {
+      const p = l.parts.find(p => p.id === result.selected);
+      if (!p || !detached(p, footprint(l).land) || Math.abs(area(p)-area(shape)) > 1e-6)
+        throw Error(t('Laissez un espace libre autour de la dépendance. Utilisez Ajouter pour une aile attenante.', 'Leave open space around the outbuilding. Use Add for an attached wing.'));
+      p.annexUse = annexUse;
+    }
   });
 }
 function changeShape(id: string, shape: Shape) {
@@ -617,8 +843,12 @@ function remove() {
   });
 }
 function go(i: number) {
+  if (joining && i !== current().level) cancelPreview();
+  if (pendingJoin && pendingJoin.report.level !== i) pendingJoin = undefined;
   board.cancel();
   current().level = i;
+  selectedItem = undefined;
+  annexTool = false;
   if (tool === 'entrance' && i !== ground()) tool = 'select';
   current().selected = doc().levels[i].parts[0]?.id;
   if (below()) {
@@ -676,6 +906,7 @@ function resetVolumeTools() {
   roofSelection = [];
   selectedRoom = undefined;
   tool = 'select';
+  annexTool = false;
   operation = 'add';
   cut = false;
   refresh();
@@ -770,7 +1001,9 @@ function libraryList() {
   library.replaceChildren(
     new Option(t('Bibliothèque', 'Library'), ''),
     new Option(t('Nouveau · vide', 'New · blank'), 'blank'),
-    new Option(t('Exemple · auberge', 'Sample · inn'), 'inn'),
+    ...(pilotEnabled ? [] : [
+      new Option(t('Exemple · auberge', 'Sample · inn'), 'inn'),
+    ]),
     new Option(t('Garder une copie', 'Keep a copy'), 'keep'),
     new Option(t('Ajouter aux modèles de cette culture', 'Add model for this culture'), 'culture'),
     new Option(t('Ajouter aux modèles de toutes les cultures', 'Add model for all cultures'), 'all'),
@@ -791,27 +1024,42 @@ library.onchange = () =>
       if (busy || proposing || !doc().levels.some(l => l.parts.length)) return tell(t('Attends la fin du calcul ou dessine un volume.', 'Wait for the plan or draw a volume first.'));
       const key = copyKey + doc().name;
       if (localStorage.getItem(key) && !confirm(t('Remplacer cette copie ?', 'Replace this copy?'))) return;
-      saveModel(localStorage, doc(), k === 'keep' ? undefined : k);
+      const data = pilotEnabled && current().pilot ? { ...doc(), atelierPilot:current().pilot } : doc();
+      saveModel(localStorage, data, k === 'keep' ? undefined : k);
       generator.relist();
       libraryList();
       tell(k === 'keep' ? t('Copie enregistrée localement.', 'Local copy saved.') : k === 'all' ? t('Modèle disponible pour toutes les cultures.', 'Model available in every culture.') : t('Modèle ajouté à cette culture.', 'Model added to this culture.'));
-    } else if (k) replace(readDesign(localStorage.getItem(k)!));
+    } else if (k) {
+      const raw = localStorage.getItem(k)!;
+      const design = readDesign(raw);
+      const selection = pilotEnabled && JSON.parse(raw).atelierPilot;
+      if (!selection) return replace(design);
+      const signal = beginReplacement();
+      void import('./pilot').then(m=>{
+        if (!signal.aborted) replace(design, [], m.savedSelection(selection,design));
+      }).catch(error => { if (!signal.aborted) tell(error); });
+    }
   });
 function download() {
-  saveFile(new Blob([JSON.stringify(doc())], { type: 'application/json' }), fileName(doc().name) + '.mub.json');
+  const data = pilotEnabled && current().pilot ? { ...doc(), atelierPilot:current().pilot } : doc();
+  saveFile(new Blob([JSON.stringify(data)], { type: 'application/json' }), fileName(doc().name) + '.mub.json');
 }
 file.onchange = async () => {
   const f = file.files?.[0];
   file.value = '';
   if (!f) return;
+  const signal = beginReplacement();
   try {
-    const before = current();
     const { importBuildings } = await import('./importBuilding');
+    if (signal.aborted) return;
     const entries = await importBuildings(f);
-    if (before !== current()) return;
+    if (signal.aborted) return;
     if (!entries.length) throw Error(t('Aucun bâtiment dans ce fichier.', 'No buildings in this file.'));
     if (entries.length === 1) {
-      replace(entries[0].load());
+      const design = entries[0].load();
+      const selection = pilotEnabled && entries[0].atelierPilot
+        ? (await import('./pilot')).savedSelection(entries[0].atelierPilot, design) : undefined;
+      if (!signal.aborted) replace(design, [], selection);
       return;
     }
     const picker = el('dialog', 'models picker'),
@@ -825,6 +1073,7 @@ file.onchange = async () => {
       list.replaceChildren(
         ...matches.slice(0, 200).map(item =>
           button(item.name, () => {
+            if (signal.aborted) return;
             try {
               replace(item.load());
               picker.close();
@@ -847,11 +1096,15 @@ file.onchange = async () => {
       error,
       list,
     );
-    picker.onclose = () => picker.remove();
+    picker.onclose = () => {
+      if (!signal.aborted) journal.cancelReplacement();
+      picker.remove();
+    };
+    signal.addEventListener('abort', () => picker.close(), { once: true });
     root.append(picker);
     picker.showModal();
   } catch (e) {
-    tell(e);
+    if (!signal.aborted) tell(e);
   }
 };
 name.onchange = () => {
@@ -859,7 +1112,7 @@ name.onchange = () => {
   if (next) update(d => (d.name = next));
   name.value = doc().name;
 };
-if (!pilotEnabled) libraryList();
+libraryList();
 
 const volumeToolKeys: Tool[] = ['select', 'rectangle', 'circle', 'polygon', 'entrance'];
 const interiorToolKeys: Tool[] = ['pickRoom', 'drawWall', 'room', 'split', 'merge', 'wall', 'door', 'window', 'furniture', 'stairs', 'move', 'erase'];
@@ -923,6 +1176,15 @@ const booleanTools = drawingButtons(operation, key => {
   if (layout || roofMode) changeMode(false, false, 'rectangle');
   else setTool(tool === 'select' || tool === 'entrance' ? 'rectangle' : tool);
 });
+const annex = annexButton(() => {
+  if (root.dataset.view === 'model') showView(screenSize.matches ? 'plan' : 'both');
+  if (current().level !== ground()) go(ground());
+  operation = 'add';
+  changeMode(false, false, 'rectangle');
+  annexTool = true;
+  panel.scrollTop = 0;
+  refresh();
+});
 const repeat = repeatLevelsButton(openRepeatFloors, false);
 const roofToolLabel = t('Toitures', 'Roofing');
 const roofTool = button('', () => {
@@ -934,7 +1196,7 @@ roofTool.setAttribute('aria-controls', panel.id);
 roofTool.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 14l10-9 10 9M5 12v7h14v-7M10 19v-5h4v5"/></svg>';
 roofTool.append(el('span', '', roofToolLabel));
 toolGroup(t('Volumes', 'Volumes'), ...volumeTools);
-toolGroup(t('Opérations sur les contours', 'Outline operations'), ...booleanTools, repeat);
+toolGroup(t('Opérations sur les contours', 'Outline operations'), ...booleanTools, ...(pilotEnabled ? [annex] : []), repeat);
 toolGroup(t('Intérieur', 'Interior'), ...interiorTools);
 toolGroup(t('Toits', 'Roofs'), roofTool);
 const grid = select(t('Grille', 'Grid'), { '0': t('Libre', 'Free'), '0.1': '10 cm', '0.5': '50 cm', '1': '1 m' }, String(snap), v => {
@@ -954,24 +1216,56 @@ const accessButton = button(
   t('Accès', 'Access'),
   () => {
     showAccess = !showAccess;
+    if (pilotEnabled && showAccess && (!layout || tool !== 'pickRoom')) changeMode(true);
     refresh();
   },
   false,
   t('En vert, les circulations reliées à l’entrée. En rouge, celles qui obligent à traverser une pièce ou restent isolées.', 'Green routes lead to the front entrance. Red routes require crossing a room or are disconnected.'),
 );
 paperTools.append(home, labelButton, accessButton, upperButton);
+const stateControl=select<NonNullable<Design['condition']>>(t('État','Condition'),{
+  new:t('Neuf','New'), maintained:t('Entretenu','Maintained'), weathered:t('Patiné','Weathered'),
+  neglected:t('Dégradé','Neglected'), ruin:t('En ruine','Ruined'),
+},'maintained',condition=>{
+  if (busy || proposing || pendingJoin) return;
+  const next=structuredClone(current());
+  next.design.condition=condition;
+  cancelPreview();
+  journal.commit(next);
+  cut=false;
+  mapView=true;
+  persistDraft();
+  refresh();
+});
+stateControl.className='exterior-state';
+const stateMenu=stateControl.querySelector('select')!;
+stateMenu.title=t('État du bâtiment · rendu Extra','Building condition · Extra detail');
 modelTools.append(
+  mapButton,
+  aaaButton,
+  ultraButton,
+  stateControl,
   cutButton,
   icon('fit', t('Recentrer la vue 3D', 'Reset 3D view'), () => scene?.reset()),
 );
-const generator = createGenerator(doc, suggest, (role, culture) => {
+const generator = createGenerator(doc, suggest, (role, culture, wealth) => {
   if (role !== doc().role && doc().levels.some(l => l.fixed)) {
     tell(t('Le changement de fonction exige de déverrouiller les plans ou de générer un nouveau bâtiment.', 'Unlock all layouts or generate a new building to change its use.'));
     return;
   }
   selectedRoom = undefined;
   if (
-    update(d => {
+    update((d,_,next) => {
+      if (pilotEnabled) {
+        next.pilot = {id:'catalogue',draw:d.seed,engine:'pilot'};
+        if (d.lot) d.lot.wealth=wealth;
+        else {
+          const points=d.levels.flatMap(l=>l.parts.flatMap(p=>p.outer));
+          const span=(v:number[])=>Math.max(4,Math.min(200,Math.ceil(Math.max(...v)-Math.min(...v))));
+          d.lot={width:span(points.map(p=>p.x)),depth:span(points.map(p=>p.y)),wealth};
+        }
+        for (const l of d.levels) if (!l.fixed) l.seed=(l.seed+1)>>>0;
+      }
       if (d.role !== role) {
         delete d.variant;
         for (const l of d.levels) for (const p of l.parts) delete p.program;
@@ -982,13 +1276,14 @@ const generator = createGenerator(doc, suggest, (role, culture) => {
     })
   )
     generator.sync();
-});
+}, pilotEnabled, unifiedDraw);
 root.insertBefore(generator.bar, deck);
 root.append(generator.dialog, generator.models);
-generator.toggle.textContent = t('Paramètres', 'Settings');
+if (generator.picker) root.append(generator.picker);
+generator.toggle.textContent = pilotEnabled ? t('Générateur', 'Generator') : t('Paramètres', 'Settings');
 generator.toggle.title = t('Fonction, culture, variante et parcelle', 'Use, culture, variant and lot');
 generator.toggle.addEventListener('click', () => generator.toggle.setAttribute('aria-expanded', String(generator.bar.classList.contains('expanded'))));
-if (!pilotEnabled) deck.insertBefore(generator.toggle, tabs);
+if (!unifiedDraw) deck.insertBefore(generator.toggle, tabs);
 showView(pilotEnabled || !screenSize.matches ? 'both' : 'plan');
 function heading(s: string) {
   return el('h2', '', s);
@@ -1173,7 +1468,7 @@ function redistribute(setting = doc().setting) {
         levels.map(l => l.fixed?.rooms.length ?? 0),
         levels.map(l => l.seed),
         d.variant,
-        d.setting,
+        d.setting, undefined, [], upperSanitation(d.culture),
       ),
     );
   }, notes);
@@ -1199,10 +1494,8 @@ function floorActions() {
 function roomFinder() {
   const value = plan;
   if (!value) return;
-  const nodes = accessGraph(value.storeys, ground()).flat();
+  const { nodes, review } = displayRoutes(value, ground());
   if (!nodes.length) return;
-  const { disconnected, indirect, privateStairs } = accessIssues(nodes);
-  const review = new Set([...nodes.filter(n => !n.reachable), ...disconnected, ...indirect, ...privateStairs]);
   const list = el('select');
   list.add(new Option(t('Trouver une pièce…', 'Find a room…'), ''));
   const group = (label: string, items: typeof nodes) => {
@@ -1222,16 +1515,17 @@ function roomFinder() {
       title(i),
       nodes.filter(n => n.level === i && !review.has(n)),
     );
+  if (pilotEnabled && selectedRoom !== undefined) list.value = current().level + '/' + selectedRoom;
   list.onchange = () => {
     if (!list.value) return;
     const [level, index] = list.value.split('/').map(Number);
     const target = nodes.find(n => n.level === level && n.index === index)!;
-    showAccess = review.has(target);
+    showAccess = review.has(target) || (pilotEnabled && showAccess);
     if (root.dataset.view === 'model') showView(screenSize.matches ? 'plan' : 'both');
     go(level);
     tool = 'pickRoom';
     pickRoom(index);
-    board.fit(target.room.outline);
+    board.fit(pilotEnabled && showAccess ? undefined : target.room.outline);
   };
   panel.append(field(nodes.length + t(' pièces', ' rooms') + (review.size ? '  ·  ' + review.size + t(' accès à vérifier', ' routes to check') : ''), list));
 }
@@ -1284,6 +1578,96 @@ function emptySite() {
   panel.append(group);
 }
 
+function joinInspector(scope: HTMLElement) {
+  inspectedJourney = undefined;
+  const index = current().level;
+  const area = el('div', 'access-note');
+  area.setAttribute('role', 'status');
+  const cancel = button(t('Abandonner', 'Discard'), () => {
+    pendingJoin = undefined;
+    refresh();
+  });
+  if (pendingJoin) {
+    area.classList.add('access-blocked');
+    area.append(
+      el('strong', '', pendingJoin.report.cut ? t('Découpe en attente', 'Cut pending') : t('Ajout en attente', 'Addition pending')),
+      el('p', '', pendingJoin.advice.message),
+      ...(pendingJoin.report.affectedLevel === undefined ? [] : [el('p', '', t('Accès compromis à un autre niveau — ', 'Access affected on another floor — ') + title(pendingJoin.report.affectedLevel))]),
+      ...(pendingJoin.advice.hint ? [el('p', 'threshold-key', t('Le trait vert indique un seuil libre sur le mur actuel.', 'The green line shows a free threshold on the current wall.'))] : []),
+      row(cancel, button(t('Garder et corriger', 'Keep and edit'), pendingJoin.keep)),
+    );
+    panel.prepend(area);
+    return;
+  }
+  if (!plan?.storeys[index]?.pilotAccess) return;
+  if (showAccess && layout && tool === 'pickRoom') {
+    const { nodes, floors, review } = displayRoutes(plan, ground());
+    const selected = floors[index][selectedRoom ?? -1];
+    const key = (n: typeof nodes[number]) => n.level + '/' + n.index;
+    const origin = nodes.find(n => key(n) === routeStart);
+    const start = el('select');
+    start.add(new Option(t('Entrée ou cour', 'Entrance or courtyard'), ''));
+    for (const n of nodes) {
+      const label = roomLabel(plan, n.room, fr) + ' · ' + title(n.level) + ' · ' + Math.round(n.room.area) + ' m²';
+      start.add(new Option(label, key(n)));
+    }
+    start.value = routeStart;
+    start.onchange = () => {
+      routeStart = start.value;
+      refresh();
+    };
+    if (selected) inspectedJourney = journey(plan, selected, origin);
+    const defects = nodes.filter(n => review.has(n));
+    const issue = selected ? review.has(selected) || !inspectedJourney?.rooms.length : defects.length > 0;
+    if (issue) area.classList.add('access-blocked');
+    area.append(el('strong', '', issue ? t('Accès à corriger', 'Check access') : t('Trajet', 'Route')));
+    area.append(field(t('Depuis', 'From'), start));
+    area.append(el('p', '', selected
+      ? review.has(selected) ? accessProblem(plan, selected)
+        : inspectedJourney?.text || t('Aucun trajet adapté entre ces deux pièces.', 'No suitable route between these rooms.')
+      : t('Choisissez une pièce pour voir le chemin. Les pièces sans accès adapté sont en rouge.', 'Pick a room to trace its route. Red marks unsuitable access.')));
+    if (defects.length && (defects.length > 1 || defects[0] !== selected)) {
+      const next = defects[(defects.findIndex(n => n === selected)+1) % defects.length];
+      const label = defects.length === 1 ? t('Repérer le problème', 'Find issue') : t('Problème suivant', 'Next issue');
+      area.append(button(label + ' · ' + title(next.level), () => {
+        routeStart = '';
+        if (next.level !== index) go(next.level);
+        pickRoom(next.index);
+        board.fit();
+      }));
+    }
+    if (floors[index].some(n => review.has(n))) {
+      area.append(button(t('Relier les pièces', 'Connect rooms'), () => {
+        if (!plan || busy) return;
+        const repair = repairPartitions(plan.storeys[index], index-ground(), incoming(plan.storeys, index, ground()));
+        if (!repair.added) {
+          tell(t('Aucun seuil libre vers une circulation. Déplacez une cloison ou dégagez le passage.', 'No clear doorway to a passage. Move a partition or clear the approach.'));
+          return;
+        }
+        if (update((_, l) => l.fixed = undecorate(l, repair.storey))) {
+          tell(t(`Portes ajoutées · ${repair.added}`, `Doors added · ${repair.added}`));
+        }
+      }, false, t('Ajoute des portes intérieures sans modifier les cloisons ni les meubles.', 'Add interior doors and keep partitions and furnishings in place.')));
+    }
+    scope.after(area);
+  } else if (lastJoin?.level === index && !roofMode && !layout && lastJoin.doors.length) {
+    const report = lastJoin;
+    const count = report.doors.length;
+    const summary = count === 1 ? t('1 porte ajoutée ou déplacée', '1 new or moved door')
+      : t(`${count} portes ajoutées ou déplacées`, `${count} new or moved doors`);
+    const focus = button(t('Voir le trajet', 'Trace route'), () => {
+      showAccess = true;
+      changeMode(true);
+      pickRoom(report.target);
+      board.fit();
+    });
+    const outside = !report.cut && index === ground() && report.doors.some(d => d.rooms[0] === report.target && d.rooms[1] === null && d.pilotCourt);
+    area.append(el('strong', '', outside ? t('Accès par l’extérieur','Outdoor access') : report.cut ? t('Accès ajustés', 'Access updated') : report.passages ? t('Passage aménagé', 'Passage created') : t('Extension reliée', 'Wing connected')),
+      el('p', '', summary), focus);
+    scope.after(area);
+  }
+}
+
 function renderPanel() {
   const scroll = panel.scrollTop,
     l = floor(),
@@ -1293,8 +1677,20 @@ function renderPanel() {
   const scope = el('div', 'scope');
   scope.append(el('strong', '', levelName), el('span', '', l.parts.reduce((sum, p) => sum + area(p), 0).toFixed(1) + ' m²'));
   panel.append(scope);
-  const again = button(t('Relancer les plans', 'Reroll all layouts'), () => update(d => d.seed++), false, t('Nouveau plan pour tous les niveaux automatiques', 'New plan for every automatic floor'));
-  again.disabled = doc().levels.every(x => !!x.fixed);
+  const storey=plan?.storeys[current().level];
+  if(storey && storey.wall!==0 && !busy && !proposing){
+    const count=(n:number,single:string,plural:string)=>n+' '+(n===1?single:plural);
+    const summary=[
+      count(storey.rooms.length,t('pièce','room'),t('pièces','rooms')),
+      count(storey.doors.length,t('porte','door'),t('portes','doors')),
+      count(storey.windows.length,t('fenêtre','window'),t('fenêtres','windows')),
+    ];
+    panel.append(el('small','floor-count',summary.join(' · ')));
+  }
+  const siteBody = p?.siteBody === undefined ? undefined : doc().isolated?.bodies[p.siteBody];
+  if (siteBody) panel.append(el('small', '', (uses[siteBody.role] ?? siteBody.role) + ' · ' + siteBody.form));
+  const again = button(t('Relancer les plans', 'Reroll all layouts'), () => void redrawRooms(), false, t('Nouveau plan pour tous les niveaux automatiques', 'New plan for every automatic floor'));
+  again.disabled = busy || proposing || !doc().levels.some((_, i) => acceptsRoomDraw(doc(), i));
   const lock = button(
     l.fixed ? t('Déverrouiller', 'Unlock') : t('Verrouiller', 'Lock'),
     () => {
@@ -1306,10 +1702,12 @@ function renderPanel() {
       } else if (plan) update((_, l) => (l.fixed = undecorate(l, plan!.storeys[current().level])));
     },
     !!l.fixed,
+    l.fixed ? t('Autoriser un prochain tirage à remplacer les pièces et ouvertures modifiées.', 'Allow a future draw to replace edited rooms and openings.') : t('Protéger ce plan des prochains tirages.', 'Protect this layout from future draws.'),
   );
   lock.disabled = !l.fixed && (busy || !l.parts.length || !plan);
-  const roll = button(t('Autre plan', 'Reroll floor'), () => update((_, l) => l.seed++));
-  roll.disabled = !!l.fixed || !l.parts.length;
+  const roll = button(t('Refaire cet étage', 'Redraw this floor'), () => void redrawRooms(current().level), false,
+    t('Redistribuer les pièces de ce niveau et conserver les escaliers et les autres étages.', 'Redraw rooms on this floor while keeping stairs and the other floors.'));
+  roll.disabled = busy || proposing || !!pilotPanel?.loading || !acceptsRoomDraw(doc(), current().level);
   if (roofMode) {
     const available = exposedIds(doc(), current().level);
     const all = button(t('Tout sélectionner', 'Select all'), () => {
@@ -1375,6 +1773,33 @@ function renderPanel() {
       }),
     );
   } else if (!layout) {
+    if (pilotEnabled && current().pilot?.engine === 'pilot' && current().level === ground()) {
+      const labels = {
+        workshop:t('Atelier','Workshop'), privy:t('Latrines','Latrines'), store:t('Réserve','Storage'),
+        kitchen:t('Cuisine','Kitchen'), stable:t('Écurie','Stable'), chamber:t('Chambre','Bedroom'),
+      };
+      if (annexTool) {
+        panel.append(select<AnnexUse>(t('Prochaine dépendance','Next outbuilding'),labels,annexUse,v=>{annexUse=v;renderPanel();}),
+          el('small','',annexUse==='privy' ? t('Tracez 2 × 2 m sur un espace libre du RDC.', 'Draw 2 × 2 m on open ground.') :
+            t('Tracez un rectangle séparé. La porte donnera sur un espace accessible.', 'Draw a separate rectangle. Its door will face accessible ground.')));
+      }
+      const room = p && singleAnnex(l,p);
+      if (p && room && detached(p,footprint(l).land)) {
+        panel.append(select<AnnexUse>(t('Usage de cette dépendance','Outbuilding use'),labels,room.kind as AnnexUse,value=>update((_,level)=>{
+          const part = level.parts.find(q=>q.id===p.id)!;
+          const target = singleAnnex(level,part)!;
+          if (target.kind === value) return;
+          const storey = (level.fixed ?? level.layout)!;
+          if (!['workshop','kitchen','stable','store'].includes(value) &&
+              storey.stairs.some(f => insideRing(target.outline,f.foot) || insideRing(target.outline,f.head)))
+            throw Error(t('Déplacez d’abord l’escalier de cette dépendance.', 'Move the stairs out of this outbuilding first.'));
+          target.kind = part.annexUse = value;
+          delete target.purpose;
+          const index = storey.rooms.indexOf(target);
+          if (!level.fixed) limitNewWindows(storey,level,index,index+1);
+        })));
+      }
+    }
     if (doc().levels.length === 1 && !l.parts.length) emptySite();
     panel.append(number(t('Hauteur (m)', 'Height (m)'), l.height, 2.2, 15, 0.1, v => update((_, l) => (l.height = v))));
     panel.append(grid);
@@ -1395,7 +1820,13 @@ function renderPanel() {
         }),
       );
     if (tool === 'furniture') panel.append(select(t('Objet', 'Object'), fittings, options.furniture, v => (options.furniture = v)));
-    if (tool === 'door' || tool === 'window') panel.append(number(t('Largeur (m)', 'Width (m)'), options.width, 0.4, 4, 0.1, v => (options.width = v)));
+    if (tool === 'door' || tool === 'window') panel.append(number(t('Largeur (m)', 'Width (m)'), options.width, 0.4, 4, 0.1, v => {
+      options.width = v;
+      if (pilotEnabled && tool === 'door') refresh();
+    }));
+    if (tool === 'door' && pilotEnabled && plan?.storeys[current().level]?.pilotAccess) {
+      panel.append(el('p','threshold-key',t('Le trait vert montre la porte à poser. En rouge, le seuil est bloqué.', 'Green previews the door. Red marks a blocked threshold.')));
+    }
     if (tool === 'window') {
       panel.append(
         select(t('Répartition', 'Distribution'), { one: t('Une fenêtre', 'One window'), all: t('Toute la façade', 'Whole façade') }, wholeFacade ? 'all' : 'one', v => {
@@ -1451,7 +1882,25 @@ function renderPanel() {
     panel.append(number(t('Surélévation hors étage (m)', 'Extra wall height (m)'), ref.extra ?? 0, 0, 60, 0.1, extra => changeRoof({ extra })));
   }
   if (!roofMode && l.parts.length) {
-    panel.append(heading(t('Plan du niveau', 'Floor layout')), pilotEnabled ? row(lock) : row(roll, lock));
+    panel.append(heading(t('Plan du niveau', 'Floor layout')), row(roll, lock));
+    if (pilotEnabled && layout && storey?.rooms.length && storey.wall !== 0 && plan) {
+      // Only populate empty rooms. A floor-wide action must never discard
+      // objects the user has already placed or moved.
+      const emptyRooms = storey.rooms.flatMap((r,i) =>
+        r.furnishingSeed !== undefined || storey.furniture?.some(f=>inRoom(storey,i,f)) ? [] : [i]);
+      const fill = button(t('Meubler les pièces vides','Furnish empty rooms'), () => {
+        const notes:string[]=[];
+        update((d,l,s) => {
+          const copy = structuredClone(storey);
+          notes.push(...furnishRooms(copy,emptyRooms,(d.seed+l.seed+s.level)>>>0,d.role,plan!.recipe));
+          if ((copy.furniture?.length??0) <= (storey.furniture?.length??0))
+            throw Error(t('Aucun meuble adapté à l’espace libre.', 'No fittings match the available space.'));
+          l.fixed = undecorate(l,copy);
+        },notes);
+      },false,t('Meuble ce niveau et protège le plan. Les pièces déjà meublées sont conservées.', 'Furnishes this floor and locks its layout. Existing furnished rooms are preserved.'));
+      fill.disabled=busy||proposing||!emptyRooms.length;
+      panel.append(fill);
+    }
     if (l.fixed) panel.append(el('small', '', t('Plan protégé des relances.', 'Layout protected from rerolls.')));
     if (!below()) panel.append(select(t('Fenêtres du niveau', 'Floor windows'), { auto: t('Automatiques', 'Automatic'), more: t('Plus nombreuses', 'More'), none: t('Aucune', 'None') }, l.windows, v => update((_, l) => (l.windows = v))));
     if (!pilotEnabled && hasProgramme(doc().role, doc().variant)) {
@@ -1467,6 +1916,7 @@ function renderPanel() {
   }
   if (!roofMode && doc().levels.length > 1) panel.append(button(t('Supprimer le niveau', 'Delete floor'), deleteLevel));
   panel.prepend(warning);
+  if (pilotEnabled) joinInspector(scope);
   panel.scrollTop = scroll;
 }
 function refresh() {
@@ -1475,9 +1925,15 @@ function refresh() {
   generator.toggle.setAttribute('aria-expanded', String(generator.bar.classList.contains('expanded')));
   compose.disabled = proposing || busy;
   transfer.disabled = pilotEnabled || proposing || busy || !plan || !doc().levels[ground()].parts.length;
-  meta.textContent = [uses[doc().role] ?? doc().role, cultures[doc().culture] ?? doc().culture, doc().levels.length + t(' niv.', ' levels'), Math.round(doc().levels.reduce((sum, l) => sum + l.parts.reduce((n, p) => n + area(p), 0), 0)) + ' m²'].join('   ·   ');
+  meta.textContent = [workshopLabels[doc().role] ?? uses[doc().role] ?? doc().role, cultures[doc().culture] ?? doc().culture, doc().levels.length + t(' niv.', ' levels'), Math.round(doc().levels.reduce((sum, l) => sum + l.parts.reduce((n, p) => n + area(p), 0), 0)) + ' m²'].join('   ·   ');
+  if (pilotEnabled && doc().lot) meta.textContent += t(' · Richesse ', ' · Wealth ') + Math.round(doc().lot!.wealth*100) + ' %';
+  if (unifiedDraw) meta.textContent += (doc().massingSeed!==undefined ? t(' · Bâtiment ', ' · Building ') + doc().massingSeed : '') + t(' · Plan ', ' · Layout ') + doc().seed;
+  if (unifiedDraw && plan && (/caravanserai|funduq|dharamshala|castle|kasbah/.test(doc().role) || plan.storeys.some(s=>s.rooms.some(r=>['chamber','privy','dormitory'].includes(r.kind))))) {
+    const toilets = plan.storeys.flatMap((s, i) => s.rooms.some(r => r.kind === 'privy') ? [title(i)] : []);
+    meta.textContent += toilets.length ? ' · WC ' + toilets.join(', ') : t(' · Latrines manquantes', ' · Missing privy');
+  }
   meta.title = meta.textContent;
-  undo.disabled = !journal.undoable;
+  undo.disabled = !journal.undoable && !pendingJoin && !joining && !proposing;
   redo.disabled = !journal.redoable;
   exterior.setAttribute('aria-pressed', String(!layout && !roofMode));
   interior.setAttribute('aria-pressed', String(layout));
@@ -1494,7 +1950,9 @@ function refresh() {
   }
   volumeTools[0].setAttribute('aria-label', layout ? t('Sélection de volume', 'Select volume') : commands.select[0]);
   interiorTools[0].setAttribute('aria-label', layout ? commands.pickRoom[0] : t('Sélection de pièce', 'Select room'));
-  for (const b of booleanTools) b.setAttribute('aria-pressed', String(!layout && !roofMode && b.dataset.operation === operation));
+  annex.hidden = current().pilot?.engine !== 'pilot';
+  annex.setAttribute('aria-pressed',String(annexTool));
+  for (const b of booleanTools) b.setAttribute('aria-pressed', String(!annexTool && !layout && !roofMode && b.dataset.operation === operation));
   repeat.disabled = below() || doc().levels.length >= LEVEL_LIMIT || busy || proposing;
   roofTool.setAttribute('aria-pressed', String(roofMode));
   help.textContent = roofMode ? t('Sélectionnez les surfaces à couvrir sur le plan.', 'Select surfaces to cover on the plan.') : commands[tool][1];
@@ -1506,13 +1964,43 @@ function refresh() {
   labelButton.setAttribute('aria-pressed', String(labels));
   cutButton.textContent = cut ? t('Voir le toit', 'Show roof') : t('Coupe', 'Cutaway');
   cutButton.setAttribute('aria-pressed', String(cut));
-  info.textContent = (chosen() ? area(chosen()!) : floor().parts.reduce((s, p) => s + area(p), 0)).toFixed(1) + ' m²';
+  const focusedRoom = pilotEnabled && layout && selectedRoom !== undefined ? plan?.storeys[current().level]?.rooms[selectedRoom] : undefined;
+  const selectedVolume = pilotEnabled && layout ? undefined : chosen();
+  info.textContent = (focusedRoom?.area ?? (selectedVolume ? area(selectedVolume) : floor().parts.reduce((s, p) => s + area(p), 0))).toFixed(1) + ' m²';
   progress.textContent = proposing ? t('Création du bâtiment…', 'Generating building…') : busy ? t('Calcul du plan…', 'Planning…') : '';
-  board.update({ design: doc(), level: current().level, selected: current().selected, selectedRoom, selectedItem, ghostAbove, roofMode, roofSelection, plan, tool, snap, labels, access: showAccess, french: fr });
+  board.update({ design: doc(), level: current().level, selected: pilotEnabled && layout ? undefined : current().selected, selectedRoom, selectedItem, ghostAbove, roofMode, roofSelection, plan, tool, snap, labels, access: showAccess, french: fr,
+    journey: inspectedJourney, blockedAddition: pendingJoin?.report.added, freeThreshold: pendingJoin?.advice.hint, doorWidth: options.width,
+    changedDoors: lastJoin?.level === current().level && !showAccess && !roofMode ? lastJoin.doors : undefined });
   const empty = !doc().levels.some(l => l.parts.length);
-  volume.style.visibility = empty ? 'hidden' : '';
+  volume.style.visibility = empty || !plan ? 'hidden' : '';
   if (empty && !proposing) progress.textContent = t('Tracez votre première forme sur le plan.', 'Draw your first shape on the plan.');
-  if (plan && !empty) safely(() => scene?.update(doc(), plan!, cut ? current().level : -1, selectedRoom));
+  mapButton.hidden = !pilotEnabled || empty || plan?.storeys[doc().basements ?? 0]?.wall === 0;
+  const showMU = !mapButton.hidden && !cut && (mapView ?? true);
+  stateControl.hidden=mapButton.hidden;
+  stateMenu.disabled=busy||proposing||!!pendingJoin;
+  stateMenu.value=doc().condition??'maintained';
+  aaaButton.hidden=mapButton.hidden;
+  aaaButton.disabled=doc().condition==='ruin';
+  ultraButton.hidden=mapButton.hidden;
+  ultraButton.disabled=aaaButton.disabled;
+  const highDetail=ultra && !ultraButton.disabled && !ultraButton.hidden && (cut || showMU);
+  const premium=showMU && aaa && !aaaButton.disabled && !highDetail;
+  ultraButton.setAttribute('aria-pressed',String(highDetail));
+  aaaButton.setAttribute('aria-pressed',String(premium));
+  mapButton.setAttribute('aria-pressed',String(showMU && !premium && !highDetail));
+  if (plan && !empty) safely(() => {
+    try {
+      scene?.update(doc(), plan!, cut ? current().level : -1, selectedRoom, showMU, premium || highDetail, highDetail);
+    } catch (error) {
+      if (!showMU) throw error;
+      mapView = false;
+      ultraButton.setAttribute('aria-pressed','false');
+      aaaButton.setAttribute('aria-pressed','false');
+      mapButton.setAttribute('aria-pressed','false');
+      scene?.update(doc(), plan!, -1, selectedRoom, false);
+      tell(t('Vue MU indisponible. Volumes éditables affichés. ','MU view unavailable. Showing editable volumes. ') + String(error));
+    }
+  });
 }
 document.addEventListener('keydown', e => {
   if (root.querySelector('dialog[open]')) return;
@@ -1527,18 +2015,23 @@ document.addEventListener('keydown', e => {
       e.preventDefault();
       travel(key === 'z' && !e.shiftKey);
     }
-  } else if (key === 'escape') setTool(layout ? 'pickRoom' : 'select');
+  } else if (key === 'escape') {
+    cancelPreview();
+    setTool(layout ? 'pickRoom' : 'select');
+  }
   else if (key === 'delete') remove();
 });
 window.addEventListener('pagehide', e => {
   if (!e.persisted) {
+    planRevision++;
+    cancelPreview();
     board.destroy();
     scene?.destroy();
   }
 });
 if (pilotEnabled) {
-  layout = cut = true;
-  tool = 'pickRoom';
+  layout = cut = !unifiedDraw;
+  tool = layout ? 'pickRoom' : 'select';
   const leavePilot = () => {
     const url = new URL(location.href);
     url.searchParams.delete('plans');
@@ -1548,24 +2041,31 @@ if (pilotEnabled) {
     .then(({ createPilotPanel }) => {
       pilotPanel = createPilotPanel({
         root,
+        drawBar: unifiedDraw ? generator.bar : undefined,
         revision: () => revision,
+        floor: () => current().level,
         active: () => ({ selection: current().pilot, edited: current().pilotEdited, design: doc() }),
+        build: async draw => prepareCatalogue(await generator.build(undefined,undefined,draw)),
         leave: leavePilot,
         open(design, selection, initial) {
           const d = validateDesign(design);
           if (d.levels.some(l => l.parts.length && !l.layout && !l.fixed)) throw Error(t('Le résultat ne contient pas tous les plans.', 'The result is missing one or more floor layouts.'));
-          const sameCase = current().pilot?.id === selection.id;
+          const sameCase = current().pilot?.id === selection.id && current().design.massingSeed === d.massingSeed
+            && current().design.levels.length === d.levels.length && d.levels.every((l,i)=>l.id===doc().levels[i].id);
           const index = sameCase ? Math.min(current().level, d.levels.length - 1) : d.basements ?? 0;
           const next = snapshot(d, index);
           if (sameCase && d.levels[index].parts.some(p => p.id === current().selected)) next.selected = current().selected;
           next.pilot = selection;
-          if (initial) journal.now = next;
-          else journal.commit(next);
-          layout = cut = true;
+          if (initial) {
+            journal.cancelReplacement();
+            journal.now = next;
+          } else journal.commit(next);
+          layout = cut = !(unifiedDraw && initial);
           roofMode = false;
           roofSelection = [];
           selectedRoom = selectedItem = undefined;
-          tool = 'pickRoom';
+          tool = layout ? 'pickRoom' : 'select';
+          annexTool = false;
           operation = 'add';
           generator.sync();
           panel.scrollTop = 0;
@@ -1616,7 +2116,7 @@ if (new URLSearchParams(location.search).get('test') === '1') {
         }
         return { levels: d.levels.length, parts: d.levels[0]?.parts.length, note: d.generationNote };
       },
-      atelier: () => structuredClone({ design: doc(), plan, warning: warning.textContent, scene: !!scene, selected: current().selected, selectedRoom, selectedItem, roofSelection, ghostAbove, active: current().level }),
+      atelier: () => structuredClone({ design: doc(), plan, warning: warning.textContent, scene: !!scene, selected: current().selected, selectedRoom, selectedItem, roofSelection, ghostAbove, cut, ultra, active: current().level }),
     },
   });
 }

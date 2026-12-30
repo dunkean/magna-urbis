@@ -22,8 +22,9 @@ function document(): Design {
   cellar.layout = fixed(98);
   const upper = level([part(box(100, 100, 8, 8))], 3);
   upper.layout = fixed(100);
+  upper.authored = true;
   Object.assign(upper.parts[0], { roof: 'gable', pitch: 35, turn: 90, coverMaterial: 'tile', extra: 1 });
-  return { version: 1, name: 'Les Archives', seed: 3, role: 'dwelling', culture: 'european-organic', basements: 1, levels: [cellar, ground, upper] };
+  return { version: 1, name: 'Les Archives', seed: 3, role: 'dwelling', culture: 'european-organic', basements: 1, levels: [cellar, ground, upper], authored: { name: true, levels: true } };
 }
 
 it('projects only the above-ground silhouette, turning its door and authored roof about the map anchor', () => {
@@ -70,6 +71,7 @@ it('retains the original source through movement, ruin, both project formats and
   }
   const [copy] = await importBuildings(new File([binary], 'city.muproj'));
   expect(copy.load()).toEqual(readDesign(source));
+  expect(copy.load()).toMatchObject({ authored: { name: true, levels: true }, levels: [{}, { fixed: expect.any(Object) }, { authored: true }] });
   removeStandaloneBuilding(settings, building.id);
   expect(standaloneBuildingsOf(settings)).toEqual([]);
 });

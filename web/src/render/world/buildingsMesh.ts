@@ -1,3 +1,5 @@
+import { ultraTown } from '../ultraPilot';
+import { createUltraRoof } from '../../v2/atelier/ultraRoof';
 /**
  * Vertices of town buildings, built on the CPU from the display scene (city3d meshes, farms, walls, yards): the faces
  * of each building (eachBuildingTriangle) with their paint (culture tint, cover and wall material classes, snow), in
@@ -34,6 +36,7 @@ import type { BuildingFeatureLod } from '../urbanBuildingFeatureLod';
 import { massingLookOf, OPENING } from '../city3d/materials';
 import { volumeRoofPaint, volumeWallColor, type VolumeTownLook } from '../city/buildingLook';
 import type { CityBuilding } from '../city/model/contract';
+import { houseWallStyle } from '../houseWallArt';
 import { houseSurfaceLayer, HOUSE_TILE_LAYERS } from '../houseSurfaceTexture';
 import { roofFaceForm } from '../houseRoofArt';
 import { houseSurfaceMapper } from '../houseSurfaceUv';
@@ -107,6 +110,9 @@ const viewSeat: BuildingSeat = (_building, ground, _x, _y, z, faceGround, out) =
 
 /** What paints the faces: the appearance, the scene's material catalogue, the town altitudes that set the snow. */
 export interface BuildingPaint {
+  /** A cutaway viewer needs the very same painted exterior, in its pickable
+   * vertex format. Consume the face here before the static GPU packing. */
+  onFace?: (face: BuildingTriangle, color: Vec3, cls: number, layer: number, uv: ReturnType<ReturnType<typeof houseSurfaceMapper>> | undefined) => void;
   appearance: UrbanBuildingAppearance;
   sun?: RoofSun;
   materials: readonly HouseMaterial[];
@@ -299,7 +305,7 @@ function materialClass(id: string | undefined, normal: readonly number[], cultur
 const roofPatterns: Record<MaterialPattern, string> = { tile: 'tile', thatch: 'thatch', wood: 'shingle', stone: 'slab', earth: 'earth', fabric: 'felt', snow: 'snow', plain: 'lime' };
 const wallPatterns: Record<MaterialPattern, string> = { tile: 'brick', thatch: 'wattle', wood: 'wood', stone: 'stone', earth: 'earth', fabric: 'hide', snow: 'snow', plain: 'plaster' };
 /** Native plans use catalogue IDs. Massing plans also distinguish covers with the same grain, such as zinc and lead. */
-function craftedLayer(face: BuildingTriangle, id: string, culture: string, patterns: Map<string, MaterialPattern>, role: string): number {
+export function craftedLayer(face: BuildingTriangle, id: string, culture: string, patterns: Map<string, MaterialPattern>, role: string): number {
   // An ornament can tint an already-painted material again (mushroom caps, gills and skirts).
   // The face colour keeps that last tint; the drawing follows the underlying construction.
   const tint = id.indexOf('@');
@@ -307,6 +313,15 @@ function craftedLayer(face: BuildingTriangle, id: string, culture: string, patte
   if (id === 'city3d:tree:trunk') return houseSurfaceLayer('wall', culture, 'trunk');
   if (id === 'city3d:tree:crown') return houseSurfaceLayer('roof', culture, 'canopy');
   const m = displayMaterial(id);
+  // A porch post is a single upright, even where façades are built
+  // from horizontal logs. Both triangles span the whole rectangular post.
+  if (m?.[1] === 'wall' && (m[2] === 'wood' || m[2] === 'timber') && houseWallStyle(culture, m[2]) === 'logs') {
+    const [a, b, c] = face.points;
+    const span = Math.max(Math.hypot(a[0]-b[0], a[1]-b[1]), Math.hypot(a[0]-c[0], a[1]-c[1]), Math.hypot(b[0]-c[0], b[1]-c[1]));
+    const height = Math.max(a[2], b[2], c[2]) - Math.min(a[2], b[2], c[2]);
+    // The thin boards and raking braces are also cut from a single piece.
+    if (span < .42 || height < .24 || (face.material && Math.abs(face.normal[2]) > .1)) return houseSurfaceLayer('wall', culture, 'joinery');
+  }
   if (m?.[1] === 'wall') return m[2] in WALL_CLASS ? houseSurfaceLayer('wall', culture, m[2]) : 0;
   if (m?.[1] === 'cover') return houseSurfaceLayer('roof', culture, m[2], roofFaceForm(face.normal, role));
   if (id && id !== face.materials.coating && id !== face.materials.cladding) return 0;
@@ -410,7 +425,7 @@ function faceLook(ink: BuildingInk, face: FaceOf, raw: string, aperture: Apertur
   }
   // A face of the volume's cover takes its pan's paint; one of its walls (not an opening) the town's wall colour.
   let townRoof: { color: Vec3; gain: number; family: number } | undefined;
-  const mushroomCap = (culture === 'myconid' || culture === 'myconid-colony') && face.surface === 'roof' && tm?.[1].length === 6 && raw !== face.materials.cladding;
+  const mushroomCap = face.surface === 'roof' && tm?.[1].length === 6 && (raw.startsWith('city3d:cover:cuticle@') || raw.startsWith('city3d:cover:pores@'));
   const explicitDetailPaint = mushroomCap || (ink.crafted && !!tm && (id?.includes('@') || (raw !== face.materials.cladding && raw !== face.materials.coating)));
   if (massing && face.surface === 'roof' && id?.startsWith('city3d:cover:') && !explicitDetailPaint) {
     if (face.normal !== ink.lastNormal || face.materials !== ink.lastSlots) {
@@ -726,7 +741,7 @@ export function buildingBatches(
       rise = house && !textured && inhabited && culture !== 'post-apocalyptic-ruins' ? building3dHeight(building) : 0,
       storeyed = rise > 13 && !WINDOWLESS.test(`${programme?.role ?? ''} ${building.function}`),
       electric = storeyed ? 13 + (h & 1) + (rise > 25 ? 1 : 0) : rise > 0 && ((h >>> 20) & 15) < 14 ? 11 + (h & 1) : 0,
-      tower = storeyed && electricCulture;
+      tower = storeyed && electricCulture && !paint.onFace;
     litWalls.length = litOpenings.length = 0;
     const role = `${programme?.role ?? ''}${programme?.landmark ? ' monument' : ''}`;
     let front: FrontPaint | undefined;
@@ -831,6 +846,10 @@ export function buildingBatches(
         code = fixed >= 0 ? fixed : roofCode(paint, ink!, face.surface, look.cls);
         key = textured ? `${c.join(',')}|${layer}|${recolored}|${!!snow}` : snow ? 'vertex-colour|true' : 'vertex-colour|false';
       }
+      if (paint.onFace && c) {
+        paint.onFace(face, c, code, finish, project);
+        return;
+      }
       const unit = (1 + (faceCode(code, gain) + finish * 1024) / 32) / (lateral ? 1 : Math.hypot(face.normal[0], face.normal[1], face.normal[2]) || 1);
       let group = groups.get(key);
       if (!group) {
@@ -930,6 +949,8 @@ export function buildingBatches(
       const triangles: BuildingTriangle[] = [];
       eachBuildingTriangle(building, face => triangles.push(face), overview, featureLod, yardLevel, paint.yardStrips, detailed, !!(slots || roofFittings) && house);
       // The world view inks living surfaces too; its look table leaves the crowns bare in the styles without that ink (slotLooks).
+      const seed = (programme as { atelierSeed?: number } | undefined)?.atelierSeed;
+      if (ultraTown && slots && craftedHouse && !overview && seed !== undefined) appendRoofDetails(triangles, seed);
       const ink = (): Uint8Array => roofEdgeMasks(triangles, wall, !!slots && house, !!slots && house);
       let masks: Uint8Array | undefined;
       // The meshes of the world view alone: their detail is one of a few, not a scale.
@@ -951,4 +972,28 @@ export function buildingBatches(
     batches.push(batch);
   }
   return batches;
+}
+
+// The atelier's measured caps belong to the nearest retained level only.
+// Feed them back through the usual world material, seating and light slots.
+export function appendRoofDetails(triangles: BuildingTriangle[], seed: number) {
+  const roof = createUltraRoof({ seed });
+  let slots: BuildingTriangle['materials'] | undefined;
+  for (const face of triangles) {
+    if (face.surface !== 'roof') continue;
+    slots = face.materials;
+    const hex = materialTint(face.material ?? slots.cladding)?.[1];
+    const rgb = hex?.length === 6 ? parseInt(hex, 16) : 0x997256;
+    roof.face(face, [(rgb >> 16) / 255, ((rgb >> 8) & 255) / 255, (rgb & 255) / 255]);
+  }
+  if (!slots) return;
+  const mesh = roof.finish();
+  const point = (i: number): [number, number, number] => {
+    const v = mesh.vertices[i];
+    return [v.x, v.y, v.z];
+  };
+  for (const face of mesh.faces) {
+    const { vertices, normal, material } = face;
+    for (let i = 2; i < vertices.length; i++) triangles.push({ points: [point(vertices[0]), point(vertices[i - 1]), point(vertices[i])], normal: [...normal], material, materials: slots, surface: 'roof' });
+  }
 }

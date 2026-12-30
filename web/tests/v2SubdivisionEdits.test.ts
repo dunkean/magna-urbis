@@ -93,7 +93,7 @@ describe('subdivision architecture inheritance and variations', () => {
   });
   it('persists block edits, inherits house choices through the block and preserves textured detailed rendering on reroll', () => {
     const settings = defaultSettings();
-    settings.urban = { backend: 'native', local: { town: { layout: { houseComplexity: 'complex', overrides: { quarters: { '2': { houseConfig: { wealth: 0.8 } } } } } } } };
+    settings.urban = { backend: 'native', local: { town: { layout: { backBuildings: 0.6, overrides: { quarters: { '2': { houseConfig: { wealth: 0.8 } } } } } } } };
     const composition = presetComposition('parchment');
     composition.buildings.look = 'detailed-volumes';
     settings.appearance = { style: 'parchment', textured: true, composition };
@@ -113,7 +113,7 @@ describe('subdivision architecture inheritance and variations', () => {
     resetSubdivisionChildren(settings, 'town', 'block', { parcels: ['lot'], requests: ['house'] });
     rerollSettlement(settings, 'town');
     const restored = parseProject(serializeProject(settings)).settings;
-    expect(restored.urban!.local!.town.layout!.houseComplexity).toBe('complex');
+    expect(restored.urban!.local!.town.layout!.backBuildings).toBe(0.6);
     expect(restored.appearance).toEqual(appearance);
     expect(restored.urban!.local!.town.parcels!.overrides!.blocks!['4'].salt).toBe(123);
   });

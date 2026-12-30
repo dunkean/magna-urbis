@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { example, part } from '../src/v2/atelier/document';
 import { exposedIds, roofLevel, setProfile } from '../src/v2/atelier/roofTarget';
-import { copyKey, instantiate, localModels, removeModel, saveModel } from '../src/v2/atelier/modelLibrary';
+import { collection, copyKey, instantiate, localModels, removeModel, saveModel } from '../src/v2/atelier/modelLibrary';
 function memory(): Storage {
   const m = new Map<string, string>();
   return {
@@ -61,5 +61,27 @@ describe('Workshop profiles and personal models', () => {
     removeModel(storage, d.name);
     expect(localModels(storage, d.culture)).toEqual([]);
     expect(JSON.parse(storage.getItem(id)!)).toEqual(d);
+  });
+});
+
+describe('Workshop collection draw', () => {
+  it('only samples eligible, in-bounds models without changing the saved original', () => {
+    const storage=memory(), d=example(true), lot={width:16,depth:10,wealth:0.65};
+    saveModel(storage,{...d,name:'private'},'culture');
+    saveModel(storage,{...d,name:'world'},'all');
+    saveModel(storage,{...d,name:'plain copy'});
+    const draw=collection(storage,'medina');
+    expect(draw(d.role,{...lot,width:15},42)).toBeUndefined();
+    expect(draw('dwelling',lot,42)).toBeUndefined();
+    const picked=draw(d.role,lot,42)!;
+    expect(picked.name).toBe('world');
+    expect(picked.culture).toBe('medina');
+    picked.levels[0].parts[0].pitch=45;
+    expect(draw(d.role,lot,42)?.levels).toEqual(d.levels);
+    const local=collection(storage,d.culture);
+    const seeds=Array.from({length:48},(_,i)=>i);
+    const choices=()=>seeds.map(i=>local(d.role,lot,i,true)?.name);
+    expect(new Set(choices())).toEqual(new Set(['private','world',undefined]));
+    expect(choices()).toEqual(choices());
   });
 });

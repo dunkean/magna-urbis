@@ -43,6 +43,10 @@ const WALL_CUT = rgb('#3a2c22'),
   EAVES = 0.6;
 
 export interface HouseModel {
+  /** Optional MU Extra surfaces. Negative pattern values encode their texture layer. */
+  exposure?: number;
+  /** Workshop lighting for contemporary materials and compacted earth. */
+  studio?: 'modern' | 'medina';
   data: Float32Array;
   count: number;
   /** Map point at the origin, radius of the house, and the height of the floor shown. */
@@ -51,6 +55,8 @@ export interface HouseModel {
   floor: number;
   /** Where the bottom of the plan is (radians): the two views are turned alike. */
   facing: number;
+  /** Optional initial elevation in radians for a tall exterior. */
+  pitch?: number;
   /** The corners of the house on the map. */
   corners: readonly Point[];
   /** Height range for framing a whole building, including its roof. */
@@ -102,6 +108,10 @@ interface BuiltStorey {
 }
 
 export interface HouseConstruction {
+  /** Reuse the walk-through fittings on one exposed workshop floor only. */
+  detailedFloor?: number;
+  /** Partial cellars must not lower the courtyard under adjacent wings. */
+  street?: { level: number; outside: (disc: Point[]) => Surface };
   storeys: BuiltStorey[];
   facing: number;
   ground: Rgb;
@@ -168,7 +178,7 @@ export function* houseModelSteps({ card, eaves }: House, plan: InteriorPlan, sho
       );
   };
   // A single walking visit or the building window. Keep the whole-map cutaway and workshop lightweight.
-  const detail = built?.storeys[0]?.ceiling || (!built && !onMap) ? fittingMesh(block, face, rgb, GLOW) : undefined;
+  const fittings = built?.storeys[0]?.ceiling || built?.detailedFloor !== undefined || (!built && !onMap) ? fittingMesh(block, face, rgb, GLOW) : undefined;
   const band = (wall: Wall, from: number, to: number, t0: number, t1: number): Point[] => [alongWall(wall, from, t0), alongWall(wall, to, t0), alongWall(wall, to, t1), alongWall(wall, from, t1)];
 
   const heights = built?.storeys.map(({ height }) => height) ?? storeyHeights({ card, eaves }, plan),
@@ -178,7 +188,16 @@ export function* houseModelSteps({ card, eaves }: House, plan: InteriorPlan, sho
   const reach = radius + 7,
     disc = Array.from({ length: 48 }, (_, i): Point => ({ x: centre.x + Math.cos((i * Math.PI) / 24) * reach, y: centre.y + Math.sin((i * Math.PI) / 24) * reach }));
   if (onMap) for (const { outline } of card.bodies) block(widened(outline, EAVES), -4, 0.03, FOOTING);
-  else block(disc, -0.4, 0, built?.ground ?? EARTH);
+  else {
+    block(disc, -0.4, 0, built?.ground ?? EARTH);
+    if (built?.street) {
+      // The foundation occupies the ground footprint. Keep its stairwells
+      // open down to the actual steps instead of capping them with earth.
+      const grade = floorAt(heights,built.street.level) - 0.15;
+      for (const triangle of surfaceTriangles(built.street.outside(disc)))
+        face(triangle.map((p): V3 => [p.x,grade,p.y]), [0,1,0], built.ground);
+    }
+  }
   if (!onMap) for (const ring of card.neighbours) if (ring.every(p => Math.hypot(p.x - centre.x, p.y - centre.y) < reach)) block(ring, 0, 0.5, BESIDE);
 
   // What has no rooms stays shut beside them.
@@ -198,6 +217,8 @@ export function* houseModelSteps({ card, eaves }: House, plan: InteriorPlan, sho
       level = built?.storeys[s],
       base = floorAt(heights, s),
       open = s === shown,
+      detailedCut = built?.detailedFloor === s,
+      detail = built?.detailedFloor === undefined || detailedCut ? fittings : undefined,
       attic = plan.attic && s === plan.storeys.length - 1,
       top = base + (level ? (open ? Math.min(heights[s], CUT) : heights[s]) : open ? (attic ? 1.5 : CUT) : heights[s] - UNDER),
       walls = wallsOf(storey);
@@ -211,7 +232,7 @@ export function* houseModelSteps({ card, eaves }: House, plan: InteriorPlan, sho
             [0, -1, 0],
             PLASTER,
           );
-      const low = s ? base - SLAB : 0,
+      const low = built.street?.level === s ? base - 0.15 : s ? base - SLAB : 0,
         high = base - 0.008;
       for (const { outer, holes } of level.slab) {
         // Where a slab stacks on a lower facade, the smaller offset avoids coplanar faces.
@@ -259,7 +280,7 @@ export function* houseModelSteps({ card, eaves }: House, plan: InteriorPlan, sho
         lining = level?.lining ?? PLASTER,
         part = (from: number, to: number, y0: number, y1: number, head = cut): void => block(band(wall, from, to, t0, t1), y0, Math.min(y1, top), lining, head, outside, !!wall.loose, false, 0, level?.liningPattern);
       for (const [from, to] of stretches(wall, () => true)) part(from, to, low, top);
-      if (level?.ceiling) {
+      if (level?.ceiling || detailedCut) {
         // A timber skirting shows where a pale wall meets the floor, especially along a landing.
         for (const [a, b] of stretches(wall, opening => !!opening.door)) block(band(wall, a, b, t0 - 0.012, t1 + 0.012), base, base + 0.095, WOOD, WOOD, undefined, false);
       }
@@ -291,7 +312,7 @@ export function* houseModelSteps({ card, eaves }: House, plan: InteriorPlan, sho
             const glass = built?.glass ?? GLASS;
             block(band(wall, from, to, (t0 + t1) / 2 - 0.02, (t0 + t1) / 2 + 0.02), foot, high, glass, glass, undefined, false);
           }
-          if (built && (wall.outer || level?.ceiling)) {
+          if (built && (wall.outer || level?.ceiling || detailedCut)) {
             const edge = Math.min(0.055, (to - from) / 5),
               frame = (a: number, b: number, y0: number, y1: number): void => block(band(wall, a, b, t0 - 0.035, t1 + 0.025), y0, Math.min(y1, top), built.frame);
             if (level?.ceiling)
@@ -302,9 +323,13 @@ export function* houseModelSteps({ card, eaves }: House, plan: InteriorPlan, sho
               );
             frame(from, from + edge, foot, high);
             frame(to - edge, to, foot, high);
-            if (top >= base + LINTEL) frame(from + edge, to - edge, high - edge, high);
+            if (detailedCut || top >= base + LINTEL) frame(from + edge, to - edge, high - edge, high);
             if (!door) {
               frame(from, to, foot - edge, foot + edge);
+              if (detailedCut) {
+                frame(from, to, foot - 0.08, foot - 0.02);
+                frame(from, to, foot + (high-foot)*0.58, foot + (high-foot)*0.58 + 0.035);
+              }
               if (to - from >= 0.55) frame((from + to - edge) / 2, (from + to + edge) / 2, foot, high);
             }
           }

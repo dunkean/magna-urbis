@@ -219,12 +219,18 @@ fn ordinary_urban_homes_mix_frontage_orientations_at_equal_area() {
             let frame = Site::new(&p, &o, None).unwrap().main;
             let (s0, s1, t0, t1) = frame.range(&body.outer);
             let (w, d) = (s1 - s0, t1 - t0);
-            let ratio = w.max(d) / w.min(d);
-            assert!((1.27..=1.61).contains(&ratio), "{seed}: {w} × {d}");
+            // A transverse wing takes width from the original bar. Compare
+            // that bar across traditions, and measure the actual remaining wall below.
+            let frontage = w + parts.iter().filter(|(_, l)| *l == "crosswing").map(|(s, _)| {
+                let (a, b, _, _) = frame.range(&s.outer);
+                b - a
+            }).sum::<f64>();
+            let ratio = frontage.max(d) / frontage.min(d);
+            assert!((1.27..=1.61).contains(&ratio), "{seed}: {frontage} × {d}");
             assert!((area(body) - w * d).abs() < 1e-6);
             assert!(difference(body, &p.shape).iter().map(area).sum::<f64>() < 0.01);
             deep[i] += usize::from(d > w);
-            stats[i] = (d - w, area(body));
+            stats[i] = (d - frontage, frontage * d);
 
             let longest = |a: &Point, b: &Point| length(*a).total_cmp(&length(*b));
             let wall = body.outer.iter().zip(body.outer.iter().cycle().skip(1))
@@ -235,7 +241,7 @@ fn ordinary_urban_homes_mix_frontage_orientations_at_equal_area() {
                 zone: o.zone, role: o.role, function: o.function, landmark: o.landmark,
                 wealth: o.wealth, pressure: p.pressure, small_home: false, population: 0,
                 fronts: &fronts, low_rural: false, distance: 0.0, seed: o.seed,
-                archetype: "", complex: false, user_core: false,
+                archetype: "", user_core: false,
             });
             let ridge = buildings[body_i]["ridges"].as_array().into_iter().flatten()
                 .filter_map(|line| Some(Point {
@@ -1906,12 +1912,11 @@ fn pieces_of_a_lot_never_overlap() {
     }
 }
 
-/// A complex tissue lays the plan its kit composes around the body
+/// Every tissue lays the plan its kit composes around the body
 /// (forms/plan.rs): whole labelled parts inside the lot, none standing
-/// on another, each at least its label's minimum side; a plain tissue
-/// lays no such part.
+/// on another, each at least its label's minimum side.
 #[test]
-fn complex_tissues_lay_the_parts_of_a_house_plan() {
+fn adaptive_tissues_lay_the_parts_of_a_house_plan() {
     use super::super::super::forms::plan;
     let site = lot(
         rectangle(0.0, 0.0, 30.0, 40.0),
@@ -1919,16 +1924,12 @@ fn complex_tissues_lay_the_parts_of_a_house_plan() {
         0.5,
     );
     let plain = tissue("streetFrontRow", "gabled-row-house");
-    let mut complex = tissue("streetFrontRow", "gabled-row-house");
-    complex.value["_complexHouses"] = json!(true);
     let extra = |l: &str| plan::is_house_part(l) && l != "building";
     let mut grown = 0;
     for k in 0..16 {
         let seed = format!("plan/parcel-{k}");
         let mut o = home(&plain, "dwelling.house", &seed);
         (o.zone, o.wealth) = ("village", 0.8);
-        assert!(preview_parts(&site, &o).0.iter().all(|(_, l)| !extra(l)), "{seed}");
-        o.morph = &complex;
         let parts = preview_parts(&site, &o).0;
         assert!(
             parts.first().is_some_and(|(_, l)| *l == "building"),
@@ -2008,10 +2009,10 @@ fn deep_lot() -> (Parcel, Morph) {
     morph.value["sideGap"]["core"] = json!([1.5, 2.5]);
     (p, morph)
 }
-/// Pieces larger than a garden shed (5 x 5 m at most): the house and any
-/// back building.
-fn bodies(fp: &[Shape]) -> usize {
-    fp.iter().filter(|s| area(s) >= 30.0).count()
+/// A wing, including a large one, belongs to the home. Only an independent
+/// rear building is controlled by the share of back buildings.
+fn has_back(parts: &[(Shape, &str)]) -> bool {
+    parts.iter().any(|(s, label)| *label == "annex" && area(s) >= 30.0)
 }
 
 /// Invariant (no illogical bare ground in town): a deep core lot whose
@@ -2024,10 +2025,14 @@ fn a_deep_core_lot_gets_a_back_building() {
     for k in 0..8 {
         let seed = format!("fill/parcel-{k}");
         let o = home(&morph, "dwelling.house", &seed);
+        let parts = preview_parts(&p, &o).0;
+        assert!(has_back(&parts), "{seed}: bare back {parts:?}");
         let fp = preview(&p, &o);
-        assert!(bodies(&fp) >= 2, "{seed}: bare back {fp:?}");
+        for (s, label) in &parts {
+            let min = super::super::super::forms::plan::min_side(label);
+            assert!(thickness(&s.outer, None) >= min - 1e-6, "{seed}: thin {label}");
+        }
         for (i, s) in fp.iter().enumerate() {
-            assert!(thickness(&s.outer, None) >= 3.0 - 1e-6, "{seed}: thin piece");
             assert!(difference(s, &p.shape).iter().map(area).sum::<f64>() < 1e-2);
             for q in &fp[..i] {
                 assert!(
@@ -2062,7 +2067,7 @@ fn back_buildings_share_fills_part_of_the_lots() {
                 let large: Vec<_> = parts.iter().filter(|(s, _)| area(s) >= 30.0).collect();
                 let houses = large.iter().filter(|(_, l)| *l == "building").count();
                 assert!(houses <= 1, "{seed}: a house off the street {parts:?}");
-                large.len() >= 2
+                has_back(&parts)
             })
             .collect()
     };
@@ -2083,7 +2088,11 @@ fn a_village_lot_keeps_its_garden() {
         o.zone = "village";
         let fp = preview(&p, &o);
         assert!(!fp.is_empty(), "{seed}: no house");
-        assert!(bodies(&fp) <= 1, "{seed}: built garden {fp:?}");
+        let parts = preview_parts(&p, &o).0;
+        assert!(!has_back(&parts), "{seed}: built garden {parts:?}");
+        // A garden shed is also labelled building, but it is at most 5 × 5 m.
+        assert!(parts.iter().filter(|(s, label)| *label == "building" && area(s) >= 30.0).count() <= 1,
+            "{seed}: second house in garden {parts:?}");
     }
 }
 

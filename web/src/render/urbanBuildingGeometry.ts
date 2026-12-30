@@ -21,6 +21,10 @@ import { splitRoofOutline } from './roofOutline';
 
 export type BuildingVector = [number, number, number];
 export interface OverviewVolume extends ArchitectureVolume {
+  /** Its doors, windows and hearths are supplied by an editable floor plan. */
+  planned?: boolean;
+  /** Optional hand-distance hardware, only requested in the workshop. */
+  premiumJoinery?: boolean;
   /** A contributed exterior replaces the display walls and roof. Levels still describe the original solid body. */
   authoredExterior?: { model: string; near: [number, number]; overview: [number, number]; materials: MaterialSlots };
   /** Original preview footprint when a single parcel contains several working buildings. */
@@ -29,6 +33,8 @@ export interface OverviewVolume extends ArchitectureVolume {
   displayTree?: import('./cityTrees').TreeDwelling;
   /** Raised deck height above its source seat, for stairs and ladders. */
   stiltHeight_m?: number;
+  /** The primary fruiting body, distinct from domed side cells. */
+  fruiting?: true;
   /** The massing roof shape, including profiles sharing the same native family (a barrel and a gable). */
   displayRoofForm?: import('./cityMassing').MassingRoof;
   /** Main roof pans and gables to draw in place of the overview cap. */
@@ -468,7 +474,7 @@ export function eachBuildingTriangle(building: Building3dVisual, emit: (triangle
   const front = crafted && !overview ? detailedHouseFront(building) : null;
   const use = crafted && !overview ? architectureUse(building) : undefined;
   const crown = crafted && !overview ? siteCrown(building) : undefined;
-  const roofRoom = crafted && !overview ? craftedRoofRoom(building) : null;
+  const roofRoom = crafted && !overview && !building.volumes.some((v: OverviewVolume) => v.planned) ? craftedRoofRoom(building) : null;
   for (const volume of building.volumes as OverviewVolume[]) {
     // Chimneys, dormers and porches are far below a pixel where the overview is shown.
     if (overview && volume.role === MINOR_VOLUME_ROLE) continue;

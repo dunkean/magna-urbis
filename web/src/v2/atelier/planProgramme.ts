@@ -1,12 +1,13 @@
 /** Compact programmes for ranges MU cannot plan. Keep the actual body outline,
  * ordering the rooms along its own axis from the approach to the far end. */
-import { add, dist, dot, perp, polygonCentroid, scale, sub } from '../../gen/core/geom';
-import { inscribed, obb } from '../../gen/geo/poly';
+import { add, dist, dot, norm, perp, polygonCentroid, polygonContains, scale, sub } from '../../gen/core/geom';
+import { Rng } from '../../gen/core/rng';
+import { distToSeg, inscribed, obb } from '../../gen/geo/poly';
 import type { FittingKind, RoomUse } from '../interiors/contract';
 import { isSite, mainUse } from '../interiors/families';
 import { recalculate, splitOutline, withoutOpenings } from './editGeometry';
 import { area, valid } from './geometry';
-import { shape, type Footprint } from './planFootprint';
+import { clip, fits, shape, type Footprint } from './planFootprint';
 import type { InteriorPlan, PlanStorey, Point } from './types';
 
 type Recipe = InteriorPlan['recipe'];
@@ -141,7 +142,7 @@ const articles: Partial<Record<Recipe, FittingKind>> = {
   ruin: 'rubble',
   shrine: 'altar',
   monument: 'statue',
-  arena: 'sand',
+  arena: 'tier',
   basin: 'pool',
   well: 'pump',
   kiln: 'furnace',
@@ -149,6 +150,11 @@ const articles: Partial<Record<Recipe, FittingKind>> = {
   rack: 'rack',
   forum: 'stall',
   landing: 'pier',
+  crossing: 'rail', fence: 'rail', ropewalk: 'rack', common: 'tree', arch: 'pier',
+  trap: 'rack', charcoal: 'furnace', channel: 'pump', barrow: 'stone', apiary: 'barrel',
+  steps: 'upperstep', terrace: 'pillar', pit: 'tier', cache: 'crates', stack: 'stone',
+  salt: 'pool', platform: 'dais', tunnel: 'stone', plaza: 'font', stupa: 'pillar',
+  ghat: 'upperstep', quarry: 'stone', stepwell: 'upperstep',
   pyre: 'logs',
   shipyard: 'logs',
   pen: 'trough',
@@ -176,15 +182,75 @@ const fittings: Partial<Record<RoomUse, FittingKind>> = {
   tower: 'rack',
 };
 
+/** A street workshop sells at its own counter. Keep the entrance, work
+ * floor and stair together, with a single stockroom across the rear.
+ * The outer roof ranges can step in or out without forcing corridors. */
+export function compactWorkshop(map: Footprint, toward: Point, seed: number, yardStore: boolean): PlanStorey | undefined {
+  if (map.land.length !== 1 || map.land[0].holes.length || map.bodies.length > 2 || map.programs.some(Boolean)) return;
+  const land = map.land[0], gross = area(land);
+  if (gross < 24 || gross > 160) return;
+  const front = land.outer.map((a, i) => {
+    const b = land.outer[(i + 1) % land.outer.length];
+    return { a, b, distance: distToSeg(toward, a, b) };
+  }).filter(w => dist(w.a, w.b) >= 1.5).sort((a,b) => a.distance - b.distance)[0];
+  if (!front) return;
+  const axis = norm(sub(front.b, front.a)), normal = perp(axis);
+  const depth = (p: Point) => dot(sub(p, front.a), normal);
+  const back = land.outer.map(depth).reduce((a,b) => Math.abs(a) > Math.abs(b) ? a : b);
+  const plan: PlanStorey = { rooms: [], windows: [], doors: [], stairs: [], hearths: [] };
+  const room = (outline: Point[], kind: 'hall' | 'store') => {
+    const pole = inscribed(outline, [], 0.1, 1.6).c;
+    const body = Math.max(0, map.bodies.findIndex(ring => polygonContains(ring, pole)));
+    plan.rooms.push({ body, outline, kind, area: 0, ...(kind === 'hall' && { purpose: 'openWorkshop' }) });
+  };
+  if (yardStore || gross < 38) room(land.outer, 'hall');
+  else {
+    const rng = new Rng('workshop/' + seed);
+    const deepest = Math.max(0.65, Math.min(0.79, 1 - 2.4 / Math.abs(back)));
+    for (const fraction of [rng.range(0.65, deepest), 0.72, 0.68, 0.8, 0.62]) {
+      const at = add(front.a, scale(normal, back * fraction));
+      const cut = splitOutline(land.outer, at, axis, toward);
+      if (!cut || cut.some(r => !valid(shape(r)) || inscribed(r, [], 0.1, 1.3).r < 1.1)) continue;
+      const [work, stock] = cut.sort((a,b) => area(shape(b)) - area(shape(a)));
+      if (area(shape(stock)) < 8 || area(shape(stock)) > gross * 0.36 ||
+          !work.some(p => dist(p, front.a) < 1e-6) || !work.some(p => dist(p, front.b) < 1e-6)) continue;
+      // In a broad rectangular shop a rear corner can hold all the
+      // stock. The other side gives the work floor a second facade.
+      const span = dist(front.a, front.b);
+      if (span >= 7 && land.outer.length === 4 && Math.abs(gross - span * Math.abs(back)) < 1e-6 && rng.chance(0.55)) {
+        const corner = splitOutline(stock, add(at, scale(axis, span * rng.range(0.44, 0.56))), normal, at);
+        if (corner) {
+          const bay = shape(corner[rng.int(0, 1)]);
+          const rest = clip([land], [bay], 'difference');
+          if (area(bay) >= 8 && valid(bay) && rest.length === 1 && !rest[0].holes.length && valid(rest[0]) &&
+              inscribed(bay.outer, [], 0.1, 1.3).r >= 1.1) {
+            room(rest[0].outer, 'hall');
+            room(bay.outer, 'store');
+            break;
+          }
+        }
+      }
+      room(work, 'hall');
+      room(stock, 'store');
+      break;
+    }
+  }
+  if (!fits(plan, map.land)) return;
+  plan.rooms = recalculate(plan, withoutOpenings(plan));
+  return plan;
+}
+
 function partition(outline: Point[], kinds: RoomUse[], toward: Point, seed: number) {
   const pieces = [outline];
+  const rng = new Rng('partition/' + seed);
   const distance = (ring: Point[]) => dist(polygonCentroid(ring), toward);
   for (let j = 1; j < kinds.length; j++) {
     const ring = pieces.at(-1)!;
     const { c, u, hu, hv } = obb(ring);
     if (hu < 3 || hv < 1.4) break;
     const sign = dot(sub(toward, c), u) < 0 ? 1 : -1;
-    const fraction = kinds[j] === 'choir' ? 0.72 : j === 1 ? 0.49 + (seed % 10) / 100 : 0.5;
+    const shift = Math.min(0.10, Math.max(0, (hu - 2.8) / (2 * hu)));
+    const fraction = kinds[j] === 'choir' ? 0.72 : 0.5 + rng.range(-shift, shift);
     const at = add(c, scale(u, sign * hu * (2 * fraction - 1)));
     const cut = splitOutline(ring, at, perp(u), at);
     if (!cut || Math.abs(area(shape(cut[0])) + area(shape(cut[1])) - area(shape(ring))) > 1e-7 || cut.some(p => !valid(shape(p)) || area(shape(p)) < 7 || inscribed(p, [], 0.1, 1.2).r < 1.1)) break;
@@ -221,6 +287,23 @@ function furnish(s: PlanStorey, ring: Point[], kind: FittingKind, rows: boolean)
   } else piece(0, 0, long, wide);
 }
 
+/** A site has no walls. Keep its equipment even for a bare layout, and
+ * reuse the compact MU fittings on a rejected or empty native recipe. */
+export function siteDetails(s: PlanStorey, recipe: Recipe) {
+  if (!isSite(recipe) || !s.rooms.length || s.furniture?.length) return;
+  const room = s.rooms.reduce((a, b) => a.area > b.area ? a : b);
+  const piece = articles[recipe] ?? 'stone';
+  furnish(s, room.outline, piece, false);
+  if (!s.furniture?.length) {
+    const { c, r } = inscribed(room.outline, [], 0.02, 1);
+    if (r > 0) {
+      const a = r * 0.55;
+      const outline = [[-a,-a],[a,-a],[a,a],[-a,a]].map(([x,y])=>({x:c.x+x,y:c.y+y}));
+      s.furniture = [{kind:piece,outline}];
+    }
+  }
+}
+
 /** A wall walk or gate has a fixed purpose. An unmarked wing beside an
  * explicit nave needs partitions, not the continuation of an open church. */
 export const dedicated = (map: Footprint, body: number, recipe: Recipe, level: number) => ['rampart', 'gate'].includes(map.programs[body] ?? '') || ((recipe === 'church' || recipe === 'monastery') && !map.programs[body] && (level > 0 || map.programs.includes('nave')));
@@ -239,6 +322,12 @@ export function programme(map: Footprint, recipe: Recipe, level: number, seed: n
     const kinds = (): RoomUse[] => {
       if (open) return [mainUse(recipe)];
       if (hint === 'rampart') return ['passage'];
+      // A fortified court relies on these junctions to distribute its
+      // parapets. Keep the stair bay continuous through the upper donjon.
+      if (recipe === 'fort' && map.programs.includes('keep') && (map.programs.includes('gate') || map.programs.includes('tower'))) {
+        if (hint === 'keep') return ['hall'];
+        if (!hint && level === 0) return ['hall'];
+      }
       if (hint === 'gate') return [level ? 'hall' : 'gateway'];
       if (recipe === 'gate' && map.programs.includes('gate')) return [level ? 'tower' : 'hall'];
       if (hint === 'tower') return ['tower'];

@@ -18,7 +18,10 @@ vec3 streetSurface(vec3 rgb,vec3 paint,int c,vec3 N,vec3 p,float fp,bool crafted
   float patchTone=grainNoise(q*1.35+float(c));
   vec2 along=c==21||c==12?vec2(1.7,18.):vec2(14.,1.4);
   float streak=grainNoise(q*along+patchTone*.31)*grainKeep(.085,fp);
-  vec3 tone=vec3(1.+.037*patchTone+.045*fleck+(fibre?.105:.029)*streak);
+  // A crafted timber swatch already carries grain along each plank
+  // (or across the wall on log cabins). A second fixed axis makes plaid.
+  float streakGain=crafted && (c==21 || c==12) ? .012 : fibre ? .105 : .029;
+  vec3 tone=vec3(1.+.037*patchTone+.045*fleck+streakGain*streak);
   float recess=clamp(dot(paint-rgb,vec3(.3,.59,.11))*11.,0.,1.);
 
   // Resolve the lap shadow inside the 5 cm grain texels. Only these painted
@@ -45,6 +48,9 @@ vec3 streetSurface(vec3 rgb,vec3 paint,int c,vec3 N,vec3 p,float fp,bool crafted
     float width=.022+fp*3.;
     float crack=(1.-smoothstep(.0,width,abs(fracture)))*smoothstep(.22,.62,patchTone);
     float softness=1.-smoothstep(.006,.035,fp);
+#ifdef HOUSE_CLOSE_INSPECTION
+    crack*=clamp(.24+.63*exposure,.025,.92);
+#endif
     tone-=crack*softness*(c==19||c==24||c==14?.34:.22);
   }
   // Splash marks and rising damp die out at a ragged height. Growth favours
@@ -57,8 +63,19 @@ vec3 streetSurface(vec3 rgb,vec3 paint,int c,vec3 N,vec3 p,float fp,bool crafted
     float growth=smoothstep(.48,.91,-patchTone+.28*fleck+.22*streak+.35*recess);
     float moss=wet*growth*(.35+.65*max(recess,shade));
     vec3 olive=vec3(.74,.87,.46)*dot(rgb,vec3(.3,.59,.11));
+#ifdef HOUSE_CLOSE_INSPECTION
+    moss*=clamp(.38+exposure,.04,1.);
+#endif
     rgb=mix(rgb,olive,nearWeight*.78*moss);
   }
   return rgb*mix(vec3(1.),tone,nearWeight);
+}
+// Shared Extra albedo for the world, the settings turntable and the workshop.
+// Texture, wear and relief operate on the city's display-space pigments.
+vec3 craftedSurface(vec3 paint,float layer,vec3 N,vec3 p,vec3 chart,float cls,float fp){
+  vec3 ink=houseSurface(paint,layer,N,p,chart);
+  if(fp<.14 && cls>.5 && cls<30.5)
+    ink=streetSurface(ink,paint,int(cls+.5),N,p,fp,true,0.,0.);
+  return ink;
 }
 `;

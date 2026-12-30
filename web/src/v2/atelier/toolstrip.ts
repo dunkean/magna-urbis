@@ -40,6 +40,10 @@ export function drawingButtons(selection: Drawing, onChoose: (key: Drawing) => v
     return b;
   });
 }
+export function annexButton(action: () => void) {
+  return toolButton(t('Dépendance','Outbuilding'), 'M2 10l6-5 6 5M3 9v10h9V9M14 14l4-4 4 4M15 13v6h6v-6 M7 19v-5h2v5', action, false,
+    t('Tracer un bâtiment séparé avec sa propre porte au rez-de-chaussée.', 'Draw a separate building with its own outside door on the ground floor.'));
+}
 export function repeatLevelsButton(action: () => void, disabled: boolean) {
   const name = t('Répéter les niveaux', 'Repeat floors');
   const b = toolButton(name, 'M3 16h18v5H3z M3 9h18v5H3z M6 6V3h12v3', action, false);

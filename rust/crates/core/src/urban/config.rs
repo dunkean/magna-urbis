@@ -187,11 +187,6 @@ pub struct LayoutConfig {
     /// Share (0..1) of rural homes, farms included, that keep their outbuildings
     /// (0 none, 1 all); isolated farms included.
     pub outbuildings: f64,
-    /// House plans: `simple` (one body per home, each convex part under its own
-    /// roof) or `complex` (the `forms` grammar: wings, cross-wings, outshots,
-    /// porches, turrets, composite roofs with valleys, chimneys and dormers).
-    #[serde(skip_serializing_if = "is_simple_houses")]
-    pub house_complexity: String,
     /// Density of open towns across their growth phases: `phases` (each phase
     /// keeps its zone's tables) or `gradient` (blocks near another phase take
     /// intermediate values, `zone_blend`; never across a town circuit).
@@ -420,7 +415,6 @@ impl Default for LayoutConfig {
             isolated_access: true,
             low_rural_houses: true,
             outbuildings: 0.5,
-            house_complexity: "simple".into(),
             zone_density: "phases".into(),
             singular_density: 1.0,
             back_buildings: 0.5,
@@ -484,9 +478,6 @@ fn is_ring_growth(v: &str) -> bool {
 }
 fn is_auto_port(v: &str) -> bool {
     v == "auto"
-}
-fn is_simple_houses(v: &str) -> bool {
-    v.is_empty() || v == "simple"
 }
 fn is_phase_density(v: &str) -> bool {
     v.is_empty() || v == "phases"

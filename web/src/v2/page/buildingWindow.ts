@@ -2,6 +2,7 @@
  * The building window: one building at a time, generated (culture, building type, seed) or
  * inspected (the building selected on the map), with its name and key data, a slowly turning 3D view and its plan.
  */
+import { ultraTown } from '../../render/ultraPilot';
 import type { PageActions, PageState } from './contract';
 import type { Point, Polygon } from '../../../../rust/bridge/housesContract';
 import type { ArchitectureFunction, ArchitectureProgramme, PlacementBatch } from '../../../../rust/bridge/urbanArchitecture';
@@ -808,6 +809,17 @@ function openWindow(state: PageState, actions: PageActions, placing: boolean, cl
     generated = { note: translate('Generating the building…'), plan: { footprint: [], parcel: lot } };
     render();
     try {
+      if (ultraTown) {
+        const [{ drawExterior }, { projectCity }, { hash }] = await Promise.all([import('../atelier/townPilot'), import('../atelier/projection'), import('../../render/city3d/massing')]);
+        const d = await drawExterior(kind, chosen, hash(key) % 999999, { width: lotWidth, depth: lotDepth, wealth: edit.wealth ?? defaults.wealth }, 'auto', { overrides: edit.overrides });
+        if (call.signal.aborted) return;
+        const made = projectCity(d, { x: LOT_CENTRE, y: LOT_CENTRE }, JSON.stringify(d));
+        const fn = buildingTypeOf(chosen, kind).function;
+        generated = { made, ...standalonePreview(made, Object.hasOwn(FUNCTION_NAMES, fn) ? (fn as ArchitectureFunction) : 'collective'), rows: { role: kind }, title: roleLabel(kind) };
+        generation = undefined;
+        if (mode === 'generate') render();
+        return;
+      }
       const { urbanFreePlot } = await loadEditScript(() => import('../../../../rust/bridge/urbanFreePlot'));
       if (call.signal.aborted) return;
       const result = await urbanFreePlot({ role: kind, culture: chosen, width: lotWidth, depth: lotDepth, seed: key, wealth: edit.wealth ?? defaults.wealth, overrides: edit.overrides }, runtime());

@@ -1,6 +1,6 @@
 import { polygonArea, polygonContains } from '../../gen/core/geom';
 import type { PlanDoor, PlanFitting, RoomUse } from '../interiors/contract';
-import { alongWall, stretches, type Wall } from '../interiors/walls';
+import { alongWall, stretches, wallsOf, type Wall } from '../interiors/walls';
 import { roomSides } from './editGeometry';
 import { near } from './planStairs';
 import type { PlanStorey } from './types';
@@ -10,6 +10,16 @@ export const isPassage = (kind: RoomUse): boolean => kind === 'passage' || kind 
 interface SharedWall {
   wall: Wall;
   rooms: [number, number];
+}
+
+/** A flight repeated up a stack of wings can block the same sole junction
+ * on every floor. Install only the passage-to-passage doors now. Room doors
+ * are still free to move once the shafts have been placed. */
+export function reserveJunctions(s: PlanStorey) {
+  if (s.rooms.filter(r => isPassage(r.kind)).length < 2) return;
+  const junctions = wallsOf(s).filter(w => !w.outer && !w.loose &&
+    roomSides(s.rooms, w).every(i => i >= 0 && isPassage(s.rooms[i].kind)));
+  if (junctions.length) connectPassages(s, junctions, true, () => {}, []);
 }
 
 /** Put circulation on the actual partitions before repairing general room access. */

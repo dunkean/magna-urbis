@@ -1,5 +1,5 @@
 import type { PlacedBuilding } from '../../../rust/bridge/urbanArchitecture';
-import { craftedRoofMesh } from './craftedRoofMesh';
+import { fungalRoofMesh, hasFungalCrown } from './craftedRoofMesh';
 import { ruralSiteDetails } from './ruralSiteDetail';
 import { siteCrown } from './siteCrown';
 import { detailedHouseFront } from './houseFronts';
@@ -25,10 +25,10 @@ export function includeCraftedMassing(building: PlacedBuilding, bounds: Bounds):
       box[4] = Math.max(box[4], y);
       box[5] = Math.max(box[5], z);
     };
-    if (building.culture?.culture === 'myconid-colony')
+    if (hasFungalCrown(building))
       for (const v of building.volumes) {
-        const mesh = craftedRoofMesh(v, 'myconid-colony');
-        if (mesh !== v.roof_mesh)
+        const mesh = fungalRoofMesh(v, building.culture?.culture ?? '', 'extra');
+        if (mesh)
           for (const face of mesh.faces)
             for (const index of face.vertices) {
               const p = mesh.vertices[index];

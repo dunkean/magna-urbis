@@ -3,6 +3,8 @@
 //! independently of the choices made while dividing the site.
 mod house;
 mod khan;
+mod walk;
+pub use walk::check_edit;
 #[cfg(test)]
 mod tests;
 

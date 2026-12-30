@@ -74,13 +74,33 @@ pub(super) struct Input<'a> {
     pub seed: &'a str,
     /// Activity archetype id (activities.json) of a specialised service lot, "" otherwise.
     pub archetype: &'a str,
-    /// `houseComplexity: complex`: composite roofs (valleys, overhangs), the
-    /// kit's extra roof kinds, chimneys and dormers on homes. Monuments and
-    /// utility buildings always compose their roofs.
-    pub complex: bool,
     /// The lot's quarter is city core by the user's edit (`overrides.quarters.<i>.zone`):
     /// its style's height ladder stands at its top step.
     pub user_core: bool,
+}
+
+impl<'a> Input<'a> {
+    /// Common starting point for the city, a free plot and a rural compound.
+    /// No urban neighbours, centrality or artificial population by default.
+    /// Site adapters override only the context they actually know.
+    pub(super) fn for_site(
+        parts: &'a [(Shape, &'static str)], culture: &'a str, role: &'a str,
+        function: &'a str, wealth: f64, seed: &'a str,
+    ) -> Self {
+        Self::new(parts, culture, super::activities::culture_arch(culture), role, function, wealth, seed)
+    }
+
+    /// Keep a resolved urban tradition rather than looking it up on every lot.
+    pub(super) fn new(
+        parts: &'a [(Shape, &'static str)], culture: &'a str, arch: &'a Value,
+        role: &'a str, function: &'a str, wealth: f64, seed: &'a str,
+    ) -> Self {
+        Self {
+            parts, arch, culture, role, function, wealth, seed,
+            zone: "village", landmark: false, pressure: 0.0, small_home: false, population: 0,
+            fronts: &[], low_rural: true, distance: 2.0, archetype: "", user_core: false,
+        }
+    }
 }
 
 /// Whether the user set the quarter of `block` as city core (quarter edit `zone: core`).
@@ -242,8 +262,8 @@ pub(super) fn massing(m: &Input) -> Value {
     let special = m.landmark || !m.role.starts_with("dwelling") || floors >= TALL_FLOORS;
     let tint = super::forms::kit::tints(m.culture, special)
         .and_then(|t| super::forms::kit::draw(t, &mut Rng::new(m.seed).fork("tint"), &|_| true, &|_, w| w));
-    // A complex home draws its roof kind once in its kit (the wings follow the body).
-    let home_roof: Option<&'static str> = (m.complex && home && matches!(tr.roof, "gable" | "hip") && tr.form.is_empty())
+    // A home draws its roof kind once in its kit (the wings follow the body).
+    let home_roof: Option<&'static str> = (home && matches!(tr.roof, "gable" | "hip") && tr.form.is_empty())
         .then(|| super::forms::kit::draw(&kit.roofs, &mut Rng::new(m.seed).fork("kit-roof"), &|_| true, &|_, w| w))
         .flatten();
     // Towards the street from a point (the nearest frontage), for sheds and dormers.
@@ -261,7 +281,7 @@ pub(super) fn massing(m: &Input) -> Value {
     let stepped = m.landmark && !terraces.is_empty() && m.parts.iter().any(|(_, label)| *label == "shrine");
     let tier_height = (terraces.iter().filter_map(|s| min_frame(&s.outer)).map(|f| 2.0 * f.half_w).fold(0.0_f64, f64::max)
         / (2.0 * (terraces.len() + 1) as f64)).clamp(1.2 * metric_scale, 4.0 * metric_scale);
-    let mut compose_roofs = m.complex || !home;
+    let mut compose_roofs = !home;
     let mut pieces: Vec<Piece> = m
         .parts
         .iter()
@@ -582,18 +602,18 @@ pub(super) fn massing(m: &Input) -> Value {
                         _ => roof,
                     };
                     let stilts = if out_stilts > 0.0 { out_stilts * body } else if tr.form == "stilt" { (1.6 + 0.6 * drng.float()) * body } else { 0.0 };
-                    // A standalone rectangular home needs just its ridge. Skew walls and
-                    // adjoining bodies use the same roof planes as complex house plans.
-                    let shaped_home = home && !m.complex && exterior.is_empty() && stilts == 0.0
+
+                    // Resolve valleys on irregular footprints and touching bodies.
+                    let shaped_home = home && exterior.is_empty() && stilts == 0.0
                         && matches!(roof.kind, "hip" | "gable" | "shed" | "pyramid")
                         && (rings.len() > 1 || multi || !roofing::rectangular_eaves(&sr, su) || *attached_piece);
                     compose_roofs |= shaped_home;
-                    let composed_hut = hut && home && matches!(roof.kind, "hip" | "gable") && (m.complex || shaped_home);
+                    let composed_hut = hut && home && matches!(roof.kind, "hip" | "gable") && shaped_home;
                     let (eave_v, overhang) = match (hut, roof.kind) {
                         (true, "tent") if tent && tr.form == "yurt" => (1.6, 0.2),
                         (true, "tent") if tent && tr.form == "tipi" => (0.1, 0.0),
                         (true, "tent") => (0.5, 0.3),
-                        // A complex home under a pitched thatch composes its roof like any other
+                        // An attached home under a pitched thatch composes its roof like any other
                         // (valleys, the kit's eaves): its hut overhang gives way to the composition's.
                         (true, _) if composed_hut => (base_eave(sn).min(2.2), 0.0),
                         (true, _) => (base_eave(sn).min(2.2), 0.65),
@@ -694,14 +714,16 @@ pub(super) fn massing(m: &Input) -> Value {
             Piece::Vols(vols, n)
         })
         .collect();
-    // Chimneys and dormers of a complex home, on its main body.
-    let details = (m.complex && home)
+    // Chimneys and dormers of a home, on its main body.
+    let details = home
         .then(|| match pieces.get(main) {
             Some(Piece::Vols(vols, _)) => vols.first().filter(|v| v.composes()).map(|v| home_details(v, kit, m.seed, metric_scale * body, &to_street)),
             _ => None,
         })
         .flatten();
     if let (Some(extra), Some(Piece::Vols(vols, _))) = (details, pieces.get_mut(main)) {
+        // Minor bodies need fitted planes even on a rectangular house.
+        compose_roofs |= !extra.is_empty();
         vols.extend(extra);
     }
     // A stacked volume stands on the highest volume of another piece under its centre.

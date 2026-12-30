@@ -2,6 +2,7 @@
  * door. A simplified plan still needs a way through every shared wall on its route. */
 import { bbox, dist, dot, polygonContains, sub } from '../../gen/core/geom';
 import { segSegT } from '../../gen/geo/poly';
+import { outdoorAreas } from './pilotCourt';
 import { openSeam } from './accessGraph';
 import { alongWall, stretches, wallsOf, type Wall } from '../interiors/walls';
 import type { PlanDoor, PlanWindow } from '../interiors/contract';
@@ -9,6 +10,8 @@ import { isDoor, items, nearestWall, openingAt, withoutOpenings } from './editGe
 import { has } from './geometry';
 import { connectPassages, isPassage } from './planCirculation';
 import { near, sameFlight } from './planStairs';
+import { doorCandidates } from './pilotThreshold';
+import windowLimits from '../../../../rust/crates/interiors/src/window-limits.json';
 import type { Level, Part, PlanStorey, Point, WindowMode } from './types';
 
 const roomAt = (s: PlanStorey, p: Point): number => s.rooms.findIndex(room => polygonContains(room.outline, p));
@@ -89,6 +92,42 @@ function throughGate(s: PlanStorey): void {
   s.doors.push({ at, along: exit.along, width, rooms: [front.rooms[0], null], front: false });
 }
 
+/** A curtain is served from the bailey. A second gate may connect two
+ * enclosed wards. Give each range its own clear threshold facing a real
+ * courtyard instead of sending visitors through the keep or an armoury. */
+function wardDoors(s: PlanStorey) {
+  const outdoors = outdoorAreas(s);
+  const links = new Set<string>();
+  for (const d of s.doors)
+    if (d.rooms[1] === null) {
+      const area = outdoors(d);
+      if (area > 0) {
+        links.add(d.rooms[0] + '/' + area);
+        d.pilotCourt = true;
+      }
+    }
+  for (const wall of wallsOf(s)
+    .filter(w => w.outer && w.length >= 1.8 && !w.openings.some(o => o.door))
+    .sort((a, b) => b.length - a.length)) {
+    const index = roomBy(s, wall);
+    const kind = s.rooms[index]?.kind;
+    if (!['gateway', 'passage', 'hall', 'tower', 'landing'].includes(kind)) continue;
+    const width = kind === 'gateway' ? Math.min(3.2, wall.length * 0.7) : 1;
+    for (const ratio of [0.5, 0.3, 0.7]) {
+      const at = alongWall(wall, ratio * wall.length);
+      if (Math.min(ratio, 1 - ratio) * wall.length < width / 2 + 0.24 || !clear(s, at, width / 2 + 0.3)) continue;
+      const door: PlanDoor = { at, along: wall.along, width, rooms: [index, null], front: false, pilotCourt: true };
+      const area = outdoors(door),
+        key = index + '/' + area;
+      if (area <= 0 || links.has(key)) continue;
+      s.windows = s.windows.filter(w => dist(w.at, at) > (w.width + width) / 2 + 0.2);
+      s.doors.push(door);
+      links.add(key);
+      break;
+    }
+  }
+}
+
 /** Repair access after replacing a ground entrance with stairs or discarding a
  * partition. Connected zones are already open and require no extra doors. */
 export function connect(s: PlanStorey, ground: boolean, preserve: boolean, internalOnly = false, landings?: Point[]): boolean {
@@ -136,6 +175,15 @@ export function connect(s: PlanStorey, ground: boolean, preserve: boolean, inter
       .map(v => alongWall(w, v))
       .filter(p => clear(s, p, 0.9));
     const at = positions.find(p => !s.furniture?.some(item => near(item.outline, p, 0.9))) ?? (preserve ? undefined : positions.find(p => !s.furniture?.some(item => item.pinned && near(item.outline, p, 0.9))));
+    if (!at && import.meta.env.VITE_ATELIER_PILOT === '1' && s.pilotAccess && !ground && !preserve && s.stairs.length) {
+      // The centre of a narrow bay may face the stair. Fit the full
+      // threshold beside it before giving up on an added floor.
+      const door = doorCandidates(s, w, undefined, walls)[0];
+      if (!door) continue;
+      s.doors.push(door);
+      join(a, b);
+      continue;
+    }
     if (!at) continue;
     s.doors.push({ at, along: w.along, width, rooms: [a, b], front: false });
     if (s.furniture) s.furniture = s.furniture.filter(item => !near(item.outline, at, 0.9));
@@ -164,6 +212,7 @@ interface WallRange {
 interface WindowRange extends WallRange {
   pitch?: number;
   remove?: boolean;
+  automatic?: boolean;
 }
 
 /** One room and its wall can span multiple connected blocks. Read the owner
@@ -201,6 +250,7 @@ function blockRanges(parts: Part[]): (wall: Wall) => (WallRange & { part: Part }
 }
 
 function applyWindowRanges(s: PlanStorey, rangesFor: (wall: Wall) => WindowRange[], firstRoom = 0, preserveFurniture = false): void {
+  const automatic = new Set<PlanWindow>();
   const removed = new Set<PlanWindow>();
   const work = wallsOf(s)
     .filter(w => w.outer)
@@ -221,7 +271,7 @@ function applyWindowRanges(s: PlanStorey, rangesFor: (wall: Wall) => WindowRange
     const room = roomBy(s, wall);
     if (room < firstRoom || ['gateway', 'passage'].includes(s.rooms[room].kind)) continue;
     for (const [a, b] of stretches(wall, () => true)) {
-      for (const { from, to, pitch } of ranges) {
+      for (const { from, to, pitch, automatic: limited } of ranges) {
         const left = Math.max(a, from),
           right = Math.min(b, to);
         if (!pitch || right - left < 1.45) continue;
@@ -229,16 +279,54 @@ function applyWindowRanges(s: PlanStorey, rangesFor: (wall: Wall) => WindowRange
         for (let i = 0; i < count && s.windows.length < 1024; i++) {
           const at = alongWall(wall, left + ((right - left) * (i + 0.5)) / count);
           if (!clear(s, at, 0.9) || (preserveFurniture && s.furniture?.some(item => near(item.outline, at, 0.9)))) continue;
-          s.windows.push({ room, at, along: wall.along, width: Math.min(1, (right - left) / count - 0.7) });
+          const opening = { room, at, along: wall.along, width: Math.min(1, (right - left) / count - 0.7) };
+          if (limited) automatic.add(opening);
+          s.windows.push(opening);
         }
       }
     }
   }
+  trimWindows(s, automatic);
+}
+
+function trimWindows(s: PlanStorey, automatic: Set<PlanWindow>) {
+  // Only proposals belong to the automatic allowance. Existing windows
+  // and explicit "More" ranges consume space but are never discarded.
+  if (!automatic.size) return;
+  const remaining = s.rooms.map(r => {
+    const thresholds = (windowLimits as Record<string, number[]>)[r.kind];
+    return thresholds?.filter(area => area <= r.area).length ?? Infinity;
+  });
+  for (const w of s.windows) if (!automatic.has(w)) remaining[w.room]--;
+  s.windows = s.windows.filter(w => !automatic.has(w) || remaining[w.room]-- > 0);
+}
+
+/** Recheck after the final programme has turned a provisional hall into
+ * guest rooms. Leave every already accepted room and manual opening alone. */
+export function limitNewWindows(s: PlanStorey, level: Level, firstRoom: number, endRoom = s.rooms.length) {
+  if (!s.windows.length || firstRoom >= s.rooms.length) return;
+  const modes = new Set(level.parts.map(p => p.windows ?? level.windows));
+  if (!modes.has('auto')) return;
+  const automatic = new Set(s.windows.filter(w => w.room >= firstRoom && w.room < endRoom));
+  if (modes.size > 1) {
+    const ranges = blockRanges(level.parts);
+    for (const wall of wallsOf(s)) {
+      if (!wall.outer || !wall.openings.length) continue;
+      const parts = ranges(wall);
+      for (const { window, from, to } of wall.openings) {
+        if (!window) continue;
+        const x = (from + to) / 2;
+        const part = parts.find(r => x >= r.from - 1e-6 && x <= r.to + 1e-6)?.part;
+        if ((part?.windows ?? level.windows) !== 'auto') automatic.delete(window);
+      }
+    }
+  }
+  trimWindows(s, automatic);
 }
 
 /** Only stairs shared with the floor toward the street are entrances. A
  * detached staircase up to a tower cannot serve as the way into that wing. */
-export function incoming(storeys: PlanStorey[], index: number, ground: number) {
+export function incoming(storeys: Pick<PlanStorey, 'stairs'>[], index: number, ground: number) {
   const below = index < ground;
   const from = storeys[index + (below ? 1 : -1)];
   return storeys[index].stairs.filter(f => from?.stairs.some(other => sameFlight(f, other))).map(f => (below ? f.foot : f.head));
@@ -254,15 +342,20 @@ export function openings(s: PlanStorey, level: Level, i: number, toward: Point, 
     if (gate) for (const d of s.doors) d.front = false;
     entrance(s, toward, explicit, preserve);
     if (!preserve && (gate || simplified)) throughGate(s);
+    if (!preserve && s.pilotAccess && gate && level.parts.some(p => p.program === 'keep')) wardDoors(s);
   }
   if (!connect(s, !i, preserve, false, landings) && (!i || s.stairs.length)) warnings.push(`Niveau ${i} — une partie du plan reste sans accès intérieur.`);
   if (!i && !s.doors.some(d => d.front)) warnings.push('Niveau 0 — aucune entrée principale dégagée.');
+  finishWindows(s, level, i, simplified);
+}
+
+export function finishWindows(s: PlanStorey, level: Level, i: number, simplified: boolean): void {
   // Persisted walls already have their window choices. A simplified addition
   // or 'more windows' on the new wing must not re-space the accepted facade.
   const firstRoom = (level.fixed ?? level.layout)?.rooms.length ?? 0;
   if (i < 0 || !level.parts.some(p => (p.windows ?? level.windows) !== level.windows)) {
     if (i < 0 || level.windows === 'none') s.windows = s.windows.filter(w => w.room < firstRoom);
-    else if (level.windows === 'more' || simplified) applyWindowRanges(s, wall => [{ from: 0, to: wall.length, pitch: level.windows === 'more' ? 2.4 : 4.5 }], firstRoom);
+    else if (level.windows === 'more' || simplified) applyWindowRanges(s, wall => [{ from: 0, to: wall.length, automatic: level.windows === 'auto', pitch: level.windows === 'more' ? 2.4 : 4.5 }], firstRoom);
     return;
   }
   const ranges = blockRanges(level.parts);
@@ -271,7 +364,7 @@ export function openings(s: PlanStorey, level: Level, i: number, toward: Point, 
     wall =>
       ranges(wall).map(({ from, to, part }) => {
         const mode = part.windows ?? level.windows;
-        return { from, to, remove: mode === 'none', pitch: mode === 'more' ? 2.4 : mode === 'auto' && simplified ? 4.5 : undefined };
+        return { from, to, automatic: mode === 'auto', remove: mode === 'none', pitch: mode === 'more' ? 2.4 : mode === 'auto' && simplified ? 4.5 : undefined };
       }),
     firstRoom,
   );
@@ -292,7 +385,7 @@ export function reviseWindows(s: PlanStorey, before: Level, level: Level): void 
     wall =>
       ranges(wall).map(({ from, to, part }) => {
         const mode = changed.get(part.id);
-        return { from, to, remove: mode === 'none' || mode === 'auto', pitch: mode === 'more' ? 2.4 : mode === 'auto' ? 4.5 : undefined };
+        return { from, to, automatic: mode === 'auto', remove: mode === 'none' || mode === 'auto', pitch: mode === 'more' ? 2.4 : mode === 'auto' ? 4.5 : undefined };
       }),
     0,
     true,
@@ -308,7 +401,10 @@ export function rehang(s: PlanStorey): void {
   s.doors = [];
   for (const o of old) {
     const found = nearestWall(walls, o.at, w => (isDoor(o) ? o.rooms[1] === null || !w.outer : w.outer) && Math.abs(dot(o.along, w.along)) > 0.98, 0.08);
-    if (!found || Math.min(found.along, found.wall.length - found.along) < o.width / 2 - 0.02) continue;
+    // A clipped jamb can otherwise survive a split and the renderer will
+    // silently shorten its opening. Let the pilot re-site that door.
+    const tolerance = import.meta.env.VITE_ATELIER_PILOT === '1' && s.pilotAccess && isDoor(o) ? 1e-6 : 0.02;
+    if (!found || Math.min(found.along, found.wall.length - found.along) < o.width / 2 - tolerance) continue;
     const placed = openingAt(o, s.rooms, found.wall, found.along);
     if (!placed) continue;
     if (isDoor(placed)) s.doors.push(placed);

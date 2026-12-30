@@ -399,7 +399,9 @@ export function standaloneFarmstead(b: StandaloneBuilding): Farmstead {
   const rings = placedRings(b),
     roof: RoofKind = b.ruin ? 'none' : (b.roof ?? 'gable');
   const parts: FarmBuilding[] = rings.map((poly, i) => {
-    if (b.role === CASTLE && !b.atelier) return castlePart(poly, i, b.ruin, b.seed);
+    // The legacy castle infers roofs by ring index. A preview already has
+    // exact pieces even before an editable source is attached for placement.
+    if (b.role === CASTLE && !b.atelier && !b.pieces?.[i]) return castlePart(poly, i, b.ruin, b.seed);
     const piece = b.pieces?.[i];
     const massing =
       !b.ruin && piece

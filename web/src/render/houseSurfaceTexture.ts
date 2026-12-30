@@ -1,7 +1,7 @@
 import type { Allocation } from './gpu/allocation';
 import { gpuContext } from './gpu/context';
 import { houseWallStyle, paintHouseWall } from './houseWallArt';
-import { houseRoofStyle, paintHouseRoof, type RoofFaceForm } from './houseRoofArt';
+import { houseRoofStyle, paintHouseRoof, roofHeight, type RoofFaceForm } from './houseRoofArt';
 
 /** Each repeating square covers three metres. IDs live as long as the mesh caches and are shared by both 3D views. */
 export const HOUSE_TILE_SIZE = 256;
@@ -13,7 +13,8 @@ interface Tile {
   culture: string;
   material: string;
   style: string;
-  mips?: HTMLCanvasElement[];
+  mips?: ImageData[];
+  profiled?: boolean;
 }
 const tiles: Tile[] = [];
 const layers = new Map<string, number>();
@@ -35,7 +36,7 @@ export const houseSurfaceCount = (): number => tiles.length;
 
 // The four seamless swatches are graded around the atlas's neutral value (.82).
 // An image is requested only when a visible detailed house actually needs one of them.
-const samples: Record<string, [number, number, number]> = { rubble: [0, 0, 0.95], coursedStone: [0, 0, 0.16], sandstone: [0, 1, 0.14], barkSheets: [1, 0, 0.89], bark: [1, 0, 0.82], lime: [0, 1, 0.86], 'lime-terrace': [0, 1, 0.28], whitewash: [0, 1, 0.9], felt: [1, 1, 0.84] };
+const samples: Record<string, [number, number, number]> = { rubble: [0, 0, 0.18], coursedStone: [0, 0, 0.08], sandstone: [0, 1, 0.14], barkSheets: [1, 0, 0.89], bark: [1, 0, 0.82], lime: [0, 1, 0.86], 'lime-terrace': [0, 1, 0.28], whitewash: [0, 1, 0.9], felt: [1, 1, 0.84] };
 let materialSheet: HTMLImageElement | undefined;
 function loadMaterialSheet(): HTMLImageElement {
   if (!materialSheet) {
@@ -47,21 +48,27 @@ function loadMaterialSheet(): HTMLImageElement {
 
 /** Rasterize each drawing once, then box-filter each successive level. Context restoration reuses the same pixels. */
 const pixelUsers = new Set<object>();
-/** Drop the decoded image and mip canvases once the last detailed view releases its atlas. Layer numbers stay stable. */
+/** Drop the decoded image and pixels once the last detailed view releases its atlas. Layer numbers stay stable. */
 export function releaseHouseSurfacePixels(user: object): void {
   if (!pixelUsers.delete(user) || pixelUsers.size) return;
-  for (const tile of tiles) tile.mips = undefined;
+  for (const tile of tiles) {
+    tile.mips = undefined;
+    tile.profiled = false;
+  }
   materialSheet = undefined;
 }
-export function houseSurfaceMips(layer: number, user?: object): readonly HTMLCanvasElement[] {
+function houseSurfaceMips(layer: number, user: object): readonly ImageData[] {
   const tile = tiles[layer - 1];
   if (!tile || typeof document === 'undefined') return [];
-  if (user) pixelUsers.add(user);
+  pixelUsers.add(user);
   if (tile.mips) return tile.mips;
   const sample = samples[tile.style];
   const sheet = sample && typeof Image !== 'undefined' ? loadMaterialSheet() : undefined;
   if (sheet && !sheet.complete) return [];
-  const mips: HTMLCanvasElement[] = [];
+  // Cache only the bytes shared by the contexts. Keep at most two working
+  // canvases, and use the same drawImage filter for the colour pyramid.
+  const mips: ImageData[] = [];
+  let previous: HTMLCanvasElement | undefined;
   for (let size = HOUSE_TILE_SIZE; size >= 1; size /= 2) {
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = size;
@@ -69,7 +76,7 @@ export function houseSurfaceMips(layer: number, user?: object): readonly HTMLCan
     // WebGL. A GPU canvas would stall behind the entire landscape draw.
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
     if (!ctx) return [];
-    if (mips.length) ctx.drawImage(mips[mips.length - 1], 0, 0, size, size);
+    if (previous) ctx.drawImage(previous, 0, 0, size, size);
     else {
       if (tile.kind === 'roof') paintHouseRoof(ctx, size, tile.style);
       else paintHouseWall(ctx, size, tile.culture, tile.material);
@@ -80,10 +87,41 @@ export function houseSurfaceMips(layer: number, user?: object): readonly HTMLCan
         ctx.globalAlpha = 1;
       }
     }
-    mips.push(canvas);
+    mips.push(ctx.getImageData(0, 0, size, size));
+    previous = canvas;
   }
   tile.mips = mips;
   return mips;
+}
+
+// Barked ends are geometry. Along the body of each hewn log, a segment
+// of the cylinder projects past the bedding, on the same datum as the art.
+export function logHeight(_u:number,v:number) {
+  const x=2*(v*11-Math.floor(v*11))-1;
+  return 3+65*Math.sqrt(Math.max(0,1-x*x));
+}
+
+/** Keep the height in the unused alpha byte. Extra reads RGB only, so one
+ * shared copy suffices even if a different context activates Ultra later. */
+function addRelief(tile: Tile): boolean {
+  if (tile.profiled) return true;
+  const profile = tile.kind === 'roof' ? roofHeight(tile.style) : tile.style === 'logs' ? logHeight : undefined;
+  if (!profile || !tile.mips) return false;
+  let previous: Uint8ClampedArray | undefined;
+  for (const { width: w, data } of tile.mips) {
+    for (let y = 0; y < w; y++) for (let x = 0; x < w; x++) {
+      const i = 4 * (y * w + x) + 3;
+      if (previous) {
+        const j = 4 * (4 * y * w + 2 * x) + 3;
+        data[i] = (previous[j] + previous[j + 4] + previous[j + 8 * w] + previous[j + 8 * w + 4]) * .25;
+      } else {
+        data[i] = Math.min(240, 3.2 * profile((x + .5) / w, (y + .5) / w));
+      }
+    }
+    previous = data;
+  }
+  tile.profiled = true;
+  return true;
 }
 
 /** Per-context array. Publish a layer only after every mip has been uploaded to keep transitions clean. */
@@ -92,32 +130,62 @@ export class HouseSurfaceTexture {
   ready = 0;
   /** The context ledger's charge of the whole array, as required storage of the detailed houses. */
   private charge?: Allocation;
-  constructor(private readonly gl: WebGL2RenderingContext) {}
+  private capacity = 0;
+  constructor(private readonly gl: WebGL2RenderingContext, private relief = false) {}
+
+  private upload(index: number): void {
+    const gl = this.gl;
+    for (const [level, mip] of tiles[index].mips!.entries()) {
+      gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, level, 0, 0, index, mip.width, mip.height, 1, gl.RGBA, gl.UNSIGNED_BYTE, mip.data);
+    }
+  }
 
   step(noteSubmission?: () => void): boolean {
     if (this.ready >= tiles.length) return true;
     const mips = houseSurfaceMips(this.ready + 1, this);
     if (!mips.length) return !materialSheet || materialSheet.complete;
     const gl = this.gl;
-    if (!this.texture) {
-      this.texture = gl.createTexture() ?? undefined;
-      if (!this.texture) return true;
-      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.texture);
+    if (this.ready === this.capacity) {
+      // 16 layers cost 5.33 MiB instead of 42.67 MiB for all 128. Grow
+      // geometrically, preserving the IDs embedded in live and dormant meshes.
+      const capacity = Math.min(HOUSE_TILE_LAYERS, 2 ** Math.ceil(Math.log2(Math.max(16, tiles.length))));
+      const next = gl.createTexture();
+      if (!next) return true;
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, next);
       noteSubmission?.();
-      gl.texStorage3D(gl.TEXTURE_2D_ARRAY, levels, gl.RGBA8, HOUSE_TILE_SIZE, HOUSE_TILE_SIZE, HOUSE_TILE_LAYERS);
-      this.charge = gpuContext(gl).ledger.charge({ owner: 'houses:surfaces', priority: 'required', format: 'RGBA8', width: HOUSE_TILE_SIZE, height: HOUSE_TILE_SIZE, layers: HOUSE_TILE_LAYERS, levels });
+      gl.texStorage3D(gl.TEXTURE_2D_ARRAY, levels, gl.RGBA8, HOUSE_TILE_SIZE, HOUSE_TILE_SIZE, capacity);
+      const charge = gpuContext(gl).ledger.charge({ owner: 'houses:surfaces', priority: 'required', format: 'RGBA8', width: HOUSE_TILE_SIZE, height: HOUSE_TILE_SIZE, layers: capacity, levels });
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.REPEAT);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.REPEAT);
       const aniso = gpuContext(gl).anisotropy();
       if (aniso) gl.texParameterf(gl.TEXTURE_2D_ARRAY, aniso.parameter, Math.min(4, aniso.max));
-    } else gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.texture);
+      for (let i = 0; i < this.ready; i++) this.upload(i);
+      if (this.texture) gl.deleteTexture(this.texture);
+      this.charge?.release();
+      this.charge = charge;
+      this.texture = next;
+      this.capacity = capacity;
+    } else gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.texture!);
+    if (this.relief) addRelief(tiles[this.ready]);
     noteSubmission?.();
-    for (const [level, mip] of mips.entries()) gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, level, 0, 0, this.ready, mip.width, mip.height, 1, gl.RGBA, gl.UNSIGNED_BYTE, mip);
+    this.upload(this.ready);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
     this.ready++;
     return this.ready >= tiles.length;
+  }
+
+  /** Upgrade only layers already present when switching from Extra. New
+   * layers receive their height before the first and only upload. */
+  enableRoofRelief(): void {
+    if (this.relief) return;
+    this.relief = true;
+    if (!this.texture) return;
+    const gl = this.gl;
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.texture);
+    for (let i = 0; i < this.ready; i++) if (addRelief(tiles[i])) this.upload(i);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
   }
 
   /** After a loss the ledger has already forgotten the charge: its release is then a no-op. */
@@ -125,7 +193,7 @@ export class HouseSurfaceTexture {
     this.charge?.release();
     this.charge = undefined;
     this.texture = undefined;
-    this.ready = 0;
+    this.ready = this.capacity = 0;
   }
   dispose(): void {
     releaseHouseSurfacePixels(this);
@@ -153,9 +221,49 @@ vec3 houseSurface(vec3 base, float layer, vec3 N, vec3 p, vec3 surfaceMetres){
   if(layer<.5||layer>uHouseSurfaceReady)return base;
   vec2 uv=surfaceMetres.xy/3.+vec2(variation*.237,0.);
   vec2 dx=dFdx(uv),dy=dFdy(uv);
+#ifdef HOUSE_CLOSE_INSPECTION
+  // Keep the original metric UVs. Sample slightly more finely at grazing
+  // angles in inspection without changing tile size as the camera moves.
+  if(premium){ dx*=.83;dy*=.83; }
+#endif
+  vec3 px=dFdx(p),py=dFdy(p);
   float footprint=max(length(dx),length(dy));
+  if(footprint>=.34)return base;
   float fade=1.-smoothstep(.055,.34,footprint);
-  vec3 ink=textureGrad(uHouseSurface,vec3(uv,layer-1.),dx,dy).rgb;
+  vec3 rx=cross(py,N),ry=cross(N,px);
+  float determinant=dot(px,rx);
+#ifdef HOUSE_CLOSE_INSPECTION
+  // Use the very same UV chart, mip footprint and pigment as the city. March
+  // only on a resolved surface, in metres projected onto its tangent plane.
+  // The roof profile is metric. A dark slate and a pale slate sit at
+  // the same height. Walls retain their original pigment-based relief.
+  bool profiled=premium && footprint<.035 && textureGrad(uHouseSurface,vec3(uv,layer-1.),dx,dy).a<.97;
+  float amplitude=profiled ? .080+.023*roofRelief : reliefDepth;
+  float closeWeight=ultra ? 1.-smoothstep(.006,.026,footprint) : 0.;
+  if(closeWeight>0. && abs(determinant)>1e-10){
+    vec3 V=normalize(eye-p);
+    float facing=dot(N,V);
+    vec2 shift=(dx*dot(V,rx)+dy*dot(V,ry))/determinant;
+    shift*=amplitude*closeWeight*smoothstep(.04,.33,facing)/max(.33,facing);
+    if(profiled)uv+=shift*.52;
+    float previous=1.;
+    for(int i=0;i<=10;i++){
+      float stepDepth=float(i)*.1;
+      vec4 texel=textureGrad(uHouseSurface,vec3(uv-shift*stepDepth,layer-1.),dx,dy);
+      float height=profiled?texel.a:smoothstep(.36,.92,dot(texel.rgb,vec3(.2126,.7152,.0722)));
+      float delta=1.-height-stepDepth;
+      if(delta<=0.){
+        float depth=max(0.,stepDepth+.1*delta/max(previous-delta,.0001));
+        uv-=shift*depth;
+        cavity=1.-(profiled?.15:.34)*depth*closeWeight;
+        break;
+      }
+      previous=delta;
+    }
+  }
+#endif
+  vec4 centre=textureGrad(uHouseSurface,vec3(uv,layer-1.),dx,dy);
+  vec3 ink=centre.rgb;
   vec3 pigment=mix(vec3(1.),ink/.82,.9);
   // Slow changes of exposure across the whole building, independent of the repeating units.
   // Both block grids are multiples of 256 m; these phases remain fixed as the mesh changes level.
@@ -166,24 +274,59 @@ vec3 houseSurface(vec3 base, float layer, vec3 N, vec3 p, vec3 surfaceMetres){
   pigment*=vec3(1.)+weather*vec3(.023,.019,.014)-variation*vec3(.006,.009,.012);
   // Z carries distance below a real overhanging eave, or a value beyond its reach.
   pigment*=mix(.85,1.,smoothstep(0.,.48,surfaceMetres.z));
-  vec3 px=dFdx(p),py=dFdy(p);
-  vec3 rx=cross(py,N),ry=cross(N,px);
-  float determinant=dot(px,rx);
   if(footprint<.035&&abs(determinant)>1e-10){
     const float t=1./${HOUSE_TILE_SIZE}.;
     const vec3 luma=vec3(.2126,.7152,.0722);
-    vec3 plusU=textureGrad(uHouseSurface,vec3(uv+vec2(t,0.),layer-1.),dx,dy).rgb;
-    vec3 plusV=textureGrad(uHouseSurface,vec3(uv+vec2(0.,t),layer-1.),dx,dy).rgb;
+    vec4 plusU=textureGrad(uHouseSurface,vec3(uv+vec2(t,0.),layer-1.),dx,dy);
+    vec4 plusV=textureGrad(uHouseSurface,vec3(uv+vec2(0.,t),layer-1.),dx,dy);
     // At arm's length a central difference keeps highlights centred on both
     // sides of a joint. Retain the cheaper forward sample on smaller houses.
-    vec2 dh=vec2(dot(plusU-ink,luma),dot(plusV-ink,luma))*(.022/t);
+    vec2 dh=vec2(dot(plusU.rgb-ink,luma),dot(plusV.rgb-ink,luma))*(.022/t);
+#ifdef HOUSE_CLOSE_INSPECTION
+    float recess=0.;
+    vec2 slope=vec2(plusU.a,plusV.a)-centre.aa;
+#endif
     if(footprint<.011){
-      vec3 minusU=textureGrad(uHouseSurface,vec3(uv-vec2(t,0.),layer-1.),dx,dy).rgb;
-      vec3 minusV=textureGrad(uHouseSurface,vec3(uv-vec2(0.,t),layer-1.),dx,dy).rgb;
-      vec2 central=vec2(dot(plusU-minusU,luma),dot(plusV-minusV,luma))*(.046/(2.*t));
+      vec4 minusU=textureGrad(uHouseSurface,vec3(uv-vec2(t,0.),layer-1.),dx,dy);
+      vec4 minusV=textureGrad(uHouseSurface,vec3(uv-vec2(0.,t),layer-1.),dx,dy);
+      vec2 central=vec2(dot(plusU.rgb-minusU.rgb,luma),dot(plusV.rgb-minusV.rgb,luma))*(.046/(2.*t));
       dh=mix(central,dh,smoothstep(.004,.011,footprint));
+#ifdef HOUSE_CLOSE_INSPECTION
+      // Curvature isolates recessed seams even with the sun behind
+      // the viewer. Reuse the normal's four samples, fading before mip blur.
+      recess=(.5*max(plusU.a+minusU.a,plusV.a+minusV.a)-centre.a)*(1.-smoothstep(.004,.011,footprint));
+      slope=mix(.5*vec2(plusU.a-minusU.a,plusV.a-minusV.a),slope,smoothstep(.004,.011,footprint));
+#endif
     }
+#ifdef HOUSE_CLOSE_INSPECTION
+    if(profiled){
+      dh=dh*.37+slope*(amplitude/t);
+      float resolved=1.-smoothstep(.006,.026,footprint);
+      // Sample up-sun in the real chart, including hips and rotated pans.
+      // Contact is strongest directly beneath the previous course.
+      vec2 ray=(dx*dot(light,rx)+dy*dot(light,ry))/determinant;
+      float sunHeight=max(.04,dot(light,N));
+      float blocker=0.;
+      if(resolved>0.)for(int j=1;j<=3;j++){
+        float reach=.011*float(j*j);
+        float above=textureGrad(uHouseSurface,vec3(uv+ray*reach,layer-1.),dx,dy).a-centre.a;
+        blocker=max(blocker,above*amplitude-sunHeight*reach);
+      }
+      float lip=clamp(max(-slope.y,0.)*2.,0.,1.);
+      cavity*=1.-resolved*(.39*smoothstep(.001,.019,blocker)+(.22+.16*roofRelief)*lip);
+      cavity*=1.-roofRelief*resolved*(.32*smoothstep(.01,.17,recess)+.19*(1.-smoothstep(.04,.40,centre.a)));
+    }
+#endif
     vec3 gradient=(dot(dh,dx)*rx+dot(dh,dy)*ry)/determinant;
+#ifdef HOUSE_CLOSE_INSPECTION
+    // Supply the perturbed normal to the complete lighting pass exactly once.
+    if(premium){
+      gradient*=profiled ? 1.46+.38*roofRelief : mix(.91+reliefDepth*19.,1.23+reliefDepth*34.,closeWeight);
+      gradient/=max(1.,length(gradient)/(profiled?1.8:.95));
+      reliefNormal=normalize(N-gradient*(1.-smoothstep(.009,.035,footprint)));
+      return base*mix(vec3(1.),pigment,fade);
+    }
+#endif
     gradient/=max(1.,length(gradient)/.5);
     vec3 bumped=normalize(N-gradient);
     float relief=buildingLight(bumped)/buildingLight(N);

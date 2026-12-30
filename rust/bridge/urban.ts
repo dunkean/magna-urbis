@@ -500,7 +500,8 @@ function nativePlanConfig(config: LayoutConfig) {
   if (input.zoneDensity === 'phases' || !input.zoneDensity) delete input.zoneDensity;
   if (!input.parallelMerge) delete input.parallelMerge;
   if (input.outbuildings === 0.5 || input.outbuildings === undefined) delete input.outbuildings;
-  if (input.houseComplexity === 'simple' || !input.houseComplexity) delete input.houseComplexity;
+  // Discard the retired setting from pre-unification saves.
+  delete (input as { houseComplexity?: unknown }).houseComplexity;
   if (input.singularDensity === 1 || input.singularDensity === undefined) delete input.singularDensity;
   if (input.backBuildings === 0.5 || input.backBuildings === undefined) delete input.backBuildings;
   if (!input.styleSheet || styleSheetEmpty(input.styleSheet)) delete input.styleSheet;

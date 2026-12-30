@@ -24,7 +24,9 @@ pub(super) fn build(x: &mut Site, q: &Brief, rng: &mut Rng) -> bool {
     } else if q.is("civic.madrasa") {
         madrasa(x, persian);
     } else if q.any(&["commerce.caravanserai", "commerce.funduq"]) {
-        khan(x, persian);
+        if !super::lodging::khan(x, q, rng) {
+            khan(x, persian);
+        }
     } else if q.is("civic.hammam") {
         hammam(x);
     } else if q.any(&["commerce.bazaar", "commerce.souk"]) {
@@ -212,7 +214,7 @@ fn madrasa(x: &mut Site, persian: bool) -> bool {
 /// projecting corner towers (round in Persia, square in the Maghreb), a tall
 /// gate block on the street, an iwan facing it in Persia and a kiosk in the
 /// middle of a large court.
-fn khan(x: &mut Site, persian: bool) -> bool {
+pub(super) fn khan(x: &mut Site, persian: bool) -> bool {
     let (c, m) = (x.ta + 0.5, x.mid());
     let size = (x.width().min(x.depth()) - 1.0).min(60.0);
     if size < 22.0 {

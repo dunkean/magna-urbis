@@ -112,7 +112,7 @@ function frontage(building: PlacedBuilding, v: OverviewVolume, seed: number, dwe
   for (const e of edges) {
     if (ends.length && !e.end) continue;
     const door = e.door;
-    if (!dwelling && !door) continue;
+    if ((!dwelling || v.planned) && !door) continue;
     if (doors.length && !door && !e.end) continue;
     const station = e.end ? e.len / 2 : door ? e.station : round ? e.len / 2 : Math.min(e.len - 0.72, Math.max(0.72, e.station));
     // Never move a surround away from its door to make a wide porch fit. Try a narrower

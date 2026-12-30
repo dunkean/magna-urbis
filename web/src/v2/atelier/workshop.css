@@ -223,6 +223,14 @@ main.atelier {
 .atelier .tools button:focus-visible {
   outline-offset: -2px;
 }
+.atelier .model:has(canvas.ultra) {
+  background: radial-gradient(ellipse at 47% 47%, #e8decb 4%, #b7b7a9 48%, #747f80 82%, #566264);
+}
+.atelier .model .viewport-tools {
+  max-width: calc(100% - 20px);
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
 .atelier .viewport-tools {
   padding: 3px;
   background: #fffcf1ec;
@@ -501,3 +509,31 @@ main.atelier {
     padding-inline: 6px;
   }
 }
+
+.atelier .viewport-tools .exterior-state:not([hidden]) {
+  display:flex;
+  align-items:center;
+  gap:5px;
+  padding-inline:5px;
+  font-size:12px;
+  color:var(--ink);
+  border-inline:1px solid #746c5338;
+}
+.atelier .exterior-state select {
+  min-height:28px;
+  max-width:110px;
+  font-size:13px;
+  color:var(--ink);
+  background:#fffdf1;
+  border:1px solid #746c5366;
+  border-radius:4px;
+}
+.atelier .viewport-tools button[aria-pressed='true'] {
+  background:var(--slate);
+  color:var(--paper);
+}
+@media (max-width:1180px) {
+  .atelier .exterior-state span {display:none}
+}
+
+.atelier .floor-count { display:block; font-size:12px; color:var(--vellum); font-variant-numeric:tabular-nums; margin:0 0 10px; }

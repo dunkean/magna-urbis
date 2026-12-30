@@ -21,7 +21,31 @@ const roles = new Set([
   ...Object.values(groups.sites).flat(),
   ...[...Object.values(services.families).flat(), ...Object.values(services.cultureServices).flat(), ...services.harbour, ...services.rural, ...Object.values(services.isolated)].map(s => s.role),
 ]);
-export const uses = sort([...roles].map(id => [id, names.get(id) ?? human(id)]));
+export const workshopLabels: Record<string, string> = { 'defence.castle.european': t('Château européen', 'European castle'), 'defence.fort': t('Fort', 'Fort'), 'worship.parish': t('Église paroissiale', 'Parish church'), 'worship.cathedral': t('Cathédrale', 'Cathedral') };
+// Keep the raw identifiers for saves and MU imports. The sheet includes
+// outdoor plots and installations alongside the inhabited buildings.
+const siteLabels:Record<string,[string,string]>={
+  'open.cemetery':['Cimetière communal','Community cemetery'], 'funerary.mausoleum':['Mausolée monumental','Monumental mausoleum'],
+  'open.common':['Pré communal','Village green'], common:['Terrain communal','Common land'],
+  open:['Terrain libre','Open ground'], open_space:['Espace public ouvert','Public open space'],
+  'open.fallow':['Terrain en friche','Fallow land'], 'open.garden':['Jardin public','Public garden'],
+  garden:['Jardin cultivé','Kitchen garden'], orchard:['Verger','Orchard'],
+  chinampa:['Chinampa · cultures sur canaux','Chinampa · canal beds'], irrigated_terrace:['Terrasses irriguées','Irrigated terraces'],
+  cemetery:['Cimetière','Cemetery'], 'lore.necropolis':['Nécropole ancienne','Ancient necropolis'],
+  charcoal:['Aire de charbonnage','Charcoal burning ground'], charcoal_clamp:['Meule à charbon de bois','Charcoal clamp'],
+  'rural.charcoal':['Charbonnière forestière','Woodland charcoal burners'],
+  boat_gristmill:['Moulin-bateau','Floating grain mill'], water_gristmill:['Moulin à eau','Watermill'],
+  tidal_gristmill:['Moulin à marée','Tide mill'], animal_gristmill:['Moulin à manège','Animal mill'],
+  wind_gristmill:['Moulin à vent','Windmill'], hand_grinding_house:['Meunerie manuelle','Hand grinding house'],
+  'rural.watermill':['Moulin à eau rural','Rural watermill'], 'rural.watermill.fulling':['Moulin à foulon','Fulling mill'],
+  'rural.watermill.hammer':['Martinet hydraulique','Water-powered hammer mill'], 'rural.watermill.paper':['Moulin à papier','Paper mill'],
+  'rural.watermill.tide':['Moulin marémoteur','Tide mill'], 'rural.windmill':['Moulin à vent rural','Rural windmill'],
+  mill:['Moulin','Mill'], 'funerary.mausoleum.ruin':['Ruines de mausolée','Ruined mausoleum'],
+  mausoleum:['Mausolée','Mausoleum'], 'worship.mortuary-temple.ruin':['Ruines de temple funéraire','Ruined mortuary temple'],
+  furnish:['Décor monumental','Monumental ornament'], abandoned:['Site abandonné','Abandoned site'],
+  public_latrine:['Latrines publiques','Public toilets'], monastic_dormitory:['Dortoir monastique','Monastic dormitory'],
+};
+export const uses = sort([...roles].map(id => [id, siteLabels[id]?.[fr?0:1] ?? names.get(id) ?? human(id)]));
 export const cultures = sort([...new Set([...Object.keys(urbanCultureNames), ...Object.keys(services.cultures), ...Object.keys(services.cultureServices)])].map(id => [id, urbanCultureNames[id]?.[fr ? 1 : 0] ?? human(id)]));
 export const rooms = (plan: InteriorPlan) => sort(Object.keys(ROOM_LOOK).map(id => [id, translate(roomName(plan, id as RoomUse))]));
 export const roofs = {

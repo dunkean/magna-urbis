@@ -4,7 +4,31 @@
  */
 import type { Point, Vertex3 } from '../../../../rust/bridge/housesContract';
 import { type ResolvedVolume } from '../cityMassing';
-import { RoofBuilder } from './roofGeometry';
+import { orientedBox, RoofBuilder } from './roofGeometry';
+
+/** Open frames for boat sheds. The two short ends must stay clear for
+ * hauling hulls. Follow the real edges even after a footprint edit. */
+export function shedFrame(mesh: RoofBuilder, ring: readonly Point[], base: number, eave: number) {
+  const box = orientedBox(ring);
+  if (!box || eave - base < 0.45) return;
+  const wood = 'city3d:wall:wood@755137';
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i],
+      b = ring[(i + 1) % ring.length];
+    const dx = b.x - a.x,
+      dy = b.y - a.y,
+      length = Math.hypot(dx, dy);
+    if (length < 0.3) continue;
+    const angle = Math.atan2(dy, dx);
+    const bays = Math.abs(dx * box.axis.x + dy * box.axis.y) > length * 0.7 ? Math.min(48, Math.ceil(length / 4.5)) : 1;
+    featureBox(mesh, (a.x + b.x) / 2, (a.y + b.y) / 2, length, 0.22, 0.24, angle, eave - 0.24, wood);
+    for (let j = 0; j < bays; j++) {
+      const x = a.x + (dx * j) / bays,
+        y = a.y + (dy * j) / bays;
+      featureBox(mesh, x, y, 0.21, 0.21, eave - base - 0.2, angle, base, wood);
+    }
+  }
+}
 
 /** Extend the eave outside the supporting wall without moving the roof's
  * bearing edge below the wall top. The short skirt stays in the eave plane. */
@@ -70,7 +94,7 @@ export function featureBox(roof: RoofBuilder, x: number, y: number, w: number, d
 /** Wind-mill sails: four crossed blades in the vertical plane facing `angle`, hub at (x, y, z). Each blade is a
  * stout spar, a pale cloth at least a sixth of the blade long across (so the cross reads from afar whatever width
  * the massing sends) and the lattice that carries it (outer rail, cross bars) in dark timber over the cloth. */
-function featureSails(roof: RoofBuilder, x: number, y: number, len: number, width: number, z: number, angle: number, turn: number): void {
+export function featureSails(roof: RoofBuilder, x: number, y: number, len: number, width: number, z: number, angle: number, turn: number): void {
   const fx = Math.cos(angle),
     fy = Math.sin(angle),
     tx = -fy,
@@ -109,7 +133,7 @@ function featureSails(roof: RoofBuilder, x: number, y: number, len: number, widt
 /** Water wheel: two rims, eight spokes a side, float boards across the width and the axle through the hub, in dark wet
  * timber, turning in the vertical plane across the axle (`angle`), axle centre at (x, y, z). An overshot wheel gets its
  * launder: a trough on two trestles that reaches the top of the wheel. About 140 triangles. */
-function featureWheel(roof: RoofBuilder, x: number, y: number, radius: number, width: number, z: number, angle: number, turn: number, variant: string | undefined, ground: number): void {
+export function featureWheel(roof: RoofBuilder, x: number, y: number, radius: number, width: number, z: number, angle: number, turn: number, variant: string | undefined, ground: number): void {
   const ax = Math.cos(angle),
     ay = Math.sin(angle),
     tx = -ay,

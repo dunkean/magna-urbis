@@ -1,8 +1,9 @@
 /** Connect storeys the MU card cannot describe together (setbacks, edits, rerolls). */
-import { add, bbox, dist, perp, polygonContains, scale, sub } from '../../gen/core/geom';
+import { add, bbox, dist, dot, perp, polygonContains, scale, sub } from '../../gen/core/geom';
 import { distToRing, inscribed, obb, segSegT } from '../../gen/geo/poly';
-import { OUTER_WALL } from '../interiors/contract';
+import { OUTER_WALL, PARTITION } from '../interiors/contract';
 import { area, has } from './geometry';
+import { cellarOrigin, serviceCellar, sleeping } from './pilotRoles';
 import { clip, contained, shape, type Footprint } from './planFootprint';
 import type { Level, PlanStorey, Point, Shape } from './types';
 
@@ -23,10 +24,24 @@ function free(s: PlanStorey, f: Flight): boolean {
 
 const inside = (f: Flight, ring: Point[]): boolean => [f.foot, f.head, ...f.outline].every(p => polygonContains(ring, p)) && !ring.some((p, i) => f.outline.some((q, j) => segSegT(p, ring[(i + 1) % ring.length], q, f.outline[(j + 1) % f.outline.length])));
 
-function overlaps(a: Point[], b: Point[]): boolean {
-  const x = bbox(a),
-    y = bbox(b);
+function overlaps(x: ReturnType<typeof bbox>, y: ReturnType<typeof bbox>): boolean {
   return x.minX < y.maxX && y.minX < x.maxX && x.minY < y.maxY && y.minY < x.maxY;
+}
+
+// A gallery can taper towards its facade. A flight placed against the
+// straight partition instead may fit both landings yet cut the gallery in
+// two. Identify the side serving adjoining rooms before placing any doors.
+function gallerySide(outer: Point[], box: ReturnType<typeof obb>, storey: PlanStorey) {
+  const across = (y: number) => add(box.c, scale(box.v, y));
+  const sides = [-1, 1].filter(sign => {
+    const inside = across(sign * (box.hv - 0.02));
+    if (!polygonContains(outer, inside)) return false;
+    const room = storey.rooms.find(r => polygonContains(r.outline, inside));
+    if (!room || !['passage', 'landing', 'gallery'].includes(room.kind)) return false;
+    const beyond = across(sign * (box.hv + 0.02));
+    return storey.rooms.some(r => r !== room && polygonContains(r.outline, beyond));
+  });
+  return sides.length === 1 ? sides[0] : 0;
 }
 
 /** Fit one flight and both landings inside a room on each floor. Prefer normal
@@ -36,9 +51,15 @@ function between(low: PlanStorey, high: PlanStorey, component: Shape, protectLow
   const priority = new Map<Shape, number>();
   const publicRoom = (kind: string) => ['passage', 'landing', 'gallery', 'porch', 'gateway'].includes(kind);
   const entry = high.doors.find(d => d.front);
-  for (const a of low.rooms)
-    for (const b of high.rooms) {
-      if (!overlaps(a.outline, b.outline) || !overlaps(component.outer, b.outline)) continue;
+  const pilot = low.pilotAccess || high.pilotAccess;
+  const bounds = bbox(component.outer);
+  const upper = high.rooms.map(room => ({ room, box: bbox(room.outline) }))
+    .filter(({ room, box }) => overlaps(bounds, box) && (!pilot || !descending || cellarOrigin(room)));
+  for (const a of low.rooms) {
+    if (pilot && !descending && sleeping(a)) continue;
+    const lower = bbox(a.outline);
+    for (const { room: b, box } of upper) {
+      if (!overlaps(lower, box)) continue;
       try {
         const common = clip([shape(a.outline)], [shape(b.outline)], 'intersection');
         for (const part of common) {
@@ -48,11 +69,11 @@ function between(low: PlanStorey, high: PlanStorey, component: Shape, protectLow
           // compact house. The new cellar below can still adapt to the stairs.
           const above = publicRoom(b.kind) ? 4 : entry && high.rooms[entry.rooms[0]] === b ? 2 : 0;
           if (low.pilotAccess || high.pilotAccess) {
-            const shared = (kind: string) => publicRoom(kind) ? 4 : ['shop', 'hall'].includes(kind) ? 3 : 0;
+            const shared = (r: typeof a) => publicRoom(r.kind) ? 4 : ['shop', 'hall'].includes(r.kind) ? 3 : descending && serviceCellar(r) ? 2 : 0;
             // Choose the shared room on the already accepted floor first.
             // A new floor can still put the landing on either side of its partition.
             const origin = descending ? b : a, target = descending ? a : b;
-            priority.set(part, shared(origin.kind) * 5 + shared(target.kind));
+            priority.set(part, shared(origin) * 5 + shared(target));
           } else priority.set(part, descending ? above + Number(publicRoom(a.kind)) : Number(publicRoom(a.kind) && publicRoom(b.kind)));
         }
       } catch {
@@ -60,11 +81,18 @@ function between(low: PlanStorey, high: PlanStorey, component: Shape, protectLow
         continue;
       }
     }
+  }
   const clearance = Math.max(low.wall ?? OUTER_WALL, high.wall ?? OUTER_WALL);
+  const arrival = descending ? low : high;
+  const aisle = (arrival.partition ?? PARTITION) / 2 + 0.8;
   const candidates = spaces
     .sort((a, b) => priority.get(b)! - priority.get(a)! || area(b) - area(a))
     .slice(0, 32)
-    .map(s => ({ outer: s.outer, rank: priority.get(s)!, box: obb(s.outer), pole: inscribed(s.outer, [], 0.1, 2.5).c }));
+    .map(s => {
+      const box = obb(s.outer);
+      const gallery = arrival.pilotAccess ? gallerySide(s.outer, box, arrival) : 0;
+      return { outer: s.outer, rank: priority.get(s)!, box, gallery, pole: inscribed(s.outer, [], 0.1, 2.5).c };
+    });
   let best: Flight | undefined;
   let cost = Infinity;
   for (const rank of new Set(candidates.map(c => c.rank))) {
@@ -72,22 +100,44 @@ function between(low: PlanStorey, high: PlanStorey, component: Shape, protectLow
       [3, 1],
       [2.3, 0.95],
       [1.5, 0.75],
+      [1.25, 0.72],
       [0.85, 0.65],
     ]) {
-      for (const { outer, box, pole } of candidates.filter(c => c.rank === rank))
+      for (const { outer, box, gallery, pole } of candidates.filter(c => c.rank === rank))
         for (const u of [box.u, perp(box.u)]) {
+          if (length === 1.25 && !gallery) continue;
           const v = perp(u);
           const side = (u === box.u ? box.hv : box.hu) - clearance - width / 2 - 0.03;
-          const end = (u === box.u ? box.hu : box.hv) - clearance - length / 2 - 0.7;
+          // A 60 cm walker needs space to turn on both landings even
+          // after snapping to the native walker's 15 cm grid.
+          const margin = low.pilotAccess || high.pilotAccess ? 0.9 : 0.7;
+          const end = (u === box.u ? box.hu : box.hv) - clearance - length / 2 - margin;
           if (side < 0 || end < 0) continue;
           // Keep the side against a wall and try either corner first, with
           // the full landing left clear. Compact hatches retain more freedom.
           const positions = length >= 1.5 && (low.pilotAccess || high.pilotAccess) ? [-end, end, 0] : [0, -end, end];
-          const centers = [-side, side, 0].flatMap(y => positions.map(x => add(box.c, add(scale(u, x), scale(v, y)))));
+          // When one edge is a thick facade and the other a partition,
+          // keep the free aisle on the partition side. The same shaft can
+          // then be approached from both directions on a later cellar.
+          const sides = [-side, side];
+          if (low.pilotAccess || high.pilotAccess) {
+            const facade = (y: number) => distToRing(component.outer, add(box.c, scale(v, y)));
+            sides.sort((a, b) => facade(a) - facade(b));
+          }
+          const centers = [...sides, 0].flatMap(y => positions.map(x => add(box.c, add(scale(u, x), scale(v, y)))));
+          // On a rounded return the two corners of the bounding box are
+          // outside the room. Try the innermost admissible line, sliding
+          // along it to accommodate an asymmetric end wall.
+          if (gallery && u === box.u) {
+            const y = gallery * (box.hv - width / 2 - aisle);
+            for (const x of [0, -0.15, 0.15, -0.3, 0.3]) centers.push(add(box.c, add(scale(u, x), scale(v, y))));
+          }
           for (const c of [...centers, pole]) {
+            if (gallery && gallery * dot(sub(c, box.c), box.v) + (u === box.u ? width : length) / 2 + aisle > box.hv + 1e-6) continue;
             const at = (i: number, j: number): Point => add(c, add(scale(u, (i * length) / 2), scale(v, (j * width) / 2)));
             const f = { outline: [at(-1, -1), at(1, -1), at(1, 1), at(-1, 1)], foot: sub(c, scale(u, length / 2 + 0.42)), head: add(c, scale(u, length / 2 + 0.42)) };
             if (!inside(f, outer) || [...f.outline, f.foot, f.head].some(p => distToRing(outer, p) < clearance) || !free(low, f) || !free(high, f)) continue;
+            if ((low.pilotAccess || high.pilotAccess) && [f.foot, f.head].some(p => distToRing(outer, p) < clearance + 0.38)) continue;
             if ((protectLow && low.furniture?.some(item => blocked(f, item.outline))) || (protectHigh && high.furniture?.some(item => blocked(f, item.outline)))) continue;
             const lost = [low, high].reduce((n, s) => n + (s.furniture?.filter(item => blocked(f, item.outline)).length ?? 0), 0);
             if (!lost) return f;
@@ -105,7 +155,8 @@ function between(low: PlanStorey, high: PlanStorey, component: Shape, protectLow
 export function reserve(s: PlanStorey, f: Flight): void {
   if (s.stairs.some(t => sameFlight(f, t))) return;
   if (!s.rooms.some(r => inside(f, r.outline))) {
-    const touched = s.rooms.filter(r => polygonContains(r.outline, f.foot) || polygonContains(r.outline, f.head) || (overlaps(r.outline, f.outline) && crosses(r.outline, f.outline)));
+    const bounds = bbox(f.outline);
+    const touched = s.rooms.filter(r => polygonContains(r.outline, f.foot) || polygonContains(r.outline, f.head) || (overlaps(bbox(r.outline), bounds) && crosses(r.outline, f.outline)));
     if (touched.length > 1) {
       const zones = new Set(touched.map(r => r.zone).filter(z => z !== undefined));
       const zone = 1 + Math.max(0, ...s.rooms.map(r => r.zone ?? 0));
@@ -163,6 +214,11 @@ export function link(storeys: PlanStorey[], levels: Level[], footprints: Footpri
       };
       for (const f of candidates) {
         const native = common.includes(f);
+        if (descending && (a.pilotAccess || b.pilotAccess) && !b.rooms.some(r => cellarOrigin(r) && polygonContains(r.outline, f.head))) continue;
+        // A suggested flight from upstairs must obey the same rule as a
+        // newly fitted one. Preserve any existing shaft on the saved floor.
+        if (!descending && saved[i - 1] && (a.pilotAccess || b.pilotAccess) && !a.stairs.some(t => sameFlight(f, t))
+          && a.rooms.some(r => sleeping(r) && polygonContains(r.outline, f.foot))) continue;
         // An inserted floor must carry both shafts of a multi-wing building
         // through to the next existing floor, even on a connected outline.
         const through = !descending && a.pilotAccess && !saved[i] && a.stairs.includes(f)
@@ -186,4 +242,15 @@ export function link(storeys: PlanStorey[], levels: Level[], footprints: Footpri
       if (!served) warnings.push(`Niveaux ${offset + i - 1} et ${offset + i} — ${fixedA || fixedB ? 'aucun escalier compatible avec le plan corrigé.' : 'pas de place commune pour un escalier et ses paliers.'}`);
     }
   }
+}
+
+// Continue a turret's own shaft down through a storey which touches a
+// gallery in plan but has no passable doorway to its main stair.
+export function serveTurret(low:PlanStorey,high:PlanStorey,ring:Point[]){
+  const flight=high.stairs.find(f=>inside(f,ring)&&low.rooms.some(r=>inside(f,r.outline))&&free(low,f))
+    ?? between(low,high,shape(ring),false,false,false);
+  if(!flight)return false;
+  reserve(low,flight);
+  reserve(high,flight);
+  return true;
 }

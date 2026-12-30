@@ -136,7 +136,7 @@ body:has(.atelier) {
   overflow: hidden;
 }
 .atelier .model {
-  background: radial-gradient(ellipse at 50% 35%, #e0e0d4, #b7b7ab);
+  background: radial-gradient(ellipse at 46% 41%, #e9e3d2, #c0c2b9 65%, #989f9c);
 }
 .atelier canvas {
   display: block;

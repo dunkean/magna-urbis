@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { launchV2Chrome, capturePage, captureProfile, settleV2 } from './v2_browser_driver.mjs';
 
-const base = process.env.V2_BASE ?? 'http://127.0.0.1:5300';
+const base = process.env.V2_BASE ?? 'http://127.0.0.1:5301';
 const browser = await launchV2Chrome({profileWorker:'atelier-pilot',backend:'default',freshProfile:true,viewport:{width:1680,height:1040}});
 try {
   const page=await capturePage(browser);
@@ -19,7 +19,7 @@ try {
   };
   const button=name=>page.getByRole('button',{name,exact:true});
   const click=async name=>{await button(name).click();return read()};
-  const shot=async label=>{await page.screenshot({path:'out/atelier/pilot-v3/'+label+'.png'})};
+  const shot=async label=>{await page.screenshot({path:'out/atelier/pilot-v4/'+label+'.png'})};
   const inspect=async name=>{
     const a=await read();
     console.log(name,a.design.name,a.plan?.storeys.map(s=>s.rooms.length),a.warning,await page.locator('aside label').allTextContents().then(ls=>ls.find(l=>l.includes('pièces'))?.slice(0,40)));
@@ -28,8 +28,8 @@ try {
     await shot(name);
     return a;
   };
-  await mkdir('out/atelier/pilot-v3',{recursive:true});
-  await page.goto(base+'/v2.html?atelier=1&plans=1&lang=fr&test=1');
+  await mkdir('out/atelier/pilot-v4',{recursive:true});
+  await page.goto(base+'/v2.html?atelier=1&plans=1&compare=1&lang=fr&test=1');
   await page.waitForFunction(()=>window.__v2Test?.atelier);
   const khan=await inspect('khan');
   for (const name of ['Relancer les plans','Autre plan','Redistribuer les fonctions']) {
@@ -132,11 +132,21 @@ try {
       console.log('Resized body, height and all-locked refusal OK');
     }
   }
+  // Check real landings, independently of the editor's route badges.
+  function inside({x,y}, ring) {
+    let hit = false;
+    for (const [i,p] of ring.entries()) {
+      const q = ring[(i+1) % ring.length];
+      if ((p.y>y) !== (q.y>y) && x < p.x + (q.x-p.x)*(y-p.y)/(q.y-p.y)) hit = !hit;
+    }
+    return hit;
+  }
   const checkLevels=(a,label)=>{
     const floors=a.plan.storeys;
     const ground=a.design.basements??0;
     console.log(label,a.design.seed,ground,floors.map(f=>f.rooms.map(r=>r.kind).join(',')).join(' / '),a.warning);
     assert(!a.warning.includes('sans accès'),a.warning);
+    assert(!a.warning.includes('test de marche'),a.warning);
     for (const [i,s] of floors.entries()){
       assert(!s.furniture?.length);
       if(i<ground) {
@@ -145,6 +155,15 @@ try {
       }
       if(i!==ground) assert(s.doors.every(d=>d.rooms[1]!==null));
       if(i>0) assert(s.stairs.some(t=>floors[i-1].stairs.some(u=>JSON.stringify(u)===JSON.stringify(t))),label+' missing flight '+i);
+      if(i>0 && i<=ground) {
+        for(const t of s.stairs.filter(t=>floors[i-1].stairs.some(u=>JSON.stringify(u)===JSON.stringify(t)))){
+          const room=s.rooms.find(r=>inside(t.head,r.outline));
+          assert(room && !['host','chamber','servants','dormitory','cell'].includes(room.kind), label+' cellar stair in sleeping quarters');
+        }
+      }
+      for(const [j,r] of s.rooms.entries()) if(r.kind==='chamber') {
+        assert(s.windows.filter(w=>w.room===j).length<=1,label+' bedroom window allowance');
+      }
       if(i>ground) {
         assert.notDeepEqual(s.rooms,floors[ground].rooms);
         assert(s.rooms.some(r=>['chamber','dormitory','hall','host'].includes(r.kind)),label+' only circulation upstairs');

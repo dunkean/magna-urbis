@@ -81,6 +81,29 @@ function paintFloor(ctx: Ctx, ring: readonly Point[], look: FloorLook): void {
   ctx.restore();
 }
 
+// A repeating swatch bounds the cost of large or zoomed-out floor plans.
+// Reuse the normal MU material painter, including the direction of the room.
+const swatches = new Map<FloorLook, HTMLCanvasElement>();
+function repeatFloor(ctx: Ctx, ring: Point[], look: FloorLook) {
+  let canvas = swatches.get(look);
+  if (!canvas) {
+    const side = look === 'stones' ? 8.25 : look === 'boards' ? 7.8 : 7.2;
+    canvas = document.createElement('canvas');
+    canvas.width = canvas.height = Math.round(side * 40);
+    const tile = canvas.getContext('2d');
+    if (!tile) return;
+    tile.scale(40,40);
+    paintFloor(tile, [{x:0,y:0},{x:side,y:0},{x:side,y:side},{x:0,y:side}], look);
+    swatches.set(look,canvas);
+  }
+  const pattern = ctx.createPattern(canvas,'repeat');
+  if (!pattern) return;
+  const u = axisOf(ring);
+  pattern.setTransform({a:u.x/40,b:u.y/40,c:-u.y/40,d:u.x/40});
+  ctx.fillStyle = pattern;
+  ctx.fill();
+}
+
 const SLEEPING_ROOMS = new Set<RoomUse>(['chamber', 'dormitory', 'host', 'servants', 'cell']);
 
 function doorLeaf(ctx: Ctx, storey: PlanStorey, door: PlanDoor, bedroomDoorSwing: boolean): void {
@@ -117,6 +140,7 @@ function doorLeaf(ctx: Ctx, storey: PlanStorey, door: PlanDoor, bedroomDoorSwing
 export interface StoreyLook {
   /** Floors to walk on, for a battlemap; flat colours otherwise. */
   floors?: boolean;
+  repeatFloors?: boolean;
   /** Side (m) of the squares of the table. */
   squares?: number;
   /** Doors ajar; a virtual table draws its own. */
@@ -127,7 +151,7 @@ export interface StoreyLook {
   arrows?: boolean;
 }
 /** `ctx` counts in map metres. */
-export function paintStorey(ctx: Ctx, plan: InteriorPlan, index: number, { floors = false, squares, leaves = true, arrows = true, bedroomDoorSwing = false }: StoreyLook = {}): void {
+export function paintStorey(ctx: Ctx, plan: InteriorPlan, index: number, { floors = false, repeatFloors = false, squares, leaves = true, arrows = true, bedroomDoorSwing = false }: StoreyLook = {}): void {
   const storey = plan.storeys[index],
     walls = wallsOf(storey),
     house = (): void => {
@@ -150,7 +174,8 @@ export function paintStorey(ctx: Ctx, plan: InteriorPlan, index: number, { floor
     ctx.strokeStyle = storey.wall === 0 ? '#6c634a' : ctx.fillStyle;
     ctx.lineWidth = 0.04;
     ctx.stroke();
-    if (floors) paintFloor(ctx, outline, floor);
+    if (floors && repeatFloors) repeatFloor(ctx, outline, floor);
+    else if (floors) paintFloor(ctx, outline, floor);
   }
   if (squares) {
     ctx.save();

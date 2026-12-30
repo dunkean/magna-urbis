@@ -5,6 +5,20 @@
     use super::*;
 
     #[test]
+    fn care_services_match_town_size_and_family() {
+        let has = |culture: &str, pop, role: &str| services(culture, pop).iter().any(|need| need.entry.role == role);
+        assert!(!has("european-organic", 350, "civic.infirmary"));
+        assert!(has("european-organic", 4550, "civic.infirmary"));
+        assert!(has("european-organic", 4550, "civic.hospice"));
+        assert!(!has("european-organic", 4550, "civic.hospital"));
+        assert!(has("medina", 12000, "civic.maristan"));
+        assert!(!has("medina", 12000, "civic.hospital"));
+        assert!(has("barbarian", 750, "civic.healer"));
+        assert!(has("cyberpunk", 2000, "civic.clinic"));
+        assert!(has("cyberpunk", 16000, "civic.hospital"));
+    }
+
+    #[test]
     fn requested_counts_set_exact_sites_remove_zero_and_add_catalogue_roles() {
         let mut needs = services("european-organic", 5000);
         let drawn = site_counts(&needs);

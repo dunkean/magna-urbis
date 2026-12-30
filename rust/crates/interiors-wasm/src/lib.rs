@@ -14,6 +14,14 @@ pub fn pilot_plan_json(card: &str, seed: &str) -> Result<String, String> {
 
 #[cfg(feature = "pilot")]
 #[wasm_bindgen]
+pub fn pilot_walk_json(storeys: &str, ground: usize, partitions: Option<Vec<f64>>) -> Result<String, String> {
+    let floors = serde_json::from_str(storeys).map_err(|e| e.to_string())?;
+    let issues = magna_urbis_interiors::pilot::check_edit(floors, ground, &partitions.unwrap_or_default())?;
+    serde_json::to_string(&issues).map_err(|e| e.to_string())
+}
+
+#[cfg(feature = "pilot")]
+#[wasm_bindgen]
 pub fn pilot_reroll_json(card: &str, seed: &str, core_seed: &str, fixed: &str) -> Result<String, String> {
     let card: Card = serde_json::from_str(card).map_err(|e| e.to_string())?;
     let floors = serde_json::from_str(fixed).map_err(|e| e.to_string())?;

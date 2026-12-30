@@ -1,3 +1,4 @@
+import { fungalLowBuilding, fungalRoofMesh } from '../src/render/craftedRoofMesh';
 import { describe, expect, it } from 'vitest';
 import { silhouetteBuilding } from '../src/render/city3d/silhouette';
 import { surfaceArea } from '../src/render/city3d/roofGeometry';
@@ -6,7 +7,7 @@ import { eachBuildingTriangle } from '../src/render/urbanBuildingGeometry';
 import { buildCityBuildings } from '../src/render/cityCanvas';
 import type { PlacedBuilding } from '../../rust/bridge/urbanArchitecture';
 import type { Surface } from '../../rust/bridge/housesContract';
-import { buildingBatches, BUILDING_STRIDE } from '../src/render/world/buildingsMesh';
+import { buildingBatches, BUILDING_STRIDE, craftedLayer } from '../src/render/world/buildingsMesh';
 import { houseSurfaceLayer } from '../src/render/houseSurfaceTexture';
 import { houseSurfaceMapper } from '../src/render/houseSurfaceUv';
 
@@ -51,6 +52,64 @@ function house(culture: string, footprint: Surface, detail: VolumeDetail, roof: 
 }
 
 describe('culture house exteriors', () => {
+  it.each([['thatch',2.75],['turf',2.4]] as const)('clads the ends with boards and keeps %s on its two slopes', (cover,rise) => {
+    const source=house('barbarian',rect(7.18,8.66),{},'gable',2.2);
+    const piece=(source as unknown as {programme:{massing:MassingPiece[]}}).programme.massing[0];
+    for (const v of [piece,piece.volumes![0]]) {
+      v.ridges=[[3.59,.05,3.59,8.61]];
+      v.rise_m=rise;
+      v.cover=cover;
+    }
+    const b=silhouetteBuilding(source);
+    let ends=0,pans=0;
+    eachBuildingTriangle(b,face=>{
+      if(!face.points.some(p=>p[2]>2.1+rise)||!face.points.some(p=>p[2]<2.25))return;
+      if(Math.abs(face.normal[2])<.1) {
+        expect(face.material).toMatch(/^city3d:wall:wood/);
+        ends++;
+      } else {
+        expect(face.material).toContain('city3d:cover:'+cover);
+        pans++;
+      }
+    });
+    expect(ends).toBeGreaterThanOrEqual(2);
+    expect(pans).toBeGreaterThanOrEqual(2);
+  });
+  it('preserves the width of a porch wall pointing away from a roundhouse', () => {
+    const b=silhouetteBuilding(house('barbarian-celtic',circle(),{},'cone',3));
+    const project=houseSurfaceMapper(b)({points:[[6,11,0],[6,13,0],[6,13,2]],surface:'wall',
+      materials:b.volumes[0].materials,normal:[1,0,0]},'city3d:wall:wood',false);
+    expect(Math.abs(project([6,13,0])[0]-project([6,11,0])[0])).toBeCloseTo(2);
+  });
+  it('keeps vertical post grain on a log cabin porch', () => {
+    const b=silhouetteBuilding(house('barbarian-norse',rect(),{},'gable',3));
+    const layer=(w:number)=>craftedLayer({points:[[0,0,0],[w,0,0],[w,0,2]],surface:'wall',materials:b.volumes[0].materials,normal:[0,-1,0]},
+       'city3d:wall:wood','barbarian-norse',new Map(),'dwelling');
+    expect(layer(.31)).toBe(houseSurfaceLayer('wall','barbarian-norse','joinery'));
+    expect(layer(5)).not.toBe(layer(.31));
+  });
+  it('keeps straw aligned on a rectangular cone even with a rounded-off summit', () => {
+    const b=silhouetteBuilding(house('ethiopian-highland',rect(),{},'cone',3));
+    const project=houseSurfaceMapper(b)({points:[[0,8,3],[12,8,3],[6,3.996,7]],surface:'roof',
+      materials:b.volumes[0].materials,normal:[0,Math.SQRT1_2,Math.SQRT1_2]},'city3d:cover:thatch',false);
+    expect(project([6,3.996,7])[0]).toBeCloseTo(project([6,8,3])[0]);
+    expect(Math.abs(project([0,8,3])[0]-project([12,8,3])[0])).toBeCloseTo(12);
+  });
+  it('projects a barrel gable independently from the skin of its arch', () => {
+    const b=silhouetteBuilding(house('native-iroquoian',rect(),{},'barrel',3));
+    const project=houseSurfaceMapper(b)({points:[[12,0,3],[12,8,3],[12,4,7]],surface:'roof',
+      materials:b.volumes[0].materials,normal:[1,0,0]},'city3d:cover:bark',false);
+    expect(Math.abs(project([12,0,3])[0]-project([12,8,3])[0])).toBeGreaterThan(7);
+    expect(project([12,4,3])[1]-project([12,4,7])[1]).toBeCloseTo(4);
+  });
+  it('lays radial thatch courses at constant slant distance from the eaves', () => {
+    const b=silhouetteBuilding(house('barbarian',circle(),{},'cone',3));
+    const mapper=houseSurfaceMapper(b);
+    const materials=b.volumes[0].materials;
+    const project=mapper({points:[[11,6,3],[6,11,3],[6,6,7]],surface:'roof',materials,normal:[.5,.5,.707]},'city3d:cover:thatch',false);
+    expect(project([11,6,3])[1]).toBeCloseTo(project([6,11,3])[1]);
+    expect(project([6,6,7])[1]).toBeCloseTo(-Math.hypot(4,5));
+  });
   it('places capped flues on a seeded subset of large European roof pans', () => {
     const fitted: boolean[] = [];
     for (let seed = 0; seed < 16; seed++) {
@@ -136,8 +195,9 @@ describe('culture house exteriors', () => {
       expect(share).toBeGreaterThanOrEqual(0.15 ** 2);
       expect(share).toBeLessThanOrEqual(0.3 ** 2);
     } else expect(share).toBeCloseTo(scale ** 2);
-    expect(v.roof_mesh.faces.some(f => f.normal[2] > 0.1)).toBe(true);
-    expect(v.roof_mesh.faces.every(f => /@[0-9a-f]{6}$/.test(f.material))).toBe(true);
+    const crown = form === 'mushroom' ? fungalRoofMesh(v, culture, 'standard')! : v.roof_mesh;
+    expect(crown.faces.some(f => f.normal[2] > 0.1)).toBe(true);
+    expect(crown.faces.every(f => /@[0-9a-f]{6}$/.test(f.material))).toBe(true);
   });
 
   it.each(['mongol-ordu', 'tibetan-monastery'])('%s produces finite nonempty roof and wall geometry', culture => {
@@ -179,10 +239,23 @@ describe('culture house exteriors', () => {
     expect(counts.roof).toBeGreaterThan(15);
   });
 
-  it('keeps the classic mushroom skin in V2 and paints the detailed shelves with their own mineral and ivory tones', () => {
+  it('uses the fungal model for mushroom volumes in mixed cultures without changing their ordinary domes', () => {
+    const culture = 'biopunk-organic-city';
+    const fungal = silhouetteBuilding(house(culture, circle(), { form: 'mushroom' }));
+    const plain = silhouetteBuilding(house(culture, circle(), {}, 'dome'));
+    expect(fungalLowBuilding(fungal)).toBeDefined();
+    expect(fungalLowBuilding(plain)).toBeUndefined();
+    expect(fungalRoofMesh(plain.volumes[0], culture, 'extra')).toBeUndefined();
+  });
+
+  it('builds fungal shelves at every detail without generating an obsolete cap', () => {
     const b = silhouetteBuilding(house('myconid-colony', circle(), { form: 'mushroom' }));
     const colors = new Set(b.volumes[0].roof_mesh.faces.flatMap(f => f.material.match(/@[a-f0-9]{6}@([a-f0-9]{6})$/)?.slice(1) ?? []));
-    expect(colors.size).toBe(3);
+    expect(colors.size).toBe(0);
+    for (const detail of ['low', 'overview', 'standard', 'extra'] as const) {
+      const mesh = fungalRoofMesh(b.volumes[0], 'myconid-colony', detail);
+      expect(mesh?.faces.some(f => f.material.startsWith('city3d:cover:cuticle@'))).toBe(true);
+    }
     const meshes = buildingBatches([b], [0, 0], { appearance: { style: 'cartographic', diagnostic: 'none', roof: 'crafted' }, materials: [], snowAltitudes: new Map() }, false);
     const textured = new Set<string>();
     for (const { data } of meshes) {
@@ -192,7 +265,6 @@ describe('culture house exteriors', () => {
         textured.add(color);
       }
     }
-    expect([...colors].filter(c => textured.has(c))).toHaveLength(0);
     expect([...textured].some(c => ['c6b99e', 'bdaa87'].includes(c))).toBe(true);
   });
 

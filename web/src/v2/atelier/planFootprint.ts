@@ -3,7 +3,7 @@
 import { bbox, dist, lerp, polygonArea } from '../../gen/core/geom';
 import { fromGeom, toGeom } from '../../gen/geo/bool';
 import polygonClipping from '../../vendor/polygonClipping';
-import { area, combine, valid } from './geometry';
+import { area, combine, has, valid } from './geometry';
 import type { Level, Part, PlanStorey, Point, Shape } from './types';
 
 export const shape = (outer: Point[]): Shape => ({ outer, holes: [] });
@@ -14,7 +14,20 @@ export const size = (pieces: Shape[]): number => pieces.reduce((sum, s) => sum +
 type Geom = ReturnType<typeof toGeom>;
 export function clip(a: Shape[], b: Shape[], op: 'intersection' | 'difference' | 'xor' | 'union'): Shape[] {
   const operation = polygonClipping[op] as (a: Geom, b: Geom) => Geom;
-  return fromGeom(operation(toGeom(a), toGeom(b)), Number.MIN_VALUE, false, true);
+  const left = toGeom(a), right = toGeom(b);
+  let result: Geom;
+  try {
+    result = operation(left, right);
+  } catch (error) {
+    // At an oblique room boundary a computed intersection can differ from
+    // the slab edge by a few ulps. Retry just that failed sweep on a shared
+    // micrometre lattice. Do not snap the plan or discard stairwell holes.
+    if (!(error instanceof Error && error.message.startsWith('Unable to complete output ring'))) throw error;
+    const scale = 1e6;
+    const grid = (g: Geom): Geom => g.map(poly => poly.map(ring => ring.map(([x, y]) => [Math.round(x * scale), Math.round(y * scale)])));
+    result = operation(grid(left), grid(right)).map(poly => poly.map(ring => ring.map(([x, y]) => [x / scale, y / scale])));
+  }
+  return fromGeom(result, Number.MIN_VALUE, false, true);
 }
 
 export function ranges(s: Shape): Shape[] {
@@ -40,8 +53,30 @@ export function ranges(s: Shape): Shape[] {
   });
 }
 
+// A khan's polygonal towers can touch the wings at one vertex.
+// Their union pinches at that vertex and has no single valid contour.
+// Keep the original cells only if their interiors are provably disjoint.
+export function floorLand(parts: Part[]): Shape[] {
+  try {
+    return parts.length ? combine(parts, [], 'union') : [];
+  } catch (error) {
+    if (parts.length < 2 || !parts.every(valid)) throw error;
+    for (let i=1; i<parts.length; i++) {
+      if (size(clip([parts[i]], parts.slice(0,i), 'intersection')) > 1e-7) throw error;
+    }
+    return parts;
+  }
+}
+
+// Test connected floor masses, not individual parts. A projecting window
+// or a bridge joined to a supported wing can legitimately have no base.
+export function lacksSupport(upper: Shape[], lower: Shape[], landings: Point[] = []) {
+  return upper.some(part => !landings.some(p => has(part,p) && lower.some(base=>has(base,p))) &&
+    (!lower.length || size(clip([part], lower, 'intersection')) < 1e-5));
+}
+
 export function footprint({ parts }: Level) {
-  const land = parts.length ? combine(parts, [], 'union') : [];
+  const land = floorLand(parts);
   const wings = Math.abs(size(parts) - size(land)) < 1e-7 ? parts : land;
   return footprintOf(land, wings);
 }
@@ -72,7 +107,16 @@ export function fits(storey: PlanStorey, land: Shape[]): boolean {
   const grounds = (storey.grounds ?? []).map(item => shape(item.outline));
   const tolerance = 1e-6 * Math.max(1, rooms.length);
   const covered = [...rooms, ...grounds];
-  if (size(clip(covered, land, 'xor')) > tolerance) return false;
+  try {
+    if (size(clip(covered, land, 'xor')) > tolerance) return false;
+  } catch {
+    // At an oblique facade two partition cuts can differ by one ULP.
+    // Retry just the coverage test on a nanometre grid. Still check
+    // the original, unsnapped room areas for overlap below.
+    const snap = (p:Point) => ({x:Math.round(p.x*1e9)/1e9, y:Math.round(p.y*1e9)/1e9});
+    const rounded = (p:Shape) => ({outer:p.outer.map(snap),holes:p.holes.map(h=>h.map(snap))});
+    if (size(clip(covered.map(rounded),land.map(rounded),'xor')) > tolerance) return false;
+  }
   // Even when their union is correct, rooms must not overlap one another.
   const net = grounds.length ? size(clip(rooms, land, 'intersection')) : size(land);
   return size(rooms) <= net + tolerance;
@@ -81,6 +125,18 @@ export function fits(storey: PlanStorey, land: Shape[]): boolean {
 /** Never draw a bridge across an explicitly cut void, even for an arena or a pool. */
 export function contained(outline: Point[], land: Shape[]): boolean {
   if (!land.length || !(Math.abs(polygonArea(outline)) > 1e-8)) return false;
+  // Furniture and stair checks commonly share a rectangular floor. In a
+  // convex rectangle containment of every vertex also proves every edge.
+  // Keep the clipping tolerance for anything just beyond the boundary.
+  if (land.length === 1 && !land[0].holes.length && land[0].outer.length === 4) {
+    const [a, b, c, d] = land[0].outer;
+    if (a.x !== c.x && a.y !== c.y &&
+        ((a.x === b.x && b.y === c.y && c.x === d.x && d.y === a.y) ||
+         (a.y === b.y && b.x === c.x && c.y === d.y && d.x === a.x))) {
+      const { minX, maxX, minY, maxY } = bbox(land[0].outer);
+      if (outline.every(p => p.x >= minX && p.x <= maxX && p.y >= minY && p.y <= maxY)) return true;
+    }
+  }
   try {
     return size(clip([shape(outline)], land, 'difference')) < 1e-7;
   } catch {

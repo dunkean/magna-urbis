@@ -47,7 +47,12 @@ fn form(x: &mut Site, q: &Brief, rng: &mut Rng) -> bool {
     if q.is("commerce.warehouse") {
         warehouse(x, rng)
     } else if q.is("commerce.inn") {
-        inn(x, rng)
+        super::lodging::inn(x, q, rng) || inn(x, rng)
+    } else if !matches!(q.family, "persian" | "maghreb")
+        && q.any(&["commerce.caravanserai", "commerce.funduq"])
+        && super::lodging::khan(x, q, rng)
+    {
+        true
     } else if q.any(&["commerce.tavern", "commerce.taberna"]) {
         tavern(x, rng)
     } else if q.is("commerce.stable") {
@@ -113,7 +118,7 @@ fn warehouse(x: &mut Site, rng: &mut Rng) -> bool {
 /// Coaching inn: street range with a carriage gateway, two lodging ranges and
 /// the stable range around the yard; on a street lot, a front range with a
 /// carriage passage at one end, a wing down one side and the stable across the back.
-fn inn(x: &mut Site, rng: &mut Rng) -> bool {
+pub(super) fn inn(x: &mut Site, rng: &mut Rng) -> bool {
     let (a, b, c, e) = edges(x);
     let (span, room) = (b - a, e - c);
     if room < 14.0 {

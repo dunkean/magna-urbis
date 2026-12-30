@@ -1,13 +1,14 @@
 import { distToSeg } from '../../gen/geo/poly';
 import { PARTITION, type PlanFitting } from '../interiors/contract';
-import { alongWall, insideRing, type Wall } from '../interiors/walls';
+import { alongWall, insideRing, wallsOf, type Wall } from '../interiors/walls';
 import { editPlan, pickPlanItem, WALL_PICK, type Picked } from './edit';
+import { manualThreshold } from './pilotThreshold';
 import { delta, dot, isDoor, nearestWall, roomAt, roomSides, shapeOf, step, withoutOpenings, type Opening } from './editGeometry';
 import type { EditOptions, EditTool } from './tools';
 import type { InteriorPlan, PlanStorey, Point, Shape } from './types';
 
 type Line = [Point, Point];
-export type BoardMark = { shape: Shape } | { line: Line };
+export type BoardMark = { shape: Shape } | { line: Line; threshold?: boolean };
 type MoveTool = 'move' | 'wall';
 type Target = Picked | { kind: 'partition'; wall: Wall; along: number };
 type Indicator = { mark: BoardMark; anchor: Point };
@@ -22,6 +23,7 @@ export function boardEditHints(plan: InteriorPlan, level: number) {
   const storey = plan.storeys[level];
   // Building the wall graph is independent of the pointer.
   let geometry: Wall[] | undefined;
+  let thresholds: Wall[] | undefined;
   const walls = () => geometry ??= withoutOpenings(storey);
 
   function targetAt(tool: MoveTool, at: Point): Target | undefined {
@@ -35,7 +37,7 @@ export function boardEditHints(plan: InteriorPlan, level: number) {
     return { mark: itemMark(target), anchor: target.kind === 'opening' ? target.item.at : cursor };
   }
 
-  function hover(tool: EditTool, at: Point): BoardMark | undefined {
+  function hover(tool: EditTool, at: Point, width = 1): BoardMark | undefined {
     if (tool === 'move' || tool === 'wall') {
       const target = targetAt(tool, at);
       return target && indicator(target, at).mark;
@@ -57,6 +59,12 @@ export function boardEditHints(plan: InteriorPlan, level: number) {
     if (tool === 'door' || tool === 'window') {
       const cellar = level < (plan.ground ?? 0);
       if (tool === 'window' && cellar) return;
+      if (import.meta.env.VITE_ATELIER_PILOT === '1' && storey.pilotAccess && tool === 'door') {
+        const hint = manualThreshold(storey, thresholds ??= wallsOf(storey), at, width, WALL_PICK, cellar);
+        if (!hint) return;
+        const {at: p, along} = hint.candidate ?? hint.anchor;
+        return { line: [step(p,along,-width/2),step(p,along,width/2)], threshold: !!hint.candidate };
+      }
       const hit = nearestWall(walls(), at, wall => cellar ? !wall.outer : tool !== 'window' || wall.outer, WALL_PICK);
       if (hit) return { line: [hit.wall.a, hit.wall.b] };
     }
