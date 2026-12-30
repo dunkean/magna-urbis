@@ -41,9 +41,12 @@ try {
     if (Test-Path $dist) {
         New-Item -ItemType Directory -Force "$dist/pilot" | Out-Null
         Copy-Item "$package/magna_urbis_interiors_wasm*" "$dist/pilot" -Force
+        & node scripts/atelier_city_pilot.mjs $dist
+        if ($LASTEXITCODE) {throw 'Workshop city link failed'}
     }
     if ($Preview) {
         Remove-Item -LiteralPath $cfg
+        Write-Host "http://127.0.0.1:$Port/ville.html"
         Write-Host "http://127.0.0.1:$Port/v2.html?atelier=1&plans=1&lang=fr"
         & node node_modules/vite/bin/vite.js preview --config vite.v2.config.ts --outDir $dist --host 127.0.0.1 --port $Port --strictPort
         if ($LASTEXITCODE) {throw 'Pilot preview failed'}

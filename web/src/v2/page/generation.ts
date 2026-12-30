@@ -1,3 +1,4 @@
+import { ultraTown } from '../../render/ultraPilot';
 /**
  * Runs: `generate` (one action of the chain, then the world swap and the inspector it kept), and the background
  * queue that builds the small places while the user does not touch the map. The queue is mounted by main.ts after
@@ -204,6 +205,9 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
           actions.touchRecipe();
           revision = state.projectRevision;
         }
+      }
+      if (ultraTown && !localEdit && !history && !terrainStage && !state.mods.length && !state.cancelled && result !== base && !key && !keys?.length) {
+        result = await (await import('../atelier/townPilot')).seedTown(result, () => !state.cancelled);
       }
       trace?.phase('engineEnd');
       if (state.cancelled) return false;

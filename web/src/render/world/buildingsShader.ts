@@ -1,3 +1,5 @@
+import { ultraTown } from '../ultraPilot';
+import { CLOSE_MATERIAL_GLSL, CLOSE_MATERIAL_STATE } from '../closeSurface';
 import { STREET_SURFACE_GLSL } from './streetSurface';
 /**
  * GLSL of town buildings, for the two views that draw them: the shading shared by both (base occlusion, night,
@@ -336,6 +338,7 @@ flat out float houseLayer; flat out vec3 extra;
 out vec3 houseUv;
 out vec3 roofEdge;
 flat out int roofSeams;
+${ultraTown ? 'out vec3 toCamera;' : ''}
 void main(){
   vec3 position=vertex.xyz,normal=normalOrEnds.xyz,albedo=paintOrHeights.xyz;
   float seat=seatOrUv.x;
@@ -435,6 +438,7 @@ void main(){
   grainPosition=place;facadePosition=place;
   vec3 world=vec3(uBlock.xy+place.xz,seat*uRise+place.y*uStand+uBlock.z);
   vDistance=length(world-uEye);
+  ${ultraTown ? 'toCamera=(uEye-world).xzy;' : ''}
   gl_Position=uProjection*vec4(world,1.);
   // Orthographic plan pixels ignore height; the depth buffer still chooses the uppermost roof.
   if(uTop) gl_Position.z=clamp(-(seat+place.y)*.00001,-.95,.95);
@@ -465,8 +469,17 @@ ${BUILDING_GRAIN_GLSL}
 ${OPENING_GLSL}
 ${ROOF_SNOW_GLSL}
 ${COVER_GRAIN_GLSL}
+${ultraTown ? `
+#define HOUSE_CLOSE_INSPECTION
+in vec3 toCamera;
+vec3 eye, light;
+bool premium=false, ultra=false, modernStudio=false, medina=false;
+float exposure=.38;
+${CLOSE_MATERIAL_STATE}
+` : ''}
 ${HOUSE_SURFACE_GLSL}
 ${STREET_SURFACE_GLSL}
+${ultraTown ? CLOSE_MATERIAL_GLSL : ''}
 ${ROOF_INK_GLSL}
 void main(){
   if(uHouseShadow.z>0.){
@@ -480,6 +493,26 @@ void main(){
   bool lit=materialClass>31.5;float cls=lit?0.:materialClass;
   bool front=houseLayer<.5&&extra.z>63.5&&extra.x<.5;
   vec3 rgb;
+  ${ultraTown ? `
+  // Keep the map's own daylight, weather, shadows and fog. Stop paying for
+  // inspection below the point where individual courses cease to resolve.
+  if(houseLayer>.5 && fp<.115 && vDistance<185. && uCave.x<.5){
+    float weight=(1.-smoothstep(.062,.115,fp))*(1.-smoothstep(105.,185.,vDistance));
+    premium=true; ultra=weight>.5;
+    light=normalize(roofSunDirection());
+    eye=grainPosition+toCamera;
+    reliefNormal=N;
+    modernStudio=cls==16. || cls==30. || cls==31.;
+    vec3 surface=closeSurface(base,houseLayer,N,grainPosition,houseUv,int(cls+.5),fp);
+    float incidence=dot(light,N),bump=dot(light,reliefNormal);
+    float relief=clamp(1.+.45*(bump-incidence),.6,1.35);
+    vec3 rich=pow(max(surface,vec3(0.)),vec3(1./2.2))*cavity*relief;
+    rgb=rich;
+    if(weight<1.){
+      ultra=false; premium=false;
+      rgb=mix(craftedSurface(base,houseLayer,N,grainPosition,houseUv,cls,fp),rich,weight);
+    }
+  }else` : ''}
   if(houseLayer>.5)rgb=craftedSurface(base,houseLayer,N,grainPosition,houseUv,cls,fp);
   else if(townGain>0.&&cls>.5&&cls<18.5)rgb=coverGrainMarks(base,cls,N,grainPosition,townGain,flatCoverDirection);
   else rgb=materialGrain(base,cls,N,grainPosition,fp);

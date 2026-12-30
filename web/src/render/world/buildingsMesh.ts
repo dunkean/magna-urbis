@@ -1,3 +1,5 @@
+import { ultraTown } from '../ultraPilot';
+import { createUltraRoof } from '../../v2/atelier/ultraRoof';
 /**
  * Vertices of town buildings, built on the CPU from the display scene (city3d meshes, farms, walls, yards): the faces
  * of each building (eachBuildingTriangle) with their paint (culture tint, cover and wall material classes, snow), in
@@ -945,6 +947,8 @@ export function buildingBatches(
       const triangles: BuildingTriangle[] = [];
       eachBuildingTriangle(building, face => triangles.push(face), overview, featureLod, yardLevel, paint.yardStrips, detailed, !!(slots || roofFittings) && house);
       // The world view inks living surfaces too; its look table leaves the crowns bare in the styles without that ink (slotLooks).
+      const seed = (programme as { atelierSeed?: number } | undefined)?.atelierSeed;
+      if (ultraTown && slots && craftedHouse && !overview && seed !== undefined) appendRoofDetails(triangles, seed);
       const ink = (): Uint8Array => roofEdgeMasks(triangles, wall, !!slots && house, !!slots && house);
       let masks: Uint8Array | undefined;
       // The meshes of the world view alone: their detail is one of a few, not a scale.
@@ -966,4 +970,28 @@ export function buildingBatches(
     batches.push(batch);
   }
   return batches;
+}
+
+// The atelier's measured caps belong to the nearest retained level only.
+// Feed them back through the usual world material, seating and light slots.
+export function appendRoofDetails(triangles: BuildingTriangle[], seed: number) {
+  const roof = createUltraRoof({ seed });
+  let slots: BuildingTriangle['materials'] | undefined;
+  for (const face of triangles) {
+    if (face.surface !== 'roof') continue;
+    slots = face.materials;
+    const hex = materialTint(face.material ?? slots.cladding)?.[1];
+    const rgb = hex?.length === 6 ? parseInt(hex, 16) : 0x997256;
+    roof.face(face, [(rgb >> 16) / 255, ((rgb >> 8) & 255) / 255, (rgb & 255) / 255]);
+  }
+  if (!slots) return;
+  const mesh = roof.finish();
+  const point = (i: number): [number, number, number] => {
+    const v = mesh.vertices[i];
+    return [v.x, v.y, v.z];
+  };
+  for (const face of mesh.faces) {
+    const { vertices, normal, material } = face;
+    for (let i = 2; i < vertices.length; i++) triangles.push({ points: [point(vertices[0]), point(vertices[i - 1]), point(vertices[i])], normal: [...normal], material, materials: slots, surface: 'roof' });
+  }
 }

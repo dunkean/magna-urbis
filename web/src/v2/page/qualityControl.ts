@@ -1,3 +1,4 @@
+import { ultraTown } from '../../render/ultraPilot';
 /**
  * The toolbar's Quality control: one place for how much the map draws, in 2D and 3D. Quality (Auto, Full, Light) picks
  * the flat Light display or the style's full one, the box buildings and the modelled trees; Detail is the building
@@ -15,7 +16,7 @@ const copy = (en: string, fr: string): string => {
   return en;
 };
 const QUALITY_LABELS: Record<DisplayQuality, string> = { auto: copy('Auto', 'Auto'), full: copy('Full', 'Complète'), light: copy('Light', 'Légère') };
-export const DETAIL_LABELS: Record<RoofMode, string> = { minimal: copy('Low', 'Faible'), flat: copy('Medium', 'Moyen'), v2: copy('High', 'Élevé'), crafted: copy('Extra', 'Maximal') };
+export const DETAIL_LABELS: Record<RoofMode, string> = { minimal: copy('Low', 'Faible'), flat: copy('Medium', 'Moyen'), v2: copy('High', 'Élevé'), crafted: ultraTown ? 'Ultra' : copy('Extra', 'Maximal') };
 const T = {
   quality: copy('Quality', 'Qualité'),
   detail: copy('Detail', 'Détail'),

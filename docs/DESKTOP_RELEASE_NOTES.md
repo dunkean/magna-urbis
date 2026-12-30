@@ -1,3 +1,7 @@
+## Alpha 0.3.32
+
+- Local city preview offers an Ultra building detail setting and a guided tour. Reroll workshop landmarks and houses on the same plots, or return to the previous draw.
+
 ## Alpha 0.3.30
 
 - Workshop AAA and Ultra roofs show deeper overlapping courses, rounded tiles and uneven thatch. Ultra adds irregular edges along exposed eaves and gables.
