@@ -783,6 +783,10 @@ it('draws all consecutive terrain fades on the same atlas pages in one instanced
     expect(fading).toBeGreaterThan(1);
     expect(drawCalls).toBe(2);
     expect(state.drawElementsInstanced.mock.calls.map(call => call[4])).toEqual([patches, fading]);
+    draped.draw({ ...frame, moving: false, now: 32 }, undefined, [1, 1, 1]);
+    expect(draped.fading).toBe(fading);
+    draped.draw({ ...frame, moving: false, now: 300 }, undefined, [1, 1, 1]);
+    expect(draped.fading).toBe(0);
   } finally {
     draped.dispose();
   }

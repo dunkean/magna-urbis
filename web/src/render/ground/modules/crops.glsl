@@ -80,7 +80,7 @@ vec2 cropAcross(CropSample crop) {
 }
 
 CropSample sampleParcel(vec2 world) {
-  // With one crop per coarse parcel, its tone and direction identify it in the four adjacent texels.
+  // Unblended crop and direction bytes identify each strip or parcel in the four adjacent texels.
   // Restore the sign of the edge distance for each parcel before filtering. Across a shared edge,
   // the distances then interpolate through zero on the boundary even when it runs diagonally.
   ivec4 c;
@@ -109,10 +109,13 @@ CropSample sampleParcel(vec2 world) {
 
 CropSample sampleCrop(vec2 world, float footprint) {
   float cell = byteCell(uLandDetail, uLandDetailRect);
-  if (cell <= 6.0 || footprint >= cell) {
+  // Match landDetail.ts: only the finest rasters preblend crop IDs.
+  // Never extrapolate 1.25 cells through a neighbouring strip, or run
+  // a blended crop ID through the nonlinear palette at close range.
+  if (2.5 * cell <= 6.0 || footprint >= cell) {
     vec3 edge = holdingEdge(world, footprint);
     // Sample just inside the fine strip so tones and directions meet at its edge.
-    vec2 point = cell > 6.0 || edge.yz == vec2(0.0) ? world : world + edge.yz * (cell * 1.2 - edge.x);
+    vec2 point = footprint >= cell || edge.yz == vec2(0.0) ? world : world + edge.yz * (cell * 1.2 - max(edge.x, 0.0));
     vec4 detail = mLandDetailSample(point, max(log2(footprint / cell), 0.0));
     return CropSample(detail.r, holdingAngle(point), edge.x, detail.a > 0.0);
   }

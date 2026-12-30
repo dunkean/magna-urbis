@@ -1,5 +1,6 @@
 import type { Point, Shape } from '../../../../rust/bridge/urban';
 import type { Box, CityScene } from '../city/model/contract';
+import { courtFinish } from '../city/courtFinish';
 import { EMPTY, grow, overlaps, shapeBox, SpatialBins } from '../city/model/geometry';
 import { GARDEN_BED_WIDTH, GARDEN_PATH_WIDTH, townGardens } from '../readableGardens';
 import { ringContains } from '../ringRows';
@@ -99,7 +100,7 @@ export class TownGrass {
         const p = scene.parcels[i];
         const home = p.use === 'plot' && (!p.allocation || ['domestic', 'mixed', 'open_space'].includes(p.allocation.function));
         const kind = p.use === 'garden' ? SITE.garden : p.use === 'common' ? SITE.common : home || p.use === 'residual' ? SITE.yard : SITE.hard;
-        if (kind === SITE.hard || p.allocation?.landmark) {
+        if (kind === SITE.hard || courtFinish(p) || (p.allocation?.landmark && kind === SITE.yard)) {
           blocked.push(p.shape);
           continue;
         }

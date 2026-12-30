@@ -25,10 +25,10 @@ function plan(parcels: ReturnType<typeof parcel>[], street = false): CityScene {
   } as unknown as CityScene;
 }
 
-function cover(scene: CityScene, cls = 7, buildings?: Building3dScene, wet = false) {
+function cover(scene: CityScene, cls = 7, buildings?: Building3dScene, wet = false, room = 255) {
   const field = { x: 0, y: 0, width: 64, n: 1, rgba: new Uint8Array(4), key: 'test' };
   const detail = { ...field, rgba: Uint8Array.of(0, 128, 255, 255), classes: { ...field, data: Uint8Array.of(128 + LAND_CLASSES.indexOf('paddy') + 1) } };
-  const occupation = { ...field, rgba: Uint8Array.of(255, 0, cls, 255), detail };
+  const occupation = { ...field, rgba: Uint8Array.of(255, 0, cls, room), detail };
   const inputs = { field, occupation, seed: 27, season: 0.5, climate: { temperature: 14, precipitation: 890 }, zone: 1, renderV2: 1, water: () => Number(wet), height: () => 22 };
   const steps = groundCoverSteps(inputs, 0, 0, treeBuildings(buildings), new TownGrass([scene], buildings));
   let step = steps.next();
@@ -75,6 +75,17 @@ describe('Extra town grass', () => {
     expect(roots.length).toBeGreaterThan(0);
     expect(roots.every(p => p.x >= 4.5 && (p.y < 3 || p.y > 5))).toBe(true);
     for (const cls of [9, 11, 12, 13]) expect(cover(scene, cls, buildings)).toEqual([]);
+  });
+
+  it('recovers bare garden corners lost in the coarse mask but keeps paved plots and real houses clear', () => {
+    const buildings = { buildings: [{ footprint: [rect(0, 0, 3, 8)] }] } as unknown as Building3dScene;
+    const garden = plan([parcel('garden')]);
+    expect(cover(garden, 8, undefined, false, 0)).toEqual([]);
+    const roots = cover(garden, 8, buildings, false, 0);
+    expect(roots.length).toBeGreaterThan(0);
+    expect(roots.every(p => p.x >= 3.5)).toBe(true);
+    const mansion = { ...parcel('plot'), allocation: { role: 'dwelling.mansion', function: 'domestic', culture: 'european-organic' } };
+    expect(cover(plan([mansion]), 7, buildings)).toEqual([]);
   });
 
   it('protects the same kitchen garden path and beds as the plan, preserving rice on agricultural land', () => {

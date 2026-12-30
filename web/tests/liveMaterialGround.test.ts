@@ -951,6 +951,27 @@ describe('live material ground', () => {
     expect(layer.stats!()).toMatchObject({ tier: 2, fading: 0 });
   });
 
+  it('keeps a complete cover in a town zoom and blends both ways without scheduling frames at rest', () => {
+    const { frame, layer, work } = fixture({ forestSlope: new TerrainHeights(new Float32Array(16), 4, 1024, 0, 1) });
+    const at = (scale: number): LiveFrame => ({ ...frame, width: 1200, height: 900, view: { cx: 512, cy: 512, scale }, worldToPixel: [scale, scale, 600 - 512 * scale, 450 - 512 * scale] });
+    const now = performance.now() + 500;
+    // Stop at the first complete level, before idle prefetch fills tier 3.
+    for (let i = 0; i < 12 && (layer.stats!().tiles ?? 0) < 21; i++) work(at(1.7));
+    layer.draw({ ...at(1.7), now });
+    const rest = at(2.28);
+    layer.draw({ ...rest, moving: true, now: now + 16 });
+    expect(layer.stats!().tier).toBe(2);
+    for (let i = 0; i < 18; i++) work(rest);
+    layer.draw({ ...rest, now: now + 50 });
+    expect(layer.stats!().tier).toBe(3);
+    layer.draw({ ...rest, now: now + 500 });
+    expect(layer.stats!().fading).toBe(0);
+    const triangles = layer.stats!().triangles;
+    layer.draw({ ...at(3.1), now: now + 516 });
+    layer.draw({ ...rest, moving: true, now: now + 532 });
+    expect(layer.stats!()).toMatchObject({ tier: 3, triangles, fading: 0 });
+  });
+
   it('keeps the same regional ground during a small zoom-out even with finer cached tiles', () => {
     const { frame, layer, work } = fixture();
     for (let i = 0; i < 16; i++) work();

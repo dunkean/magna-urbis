@@ -82,6 +82,7 @@ describe('worker-retained occupation inputs', () => {
     const channel = (rgba: Uint8Array, byte: number) => rgba.filter((_, i) => i % 4 === byte);
     expect(channel(fineStriped, 2)).toEqual(channel(finePlain, 2));
     expect(channel(fineStriped, 3)).not.toEqual(channel(finePlain, 3));
+    expect(landDetail(striped, undefined, 64, 4)!.rgba).toEqual(landDetail(plain, undefined, 64, 4)!.rgba);
     expect(landDetail(striped, undefined, 64, 8)!.rgba).toEqual(landDetail(plain, undefined, 64, 8)!.rgba);
   });
   it('allows the dependent merge to arrive before optional detail', async () => {

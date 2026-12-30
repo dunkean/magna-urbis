@@ -127,14 +127,19 @@ export function* groundCoverSteps(inputs: TreeInputs, bx: number, by: number, bu
         y = top + dy;
       if (x >= field.width || y >= field.width) continue;
       const { cls, room } = occupationAt(occupation, x, y);
-      if (room <= 0) continue;
       const fieldCrop = cls === 1 || cls === 5;
       if (cropsOnly && !fieldCrop) continue;
       const site = townAt?.(x, y) ?? SITE.outside;
       if (site === SITE.hard) continue;
       // Class 8 covers every texel touched by a building. Only resolve
       // its unbuilt corners with both precise geometry indexes present.
-      const urban = site > SITE.outside && (cls === 0 || cls === 7 || (cls === 8 && !!buildings && !!towns?.buildings));
+      const precise = !!buildings && !!towns?.buildings;
+      const urban = site > SITE.outside && (cls === 0 || cls === 7 || (cls === 8 && precise));
+      // The tree exclusion raster can swallow an entire small garden.
+      // Only a surveyed soft plot with exact foundations, access and street
+      // checks below can override it. Never relax a rural clearance.
+      const preciseLawn = urban && precise;
+      if (room <= 0 && !preciseLawn) continue;
       if (!urban && !fieldCrop && cls !== 0 && cls !== 2 && cls !== 3 && cls !== 6 && cls !== 10) continue;
       const r = channel(h, 16);
       const sw = (cls === 0 && !urban) || fieldCrop ? undefined : swardAt(x, y, seed, cls === 10);
@@ -147,7 +152,7 @@ export function* groundCoverSteps(inputs: TreeInputs, bx: number, by: number, bu
       const verge = cls === 3 ? 1 - smoothstep(0.35, 3.2, room) : 0;
       let grassChance = (0.14 + 0.84 * damp) * cover;
       if (sw) {
-        if (urban) grassChance *= site === SITE.yard ? 0.21 + 0.24 * sw.tuft : site === SITE.garden ? 0.78 : 0.93;
+        if (urban) grassChance *= site === SITE.yard ? 0.48 + 0.26 * sw.tuft : site === SITE.garden ? 1.05 : 0.93;
         if (cls === 3) grassChance *= (1 - 0.88 * verge) * (0.48 + 0.52 * sw.grass);
         // A low grassy floor also fills the intervals between islands of heather.
         if (cls === 6) grassChance = Math.max(grassChance * (0.31 + 0.48 * sw.tuft), 0.33 * damp * (1 - snow));
@@ -248,10 +253,10 @@ export function* groundCoverSteps(inputs: TreeInputs, bx: number, by: number, bu
         : river && stone ? 0.09 + 0.18 * size ** 2
         : stone ? 0.052 + size ** 2 * (0.115 + 0.15 * rock)
         : crop === CROP.rice ? 0.135 + 0.115 * size
-        : urban ? 0.095 + 0.064 * size
+        : urban ? 0.12 + 0.075 * size
         : shrub ? 0.21 + 0.14 * size
         : cls === 0 || cls === 2 || cls === 6 ? 0.16 + 0.11 * size : 0.11 + 0.105 * size;
-      if (room < radius || (ways && !ways.keepsCrown(x, y, radius + (river ? 0.55 : 0.16), 0)) || (buildings && !buildings.keeps(x, y, radius + 0.18))) continue;
+      if ((!preciseLawn && room < radius) || (ways && !ways.keepsCrown(x, y, radius + (river ? 0.55 : 0.16), 0)) || (buildings && !buildings.keeps(x, y, radius + 0.18))) continue;
       // One exact 24-bit integer fits in the existing shape.w float. Two
       // signed gradients seat the contact ellipse on the local tangent.
       const gradient = (h: number | undefined) => Math.max(0, Math.min(255, Math.round(128 + ((h ?? z) - z) * 256)));

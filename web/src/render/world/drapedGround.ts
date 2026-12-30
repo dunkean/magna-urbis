@@ -84,6 +84,8 @@ export class DrapedGround {
   private readonly fadePages = new Int32Array(MAX_SQUARE_FADES * 2);
   private readonly fadeSquares = new Float32Array(MAX_SQUARE_FADES * SQUARE_FLOATS);
   private fadeCount = 0;
+  private lastMotion = -Infinity;
+  get fading(): number { return this.fadeCount; }
   private draws = 0;
   private count = 0;
   /** Anchor of the cell grids of the squares in the buffer, relative to their target (m). */
@@ -213,6 +215,10 @@ export class DrapedGround {
     this.batches.clear();
     tiles.begin();
     drape?.begin();
+    // The material and vector layers finish independently, often a few
+    // frames after the wheel stops. Keep blending that last refinement.
+    if (frame.moving) this.lastMotion = frame.now;
+    const blend = frame.quality !== 'light' && frame.exportBackground === undefined && (frame.moving || frame.now - this.lastMotion < 900);
     this.fades.begin();
     this.retreat.begin();
     this.fadeCount = 0;
@@ -288,7 +294,7 @@ export class DrapedGround {
       if (cut) put(tier, x, y, t.barePage ?? 0, t.bareLayer!, t, ink, split, 1);
       const key = tileKey(tier, x, y);
       if (!cut) {
-        const fade = this.fades.shows(key, tileKey(tier - 1, x >> 1, y >> 1), (x & 1) + 2 * (y & 1), t, ink, frame.now, !!frame.moving && frame.quality !== 'light', tiles, drape);
+        const fade = this.fades.shows(key, tileKey(tier - 1, x >> 1, y >> 1), (x & 1) + 2 * (y & 1), t, ink, frame.now, !!blend, tiles, drape);
         if (fade) {
           const { tile, ink } = fade.from;
           write(this.fadeSquares, this.fadeCount * SQUARE_FLOATS, tier, x, y, tile.layer, tile, ink, split, 2 + Math.min(0.999, fade.strength));
@@ -586,6 +592,7 @@ export class DrapedGround {
     this.mesh = undefined;
     this.shape.contextLost();
     this.selectedFor.fill(NaN);
+    this.lastMotion = -Infinity;
     this.retreat.clear();
     this.count = this.draws = 0;
   }

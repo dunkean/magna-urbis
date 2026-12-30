@@ -1,4 +1,4 @@
-import type { Polygon } from '../gen/core/geom';
+import { polygonArea, type Polygon } from '../gen/core/geom';
 import type { LandArea, LandUseLayer, World } from '../gen/types';
 import type { ForestOccupation, LandDetail } from '../../../rust/bridge/terrainForest';
 import { fillRings, rasterSide } from './forestOccupation';
@@ -96,6 +96,26 @@ const STRAY_STRIP = 0.2;
 const LAND_EDGE_RANGE = 6;
 // This world texture needs at least two texels across a typical crop band.
 const MAX_STRIP_CELL = 6;
+
+/** A row of thin strips needs a sample on either side of each boundary and
+ * one interior sample. Otherwise the two borders collapse into a scalloped
+ * dirt band. Keep the parent parcel's crop, angle and outline in that case.
+ * The area-weighted breadth ignores small clipped tips of a wide field. */
+function readableStrips(area: LandArea, cell: number): boolean {
+  if (cell > MAX_STRIP_CELL || !area.strips?.length) return false;
+  if (area.kind !== 'field' || area.landClass || cell <= 1) return true;
+  let total = 0, narrow = 0;
+  for (const ring of area.strips) {
+    const size = Math.abs(polygonArea(ring));
+    let perimeter = 0;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      perimeter += Math.hypot(ring[i].x - ring[j].x, ring[i].y - ring[j].y);
+    }
+    total += size;
+    if (2 * size < 3 * cell * perimeter) narrow += size;
+  }
+  return total > 0 && narrow < total * 0.5;
+}
 /** The range grows with the texel (2.5 texels) on large maps: a fixed 6 m saturated within one 30 m texel, so the
  * zero line fell back to a staircase and the shader could not find the inside of a holding (landDetailRange). */
 const edgeRange = (cell: number): number => Math.max(LAND_EDGE_RANGE, 2.5 * cell);
@@ -365,7 +385,7 @@ function buildLandDetail(landuse: LandUseLayer, cultures: LandCultures | undefin
       rings.forEach(stamp);
       continue;
     }
-    const bands = cell <= MAX_STRIP_CELL ? area.strips : undefined;
+    const bands = readableStrips(area, cell) ? area.strips : undefined;
     paint(rings, tone, direction, !!bands?.length);
     bands?.forEach((strip, k) => paint([strip], strips[k], direction));
   }

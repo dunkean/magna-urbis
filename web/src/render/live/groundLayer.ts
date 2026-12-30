@@ -604,6 +604,7 @@ export function createLiveGroundLayer(
    * baked its new edge one tier coarse too, refined as soon as it stopped: rivers and tracks, whose drawn width follows
    * the texel footprint, visibly changed after every pan (fb3 S4). */
   let restScale = 0;
+  let regionalMix = 1;
   const bakeTier = (frame: LiveFrame, tier: number): number => {
     if (!frame.moving || frame.exportBackground !== undefined) {
       restScale = frame.view.scale;
@@ -1265,12 +1266,12 @@ export function createLiveGroundLayer(
       if (speculate && !frame.moving && frame.exportBackground === undefined) {
         // Off-screen floor behind and beside the walker. Only spare slots, no new pages or visible
         // requests. Start at the rear edge so a backward step can immediately reuse its parent tile.
-        if (walkTier > WIDE_TIER && pages.free.length > 2 && walkingGround(frame)) {
+        if (walkTier > WIDE_TIER && pages.free.length > 2) {
           const n = 2 ** walkTier;
           let best = -Infinity;
           for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
             const x = walkX + dx, y = walkY + dy;
-            const behind = -dx * frame.camera.forward[0] - dy * frame.camera.forward[1];
+            const behind = frame.camera.free ? -dx * frame.camera.forward[0] - dy * frame.camera.forward[1] : 2 - dx * dx - dy * dy;
             if (behind < 0 || behind <= best || x < 0 || y < 0 || x >= n || y >= n) continue;
             const mode = crownMode(walkTier, walkTier, x, y);
             const floor = mode === 'bare' || mode === 'soon';
@@ -1338,6 +1339,12 @@ export function createLiveGroundLayer(
     if (tier > 0 && scan(tier, minX, minY, maxX, maxY, focus.cx, focus.cy, 0, true, frame.moving)) return 'visible';
     if (!live || !speculate) return;
     if (projected && landing && scan(landingTier, landing.minX, landing.minY, landing.maxX, landing.maxY, projected.cx, projected.cy, 1)) return 'ahead';
+    // Prepare the actual exit from a close inspection before spending
+    // spare time filling the opposite side of the region.
+    if (!frame.moving && tier > WIDE_TIER && pages.free.length > 2) {
+      if (scan(tier - 1, minX, minY, maxX, maxY, cx, cy, 1)) return 'ahead';
+      if (scan(tier, minX, minY, maxX, maxY, cx, cy, 1)) return 'prefetch';
+    }
     // At rest the whole low-tier cover is useful well beyond the current view, especially before the first zoom-out.
     const pinned = wideCover ? WIDE_TIER : PINNED_TIER;
     if (!frame.moving)
@@ -1753,22 +1760,32 @@ export function createLiveGroundLayer(
     return true;
   }
 
+  // A zoom into a town often straddles the last pinned tier. Keep its
+  // parent visible until all visible children can be shown at once. Do
+  // not block a pan, a cold start or a view under allocation pressure.
+  function completeCover(k: number, x0: number, y0: number, x1: number, y1: number): boolean {
+    const n = 2 ** k, span = gridSize / n;
+    const right = Math.min(n, Math.ceil(x1 / span)), bottom = Math.min(n, Math.ceil(y1 / span));
+    for (let y = Math.max(0, Math.floor(y0 / span)); y < bottom; y++)
+      for (let x = Math.max(0, Math.floor(x0 / span)); x < right; x++) {
+        const tile = tiles.get(tileKey(k, x, y));
+        if (!tile || !pictureTile(tile)) return false;
+      }
+    return true;
+  }
+
   /** Publish the initial regional cover one complete level at a time.
    * In particular, never put isolated 512 px quarters over the 128 px
    * preview. Once shown, a pan or a local edit cannot demote the view. */
   function overviewTier(k: number, x0: number, y0: number, x1: number, y1: number): number {
-    if (k <= overviewShown || k > (wideCover ? WIDE_TIER : PINNED_TIER) || scratchRefusal || slotsFull) return k;
+    const pinned = wideCover ? WIDE_TIER : PINNED_TIER;
+    if (scratchRefusal || slotsFull || k > pinned + 1) return k;
+    if (k > PINNED_TIER && topTier === k - 1 && lookRecipe?.kind === 'physical'
+        && !completeCover(k, x0, y0, x1, y1) && completeCover(topTier, x0, y0, x1, y1)) return topTier;
+    if (k <= overviewShown || k > pinned) return k;
     if (x1 <= 0 || y1 <= 0 || x0 >= gridSize || y0 >= gridSize || Math.min(x1 - x0, y1 - y0) < gridSize * 0.5) return k;
     for (let tier = k; tier > overviewShown; tier--) {
-      const n = 2 ** tier, span = gridSize / n;
-      const right = Math.min(n, Math.ceil(x1 / span)), bottom = Math.min(n, Math.ceil(y1 / span));
-      let complete = true;
-      for (let y = Math.max(0, Math.floor(y0 / span)); complete && y < bottom; y++)
-        for (let x = Math.max(0, Math.floor(x0 / span)); x < right; x++) {
-          const tile = tiles.get(tileKey(tier, x, y));
-          if (!tile || !pictureTile(tile)) { complete = false; break; }
-        }
-      if (complete) {
+      if (completeCover(tier, x0, y0, x1, y1)) {
         overviewShown = tier;
         break;
       }
@@ -1798,9 +1815,11 @@ export function createLiveGroundLayer(
     // unrelated ancestor would visibly drop detail even though the cache can cover the frame.
     // The parent the last frame showed is related, and hides nothing new.
     const raised = now - raisedAt,
-      parent = fade && raised >= 0 && raised < TIER_FADE_MS ? tiles.get(tileKey(k - 1, ix >> 1, iy >> 1)) : undefined;
-    if (parent && recentTile(parent) && pushAncestor(k, ix, iy, wx0, wy0, wx1, wy1, k - 1)) {
-      addItem(wx0, wy0, wx1, wy1, 0, 0, 1, 1, tile, raised / TIER_FADE_MS);
+      timed = fade && raised >= 0 && raised < TIER_FADE_MS,
+      parent = timed || regionalMix < 1 ? tiles.get(tileKey(k - 1, ix >> 1, iy >> 1)) : undefined;
+    if (parent && (regionalMix < 1 ? exactTile(parent) : recentTile(parent)) && pushAncestor(k, ix, iy, wx0, wy0, wx1, wy1, k - 1)) {
+      const alpha = Math.min(regionalMix, timed ? raised / TIER_FADE_MS : 1);
+      if (timed || alpha > 0) addItem(wx0, wy0, wx1, wy1, 0, 0, 1, 1, tile, alpha);
       return;
     }
     const age = now - (tile.bakedAt ?? -Infinity);
@@ -2336,11 +2355,12 @@ export function createLiveGroundLayer(
       if (frame.camera.tilted) {
         if (!draped) return;
         noteTreeCoverage(frame, options.renderer()?.groundBake());
-        if (walkingGround(frame)) {
+        if (walkingGround(frame) || (frame.exportBackground === undefined && !frame.view.indoor && frame.camera.distance < 160)) {
           walkTier = shownTier(finestTier(frame.dpr)) - 1;
           const span = gridSize / 2 ** walkTier;
-          walkX = Math.floor(frame.camera.eye[0] / span);
-          walkY = Math.floor(frame.camera.eye[1] / span);
+          const focus = frame.camera.free ? frame.camera.eye : frame.camera.target;
+          walkX = Math.floor(focus[0] / span);
+          walkY = Math.floor(focus[1] / span);
         }
         const terrain = options.terrain();
         draped.draw(frame, terrain, paperRgb(), options.cave?.(), options.night?.(), lighting, overlayCanopy, options.surveyContours?.(), sunHorizon.current(terrain, lighting), options.veil?.(), atmosphere(frame));
@@ -2352,7 +2372,8 @@ export function createLiveGroundLayer(
         stats.triangles = draped.stats.triangles;
         stats.patches = draped.stats.patches;
         stats.patchUploads = draped.stats.uploads;
-        stats.fading = 0;
+        stats.fading = draped.fading;
+        if (stats.fading) options.invalidate();
         diagnostics?.tiltedFrame(draped.stats.otherTier, draped.stats.drapeOtherTier);
         stats.ms = performance.now() - started;
         return;
@@ -2385,8 +2406,16 @@ export function createLiveGroundLayer(
         }
       }
       let k = live ? overviewTier(wanted, minX, minY, maxX, maxY) : wanted;
+      // Cross the overview boundary in both directions. The weight depends
+      // on camera density, not which individual tile completed this frame.
+      regionalMix = 1;
+      if (live && k === wanted && k > PINNED_TIER && k <= (wideCover ? WIDE_TIER : PINNED_TIER) + 1
+          && frame.quality === 'full' && lookRecipe?.kind === 'physical') {
+        const t = Math.max(0, Math.min(1, (viewLevel(frame.view.scale, frame) - k + 1) / 0.48));
+        if (t < 1 && completeCover(k - 1, minX, minY, maxX, maxY)) regionalMix = t * t * (3 - 2 * t);
+      }
       if (live && k !== topTier) {
-        raisedAt = topTier >= 0 && k === topTier + 1 && (frame.moving || k <= WIDE_TIER) ? frame.now : -Infinity;
+        raisedAt = topTier >= 0 && k === topTier + 1 && (frame.moving || k <= WIDE_TIER + 1) ? frame.now : -Infinity;
         topTier = k;
       }
       for (;;) {
@@ -2467,8 +2496,10 @@ export function createLiveGroundLayer(
       stats.drawCalls = draws;
       stats.triangles = used * 2;
       stats.tier = k;
-      stats.fading = fadeCount;
-      if (fadeCount) options.invalidate();
+      // A spatial blend at a stationary zoom is complete. It must not
+      // request another frame or hold a waiting atlas open forever.
+      stats.fading = regionalMix === 1 || frame.now - raisedAt < TIER_FADE_MS ? fadeCount : 0;
+      if (stats.fading) options.invalidate();
       stats.ms = performance.now() - started;
     },
 

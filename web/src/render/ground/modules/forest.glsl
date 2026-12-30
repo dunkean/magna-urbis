@@ -237,6 +237,16 @@ ForestStand forestStand(vec2 world, ForestMaterial base, Material material) {
   }
   vec3 crownNeedle = crownTurn(st, baseNeedle, baseBroad, st.needle);
   vec3 close = toLinear(snowed(woodMean(crownNeedle, leaf), crownSnow * snowLoad(st.needle) * leaf));
+  // Satellite: unresolved crowns and the stand mosaic must converge to
+  // the pigment used by resolvedColor, rather than a second climate ramp.
+  // Keep the seasonal guide for autumn, leaf loss, snow and bare ground.
+  float continuity = base.physicalCanopy ? leaf * (1.0 - snow) * (1.0 - autumnFall()) : 0.0;
+  if (continuity > 0.0) {
+    vec3 pigment = forestPalette(st, st.needle) * uClimateArt[4].rgb;
+    // Mean edge shade and foliage tint, with less variation than an individual crown.
+    pigment *= 0.94 + 0.22 * (st.tone - 0.5);
+    close = mix(close, toLinear(pigment), 0.88 * continuity);
+  }
   vec3 galleryColor = woodMean(crownTurn(st, baseBroad, baseBroad, 0.0) * vec3(1.06, 1.08, 0.96), uClimateSeason.y);
   float galleryShow = galleryArea * show * beachAvailable;
   vec3 open = lfloor(base.occupiedOpen, base.floor);
@@ -275,6 +285,13 @@ ForestStand forestStand(vec2 world, ForestMaterial base, Material material) {
     meanColor = reference;
     meanCover = cover;
   }
+  if (continuity > 0.0 && meanCover > 0.0) {
+    // Use the same shaded litter in gaps as between individual trees.
+    // Leave sparse trees over crops and clearings on their own ground.
+    float forest = sm(0.12, 0.55, meanCover) * (1.0 - opened);
+    vec3 floorMean = lfloor(mix(base.occupiedOpen, litter, forest), base.floor);
+    meanColor = mix(meanColor, mix(floorMean, close, meanCover), continuity * forest);
+  }
   meanColor = mix(meanColor, toLinear(galleryColor), mix(0.5, 1.0, tileReveal) * galleryShow);
 
   float cover = mix(st.cover, max(st.cover, 0.38 * sm(2.0, 6.0, st.height)), forced);
@@ -295,7 +312,8 @@ ForestStand forestStand(vec2 world, ForestMaterial base, Material material) {
     float feather = mix(mix(clamp(2.0 * min(share, 1.0 - share), 0.12, 0.5), 0.04, crisp), 0.015, crownVis);
     float edgeVis = (1.0 - crownVis) * crisp * (1.0 - sm(5.0, 10.0, fp));
     float grainVis = (1.0 - crownVis) * sm(0.35, 1.2, radius / fp) * (1.0 - sm(6.0, 12.0, fp));
-    float lobe = patchLobe.w;
+    // The 14 m lobe approaches the sampling limit at regional scale.
+    float lobe = patchLobe.w * (1.0 - 0.78 * continuity * sm(1.0, 5.0, fp));
     float edgeShift = 2.0 * radius * lobe * edgeVis;
     standMask = mix(share, clamp((share - td.x + edgeGradient * edgeShift) / max(edgeGradient * fp, feather) + 0.5, 0.0, 1.0), patchVis);
     float edgeSd = min(-occ.open - edgeShift, (share - td.x) / max(edgeGradient, 1e-3) + edgeShift);
