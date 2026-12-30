@@ -1,3 +1,4 @@
+import utilityForms from '../../../../rust/crates/core/src/urban/forms/roles_monuments_b.json';
 import { millSite } from './millSites';
 import { highRise } from './highRise';
 import { rememberCity } from './citySource';
@@ -135,7 +136,7 @@ export function entranceFacet(ring: Body['shape']['outer'], neighbours: Body['sh
 
 /** All town parts start on the ground. Resolve any overlap once, in descending
  * storey order. A shorter range can never cover a taller one farther up. */
-export function storeysOf(building: FreePlotBuilding, site = false): Level[] {
+export function storeysOf(building: FreePlotBuilding, site = false, coveredSite = false): Level[] {
   const sources = building.parts
     .map(b => {
       if (!valid(b.shape)) throw Error('MU · Invalid footprint');
@@ -165,12 +166,12 @@ export function storeysOf(building: FreePlotBuilding, site = false): Level[] {
     // Shared floors, independent final eaves. Account for the height already
     // consumed by lower floors rather than losing part of a tower's height.
     const rise = Math.min(...current.map(b => (b.massing.eave_m - base) / (b.count - i)));
-    const height = site ? 3 : Math.min(15, Math.max(2.2, tenth(rise)));
+    const height = site && !coveredSite ? 3 : Math.min(15, Math.max(2.2, tenth(rise)));
     base += height;
     const parts = current.map(b => {
       const tier = b.tiers?.find(v => v.end > i);
       const p = part(structuredClone(tier && tier !== b.tiers?.[0] ? tier.shape : b.shape));
-      if (site) p.roof = 'none';
+      if (site && !coveredSite) p.roof = 'none';
       else {
         if (b.program) p.program = b.program;
         roof(p, tier ? { ...b, ...tier } : b);
@@ -182,8 +183,8 @@ export function storeysOf(building: FreePlotBuilding, site = false): Level[] {
     const l = level(parts, height);
     const main = current.reduce((a, b) => (area(a.shape) >= area(b.shape) ? a : b)).massing;
     if (site || current.every(b => b.massing.openings === 'none')) l.windows = 'none';
-    if (!site && Object.hasOwn(WALLS, main.wall)) l.wallMaterial = main.wall;
-    if (!site && Object.hasOwn(COVERS, main.cover)) l.coverMaterial = main.cover;
+    if ((!site || coveredSite) && Object.hasOwn(WALLS, main.wall)) l.wallMaterial = main.wall;
+    if ((!site || coveredSite) && Object.hasOwn(COVERS, main.cover)) l.coverMaterial = main.cover;
     return l;
   });
 }
@@ -347,7 +348,7 @@ export async function townDesign(d: Design, width: number, depth: number, varian
       const shape = polygon(entranceFacet(ring, building.parts.filter(other => other !== b).map(other => other.shape)));
       return { ...b, shape };
     });
-    const native = storeysOf({...building, parts}, site);
+    const native = storeysOf({...building, parts}, site, family === 'shipyard');
     let reshaped = false;
     if (nativeHome && role === 'civic.giant-hall') {
       // Some assemblies meet beneath one high roof, others keep a council
@@ -434,26 +435,36 @@ export async function townDesign(d: Design, width: number, depth: number, varian
     }
     return result([siteLevel(w, h, variant === 'site.round' || (variant !== 'site.rect' && roundSites.has(family)))], { x: 0, y: h / 2 });
   };
-  // A continuous working quay connects the slipways. Keep each one a
-  // separate MU body so the native shipyard recipe can equip it.
-  if (catalogue && variant === 'auto' && family === 'shipyard' && width >= 15 && depth >= 15) {
+  // The slipways have an open floor plan, but are roofed like MU's
+  // slip-shed and mould-loft. Keep the existing seeded layout stream.
+  if (family === 'shipyard' && !variant.startsWith('site.')) {
     const port = rng.fork('slipways');
+    const timber = rng.fork('shed-roofs');
+    const slip = utilityForms.roles['slip-shed'], loft = utilityForms.roles['mould-loft'];
+    const draw = ([low, high]: number[]) => tenth(timber.range(low, high));
     const x = width * 0.48, y = depth * 0.48;
-    const quay = tenth(y * port.range(0.18, 0.51));
-    const max = Math.min(4, Math.floor(2 * x / 5.5));
-    const count = 1 + disposition(role,culture,seed)%max;
-    const gap = count === 1 ? 0 : port.range(1.3, 2.25);
-    const span = count === 1 ? x * port.range(0.65, 1.33) : (2 * x + gap) / count - gap;
-    const dock = (l: number, r: number, a: number, b: number) => ({
-      ...part(rectangle({x: tenth(l), y: tenth(a)}, {x: tenth(r), y: tenth(b)})), roof: 'none' as const,
+    const dock = (l: number, r: number, a: number, b: number, profile: { roof: string; pitch: number[] } = slip): Part => ({
+      ...part(rectangle({x: tenth(l), y: tenth(a)}, {x: tenth(r), y: tenth(b)})),
+      roof: profile.roof as Part['roof'], pitch: draw(profile.pitch),
     });
-    const parts = [dock(-x, x, quay, y)];
-    for (let i = 0; i < count; i++) {
-      const left = count === 1 ? port.pick([-x, -span / 2, x - span]) : -x + i * (span + gap);
-      parts.push(dock(left, left + span, -y * port.range(0.5, 1), quay));
+    const parts: Part[] = [];
+    if (Math.min(width, depth) < 15) {
+      parts.push(dock(-x, x, -y, y));
+    } else {
+      const quay = tenth(y * port.range(0.18, 0.51));
+      const max = Math.min(4, Math.floor(2 * x / 5.5));
+      const count = 1 + disposition(role, culture, seed) % max;
+      const gap = count === 1 ? 0 : port.range(1.3, 2.25);
+      const span = count === 1 ? x * port.range(0.65, 1.33) : (2 * x + gap) / count - gap;
+      parts.push(dock(-x, x, quay, y, loft));
+      for (let i = 0; i < count; i++) {
+        const left = count === 1 ? port.pick([-x, -span / 2, x - span]) : -x + i * (span + gap);
+        parts.push(dock(left, left + span, -y * port.range(0.5, 1), quay));
+      }
     }
-    const l = level(parts);
+    const l = level(parts, draw(slip.eave.m));
     l.windows = 'none';
+    l.wallMaterial = slip.wall;
     return result([l], { x: 0, y: tenth(y) }, true);
   }
   if (site && (!form || variant.startsWith('site.'))) return open();
@@ -503,7 +514,7 @@ export async function townDesign(d: Design, width: number, depth: number, varian
         const parts = building.parts.filter(p => ['nave', 'choir'].includes(programme(p.label) ?? ''));
         if (parts.some(p => programme(p.label) === 'nave')) building.parts = parts;
       }
-      const levels = storeysOf(building, site);
+      const levels = storeysOf(building, site, family === 'shipyard');
       // Individually valid stands may meet at a single point after rounding.
       // Both the 3D slab and the interior worker need a valid combined site.
       if (site && levels[0].parts.length > 1) {

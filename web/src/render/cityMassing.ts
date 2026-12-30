@@ -78,6 +78,8 @@ interface MassingVolume extends VolumeDetail {
   tint?: string;
 }
 export interface MassingPiece {
+  /** An open working floor, with optional post-supported cover. */
+  yardFrame?: 'deck' | 'shed';
   /** Wall colour the building asks for, "#rrggbb" sRGB (beige ashlar, a grey of concrete, the accent of a tower);
    * absent: the colour of its wall material and culture. Renderers pull the wall most of the way to it. */
   tint?: string;

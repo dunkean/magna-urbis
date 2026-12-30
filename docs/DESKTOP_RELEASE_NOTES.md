@@ -1,5 +1,6 @@
 ## Alpha 0.3.32
 
+- Shipyards now show working decks and roofed slipways on timber posts in the workshop and city preview. Open yards keep their exposed decks.
 - Local Ultra city preview uses workshop shapes for individual building variations, area rerolls and free plots. Open a building from the tour to edit it.
 - Towns can now request infirmaries, hospices, healing houses, clinics and hospitals according to population and culture.
 - Local city preview offers an Ultra building detail setting and a guided tour. Reroll workshop landmarks and houses on the same plots, or return to the previous draw.

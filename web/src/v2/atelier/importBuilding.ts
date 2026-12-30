@@ -44,7 +44,7 @@ function importMassing(name: string, role: string, culture: string, seed: string
   const native = { pack: culture, function: 'collective' as const, floors, height, parts: bodies };
   const editable = isolated ? bodies.filter((_, i) => !isolated.bodies[i].installation) : bodies;
   if (!editable.length) throw Error(t('Ce site ne contient que des installations.', 'This site contains only installations.'));
-  const levels = storeysOf({ ...native, parts: editable }, !isolated && isSite(familyOf(role)));
+  const levels = storeysOf({ ...native, parts: editable }, !isolated && isSite(familyOf(role)), !isolated && familyOf(role) === 'shipyard');
   if (isolated) {
     const assigned = new Set<number>();
     for (const level of levels) for (const part of level.parts) {

@@ -2,7 +2,7 @@ import { indoorSanitation } from './habitat';
 import { aaaDetails } from './aaaDetails';
 import { workingMill } from './millSites';
 import { houseSurfaceLayer } from '../../render/houseSurfaceTexture';
-import { featureBox, featureSails } from '../../render/city3d/features';
+import { featureBox, featureSails, shedFrame } from '../../render/city3d/features';
 import { RoofBuilder } from '../../render/city3d/roofGeometry';
 import { cityExterior, detailedExterior, exposure } from './cityExterior';
 import { keptCity } from './citySource';
@@ -149,8 +149,14 @@ export function atelierModel(d: Design, plan: InteriorPlan, cut: number, selecte
   for (const [s, defaultFinish] of finishes.entries()) {
     if (slice >= 0 && s >= slice) break;
     eave += built.storeys[s].height;
-    if (s < ground || storeys[s].wall === 0) continue;
+    const shipyard = s === ground && familyOf(d.role) === 'shipyard' && storeys[s].wall === 0;
+    if (s < ground || (storeys[s].wall === 0 && !shipyard)) continue;
     for (const part of roofSurfaces(d, s)) {
+      if (shipyard && part.roof !== 'none') {
+        const mesh = new RoofBuilder();
+        shedFrame(mesh, part.outer, eave - built.storeys[s].height, eave + (part.extra ?? 0));
+        appendFeatures(mesh);
+      }
       const finish = part.coverMaterial ? finishOf(d, culture, tradition, { ...d.levels[s], coverMaterial: part.coverMaterial }, extra || ultra) : defaultFinish;
       for (const { points, normal, kind } of roofPatches(part, eave, tradition)) {
         const [nx, ny, nz] = normal,

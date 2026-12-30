@@ -15,7 +15,7 @@ import { treeDetails, trunkFoot, stiltPosts } from './treeDwelling';
 import { baseVolume } from './volume';
 import { lazyRoof, packRoof } from './packedRoof';
 import type { RoofMesh } from './types';
-import { featureBox, overhang, standingFeatures } from './features';
+import { featureBox, overhang, shedFrame, standingFeatures } from './features';
 import { volumeDetails } from './volumeDetails';
 
 const PLANAR_ROOFS = new Set(['gable', 'hip', 'pyramid', 'shed', 'ring']);
@@ -132,6 +132,7 @@ export function silhouetteBuilding(building: PlacedBuilding, heightAt?: City3dHe
         // `base` is the level the heights of the volume are measured from; its walls start `raisedBy` above it.
         const base = ground + lift,
           raisedBy = v.base_m ?? 0;
+        const yard = piece.yardFrame;
         const form = v.detail?.form,
           organic = form === 'tree' || form === 'mushroom';
         // Crowns and trunks get forest-green display materials (buildingPass.ts paints them).
@@ -139,7 +140,7 @@ export function silhouetteBuilding(building: PlacedBuilding, heightAt?: City3dHe
           crown = greens ? 'city3d:tree:crown@5f8247' : materials.cladding,
           roofStart = roof.faces.length;
         // fungalRoofMesh builds the crown directly at the requested detail.
-        if (form !== 'mushroom')
+        if (form !== 'mushroom' && yard !== 'deck')
           for (const face of volumeRoof(v, i, j)) {
             const points = face.points.map(p => ({ ...p, z: p.z + base }));
             // Lofting a gable also emits its triangular end walls. A
@@ -169,8 +170,11 @@ export function silhouetteBuilding(building: PlacedBuilding, heightAt?: City3dHe
           );
         const roofEnd = roof.faces.length;
         const bodyShape = organic ? { outer: scaledRing(v.shape.outer, form === 'tree' ? 0.22 : 0.3), holes: [] } : v.shape;
-        if (organic) {
-          if (form !== 'mushroom') flatRoof(roof, [v.shape], base + v.eave_m, crown);
+        if (yard) {
+          flatRoof(roof, [v.shape], base + raisedBy + 0.12, 'city3d:wall:wood@97724e');
+          if (yard === 'shed') shedFrame(roof, v.shape.outer, base + raisedBy, base + v.eave_m);
+        } else if (organic) {
+          if (form !== 'mushroom' && yard !== 'deck') flatRoof(roof, [v.shape], base + v.eave_m, crown);
           volumeDetails(roof, { ...v, shape: bodyShape, detail: { ...v.detail, overhang_m: 0.1 } }, base, greens ? 'city3d:tree:trunk@4b5a36' : body, `${building.id}:${i}:${j}`);
         } else if (form === 'battered') {
           const bottom = v.shape.outer,
@@ -215,11 +219,12 @@ export function silhouetteBuilding(building: PlacedBuilding, heightAt?: City3dHe
         volume.displayRoofForm = v.roof;
         if (form === 'mushroom') volume.fruiting = true;
         if (ground < site) (volume as SeatedVolume).ground_m = ground;
-        if (form === 'battered') volume.envelope = 'open';
+        if (yard || form === 'battered') volume.envelope = 'open';
         // Keep the main pans and gables without the small details added to the roof and facade.
-        if (!organic && form !== 'battered' && v.rise_m > 0.05 && PLANAR_ROOFS.has(v.roof) && roofEnd > roofStart) volume.overview_roof_faces = [roofStart, roofEnd];
+        if (yard || (!organic && form !== 'battered' && v.rise_m > 0.05 && PLANAR_ROOFS.has(v.roof) && roofEnd > roofStart)) volume.overview_roof_faces = [roofStart, roofEnd];
         // Sails and wheels stay on the overview body of the volume (urbanBuildingGeometry.ts).
-        if (roof.faces.length > standing) volume.overview_faces = [standing, roof.faces.length];
+        if (yard) volume.overview_faces = [roofEnd, roof.faces.length];
+        else if (roof.faces.length > standing) volume.overview_faces = [standing, roof.faces.length];
         // The overview LOD drops small decorative volumes (urbanBuildingGeometry.ts).
         if (v.minor) volume.role = MINOR_VOLUME_ROLE;
         return packRoof(volume);

@@ -1,3 +1,4 @@
+import { familyOf } from '../interiors/families';
 import { keptCity } from './citySource';
 /** A map building is a projection. The project keeps the complete workshop document beside it. */
 import { bbox } from '../../gen/core/geom';
@@ -88,6 +89,9 @@ export function projectCity(d: Design, center: Point, source?: string): Standalo
         const outer = shape.outer.map(local),
           holes = shape.holes.map(h => h.map(local));
         const mass = massing({ ...part, outer, holes }, level, i + 1, eave, style);
+        if (i === 0 && familyOf(d.role) === 'shipyard' && ((level.fixed ?? level.layout)?.wall ?? 0) === 0 && !level.looseWalls?.length) {
+          mass.yardFrame = part.roof === 'none' ? 'deck' : 'shed';
+        }
         rings.push(outer);
         pieces.push({ label: part.program ?? 'atelier', holes, massing: mass });
         height = Math.max(height, mass.eave_m + mass.rise_m);

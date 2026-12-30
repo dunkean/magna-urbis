@@ -4,7 +4,31 @@
  */
 import type { Point, Vertex3 } from '../../../../rust/bridge/housesContract';
 import { type ResolvedVolume } from '../cityMassing';
-import { RoofBuilder } from './roofGeometry';
+import { orientedBox, RoofBuilder } from './roofGeometry';
+
+/** Open frames for boat sheds. The two short ends must stay clear for
+ * hauling hulls. Follow the real edges even after a footprint edit. */
+export function shedFrame(mesh: RoofBuilder, ring: readonly Point[], base: number, eave: number) {
+  const box = orientedBox(ring);
+  if (!box || eave - base < 0.45) return;
+  const wood = 'city3d:wall:wood@755137';
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i],
+      b = ring[(i + 1) % ring.length];
+    const dx = b.x - a.x,
+      dy = b.y - a.y,
+      length = Math.hypot(dx, dy);
+    if (length < 0.3) continue;
+    const angle = Math.atan2(dy, dx);
+    const bays = Math.abs(dx * box.axis.x + dy * box.axis.y) > length * 0.7 ? Math.min(48, Math.ceil(length / 4.5)) : 1;
+    featureBox(mesh, (a.x + b.x) / 2, (a.y + b.y) / 2, length, 0.22, 0.24, angle, eave - 0.24, wood);
+    for (let j = 0; j < bays; j++) {
+      const x = a.x + (dx * j) / bays,
+        y = a.y + (dy * j) / bays;
+      featureBox(mesh, x, y, 0.21, 0.21, eave - base - 0.2, angle, base, wood);
+    }
+  }
+}
 
 /** Extend the eave outside the supporting wall without moving the roof's
  * bearing edge below the wall top. The short skirt stays in the eave plane. */
