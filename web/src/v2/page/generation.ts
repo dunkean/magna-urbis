@@ -13,7 +13,7 @@ import { settlementDisplayName } from '../mapPresentation';
 import type { UrbanBuilding, World } from '../../gen/types';
 import type { Action } from '../client';
 import type { TownGrowth, V2TownStage } from '../contracts';
-import { editRefusal } from '../urbanEditOptions';
+import { editRefusal, HouseFitError } from '../urbanEditOptions';
 import { runBase } from './housePreview';
 import { applyBuildingEdits, followRebuiltHouses, sameBody, townUrban, buildingSignature, type BuildingEditConflict } from '../edits';
 import { stagesForAction } from '../stageRegistry';
@@ -351,7 +351,7 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
         const message = e instanceof Error ? e.message : String(e);
         state.lastRunError = message;
         actions.log(`Failed: ${message}`);
-        const refusal = editRefusal(message);
+        const refusal = e instanceof HouseFitError ? message : editRefusal(message);
         if (refusal) actions.toast(refusal, true);
         else void actions.reportGenerationFailure(message);
       }

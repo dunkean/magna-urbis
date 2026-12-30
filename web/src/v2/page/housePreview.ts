@@ -94,7 +94,7 @@ async function compute(state: PageState): Promise<void> {
       const scene = state.world ? withHandEdits(state.world, hit.settlement, lot) : lot,
         area = ({ footprint }: PlacementBatch['buildings'][number]): number => footprint.reduce((sum, { outer }) => sum + Math.abs(outer.reduce((twice, p, i) => twice + p.x * outer[(i + 1) % outer.length].y - outer[(i + 1) % outer.length].x * p.y, 0)), 0),
         // Another use may put other bodies on the lot: the main one stands for it.
-        shown = scene.buildings.find(({ id }) => id === building.nativeRequestId) ?? scene.buildings.find(({ id }) => id === building.nativeId) ?? [...scene.buildings].sort((a, b) => area(b) - area(a))[0];
+        shown = scene.buildings.find(({ id }) => id === building.nativeId) ?? scene.buildings.find(({ id }) => id === building.nativeRequestId) ?? [...scene.buildings].sort((a, b) => area(b) - area(a))[0];
       current = { ...asked, waiting: false, scene: shown && { ...scene, buildings: [shown] } };
     }
   } catch (error) {

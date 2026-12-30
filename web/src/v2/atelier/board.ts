@@ -1,4 +1,4 @@
-import { insidePlot } from './plotLimit';
+import { cells, insidePlot } from './plotLimit';
 import { BOOL_GRID } from '../../gen/geo/bool';
 import { locate } from '../../gen/geo/split';
 import { heart, named, paintStorey, type StoreyLook } from '../interiors/draw';
@@ -163,7 +163,7 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents, look
     if (!all.length && renderPlan) {
       for (const room of renderPlan.plan.storeys[renderPlan.index].rooms) all.push(...room.outline);
     }
-    if (!outline && state?.plot) all.push(...state.plot.outer);
+    if (!outline && state?.plot) all.push(...cells(state.plot).flatMap(cell => cell.outer));
     const entrance = state?.design.entrance;
     if (!outline && entrance) all.push(entrance);
     if (!all.length) {
@@ -509,10 +509,10 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents, look
     if (state?.plot) {
       ctx.beginPath();
       ctx.rect(0,0,width,height);
-      for (const ring of rings(state.plot)) trace(ctx, ring, screen);
+      for (const cell of cells(state.plot)) for (const ring of rings(cell)) trace(ctx, ring, screen);
       ctx.fillStyle = '#58432c36';
       ctx.fill('evenodd');
-      outline(state.plot, TEAL, 2, undefined, [8,4]);
+      for (const cell of cells(state.plot)) outline(cell, TEAL, 2, undefined, [8,4]);
     }
 
     if (state?.roofMode) {

@@ -20,13 +20,13 @@ export function editOnMap(state: PageState, actions: PageActions, entity: Entity
   const { card } = house;
   const alone = selectedStandalone(state, entity);
   const town = entity.hit?.settlement;
-  const home = town && entity.hit ? placedAt(shownScene(world, town), entity.hit.building) : undefined;
+  const scene = town ? shownScene(world, town) : undefined;
+  const home = entity.hit ? placedAt(scene, entity.hit.building) : undefined;
   const data = (home as { programme?: { atelierSeed?: number; atelierCenter?: Point; atelierVariant?: string; atelierLot?: { width: number; depth: number; wealth: number }; role?: string } })?.programme;
   const id = town + '/' + home?.id;
   const saved = state.settings.workshopBuildings?.[id];
   const city = town && home ? nativeCityRecords(world)?.[town] : undefined;
   const parcel = city?.partitions?.flatMap(p => p.parcels).find(p => p.id === home?.parcel_id);
-  const shared = city?.scene?.buildings.some(b => b.id !== home?.id && b.parcel_id === home?.parcel_id);
   let angle = saved?.angle ?? 0;
   let origin: Point | undefined;
   async function source() {
@@ -46,7 +46,7 @@ export function editOnMap(state: PageState, actions: PageActions, entity: Entity
       copy = { name: title, source: JSON.stringify(fromPlan(card, plan, title)) };
       origin = card.bodies[0].outline[0];
     }
-    if (!home || !parcel || shared || alone) return copy;
+    if (!home || !parcel || !scene || alone) return copy;
     if (!origin) {
       // Older saves did not store the centre. Recover the oriented box,
       // not the axis-aligned centre of a rotated L-shaped building.
@@ -54,7 +54,9 @@ export function editOnMap(state: PageState, actions: PageActions, entity: Entity
       const delta = projectionOffset(readDesign(copy.source));
       origin = offset(center, { x: -delta.x, y: -delta.y }, angle);
     }
-    return { ...copy, plot: localPlot(parcel.shape, origin, angle) };
+    const { editingPlot } = await import('../atelier/sharedPlot');
+    const plot = editingPlot(parcel.shape, home, scene.buildings);
+    return { ...copy, plot: localPlot(plot, origin, angle) };
   }
   const apply = async (text: string, shift: Point = { x: 0, y: 0 }) => {
     const changed = () => Error(fr ? 'La carte a changé. Rouvrez ce bâtiment depuis la carte.' : 'Map changed. Reopen this building from the map.');
@@ -84,5 +86,5 @@ export function editOnMap(state: PageState, actions: PageActions, entity: Entity
     }
     world = state.world;
   };
-  void editWorkshopCopy(title, source(), (m, e) => actions.toast(m, e), alone || (parcel && !shared) ? apply : undefined);
+  void editWorkshopCopy(title, source(), (m, e) => actions.toast(m, e), alone || parcel ? apply : undefined);
 }

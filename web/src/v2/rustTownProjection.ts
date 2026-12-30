@@ -38,8 +38,13 @@ function projectTown(snapshot: RustTownSnapshot, population: number, culture: st
   const footprintH = layout.structure?.allocated.length ? layout.structure.allocated : layout.quarters.map(q => q.shape);
   const buildings: UrbanBuilding[] = [],
     ids: string[] = [];
-  // Preserve Array.find's first-match rule while avoiding a complete request
-  // scan for every projected building/component of a large city.
+  // A single request can produce several independent buildings. Only
+  // unique plots may use the request id as an alias for the building.
+  const seen = new Set<string>(), shared = new Set<string>();
+  for (const b of snapshot.scene?.buildings ?? []) {
+    if (seen.has(b.parcel_id)) shared.add(b.parcel_id);
+    seen.add(b.parcel_id);
+  }
   const requestByParcel = snapshot.scene?.buildings.length ? requestIndex(snapshot.sites) : new Map<string, string>();
   for (const building of snapshot.scene?.buildings ?? []) {
     const volumes = building.volumes,
@@ -81,7 +86,7 @@ function projectTown(snapshot: RustTownSnapshot, population: number, culture: st
         orientation: (building.transform.orientation_deg * Math.PI) / 180,
         nativeId: building.id,
         nativeParcelId: building.parcel_id,
-        nativeRequestId: requestByParcel.get(building.parcel_id) ?? building.id,
+        nativeRequestId: shared.has(building.parcel_id) ? building.id : requestByParcel.get(building.parcel_id) ?? building.id,
       };
       buildings.push(projection);
       ids.push(building.id);

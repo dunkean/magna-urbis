@@ -1,6 +1,7 @@
 import { example, level, part } from '../../src/v2/atelier/document';
 import { designInside, fitOrigin, localPlot, offset, projectionOffset } from '../../src/v2/atelier/plotLimit';
-import { rollBuilding, projectWorkshopEdit } from '../../src/v2/atelier/townPilot';
+import { editingPlot } from '../../src/v2/atelier/sharedPlot';
+import { changeWorkshopBuilding, rollBuilding, projectWorkshopEdit } from '../../src/v2/atelier/townPilot';
 import type { V2Settings } from '../../src/v2/contracts';
 import { rerollUrbanSeeds } from '../../src/v2/urbanSeeds';
 import type { World } from '../../src/gen/types';
@@ -42,6 +43,90 @@ const source = {
     },
   ],
 } as unknown as PlacementBatch;
+
+describe('Shared MU plots', () => {
+  const box = (x: number, x2: number, y = 110, y2 = 120) => rectangle({ x, y }, { x: x2, y: y2 });
+  const a = { ...source.buildings[0], id: 'a', footprint: [box(102, 118)], programme: { role: 'commerce.stable' } };
+  const b = { ...a, id: 'b', footprint: [box(124, 140)], entrance: { x: 132, y: 100 } };
+  const batch = { ...source, open_spaces: [], buildings: [a, b] };
+  const main = { ...town[0], scene: batch, layouts: [{ blocks: [], quarters: [], streets: [], culture: 'european-organic' }],
+    sites: [a, b].map(home => ({ id: home.id, parcel_id: 'p', surface: home.footprint })) } as unknown as RustTownSnapshot;
+  const world = { stats: {}, debug: { v2RustCities: { main } },
+    settlements: [{ key: 'main', population: 4000, culture: 'european-organic' }] } as unknown as World;
+  const edit = (x: number, y = 115) => ({ center: { x, y }, angle: 0, parcel: 'p', source: JSON.stringify(example(true)) });
+  const visible = (w: World) => nativeCityRecords(w)!.main.scene!.buildings;
+
+  it('accepts a party wall, rejects real overlap and reserves overhanging cellars', () => {
+    const plot = editingPlot(shape, b, batch.buildings);
+    expect(plot.holes).toHaveLength(1);
+    expect(designInside(example(true), localPlot(plot, { x: 126, y: 115 }))).toBe(true);
+    expect(designInside(example(true), localPlot(plot, { x: 125.999, y: 115 }))).toBe(false);
+    const changed = changeWorkshopBuilding(world, 'main', b.id, edit(126));
+    expect(visible(changed)[0]).toBe(a);
+    expect(changed.urban!.buildings.map(h => (h as { nativeRequestId?: string }).nativeRequestId)).toEqual(['a', 'b']);
+    expect(() => changeWorkshopBuilding(world, 'main', b.id, edit(125))).toThrow();
+    const d = example(true);
+    d.basements = 1;
+    d.levels.unshift(level([part(box(-10, 8, -5, 5))]));
+    const cellar = { ...edit(126), source: JSON.stringify(d) };
+    expect(() => changeWorkshopBuilding(world, 'main', b.id, cellar)).toThrow();
+    const next = changeWorkshopBuilding(world, 'main', b.id, { ...edit(128), source: cellar.source });
+    expect(() => changeWorkshopBuilding(next, 'main', a.id, edit(111))).toThrow();
+  });
+
+  it('retains existing detached wings on both sides of a neighbour crossing the lot', () => {
+    const wall = { ...b, footprint: [box(120, 124, 100, 152)] };
+    const home = { ...a, footprint: [...a.footprint, box(130, 134)] };
+    const plot = editingPlot(shape, home, [home, wall]);
+    expect(plot.wings).toHaveLength(1);
+    expect(insidePlot(home.footprint, plot)).toBe(true);
+    expect(insidePlot([box(117, 129)], plot)).toBe(false);
+    const rotated = localPlot(plot, { x: 102, y: 115 }, 30);
+    expect(insidePlot(home.footprint.map(p => localPlot(p, { x: 102, y: 115 }, 30)), rotated)).toBe(true);
+    expect(insidePlot([box(130, 134)], editingPlot(shape, a, [a, wall]))).toBe(false);
+  });
+
+  it('restores two saved edits together, even when one uses the former site of the other', async () => {
+    const run = async (x: number) => {
+      const settings = { local: {}, options: { seed: 'seed' }, workshopBuildings: { 'main/a': edit(132), 'main/b': edit(x, 140) } } as unknown as V2Settings;
+      return (await pilotTown(batch, [main], () => true, 0, { settings, town: 'main' })).buildings;
+    };
+    const restored = await run(116);
+    expect(restored[0].footprint).toEqual(b.footprint);
+    expect(restored[1]).not.toBe(b);
+    // A changed street has invalidated B, so the original B again prevents A.
+    expect(await run(146)).toEqual(batch.buildings);
+  });
+
+  it('rerolls only the second id and reopens its exact accepted shape', async () => {
+    const settings = { local: {}, options: { seed: 'seed' }, urban: { buildings: { 'main/b': { seed: 'stable-2' } } } } as unknown as V2Settings;
+    const rolled = await rollBuilding(world, settings, 'main', 'b', () => true);
+    expect(rolled).toBeDefined();
+    const [left, right] = visible(rolled!.world);
+    expect(left).toBe(a);
+    expect(right.footprint).not.toEqual(b.footprint);
+    expect(insidePlot(right.footprint, editingPlot(shape, b, batch.buildings))).toBe(true);
+    const saved = structuredClone(rolled!.settings);
+    expect(Object.keys(saved.workshopBuildings!)).toEqual(['main/b']);
+    const restored = await pilotTown(batch, [main], () => true, 0, { settings: saved, town: 'main' });
+    expect(restored.buildings[0]).toBe(a);
+    expect(restored.buildings[1].footprint).toEqual(right.footprint);
+    saved.urban!.buildings!['main/b'] = { seed: 'stable-3' };
+    const again = await rollBuilding(rolled!.world, saved, 'main', 'b', () => true);
+    expect(visible(again!.world)[0]).toBe(a);
+    expect(visible(again!.world)[1].footprint).not.toEqual(right.footprint);
+  });
+
+  it('keeps the previous plan when there is no safe draw in a narrow strip', async () => {
+    const wall = { ...a, footprint: [box(100, 141, 100, 152)] };
+    const slim = { ...b, footprint: [box(141, 144)] };
+    const scene = { ...batch, buildings: [wall, slim] };
+    const w = { ...world, debug: { v2RustCities: { main: { ...main, scene } } } } as unknown as World;
+    const settings = { local: {}, options: { seed: 'seed' }, urban: { buildings: { 'main/b': { seed: 'stable-4' } } } } as unknown as V2Settings;
+    await expect(rollBuilding(w, settings, 'main', 'b', () => true)).rejects.toThrow(/sublot|sous-parcelle/);
+    expect(visible(w)).toEqual([wall, slim]);
+  });
+});
 
 describe('Ultra city display pilot', () => {
   it('rerolls a single stable in the inspector and replays its accepted seed without touching neighbours', async () => {

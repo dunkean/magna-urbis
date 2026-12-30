@@ -1,4 +1,4 @@
-import { designInside, fitOrigin, localPlot, plotKey } from './plotLimit';
+import { cells, type Plot, designInside, fitOrigin, localPlot, plotKey } from './plotLimit';
 import { funeraryPlan } from '../interiors/funerary';
 import type { RoofMode } from '../../render/roofMode';
 import './atelier.css';
@@ -104,7 +104,7 @@ compose.className = 'compose primary';
 compose.setAttribute('aria-label', compose.textContent!);
 const targetKey = sessionStorage.getItem('mu-atelier:target');
 const link = targetKey && typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(targetKey) : undefined;
-const boundary: Shape | undefined = link ? JSON.parse(sessionStorage.getItem(plotKey) ?? 'null') : undefined;
+const boundary: Plot | undefined = link ? JSON.parse(sessionStorage.getItem(plotKey) ?? 'null') : undefined;
 function plotOf(s: WorkshopSnapshot) {
   return boundary && (s.shift ? localPlot(boundary, s.shift) : boundary);
 }
@@ -1963,7 +1963,10 @@ function refresh() {
     const toilets = plan.storeys.flatMap((s, i) => s.rooms.some(r => r.kind === 'privy') ? [title(i)] : []);
     meta.textContent += toilets.length ? ' · WC ' + toilets.join(', ') : t(' · Latrines manquantes', ' · Missing privy');
   }
-  if (boundary) meta.textContent += t(' · Parcelle MU ', ' · Map plot ') + Math.round(area(boundary)) + ' m²';
+  if (boundary) {
+    const label = boundary.neighbours ? t(' · Sous-parcelle disponible ', ' · Available sublot ') : t(' · Parcelle MU ', ' · Map plot ');
+    meta.textContent += label + Math.round(cells(boundary).reduce((sum, cell) => sum + area(cell), 0)) + ' m²';
+  }
   meta.title = meta.textContent;
   undo.disabled = !journal.undoable && !pendingJoin && !joining && !proposing;
   redo.disabled = !journal.redoable;

@@ -143,7 +143,8 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
           actions.toast('Wait for the current generation to finish.', true);
           return;
         }
-        const next = withHouseEdit(state.settings, scopedId, value);
+        const previous = state.settings;
+        const next = withHouseEdit(previous, scopedId, value);
         if (variation) discardWorkshop(next);
         validateSettings(next);
         state.settings = next;
@@ -169,6 +170,11 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
         const id = (b as UrbanBuilding & { nativeId?: string }).nativeId;
         const local = variation && ultraTown && id ? {reroll:id} : true;
         void actions.generate('town', hit.settlement, 'buildings', undefined, undefined, undefined, false, local).then(done => {
+          // A refused draw must not discard the saved workshop document.
+          if (!done && variation && state.settings === next) {
+            state.settings = previous;
+            actions.touchRecipe();
+          }
           if (!done || !state.world) return;
           const after = townUrban(state.world, hit.settlement)?.buildings.find(building => (building as UrbanBuilding & { nativeRequestId?: string }).nativeRequestId === requestId);
           if (after && variation && ultraTown) {

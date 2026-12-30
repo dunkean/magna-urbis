@@ -1,6 +1,5 @@
 import { isConvex } from '../../gen/geo/split';
-import { toGeom } from '../../gen/geo/bool';
-import polygonClipping from '../../vendor/polygonClipping';
+import { clip, size } from './planFootprint';
 import type { Design, Point, Shape } from './types';
 import { bbox } from '../../gen/core/geom';
 import { poleOf } from '../../gen/names/pole';
@@ -17,9 +16,15 @@ export function offset(p: Point, by: Point, angle = 0) {
 }
 const minus = (a: Point, b: Point) => ({ x: a.x - b.x, y: a.y - b.y });
 
-export function localPlot(plot: Shape, origin: Point, angle = 0): Shape {
+// The main component frames the generator. A detached wing can occupy
+// another connected component of the same parcel beyond a party wall.
+export type Plot = Shape & { neighbours?: number; wings?: Shape[] };
+export const cells = (plot: Plot): Shape[] => [plot, ...(plot.wings ?? [])];
+
+export function localPlot(plot: Plot, origin: Point, angle = 0): Plot {
   const local = (p: Point) => offset(zero, minus(p, origin), -angle);
-  return { outer: plot.outer.map(local), holes: plot.holes.map(r => r.map(local)) };
+  const move = (s: Shape) => ({ outer: s.outer.map(local), holes: s.holes.map(r => r.map(local)) });
+  return { ...move(plot), neighbours: plot.neighbours, wings: plot.wings?.map(move) };
 }
 
 export function midpoint(points: Point[]) {
@@ -35,14 +40,14 @@ export function projectionOffset(d: Design) {
   return points.length ? midpoint(points) : zero;
 }
 
-export function designInside(d: Design, plot: Shape) {
+export function designInside(d: Design, plot: Plot) {
   const parts = d.levels.flatMap(l => l.parts);
   return !parts.length || insidePlot(parts, plot);
 }
 
 // Only a full replacement may choose a new origin. Never move or shrink
 // hand-drawn volumes to make a failed edit fit.
-export function fitOrigin(d: Design, plot: Shape): Point | undefined {
+export function fitOrigin(d: Design, plot: Plot): Point | undefined {
   const parts = d.levels.flatMap(l => l.parts);
   if (!parts.length) return zero;
   const middle = midpoint(parts.flatMap(p => p.outer));
@@ -53,13 +58,13 @@ export function fitOrigin(d: Design, plot: Shape): Point | undefined {
   return test(midpoint(plot.outer)) ?? test(poleOf(plot.outer, plot.holes).p);
 }
 
-export function insidePlot(parts: Shape[], plot: Shape) {
+export function insidePlot(parts: Shape[], plot: Plot) {
   if (!parts.length || parts.some(p => p.outer.length < 3 || !(area(p) > 0.01))) return false;
   // A segment joining two interior points stays inside a convex lot.
   // Leave contacts, reverse winding, concavities and courtyards to MU's
   // polygon difference, with the original absolute city coordinates.
   const ring = plot.outer;
-  if (!plot.holes.length && ring.length >= 3 && isConvex(ring, 0)) {
+  if (!plot.wings?.length && !plot.holes.length && ring.length >= 3 && isConvex(ring, 0)) {
     let contact = false;
     for (let i = 0; i < ring.length; i++) {
       const a = ring[i],
@@ -75,7 +80,8 @@ export function insidePlot(parts: Shape[], plot: Shape) {
     }
     if (!contact) return true;
   }
-  const difference = polygonClipping.difference as (a: ReturnType<typeof toGeom>, b: ReturnType<typeof toGeom>) => ReturnType<typeof toGeom>;
-  const target = toGeom(plot);
-  return parts.every(part => difference(toGeom(part), target).length === 0);
+  const target = cells(plot);
+  // A rotated wall transformed to local coordinates and back can leave
+  // a microscopic sliver. Keep the tolerance far below a square millimetre.
+  return parts.every(part => size(clip([part], target, 'difference')) < 1e-8);
 }

@@ -94,6 +94,9 @@ export function forcedUseRefusal(cause: string | undefined, role: string): strin
   return translate(template).replace('{type}', label);
 }
 
+// A valid local request can have no solution in the remaining space.
+export class HouseFitError extends Error {}
+
 /** Why the engine refused an edit, worded for the person; undefined for any other failure. */
 export function editRefusal(message: string): string | undefined {
   const at = message.indexOf('forced_use_refused:');
