@@ -23,7 +23,7 @@ uniform float exposure;
 uniform bool ultra, premium, modernStudio, medina;
 uniform vec3 eye;
 vec3 reliefNormal;
-float cavity=1., reliefDepth=.016, gloss=.03;
+float cavity=1., reliefDepth=.016, gloss=.03, roofRelief=0.;
 float buildingLight(vec3 n){return .5+max(0.,dot(n,light));}
 vec3 roofSunDirection(){return light;}
 ${BUILDING_GRAIN_GLSL}
@@ -43,6 +43,16 @@ vec3 exterior(vec3 c){
   float fp=length(abs(dFdx(vp))+abs(dFdy(vp)));
   vec3 paint=pow(max(c,vec3(0.)),vec3(1./2.2));
   if(premium){
+    if(cls>0 && cls<=13 && cls!=6 && n.y>.09){
+      roofRelief=cls>=7 && cls<=10 ? .58 : 1.;
+      // Bend pigment and height together. The chart is in metres, so
+      // courses stay registered while the camera moves along a slope.
+      if(cls<=5 || cls==11){
+        vec2 q=chart.xy;
+        chart.xy+=(.78+.26*exposure)*vec2(.029*(wearNoise(q*.81)-.5),
+          .048*(wearNoise(q*vec2(.93,.46)+3.7)-.5));
+      }
+    }
     bool hard=cls==19 || cls==22 || cls==23 || cls==24 || cls==27 || cls==29 || cls==30;
     bool metal=cls==16 || cls==31;
     reliefDepth=metal?.006:hard?.032:cls==7 || cls==8?.038:cls<19?.024:.014;

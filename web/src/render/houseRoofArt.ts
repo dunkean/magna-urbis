@@ -659,16 +659,20 @@ export function roofHeight(style: string): RoofHeight | undefined {
   if (['tile','slate','shingle','slab','obsidian','leaf-scale'].includes(style)) {
     const scale=style==='leaf-scale', rock=style==='slab'||style==='obsidian';
     const cols=rock?6:scale?9:13, rows=scale?8:12;
-    const rise=style==='tile'?34:style==='slate'?21:rock?28:25;
-    const crown=style==='tile'?14:scale?10:4;
+    const rise=style==='tile'?39:style==='slate'?28:rock?28:32;
+    const crown=style==='tile'?21:scale?13:6;
+    const rng=random(seed^739);
+    const roll=Array.from({length:cols*rows},()=>8*rng()-4);
     return (u,v) => {
-      const row=Math.floor(v*rows);
+      let row=Math.floor(v*rows);
       let x=phase(u*cols-(row&1)*.5), y=phase(v*rows);
       // The rounded toe of the upper course overlaps the next head.
       const toe=(scale?.34:style==='tile'?.15:.06)*Math.pow(x*2-1,2);
-      if(y>1-toe){x=phase(x+.5);y-=1;}
+      if(y>1-toe){x=phase(x+.5);y-=1;row++;}
       const bevel=ramp(edge(x)*14);
-      return 4+bevel*(rise*ramp(y+.02)+crown*(1-(2*x-1)**2));
+      const col=wrap(Math.floor(u*cols-(row&1)*.5),cols);
+      const tilt=roll[wrap(row,rows)*cols+col]*(2*x-1);
+      return 4+bevel*((rise+tilt)*ramp(y+.02)+crown*(1-(2*x-1)**2));
     };
   }
   if (['pantile','glazed','bamboo','country-clay','pressed-clay'].includes(style)) {
@@ -692,7 +696,7 @@ export function roofHeight(style: string): RoofHeight | undefined {
     return (u,v)=>{
       const x=phase(u),y=phase(v);
       const t=y*rows+.29*wave(x,y);
-      return 30+14*bundles(x,y)+6*wisps(x,y)+9*Math.sin(Math.PI*t)**2;
+      return 30+16*bundles(x,y)+8*wisps(x,y)+13*Math.sin(Math.PI*t)**2;
     };
   }
   if (['metal','cassette','riveted','service-panel','glazing','solar','bitumen'].includes(style)){

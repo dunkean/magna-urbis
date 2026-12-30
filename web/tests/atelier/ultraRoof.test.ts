@@ -55,6 +55,54 @@ describe('Ultra measured roof caps', () => {
     expect(details([left, { ...right, material: 'city3d:detail:ridge@ccbbaa' }]).faces).toHaveLength(0);
   });
 
+  it('covers a split dormer ridge only when both sides agree along its full length', () => {
+    const [pan, other] = ridge('tile');
+    const strip = (x: number, y: number, z = 4.01): BuildingTriangle => ({
+      ...other, points: [[x, 0, z], [y, 0, z], [(x+y)/2, -2, z-1]],
+    });
+    const first = strip(0, 1.5), second = strip(4, 1.5);
+    const cap = details([first, second, pan]);
+    expect(cap.faces.length).toBeGreaterThan(20);
+    expect(details([pan, second, first])).toEqual(cap);
+    expect(details([pan, first])).toEqual(details([]));
+    expect(details([pan, first, strip(4, 1.6)])).toEqual(details([]));
+    expect(details([pan, first, strip(4, 1.5, 4.06)])).toEqual(details([]));
+    expect(details([pan, first, { ...second, normal: pan.normal }])).toEqual(details([]));
+  });
+
+  it('adds an uneven cut only on a measured, exposed eave and keeps its ends tucked in', () => {
+    const [pan, opposite] = ridge('tile', 0, true);
+    const trim: BuildingTriangle = { ...opposite, material: 'city3d:detail:ridge@ccbbaa' };
+    const mesh = details([pan, trim]);
+    expect(details([trim, pan])).toEqual(mesh);
+    expect(details([pan])).toEqual(details([]));
+    expect(details([pan, opposite, trim])).toEqual(details([]));
+    expect(details([ridge('steel', 0, true)[0], trim])).toEqual(details([]));
+    expect(mesh.faces.length).toBeGreaterThan(6);
+    expect(mesh.vertices.every(v => v.y <= 0 && v.y > -.12)).toBe(true);
+    expect(mesh.vertices.filter(v => v.x === 0 || v.x === 4).every(v => v.y >= -.045)).toBe(true);
+    const tips = mesh.vertices.filter(v => v.y < -.05);
+    expect(new Set(tips.map(v => v.z)).size).toBeGreaterThan(5);
+    const ruin = createUltraRoof({ seed: 39, condition: 'ruin' });
+    for (const f of [pan, trim]) ruin.face(f, colour);
+    expect(ruin.finish().faces).toHaveLength(0);
+  });
+
+  it('bounds extra geometry for a complex of thatched roofs', () => {
+    const faces: BuildingTriangle[] = [];
+    for (let i = 0; i < 80; i++) {
+      const [pan, trim] = ridge('thatch', 0, true);
+      for (const f of [pan, { ...trim, material: 'city3d:detail:ridge@ccbbaa' }]) {
+        const shift = ([x,y,z]: BuildingVector): BuildingVector => [x + 5 * i,y,z];
+        const [a,b,c] = f.points;
+        faces.push({ ...f, points: [shift(a),shift(b),shift(c)] });
+      }
+    }
+    const mesh = details(faces);
+    expect(mesh.faces.length).toBeGreaterThan(200);
+    expect(mesh.faces.reduce((sum, f) => sum + f.vertices.length - 2, 0)).toBeLessThanOrEqual(576);
+  });
+
   it('joins the wider thatched crown back into the pitch of both roof pans', () => {
     for (const cover of ['thatch', 'reed']) {
       const mesh = details(ridge(cover));

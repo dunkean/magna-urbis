@@ -207,7 +207,7 @@ vec3 houseSurface(vec3 base, float layer, vec3 N, vec3 p, vec3 surfaceMetres){
   // The roof profile is metric. A dark slate and a pale slate sit at
   // the same height. Walls retain their original pigment-based relief.
   bool profiled=premium && textureGrad(uHouseSurface,vec3(uv,layer-1.),dx,dy).a<.97;
-  float amplitude=profiled?.080:reliefDepth;
+  float amplitude=profiled ? .080+.023*roofRelief : reliefDepth;
   float closeWeight=ultra ? 1.-smoothstep(.006,.026,footprint) : 0.;
   if(closeWeight>0. && abs(determinant)>1e-10){
     vec3 V=normalize(eye-p);
@@ -252,6 +252,7 @@ vec3 houseSurface(vec3 base, float layer, vec3 N, vec3 p, vec3 surfaceMetres){
     // sides of a joint. Retain the cheaper forward sample on smaller houses.
     vec2 dh=vec2(dot(plusU.rgb-ink,luma),dot(plusV.rgb-ink,luma))*(.022/t);
 #ifdef HOUSE_CLOSE_INSPECTION
+    float recess=0.;
     vec2 slope=vec2(plusU.a,plusV.a)-centre.aa;
 #endif
     if(footprint<.011){
@@ -260,6 +261,9 @@ vec3 houseSurface(vec3 base, float layer, vec3 N, vec3 p, vec3 surfaceMetres){
       vec2 central=vec2(dot(plusU.rgb-minusU.rgb,luma),dot(plusV.rgb-minusV.rgb,luma))*(.046/(2.*t));
       dh=mix(central,dh,smoothstep(.004,.011,footprint));
 #ifdef HOUSE_CLOSE_INSPECTION
+      // Curvature isolates recessed seams even with the sun behind
+      // the viewer. Reuse the normal's four samples, fading before mip blur.
+      recess=(.5*max(plusU.a+minusU.a,plusV.a+minusV.a)-centre.a)*(1.-smoothstep(.004,.011,footprint));
       slope=mix(.5*vec2(plusU.a-minusU.a,plusV.a-minusV.a),slope,smoothstep(.004,.011,footprint));
 #endif
     }
@@ -278,14 +282,15 @@ vec3 houseSurface(vec3 base, float layer, vec3 N, vec3 p, vec3 surfaceMetres){
         blocker=max(blocker,above*amplitude-sunHeight*reach);
       }
       float lip=clamp(max(-slope.y,0.)*2.,0.,1.);
-      cavity*=1.-resolved*(.39*smoothstep(.001,.019,blocker)+.22*lip);
+      cavity*=1.-resolved*(.39*smoothstep(.001,.019,blocker)+(.22+.16*roofRelief)*lip);
+      cavity*=1.-roofRelief*resolved*(.32*smoothstep(.01,.17,recess)+.19*(1.-smoothstep(.04,.40,centre.a)));
     }
 #endif
     vec3 gradient=(dot(dh,dx)*rx+dot(dh,dy)*ry)/determinant;
 #ifdef HOUSE_CLOSE_INSPECTION
     // Supply the perturbed normal to the complete lighting pass exactly once.
     if(premium){
-      gradient*=profiled ? 1.46 : mix(.91+reliefDepth*19.,1.23+reliefDepth*34.,closeWeight);
+      gradient*=profiled ? 1.46+.38*roofRelief : mix(.91+reliefDepth*19.,1.23+reliefDepth*34.,closeWeight);
       gradient/=max(1.,length(gradient)/(profiled?1.8:.95));
       reliefNormal=normalize(N-gradient*(1.-smoothstep(.009,.035,footprint)));
       return base*mix(vec3(1.),pigment,fade);

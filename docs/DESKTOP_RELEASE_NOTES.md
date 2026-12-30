@@ -1,5 +1,7 @@
 ## Alpha 0.3.30
 
+- Workshop AAA and Ultra roofs show deeper overlapping courses, rounded tiles and uneven thatch. Ultra adds irregular edges along exposed eaves and gables.
+
 - Workshop doors, windows and lamps now follow the raised floor of each stilt house.
 - Fixed a workshop preview failure when an angled room shared the edge of a stair tower.
 - Workshop lighting and façade fittings follow local materials and building use. New pā council houses use wood and thatch. Woven walls show individual reeds. Thatch follows pyramidal slopes and porches keep their own grain around curved buildings.

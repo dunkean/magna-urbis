@@ -15,6 +15,12 @@ describe('workshop material profile in mm',()=>{
     expect(high).toBeLessThanOrEqual(75);
     expect(high-low).toBeGreaterThan(10);
   });
+  it('rounds each tile across its width and varies the tilt between neighbours',()=>{
+    const tile=roofHeight('tile')!;
+    const course=(x:number)=>tile(x/13,.68/12);
+    expect(course(.5)).toBeGreaterThan((course(.1)+course(.9))/2+12);
+    expect(course(.2)-course(.8)).not.toBeCloseTo(course(1.2)-course(1.8),3);
+  });
   it('raises the exposed tile lip and the middle of horizontal logs',()=>{
     const tile=roofHeight('tile')!;
     expect(tile(.5/13,.94/12)).toBeGreaterThan(tile(.5/13,.04/12)+22);
