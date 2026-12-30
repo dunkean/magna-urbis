@@ -92,6 +92,12 @@ const programmes: Partial<Record<InteriorPlan['recipe'], Programme>> = {
 };
 
 function profile(role: string, family: InteriorPlan['recipe'], variant?: string): Programme | undefined {
+  if (family === 'hospital') {
+    if (role === 'civic.hospice' || role === 'road_hospice') return programme(['infirmary', 'dormitory', 'kitchen', 'refectory'], { chamber: 5, dormitory: 4, infirmary: 3, store: 2, reception: 2 });
+    if (role === 'civic.healer' || role === 'healer_house') return programme(['infirmary', 'store', 'chamber'], { study: 2, kitchen: 2, chamber: 2 });
+    if (role === 'civic.clinic') return programme(['infirmary', 'reception', 'office'], { infirmary: 4, office: 3, laboratory: 2, store: 2 });
+    if (role === 'civic.infirmary' || role === 'monastic_infirmary') return programme(['infirmary', 'store', 'reception'], { infirmary: 5, chamber: 2, office: 1 });
+  }
   if (family === 'school' && (variant === 'campus.dormitories' || /academy|university|madrasa|calmecac/.test(role))) return boarding;
   if (family === 'lodging' && /caravanserai|funduq/.test(role)) return programme(['hall', 'stable', 'chamber', 'store', 'kitchen'], { chamber: 6, store: 5, dormitory: 3, stable: 2, tack: 1 });
   if (role === 'civic.fire-station') return programme(['workshop', 'dormitory', 'office'], { workshop: 4, store: 3, dormitory: 2, kitchen: 1 });

@@ -48,7 +48,7 @@ const FAMILIES: &[Line] = &[
     (&["bath", "hammam", "thermae"], "baths", Baths, &[Parlour, Store], &[Parlour]),
     (&["library", "wizard-tower"], "library", Library, &[Closet, Store], &[Closet, Parlour]),
     (&["barracks"], "barracks", Ward, &[Kitchen, Hall, Store, Dormitory], &[Dormitory, Chamber]),
-    (&["hospital", "maristan"], "hospital", Ward, &[Kitchen, Store, Parlour, Dormitory], &[Dormitory, Chamber]),
+    (&["hospital", "maristan", "infirmary", "clinic", "hospice", "healer"], "hospital", Ward, &[Kitchen, Store, Parlour, Dormitory], &[Dormitory, Chamber]),
     (&["caravanserai", "funduq", "dharamshala"], "lodging", Lodging, &[Store, Stable, Kitchen, Chamber, Chamber], &[Chamber, Chamber]),
     (&["market", "department-store", "souk", "bazaar", "macellum", "emporium", "maidan", "exchange"], "market", Market, &[Shop, Shop], &[Store, Closet]),
     (&["stable", "byre", "sheepfold"], "stable", Stables, &[Tack, Store], &[Loft]),

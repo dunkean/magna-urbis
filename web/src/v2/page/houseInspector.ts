@@ -3,7 +3,8 @@
  * form, parcel content and regeneration. Opened from a map click, the 3D view and the runs that kept a selected house.
  */
 import type { PageActions, PageState } from './contract';
-import { setHTML, insertHTML, translate, nameHTML, registerMessages } from '../i18n';
+import { ultraTown } from '../../render/ultraPilot';
+import { getLanguage, setHTML, insertHTML, translate, nameHTML, registerMessages } from '../i18n';
 import { getDistanceUnit, unitFactor } from '../units';
 import { featureDisplayName } from '../mapPresentation';
 import { organizeInspector } from '../advancedPanel';
@@ -130,7 +131,7 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
         'beforeend',
         `<div class="edit-building"><div class="v2-edit-actions"><button id="house-native-apply" class="small selection-rebuild">↻ <span data-i18n="Regenerate building">${translate('Regenerate building')}</span></button><button id="house-native-reset" class="quiet small selection-reset" data-i18n="Use parent settings">${translate('Use parent settings')}</button><button id="house-reroll" class="settlement-reroll subdivision-reroll" aria-label="${translate('Reroll house')}"><i class="art art-dice" aria-hidden="true"></i></button></div><div id="house-native-controls" data-request-id="${esc(requestId)}"></div></div>`,
       );
-      const apply = (value: unknown) => {
+      const apply = (value: unknown, variation = false) => {
         if (state.busy) {
           actions.toast('Wait for the current generation to finish.', true);
           return;
@@ -144,12 +145,31 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
           if (!building) return undefined;
           const id = (building as UrbanBuilding & { nativeId?: string }).nativeId,
             native = nativeCityRecords(source ?? undefined)?.[hit.settlement]?.scene?.buildings.find(item => item.id === id) as { volumes?: { roof_system?: string }[]; programme?: { massing?: { roof?: string; floors?: number }[] } } | undefined;
-          return JSON.stringify([buildingSignature(building), building.roof, building.storeys, building.height, building.kind, building.arch, native?.volumes?.map(volume => volume.roof_system), native?.programme?.massing?.map(piece => [piece.roof, piece.floors])]);
+          return JSON.stringify([
+            ultraTown ? (native as PlacedBuilding | undefined)?.footprint : undefined,
+            buildingSignature(building),
+            building.roof,
+            building.storeys,
+            building.height,
+            building.kind,
+            building.arch,
+            native?.volumes?.map(volume => volume.roof_system),
+            native?.programme?.massing?.map(piece => [piece.roof, piece.floors]),
+          ]);
         };
         const before = identity(b);
         void actions.generate('town', hit.settlement, 'buildings', undefined, undefined, undefined, false, true).then(done => {
           if (!done || !state.world) return;
           const after = townUrban(state.world, hit.settlement)?.buildings.find(building => (building as UrbanBuilding & { nativeRequestId?: string }).nativeRequestId === requestId);
+          if (after && variation && ultraTown) {
+            const id = (after as UrbanBuilding & { nativeId?: string }).nativeId;
+            const placed = nativeCityRecords(state.world)?.[hit.settlement]?.scene?.buildings.find(item => item.id === id);
+            const seed = (placed as { programme?: { atelierSeed?: number } } | undefined)?.programme?.atelierSeed;
+            if (seed === undefined) {
+              actions.toast(getLanguage() === 'fr' ? 'Aucune variante de l’atelier ne tient sur cette parcelle. Modèle de ville conservé.' : 'No workshop variant fits this plot. Using the city model.');
+              return;
+            }
+          }
           if (after && identity(after) === before) actions.toast('The building is already like this: nothing changed.');
         });
       };
@@ -318,7 +338,7 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
         try {
           const current = state.settings.urban?.buildings?.[scopedId] ?? {};
           const base = String(current.seed ?? nativeRequest?.config?.seed ?? state.settings.options.seed);
-          apply({ ...current, seed: rerollSeed(base, ['house']) });
+          apply({ ...current, seed: rerollSeed(base, ['house']) }, true);
         } catch (e) {
           actions.toast(String(e), true);
         }

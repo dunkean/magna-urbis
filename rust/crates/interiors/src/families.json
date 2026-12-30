@@ -398,6 +398,10 @@
     ],
     "hospital": [
       "civic.hospital",
+      "civic.infirmary",
+      "civic.clinic",
+      "civic.hospice",
+      "civic.healer",
       "civic.maristan",
       "road_hospice",
       "healer_house",

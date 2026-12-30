@@ -1,3 +1,5 @@
+import type { V2Settings } from '../../src/v2/contracts';
+import { rerollUrbanSeeds } from '../../src/v2/urbanSeeds';
 import type { World } from '../../src/gen/types';
 import { nativeCityRecords } from '../../src/v2/nativeProducts';
 import { describe, it, expect } from 'vitest';
@@ -5,7 +7,7 @@ import type { PlacementBatch, PlacedBuilding } from '../../../rust/bridge/urbanA
 import type { Parcel } from '../../../rust/bridge/urban';
 import type { RustTownSnapshot } from '../../src/v2/rustUrban';
 import { rectangle } from '../../src/v2/atelier/geometry';
-import { insidePlot, lotFrame, pilotTown, rollTownWorld, townDraw } from '../../src/v2/atelier/townPilot';
+import { insidePlot, lotFrame, pilotTown, allocation, rollTownWorld, townDraw } from '../../src/v2/atelier/townPilot';
 import { readMassing } from '../../src/render/cityMassing';
 import { city3dScene } from '../../src/render/city3d/scene';
 
@@ -27,6 +29,7 @@ const source = {
       function: 'collective',
       recipe_id: 'silhouette',
       ground_z_m: 2,
+      transform: { orientation_deg: 0 },
       culture: { culture: 'european-organic' },
       programme: { role: 'worship.monastery', wealth: 0.4, landmark: true },
       footprint: [rectangle({ x: 115, y: 110 }, { x: 130, y: 125 })],
@@ -89,6 +92,7 @@ describe('Ultra city display pilot', () => {
     const run = (base: World, i: number) => rollTownWorld(base, i, () => true);
     const first = await run(world, 0),
       second = await run(first, 1);
+    expect(nativeCityRecords(allocation(first))!.main.scene).toBe(main.scene);
     expect(townDraw(second)?.roll).toBe(1);
     expect(townDraw(second)?.stops.map(s => s.id)).toEqual(townDraw(first)?.stops.map(s => s.id));
     expect((await run(structuredClone(world), 1)).urban).toEqual(second.urban);
@@ -102,6 +106,54 @@ describe('Ultra city display pilot', () => {
     expect(snapshot.buildingIds.length).toBe(second.urban?.buildings.length);
     expect((await run(second, 0)).urban).toEqual(first.urban);
     expect(main.scene.buildings[0]).toBe(source.buildings[0]);
+  });
+  it('recovers the original sites after a saved map loses the live draw cache', async () => {
+    const b = source.buildings[0];
+    const site = { ...b, offset: 0, surface: b.footprint, preview: true };
+    const main = { ...town[0], scene: { ...source, open_spaces: [] }, sites: [site], layouts: [{ blocks: [], quarters: [], streets: [], culture: 'european-organic' }] };
+    const base = { stats: {}, debug: { v2RustCities: { main } }, settlements: [{ key: 'main', population: 4000, culture: 'european-organic' }] } as unknown as World;
+    const run = (world: World, i: number) => rollTownWorld(world, i, () => true);
+    const live = await run(base, 2),
+      reopened = structuredClone(live);
+    expect(townDraw(reopened)?.roll).toBe(2);
+    expect(nativeCityRecords(allocation(reopened))!.main.scene!.buildings[0].footprint).toEqual(b.footprint);
+    expect((await run(reopened, 3)).urban).toEqual((await run(base, 3)).urban);
+  });
+  it('honours per-house and stage seeds and keeps the neighbouring parcel unchanged for local edits', async () => {
+    const city = {
+      ...town[0],
+      sites: [
+        { id: 'p/request', parcel_id: 'p' },
+        { id: 'q/request', parcel_id: 'q' },
+      ],
+      partitions: [{ parcels: [parcel, { ...parcel, id: 'q' }] }],
+    } as unknown as RustTownSnapshot;
+    const batch = { ...source, buildings: [source.buildings[0], { ...source.buildings[0], id: 'q/b', parcel_id: 'q' }] };
+    const settings = { options: { seed: 'seed' }, urban: { buildings: {} }, local: {} } as unknown as V2Settings;
+    const run = async () => (await pilotTown(batch, [city], () => true, 0, { town: 'main', settings })).buildings;
+    const first = await run();
+    settings.urban!.buildings!['main/p/request'] = { seed: 'from-inspector' };
+    const next = await run();
+    expect(next[0].footprint).not.toEqual(first[0].footprint);
+    expect(next[1]).toEqual(first[1]);
+    expect(await run()).toEqual(next);
+    rerollUrbanSeeds(settings, ['main'], 'houses');
+    expect((await run())[1].footprint).not.toEqual(first[1].footprint);
+  });
+  it('keeps urban care facilities in the medical family and provides editable envelopes', async () => {
+    const { familyOf } = await import('../../src/v2/interiors/families');
+    const { drawExterior } = await import('../../src/v2/atelier/townPilot');
+    for (const [role, culture] of [
+      ['civic.hospice', 'european-organic'],
+      ['civic.infirmary', 'european-organic'],
+      ['civic.clinic', 'cyberpunk'],
+      ['civic.healer', 'barbarian'],
+    ]) {
+      expect(familyOf(role)).toBe('hospital');
+      const design = await drawExterior(role, culture, 733, { width: 27, depth: 33, wealth: 0.4 }, 'auto');
+      expect(design.role).toBe(role);
+      expect(design.levels[0].parts.length).toBeGreaterThan(0);
+    }
   });
   it('leaves shared plots and interrupted jobs alone', async () => {
     const shared = { ...source, buildings: [...source.buildings, ...source.buildings] };

@@ -205,7 +205,7 @@ export function mountProjectFiles(state: PageState, actions: PageActions): void 
         $<HTMLButtonElement>('#cancel-job').disabled = true;
         const project = openCityPreview(source, link, actions.updateProgress);
         if (!ultraTown) return project;
-        return project.then(async p => ({ ...p, world: await (await import('../atelier/townPilot')).seedTown(p.world, () => !state.cancelled) }));
+        return project.then(async p => ({ ...p, world: await (await import('../atelier/townPilot')).seedTown(p.world, () => !state.cancelled, p.settings) }));
       });
       actions.log('Import: Azgaar FMG');
     },

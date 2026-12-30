@@ -12,6 +12,7 @@ const synonyms = [
   'rural.dovecote dovecote', 'rural.ferry ferry', 'defence.fort fort', 'civic.forum forum',
   'open.garden garden', 'civic.ghat ghat', 'rural.glasshouse glasshouse', 'storage.granary granary',
   'civic.hammam hammam', 'rural.hermitage hermitage', 'rural.holy-well holy_well',
+  'civic.hospice road_hospice', 'civic.healer healer_house', 'civic.infirmary monastic_infirmary',
   'civic.hospital hospital', 'rural.hunting-lodge hunting-lodge hunting_lodge',
   'rural.icehouse ice_house', 'commerce.inn inn', 'craft.kiln kiln', 'civic.library library',
   'rural.limekiln lime_kiln limekiln', 'elite.manor manor', 'commerce.market market',

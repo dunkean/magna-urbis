@@ -18,8 +18,10 @@ export function siteFamily(d: Design, width: number, depth: number, wealth: numb
   const farm = family === 'farm';
   const domestic = ['dwelling', 'dwelling.house', 'dwelling.row', 'dwelling.townhouse', 'housing'].includes(d.role);
   const trade = d.role === 'commerce.shop' || family === 'shop' || family === 'craft';
-  const school = family === 'school' || family === 'hospital' || family === 'barracks';
-  if (!(inn || farm || domestic || trade || school) || width < 7 || depth < 10 || (school && Math.min(width, depth) < 18)) return;
+  const outpatient = ['civic.infirmary', 'civic.clinic', 'civic.healer', 'healer_house', 'monastic_infirmary'].includes(d.role);
+  const hospice = d.role === 'civic.hospice' || d.role === 'road_hospice';
+  const school = family === 'school' || (family === 'hospital' && !outpatient) || family === 'barracks';
+  if (!(inn || farm || domestic || trade || school || outpatient) || width < 7 || depth < 10 || (school && Math.min(width, depth) < 18)) return;
   const h = habitat(d.culture, wealth);
   const rng = new Rng('site/' + d.role + '/' + d.culture + '/' + seed);
   // Vary the type independently of dimensions. A golden-ratio step spreads
@@ -63,7 +65,11 @@ export function siteFamily(d: Design, width: number, depth: number, wealth: numb
   const main: Part[] = [];
   const range = (x: number, y: number, a: number, b: number) => main.push(create(x, y, a, b));
   let entry = w / 2;
-  const forms = h.court
+  // The hospice shelters travellers around a protected court. Smaller
+  // practices keep treatment on the entrance floor, with a rear dispensary.
+  const forms = hospice ? ['court', 'patio', 'double', 'side', 'court']
+    : outpatient ? ['elbow', 'hall', 'rear', 'tail']
+    : h.court
     ? ['patio', 'court', 'side', 'elbow', 'patio', 'double', 'court']
     : row
       ? ['rear', 'elbow', 'side', 'tail', 'double', 'court', 'rear']
@@ -117,8 +123,8 @@ export function siteFamily(d: Design, width: number, depth: number, wealth: numb
 
   const elevation = rng.fork('elevation');
   const upstairs = !h.communal || !domestic;
-  const second = upstairs && (caravan || school || family === 'inn' || elevation.chance((row ? 0.55 : 0.12) + 0.64 * wealth));
-  const third = second && (school || (row && !farm && !inn) || (caravan && wealth > 0.7)) && elevation.chance(0.1 + wealth * 0.65);
+  const second = upstairs && (!outpatient || (d.role === 'civic.clinic' && w * span >= 120)) && (caravan || school || family === 'inn' || elevation.chance((row ? 0.55 : 0.12) + 0.64 * wealth));
+  const third = second && !outpatient && !hospice && (school || (row && !farm && !inn) || (caravan && wealth > 0.7)) && elevation.chance(0.1 + wealth * 0.65);
   const rise = (base: number) => Math.round((base + wealth * 0.5 + elevation.range(-0.2, 0.3)) * 10) / 10;
   const levels = [level([...main], rise(school ? 4 : inn || trade ? 3.5 : 2.8))];
   const front = bbox(main[0].outer);
@@ -143,7 +149,7 @@ export function siteFamily(d: Design, width: number, depth: number, wealth: numb
   const toilet = privy && yard >= 4;
   if (toilet) ground.push(create(w - 2, depth - 2, 2, 2, 'privy'));
   if (service && yard >= 6) {
-    const use: AnnexUse = farm || caravan || (inn && sheds.chance(0.68)) ? 'stable' : trade ? 'store' : school || inn ? sheds.pick(['kitchen', 'store'] as const) : 'workshop';
+    const use: AnnexUse = farm || caravan || (inn && sheds.chance(0.68)) ? 'stable' : trade || outpatient ? 'store' : school || inn ? sheds.pick(['kitchen', 'store'] as const) : 'workshop';
     const available = w - (toilet ? 4 : 0);
     const a = Math.min(available, use === 'stable' ? sheds.int(6, 10) : sheds.int(4, 6));
     if (a >= (use === 'stable' ? 4 : 3)) ground.push(create(0, depth - yard + 2, a, yard - 2, use));

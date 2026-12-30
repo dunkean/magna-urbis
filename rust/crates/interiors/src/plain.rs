@@ -23,7 +23,7 @@ const fn kind(name: &'static str, main: Use, ground: &'static [Use], upper: &'st
 const HOUSE: Kind = kind("house", Hall, &[Kitchen, Parlour, Store, Chamber], &[Closet, Chamber, Chamber]);
 /// The first one with a word of the role.
 const KINDS: &[(&[&str], Kind)] = &[
-    (&["monastery", "madrasa", "maristan", "hospital", "school", "university", "academy"], kind("public", Hall, &[Kitchen, Store, Parlour, Chamber], &[Parlour, Closet, Dormitory, Chamber])),
+    (&["monastery", "madrasa", "maristan", "infirmary", "clinic", "hospice", "healer", "hospital", "school", "university", "academy"], kind("public", Hall, &[Kitchen, Store, Parlour, Chamber], &[Parlour, Closet, Dormitory, Chamber])),
     (&["worship.", "chapel", "hermitage", "tomb", "basilica"], kind("worship", Hall, &[], &[])),
     (&["stable", "byre", "sheepfold", "caravan_pen"], kind("stable", Stable, &[], &[])),
     (&["storage.", "warehouse", "barn", "granary", "arsenal", "icehouse", "dovecote", "vault", "shed", "store"], kind("store", Store, &[], &[])),

@@ -109,7 +109,9 @@ const aliases: Record<string, string> = {
   arcane_alchemy_tower: 'civic.wizard-tower',
   silo: 'storage.elevator',
   longhouse: 'civic.longhall',
-  road_hospice: 'civic.hospital',
+  road_hospice: 'civic.hospice',
+  healer_house: 'civic.healer',
+  monastic_infirmary: 'civic.infirmary',
   court_house: 'civic.courthouse',
 };
 function buildable(role: string, culture: string) {

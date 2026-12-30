@@ -344,6 +344,7 @@ pub(super) fn massing(
         || is("civic.madrasa")
         || is("civic.maristan")
         || is("civic.hospital")
+        || is("civic.hospice")
         || is("defence.barracks")
         || is("civic.yamen")
         || is("elite.palace")

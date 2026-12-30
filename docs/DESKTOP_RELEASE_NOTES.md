@@ -1,5 +1,7 @@
 ## Alpha 0.3.32
 
+- Local Ultra city preview uses workshop shapes for individual building variations, area rerolls and free plots. Open a building from the tour to edit it.
+- Towns can now request infirmaries, hospices, healing houses, clinics and hospitals according to population and culture.
 - Local city preview offers an Ultra building detail setting and a guided tour. Reroll workshop landmarks and houses on the same plots, or return to the previous draw.
 - Workshop AAA and Ultra roofs show deeper overlapping courses, rounded tiles and uneven thatch. Ultra adds irregular edges along exposed eaves and gables.
 - Workshop doors, windows and lamps now follow the raised floor of each stilt house.

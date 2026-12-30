@@ -23,7 +23,7 @@ export function mountUltraTour(state: PageState, actions: PageActions) {
   title.style.padding = '0 6px';
   const menu = document.createElement('select');
   menu.setAttribute('aria-label', french ? 'Bâtiments de l’atelier' : 'Workshop buildings');
-  menu.style.cssText = 'max-width:min(36vw,260px);font-size:13px';
+  menu.style.cssText = 'width:min(36vw,188px);font-size:13px';
   const button = (label: string, hint: string, action: () => void) => {
     const b = document.createElement('button');
     b.type = 'button';
@@ -53,6 +53,13 @@ export function mountUltraTour(state: PageState, actions: PageActions) {
   menu.onchange = () => focus(menu.selectedIndex);
   button('›', french ? 'Bâtiment suivant' : 'Next building', () => focus(menu.selectedIndex + 1));
   button('◎', french ? 'Recentrer' : 'Recenter', () => focus(menu.selectedIndex));
+  button(french ? 'Fiche' : 'Inspect', french ? 'Modifier ce bâtiment' : 'Edit this building', () => {
+    const place = state.world?.settlements?.find(p => p.main || p.key === 'main');
+    const entry = stops[menu.selectedIndex];
+    if (!place?.urban || state.busy || !entry) return;
+    const index = place.urban.buildings.findIndex(b => (b as { nativeId?: string }).nativeId === entry.id);
+    if (index >= 0) actions.showBuilding({ settlement: place.key, index, building: place.urban.buildings[index] });
+  });
   const reroll = async (target: number) => {
     const before = state.world;
     if (!before || state.busy || townDraw(before) !== draw) return;
@@ -66,11 +73,17 @@ export function mountUltraTour(state: PageState, actions: PageActions) {
     title.textContent = french ? 'Tirage…' : 'Drawing…';
     actions.setBusy(true);
     try {
-      const next = await rollTownWorld(before, target, current);
+      const next = await rollTownWorld(before, target, current, state.settings);
       if (!current() || next === before) return;
       await state.client.show(next, true);
       state.world = state.pristine = next;
       actions.updateWorld(true);
+      if (state.selectedBuilding) {
+        const place = next.settlements?.find(p => p.key === state.selectedBuilding?.settlement);
+        const id = (state.selectedBuilding.building as { nativeId?: string }).nativeId;
+        const index = place?.urban?.buildings.findIndex(b => (b as { nativeId?: string }).nativeId === id) ?? -1;
+        if (place?.urban && index >= 0) actions.showBuilding({ settlement: place.key, index, building: place.urban.buildings[index] });
+      }
       const url = new URL(location.href);
       url.searchParams.set('tirage', String(target));
       url.searchParams.set('visite', stops[menu.selectedIndex].role);
@@ -87,7 +100,7 @@ export function mountUltraTour(state: PageState, actions: PageActions) {
   };
   const back = button('↶', french ? 'Tirage précédent' : 'Previous draw', () => void reroll(roll - 1));
   back.disabled = roll === 0;
-  button((french ? 'Relancer' : 'Reroll') + ' · ' + (roll + 1), french ? 'Relancer les bâtiments sur les mêmes parcelles' : 'Reroll buildings on the same plots', () => void reroll((roll + 1) % 1000000));
+  button((french ? 'Relancer la ville' : 'Reroll town') + ' · ' + (roll + 1), french ? 'Relancer les bâtiments sur les mêmes parcelles' : 'Reroll buildings on the same plots', () => void reroll((roll + 1) % 1000000));
   button('×', french ? 'Réduire la visite' : 'Collapse tour', () => {
     const folded = menu.hidden;
     for (const node of Array.from(panel.children) as HTMLElement[]) if (node !== panel.lastChild) node.hidden = !folded;
@@ -112,7 +125,8 @@ export function mountUltraTour(state: PageState, actions: PageActions) {
   );
   document.body.append(panel);
   const wanted = new URLSearchParams(location.search).get('visite');
-  const same = stops.findIndex(s => s.id === selected);
+  const edited = (state.selectedBuilding?.building as { nativeId?: string } | undefined)?.nativeId;
+  const same = stops.findIndex(s => s.id === (edited ?? selected));
   const index =
     same >= 0
       ? same
@@ -120,7 +134,8 @@ export function mountUltraTour(state: PageState, actions: PageActions) {
           0,
           stops.findIndex(s => s.role === wanted),
         );
-  if (wanted || selected)
+  menu.selectedIndex = index;
+  if (!edited && (wanted || selected))
     requestAnimationFrame(() => {
       if (panel.isConnected) focus(index);
     });
