@@ -29,7 +29,7 @@ import { partitionsFromPack } from '../../../rust/bridge/urbanParcelPack';
 import { geometryConfigs, localArchitectureSettings, scopedHouseEdit, siteQuarter, siteBlock, refusedUse, requireHouseEditSuccess, isMassingEdit, massingEditApplied } from '../../../rust/bridge/urbanHouseEdits';
 import { urbanParentControls } from './generationEdits';
 import { runtimeBlockEdits, partitionLayout } from '../../../rust/bridge/urbanBlockEdits';
-import { replayUrbanRoadEdits, type UrbanStreetEdit, type UrbanRoadSources, type RoadChanges } from './urbanRoadEditing';
+import { replayUrbanRoadEdits, streetMoves, type UrbanStreetEdit, type UrbanRoadSources, type RoadChanges } from './urbanRoadEditing';
 import { roadBlockScope } from './urbanRoadBlocks';
 import { rasterizeSea } from './terrainProjection';
 import { captureRequest, capturingRequests } from './requestCapture';
@@ -837,7 +837,7 @@ export async function generateRustTown(
       snapshot.roadSources = snapshot.layouts.map(l => ({ layout: l.key, streets: l.streets }));
       snapshot.layouts = replayUrbanRoadEdits(snapshot.layouts, snapshot.streetEdits ?? []);
       if (snapshot.streetEdits?.length) {
-        const changes = { old: snapshot.streetEdits.flatMap(e => (e.original ? [e.original.path] : [])), next: snapshot.streetEdits.flatMap(e => e.parts.map(p => p.street.path)) };
+        const changes = { moves: streetMoves([], snapshot.streetEdits), old: snapshot.streetEdits.flatMap(e => (e.original ? [e.original.path] : [])), next: snapshot.streetEdits.flatMap(e => e.parts.map(p => p.street.path)) };
         snapshot.layouts = snapshot.layouts.map(l => roadBlockScope(l, changes).layout);
       }
     }

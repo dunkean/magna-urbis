@@ -74,10 +74,11 @@ const boxOf = (path: Polyline): Box => {
 const nearBox = (b: Box, p: Vec2, r: number) => p.x >= b.x0 - r && p.x <= b.x1 + r && p.y >= b.y0 - r && p.y <= b.y1 + r;
 
 /** Nearest road other than `road` within `radius` of `p`. */
-function nearestRoad(roads: readonly Road[], boxes: readonly Box[], p: Vec2, radius: number, skip: number): { road: number; distance: number; point: Vec2 } | undefined {
+function nearestRoad(roads: readonly Road[], boxes: readonly Box[], p: Vec2, radius: number, skip: number, moving?: Vec2): { road: number; distance: number; point: Vec2 } | undefined {
   let best: { road: number; distance: number; point: Vec2 } | undefined;
   for (let i = 0; i < roads.length; i++) {
     if (i === skip || roads[i].path.length < 2 || !nearBox(boxes[i], p, radius)) continue;
+    if (moving && (sameRoadPoint(roads[i].path[0], moving) || sameRoadPoint(roads[i].path.at(-1)!, moving))) continue;
     const hit = nearestOnPolyline(roads[i].path, p);
     if (hit.distance <= radius && (!best || hit.distance < best.distance)) best = { road: i, distance: hit.distance, point: hit.point };
   }
@@ -203,8 +204,13 @@ export function checkRoadEndpoint(world: World, road: number, end: 0 | 1, target
   if (!insideRoadMap(target, world)) return { ok: false, reason: 'A road end must stay inside the map, unless it becomes a regional entry.' };
   let point: Vec2 = { ...target },
     joined: 'junction' | 'road' | undefined;
+  // A junction's incident streets move with the handle. Snapping back
+  // to the old junction or one of its own arms prevents short drags.
+  const moving = r.urban ? current : undefined;
+  if (moving) snap = Math.min(snap, 1);
   let best = snap;
   for (const j of roadJunctions(world)) {
+    if (moving && sameRoadPoint(j.point, moving)) continue;
     if (j.ends.every(e => e.road === road)) continue;
     const d = Math.hypot(j.point.x - target.x, j.point.y - target.y);
     if (d > best) continue;
@@ -219,6 +225,7 @@ export function checkRoadEndpoint(world: World, road: number, end: 0 | 1, target
       target,
       snap,
       road,
+      moving,
     );
     if (near) {
       point = { ...near.point };

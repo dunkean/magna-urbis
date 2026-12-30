@@ -82,9 +82,20 @@ export function contourAt(targets: ContourTarget[], p: { x: number; y: number },
 }
 /** Geometry edits keep the area's other settings. Native descendants inherit their retained controls. */
 export function settingsForContourEdit(settings: V2Settings, edit: ContourEdit): V2Settings {
-  const next = structuredClone(settings),
-    { target } = edit;
-  next.urban ??= { backend: settings.runtime?.backend ?? 'rust' };
+  return settingsForContourEdits(settings, [edit]);
+}
+
+/** One draft for all sides of a shared boundary. Avoid cloning the whole
+ * recipe once per neighbour, including its building and regional edits. */
+export function settingsForContourEdits(settings: V2Settings, edits: readonly ContourEdit[]): V2Settings {
+  const next = structuredClone(settings);
+  for (const edit of edits) applyContourEdit(next, edit);
+  return next;
+}
+
+function applyContourEdit(next: V2Settings, edit: ContourEdit): V2Settings {
+  const { target } = edit;
+  next.urban ??= { backend: next.runtime?.backend ?? 'rust' };
   const locals = (next.urban.local ??= {}),
     local = (locals[target.town] ??= {});
   let entries: Record<string, unknown>;

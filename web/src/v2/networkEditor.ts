@@ -33,6 +33,7 @@ import {
   MAX_RIVER_WIDTH,
 } from './networkEdits';
 import { chaikin, polylineLength } from '../gen/core/geom';
+import { innerStreet, reshapeStreet, streetFronts } from './streetDrag';
 import { clampRoadPoint, editableRoadGeometry, insideRoadMap, roadBorderPoint, sameRoadPoint, type RoadGeometry } from './roadControlModel';
 import {
   addRoadEntries,
@@ -325,7 +326,7 @@ const svgEl = (tag: string, attrs: Record<string, string | number>): SVGElement 
 };
 const pathData = (path: readonly Vec2[]): string => path.map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(2)} ${p.y.toFixed(2)}`).join('');
 
-type Drag = { kind: 'vertex' | 'road' | 'segment'; pointer: number; road: number; index: number; base: Polyline; controls: Polyline; inserted?: boolean; origin: Vec2; moved: boolean; start: Vec2; lineTap: boolean };
+type Drag = { fronts?: ReturnType<typeof streetFronts>; kind: 'vertex' | 'road' | 'segment'; pointer: number; road: number; index: number; base: Polyline; controls: Polyline; inserted?: boolean; origin: Vec2; moved: boolean; start: Vec2; lineTap: boolean };
 /** `shown`: the map as the page had it, before the editable graph was made from it. */
 type HistoryState = { world: World; shown: World; exits: Partial<ExitCounts> | undefined; roadsDisabled: boolean; hadRegion: boolean; hadRoads: boolean; roadOverrides?: RoadOverrides; selected: number; vertex: number; segment: number };
 type RiverDraft = { reach: number; anchors: Vec2[]; points: Vec2[]; selected: number };
@@ -637,13 +638,16 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
     sessionBefore = undefined;
     sessionHistoryStart = undoStack.length;
   }
-  async function commit(next: World, message?: string, after?: (w: World) => void): Promise<void> {
+  async function commit(next: World, message?: string, after?: (w: World) => void, streetTown?: string): Promise<void> {
     if (host.busy?.()) return;
     const source = world();
     if (!source) return;
     const before = historyState(source);
     const riverEdit = isRiverTool();
-    if (!riverEdit && host.tools?.includes('roads') && !pending()) {
+    // A single interior street gesture also moves its bordering blocks.
+    // Keep an already pending multi-road session together until Validate.
+    const liveTown = streetTown && host.prepareRoadEdit && !pending() ? streetTown : undefined;
+    if (!riverEdit && host.tools?.includes('roads') && !pending() && !liveTown) {
       sessionBefore = before;
       sessionHistoryStart = undoStack.length;
     }
@@ -661,6 +665,14 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
           settings.roadOverrides = recordRoadOverrides(settings.roadOverrides, source, next, before.roadsDisabled);
           if (updatedPlan) next.stats = { ...next.stats, 'v2.planKey': updatedPlan };
         }
+      }
+      if (liveTown) {
+        const updated = await host.prepareRoadEdit!(source, next, [liveTown]);
+        if (!updated) {
+          restoreRoadRecipe(before);
+          return;
+        }
+        next = editable(updated);
       }
       await host.setWorld(next);
       knownWorld = next;
@@ -982,6 +994,15 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
     if (!w || !settings || working) return;
     const editing = current === 'roads' && drag?.moved ? drag : undefined;
     if (!editing && (!draft.length || current !== 'draw')) return;
+    if (editing && innerStreet(w.roads![editing.road])) {
+      try {
+        preview = reshapeStreet(w.roads![editing.road], editing.controls, w.mapSize);
+        editing.fronts ??= streetFronts(w, w.roads![editing.road]);
+      } catch {
+        previewError = true;
+      }
+      return;
+    }
     const token = previewToken,
       tool = current,
       cls = editing ? roadClassOf(w, editing.road) : drawClass,
@@ -1029,12 +1050,19 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
     render();
     try {
       const edits = [];
-      for (const change of connectedRoadControls(w, index, controls)) {
+      const changes = connectedRoadControls(w, index, controls);
+      const town = w.roads![index].urban?.key;
+      const direct = town && !trimmed && !reroll && !cls && changes.every(c => {
+        const r = w.roads![c.index];
+        return innerStreet(r) && r.urban?.key === town;
+      });
+      for (const change of changes) {
         let geometry: RoadGeometry | undefined;
         const original = w.roads![change.index],
           first = original.routingVariant ?? 0;
         for (let attempt = reroll && change.index === index ? 1 : 0; attempt <= (reroll && change.index === index ? 6 : 0); attempt++) {
-          geometry = await requestRoute(w, change.controls, change.index === index && cls ? cls : roadClassOf(w, change.index), first + attempt, change.index);
+          geometry = !reroll && innerStreet(original) ? reshapeStreet(original, change.controls, w.mapSize)
+            : await requestRoute(w, change.controls, change.index === index && cls ? cls : roadClassOf(w, change.index), first + attempt, change.index);
           if (world() !== source || current !== 'roads') return;
           if (!reroll || change.index !== index || geometry.path.length !== original.path.length || geometry.path.some((p, i) => !sameRoadPoint(p, original.path[i]))) break;
         }
@@ -1054,7 +1082,7 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
         );
       }
       working = false;
-      await commit(next, undefined, () => after?.());
+      await commit(next, undefined, () => after?.(), direct ? town : undefined);
     } catch (error) {
       if (!(error instanceof DOMException && error.name === 'AbortError')) fail(error);
     } finally {
@@ -2248,6 +2276,11 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
           controls = drag?.controls ?? (pendingControls?.road === selected ? pendingControls.controls : geometry.controls);
         const entry = activeVertex >= 0 ? entryForControl(w, selected, activeVertex) : -1;
         if (entry >= 0) for (const index of roadEntryDeletionPlan(w, entry)) if (index !== selected) nodes.push(line(w.roads![index].path, GOLD, 5, { opacity: 0.7 }));
+        if (drag?.moved && preview && drag.fronts) {
+          for (const ring of drag.fronts(preview)) {
+            if (ring.length) nodes.push(line([...ring, ring[0]], PAPER, 1.8, { 'stroke-dasharray': '5 3', opacity: .9 }));
+          }
+        }
         const shown = drag?.moved && preview ? preview.path : road.path;
         nodes.push(line(shown, INK, Math.max(7, road.width * scale() + 4), { opacity: 0.45 }), line(shown, activeVertex < 0 ? '#ffe09a' : GOLD, Math.max(activeVertex < 0 ? 5 : 3, road.width * scale()), { opacity: drag?.moved && !preview ? 0.5 : 1 }));
         nodes.push(line(road.path, 'transparent', 16, { 'data-role': 'road', 'data-road': selected }));

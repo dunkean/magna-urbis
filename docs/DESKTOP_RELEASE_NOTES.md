@@ -1,5 +1,6 @@
 ## Alpha 0.3.32
 
+- Dragging an inner street updates its junctions and previews the adjoining lots. Releasing it rebuilds the affected blocks, and neighbouring lots share the boundary you move.
 - Changing the relief slider keeps the current town and its 3D buildings on screen while the terrain changes height.
 - Switch between five building detail levels without reloading the map. Use Extra to navigate and Ultra for close-up surface relief, detailed roofs, courtyard paving, ambient occlusion and local shadows between buildings.
 - Ruined standalone castles now keep different surviving heights for each tower and curtain wall.

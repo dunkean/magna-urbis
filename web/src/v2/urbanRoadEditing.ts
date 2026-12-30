@@ -28,6 +28,7 @@ export interface UrbanRoadSources {
   streets: Street[];
 }
 export interface RoadChanges {
+  moves?: import('./streetDrag').StreetMove[];
   old: Polyline[];
   next: Polyline[];
   adaptAccess?: boolean;
@@ -98,6 +99,19 @@ function joined(parts: readonly UrbanRoadPart[]): Street[] {
     } else out.push({ ...s, path: s.path.slice(), widths: s.widths.slice() });
   }
   return out;
+}
+// Pair each edited line with its previous state (with the original on replay).
+// A street split into disconnected pieces has no unambiguous other side.
+export function streetMoves(previous: readonly UrbanStreetEdit[], edits: readonly UrbanStreetEdit[]) {
+  const byId = new Map(previous.map(e => [e.id, e]));
+  return edits.flatMap(edit => {
+    const before = byId.get(edit.id);
+    const a = before ? joined(before.parts) : edit.original ? [edit.original] : [];
+    const b = joined(edit.parts);
+    if (a.length !== 1 || b.length !== 1 || a[0].path.length < 2 || b[0].path.length < 2 ||
+        ['regional', 'approach'].includes(a[0].role) || samePath(a[0].path, b[0].path)) return [];
+    return [{ layout: edit.layout, old: a[0].path, next: b[0].path, width: width(a[0]) }];
+  });
 }
 const samePoints = (a: Polyline, b: Polyline): boolean => a === b || (a.length === b.length && a.every((p, i) => p.x === b[i].x && p.y === b[i].y));
 function sameGeometry(a: readonly UrbanRoadPart[], b: readonly UrbanRoadPart[]): boolean {
@@ -586,7 +600,7 @@ export function roadEditChanges(before: World, next: World): RoadChanges {
           const p = { x: a.x + ((b.x - a.x) * j) / steps, y: a.y + ((b.y - a.y) * j) / steps },
             q = { x: a.x + ((b.x - a.x) * (j + 1)) / steps, y: a.y + ((b.y - a.y) * (j + 1)) / steps },
             mid = { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 };
-          if (!peers.some(r => Math.abs(r.width - road.width) < 0.01 && nearestOnPolyline(r.path, mid).distance < 0.5)) {
+          if (!peers.some(r => Math.abs(r.width - road.width) < 0.01 && nearestOnPolyline(r.path, mid).distance < (road.urban ? 0.01 : 0.5))) {
             if (!run.length) run.push(p);
             run.push(q);
           } else flush();
@@ -603,6 +617,10 @@ export function withRoadEditChanges(before: World, next: World, keys: readonly s
   const changes = roadEditChanges(before, next),
     snapshots = { ...(next.debug?.v2RustCities ?? {}) } as Record<string, RustTownSnapshot>,
     internal = urbanRoadChangedKeys(before, next);
-  for (const key of keys) if (snapshots[key]) snapshots[key] = { ...snapshots[key], pendingRoadChanges: { ...changes, adaptAccess: !internal.includes(key) } };
+  const previous = before.debug?.v2RustCities as Record<string, RustTownSnapshot> | undefined;
+  for (const key of keys) if (snapshots[key]) {
+    const moves = streetMoves(previous?.[key]?.streetEdits ?? [], snapshots[key].streetEdits ?? []);
+    snapshots[key] = { ...snapshots[key], pendingRoadChanges: { ...changes, moves, adaptAccess: !internal.includes(key) } };
+  }
   return { ...next, debug: { ...next.debug, v2RustCities: snapshots } };
 }
