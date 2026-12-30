@@ -1,3 +1,4 @@
+import { indoorSanitation } from './habitat';
 import { Rng } from '../../gen/core/rng';
 import type { InteriorCard } from '../interiors/contract';
 import { rectangle } from './geometry';
@@ -61,7 +62,7 @@ export function growSite(d:Design, seed:number) {
     const w=rng.int(3,5), h=rng.int(3,5);
     shed(side ? east-w : west,khan ? north-h-2 : south+2,w,h,khan ? 'store' : 'workshop');
   }
-  if(rng.chance(khan ? 0.45 : 0.3)) shed(side ? east+2 : west-4,south-2,2,2,'privy');
+  if(!indoorSanitation(d.culture) && rng.chance(khan ? 0.45 : 0.3)) shed(side ? east+2 : west-4,south-2,2,2,'privy');
   const all=parts.flatMap(p=>p.outer);
   const span=(axis:'x'|'y')=>Math.max(...all.map(p=>p[axis]))-Math.min(...all.map(p=>p[axis]))+2;
   d.lot={width:span('x'),depth:span('y'),wealth:d.lot?.wealth??0.55};

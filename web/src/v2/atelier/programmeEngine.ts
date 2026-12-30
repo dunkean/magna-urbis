@@ -430,6 +430,7 @@ export function allocateProgramme(role: string, storeys: PlanStorey[], seed: num
     if ((kind==='buttery' || kind==='closet') && area>18) return -Infinity;
     if (use==='buttery' && !x.neighbours.some(r=>r.kind==='kitchen') && ![...(x.node.parent?.edges??[])].some(n=>n.room.kind==='kitchen')) return -Infinity;
     if (use === 'privy') {
+      if (context.indoorSanitation && !x.node.edges.size) return -Infinity;
       // A detached sanitary block in a guest compound may contain several stalls.
       const block = !x.floor && (family==='lodging'||family==='inn') && x.node.edges.size===0 &&
         x.s.doors.some(d=>d.rooms[0]===x.index && d.rooms[1]===null && !d.front);
@@ -506,7 +507,7 @@ export function allocateProgramme(role: string, storeys: PlanStorey[], seed: num
     } else if (x === sanctuary) {
       if (!saved) room.purpose = 'sanctuary';
       add('sanctuary');
-    } else if (!saved && context && room.kind==='privy' && yard.includes('privy') && room.area>=2) {
+    } else if (!saved && context && room.kind==='privy' && ((yard.includes('privy') && room.area>=2) || (context.indoorSanitation && !x.node.edges.size))) {
       room.kind='closet';
       x.existing='closet';
       pending.add(x);
@@ -566,7 +567,7 @@ export function allocateProgramme(role: string, storeys: PlanStorey[], seed: num
   }
   if (family === 'house' && spaces.length >= 3) priorities.push('kitchen');
   if (context) {
-    if (family === 'lodging' || family === 'inn' || family === 'tavern' || (['house','farm','barracks','hospital','school'].includes(family) && slots >= 5)) priorities.push('privy');
+    if (family === 'lodging' || family === 'inn' || family === 'tavern' || (family === 'office' && slots >= 4) || (['house','farm','barracks','hospital','school'].includes(family) && slots >= 5)) priorities.push('privy');
     if ((family === 'house' || family === 'lodging' || family === 'inn') && slots >= 5) {
       if (context.communal) additions.push('dormitory');
       else if (context.wealth >= 0.72) additions.push(context.court ? 'bath' : 'study');

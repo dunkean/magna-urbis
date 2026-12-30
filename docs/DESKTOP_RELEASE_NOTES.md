@@ -1,5 +1,12 @@
 ## Alpha 0.3.30
 
+- Switch on MU Extra surface relief and set building condition from new to ruined without changing the editable floor plans.
+- Browse five seeds per building at three scales, step between cultures on the same row and inspect detailed MU exteriors on compatible workshop buildings.
+- Keep isolated site sheets responsive while MU searches for river and roadside placements.
+- Keep automatically generated toilets indoors in modern and futuristic cultures.
+- Generate office towers with five selectable profiles, shared stairs and toilets on every office floor.
+- Use the recommended lot when switching cultures unless you set the dimensions manually. New Building can replace a design with cellars, and Undo restores the previous building.
+
 - Compare MU and workshop inns and caravanserais on matching plots.
 - MU inns can now have side courts or detached stables, and large caravanserais can include a second yard. Guest facilities can open directly onto a shared outdoor space.
 - View entire isolated sites in the enlarged preview and open them from their review sheets, keeping native building uses and installation details. Waterside previews follow the same bank preferences as the map.

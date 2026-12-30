@@ -1,3 +1,4 @@
+import { highRiseFloors } from './highRise';
 import { ruralFloors } from './ruralEstates';
 import { serviceFloors } from './serviceEstates';
 import { nativeCourt } from './openEstates';
@@ -17,7 +18,7 @@ import { reserveJunctions } from './planCirculation';
 import { accessGraph, accessIssues, circulationRoom } from './accessGraph';
 import { connect, openings, incoming, finishWindows, limitNewWindows } from './planOpenings';
 import { dedicated, programme, siteDetails } from './planProgramme';
-import { habitat } from './habitat';
+import { habitat, indoorSanitation } from './habitat';
 import { allocateProgramme } from './programmeEngine';
 import { furnishRooms } from './roomFurnish';
 import { link, reserve, sameFlight } from './planStairs';
@@ -216,7 +217,7 @@ export async function propose(d: Design, bare = false, catalogue = false, yard: 
     }
   }
   const maps = d.levels.map(footprint);
-  const dedicatedPlan = catalogue && bare ? ruralFloors(d) ?? serviceFloors(d) : undefined;
+  const dedicatedPlan = catalogue && bare ? highRiseFloors(d) ?? ruralFloors(d) ?? serviceFloors(d) : undefined;
   const composed = dedicatedPlan ?? (catalogue && bare ? treeStoreys(d, isSpire(d.role)) : undefined);
   // Keep the worker's floor numbers, body heights and draw keys identical
   // above street level, regardless of partial or successive excavations.
@@ -349,7 +350,7 @@ export async function propose(d: Design, bare = false, catalogue = false, yard: 
         return kept;
       }
       const floor = i - ground;
-      const uses = pilotWing && !floor ? wing.bodies.map(r => annexKind(level, maps[i].land, r)) : [];
+      const uses = pilotWing && !floor ? wing.bodies.map(r => annexKind(level, maps[i].land, r, indoorSanitation(d.culture))) : [];
       if (pilotWing && wing.bodies.every((r, j) => uses[j] || area(shape(r)) <= 70)) {
         // A modest extension is one room, not a second independent inn.
         // Keep it bare until its connections and its final use are known.
@@ -528,10 +529,15 @@ export async function propose(d: Design, bare = false, catalogue = false, yard: 
       finishWindows(s, d.levels[ground], 0, true);
     }
   }
+  if (catalogue && bare && !site && !dedicatedPlan && !saved[ground] && indoorSanitation(d.culture) &&
+      storeys[ground].rooms.some(r=>r.kind==='privy')) {
+    const {indoorServiceDoor}=await import('./lodgingServices');
+    indoorServiceDoor(storeys[ground]);
+  }
   if (catalogue && bare && !dedicatedPlan && !saved[ground] && (recipe === 'inn' || recipe === 'lodging')) {
     const { reserveLodgingServices, sanitation } = await import('./lodgingServices');
     const animals = /caravanserai|funduq/.test(d.role) || !!d.city?.building.pieces?.some(p=>p.label==='stable-range');
-    if (reserveLodgingServices(storeys[ground], yard, animals, recipe === 'lodging')) finishWindows(storeys[ground], d.levels[ground], 0, true);
+    if (reserveLodgingServices(storeys[ground], yard, animals, recipe === 'lodging', indoorSanitation(d.culture))) finishWindows(storeys[ground], d.levels[ground], 0, true);
     // A small group of round huts can have no interior corridor on the
     // ground floor. Use a landing above it before sacrificing a guest room.
     if (!yard.includes('privy') && !storeys.some(s=>s.rooms.some(r=>r.kind==='privy'))) {
@@ -544,6 +550,19 @@ export async function propose(d: Design, bare = false, catalogue = false, yard: 
         finishWindows(split, d.levels[i], i-ground, true);
         break;
       }
+    }
+  }
+  if (catalogue && bare && !dedicatedPlan && !site && indoorSanitation(d.culture) &&
+      ['inn','lodging','house','office','tavern','school','barracks','hospital'].includes(recipe) &&
+      !storeys.some(s=>s.rooms.some(r=>r.kind==='privy'))) {
+    const {indoorCubicle}=await import('./lodgingServices');
+    for(let i=ground;i<storeys.length;i++){
+      if(saved[i])continue;
+      const split=indoorCubicle(storeys[i],incoming(storeys,i,ground));
+      if(!split)continue;
+      storeys[i]=split;
+      finishWindows(split,d.levels[i],i-ground,true);
+      break;
     }
   }
   if (!dedicatedPlan && !site && (!bare || catalogue))

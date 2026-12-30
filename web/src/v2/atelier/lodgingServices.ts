@@ -9,10 +9,10 @@ import { roomSides, splitOutline } from './editGeometry';
 import { area, valid } from './geometry';
 import { outdoorAreas } from './pilotCourt';
 import { doorCandidates } from './pilotThreshold';
-import { shape } from './planFootprint';
+import { clip, shape } from './planFootprint';
 import type { AnnexUse, PlanStorey, Point } from './types';
 
-export function sanitation(s:PlanStorey, landings?: Point[]):PlanStorey | undefined {
+export function sanitation(s:PlanStorey, landings?: Point[], indoorOnly = false):PlanStorey | undefined {
   if (s.rooms.some(r=>r.kind==='privy') || s.rooms.length >= 127) return;
   // Service ranges entered from the open yard are valid hosts too.
   const routes: PlanStorey = landings ? s : {...s, doors:s.doors.map(d =>
@@ -35,7 +35,7 @@ export function sanitation(s:PlanStorey, landings?: Point[]):PlanStorey | undefi
   });
   // A compound of single-room huts has no gallery. A small bay
   // partitioned at the rear can instead be reached from the yard.
-  const detached = landings || faces.length ? [] : boundaries.flatMap(w=>{
+  const detached = indoorOnly || landings || faces.length ? [] : boundaries.flatMap(w=>{
     if(!w.outer||w.loose||w.length<1.1) return [];
     const [room]=roomSides(s.rooms,w), r=s.rooms[room];
     if(!r || r.zone!==undefined || r.area<18 || circulationRoom(r) ||
@@ -141,11 +141,85 @@ function stableEntrance(s:PlanStorey, required:boolean) {
   return true;
 }
 
-export function reserveLodgingServices(s:PlanStorey, yard:AnnexUse[], animals:boolean, required:boolean) {
+export function reserveLodgingServices(s:PlanStorey, yard:AnnexUse[], animals:boolean, required:boolean, indoorOnly = false) {
   if(s.rooms.length<3||s.furniture?.length||!s.pilotAccess) return false;
   const moved=enterByLobby(s);
-  const partition=yard.includes('privy')?undefined:sanitation(s);
+  const partition=yard.includes('privy')?undefined:sanitation(s,undefined,indoorOnly);
   if(partition) Object.assign(s,partition);
   const stable=animals&&!yard.includes('stable')&&!s.rooms.some(r=>r.kind==='stable')&&stableEntrance(s,required);
   return moved||!!partition||stable;
+}
+
+// Large suites are too deep for a full-width partition. Reserve a small
+// rectangular corner instead, with a threshold in a shared interior wall.
+// Try a bounded number of placements and preserve all existing openings.
+export function indoorCubicle(s:PlanStorey, landings:Point[]=[]): PlanStorey|undefined {
+  if(s.rooms.length>=127||s.furniture?.length||s.rooms.some(r=>r.kind==='privy'))return;
+  const bare={...s,windows:[]};
+  const hosts=new Set(['passage','landing','gallery','hall','parlour']);
+  const candidates=wallsOf(bare).flatMap(w=>{
+    if(w.outer||w.loose||w.length<2.1)return [];
+    const sides=roomSides(s.rooms,w);
+    if(sides.some(i=>i<0))return [];
+    return sides.flatMap((room,i)=>{
+      const hall=sides[1-i], host=s.rooms[hall], r=s.rooms[room];
+      if(!hosts.has(host.kind)||r.zone!==undefined||r.area<12||r.kind==='stable'||circulationRoom(r))return [];
+      return [{room,hall,w,sign:i===0?1:-1,priority:circulationRoom(host)?0:1}];
+    });
+  }).sort((a,b)=>a.priority-b.priority||b.w.length-a.w.length);
+  for(const {room,hall,w,sign} of candidates.slice(0,10)){
+    const r=s.rooms[room];
+    for(const start of [0,w.length-1.7,(w.length-1.7)/2]){
+      const corner=shape([[start,0],[start+1.7,0],[start+1.7,2.1],[start,2.1]].map(([x,y])=>alongWall(w,x,sign*y)));
+      if(landings.some(p=>polygonContains(corner.outer,p)))continue;
+      try{
+        const rest=clip([shape(r.outline)],[corner],'difference');
+        if(rest.length!==1||rest[0].holes.length||!valid(rest[0])||area(rest[0])<8||
+           Math.abs(area(shape(r.outline))-area(rest[0])-area(corner))>0.001)continue;
+        const rooms=s.rooms.slice(), index=rooms.length;
+        rooms[room]={...r,outline:rest[0].outer};
+        rooms.push({kind:'privy',body:r.body,outline:corner.outer,area:area(corner)});
+        const trial=redraw(bare,rooms,()=>{throw Error('occupied')});
+        if(trial.doors.some(d=>d.rooms.includes(index)))continue;
+        const walls=wallsOf(trial);
+        for(const wall of walls){
+          if(wall.outer)continue;
+          const sides=roomSides(trial.rooms,wall);
+          if(!sides.includes(index)||!sides.includes(hall))continue;
+          const door=doorCandidates(trial,wall,undefined,walls)[0];
+          if(door){trial.doors.push(door);return trial;}
+        }
+      }catch{ /* Geometry, a door or an existing stair occupies this corner. */ }
+    }
+  }
+}
+
+// Some native house recipes already reserve a small cell against the
+// dwelling but enter it from the garden. Rehang its door on the inside.
+export function indoorServiceDoor(s:PlanStorey) {
+  const walls=wallsOf(s);
+  for(const [i,r] of s.rooms.entries()){
+    if(r.kind!=='privy'||s.doors.some(d=>d.rooms.includes(i)&&(d.rooms[1]!==null||d.front)))continue;
+    for(const w of walls){
+      if(w.outer||w.loose)continue;
+      const sides=roomSides(s.rooms,w);
+      if(!sides.includes(i))continue;
+      const other=s.rooms[sides[0]===i?sides[1]:sides[0]];
+      // The native kitchen tag is provisional. The programme turns
+      // entrance rooms and through-rooms into halls. Reserve that use now.
+      const through=other?.kind==='kitchen' && s.doors.filter(d=>d.rooms.includes(s.rooms.indexOf(other))).length>=2;
+      if(!other||(!through&&!['hall','parlour','passage','landing','gallery'].includes(other.kind)))continue;
+      const door=doorCandidates(s,w,undefined,walls)[0];
+      if(!door)continue;
+      if(through){other.kind='hall';delete other.purpose;}
+      delete r.purpose;
+      s.doors=s.doors.filter(d=>!d.rooms.includes(i));
+      s.doors.push(door);
+      break;
+    }
+    if(r.kind==='privy'&&!s.doors.some(d=>d.rooms.includes(i)&&d.rooms[1]!==null)){
+      r.kind='closet';
+      delete r.purpose;
+    }
+  }
 }

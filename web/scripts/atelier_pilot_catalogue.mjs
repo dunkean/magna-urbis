@@ -63,15 +63,15 @@ async function run() {
   const { accessGraph, accessIssues } = await load('accessGraph');
   const { part, level } = await load('document');
   const { rectangle, circle, combine } = await load('geometry');
-  if (['--city', '--sheets', '--castles'].includes(process.argv[2])) {
+  if (['--city', '--sheets', '--castles', '--indoor'].includes(process.argv[2])) {
     const mode = process.argv[2].slice(2);
     const { uses } = await load('catalogue');
     const { sheetSeeds } = await load('sheetReview');
     const { validateDesign } = await load('geometry');
     const { footprint } = await load('planFootprint');
     const { roofSurfaces } = await load('roofLayer');
-    const cultures = mode === 'city' ? ['giant-hold','myconid-colony','elven'] : ['european-organic','medina','elven'];
-    const roles = mode === 'city' ? ['dwelling','cottage','commerce.inn','civic.giant-hall']
+    const cultures = mode === 'indoor' ? ['european-contemporary','cyberpunk','global-high-rise','solarpunk'] : mode === 'city' ? ['giant-hold','myconid-colony','elven'] : ['european-organic','medina','elven'];
+    const roles = mode === 'indoor' ? ['dwelling','commerce.inn','commerce.caravanserai','commerce.skyscraper'] : mode === 'city' ? ['dwelling','cottage','commerce.inn','civic.giant-hall']
       : mode === 'castles' ? ['defence.castle','defence.castle.european'] : Object.keys(uses);
     const rows = [];
     for (const culture of cultures) for (const role of roles) for (const variant of mode === 'city' ? ['auto','mu.city'] : ['auto']) {
@@ -88,6 +88,17 @@ async function run() {
           if (mode === 'sheets') continue;
           const result = await pilotDesign('catalogue', seed, 'pilot', d, seed, async () => solver);
           entry.rooms = result.levels.map(l => (l.fixed ?? l.layout).rooms.map(r => [r.kind,r.purpose]));
+          if(mode==='indoor'){
+            const plans=result.levels.map(l=>l.fixed??l.layout);
+            const graph=accessGraph(plans);
+            entry.toilets=plans.map((s,floor)=>s.rooms.flatMap((r,i)=>{
+              if(r.kind!=='privy')return [];
+              const doors=s.doors.filter(d=>d.rooms.includes(i));
+              if(!graph[floor][i].reachable||!doors.length||doors.some(d=>d.rooms.includes(null)))throw Error('WC without interior access at '+floor);
+              return [r.area];
+            }));
+            if(!entry.toilets.flat().length||role==='commerce.skyscraper'&&entry.toilets.some(t=>!t.length))throw Error('Missing WC');
+          }
           entry.warning = result.generationNote;
         } catch (e) { entry.error = String(e); }
       }
@@ -101,6 +112,7 @@ async function run() {
       console.log(mode, variant, entries.length, 'draws,', entries.filter(e => e.error).length, 'errors, distinct shapes per row (1 to 5)',
         [1,2,3,4,5].map(n => group.filter(r => r.distinct === n).length));
     }
+    if (mode==='indoor' && rows.some(r=>r.entries.some(e=>e.error))) throw Error('Indoor sanitation regression');
     if (rows.some(r => r.entries.some(e => !e.structure))) throw Error('Missing geometry in review');
     return;
   }

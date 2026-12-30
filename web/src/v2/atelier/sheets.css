@@ -359,3 +359,37 @@ body:has(.mu-sheets) {
 .mu-sheets .site-actions { display:flex; flex-wrap:wrap; justify-content:center; gap:0.5rem; }
 .mu-sheets .site-status { max-width:32rem; margin:0.75rem auto 0; }
 .mu-sheets .site-status:empty { display:none; }
+
+.mu-sheets .catalogue-tabs,
+.mu-sheets .culture-cycle { display:flex; align-items:end; gap:4px; min-width:0; }
+.mu-sheets .catalogue-tabs { align-items:center; flex-wrap:wrap; gap:6px; }
+.mu-sheets .catalogue-tabs button[aria-pressed=true] {
+  border-color:#a88b53; color:var(--gold); background:#423926;
+}
+.mu-sheets .culture-label { flex:1; min-width:0; }
+.mu-sheets .culture-cycle button { font:22px/1 Georgia,serif; padding:2px 9px; }
+.mu-sheets[data-size=fit] .move-seed { display:none; }
+.mu-sheets .sheet-row aside { overflow-y:auto; justify-content:safe center; }
+@media screen and (min-width:941px) {
+  .mu-sheets header { grid-template-columns:1.75fr .59fr 1.05fr 1.2fr .97fr .76fr; }
+  .mu-sheets .sheet-row { height:clamp(245px,calc(11vw + 97px),440px); }
+}
+@media screen {
+  .mu-sheets:not([data-size=fit]) { --per:3; --rail:clamp(142px,14vw,242px); }
+  .mu-sheets[data-size=wide] { --per:2; }
+  .mu-sheets:not([data-size=fit]) :is(.sheet-row,.seed-head) {
+    grid-template-columns:var(--rail) repeat(5,max(300px,calc((100% - var(--rail) - 6px)/var(--per))));
+    min-width:0;
+  }
+  .mu-sheets:not([data-size=fit]) .sheet-row { height:clamp(300px,calc(51vw / var(--per) + 108px),72dvh); }
+  .mu-sheets:not([data-size=fit]) :is(aside,.corner) { position:sticky; left:0; z-index:1; }
+  .mu-sheets:not([data-size=fit]) .seed-head { width:100%; }
+  .mu-sheets .seed { background:var(--slate); }
+}
+@media screen and (max-width:680px){
+  .mu-sheets header { grid-template-columns:1fr 1fr; gap:4px 8px; padding:6px; }
+  .mu-sheets .summary,.mu-sheets .statistics,.mu-sheets .headline>strong { display:none; }
+  .mu-sheets .jump { width:100%; }
+  .mu-sheets .headline { gap:5px; padding:5px 0; }
+  .mu-sheets .headline button { font-size:12px; padding:4px 6px; }
+}

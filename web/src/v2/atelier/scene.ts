@@ -1,6 +1,7 @@
+import { houseSurfaceLayer } from '../../render/houseSurfaceTexture';
 import { featureBox, featureSails } from '../../render/city3d/features';
 import { RoofBuilder } from '../../render/city3d/roofGeometry';
-import { cityExterior } from './cityExterior';
+import { cityExterior, detailedExterior, exposure } from './cityExterior';
 import { keptCity } from './citySource';
 import { traditionOf } from './projection';
 export { traditionOf } from './projection';
@@ -25,7 +26,7 @@ const tint = (c: Colour, by: number): Colour => [c[0] * by, c[1] * by, c[2] * by
 const wallPattern: Readonly<Record<string, number>> = { timber: 9, wood: 10, brick: 14, stone: 2, coral: 2, concrete: 6, ashlar: 2, earth: 3, bamboo: 10, wattle: 3, glass: 6, steel: 12 };
 const roofPattern: Readonly<Record<string, number>> = { tile: 11, slate: 13, shingle: 13, thatch: 1, reed: 1, palm: 1, bamboo: 1, turf: 3, bark: 1, earth: 3, zinc: 12, lead: 12, metal: 12, stone: 2, bitumen: 3 };
 
-function finishOf(d: Design, culture: string, base: RoofTradition, level?: Level) {
+function finishOf(d: Design, culture: string, base: RoofTradition, level?: Level, extra = false) {
   const tradition = { ...base, wall: level?.wallMaterial ?? base.wall, cover: level?.coverMaterial ?? base.cover };
   const identity = cultureIdentity(culture);
   const tone = ((d.seed >>> 0) % 4096) / 4095;
@@ -50,8 +51,8 @@ function finishOf(d: Design, culture: string, base: RoofTradition, level?: Level
     front: culture === 'medina' ? accent : culture === 'elven' ? rgb('#ba925e') : tint(wood, 1.18),
     ground: rgb(['sand', 'ochre', 'whitewash', 'aegean'].includes(identity.family) ? '#ad9f82' : '#969582'),
     slab: tint(stone, 0.65),
-    wallPattern: wallPattern[tradition.wall] ?? 0,
-    roofPattern: roofPattern[tradition.cover] ?? 0,
+    wallPattern: (extra && -houseSurfaceLayer('wall',culture,tradition.wall)) || wallPattern[tradition.wall] || 0,
+    roofPattern: (extra && -houseSurfaceLayer('roof',culture,tradition.cover)) || roofPattern[tradition.cover] || 0,
   };
 }
 
@@ -110,9 +111,10 @@ export function atelierModel(d: Design, plan: InteriorPlan, cut: number, selecte
   }
   const culture = d.culture === 'maghreb' ? 'medina' : d.culture === 'medieval-england' ? 'european-organic' : d.culture,
     tradition = traditionOf(culture),
-    finishes = d.levels.map(l => finishOf(d, culture, tradition, l)),
+    extra = cut < 0 && (mapView ?? !!keptCity(d)),
+    finishes = d.levels.map(l => finishOf(d, culture, tradition, l, extra)),
     finish = finishes[ground],
-    showCity = cut < 0 && (mapView ?? !!keptCity(d)),
+    showCity = extra && (d.condition==='ruin' || detailedExterior(d)),
     footprints = d.levels.map(level => showCity ? level.parts : floorLand(level.parts)),
     storeys = d.levels.map((_, s) => storeyAt(d, plan, s, footprints[s])),
     slice = cut < 0 ? -1 : Math.min(Math.max(0, d.levels.length - 1), cut),
@@ -141,7 +143,7 @@ export function atelierModel(d: Design, plan: InteriorPlan, cut: number, selecte
     eave += built.storeys[s].height;
     if (s < ground || storeys[s].wall === 0) continue;
     for (const part of roofSurfaces(d, s)) {
-      const finish = part.coverMaterial ? finishOf(d, culture, tradition, { ...d.levels[s], coverMaterial: part.coverMaterial }) : defaultFinish;
+      const finish = part.coverMaterial ? finishOf(d, culture, tradition, { ...d.levels[s], coverMaterial: part.coverMaterial }, extra) : defaultFinish;
       for (const { points, normal, kind } of roofPatches(part, eave, tradition)) {
         const [nx, ny, nz] = normal,
           colour = kind === 'gable' ? finish.facade : kind === 'edge' ? tint(finish.cover, 0.55) : finish.cover,
@@ -197,8 +199,8 @@ export function atelierModel(d: Design, plan: InteriorPlan, cut: number, selecte
     high = Math.max(high, data[i]);
   }
   const tall = mill || d.variant === 'mu.city' || culture === 'myconid-colony' || familyOf(d.role) === 'fort' || isSpire(d.role);
-  const pitch = slice < 0 && tall ? 0.58 : trees ? 0.51 : undefined;
-  return { ...walls, ...trees, pitch, data, count: data.length / STRIDE, floor: (high + low) / 2 - 0.6, bounds: [low, high] };
+  const pitch = slice < 0 && d.role === 'commerce.skyscraper' ? 0.35 : slice < 0 && tall ? 0.58 : trees ? 0.51 : undefined;
+  return { ...walls, ...trees, ...(extra && {exposure:exposure(d)}), pitch, data, count: data.length / STRIDE, floor: (high + low) / 2 - 0.6, bounds: [low, high] };
 }
 
 export function createScene(

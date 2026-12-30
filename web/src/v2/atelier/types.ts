@@ -62,11 +62,12 @@ export interface Design {
   generationNote?: string;
   programmeSeed?: number;
   massingSeed?: number;
+  condition?: 'new' | 'maintained' | 'weathered' | 'neglected' | 'ruin';
   setting?: 'realistic' | 'fantasy';
   /** Ground floor index in bottom-to-top order. Omitted when there is no cellar. */
   basements?: number;
   variant?: string;
-  lot?: { width: number; depth: number; wealth: number };
+  lot?: { width: number; depth: number; wealth: number; manual?: true };
   seed: number;
   levels: Level[];
   entrance?: Point;

@@ -1,3 +1,4 @@
+import { detailedExterior } from './cityExterior';
 import type { HouseModel } from '../interiors/model';
 import { familyOf, isSite, mainUse } from '../interiors/families';
 import { HouseView } from '../interiors/view';
@@ -44,7 +45,15 @@ export function painter(scratch: HTMLCanvasElement) {
         scene = undefined;
       },
     );
-    const model = 'data' in d ? d : atelierModel(d, previewPlan(d), cut ? (d.basements ?? 0) : -1);
+    const render = (design:Design) => {
+      const plan=previewPlan(design);
+      if(!cut && detailedExterior(design)) {
+        try { return atelierModel(design,plan,-1,undefined,undefined,true); }
+        catch { /* The map has a stricter volume budget than the workshop. */ }
+      }
+      return atelierModel(design,plan,cut ? (design.basements??0) : -1,undefined,undefined,false);
+    };
+    const model = 'data' in d ? d : render(d);
     if (!scratch.clientWidth || !scratch.clientHeight || !model.count) throw Error('Empty frame');
     scene.drawStill(model);
     canvas.width = scratch.width;

@@ -338,7 +338,7 @@ export function civicSite(role: string, culture: string, width: number, depth: n
       levels[0].parts.push(p);
     };
     shed(-w / 2, Math.min(9, w - 5), 6, use === 'tavern' ? 'store' : 'stable');
-    shed(w / 2 - 2, 2, 2, 'privy');
+    if (!h.indoorSanitation) shed(w / 2 - 2, 2, 2, 'privy');
   }
   return { levels, entrance };
 }

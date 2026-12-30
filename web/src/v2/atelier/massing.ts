@@ -1,3 +1,4 @@
+import { highRise } from './highRise';
 import { rememberCity } from './citySource';
 import { openEstate } from './openEstates';
 import { ruralEstate } from './ruralEstates';
@@ -314,6 +315,10 @@ export async function townDesign(d: Design, width: number, depth: number, varian
     delete generated.city;
     return generated;
   };
+  if (catalogue && role==='commerce.skyscraper' && variant!=='mu.city') {
+    const tower=highRise(variant,culture,width,depth,lot.wealth,seed);
+    return result(tower.levels,tower.entrance,true);
+  }
   // Ask the same Rust free-plot generator as the city. In particular,
   // the lot polygon is not the dwelling ring for fungal caps or trees.
   const nativeHome = catalogue && variant === 'auto' && (

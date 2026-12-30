@@ -1,6 +1,6 @@
-import { isolatedScene, isolatedNames, isolatedSiteDesign, hasBank } from './isolatedSites';
+import { siteInput, isolatedModel, isolatedNames, isolatedSiteDesign, hasBank } from './isolatedSites';
 import type { CityPlacementRequest } from '../../ui/urbanSilhouettes';
-import { loadCoreWasm } from '../../../../rust/bridge/wasmRuntime';
+import { SiteQueue } from './siteQueue';
 import './sheets.css';
 import { fr, t, uses as roleNames, workshopLabels, cultures } from './catalogue';
 import { el, button, field } from './controls';
@@ -37,8 +37,10 @@ const pairs = new Map<string,{role:string;variant:string;width:number;depth:numb
 for (const [role,width,depth] of [['commerce.inn',26,30],['commerce.caravanserai',44,65]] as const) {
   for (const variant of ['mu.city','auto']) pairs.set(role+'/'+variant,{role,variant,width,depth});
 }
-const uses = lodging ? Object.fromEntries([...pairs].map(([key,{role}])=>[key,roleNames[role] ?? role])) : isolated ? isolatedNames(fr) : { ...roleNames, ...workshopLabels };
-const ordered = isolated || lodging ? Object.keys(uses) : [...new Set(['defence.castle.european', 'arcane_alchemy_tower', 'elite.palace', 'dwelling', 'cottage', 'worship.cathedral', 'worship.temple.major', 'commerce.caravanserai', 'commerce.inn', 'defence.arsenal', 'civic.bathhouse', 'commerce.exchange', 'commerce.market', 'civic.harbour', 'craft.shipyard', 'well', 'funerary.mausoleum', 'civic.academy', ...Object.keys(uses)])].filter(r => Object.hasOwn(uses, r));
+const siteNames=isolatedNames(fr);
+const urbanNames={ ...roleNames, ...workshopLabels };
+const uses = lodging ? Object.fromEntries([...pairs].map(([key,{role}])=>[key,roleNames[role] ?? role])) : isolated ? siteNames : urbanNames;
+const ordered = isolated || lodging ? Object.keys(uses) : [...new Set(['defence.castle.european', 'arcane_alchemy_tower', 'elite.palace', 'dwelling', 'cottage', 'worship.cathedral', 'worship.temple.major', 'commerce.caravanserai', 'commerce.inn', 'defence.arsenal', 'civic.bathhouse', 'commerce.exchange', 'commerce.market', 'civic.harbour', 'craft.shipyard', 'well', 'funerary.mausoleum', 'civic.academy', 'commerce.skyscraper', ...Object.keys(uses)])].filter(r => Object.hasOwn(uses, r));
 const culture = menu(cultures, params.get('culture') || 'european-organic');
 const wealth = menu(Object.fromEntries(Array.from({ length: 21 }, (_, i) => [String(i * 5), i * 5 + ' %'])), params.get('wealth') || '55');
 const scope = menu({ all: t('Toutes les fonctions', 'All uses'), local: t('Usages locaux', 'Local uses'), removed: t('Lignes retirées', 'Removed rows'), todo: t('À vérifier', 'Pending'), fix: t('À corriger', 'To fix') }, params.get('scope') || 'all');
@@ -77,20 +79,55 @@ jump.setAttribute('aria-label', jump.options[0].text);
 const print = button(t('Imprimer la sélection', 'Print selection'), () => window.print());
 print.title = t('Imprimer les lignes chargées autour de la vue actuelle', 'Print loaded rows near the viewport');
 const heading = el('div', 'headline');
-const switchSheet = button(isolated ? t('Bâtiments', 'Buildings') : t('Sites isolés MU', 'MU isolated sites'), () => {
+const switchSheet = (sites:boolean) => button((sites ? t('Sites isolés','Isolated sites') : t('Bâtiments','Buildings'))+' ('+Object.keys(sites ? siteNames : urbanNames).length+')', () => {
   params.set('culture',culture.value);
-  params.set('isolated', isolated ? '0' : '1');
+  params.set('isolated',sites?'1':'0');
   params.delete('lodging');
   for(const key of ['role','scope','view','q']) params.delete(key);
   location.assign(url);
-});
+}, !lodging && sites===isolated);
 const compareLodging = button(lodging ? t('Tous les bâtiments','All buildings') : t('Comparer les auberges','Compare inns'), () => {
   for(const key of ['role','scope','view','q','isolated']) params.delete(key);
   if(lodging) params.delete('lodging'); else params.set('lodging','1');
   location.assign(url);
 });
-heading.append(el('strong', '', 'Magna Urbis'), el('h1', '', title), compareLodging, switchSheet, stats, print, dump);
+const tabs=el('div','catalogue-tabs');
+const urban=switchSheet(false), rural=switchSheet(true);
+urban.setAttribute('aria-pressed',String(!lodging&&!isolated));
+rural.setAttribute('aria-pressed',String(isolated));
+tabs.append(urban,rural);
+if(!lodging) tabs.append(compareLodging);
+else tabs.append(el('h1','',title));
+heading.append(el('strong','','Magna Urbis'), tabs, stats, print, dump);
 controls.append(field(t('Culture', 'Culture'), culture), field(t('Richesse', 'Wealth'), wealth), field(t('Afficher', 'Show'), scope), field(t('Rechercher', 'Search'), query), field(t('Vue', 'View'), view));
+const neighbours=el('div','culture-cycle');
+function step(by:number){
+  culture.selectedIndex=(culture.selectedIndex+by+culture.length)%culture.length;
+  culture.dispatchEvent(new Event('input'));
+}
+const cycle=(by:number,name:string)=>{
+  const b=button(by<0?'‹':'›',()=>step(by),false,name);
+  b.setAttribute('aria-label',name);
+  return b;
+};
+const cultureField=controls.firstElementChild!;
+const cultureLabel=el('div','culture-label');
+cultureLabel.append(cultureField);
+neighbours.append(cycle(-1,t('Culture précédente','Previous culture')),cultureLabel,cycle(1,t('Culture suivante','Next culture')));
+controls.prepend(neighbours);
+const scale=menu({fit:t('5 de front','5 across'),large:t('3 de front','3 across'),wide:t('2 de front','2 across')}, params.get('size')??'fit');
+controls.append(field(t('Vignettes','Thumbnails'),scale));
+function resizeSheet(){
+  const top=grid.scrollTop, unit=grid.querySelector<HTMLElement>('.sheet-row')?.offsetHeight;
+  root.dataset.size=scale.value;
+  const row=grid.querySelector<HTMLElement>('.sheet-row');
+  if(row && unit)grid.scrollTop=top*row.offsetHeight/unit;
+  grid.scrollLeft=0;
+  params.set('size',scale.value);
+  history.replaceState(null,'',url);
+}
+scale.onchange=resizeSheet;
+resizeSheet();
 if(lodging) {
   if(scope.value === 'local') scope.value = 'all';
   scope.querySelector('option[value=local]')?.remove();
@@ -102,11 +139,16 @@ if (isolated) {
   if(scope.value === 'local') scope.value = 'all';
   scope.querySelector('option[value=local]')?.remove();
 }
-line.append(info, jump);
+const moveSeed = (sign:number) => grid.scrollBy({left:sign*(grid.querySelector<HTMLElement>('.seed')?.offsetWidth??250),behavior:'instant'});
+const back=button('‹',()=>moveSeed(-1),false,t('Graine précédente','Previous seed'));
+const forward=button('›',()=>moveSeed(1),false,t('Graine suivante','Next seed'));
+back.className=forward.className='move-seed';
+line.append(info,back,forward,jump);
 root.append(heading, controls, line, error, grid);
 const scratch = el('canvas', 'scratch');
 root.append(scratch);
 const paint = painter(scratch);
+const sites = new SiteQueue(grid);
 async function edit(input: Design | (() => Promise<Design>)) {
   const tab = window.open('about:blank', '_blank');
   if (!tab) throw Error(t('Autorisez l’ouverture de l’atelier dans un nouvel onglet.', 'Allow opening the workshop in a new tab.'));
@@ -116,7 +158,7 @@ async function edit(input: Design | (() => Promise<Design>)) {
     const design = typeof input === 'function' ? await input() : await prepareCatalogue(input).catch(error => inspectEnvelope(input, error));
     if (tab.closed) return;
     const target = new URL(location.href);
-    for (const key of ['planches', 'isolated', 'lodging', 'role', 'culture', 'wealth', 'page', 'scope', 'view', 'q', 'compare']) target.searchParams.delete(key);
+    for (const key of ['planches', 'isolated', 'lodging', 'role', 'culture', 'wealth', 'page', 'scope', 'view', 'q', 'compare','size']) target.searchParams.delete(key);
     tab.sessionStorage.setItem(pilotDraftKey, JSON.stringify({ design, pilot: { engine: 'pilot', id: 'catalogue', draw: design.seed } }));
     tab.opener = null;
     tab.location.replace(target.href);
@@ -145,7 +187,8 @@ async function run() {
     while (jobs.length) {
       const job = jobs.shift()!;
       if (!job.host.isConnected || !job.host.childElementCount) continue;
-      await job.render();
+      if (isolated) void job.render().finally(()=>{ if(!sites.busy && !jobs.length) print.disabled=false; });
+      else await job.render();
       if (performance.now() - lastFrame > 25) {
         await new Promise(requestAnimationFrame);
         lastFrame = performance.now();
@@ -153,7 +196,7 @@ async function run() {
     }
   } finally {
     running = false;
-    print.disabled = false;
+    print.disabled = sites.busy;
   }
 }
 function addRow(grid: HTMLElement, role: string, revision: number) {
@@ -275,14 +318,14 @@ function addRow(grid: HTMLElement, role: string, revision: number) {
       if (!yes.disabled && status === 'todo') save('ok');
     });
     jobs.push({
-      host: grid,
+      host: tile,
       async render() {
         const id = [c, w, cut, key].join('/');
         try {
           if (isolated) {
-            const engine = await loadCoreWasm();
+            const requests=await sites.request(siteInput(role,c,seed),tile);
             if(revision !== version || !tile.isConnected) return;
-            const {model,requests} = isolatedScene(engine,role,c,seed);
+            const model=isolatedModel(requests);
             site = requests;
             paint(model,canvas);
             open.disabled = yes.disabled = false;
@@ -344,9 +387,11 @@ function jumpTo(role: string) {
 }
 jump.onchange = () => jumpTo(jump.value);
 async function refresh(keep = false) {
+  const left=keep ? grid.scrollLeft : 0;
   const previous = keep ? [...rows.entries()].find(([, v]) => v.offsetTop + v.offsetHeight > grid.scrollTop + 40)?.[0] : undefined;
   const revision = ++version;
   jobs = [];
+  sites.clear();
   observer?.disconnect();
   rows.clear();
   grid.replaceChildren();
@@ -371,7 +416,7 @@ async function refresh(keep = false) {
     ' / ' +
     ordered.length +
     t(' fonctions · 5 graines · ', ' uses · 5 seeds · ') +
-    (view.value === 'cut' ? t('Plans calculés et vérifiés à la demande.', 'Plans checked on demand.') : t('Volumes et ouvertures indicatives. Cliquer pour calculer le plan.', 'Massing with indicative openings. Click to generate a floor plan.'));
+    (view.value === 'cut' ? t('Plans calculés et vérifiés à la demande.', 'Plans checked on demand.') : t('Cliquer sur un bâtiment pour ouvrir son plan.', 'Click a building to open its floor plan.'));
   jump.options.length = 1;
   for (const role of roles) jump.add(new Option(uses[role], role));
   for (const [key, value] of Object.entries({ culture: c, wealth: w, scope: scope.value, q: query.value, view: view.value })) params.set(key, String(value));
@@ -396,6 +441,7 @@ async function refresh(keep = false) {
           host.replaceChildren();
         }
       }
+      sites.pump();
       void run();
     },
     { root: grid, rootMargin: '420px 0px' },
@@ -412,6 +458,7 @@ async function refresh(keep = false) {
   grid.append(fragment);
   grid.scrollTop = 0;
   jumpTo(previous ?? params.get('role') ?? '');
+  grid.scrollLeft=left;
 }
 for (const input of [wealth, culture, scope, query, view])
   input.oninput = () => {

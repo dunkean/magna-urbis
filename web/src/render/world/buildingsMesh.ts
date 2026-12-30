@@ -299,7 +299,7 @@ function materialClass(id: string | undefined, normal: readonly number[], cultur
 const roofPatterns: Record<MaterialPattern, string> = { tile: 'tile', thatch: 'thatch', wood: 'shingle', stone: 'slab', earth: 'earth', fabric: 'felt', snow: 'snow', plain: 'lime' };
 const wallPatterns: Record<MaterialPattern, string> = { tile: 'brick', thatch: 'wattle', wood: 'wood', stone: 'stone', earth: 'earth', fabric: 'hide', snow: 'snow', plain: 'plaster' };
 /** Native plans use catalogue IDs. Massing plans also distinguish covers with the same grain, such as zinc and lead. */
-function craftedLayer(face: BuildingTriangle, id: string, culture: string, patterns: Map<string, MaterialPattern>, role: string): number {
+export function craftedLayer(face: BuildingTriangle, id: string, culture: string, patterns: Map<string, MaterialPattern>, role: string): number {
   // An ornament can tint an already-painted material again (mushroom caps, gills and skirts).
   // The face colour keeps that last tint; the drawing follows the underlying construction.
   const tint = id.indexOf('@');

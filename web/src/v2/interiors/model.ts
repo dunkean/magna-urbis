@@ -43,6 +43,8 @@ const WALL_CUT = rgb('#3a2c22'),
   EAVES = 0.6;
 
 export interface HouseModel {
+  /** Optional MU Extra surfaces. Negative pattern values encode their texture layer. */
+  exposure?: number;
   data: Float32Array;
   count: number;
   /** Map point at the origin, radius of the house, and the height of the floor shown. */

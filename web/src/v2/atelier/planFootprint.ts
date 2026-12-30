@@ -87,7 +87,16 @@ export function fits(storey: PlanStorey, land: Shape[]): boolean {
   const grounds = (storey.grounds ?? []).map(item => shape(item.outline));
   const tolerance = 1e-6 * Math.max(1, rooms.length);
   const covered = [...rooms, ...grounds];
-  if (size(clip(covered, land, 'xor')) > tolerance) return false;
+  try {
+    if (size(clip(covered, land, 'xor')) > tolerance) return false;
+  } catch {
+    // At an oblique facade two partition cuts can differ by one ULP.
+    // Retry just the coverage test on a nanometre grid. Still check
+    // the original, unsnapped room areas for overlap below.
+    const snap = (p:Point) => ({x:Math.round(p.x*1e9)/1e9, y:Math.round(p.y*1e9)/1e9});
+    const rounded = (p:Shape) => ({outer:p.outer.map(snap),holes:p.holes.map(h=>h.map(snap))});
+    if (size(clip(covered.map(rounded),land.map(rounded),'xor')) > tolerance) return false;
+  }
   // Even when their union is correct, rooms must not overlap one another.
   const net = grounds.length ? size(clip(rooms, land, 'intersection')) : size(land);
   return size(rooms) <= net + tolerance;

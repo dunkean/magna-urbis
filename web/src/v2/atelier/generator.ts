@@ -45,7 +45,7 @@ function footprint(d: Design) {
   return svg;
 }
 
-export function createGenerator(doc: () => Design, load: (build: () => Promise<Design>) => Promise<boolean>, apply: (role: string, culture: string, wealth: number) => void, pilot = false, unified = false) {
+export function createGenerator(doc: () => Design, load: (build: () => Promise<Design>, replaceEdited?: boolean) => Promise<boolean>, apply: (role: string, culture: string, wealth: number) => void, pilot = false, unified = false) {
   const bar = el('div', 'generator'),
     toggle = button(t('Générateur', 'Generator'), () => bar.classList.toggle('expanded'));
   toggle.className = 'generator-toggle';
@@ -111,7 +111,7 @@ export function createGenerator(doc: () => Design, load: (build: () => Promise<D
     picker?.open({
       title: titleOf(role) + source + ' · ' + (cultures[culture] ?? culture) + ' · ' + width + ' × ' + depth + ' m',
       build: n => build(role, variant, n),
-      choose: candidate => load(() => Promise.resolve(candidate)),
+      choose: candidate => load(() => Promise.resolve(candidate), unified),
     });
   }, false, t('Comparer cinq bâtiments avant de choisir', 'Compare five buildings before choosing'));
   compare.className = 'compare-volumes';
@@ -199,14 +199,18 @@ export function createGenerator(doc: () => Design, load: (build: () => Promise<D
     manualSeed=false;
     const last = unified ? d.massingSeed ?? d.seed : d.seed;
     seed = last >= 4294967295 ? 1 : last + 1;
-    autoLot = !d.lot;
+    autoLot = !d.lot?.manual;
     if (d.lot) ({ width, depth, wealth } = d.lot);
     else wealth = 0.55;
     const node = styleField.querySelector('select')!;
     if (!Array.from(node.options).some(o => o.value === culture)) node.add(new Option(culture, culture));
     node.value = culture;
+    // Display the actual imported plot until the next culture / model change.
+    const followCulture = autoLot;
+    if (d.lot) autoLot = false;
     pick(role);
     setVariant(d.variant ?? 'auto');
+    autoLot = followCulture;
   }
   function refresh(disabled = locked) {
     locked = disabled;
@@ -235,7 +239,11 @@ export function createGenerator(doc: () => Design, load: (build: () => Promise<D
     const input = { ...doc(), role: id, culture, seed: draw - 1, programmeSeed: undefined, variant: kind, lot: { width: w, depth: h, wealth }, generationNote: undefined };
     delete input.authored;
     delete input.isolated;
+    delete input.basements;
+    delete input.city;
+    delete input.condition;
     const result = await catalogueExterior(input, pool ? 'auto' : kind, pilot, titleOf);
+    if (!autoLot && id===role && result.lot) result.lot.manual=true;
     if (pool) result.variant = kind;
     return result;
   }
@@ -252,7 +260,7 @@ export function createGenerator(doc: () => Design, load: (build: () => Promise<D
     if (locked) return;
     settings.open = false;
     dialog.classList.add('loading');
-    if (await load(() => (preview ? Promise.resolve(preview) : drawBuilding()))) {
+    if (await load(() => (preview ? Promise.resolve(preview) : drawBuilding()), unified)) {
       if (dialog.open) dialog.close();
       if (!unified) bar.classList.remove('expanded');
     }

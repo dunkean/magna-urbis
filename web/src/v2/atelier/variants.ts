@@ -1,3 +1,4 @@
+import { towers } from './highRise';
 /** The planner knows many more names (farm buildings, isolated sites, etc.)
  * than the free-plot endpoint. Select a town form without losing the original
  * programme sent to the interior worker. */
@@ -24,6 +25,7 @@ export function complexVariant(role: string): ComplexVariant | undefined {
   return (Object.keys(compounds) as ComplexVariant[]).find(id => compounds[id].roles.includes(role));
 }
 const custom: Record<string, [string, string]> = {
+  ...towers,
   ...Object.fromEntries(Object.entries(compounds).map(([id, value]) => [id, value.names])),
   auto: ['Automatique', 'Automatic'],
   [CASTLE]: ['Château européen', 'European castle'],
@@ -147,7 +149,7 @@ export function variantsFor(role: string, culture: string): Variant[] {
   else if (related.length < 2) related.push('lot.long', 'lot.wide');
   const extra = complexVariant(role);
   if (extra) related.unshift(extra);
-  const list = [...new Set(['auto', ...related])].map(option);
+  const list = [...new Set(['auto', ...(role==='commerce.skyscraper' ? Object.keys(towers) : related)])].map(option);
   const form = cityRole(role, culture);
   if (!isSite(family) && form && role !== CASTLE)
     list.splice(1, 0, form === role ? { id:'mu.city', fr:'Ville MU · parcelle libre', en:'MU city · free plot' }
@@ -161,6 +163,7 @@ export function variantRole(role: string, variant: string) {
 
 type Lot = [number, number];
 const minimum: Record<string, Lot> = {
+  'commerce.skyscraper':[22,22],
   [CASTLE]: [CASTLE_MIN, CASTLE_MIN],
   'defence.keep': [10, 10],
   'defence.castle': [30, 34],
@@ -182,6 +185,7 @@ const minimum: Record<string, Lot> = {
 };
 export const minimumLot = (id: string): Lot => minimum[id] ?? [8, 8];
 const sizes: Record<string, Lot> = {
+  'commerce.skyscraper':[34,40],
   [CASTLE]: [52, 64],
   'defence.castle': [44, 54],
   'defence.keep': [18, 22],

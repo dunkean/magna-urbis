@@ -5,7 +5,7 @@ import { level, part } from './document';
 import { combine, rectangle } from './geometry';
 import { pointInRing } from '../../gen/geo/poly';
 import { setProfile } from './roofTarget';
-import { habitat } from './habitat';
+import { habitat, indoorSanitation } from './habitat';
 import type { Level, Design, AnnexUse, Part } from './types';
 
 // Add ordinary street and yard types to the automatic MU pool. Explicit
@@ -30,7 +30,7 @@ export function siteFamily(d: Design, width: number, depth: number, wealth: numb
   const half = (n: number) => Math.round(n * 2) / 2;
   const row = d.role === 'dwelling.row' || (h.row && !farm);
   const large = inn || school || farm;
-  const privy = large || (depth >= 14 && rng.chance(0.35 + 0.4 * wealth));
+  const privy = (large || (depth >= 14 && rng.chance(0.35 + 0.4 * wealth))) && !h.indoorSanitation;
   const service = large || (depth >= 17 && (trade || rng.chance(0.4 * wealth)));
   const yard = Math.min(depth - 7, service ? (depth >= 23 ? 8 : 6) : privy ? 4 : 1);
   // A passage from the street continues to the service yard even on
@@ -195,5 +195,5 @@ export function yardServices(levels: Level[], w: number, d: number, role: string
     place('stable', 5, 7);
     if (rng.chance(0.25 + wealth * 0.65)) place(rng.chance(0.5) ? 'workshop' : 'store', 4, 4);
   }
-  place('privy', 2, 2);
+  if (!indoorSanitation(culture)) place('privy', 2, 2);
 }

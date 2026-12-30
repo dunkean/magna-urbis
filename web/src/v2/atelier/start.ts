@@ -9,7 +9,6 @@ import { copyKey, saveModel } from './modelLibrary';
 import { saveFile, fileName } from '../battlemap/dom';
 import { createBoard } from './board';
 import { createScene } from './scene';
-import { keptCity } from './citySource';
 import { propose } from './propose';
 import { createGenerator } from './generator';
 import { exposedIds, roofLevel, setProfile } from './roofTarget';
@@ -82,12 +81,12 @@ const header = el('header'),
   warning = el('div', 'warning'),
   notice = el('div', 'notice'),
   progress = el('span', 'waiting'),
-  mapButton = button(t('Vue MU','MU view'), () => {
-    mapView = cut || !(mapView ?? !!keptCity(doc()));
+  mapButton = button(t('Extra MU','MU Extra'), () => {
+    mapView = cut || !(mapView ?? true);
     cut = false;
     refresh();
     scene?.reset();
-  }, false, t('Comparer la géométrie de pose sur carte et les volumes éditables','Compare map geometry and editable volumes')),
+  }, false, t('Afficher les matières et les détails de Magna Urbis','Show Magna Urbis materials and details')),
   cutButton = button('', () => {
     cut = !cut;
     refresh();
@@ -1167,8 +1166,25 @@ const accessButton = button(
   t('En vert, les circulations reliées à l’entrée. En rouge, celles qui obligent à traverser une pièce ou restent isolées.', 'Green routes lead to the front entrance. Red routes require crossing a room or are disconnected.'),
 );
 paperTools.append(home, labelButton, accessButton, upperButton);
+const stateControl=select<NonNullable<Design['condition']>>(t('État','Condition'),{
+  new:t('Neuf','New'), maintained:t('Entretenu','Maintained'), weathered:t('Patiné','Weathered'),
+  neglected:t('Dégradé','Neglected'), ruin:t('En ruine','Ruined'),
+},'maintained',condition=>{
+  if (busy || proposing || pendingJoin) return;
+  const next=structuredClone(current());
+  next.design.condition=condition;
+  journal.commit(next);
+  cut=false;
+  mapView=true;
+  persistDraft();
+  refresh();
+});
+stateControl.className='exterior-state';
+const stateMenu=stateControl.querySelector('select')!;
+stateMenu.title=t('État du bâtiment · rendu Extra','Building condition · Extra detail');
 modelTools.append(
   mapButton,
+  stateControl,
   cutButton,
   icon('fit', t('Recentrer la vue 3D', 'Reset 3D view'), () => scene?.reset()),
 );
@@ -1871,7 +1887,10 @@ function refresh() {
   volume.style.visibility = empty ? 'hidden' : '';
   if (empty && !proposing) progress.textContent = t('Tracez votre première forme sur le plan.', 'Draw your first shape on the plan.');
   mapButton.hidden = !pilotEnabled || empty || plan?.storeys[doc().basements ?? 0]?.wall === 0;
-  const showMU = !mapButton.hidden && !cut && (mapView ?? !!keptCity(doc()));
+  const showMU = !mapButton.hidden && !cut && (mapView ?? true);
+  stateControl.hidden=mapButton.hidden;
+  stateMenu.disabled=busy||proposing||!!pendingJoin;
+  stateMenu.value=doc().condition??'maintained';
   mapButton.setAttribute('aria-pressed',String(showMU));
   if (plan && !empty) safely(() => {
     try {

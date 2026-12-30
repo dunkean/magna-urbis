@@ -19,11 +19,11 @@ export function singleAnnex(level: Level, p: Part) {
   if (!plan.doors.some(d => d.rooms[0] === index && d.rooms[1] === null && d.pilotCourt && !d.front)) return;
   return room;
 }
-export function annexKind(level: Level, land: Shape[], outline: Part['outer']): AnnexUse | undefined {
+export function annexKind(level: Level, land: Shape[], outline: Part['outer'], indoorOnly = false): AnnexUse | undefined {
   const piece = shape(outline);
   if (!detached(piece,land)) return;
   const requested = level.parts.find(p => p.annexUse && matches(piece,p))?.annexUse;
   if (requested) return requested;
   const m2 = area(piece);
-  return m2 <= 7 ? 'privy' : m2 < 16 ? 'store' : m2 <= 70 ? 'workshop' : undefined;
+  return !indoorOnly && m2 <= 7 ? 'privy' : m2 < 16 ? 'store' : m2 <= 70 ? 'workshop' : undefined;
 }

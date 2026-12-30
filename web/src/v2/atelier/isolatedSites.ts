@@ -1,3 +1,4 @@
+import { generateSite } from './siteTerrain';
 import { sites, archetypes, bank_installations, bank_buildings } from '../../../../rust/crates/core/src/urban/activities.json';
 import type { CoreWasm } from '../../../../rust/bridge/wasmRuntime';
 import type { ProgrammeIntent } from '../../../../rust/bridge/urbanConfig';
@@ -61,8 +62,7 @@ export async function isolatedSiteDesign(requests: CityPlacementRequest[], name:
   });
 }
 
-const road = JSON.stringify([{path:[{x:300,y:4500},{x:8700,y:4300}],widths:[6,6],rank:0,role:'regional'}]);
-export function isolatedScene(engine: CoreWasm, id:string, culture:string, seed:number) {
+export function siteInput(id:string, culture:string, seed:number) {
   const intent: ProgrammeIntent = Object.hasOwn(single,id) ? id as ProgrammeIntent : 'activity';
   const template = intent==='activity' ? id : '';
   if (template && !Object.hasOwn(urbanActivityNames,template)) throw Error('Unknown activity');
@@ -70,33 +70,19 @@ export function isolatedScene(engine: CoreWasm, id:string, culture:string, seed:
   // historical city layout, which does not allocate activity yards.
   const defaults = defaultCityLayoutConfig();
   const cfg = JSON.stringify({...defaults,programme:{...defaults.programme,intent,template}});
-  // A road can run too close to the test river for a working yard.
-  // Retry the same site on the opposite bank, then a second site
-  // in the same seeded world. Only the bench has this synthetic terrain.
-  const key='atelier-'+seed;
-  const attempts = hasBank(id) ? [[65,key],[61,key],[65,key+'-bank']] as const : [[-1,key]] as const;
-  for (const [column,siteKey] of attempts) {
-    const drawn = trySite(column,siteKey);
-    if (drawn) return drawn;
-  }
-  throw Error('MU · Empty site');
+  return {id,culture,seed,cfg,bank:hasBank(id),activity:!!template};
+}
 
-  function trySite(column:number,siteKey:string) {
-    const n=128, h=new Float32Array(n*n).fill(10), water=new Uint8Array(n*n);
-    if(column>=0) for(let j=0;j<n;j++)water[j*n+column]=water[j*n+column+1]=3;
-    const terrain=new engine.SettlementTerrain(9000,n,h,water,h,new Float32Array(n*n),new Int32Array(n*n).fill(-1));
-    try {
-      const site={key:siteKey,name:'',population:template?40:12,culture,center:{x:4500,y:4560},radius:150};
-      const layouts=terrain.urban_quarters(key,JSON.stringify([site]),cfg,road);
-      const parts=terrain.urban_parcels(key,layouts,'{}');
-      const requests=JSON.parse(terrain.urban_building_sites(key,layouts,parts)) as CityPlacementRequest[];
-      const scene=city3dScene(silhouetteScene(requests));
-      const corners=scene.buildings.flatMap(b=>b.footprint.flatMap(p=>p.outer));
-      if(!corners.length) return;
-      const xs=corners.map(p=>p.x), ys=corners.map(p=>p.y);
-      const centre={x:(Math.min(...xs)+Math.max(...xs))/2,y:(Math.min(...ys)+Math.max(...ys))/2};
-      const model=mapExterior(scene.buildings,{centre,corners,radius:1,floor:0,facing:0,count:0,data:new Float32Array()});
-      return {model,requests,siteKey};
-    } finally { terrain.free(); }
-  }
+export function isolatedModel(requests:CityPlacementRequest[]) {
+  const scene=city3dScene(silhouetteScene(requests));
+  const corners=scene.buildings.flatMap(b=>b.footprint.flatMap(p=>p.outer));
+  if(!corners.length) throw Error('MU · Empty site');
+  const xs=corners.map(p=>p.x), ys=corners.map(p=>p.y);
+  const centre={x:(Math.min(...xs)+Math.max(...xs))/2,y:(Math.min(...ys)+Math.max(...ys))/2};
+  return mapExterior(scene.buildings,{centre,corners,radius:1,floor:0,facing:0,count:0,data:new Float32Array()});
+}
+
+export function isolatedScene(engine: CoreWasm, id:string, culture:string, seed:number) {
+  const result = generateSite(engine,siteInput(id,culture,seed));
+  return {...result,model:isolatedModel(result.requests)};
 }
