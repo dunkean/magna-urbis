@@ -1,3 +1,4 @@
+import { necropolisCondition } from '../townRuin';
 import type { Design } from './types';
 import { validateDesign } from './geometry';
 import { townDesign } from './massing';
@@ -10,6 +11,8 @@ export const pilotDraftKey = 'mu-atelier:plans-pilot:4';
 export async function catalogueExterior(input: Design, variant: string, pilot: boolean, title: (role: string) => string) {
   const { width, depth, wealth } = input.lot!;
   const result = await townDesign(input, width, depth, variant, wealth, { catalogue: pilot, varyOpenSite: pilot });
+  const condition = necropolisCondition(input.culture, input.role, String(input.seed + 1));
+  if (condition && !result.condition) result.condition = condition;
   if (pilot) result.massingSeed = input.seed + 1;
   return validateDesign({ ...result, name: title(result.role) + ' · ' + result.seed, lot: result.lot ?? input.lot });
 }

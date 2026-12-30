@@ -132,7 +132,9 @@ async function replace(b: Source, parcel: Parcel, seed: number, edit?: HouseEdit
     if (Math.min(lot.width, lot.depth) < 4) continue;
     const variant = b.programme?.landmark && Math.max(w, h) < 9 && familyOf(role) === 'watch' ? 'tower.round' : 'auto';
     const d = await drawExterior(role, culture, seed, lot, variant, edit);
-    const model = projectCity(d, center);
+    // The native lot already drew the necropolis condition before candidate
+    // selection. Never draw again when replacing its exterior.
+    const model = projectCity(culture === 'necropolis' ? { ...d, condition: undefined } : d, center);
     // A tower on a triangular lot can fit corner first. Limit the search
     // to small free-standing landmarks, retaining the street-facing side.
     const turns = b.programme?.landmark && Math.max(...model.lot) < 13 ? [0, 15, -15, 30, -30, 45, -45] : [0];

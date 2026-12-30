@@ -156,7 +156,7 @@ function placeFarm(f: Farmstead, altitude: (x: number, y: number) => number, rai
     const broken = b.ruin;
     const massing = broken ? [{
       floors: 1, eave_m: broken.eave, rise_m: 0, roof: 'flat', ridges: [],
-      cover: 'ruin', wall: broken.wall ?? cultureHouseLook(culture).wall, openings: 'none',
+      cover: 'ruin', wall: broken.wall ?? cultureHouseLook(culture).wall, tone: broken.tone, tint: broken.tint, openings: 'none',
     }] : sent ?? [farmPiece(b, culture, tone)];
     const seat = seatOnPlatform(b.poly);
     // The farm's culture goes with every building: its roof grain (tile variant, thatch, shingles) and its palette

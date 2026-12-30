@@ -159,7 +159,7 @@ export type FarmEnclosure = 'wall' | 'hedge' | 'fence' | 'bank' | 'none';
 export interface FarmBuilding {
   poly: Polygon;
   /** Original wall envelope of a roofless standalone building. */
-  ruin?: { seed: string; eave: number; wall?: string };
+  ruin?: { seed: string; eave: number; wall?: string; tone?: number; tint?: string };
   holes?: Polygon[];
   use: string;
   arch: string;

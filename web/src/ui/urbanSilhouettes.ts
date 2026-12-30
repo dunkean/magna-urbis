@@ -1,3 +1,4 @@
+import { necropolisBuilding } from '../v2/townRuin';
 import type { ArchitectureProgramme, PlacementBatch, PlacedBuilding, PlacementRequest } from '../../../rust/bridge/urbanArchitecture';
 import type { Surface } from '../../../rust/bridge/housesContract';
 import { polygonArea } from '../gen/core/geom';
@@ -67,8 +68,9 @@ function buildSiteVisualScene(sites: UrbanSiteVisual[]): PlacementBatch {
       resolved: null,
       ...(request.programme ? { programme: request.programme } : {}),
     };
-    siteBuildings.set(request, building);
-    buildings.push(building);
+    const shown = building.culture?.culture === 'necropolis' ? necropolisBuilding(building) : building;
+    siteBuildings.set(request, shown);
+    buildings.push(shown);
   }
   return { schema_version: '1', generator_version: 'silhouette', buildings, refusals: [], open_spaces };
 }

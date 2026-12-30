@@ -79,6 +79,7 @@ function standalone(building: StandaloneBuilding): BuildingImport {
       const design = readDesign(copy.source);
       // A placement can collapse or be restored after its workshop export.
       if (building.ruin) design.condition = 'ruin';
+      else if (building.neglected) design.condition = 'neglected';
       else if (design.condition === 'ruin') design.condition = 'maintained';
       return design;
     },
@@ -114,6 +115,7 @@ function standalone(building: StandaloneBuilding): BuildingImport {
       const parts = building.role === CASTLE && !named ? intactCastleParts(bodies) : bodies;
       const design = importMassing(name, building.role, building.culture, building.seed, parts, building.entrance && move(building.entrance), building.roof === 'none');
       if (building.ruin) design.condition = 'ruin';
+      else if (building.neglected) design.condition = 'neglected';
       return design;
     },
   };

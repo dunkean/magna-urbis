@@ -1,5 +1,7 @@
 ## Alpha 0.3.32
 
+- Compare Low through Ultra in the workshop. Neglected buildings can lose part of a wing. Ruins keep their original wall finish, with splintered wood on log houses.
+- Necropolis settlements and workshop draws mix intact, partially collapsed and ruined buildings. Occupied homes keep their residents.
 - Ruins keep broken walls and gaps even on Low in the workshop and 3D views. Extra shows exposed masonry and Ultra adds smaller fragments. Ruins lose their clean paving, roofs and furniture.
 - Keep prepared road tiles when zooming out and prevent skipped terrain transitions from flashing back.
 - Fields can meet village boundaries. Narrow gaps between nearby settlements keep one crop or become grass instead of tiny strips.

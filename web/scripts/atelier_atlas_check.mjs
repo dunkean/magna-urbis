@@ -93,12 +93,13 @@ try{
     await settled();
     assert.equal((await doc()).condition,'neglected');
     await state.selectOption('maintained');
-    const extra=btn('Extra MU');
-    assert.equal(await extra.getAttribute('aria-pressed'),'true');
-    await extra.click();
-    assert.equal(await extra.getAttribute('aria-pressed'),'false');
-    await extra.click();
-    assert.equal(await extra.getAttribute('aria-pressed'),'true');
+    const detail=p.locator('.exterior-detail select');
+    assert.equal(await detail.inputValue(),'crafted');
+    for (const mode of ['minimal','flat','v2','ultra','editing','crafted']) {
+      await detail.selectOption(mode);
+      await settled();
+      assert.equal(await p.evaluate(()=>window.__v2Test.atelier().detail),mode);
+    }
     assert.deepEqual((await doc()).levels,before.levels);
     await btn('+ Cave').click();
     await settled();

@@ -14,6 +14,7 @@ import { pointInRing } from '../gen/geo/poly';
 import { checkPlacement, footprintsOverlap } from './buildingPlacement';
 import { CASTLE, castlePart } from './standaloneCastle';
 import { inMap } from './mapDimensions';
+import { damagedWing, ruinFinish } from './townRuin';
 import { townUrban } from './edits';
 
 export interface StandaloneBuilding {
@@ -23,6 +24,7 @@ export interface StandaloneBuilding {
   /** Building type id (urban role) the building was generated for. */
   role: string;
   ruin: boolean;
+  neglected?: boolean;
   /** Seed of the generated building: the window generates the same building again from it. */
   seed: string;
   /** Lot size the building was generated on, in metres. */
@@ -134,6 +136,7 @@ export function validateStandaloneBuilding(input: unknown): StandaloneBuilding {
   if (!Array.isArray(lot) || lot.length !== 2 || !lot.every(v => finite(v, 1000) && v > 0)) throw new Error('Invalid standalone building lot.');
   if (!Array.isArray(rings) || !rings.length || rings.length > MAX_RINGS) throw new Error('Invalid standalone building footprint.');
   const out: StandaloneBuilding = { id, culture, role, ruin, seed, lot: [lot[0] as number, lot[1] as number], center: point(input.center, 1e7), angle: angle as number, rings: rings.map(checkedRing) };
+  if (input.neglected === true) out.neglected = true;
   if (input.pieces !== undefined) out.pieces = checkedPieces(input.pieces, rings.length);
   if (input.atelier !== undefined) {
     // The full document is checked by readDesign on import and before use. Keep
@@ -421,11 +424,23 @@ export function standaloneFarmstead(b: StandaloneBuilding): Farmstead {
       ...(b.ruin ? { material: RUIN_TAG, ruin: {
         seed: b.seed + '/wall/' + i,
         eave: piece?.massing.eave_m ?? b.height ?? 3.1 * (b.storeys ?? 1),
-        wall: piece?.massing.wall,
+        ...ruinFinish(piece?.massing, b.culture),
       } } : {}),
     };
   });
   const entrance = placedEntrance(b);
+  if (b.neglected && !b.ruin && b.pieces && parts.every(p => p.massing?.length === 1)) {
+    const damage = damagedWing(parts.map(p => ({
+      shape: { outer: p.poly, holes: p.holes ?? [] }, massing: p.massing![0] as MassingPiece,
+    })), entrance, b.seed, b.culture);
+    if (damage) {
+      const original = parts[damage.index];
+      parts.splice(damage.index, 1, ...damage.remains.map(({ shape, massing }): FarmBuilding => ({
+        ...original, poly: shape.outer, holes: shape.holes, massing: [massing],
+        roof: massing.cover === 'ruin' ? 'none' : farmRoof[massing.roof],
+      })));
+    }
+  }
   return {
     pos: { ...b.center },
     angle: (b.angle * Math.PI) / 180,

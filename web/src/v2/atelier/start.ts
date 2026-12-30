@@ -1,3 +1,4 @@
+import type { RoofMode } from '../../render/roofMode';
 import './atelier.css';
 import { prepareCatalogue, pilotDraftKey } from './catalogueDraw';
 import './workshop.css';
@@ -83,18 +84,6 @@ const header = el('header'),
   warning = el('div', 'warning'),
   notice = el('div', 'notice'),
   progress = el('span', 'waiting'),
-  mapButton = button(t('Extra MU','MU Extra'), () => {
-    mapView = cut || ultra || !(mapView ?? true);
-    ultra = false;
-    cut = false;
-    refresh();
-    scene?.reset();
-  }, false, t('Afficher les matières et les détails de Magna Urbis','Show Magna Urbis materials and details')),
-  ultraButton = button('Ultra', () => {
-    ultra = !ultra;
-    mapView = true;
-    refresh();
-  }, false, t('Relief des matériaux, ombres fines et géométrie détaillée en façade et en coupe', 'Material relief, fine shadows and detailed geometry outside and in cutaway')),
   cutButton = button('', () => {
     cut = !cut;
     refresh();
@@ -317,13 +306,13 @@ const current = (): WorkshopSnapshot => journal.now,
   doc = () => current().design,
   floor = () => doc().levels[current().level],
   chosen = () => floor().parts.find(p => p.id === current().selected);
+type WorkshopDetail = RoofMode | 'ultra' | 'editing';
 let plan: InteriorPlan | undefined,
   tool: Tool = 'select',
   annexTool = false,
   annexUse: AnnexUse = 'workshop',
   operation: Drawing = 'add',
-  mapView: boolean | undefined,
-  ultra = false,
+  detail: WorkshopDetail = 'crafted',
   cut = false,
   snap = 0.5,
   labels = true,
@@ -464,7 +453,7 @@ lift.onpointermove = e => {
   const raised = structuredClone(drag.level);
   setLiftHeight(raised, h, drag.part);
   preview.levels[current().level] = raised;
-  scene.update(preview, plan, cut ? current().level : -1, undefined, mapView ?? true, ultra);
+  scene.update(preview, plan, cut ? current().level : -1, undefined, detail !== 'editing', detail === 'ultra', roofModeForView());
 };
 lift.onpointerup = () => {
   const drag = raising;
@@ -791,7 +780,6 @@ function replace(d: Design, notes: string[] = [], selection?: PilotSelection, ex
   tool = layout ? 'pickRoom' : 'select';
   annexTool = false;
   operation = 'add';
-  mapView = undefined;
   cut = layout;
   selectedItem = inspectedJourney = pickStart = projectRoom = undefined;
   generator.sync();
@@ -1214,6 +1202,19 @@ const accessButton = button(
   t('En vert, les circulations reliées à l’entrée. En rouge, celles qui obligent à traverser une pièce ou restent isolées.', 'Green routes lead to the front entrance. Red routes require crossing a room or are disconnected.'),
 );
 paperTools.append(home, labelButton, accessButton, upperButton);
+function roofModeForView(): RoofMode {
+  return detail === 'ultra' || detail === 'editing' ? 'crafted' : detail;
+}
+const detailControl = select<WorkshopDetail>(t('Détail', 'Detail'), {
+  minimal: t('Faible', 'Low'), flat: t('Moyen', 'Medium'), v2: t('Élevé', 'High'),
+  crafted: t('Extra MU', 'MU Extra'), ultra: 'Ultra', editing: t('Volumes éditables', 'Editable volumes'),
+}, detail, value => {
+  detail = value;
+  refresh();
+});
+detailControl.className = 'exterior-detail';
+const detailMenu = detailControl.querySelector('select')!;
+detailMenu.setAttribute('aria-label', t('Détail', 'Detail'));
 const stateControl=select<NonNullable<Design['condition']>>(t('État','Condition'),{
   new:t('Neuf','New'), maintained:t('Entretenu','Maintained'), weathered:t('Patiné','Weathered'),
   neglected:t('Dégradé','Neglected'), ruin:t('En ruine','Ruined'),
@@ -1224,7 +1225,7 @@ const stateControl=select<NonNullable<Design['condition']>>(t('État','Condition
   cancelPreview();
   journal.commit(next);
   cut=false;
-  mapView=true;
+  if (detail === 'editing') detail = 'crafted';
   persistDraft();
   refresh();
 });
@@ -1232,8 +1233,7 @@ stateControl.className='exterior-state';
 const stateMenu=stateControl.querySelector('select')!;
 stateMenu.title=t('État du bâtiment','Building condition');
 modelTools.append(
-  mapButton,
-  ultraButton,
+  detailControl,
   stateControl,
   cutButton,
   icon('fit', t('Recentrer la vue 3D', 'Reset 3D view'), () => scene?.reset()),
@@ -1964,23 +1964,20 @@ function refresh() {
   const empty = !doc().levels.some(l => l.parts.length);
   volume.style.visibility = empty || !plan ? 'hidden' : '';
   if (empty && !proposing) progress.textContent = t('Tracez votre première forme sur le plan.', 'Draw your first shape on the plan.');
-  mapButton.hidden = !pilotEnabled || empty || plan?.storeys[doc().basements ?? 0]?.wall === 0;
-  const showMU = !mapButton.hidden && !cut && (mapView ?? true);
-  stateControl.hidden=mapButton.hidden;
+  detailControl.hidden = !pilotEnabled || empty;
+  detailMenu.value = detail;
+  const showMU = !detailControl.hidden && !cut && detail !== 'editing';
+  stateControl.hidden = detailControl.hidden;
   stateMenu.disabled=busy||proposing||!!pendingJoin;
   stateMenu.value=doc().condition??'maintained';
-  ultraButton.hidden=mapButton.hidden;
-  const highDetail=ultra && !ultraButton.hidden && (cut || showMU);
-  ultraButton.setAttribute('aria-pressed',String(highDetail));
-  mapButton.setAttribute('aria-pressed',String(showMU && !highDetail));
+  const highDetail = detail === 'ultra' && !detailControl.hidden;
   if (plan && !empty) safely(() => {
     try {
-      scene?.update(doc(), plan!, cut ? current().level : -1, selectedRoom, showMU, highDetail);
+      scene?.update(doc(), plan!, cut ? current().level : -1, selectedRoom, showMU, highDetail, roofModeForView());
     } catch (error) {
       if (!showMU) throw error;
-      mapView = false;
-      ultraButton.setAttribute('aria-pressed','false');
-      mapButton.setAttribute('aria-pressed','false');
+      detail = 'editing';
+      detailMenu.value = detail;
       scene?.update(doc(), plan!, -1, selectedRoom, false);
       tell(t('Vue MU indisponible. Volumes éditables affichés. ','MU view unavailable. Showing editable volumes. ') + String(error));
     }
@@ -2100,7 +2097,7 @@ if (new URLSearchParams(location.search).get('test') === '1') {
         }
         return { levels: d.levels.length, parts: d.levels[0]?.parts.length, note: d.generationNote };
       },
-      atelier: () => structuredClone({ design: doc(), plan, warning: warning.textContent, scene: !!scene, selected: current().selected, selectedRoom, selectedItem, roofSelection, ghostAbove, cut, ultra, active: current().level }),
+      atelier: () => structuredClone({ design: doc(), plan, warning: warning.textContent, scene: !!scene, selected: current().selected, selectedRoom, selectedItem, roofSelection, ghostAbove, cut, detail, ultra: detail === 'ultra', active: current().level }),
     },
   });
 }

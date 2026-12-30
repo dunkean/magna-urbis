@@ -69,6 +69,12 @@ vec3 surfacePattern(vec3 c,vec3 f){
   if(k==13.) return floorPattern(c,vec3(f.xy*vec2(2.6,2.3),2.));
   if(k==14.) return floorPattern(c,vec3(f.xy*vec2(3.2,3.8),2.));
   if(ultra && k==16.)return c;
+  if(k==18.) {
+    // Match the flat and high city passes, including unpatterned medium roofs.
+    vec3 paint=pow(max(c,vec3(0.)),vec3(1./2.2));
+    float fp=length(abs(dFdx(vp))+abs(dFdy(vp)));
+    return pow(max(vec3(0.),materialGrain(paint,f.x,normalize(vn),vp,fp)),vec3(2.2));
+  }
   if(k==17.) {
     // Broken ground on the studio disc. On the map the actual terrain shows through.
     vec2 p=vp.xz;

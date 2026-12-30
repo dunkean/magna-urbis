@@ -58,7 +58,7 @@ export function projectCity(d: Design, center: Point, source?: string): Standalo
   if (city) {
     const ground = d.levels[d.basements ?? 0];
     const entrance = (ground.fixed ?? ground.layout)?.doors.find(door => door.front)?.at ?? d.entrance;
-    return validateStandaloneBuilding({...city, ruin:d.condition==='ruin', center, entrance, atelier});
+    return validateStandaloneBuilding({...city, ruin:d.condition==='ruin', ...(d.condition==='neglected' && { neglected: true }), center, entrance, atelier});
   }
   const ground = d.basements ?? 0;
   const levels = d.levels.slice(ground);
@@ -105,6 +105,7 @@ export function projectCity(d: Design, center: Point, source?: string): Standalo
     center,
     angle: 0,
     ruin: d.condition==='ruin',
+    ...(d.condition==='neglected' && { neglected: true }),
     culture: d.culture,
     role: d.role,
     seed: String(d.seed),

@@ -18,9 +18,31 @@ export interface Ruin {
   cut?: number;
 }
 
-const core = 'city3d:wall:stone@817565';
-const damp = 'city3d:wall:stone@595546';
-const chips = ['city3d:wall:stone@a79a83', 'city3d:wall:stone@71685a', 'city3d:wall:stone@938879', 'city3d:wall:brick@895d46'];
+// Keep the coating chosen by the volume on both faces. Only the exposed
+// section, splash zone and debris switch to the underlying construction.
+function fracture(material: string, colors: string[]) {
+  const [core, damp, ...chips] = colors.map(color => 'city3d:wall:' + material + '@' + color);
+  return { core, damp, chips };
+}
+const stonework = fracture('stone', ['817565','595546','a79a83','71685a','938879','887969']);
+const timber = fracture('wood', ['705138','49382b','aa8154','69513b','987047','5a412e']);
+const adobe = fracture('earth', ['947353','604b39','b19470','856247','9a7555','ad8764']);
+const brick = fracture('brick', ['995e47','67453a','b48169','825541','986143','a17761']);
+const metal = fracture('steel', ['676869','444341','83756a','524e4c','73665f','79797a']);
+function substrate(coating: string) {
+  switch (coating.split('@', 1)[0]) {
+    case 'city3d:wall:timber':
+    case 'city3d:wall:wood':
+    case 'city3d:wall:bamboo':
+    case 'city3d:wall:hide': return timber;
+    case 'city3d:wall:earth':
+    case 'city3d:wall:wattle': return adobe;
+    case 'city3d:wall:brick': return brick;
+    case 'city3d:wall:glass':
+    case 'city3d:wall:steel': return metal;
+    default: return stonework;
+  }
+}
 const length = (a: Point, b: Point) => Math.hypot(b.x-a.x, b.y-a.y);
 
 /** Everything is a wall face, including exposed cores and loose blocks.
@@ -35,7 +57,9 @@ export function emitRuin(volume: OverviewVolume, ruin: Ruin, emit: (t: BuildingT
   const strip = !shape.holes.length && box.halfWidth <= .8 && shape.outer.length === 4;
   const width = strip ? box.halfWidth * 2 : Math.min(.8, .26 + height * .028, box.halfWidth * .4);
   const peak = Math.min(24, Math.max(.18, height));
-  const surface = /:wall:(stone|brick|earth|coral|concrete|ashlar|plaster)@/.test(materials.coating) ? materials.coating : core;
+  const surface = materials.coating;
+  const broken = substrate(surface);
+  const { core, damp, chips } = broken;
   const inside = (x: number,y: number) => pointInRing(shape.outer,x,y) && !shape.holes.some(h => pointInRing(h,x,y));
   function tri(a: V, b: V, c: V, material: string) {
     const x = b[0]-a[0], y = b[1]-a[1], z = b[2]-a[2];
@@ -53,10 +77,23 @@ export function emitRuin(volume: OverviewVolume, ruin: Ruin, emit: (t: BuildingT
   // across zoom levels, cutaways and switches between Extra and Ultra.
   const debris = rng.fork('fall');
   let stones = [0, 10, 44, 110][detail];
-  function stone(x: number,y: number,r: number,random: Rng, flat = false) {
+  function fragment(x: number,y: number,r: number,random: Rng, flat = false) {
     const turn = random.range(0, Math.PI*2);
     const rock = flat ? damp : random.pick(chips);
     const top: V = [x + r*.14, y - r*.19, grade + r * (flat ? .085 : random.range(.54,1.08))];
+    if (broken === timber && !flat) {
+      // A split length of beam, with its jagged end resting on the ground.
+      const dx = Math.cos(turn)*r, dy = Math.sin(turn)*r;
+      const at = (u: number, v: number, z: number): V =>
+        [x + dx*u - dy*v, y + dy*u + dx*v, grade + z*r - .012];
+      const a = at(-1.6,-.29,0), b = at(1.7,-.29,0), c = at(1.2,.29,0), d = at(-1.6,.29,0);
+      const e = at(-1.5,0,.62), f = at(1.28,0,.35);
+      quad(a,b,f,e,rock);
+      quad(c,d,e,f,core);
+      tri(a,e,d,chips[0]);
+      tri(b,c,f,chips[0]);
+      return;
+    }
     const rim: V[] = [];
     for (let k=0;k<5;k++) {
       const angle = turn+k*2*Math.PI/5;
@@ -67,8 +104,8 @@ export function emitRuin(volume: OverviewVolume, ruin: Ruin, emit: (t: BuildingT
   }
   if (ruin.mound) {
     const {center:{x,y},halfWidth:r} = box;
-    stone(x,y,r*.85,debris);
-    for (let k=0;k<detail*6;k++) stone(x+debris.range(-.68,.68)*r,y+debris.range(-.68,.68)*r,r*debris.range(.18,.48),debris);
+    fragment(x,y,r*.85,debris);
+    for (let k=0;k<detail*6;k++) fragment(x+debris.range(-.68,.68)*r,y+debris.range(-.68,.68)*r,r*debris.range(.18,.48),debris);
     return;
   }
 
@@ -111,12 +148,12 @@ export function emitRuin(volume: OverviewVolume, ruin: Ruin, emit: (t: BuildingT
         quad(p.foot,q.foot,q.dry,p.dry,damp);
         quad(q.backFoot,p.backFoot,p.backDry,q.backDry,damp);
         quad(p.dry,q.dry,q.worn,p.worn,partition ? core : surface);
-        quad(q.backDry,p.backDry,p.backWorn,q.backWorn,core);
+        quad(q.backDry,p.backDry,p.backWorn,q.backWorn,partition ? core : surface);
         quad(p.worn,q.worn,q.crown,p.crown,core);
         quad(q.backWorn,p.backWorn,p.back,q.back,core);
       } else {
         quad(p.foot,q.foot,q.crown,p.crown,surface);
-        quad(q.backFoot,p.backFoot,p.back,q.back,core);
+        quad(q.backFoot,p.backFoot,p.back,q.back,surface);
       }
       quad(p.crown,q.crown,q.back,p.back,chips[i%3]);
       if (damage && !partition && damage.chance(.42)) {
@@ -150,11 +187,11 @@ export function emitRuin(volume: OverviewVolume, ruin: Ruin, emit: (t: BuildingT
       const t = fall.range(start,end);
       const [x,y] = at(t,thickness+fall.range(.12,1.24),0);
       if (!strip && !inside(x,y)) continue;
-      if (i%3===0) stone(x,y,r*1.9,fall,true);
-      stone(x,y,r,fall);
+      if (i%3===0) fragment(x,y,r*1.9,fall,true);
+      fragment(x,y,r,fall);
       if (detail===3) for (let j=0;j<2;j++) {
         const [u,v] = at(t+debris.range(-.4,.4),thickness+debris.range(.15,1.8),0);
-        if (strip || inside(u,v)) stone(u,v,debris.range(.045,.15),debris);
+        if (strip || inside(u,v)) fragment(u,v,debris.range(.045,.15),debris);
       }
     }
   }

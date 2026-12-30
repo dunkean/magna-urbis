@@ -510,7 +510,7 @@ main.atelier {
   }
 }
 
-.atelier .viewport-tools .exterior-state:not([hidden]) {
+.atelier .viewport-tools :is(.exterior-state, .exterior-detail):not([hidden]) {
   display:flex;
   align-items:center;
   gap:5px;
@@ -519,7 +519,7 @@ main.atelier {
   color:var(--ink);
   border-inline:1px solid #746c5338;
 }
-.atelier .exterior-state select {
+.atelier :is(.exterior-state, .exterior-detail) select {
   min-height:28px;
   max-width:110px;
   font-size:13px;
@@ -533,7 +533,7 @@ main.atelier {
   color:var(--paper);
 }
 @media (max-width:1180px) {
-  .atelier .exterior-state span {display:none}
+  .atelier :is(.exterior-state, .exterior-detail) span {display:none}
 }
 
 .atelier .floor-count { display:block; font-size:12px; color:var(--vellum); font-variant-numeric:tabular-nums; margin:0 0 10px; }

@@ -1,3 +1,5 @@
+import type { RoofMode } from '../../render/roofMode';
+import { buildingBox } from '../../render/world/buildingsBlocks';
 import { clip } from './planFootprint';
 import { area } from './geometry';
 import { planExterior } from './planExterior';
@@ -44,12 +46,13 @@ export function detailedExterior(d:Design):boolean {
 
 // Same placed sources, silhouette stage and final Extra geometry as the
 // world's standalone pass. The workshop owns the ground disc and camera.
-export function cityExterior(d: Design, base: HouseModel, ranges?: RoofRange[], plan?: InteriorPlan, ultra=false, cut=-1, overview=false): HouseModel {
-  const measured = d.condition !== 'ruin' && plan?.storeys.length === d.levels.length &&
+export function cityExterior(d: Design, base: HouseModel, ranges?: RoofRange[], plan?: InteriorPlan, ultra=false, cut=-1, quality: RoofMode = 'crafted'): HouseModel {
+  const damaged = d.condition === 'neglected' || d.condition === 'ruin';
+  const measured = !damaged && quality === 'crafted' && plan?.storeys.length === d.levels.length &&
     plan.storeys.some(s=>s.wall!==0 && s.rooms.some(r=>r.area>0)) ? plan : undefined;
-  const site = d.condition==='ruin' ? undefined : keptIsolatedScene(d);
-  if (site) return mapExterior(city3dScene(site).buildings, base, d, ranges, measured, ultra);
-  const city = (d.condition==='ruin' ? undefined : keptCity(d)) ?? projectCity(d, base.centre);
+  const site = damaged ? undefined : keptIsolatedScene(d);
+  if (site) return mapExterior(city3dScene(site).buildings, base, d, ranges, measured, ultra, quality);
+  const city = (damaged ? undefined : keptCity(d)) ?? projectCity(d, base.centre);
   // A massing piece with sub-volumes reads the opening policy of each volume.
   // Never write a preview policy back into the imported city model.
   const source = measured ? { ...city, pieces:city.pieces?.map(p=>({...p,massing:{
@@ -65,12 +68,13 @@ export function cityExterior(d: Design, base: HouseModel, ranges?: RoofRange[], 
       if (v.ruin) v.ruin = {...v.ruin, bottom: -.06, cut: limit};
     }
   }
-  const model = mapExterior(buildings, base, d, ranges, measured, ultra, overview);
+  const model = mapExterior(buildings, base, d, ranges, measured, ultra, quality);
   if (cut >= 0) model.pitch = 1.06;
   return model;
 }
 
-export function mapExterior(input: readonly Building3dVisual[], base: HouseModel, d?: Design, ranges?: RoofRange[], measured?: InteriorPlan, ultra=false, overview=false): HouseModel {
+export function mapExterior(input: readonly Building3dVisual[], base: HouseModel, d?: Design, ranges?: RoofRange[], measured?: InteriorPlan, ultra=false, quality: RoofMode = 'crafted'): HouseModel {
+  const overview = quality === 'minimal';
   const resolved = d && measured ? planExterior(input,d,measured,ultra) : undefined;
   const ridges=ultra && d && d.condition!=='ruin' ? createUltraRoof(d) : undefined;
   const buffer: number[] = [];
@@ -81,26 +85,27 @@ export function mapExterior(input: readonly Building3dVisual[], base: HouseModel
   const paint: BuildingPaint = {
     ultra,
     // The MU cartographic pass carries the material class alongside the UV layer.
-    appearance: {roof:overview ? 'minimal' : 'crafted', style:'cartographic', diagnostic:'none'},
+    appearance: {roof:quality, style:'cartographic', diagnostic:'none'},
     materials:CITY3D_MATERIALS, snowAltitudes:new Map(), collectPalette:false,
     onFace(face,c,cls,layer,project) {
       ridges?.face(face,c,cls);
       const [nx,ny,nz]=face.normal;
       const glass=ultra && !face.entrance && /^city3d:wall:(opening|lit)(@|$)/.test(face.material??'')
         && face.points.every(p=>p[2]>(face.ground?.[0]??0)+.3);
-      const pattern=glass ? 16 : project ? -layer-(project.underEave ? .25 : 0)-(cls>0 && cls<32 ? cls/256:0) : 0;
+      const grain = quality !== 'crafted' && cls > 0 && cls < 32;
+      const pattern=grain ? 18 : glass ? 16 : project ? -layer-(project.underEave ? .25 : 0)-(cls>0 && cls<32 ? cls/256:0) : 0;
       const red=c[0]**2.2, green=c[1]**2.2, blue=c[2]**2.2;
       for(const point of face.points){
         const [x,y,z]=point, uv=project?.(point);
         const dx=x-base.centre.x, dy=y-base.centre.y;
         radius=Math.max(radius,Math.hypot(dx,dy));
         high=Math.max(high,z);
-        buffer.push(dx,z,dy,nx,nz,ny,red,green,blue,uv?.[0]??0,uv?.[1]??0,pattern);
+        buffer.push(dx,z,dy,nx,nz,ny,red,green,blue,grain ? cls : uv?.[0]??0,uv?.[1]??0,pattern);
       }
     }
   };
   for (const b of resolved?.buildings ?? input) {
-    buildingBatches([b],[0,0],paint,overview);
+    buildingBatches([overview ? buildingBox(b,true) : b],[0,0],paint,overview);
     if (!ranges || !d) continue;
     // A placed body can represent several stacked levels. Pick its roof
     // using the closest exposed body, even beyond an overhanging canopy.
@@ -149,7 +154,7 @@ export function mapExterior(input: readonly Building3dVisual[], base: HouseModel
   // The workshop plinth uses the same shadow receiver as the house.
   // The workshop disc receives shadows. Ruins expose rough earth instead of paving.
   if(d && ranges)for(let i=0;i<base.data.length;i+=STRIDE){
-    if(data[i+4]>.99&&Math.abs(data[i+1])<.001)data[i+11]=d.condition==='ruin' ? 17 : 15;
+    if(data[i+4]>.99&&Math.abs(data[i+1])<.001)data[i+11]=d.condition==='ruin' || d.condition==='neglected' ? 17 : 15;
   }
   const factor = (radius+7)/(base.radius+7);
   for (let i=0; i<base.data.length; i+=STRIDE) {
