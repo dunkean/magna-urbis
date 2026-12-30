@@ -5,7 +5,7 @@ import { TREE_MESHES } from '../src/render/world/treesShader';
 
 describe('spatial Satellite profiles', () => {
   it('keeps the umbrella above the exposed fork in both the mesh and the distant ray intersection', () => {
-    const table = FOREST_VS.match(/float tableOffset[^{}]+\{\s*if\(row==3\.\)return ([.\d]+);\s*if\(row==6\.\)return ([.\d]+);[^}]+\}/)!;
+    const table = FOREST_VS.match(/float tableOffset\(float row\)\{return row==3\.\?([.\d]+):row==6\.\?([.\d]+):0\.;\}/)!;
     expect(FOREST_FS).toContain(table[0]);
     for (const offset of table.slice(1).map(Number)) {
       const meshHeight = (1.94 * offset + 0.97) / 1.94;
@@ -14,9 +14,7 @@ describe('spatial Satellite profiles', () => {
       expect(meshHeight).toBeLessThan(0.95);
     }
     expect(FOREST_VS).toContain('if(acacia&&!full&&layer!=1)');
-    expect(FOREST_VS).toContain('if(axis==2)depth=1.94*tableOffset(row)');
-    expect(table[0]).toContain('if(uUltraForest==0)return 0.');
-    expect(table[0]).toContain('if(row>=7.)return row==7.?.25:.28;');
+    expect(FOREST_VS).toContain('if(acacia&&axis==2)depth=1.94*tableOffset(row)');
     expect(FOREST_FS).toContain('float planZ=tableOffset(crownAxes.y)*height');
     expect(FOREST_FS).toContain('axis==2?planZ:0.');
   });

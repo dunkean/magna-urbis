@@ -66,10 +66,3 @@ La dernière image garde le même nombre d’arbres dans chaque vue. La réparti
 
 - La préparation des blocs de berges et d’herbes classe les demandes une fois par vue. Les blocs vides évitent le calcul de projection et de niveau de détail. Les caches bornés de relief sont invalidés sur modification du terrain ou du lit de rivière.
 - La forêt réutilise les voisins déjà chargés et reprend les évictions interrompues en revalidant chaque bloc. Le rendu peut regrouper les fondus de sol sur les mêmes pages. Les tuiles de routes demandées restent protégées même quand une image plus fine les recouvre.
-- Les projections Ultra emploient les mêmes implantations et le même budget de triangles. La texture de 512 pixels par cellule occupe environ 168 Mio avec les mipmaps. Celle de 256 pixels occupe environ 42 Mio. Les deux partagent les mêmes rameaux, les mêmes ombres internes et la même position de couronne.
-
-## Pilote commun, arbres Ultra de proximité
-
-Le budget des projections ci-dessus concerne les billboards. Le mode Ultra réserve désormais un supplément pour la géométrie à proximité. Les neuf arbres partagent un fichier de 9 313 064 octets, chargé à l’approche du sol. Le choix des 48 sujets au maximum porte sur les racines réellement affichées, dans un rayon de 48 m. Un sujet promu sort de sa plage de billboards. Le plafond théorique de cette passe est de 2 136 960 triangles pour 48 palmiers courts. La couronne garde sa découpe par texture, sauf les folioles géométriques des palmiers. La charpente dénudée réutilise les indices du bois du modèle feuillé.
-
-Lors de la capture estivale en profil web sur la même carte, le passage du pont présente 28 modèles et 721 594 triangles supplémentaires de géométrie complète avant déduction des projections remplacées. Le gros plan dans la forêt atteint 48 modèles et 1 176 140 triangles. La vue du massif, la vue de dessus et l’orbite en présentent zéro. La feuille Ultra de 256 pixels était active après le passage par le mode standard. Ces comptes décrivent la charge de dessin, sans établir un débit d’images.

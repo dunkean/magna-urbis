@@ -64,7 +64,7 @@ export class GroundProducts implements Ground {
     const water = this.map.exportLayers.water !== false && r.ground.layers.water && r.composition.networks.water.visible;
     const woods = this.map.exportLayers.landuse !== false;
     const look = r.composition.recipe.ground.look;
-    const forestPlans = woods && (look === 'satellite' || look === 'satellite-2') && getTreeModelPreference() !== 'blob';
+    const forestPlans = woods && (look === 'satellite' || look === 'satellite-2') && getTreeModelPreference() === 'billboard';
     const held = this.materialLook;
     if (held?.appearance === r && held.terrain === terrain && held.world === world && held.settings === settings && held.water === water && held.woods === woods && held.forestPlans === forestPlans) return held.configuration;
     const effective = displayTerrainSettings(settings, world.mapSize);

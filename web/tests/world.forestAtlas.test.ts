@@ -3,12 +3,12 @@ import { gpuContext } from '../src/render/gpu/context';
 import { ForestAtlas } from '../src/render/world/forestAtlas';
 
 /** Exercise the real optional allocation and upload checks against a stateful WebGL stub. */
-function fixture(width?: number, maxSize = 4096) {
+function fixture(width?: number) {
   const decode = vi.fn(async () => {});
   vi.stubGlobal('Image', class {
     src = '';
     get naturalWidth() {
-      return width ?? (this.src.includes('crowns-ultra') ? 7168 : this.src.includes('crowns-small') ? 896 : this.src.includes('crowns-compact') ? 1792 : 3584);
+      return width ?? (this.src.includes('crowns-small') ? 896 : this.src.includes('crowns-compact') ? 1792 : 3584);
     }
     get naturalHeight() {
       return this.naturalWidth * 9 / 14;
@@ -26,7 +26,7 @@ function fixture(width?: number, maxSize = 4096) {
     TEXTURE_WRAP_S: 17, TEXTURE_WRAP_T: 18, CLAMP_TO_EDGE: 19, RGBA: 20, UNSIGNED_BYTE: 21,
     isContextLost: vi.fn(() => false),
     getError: () => 0,
-    getParameter: (key: number) => key === 1 ? active : key === 2 ? bindings.get(active) : state.get(key) ?? maxSize,
+    getParameter: (key: number) => key === 1 ? active : key === 2 ? bindings.get(active) : state.get(key) ?? 4096,
     activeTexture: (unit: number) => { active = unit; },
     bindTexture: (_target: number, texture: unknown) => bindings.set(active, texture),
     bindBuffer: (_target: number, buffer: unknown) => state.set(5, buffer),
@@ -49,56 +49,6 @@ function fixture(width?: number, maxSize = 4096) {
 describe('optional forest atlas', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
-  });
-
-  it('swaps only after decode and never keeps two sheets after switching', async () => {
-    const { atlas, gl, prepare, invalidate, ledger } = fixture(undefined, 8192);
-    prepare();
-    await Promise.resolve();
-    prepare();
-    atlas.prepare(gl, invalidate, true);
-    expect(atlas.side).toBe(256);
-    await Promise.resolve();
-    atlas.prepare(gl, invalidate, true);
-    expect(atlas.side).toBe(512);
-    expect(ledger.stats().owners['world:forest-atlas'].count).toBe(1);
-    prepare();
-    await Promise.resolve();
-    prepare();
-    expect(atlas.side).toBe(256);
-    expect(ledger.stats().owners['world:forest-atlas'].count).toBe(1);
-    atlas.reset(gl, false);
-  });
-
-  it('uses the smaller Ultra artwork when the largest sheet exceeds the texture size limit', async () => {
-    const { atlas, gl, invalidate, decode } = fixture();
-    atlas.prepare(gl, invalidate, true);
-    await Promise.resolve();
-    atlas.prepare(gl, invalidate, true);
-    atlas.prepare(gl, invalidate, true);
-    expect(atlas.side).toBe(256);
-    expect(decode).toHaveBeenCalledTimes(1);
-    expect(atlas.detailed).toBe(true);
-    atlas.reset(gl, false);
-  });
-
-  it('switches both ways with no spare bytes after loading the standard sheet', async () => {
-    const { atlas, gl, prepare, invalidate, ledger, mock } = fixture(undefined, 8192);
-    prepare();
-    await Promise.resolve();
-    prepare();
-    ledger.limit = ledger.used();
-    for (const high of [true, false]) {
-      atlas.prepare(gl, invalidate, high);
-      await Promise.resolve();
-      atlas.prepare(gl, invalidate, high);
-      expect(atlas.side).toBe(256);
-      expect(atlas.detailed).toBe(high);
-      expect(ledger.used()).toBe(ledger.limit);
-    }
-    expect(mock.createTexture).toHaveBeenCalledTimes(1);
-    expect(mock.texSubImage2D).toHaveBeenCalledTimes(3);
-    atlas.reset(gl, false);
   });
 
   it('decodes on demand, uploads in work, and binds a trilinear RGBA8 sheet on a dedicated unit', async () => {

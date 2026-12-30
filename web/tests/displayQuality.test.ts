@@ -29,8 +29,6 @@ describe('display quality policy', () => {
     expect(notify).toHaveBeenLastCalledWith(expect.objectContaining({ reason: 'tree-model', treeModel: 'blob', changed: true }));
     reopened.setBuildingDetailPreference('crafted');
     expect(reopened.getTreeModelPreference()).toBe('blob');
-    reopened.setTreeModelPreference('ultra');
-    expect((await quality()).getTreeModelPreference()).toBe('ultra');
     reopened.setTreeModelPreference('auto');
     expect(reopened.getTreeModelPreference()).toBe('billboard');
     expect((await quality()).getTreeModelChoice()).toBe('auto');
