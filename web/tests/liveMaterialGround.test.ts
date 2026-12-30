@@ -537,6 +537,36 @@ describe('live material ground', () => {
     }
   });
 
+  it('keeps the resident forest floor through a multi-tier zoom before any new bake', () => {
+    const heights = new TerrainHeights(new Float32Array(128 * 128).fill(20), 128, 1024, 0, 1);
+    const { frame, layer, work } = fixture({ forestSlope: heights });
+    const at = (scale: number, now: number): LiveFrame => {
+      const camera = createFrameCamera(), view = { cx: 512, cy: 512, scale, pitch: 0.6 };
+      frameCamera(camera, view, 600, 600, 600, 600, 1, heights);
+      return { ...frame, camera, view, now };
+    };
+    try {
+      const wide = at(1.5, 0);
+      work(wide);
+      for (let i = 0; i < 120; i++) {
+        const f = { ...wide, now: 20 * i };
+        layer.draw(f);
+        if (!layer.work(100, f) && i > 4 && !layer.stats!().pending) break;
+      }
+      expect(layer.stats!().treeCovered).toBeGreaterThan(0);
+      expect(layer.stats!().pending).toBe(0);
+      const baked = layer.stats!().baked;
+      for (const [i, scale] of [24, 12, 1.5, 18].entries()) {
+        layer.draw({ ...at(scale, 3000 + 20 * i), moving: true });
+        expect(layer.stats!().treeCovered).toBeGreaterThan(0);
+        expect(layer.stats!().crownsUnderTrees).toBe(0);
+        expect(layer.stats!().baked).toBe(baked);
+      }
+    } finally {
+      layer.dispose();
+    }
+  });
+
   it.each([
     ['shared', 128],
     ['discrete', 128],

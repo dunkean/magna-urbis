@@ -1,4 +1,5 @@
 /** WebGL2 presentation of the retained scene in overhead and tilted views. */
+import { cloudsEnabled } from '../../render/world/cloudPreference';
 import type { GroundVeil } from '../../render/world/groundVeil';
 import { isUnderdarkBiome } from '../../gen/biomes';
 import { styleStack } from '../../render/style/spec';
@@ -412,6 +413,7 @@ export class ComposedView {
         veil: () => this.groundVeil,
         cave: this.volumes.cave,
         night: this.volumes.trees.night,
+        clouds: () => cloudsEnabled(map.resolved?.composition.variant),
         treeCoverage: () => (this.volumes.trees.shown() ? this.trees?.groundCoverage : undefined),
         townCanopy: () => !!map.resolved?.composition.vegetation.procedural && !cityPaletteLook(map.resolved.city.palette).noCanopyMask,
         invalidate: map.compose,
@@ -459,6 +461,7 @@ export class ComposedView {
       live.setLayer('trees', (this.trees = createWorldTreesLayer(gl, vegetation)));
       live.setLayer('banks', createWorldBankPlantsLayer(gl, {
         ...vegetation,
+        palette: () => this.volumes.bankPalette,
         towns: () => map.resolved?.city.visible && map.exportLayers.city !== false ? this.parts.town.city?.scenes() : undefined,
         readableGardens: () => !!map.resolved?.city.readableGardens,
       }));

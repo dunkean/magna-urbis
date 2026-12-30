@@ -65,10 +65,10 @@ export function swardAt(x: number, y: number, seed: number, marsh: boolean) {
     bank = 0;
   if (marsh) {
     const broad = plane(x / 41, y / 41, seed + 1061),
-      level = broad + 0.45 * mid + 0.1 * tussock,
-      channel = broad - 0.3 * mid;
-    pool = Math.max(smoothstep(0.43, 0.51, level), 0.85 * 2 ** (-1100 * channel * channel));
-    bank = Math.max(smoothstep(0.13, 0.43, level), 2 ** (-65 * channel * channel));
+      level = broad + 0.39 * mid + 0.072 * tussock,
+      channel = broad - 0.29 * mid;
+    pool = Math.max(smoothstep(0.55, 0.63, level), 0.92 * 2 ** (-540 * channel * channel));
+    bank = Math.max(1 - smoothstep(0.06, 0.32, Math.abs(0.59 - level)), 1 - smoothstep(0.04, 0.24, Math.abs(channel)));
   }
   return { grass: smoothstep(-0.74, 0.82, clump), tuft: smoothstep(0.12, 0.86, clump), bloom: smoothstep(0.08, 0.94, tussock), pool, bank };
 }

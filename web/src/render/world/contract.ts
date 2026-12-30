@@ -102,6 +102,8 @@ export interface DrapeTile {
   span: number;
   /** Whether the terrain texture omits the flat crowns. */
   crownFree?: boolean;
+  /** This square needs the forest floor but no suitable floor or pair is resident yet. */
+  floorPending?: boolean;
   /** The crown-free twin of a crowned ground tile (same address, so the same part of it), for a square the standing
    * trees cover only in part: the terrain shows it within their reach (`DrapeTiles.crownReach`) and the crowned tile
    * beyond. Layer -1: none. */

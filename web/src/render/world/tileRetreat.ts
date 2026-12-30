@@ -3,7 +3,8 @@ import { LATTICE } from './patches';
 import { tileKey } from './tilePyramid';
 
 const MATERIAL = 1,
-  INK = 2;
+  INK = 2,
+  FLOOR = 4;
 // Keep at least two cells on each edge. Odd vertices still morph in the
 // parent grid, so every retained piece shares its neighbours' edge parity.
 const DEPTH = Math.log2(LATTICE) - 1;
@@ -18,8 +19,8 @@ export function quadrantOf(out: DrapeTile, parent: DrapeTile, q: number): void {
 
 /** Sparse index of the actual texture addresses presented last frame. A fast
  * retreat can merge several mesh levels in one draw. Keep only the occupied
- * branches, never a layer number or an old world's texture. Bits 0–1 name
- * the images at this address, bits 2–3 the images below it. */
+ * branches, never a layer number or an old world's texture. Bits 0–2 name
+ * the images at this address, bits 3–5 the images below it. */
 export class TileRetreat {
   private last = new Map<number, number>();
   private next = new Map<number, number>();
@@ -45,25 +46,29 @@ export class TileRetreat {
     y >>= shift;
     const key = tileKey(tier, x, y);
     const mask = this.next.get(key) ?? 0;
-    if (mask & flag) return;
+    if ((mask & flag) === flag) return;
     this.next.set(key, mask | flag);
     for (let d = 1; d <= DEPTH && d < tier; d++) {
       const parent = tileKey(tier - d, x >> d, y >> d);
-      this.next.set(parent, (this.next.get(parent) ?? 0) | (flag << 2));
+      this.next.set(parent, (this.next.get(parent) ?? 0) | (flag << 3));
     }
   }
 
   shown(tier: number, x: number, y: number, tile: DrapeTile, ink?: DrapeTile): void {
-    this.remember(tier, x, y, tile.span, MATERIAL);
+    const floor = tile.crownFree || (tile.bareLayer ?? -1) >= 0;
+    this.remember(tier, x, y, tile.span, floor ? MATERIAL | FLOOR : MATERIAL);
     if (ink) this.remember(tier, x, y, ink.span, INK);
   }
 
   /** A ready replacement ends the hold independently for each layer. */
   missing(tier: number, x: number, y: number, wanted: number, tile: DrapeTile, ink: DrapeTile | undefined, ground: DrapeTiles, drape?: DrapeTiles): number {
-    const descendants = (this.last.get(tileKey(tier, x, y)) ?? 0) >> 2;
+    const descendants = (this.last.get(tileKey(tier, x, y)) ?? 0) >> 3;
     if (!descendants) return 0;
     const span = 2 ** (wanted - tier);
-    return descendants & ((ground.recent && tile.span < span ? MATERIAL : 0) | (drape?.recent && (!ink || ink.span < span) ? INK : 0));
+    // A replacement may have the right resolution but still paint crowns
+    // under standing trees. Retain only branches that showed a forest floor.
+    const material = ground.recent ? (tile.span < span ? MATERIAL : tile.floorPending ? FLOOR : 0) : 0;
+    return descendants & (material | (drape?.recent && (!ink || ink.span < span) ? INK : 0));
   }
 
   /** Scratch lasts until the next sibling. The parent's normal resolution
@@ -71,7 +76,7 @@ export class TileRetreat {
   quadrant(depth: number, mask: number, tier: number, x: number, y: number, q: number, parent: DrapeTile, overlay: DrapeTile | undefined, ground: DrapeTiles, drape?: DrapeTiles) {
     const part = this.scratch[depth];
     const here = mask & (this.last.get(tileKey(tier, x, y)) ?? 0);
-    if (!(here & MATERIAL) || !ground.recent?.(tier, x, y, part.tile)) quadrantOf(part.tile, parent, q);
+    if (!(here & (MATERIAL | FLOOR)) || !ground.recent?.(tier, x, y, part.tile)) quadrantOf(part.tile, parent, q);
     const ink = !!(here & INK) && !!drape?.recent?.(tier, x, y, part.ink);
     if (!ink && overlay) quadrantOf(part.ink, overlay, q);
     part.hasInk = ink || !!overlay;

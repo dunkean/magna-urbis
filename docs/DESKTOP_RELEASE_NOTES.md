@@ -1,5 +1,10 @@
 ## Alpha 0.3.30
 
+- Turn on slowly drifting volumetric clouds in the 3D view controls for Satellite and Painted Satellite.
+- Rice paddies follow the seasons with connected banks and planted rows. Marshes show open pools and reed beds.
+- Satellite meadows and commons vary with moisture and grazing. Fields show planting strips, grassy margins and scattered hedgerow trees. Rivers have greener banks and small groves.
+- Painted Map uses golden washes, deeper woodland colours, shaded slopes and turquoise water with inked shorelines.
+- Painted Satellite shares Satellite trees. Zooming keeps the ground beneath 3D woods more consistent while new tiles load.
 - Extra adds grass to town gardens and open yards, gravel along shorelines and in shallow streams, and occasional stones below cliffs and in grassland.
 - Keep ground textures visible through rapid 3D zoom changes and see bridge decks and parapets more clearly from afar.
 - Satellite towns use overhead views of the tree models. Large forests show the nearest trees first and keep distant crowns at lower detail.

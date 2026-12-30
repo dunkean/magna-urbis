@@ -76,6 +76,10 @@ describe('painted map on the GPU', () => {
       expect(inferred[name]).toEqual(dry[name]);
     }
     expect(temperate.uPaintGrass).toEqual(paint.grass);
+    const tints = temperate.uPaintCrownTints as number[];
+    expect(tints).toHaveLength(12);
+    expect(tints.every(v => Number.isFinite(v) && v > 0)).toBe(true);
+    expect(new Set(tints).size).toBeGreaterThan(4);
     expect(dry.uPaintCrops).toEqual(temperate.uPaintCrops);
     const passes = assembleFamily(PAINTED_MAP_FAMILY);
     expect(passes.find(pass => pass.pass === 'painted-ground')!.source).toContain('uPaintGrass');

@@ -13,6 +13,7 @@
  * height. Both keep trunks off the drawn water; a tree can differ from its ground crown only on a trunk within a texel of it.
  * Both also hold a woods root against forestCrown's beach and cliff draw (paintWoodsRooted), the Satellite crowns' rule.
  */
+import { canopyPigments } from '../ground/modules/painted/paintedCanopy';
 import { forestHash, type ForestField, type LandDetail } from '../../../../rust/bridge/terrainForest';
 import type { ClimateZone } from '../../../../rust/bridge/terrainClimate';
 import { season } from '../ground/modules/climate';
@@ -83,7 +84,7 @@ type Paint = Extract<MaterialRecipe, { kind: 'paintedMap' }>['paintedMap']['pain
 /** The draw uniforms of the brushed trees: the look's pigments and the season's leaf, autumn, spring and crown snow. A season
  * change makes a new palette, never new instances. */
 export interface PaintedTreePalette {
-  /** Painted map: the four pigments' factors on a brush tint (paintLeafColor's lightness and 30 % of the hue); Parchment: the
+  /** Painted map: the four pigments' factors on a brush tint (canopyPigments); Parchment: the
    * symbols' fill and ink. */
   tints: Float32Array;
   /** The colour the leaves turn toward (paintLeafColor), the trunks' between fill and ink on the parchment. */
@@ -116,14 +117,8 @@ const PAINT_SNOW = [0.925, 0.93, 0.915];
  * crowns' snow by the calendar's crown snow). `snowAt`: the ground snow at a height (seasonPalette.ts groundSnowAtAltitude). */
 export function paintedTreePalette(paint: Paint, painted: Extract<MaterialRecipe, { kind: 'paintedMap' }>['paintedMap'], snowAt: (metres: number) => number): PaintedTreePalette {
   // The ground's own recipe (zone and calendar), so a shedding tree is bare in 3D exactly when the 2D woods are (uClimateSeason.y).
-  const year = season({ recipe: painted } as never),
-    mean = [0, 1, 2].map(i => paint.crowns.reduce((sum, c) => sum + c[i], 0) / 4),
-    luma = (c: readonly number[]) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-  // paintLeafColor's factor of each pigment on the brush tint (uPaintCrownMean: the pigments' mean).
-  const tints = paint.crowns.flatMap(own => {
-    const lightness = luma(own) / Math.max(luma(mean), 0.02);
-    return own.map((c, i) => lightness * (1 + (c / Math.max(mean[i] * lightness, 0.02) - 1) * 0.3));
-  });
+  const year = season({ recipe: painted } as never);
+  const { tints } = canopyPigments(paint.crowns);
   const town = paint.crownAtlas === 'inked' ? treeSeason(0) : undefined;
   return {
     tints: Float32Array.from(tints),

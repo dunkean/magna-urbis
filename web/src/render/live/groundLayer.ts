@@ -1176,9 +1176,8 @@ export function createLiveGroundLayer(
         iy = wanted.y[i],
         ax = ix >> COVER_TIERS,
         ay = iy >> COVER_TIERS;
-      // The upright presentation only accepts bare tiles down to tier - 1.
-      // A bare cover two levels up cannot stand in by itself and keeps
-      // displacing the requested tiles on steep, densely forested slopes.
+      // Never chase a full pyramid of finer forest floors. Only the
+      // pinned floor below the view is prepared separately.
       if (cover < 1 || wanted.variant[i] === 1) continue;
       if (!needs(tier, ix, iy) || !needs(cover, ax, ay) || standInTier(tier, ix, iy) >= cover) continue;
       foundTier = cover;
@@ -1197,6 +1196,27 @@ export function createLiveGroundLayer(
     if (frame.camera.tilted) {
       const ranks = wanted.ranked();
       if (frame.exportBackground === undefined && tiltCover(ranks)) return 'visible';
+      // A retreat reveals ground outside the blocks previously in frame.
+      // Warm a common floor in the already reserved cover slots. On
+      // large maps only prepare the quadrants actually visited. Never
+      // compete for a refinement slot, or block an export on prefetch.
+      if (coverage && frame.exportBackground === undefined && !frame.moving && speculate) {
+        const base = bareFits(1) ? 1 : PINNED_TIER;
+        if (bareFits(base)) {
+          for (const i of ranks) {
+            if (wanted.priorityAt(i) >= AHEAD_PRIORITY) break;
+            if (wanted.variant[i] !== 1 || wanted.tier[i] <= base) continue;
+            const shift = wanted.tier[i] - base;
+            const x = wanted.x[i] >> shift, y = wanted.y[i] >> shift;
+            if (!needs(base, x, y, bare)) continue;
+            foundX = x;
+            foundY = y;
+            foundTier = base;
+            foundBare = true;
+            return 'ahead';
+          }
+        }
+      }
       // The visible squares of the tilted frame, foreground first with the centre breaking depth ties: those that hold a
       // river, then the others.
       for (const river of rivers ? [true, false] : [undefined])
@@ -1737,8 +1757,12 @@ export function createLiveGroundLayer(
       }
   }
 
-  const previousTreeTile: DrapeTile = { page: 0, layer: 0, u0: 0, v0: 0, span: 1 };
   const recentTreeTile = (tile: Tile): boolean => tile.shown !== undefined && tile.shown >= stamp - 1 && exactTile(tile);
+  const readyPair = (tile: Tile): boolean => {
+    const twin = bare.get(tileKey(tile.tier, tile.ix, tile.iy));
+    return !!twin && exactTile(twin) && exactTile(tile);
+  };
+  const recentPair = (tile: Tile): boolean => recentTreeTile(tile) && readyPair(tile);
 
   /** The tier baked for a tilted square that wants `tier`: coarser on the light profile and short of pages. */
   function shownTier(tier: number): number {
@@ -1768,10 +1792,10 @@ export function createLiveGroundLayer(
         cut = mode === 'cut',
         ahead = mode === 'soon';
       out.bareLayer = -1;
-      const standing = crownFree ? findTile(bare, squareTier, sx, sy, squareTier, previousTreeTile, recentTreeTile, Math.max(1, tier - 1)) : undefined;
+      out.floorPending = false;
       const crowned = selectTile(tiles, squareTier, sx, sy, tier, out, exactTile, recentTile, pictureTile);
       wanted.add(tier, ix, iy, priority, Number(crownFree));
-      if (ahead) wanted.add(tier, ix, iy, priority + AHEAD_PRIORITY, 1);
+      if (cut || ahead) wanted.add(tier, ix, iy, cut ? priority : priority + AHEAD_PRIORITY, 1);
       // Retain a previous map tile for a turn back overhead without baking a second high-resolution
       // map for every stand. Only a patch that straddles the radius needs both variants at once.
       if (crownFree || ahead) {
@@ -1781,38 +1805,33 @@ export function createLiveGroundLayer(
 
       let tile = crowned;
       if (crownFree) {
-        // A crown handover itself never changes terrain resolution. Replace the crowned address with its own
-        // crown-free variant, or keep the upright presentation that already covered this part of the view.
-        if (standing) {
-          tile = selectTile(bare, squareTier, sx, sy, tier, out, exactTile, recentTreeTile, exactTile, Math.max(1, tier - 1));
-          if (!tile) {
-            Object.assign(out, previousTreeTile);
-            tile = standing;
-          }
-        } else if (crowned) {
-          const own = bare.get(tileKey(tier, ix, iy)),
-            pair = bare.get(tileKey(crowned.tier, crowned.ix, crowned.iy));
-          // The square's own crown-free tile is at least as fine as the crowned one, else that one's twin stands in.
-          if (own && crowned.tier <= tier && exactTile(own)) tile = findTile(bare, squareTier, sx, sy, tier, out, exactTile, tier, tier)!;
-          else if (pair && pair.generation === crowned.generation && pictureTile(pair)) tile = pair;
-          else if (bareFits(crowned.tier)) wanted.add(crowned.tier, crowned.ix, crowned.iy, priority, 1);
+        // A zoom can cross several tiers in one frame. Select by representation
+        // first, then by resolution. A sharper map tile is not a forest floor.
+        const floor = selectTile(bare, squareTier, sx, sy, tier, out, exactTile, recentTreeTile, exactTile, 1);
+        if (floor) tile = floor;
+        else if (crowned) {
+          // A previous revision may still be presenting a matched pair.
+          const pair = bare.get(tileKey(crowned.tier, crowned.ix, crowned.iy));
+          if (pair && pair.generation === crowned.generation && pictureTile(pair)) tile = pair;
+          else out.floorPending = true;
         }
         if (crowned && tile !== crowned) heldDrapeTiles.add(crowned);
       }
       if (!tile) return false;
       if (cut) {
-        // The crowned tile beyond the trees' reach, its crown-free twin within it: both at the crowned tile's address.
+        // Both draws share UVs. Keep the nearest complete pair until both
+        // halves of the requested address are ready, in either bake order.
+        if (!readyPair(tile)) tile = selectTile(tiles, squareTier, sx, sy, tier, out, readyPair, recentPair, readyPair, 1) ?? tile;
         const pair = bare.get(tileKey(tile.tier, tile.ix, tile.iy));
         if (pair && pair.generation === tile.generation && pictureTile(pair)) {
           out.barePage = Math.floor(pair.slot / LAYERS);
           out.bareLayer = pair.slot % LAYERS;
           drawnDrapeTiles.add(pair);
-        } else if (bareFits(tile.tier)) wanted.add(tile.tier, tile.ix, tile.iy, priority, 1);
-        if (tile.tier !== tier || !exactTile(tile)) wanted.add(tier, ix, iy, priority + AHEAD_PRIORITY, 1);
+        } else out.floorPending = true;
       }
       // Only what is on screen is kept from eviction: a square the walk keeps off screen must not hold slots the view needs.
       drawnDrapeTiles.add(tile);
-      out.crownFree = tile !== crowned;
+      out.crownFree = crownFree && tile !== crowned;
       if (crownFree) {
         stats.treeCovered++;
         if (!out.crownFree) stats.crownsUnderTrees++;
@@ -1825,8 +1844,9 @@ export function createLiveGroundLayer(
     baked(squareTier, sx, sy, tier) {
       tier = shownTier(tier);
       const key = tileKey(tier, sx >> (squareTier - tier), sy >> (squareTier - tier)),
-        tile = tiles.get(key) ?? bare.get(key);
-      return !!tile && pictureTile(tile);
+        mode = crownMode(tier, squareTier, sx, sy),
+        tile = (mode === 'bare' ? bare : tiles).get(key);
+      return !!tile && (mode === 'cut' ? readyPair(tile) : pictureTile(tile));
     },
     recent(tier, x, y, out) {
       const key = tileKey(tier, x, y),
@@ -1835,6 +1855,7 @@ export function createLiveGroundLayer(
         tile = (crownFree ? bare : tiles).get(key);
       if (!tile || !recentTreeTile(tile)) return false;
       out.bareLayer = -1;
+      out.floorPending = false;
       if (mode === 'cut') {
         const twin = bare.get(key);
         if (!twin || !exactTile(twin)) return false;
@@ -2153,6 +2174,9 @@ export function createLiveGroundLayer(
       parallelTiltLink ??= !!gl.getExtension('KHR_parallel_shader_compile');
       const heights = options.terrain();
       draped ??= new DrapedGround(gl, drapeTiles);
+      if (frame?.camera.tilted && !frame.view.indoor && frame.exportBackground === undefined && options.clouds?.() && !options.cave?.()) {
+        pending = draped.prepareClouds(frame, options.invalidate) || pending;
+      }
       if (frame?.camera.tilted && heights && root.current) {
         const bake = renderer.groundBake();
         const context = bake?.context.recipe.kind === 'paintedMap' ? bake.family.context?.(bake.context) : bake?.context;
@@ -2215,7 +2239,7 @@ export function createLiveGroundLayer(
         if (!draped) return;
         noteTreeCoverage(frame, options.renderer()?.groundBake());
         const terrain = options.terrain();
-        draped.draw(frame, terrain, paperRgb(), options.cave?.(), options.night?.(), lighting, overlayCanopy, options.surveyContours?.(), sunHorizon.current(terrain, lighting), options.veil?.());
+        draped.draw(frame, terrain, paperRgb(), options.cave?.(), options.night?.(), lighting, overlayCanopy, options.surveyContours?.(), sunHorizon.current(terrain, lighting), options.veil?.(), options.clouds?.() ? options.invalidate : undefined);
         for (const tile of heldDrapeTiles) tile.used = stamp;
         for (const tile of drawnDrapeTiles) markDrawn(tile);
         drawnRevision = tileRevision;
@@ -2229,6 +2253,7 @@ export function createLiveGroundLayer(
         stats.ms = performance.now() - started;
         return;
       }
+      draped?.pauseClouds();
       paperRgb();
       if (frame.exportBackground !== false) {
         gl.clearColor(paper[0], paper[1], paper[2], 1);

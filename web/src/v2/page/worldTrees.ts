@@ -81,7 +81,7 @@ export function mountWorldTreeControls(state: PageState, actions: PageActions): 
     const city = resolveSettingsAppearance(state.settings, state.world, 'view3d').city;
     // Match WorldVolumes' ground recipe. The painted and paper families own their tree artwork.
     const material = treeMaterial(resolveSettingsAppearance(state.settings, state.world, 'view2d'));
-    modelLabel.hidden = material?.kind !== 'physical' || !!material.paper;
+    modelLabel.hidden = material?.kind !== 'physical';
     // Light draws no modelled trees: the switch stays in sight, greyed, and says why (it once vanished without a word).
     const light = getDisplayQuality() === 'light';
     on.disabled = model.disabled = light;

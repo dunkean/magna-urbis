@@ -81,6 +81,7 @@ import { buildingOccupationSurfaces } from '../../ui/urbanBuildingProjection';
 import { traceStyle } from '../../render/style/trace';
 import { PaintedTreePlacement, TreeYards, type PaintedTreePalette } from '../../render/world/paintedTrees3d';
 import { paintedTreeLook, treeMaterial, volumeGround, woodsLook } from '../treeLook';
+import { townTreeLook } from '../../render/city/townTreeLook';
 import { farmTreeIndex } from '../../render/farmTrees';
 
 /** Buildings this far from a local edit are seated again for the lots it shapes (m): a levelled lot is at most
@@ -191,8 +192,8 @@ export class WorldVolumes {
   private moatCuts = false;
   private readonly yardReuse = new SeatedMeshes();
   private readonly wallReuse = new SeatedMeshes();
-  /** The trees' colours in the look on screen, as its painted crowns take theirs. */
-  private palette: TreePalette = SATELLITE_TREES;
+  /** Reeds follow the ground wash independently of the physical forest. */
+  bankPalette: TreePalette = SATELLITE_TREES;
   /** What the products were made for: the map (`content`: MapState.townContent, bumped by every set()), the relief. */
   private madeFor: { world?: World; content: number; resolved?: ResolvedAppearance; heights?: TerrainHeights; city?: NativeCityMap; tiltRequested?: boolean } = { content: -1 };
   private tilted?: boolean;
@@ -305,7 +306,7 @@ export class WorldVolumes {
         return this.treesOn && !!this.treeSource;
       },
       night: () => this.night,
-      palette: () => this.palette,
+      palette: () => SATELLITE_TREES,
       paintedPalette: () => this.paintedTreePalette,
       invalidate: map.compose,
     };
@@ -382,9 +383,9 @@ export class WorldVolumes {
     // Light quality draws no modelled trees (resolve.ts LIGHT_DETAIL), whatever the switch says.
     this.treesOn = r.city.trees3d && r.quality !== 'light';
     this.night = ambienceLook(r.composition.ambience).moonlight;
-    // Painted satellite washes its trees with the paper its ground tiles are washed with (groundProducts.ts materialLight).
+    // Keep the wash off the trees: a paper tree palette also disables billboard and plan projections.
     const washed = ground?.paperMap ? treeMaterial(resolved) : undefined;
-    this.palette = washed?.kind === 'physical' && washed.paper ? paintedTrees(hexToRgb(washed.paper.color).map(v => v / 255) as [number, number, number]) : SATELLITE_TREES;
+    this.bankPalette = washed?.kind === 'physical' && washed.paper ? paintedTrees(hexToRgb(washed.paper.color).map(v => v / 255) as [number, number, number]) : SATELLITE_TREES;
     const section = ground?.underdark && !ground.paperMap ? this.section() : undefined;
     this.caveOf = section && {
       field: section.field,
@@ -421,7 +422,7 @@ export class WorldVolumes {
       diagnostic: look.diagnostic === 'uses' ? 'none' : look.diagnostic,
       roofSnow: ground?.renderV2 === 1 ? { season: ground.v2Season ?? 0.5, climateZone: ground.climateZone, climate: ground.climate, calendar: ground.v2Calendar } : undefined,
     };
-    this.grovePalette = plan.palette;
+    this.grovePalette = townTreeLook(r).treePalette;
     this.paintGrove();
     this.updateStructurePaint(plan, source.layouts, r.composition.networks.water.look === 'ink');
     const key = JSON.stringify([shown, this.yardMeshes, buildingsOnly, r.underdark, r.city.terraces, r.city.groundShaping, !!regional.length, enclosures.filter(e => e.moat).map(e => moatMeshInputs(e).filter((_, i) => i !== 1))]);

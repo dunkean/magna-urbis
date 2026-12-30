@@ -18,7 +18,8 @@ import { roadGroundKey, roadInkOf } from '../../roadStyle';
 import { FAR_TOWN_FADE, farTownAlpha, usesSatelliteTown } from '../farTown';
 import { townOpacity } from '../look';
 import { roofSceneSun, type RoofSun } from '../../roofPlaneLight';
-import { GROUND_STYLES, STYLE_SPECS } from '../../style';
+import { STYLE_SPECS } from '../../style';
+import { townTreeLook } from '../townTreeLook';
 import { ambienceLook } from '../../style/ambience';
 import type { CityGlDrawOptions, CityGlSharedRenderer } from '../gl/contract';
 import { createCityGlRendererOn } from '../gl/renderer';
@@ -58,6 +59,7 @@ interface Look {
   canopy: boolean;
   /** Yard, park and square crown stamps in the palette's tree style. */
   trees: ReturnType<typeof cityPaletteLook>['townTrees'];
+  treePalette: ResolvedAppearance['city']['palette'];
   treeArt: TownTreeAtlas;
   /** Lamps are replayed as light over the town and the drape. */
   lamps: boolean;
@@ -187,7 +189,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
   /** The yard trees of the towns for a scale, and their steps while they are derived (in work, at rest). */
   let yards: { towns: LiveCityTowns; scale: number; groves: readonly CityCanopy[] } | undefined, yardJob: { towns: LiveCityTowns; scale: number; steps: Generator<void, readonly CityCanopy[]> } | undefined;
   const yardsOf = (l: Look): readonly CityCanopy[] | undefined => (yards?.towns === towns && yards.scale === l.trees?.yardScale ? yards.groves : undefined);
-  const treeValue = (l: Look): number => l.trees?.value ?? cityPaletteLook(l.base.palette ?? 'parchment').buildingValue ?? 1;
+  const treeValue = (l: Look): number => l.trees?.value ?? cityPaletteLook(l.treePalette).buildingValue ?? 1;
   const treeBiome = (l: Look): string | undefined => (l.treeArt === 'inked' ? env.treeZone?.() : undefined) ?? towns.biome();
   const treesReady = (l: Look): boolean => !l.trees || stamps.ready(yardsOf(l), treeBiome(l), treeValue(l), l.treeArt);
   /** Share the authored cover and snow tiles across every building page. */
@@ -262,6 +264,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
     const farTown = appearance.target !== 'export' && !planOnlyLook && usesSatelliteTown(appearance) && buildingsVisible && city.view === 'buildings' && buildingAppearance.style !== 'silhouette' && buildingAppearance.diagnostic === 'none';
     const roadPalette = roads.look === 'ink' || roads.look === 'wash' ? seasonalPalette(climatePalette(appearance.palette.mapStyle, towns.biome())) : undefined;
     const shadows = houseShadowMode(appearance);
+    const { treePalette, treeArt, trees } = townTreeLook(appearance);
     const next: Look = {
       appearance,
       visibility,
@@ -272,8 +275,9 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       opacity: townOpacity(city.opacity),
       farTown,
       canopy: buildingsVisible && city.view === 'buildings' && buildingAppearance.diagnostic === 'none',
-      trees: buildingsVisible && city.view === 'buildings' && buildingAppearance.diagnostic === 'none' ? cityPaletteLook(city.palette).townTrees : undefined,
-      treeArt: city.palette === 'terrain' ? 'satellite' : GROUND_STYLES[appearance.ground.style].paintedMap?.crownAtlas ?? 'painted',
+      trees: buildingsVisible && city.view === 'buildings' && buildingAppearance.diagnostic === 'none' ? trees : undefined,
+      treeArt,
+      treePalette,
       lamps: !!buildingAppearance.lightsOn && buildingAppearance.diagnostic === 'none' && (buildingsVisible || layers.streets),
       shadows,
       shadowKey: JSON.stringify(shadows),
@@ -311,7 +315,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
         },
       },
     };
-    if (!next.base.refusedParcels) next.key = JSON.stringify([paintStamp, next.opacity, next.farTown, next.canopy, next.trees, next.treeArt, next.lamps, next.shadows.kind, next.canopyClearance, next.base]);
+    if (!next.base.refusedParcels) next.key = JSON.stringify([paintStamp, next.opacity, next.farTown, next.canopy, next.trees, next.treeArt, next.treePalette, next.lamps, next.shadows.kind, next.canopyClearance, next.base]);
     if (look?.key && look.key === next.key) {
       look.appearance = appearance;
       look.visibility = visibility;
@@ -546,7 +550,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
     // square trees only: the town grove and the tree dwellings keep their lobed crown artwork (canopyLook.ts), since a
     // brush in their place reads as a plain tree and hides the house it stands for.
     if (crowns && l.trees) stamps.draw(frame.worldToClip, l.trees, !!l.base.live?.night, stats, l.treeArt, l.shadows);
-    if (crowns) canopy.draw(frame, l.base.palette ?? 'parchment', !!l.base.live?.night, mpp, stats);
+    if (crowns) canopy.draw(frame, l.treePalette, !!l.base.live?.night, mpp, stats);
   }
   const farLight = (l: Look): HouseShadowLight | undefined => (l.shadows.kind === 'solar' && shadowsUsable() ? l.shadows.light : undefined);
   const farKey = (l: Look, options: CityGlDrawOptions, light: HouseShadowLight | undefined): string => JSON.stringify([renderer!.roofPaintKey(options), l.shadows.kind, farTownLightKey(light)]);
@@ -769,7 +773,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
 
   /** What a look draws besides the renderer's tables and is prepared at rest only (canopy sprites, tree brushes), or ''. */
   const extrasMissing = (l: Look): string => {
-    if (l.canopy && !canopy.ready(l.base.palette ?? 'parchment', !!l.base.live?.night)) return 'crown sprites';
+    if (l.canopy && !canopy.ready(l.treePalette, !!l.base.live?.night)) return 'crown sprites';
     if (!treesReady(l)) return 'tree brushes';
     return '';
   };
@@ -1070,9 +1074,9 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
             stats.gpuBytes = bytes();
             warmedLods.clear();
           }
-          if (!tilted && l.canopy && !canopy.ready(l.base.palette ?? 'parchment', !!l.base.live?.night)) {
+          if (!tilted && l.canopy && !canopy.ready(l.treePalette, !!l.base.live?.night)) {
             submitted = true;
-            canopy.prepare(l.base.palette ?? 'parchment', !!l.base.live?.night);
+            canopy.prepare(l.treePalette, !!l.base.live?.night);
             warmedLods.clear();
             return true;
           }

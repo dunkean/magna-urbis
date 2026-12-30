@@ -17,6 +17,7 @@ import { $ } from './dom';
 import { mountWorldTreeControls } from './worldTrees';
 import { mountWorldNavigation } from './worldNavigation';
 import { mountWorldDepthControl } from './worldDepth';
+import { mountWorldCloudControl } from './worldClouds';
 import { mountWorldReliefControl } from './worldRelief';
 import { FIREFOX_3D_UNAVAILABLE, mountViewLock } from './viewLock';
 import { isFirefox } from '../../ui/firefox';
@@ -120,4 +121,5 @@ export function mountView3d(state: PageState, actions: PageActions): void {
   mountWorldReliefControl(state, actions);
   mountWorldTreeControls(state, actions);
   mountWorldDepthControl(state);
+  mountWorldCloudControl(state);
 }

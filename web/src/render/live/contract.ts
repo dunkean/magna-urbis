@@ -366,6 +366,8 @@ export interface LiveGroundOptions {
   cave?(): WorldCave | undefined;
   /** The look is a night one: a tilted frame stands under a dark sky and a dark haze. */
   night?(): boolean;
+  /** Optional, camera-only sky. Changes require a composition frame, never a new material bake. */
+  clouds?(): boolean;
   /** Where the modelled trees are drawn (render/world/treesLayer.ts): crowns may leave only the tiles it covers. */
   treeCoverage?(): CoverageQuery | undefined;
   /** Asks for a new frame (a finer tile arrived). */

@@ -31,8 +31,7 @@ export function materialLight(lighting: TerrainLighting, presentation: Pick<Mate
   return { ...roofSceneSun(lighting), ...presentation, exaggeration: lighting.exaggeration };
 }
 
-/** Painted satellite's wash of Satellite colours, shared by its lit ground tiles (paperMaterial) and its 3D trees and bank plants
- * (world/treesShader.ts, bankPlantsLayer.ts), so a crown keeps its colour when the 2D ground hands it over to a 3D tree. */
+/** Painted satellite's wash of Satellite colours, shared by the ground and the bank plants. */
 export const PAPER_WASH_GLSL = `// Paper wash pigments from the albedo (no occupation context or grain): open land in sepia by its lightness, woods in olive
 // inks, water desaturated; all tinted by the paper against parchment's own. Woods are dark green or canopy cover: under 3D
 // trees the tile holds the stand cover over a crown-free colour that alone reads as open land. Woods keep half of their
@@ -74,7 +73,10 @@ uniform vec2 uMaterialHorizon;
 ${MOONLIGHT_GLSL}
 ${PAPER_WASH_GLSL}
 vec3 paperMaterial(vec3 rgb, float liquid, float canopy) {
-  return uMaterialPaper.a == 0. ? rgb : paperWash(rgb, liquid, canopy, uMaterialPaper.rgb);
+  // The alpha plane contains the resolved crown share, or the distant stand mean.
+  // Retain Satellite's pigments over crowns; soften the boundary at filtered edges.
+  if (uMaterialPaper.a == 0. || canopy >= .25) return rgb;
+  return mix(paperWash(rgb, liquid, canopy, uMaterialPaper.rgb), rgb, smoothstep(0., .25, canopy));
 }
 vec3 gradeMaterial(vec3 rgb) {
   return uMaterialNight ? moonlight(rgb) : rgb;

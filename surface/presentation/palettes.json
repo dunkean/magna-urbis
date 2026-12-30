@@ -5981,7 +5981,7 @@
       "palette": {
         "name": "parchment",
         "label": "Painted map",
-        "paper": "#808873",
+        "paper": "#c7ae66",
         "ink": "#433e33",
         "inkSoft": "#68644d",
         "hypso": [
@@ -6005,26 +6005,26 @@
         "shade": 0.9,
         "hatch": 0,
         "grain": 0.022,
-        "seaFill": "#335e78",
+        "seaFill": "#204974",
         "water": {
           "stops": [
             [
               0,
-              "#a3c8ad"
+              "#89d4c2"
             ],
             [
               0.28,
-              "#639da2"
+              "#3196a2"
             ],
             [
               1,
-              "#335e78"
+              "#204974"
             ]
           ],
           "bandFraction": 0.016
         },
-        "lakeFill": "#335e78",
-        "waterEdge": "#527771",
+        "lakeFill": "#204974",
+        "waterEdge": "#394c43",
         "ripple": "#5d7e82",
         "rippleOpacity": [
           0.9,
@@ -6032,7 +6032,7 @@
           0.6,
           0.45
         ],
-        "riverFill": "#65959c",
+        "riverFill": "#4a9ea3",
         "riverEdge": "#5f7a7d",
         "waterLines": null,
         "contour": "#8a6b47",
@@ -6103,11 +6103,11 @@
         "grass": "#5f7a3c",
         "reed": "#4f7a72",
         "orchardDot": "#55703a",
-        "roadEdge": "#574c3c",
-        "roadFill": "#d5cbab",
-        "trackFill": "#b8ae8c",
+        "roadEdge": "#5f422c",
+        "roadFill": "#f0e2bc",
+        "trackFill": "#d8be8b",
         "rural": {
-          "ink": "#c3b999",
+          "ink": "#dec99d",
           "track": 0.62,
           "way": 0.5,
           "headland": 0.36
@@ -6182,15 +6182,15 @@
         "stops": [
           [
             0,
-            "#a3c8ad"
+            "#89d4c2"
           ],
           [
             0.28,
-            "#639da2"
+            "#3196a2"
           ],
           [
             1,
-            "#335e78"
+            "#204974"
           ]
         ],
         "bandFraction": 0.016

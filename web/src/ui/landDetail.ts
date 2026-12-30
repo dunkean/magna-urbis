@@ -345,7 +345,9 @@ function buildLandDetail(landuse: LandUseLayer, cultures: LandCultures | undefin
       direction = rowDirection(area);
     const rings = [area.poly, ...(area.holes ?? [])];
     outlines.push(...rings);
-    const bands = cell <= MAX_STRIP_CELL ? area.strips : undefined;
+    // Rice beds have their own cross-banks. Reserve the strip distance for
+    // the real perimeter where adjacent sets of basins change direction.
+    const bands = area.landClass !== 'paddy' && cell <= MAX_STRIP_CELL ? area.strips : undefined;
     paint(rings, tone, direction, !!bands?.length);
     bands?.forEach((strip, k) => paint([strip], strips[k], direction));
   }

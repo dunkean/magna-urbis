@@ -59,9 +59,18 @@ float forestBlend(ForestStand s, LandGround g, vec3 occupiedOpen, bool paintOn, 
   vec3 normal = standNormal;
   float crownHeight = st.height * (1.0 - g.water) * (1.0 - g.beach) * canopy;
   float resolvedCrown = 0.0;
+  vec3 litter = forestFloor(occupiedOpen, st, snow);
+  if (modelled) {
+    // When individual crown searches fade out, the coarse twin still
+    // represents soil. Its unresolved fraction is litter under the stand,
+    // never the mean of the treetops that will be drawn above it.
+    albedo = lfloor(mix(occupiedOpen, litter, sm(0.0, 0.68, s.meanCover) * leaf), g.flr);
+    normal = originalNormal;
+    canopy = 0.0;
+    crownHeight = 0.0;
+    reveal = 1.0;
+  }
   if (crownVis > 0.0) {
-    // The resolved crown of this pixel, shaded by the land-crown-shade pass.
-    vec3 litter = forestFloor(occupiedOpen, st, snow);
     CrownShade cs = crownShadeAt();
     float shown = modelled ? 0.0 : cs.shown;
     if (cs.has) {
@@ -82,7 +91,7 @@ float forestBlend(ForestStand s, LandGround g, vec3 occupiedOpen, bool paintOn, 
   material.canopy = mix(s.meanCanopy, canopy, reveal);
   vec3 appearance = mix(s.meanColor, albedo, reveal);
   bool nordic = physicalCanopy && z == 3;
-  float snowMean = s.snowMean;
+  float snowMean = modelled ? 0.0 : s.snowMean;
   if (snowMean > 0.0) {
     vec3 snowedGuide = mix(woodMean(seasonalGuide(g.closed, s.localNeedle, leaf, g.temperature), leaf), vec3(0.72, 0.79, 0.77), crownSnow * snowLoad(s.localNeedle) * leaf);
     // The snowed stand's mean: its snowed crowns over their cover and the snowed floor between them (forestFloor's shade),

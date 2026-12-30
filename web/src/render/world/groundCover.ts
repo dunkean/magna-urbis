@@ -131,7 +131,7 @@ export function* groundCoverSteps(inputs: TreeInputs, bx: number, by: number, bu
         if (cls === 3) grassChance *= (1 - 0.88 * verge) * (0.48 + 0.52 * sw.grass);
         // A low grassy floor also fills the intervals between islands of heather.
         if (cls === 6) grassChance = Math.max(grassChance * (0.31 + 0.48 * sw.tuft), 0.33 * damp * (1 - snow));
-        if (cls === 10) grassChance *= 0.36 + 0.38 * sw.grass + 0.23 * sw.bank;
+        if (cls === 10) grassChance *= 0.47 + 0.34 * sw.grass + 0.42 * sw.bank;
       }
       let standing = false;
       let crop: ReturnType<typeof plantingAt> = 0;
@@ -266,7 +266,7 @@ export function* groundCoverSteps(inputs: TreeInputs, bx: number, by: number, bu
             const rush = channel(k, 24) < 0.86 * sw.bank;
             kind = rush ? TUFT.rush : TUFT.sedge;
             height = rush ? 0.63 + 0.59 * size : (0.22 + 0.46 * size) * (0.6 + 0.51 * sw.tuft);
-            straw = 0.13 + 0.36 * variation;
+            straw = 0.08 + 0.32 * variation;
           }
         }
         const tone = 0.79 + 0.35 * channel(h, 24);

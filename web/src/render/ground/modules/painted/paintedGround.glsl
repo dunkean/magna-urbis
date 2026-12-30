@@ -122,6 +122,14 @@ float paintHoldings(inout vec3 albedo, vec2 at, float texture, float fp, bool te
     float streak = paintWash(local, paintSeed() + uPaintedStrokes_plantSalt + uint(31 + 7 * i));
     fill *= 1.0 + seen * (1.0 - orchard) * (i == 0 ? 0.055 : 0.04) * streak;
   }
+  // A single, broken pen line per broad furrow at settlement scale.
+  if (!terraced && orchard < 1.0) {
+    float stepM = spacingBase * 1.42;
+    float phase = dot(at, acrossRows) / stepM + 0.08 * texture;
+    float hair = paintLine((phase - pround(phase)) * stepM, 0.52, aa);
+    float keep = sm(0.28, 1.05, fp) * (1.0 - sm(2.5, 5.2, fp));
+    fill = prmix(fill, uPaintFieldInk, hair * (1.0 - orchard) * keep * 0.46);
+  }
   float fade = terraced ? 0.0 : 1.0 - sm(0.18, 0.86, fp / spacingBase);
   // Furrows on the turned soil, plough and fallow; plant rows from the stubble on (rows follow crop position, not pigment).
   float plough = (1.0 - sm(0.17, 0.2, crop)) * 0.42 * (1.0 - orchard);
@@ -199,7 +207,18 @@ PaintedGround paintedGround(vec2 at, float fp) {
   // The season's herb tint (the climate zone's calendar) over the summer-to-dry grass of the date.
   vec3 green = prmix(uPaintDryGrass, uPaintGrass, 0.48 + 0.44 * uPaintRows.w) * prmix(vec3(1.0), uPaintHerb, 0.8);
   vec3 grass = prmix(green, uPaintMoss, sm(-0.15, 0.65, -mottle + 0.31 * bloom) * 0.76);
-  g.albedo = prmix(grass, paintRock(at, fp, surface.x, grade, bloom, mottle), sm(0.2, 0.65, grade + 0.1 * mottle) * 0.72) + (0.018 * bloom + grain + paintGrassStrokes(at, bloom, mottle, fp));
+  // Lay a warm wash on the shoulders of the hills and pool umber
+  // on the steeper slopes. Follow the actual relief, keeping the brush
+  // edges in map metres as the viewer changes pitch.
+  float stain = sm(-0.45, 0.52, mottle + 0.57 * bloom);
+  float exposed = sm(0.11, 0.56, grade * (1.0 + 0.38 * mottle) + 0.074 * bloom);
+  vec3 rock = paintRock(at, fp, surface.x, grade, bloom, mottle);
+  rock = prmix(rock, uPaintStone * vec3(0.72, 0.65, 0.69), 0.53 * (1.0 - stain));
+  vec3 wash = grass * (0.89 + 0.25 * stain);
+  wash = prmix(wash, uPaintSand, 0.31 * sm(0.22, 0.75, bloom + 0.31 * mottle));
+  float edge = sm(0.34, 0.54, exposed) * (1.0 - sm(0.54, 0.70, exposed));
+  g.albedo = prmix(wash, rock, exposed * 0.96) * (1.0 - 0.08 * edge)
+    + (0.037 * bloom + grain + paintGrassStrokes(at, bloom, mottle, fp));
   g.height = surface.x;
   g.gradient = surface.yz;
   float width = uPaintShape.y * (0.92 + 0.58 * mottle + 0.19 * bloom);
@@ -207,7 +226,7 @@ PaintedGround paintedGround(vec2 at, float fp) {
   // The refined land-use class (vine rows, olive dots, paddy bunds...) over its parent's paint (landClass.glsl).
   float inside;
   int lc = g.beach < 0.98 && mHasOccupation() && rectContains(uOccupationRect, at) ? mLandClass(at, inside) : 0;
-  if (g.beach < 0.98) g.edge = paintHoldings(g.albedo, at, grain + bloom * 0.012, fp, terraceClass(lc), g.orchard);
+  if (g.beach < 0.98) g.edge = paintHoldings(g.albedo, at, grain + bloom * 0.012, fp, terraceClass(lc) || paddyClass(lc), g.orchard);
   if (lc > 0) g.albedo = landClassPaint(lc, inside, at, fp, uPaintRows.w, uPaintDryGrass, g.albedo, landClassShare(lc, occClasses(at)) * (1.0 - g.beach), 1.0, g.edge);
   // Snow lies over the ground and the strips; the field limits stay inked through it, as on a winter sheet.
   g.snow = paintSnow(g.height, grade, mottle, bloom) * (1.0 - g.beach);

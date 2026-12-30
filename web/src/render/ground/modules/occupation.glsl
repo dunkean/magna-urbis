@@ -13,14 +13,21 @@ void paintApply(Paint p, OccSite s, inout Material m) {
 }
 
 vec3 grassClass(OccSite s, float green, vec3 bare, bool grazed, float broad, float mid) {
-  float ragged = 0.12 + 0.05 * s.footprint;
+  float ragged = 0.22 + 0.04 * s.footprint;
   float community = (1.0 - sm(4.0, 14.0, s.footprint)) * (sm(-ragged, ragged, broad + 0.6 * mid) - 0.5);
   vec3 color = mix(mix(vec3(0.36, 0.38, 0.24), vec3(0.30, 0.42, 0.21), green), mix(vec3(0.40, 0.37, 0.25), vec3(0.40, 0.43, 0.24), green), 0.5 + community);
   if (grazed) {
     color = mix(color, mix(vec3(0.42, 0.39, 0.28), vec3(0.42, 0.44, 0.27), green), 0.45) * (1.0 + 0.03 * community);
   }
   // Only actual hay meadows carry mowing stripes (landClass.glsl).
-  return mix(bare, color, 0.62) * (1.0 + 0.035 * community);
+  // Pale standing hay and the cooler regrowth in damp hollows remain
+  // readable above the individual clumps. Both washes use the same
+  // 120 m and 34 m samples at every zoom, including the overhead map.
+  float belt = clamp(0.56 * broad - 0.77 * mid, -1.0, 1.0) * (1.0 - sm(5.0, 14.0, s.footprint));
+  float hay = sm(0.12, 0.8, belt + 0.38 * community);
+  vec3 turf = mix(bare, color, 0.69);
+  turf = mix(turf, vec3(0.54, 0.485, 0.305), hay * (grazed ? 0.18 : 0.33));
+  return turf * (1.0 + 0.044 * community + vec3(0.073, 0.052, 0.022) * belt);
 }
 
 vec3 heathClass(float green, vec3 bare, float broad, float mid) {
@@ -73,15 +80,25 @@ vec4 marshClass(OccSite s, vec3 bare, float broad, float mid, float tussockRaw, 
   float seen = 1.0 - sm(5.0, 12.0, fp);
   float ragged = clamp(0.06 * fp, 0.04, 0.5);
   float tussock = tussockRaw * keep;
-  float channel = broad - 0.3 * mid;
-  float thread = exp2(-1100.0 / max(fp * fp, 1.0) * channel * channel) * (1.0 - sm(2.5, 6.0, fp));
-  pool = mix(0.33, max(sm(0.47 - ragged, 0.47 + ragged, broad + 0.45 * mid + 0.1 * tussock), 0.85 * thread), seen);
-  float sedge = mix(0.5, sm(-ragged, ragged, mid - 0.4 * broad + 0.3 * tussock), seen);
-  vec3 rush = mix(vec3(0.253, 0.312, 0.224), vec3(0.371, 0.353, 0.237), sedge) * (1.0 + 0.09 * (sm(0.1, 0.4, tussock) - 0.4 * keep));
-  vec4 base = vec4(mix(mix(bare, rush, 0.6), vec3(0.24, 0.29, 0.26), pool * 0.55), mix(0.78, 0.16, pool));
-  vec3 mud = mix(vec3(0.215, 0.189, 0.135), bare, 0.14);
-  vec3 hummock = mix(mud, rush * (0.89 + sw.grain + 0.32 * sw.tuft), 0.23 + 0.77 * sw.grass);
-  return mix(base, vec4(mix(hummock, vec3(0.165, 0.244, 0.235), pool), mix(0.53 + 0.34 * sw.grass, 0.21, pool)), sw.seen);
+  // Flood the low swales in the same order as swardAt. Narrow runs
+  // connect the pools. The banks grade from submerged peat through
+  // reed beds to the adjacent meadow, including at the coarse tiers.
+  float level = broad + 0.39 * mid + 0.072 * tussock;
+  float channel = broad - 0.29 * mid;
+  float thread = exp2(-540.0 / max(fp * fp, 1.0) * channel * channel) * (1.0 - sm(2.5, 6.0, fp));
+  float edge = 0.59 - level;
+  pool = mix(0.23, max(sm(-ragged, ragged, -edge), 0.92 * thread), seen);
+  float verge = max(1.0 - sm(0.06, 0.32, abs(edge)), 1.0 - sm(0.04, 0.24, abs(channel)));
+  float sedge = sm(-0.45, 0.52, mid - 0.36 * broad + 0.14 * tussock);
+  float season = 0.5 - 0.5 * cos(s.date * 6.2831855);
+  vec3 wetGrass = mix(vec3(0.349, 0.332, 0.202), vec3(0.234, 0.311, 0.161), season);
+  vec3 reed = mix(wetGrass, vec3(0.424, 0.406, 0.222), 0.70 * sedge);
+  vec3 islet = mix(bare, reed, 0.74 + 0.24 * seen * verge);
+  islet *= 1.0 + sw.grain + 0.095 * (sw.grass - 0.5) - 0.16 * seen * verge;
+  float shoal = 1.0 - sm(0.0, 0.36, -edge);
+  vec3 water = mix(vec3(0.145, 0.228, 0.243), vec3(0.24, 0.332, 0.267), shoal);
+  vec3 bed = mix(islet, water, pool);
+  return vec4(bed, mix(0.85, 0.23, pool));
 }
 
 float luma(vec3 c) {
@@ -237,14 +254,21 @@ Paint occPaint(Occupation occ, OccSite site, vec3 open, Holding hold) {
   if (k > 0.0) addClass(target, roughness, k, classMaterial(9, site, green, bare, dry, na, nb, nc), micro);
   Sward sw = Sward(0.0, 0.5, 0.0, 0.0, vec2(0.0));
   if (fp < 3.4 && wild > 0.001) sw = swardAt(site, nb.y, nb.z);
+  // Keep the broad meadow colours through the first clump LOD.
   float growth = sw.seen * (1.0 - 0.75 * dry);
   float relief = 0.0;
   k = w[2] / covered;
   if (k > 0.0) {
     vec4 c = classMaterial(2, site, green, bare, dry, na, nb, nc);
-    vec3 straw = mix(vec3(0.50, 0.415, 0.26), vec3(0.516, 0.462, 0.302), green);
+    vec3 straw = mix(vec3(0.465, 0.401, 0.262), vec3(0.462, 0.446, 0.28), green);
     vec3 thick = mix(vec3(0.32, 0.34, 0.22), vec3(0.245, 0.346, 0.208), green);
-    c.rgb = mix(c.rgb, mix(straw, thick, sw.grass), 0.54 * growth) * (1.0 + sw.grain);
+    // Long and short swathes break up the surface without overlaying
+    // plough lines or a fixed texture grid on uncultivated grass.
+    float lay = clamp(0.48 * na.w + 0.34 * nb.y - 0.28 * na.y, -1.0, 1.0);
+    float dryTip = sm(0.06, 0.62, lay + 0.16 * nb.x);
+    c.rgb = mix(c.rgb, mix(straw, thick, sw.grass), 0.41 * growth);
+    c.rgb = mix(c.rgb, straw, 0.26 * dryTip * (1.0 - sm(3.0, 8.0, fp)));
+    c.rgb *= 1.0 + sw.grain + lay * 0.069 * (1.0 - sm(2.5, 6.0, fp));
     c.a += growth * (0.12 * sw.grass - 0.06);
     relief += k * growth * (0.32 + sw.grass);
     addClass(target, roughness, k, c, micro);
@@ -254,7 +278,7 @@ Paint occPaint(Occupation occ, OccSite site, vec3 open, Holding hold) {
     // Exposed earth where stock wears down the sward beside paths, with
     // taller ungrazed clumps away from the trampled margin.
     float verge = 1.0 - sm(0.35, 3.2, occ.room);
-    float worn = clamp(0.78 * verge + 0.65 * (1.0 - sw.grass), 0.0, 1.0);
+    float worn = clamp(0.78 * verge + 0.41 * (1.0 - sw.grass), 0.0, 1.0);
     float tall = sw.tuft * (1.0 - verge);
     vec4 c = classMaterial(3, site, green, bare, dry, na, nb, nc);
     vec3 soil = mix(bare, vec3(0.43, 0.32, 0.215), 0.55);
@@ -267,11 +291,13 @@ Paint occPaint(Occupation occ, OccSite site, vec3 open, Holding hold) {
   k = w[6] / covered;
   if (k > 0.0) {
     vec4 c = classMaterial(6, site, green, bare, dry, na, nb, nc);
-    float bloom = green * sm(0.08, 0.94, nb.z) * (1.0 - sm(0.32, 0.86, fp));
+    float bloom = green * sm(0.22, 1.12, nb.z) * (1.0 - sm(0.32, 0.86, fp));
     vec3 flower = mix(vec3(0.62, 0.45, 0.14), vec3(0.48, 0.29, 0.39), sm(480.0, 930.0, rainfall()));
-    vec3 bush = mix(vec3(0.196, 0.251, 0.162), flower, 0.54 * bloom);
+    vec3 bush = mix(vec3(0.196, 0.251, 0.162), flower, 0.30 * bloom);
     vec3 gap = mix(c.rgb, bare * vec3(1.09, 0.98, 0.91), 0.55 * (1.0 - sw.grass));
     c.rgb = mix(c.rgb, mix(gap, bush, 0.9 * sw.tuft), growth) * (1.0 + 1.24 * sw.grain);
+    float clearing = sm(0.08, 0.88, 0.69 * na.x - 0.61 * na.y + 0.29 * nb.y);
+    c.rgb = mix(c.rgb, vec3(0.51, 0.447, 0.269), 0.26 * clearing * (1.0 - sm(5.0, 12.0, fp)));
     c.a -= 0.14 * growth * (1.0 - sw.grass);
     relief += k * growth * (0.42 + 1.6 * sw.tuft);
     addClass(target, roughness, k, c, micro);

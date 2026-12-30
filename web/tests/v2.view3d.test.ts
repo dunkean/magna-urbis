@@ -176,7 +176,14 @@ describe('3D machine capability in the page', () => {
     expect(on.checked).toBe(false);
     expect(distance.closest().hidden).toBe(true);
     const { presetComposition } = await import('../src/render/composition');
-    for (const style of ['painted-map', 'parchment', 'engraving', 'satellite-2'] as const) {
+    settings.appearance!.composition = presetComposition('satellite-2');
+    events.dispatchEvent(new Event('v2-interface'));
+    expect(model.closest().hidden).toBe(false);
+    model.value = 'billboard';
+    model.onchange();
+    expect(on.checked).toBe(true);
+    expect(quality.getTreeModelPreference()).toBe('billboard');
+    for (const style of ['painted-map', 'parchment', 'engraving'] as const) {
       settings.appearance!.composition = presetComposition(style);
       events.dispatchEvent(new Event('v2-interface'));
       expect(model.closest().hidden).toBe(true);

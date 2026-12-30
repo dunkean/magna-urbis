@@ -35,7 +35,11 @@ export function plantingAt(rows: LandDetail | undefined, garden: boolean, x: num
     const period = rowSpacingOfLevel(id, level);
     const edge = LAND_CLASS_LOOKS[id].ground.width * period * 0.5;
     if (id === 'paddy' && !garden) {
-      if (Math.min(margin(across, period), margin(along, period)) < edge + 0.1) return 0;
+      // The wider perimeter closes the two grids where their axes change.
+      if ((rows.rgba[at + 3] - 127.5) * Math.max(6, 2.5 * rows.width / rows.n) / 127.5 < edge / 0.59 + 0.1) return 0;
+      // Stagger the short sides by half a basin on alternate rows (landClass.glsl).
+      const shift = Math.floor(across / period) % 2 === 0 ? period : 0;
+      if (Math.min(margin(across, period), margin(along + shift, 2 * period)) < edge + 0.1) return 0;
       return margin(across, 0.52) < 0.15 && margin(along, 0.48) < 0.2 ? CROP.rice : 0;
     }
     if (id === 'terrace' && !garden) {

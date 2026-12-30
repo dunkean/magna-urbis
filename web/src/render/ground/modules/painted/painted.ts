@@ -1,3 +1,4 @@
+import { canopyPigments } from './paintedCanopy';
 /**
  * Painted map modules. The painted recipe reaches them as a Physical recipe carrying the
  * paint (`paintedContext`, families/painted-map.ts), which it builds for the
@@ -8,6 +9,7 @@ import type { GroundBakeContext, GroundModule, GroundTextureData, MaterialRecipe
 import { groundBiomeTints, ochreHerb, season } from '../climate';
 import { vegetationFloraTexture, vegetationMix, vegetationZone } from '../vegetationMix';
 import { loadPaintedAtlas } from './paintedAtlas';
+import brushGlsl from './paintedBrush.glsl?raw';
 import commonGlsl from './paintedCommon.glsl?raw';
 import composeGlsl from './paintedCompose.glsl?raw';
 import composePass from './paintedCompose.pass.glsl?raw';
@@ -68,7 +70,7 @@ export const paintedCommon: GroundModule<PaintedPhysicalRecipe> = {
     const { grass, earth, rock, grassCover } = groundBiomeTints(zone);
     const exposed = 1 - grassCover;
     const wash = (original: readonly number[], tint: readonly number[], share = exposed, value = 1): number[] => original.map((channel, i) => channel + (tint[i] * value - channel) * share);
-    const mean = [0, 1, 2].map(i => paint.crowns.reduce((sum, c) => sum + c[i], 0) / 4);
+    const { mean, tints } = canopyPigments(paint.crowns);
     return {
       uPaintGrass: wash(paint.grass, grass),
       uPaintMoss: wash(paint.moss, grass, exposed, 0.88),
@@ -86,6 +88,7 @@ export const paintedCommon: GroundModule<PaintedPhysicalRecipe> = {
       uPaintWood: paint.wood,
       uPaintCrownInk: paint.crownInk,
       uPaintCrownMean: mean,
+      uPaintCrownTints: tints,
       uPaintCrops: paint.crops.flat(),
       uPaintCrowns: paint.crowns.flat(),
       uPaintShape: [paint.grain, paint.beachWidth, paint.shelfWidth, paint.crownSpacing],
@@ -126,13 +129,13 @@ export const paintedGround: GroundModule<PaintedPhysicalRecipe> = {
 };
 export const paintedTrees: GroundModule<PaintedPhysicalRecipe> = {
   name: 'paintedTrees',
-  glsl: PAINTED_STAMPS.declarations + treesGlsl,
+  glsl: PAINTED_STAMPS.declarations + brushGlsl + treesGlsl,
   // forestCommon: draw and beachAt, for the woods roots' beach and cliff draw (paintWoodsRooted).
   requires: ['paintedCommon', 'landUse', 'stand', 'forestCommon', 'relief', 'rivers', 'waterSite'],
   inputs: ['forest'],
   uniforms: ({ recipe }) => PAINTED_STAMPS.uniforms(recipe.params),
 };
-export const paintedOrchard: GroundModule<PaintedPhysicalRecipe> = { name: 'paintedOrchard', glsl: orchardGlsl, requires: ['paintedCommon', 'orchardRows'], inputs: ['landClass'], uniforms: none };
+export const paintedOrchard: GroundModule<PaintedPhysicalRecipe> = { name: 'paintedOrchard', glsl: orchardGlsl, requires: ['paintedTrees', 'orchardRows'], inputs: ['landClass'], uniforms: none };
 export const paintedCompose: GroundModule<PaintedPhysicalRecipe> = { name: 'paintedCompose', glsl: composeGlsl, requires: ['paintedCommon', 'waterCompose'], inputs: ['height', 'coast'], uniforms: none };
 
 export const PAINTED_PASS_MAINS = { ground: groundPass, cover: coverPass, trees: treesPass, compose: composePass } as const;

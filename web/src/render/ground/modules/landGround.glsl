@@ -248,6 +248,21 @@ vec3 openGround(Site site, vec2 baseGradient, Environment env, Substrate base, M
   }
   open = mix(open, wetColor, 0.8 * env.wet);
   open *= mix(vec3(1.0), uClimateHerb, max(env.grass, 0.3) * (1.0 - env.rock));
+  // Grassland between holdings. Low hollows carry denser, cooler turf,
+  // dry shoulders catch the light; the fine lay follows the same swath
+  // as the Extra meadow tufts. Leave arid minerals and scree untouched.
+  float turf = cov * (1.0 - env.wet) * (1.0 - sm(0.39, 0.75, env.slope));
+  if (turf > 0.015 && fp < 10.0) {
+    vec2 p = rot(world, vec2(0.8, 0.6));
+    float bed = pattern(p, 34.0, fp, seed + 1014u);
+    float lay = 0.0;
+    if (fp < 2.3) lay = planeNoise(p / vec2(4.2, 9.4), seed + 1121u).x * (1.0 - sm(0.8, 2.3, fp));
+    float swathe = clamp(0.68 * bed + 0.34 * lay + 0.30 * rel - 0.36 * rill, -1.0, 1.0);
+    float sun = sm(0.06, 0.76, swathe);
+    vec3 meadow = open * (vec3(0.99, 0.99, 1.02) + vec3(0.11, 0.075, 0.047) * swathe);
+    meadow = mix(meadow, vec3(0.53, 0.46, 0.28) * uClimateHerb, 0.21 * sun);
+    open = mix(open, meadow, turf * (1.0 - sm(4.0, 10.0, fp)));
+  }
   float coastal = (1.0 - sm(160.0, 400.0, site.shore)) * sm(0.0, 0.15, site.openness);
   open = mix(open, base.sediment * 0.9, base.flats * (1.0 - env.grass * (1.0 - coastal)));
   if (env.snow > 0.0) {

@@ -3,7 +3,7 @@
  * scalars that place its trees, and those its water, height and slope callbacks read. `treeRootInputs` makes the same inputs
  * from it, with the same callbacks, so a block made in a worker equals the page's to the last bit.
  */
-import type { ForestOccupation } from '../../../../rust/bridge/terrainForest';
+import type { ForestOccupation, LandDetail } from '../../../../rust/bridge/terrainForest';
 import type { TreeInputs } from '../terrain3dTrees';
 import type { GroundShape } from '../world/groundShape';
 import { TerrainHeights } from '../world/heights';
@@ -57,7 +57,7 @@ function unpackOrchards({ classes, frames, rings, points }: PackedOrchards): Orc
 
 export interface TreeRootSource extends Pick<TreeInputs, 'seed' | 'climate' | 'renderV2' | 'zone' | 'paperMap' | 'climateZone' | 'calendar'> {
   field: Omit<TreeInputs['field'], 'key'>;
-  occupation?: Pick<ForestOccupation, 'x' | 'y' | 'width' | 'n' | 'rgba' | 'clearings'> & { detail?: { x: number; y: number; width: number; n: number; rgba: Uint8Array; orchards: PackedOrchards } };
+  occupation?: Pick<ForestOccupation, 'x' | 'y' | 'width' | 'n' | 'rgba' | 'clearings'> & { detail?: { x: number; y: number; width: number; n: number; rgba: Uint8Array; classes?: LandDetail['classes']; orchards?: PackedOrchards } };
   water: TreeWaterGrids;
   heights: Pick<TerrainHeights, 'data' | 'n' | 'width' | 'floor' | 'shore'>;
   shape?: Pick<GroundShape, 'side' | 'index' | 'drawn'>;
@@ -87,7 +87,7 @@ export function treeRootSource(inputs: Omit<TreeInputs, 'height'>, heights: Terr
     climateZone,
     calendar,
     field,
-    // The holdings raster is read under the orchards alone, and is the largest of all.
+    // Hedgerows also read the holdings raster on maps without orchard polygons.
     occupation: occupation && {
       x: occupation.x,
       y: occupation.y,
@@ -95,7 +95,7 @@ export function treeRootSource(inputs: Omit<TreeInputs, 'height'>, heights: Terr
       n: occupation.n,
       rgba: occupation.rgba,
       clearings: occupation.clearings,
-      detail: detail?.orchards?.length ? { x: detail.x, y: detail.y, width: detail.width, n: detail.n, rgba: detail.rgba, orchards: packOrchards(detail.orchards) } : undefined,
+      detail: detail && (renderV2 > 0 || detail.orchards?.length) ? { x: detail.x, y: detail.y, width: detail.width, n: detail.n, rgba: detail.rgba, classes: renderV2 > 0 ? detail.classes : undefined, orchards: detail.orchards?.length ? packOrchards(detail.orchards) : undefined } : undefined,
     },
     water,
     heights: { data: heights.data, n: heights.n, width: heights.width, floor: heights.floor, shore: heights.shore },
@@ -107,7 +107,7 @@ export function treeRootSource(inputs: Omit<TreeInputs, 'height'>, heights: Terr
 export function treeRootInputs({ heights, shape, water, field, occupation, ...scalars }: TreeRootSource): TreeInputs {
   const detail = occupation?.detail;
   return seatedTrees(
-    { ...scalars, season: 0, field: { ...field, key: '' }, occupation: occupation && { ...occupation, key: '', detail: detail && { ...detail, key: '', orchards: unpackOrchards(detail.orchards) } }, water: treeWater(water) },
+    { ...scalars, season: 0, field: { ...field, key: '' }, occupation: occupation && { ...occupation, key: '', detail: detail && { ...detail, key: '', orchards: detail.orchards && unpackOrchards(detail.orchards) } }, water: treeWater(water) },
     new TerrainHeights(heights.data, heights.n, heights.width, heights.floor, 1, heights.shore),
     shape && { drawnAt: (x, y) => shapeHeightAt(shape.side, shape.index, shape.drawn, x, y) },
   );
