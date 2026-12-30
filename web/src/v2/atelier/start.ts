@@ -1230,7 +1230,7 @@ const stateControl=select<NonNullable<Design['condition']>>(t('État','Condition
 });
 stateControl.className='exterior-state';
 const stateMenu=stateControl.querySelector('select')!;
-stateMenu.title=t('État du bâtiment · rendu Extra','Building condition · Extra detail');
+stateMenu.title=t('État du bâtiment','Building condition');
 modelTools.append(
   mapButton,
   ultraButton,
@@ -1970,8 +1970,7 @@ function refresh() {
   stateMenu.disabled=busy||proposing||!!pendingJoin;
   stateMenu.value=doc().condition??'maintained';
   ultraButton.hidden=mapButton.hidden;
-  ultraButton.disabled=doc().condition==='ruin';
-  const highDetail=ultra && !ultraButton.disabled && !ultraButton.hidden && (cut || showMU);
+  const highDetail=ultra && !ultraButton.hidden && (cut || showMU);
   ultraButton.setAttribute('aria-pressed',String(highDetail));
   mapButton.setAttribute('aria-pressed',String(showMU && !highDetail));
   if (plan && !empty) safely(() => {

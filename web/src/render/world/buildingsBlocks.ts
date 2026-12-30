@@ -302,7 +302,7 @@ const treeCount = (building: Building3dVisual): number =>
         (building.volumes as OverviewVolume[]).reduce((n, volume) => n + (volume.displayTree ? 1 : 0), 0),
       );
 const isCanopy = (building: Building3dVisual): boolean => building.id.startsWith('city3d-canopy:');
-const hasOpenVolume = (building: Building3dVisual): boolean => !isBuildingProjection(building) && building.volumes.some(volume => volume.envelope === 'open');
+const hasOpenVolume = (building: Building3dVisual): boolean => !isBuildingProjection(building) && building.volumes.some((volume: OverviewVolume) => volume.envelope === 'open' && !volume.ruin);
 
 /** A building as a box: its footprint extruded from the bottom of its footing to its height, with a flat roof of its roof
  * cover (a cartographic projection, which eachBuildingTriangle draws so, with the same id, culture and use, so the same
@@ -312,7 +312,9 @@ export function buildingBox(building: Building3dVisual, minimal = false): Buildi
   if (!Number.isFinite(buildingGround(building)) || (minimal && building.id.startsWith('city3d-'))) return building;
   const roof_footprint = minimal || !building.roof_footprint.length ? building.footprint : building.roof_footprint;
   if (isBuildingProjection(building)) return roof_footprint === building.roof_footprint ? building : { ...building, roof_footprint };
-  if (!building.volumes.length) return building;
+  // The iterator has a cheap breached-wall overview. A projection would
+  // fill in every opening and put a roof over the entire ruin in Low.
+  if (!building.volumes.length || building.volumes.some((v: OverviewVolume) => v.ruin)) return building;
   // The lowest detail keeps a myconid dwelling's fruiting bodies, simplified (craftedRoofMesh.ts fungalLowBuilding).
   const fungal = minimal ? fungalLowBuilding(building) : undefined;
   if (fungal) return fungal;

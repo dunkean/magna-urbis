@@ -9,6 +9,7 @@ import { roleFamily } from '../city/planLook';
 /** City programme carried by silhouettes (urbanSilhouettes.ts), read defensively. */
 export interface Programme {
   role?: string;
+  ruinSeed?: string;
   district_role?: string;
   wealth?: number;
   landmark?: boolean;

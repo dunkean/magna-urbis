@@ -418,7 +418,11 @@ export function standaloneFarmstead(b: StandaloneBuilding): Farmstead {
       arch: b.ruin ? `${b.role}.ruin` : (piece?.label ?? b.role),
       roof: massing ? farmRoof[massing.roof] : roof,
       storeys: b.ruin ? 1 : (massing?.floors ?? b.storeys),
-      ...(b.ruin ? { material: RUIN_TAG } : {}),
+      ...(b.ruin ? { material: RUIN_TAG, ruin: {
+        seed: b.seed + '/wall/' + i,
+        eave: piece?.massing.eave_m ?? b.height ?? 3.1 * (b.storeys ?? 1),
+        wall: piece?.massing.wall,
+      } } : {}),
     };
   });
   const entrance = placedEntrance(b);

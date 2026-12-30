@@ -153,6 +153,11 @@ function placeFarm(f: Farmstead, altitude: (x: number, y: number) => number, rai
     // The engine's own massing of the building when it sends one piece the town painter can read (the same check
     // as for a town building: one piece per plan, eave height, roof kind); else the piece derived from the part.
     const sent = Array.isArray(b.massing) && readMassing({ massing: b.massing }, footprint) ? b.massing : undefined;
+    const broken = b.ruin;
+    const massing = broken ? [{
+      floors: 1, eave_m: broken.eave, rise_m: 0, roof: 'flat', ridges: [],
+      cover: 'ruin', wall: broken.wall ?? cultureHouseLook(culture).wall, openings: 'none',
+    }] : sent ?? [farmPiece(b, culture, tone)];
     const seat = seatOnPlatform(b.poly);
     // The farm's culture goes with every building: its roof grain (tile variant, thatch, shingles) and its palette
     // are those of a village of that culture.
@@ -182,7 +187,8 @@ function placeFarm(f: Farmstead, altitude: (x: number, y: number) => number, rai
       simplification: 'recipe_volumes',
       diagnostics: [],
       resolved: null,
-      programme: { massing: sent ?? [farmPiece(b, culture, tone)], ...(seat !== undefined ? { fixedFarmSeat: true } : {}), ...(f.cultivation === 'fungal' ? { fungalFarm: true } : {}) },
+      ...(broken && { historicalCondition: 'ruined' }),
+      programme: { massing, ...(broken && { ruinSeed: broken.seed, state: 'ruined' }), ...(seat !== undefined ? { fixedFarmSeat: true } : {}), ...(f.cultivation === 'fungal' ? { fungalFarm: true } : {}) },
     } as unknown as PlacedBuilding);
   });
   const body = (id: string, use: string, poly: Polygon, piece: MassingPiece, seat?: number, form?: string): void => {

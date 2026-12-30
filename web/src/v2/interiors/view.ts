@@ -69,6 +69,14 @@ vec3 surfacePattern(vec3 c,vec3 f){
   if(k==13.) return floorPattern(c,vec3(f.xy*vec2(2.6,2.3),2.));
   if(k==14.) return floorPattern(c,vec3(f.xy*vec2(3.2,3.8),2.));
   if(ultra && k==16.)return c;
+  if(k==17.) {
+    // Broken ground on the studio disc. On the map the actual terrain shows through.
+    vec2 p=vp.xz;
+    float soil=wearNoise(.21*p)+.37*wearNoise(1.7*p)+.18*wearNoise(6.*p);
+    vec3 dust=mix(vec3(.085,.074,.047),vec3(.31,.245,.173),smoothstep(.15,1.34,soil));
+    if(ultra)dust*=.84+.32*wearNoise(p*18.);
+    return dust;
+  }
   if(k==15.) {
     if(ultra)return forecourt(vp.xz,modernStudio);
     vec2 p=vp.xz;

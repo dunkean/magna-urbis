@@ -67,6 +67,17 @@ describe('Atelier building import', () => {
     }
   });
 
+  it.each([true, false])('honours the last map ruin toggle (%s) without altering the workshop source', async ruin => {
+    const design = example(false);
+    design.condition = ruin ? 'maintained' : 'ruin';
+    const settings = defaultSettings();
+    putStandaloneBuilding(settings, { ...standalone, ruin, atelier: { name: design.name, source: JSON.stringify(design) } });
+    const [option] = await importBuildings(file('city.project.json', serializeProject(settings)));
+    const copy = option.load();
+    expect(copy.condition === 'ruin').toBe(ruin);
+    expect(copy.levels).toEqual(design.levels);
+  });
+
   it('rejects unsupported JSON and malformed single building records', async () => {
     await expect(importBuildings(file('other.json', '{}'))).rejects.toThrow();
     await expect(importBuildings(file('broken.json', JSON.stringify({ ...standalone, rings: [[{ x: 0, y: 0 }]] })))).rejects.toThrow();

@@ -110,6 +110,8 @@ const viewSeat: BuildingSeat = (_building, ground, _x, _y, z, faceGround, out) =
 
 /** What paints the faces: the appearance, the scene's material catalogue, the town altitudes that set the snow. */
 export interface BuildingPaint {
+  /** Workshop viewer can switch detail independently of the active town. */
+  ultra?: boolean;
   /** A cutaway viewer needs the very same painted exterior, in its pickable
    * vertex format. Consume the face here before the static GPU packing. */
   onFace?: (face: BuildingTriangle, color: Vec3, cls: number, layer: number, uv: ReturnType<ReturnType<typeof houseSurfaceMapper>> | undefined) => void;
@@ -701,6 +703,7 @@ export function buildingBatches(
   const appearance = paint.appearance,
     groups = new Map<string, { batch: BuildingBatchData; length: number; seen?: Set<Vec3> }>(),
     crafted = appearance.roof === 'crafted',
+    ruinDetail = overview || appearance.roof === 'minimal' ? 0 : !crafted ? 1 : (paint.ultra ?? ultraTown) ? 3 : 2,
     textured = !!appearance.textured && !crafted,
     slots = textured ? undefined : paint.slots;
   const { houseInset: inset, roofFittings } = cityPaletteLook(paint.look?.frame.palette);
@@ -947,7 +950,7 @@ export function buildingBatches(
     const detailed = !!craftedHouse || (!!patterns && !isBuildingProjection(building) && !!boundaryOf(building));
     if (canInk) {
       const triangles: BuildingTriangle[] = [];
-      eachBuildingTriangle(building, face => triangles.push(face), overview, featureLod, yardLevel, paint.yardStrips, detailed, !!(slots || roofFittings) && house);
+      eachBuildingTriangle(building, face => triangles.push(face), overview, featureLod, yardLevel, paint.yardStrips, detailed, !!(slots || roofFittings) && house, ruinDetail);
       // The world view inks living surfaces too; its look table leaves the crowns bare in the styles without that ink (slotLooks).
       const seed = (programme as { atelierSeed?: number } | undefined)?.atelierSeed;
       if (ultraTown && slots && craftedHouse && !overview && seed !== undefined) appendRoofDetails(triangles, seed);
@@ -957,12 +960,12 @@ export function buildingBatches(
       if (slots && !featureLod) {
         let kept = edgeMasks.get(building);
         if (!kept) edgeMasks.set(building, (kept = new Map()));
-        const detail = `${overview}|${detailed}`;
+        const detail = `${overview}|${detailed}|${ruinDetail}`;
         masks = kept.get(detail);
         if (!masks) kept.set(detail, (masks = ink()));
       } else masks = ink();
       for (let i = 0; i < triangles.length; i++) paintTriangle(triangles[i], masks[i]);
-    } else eachBuildingTriangle(building, paintTriangle, overview, featureLod, yardLevel, paint.yardStrips, detailed);
+    } else eachBuildingTriangle(building, paintTriangle, overview, featureLod, yardLevel, paint.yardStrips, detailed, false, ruinDetail);
     if (litWalls.length) lightWalls(litWalls, tower ? [] : litOpenings, overview || tower ? (h >>> 16) % 32 : undefined, !!craftedHouse && !tower, !!slots);
   }
   const batches: BuildingBatchData[] = [];

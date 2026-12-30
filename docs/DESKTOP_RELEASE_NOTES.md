@@ -1,5 +1,6 @@
 ## Alpha 0.3.32
 
+- Ruins keep broken walls and gaps even on Low in the workshop and 3D views. Extra shows exposed masonry and Ultra adds smaller fragments. Ruins lose their clean paving, roofs and furniture.
 - Satellite offers an optional Billboard Ultra tree model with more detailed leaves, needles and crown shading. It falls back to regular billboards on smaller GPUs.
 - Keep prepared road tiles when zooming out and prevent skipped terrain transitions from flashing back.
 - Fields can meet village boundaries. Narrow gaps between nearby settlements keep one crop or become grass instead of tiny strips.

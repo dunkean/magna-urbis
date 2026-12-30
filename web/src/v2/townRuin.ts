@@ -4,6 +4,7 @@ import type { ArchitectureProgramme, PlacedBuilding } from '../../../rust/bridge
 import { add, dist, dot, lerp, netPolygonArea, norm, perp, polygonArea, polygonCentroid, scale, sub } from '../gen/core/geom';
 import { differenceS, intersectionS } from '../gen/geo/bool';
 import { readMassing, type MassingPiece } from '../render/cityMassing';
+import { Rng } from '../gen/core/rng';
 
 type Shape = Surface[number];
 type HistoricBuilding = PlacedBuilding & { programme?: ArchitectureProgramme & { massing?: MassingPiece[] } };
@@ -35,7 +36,7 @@ function frontageSurvivor(shape: Shape, front: Point): Surface {
 }
 
 /** Gaps between stubs follow the inherited edges; open interiors and courtyards stay open. */
-function wallStubs(shape: Shape, material: string): Remain[] {
+function wallStubs(shape: Shape, material: string, eave: number, rng: Rng): Remain[] {
   const result: Remain[] = [];
   const sign = Math.sign(polygonArea(shape.outer));
   const edges = shape.outer.map((a, i) => {
@@ -50,8 +51,8 @@ function wallStubs(shape: Shape, material: string): Remain[] {
     const intervals =
       length > 5
         ? [
-            [0.08, 0.38],
-            [0.61, 0.9],
+            [rng.range(0,.09), rng.range(.3,.5)],
+            [rng.range(.61,.74), rng.range(.81,1)],
           ]
         : [[0.19, 0.74]];
     for (const [from, to] of intervals) {
@@ -59,7 +60,8 @@ function wallStubs(shape: Shape, material: string): Remain[] {
       const end = lerp(a, b, to);
       const outlines = intersectionS(shape, [start, end, add(end, inward), add(start, inward)]);
       for (const stub of outlines) {
-        result.push({ shape: stub, massing: { floors: 1, eave_m: 0.55 + ((index * 7) % 5) * 0.27, rise_m: 0, roof: 'flat', ridges: [], cover: 'ruin', wall: material, openings: 'none' } });
+        const height = Math.min(eave, 14) * (index===0 && !result.length ? rng.range(.78,.97) : rng.range(.13,.74));
+        result.push({ shape: stub, massing: { floors: 1, eave_m: Math.max(.25,height), rise_m: 0, roof: 'flat', ridges: [], cover: 'ruin', wall: material, openings: 'none' } });
       }
     }
   }
@@ -73,7 +75,7 @@ function frontRoof(source: PlacedBuilding, piece: MassingPiece | undefined, widt
   return { floors: piece?.floors ?? Math.max(1, wall?.levels.length ?? 1), eave_m: eave, rise_m: rise, roof: rise > 0.1 ? 'hip' : 'flat', ridges: [], cover: piece?.cover ?? 'tile', wall: piece?.wall ?? 'stone', tint: piece?.tint };
 }
 
-/** Materialise an inherited ruin with actual low wall geometry for both plan and world views. */
+/** Materialise inherited ruins with the same surviving walls in plan and world views. */
 export function townRuin(building: HistoricBuilding, parcel: Parcel | undefined, condition: 'partial-ruin' | 'ruined'): HistoricBuilding {
   const original = readMassing(building.programme, building.footprint, building.id);
   const front = parcel?.front ? lerp(...parcel.front, 0.5) : building.entrance;
@@ -95,7 +97,9 @@ export function townRuin(building: HistoricBuilding, parcel: Parcel | undefined,
       covered.push(roofed);
       remains.push({ shape: roofed, massing: frontRoof(building, piece, Math.sqrt(netPolygonArea(roofed.outer, roofed.holes))) });
     }
-    for (const broken of survivor.length ? differenceS(shape, survivor) : [shape]) remains.push(...wallStubs(broken, piece?.wall ?? 'stone'));
+    const decay = new Rng(building.id+'/collapse/'+index);
+    const eave = piece?.eave_m ?? building.volumes[index]?.wall_height_m ?? 3.2;
+    for (const broken of survivor.length ? differenceS(shape, survivor) : [shape]) remains.push(...wallStubs(broken, piece?.wall ?? 'stone', eave, decay));
   }
   if (!remains.length) {
     const shape = building.footprint[bestIndex];

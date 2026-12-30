@@ -4,7 +4,7 @@
  */
 import type { ArchitectureVolume, PlacedBuilding } from '../../../../rust/bridge/urbanArchitecture';
 import { surfaceTriangles, MINOR_VOLUME_ROLE, type OverviewVolume, type SeatedVolume } from '../urbanBuildingGeometry';
-import { pieceTerrace, pieceVolumes, readMassing, scaledRing, shedWalls, stiltDeck, stiltSupports, volumeRoof } from '../cityMassing';
+import { pieceTerrace, pieceVolumes, readMassing, scaledRing, shedWalls, stiltDeck, stiltSupports, volumeRoof, type MassingPiece } from '../cityMassing';
 import { lightCrowns } from '../cityTrees';
 import { City3dHeight } from './types';
 import { surfaceArea, ringCentre, RoofBuilder, flatRoof, orientedBox, ringArea, ridgeRoof, insetRoof } from './roofGeometry';
@@ -63,7 +63,12 @@ export function silhouetteBuilding(building: PlacedBuilding, heightAt?: City3dHe
     cut = !!terrainShape.cutGround;
   // The ground as drawn around the building may be cut below the natural one: a footing reaches under both.
   const drawnLow = !fixed && heightAt && ground && ground.at !== heightAt ? (footprintTerrain(footprint, heightAt)?.low ?? Infinity) : Infinity;
-  const massing = readMassing((building as PlacedBuilding & { programme?: unknown }).programme, footprint, building.id);
+  const native = readMassing(programme, footprint, building.id);
+  // Partially decayed lots can deliberately mix a covered frontage with
+  // ruins. A role-only silhouette has no such per-volume information.
+  const massing: MassingPiece[] | undefined = native ?? (programme?.role?.endsWith('.ruin') || building.historicalCondition==='ruined' ?
+    footprint.map(() => ({ floors: 1, eave_m: m.floors * CITY3D_LEVEL_M, rise_m: 0, roof: 'flat' as const,
+      ridges: [], cover: 'ruin', wall: 'stone' })) : undefined);
   if (massing) {
     // City massing (cityMassing.ts): one volume per preview piece, its own height and roof. Each body is seated on the
     // ground under it (a barn downhill of its house stands on its own ground, not lifted to the house floor); on a stilt
@@ -79,7 +84,7 @@ export function silhouetteBuilding(building: PlacedBuilding, heightAt?: City3dHe
       const piece = massing[i],
         { seat: ground, low, high } = seats[i],
         source = terraces ? pieceTerrace(piece) : undefined,
-        terrace = source && terraceFooting(source, ground, heightAt, cut),
+        terrace = source && pieces[i].some(v => v.cover !== 'ruin') && terraceFooting(source, ground, heightAt, cut),
         openingGround = high - low > OPENINGS_DROP_M ? heightAt : undefined;
       const foundation = { footprint, z_min_m: Math.min(low, drawnLow) - CITY3D_FOOTING_DEPTH_M, z_max_m: ground };
       // A terraced piece stands on its terrace (drawn as a structural foundation): no footing of its own.
@@ -89,6 +94,17 @@ export function silhouetteBuilding(building: PlacedBuilding, heightAt?: City3dHe
           roof = new RoofBuilder();
         const materials = paletteSlots(plain, culture, v.wall, v.cover, v.tone, role + (v.wall === 'stone' ? ' monument' : ''), v.tint),
           wallId = materials.coating;
+        if (v.cover === 'ruin') {
+          // Keep the source plan for seats, collision and editing. The same
+          // iterator builds the breached masonry for drawing and picking.
+          const id = `${building.id}:city3d:${i}:${j}`;
+          const volume: OverviewVolume = baseVolume(id, [v.shape], ground, v.eave_m, 0, materials,
+            roof.mesh(), 'RF-FLAT', { ...foundation, footprint: [] });
+          volume.envelope = 'open';
+          volume.ruin = { seed: programme?.ruinSeed ?? id, mound: v.rise_m > 0, bottom: foundation.z_min_m };
+          if (ground < site) (volume as SeatedVolume).ground_m = ground;
+          return volume;
+        }
         if (v.tree) {
           const tree = lightTrees ? { ...v.tree, light: true } : v.tree;
           // Closely related greens per crown, independent of its height.
@@ -196,10 +212,8 @@ export function silhouetteBuilding(building: PlacedBuilding, heightAt?: City3dHe
         const standing = roof.faces.length;
         standingFeatures(roof, v, base);
         const system = v.roof === 'flat' ? 'RF-FLAT' : v.roof === 'hip' || v.roof === 'pyramid' || v.roof === 'tent' ? 'RF-HIP' : 'RF-GABLE';
-        // Ruin stubs and mounds (massing.rs `ruin_piece`) run their walls down to the footing: no plinth box, half the triangles.
         // A volume standing on another one has neither footing nor plinth: its walls run from its base to its eave.
-        const ruin = v.cover === 'ruin' && lift <= 0 && !raisedBy,
-          z0 = ruin ? foundation.z_min_m : base + raisedBy;
+        const z0 = base + raisedBy;
         const volume: OverviewVolume = baseVolume(
           `${building.id}:city3d:${i}:${j}`,
           [v.shape],
@@ -209,7 +223,7 @@ export function silhouetteBuilding(building: PlacedBuilding, heightAt?: City3dHe
           materials,
           roof.mesh(),
           system,
-          { ...foundation, footprint: ruin || raisedBy || terrace ? [] : [bodyShape], z_max_m: lift > 0 ? foundation.z_min_m : ground },
+          { ...foundation, footprint: raisedBy || terrace ? [] : [bodyShape], z_max_m: lift > 0 ? foundation.z_min_m : ground },
           [{ index: 0, footprint: [bodyShape], z_m: z0, height_m: v.eave_m + base - z0 }],
         );
         // The display skirts extend past the silhouette's source footprint.
@@ -231,9 +245,11 @@ export function silhouetteBuilding(building: PlacedBuilding, heightAt?: City3dHe
       });
     });
     const treeCrowns = massing.some(p => p.volumes?.some(v => v.form === 'tree'));
+    const ruined = volumes.length > 0 && volumes.every((v: OverviewVolume) => v.ruin);
     return {
       ...building,
       ...terrainShape,
+      ...(ruined && { historicalCondition: 'ruined' as const, structural_features: [], structural_foundations: undefined }),
       ground_z_m: site,
       roof_footprint: treeCrowns ? volumes.flatMap(v => v.footprint) : building.roof_footprint.length ? building.roof_footprint : footprint,
       volumes,

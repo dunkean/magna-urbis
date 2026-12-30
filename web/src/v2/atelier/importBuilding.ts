@@ -58,6 +58,7 @@ function importMassing(name: string, role: string, culture: string, seed: string
   }
   if (open) for (const level of levels) for (const part of level.parts) part.roof = 'none';
   const design = validateDesign({ version: 1, name: name.slice(0, 90), role, culture, seed: new Rng(seed).next(), levels, entrance, isolated });
+  if (bodies.every(b => b.massing.cover === 'ruin')) design.condition = 'ruin';
   if (isolated) return rememberCity(design, native);
   if (open || isSite(familyOf(role)) || role === CASTLE) return design;
   // Some town records include terrain-only footings or exceed the limits of
@@ -72,7 +73,16 @@ function importMassing(name: string, role: string, culture: string, seed: string
 
 function standalone(building: StandaloneBuilding): BuildingImport {
   const copy = building.atelier;
-  if (copy) return { name: `${copy.name} · ${building.id}`, load: () => readDesign(copy.source) };
+  if (copy) return {
+    name: `${copy.name} · ${building.id}`,
+    load: () => {
+      const design = readDesign(copy.source);
+      // A placement can collapse or be restored after its workshop export.
+      if (building.ruin) design.condition = 'ruin';
+      else if (design.condition === 'ruin') design.condition = 'maintained';
+      return design;
+    },
+  };
   const name = `${title(building.role)} · ${building.id}`;
   return {
     name,
@@ -83,26 +93,28 @@ function standalone(building: StandaloneBuilding): BuildingImport {
       const look = cultureHouseLook(building.culture);
       const bodies = building.rings.map((ring, i): Body => {
         const outer = ring.map(move);
-        if (building.role === CASTLE) {
-          const p = castlePart(outer, i, building.ruin, building.seed);
+        if (building.role === CASTLE && !named?.[i]) {
+          const p = castlePart(outer, i, false, building.seed);
           return { label: i === 0 ? 'keep' : i === 1 ? 'hall' : i < 8 ? 'tower' : 'wall', shape: { outer, holes: [] }, massing: p.massing![0] as MassingPiece };
         }
         const piece = named?.[i];
         const shape = { outer, holes: piece?.holes.map(hole => hole.map(move)) ?? [] };
-        if (piece && !building.ruin) {
+        if (piece) {
           const massing = transformMassing(piece.massing, { dx: 0, dy: 0, angle: building.angle }, (x, y) => {
             const p = move({ x, y });
             return [p.x, p.y];
           });
           return { label: piece.label, shape, massing };
         }
-        const floors = building.ruin ? 1 : Math.max(1, Math.round(building.storeys ?? 1));
-        const roof = building.ruin ? 'flat' : building.roof ? massingRoof(building.roof) : look.roof;
-        const height = building.ruin ? 2.7 : (building.height ?? floors * 3.2);
-        return { label: piece?.label ?? building.role, shape, massing: { floors, ...plainRoof(outer, angle, height, roof, look.pitch), wall: look.wall, cover: look.cover } };
+        const floors = Math.max(1, Math.round(building.storeys ?? 1));
+        const roof = building.roof ? massingRoof(building.roof) : look.roof;
+        const height = building.height ?? floors * 3.2;
+        return { label: building.role, shape, massing: { floors, ...plainRoof(outer, angle, height, roof, look.pitch), wall: look.wall, cover: look.cover } };
       });
-      const parts = building.role === CASTLE && !building.ruin ? intactCastleParts(bodies) : bodies;
-      return importMassing(name, building.role, building.culture, building.seed, parts, building.entrance && move(building.entrance), building.ruin || building.roof === 'none');
+      const parts = building.role === CASTLE && !named ? intactCastleParts(bodies) : bodies;
+      const design = importMassing(name, building.role, building.culture, building.seed, parts, building.entrance && move(building.entrance), building.roof === 'none');
+      if (building.ruin) design.condition = 'ruin';
+      return design;
     },
   };
 }

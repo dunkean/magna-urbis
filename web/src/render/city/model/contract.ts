@@ -83,6 +83,8 @@ export interface CityBlock {
   path?: Path2D;
 }
 export interface CityParcel {
+  /** Derived from the current buildings, never persisted into the subdivision. */
+  ruined?: boolean;
   ground?: Shape[];
   groundPath?: Path2D;
   layout: number;

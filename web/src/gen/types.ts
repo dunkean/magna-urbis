@@ -158,6 +158,8 @@ export type FarmEnclosure = 'wall' | 'hedge' | 'fence' | 'bank' | 'none';
 /** One farm building with its architecture metadata (`use`: house, barn, byre, stable, shed, dovecote, gatehouse, ...). */
 export interface FarmBuilding {
   poly: Polygon;
+  /** Original wall envelope of a roofless standalone building. */
+  ruin?: { seed: string; eave: number; wall?: string };
   holes?: Polygon[];
   use: string;
   arch: string;

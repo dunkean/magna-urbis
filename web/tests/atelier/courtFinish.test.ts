@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { courtFinish } from '../../src/render/city/courtFinish';
+import { courtFinish, withRuinedCourts } from '../../src/render/city/courtFinish';
 import { DEFAULT_LAYERS, planColors, type TownStyleState } from '../../src/render/city/gl/styleTables';
 import { buildCityScene } from '../../src/render/city/model/scene';
 import type { CityAllocation, CityParcel } from '../../src/render/city/model/contract';
@@ -36,6 +36,15 @@ it('routes only the selected plots to the cached close paving pass independently
   scene.parcels = [home, { ...home, wealth: 0.2 }, { ...home, culture: 'cyberpunk' }].map((allocation, index) => ({
     index, use: 'plot', shape, allocation, layout: 0, block: 0, zone: 'residential', peripheral: false, source,
   }));
+  const changed = withRuinedCourts(scene, [
+    { parcel: 0, building: { historicalCondition: 'partial-ruin' } },
+    { parcel: 2, building: { programme: { state: 'ruined' } } },
+  ]);
+  expect(changed.parcels.map(courtFinish)).toEqual([undefined, undefined, undefined]);
+  expect(changed.parcels[1]).toBe(scene.parcels[1]);
+  const restored = withRuinedCourts(scene, [{ parcel: 0, building: { historicalCondition: 'vacant' } }]);
+  expect(restored).toBe(scene);
+  expect(restored.parcels.map(courtFinish)).toEqual(['setts', undefined, 'slabs']);
   const mesh = cityGlPlanMesh(scene);
   const state: TownStyleState = { view: 'buildings', palette: 'terrain', layers: { ...DEFAULT_LAYERS, parcelOverlay: false }, buildingsVisible: false, diagnostic: 'none', lod: 'close', roof: 'crafted', live: { activityGround: true, roadLook: 'natural', emphasis: 1 } };
   const colors = planColors(scene, mesh, state);

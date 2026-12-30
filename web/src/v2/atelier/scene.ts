@@ -106,10 +106,13 @@ export function atelierModel(d: Design, plan: InteriorPlan, cut: number, selecte
   // The closed model must not acquire a deeper plinth, stairwell or wider
   // camera framing when a cellar is added. Keep picking in document indices.
   const ground = d.basements ?? 0;
-  if (ground && cut < 0) {
+  const ruined = d.condition === 'ruin';
+  if (ground && (cut < 0 || ruined)) {
     const visible: RoofRange[] = [];
-    const model = atelierModel({ ...d, basements: 0, levels: d.levels.slice(ground) }, { ...plan, ground: 0, storeys: plan.storeys.slice(ground) }, cut, selectedRoom, visible, mapView, ultra);
-    for (const range of visible) ranges?.push(range.level < 0 ? range : { ...range, level: range.level + ground });
+    const cellar = cut >= 0 && cut < ground;
+    const first = cellar ? cut : ground, end = cellar ? cut+1 : undefined;
+    const model = atelierModel({ ...d, basements: 0, levels: d.levels.slice(first,end) }, { ...plan, ground: 0, storeys: plan.storeys.slice(first,end) }, cut < 0 ? cut : cut-first, selectedRoom, visible, mapView, ultra);
+    for (const range of visible) ranges?.push(range.level < 0 ? range : { ...range, level: range.level + first });
     return model;
   }
   const culture = d.culture === 'maghreb' ? 'medina' : d.culture === 'medieval-england' ? 'european-organic' : d.culture,
@@ -117,7 +120,7 @@ export function atelierModel(d: Design, plan: InteriorPlan, cut: number, selecte
     extra = cut < 0 && (mapView ?? !!keptCity(d)),
     finishes = d.levels.map(l => finishOf(d, culture, tradition, l, extra || ultra)),
     finish = finishes[ground],
-    showCity = extra && (d.condition==='ruin' || detailedExterior(d)),
+    showCity = ruined || (extra && detailedExterior(d)),
     footprints = d.levels.map(level => showCity ? level.parts : floorLand(level.parts)),
     storeys = d.levels.map((_, s) => storeyAt(d, plan, s, footprints[s])),
     slice = cut < 0 ? -1 : Math.min(Math.max(0, d.levels.length - 1), cut),
@@ -132,8 +135,8 @@ export function atelierModel(d: Design, plan: InteriorPlan, cut: number, selecte
       const { facade, wallPattern, lining, liningPattern } = finishes[i];
       return { ...level, facade, wallPattern, lining, liningPattern, selectedRoom: i === slice ? selectedRoom : undefined };
     }),
-    walls = houseModel(house, { ...plan, culture, storeys }, slice, finish.facade, false, false, { ...built, street, detailedFloor: ultra && slice>=0 ? slice : undefined, storeys: showCity ? [] : constructionLevels });
-  if (showCity) return cityExterior(d, walls, ranges, plan, ultra);
+    walls = houseModel(house, { ...plan, culture, storeys }, showCity ? -1 : slice, finish.facade, false, false, { ...built, street, detailedFloor: ultra && !showCity && slice>=0 ? slice : undefined, storeys: showCity ? [] : constructionLevels });
+  if (showCity) return cityExterior(d, walls, ranges, plan, ultra, slice, ruined && !extra && !ultra && slice < 0);
   const roof: number[] = [];
   ranges?.push({ level: -1, id: '', end: walls.data.length });
   function appendFeatures(mesh: RoofBuilder) {
@@ -174,7 +177,7 @@ export function atelierModel(d: Design, plan: InteriorPlan, cut: number, selecte
       ranges?.push({ level: s, id: part.id, end: walls.data.length + roof.length });
     }
   }
-  if(ultra && extra && d.condition!=='ruin')appendFeatures(ultraDetails(d,plan));
+  if(ultra && extra)appendFeatures(ultraDetails(d,plan));
   const machinery=slice<0?workingMill(d):undefined;
   if(machinery)appendFeatures(machinery);
   // Use the city's actual mill machinery, attached to the highest shaft.

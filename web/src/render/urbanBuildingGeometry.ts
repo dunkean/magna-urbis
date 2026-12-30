@@ -18,9 +18,11 @@ import { craftedRoofRoom } from './craftedRoofRoom';
 import { craftedIndianMassing } from './craftedIndianMassing';
 import { compactRoofFittings } from './craftedRoofFitting';
 import { splitRoofOutline } from './roofOutline';
+import { emitRuin, type Ruin, type RuinDetail } from './city3d/ruin';
 
 export type BuildingVector = [number, number, number];
 export interface OverviewVolume extends ArchitectureVolume {
+  ruin?: Ruin;
   /** Its doors, windows and hearths are supplied by an editable floor plan. */
   planned?: boolean;
   /** Optional hand-distance hardware, only requested in the workshop. */
@@ -377,7 +379,7 @@ export function surfaceTriangles(surface: Surface): SurfaceTriangle[] {
 /** One display mesh iterator shared by GPU preparation and picking. All z are
  * absolute physical metres; roof faces are copied from native geometry. `yardStrips`: the coarse levels of a lot
  * boundary are strips (the tilted map) instead of ribbons of a fixed width per level. */
-export function eachBuildingTriangle(building: Building3dVisual, emit: (triangle: BuildingTriangle) => void, overview = false, featureLod?: BuildingFeatureLod, yardLevel = overview ? 1 : 0, yardStrips = false, crafted = false, roofFittings = false): void {
+export function eachBuildingTriangle(building: Building3dVisual, emit: (triangle: BuildingTriangle) => void, overview = false, featureLod?: BuildingFeatureLod, yardLevel = overview ? 1 : 0, yardStrips = false, crafted = false, roofFittings = false, ruinDetail: RuinDetail = overview ? 0 : crafted ? 2 : 1): void {
   const boundary = crafted && !overview && !isBuildingProjection(building) ? boundaryOf(building) : undefined;
   if (isYardMesh(building)) {
     const {
@@ -469,6 +471,8 @@ export function eachBuildingTriangle(building: Building3dVisual, emit: (triangle
     for (const triangle of surfaceTriangles(building.roof_footprint)) emit({ points: triangle.map(p => [p.x, p.y, building.ground_z_m + height]) as BuildingTriangle['points'], normal: [0, 0, 1], materials, material: materials.cladding, surface: 'roof' });
     return;
   }
+  const ruined = building.volumes.length > 0 && building.volumes.every((v: OverviewVolume) => v.ruin);
+  if (ruined) crafted = false;
   if (crafted && building.culture?.culture === 'wizard-city') building = craftedMageCity(building);
   const works = crafted && !overview ? ruralSiteDetails(building) : undefined;
   const front = crafted && !overview ? detailedHouseFront(building) : null;
@@ -486,6 +490,10 @@ export function eachBuildingTriangle(building: Building3dVisual, emit: (triangle
             t.ground = [Math.min(t.points[0][2], seat), Math.min(t.points[1][2], seat), Math.min(t.points[2][2], seat)];
             emit(t);
           };
+    if (volume.ruin) {
+      emitRuin(volume, volume.ruin, out, ruinDetail);
+      continue;
+    }
     const rural = works?.get(volume);
     if (rural) {
       if (rural.volume === volume) emitRoofFaces(rural.mesh, volume.materials, out);
@@ -530,6 +538,7 @@ export function eachBuildingTriangle(building: Building3dVisual, emit: (triangle
     // Keep the sails of a windmill and other standing works at the overview scale.
     if (mesh && volume.overview_faces) emitRoofFaces(mesh, volume.materials, out, ...volume.overview_faces);
   }
+  if (ruined) return;
   out = emit;
   const materials = building.volumes[0]?.materials;
   if (materials) for (const foundation of building.structural_foundations ?? []) extrude(foundation.footprint, foundation.z_min_m, foundation.z_max_m - foundation.z_min_m, materials, true, materials.base);
