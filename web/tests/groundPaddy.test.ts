@@ -20,17 +20,12 @@ describe('rice basins', () => {
     expect(paddySeason(0).uRiceBed[3]).toBe(0);
   });
 
-  it('staggered cross banks leave the alternate row plantable, including at negative coordinates', () => {
+  it('respects the surveyed bank instead of imposing a grid across the whole map', () => {
     const rows = { x: -50, y: -50, width: 100, n: 1, rgba: Uint8Array.of(0, 128, 255, 255), key: 'rice' };
     const detail = { ...rows, classes: { ...rows, data: Uint8Array.of(128 + LAND_CLASSES.indexOf('paddy') + 1) } };
-    for (const y of [10.4, -31.2]) {
-      expect(plantingAt(detail, false, 20.16, y)).toBe(0);
-      expect(plantingAt(detail, false, 39.84, y)).toBe(CROP.rice);
-    }
-    for (const y of [31.2, -10.4]) {
-      expect(plantingAt(detail, false, 20.16, y)).toBe(CROP.rice);
-      expect(plantingAt(detail, false, 39.84, y)).toBe(0);
-    }
+    expect(plantingAt(detail, false, 20.16, -31.2)).toBe(CROP.rice);
+    rows.rgba[3] = 128;
+    expect(plantingAt(detail, false, 20.16, -31.2)).toBe(0);
   });
 
   it('keeps both maps on the planted grid and excludes cereal strokes and relief', () => {
@@ -40,7 +35,7 @@ describe('rice basins', () => {
     expect(painted).toContain('terraceClass(lc) || paddyClass(lc)');
     for (const source of [physical.find(p => p.pass === 'land-paint')!.source, painted]) {
       expect(source).toContain(`bool paddyClass(int lc) { return (lc & 31) == ${LAND_CLASSES.indexOf('paddy') + 1}; }`);
-      expect(source).toContain('mod(floor(q.x) + 1., 2.)');
+      expect(source).toContain('int(plot.x) >> 5');
       const [, across, along] = source.match(/cos\(p\.x\*([\d.]+)\)[^;]+;\s*rows .*?cos\(p\.y\*([\d.]+)\)/)!.map(Number);
       expect(2 * Math.PI / across).toBeCloseTo(0.52, 5);
       expect(2 * Math.PI / along).toBeCloseTo(0.48, 5);

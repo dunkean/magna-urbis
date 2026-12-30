@@ -13,6 +13,7 @@ import { deletePending, finishProgram, programLinked, startProgram, type Pending
 import type { Allocation } from '../../gpu/allocation';
 import { createTexture } from '../../gpu/targets';
 import { TOWN_PLANS, satelliteTownTreeBrush } from './townTreePlan';
+import { loadForestPlans } from '../../world/forestPlans';
 import type { HouseShadowMode } from '../houseShadows';
 
 type TownTrees = NonNullable<CityPaletteLook['townTrees']>;
@@ -20,7 +21,7 @@ type TownTrees = NonNullable<CityPaletteLook['townTrees']>;
 const STRIDE = 12;
 /** Mip levels of the atlas: a brush keeps a clear margin to its neighbours down to 8 px cells. */
 const LAST_MIP = 3;
-const PLAN_LAST_MIP = 4;
+const PLAN_LAST_MIP = TOWN_PLANS.levels - 1;
 
 const VS = `#version 300 es
 layout(location = 0) in vec4 aStamp;
@@ -101,20 +102,6 @@ const loadAtlas = (): Promise<ImageBitmap> =>
     const response = await fetch(url);
     if (!response.ok) throw new Error(`Painted tree atlas rejected with HTTP ${response.status}`);
     return createImageBitmap(await response.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
-  }));
-
-/** Decode only on the first terrain town. Keep edge colours premultiplied through mip generation. */
-let planImage: Promise<ImageBitmap> | undefined;
-const loadPlans = (): Promise<ImageBitmap> =>
-  (planImage ??= import('../../world/forest/town-plans.webp?url').then(async ({ default: url }) => {
-    const response = await fetch(url);
-    if (!response.ok) throw new Error(`Town plan atlas rejected with HTTP ${response.status}`);
-    const image = await createImageBitmap(await response.blob(), { premultiplyAlpha: 'premultiply', colorSpaceConversion: 'none' });
-    if (image.width !== TOWN_PLANS.columns * TOWN_PLANS.cell || image.height !== TOWN_PLANS.rows * TOWN_PLANS.cell) {
-      image.close();
-      throw new Error('Unexpected town tree atlas dimensions');
-    }
-    return image;
   }));
 
 const hexRgb = (hex: string): [number, number, number] => {
@@ -223,7 +210,7 @@ export class TreeStamps {
     if (!source) {
       if (!this.loading.has(art)) {
         this.loading.add(art);
-        (art === 'satellite' ? loadPlans() : art === 'inked' ? inkedTownCrownTexture() : loadAtlas()).then(
+        (art === 'satellite' ? loadForestPlans() : art === 'inked' ? inkedTownCrownTexture() : loadAtlas()).then(
           image => {
             this.images.set(art, image);
             this.invalidate();

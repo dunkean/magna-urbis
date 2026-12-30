@@ -423,6 +423,7 @@ export function createDirectGroundLayer(gl: WebGL2RenderingContext, options: Liv
     yieldTopView: baked.yieldTopView,
     crownsOverWater,
     materialLight: () => baked.materialLight?.(),
+    drawAtmosphere: baked.drawAtmosphere,
 
     ready(frame) {
       return frame.width > 0 && (directFrame(frame) || baked.ready(frame));

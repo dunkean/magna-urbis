@@ -70,7 +70,8 @@ Holding holding(OccSite site, float green, vec3 bare, float dry) {
   uint salt = site.seed + 977u;
   float patchy = noise3(vec3(world / 70.0, cropByte * 23.0), salt);
   float soil = noise3(vec3(world / 23.0, cropByte * 23.0), salt + 1u);
-  float crop = clamp(cropByte + patchy * 0.012, 0.0, 1.0);
+  // Noise may change the light on a crop, never which crop occupies the plot.
+  float crop = cropByte;
   // Same climatic shift as the raised ears in world/groundCover.ts.
   float date = site.date - 0.062 * uClimateSeason.w - 0.036 * sm(2.0, 12.0, uClimateYear.x);
   float inside;
@@ -88,8 +89,6 @@ Holding holding(OccSite site, float green, vec3 bare, float dry) {
   vec3 color = mix(field, fieldDry(crop, green, bare), dry);
   float yellow = sm(0.45, 0.52, crop) * (1.0 - sm(0.62, 0.69, crop));
   if (yellow > 0.0) color = mix(color, yellowCrop(crop, landClass == 0 ? date : site.date), yellow);
-  float mottle = sm(0.25, 0.9, 0.5 + 0.5 * sin(cropByte * 157.0 + 1.3));
-  color *= 1.0 + mottle * (0.025 * patchy + 0.02 * soil);
   float ridge = (1.0 - sm(2.4, 5.0, fp)) * (1.0 - sm(0.16, 0.24, crop)) * sm(0.35, 0.75, 0.5 + 0.5 * sin(cropByte * 97.0 + 0.4));
   float row = 1.0 - sm(0.35, 0.95, fp);
   // Cereal furrows would cross contour walls and ripple flooded rice beds.
@@ -108,7 +107,7 @@ Holding holding(OccSite site, float green, vec3 bare, float dry) {
     h.slope = across * slope;
   }
   float speck = 1.0 - sm(0.25, 0.7, fp);
-  if (speck > 0.0) color *= 1.0 + speck * 0.05 * surf(world, 1.0 / 1.7, salt + 4u);
+  if (speck > 0.0) color *= 1.0 + speck * 0.016 * surf(world, 1.0 / 1.7, salt + 4u);
   if (landClass != 0) {
     // Keep the existing parcel margins beneath authored class marks.
     float close = 1.0 - sm(0.7, 2.6, fp);

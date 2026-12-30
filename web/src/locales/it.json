@@ -3902,7 +3902,7 @@
   "The view is not ready for a capture yet.": "La vista non è ancora pronta per la cattura.",
   "View depth": "Profondità di visuale",
   "Volumetric clouds": "Nuvole volumetriche",
-  "Slow drifting clouds above the horizon in Satellite and Painted satellite": "Nuvole che si muovono lentamente sopra l’orizzonte nelle viste Satellite e Satellite dipinto",
+  "Slow drifting clouds in the sky and over the landscape when zoomed out in Satellite and Painted satellite": "Nuvole che si muovono lentamente in cielo e sul paesaggio quando si riduce lo zoom nelle viste Satellite e Satellite dipinto",
   "See detailed buildings farther away and extend ground cover in Extra (uses more GPU memory and triangles)": "Mostra gli edifici dettagliati da più lontano e amplia la visibilità della copertura del suolo in modalità Extra (usa più memoria GPU e triangoli)",
   "Terrain exaggeration": "Esagerazione del rilievo",
   "Lock the map in 2D": "Blocca la mappa in 2D",

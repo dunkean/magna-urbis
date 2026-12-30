@@ -90,7 +90,7 @@ describe('painted map on the GPU', () => {
     const physical = assembleFamily(PHYSICAL_FAMILY).find(pass => pass.pass === 'land-holding')!.source;
     const painted = assembleFamily(PAINTED_MAP_FAMILY).find(pass => pass.pass === 'painted-ground')!.source;
     // holdingAngle: the nearest texel's angle byte, never a filtered blend of two plots.
-    for (const shader of [physical, painted]) expect(shader).toContain('return float(texelFetch(uLandDetail, nearest, 0).g);');
+    for (const shader of [physical, painted]) expect(shader).toContain('return vec2(texelFetch(uLandDetail, nearest, 0).rg);');
     expect(physical).toContain('vec2 across = cropAcross(cropSample)');
     expect(painted).toContain('vec2 acrossRows = cropAcross(cropSample)');
   });

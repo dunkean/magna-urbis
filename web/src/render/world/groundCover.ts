@@ -5,7 +5,8 @@ import { forestHash } from '../../../../rust/bridge/terrainForest';
 import { calendarSeason, seasonWeights } from '../../../../rust/bridge/terrainRenderV2Zones';
 import type { TreeInputs } from '../terrain3dTrees';
 import { forestBeachAt, occupationAt, wayRoomOf } from '../vegetation/placement';
-import { CROP, cropCalendar, plantingAt } from './cropPlants';
+import { CROP, cropCalendar, plantingAt, ricePhase } from './cropPlants';
+import { RICE_OFFSETS } from '../riceCalendar';
 import { smoothstep } from '../util';
 import { BANK_STRIDE, type BankBlock } from './bankPlants';
 import type { TreeBuildings } from './treesBuildings';
@@ -81,6 +82,7 @@ export function* groundCoverSteps(inputs: TreeInputs, bx: number, by: number, bu
   const gold = smoothstep(0.42, 0.5, date);
   const harvest = smoothstep(0.62, 0.68, date);
   let calendar: ReturnType<typeof cropCalendar> | undefined;
+  let rice: ReturnType<typeof cropCalendar>[typeof CROP.rice][] | undefined;
   const snow = Math.max(0, 1 - Math.min(quarter, 4 - quarter)) * (1 - smoothstep(1, 10, climate.temperature));
   const grass: number[] = [],
     stones: number[] = [];
@@ -139,7 +141,10 @@ export function* groundCoverSteps(inputs: TreeInputs, bx: number, by: number, bu
       if (fieldCrop) {
         crop = plantingAt(occupation?.detail, cls === 5, x, y);
         if (!crop) continue;
-        if (crop !== TUFT.crop && crop !== -1) stage = (calendar ??= cropCalendar(date))[crop];
+        if (crop === CROP.rice && occupation?.detail) {
+          rice ??= RICE_OFFSETS.map(delay => cropCalendar(date + delay)[CROP.rice]);
+          stage = rice[ricePhase(occupation.detail, x, y)];
+        } else if (crop !== TUFT.crop && crop !== -1) stage = (calendar ??= cropCalendar(date))[crop];
         standing = crop !== -1 && channel(k, 24) >= (stage?.harvest ?? harvest);
         const density = stage?.density ?? (crop === -1 ? 0.3 : (0.12 + 0.88 * growth) * (1 - 0.55 * harvest));
         grassChance = density * (0.85 + 0.15 * rain) * (1 - snow);

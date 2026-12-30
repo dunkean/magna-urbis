@@ -3,7 +3,7 @@ import { FOREST_CROWN_PIGMENTS, forestHash } from '../../../../../rust/bridge/te
 import { AUTUMN_LEAF, SPRING_LEAF, type CanopyTree } from '../../cityGrove';
 import { townTreeFamily, type TreeBrush, type TreeSeason } from '../../paintedTrees';
 
-export const TOWN_PLANS = { columns: 3, rows: 4, cell: 128 } as const;
+export { FOREST_PLANS as TOWN_PLANS } from '../../world/forestPlans';
 
 /** Match TreeYards.modelled, the yard forms in terrain3dTrees and the rotation and frame in forestSheets.
  * The planting is unchanged, only the space needed for the tips varies by model. */

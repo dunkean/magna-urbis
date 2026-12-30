@@ -229,6 +229,9 @@ Paint occPaint(Occupation occ, OccSite site, vec3 open, Holding hold) {
   // A loop over the classes indexed the weights and branches dynamically and cost about 11 s of D3D11 compile.
   float k = w[1] / covered;
   if (k > 0.0) {
+    // Keep wild earth and turf mottling off the cultivated area. Preserve a
+    // small amount of achromatic relief across both crops and flooded beds.
+    micro = mix(micro, vec3(1.0 + 0.16 * (luma(micro) - 1.0)), k);
     vec4 c;
     if (detail) {
       c = vec4(hold.color, hold.roughness);

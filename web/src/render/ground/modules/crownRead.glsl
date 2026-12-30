@@ -13,6 +13,7 @@ Hit forestHit(vec2 world, float fp) {
   h.top = uintBitsToFloat(w0.y);
   h.relative = rr.x;
   h.slope = unpackHalf2x16(w1.x);
+  h.projection = unpackHalf2x16(w1.w);
   h.crown.alive = h.has;
   h.crown.id = w0.x;
   h.crown.radius = rr.y;

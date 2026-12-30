@@ -193,5 +193,8 @@ Crown forestCrown(ivec2 cell, int level, float spacing, bool search, bool edgeZe
   float depth = radius * (stonePine ? 0.55 : needle ? mix(3.2, 1.1, krumm) : mix(0.55, 0.22, st.climate.kind.z));
   uint ph = id * 0x9e3779b9u;
   float a0 = draw(ph, 0) * 6.2831855, a1 = draw(ph, 8) * 6.2831855;
-  return Crown(true, centre, radius, spacing, height, depth, needle, riparian, edge, id, vec4(cos(a0), sin(a0), cos(a1), sin(a1)));
+  // terrain3dTrees.treeForm uses this independent draw for acacias and date palms.
+  uint formDraw = fhash(ivec3(cell, level * 2 + 83), seed);
+  if (giant || hedgerow || bankFringe || cls == 7) formDraw |= 0xff000000u;
+  return Crown(true, centre, radius, spacing, height, depth, needle, riparian, edge, id, vec4(cos(a0), sin(a0), cos(a1), sin(a1)), formDraw);
 }

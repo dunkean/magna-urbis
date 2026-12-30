@@ -4,8 +4,8 @@
 uniform vec4 uLandClassTint[17];
 uniform vec4 uLandClassInk[17];
 uniform vec4 uLandClassShape[17];
-uniform vec4 uRiceBed;
-uniform vec4 uRiceLeaf;
+uniform vec4 uRiceBed[8];
+uniform vec4 uRiceLeaf[8];
 
 // Soft line of half-width w (period units) on the integer lines of t.
 float lcLine(float t, float w, float aa) {
@@ -41,37 +41,44 @@ float landClassMark(int lc, vec2 world, float fp, float inside, float stripEdge,
   float period = s.y * exp2(float((lc >> 5) - 4) / 6.0), width = s.z, hw = width * 0.5;
   float edge = hw * period;
   if (mark == 8) return sm(edge + max(fp, 0.2), edge, abs(inside - edge)) * sm(6.0, 2.0, fp);
-  float angle = mHasLandDetail() && rectContains(uLandDetailRect, world) ? (holdingAngle(world) / 256.0 - 0.5) * (paddyClass(lc) ? 3.14159265 : 3.1416) : 0.52;
+  vec2 plot = vec2(128.,170.);
+  if (mHasLandDetail() && rectContains(uLandDetailRect, world)) {
+    if (paddyClass(lc)) {
+      // Keep transplant date, rows and bank on the same side of each
+      // interpolated boundary, even on a fine raster.
+      CropSample bed = sampleParcel(world);
+      plot = vec2(255. * bed.tone, bed.angleByte);
+      stripEdge = bed.edge;
+    } else plot = holdingFrame(world);
+  }
+  float angle = (plot.y / 256.0 - 0.5) * 3.14159265;
   // Across the rows in x, along them in y.
   vec2 p = world * mat2(-sin(angle), cos(angle), cos(angle), sin(angle));
   vec2 q = p / period;
   float aa = max(fp / period, 0.02);
   // Vines: one hash cell per plant, centred on its row (rows on the integer lines of q.x, a plant every 0.6 periods).
   if (mark == 1) q = vec2(q.x + 0.5, q.y / 0.6);
-  // Long basins in staggered runs, keeping the cross banks clear of rice (world/cropPlants.ts).
-  if (paddyClass(lc)) q.y = .5 * (q.y + mod(floor(q.x) + 1., 2.));
   vec2 c = floor(q);
   uint h = fhash(ivec3(ivec2(c), lc), 7919u);
   vec3 r = vec3(uvec3(h, h >> 8, h >> 16) & 255u) / 255.0;
   if (paddyClass(lc)) {
-    vec2 d = abs(fract(q + .5) - .5) * vec2(period, 2.*period);
-    // Adjacent paddies need not share an axis. Close both grids against
-    // the same, slightly wider perimeter bank (holdingEdge in crops.glsl).
-    float b = min(min(d.x,d.y), .59*abs(stripEdge)), a = max(.105,.61*fp);
-    float seen = 1.-sm(.19,.62,aa);
-    float bank = min(1.,edge/a)*seen;
-    float u = uRiceLeaf.a;
+    // Both the curved berms and planting dates belong to the surveyed plot.
+    // No repeated rectangular pattern or per-cell colour noise.
+    int phase = int(plot.x) >> 5;
+    vec4 leaf = uRiceLeaf[phase], water = uRiceBed[phase];
+    float b = abs(stripEdge), a = max(.19,.65*fp);
+    float bank = min(1.,edge/a)*(1.-sm(.18,.58,aa));
+    float u = leaf.a;
     // Plant spacing 52 x 48 cm. Retire the individual stools first, then the
     // rows. Different transplant dates keep some mirrors of sky between stands.
     float rows = cos(p.x*12.08305)*(1.-sm(.09,.39,fp));
     rows += .38*cos(p.y*13.08997)*(1.-sm(.07,.28,fp));
-    float cover = clamp(u + (.27*(r.x-.5)*seen + .4*rows)*sqrt(4.*u*(1.-u)),0.,1.);
-    float glint = .035*sin(p.y*3.1 + 1.8*sin(p.x*1.14))*(1.-sm(.23,1.2,fp));
-    vec3 bed = uRiceBed.rgb + uRiceBed.a*((r.y-.5)*.117*seen + glint);
-    rice = mix(bed,uRiceLeaf.rgb,cover)*(1.+.19*(r.z-.5)*seen);
+    float cover = clamp(u + .19*rows*sqrt(4.*u*(1.-u)),0.,1.);
+    rice = mix(water.rgb,leaf.rgb,cover);
+    rice *= 1.+(.012*cos(p.x*1.007+.5*sin(p.y*.058))+.007*cos(p.x*2.013))*(1.-sm(.55,2.4,fp));
     // A wet toe below the grassy shoulders and a worn earthen crest.
-    rice *= 1.-.24*sm(edge+.24+a,edge+.24-a,b)*bank;
-    vec3 path = mix(vec3(.29,.365,.175),vec3(.49,.432,.28),sm(.39*edge+a,.39*edge-a,b)*sm(1.9*edge,2.7*edge,abs(stripEdge)));
+    rice *= 1.-.19*sm(edge+.30+a,edge+.30-a,b)*bank;
+    vec3 path = mix(vec3(.24,.313,.126),vec3(.48,.444,.22),sm(.55*edge+a,.55*edge-a,b));
     rice = mix(rice,path,sm(edge+a,edge-a,b)*bank);
     return 0.;
   }

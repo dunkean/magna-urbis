@@ -13,6 +13,7 @@ import { bindTree, registerMessages, setText, translate, onLanguageChange } from
 import { currentComposition, writeAppearanceControl } from './renderControls';
 import { takesHouseColours } from '../render/style/resolve';
 import { mountQualityControl } from './page/qualityControl';
+import { mountCloudViewOption } from './page/worldClouds';
 import { mountStyleStudio } from './page/styleStudio';
 import { mountStyleDefinition, styleDefinitionButton } from './page/styleDefinition';
 import type { View } from '../render/view';
@@ -232,6 +233,7 @@ export function mountWorkbenchLayout(api: { getSettings(): V2Settings; getWorld(
   townLayers.setAttribute('aria-label', translate('Town layers'));
   townLayers.append(...['networks.roads.visible', 'buildings.visible'].map(fieldAt));
   viewCard.append(...['buildings.districts', 'buildings.blocks', 'buildings.parcels'].map(fieldAt));
+  mountCloudViewOption(viewCard);
   // Quality replaces the building detail box: one control for the Light display and the 3D objects' detail.
   const quality = mountQualityControl();
   const sharedBuildings = document.createElement('div');

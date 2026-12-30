@@ -1,9 +1,24 @@
 import { describe, expect, it } from 'vitest';
-import { FOREST_MESHES } from '../src/render/world/forestSheets';
+import { FOREST_FS, FOREST_MESHES, FOREST_VS } from '../src/render/world/forestSheets';
 import { FOREST_TIPS } from '../src/render/world/forest/tips';
 import { TREE_MESHES } from '../src/render/world/treesShader';
 
 describe('spatial Satellite profiles', () => {
+  it('keeps the umbrella above the exposed fork in both the mesh and the distant ray intersection', () => {
+    const table = FOREST_VS.match(/float tableOffset\(float row\)\{return row==3\.\?([.\d]+):row==6\.\?([.\d]+):0\.;\}/)!;
+    expect(FOREST_FS).toContain(table[0]);
+    for (const offset of table.slice(1).map(Number)) {
+      const meshHeight = (1.94 * offset + 0.97) / 1.94;
+      expect(meshHeight).toBeCloseTo(0.5 + offset);
+      expect(meshHeight).toBeGreaterThan(0.75);
+      expect(meshHeight).toBeLessThan(0.95);
+    }
+    expect(FOREST_VS).toContain('if(acacia&&!full&&layer!=1)');
+    expect(FOREST_VS).toContain('if(acacia&&axis==2)depth=1.94*tableOffset(row)');
+    expect(FOREST_FS).toContain('float planZ=tableOffset(crownAxes.y)*height');
+    expect(FOREST_FS).toContain('axis==2?planZ:0.');
+  });
+
   it('keeps all three instanced ranges inside their previous triangle and index budgets', () => {
     expect(FOREST_MESHES.map(m => m.indices.length / 3)).toEqual([130, 34, 6]);
     for (const [level, mesh] of FOREST_MESHES.entries()) {

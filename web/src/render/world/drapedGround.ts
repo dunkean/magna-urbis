@@ -10,7 +10,7 @@
  * kilobytes; a frame whose camera and tiles are those of the previous one sends nothing.
  */
 import { CliffRelief } from './cliffRelief';
-import { CloudSky } from './clouds';
+import type { CloudSky } from './clouds';
 import { CHANNEL_DEPTH, RiverWindow } from './riverBed';
 import { createHeightTexture, HeightTextureSlot } from './heightTexture';
 import { MATERIAL_ROOT_PIXELS, type LiveFrame } from '../live/contract';
@@ -43,16 +43,6 @@ const SHAPE_UNIT = 3;
 const CROWN_COVERAGE = (1 << DrapeCoverage.YardTrees) | (1 << DrapeCoverage.SheetTrees);
 
 export class DrapedGround {
-  private clouds?: CloudSky;
-
-  pauseClouds(): void {
-    this.clouds?.wind.pause();
-  }
-
-  prepareClouds(frame: LiveFrame, redraw: () => void): boolean {
-    return (this.clouds ??= new CloudSky(this.gl)).work(frame, redraw);
-  }
-
   readonly cliffs = new CliffRelief();
   readonly channels = new RiverWindow();
   readonly stats: DrapedGroundStats = { drawCalls: 0, triangles: 0, patches: 0, uploads: 0, otherTier: 0, drapeOtherTier: 0 };
@@ -429,7 +419,7 @@ export class DrapedGround {
   /** Draws the ground of a tilted frame over `paper`, the colour around the map (0..1 components); in the Underdark
    * (`cave`) under no sky, in the cave's own light; at `night` under a dark one. `horizon`: the map's sun horizon for
    * `lighting` (live/sunHorizon.ts), the relief's long cast shadows. */
-  draw(frame: LiveFrame, heights: TerrainHeights | undefined, paper: readonly [number, number, number], cave?: WorldCave, night = false, lighting?: MaterialLight, canopyOverDrape = false, survey?: ContourInkSource, horizon?: SunHorizon, veil?: GroundVeil, cloudFrame?: () => void): void {
+  draw(frame: LiveFrame, heights: TerrainHeights | undefined, paper: readonly [number, number, number], cave?: WorldCave, night = false, lighting?: MaterialLight, canopyOverDrape = false, survey?: ContourInkSource, horizon?: SunHorizon, veil?: GroundVeil, clouds?: CloudSky): void {
     const gl = this.gl,
       camera = frame.camera,
       stats = this.stats;
@@ -443,13 +433,7 @@ export class DrapedGround {
     gl.clearDepth(1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     // No depth writes: every terrain silhouette, tree or roof will cover the sky.
-    let sky = 0;
-    if (cloudFrame && !cave && !frame.view.indoor && frame.exportBackground === undefined) {
-      sky = (this.clouds ??= new CloudSky(gl)).draw(frame, night, lighting, cloudFrame);
-    } else if (this.clouds && !cloudFrame) {
-      this.clouds.dispose();
-      this.clouds = undefined;
-    } else if (frame.exportBackground === undefined) this.pauseClouds();
+    const sky = clouds?.draw(frame, night, lighting) ?? 0;
     stats.drawCalls = this.draws + sky;
     stats.patches = this.count;
     stats.triangles = this.count * SQUARE_TRIANGLES + sky;
@@ -572,8 +556,6 @@ export class DrapedGround {
 
   /** Every GL handle is dead; the next `prepare` builds them again. */
   contextLost(): void {
-    this.clouds?.dispose(true);
-    this.clouds = undefined;
     this.channels.reset(this.gl, true);
     this.cliffs.reset(this.gl, true);
     this.releaseHeights(true);
@@ -587,8 +569,6 @@ export class DrapedGround {
   }
 
   dispose(): void {
-    this.clouds?.dispose();
-    this.clouds = undefined;
     this.channels.reset(this.gl, this.gl.isContextLost());
     this.cliffs.reset(this.gl, this.gl.isContextLost());
     this.mesh?.dispose();

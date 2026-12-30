@@ -49,7 +49,7 @@ describe('Extra cereal fields', () => {
 
   it('plants rice in the parcel frame, keeping the cross bunds bare through ripening and harvest', () => {
     const paddy = (4 << 5) | (LAND_CLASSES.indexOf('paddy') + 1);
-    const rice = (season: number, axis = 128) => fieldAt(season, 0.07, axis, paddy);
+    const rice = (season: number, axis = 128) => fieldAt(season, 0.54, axis, paddy);
     const ripe = rice(0.56), cut = rice(0.82);
     expect(ripe.length).toBeGreaterThan(70);
     expect(ripe.length).toBeLessThanOrEqual(400);
@@ -63,9 +63,9 @@ describe('Extra cereal fields', () => {
     expect(cut.every(p => p.height < 0.2 && !p.ear)).toBe(true);
     const rows = { x: 0, y: 0, width: 40, n: 1, rgba: Uint8Array.of(0, 128, 255, 255), key: 'rice' };
     const detail = { ...rows, classes: { ...rows, data: Uint8Array.of(paddy) } };
-    expect(plantingAt(detail, false, 20, 10.4)).toBe(0);
-    expect(plantingAt(detail, false, 9.6, 20.28)).toBe(0);
     expect(plantingAt(detail, false, 9.6, 10.4)).toBe(CROP.rice);
+    rows.rgba[3] = 128;
+    expect(plantingAt(detail, false, 9.6, 10.4)).toBe(0);
   });
 
   it('keeps the contour wall, garden paths and standing vines clear', () => {

@@ -38,7 +38,12 @@ function forestMesh(sides: number, rings: number) {
 
 export const FOREST_MESHES = [forestMesh(8, 5), forestMesh(4, 3), forestMesh(0, 0)];
 
+// Offset from mid-height to the leafy table in the two acacia models.
+// The distant ray intersection must hit the same plane as the mesh.
+const tableOffset = 'float tableOffset(float row){return row==3.?.345:row==6.?.30:0.;}';
+
 export const FOREST_VS = `
+${tableOffset}
 // The dry species use their own fine foliage. Omit additional twig sprites.
 uniform vec3 uTips[144];
 // The most frontal axis always contributes every branch. Edge-on
@@ -54,7 +59,7 @@ void standTree(vec3 root,float h,float r,bool needle,bool parasol,bool palm,int 
   vec2 phase=vec2(cos(seed),sin(seed));
   mat2 turn=mat2(phase.x,phase.y,-phase.y,phase.x);
   float variant=fract(seed*3.77);
-  bool acacia=parasol&&!needle;
+  bool acacia=parasol&&!needle&&!palm;
   float row=palm?7.+step(.52,variant):needle?4.+step(.5,variant):acacia?(variant<.54?3.:6.):r<.19*h&&variant<.46?1.:floor(variant*3.);
   // Keep the generator's individual heights and root positions. Limit how
   // much of a very narrow crown is stretched vertically.
@@ -128,9 +133,12 @@ void standTree(vec3 root,float h,float r,bool needle,bool parasol,bool palm,int 
       vec3 visibility=sheetVisibility(eye-crownCentre,turn,radius,height);
       float visible=visibility[axis];
       if(visible<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
-      // A continuous branch scaffold in the centre keeps oblique views of
-      // long boughs connected even where the side slabs separate.
-      float depth=full?0.:(acacia||palm?.30:.435)*(float(layer)-1.);
+      // The sparse umbrella exposes every cut bough if partial slices are
+      // drawn over the intact tree. Use one complete profile per axis and
+      // put the horizontal one at the canopy instead of bisecting the fork.
+      if(acacia&&!full&&layer!=1){gl_Position=vec4(2.,2.,2.,1.);return;}
+      float depth=full?0.:(palm?.30:.435)*(float(layer)-1.);
+      if(acacia&&axis==2)depth=1.94*tableOffset(row);
       if((acacia||palm)&&layer==1)layer=3;
       vec2 p=2.*meshVertex.zw-1.;
       vec3 loc=axis==0?vec3(p.x,-depth,p.y):axis==1?vec3(depth,p.x,p.y):vec3(p,depth);
@@ -158,6 +166,7 @@ void standTree(vec3 root,float h,float r,bool needle,bool parasol,bool palm,int 
 `;
 
 export const FOREST_FS = `
+${tableOffset}
 uniform highp sampler2D uForest;
 // Sample the tile in a different local frame at each corner of a
 // triangular lattice. Blending across shared edges avoids both the square
@@ -206,12 +215,13 @@ vec3 forestProfile(){
   float side=float(textureSize(uForest,0).x)/14.;
   float metres=max(length(dFdx(ray)),length(dFdy(ray)));
   float best=1.e8;
+  float planZ=tableOffset(crownAxes.y)*height;
   vec4 texel=vec4(0.);
   for(int axis=0;axis<3;axis++){
     if(grain[axis]<=0.)continue;
     int k=axis==2?2:1-axis;
     if(abs(d[k])<.00001)continue;
-    float t=-p[k]/d[k];
+    float t=((axis==2?planZ:0.)-p[k])/d[k];
     if(t<=0.||t>=best)continue;
     vec3 local=p+t*d;
     vec2 uv=axis==2?local.xy/(2.*radius):vec2(local[axis]/(2.*radius),.97*local.z/height);

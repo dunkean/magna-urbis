@@ -25,16 +25,27 @@ float crownOutline(Crown c, vec2 n, float aa, bool spire) {
 void hitAdd(inout Hit hit, Crown c, vec2 world, float aa, float umbrella) {
   vec2 d = world - c.centre;
   bool spire = c.needle && zone() != 1;
-  if (spire) {
+  bool projected = textureSize(uForestPlans, 0).x > 1;
+  if (spire && !projected) {
     float reach = min(length(d) / max(c.radius, 0.001), 1.0);
     d -= (vec2(draw(c.id, 16), draw(c.id, 24)) - 0.5) * c.radius * 0.24 * (1.0 - reach);
   }
   float dist = length(d);
-  if (dist >= 2.0 * c.radius + aa) return;
+  if (dist >= (projected ? 2.4 : 2.0) * c.radius + aa) return;
   vec2 radial = d / max(dist, 1e-4);
-  float radius = crownOutline(c, radial, aa, spire);
+  float radius, alpha;
+  vec2 projection = vec2(0.0);
+  if (projected) {
+    vec2 frame = planFrame(c);
+    radius = frame.y;
+    vec3 samplePlan = planSample(c, d, frame, aa);
+    alpha = samplePlan.x;
+    projection = samplePlan.yz;
+  } else {
+    radius = crownOutline(c, radial, aa, spire);
+    alpha = crownAlpha(c, world, radius, dist, aa);
+  }
   hit.near = min(hit.near, dist / radius);
-  float alpha = crownAlpha(c, world, radius, dist, aa);
   if (alpha <= 0.0) return;
   hit.cover = 1.0 - (1.0 - hit.cover) * (1.0 - alpha);
   float rel = min(dist / radius, 1.0), r2 = rel * rel, tip = sqrt(r2 + 0.006);
@@ -45,6 +56,7 @@ void hitAdd(inout Hit hit, Crown c, vec2 world, float aa, float umbrella) {
   hit.crown = c;
   hit.top = max(top, 0.0);
   hit.relative = rel;
+  hit.projection = projection;
   hit.slope = -slope * radial;
 }
 
@@ -53,6 +65,7 @@ Hit hitNone() {
   hit.cover = 0.0;
   hit.near = 9.0;
   hit.has = false;
+  hit.projection = vec2(0.0);
   return hit;
 }
 

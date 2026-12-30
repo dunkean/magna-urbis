@@ -269,6 +269,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     frame.view.cx = view.cx;
     frame.view.cy = view.cy;
     frame.view.scale = view.scale;
+    frame.view.indoor = view.indoor;
     frame.cssW = cssW;
     frame.cssH = cssH;
     frame.dpr = dpr;
@@ -1390,6 +1391,10 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     for (let i = 0; i < LIVE_LAYER_ORDER.length; i++) {
       const name = LIVE_LAYER_ORDER[i],
         state = states[name];
+      if (name === 'text' && shown.ground && states.ground.ready) {
+        frame.target = target;
+        layers.ground?.drawAtmosphere?.(frame);
+      }
       state.configured = shown[name] && !!layers[name];
       // The layer's part in a tilted frame, as it declares it (style/definition.ts reads these).
       state.draped = !!layers[name]?.drape;

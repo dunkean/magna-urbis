@@ -17,8 +17,9 @@ export interface GroundTextureData {
   width: number;
   height: number;
   format: 'r8' | 'rg8' | 'rgba8' | 'r32f' | 'rg32f' | 'rgba32f' | 'r32ui' | 'rgba32ui';
-  data: ArrayBufferView | ImageBitmap; // an ImageBitmap (rgba8 only) is decoded by the module with premultiplyAlpha and colorSpaceConversion 'none'
-  filter: 'nearest'; // manual bilinear in GLSL where Rust interpolates (float textures are not filterable everywhere)
+  data: ArrayBufferView | ImageBitmap; // RGBA8 images are decoded with the alpha convention expected by the shader.
+  filter: 'nearest' | 'mipmap'; // mipmap is for premultiplied RGBA8 art, never integer/float data grids
+  levels?: number;
 }
 
 /** `R`: the recipe variant a family bakes (its `matches` guarantees it); Physical by default. */

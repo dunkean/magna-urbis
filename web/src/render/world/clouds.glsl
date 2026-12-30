@@ -2,7 +2,8 @@
 precision highp float;
 uniform sampler2D uNoise;
 uniform vec3 uForward, uUp, uRight, uSun, uHaze;
-uniform vec2 uOrigin;
+uniform vec2 uOrigin, uWind;
+uniform vec4 uOrbit; // altitude, cloud level, map side, distance fade
 uniform bool uNight, uPaper;
 in vec2 uv;
 out vec4 colour;
@@ -21,8 +22,61 @@ float mass(vec3 p) {
 float profile(float h) {
   return smoothstep(0.,.16,h)*(1.-smoothstep(.42,1.,h));
 }
+
+// Scattered fair-weather cumulus. Slant the density samples through the layer,
+// from its bright cap to the cooler underside. Blend premultiplied over the
+// landscape, leaving fine ground detail and the labels legible.
+vec4 deck(vec3 ray) {
+  float height=uOrbit.x, level=uOrbit.y, side=uOrbit.z;
+  if(ray.z>=-.025) return vec4(0.);
+  vec2 slope=ray.xy/(-ray.z);
+  vec2 ground=uOrigin+slope*height;
+  vec2 edge=min(ground,side-ground);
+  float fade=uOrbit.w*smoothstep(.025,.19,-ray.z)*smoothstep(0.,min(120.,side*.035),min(edge.x,edge.y));
+  if(fade<=0.) return vec4(0.);
+
+  // Follow the same weather as the high sky, with closer, smaller billows.
+  float scale=900./level;
+  vec2 centre=ground-uWind-slope*level;
+  vec3 axes=vec3(.00152,.00181,.0032)*scale;
+  vec3 toSun=uSun*axes*(level*.135);
+  vec3 rgb=vec3(0.);
+  float through=1.;
+  for(int i=0;i<8;i++){
+    float h=1.-(float(i)+.5)/8.;
+    float dz=level*.46*(h-.5);
+    vec3 p=vec3(centre-slope*dz,level+dz)*axes;
+    float field=mass(p);
+    float rho=smoothstep(.54,.77,field-.24*(1.-profile(h)));
+    if(rho<.01) continue;
+    float ahead=mass(p+toSun);
+    float light=clamp(.17+.62*h+1.6*(field-ahead),0.,1.);
+    vec3 tint=mix(vec3(.58,.68,.77),vec3(1.,.992,.96),light);
+    if(uPaper) tint*=vec3(1.,.966,.88);
+    if(uNight) tint*=vec3(.28,.34,.45);
+    float a=1.-exp(-rho*.74);
+    rgb+=through*a*tint;
+    through*=1.-a;
+  }
+  // A soft offset shadow of the same volume projected along the sun to the
+  // reference ground plane. Drop the fine octaves to imitate diffuse light.
+  float shadow=0.;
+  if(!uNight && uSun.z>.02){
+    vec2 shift=uSun.xy*level/max(.32,uSun.z);
+    vec3 p=vec3(ground-uWind+shift,level)*axes;
+    float broad=.54*lattice(p)+.28*lattice(p.yxz*2.13+13.)+.09;
+    shadow=.135*smoothstep(.50,.75,broad)*smoothstep(.02,.24,uSun.z);
+  }
+  const float opacity=.45;
+  float alpha=opacity*(1.-through);
+  return fade*vec4(opacity*rgb+vec3(.065,.092,.13)*shadow*(1.-alpha),alpha+shadow*(1.-alpha));
+}
 void main() {
   vec3 ray=normalize(uForward+uRight*uv.x+uUp*uv.y);
+  if(uOrbit.z>0.) {
+    colour=deck(ray);
+    return;
+  }
   float e=max(ray.z,0.);
   vec3 blue=uNight?vec3(.039,.066,.136):mix(vec3(.39,.65,.84),vec3(.19,.42,.71),smoothstep(.04,.77,e));
   vec3 sky=mix(uHaze,blue,1.-exp(-5.4*e));
@@ -38,7 +92,7 @@ void main() {
     float jitter=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
     float dh=1./steps;
     float extinction=min(18.,7./sqrt(e))*dh;
-    vec3 base=vec3(uOrigin,0.);
+    vec3 base=vec3(uOrigin-uWind,0.);
     vec3 origin=base+ray*(850./e);
     vec3 along=ray*(540./e);
     vec3 scale=vec3(.00071,.00088,.0021);

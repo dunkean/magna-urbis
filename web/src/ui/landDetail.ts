@@ -2,6 +2,7 @@ import type { Polygon } from '../gen/core/geom';
 import type { LandArea, LandUseLayer, World } from '../gen/types';
 import type { ForestOccupation, LandDetail } from '../../../rust/bridge/terrainForest';
 import { fillRings, rasterSide } from './forestOccupation';
+import { riceBasins } from './riceBasins';
 import { cultureEra } from '../gen/options';
 import { orchardAxis, rowAngleByte, rowDirection } from '../render/orchardRows';
 import { LAND_CLASSES, ROW_LEVEL_SHIFT, fungalStageLevel, isLandClass, rowSpacingLevel, rowSpacingOfLevel, type LandClass } from '../render/style/landClasses';
@@ -330,6 +331,8 @@ function buildLandDetail(landuse: LandUseLayer, cultures: LandCultures | undefin
   let next = 1;
   // A holding under its strips only shows in the slivers between them: those take the neighbouring strip.
   const under = new Set<number>();
+  // Rice stores a discrete planting phase. Preserve its key for signed boundary filtering.
+  const ricePlots = new Set<number>();
   const outlines: Polygon[] = [];
   const paint = (rings: Polygon[], tone: number, direction: number, hidden = false): void => {
     const id = next++;
@@ -345,9 +348,24 @@ function buildLandDetail(landuse: LandUseLayer, cultures: LandCultures | undefin
       direction = rowDirection(area);
     const rings = [area.poly, ...(area.holes ?? [])];
     outlines.push(...rings);
-    // Rice beds have their own cross-banks. Reserve the strip distance for
-    // the real perimeter where adjacent sets of basins change direction.
-    const bands = area.landClass !== 'paddy' && cell <= MAX_STRIP_CELL ? area.strips : undefined;
+    if (area.landClass === 'paddy' && area.poly.length >= 3) {
+      const period = rowSpacingOfLevel('paddy', rowSpacingLevel('paddy', area.rowSpacing));
+      const basin = riceBasins(area.poly, direction, period, cell, (phase, axis) => {
+        const id = next++;
+        ricePlots.add(id);
+        crop[id] = phase;
+        angle[id] = axis;
+        return id;
+      });
+      fillRings(rings, x, y, cell, n, (from, to) => {
+        const row = Math.floor(from / n);
+        const py = y + (row + 0.5) * cell;
+        for (let i = from; i < to; i++) owner[i] = basin(x + (i - row * n + 0.5) * cell, py, edge, i);
+      });
+      rings.forEach(stamp);
+      continue;
+    }
+    const bands = cell <= MAX_STRIP_CELL ? area.strips : undefined;
     paint(rings, tone, direction, !!bands?.length);
     bands?.forEach((strip, k) => paint([strip], strips[k], direction));
   }
@@ -400,7 +418,7 @@ function buildLandDetail(landuse: LandUseLayer, cultures: LandCultures | undefin
       rgba[o + 3] = Math.max(0, Math.min(127, Math.round(127.5 - edge[i] * scale)));
       continue;
     }
-    const other = (under.has(id) || (blendAcross && edge[i] < cell)) && i > n && i < n * n - n - 1 ? across(i, id) : 0;
+    const other = (under.has(id) || (blendAcross && edge[i] < cell && !ricePlots.has(id))) && i > n && i < n * n - n - 1 ? across(i, id) : 0;
     rgba[o] = !other ? tone[id] : under.has(id) ? tone[other] : Math.round(tone[id] + (under.has(other) ? 0 : (tone[other] - tone[id]) * 0.5 * (1 - edge[i] / cell)));
     rgba[o + 1] = angleByte[id];
     rgba[o + 2] = Math.max(128, Math.round(127.5 + limit[i] * scale));

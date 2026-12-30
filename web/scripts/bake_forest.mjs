@@ -170,77 +170,93 @@ try {
         const short = row === 6;
         const fork = v(0, short ? 2.5 : 3.3, 0);
         limb([v(), v(.035, .29, -.05), v(-.08, 1.64, .04), fork], [.376, .304, .267, .238], 12, .98);
-        // Uneven root flares, visible at the foot of the unsplit profiles.
         for (let j = 0; j < 5; j++) {
           const a = golden * j;
           limb([v(0, .66, 0), radial(a, .28, .15), radial(a, between(.44, .75), .01)], [.16, .135, .016]);
         }
 
-        // Each spray is grown from a twig on a shallow, lobed pad. Some stand
-        // almost upright, others spread sideways and break up the plan outline.
+        // Retain a continuous line of growth from each crotch. Eased taper,
+        // sideways kinks and a low elbow before each bough turns up to the light.
+        function bough(base, end, r0, r1, sag, crook) {
+          const across = end.clone().sub(base).cross(up).normalize();
+          const point = (t, swing, drop) => base.clone().lerp(end, t)
+            .addScaledVector(across, crook * swing).addScaledVector(up, -sag * drop);
+          const path = [base, point(.22, .47, .65), point(.43, 1, .95),
+            point(.62, between(.32, .91), 1), point(.84, between(-.33, .3), .61), end];
+          limb(path, [r0, .86*r0+.14*r1, .58*r0+.42*r1, .47*r0+.53*r1, .24*r0+.76*r1, r1],
+            r0 > .12 ? 9 : 6, between(.84, 1.03));
+          return path;
+        }
+
+        // Each spray starts exactly on a twig. Smaller individual shoots
+        // leave windows between contiguous fans of bipinnate foliage.
         function pad(base, azimuth, width, tint) {
-          const depth = between(.64, .96) * width;
-          const tilt = between(-.15, .16);
-          for (let j = 0; j < 10; j++) {
+          const depth = between(.64, .92) * width;
+          const tilt = between(-.16, .17);
+          const count = 11 + Math.floor(4 * rand());
+          for (let j = 0; j < count; j++) {
             const a = j * golden + azimuth;
-            const rho = Math.sqrt((j + .5) / 10);
+            const rho = Math.sqrt((j + .5) / count);
             const reach = radial(azimuth, width * Math.cos(a)).add(radial(azimuth + Math.PI / 2, depth * Math.sin(a)));
-            const tip = base.clone().addScaledVector(reach, rho * .73);
-            tip.y += width * (.40 - .21 * rho * rho + tilt * Math.cos(a) + between(-.07, .08));
-            const elbow = base.clone().lerp(tip, .54).add(v(0, -.09, 0));
-            limb([base, elbow, tip], [.041, .023, .008], 4);
-            for (let k = 0; k < 10; k++) {
+            const tip = base.clone().addScaledVector(reach, rho * .84);
+            tip.y += width * (.41 - .22 * rho * rho + tilt * Math.cos(a) + between(-.11, .13));
+            const elbow = base.clone().lerp(tip, .54).add(radial(a, .072, -.09));
+            limb([base, elbow, tip], [.029, .019, .008], 4);
+            for (let k = 0; k < 9; k++) {
               const dir = k * golden + a;
-              const p = tip.clone().add(radial(dir, between(.03, .22) * width, between(-.15, .12)));
-              const q = p.clone().add(radial(dir, between(.26, .57) * width, between(.06, .48) * width));
-              const edge = radial(dir + Math.PI / 2, between(.24, .45) * width, between(-.17, .17));
-              const shade = tint * between(.77, 1.15);
+              const p = k === 0 ? elbow : tip;
+              const q = p.clone().add(radial(dir, between(.21, .53) * width, between(-.07, .42) * width));
+              const edge = radial(dir + Math.PI / 2, between(.17, .36) * width, between(-.16, .16));
+              const shade = tint * between(.8, 1.21);
               const i = leaves.vertex(p.clone().sub(edge), .81 * shade, 0, 0);
               leaves.vertex(p.clone().add(edge), .81 * shade, 1, 0);
               leaves.vertex(q.clone().sub(edge), shade, 0, 1);
               leaves.vertex(q.clone().add(edge), 1.08 * shade, 1, 1);
               leaves.strip(i, i + 1, i + 2, i + 3);
-              anchors.push(p.lerp(q, .57));
+              anchors.push(p.clone().lerp(q, .57));
             }
           }
         }
 
-        // A high, wind-shaped table or a lower, divided crown with an exposed
-        // secondary tier. Each limb forks before the long outward sweep.
-        const arms = short ? 6 : 5;
-        for (let i = 0; i < arms; i++) {
-          const az = turn * i / arms + (short ? .28 : -.35) + between(-.18, .18);
-          const low = short ? i === 1 || i === 4 : i === 3;
-          const spread = low ? 6.35 : between(5.3, 7.25);
-          const top = low ? (short ? 5.85 : 6.55) : (short ? 8.23 : 8.55) + between(-.44, .46);
-          const upper = radial(az, spread * .41, fork.y + .57 * (top - fork.y));
-          const bend = radial(az + between(-.38, .38), spread * .19, fork.y + between(.7, 1.48));
-          limb([fork, bend, upper], [.165, .143, .102], 9, between(.8, 1.08));
-          for (let j = 0; j < 3; j++) {
-            const a = az + (j - 1) * .31 + between(-.1, .1);
-            const out = spread * (j === 1 ? 1 : between(.69, .93));
-            const branch = radial(a, out, top + between(-.55, .25) - .38 * (out / spread));
-            const elbow = upper.clone().lerp(branch, .51).add(radial(a + 1.57, between(-.48, .48), between(-.67, .1)));
-            limb([upper, elbow, branch], [.093, .074, .04], 7);
-            const tint = between(.78, 1.02) * (low ? .88 : 1);
-            for (let k = 0; k < 4; k++) {
-              const d = a + k * 1.57 + between(-.45, .45);
-              const tip = branch.clone().add(radial(d, between(.71, 1.47), between(.32, .91)));
-              const start = k === 2 ? elbow : branch;
-              const split = start.clone().lerp(tip, .64).add(radial(d - 1.57, .17, -.08));
-              limb([start, split, tip], [.052, .037, .017], 5);
-              pad(tip, d, between(1.02, 1.57), tint);
+        // Two unequal primary axes rather than radial spokes out of the
+        // trunk. Subordinate limbs peel away successively along each axis.
+        const lean = short ? .87 : -.51;
+        const summit = short ? 8.86 : 9.02;
+        for (const sign of [-1, 1]) {
+          const main = lean + (sign < 0 ? Math.PI : 0);
+          const leader = radial(main + sign * .18, sign > 0 ? 2.06 : 1.63,
+            fork.y + (sign > 0 ? 3.1 : 2.48));
+          const spine = bough(fork, leader, sign > 0 ? .208 : .179, .111, -.17, .31 * sign);
+          // The lower tree has a pair of flanking limbs. The tall one has
+          // a single swept-back skirt just below its almost level table.
+          for (let i = 0; i < 3; i++) {
+            const low = i === 0 && (short || sign < 0);
+            const a = main + sign * [1.01, -.98, .04][i] + between(-.21, .21);
+            const base = spine[[2, 4, 5][i]];
+            const spread = between(5.65, 7.18) - (short ? .49 : 0);
+            const y = summit - (low ? short ? between(1.85, 2.51) : 1.36 : between(.21, .87));
+            const arm = bough(base, radial(a, spread, y), i === 2 ? .112 : .123, .041, between(.29, .68), between(-.62, .62));
+            const tint = between(.86, 1.1) * (low ? .91 : 1);
+            // Branchlets depart in opposing directions at different nodes.
+            // Their outer sprays curve back toward a shared crown envelope.
+            for (let k = 0; k < 3; k++) {
+              const side = k === 0 ? -1 : 1;
+              const angle = a + (k === 2 ? 0 : side * between(.31, .56));
+              const tip = radial(angle, k === 2 ? spread + between(.24, .81) : spread * between(.68, .99), y + between(.23, .79));
+              const twig = bough(arm[[2, 3, 5][k]], tip, k === 2 ? .041 : .064, .021, .19, side * .23);
+              pad(tip, angle, between(1.14, 1.56), tint);
+              const second = twig[3].clone().add(radial(angle - side * 1.39, between(.78, 1.53), between(.32, .69)));
+              bough(twig[2], second, .035, .016, .15, -.14);
+              pad(second, angle + 1.57, between(.91, 1.34), tint * .96);
             }
-          }
-          // Fill the summit from a separate rising fork, not a central disc.
-          if (!low) {
-            const peak = radial(az + .65, between(.67, 2.56), between(8.42, 9.16));
-            const knot = upper.clone().lerp(peak, .51).add(radial(az, .3, -.26));
-            limb([upper, knot, peak], [.088, .065, .027], 7);
-            pad(peak, az, 1.5, 1.03);
-            const spire = peak.clone().add(radial(az - .89, 1.36, -.38));
-            limb([knot, spire], [.054, .02]);
-            pad(spire, az + .63, 1.24, .93);
+            if (!low) {
+              const peak = radial(a + between(-.47, .47), between(1.37, 2.95), summit + between(-.41, .18));
+              const upright = bough(arm[1], peak, .084, .032, .15, -.35 * sign);
+              pad(peak, a, between(1.32, 1.68), 1.05);
+              const spire = peak.clone().add(radial(a + 1.87, 1.58, -.35));
+              bough(upright[3], spire, .043, .021, .14, .21);
+              pad(spire, a + .63, 1.26, .96);
+            }
           }
         }
       }
@@ -466,15 +482,23 @@ try {
             // Only the sky is baked. Keep green above red on every living
             // leaflet so the runtime paint can separate it from the wood.
             if(wood){
+              #if DATE_PALM
               float bark=.92+.08*cos(23.*atan(local.z,local.x)+6.*local.y);
               rgb=vec3(.468,.332,.215)*shade*bark;
               ao=.73+.38*exposure/13.;
+              #else
+              // Keep fork undersides in shade even where the open crown
+              // exposes bark to the sky. Mute the orange of sunlit limbs.
+              float bark=.94+.06*cos(21.*atan(local.z,local.x)+8.*local.y);
+              rgb=vec3(.402,.312,.231)*shade*bark;
+              ao=.65+.35*exposure/13.+.19*normalize(n).y;
+              #endif
             }else{
               float facesSky=abs(normalize(n).y);
               #if DATE_PALM
               rgb=vec3(.455,.692,.395)*shade*(.80+.23*facesSky);
               #else
-              rgb=vec3(.463,.627,.289)*shade*(.75+.27*facesSky)*(.45+.93*leaf);
+              rgb=vec3(.483,.666,.285)*shade*(.79+.24*facesSky)*(.48+.90*leaf);
               #endif
               ao=.57+.48*exposure/13.+.06*local.y;
             }

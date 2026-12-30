@@ -1,5 +1,5 @@
-/** Distant atmosphere behind the depth-tested world. Only the sky strip is marched, then linearly enlarged into
- * the scene (which can be multisampled). No depth attachment, history, material tiles or continuous frame loop. */
+/** A distant sky behind the landscape and a thin, transparent cloud deck seen from above.
+ * Both share one bounded march target. The second pass reads the scene's depth through the depth test. */
 import { createTexture } from '../gpu/targets';
 import { resetLiveState, type LiveFrame } from '../live/contract';
 import type { MaterialLight } from '../live/materialLight';
@@ -18,11 +18,14 @@ const enlarge = `#version 300 es
 precision highp float;
 uniform sampler2D uSky;
 uniform vec2 uExtent;
+uniform vec4 uPlane;
 in vec2 uv;
 out vec4 colour;
 void main(){
   vec2 size=vec2(textureSize(uSky,0));
   colour=texture(uSky,clamp(uv*uExtent,vec2(.5),uExtent-.5)/size);
+  // Reciprocal depth of the horizontal cloud plane is affine in screen y.
+  gl_FragDepth=clamp(uPlane.w-uPlane.z*(uPlane.x+uv.y*uPlane.y),0.,1.);
 }`;
 
 /** The camera never rolls, so the horizon is horizontal. Pixel coordinates start at the bottom in GL. */
@@ -37,6 +40,20 @@ export function cloudStrip(width: number, height: number, focal: number, pitch: 
 // Terrain clearance can lift the orbit eye and change its effective pitch.
 function visibleStrip({ width, height, camera, quality }: LiveFrame) {
   return cloudStrip(width, height, camera.focal, Math.atan2(camera.up[2], -camera.forward[2]), quality === 'light');
+}
+
+/** Height above the camera target, also valid for an overhead map (its eye is virtual).
+ * Small local maps get a lower deck so that they can show patches of cloud when fitted. */
+function orbitDeck({ camera, width, height, quality }: LiveFrame, side: number) {
+  const altitude = camera.eye[2] - camera.target[2];
+  const level = Math.min(900, Math.max(300, side * .18));
+  if (altitude <= level * 1.24 || camera.forward[2] - camera.up[2] * height / (2 * camera.focal) >= 0) return;
+  const gain = Math.min(1, (altitude / level - 1.24) / 1.25);
+  const ratio = quality === 'light' ? .5 : 1;
+  return {
+    altitude, level, gain: gain * gain * (3 - 2 * gain),
+    w: Math.min(576 * ratio, Math.ceil(width / 2)), h: Math.min(320 * ratio, Math.ceil(height / 2)), bottom: 0,
+  };
 }
 
 /** A continuous 3D value field in one filtered RG fetch. Green at (x,y) is red one slice ahead. */
@@ -95,7 +112,7 @@ export class CloudWind {
   }
 }
 
-const names = ['uForward', 'uUp', 'uRight', 'uOrigin', 'uSun', 'uHaze', 'uPaper', 'uNight'] as const;
+const names = ['uForward', 'uUp', 'uRight', 'uOrigin', 'uWind', 'uOrbit', 'uSun', 'uHaze', 'uPaper', 'uNight'] as const;
 
 export class CloudSky {
   readonly wind = new CloudWind();
@@ -106,18 +123,19 @@ export class CloudSky {
   private sky?: WorldTexture;
   private uniforms?: Record<(typeof names)[number], WebGLUniformLocation | null>;
   private extent?: WebGLUniformLocation | null;
+  private plane?: WebGLUniformLocation | null;
   private failed = false;
 
-  constructor(private readonly gl: WebGL2RenderingContext) {}
+  constructor(private readonly gl: WebGL2RenderingContext, private readonly redraw: () => void) {}
 
   /** Link and allocate only on a compositor work slice, never in the presentation path. */
-  work(frame: LiveFrame, redraw: () => void): boolean {
-    if (this.failed || this.uniforms || !visibleStrip(frame)) return false;
+  work(frame: LiveFrame, side: number): boolean {
+    if (this.failed || this.uniforms || (!visibleStrip(frame) && !orbitDeck(frame, side))) return false;
     const gl = this.gl;
     resetLiveState(gl, frame.target, frame.width, frame.height);
     try {
       if (!this.prepare()) return true;
-      redraw();
+      this.redraw();
     } catch (error) {
       this.failed = true;
       this.dispose();
@@ -150,25 +168,29 @@ export class CloudSky {
     if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('Incomplete sky framebuffer');
     this.uniforms = uniformsOf(gl, this.volume, names);
     this.extent = gl.getUniformLocation(this.copy, 'uExtent');
+    this.plane = gl.getUniformLocation(this.copy, 'uPlane');
     return true;
   }
 
-  draw(frame: LiveFrame, night: boolean, lighting: MaterialLight | undefined, redraw: () => void): number {
+  /** Without side draw the backdrop. With side draw the deck over the finished landscape. */
+  draw(frame: LiveFrame, night: boolean, lighting: MaterialLight | undefined, side?: number): number {
     if (this.failed) return 0;
     const { camera, width, height, target } = frame;
-    const strip = visibleStrip(frame);
+    const deck = side !== undefined ? orbitDeck(frame, side) : undefined;
+    const strip = side !== undefined ? deck : visibleStrip(frame);
     if (!strip) {
-      this.wind.pause();
+      if (side !== undefined && !visibleStrip(frame)) this.wind.pause();
       return 0;
     }
     const { bottom, w, h } = strip, gl = this.gl;
     try {
       if (!this.uniforms) {
-        redraw();
+        this.redraw();
         return 0;
       }
+      resetLiveState(gl, target, width, height);
       const u = this.uniforms, { forward, right, up, eye, focal } = camera;
-      const t = this.wind.advance(frame.now, redraw);
+      const t = this.wind.advance(frame.now, this.redraw);
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.framebuffer!);
       gl.viewport(0, 0, w, h);
       gl.disable(gl.BLEND);
@@ -183,7 +205,10 @@ export class CloudSky {
       const ax = width / focal, ay = (height - bottom) / focal;
       gl.uniform3f(u.uRight, right[0] * ax, right[1] * ax, right[2] * ax);
       gl.uniform3f(u.uUp, up[0] * ay, up[1] * ay, up[2] * ay);
-      gl.uniform2f(u.uOrigin, eye[0] - 1.15 * t, eye[1] - .36 * t);
+      gl.uniform2f(u.uOrigin, eye[0], eye[1]);
+      gl.uniform2f(u.uWind, 1.15 * t, .36 * t);
+      if (deck) gl.uniform4f(u.uOrbit, deck.altitude, deck.level, side!, deck.gain);
+      else gl.uniform4f(u.uOrbit, 0, 0, 0, 0);
       gl.uniform3f(u.uSun, ...(lighting?.direction ?? VOLUME_LIGHT));
       gl.uniform3f(u.uHaze, ...(night ? NIGHT_HAZE : VOLUME_HAZE));
       gl.uniform1i(u.uNight, Number(night));
@@ -194,6 +219,16 @@ export class CloudSky {
       gl.useProgram(this.copy!);
       gl.bindTexture(gl.TEXTURE_2D, this.sky!.handle);
       gl.uniform2f(this.extent!, w, h);
+      if (deck) {
+        gl.enable(gl.BLEND);
+        if (camera.tilted) {
+          gl.enable(gl.DEPTH_TEST);
+          gl.depthFunc(gl.LESS);
+          gl.depthMask(false);
+          const dz = deck.level - deck.altitude, k = camera.far / (camera.far - camera.near);
+          gl.uniform4f(this.plane!, offset(2) / dz, up[2] * ay / dz, k * camera.near, k);
+        }
+      }
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       return 2;
     } catch (error) {

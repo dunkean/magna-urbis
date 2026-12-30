@@ -11,6 +11,7 @@ import type { LiveFrame, LiveGroundOptions, LiveLayer, LiveLayerStats, MaterialG
 import { clampView, MAX_SCALE, viewRect, type Rect4, type View } from '../view';
 import { GROUND_PAGE_LAYERS as LAYERS, type DrapeTile, type DrapeTiles } from '../world/contract';
 import { DrapedGround } from '../world/drapedGround';
+import { CloudSky } from '../world/clouds';
 import { riverTilesOf } from './riverTiles';
 import { COVER_TIERS, findTile, selectTile, TileRequests, TileTable, tileKey } from '../world/tilePyramid';
 import { paintedCrownFootprint } from '../ground/families/painted-map';
@@ -1886,6 +1887,16 @@ export function createLiveGroundLayer(
   };
   /** The ground of the tilted frames; made with the first relief or the first tilted frame. */
   let draped: DrapedGround | undefined;
+  let clouds: CloudSky | undefined;
+  const atmosphere = (frame: LiveFrame): CloudSky | undefined => {
+    if (frame.exportBackground !== undefined) return;
+    if (options.clouds?.() && !frame.view.indoor && !options.cave?.()) return (clouds ??= new CloudSky(gl, options.invalidate));
+    if (clouds) {
+      clouds.dispose();
+      clouds = undefined;
+    }
+    return;
+  };
   let parallelTiltLink: boolean | undefined;
   const paperRgb = (): [number, number, number] => {
     const css = options.paper();
@@ -2174,9 +2185,6 @@ export function createLiveGroundLayer(
       parallelTiltLink ??= !!gl.getExtension('KHR_parallel_shader_compile');
       const heights = options.terrain();
       draped ??= new DrapedGround(gl, drapeTiles);
-      if (frame?.camera.tilted && !frame.view.indoor && frame.exportBackground === undefined && options.clouds?.() && !options.cave?.()) {
-        pending = draped.prepareClouds(frame, options.invalidate) || pending;
-      }
       if (frame?.camera.tilted && heights && root.current) {
         const bake = renderer.groundBake();
         const context = bake?.context.recipe.kind === 'paintedMap' ? bake.family.context?.(bake.context) : bake?.context;
@@ -2239,7 +2247,7 @@ export function createLiveGroundLayer(
         if (!draped) return;
         noteTreeCoverage(frame, options.renderer()?.groundBake());
         const terrain = options.terrain();
-        draped.draw(frame, terrain, paperRgb(), options.cave?.(), options.night?.(), lighting, overlayCanopy, options.surveyContours?.(), sunHorizon.current(terrain, lighting), options.veil?.(), options.clouds?.() ? options.invalidate : undefined);
+        draped.draw(frame, terrain, paperRgb(), options.cave?.(), options.night?.(), lighting, overlayCanopy, options.surveyContours?.(), sunHorizon.current(terrain, lighting), options.veil?.(), atmosphere(frame));
         for (const tile of heldDrapeTiles) tile.used = stamp;
         for (const tile of drawnDrapeTiles) markDrawn(tile);
         drawnRevision = tileRevision;
@@ -2253,7 +2261,6 @@ export function createLiveGroundLayer(
         stats.ms = performance.now() - started;
         return;
       }
-      draped?.pauseClouds();
       paperRgb();
       if (frame.exportBackground !== false) {
         gl.clearColor(paper[0], paper[1], paper[2], 1);
@@ -2363,9 +2370,14 @@ export function createLiveGroundLayer(
       stats.ms = performance.now() - started;
     },
 
+    drawAtmosphere(frame: LiveFrame): void {
+      atmosphere(frame)?.draw(frame, options.night?.() ?? false, frame.materialLight, options.mapSize());
+    },
+
     work(budgetMs: number, frame: LiveFrame | undefined, directIdle: boolean = false): boolean {
       submitted = false;
-      return workSlice(budgetMs, frame, directIdle);
+      const pending = workSlice(budgetMs, frame, directIdle);
+      return !!(frame && atmosphere(frame)?.work(frame, options.mapSize())) || pending;
     },
 
     submittedWork(): boolean {
@@ -2393,6 +2405,8 @@ export function createLiveGroundLayer(
       firstTopDraw = true;
       parallelTiltLink = undefined;
       draped?.contextLost();
+      clouds?.dispose(true);
+      clouds = undefined;
       sunHorizon.contextLost();
       wanted.clear();
       tileRevision++;
@@ -2426,6 +2440,8 @@ export function createLiveGroundLayer(
       stopIdleWatch();
       watchRoom(false);
       if (!gl.isContextLost()) draped?.dispose();
+      clouds?.dispose();
+      clouds = undefined;
       draped = undefined;
       release();
       gridSize = 0;

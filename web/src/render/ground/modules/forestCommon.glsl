@@ -106,6 +106,7 @@ struct Crown {
   float edge;
   uint id;
   vec4 phases;
+  uint formDraw;
 };
 
 struct Hit {
@@ -116,6 +117,7 @@ struct Hit {
   float top;
   float relative;
   vec2 slope;
+  vec2 projection; // baked leaf/bark shade and leaf share, zero for analytic and brushed crowns
 };
 
 bool isLarch(Crown c) {
