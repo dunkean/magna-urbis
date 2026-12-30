@@ -138,6 +138,32 @@ export function aloneAt(world: World, entity: Entity): { scene: PlacementBatch; 
 export function compound(parts: PlacedBuilding[], entrance?: House['card']['entrance']): PlacedBuilding {
   return { ...parts[0], footprint: parts.flatMap(b => b.footprint), entrance: entrance ?? parts[0].entrance, programme: { massing: parts.flatMap(b => readMassing((b as { programme?: unknown }).programme, b.footprint, b.id) ?? []) } } as PlacedBuilding;
 }
+// On a free plot each roof is a separate farm rendering record. Open
+// them together or a neighbouring piece keeps its roof above the rooms.
+export function workshopSites(list: PlacedBuilding[], settings: object): PlacedBuilding[] {
+  const sources = standaloneBuildingsOf(settings).filter(b => b.atelier && !b.ruin);
+  if (!sources.length) return list;
+  const sites = new Map(sources.map(b => [farmId({pos:b.center}), b]));
+  const parts = new Map<string,PlacedBuilding[]>();
+  for (const piece of list) {
+    if (!sites.has(piece.parcel_id)) continue;
+    const group = parts.get(piece.parcel_id) ?? [];
+    group.push(piece);
+    parts.set(piece.parcel_id,group);
+  }
+  return list.flatMap(piece => {
+    const group = parts.get(piece.parcel_id);
+    const site = sites.get(piece.parcel_id);
+    if (!site || !group) return [piece];
+    if (piece !== group[0]) return [];
+    const home = compound(group);
+    const { center, angle } = site;
+    return [Object.assign(home, { programme: {
+      ...(home as {programme?:object}).programme, role:site.role, workshop:site.atelier,
+      workshopFrame:{center,angle}, workshopParts:group.map(p=>p.id),
+    } })];
+  });
+}
 export const canOpen = (world: World, entity: Entity): boolean => (entity.hit ? !!houseAt(world, entity.hit) : !!aloneAt(world, entity));
 export function selectedStandalone(state: PageState, entity: Entity): StandaloneBuilding | undefined {
   const farm = entity.kind === 'farm' && state.world?.landuse?.farmsteads?.[entity.index];

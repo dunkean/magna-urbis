@@ -31,7 +31,7 @@ import { $, esc, options } from './dom';
 import { registerTexts } from '../editTexts';
 import { shapeToolsOf } from './shapeTools';
 import { besideWater } from '../areaUse';
-import { buildingVolumeId } from './worldPicking';
+import { buildingRings, buildingVolumeId } from './worldPicking';
 import { pickBuilding, PICKED_EVENT } from './buildingWindow';
 import { mountCultureScopeActions } from '../cultureScopeActions';
 import { mountPaletteSection, paletteTarget } from './paletteSection';
@@ -55,7 +55,7 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
     pickBuilding(state, hit);
     followHouse(state);
     const b = hit.building;
-    state.selectionOutline.set([b.poly, ...(b.courtyards ?? [])], undefined, buildingVolumeId(b));
+    state.selectionOutline.set(buildingRings(state.world, hit), undefined, buildingVolumeId(b));
     shapeToolsOf(state)?.select({ kind: 'building', hit });
     setHTML(
       $('#building-inspector'),
@@ -109,7 +109,7 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
       const named = featureDisplayName(state.world!, nameId, state.settings);
       setHTML($('#building-inspector'), `<h3>${nameHTML(named, translate('House') + ' ' + (hit.index + 1))}</h3>`);
       if (named) {
-        state.selectionOutline.set([b.poly, ...(b.courtyards ?? [])], named, buildingVolumeId(b));
+        state.selectionOutline.set(buildingRings(state.world, hit), named, buildingVolumeId(b));
         insertHTML($('#building-inspector'), 'beforeend', '<label class="label"><input type="checkbox" id="house-name-pin"> <span data-i18n="Always show this name">' + translate('Always show this name') + '</span></label>');
         const pin = $<HTMLInputElement>('#house-name-pin');
         pin.checked = state.settings.naming?.labels?.[nameId]?.hidden === false;
@@ -401,7 +401,7 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
     workshop.textContent = getLanguage() === 'fr' ? 'Modifier dans l’atelier' : 'Edit in workshop';
     workshop.onclick = () => editOnMap(state, actions, {
       kind:'building', hit, index:hit.index, town:hit.settlement,
-      point:b.poly[0], rings:[b.poly,...(b.courtyards ?? [])],
+      point:b.poly[0], rings:buildingRings(state.world, hit),
     }, $('#building-inspector h3')?.textContent?.trim() || b.kind);
     $('#back-to-city').after(workshop);
     $('#building-inspector').scrollIntoView({ block: 'nearest', behavior: 'smooth' });

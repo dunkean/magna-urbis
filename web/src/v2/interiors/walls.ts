@@ -109,9 +109,9 @@ export const alongWall = ({ a, along, inward }: Wall, s: number, inside = 0): Po
 const middle = (ring: readonly Point[]): Point => ({ x: ring.reduce((s, p) => s + p.x, 0) / ring.length, y: ring.reduce((s, p) => s + p.y, 0) / ring.length });
 /** A part of a building the plan puts rooms in, or lays out as a terrace or a basin; a kiln or a shed beside it may have none. */
 export const isPlanned = (outline: readonly Point[], plan: InteriorPlan): boolean =>
-  plan.storeys[0].rooms.some(
+  plan.storeys[plan.ground ?? 0].rooms.some(
     room => room.outline === outline || (outline.length === room.outline.length && outline.every((p, i) => p.x === room.outline[i].x && p.y === room.outline[i].y)) || insideRing(outline, middle(room.outline)) || insideRing(room.outline, middle(outline)),
-  ) || !!plan.storeys[0].grounds?.some(({ outline: ring }) => insideRing(outline, middle(ring)));
+  ) || !!plan.storeys[plan.ground ?? 0].grounds?.some(({ outline: ring }) => insideRing(outline, middle(ring)));
 export const insideRing = (ring: readonly Point[], p: Point): boolean => {
   let inside = false;
   ring.forEach((a, i) => {

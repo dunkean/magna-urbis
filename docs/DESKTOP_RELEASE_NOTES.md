@@ -1,5 +1,9 @@
 ## Alpha 0.3.32
 
+- Workshop bridges and projecting floors keep the open space underneath on the map. Selecting a tower outlines the whole building, and cutaways follow the edited floors and stairwells. Isolated workshop buildings open all their wings together.
+- New storeys inherit the source walls, windows and roof style. The map reuses one workshop tab and asks before replacing unsaved edits.
+- New variation respects the building type selected in the inspector, including a change from an inn to a fort.
+
 - Ultra no longer casts a dark rectangle over roofs when panning a top-down map. Local shadows and ambient occlusion fade in as buildings rise with the camera tilt.
 
 - Buildings sharing a plot can be edited and rerolled individually. The workshop marks the available ground and keeps neighbouring buildings in place.

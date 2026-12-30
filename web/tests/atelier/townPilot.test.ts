@@ -361,3 +361,64 @@ describe('Ultra city display pilot', () => {
     expect(await pilotTown(source, town, () => false)).toBe(source);
   });
 });
+
+it('lets the native allocation apply a pending fort choice before rerolling the old inn', async () => {
+  const home = { ...source.buildings[0], programme: { role: 'commerce.inn', wealth: .6 } };
+  const main = { ...town[0], scene: { ...source, buildings: [home] }, layouts: [{ streets: [], blocks: [], quarters: [] }] };
+  const world = { debug: { v2RustCities: { main } }, settlements: [{ key: 'main' }] } as unknown as World;
+  const settings = { urban: { local: { main: { parcels: { overrides: { parcels: { p: { role: 'defence.fort' } } } } } } } } as unknown as V2Settings;
+  expect(await rollBuilding(world,settings,'main',home.id,()=>true)).toBeUndefined();
+});
+
+it('carries a bridge, both towers and the edited rooms through city projection and back', async () => {
+  const { placedHouse } = await import('../../src/v2/interiors/card');
+  const { workshopPlan } = await import('../../src/v2/interiors/workshop');
+  const { planAt } = await import('../../src/v2/atelier/placement');
+  const { area } = await import('../../src/v2/atelier/geometry');
+  const d = example(false);
+  const a = part(rectangle({x:0,y:0},{x:6,y:6}));
+  const b = part(rectangle({x:14,y:0},{x:20,y:6}));
+  const bridge = part(rectangle({x:0,y:0},{x:20,y:6}));
+  d.levels = [level([a,b],4),level([bridge],3)];
+  for (const l of d.levels) l.layout = {
+    rooms: l.parts.map((p,body) => ({ kind:'hall', body, area:area(p), outline:p.outer })),
+    doors:[], windows:[], stairs:[], hearths:[],
+  };
+  const edit = {source:JSON.stringify(d), center:{x:120,y:125}, angle:90, parcel:'p'};
+  const home = projectWorkshopEdit(source.buildings[0], parcel, edit);
+  const scene = city3dScene({...source, buildings:[home]});
+  const {volumes,ground_z_m} = scene.buildings[0];
+  expect(volumes).toHaveLength(3);
+  const above = volumes.filter(v=>v.z_m > ground_z_m);
+  expect(above).toHaveLength(1);
+  expect(above[0]).toMatchObject({z_m:ground_z_m+4,wall_height_m:3});
+  const ground = volumes.filter(v=>v.z_m === ground_z_m);
+  expect(ground.map(v=>area(v.footprint[0]))).toEqual([36,36]);
+  const house = placedHouse(home,[home])!;
+  const prepared = await workshopPlan(house.atelier!);
+  const plan = planAt(prepared,edit.center,edit.angle);
+  expect(plan.storeys.map(s=>s.rooms.map(r=>r.area))).toEqual([[36,36],[120]]);
+  expect(plan.storeys[0].rooms[0].outline[0]).toEqual({x:123,y:115});
+  expect(prepared.design.levels.map(l=>l.parts.length)).toEqual([2,1]);
+  const lower = plan.cutaway(0,false);
+  const upper = plan.cutaway(1,false);
+  expect(upper.floor - lower.floor).toBeCloseTo(4);
+  expect(lower.count).toBeGreaterThan(0);
+  expect(upper.count).toBeGreaterThan(lower.count);
+  expect(upper.data.every(Number.isFinite)).toBe(true);
+  expect(lower.centre).toEqual(edit.center);
+  expect(lower.corners).toContainEqual({x:123,y:135});
+  expect(lower.corners).toContainEqual({x:123,y:115});
+});
+
+it('outlines both the tower and main hall from either pick, excluding the other building on their plot', async () => {
+  const { buildingRings } = await import('../../src/v2/page/worldPicking');
+  const buildings = ['castle','castle','stables'].map((nativeId,i)=>({
+    nativeId, nativeParcelId:'p', kind:'collective',
+    poly:rectangle({x:i*8,y:0},{x:i*8+8,y:8}).outer,
+  }));
+  const world = {urban:{buildings}} as unknown as World;
+  for (const index of [0,1]) {
+    expect(buildingRings(world,{settlement:'main',index,building:buildings[index]})).toEqual([buildings[0].poly,buildings[1].poly]);
+  }
+});

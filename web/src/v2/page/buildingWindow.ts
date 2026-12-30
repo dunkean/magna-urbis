@@ -61,7 +61,6 @@ registerMessages(
       'Inspect placement': 'Inspecter le bâtiment',
       'Loading the workshop document…': 'Chargement du document de l’atelier…',
       'Send a building from the workshop first.': 'Envoyez d’abord un bâtiment depuis l’atelier.',
-      'The map projects overhangs to the ground and simplifies courtyard roofs. Floor plans include the original basements.': 'Sur la carte, les porte-à-faux sont projetés au sol et les toits sur cour sont simplifiés. Les plans conservent les sous-sols d’origine.',
       'The floor plans show the original building before it fell into ruin.': 'Les plans montrent le bâtiment d’origine avant sa mise en ruine.',
       'Lot width (m)': 'Largeur du lot (m)',
       'Lot depth (m)': 'Profondeur du lot (m)',
@@ -569,7 +568,7 @@ function openWindow(state: PageState, actions: PageActions, placing: boolean, cl
     insideButton.hidden = !scene?.buildings.length;
     insideButton.textContent = translate(INSIDE.open);
     insideButton.title = translate(INSIDE.openHelp);
-    const message = copy ? translate(broken || shown?.made?.ruin ? 'The floor plans show the original building before it fell into ruin.' : 'The map projects overhangs to the ground and simplifies courtyard roofs. Floor plans include the original basements.') : shown?.note;
+    const message = copy && (broken || shown?.made?.ruin) ? translate('The floor plans show the original building before it fell into ruin.') : shown?.note;
     note.hidden = !message;
     note.textContent = message ?? '';
     updateSpin();

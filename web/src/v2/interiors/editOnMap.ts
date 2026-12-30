@@ -43,8 +43,19 @@ export function editOnMap(state: PageState, actions: PageActions, entity: Entity
     }
     if (!copy) {
       const plan = await planForDisplay(card, state.settings.interiors?.[card.id] ?? 0);
-      copy = { name: title, source: JSON.stringify(fromPlan(card, plan, title)) };
+      const design = fromPlan(card, plan, title);
       origin = card.bodies[0].outline[0];
+      if (home) {
+        try {
+          const [{ fromPlaced }, { inheritFinishes }] = await Promise.all([import('../atelier/importBuilding'), import('../atelier/volumes')]);
+          const shell = fromPlaced(title, home, design.role, design.culture, undefined, origin);
+          inheritFinishes(design, shell);
+        } catch (error) {
+          // A legacy or damaged shell must not make its valid rooms uneditable.
+          console.warn('Using the plan with cultural finishes', error);
+        }
+      }
+      copy = { name: title, source: JSON.stringify(design) };
     }
     if (!home || !parcel || !scene || alone) return copy;
     if (!origin) {

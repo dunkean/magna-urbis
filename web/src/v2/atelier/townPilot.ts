@@ -23,6 +23,7 @@ import { readMassing } from '../../render/cityMassing';
 import type { FreePlotRequest } from '../../../../rust/bridge/urbanFreePlot';
 import type { LayoutConfig, ParcelConfig } from '../../../../rust/bridge/urbanConfig';
 import type { V2Settings } from '../contracts';
+import { parcelEditPending } from '../urbanEditMerge';
 import { urbanSeed } from '../urbanSeeds';
 import { massingRoofs, scopedHouseEdit, siteBlock, siteQuarter, type HouseEditConfig } from '../../../../rust/bridge/urbanHouseEdits';
 import type { World } from '../../gen/types';
@@ -376,6 +377,12 @@ export async function rollBuilding(world: World, settings: V2Settings, townKey: 
   const home = source.buildings.find(b => b.id === id) as Source | undefined;
   const before = scene.buildings.find(b => b.id === id);
   if (!home || !before) return;
+  // A role change (e.g. inn -> fort) needs the same native allocation,
+  // capacity and fit checks as Regenerate. Let generation.ts do that run
+  // with the new seed, then the workshop can vary the resulting building.
+  const selected = settings.urban?.local?.[townKey]?.parcels?.overrides?.parcels?.[home.parcel_id];
+  if (town.editState && parcelEditPending(town.editState, home.parcel_id, selected)) return;
+  if (selected?.role && selected.role !== 'auto' && selected.role !== home.programme?.role) return;
   const parcel = town.partitions?.flatMap(p=>p.parcels).find(p=>p.id === home.parcel_id);
   if (!parcel) return;
   const visible = withHandEdits(world, townKey, scene);

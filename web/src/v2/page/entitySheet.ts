@@ -1,3 +1,4 @@
+import { buildingRings } from './worldPicking';
 /**
  * The entity sheet: what the selection tool picked on the map (entityPick.ts) with its name, type and key facts
  * (entityFacts.ts), the entities that hold it, and the actions the page already has for it: rename, redraw, edit, centre
@@ -261,7 +262,7 @@ export function createEntitySheet(state: PageState, actions: PageActions) {
   function outline(): void {
     const [entity] = chain;
     pickBuilding(state, entity?.kind === 'building' ? (entity.hit ?? null) : null, entity);
-    if (entity) state.selectionOutline.set(entity.rings, entityLabel(entity, input()), entity.hit && buildingVolumeId(entity.hit.building));
+    if (entity) state.selectionOutline.set(entity.hit ? buildingRings(state.world, entity.hit) : entity.rings, entityLabel(entity, input()), entity.hit && buildingVolumeId(entity.hit.building));
     shapeToolsOf(state)?.select(entity && selectionOfEntity(state, entity));
   }
   /** Shows or hides the name of the entity on the map. */

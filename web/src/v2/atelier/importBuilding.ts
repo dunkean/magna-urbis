@@ -146,12 +146,12 @@ function architectureRoof(system: string): MassingRoof {
   }
 }
 
-export function fromPlaced(name: string, building: PlacedBuilding, role: string, culture: string, isolated?: IsolatedSite): Design {
+export function fromPlaced(name: string, building: PlacedBuilding, role: string, culture: string, isolated?: IsolatedSite, planOrigin?: Point): Design {
   if (!Array.isArray(building.footprint) || !building.footprint[0]?.outer?.length) throw invalid();
   const house = placedHouse(building, []);
   if (!house) throw invalid();
   const bounds = isolated && bbox(building.footprint.flatMap(p => p.outer));
-  const origin = bounds ? { x: (bounds.minX + bounds.maxX) / 2, y: (bounds.minY + bounds.maxY) / 2 } : house.footprint[0].outer[0];
+  const origin = bounds ? { x: (bounds.minX + bounds.maxX) / 2, y: (bounds.minY + bounds.maxY) / 2 } : planOrigin ?? house.footprint[0].outer[0];
   const move = (p: Point): Point => ({ x: p.x - origin.x, y: p.y - origin.y });
   const local = (shape: Shape): Shape => ({ outer: shape.outer.map(move), holes: (shape.holes ?? []).map(hole => hole.map(move)) });
   const look = cultureHouseLook(culture);

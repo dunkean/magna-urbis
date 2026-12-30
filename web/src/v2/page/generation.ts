@@ -333,10 +333,14 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
       if (!history) {
         if (key && retainedSelection?.settlement === key) {
           const buildings = townUrban(state.world, key)?.buildings ?? [],
-            identity = retainedSelection.building as UrbanBuilding & { nativeRequestId?: string; nativeId?: string };
-          const index = sameBody(buildings, identity, b =>
+            identity = retainedSelection.building as UrbanBuilding & { nativeRequestId?: string; nativeId?: string; nativeParcelId?: string };
+          let index = sameBody(buildings, identity, b =>
             identity.nativeRequestId ? (b as typeof identity).nativeRequestId === identity.nativeRequestId : identity.nativeId ? (b as typeof identity).nativeId === identity.nativeId : buildingSignature(b) === buildingSignature(identity),
           );
+          // A role change can replace the native request and its building ID.
+          if (index < 0 && typeof local === 'object' && identity.nativeParcelId) {
+            index = sameBody(buildings, identity, b => (b as typeof identity).nativeParcelId === identity.nativeParcelId);
+          }
           if (index >= 0) actions.showBuilding({ settlement: key, index, building: buildings[index] });
           else actions.showInspector(key);
         } else if (key && retainedSubdivision?.key === key) {

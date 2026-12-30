@@ -103,7 +103,7 @@ function construction(d: Design, plan: InteriorPlan, footprints: Shape[][], fini
 }
 
 /** Mesh creation is independent of the canvas so its architectural geometry can be checked directly. */
-export function atelierModel(d: Design, plan: InteriorPlan, cut: number, selectedRoom?: number, ranges?: RoofRange[], mapView?: boolean, ultra=false, quality: RoofMode = 'crafted'): HouseModel {
+export function atelierModel(d: Design, plan: InteriorPlan, cut: number, selectedRoom?: number, ranges?: RoofRange[], mapView?: boolean, ultra=false, quality: RoofMode = 'crafted', live?: { bare: boolean }): HouseModel {
   // The closed model must not acquire a deeper plinth, stairwell or wider
   // camera framing when a cellar is added. Keep picking in document indices.
   const ground = d.basements ?? 0;
@@ -121,7 +121,7 @@ export function atelierModel(d: Design, plan: InteriorPlan, cut: number, selecte
     extra = cut < 0 && (mapView ?? !!keptCity(d)),
     finishes = d.levels.map(l => finishOf(d, culture, tradition, l, extra || ultra)),
     finish = finishes[ground],
-    showCity = ruined || (extra && (quality !== 'crafted' || d.condition === 'neglected' || detailedExterior(d))),
+    showCity = !live && (ruined || (extra && (quality !== 'crafted' || d.condition === 'neglected' || detailedExterior(d)))),
     footprints = d.levels.map(level => showCity ? level.parts : floorLand(level.parts)),
     storeys = d.levels.map((_, s) => storeyAt(d, plan, s, footprints[s])),
     slice = cut < 0 ? -1 : Math.min(Math.max(0, d.levels.length - 1), cut),
@@ -136,7 +136,8 @@ export function atelierModel(d: Design, plan: InteriorPlan, cut: number, selecte
       const { facade, wallPattern, lining, liningPattern } = finishes[i];
       return { ...level, facade, wallPattern, lining, liningPattern, selectedRoom: i === slice ? selectedRoom : undefined };
     }),
-    walls = houseModel(house, { ...plan, culture, storeys }, showCity ? -1 : slice, finish.facade, false, false, { ...built, street, detailedFloor: ultra && !showCity && slice>=0 ? slice : undefined, storeys: showCity ? [] : constructionLevels });
+    walls = houseModel(house, { ...plan, culture, storeys }, showCity ? -1 : slice, finish.facade, !!live, !!live?.bare, { ...built, street, detailedFloor: ultra && !showCity && slice>=0 ? slice : undefined, storeys: showCity ? [] : constructionLevels });
+  if (live) return walls;
   if (showCity) return cityExterior(d, walls, ranges, plan, ultra, slice, ruined && !extra && !ultra && slice < 0 && quality === 'crafted' ? 'minimal' : quality);
   const roof: number[] = [];
   ranges?.push({ level: -1, id: '', end: walls.data.length });

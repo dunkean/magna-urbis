@@ -72,3 +72,22 @@ describe('atelier volumes and levels', () => {
     expect(volumeLift(d, 1)).toMatchObject({ part: undefined });
   });
 });
+
+it('keeps the selected wing finishes, including when drawing a new body on an empty floor', async () => {
+  const { upperFloor, inheritRoof } = await import('../src/v2/atelier/volumes');
+  const d = example(false);
+  const hall = part(rect(0,0,12,10)), tower = part(rect(12,0,6,6));
+  const face = { roof:'cone', pitch:42, turn:32, coverMaterial:'slate' };
+  const finishes = { height:4, wallThickness:.5, partitionThickness:.23, windows:'none', wallMaterial:'stone', innerMaterial:'wood', coverMaterial:'tile' };
+  Object.assign(tower,face);
+  d.levels = [Object.assign(level([hall,tower]), finishes)];
+  const raised = raiseVolume(d,0,tower.id);
+  expect(raised).toMatchObject(face);
+  expect(d.levels[1]).toMatchObject(finishes);
+  expect(d.levels[1].layout).toBeUndefined();
+  const free = upperFloor(d.levels[0]);
+  const overlap = part(rect(11,0,7,6));
+  inheritRoof(overlap,d.levels[0]);
+  expect(free).toMatchObject(finishes);
+  expect(overlap).toMatchObject(face);
+});

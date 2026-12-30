@@ -187,7 +187,10 @@ export function* houseModelSteps({ card, eaves }: House, plan: InteriorPlan, sho
   // The ground, and the neighbours up to the knee.
   const reach = radius + 7,
     disc = Array.from({ length: 48 }, (_, i): Point => ({ x: centre.x + Math.cos((i * Math.PI) / 24) * reach, y: centre.y + Math.sin((i * Math.PI) / 24) * reach }));
-  if (onMap) for (const { outline } of card.bodies) block(widened(outline, EAVES), -4, 0.03, FOOTING);
+  if (onMap) {
+    const footing = built?.storeys[0]?.slab.map(s => s.outer) ?? card.bodies.map(body => body.outline);
+    for (const outline of footing) block(widened(outline, EAVES), -4, built ? -0.01 : 0.03, FOOTING);
+  }
   else {
     block(disc, -0.4, 0, built?.ground ?? EARTH);
     if (built?.street) {

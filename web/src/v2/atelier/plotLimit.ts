@@ -6,7 +6,7 @@ import { poleOf } from '../../gen/names/pole';
 import { area } from './geometry';
 import { keptCity } from './citySource';
 
-export const plotKey = 'mu-atelier:plot';
+export { plotKey } from './editorTab';
 export const zero = { x: 0, y: 0 };
 export function offset(p: Point, by: Point, angle = 0) {
   const rad = (angle * Math.PI) / 180,

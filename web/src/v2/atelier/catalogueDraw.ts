@@ -5,7 +5,7 @@ import { townDesign } from './massing';
 import { propose } from './propose';
 import { catalogueCellar, connectCellar } from './catalogueCellar';
 
-export const pilotDraftKey = 'mu-atelier:plans-pilot:4';
+export { pilotDraftKey } from './editorTab';
 
 // Shared by a typed seed in the editor and every cell of a review sheet.
 export async function catalogueExterior(input: Design, variant: string, pilot: boolean, title: (role: string) => string) {

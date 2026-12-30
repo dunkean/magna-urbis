@@ -26,6 +26,14 @@ export interface MapPoint {
  * Buildings of the other engines have no volume. */
 export const buildingVolumeId = (building: UrbanBuilding): string | undefined => (building as NativeBuilding).nativeId;
 
+// A native building can have several projected roof polygons. A pick
+// identifies a single polygon, but the outline belongs to the whole house.
+export function buildingRings(world: World | null | undefined, hit: TownBuilding) {
+  const id = buildingVolumeId(hit.building);
+  const pieces = world && id && townUrban(world,hit.settlement)?.buildings.filter(b => buildingVolumeId(b) === id);
+  return (pieces && pieces.length ? pieces : [hit.building]).flatMap(b => [b.poly, ...(b.courtyards ?? [])]);
+}
+
 /** The town buildings by the id their volume carries. */
 function townBuildingsById(world: World): Map<string, TownBuilding> {
   const byId = new Map<string, TownBuilding>();

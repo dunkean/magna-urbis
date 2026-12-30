@@ -7,7 +7,7 @@ import type { MassingPiece } from '../../render/cityMassing';
 import { plainRoof } from '../plainMassing';
 import { validateStandaloneBuilding, type StandaloneBuilding } from '../standaloneBuildings';
 import { t } from './catalogue';
-import { clip } from './planFootprint';
+import { clip, ranges, size } from './planFootprint';
 import { roofSurfaces, type RoofSurface } from './roofLayer';
 import { roofPatches, type RoofTradition } from './sceneRoof';
 import type { Design, Level, Point, Shape } from './types';
@@ -21,7 +21,7 @@ export function traditionOf(id: string): RoofTradition {
   return traditions[id]?.traits?.tradition ?? cultureHouseLook(id);
 }
 
-function massing(part: RoofSurface, level: Level, floors: number, height: number, style: RoofTradition): MassingPiece {
+function massing(part: RoofSurface, level: Level, floors: number, height: number, style: RoofTradition, splitCourt: boolean): MassingPiece {
   const pitch = part.roof === 'auto' && !part.pitch ? style.pitch : part.pitch;
   const roof = !pitch || part.roof === 'none' ? 'flat' : part.roof === 'auto' ? style.roof : part.roof;
   const axis = orientedBox(part.outer)?.axis ?? { x: 1, y: 0 };
@@ -36,7 +36,7 @@ function massing(part: RoofSurface, level: Level, floors: number, height: number
   if ((part.windows ?? level.windows) === 'none') piece.openings = 'none';
   // A city sub-volume only has one ring. With a courtyard the parent piece
   // must own the roof, otherwise the renderer would fill the court.
-  if (part.holes.length) return piece;
+  if (part.holes.length && !splitCourt) return piece;
   const panels = roofPatches({ ...part, extra: 0 }, piece.eave_m, style);
   const pans: number[][] = [],
     gables: number[][] = [];
@@ -46,12 +46,52 @@ function massing(part: RoofSurface, level: Level, floors: number, height: number
     (kind === 'cover' ? pans : gables).push(points.flatMap(p => [p.x, p.y, p.z]));
   }
   piece.rise_m = top - piece.eave_m;
-  piece.volumes = [{ ...piece, ring: part.outer.map(p => [p.x, p.y]), pans, gables }];
+  piece.volumes = ranges(part).map(({outer}, i) => ({
+    ...piece, ring: outer.map(p => [p.x, p.y]), pans: i ? [] : pans, gables: i ? [] : gables,
+  }));
   return piece;
 }
 
-/** Project the roof of each exposed wing down to the map. A projecting
- * storey occupies its entire shadow, including for collision checks. */
+// The map picks a building by its shadow. Its walls, however, only exist
+// where a floor was drawn. Keep ordinary towers as one continuous volume.
+function column(shape: Shape, levels: Level[], index: number, heights: number[], local: (p: Point) => Point, style: RoofTradition, roof: RoofSurface) {
+  const top = levels[index];
+  const supports: NonNullable<MassingPiece['volumes']> = [];
+  let bottom = index;
+  const area = size([shape]);
+  for (let j = index - 1; j >= 0; j--) {
+    const floor = levels[j];
+    if (!floor.parts.length) continue;
+    const identical = !shape.holes.length && floor.parts.some(p => !p.holes.length && p.outer.length === shape.outer.length &&
+      p.outer.every(({x,y}, k) => x === shape.outer[k].x && y === shape.outer[k].y));
+    const under = identical ? [shape] : clip([shape], floor.parts, 'intersection');
+    if (bottom === j + 1 && (identical || Math.abs(size(under) - area) < 1e-7) &&
+        floor.wallMaterial === top.wallMaterial && floor.windows === top.windows) {
+      bottom = j;
+      continue;
+    }
+    for (const {outer} of under.flatMap(ranges)) {
+      supports.push({
+        ring: outer.map(q => { const p = local(q); return [p.x, p.y]; }),
+        base_m: heights[j], eave_m: heights[j + 1], floors: 1,
+        wall: floor.wallMaterial ?? style.wall, cover: floor.coverMaterial ?? style.cover,
+        ...(floor.windows === 'none' && { openings: 'none' as const }),
+        roof: 'flat', rise_m: 0, ridges: [], pans: [], gables: [],
+      });
+    }
+  }
+  const piece = massing(roof, top, index + 1, heights[index + 1], style, bottom > 0);
+  if (bottom && piece.volumes) {
+    for (const v of piece.volumes) {
+      v.base_m = heights[bottom];
+      v.floors = index + 1 - bottom;
+    }
+    piece.volumes.push(...supports);
+  }
+  return piece;
+}
+
+/** Keep the full shadow for collision checks, even under a bridge. */
 export function projectCity(d: Design, center: Point, source?: string): StandaloneBuilding {
   const atelier = source ? { name: d.name.trim() || d.role, source } : undefined;
   const city = keptCity(d);
@@ -71,11 +111,12 @@ export function projectCity(d: Design, center: Point, source?: string): Standalo
   const rings: Point[][] = [],
     pieces: NonNullable<StandaloneBuilding['pieces']> = [];
   const drawn: Shape[] = [];
+  const heights = [0];
+  for (const l of levels) heights.push(heights[heights.length - 1] + l.height);
   let height = 0,
     storeys = 0;
   for (let i = levels.length - 1; i >= 0; i--) {
     const level = levels[i];
-    const eave = levels.slice(0, i + 1).reduce((h, l) => h + l.height, 0);
     for (const part of roofSurfaces(d, ground + i)) {
       // Remove any remaining overlap between separate bodies or a high bridge and the roof below.
       const bounds = bbox(part.outer);
@@ -88,7 +129,7 @@ export function projectCity(d: Design, center: Point, source?: string): Standalo
         drawn.push(shape);
         const outer = shape.outer.map(local),
           holes = shape.holes.map(h => h.map(local));
-        const mass = massing({ ...part, outer, holes }, level, i + 1, eave, style);
+        const mass = column(shape, levels, i, heights, local, style, { ...part, outer, holes });
         if (i === 0 && familyOf(d.role) === 'shipyard' && ((level.fixed ?? level.layout)?.wall ?? 0) === 0 && !level.looseWalls?.length) {
           mass.yardFrame = part.roof === 'none' ? 'deck' : 'shed';
         }

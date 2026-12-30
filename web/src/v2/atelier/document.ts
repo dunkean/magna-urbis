@@ -113,7 +113,7 @@ export class Journal {
 }
 
 export const draftKey = 'mu-atelier:draft:1';
-export const transferKey = 'mu-atelier:copy:1';
+export { transferKey } from './editorTab';
 export function readDesign(text: string): Design {
   if (text.length > 8_000_000) throw Error('8 MB maximum');
   return validateDesign(JSON.parse(text));

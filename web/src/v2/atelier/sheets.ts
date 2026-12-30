@@ -1,3 +1,4 @@
+import { reserveEditor } from './editorTab';
 import { familyOf, isSite } from '../interiors/families';
 import { siteInput, isolatedModel, isolatedNames, isolatedSiteDesign, hasBank } from './isolatedSites';
 import type { CityPlacementRequest } from '../../ui/urbanSilhouettes';
@@ -154,20 +155,18 @@ root.append(scratch);
 const paint = painter(scratch);
 const sites = new SiteQueue(grid);
 async function edit(input: Design | (() => Promise<Design>)) {
-  const tab = window.open('about:blank', '_blank');
-  if (!tab) throw Error(t('Autorisez l’ouverture de l’atelier dans un nouvel onglet.', 'Allow opening the workshop in a new tab.'));
+  const editor = reserveEditor();
+  if (!editor) throw Error(t('Autorisez l’ouverture de l’atelier dans un nouvel onglet.', 'Allow opening the workshop in a new tab.'));
   try {
-    tab.document.body.textContent = typeof input === 'function'
+    if (editor.tab.location.href === 'about:blank') editor.tab.document.body.textContent = typeof input === 'function'
       ? t('Ouverture du site…', 'Opening the site…') : t('Calcul du plan et vérification des accès…', 'Generating rooms and checking access…');
     const design = typeof input === 'function' ? await input() : await prepareCatalogue(input).catch(error => inspectEnvelope(input, error));
-    if (tab.closed) return;
+    if (!editor.current()) return;
     const target = new URL(location.href);
     for (const key of ['planches', 'isolated', 'lodging', 'role', 'culture', 'wealth', 'page', 'scope', 'view', 'q', 'compare','size']) target.searchParams.delete(key);
-    tab.sessionStorage.setItem(pilotDraftKey, JSON.stringify({ design, pilot: { engine: 'pilot', id: 'catalogue', draw: design.seed } }));
-    tab.opener = null;
-    tab.location.replace(target.href);
+    editor.load(target, { [pilotDraftKey]: JSON.stringify({ design, pilot: { engine: 'pilot', id: 'catalogue', draw: design.seed } }) });
   } catch (e) {
-    tab.close();
+    editor.fail();
     throw e;
   }
 }

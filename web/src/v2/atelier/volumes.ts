@@ -1,9 +1,48 @@
 import { t } from './catalogue';
 import { level, part } from './document';
 import { area, combine, LEVEL_LIMIT } from './geometry';
-import { clip } from './planFootprint';
+import { clip, size } from './planFootprint';
 import { roofSurfaces } from './roofLayer';
 import type { Design, Level, Part } from './types';
+
+// A new storey inherits construction choices, never the source rooms,
+// stair openings, manual locks or the layout seed.
+export function upperFloor(source: Level, parts: Part[] = []): Level {
+  const { height, windows, wallThickness, partitionThickness, wallMaterial, innerMaterial, coverMaterial } = source;
+  return { ...level(parts, height), windows, wallThickness, partitionThickness, wallMaterial, innerMaterial, coverMaterial };
+}
+
+// Match by covered area, never array order. A small tower and the main
+// hall may use different roof forms on the very same floor.
+export function inheritRoof(target: Part, source: Level) {
+  let best: Part | undefined, coverage = 0;
+  for (const body of source.parts) {
+    const overlap = size(clip([target], [body], 'intersection'));
+    if (overlap > coverage) {
+      best = body;
+      coverage = overlap;
+    }
+  }
+  if (!best) return;
+  target.roof = best.roof;
+  target.pitch = best.pitch;
+  target.turn = best.turn;
+  if (best.coverMaterial) target.coverMaterial = best.coverMaterial;
+}
+
+// A map plan owns the rooms and outlines. Its native massing supplies
+// the finishes which the interior card does not store.
+export function inheritFinishes(plan: Design, native: Design) {
+  for (const [index, floor] of plan.levels.entries()) {
+    const source = native.levels[Math.min(index, native.levels.length - 1)];
+    if (!source) continue;
+    floor.wallMaterial = source.wallMaterial;
+    floor.innerMaterial = source.innerMaterial;
+    floor.coverMaterial = source.coverMaterial;
+    floor.windows = source.windows;
+    for (const body of floor.parts) inheritRoof(body, source);
+  }
+}
 
 export function raiseVolume(d: Design, index: number, selected?: string): Part {
   const lower = d.levels[index];
@@ -13,10 +52,15 @@ export function raiseVolume(d: Design, index: number, selected?: string): Part {
   if (upper && combine([source], upper.parts, 'intersection').length) {
     throw Error(t('Le corps recouvre une surface du niveau supérieur.', 'The body overlaps a surface on the floor above.'));
   }
-  const raised = part(source, source);
+  const raised = part(structuredClone(source), source);
   delete raised.roofGroup;
-  if (upper) upper.parts.push(raised);
-  else d.levels.push(level([raised], lower.height));
+  if (upper) {
+    // Don't repaint existing neighbours. Local overrides keep the new
+    // body's windows and roof when the upper storey has another finish.
+    raised.coverMaterial ??= lower.coverMaterial;
+    raised.windows ??= lower.windows;
+    upper.parts.push(raised);
+  } else d.levels.push(upperFloor(lower, [raised]));
   return raised;
 }
 

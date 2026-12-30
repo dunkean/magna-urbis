@@ -1,3 +1,4 @@
+import { trackEditor } from './editorTab';
 import { cells, type Plot, designInside, fitOrigin, localPlot, plotKey } from './plotLimit';
 import { funeraryPlan } from '../interiors/funerary';
 import type { RoofMode } from '../../render/roofMode';
@@ -32,7 +33,7 @@ import { accessGraph, accessIssues, displayRoutes } from './accessGraph';
 import { accessProblem, journey, reviewJoin, type JoinReview, type Journey } from './pilotReview';
 import { explainBlocked, repairPartitions } from './pilotInterfaces';
 import { allocateProgramme, hasProgramme } from './programmeEngine';
-import { duplicateFloor, raiseVolume, repeatFloors, volumeLift } from './volumes';
+import { duplicateFloor, inheritRoof, raiseVolume, repeatFloors, upperFloor, volumeLift } from './volumes';
 import { drawSurface, type Drawing } from './surfaces';
 import { wallChoices, coverChoices, floorChoices } from './catalogue';
 import { prepareLayouts, type CutReview } from './preserve';
@@ -134,7 +135,10 @@ const transfer = button(link ? t('Appliquer sur la carte', 'Apply to map') : t('
         tell(message);
       };
       const timeout = window.setTimeout(() => finish(t('Carte sans réponse. Gardez son onglet ouvert.', 'No response. Keep the map tab open.')), 20000);
-      link.onmessage = ({ data }) => finish(data.ok ? t('Bâtiment mis à jour sur la carte.', 'Map building updated.') : data.error);
+      link.onmessage = ({ data }) => {
+        if (data.ok) savedDesign = design;
+        finish(data.ok ? t('Bâtiment mis à jour sur la carte.', 'Map building updated.') : data.error);
+      };
       // Keep the approved layout, including furniture and manual locks.
       const levels = design.levels.map((l,i) => l.fixed || !plan?.storeys[i] ? l : {...l,layout:plan.storeys[i]});
       const source = JSON.stringify({...design,levels});
@@ -344,6 +348,8 @@ const current = (): WorkshopSnapshot => journal.now,
   doc = () => current().design,
   floor = () => doc().levels[current().level],
   chosen = () => floor().parts.find(p => p.id === current().selected);
+let savedDesign = doc();
+trackEditor(() => applying ? 'saving' : doc() === savedDesign ? 'clean' : 'edited');
 type WorkshopDetail = RoofMode | 'editing';
 let plan: InteriorPlan | undefined,
   tool: Tool = 'select',
@@ -841,6 +847,11 @@ function addShape(shape: Shape, moving?: Part) {
     if (!result) {
       throw Error(op === 'add' ? t('La surface est entièrement occupée par les autres corps.', 'The other bodies already cover the entire surface.') : t('Vérifiez le recouvrement et la surface restante.', 'Check the overlap and remaining area.'));
     }
+    if (!moving && s.level > (s.design.basements ?? 0) && (op === 'add' || op === 'overlay' || !l.parts.length)) {
+      for (const body of result.parts) {
+        if (op === 'add' ? !l.parts.includes(body) : body.id === result.selected) inheritRoof(body, s.design.levels[s.level - 1]);
+      }
+    }
     l.parts = result.parts;
     s.selected = result.selected;
     if (annexTool && !moving && s.level === (s.design.basements ?? 0)) {
@@ -905,7 +916,7 @@ function ascend(copy: 'empty' | 'selected' | 'all', count = 1) {
         }
         return;
       }
-      const upper = copy === 'all' ? duplicateFloor(l) : level([], l.height);
+      const upper = copy === 'all' ? duplicateFloor(l) : upperFloor(l);
       if (pilotEnabled && current().pilot && copy === 'all') {
         delete upper.layout;
         delete upper.looseWalls;
@@ -1063,6 +1074,7 @@ library.onchange = () =>
 function download() {
   const data = pilotEnabled && current().pilot ? { ...doc(), atelierPilot:current().pilot } : doc();
   saveFile(new Blob([JSON.stringify(data)], { type: 'application/json' }), fileName(doc().name) + '.mub.json');
+  savedDesign = doc();
 }
 file.onchange = async () => {
   const f = file.files?.[0];
@@ -2089,6 +2101,7 @@ if (pilotEnabled) {
           if (initial) {
             journal.cancelReplacement();
             journal.now = next;
+            savedDesign = d;
           } else journal.commit(next);
           layout = cut = !(unifiedDraw && initial);
           roofMode = false;

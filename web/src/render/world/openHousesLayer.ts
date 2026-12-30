@@ -12,6 +12,8 @@ export const OPEN_HOUSE_STRIDE = 12;
 export interface OpenHouseMesh {
   /** The volume id of the building, and what tells two pictures of it apart. */
   id: string;
+  /** Additional map records replaced by this single edited floor plan. */
+  parts?: readonly string[];
   key: string;
   /** Triangles about `x`, `y` (map metres), the highest last: the top view draws them in this order. */
   data: Float32Array;
@@ -89,6 +91,11 @@ export function createOpenHousesLayer(gl: WebGL2RenderingContext, options: { ter
     linking: WebGLProgram | undefined,
     program: { program: WebGLProgram; u: ReturnType<typeof uniformsOf<(typeof UNIFORMS)[number]>> } | undefined,
     failed: ReturnType<typeof volumeFailure> | undefined;
+  function opened() {
+    const ids = new Set(held.keys());
+    for (const {mesh} of held.values()) if (mesh.parts) for (const part of mesh.parts) ids.add(part);
+    options.opened(ids);
+  }
   const drop = (id: string): void => {
     const old = held.get(id);
     if (!old) return;
@@ -140,7 +147,7 @@ export function createOpenHousesLayer(gl: WebGL2RenderingContext, options: { ter
       wanted = houses;
       const ids = new Set(houses.map(house => house.id));
       for (const id of [...held.keys()]) if (!ids.has(id)) drop(id);
-      options.opened(new Set(held.keys()));
+      opened();
       options.invalidate();
     },
     // With no house open there is nothing to wait for: an export goes on without this layer.
@@ -159,7 +166,7 @@ export function createOpenHousesLayer(gl: WebGL2RenderingContext, options: { ter
           left--;
           if (performance.now() > end) break;
         }
-        options.opened(new Set(held.keys()));
+        opened();
         options.invalidate();
         return left > 0;
       } catch (error) {

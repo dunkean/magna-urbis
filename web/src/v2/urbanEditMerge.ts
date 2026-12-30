@@ -37,6 +37,12 @@ const stable = (value: unknown): string =>
       : v,
   ) ?? '';
 const prints = (entries: Record<string, unknown> | undefined): Record<string, string> => Object.fromEntries(Object.entries(entries ?? {}).map(([id, value]) => [id, stable(value)]));
+// A house-only reroll can reuse a native allocation only while its
+// parcel settings still match the run that produced it. Includes resets.
+export function parcelEditPending(state: TownEditState, parcelId: string, edit: unknown): boolean {
+  return state.parcels[parcelId] !== (edit === undefined ? undefined : stable(edit));
+}
+
 const changed = (before: Record<string, string>, after: Record<string, string>): string[] => [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(id => before[id] !== after[id]);
 
 export function townEditState(rest: string, edits: { quarters?: Record<string, unknown>; blocks?: Record<string, unknown>; parcels?: Record<string, { shape?: unknown; parts?: unknown; deleted?: unknown }>; buildings?: Record<string, unknown> }): TownEditState {

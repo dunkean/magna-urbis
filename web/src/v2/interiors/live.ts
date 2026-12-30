@@ -1,3 +1,4 @@
+import type { StandaloneSettings } from '../standaloneBuildings';
 import { workshopPlan } from './workshop';
 /**
  * "Roofs off" on the map in use: the buildings of a view near enough to read a room show their rooms in place of their
@@ -16,7 +17,7 @@ import { hasRoof, loneBuildings, placedHouse, shownScene } from './card';
 import type { Point } from './contract';
 import { M } from './messages';
 import { houseModel, rgb } from './model';
-import { facadeOf } from './open';
+import { facadeOf, workshopSites } from './open';
 import { planForDisplay, plansMissing } from './plans';
 import './live.css';
 
@@ -142,11 +143,14 @@ export function mountLiveRoofs(state: PageState, actions: PageActions): LiveRoof
     look();
   }
 
+  let sites: { list: PlacedBuilding[]; source: unknown; grouped: PlacedBuilding[] } | undefined;
   /** The buildings of the towns and of the countryside near a point, the closest first. */
   function near(x: number, y: number, reach: number): Near[] {
     const world = state.world;
     if (!world) return [];
-    return [...Object.keys(nativeCityRecords(world) ?? {}).map(town => shownScene(world, town)?.buildings ?? []), loneBuildings(world)]
+    const list = loneBuildings(world), source = (state.settings as StandaloneSettings).standaloneBuildings;
+    if (list !== sites?.list || sites.source !== source) sites = { list, source, grouped: workshopSites(list,state.settings) };
+    return [...Object.keys(nativeCityRecords(world) ?? {}).map(town => shownScene(world, town)?.buildings ?? []), sites.grouped]
       .flat()
       .flatMap(building => {
         const at = building.footprint[0]?.outer[0];
@@ -216,9 +220,10 @@ export function mountLiveRoofs(state: PageState, actions: PageActions): LiveRoof
           beside = around.filter(other => Math.abs(other.at.x - at.x) < BESIDE && Math.abs(other.at.y - at.y) < BESIDE).map(other => other.building),
           house = placedHouse(building, beside),
           frame = (building as {programme?:{workshopFrame?:{center:{x:number;y:number};angle:number}}}).programme?.workshopFrame,
-          plan = house?.atelier && frame ? await import('../atelier/placement').then(async m =>
+          workshop = house?.atelier && frame ? await import('../atelier/placement').then(async m =>
             m.planAt(await workshopPlan(house.atelier!),frame.center,frame.angle)).catch(()=>undefined)
-            : house && (await planForDisplay(house.card, job.draw));
+            : undefined,
+          plan = house?.atelier && frame ? workshop : house && (await planForDisplay(house.card, job.draw));
         // The plans already known come all at once: the page is not held while their houses are built.
         if (performance.now() - spent > SLICE_MS) {
           await new Promise(resolve => setTimeout(resolve));
@@ -235,8 +240,8 @@ export function mountLiveRoofs(state: PageState, actions: PageActions): LiveRoof
         if (!house || !plan || plan.storeys[0].wall === 0) job.kept.set(job.key, null);
         else {
           const level = Math.min(storey, plan.storeys.length - 1),
-            model = houseModel(house, plan, level, rgb(facadeOf(building)), true, job.bare),
-            mesh: OpenHouseMesh = { id: building.id, key: `${job.key}/${meshKey++}`, data: risen(model.data), count: model.count, x: model.centre.x, y: model.centre.y, radius: model.radius, corners: model.corners };
+            model = workshop?.cutaway(level, job.bare) ?? houseModel(house, plan, level, rgb(facadeOf(building)), true, job.bare),
+            mesh: OpenHouseMesh = { id: building.id, parts: (building as {programme?:{workshopParts?:string[]}}).programme?.workshopParts, key: `${job.key}/${meshKey++}`, data: risen(model.data), count: model.count, x: model.centre.x, y: model.centre.y, radius: model.radius, corners: model.corners };
           job.kept.set(job.key, mesh);
           ready.set(building.id, mesh);
         }
@@ -297,6 +302,7 @@ export function mountLiveRoofs(state: PageState, actions: PageActions): LiveRoof
     } else {
       clearTimeout(timer);
       show([]);
+      sites = undefined;
       meshes = new WeakMap();
     }
     label();
