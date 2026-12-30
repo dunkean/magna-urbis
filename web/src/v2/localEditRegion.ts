@@ -467,19 +467,24 @@ const rectsOverlap = (a: EditRect, b: EditRect): boolean => a.x0 <= b.x1 && b.x0
 /** Whether a box meets any of the rectangles. */
 export const meetsRects = (box: EditRect, rects: readonly EditRect[]): boolean => rects.some(r => rectsOverlap(box, r));
 
-/** Overlapping boxes joined until none overlap. */
+/** The accumulated boxes are disjoint. Only the incoming box can introduce
+ * an overlap. On growth it can reach an earlier box, so start its scan over.
+ * Keep the first contributing position to preserve the order of invalidation. */
 function mergeRects(boxes: readonly EditRect[]): EditRect[] {
-  const out = boxes.map(b => ({ ...b }));
-  for (let merged = true; merged;) {
-    merged = false;
-    for (let i = 0; i < out.length && !merged; i++)
-      for (let j = i + 1; j < out.length; j++)
-        if (rectsOverlap(out[i], out[j])) {
-          out[i] = union(out[i], out[j])!;
-          out.splice(j, 1);
-          merged = true;
-          break;
-        }
+  const out: EditRect[] = [];
+  for (const box of boxes) {
+    let next = box, first = out.length;
+    for (let i = 0; i < out.length;) {
+      if (!rectsOverlap(next, out[i])) {
+        i++;
+        continue;
+      }
+      next = union(next, out[i])!;
+      first = Math.min(first, i);
+      out.splice(i, 1);
+      i = 0;
+    }
+    out.splice(first, 0, next);
   }
   return out;
 }

@@ -13,7 +13,7 @@ import type { RustTownSnapshot } from './rustUrban';
 import { pointInRing } from '../gen/geo/poly';
 import { ringCentroid, transformMatrix, type BuildingTransform } from './buildingPlacement';
 import type { MassingPiece } from '../render/cityMassing';
-import { patchedPiece } from './plainMassing';
+import { massingRoof, patchedPiece, plainRoof } from './plainMassing';
 import { nativeCitiesOf, nativeCityRecords } from './nativeProducts';
 
 /** One rigid move, as edits.ts applied it to the 2D footprint: `t` about `pivot`. */
@@ -22,6 +22,7 @@ export interface NativeMove {
   pivot: Vec2;
   /** The body of the house it was given to. */
   body?: number;
+  outline?: Polygon;
 }
 /** The building edits of one town, by native building id (rustTownProjection.ts `nativeId`). */
 export interface NativeSceneEdits {
@@ -163,34 +164,49 @@ export function transformPlacedBuilding(building: PlacedBuilding, t: BuildingTra
   return moved;
 }
 
-/** The building without the footprint pieces whose centre lies in a removed ring; undefined when nothing is left. */
+// Projected outlines originally share the native points. A saved copy can start
+// on another vertex or run in the opposite direction.
+function sameOutline(a: readonly Vec2[], b: readonly Vec2[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length || a.length < 3) return false;
+  const near = (p: Vec2, q: Vec2) => Math.abs(p.x - q.x) < 1e-4 && Math.abs(p.y - q.y) < 1e-4;
+  return b.some((p, start) => near(a[0], p) && [1, -1].some(step =>
+    a.every((q, i) => near(q, b[(start + step * i + b.length) % b.length]))));
+}
+
 export function withoutPieces(building: PlacedBuilding, rings: readonly Polygon[]): PlacedBuilding | undefined {
-  const removed = (outer: Vec2[] | undefined): boolean => {
-    if (!outer || outer.length < 3) return false;
-    const c = ringCentroid(outer);
-    return rings.some(ring => ring.length >= 3 && pointInRing(ring, c));
-  };
-  const footprint = building.footprint.filter(piece => !removed(piece.outer));
+  const drop = building.footprint.map(piece => rings.some(ring => sameOutline(piece.outer, ring)));
+  if (!drop.some(Boolean)) return building;
+  const keep = (_: unknown, i: number) => !drop[i];
+  const footprint = building.footprint.filter(keep);
   if (!footprint.length) return undefined;
-  if (footprint.length === building.footprint.length) return building;
-  const kept = { ...building, footprint, roof_footprint: building.roof_footprint.filter(piece => !removed(piece.outer)), volumes: building.volumes.filter(volume => !removed(volume.footprint[0]?.outer)) };
+  // Plan volumes and overhangs need not be paired with footprint indices.
+  const survives = (outer?: Vec2[]): boolean => {
+    if (!outer?.length) return true;
+    if (footprint.some(piece => sameOutline(piece.outer, outer))) return true;
+    const c = ringCentroid(outer);
+    return !building.footprint.some((piece, i) => drop[i] && (sameOutline(piece.outer, outer) ||
+      (pointInRing(piece.outer, c) && !piece.holes.some(hole => pointInRing(hole, c)))));
+  };
+  const roofs = building.roof_footprint;
+  const kept = {
+    ...building, footprint,
+    roof_footprint: roofs.length === drop.length ? roofs.filter(keep) : roofs.filter(piece => survives(piece.outer)),
+    volumes: building.volumes.filter(volume => survives(volume.footprint[0]?.outer)),
+  };
   const massing = massingOf(building);
-  return massing
-    ? withMassing(
-        kept,
-        massing.filter((_, i) => !removed(building.footprint[i].outer)),
-      )
-    : kept;
+  return massing ? withMassing(kept, massing.filter(keep)) : kept;
 }
 
 /** Whether its model is one piece, whatever the number of bodies on the map. */
 const movesWhole = (building: PlacedBuilding): boolean => (massingOf(building)?.length ?? 0) < 2 || !!building.volumes.length;
 /** The transform applied to the native building. The map edits one footprint piece at a time: with city volumes of
  * several pieces, only the piece standing at the pivot follows; a retained plan is one body. */
-function moveNative(building: PlacedBuilding, { t, pivot }: NativeMove): PlacedBuilding {
+function moveNative(building: PlacedBuilding, { t, pivot, outline }: NativeMove): PlacedBuilding {
   const massing = massingOf(building);
   if (!massing || movesWhole(building)) return transformPlacedBuilding(building, t, pivot);
-  const at = building.footprint.findIndex(piece => {
+  const exact = outline ? building.footprint.findIndex(piece => sameOutline(piece.outer, outline)) : -1;
+  const at = exact >= 0 ? exact : building.footprint.findIndex(piece => {
     const c = ringCentroid(piece.outer);
     return Math.hypot(c.x - pivot.x, c.y - pivot.y) < 0.05;
   });
@@ -209,9 +225,8 @@ function patchNative(building: PlacedBuilding, patches: readonly { before: Urban
   return withMassing(
     building,
     massing.map((piece, i) => {
-      const ring = building.footprint[i].outer,
-        c = ringCentroid(ring),
-        patch = patches.find(({ before }) => Math.hypot(ringCentroid(before.poly).x - c.x, ringCentroid(before.poly).y - c.y) < 0.05);
+      const ring = building.footprint[i].outer;
+      const patch = patches.find(({ before }) => sameOutline(ring, before.poly));
       return patch ? patchedPiece(piece, ring, patch.before, patch.after) : piece;
     }),
   );
@@ -248,7 +263,14 @@ export function standInPlacedBuilding(shown: UrbanBuilding, id: string, template
     resolved: null,
   };
   if (programme) out.programme = { role: programme.role, wealth: programme.wealth, landmark: programme.landmark };
-  return out;
+  const source = template && massingOf(template)?.[0];
+  const floors = shown.storeys ?? source?.floors ?? 1;
+  const height = shown.height ?? (source ? source.eave_m + source.rise_m : floors * 3);
+  const roof = shown.roof ? massingRoof(shown.roof) : source?.roof ?? 'flat';
+  return withMassing(out, [{
+    ...plainRoof(shown.poly, shown.orientation ?? 0, height, roof, 35, shown.courtyards),
+    floors, wall: source?.wall ?? 'stone', cover: source?.cover ?? 'tile', tone: source?.tone, tint: source?.tint,
+  }]);
 }
 
 /** A model of one piece takes the moves of one body: the others were given the same. */

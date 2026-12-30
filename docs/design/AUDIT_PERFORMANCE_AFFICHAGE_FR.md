@@ -43,10 +43,45 @@ Le gain porte surtout sur la première présentation. Lors de la mise en place i
 
 Sur la même scène de 4 km, le calcul hors ligne remplace les deux formes d’acacia et leurs projections. Les autres espèces conservent leurs générateurs. Les résolutions des textures et les maillages de rendu sont inchangés. La limitation de l’aplatissement des houppiers utilise le rayon propre de la plante, avant l’élargissement du niveau de détail lointain. Les acacias d’autres climats utilisent aussi ces deux modèles. Le choix de buissons de berge et de haie est propre à la savane.
 
-## Points encore ouverts
+## Deuxième passage en orbite et audit des bâtiments
 
-- Le survol du plan passe déjà par une animation programmée à la prochaine image. La peinture complète du canevas reste possible. Isoler les indications de survol pourrait aider les plans complexes.
-- Après une modification de bâtiment, la projection relit la ville. La sélection, les adresses et les références partagées demandent une validation avant de limiter ce travail à une parcelle.
-- L’index de collision de marche est construit de façon synchrone puis réutilisé pour la scène et le relief courants. Le parcours de zoom ne mesure pas ce premier coût. Un index incomplet risquerait de laisser franchir des murs.
+Claude Code, Opus 5.6, effort élevé, a relu la base `bf2fd67f1` avec les dernières corrections de maisons. Cette lecture statique couvre la génération urbaine, la projection, les parcelles, les clôtures et l’édition. La couverture des shaders et des cinq niveaux de détail reste partielle. Les vérifications et mesures ci-dessous sont celles de la reprise du code.
 
-Les trois derniers cas restent des hypothèses de coût. Les mesures ne portent ni sur les autres cartes graphiques, ni sur une édition de grande ville, ni sur la carte neuronale de 14 km.
+### Même parcours de 20 km
+
+Même protocole, même taille de fenêtre que pour la carte régionale ci-dessus. La colonne avant reprend la passe précédente. Le pilote de comparaison comporte la correction du fondu seule, avant le lot d’édition.
+
+| Vue | Premier aller-retour avant → après | Second aller-retour avant → après |
+| --- | ---: | ---: |
+| Région | 9 → 8 | 2 → 2 |
+| Ville verticale | 5 → 5 | 2 → 2 |
+| Ville en orbite | 40 → 25 | 30 → 16 |
+
+Au second passage orbital, le détail est de 15 → 9 au zoom et 15 → 7 au retour. La préparation du sol reste à 4 + 1 tuiles et celle du drapé vectoriel à 18 + 10. Les douze pauses se terminent sans couche en attente. L’économie porte sur les dessins complets pendant les pauses. Ces comptages ne permettent pas de déduire une hausse des images par seconde.
+
+Une fois la caméra arrêtée, le compositeur mélange déjà les images complètes. Tant qu’il lui reste assez de temps, il prend en charge le fondu du drapé. Les tuiles gardent leur propre transition pendant le mouvement, sans image conservée et en fin de fondu. Le nombre de tuiles vectorielles encore recalculées justifie de mesurer les variantes de couverture avant d’augmenter le cache.
+
+### Contrôle du lot intégré
+
+Sur le pilote complet avec les nouveaux moteurs WASM, le même parcours donne 9 puis 2 dessins en région, 2 puis 2 à la verticale et 29 puis 16 en orbite. Le deuxième passage orbital retrouve 9 dessins au zoom et 7 au retour, avec 3 préparations de sol et 26 de drapé cette fois. Les douze pauses se terminent sans couche en attente. Le premier passage varie selon le chargement.
+
+Sur cette même ville, Chrome avec la RTX 3090 a présenté successivement Ultra, Extra, Élevé, Moyen, Faible et de nouveau Ultra, sans erreur remontée par le rendu. Le contrôle porte sur ces vues fixes et cette trajectoire. Les 765 suites web du niveau smoke passent, avec 4 907 tests réussis et un ignoré. TypeScript et le build complet incluant les workers passent également.
+
+### Bâtiments et parcelles
+
+| Défaut ou coût observé | Intervention et vérification |
+| --- | --- |
+| Un dôme, une pyramide, un cône ou un berceau incompatible avec une cour pouvait interrompre le lot. | Le groupe laisse ces maisons de côté. À la régénération, le moteur conserve la cour et traite les autres consignes. Un test Rust applique le même toit à deux plans. La demande individuelle incompatible reste refusée. |
+| Le centre d’une maison en U peut tomber à l’extérieur du bâtiment. | Suppression, déplacement et retouche retrouvent la pièce par son contour. Contrôles sur un contour inversé et décalé dans la liste des sommets et sur un pavillon emboîté. |
+| Une toiture calculée sur la largeur totale franchissait visuellement le vide. | Le rapport surface bâtie sur longueur des égouts extérieurs et intérieurs suit le calcul Rust. À 35°, une cour carrée de 32 m dans un carré de 40 m donne une montée de 1,40 m. |
+| Une silhouette redessinée perdait ses données de toit. | La projection reconstruit un volume simple. Les passes de plan, ombre et maillage partagent le résultat du test de recouvrement des cours. |
+| Les clôtures monopolisaient une étape pour une ville entière. | Le plan et la vue inclinée partagent une préparation progressive. Le maillage rend la main par groupe et ne publie que le résultat complet. Un changement d’îlot invalide la parcelle. La vue en direct peut différer la préparation des clôtures masquées jusqu’à leur activation. Les consommateurs synchrones gardent le même calcul. |
+| Les modifications dispersées multipliaient les comparaisons de rectangles. | Après chaque fusion, seule la boîte agrandie est à recontrôler. Sur 400 rectangles disjoints de 80 m espacés de 100 m, répétés deux fois, une exécution Node passe de 151 à 2,6 ms. Résultats et ordre identiques sur 5 000 groupes synthétiques. Cette mesure exclut le reste de l’édition. |
+
+Le survol de la même pièce, du même pan ou du même élément sélectionnable évite une nouvelle peinture du plan. L’atelier réutilise la projection des voisins inchangés quand leur source, leur position dans la liste et leur identifiant de requête concordent. Les noms et les rues locales restent portés par la couche éditée. En marche, le test des murs écarte les emprises hors du trajet élargi au rayon du personnage. Seuls les contours longs préparent un index de lignes.
+
+### Limites
+
+- Le premier index de collision et certaines étapes globales des clôtures, dont le graphe des limites, restent synchrones. Les mesures de zoom ne quantifient pas le coût de ces étapes.
+- Le passage complet de la suite urbaine Rust donne 1 111 réussites, 26 tests ignorés et un échec. La ville khmère de 10 000 habitants avec rivière conserve deux rues sans façade. Ce cas figure déjà dans [le contrôle du pilote 15](AUDIT_BATIMENTS_PILOTE_15_FR.md). Les règles de voirie et le test sont inchangés.
+- Les mesures de navigation ne couvrent pas les autres cartes graphiques ni la carte neuronale de 14 km.

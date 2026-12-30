@@ -153,7 +153,11 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents, look
   };
   const invalidHint = (): void => sendHint(localised('Make a closed outline without crossings.', 'Tracez un contour fermé sans croisement.'));
 
+  // Geometry identity is stable between board updates. Leaving the same
+  // room, piece or roof highlighted needs no new paint of the storey.
+  let hoverTarget: string | Point | Part | Point[] | null | undefined;
   function schedule(): void {
+    hoverTarget = undefined;
     if (frame !== undefined || abort.signal.aborted) return;
     frame = view.requestAnimationFrame(paint);
   }
@@ -832,8 +836,29 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents, look
     if (!state || (gesture && gesture.id !== event.pointerId)) return;
     hover = advance(event);
     if (!gesture) sendHint();
-    setCursor(hover.raw);
-    schedule();
+    if (!gesture && !space && !draft.length && !wallStart &&
+        (state.roofMode || state.tool === 'select' || state.tool === 'pickRoom')) {
+      const raw = hover.raw;
+      let target: typeof hoverTarget;
+      if (state.roofMode) {
+        target = hitRoof(raw) ?? null;
+        canvas.style.cursor = target ? 'pointer' : 'default';
+      } else if (state.tool === 'select') {
+        const handle = handleAt(raw, selected());
+        target = handle?.at ?? hitAt(raw) ?? null;
+        canvas.style.cursor = handle ? 'move' : target ? 'pointer' : 'default';
+      } else {
+        const mark = editHints?.hover('pickRoom', raw);
+        target = mark && 'shape' in mark ? mark.shape.outer : null;
+        setCursor(raw);
+      }
+      if (target === hoverTarget) return;
+      schedule();
+      hoverTarget = target;
+    } else {
+      setCursor(hover.raw);
+      schedule();
+    }
   }
 
   function release(event: PointerEvent): void {

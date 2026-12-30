@@ -298,7 +298,7 @@ export function applyBuildingEdits(source: World, edits: unknown[]): { world: Wo
         const id = nativeIdOf(building) ?? edit.nativeId;
         if (id) {
           const moves = town.native.moves.get(id) ?? [];
-          moves.push({ t, pivot: ringCentroid(building.poly), body: index });
+          moves.push({ t, pivot: ringCentroid(building.poly), body: index, outline: building.poly });
           town.native.moves.set(id, moves);
         }
       } else if (edit.op === 'copy') {

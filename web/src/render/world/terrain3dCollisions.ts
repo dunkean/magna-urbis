@@ -2,7 +2,7 @@ import type { Point, Polygon, Surface, Vertex3 } from '../../../../rust/bridge/h
 import type { BoundaryBuilding } from '../craftedBoundaries';
 import { MOAT_DECK_THICKNESS } from '../city3dMoat';
 import type { Building3dScene, Building3dVisual } from '../urbanBuildingGeometry';
-import { ringContains } from '../ringRows';
+import { prepareRing, ringContains } from '../ringRows';
 import { WALK_EYE_HEIGHT } from './camera';
 import type { WorldRelief } from './contract';
 
@@ -11,6 +11,7 @@ const CELL = 32,
   SKIN = 1e-5;
 const flatHeight = (): number => 0;
 interface Entry {
+  x0: number; y0: number; x1: number; y1: number;
   building: Building3dVisual;
   shape: Polygon;
   rings: Point[][];
@@ -126,8 +127,8 @@ export class Terrain3dCollisions {
         if (![x0, y0, x1, y1].every(Number.isFinite)) continue;
         const rings = [shape.outer, ...shape.holes];
         // ringContains lazily buckets long rings: prepare that cache with the index.
-        for (const ring of rings) ringContains(ring, x0, y0);
-        const entry: Entry = { building, shape, rings, ground: building.ground_z_m, low, high, scaled, deck, cells: [], seen: 0 };
+        for (const ring of rings) prepareRing(ring);
+        const entry: Entry = { x0, y0, x1, y1, building, shape, rings, ground: building.ground_z_m, low, high, scaled, deck, cells: [], seen: 0 };
         entries.push(entry);
         if (++this.entryCount > this.candidates.length) this.candidates.push(undefined);
         for (let cy = Math.floor(y0 / CELL); cy <= Math.floor(y1 / CELL); cy++) {
@@ -205,20 +206,23 @@ export class Terrain3dCollisions {
     this.candidateCount = 0;
   }
 
-  private nearby(x: number, y: number, dx = 0, dy = 0): number {
+  private nearby(x: number, y: number, dx = 0, dy = 0, cellsOnly = false): number {
     this.clearCandidates();
     const serial = ++this.serial;
+    const left = Math.min(x, x + dx) - WALK_RADIUS, right = Math.max(x, x + dx) + WALK_RADIUS;
+    const bottom = Math.min(y, y + dy) - WALK_RADIUS, top = Math.max(y, y + dy) + WALK_RADIUS;
     let count = 0;
-    for (let cy = Math.floor((Math.min(y, y + dy) - WALK_RADIUS) / CELL); cy <= Math.floor((Math.max(y, y + dy) + WALK_RADIUS) / CELL); cy++) {
+    for (let cy = Math.floor(bottom / CELL); cy <= Math.floor(top / CELL); cy++) {
       const row = this.cells.get(cy);
       if (!row) continue;
-      for (let cx = Math.floor((Math.min(x, x + dx) - WALK_RADIUS) / CELL); cx <= Math.floor((Math.max(x, x + dx) + WALK_RADIUS) / CELL); cx++) {
+      for (let cx = Math.floor(left / CELL); cx <= Math.floor(right / CELL); cx++) {
         const cell = row.get(cx);
         if (!cell) continue;
         for (let i = 0; i < cell.length; i++) {
           const entry = cell[i];
           if (!entry.deck && entry.seen !== serial) {
             entry.seen = serial;
+            if (!cellsOnly && (entry.x1 < left || entry.x0 > right || entry.y1 < bottom || entry.y0 > top)) continue;
             this.candidates[count++] = entry;
           }
         }
@@ -256,7 +260,7 @@ export class Terrain3dCollisions {
 
   /** For the planner, only when touching a door. The arrays of a normal sweep stay allocation-free. */
   neighbours(x: number, y: number, reach: number): Building3dVisual[] {
-    const count = this.nearby(x - reach, y - reach, reach * 2, reach * 2);
+    const count = this.nearby(x - reach, y - reach, reach * 2, reach * 2, true);
     return [...new Set(this.candidates.slice(0, count).map(entry => entry!.building))];
   }
 

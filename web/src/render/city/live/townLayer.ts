@@ -165,6 +165,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
   /** The merge in progress, the scene handed to the renderer, the buildings last handed to it (`withBuildings`: they
    * were merged for this town), builds still running. */
   let merging: Generator<void, { plan: CityScene; buildings?: BuildingSet }> | undefined;
+  let mergingLots = false, requestedLots = false;
   let requested: CityScene | undefined,
     resident: { plan: CityScene; towns: LiveCityTowns; buildings: BuildingSet | undefined } | undefined,
     requestedTowns = towns,
@@ -986,6 +987,13 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       // The scene is merged and requested at rest only (slices); its polygons are then packed a slice per call. A look
       // of the flat tier after one of city volumes merges and packs the buildings only, under the plan already uploaded.
       const flatTier = l.base.buildingsVisible;
+      // A plan first opened with fences hidden has no yard polygons. Merge those
+      // once when enabled, keeping the previous plan resident until upload.
+      const showLots = l.base.layers?.lotEnclosures !== false;
+      if (!parked && requested && !requestedLots && showLots && !merging && !renderer.packing && !renderer.pendingUpload) {
+        stale = true;
+        withBuildings = false;
+      }
       // A parked layer merges nothing: it finishes what it holds and keeps drawing it.
       if (!parked && (!requested || stale || (flatTier && !withBuildings && !building && !renderer.packing && !renderer.pendingUpload))) {
         if (moving && !merging) return true;
@@ -993,7 +1001,10 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
         const first = !requested || stale;
         // A close flat view can go straight to its roof tier in the new scene's first upload.
         const detail = frame && flatTier && towns.buildingsFor && l.base.buildingStyle !== 'silhouette' && l.base.roof !== 'minimal' && !frame.camera.tilted;
-        merging ??= towns.sceneSteps(!flatTier, detail ? { viewport: viewportOf(frame), metresPerPixel: 1 / frame.view.scale } : undefined);
+        if (!merging) {
+          mergingLots = showLots;
+          merging = towns.sceneSteps(!flatTier, detail ? { viewport: viewportOf(frame), metresPerPixel: 1 / frame.view.scale } : undefined, mergingLots);
+        }
         const r = renderer;
         advance(merging, start, budgetMs, scene => {
           countWork(first ? 'town.sceneMerge' : 'town.buildingsMerge');
@@ -1006,6 +1017,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
             coming = stale && !!requested;
             stale = false;
             requested = scene.plan;
+            requestedLots = mergingLots;
             requestedTowns = towns;
             track(r.setScene(scene.plan, scene.buildings, towns.uploadOptions));
           } else if (scene.buildings) track(r.setBuildings(scene.buildings, ...(towns.uploadOptions ? [towns.uploadOptions] : [])));

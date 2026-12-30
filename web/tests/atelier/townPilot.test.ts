@@ -56,6 +56,15 @@ describe('Shared MU plots', () => {
   const edit = (x: number, y = 115) => ({ center: { x, y }, angle: 0, parcel: 'p', source: JSON.stringify(example(true)) });
   const visible = (w: World) => nativeCityRecords(w)!.main.scene!.buildings;
 
+  it('reuses the untouched neighbour and its plot alias across two workshop changes', () => {
+    const first = changeWorkshopBuilding(world, 'main', b.id, edit(126));
+    const next = changeWorkshopBuilding(first, 'main', b.id, edit(127));
+    expect(next.urban!.buildings[0]).toBe(first.urban!.buildings[0]);
+    expect(next.urban!.buildings[1]).not.toBe(first.urban!.buildings[1]);
+    expect(next.urban!.parcels).toBe(first.urban!.parcels);
+    expect(nativeCityRecords(next)!.main.buildingIds).toEqual(visible(next).flatMap(b => b.footprint.map(() => b.id)));
+  });
+
   it('accepts a party wall, rejects real overlap and reserves overhanging cellars', () => {
     const plot = editingPlot(shape, b, batch.buildings);
     expect(plot.holes).toHaveLength(1);

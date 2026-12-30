@@ -29,7 +29,7 @@ import { massingRoofs, scopedHouseEdit, siteBlock, siteQuarter, type HouseEditCo
 import type { World } from '../../gen/types';
 import { nativeCityRecords } from '../nativeProducts';
 import { siteVisualScene } from '../../ui/urbanSilhouettes';
-import { projectRustTown } from '../rustTownProjection';
+import { projectTownEdit } from '../rustTownProjection';
 import type { TourStop } from '../../render/ultraPilot';
 
 type Source = PlacedBuilding & { programme?: { role?: string; atelierSeed?: number; wealth?: number; landmark?: boolean; state?: string } };
@@ -367,8 +367,7 @@ export async function rollTownWorld(world: World, roll: number, current: () => b
 export function projectScene(world: World, place: NonNullable<ReturnType<typeof primary>>, town: RustTownSnapshot, scene: PlacementBatch) {
   const records = nativeCityRecords(world);
   const snapshot = { ...town, scene };
-  const projection = projectRustTown(snapshot, place.population, place.culture);
-  const urban = { ...(place.urban ?? projection), buildings: projection.buildings, masses: projection.masses };
+  const urban = projectTownEdit(snapshot, town, place.urban, place.population, place.culture);
   return { ...world, urban: place === primary(world) ? urban : world.urban, settlements: world.settlements?.map(p => (p === place ? { ...p, urban } : p)), debug: { ...world.debug, v2RustCities: { ...records, [place.key]: snapshot } } };
 }
 

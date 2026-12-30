@@ -183,6 +183,20 @@ function readFaces(value: unknown): Vertex3[][] | undefined {
   }
   return out;
 }
+// Footprints and programmes are immutable within a scene. Several consumers
+// (plan, shadow and standing meshes) visit the same court. Cache only the
+// clip verdict so their mutable resolved volumes are still independent.
+const courtChecks = new WeakMap<MassingPiece, { shape: Shape; fills: boolean }>();
+function fillsCourtyard(shape: Shape, m: MassingPiece, volumes: ResolvedVolume[]): boolean {
+  if (!shape.holes?.length || !volumes.length) return false;
+  const prior = courtChecks.get(m);
+  if (prior?.shape === shape) return prior.fills;
+  const fills = volumes.some(v =>
+    !v.minor && !v.base_m && shape.holes.some(hole => intersection(v.shape, { outer: hole, holes: [] }).some(p => netPolygonArea(p.outer, p.holes) > 0.01)),
+  );
+  courtChecks.set(m, { shape, fills });
+  return fills;
+}
 export function pieceVolumes(shape: Shape, m: MassingPiece): ResolvedVolume[] {
   const out: ResolvedVolume[] = [];
   if (Array.isArray(m.volumes))
@@ -253,10 +267,7 @@ export function pieceVolumes(shape: Shape, m: MassingPiece): ResolvedVolume[] {
   // Older city saves split flat or domed courtyard houses using only the
   // outside wall. Keep authored wings and bridges, but never let a solid
   // ground volume fill a void in its own footprint.
-  const fillsCourt = shape.holes?.length && out.some(v =>
-    !v.minor && !v.base_m && shape.holes.some(hole => intersection(v.shape, { outer: hole, holes: [] }).some(p => netPolygonArea(p.outer, p.holes) > 0.01)),
-  );
-  if (out.length && !fillsCourt)
+  if (out.length && !fillsCourtyard(shape, m, out))
     return out.map(v => {
       if (v.detail?.form !== 'tree') return v;
       const tree = treeDwelling(v.shape.outer, v.eave_m, v.rise_m, v.detail.tree_seed ?? JSON.stringify(v.shape.outer));

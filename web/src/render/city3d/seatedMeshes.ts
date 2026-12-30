@@ -3,6 +3,7 @@
  * The world compositor publishes immutable ground tiles. Other hosts can supply arbitrary height callbacks,
  * including closures whose answer changes in place, so their samples are checked by value.
  */
+import { runSteps } from '../runSteps';
 import type { PlacedBuilding } from '../../../../rust/bridge/urbanArchitecture';
 import { SHAPE_BLOCK } from '../world/groundShape';
 import { sameNaturalGround, sameReliefFrame, type TerrainHeights } from '../world/heights';
@@ -111,10 +112,14 @@ export class SeatedMeshes {
 
   /** Only install a complete set. Removed batches disappear and an interrupted producer leaves the previous set usable. */
   static compose(reuse: SeatedMeshes | undefined, compose: (batch: Batch) => PlacedBuilding[]): PlacedBuilding[] {
-    if (!reuse) return compose((_key, _inputs, at, build) => build(at));
+    return runSteps(this.composeSteps(reuse, function* (batch) { return compose(batch); }));
+  }
+
+  static *composeSteps(reuse: SeatedMeshes | undefined, compose: (batch: Batch) => Generator<void, PlacedBuilding[]>): Generator<void, PlacedBuilding[]> {
+    if (!reuse) return yield* compose((_key, _inputs, at, build) => build(at));
     const next = new Map<string, Entry>(),
       equalTiles = new WeakMap<Float32Array, Float32Array>();
-    const result = compose((key, inputs, at, build) => {
+    const result = yield* compose((key, inputs, at, build) => {
       let entry = reuse.entries.get(key);
       const same = !!entry && inputs.length === entry.inputs.length && entry.inputs.every((previous, i) => Object.is(previous, inputs[i]));
       // A copy: an interrupted producer leaves the previous pieces as they were.

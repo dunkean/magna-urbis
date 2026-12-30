@@ -6,7 +6,8 @@
  */
 import type { Point, Shape } from '../../../rust/bridge/urban';
 import type { CityParcel, CityScene } from './city/model/contract';
-import { buildYardEnclosures, type YardBoundary, type YardGeometry, type YardHouse } from './cityLotEnclosures';
+import { runSteps } from './runSteps';
+import { buildYardEnclosureSteps, type YardBoundary, type YardGeometry, type YardHouse } from './cityLotEnclosures';
 import { countWork } from './workCount';
 
 interface Box {
@@ -48,6 +49,7 @@ const sameShapes = (a: readonly Shape[] = [], b: readonly Shape[] = []): boolean
 const sameParcel = (a: CityParcel, b: CityParcel): boolean =>
   a === b ||
   (a.layout === b.layout &&
+    a.block === b.block &&
     a.use === b.use &&
     a.zone === b.zone &&
     a.peripheral === b.peripheral &&
@@ -154,7 +156,7 @@ function blocksOf(scene: CityScene, houses: readonly YardHouse[]): { of: (parcel
   return { of, boxes, houses: held };
 }
 
-function updated(before: Yards, scene: CityScene, houses: readonly YardHouse[]): Yards['result'] | undefined {
+function* updated(before: Yards, scene: CityScene, houses: readonly YardHouse[]): Generator<void, Yards['result'] | undefined> {
   const changes = changedBoxes(before, scene, houses);
   if (!changes) return undefined;
   if (!changes.length && before.scene.parcels === scene.parcels) return before.result;
@@ -174,7 +176,7 @@ function updated(before: Yards, scene: CityScene, houses: readonly YardHouse[]):
   const boxes = boxesOf(around).map(box => grown(box, REACH)),
     box = boxes.reduce<Box>((all, b) => ({ minX: Math.min(all.minX, b.minX), minY: Math.min(all.minY, b.minY), maxX: Math.max(all.maxX, b.maxX), maxY: Math.max(all.maxY, b.maxY) }), emptyBox());
   const part = some.length
-    ? buildYardEnclosures(
+    ? yield* buildYardEnclosureSteps(
         { ...scene, streets: scene.streets.filter(s => meets(grown(extend(emptyBox(), s.street.path), s.width + REACH), box)), walls: scene.walls.map(w => ({ ...w, pieces: w.pieces.filter(piece => meets(grown(extend(emptyBox(), piece), REACH), box)) })) },
         some,
         true,
@@ -206,10 +208,10 @@ function updated(before: Yards, scene: CityScene, houses: readonly YardHouse[]):
   return result;
 }
 
-function yardsOf(scene: CityScene, houses: readonly YardHouse[]): Yards['result'] {
+function* yardsOf(scene: CityScene, houses: readonly YardHouse[]): Generator<void, Yards['result']> {
   let before: Yards | undefined;
   for (let i = 0; !before && i < houses.length; i++) before = lastYards.get(houses[i]);
-  const result = (before && updated(before, scene, houses)) ?? buildYardEnclosures(scene, houses),
+  const result = (before && (yield* updated(before, scene, houses))) ?? (yield* buildYardEnclosureSteps(scene, houses)),
     yards = { scene, houses, result };
   for (const house of houses) lastYards.set(house, yards);
   return result;
@@ -217,8 +219,13 @@ function yardsOf(scene: CityScene, houses: readonly YardHouse[]): Yards['result'
 
 /** Source identity changes only with retained buildings, not on camera/colour updates. */
 export function updateYardEnclosures(scene: CityScene, source: object, houses: () => readonly YardHouse[]): void {
+  runSteps(updateYardEnclosureSteps(scene, source, houses));
+}
+
+export function* updateYardEnclosureSteps(scene: CityScene, source: object, houses: () => readonly YardHouse[]): Generator<void, void> {
   if (applied.get(scene) === source) return;
-  const result = yardsOf(scene, houses());
+  const result = yield* yardsOf(scene, houses());
+  if (applied.get(scene) === source) return;
   scene.lotEnclosures = scene.fixedLotEnclosures?.length ? [...scene.fixedLotEnclosures, ...result.enclosures] : result.enclosures;
   scene.lotYards = result.yards;
   applied.set(scene, source);

@@ -97,6 +97,8 @@ export interface LiveFrame {
   readonly now: number;
   /** The view changed since the previous frame, or did so less than the settle delay ago. */
   readonly moving: boolean;
+  /** A retained picture of this same pose already blends in the new scene. */
+  readonly blendingScene?: boolean;
   /** 'light' on slow hardware (displayQuality.ts): layers drop optional detail. */
   readonly quality: 'full' | 'light';
   /** False for a Fast look: the live picture also serves at rest. */

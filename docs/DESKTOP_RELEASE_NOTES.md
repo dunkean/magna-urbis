@@ -14,6 +14,11 @@
 - The workshop shows the map plot boundary and checks every floor before accepting edits. Extending one wing keeps the others in place. Oblique room partitions no longer split triangular houses on import.
 
 - Workshop grid, labels and floor overlays update the plan without rebuilding the 3D model. Height previews follow the display refresh, and repeated building draws leave time for input.
+- Group roof changes leave incompatible courtyards open. Redrawn houses keep a roof, and removing a concave house leaves neighbouring wings and pavilions intact.
+- Courtyard roof heights now follow the width of the wings. Large towns prepare fences in smaller steps and defer hidden fences. Walking checks fewer distant walls.
+- Editing a house reuses unchanged neighbours and keeps local streets and parcels in place. Group edits combine overlapping map updates faster.
+- The workshop keeps the floor plan on screen while the pointer moves within the same room, furnishing, wall outline or roof.
+- In orbit, settling after a zoom blends the ground and roads once, reducing redraws of the town and trees.
 - Zooming leaves inactive map styles until the camera rests. Static layers can finish their fade without redrawing the whole scene while tiles load.
 - Satellite acacias have new branching silhouettes and overhead crowns. Low savanna riverbank shrubs keep foliage down to the ground in the billboard view.
 - Satellite forests keep steadier colour across zoom levels. Top-down billboards use their map projections. With Always 3D trees, the transition follows the zoom without exposing the forest floor. Regional tiles blend together, and ground and road transitions continue after the camera stops.

@@ -2,6 +2,7 @@
  * Yard enclosure runs, gates and material batches. Called by the City 3D scene adapter and sibling mesh builders.
  * Reads the globally joined enclosure runs and gates, the palette and ground under each batch.
  */
+import { runSteps } from '../runSteps';
 import type { PlacedBuilding } from '../../../../rust/bridge/urbanArchitecture';
 import type { MaterialPattern, Point, Surface, Vertex3 } from '../../../../rust/bridge/housesContract';
 import { type YardLine, type YardMesh, type YardStation } from '../urbanBuildingGeometry';
@@ -119,6 +120,10 @@ interface YardGroup {
 /** The join and gate solve is town-wide. Group its final output in encounter order, including jambs that
  * belong to a gate in a different batch. A change at either end of a run can then invalidate both batches. */
 export function city3dLotEnclosures(enclosures: readonly LotEnclosure[], heightAt?: City3dHeight, palette: CityPalette = 'terrain', reuse?: SeatedMeshes): PlacedBuilding[] {
+  return runSteps(city3dLotEnclosureSteps(enclosures, heightAt, palette, reuse));
+}
+
+export function* city3dLotEnclosureSteps(enclosures: readonly LotEnclosure[], heightAt?: City3dHeight, palette: CityPalette = 'terrain', reuse?: SeatedMeshes): Generator<void, PlacedBuilding[]> {
   const { runs, gates } = yardRuns(enclosures as readonly YardBoundary[]),
     groups = new Map<string, YardGroup>(),
     gatePosts = new Set<Point>();
@@ -148,9 +153,12 @@ export function city3dLotEnclosures(enclosures: readonly LotEnclosure[], heightA
     group.gates.push(gate);
     if (reuse) group.inputs.push('gate', e.material, e.fenceStyle, e.culture, e.height, a.x, a.y, b.x, b.y);
   }
-  return SeatedMeshes.compose(reuse, batch => {
+  return yield* SeatedMeshes.composeSteps(reuse, function* (batch) {
     const buildings: PlacedBuilding[] = [];
-    for (const [key, group] of groups) buildings.push(...batch(key, group.inputs, heightAt, at => yardBatch(key, group, gatePosts, palette, at)));
+    for (const [key, group] of groups) {
+      buildings.push(...batch(key, group.inputs, heightAt, at => yardBatch(key, group, gatePosts, palette, at)));
+      yield;
+    }
     return buildings;
   });
 }

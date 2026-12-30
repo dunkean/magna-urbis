@@ -1,10 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { editableMassingBodies, massingEditApplied } from '../../rust/bridge/urbanHouseEdits';
+import { editableMassingBodies, massingEditApplied, recoveredCourtRoof } from '../../rust/bridge/urbanHouseEdits';
 
 const patch = { overrides: { roof: 'RF-HIP', floors: 3 } as never };
 const programme = (massing: unknown[]) => ({ massing }) as never;
 
 describe('massingEditApplied follows urban/massing/edits.rs', () => {
+  it('allows only the incompatible part of a saved courtyard edit to be reported as skipped', () => {
+    const court = programme([{ roof: 'ring', floors: 3 }]);
+    expect(recoveredCourtRoof(court, { overrides: { roof: 'RF-DOME', floors: 3 } as never })).toBe(true);
+    expect(recoveredCourtRoof(court, { overrides: { roof: 'RF-DOME', floors: 4 } as never })).toBe(false);
+    expect(recoveredCourtRoof(court, patch)).toBe(false);
+  });
   it('ignores minor pieces the native edit keeps (yard details, porches, dormers)', () => {
     const edited = programme([
       { roof: 'hip', floors: 3, eave_m: 9 },

@@ -1,3 +1,4 @@
+import { runSteps } from './runSteps';
 import { cityPaletteLook } from './style/cityPalette';
 import type { CityLod, CityPalette, CityParcel, CityScene } from './city/model/contract';
 import { CITY_LOD_LIMITS } from './city/levels';
@@ -484,6 +485,12 @@ interface Piece {
  * `part`: the houses are some blocks of the town (yardUpdate.ts), whose parcel graph is not the one to keep.
  */
 export function buildYardEnclosures(scene: CityScene, houses: readonly YardHouse[], part = false): YardGeometry {
+  return runSteps(buildYardEnclosureSteps(scene, houses, part));
+}
+
+/** The live scene can pause inside a town. Keep graph and output private until complete. */
+export function* buildYardEnclosureSteps(scene: CityScene, houses: readonly YardHouse[], part = false): Generator<void, YardGeometry> {
+  let work = 0;
   const result: YardGeometry = { enclosures: [], owners: [], yards: [], pairs: 0, gates: [], stats: {} };
   const note = (zone: string, why: string): void => {
     const k = `${zone}/${why}`;
@@ -539,7 +546,10 @@ export function buildYardEnclosures(scene: CityScene, houses: readonly YardHouse
     }
     if (house.cluster) clusters.set(house.cluster, [...(clusters.get(house.cluster) ?? []), pi]);
   };
-  for (const house of houses) addHouse(house);
+  for (const house of houses) {
+    if (++work % 64 === 0) yield;
+    addHouse(house);
+  }
   if (!lots.size) return result;
   const footprintBins = new SpatialBins(
     footprints.map(f => shapeBox(f)),
@@ -548,6 +558,7 @@ export function buildYardEnclosures(scene: CityScene, houses: readonly YardHouse
   // ---- who is closed: one draw per row of lots, one per house in the country
   const closed = new Set<number>();
   for (const lot of lots.values()) {
+    if (++work % 64 === 0) yield;
     const p = scene.parcels[lot.pi],
       P = lot.profile,
       own = P.inset > 0,
@@ -573,6 +584,7 @@ export function buildYardEnclosures(scene: CityScene, houses: readonly YardHouse
   };
   // ---- inset cultures: each closed lot on its own ring, out of the shared graph; house walls interrupt it as they do a limit
   for (const pi of [...closed]) {
+    if (++work % 64 === 0) yield;
     const lot = lots.get(pi)!,
       p = scene.parcels[pi],
       want = lot.profile.inset;
@@ -663,7 +675,9 @@ export function buildYardEnclosures(scene: CityScene, houses: readonly YardHouse
   scene.parcels.forEach((p, pi) => {
     if (p.use !== 'reserve' && blocks.has(`${p.layout}/${p.block}`)) for (const s of ringsOf(p)) for (const ring of [s.outer, ...s.holes]) if (ring.length >= 3) rings.push({ owner: pi, ring });
   });
+  if (rings.length > 128) yield;
   const { edges, nodes } = retainedBoundaryGraph(scene.layouts, rings, !part);
+  if (edges.length > 256) yield;
   // ---- yards: clusters, then merges along the longest shared limit
   const parent = new Map<number, number>();
   const find = (i: number): number => {
@@ -729,6 +743,7 @@ export function buildYardEnclosures(scene: CityScene, houses: readonly YardHouse
   }
   // gardens and unbuilt plots belong to the built lot they share most limit with
   for (const pi of shared.keys()) {
+    if (++work % 64 === 0) yield;
     const p = scene.parcels[pi];
     if (lots.has(pi) || !(p.use === 'garden' || CLOSABLE.has(p.use))) continue;
     const home = neighbours(pi).find(([q, l]) => l >= ATTACH_M && closed.has(q) && lots.has(q) && sameBlock(pi, q));
@@ -750,6 +765,7 @@ export function buildYardEnclosures(scene: CityScene, houses: readonly YardHouse
     if (lot && (!y.lot || lot.size > y.lot.size)) y.lot = lot;
   }
   for (const y of yards.values()) {
+    if (++work % 64 === 0) yield;
     note(scene.parcels[y.lot!.pi].zone, 'yard');
     for (const pi of y.parcels) for (const s of ringsOf(scene.parcels[pi])) result.yards.push({ parcel: y.lot!.pi, shape: { outer: s.outer, holes: s.holes } });
   }
@@ -1119,7 +1135,10 @@ export function buildYardEnclosures(scene: CityScene, houses: readonly YardHouse
       }
     }
   };
-  live.forEach(traceChain);
+  for (const chain of live) {
+    if (++work % 32 === 0) yield;
+    traceChain(chain);
+  }
   const keep = new Uint8Array(pieces.length).fill(1);
   // ---- lanes: the longer bank keeps its fence, the shorter is left open on the lane
   const lanes = pieces
@@ -1161,6 +1180,7 @@ export function buildYardEnclosures(scene: CityScene, houses: readonly YardHouse
   });
   const gateAt = new Map<number, [Point, Point]>();
   for (const [r, y] of yards) {
+    if (++work % 64 === 0) yield;
     const o = y.lot!,
       center = mean(o.points),
       width = o.farm ? 3.5 : (y.size > 600 && draw(o.id, 6) < 0.5) || draw(o.id, 2) >= o.profile.front ? 2.6 : 1.3;

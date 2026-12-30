@@ -285,13 +285,8 @@ export const grow4 = (c: CityGlBox4, b: CityGlBox4): void => {
 const cellKey = (b: CityGlBox4, cellSize = CITY_GL_CELL): number => (Number.isFinite(b[0]) ? (Math.floor((b[1] + b[3]) / 2 / cellSize) + 32768) * 65536 + Math.floor((b[0] + b[2]) / 2 / cellSize) + 32768 : -1);
 /** Items packed between two pauses of the resumable packers (about a millisecond of work). */
 const PACK_STEP = 256;
-/** Runs a resumable packer to its end (the synchronous packers are their steps run at once: same output). */
-export function runSteps<T>(steps: Generator<void, T>): T {
-  for (;;) {
-    const r = steps.next();
-    if (r.done) return r.value;
-  }
-}
+import { runSteps } from './runSteps';
+export { runSteps };
 /** Pack items (each a list of shapes sharing one feature id = firstFeature + item index)
  * grouped by grid cell, row-major; one chunk per occupied cell. Pauses every PACK_STEP items. */
 function* packLayerSteps(packer: CityGlPacker, items: ReadonlyArray<readonly Shape[]>, firstFeature: number): Generator<void, CityGlSourceLayer> {

@@ -24,6 +24,13 @@ const run = <T>(steps: Generator<void, T>): T => {
 };
 
 describe('local edit regions', () => {
+  it('revisits an earlier corner reached only by a merged edit and preserves region order', () => {
+    const clearings = [rect(100, 100, 2, 2), rect(440, 440, 2, 2), rect(164, 38, 2, 64), rect(100, 38, 64, 2)];
+    expect(changedClearings({ ways: [], clearings: [] }, { ways: [], clearings }, 4000)).toEqual([
+      { x0: 76, y0: 14, x1: 190, y1: 126 },
+      { x0: 416, y0: 416, x1: 466, y1: 466 },
+    ]);
+  });
   it('shapes the ground again only inside the region, as a whole shaping would', () => {
     const kept = [lot(100, 100), lot(600, 600)],
       before = run(groundShapeSteps(1024, [{ lots: [...kept, lot(300, 300)] }], new UrbanGroundCuts(), slope))!,

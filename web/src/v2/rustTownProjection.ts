@@ -8,8 +8,10 @@ import { quarterEditKey, quarterEditSource } from '../../../rust/bridge/urbanQua
 
 /** The last projection of each snapshot (urban layer, population, culture): a worker/page hop sends the urban layers that
  * share its arrays (naming copies included) without those arrays, and the receiver projects them again (urbanPack.ts). */
-const projections = new WeakMap<RustTownSnapshot, { urban: UrbanLayer; population: number; culture: string }>();
-export const lastProjection = (snapshot: RustTownSnapshot): { urban: UrbanLayer; population: number; culture: string } | undefined => projections.get(snapshot);
+type BuildingLayer = Pick<UrbanLayer, 'buildings' | 'masses'>;
+interface CachedProjection { urban: BuildingLayer; population: number; culture: string }
+const projections = new WeakMap<RustTownSnapshot, CachedProjection>();
+export const lastProjection = (snapshot: RustTownSnapshot): CachedProjection | undefined => projections.get(snapshot);
 const zones = new Set<UrbanZone>(['core', 'middle', 'edge', 'faubourg', 'village']);
 const zone = (value?: string): UrbanZone => (zones.has(value as UrbanZone) ? (value as UrbanZone) : 'core');
 const roles = new Set<StreetRole>(['radial', 'ring', 'street', 'lane', 'close', 'quay', 'wall-lane', 'track', 'boundary']);
@@ -31,11 +33,16 @@ export function projectRustTown(snapshot: RustTownSnapshot, population: number, 
   projections.set(snapshot, { urban, population, culture });
   return urban;
 }
-function projectTown(snapshot: RustTownSnapshot, population: number, culture: string): UrbanLayer {
-  const layout = snapshot.layouts[0];
-  if (!layout) throw new Error('Le moteur Rust a renvoyé un plan urbain vide.');
-  const partition = snapshot.partitions?.[0];
-  const footprintH = layout.structure?.allocated.length ? layout.structure.allocated : layout.quarters.map(q => q.shape);
+/** The workshop replaces only the two building arrays. Register only those
+ * arrays for worker transfers so local names and edited streets survive. */
+export function projectTownEdit(snapshot: RustTownSnapshot, previous: RustTownSnapshot, base: UrbanLayer | undefined, population: number, culture: string): UrbanLayer {
+  if (!base) return projectRustTown(snapshot, population, culture);
+  const urban = projectBuildings(snapshot, previous);
+  projections.set(snapshot, { urban, population, culture });
+  return { ...base, ...urban };
+}
+
+function projectBuildings(snapshot: RustTownSnapshot, previous?: RustTownSnapshot): BuildingLayer {
   const buildings: UrbanBuilding[] = [],
     ids: string[] = [];
   // A single request can produce several independent buildings. Only
@@ -46,7 +53,25 @@ function projectTown(snapshot: RustTownSnapshot, population: number, culture: st
     seen.add(b.parcel_id);
   }
   const requestByParcel = snapshot.scene?.buildings.length ? requestIndex(snapshot.sites) : new Map<string, string>();
-  for (const building of snapshot.scene?.buildings ?? []) {
+  const before = previous && previous.sites === snapshot.sites ? projections.get(previous)?.urban.buildings : undefined;
+  const old = before && previous?.scene?.buildings;
+  const current = snapshot.scene?.buildings ?? [];
+  let oldOffset = 0;
+  for (let i = 0; i < current.length; i++) {
+    const building = current[i];
+    const requestId = shared.has(building.parcel_id) ? building.id : requestByParcel.get(building.parcel_id) ?? building.id;
+    // The workshop preserves unchanged source objects. Reuse a component
+    // only at the corresponding source index and with its current plot alias.
+    const prior = old?.[i];
+    const offset = oldOffset;
+    oldOffset += prior?.footprint.length ?? 0;
+    if (before && prior === building && (before[offset] as (UrbanBuilding & { nativeRequestId?: string }) | undefined)?.nativeRequestId === requestId) {
+      for (let j = offset; j < oldOffset; j++) {
+        buildings.push(before[j]);
+        ids.push(building.id);
+      }
+      continue;
+    }
     const volumes = building.volumes,
       height = Math.max(0, ...volumes.map(v => v.z_m + v.wall_height_m + v.roof_height_m - building.ground_z_m));
     const massing = (building as typeof building & { programme?: { massing?: { roof: string; eave_m: number; rise_m: number; floors: number; wall: string; cover?: string }[] } }).programme?.massing;
@@ -86,13 +111,22 @@ function projectTown(snapshot: RustTownSnapshot, population: number, culture: st
         orientation: (building.transform.orientation_deg * Math.PI) / 180,
         nativeId: building.id,
         nativeParcelId: building.parcel_id,
-        nativeRequestId: shared.has(building.parcel_id) ? building.id : requestByParcel.get(building.parcel_id) ?? building.id,
+        nativeRequestId: requestId,
       };
       buildings.push(projection);
       ids.push(building.id);
     }
   }
   snapshot.buildingIds = ids;
+  return { buildings, masses: snapshot.scene?.buildings.flatMap(b => b.footprint) ?? [] };
+}
+
+function projectTown(snapshot: RustTownSnapshot, population: number, culture: string): UrbanLayer {
+  const layout = snapshot.layouts[0];
+  if (!layout) throw new Error('Le moteur Rust a renvoyé un plan urbain vide.');
+  const partition = snapshot.partitions?.[0];
+  const footprintH = layout.structure?.allocated.length ? layout.structure.allocated : layout.quarters.map(q => q.shape);
+  const { buildings, masses } = projectBuildings(snapshot);
   const walls: UrbanLayer['walls'] = (layout.enclosures ?? []).map(wall => ({
     path: wall.path,
     closed: true,
@@ -132,7 +166,7 @@ function projectTown(snapshot: RustTownSnapshot, population: number, culture: st
     })),
     parcels: parcels.map(p => ({ poly: p.shape.outer, use: p.use === 'common' ? 'green' : p.use, block: p.block, front: p.front ?? undefined, nativeId: p.id })),
     buildings,
-    masses: snapshot.scene?.buildings.flatMap(b => b.footprint) ?? [],
+    masses,
     walls,
     landmarks: [],
     squares: parcels.filter(p => ['place', 'market', 'court', 'common'].includes(p.use)).map(p => p.shape.outer),

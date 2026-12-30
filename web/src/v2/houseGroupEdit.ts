@@ -45,9 +45,9 @@ export interface GroupHouse {
   target: GroupHouseTarget | undefined;
 }
 
-export type GroupExclusion = 'filtered' | 'copy' | 'no-source' | 'protected';
+export type GroupExclusion = 'filtered' | 'copy' | 'no-source' | 'protected' | 'courtyard';
 /** Why a house does not take a group edit, for the panel. */
-export const GROUP_EXCLUSION_TEXT: Record<GroupExclusion, string> = { filtered: 'Other type than the filter', copy: 'Copy: edit its original house', 'no-source': 'Generated source not found: regenerate the town first', protected: 'Protected: remove its protection to edit it' };
+export const GROUP_EXCLUSION_TEXT: Record<GroupExclusion, string> = { courtyard: 'This roof would cover the courtyard', filtered: 'Other type than the filter', copy: 'Copy: edit its original house', 'no-source': 'Generated source not found: regenerate the town first', protected: 'Protected: remove its protection to edit it' };
 
 const requestIdOf = (b: UrbanBuilding): string | undefined => (b as UrbanBuilding & { nativeRequestId?: string }).nativeRequestId;
 const nativeKey = (settlement: string, requestId: string) => `${settlement}/${requestId}`;
@@ -128,15 +128,19 @@ export function groupRoofValue(settings: V2Settings, mods: readonly unknown[], s
  * Splits a selection into the houses an edit applies to and the ones left out, with the reason. `kind` filters by
  * building type; `forProtection` keeps protected houses (protecting or unprotecting them is the edit).
  */
-export function groupEligibility(houses: readonly GroupHouse[], mods: readonly unknown[], options: { kind?: string; forProtection?: boolean } = {}): { eligible: GroupHouse[]; excluded: { house: GroupHouse; reason: GroupExclusion }[] } {
+export function groupEligibility(houses: readonly GroupHouse[], mods: readonly unknown[], options: { kind?: string; forProtection?: boolean; roof?: GroupRoofShape } = {}): { eligible: GroupHouse[]; excluded: { house: GroupHouse; reason: GroupExclusion }[] } {
   const eligible: GroupHouse[] = [],
     excluded: { house: GroupHouse; reason: GroupExclusion }[] = [];
   for (const house of houses) {
-    const reason: GroupExclusion | undefined = options.kind && (house.building.kind || 'house') !== options.kind ? 'filtered' : !house.target ? 'no-source' : house.target.copyId ? 'copy' : !options.forProtection && isProtected(mods, house.target) ? 'protected' : undefined;
+    const reason: GroupExclusion | undefined = options.kind && (house.building.kind || 'house') !== options.kind ? 'filtered' : !house.target ? 'no-source' : house.target.copyId ? 'copy' : !options.forProtection && isProtected(mods, house.target) ? 'protected' : options.roof && incompatibleCourt(house, options.roof) ? 'courtyard' : undefined;
     if (reason) excluded.push({ house, reason });
     else eligible.push(house);
   }
   return { eligible, excluded };
+}
+
+function incompatibleCourt(house: GroupHouse, roof: GroupRoofShape): boolean {
+  return !!house.building.courtyards?.length && roof !== 'gable' && roof !== 'hip' && roof !== 'flat';
 }
 
 /** Counts of the exclusions by reason, in a stable order. */
@@ -168,7 +172,7 @@ export function planGroupRoof(settings: V2Settings, mods: readonly unknown[], se
     legacy = 0,
     unchanged = 0;
   for (const house of houses) {
-    if (!house.target || house.target.copyId) continue;
+    if (!house.target || house.target.copyId || incompatibleCourt(house, shape)) continue;
     const requestId = requestIdOf(house.building);
     if (requestId) {
       const key = nativeKey(settlement, requestId);

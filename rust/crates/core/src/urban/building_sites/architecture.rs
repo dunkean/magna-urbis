@@ -58,9 +58,42 @@ pub(super) fn apply_massing_overrides(request: &mut Value, layout: &Layout, part
     for patch in [quarter_edit, block_edit, parcel_edit].into_iter().flatten().chain(selected) {
         let Some(controls) = patch.get("overrides") else { continue };
         let shapes: Vec<super::super::Shape> = serde_json::from_value(request["preview"].clone()).map_err(|error| error.to_string())?;
-        edit_volume(&mut request["programme"]["massing"], &shapes, controls)?;
+        replay_volume(&mut request["programme"]["massing"], &shapes, controls)?;
     }
     Ok(())
+}
+
+/// A saved or inherited roof can become impossible after replanning the lot.
+/// Preserve the courtyard and apply independent storey/material changes. The
+/// bridge reports the missing roof through its normal per-house edit check.
+/// Direct edits still go through edit_volume and reject incompatible roofs.
+fn replay_volume(pieces: &mut Value, shapes: &[super::super::Shape], controls: &Value) -> Result<(), String> {
+    if matches!(controls["roof"].as_str(), Some("RF-DOME" | "dome" | "RF-PYRAMID" | "pyramid" |
+        "RF-CONICAL" | "RF-CONE" | "cone" | "RF-BARREL" | "barrel"))
+        && shapes.iter().any(|shape| !shape.holes.is_empty())
+    {
+        let mut remaining = controls.clone();
+        if let Some(fields) = remaining.as_object_mut() {
+            fields.remove("roof");
+            fields.remove("roof_pitch_deg");
+        }
+        return edit_volume(pieces, shapes, &remaining);
+    }
+    edit_volume(pieces, shapes, controls)
+}
+
+#[test]
+fn scoped_roof_keeps_the_court_and_edits_other_lots() {
+    let square = super::super::geometry::rectangle(0., 0., 20., 20.);
+    let mut court = square.clone();
+    court.holes.push(super::super::geometry::rectangle(6., 6., 14., 14.).outer);
+    let controls = json!({"roof":"RF-PYRAMID","roof_pitch_deg":35,"infill":"stone"});
+    let mut m = json!([{"floors":2,"eave_m":6.0,"roof":"flat","ridges":[]}]);
+    replay_volume(&mut m, &[court], &controls).unwrap();
+    assert_eq!(m[0]["roof"], "flat");
+    assert_eq!(m[0]["wall"], "stone");
+    replay_volume(&mut m, &[square], &controls).unwrap();
+    assert_eq!(m[0]["roof"], "pyramid");
 }
 
 /// Town lots and standalone buildings share the same edits.

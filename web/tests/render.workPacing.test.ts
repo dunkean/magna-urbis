@@ -282,6 +282,21 @@ it('keeps the dissolve alive while an upload waits without redrawing static laye
   expect(liveStats().dissolving).toBe(true);
 });
 
+it('hands tile fades to the retained scene only for a stationary pose with time left to blend', () => {
+  const f = fixture();
+  const states: boolean[] = [];
+  f.compositor.setLayer('city', { name: 'city', ready: () => true, draw: frame => states.push(!!frame.blendingScene), dispose() {} });
+  f.compositor.draw(view, 8, 8, 1, true);
+  f.complete();
+  f.time(70);
+  f.compositor.draw(view, 8, 8, 1, false);
+  f.time(450);
+  f.compositor.draw(view, 8, 8, 1, false);
+  f.time(460);
+  f.compositor.draw({ ...view, cx: 502 }, 8, 8, 1, true);
+  expect(states).toEqual([false, true, false, false]);
+});
+
 it('blends the retained scene without submitting the layers again until another frame is due', async () => {
   const f = fixture();
   const draw = vi.fn();

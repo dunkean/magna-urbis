@@ -10,7 +10,23 @@ const ROOFS: Record<string, MassingRoof> = { gable: 'gable', hip: 'hip', 'tiled-
 export const massingRoof = (word: string | undefined): MassingRoof => ROOFS[word ?? ''] ?? 'flat';
 
 /** Eave, rise and ridge of a roof of `height` metres in all over `ring`, its ridge along `orientation` (radians). */
-export function plainRoof(ring: readonly Vec2[], orientation: number, height: number, roof: MassingRoof, pitch: number): Pick<MassingPiece, 'eave_m' | 'rise_m' | 'roof' | 'ridges'> {
+export function plainRoof(ring: readonly Vec2[], orientation: number, height: number, roof: MassingRoof, pitch: number, holes: readonly (readonly Vec2[])[] = []): Pick<MassingPiece, 'eave_m' | 'rise_m' | 'roof' | 'ridges'> {
+  // Match urban/massing/edits.rs: divide built area by both eaves, not the span across the void.
+  if (holes.length && roof !== 'flat') {
+    let area = 0, perimeter = 0;
+    for (const boundary of [ring, ...holes]) {
+      let twice = 0;
+      for (let i = 0; i < boundary.length; i++) {
+        const a = boundary[i], b = boundary[(i + 1) % boundary.length];
+        twice += a.x * b.y - a.y * b.x;
+        perimeter += Math.hypot(b.x - a.x, b.y - a.y);
+      }
+      area += (boundary === ring ? 0.5 : -0.5) * Math.abs(twice);
+    }
+    const half = Math.min(6, Math.max(0, area) / Math.max(1e-6, perimeter));
+    const rise = round2(Math.min(5, Math.tan((pitch * Math.PI) / 180) * half));
+    return { roof: 'ring', ridges: [], rise_m: rise, eave_m: round2(Math.max(2.5, height - rise)) };
+  }
   const u = { x: Math.cos(orientation), y: Math.sin(orientation) },
     v = { x: -u.y, y: u.x },
     c = ringCentroid(ring as Vec2[]);
@@ -67,5 +83,5 @@ export function patchedPiece(piece: MassingPiece, ring: readonly Vec2[], before:
     };
   }
   const { volumes: _volumes, ...plain } = piece;
-  return { ...plain, floors, ...plainRoof(ring, after.orientation ?? 0, height, massingRoof(after.roof), piece.rise_m && piece.wall === 'stone' ? 38 : 35) };
+  return { ...plain, floors, ...plainRoof(ring, after.orientation ?? 0, height, massingRoof(after.roof), piece.rise_m && piece.wall === 'stone' ? 38 : 35, after.courtyards ?? before.courtyards) };
 }

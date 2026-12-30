@@ -66,12 +66,22 @@ export class RestDissolve {
     this.running = true;
   }
 
+  private remaining(now: number): number {
+    return Math.min(Math.max(this.movedAt + STOP_MS, this.owedAt + OWED_MS), this.movedAt + LONGEST_MS) - now;
+  }
+
+  /** Only replace a local fade while the full picture is still blending at
+   * normal speed. Near the end the blend can jump straight to its target. */
+  coversRefinement(now: number): boolean {
+    return this.running && this.remaining(now) > CATCH_UP_MS;
+  }
+
   /** The picture to present for the frame just drawn into `drawn`. `owed`: the frame still misses a tile or a layer.
    * Leaves the picture's framebuffer bound. */
   mix(quad: RasterQuad, drawn: WebGLTexture, now: number, owed: boolean): WebGLTexture {
     if (!this.running) return drawn;
     if (owed) this.owedAt = now;
-    const left = Math.min(Math.max(this.movedAt + STOP_MS, this.owedAt + OWED_MS), this.movedAt + LONGEST_MS) - now;
+    const left = this.remaining(now);
     if (left <= 0) {
       this.running = false;
       return drawn;

@@ -26,7 +26,7 @@ import type { LiveCityEnv, LiveLayer } from '../render/live/contract';
 import { createLiveCityLayer } from '../render/city/live/townLayer';
 import type { LiveCityLayer, LiveCityTowns } from '../render/city/live/contract';
 import { countWork } from '../render/workCount';
-import { updateYardEnclosures } from '../render/yardUpdate';
+import { updateYardEnclosureSteps } from '../render/yardUpdate';
 import { shapeBox, SpatialBins } from '../render/city/model/geometry';
 
 export interface NativeCityMap {
@@ -275,16 +275,29 @@ export function createNativeCityMap(world: World, prepared?: PreparedCities): Na
     return liveTier!.merged;
   }
   let volumeLots: readonly LotEnclosure[] | undefined;
+  // The flat plan and the standing meshes may both ask for the same yards.
+  // An interrupted consumer leaves the producer available for the other one.
+  let pendingLots: Generator<void, readonly LotEnclosure[]> | undefined;
   function* lotEnclosureSteps(): Generator<void, readonly LotEnclosure[]> {
-    if (volumeLots) return volumeLots;
+    while (!volumeLots) {
+      pendingLots ??= collectLots();
+      const step = pendingLots.next();
+      if (!step.done) { yield; continue; }
+      volumeLots = step.value;
+      pendingLots = undefined;
+      volumePlan = undefined;
+    }
+    return volumeLots;
+  }
+  function* collectLots(): Generator<void, readonly LotEnclosure[]> {
     const lots: LotEnclosure[] = [];
     for (const entry of entries) {
       const base = entry.large?.base ?? entry.buildings;
-      updateYardEnclosures(entry.plan, base.items, () => base.items.map(b => b.building));
+      yield* updateYardEnclosureSteps(entry.plan, base.items, () => base.items.map(b => b.building));
       for (const lot of entry.plan.lotEnclosures ?? []) lots.push(lot);
       yield;
     }
-    return (volumeLots ??= lots);
+    return lots;
   }
   let yardTrees: { scale: number; groves: readonly CityCanopy[] } | undefined;
   function* yardTreeSteps(scale: number): Generator<void, readonly CityCanopy[]> {
@@ -302,8 +315,8 @@ export function createNativeCityMap(world: World, prepared?: PreparedCities): Na
   /** Both building tiers share the merged plan and its derived enclosures. */
   let volumePlan: CityScene | undefined;
   let liveBinding: LiveBinding | undefined, liveTowns: LiveCityTowns | undefined;
-  function* liveSceneSteps(planOnly = false, view?: { viewport: Box; metresPerPixel: number }): Generator<void, { plan: CityScene; buildings?: BuildingSet }> {
-    yield* lotEnclosureSteps();
+  function* liveSceneSteps(planOnly = false, view?: { viewport: Box; metresPerPixel: number }, includeLots = true): Generator<void, { plan: CityScene; buildings?: BuildingSet }> {
+    if (includeLots) yield* lotEnclosureSteps();
     if (!volumePlan) {
       const plans = entries.filter(e => e.plan.layouts.length || e.plan.footprint.length || e.plan.blocks.length || e.plan.parcels.length || e.plan.streets.length || e.plan.walls.length || e.plan.activityGround?.length);
       const merged = yield* mergePlanGeometrySteps(

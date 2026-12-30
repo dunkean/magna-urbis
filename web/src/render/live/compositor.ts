@@ -289,6 +289,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     frame.target = null;
     frame.now = now;
     frame.moving = moving;
+    frame.blendingScene = false;
     frame.quality = options.quality();
     frame.refineAtRest = options.refineAtRest?.() ?? true;
     frame.exportBackground = undefined;
@@ -1325,6 +1326,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       scene = samples > 1 ? sceneGroup.ensure(width, height, samples) : undefined;
     if (!readback) dissolve.begin(view, width, height, started, sceneShown && scene && scene === held ? scene.resolve : undefined);
     sceneShown = !readback && !!scene;
+    frame.blendingScene = sceneShown && !moving && dissolve.coversRefinement(started);
     const target = scene?.fbo ?? null;
     let redraw = false;
     if (traceStyle && !layerTimers && !opProbe) timer.begin(moving);

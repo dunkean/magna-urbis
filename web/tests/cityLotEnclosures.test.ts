@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import * as work from '../src/render/workCount';
 import { buildCityScene } from '../src/render/cityCanvas';
 import { buildYardEnclosures, type YardHouse } from '../src/render/cityLotEnclosures';
-import { updateYardEnclosures } from '../src/render/yardUpdate';
+import { updateYardEnclosureSteps, updateYardEnclosures } from '../src/render/yardUpdate';
 import { city3dLotEnclosures } from '../src/render/city3d/yards';
 import { yardRuns, yardStyle } from '../src/render/yardStyle';
 import { UrbanBuildingPass, type Batch } from '../src/render/city3d/buildingPass';
@@ -106,6 +106,17 @@ describe('house yards', () => {
       counter.mockRestore();
     }
   });
+  it('does not expose partial boundaries when a town update pauses', () => {
+    const { scene, houses } = fixture();
+    const before = scene.lotEnclosures;
+    const many = Array.from({ length: 64 }, () => houses[0]);
+    const task = updateYardEnclosureSteps(scene, {}, () => many);
+    expect(task.next().done).toBe(false);
+    expect(scene.lotEnclosures).toBe(before);
+    for (const _ of task) { /* finish */ }
+    expect(scene.lotEnclosures).toEqual(buildYardEnclosures(scene, many).enclosures);
+  });
+
   it('keeps the fences of a town whose edited house stands on the same ground', () => {
     const { scene, houses } = fixture(),
       shown = (list: YardHouse[]) => {

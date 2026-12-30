@@ -215,10 +215,11 @@ export class DrapedGround {
     this.batches.clear();
     tiles.begin();
     drape?.begin();
-    // The material and vector layers finish independently, often a few
-    // frames after the wheel stops. Keep blending that last refinement.
+    // At rest the compositor can already be fading the whole picture of
+    // this pose. A second fade here would resubmit every visible layer
+    // for 180 ms. Keep square fades when moving or without a retained frame.
     if (frame.moving) this.lastMotion = frame.now;
-    const blend = frame.quality !== 'light' && frame.exportBackground === undefined && (frame.moving || frame.now - this.lastMotion < 900);
+    const blend = !frame.blendingScene && frame.quality !== 'light' && frame.exportBackground === undefined && (frame.moving || frame.now - this.lastMotion < 900);
     this.fades.begin();
     this.retreat.begin();
     this.fadeCount = 0;

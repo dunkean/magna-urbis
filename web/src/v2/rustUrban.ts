@@ -26,7 +26,7 @@ import { siteVisualScene, type CityPlacementRequest } from '../ui/urbanSilhouett
 import { projectUrbanSite, type UrbanSiteVisual } from '../ui/urbanSiteStore';
 import type { UrbanBuildingSiteQuery } from '../../../rust/bridge/urbanBuildingSite';
 import { partitionsFromPack } from '../../../rust/bridge/urbanParcelPack';
-import { geometryConfigs, localArchitectureSettings, scopedHouseEdit, siteQuarter, siteBlock, refusedUse, requireHouseEditSuccess, isMassingEdit, massingEditApplied } from '../../../rust/bridge/urbanHouseEdits';
+import { geometryConfigs, localArchitectureSettings, scopedHouseEdit, siteQuarter, siteBlock, refusedUse, requireHouseEditSuccess, isMassingEdit, massingEditApplied, recoveredCourtRoof } from '../../../rust/bridge/urbanHouseEdits';
 import { urbanParentControls } from './generationEdits';
 import { runtimeBlockEdits, partitionLayout } from '../../../rust/bridge/urbanBlockEdits';
 import { replayUrbanRoadEdits, streetMoves, type UrbanStreetEdit, type UrbanRoadSources, type RoadChanges } from './urbanRoadEditing';
@@ -1125,7 +1125,10 @@ export async function generateRustTown(
       const patch = scopedHouseEdit(resolved.layout, resolved.parcels, quarterHouseEdits ? siteQuarter(snapshot.layouts, request) : undefined, request.parcel_id, own, blockHouseEdits ? siteBlock(snapshot.layouts, request) : undefined);
       const shape = { overrides: patch.overrides };
       if (isMassingEdit(shape) && !massingEditApplied(request.programme, shape)) {
-        if (!earlierHouse(request) && namedHouse(request)) throw new Error('The edit failed to preserve the existing footprint. Choose a different roof or number of storeys.');
+        // A fresh load has no previous edit state. A roof inherited from the
+        // saved recipe may now conflict with a courtyard in the rebuilt town.
+        const recovered = !previousEditState && request.preview && request.surface.some(piece => piece.holes.length) && recoveredCourtRoof(request.programme, shape);
+        if (!recovered && !earlierHouse(request) && namedHouse(request)) throw new Error('The edit failed to preserve the existing footprint. Choose a different roof or number of storeys.');
         unkept.add(request.id);
       }
     }

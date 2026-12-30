@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applyBuildingEdits, buildingSignature, type BuildingEdit } from '../src/v2/edits';
-import { changedSceneBuildings, copyBuildingId, editedNativeCities, transformPlacedBuilding, withoutPieces } from '../src/v2/nativeSceneEdits';
+import { changedSceneBuildings, copyBuildingId, editedNativeCities, transformPlacedBuilding, standInPlacedBuilding, withoutPieces } from '../src/v2/nativeSceneEdits';
 import { localOccupationRegions } from '../src/v2/localEditRegion';
 import { city3dScene } from '../src/render/city3d/scene';
 import type { UrbanBuilding, World } from '../src/gen/types';
@@ -167,6 +167,21 @@ describe('native 3D scene follows building edits', () => {
     // The new house across its footprint is displaced, the protected one stands in 3D where it is in 2D.
     expect(scene.buildings.map(x => x.id)).toEqual(['a']);
     expect(scene.buildings[0]).toBe(a);
+  });
+
+  it('removes a concave U even when its centre lies outside, leaving an inner pavilion alone', () => {
+    const outer = [[0,0],[12,0],[12,14],[10,14],[10,2],[2,2],[2,14],[0,14]].map(([x,y]) => ({ x, y }));
+    const wing = { outer, holes: [] }, small = { outer: square(5, 5, 2), holes: [] };
+    const source = { ...placed('u', 0), footprint: [wing, small], roof_footprint: [wing, small] };
+    const ring = [...outer.slice(2), ...outer.slice(0, 2)].reverse().map(p => ({ ...p }));
+    expect(withoutPieces(source, [ring])?.footprint).toEqual([small]);
+    const court = { outer: square(0, 0, 12), holes: [square(2, 2, 8)] };
+    expect(withoutPieces({ ...source, footprint: [court, small] }, [court.outer])?.footprint).toEqual([small]);
+  });
+
+  it('projects a redrawn courtyard with a roof spanning the wings only', () => {
+    const shown = { ...project(placed('u', 0)), poly: square(0, 0, 40), courtyards: [square(4, 4, 32)], height: 9 };
+    expect(standInPlacedBuilding(shown, 'u')).toMatchObject({ programme: { massing: [{ roof: 'ring', rise_m: 1.4, eave_m: 7.6 }] } });
   });
 
   it('drops only the deleted piece of a multi-piece native building and transforms points generically', () => {

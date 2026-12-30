@@ -216,7 +216,11 @@ export function mountHouseGroupTools(host: HTMLElement, state: PageState, action
   }
 
   async function applyRoof(shape: GroupRoofShape): Promise<void> {
-    const check = groupEligibility(selected(), state.mods, { kind: group.kind || undefined });
+    const check = groupEligibility(selected(), state.mods, { kind: group.kind || undefined, roof: shape });
+    if (!check.eligible.length && check.excluded.some(x => x.reason === 'courtyard')) {
+      actions.toast(getLanguage() === 'fr' ? 'Ce toit couvrirait la cour. Choisissez un toit plat, à deux ou à quatre pans.' : 'This roof would cover the courtyard. Choose a flat, gable or hip roof.', true);
+      return;
+    }
     if (!check.eligible.length) {
       actions.toast(translate('No editable house in the selection.'), true);
       return;

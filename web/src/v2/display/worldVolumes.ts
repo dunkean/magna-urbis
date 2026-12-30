@@ -27,7 +27,7 @@ import type { ResolvedAppearance } from '../../render/appearanceRecipe';
 import { city3dBuildingsSteps, city3dFarmBuildings, city3dFarmSources, city3dPadSteps, city3dStructures, city3dWithExtras, type City3dReuse } from '../../render/city3d/display';
 import type { City3dDisplayScene } from '../../render/city3d/scene';
 import type { City3dHeight } from '../../render/city3d/types';
-import { city3dLotEnclosures } from '../../render/city3d/yards';
+import { city3dLotEnclosureSteps } from '../../render/city3d/yards';
 import { city3dStairs, stairColors, STAIR_RISER, STAIR_TREAD } from '../../render/city3dStairs';
 import { moatMeshInputs, MOAT_WATER_DEFAULT, MOAT_WATER_MATERIAL, type MoatWaterPaint } from '../../render/city3dMoat';
 import { moatWaterColour, type MoatFill } from '../../render/moatModel';
@@ -696,7 +696,7 @@ export class WorldVolumes {
       meshes!.city = city;
       meshes!.scenes.clear();
     }
-    const enclosures = yards && city ? city3dLotEnclosures(yield* city.lotEnclosureSteps(), heightAt, 'terrain', this.yardReuse) : [];
+    const enclosures = yards && city ? yield* city3dLotEnclosureSteps(yield* city.lotEnclosureSteps(), heightAt, 'terrain', this.yardReuse) : [];
     yield;
     if (!buildingsOnly && !meshes!.grove) {
       const canopy = cityCanopy(layouts, source?.buildings);

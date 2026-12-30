@@ -27,7 +27,7 @@ function massing(part: RoofSurface, level: Level, floors: number, height: number
   const axis = orientedBox(part.outer)?.axis ?? { x: 1, y: 0 };
   const turn = Math.atan2(axis.y, axis.x) + (Math.PI * part.turn) / 180;
   const piece: MassingPiece = {
-    ...plainRoof(part.outer, turn, height, part.holes.length && roof !== 'flat' ? 'ring' : roof, pitch),
+    ...plainRoof(part.outer, turn, height, roof, pitch, part.holes),
     floors,
     eave_m: height + (part.extra ?? 0),
     wall: level.wallMaterial ?? style.wall,

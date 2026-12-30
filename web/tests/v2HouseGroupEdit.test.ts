@@ -19,6 +19,12 @@ const house = (index: number, b: UrbanBuilding, copyId?: string): GroupHouse => 
 const settings = (buildings: Record<string, unknown> = {}) => ({ options: { seed: 's', culture: 'roman' }, urban: { backend: 'rust', buildings } }) as unknown as V2Settings;
 
 describe('house group selection', () => {
+  it('leaves courtyards open without refusing a dome on the other houses', () => {
+    const houses = [house(0, building(0, { nativeRequestId: 'court', courtyards: [square(1, 1)] })), house(1, building(10, { nativeRequestId: 'villa' }))];
+    expect(groupEligibility(houses, [], { roof: 'dome' }).excluded.map(x => x.reason)).toEqual(['courtyard']);
+    expect(planGroupRoof(settings(), [], 'main', houses, 'dome').native).toBe(1);
+    expect(planGroupRoof(settings(), [], 'main', houses, 'hip').native).toBe(2);
+  });
   const town = [building(0), building(10, { kind: 'inn' }), building(20), building(100)];
   it('picks houses by rectangle or lasso on their footprint centre', () => {
     expect(
