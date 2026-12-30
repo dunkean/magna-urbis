@@ -289,7 +289,7 @@ export class DrapedGround {
       const key = tileKey(tier, x, y);
       if (!cut) {
         const fade = this.fades.shows(key, tileKey(tier - 1, x >> 1, y >> 1), (x & 1) + 2 * (y & 1), t, ink, frame.now, !!frame.moving && frame.quality !== 'light', tiles, drape);
-        if (fade && this.fadeCount < MAX_SQUARE_FADES) {
+        if (fade) {
           const { tile, ink } = fade.from;
           write(this.fadeSquares, this.fadeCount * SQUARE_FLOATS, tier, x, y, tile.layer, tile, ink, split, 2 + Math.min(0.999, fade.strength));
           this.fadePages[2 * this.fadeCount] = tile.page;
@@ -423,7 +423,7 @@ export class DrapedGround {
       for (let c = 0; c < SQUARE_FLOATS; c++) squares[dest + c] = found[i * SQUARE_FLOATS + c];
     }
     this.count = count;
-    this.fadeCount = Math.min(this.fadeCount, MAX_PATCHES - used);
+    this.fadeCount = this.fades.trim(MAX_PATCHES - used);
     squares.set(this.fadeSquares.subarray(0, this.fadeCount * SQUARE_FLOATS), used * SQUARE_FLOATS);
     if (this.mesh!.setSquares(squares, used + this.fadeCount)) this.stats.uploads++;
   }
@@ -533,18 +533,24 @@ export class DrapedGround {
       gl.enable(gl.BLEND);
       gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
       gl.depthFunc(gl.LEQUAL);
-      for (let i = 0; i < this.fadeCount; i++) {
-        const ground = this.tiles.page(this.fadePages[2 * i]);
+      // Opacity and UVs are per-instance. Consecutive squares from the
+      // same two pages share a draw, preserving their blending order.
+      for (let i = 0; i < this.fadeCount;) {
+        const page = this.fadePages[2 * i], inkPage = this.fadePages[2 * i + 1];
+        let end = i + 1;
+        while (end < this.fadeCount && this.fadePages[2 * end] === page && this.fadePages[2 * end + 1] === inkPage) end++;
+        const ground = this.tiles.page(page);
         gl.activeTexture(gl.TEXTURE2);
-        gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.draped ? frame.drape!.page(this.fadePages[2 * i + 1]) : ground);
+        gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.draped ? frame.drape!.page(inkPage) : ground);
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D_ARRAY, ground);
-        mesh.drawSquares(this.count + i, 1);
+        mesh.drawSquares(this.count + i, end - i);
+        stats.drawCalls++;
+        i = end;
       }
       gl.depthFunc(gl.LESS);
       gl.disable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-      stats.drawCalls += this.fadeCount;
       stats.triangles += this.fadeCount * SQUARE_TRIANGLES;
     }
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);

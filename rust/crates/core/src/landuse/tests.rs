@@ -300,6 +300,47 @@ fn agricultural_overlap(layer: &Layer, sample: &Region) -> f64 {
 }
 
 #[test]
+fn the_strip_between_two_villages_reaches_both_real_lot_edges() {
+    // At 6 m per cell, the former setback consumed two of six columns.
+    let mut study = rural_study();
+    let cell = 6.0;
+    study.cell = cell;
+    study.map_size = study.w as f64 * cell;
+    study.soil_context["cell"] = serde_json::json!(cell);
+    study.options["mapSize"] = serde_json::json!(study.map_size);
+    study.options["landuseDiversity"] = serde_json::json!(false);
+    study.soil.fill(0.94);
+    let west = p(114.0, 192.0);
+    let east = p(270.0, 192.0);
+    let left = piece(rect(west.x, west.y, 120.0, 180.0, 0.0));
+    let right = piece(rect(east.x, east.y, 120.0, 180.0, 0.0));
+    study.geometry = serde_json::json!({
+        "site": { "center": west, "reserveRadius": 80.0 },
+        "roads": [], "terrain": { "rivers": [] },
+        "settlements": [
+            {"main":true, "center":west, "population":450, "key":"west"},
+            {"main":false, "center":east, "population":450, "key":"east"}
+        ]
+    });
+    study.plan = Some(serde_json::json!({
+        "population":450, "farmsteads":false, "farmingIntensity":100,
+        "footprint":[left, right], "settlementFootprints":{"west":[left],"east":[right]}
+    }));
+    let start = raster::idx(west, study.w, study.h, cell);
+    study.travel_from = Some(start);
+    study.cost = crate::site::travel_cost(study.w, cell, start, &study.pass, &study.height);
+    let layer = generate_rural(&study).unwrap().layer;
+    for lot in [&left, &right] {
+        assert!(agricultural_overlap(&layer, lot) < 0.1);
+    }
+    for x in [176.0, 208.0] {
+        let edge = piece(rect(x, 192.0, 4.0, 150.0, 0.0));
+        let cropped = agricultural_overlap(&layer, &edge);
+        assert!(cropped > 300.0, "edge {x} cultivated {cropped} m² / 600");
+    }
+}
+
+#[test]
 fn productive_land_shared_by_two_villages_keeps_uncultivated_gaps() {
     let mut study = rural_study();
     let cell = 75.0;

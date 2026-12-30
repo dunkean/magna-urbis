@@ -1,5 +1,6 @@
 import { gpuContext } from '../gpu/context';
 import crowns from './forest/crowns.webp?url';
+import ultra from './forest/crowns-ultra.webp?url';
 import compact from './forest/crowns-compact.webp?url';
 import small from './forest/crowns-small.webp?url';
 import { fullMipLevels, shapeBytes } from '../gpu/allocation';
@@ -9,15 +10,17 @@ import { checkWorldUpload, releaseWorldTexture, type WorldTexture } from './worl
 function storage(width: number, height: number) {
   return { format: 'RGBA8' as const, width, height, levels: fullMipLevels(width, height) };
 }
-function sheet(url: string, side: 256 | 128 | 64) {
+function sheet(url: string, side: 512 | 256 | 128 | 64) {
   const width = 14 * side, height = 9 * side;
   // Visible Extra trees retain the 2.625 MiB sheet even if ground pages fill the ledger.
   const priority: 'required' | 'optional' = side === 64 ? 'required' : 'optional';
   return { url, side, width, height, priority, bytes: shapeBytes(storage(width, height)) };
 }
 const sheets = [sheet(crowns, 256), sheet(compact, 128), sheet(small, 64)];
+const ultraSheets = [sheet(ultra, 512), ...sheets];
 type Sheet = (typeof sheets)[number];
 interface Request {
+  high: boolean;
   sheet: Sheet;
   image?: HTMLImageElement;
 }
@@ -33,12 +36,14 @@ export class ForestAtlas {
   // A refused upload waits for more headroom. Broken files wait for reset.
   private readonly refusedAt = new Map<Sheet, number>();
 
-  get side(): 0 | 64 | 128 | 256 {
+  get side(): 0 | Sheet['side'] {
     return this.resident;
   }
 
-  prepare(gl: WebGL2RenderingContext, invalidate: () => void): void {
-    if (this.texture || typeof Image === 'undefined' || gl.isContextLost()) return;
+  prepare(gl: WebGL2RenderingContext, invalidate: () => void, high = false): void {
+    if (typeof Image === 'undefined' || gl.isContextLost()) return;
+    if (this.request && this.request.high !== high) this.request = undefined;
+    if (this.texture && high === (this.resident === 512)) return;
     const gpu = gpuContext(gl);
     const room = gpu.ledger.available();
     if (this.request) {
@@ -47,8 +52,11 @@ export class ForestAtlas {
       this.request = undefined;
       // Ground pages can take the room between decode and upload.
       if (fits(sheet, room)) {
-        this.texture = upload(gl, image, sheet);
-        if (this.texture) {
+        const made = upload(gl, image, sheet);
+        if (made) {
+          // A change of model must not flash the fallback meshes while decoding.
+          if (this.texture) releaseWorldTexture(gl, this.texture, false);
+          this.texture = made;
           this.resident = sheet.side;
           invalidate();
           return;
@@ -59,9 +67,9 @@ export class ForestAtlas {
         this.refusedAt.set(sheet, Math.max(room, sheet.bytes - 1));
       }
     }
-    const next = sheets.find(s => fits(s, room) && room > (this.refusedAt.get(s) ?? -1) && s.width <= gpu.limits().maxTextureSize);
-    if (!next) return;
-    this.request = { sheet: next };
+    const next = (high ? ultraSheets : sheets).find(s => fits(s, room) && room > (this.refusedAt.get(s) ?? -1) && s.width <= gpu.limits().maxTextureSize);
+    if (!next || (this.texture && high && next.side !== 512)) return;
+    this.request = { sheet: next, high };
     void this.decode(this.request, invalidate);
   }
 

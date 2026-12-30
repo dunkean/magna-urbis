@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { DrapeCoverage, type DrapeTile, type DrapeTiles } from '../src/render/world/contract';
 import { quadrantOf, TileRetreat } from '../src/render/world/tileRetreat';
-import { SquareFades } from '../src/render/world/squareFades';
+import { MAX_SQUARE_FADES, SquareFades } from '../src/render/world/squareFades';
 
 const image = (extra: Partial<DrapeTile> = {}): DrapeTile => ({ page: 0, layer: 1, span: 1, u0: 0, v0: 0, ...extra });
 
@@ -26,6 +26,24 @@ describe('zoom-out at the edge of a modelled stand', () => {
     expect(show(32, true)).toBeUndefined();
     expect(show(48, true)).toBeDefined();
     expect(show(64, false)).toBeUndefined();
+  });
+
+  it('does not resurrect old imagery that never fit the previous draw', () => {
+    const fades = new SquareFades(), hold = vi.fn(() => true);
+    const source = { hold } as unknown as DrapeTiles;
+    const old = image({ source: { slot: 1 } }), next = image({ source: { slot: 2 } });
+    const show = (key: number, tile: DrapeTile, now: number) => fades.shows(key, -1, 0, tile, undefined, now, true, source, undefined);
+    fades.begin();
+    for (let i = 0; i <= MAX_SQUARE_FADES; i++) show(i, old, 0);
+    fades.begin();
+    for (let i = 0; i < MAX_SQUARE_FADES; i++) expect(show(i, next, 16)).toBeDefined();
+    expect(show(MAX_SQUARE_FADES, next, 16)).toBeUndefined();
+    expect(hold).toHaveBeenCalledTimes(MAX_SQUARE_FADES);
+    expect(fades.trim(1)).toBe(1);
+    fades.begin();
+    expect(show(0, next, 32)).toBeDefined();
+    expect(show(1, next, 32)).toBeUndefined();
+    expect(show(MAX_SQUARE_FADES, next, 32)).toBeUndefined();
   });
 
   it('immediately shows sharper roads even while the ground is fading', () => {

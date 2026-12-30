@@ -25,6 +25,7 @@ registerMessages({
   'Tree model': { en: 'Tree model', fr: 'Modèle d’arbre' },
   'Blob 3D': { en: 'Blob 3D', fr: 'Blob 3D' },
   'Billboard 3D': { en: 'Billboard 3D', fr: 'Billboard 3D' },
+  'Billboard Ultra': { en: 'Billboard Ultra', fr: 'Billboard Ultra' },
   'Auto (Blob 3D)': { en: 'Auto (Blob 3D)', fr: 'Auto (Blob 3D)' },
   'Auto (Billboard 3D)': { en: 'Auto (Billboard 3D)', fr: 'Auto (Billboard 3D)' },
   'Modelled trees near the camera': { en: 'Modelled trees near the camera', fr: 'Arbres modélisés près de la caméra' },
@@ -55,7 +56,7 @@ export function mountWorldTreeControls(state: PageState, actions: PageActions): 
     '<label title="Modelled trees near the camera" hidden><input type="checkbox" data-trees>3D trees</label>' +
       '<label title="Tree model" hidden><select data-tree-model aria-label="Tree model">' +
       '<option value="off" disabled hidden>Tree model</option><option value="auto">Auto (Blob 3D)</option>' +
-      '<option value="blob">Blob 3D</option><option value="billboard">Billboard 3D</option></select></label>' +
+      '<option value="blob">Blob 3D</option><option value="billboard">Billboard 3D</option><option value="ultra">Billboard Ultra</option></select></label>' +
       '<label title="Near the camera, trees stay modelled at every angle, straight down included; farther away they are flat crowns. In the painted styles they stand in the tilted view only." data-trees-lock-label hidden><input type="checkbox" data-trees-lock>Always 3D trees</label>' +
       // The range follows the switch without its own words, so the tilted row keeps to 1600 px with the PNG button.
       `<label title="Display distance of the modelled trees (m)" data-tree-distance-label hidden><input type="range" aria-label="Display distance of the modelled trees (m)" data-tree-distance min="${TREE_DISTANCE_MIN}" max="${TREE_DISTANCE_MAX}" step="100" aria-label="Display distance of the modelled trees (m)"></label>`,
@@ -140,7 +141,7 @@ export function mountWorldTreeControls(state: PageState, actions: PageActions): 
   on.onchange = () => showModelledTrees(state, actions, on.checked);
   model.onchange = () => {
     const choice = model.value;
-    if (model.disabled || (choice !== 'auto' && choice !== 'blob' && choice !== 'billboard')) return;
+    if (model.disabled || (choice !== 'auto' && choice !== 'blob' && choice !== 'billboard' && choice !== 'ultra')) return;
     if (!on.checked) showModelledTrees(state, actions, true);
     setTreeModelPreference(choice);
   };

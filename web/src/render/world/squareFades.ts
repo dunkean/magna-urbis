@@ -3,7 +3,7 @@
  * tile at once, and for a moment once more over it with the tile it showed before, fading away. */
 import { CROWN_COVERAGE, type DrapeTile, type DrapeTiles } from './contract';
 
-/** Length of a fade, and the most squares that fade together (each costs a draw call). */
+/** Length of a fade, and the most extra squares drawn together. */
 export const SQUARE_FADE_MS = 180;
 export const MAX_SQUARE_FADES = 24;
 
@@ -25,6 +25,7 @@ const quarter = (tile: DrapeTile, q: number): DrapeTile => ({ ...tile, span: til
 
 export class SquareFades {
   private readonly squares = new Map<number, Square>();
+  private readonly active: Square[] = [];
   private frame = 0;
   private count = 0;
   private readonly answer = { from: undefined as unknown as Shown, strength: 0 };
@@ -34,6 +35,14 @@ export class SquareFades {
     if (this.squares.size > 2 * this.count + 256) for (const [key, square] of this.squares) if (square.seen < this.frame) this.squares.delete(key);
     this.frame++;
     this.count = 0;
+    this.active.length = 0;
+  }
+
+  /** Base terrain wins when the instance stream fills. An overlay that
+   * wasn't actually drawn must never bring back an old texture later. */
+  trim(room: number): number {
+    while (this.active.length > room) this.active.pop()!.from = undefined;
+    return this.active.length;
   }
 
   /** The square, if the last frame showed it. */
@@ -78,10 +87,11 @@ export class SquareFades {
       from.inkSlot = square.inkSlot;
     }
     // The layer of a tile baked again or evicted meanwhile holds something else.
-    if (!moving || strength <= 0 || !ground.hold?.(from.tile, from.slot) || (from.ink && !drape?.hold?.(from.ink, from.inkSlot))) {
+    if (!moving || strength <= 0 || this.active.length >= MAX_SQUARE_FADES || !ground.hold?.(from.tile, from.slot) || (from.ink && !drape?.hold?.(from.ink, from.inkSlot))) {
       square.from = undefined;
       return undefined;
     }
+    this.active.push(square);
     this.answer.from = from;
     this.answer.strength = strength * strength * (3 - 2 * strength);
     return this.answer;

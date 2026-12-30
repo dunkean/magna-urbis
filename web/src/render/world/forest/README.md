@@ -32,4 +32,10 @@ The GPU budget determines the cell size. Cells of 256, 128 and 64 pixels give sh
 
 The Satellite town map loads only `town-plans.webp` for its yard, court, square and park stamps. The bake packs the nine complete overhead projections (column 11, counted from zero) into the first three rows in model order. The fourth row repeats the first three trees with their leaves hidden for winter. Each cell measures 128 pixels. The whole sheet takes 1 MiB with mipmaps, and the renderer uses the same planting positions, rotations and frame sizes as the standing models.
 
+## Optional Billboard Ultra
+
+Run the same bake command with `--ultra` to produce only `crowns-ultra.webp`. The source cutouts in `web/scripts/forest-sprigs.png` were generated with GPT Image for this project. The quadrants contain oak, ash, pine and spruce sprays. The offline baker maps them onto the original branching geometry and shades each projection from the full model. Tree seeds, mesh budgets, planting positions, overhead map stamps and the regular sheets stay unchanged.
+
+The Ultra sheet has 512-pixel cells (7168 × 4608, about 168 MiB including mipmaps). The renderer requests it only on explicit selection and falls back to the standard sheets if necessary. It keeps the previous texture visible until the replacement uploads. Both the close meshes and the distant profile place the horizontal projection nearer the top of each species' crown.
+
 The Billboard 3D option selects the atlas in Satellite. Auto selects it at Extra detail. Bare winter limbs, orchard trees and artwork for the printed styles have their own rendering paths. Nearby Satellite plans show the same projected crowns as the orbit. From afar the forest returns to the ground material. Under heavy load, a single bounding quad reconstructs each distant tree from its three complete profiles. Only the original leafy and conifer forms add twig sprites at close range.

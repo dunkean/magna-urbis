@@ -27,7 +27,7 @@ struct Access {
     cost: u32,
 }
 
-fn adjacent(i: usize, n: usize) -> impl Iterator<Item = usize> {
+pub(super) fn adjacent(i: usize, n: usize) -> impl Iterator<Item = usize> {
     [
         (i % n > 0).then(|| i - 1),
         (i >= n).then(|| i - n),

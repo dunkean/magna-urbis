@@ -2,7 +2,7 @@
  * Bake the Satellite forest atlas from EZ Tree and original dryland tree models.
  * From web/, install the generator in a private tool directory (no app dependency):
  *   npm install --prefix out/forest-tool --ignore-scripts --no-audit @dgreenheck/ez-tree@1.1.0 three@0.167.1
- *   node scripts/bake_forest.mjs out/forest-tool
+ *   node scripts/bake_forest.mjs out/forest-tool [--ultra]
  * One local Chromium page, no HTTP server or remote assets. See world/forest/README.md.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -13,12 +13,14 @@ const modules = resolve(process.argv[2] ?? 'out/forest-tool', 'node_modules');
 const tree = resolve(modules, '@dgreenheck/ez-tree');
 const three = resolve(modules, 'three');
 const out = 'src/render/world/forest';
+const ultra = process.argv.includes('--ultra');
 const context = await launchV2Chrome({ freshProfile: true, backend: 'd3d11', viewport: { width: 1200, height: 900 } });
 try {
   const page = context.pages()[0];
   const files = { '/tree': resolve(tree, 'build/ez-tree.es.js'), '/three': resolve(three, 'build/three.module.js') };
   await page.route('http://forest.local/**', route => {
     const path = new URL(route.request().url()).pathname;
+    if (ultra && path === '/sprigs') return route.fulfill({ contentType: 'image/png', body: readFileSync(new URL('./forest-sprigs.png', import.meta.url)) });
     if (path === '/') return route.fulfill({ contentType: 'text/html', body: '<script type="importmap">{"imports":{"three":"/three"}}</script>' });
     if (!Object.hasOwn(files, path)) return route.abort();
     return route.fulfill({ contentType: 'text/javascript', body: readFileSync(files[path]) });
@@ -26,7 +28,7 @@ try {
   page.on('console', msg => console.log(msg.text().slice(0, 340)));
   await page.goto('http://forest.local/');
   console.log(await requireCaptureGpu(page));
-  const result = await page.evaluate(async () => {
+  const result = await page.evaluate(async ultra => {
     const T = await import('/three');
     const loaded = new Promise((ok, fail) => {
       T.DefaultLoadingManager.onLoad = ok;
@@ -35,7 +37,24 @@ try {
     const { Tree } = await import('/tree');
     await loaded;
     const renderer = new T.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
-    const side = 256;
+    const side = ultra ? 512 : 256;
+    // Keep tree geometry, anchors and seeds identical. Project the same
+    // branch through all depth slabs, including the overhead silhouette.
+    const sprigs = new Image();
+    if (ultra) {
+      sprigs.src = '/sprigs';
+      await sprigs.decode();
+    }
+    function foliage(row) {
+      const tile = row < 3 ? (row === 1 ? 1 : 0) : row - 2;
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = side;
+      const w = sprigs.width / 2, h = sprigs.height / 2;
+      canvas.getContext('2d').drawImage(sprigs, tile % 2 * w, Math.floor(tile / 2) * h, w, h, 3, 3, side - 6, side - 6);
+      const map = new T.CanvasTexture(canvas);
+      map.colorSpace = T.SRGBColorSpace;
+      return map;
+    }
     const variants = [
       ['Oak Medium', 461, 1.17, 1.24],
       ['Ash Medium', 8167, 1.31, 1.34],
@@ -418,13 +437,13 @@ try {
       console.log(name, seed, meshes.map(m => m.geometry.index.count / 3).join(' + '), height.toFixed(2), radius.toFixed(2));
       if (!custom) await Promise.all(meshes.map(m => m.material.map.image.decode()));
       for (const mesh of meshes) {
-        const texture = mesh.material.map;
         const wood = mesh === model.branchesMesh;
+        const texture = ultra && !custom && !wood ? foliage(row) : mesh.material.map;
         texture.premultiplyAlpha = false;
         texture.needsUpdate = true;
         mesh.material = new T.ShaderMaterial({
           side: T.DoubleSide,
-          defines: custom ? { DRY_TREE: 1, DATE_PALM: row >= 7 ? 1 : 0 } : { DATE_PALM: 0 },
+          defines: { ULTRA: Number(ultra), DATE_PALM: Number(row >= 7), ...(custom ? { DRY_TREE: 1 } : {}) },
           uniforms: {
             pigment: { value: texture }, skyMap: { value: null }, wood: { value: wood },
             skyPass: { value: true }, axis: { value: plane }, slab: { value: interval },
@@ -501,6 +520,19 @@ try {
               rgb=vec3(.483,.666,.285)*shade*(.79+.24*facesSky)*(.48+.90*leaf);
               #endif
               ao=.57+.48*exposure/13.+.06*local.y;
+            }
+            #endif
+            #if ULTRA
+            if (!wood) {
+              #ifndef DRY_TREE
+              // Preserve local differences in the sprays. Leave chroma
+              // separation for the runtime's leaf / bark classifier.
+              float level=clamp(.19+leaf*.87,.24,.93);
+              rgb=vec3(min(.88,.65+.16*c.r),1.,.34+.42*c.b)*level*(.86+.19*abs(n.y));
+              #endif
+              float openSky=exposure/13.;
+              ao*=.77+.34*openSky+.07*local.y;
+              rgb.rb*=mix(vec2(.86,1.16),vec2(1.04,.91),openSky);
             }
             #endif
             gl_FragColor=vec4(rgb*ao,1.);
@@ -587,7 +619,7 @@ try {
       sprig.material.uniformsNeedUpdate=true;
       renderer.render(scene,camera);
       scene.remove(sprig);
-      if (custom) meshes[1].material.uniforms.pigment.value.dispose();
+      if (custom || ultra) meshes[1].material.uniforms.pigment.value.dispose();
       sprig.material.dispose();
       sprig.geometry.dispose();
       for (const mesh of meshes) {
@@ -595,6 +627,7 @@ try {
         mesh.material.dispose();
       }
     }
+    if (ultra) return { images: [renderer.domElement.toDataURL('image/webp', .96)], tips };
     const images = [renderer.domElement];
     for (const divisor of [2,4]) {
       const smaller = document.createElement('canvas');
@@ -605,14 +638,19 @@ try {
     }
     images.push(plan);
     return { images: images.map(c => c.toDataURL('image/webp', .96)), tips };
-  });
-  for (const [i, name] of ['crowns', 'crowns-compact', 'crowns-small', 'town-plans'].entries()) {
-    if (!result.images[i].startsWith('data:image/webp;base64,')) throw Error('WebP unavailable');
-    writeFileSync(out + '/' + name + '.webp', Buffer.from(result.images[i].split(',')[1], 'base64'));
+  }, ultra);
+  if (ultra) {
+    if (!result.images[0].startsWith('data:image/webp;base64,')) throw Error('WebP unavailable');
+    writeFileSync(out + '/crowns-ultra.webp', Buffer.from(result.images[0].split(',')[1], 'base64'));
+  } else {
+    for (const [i, name] of ['crowns', 'crowns-compact', 'crowns-small', 'town-plans'].entries()) {
+      if (!result.images[i].startsWith('data:image/webp;base64,')) throw Error('WebP unavailable');
+      writeFileSync(out + '/' + name + '.webp', Buffer.from(result.images[i].split(',')[1], 'base64'));
+    }
+    const rows = Array.from({ length: result.tips.length / 72 }, (_, i) => result.tips.slice(i*72, i*72+72).join(', '));
+    writeFileSync(out + '/tips.ts', '// Generated by scripts/bake_forest.mjs. 24 crown positions per species in tree space.\nexport const FOREST_TIPS = new Float32Array([\n  ' + rows.join(',\n  ') + ',\n]);\n');
+    writeFileSync('src/ui/public/licenses/ez-tree.txt', readFileSync(resolve(tree, 'LICENSE')));
   }
-  const rows = Array.from({ length: result.tips.length / 72 }, (_, i) => result.tips.slice(i*72, i*72+72).join(', '));
-  writeFileSync(out + '/tips.ts', '// Generated by scripts/bake_forest.mjs. 24 crown positions per species in tree space.\nexport const FOREST_TIPS = new Float32Array([\n  ' + rows.join(',\n  ') + ',\n]);\n');
-  writeFileSync('src/ui/public/licenses/ez-tree.txt', readFileSync(resolve(tree, 'LICENSE')));
 } finally {
   await context.close();
 }

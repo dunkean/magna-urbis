@@ -44,7 +44,18 @@ export const FOREST_MESHES = [forestMesh(8, 5), forestMesh(4, 3), forestMesh(0, 
 
 // Offset from mid-height to the leafy table in the two acacia models.
 // The distant ray intersection must hit the same plane as the mesh.
-const tableOffset = 'float tableOffset(float row){return row==3.?.345:row==6.?.30:0.;}';
+const tableOffset = `
+uniform highp int uUltraForest;
+float tableOffset(float row){
+  if(row==3.)return .345;
+  if(row==6.)return .30;
+  if(uUltraForest==0)return 0.;
+  // Upper crown heights from the baked shoot positions. The palm
+  // canopy sits above the fork, not halfway through the clear stem.
+  if(row>=7.)return row==7.?.25:.28;
+  if(row>=4.)return row==4.?0.:.13;
+  return row==0.?.20:row==1.?.11:.05;
+}`;
 
 export const FOREST_VS = `
 ${tableOffset}
@@ -140,7 +151,7 @@ void standTree(vec3 root,float h,float r,bool needle,bool parasol,bool palm,int 
       // The two vertical axes keep their depth slices for oblique views.
       if(acacia&&!full&&layer!=1){gl_Position=vec4(2.,2.,2.,1.);return;}
       float depth=full?0.:(palm?.30:.435)*(float(layer)-1.);
-      if(acacia&&axis==2)depth=1.94*tableOffset(row);
+      if(axis==2)depth=1.94*tableOffset(row);
       if((acacia||palm||axis==2)&&layer==1)layer=3;
       vec2 p=2.*meshVertex.zw-1.;
       vec3 loc=axis==0?vec3(p.x,-depth,p.y):axis==1?vec3(depth,p.x,p.y):vec3(p,depth);
@@ -200,6 +211,15 @@ vec3 sheetLight(vec3 c,vec3 local,float z,float leaf,float light){
   float lit=mix(1.,.66+.60*max(0.,dot(n,treeLight)),treeStrength);
   vec3 bark=c*(uNight==1?vec3(.149,.196,.31):vec3(1.));
   vec3 foliage=crownAlbedo.rgb*clamp(2.04*c.g-.08,.22,1.79)*light;
+  if(uUltraForest!=0){
+    // Retain cool shaded sprays and warmer outer leaves in the seasonal
+    // palette. The same tint follows a specimen through every projection.
+    float sky=clamp(.17+.85*c.g+.23*(z-.5),0.,1.);
+    vec3 hue=mix(vec3(.82,.94,1.08),vec3(1.13,1.04,.89),sky);
+    hue.rb+=clamp(c.rb-vec2(.78,.50)*c.g,vec2(-.12),vec2(.12));
+    float warmth=.12*sin(crownRotation.z);
+    foliage*=hue*vec3(1.+warmth,1.+warmth*.24,1.-warmth);
+  }
   vec3 base=mix(bark,foliage,leaf)*lit;
   return mix(base,uNight==1?vec3(.018,.028,.065):vec3(.77,.85,.88),crownAlbedo.a);
 }

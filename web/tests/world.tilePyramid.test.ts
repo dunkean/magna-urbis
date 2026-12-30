@@ -89,6 +89,45 @@ describe('tile pyramid of the map drape', () => {
     expect(out.layer).toBe(parent);
   });
 
+  it('keeps the requested parent resident under retained fine ink while a neighbour bakes', () => {
+    const p = new TilePyramid(1), out = tile();
+    p.reset(5);
+    bakeAll(p, 0);
+    for (const [t, x] of [[2, 1], [3, 2], [2, 3]]) p.baked(t, x, 0, p.spare(t, x, 0));
+    p.begin();
+    p.resolve(3, 2, 0, 3, 1, out);
+    p.resolve(2, 3, 0, 2, 2, out);
+    p.begin();
+    p.resolve(3, 2, 0, 2, 1, out, true);
+    expect(out.span).toBe(1);
+    p.resolve(2, 0, 0, 2, 2, out, true);
+    expect(bakeAll(p, 2)).toEqual(['2/0/0']);
+    expect(p.needs(2, 3, 0)).toBe(true);
+    p.begin();
+    p.resolve(3, 2, 0, 2, 1, out);
+    expect(out.span).toBe(0.5);
+    expect(p.pending(2)).toBe(0);
+  });
+
+  it('protects the retained parent even when the neighbour started baking before the retreat', () => {
+    const p = new TilePyramid(1), out = tile();
+    p.reset(4);
+    bakeAll(p, 0);
+    for (const [t, x] of [[2, 1], [3, 2]]) p.baked(t, x, 0, p.spare(t, x, 0));
+    p.begin();
+    p.resolve(3, 2, 0, 3, 1, out);
+    p.resolve(2, 0, 0, 2, 2, out);
+    const inFlight = p.spare(2, 0, 0);
+    expect(inFlight).toBeGreaterThanOrEqual(0);
+    p.begin();
+    p.resolve(3, 2, 0, 2, 1, out, true);
+    expect(out.span).toBe(1);
+    p.resolve(2, 0, 0, 2, 2, out, true);
+    expect(p.baked(2, 0, 0, inFlight)).toBeUndefined();
+    expect(p.needs(2, 1, 0)).toBe(false);
+    expect(bakeAll(p, 2)).toEqual(['2/0/0']);
+  });
+
   it('holds a recently shown descendant without requesting it and rejects superseded worlds or recycled slots', () => {
     const pyramid = new TilePyramid(1),
       out = tile();

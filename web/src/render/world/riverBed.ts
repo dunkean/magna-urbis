@@ -65,7 +65,12 @@ export class RiverBed {
     const px = x - c[i], py = y - c[i + 1];
     const t = Math.max(0, Math.min(1, (px * dx + py * dy) / Math.max(1e-12, dx * dx + dy * dy)));
     const width = c[i + 4] + (c[i + 5] - c[i + 4]) * t;
-    const distance = Math.sqrt((px - dx * t) ** 2 + (py - dy * t) ** 2);
+    // Most candidates in a spatial bin miss the wet channel and both
+    // shoulders. A dry point cannot outrank a nearer bank already found.
+    const squared = (px - dx * t) ** 2 + (py - dy * t) ** 2;
+    const reach = 0.5 * width + Math.max(0, BANK_END - best);
+    if (squared > reach * reach) return best;
+    const distance = Math.sqrt(squared);
     const dry = distance - 0.5 * width;
     const rank = dry > 0 ? BANK_END - dry : BANK_END + 1 - distance / Math.max(0.001, 0.5 * width);
     if (rank <= best) return best;

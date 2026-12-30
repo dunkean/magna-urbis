@@ -1,6 +1,10 @@
 ## Alpha 0.3.32
 
+- Satellite offers an optional Billboard Ultra tree model with more detailed leaves, needles and crown shading. It falls back to regular billboards on smaller GPUs.
+- Keep prepared road tiles when zooming out and prevent skipped terrain transitions from flashing back.
+- Fields can meet village boundaries. Narrow gaps between nearby settlements keep one crop or become grass instead of tiny strips.
 - Reduce work while zooming out, loading forests and drawing fields, sand, roofs, hedges and clouds.
+- Reuse terrain heights when turning or walking and skip empty riverbank patches.
 
 ## Alpha 0.3.31
 

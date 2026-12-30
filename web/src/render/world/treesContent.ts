@@ -20,6 +20,20 @@ class Hash {
     this.a = Math.imul(this.a ^ value, 0x01000193);
     this.b = Math.imul(this.b ^ value, 0x85ebca6b);
   }
+  /** Same byte order as byte(), but keep both accumulators local while
+   * walking a whole rectangle. No channel loop or row subarray. */
+  rectangle(data: Uint8Array, start: number, stride: number, bytes: number, rows: number): void {
+    let a = this.a, b = this.b;
+    for (let row = 0; row < rows; row++, start += stride) {
+      for (let i = start, end = start + bytes; i < end; i++) {
+        const value = data[i];
+        a = Math.imul(a ^ value, 0x01000193);
+        b = Math.imul(b ^ value, 0x85ebca6b);
+      }
+    }
+    this.a = a;
+    this.b = b;
+  }
   value(): string {
     return `${this.a >>> 0}:${this.b >>> 0}`;
   }
@@ -82,7 +96,7 @@ function raster(hash: Hash, grid: Raster | undefined, data: Uint8Array | undefin
     x1 = clamp(Math.floor((x + TREES_BLOCK + halo - grid.x) / cell - 0.5) + 1),
     y0 = clamp(Math.floor((y - halo - grid.y) / cell - 0.5)),
     y1 = clamp(Math.floor((y + TREES_BLOCK + halo - grid.y) / cell - 0.5) + 1);
-  for (let j = y0; j <= y1; j++) for (let i = x0; i <= x1; i++) for (let c = 0; c < channels; c++) hash.byte(data[(j * grid.n + i) * channels + c]);
+  hash.rectangle(data, (y0 * grid.n + x0) * channels, grid.n * channels, (x1 - x0 + 1) * channels, y1 - y0 + 1);
 }
 
 export class TreeContent {

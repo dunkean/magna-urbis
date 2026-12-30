@@ -10,6 +10,7 @@ import type { Building3dScene } from '../urbanBuildingGeometry';
 import { BANK_BLOCK, BANK_SIZE_M, BANK_STRIDE, bankBlockSteps, bankDrawShare, bankFullShare, type BankBlock } from './bankPlants';
 import type { GroundShape } from './groundShape';
 import type { TerrainHeights } from './heights';
+import { BlockHeights } from './blockHeights';
 import { treeBuildings } from './treesBuildings';
 import { COVER_BANDS, COVER_MAX, COVER_RANGE, COVER_SIDE, STONE_RANGE, coverEnd, coverOrder, coverReach, groundCoverSteps, screeMesh, type CoverBlock } from './groundCover';
 import { getViewDepth } from './viewDepth';
@@ -241,13 +242,17 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
   const stats: LiveLayerStats = { drawCalls: 0, triangles: 0, ms: 0, instances: 0, bytes: 0 };
   const volume = new ViewVolume(),
     slots = new Map<number, Slot>();
+  const banks = new BlockHeights(BANK_BLOCK, 32),
+    patches = new BlockHeights(COVER_SIDE, 32);
   const wantKey = new Float64Array(MAX_BLOCKS),
     wantDepth = new Float64Array(MAX_BLOCKS),
+    priority: number[] = [],
     visible: Slot[] = [],
     visibleKey = new Float64Array(MAX_BLOCKS),
     visibleAll = new Float64Array(MAX_BLOCKS),
     visibleFull = new Float64Array(MAX_BLOCKS);
   let wanted = 0,
+    ordered = false,
     tick = 0,
     bytes = 0,
     revision = 0;
@@ -279,6 +284,7 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
       samePlan = towns === townGrass?.towns && beds === !!townGrass?.beds;
     // The trees retain their source and update the season on that same object.
     // Both reeds and cover bake seasonal colour into the instance stream.
+    if (banks.sync(nextHeights)) patches.sync(nextHeights);
     if (nextSource === source && nextHeights === heights && nextHeights?.shape === shape && nextHeights?.riverBed === riverBed && nextScene === scene && samePlan && inputs?.season === nextSource?.season && inputs?.calendar === nextSource?.calendar) return;
     if (nextScene !== scene || !samePlan) townGrass = towns && new TownGrass(towns, nextScene, beds);
     const otherMap = nextHeights !== heights;
@@ -288,6 +294,7 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
     riverBed = nextHeights?.riverBed;
     scene = nextScene;
     revision++;
+    wanted = 0;
     building = undefined;
     if (otherMap) {
       for (const slot of slots.values()) drop(slot);
@@ -425,14 +432,21 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
       for (;;) {
         if (performance.now() - started > budgetMs) return true;
         if (!building) {
-          let best = -1;
-          for (let i = 0; i < wanted; i++) if (slots.get(wantKey[i])?.revision !== revision && (best < 0 || wantDepth[i] < wantDepth[best])) best = i;
-          if (best < 0) {
-            wanted = 0;
+          // A draw enumerates each block once. Order only when work reaches
+          // this pose and consume the queue across slices. A block begun in
+          // the previous pose may already have completed by now.
+          if (wanted && !ordered) {
+            for (let i = 0; i < wanted; i++) priority[i] = i;
+            priority.length = wanted;
+            priority.sort((a, b) => wantDepth[b] - wantDepth[a] || b - a);
+            ordered = true;
+          }
+          if (!wanted) {
             evict();
             return growing;
           }
-          const key = wantKey[best];
+          const key = wantKey[priority[--wanted]];
+          if (slots.get(key)?.revision === revision) continue;
           const index = key < 0 ? -1 - key : key;
           const bx = index % 65536, by = Math.floor(index / 65536), buildings = treeBuildings(scene);
           building = { key, steps: key < 0 ? groundCoverSteps(inputs, bx, by, buildings, townGrass, coverMode === 'v2') : bankBlockSteps(inputs, bx, by, buildings) };
@@ -455,6 +469,7 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
         stats.grass = stats.rocks = stats.wetRocks = 0;
         growing = false;
         wanted = 0;
+        ordered = false;
         const detail = frame.quality === 'full' ? options.detail?.() : undefined;
         const mode = detail === 'crafted' || detail === 'v2' ? detail : undefined;
         // A High patch and an Extra patch at the same address have different
@@ -488,7 +503,8 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
               last = Math.ceil(relief.width / BANK_BLOCK) - 1,
               first = (v: number): number => Math.max(0, Math.floor((v - range) / BANK_BLOCK)),
               end = (v: number): number => Math.min(last, Math.floor((v + range) / BANK_BLOCK)),
-              gap = (minX: number, minY: number, x: number, y: number): number => Math.hypot(Math.max(minX - x, 0, x - minX - BANK_BLOCK), Math.max(minY - y, 0, y - minY - BANK_BLOCK));
+              range2 = range * range,
+              gap2 = (minX: number, minY: number, x: number, y: number): number => Math.max(minX - x, 0, x - minX - BANK_BLOCK) ** 2 + Math.max(minY - y, 0, y - minY - BANK_BLOCK) ** 2;
             volume.set(camera);
             let count = 0,
               triangles = 0;
@@ -507,14 +523,14 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
                   const key = -1 - (by * 65536 + bx);
                   const cx = (bx + 0.5) * COVER_SIDE,
                     cy = (by + 0.5) * COVER_SIDE;
-                  const distance = Math.hypot(cx - ex, cy - ey),
+                  const distance = Math.sqrt((cx - ex) ** 2 + (cy - ey) ** 2),
                     horizontal = Math.max(0, distance - COVER_SIDE * 0.71);
                   if (horizontal > warmRange) continue;
                   const slot = slots.get(key);
                   if (slot?.revision !== revision && wanted < MAX_BLOCKS) {
                     // Keep the old 32 m turn margin all around. Stream the extended ring in front
                     // of the camera first, with slack on both sides for an approaching turn.
-                    const z = relief.heightAt(cx, cy) * camera.rise - tz;
+                    const z = patches.at(bx, by) * camera.rise - tz;
                     if (horizontal <= COVER_RANGE + COVER_SIDE || volume.sees(cx - tx, cy - ty, z, 3 * COVER_SIDE)) {
                       // On descent or a walk prioritise the ground actually
                       // in view over the turn margin behind the camera.
@@ -547,12 +563,18 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
                 for (let bx = first(cx); bx <= end(cx); bx++) {
                   const minX = bx * BANK_BLOCK,
                     minY = by * BANK_BLOCK;
-                  if (gap(minX, minY, cx, cy) > range || (disc && gap(minX, minY, tx, ty) <= range)) continue;
+                  if (gap2(minX, minY, cx, cy) > range2 || (disc && gap2(minX, minY, tx, ty) <= range2)) continue;
                   const key = by * 65536 + bx,
-                    slot = slots.get(key),
-                    x = minX + BANK_BLOCK / 2 - tx,
+                    slot = slots.get(key);
+                  // The river pass owns many dry blocks. They still mark
+                  // this address as checked, but need no projection or LOD.
+                  if (slot?.revision === revision && !slot.count) {
+                    slot.used = tick;
+                    continue;
+                  }
+                  const x = minX + BANK_BLOCK / 2 - tx,
                     y = minY + BANK_BLOCK / 2 - ty,
-                    z = (slot?.count ? ((slot.low + slot.high) / 2) * drawn : relief.heightAt(minX + BANK_BLOCK / 2, minY + BANK_BLOCK / 2) * camera.rise) - tz,
+                    z = (slot?.count ? ((slot.low + slot.high) / 2) * drawn : banks.at(bx, by) * camera.rise) - tz,
                     radius = BANK_BLOCK * 0.75 + (slot?.count ? ((slot.high - slot.low) / 2) * drawn : 20 * camera.rise);
                   if (!volume.sees(x, y, z, radius)) continue;
                   const depth = Math.max(closest, volume.depth(x, y, z) - BANK_BLOCK * 0.35),
@@ -669,6 +691,8 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
       }
       if (linking) gl.deleteProgram(linking);
       program = linking = undefined;
+      banks.sync();
+      patches.sync();
       riverBed = undefined;
       source = heights = inputs = scene = undefined;
     },

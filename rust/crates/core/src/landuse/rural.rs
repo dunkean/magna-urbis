@@ -48,6 +48,33 @@ fn field_margin_kind(region: &Region, wooded_climate: bool) -> &'static str {
         "pasture"
     }
 }
+/// Trace one cell under a surveyed town, as for river banks. The exact
+/// footprint is cut from every parcel below. Only use original neighbours
+/// outside the footprint: a field must never propagate across a village.
+fn trace_crop_edges(classes: &mut [u8], built: &[u8], n: usize, blocked: impl Fn(usize) -> bool) {
+    for (i, &inside) in built.iter().enumerate() {
+        if inside == 0 || classes[i] != 0 || blocked(i) {
+            continue;
+        }
+        for j in allocation::adjacent(i, n) {
+            if built[j] == 0 && cultivated(base(classes[j]))
+            {
+                classes[i] = classes[j];
+                break;
+            }
+        }
+    }
+}
+
+/// Twice area / perimeter tends to the usable width of a long ribbon,
+/// including bends and courtyards that fool a bounding rectangle.
+fn field_breadth(r: &Region) -> f64 {
+    let boundary: f64 = std::iter::once(&r.outer).chain(&r.holes)
+        .map(|ring| ring.iter().zip(ring.iter().cycle().skip(1)).map(|(&a, &b)| dist(a, b)).sum::<f64>())
+        .sum();
+    2.0 * region_area(r) / boundary.max(1.0)
+}
+
 pub(crate) struct Soil<'a> {
     input: &'a Input,
     noise: &'a Noise,
@@ -276,12 +303,18 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
     } else {
         built
     };
+    // Crops can meet the surveyed boundary. Keep the larger setback for
+    // siting farm buildings, and for unsurveyed places and fortifications.
+    let mut crop_limit = None;
     if !foot.is_empty() {
         let rings = foot
             .iter()
             .flat_map(|r| std::iter::once(r.outer.clone()).chain(r.holes.clone()))
             .collect::<Vec<_>>();
         rasterize(&rings, n, n, cell, &mut reserve);
+        if surface && planned && arr(&urban["walls"]).is_empty() {
+            crop_limit = Some(reserve.clone());
+        }
         if open_town {
             cover_reserve = Some(reserve.clone());
         }
@@ -388,6 +421,9 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
                     scale[i] = k as f32;
                     if s(&st["detail"]) != "farmstead" {
                         res_sec[i] = 1;
+                        if let Some(limit) = &mut crop_limit {
+                            limit[i] = 1;
+                        }
                     } else {
                         farm_src[i] = 1;
                     }
@@ -985,7 +1021,7 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
             let irrigation = supply.get(i).copied().unwrap_or_default();
             // The broad riverside-meadow estimate reaches dry terraces, too. Exclude
             // low ground there and let soil and drainage decide on higher terraces.
-            if wet[i] != 0 || reserve[i] != 0 || excl[i] != 0 || farm_mask[i] == 1
+            if wet[i] != 0 || crop_limit.as_ref().unwrap_or(&reserve)[i] != 0 || excl[i] != 0 || farm_mask[i] == 1
                 || urban_cover.get(i).is_some_and(|&k| k != 0)
                 || activity_mask.get(i).is_some_and(|&k| k != 0)
                 || wet_ground[i] != 0 || flood[i] && input.hab[i] < 2.0
@@ -1326,6 +1362,13 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
     }
     if special_on {
         special::place(&site, &mut cls, &rr, &mut stats);
+    }
+    if let Some(limit) = crop_limit {
+        trace_crop_edges(&mut cls, &limit, n, |i| {
+            wet[i] != 0 || excl[i] != 0 || farm_mask[i] == 1
+                || urban_cover.get(i).is_some_and(|&k| k != 0)
+                || activity_mask.get(i).is_some_and(|&k| k != 0)
+        });
     }
     stats.insert("ms.lu.classes".into(), class_clock.ms());
     lap.lap("budget");
@@ -1926,6 +1969,27 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
         }
         areas = cleared;
     }
+    if planned && surface && !cover_footprints.is_empty() {
+        // Only after the last lane cut do we know the usable width. Leave
+        // narrow remnants as grass, and work small shared gaps as one plot
+        // rather than dividing them into strips a few metres across.
+        let mut grass = Vec::new();
+        net.furlongs.retain_mut(|fl| {
+            if fl.kind.is_some() || !foot_index.meets(bbox(&fl.region.outer).grow(35.0)) {
+                return true;
+            }
+            let breadth = field_breadth(&fl.region);
+            if breadth < 12.0 {
+                grass.push(Area::new("pasture", std::mem::take(&mut fl.region)));
+                return false;
+            }
+            if !fl.enclosed && fl.enclosure.is_none() && breadth < 2.0 * fl.strip_range.0.max(12.0) {
+                fl.enclosure = Some("none");
+            }
+            true
+        });
+        areas.extend(grass);
+    }
     if planned {
         field_area = net.furlongs.iter().map(|fl| region_area(&fl.region)).sum();
     }
@@ -2341,6 +2405,30 @@ pub(crate) fn claim_holdings(
 #[cfg(test)]
 mod holding_tests {
     use super::*;
+
+    #[test]
+    fn crop_tracing_stops_after_one_cell_and_respects_blockers() {
+        let mut cls = vec![0; 25];
+        cls[10] = 9;
+        cls[14] = 1;
+        cls[5] = 5;
+        let mut footprint = vec![1; 25];
+        for i in [5, 10, 14] {
+            footprint[i] = 0;
+        }
+        trace_crop_edges(&mut cls, &footprint, 5, |i| i == 6);
+        assert_eq!(&cls[10..15], &[9, 9, 0, 1, 1]);
+        assert_eq!(cls[6], 0);
+        assert_eq!(cls[4], 0);
+    }
+
+    #[test]
+    fn a_ribbon_around_a_village_is_not_a_wide_parcel() {
+        let mut r = piece(rect(100.0, 100.0, 160.0, 140.0, 0.7));
+        assert!(field_breadth(&r) > 60.0);
+        r.holes.push(rect(100.0, 100.0, 148.0, 128.0, 0.7));
+        assert!((field_breadth(&r) - 6.0).abs() < 0.01);
+    }
 
     #[test]
     fn only_wooded_climates_fill_substantial_field_margins_with_copses() {

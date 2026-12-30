@@ -19,6 +19,7 @@ import { TerrainHeights } from '../src/render/world/heights';
 import { DRAPE_COARSE_TIERS, MapDrape, drapeLayers } from '../src/render/world/mapDrape';
 import { MAX_PATCHES, PatchList, lodEyeHeight, patchLevels, patchRatio, selectPatches, type PatchQuery } from '../src/render/world/patches';
 import { SQUARE_FLOATS } from '../src/render/world/terrainMesh';
+import { MAX_SQUARE_FADES } from '../src/render/world/squareFades';
 import { createWorldTreesLayer } from '../src/render/world/treesLayer';
 import { MAX_SCALE, type View } from '../src/render/view';
 import { batch, sources } from './helpers/worldBuildings';
@@ -750,6 +751,41 @@ it('draws a square the standing trees cover in part twice, crowned beyond their 
   draped.draw(frame, undefined, [1, 1, 1]);
   expect(draped.stats.patches).toBe(2 * whole);
   draped.dispose();
+});
+
+it('draws all consecutive terrain fades on the same atlas pages in one instanced pass', () => {
+  const { gl, state } = drapeGl();
+  let source = { slot: 0 };
+  const tiles: DrapeTiles = {
+    tilePixels: TILE,
+    mapSize: () => MAP,
+    finestTier: () => 0,
+    revision: () => source.slot,
+    begin() {},
+    resolve: (_tier, _ix, _iy, _wanted, _priority, out) => {
+      Object.assign(out, { page: 0, layer: source.slot, source, u0: 0, v0: 0, span: 1 });
+      return true;
+    },
+    hold: () => true,
+    pageCount: () => 1,
+    page: () => ({}),
+  };
+  const draped = new DrapedGround(gl, tiles);
+  const { frame } = requests(center, 1600, 1000, 1, 'full');
+  try {
+    expect(draped.prepare(undefined)).toBe(true);
+    draped.draw({ ...frame, moving: true, now: 0 }, undefined, [1, 1, 1]);
+    state.drawElementsInstanced.mockClear();
+    source = { slot: 1 };
+    draped.draw({ ...frame, moving: true, now: 16 }, undefined, [1, 1, 1]);
+    const { patches, drawCalls } = draped.stats;
+    const fading = Math.min(MAX_SQUARE_FADES, patches, MAX_PATCHES - patches);
+    expect(fading).toBeGreaterThan(1);
+    expect(drawCalls).toBe(2);
+    expect(state.drawElementsInstanced.mock.calls.map(call => call[4])).toEqual([patches, fading]);
+  } finally {
+    draped.dispose();
+  }
 });
 
 it('keeps the visible ground and ink through a four-tier tilted retreat until their separate replacements arrive', () => {

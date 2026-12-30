@@ -465,14 +465,18 @@ export class TilePyramid {
     const blurred = retainFiner && (!tile || tile.tier < tier);
     this.hasMagnifiedInk ||= blurred;
     if (this.wanted.add(tier, ix, iy, blurred ? priority * 0.25 : priority)) {
-      if (this.coverageDeferred && this.liveCoverage && this.mask) {
-        const shown = this.tiles.get(tileKey(tier, ix, iy));
-        if (shown) {
-          const next = this.mask(tier, ix, iy, shown.wantedCoverage, this.liveCoverage);
-          shown.wantedCoverage ^= (next ^ shown.wantedCoverage) & this.liveCoverage;
+      // The gesture can still show a child over its ready parent. Protect
+      // the requested address too, otherwise a neighbouring bake can steal
+      // that unseen layer and the roads blur again when the gesture ends.
+      const requested = tile?.tier === tier ? tile : this.tiles.get(tileKey(tier, ix, iy));
+      if (requested) {
+        requested.used = this.stamp;
+        if (this.coverageDeferred && this.liveCoverage && this.mask) {
+          const next = this.mask(tier, ix, iy, requested.wantedCoverage, this.liveCoverage);
+          requested.wantedCoverage ^= (next ^ requested.wantedCoverage) & this.liveCoverage;
         }
       }
-      this.hasMissingRequests ||= this.needs(tier, ix, iy);
+      this.hasMissingRequests ||= !requested || !this.current(requested);
       // Touch the parents once per requested address, even when several
       // mesh patches share the same image. Exact requests can reclaim them.
       for (let up = 1; up <= COVER_TIERS && tier - up >= this.coarseTiers; up++) {
@@ -740,7 +744,9 @@ export class TilePyramid {
   baked(tier: number, ix: number, iy: number, slot: number, coverage = 0): boolean | undefined {
     if (this.victim !== undefined) {
       const victim = this.tiles.get(this.victim)!;
-      if (victim.shown === this.stamp && (!this.wanted.has(tier, ix, iy) || this.wanted.has(victim.tier, victim.ix, victim.iy))) {
+      // The camera can also start requesting the victim mid-bake, before
+      // it actually displays it (a moving retreat can retain finer ink).
+      if (this.wanted.has(victim.tier, victim.ix, victim.iy) || (victim.shown === this.stamp && !this.wanted.has(tier, ix, iy))) {
         this.discard(slot);
         return undefined;
       }

@@ -16,7 +16,7 @@ export type ResolvedDisplayQuality = Exclude<DisplayQuality, 'auto'>;
 export const DISPLAY_QUALITY_STORAGE_KEY = 'magna-urbis-display-quality';
 export const BUILDING_DETAIL_STORAGE_KEY = 'magna-urbis-building-detail';
 export const TREE_MODEL_STORAGE_KEY = 'magna-urbis-tree-model';
-export type TreeModel = 'blob' | 'billboard';
+export type TreeModel = 'blob' | 'billboard' | 'ultra';
 /** `changed`: the effective quality, building detail or tree model differs from the last notice (a redraw is due). A policy notice
  * also comes when an explicit choice masks it, so the Auto label can follow the performance level. */
 export type DisplayQualityChange = { quality: ResolvedDisplayQuality; detail: RoofMode; treeModel: TreeModel; reason: 'policy' | 'preference' | 'detail' | 'tree-model'; changed: boolean };
@@ -43,7 +43,7 @@ let override = typeof location === 'undefined' ? null : new URLSearchParams(loca
 if (override !== 'full' && override !== 'light') override = null;
 let preference: DisplayQuality = valid(stored) ? stored : 'auto';
 let detail: RoofMode = ROOF_MODES.includes(storedDetail as RoofMode) ? (storedDetail as RoofMode) : DEFAULT_ROOF_MODE;
-let treeModel: TreeModel | 'auto' = storedTreeModel === 'blob' || storedTreeModel === 'billboard' ? storedTreeModel : 'auto';
+let treeModel: TreeModel | 'auto' = storedTreeModel === 'blob' || storedTreeModel === 'billboard' || storedTreeModel === 'ultra' ? storedTreeModel : 'auto';
 const LIVE_PIXEL_RATIO_CAP = 1.5;
 let policy: ResolvedDisplayQuality | undefined,
   pixelRatioCap = LIVE_PIXEL_RATIO_CAP;
