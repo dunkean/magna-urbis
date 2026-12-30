@@ -1,3 +1,4 @@
+import { GRAIN_HASH_GLSL } from '../forecourt';
 import { ultraTown } from '../ultraPilot';
 import { CLOSE_MATERIAL_GLSL, CLOSE_MATERIAL_STATE } from '../closeSurface';
 /**
@@ -63,7 +64,7 @@ vec3 buildingCave(vec3 color,vec3 p,bool lit,vec3 N){
  * fired clay and stone, streaks down the slope for straw, reed and shingles, along the boards for timber), so every
  * material keeps a grain of its own until a metre per pixel. */
 export const BUILDING_GRAIN_GLSL = `
-float grainHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+${GRAIN_HASH_GLSL}
 float grainNoise(vec2 p){
   vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
   return mix(mix(grainHash(i),grainHash(i+vec2(1.,0.)),f.x),mix(grainHash(i+vec2(0.,1.)),grainHash(i+vec2(1.,1.)),f.x),f.y)*2.-1.;
@@ -461,7 +462,49 @@ void main(){
   }
 }`;
 
-export const WORLD_BUILDING_FS = `#version 300 es
+// Analytic contact shading in the existing facade pass. No depth pass,
+// screen-space history or per-house render targets. All distances in metres
+// except joinery, which already carries its own normalised aperture chart.
+const NEAR_LIGHT_GLSL = `
+float daylightGain(){
+  return uRoofSun.w>0. ? clamp(uRoofSun.w-1.,0.,1.) : 1.;
+}
+vec3 nearDaylight(vec3 face,vec3 detail,float incidence,float fp){
+  float gain=daylightGain();
+  // Subtle cool sky on raised faces, warm reflected ground light below.
+  float up=clamp(.5+.5*detail.y,0.,1.);
+  vec3 fill=mix(vec3(1.055,.99,.915),vec3(.975,1.005,1.05),up);
+  float occlusion=0.;
+  float shade=0.;
+  // The mesh tags wall charts beneath actual eaves. Ignore gables, bare
+  // parapets, roofs and untagged faces. Use a nominal 30 cm projection.
+  float depth=houseUv.z;
+  if(depth>=0. && depth<1.6 && abs(face.y)<.5){
+    occlusion=.115*(1.-smoothstep(.0,.54,depth));
+    float reach=min(1.32,.30*max(light.y,0.)/max(.18,incidence));
+    float width=.055+1.6*fp;
+    shade=.27*smoothstep(.02,.38,incidence)*smoothstep(.0,.15,light.y)
+              *(1.-smoothstep(reach-width,reach+width,depth));
+  }
+  return mix(vec3(1.),fill*(1.-occlusion-shade),gain);
+}
+float openingShade(vec2 q,vec3 face,float fp,float weight){
+  // Panels outside the jambs are shutters. Only shade the recess.
+  if(q.x<=.0 || q.x>=1.)return 1.;
+  vec3 sun=roofSunDirection();
+  float side=dot(sun,vec3(-face.z,0.,face.x));
+  float jamb=side>0.?1.-q.x:q.x;
+  float edge=min(1.-q.y,min(q.x,1.-q.x));
+  float width=.025+fp;
+  float ao=1.-smoothstep(.0,.135+width,edge);
+  float shadow=1.-smoothstep(-width,width,min(jamb-.12*abs(side),1.-q.y-.14*max(sun.y,0.)));
+  return 1.-weight*daylightGain()*(.13*ao+.18*shadow*smoothstep(.02,.42,dot(face,sun)));
+}
+`;
+
+// The shared fragment also links against a vertex stage without the
+// inspection camera. Only the building layer can request the close variant.
+const buildingFragment = (inspection: boolean): string => `#version 300 es
 precision highp float;
 precision highp int;
 in vec3 n; in vec3 base; in vec3 facadePosition; in vec3 grainPosition; flat in float materialClass; flat in float townGain; in float vDistance;
@@ -481,7 +524,7 @@ ${BUILDING_GRAIN_GLSL}
 ${OPENING_GLSL}
 ${ROOF_SNOW_GLSL}
 ${COVER_GRAIN_GLSL}
-${ultraTown ? `
+${inspection ? `
 #define HOUSE_CLOSE_INSPECTION
 in vec3 toCamera;
 vec3 eye, light;
@@ -491,7 +534,7 @@ ${CLOSE_MATERIAL_STATE}
 ` : ''}
 ${HOUSE_SURFACE_GLSL}
 ${STREET_SURFACE_GLSL}
-${ultraTown ? CLOSE_MATERIAL_GLSL : ''}
+${inspection ? CLOSE_MATERIAL_GLSL + NEAR_LIGHT_GLSL : ''}
 ${ROOF_INK_GLSL}
 // One leaf in a jittered cell. The two sides of the midrib face different ways.
 // Block-local coordinates stay fixed on a hedge when the eye turns.
@@ -550,7 +593,7 @@ void main(){
   bool front=houseLayer<.5&&extra.z>63.5&&extra.x<.5;
   vec3 rgb;
   if(planGrainFade< -1.5&&fp<.14)rgb=hedgeFoliage(base,grainPosition,N,fp);
-  else ${ultraTown ? `
+  else ${inspection ? `
   // Keep the map's own daylight, weather, shadows and fog. Stop paying for
   // inspection below the point where individual courses cease to resolve.
   if(houseLayer>.5 && fp<.115 && vDistance<185. && uCave.x<.5){
@@ -564,6 +607,7 @@ void main(){
     float incidence=dot(light,N),bump=dot(light,reliefNormal);
     float relief=clamp(1.+.45*(bump-incidence),.6,1.35);
     vec3 rich=pow(max(surface,vec3(0.)),vec3(1./2.2))*cavity*relief;
+    if(uNight==0)rich*=nearDaylight(N,reliefNormal,incidence,fp);
     rgb=rich;
     if(weight<1.){
       ultra=false; premium=false;
@@ -576,6 +620,11 @@ void main(){
   if(planGrainFade> -1.5 && houseLayer<.5 && !front && fp<.14 && cls>.5 && cls<30.5) rgb=streetSurface(rgb,base,int(cls+.5),N,grainPosition,fp,false,townGain,flatCoverDirection);
   rgb=mix(rgb,base,planGrainFade<0.?smoothstep(.035,.14,fp):planGrainFade);
   if(front){vec4 opening=openingFront(base,houseUv.xy,extra.z-64.);rgb=mix(opening.rgb,mix(uJoineryInk.rgb,uJoineryPaper,min(1.,1.15*dot(opening.rgb,vec3(.3,.59,.11)))),uJoineryInk.a);lit=lit&&opening.a>.5;}
+  ${inspection ? `
+  if(front && uNight==0 && uCave.x<.5 && fp<.115 && vDistance<185.){
+    float closeWeight=(1.-smoothstep(.062,.115,fp))*(1.-smoothstep(105.,185.,vDistance));
+    rgb*=openingShade(houseUv.xy,N,fp,closeWeight);
+  }` : ''}
   if(uCave.x<.5)rgb=storeyWindows(rgb,extra,cls,N,grainPosition,facadePosition.y,fp);
   // Snow over the cover, in the light the cover is in: a face the town look painted carries its night already.
   if(extra.x>.5&&extra.x<15.5&&uCave.x<.5){
@@ -604,3 +653,7 @@ void main(){
   float haze=uCave.x>.5?smoothstep(uCave.z,uCave.w,vDistance)*uAir.y:min(.62,1.-exp(-pow(vDistance/uAir.x,2.)*.11))*uAir.y;
   color=vec4(mix(rgb,uHaze,haze),1.);
 }`;
+
+// Keep the ordinary fragment for shared layers and non-pilot builds.
+export const WORLD_BUILDING_FS = buildingFragment(false);
+export const WORLD_HOUSE_FS = ultraTown ? buildingFragment(true) : WORLD_BUILDING_FS;

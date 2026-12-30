@@ -9,7 +9,7 @@ import { GROUND_FS, GROUND_VS } from '../src/render/live/groundLayer';
 import { FUNGUS_3D_GLSL } from '../src/render/terrain3dFungi';
 import { CAVERN_ROOF_GLSL } from '../src/render/underdarkCavern';
 import { WORLD_BANK_FS, WORLD_BANK_VS } from '../src/render/world/bankPlantsLayer';
-import { WORLD_BUILDING_FS, WORLD_BUILDING_VS } from '../src/render/world/buildingsShader';
+import { WORLD_BUILDING_FS, WORLD_BUILDING_VS, WORLD_HOUSE_FS } from '../src/render/world/buildingsShader';
 import { WORLD_GROVE_VS } from '../src/render/world/groveLayer';
 import { DRAPE_PUT_FS, DRAPE_PUT_VS } from '../src/render/world/mapDrape';
 import { TERRAIN_FS, TERRAIN_VS } from '../src/render/world/terrainShader';
@@ -21,7 +21,7 @@ const live = [
   ['terrain', TERRAIN_VS, TERRAIN_FS],
   ['ground-display', GROUND_VS, GROUND_FS],
   ['map-drape', DRAPE_PUT_VS, DRAPE_PUT_FS],
-  ['buildings', WORLD_BUILDING_VS, WORLD_BUILDING_FS],
+  ['buildings', WORLD_BUILDING_VS, WORLD_HOUSE_FS],
   ['trees', WORLD_TREE_VS, WORLD_TREE_FS],
   ['banks', WORLD_BANK_VS, WORLD_BANK_FS],
   ['grove', WORLD_GROVE_VS, WORLD_BUILDING_FS],

@@ -1,13 +1,11 @@
+import { WEAR_NOISE_GLSL } from './forecourt';
+
 // Material response shared by the inspection camera and the tilted map.
 // Inputs are the same metric chart and sRGB pigment. Output is linear RGB.
 export const CLOSE_MATERIAL_STATE = `vec3 reliefNormal;
 float cavity=1., reliefDepth=.016, gloss=.03, roofRelief=0.;
 `;
-export const CLOSE_MATERIAL_GLSL = `float wearNoise(vec2 p){
-  vec2 i=floor(p),a=smoothstep(vec2(0.),vec2(1.),fract(p));
-  return mix(mix(grainHash(i),grainHash(i+vec2(1,0)),a.x),
-             mix(grainHash(i+vec2(0,1)),grainHash(i+vec2(1)),a.x),a.y);
-}
+export const CLOSE_MATERIAL_GLSL = `${WEAR_NOISE_GLSL}
 vec3 closeSurface(vec3 paint,float layer,vec3 n,vec3 vp,vec3 chart,int cls,float fp){
   vec3 originalPaint=paint;
   if(premium){

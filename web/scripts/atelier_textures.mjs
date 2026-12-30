@@ -78,7 +78,7 @@ export async function auditTextures(load, dir) {
             id => id,
           );
           const { plan } = await propose(d, true, true);
-          const model = atelierModel(d, plan, -1, undefined, [], true, true, true);
+          const model = atelierModel(d, plan, -1, undefined, [], true, true);
           // Open sites often use solid-colour geometry. Distinguish those
           // from a genuinely empty preview (the plinth ends at zero).
           let high = 0;

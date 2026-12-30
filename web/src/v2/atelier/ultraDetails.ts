@@ -329,7 +329,7 @@ function logEnds(mesh: RoofBuilder, f: ReturnType<typeof facade>, wall: Wall, he
 }
 
 /** Close-up props on the measured workshop facade, in ground-relative metres. */
-export function aaaDetails(d: Design, plan: InteriorPlan, ultra = false, lift?: (wall: Wall) => number): RoofBuilder {
+export function ultraDetails(d: Design, plan: InteriorPlan, lift?: (wall: Wall) => number): RoofBuilder {
   const mesh = new RoofBuilder();
   const ground = d.basements ?? plan.ground ?? 0;
   const culture = d.culture === 'maghreb' ? 'medina' : d.culture;
@@ -342,7 +342,7 @@ export function aaaDetails(d: Design, plan: InteriorPlan, ultra = false, lift?: 
   const neglected = d.condition === 'neglected' || d.condition === 'ruin';
   const weathered = d.condition === 'weathered' || neglected;
   const reliefs: (() => void)[] = [];
-  const reliefWall = ultra ? traditionOf(culture === 'medieval-england' ? 'european-organic' : culture).wall : '';
+  const reliefWall = traditionOf(culture === 'medieval-england' ? 'european-organic' : culture).wall;
   let lit = 0, signed = false, planted = 0, vines = 0, courses = 0;
   let base = 0;
 
@@ -358,8 +358,9 @@ export function aaaDetails(d: Design, plan: InteriorPlan, ultra = false, lift?: 
     for (const wall of walls) {
       if (mesh.faces.length >= 1_100) break;
       const f = facade(mesh, wall, base + (lift?.(wall) ?? 0), level.parts, approaches);
+      // Preserve the original seed namespace for existing buildings.
       const rng = new Rng(`${d.massingSeed ?? d.seed}/aaa/${i - ground}/${wall.a.x.toFixed(2)}/${wall.a.y.toFixed(2)}/${wall.length.toFixed(2)}`);
-      if (ultra && houseWallStyle(culture,level.wallMaterial ?? reliefWall)==='logs' && wall.length>1.8)
+      if (houseWallStyle(culture,level.wallMaterial ?? reliefWall)==='logs' && wall.length>1.8)
         logEnds(mesh,f,wall,level.height,level.parts);
       const clear = clearIntervals(wall);
       const available = (s: number, w: number, depth: number) =>
@@ -437,7 +438,7 @@ export function aaaDetails(d: Design, plan: InteriorPlan, ultra = false, lift?: 
         }
       }
 
-      if (ultra && fittings.trim && d.condition !== 'ruin' && wall.length >= 2 && level.height >= 2.15 && reliefs.length < 12) {
+      if (fittings.trim && d.condition !== 'ruin' && wall.length >= 2 && level.height >= 2.15 && reliefs.length < 12) {
         const wallFinish = level.wallMaterial ?? reliefWall;
         const kind: ReliefKind = /glass|steel/.test(wallFinish) ? 'metal'
           : /wood|timber|bamboo/.test(wallFinish) ? 'wood'

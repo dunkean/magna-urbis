@@ -357,13 +357,13 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
     hatch('blocks');
     if (d.parcels) fills(plan, 'parcels', false);
     if (d.parcelLines) fills(plan, 'parcels', true);
-    if (d.paved && mpp < 0.3) {
+    if ((d.paved || d.courts) && mpp < 0.3) {
       // setts appear below 0.3 m/px (PAVED_FS `shown`)
       gl.useProgram(pavedP.program);
       gl.uniform4fv(pavedP.u.uView, view);
       gl.uniform1i(pavedP.u.uColors, 0);
       gl.uniform1f(pavedP.u.uMpp, mpp);
-      fills(plan, 'blocks', false);
+      if (d.paved) fills(plan, 'blocks', false);
       fills(plan, 'parcels', false);
       gl.useProgram(fillP.program);
     }

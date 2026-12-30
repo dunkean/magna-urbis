@@ -21,7 +21,7 @@ import type { LiveFrame, LiveLayerStats } from '../live/contract';
 import { BUILDING_STRIDE, LOOK_TABLE_WIDTH, BuildingColorSlots, type BuildingPaint, type BuildingSeat } from './buildingsMesh';
 import { BLOCK_CELL, BLOCK_CELLS, BUILDING_BLOCK, BlockGrouping, YARD_HOUSE, blockHidden, blockLevelHeld, lookBoxing, meshKey, worldPaint, worldSeat, yardBlockLevel, yardRise, type BuildingBlock } from './buildingsBlocks';
 import { BuildingLookTable } from './buildingsLookTable';
-import { WORLD_BUILDING_FS, WORLD_BUILDING_VS } from './buildingsShader';
+import { WORLD_HOUSE_FS, WORLD_BUILDING_VS } from './buildingsShader';
 import { sameReliefFrame, type TerrainHeights } from './heights';
 import { NIGHT_HAZE, VOLUME_HAZE, ViewVolume, hazeDistance, startVolumeProgram, volumeProgramLinked, uniformsOf, volumeDepth, volumeDepthEnd, volumeFailure, volumesDrawn, type VolumeLayer } from './volumes';
 import { CAVE_DUSK, caveFogRange, type WorldCave } from './cave';
@@ -542,7 +542,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
   const prepareProgram = (submittedByWork?: () => void): void => {
     if (program || linking) return;
     linkStarted = performance.now();
-    linking = startVolumeProgram(gl, WORLD_BUILDING_VS, WORLD_BUILDING_FS, submittedByWork);
+    linking = startVolumeProgram(gl, WORLD_BUILDING_VS, WORLD_HOUSE_FS, submittedByWork);
   };
   const link = (): boolean => {
     if (program) return true;

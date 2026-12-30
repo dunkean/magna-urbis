@@ -1,3 +1,5 @@
+import { FORECOURT_GLSL } from '../../render/forecourt';
+
 /** Optional close inspection in HouseView. All lengths are in scene metres.
  * The view-depth pass reuses the visible mesh and camera, including section
  * cuts and the stairwell. No shadow or AO is painted into the roof artwork. */
@@ -50,33 +52,7 @@ float filteredSun(){
   return result/20.;
 }
 
-vec3 forecourt(vec2 p){
-  // Worn stone setts. Keep joints metric and resolve them gradually at
-  // distance. Long-period stains and moss cross individual stone edges.
-  vec2 d=fwidth(p);
-  float aa=max(d.x,d.y);
-  if(modernStudio){
-    vec2 gap=abs(fract(p/1.8+.5)-.5)*1.8;
-    float seam=1.-smoothstep(.0,.009+aa,min(gap.x,gap.y));
-    return vec3(.184,.20,.225)*(.98+.075*wearNoise(p*2.7)-.32*seam);
-  }
-  float patina=wearNoise(p*.47+vec2(3.2,1.3));
-  vec2 q=p+vec2(.012*wearNoise(p*2.7),.015*wearNoise(p*1.95));
-  float row=floor(q.y/.245);
-  q.x+=.43*floorHash(vec2(row,7.));
-  vec2 scale=vec2(.415,.245);
-  vec2 blockId=floor(q/scale);
-  vec2 corner=abs(fract(q/scale)-.5)*scale-scale*.5+.023;
-  float seam=length(max(corner,vec2(0.)))+min(0.,max(corner.x,corner.y))-.016;
-  float joint=smoothstep(-aa*.65,.003+aa*.65,seam);
-  float value=floorHash(blockId);
-  vec3 stone=mix(vec3(.205,.18,.141),vec3(.39,.335,.252),value);
-  vec3 soil=mix(vec3(.075,.056,.035),vec3(.084,.104,.041),smoothstep(.37,.79,patina));
-  vec3 paving=mix(stone,soil,.8*joint);
-  paving=mix(paving,vec3(.278,.244,.193),smoothstep(.02,.13,aa));
-  float grit=wearNoise(p*48.)-.5;
-  return paving*(.75+.39*patina+.16*wearNoise(p*6.)+.19*grit*(1.-smoothstep(.01,.04,aa)));
-}
+${FORECOURT_GLSL}
 
 vec3 inspectLight(vec3 c,vec3 n,float lit,float d){
   vec3 V=normalize(eye-vp);

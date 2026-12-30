@@ -22,7 +22,8 @@ void main(){ vn=n; vc=c; vf=f; vp=p; vec4 s=sun*vec4(p+n*.03,1.); vs=s.xyz*.5+.5
 const EXTRA = `
 uniform float exposure;
 #define HOUSE_CLOSE_INSPECTION
-uniform bool ultra, premium, modernStudio, medina;
+uniform bool ultra, modernStudio, medina;
+#define premium ultra
 uniform vec3 eye;
 ${CLOSE_MATERIAL_STATE}
 float buildingLight(vec3 n){return .5+max(0.,dot(n,light));}
@@ -69,7 +70,7 @@ vec3 surfacePattern(vec3 c,vec3 f){
   if(k==14.) return floorPattern(c,vec3(f.xy*vec2(3.2,3.8),2.));
   if(ultra && k==16.)return c;
   if(k==15.) {
-    if(premium)return forecourt(vp.xz);
+    if(ultra)return forecourt(vp.xz,modernStudio);
     vec2 p=vp.xz;
     vec2 d=max(fwidth(p),vec2(.0001));
     vec2 big=abs(fract(p/5.+.5)-.5)*5./d;
@@ -100,13 +101,13 @@ void main(){
   float d=max(0.,dot(n,light));
   vec3 sky=mix(vec3(.30,.27,.25),vec3(.52,.55,.60),n.y*.5+.5);
   vec3 a=c*(sky+vec3(1.02,.93,.78)*d*lit);
-  if(premium)a=inspectLight(c,n,lit,d);
+  if(ultra)a=inspectLight(c,n,lit,d);
   float far=smoothstep(edge*.72,edge,length(vp.xz));
   o=vec4(pow(a,vec3(1./2.2)),1.)*(1.-far);
 }`;
 const DEPTH = `#version 300 es
 layout(location=0) in vec3 p; uniform mat4 sun; void main(){ gl_Position=sun*vec4(p,1.); }`;
-const DRAW_UNIFORMS = ['view', 'sun', 'light', 'edge', 'modernStudio', 'medina', 'premium', 'ultra', 'eye', 'depthRange', 'cameraDepth', 'exposure', 'uHouseSurface', 'uHouseSurfaceReady'] as const;
+const DRAW_UNIFORMS = ['view', 'sun', 'light', 'edge', 'modernStudio', 'medina', 'ultra', 'eye', 'depthRange', 'cameraDepth', 'exposure', 'uHouseSurface', 'uHouseSurfaceReady'] as const;
 
 type V3 = [number, number, number];
 const unit = (v: V3): V3 => {
@@ -143,7 +144,6 @@ export class HouseView {
   private readonly surfaces: HouseSurfaceTexture;
   private shade?: WebGLTexture;
   private ultra = false;
-  private premium = false;
   private cameraDepth?: { texture: WebGLTexture; target: WebGLFramebuffer; w: number; h: number };
   private readonly target: WebGLFramebuffer;
   private readonly abort = new AbortController();
@@ -320,8 +320,7 @@ export class HouseView {
   }
 
   /** `face`: turns to the front of the house, for a new one. */
-  show(model: HouseModel, face: boolean, ultra = false, aaa = false): void {
-    this.premium = ultra || aaa;
+  show(model: HouseModel, face: boolean, ultra = false): void {
     const { gl } = this;
     if (ultra !== this.ultra) {
       this.ultra = ultra;
@@ -329,7 +328,7 @@ export class HouseView {
       if (this.shade) gl.deleteTexture(this.shade);
       this.shade = undefined;
     }
-    this.canvas.classList.toggle('ultra',this.premium);
+    this.canvas.classList.toggle('ultra',this.ultra);
     this.model = model;
     this.shaded = false;
     if (face) this.reset();
@@ -395,7 +394,7 @@ export class HouseView {
     } else this.last = 0;
     const { yaw, pitch } = this.orbit,
       edge = model.radius + 7,
-      light = this.premium && model.studio!=='modern' ? unit([Math.sin(model.facing-0.64),.98,Math.cos(model.facing-0.64)]) : unit([-0.5, 1.05, 0.38]),
+      light = this.ultra && model.studio!=='modern' ? unit([Math.sin(model.facing-0.64),.98,Math.cos(model.facing-0.64)]) : unit([-0.5, 1.05, 0.38]),
       height = model.bounds ? Math.max(0, model.bounds[1]) : 0,
       wide = 1 / (edge + 1 + height * 0.51),
       reach = Math.max(60, edge + height + 10),
@@ -432,9 +431,8 @@ export class HouseView {
     gl.uniformMatrix4fv(u.sun, false, sun);
     gl.uniform3f(u.light, ...light);
     gl.uniform1f(u.edge, edge);
-    gl.uniform1i(u.modernStudio,Number(this.premium && model.studio==='modern'));
-    gl.uniform1i(u.medina,Number(this.premium && model.studio==='medina'));
-    gl.uniform1i(u.premium,Number(this.premium));
+    gl.uniform1i(u.modernStudio,Number(this.ultra && model.studio==='modern'));
+    gl.uniform1i(u.medina,Number(this.ultra && model.studio==='medina'));
     gl.uniform1i(u.ultra,Number(this.ultra));
     gl.uniform3f(u.eye,...eye);
     gl.uniform2f(u.depthRange,near,far);
@@ -443,8 +441,8 @@ export class HouseView {
     gl.activeTexture(gl.TEXTURE0);
     // A cold atlas may wait for MU's material sheet. Resume on a future
     // frame instead of blocking the editor while the image decodes.
-    if(this.premium)this.surfaces.enableRoofRelief();
-    if(model.exposure!==undefined || this.premium){
+    if(this.ultra)this.surfaces.enableRoofRelief();
+    if(model.exposure!==undefined || this.ultra){
       let ready;
       do {
         ready=this.surfaces.ready;

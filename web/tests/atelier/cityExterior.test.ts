@@ -24,8 +24,8 @@ describe('city geometry in the workshop', () => {
     const storey=level([body],3.2);
     storey.wallMaterial=storey.coverMaterial='earth';
     const d: Design={version:1,role:'dwelling',name:'Maison',culture:'sahel',seed:631,levels:[storey]};
-    for(const aaa of [false,true]){
-      const {data}=atelierModel(d,{...plan,culture:d.culture},-1,undefined,[],true,aaa);
+    for(const ultra of [false,true]){
+      const {data}=atelierModel(d,{...plan,culture:d.culture},-1,undefined,[],true,ultra);
       const classes=new Set<number>();
       for(let i=11;i<data.length;i+=12)if(data[i]<-.5)classes.add(Math.round(-data[i]*256)%64);
       expect(classes).toContain(24);

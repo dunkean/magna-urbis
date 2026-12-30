@@ -3,7 +3,7 @@ import { area } from './geometry';
 import { planExterior } from './planExterior';
 import { createUltraRoof } from './ultraRoof';
 import { houseSurfaceLayer } from '../../render/houseSurfaceTexture';
-import { aaaDetails } from './aaaDetails';
+import { ultraDetails } from './ultraDetails';
 import type { RoofBuilder } from '../../render/city3d/roofGeometry';
 import type { InteriorPlan } from './types';
 import { millRole } from './millSites';
@@ -44,11 +44,11 @@ export function detailedExterior(d:Design):boolean {
 
 // Same placed sources, silhouette stage and final Extra geometry as the
 // world's standalone pass. The workshop owns the ground disc and camera.
-export function cityExterior(d: Design, base: HouseModel, ranges?: RoofRange[], plan?: InteriorPlan, aaa=false, ultra=false): HouseModel {
+export function cityExterior(d: Design, base: HouseModel, ranges?: RoofRange[], plan?: InteriorPlan, ultra=false): HouseModel {
   const measured = d.condition !== 'ruin' && plan?.storeys.length === d.levels.length &&
     plan.storeys.some(s=>s.wall!==0 && s.rooms.some(r=>r.area>0)) ? plan : undefined;
   const site = d.condition==='ruin' ? undefined : keptIsolatedScene(d);
-  if (site) return mapExterior(city3dScene(site).buildings, base, d, ranges, measured, aaa, ultra);
+  if (site) return mapExterior(city3dScene(site).buildings, base, d, ranges, measured, ultra);
   const city = (d.condition==='ruin' ? undefined : keptCity(d)) ?? projectCity(d, base.centre);
   // A massing piece with sub-volumes reads the opening policy of each volume.
   // Never write a preview policy back into the imported city model.
@@ -57,11 +57,11 @@ export function cityExterior(d: Design, base: HouseModel, ranges?: RoofRange[], 
     volumes:p.massing.volumes?.map(v=>({...v,openings:'none' as const})),
   }})) } : city;
   const buildings = city3dFarmBuildings(city3dFarmSources([standaloneFarmstead(source)], undefined, undefined), {});
-  return mapExterior(buildings, base, d, ranges, measured, aaa, ultra);
+  return mapExterior(buildings, base, d, ranges, measured, ultra);
 }
 
-export function mapExterior(input: readonly Building3dVisual[], base: HouseModel, d?: Design, ranges?: RoofRange[], measured?: InteriorPlan, aaa=false, ultra=false): HouseModel {
-  const resolved = d && measured ? planExterior(input,d,measured,aaa) : undefined;
+export function mapExterior(input: readonly Building3dVisual[], base: HouseModel, d?: Design, ranges?: RoofRange[], measured?: InteriorPlan, ultra=false): HouseModel {
+  const resolved = d && measured ? planExterior(input,d,measured,ultra) : undefined;
   const ridges=ultra && d ? createUltraRoof(d) : undefined;
   const buffer: number[] = [];
   let radius = base.radius, high = 0;
@@ -130,7 +130,7 @@ export function mapExterior(input: readonly Building3dVisual[], base: HouseModel
   }
   if(ridges)detail(ridges.finish());
   if(resolved) detail(resolved.accents);
-  if(aaa && measured && d) detail(aaaDetails(d,measured,ultra,resolved?.lift));
+  if(ultra && measured && d) detail(ultraDetails(d,measured,resolved?.lift));
   if (!buffer.length || !Number.isFinite(radius+high)) throw Error('MU · Invalid map exterior');
   const data = new Float32Array(base.data.length + buffer.length);
   data.set(base.data);

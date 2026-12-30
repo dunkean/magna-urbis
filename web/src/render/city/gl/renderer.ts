@@ -466,6 +466,8 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
         palette,
         layers,
         style.buildingsVisible,
+        o.roof,
+        live?.cave,
         o.buildingStyle,
         style.diagnostic,
         refusedKey(o.refusedParcels),

@@ -84,22 +84,14 @@ const header = el('header'),
   notice = el('div', 'notice'),
   progress = el('span', 'waiting'),
   mapButton = button(t('Extra MU','MU Extra'), () => {
-    mapView = cut || aaa || !(mapView ?? true);
-    aaa = ultra = false;
+    mapView = cut || ultra || !(mapView ?? true);
+    ultra = false;
     cut = false;
     refresh();
     scene?.reset();
   }, false, t('Afficher les matières et les détails de Magna Urbis','Show Magna Urbis materials and details')),
-  aaaButton = button('AAA', () => {
-    aaa = cut || ultra || !aaa;
-    ultra = false;
-    cut = false;
-    mapView = true;
-    refresh();
-  }, false, t('Détails supplémentaires de proximité, uniquement dans l’atelier','Additional close detail, workshop only')),
   ultraButton = button('Ultra', () => {
     ultra = !ultra;
-    aaa = ultra;
     mapView = true;
     refresh();
   }, false, t('Relief des matériaux, ombres fines et géométrie détaillée en façade et en coupe', 'Material relief, fine shadows and detailed geometry outside and in cutaway')),
@@ -331,7 +323,6 @@ let plan: InteriorPlan | undefined,
   annexUse: AnnexUse = 'workshop',
   operation: Drawing = 'add',
   mapView: boolean | undefined,
-  aaa = false,
   ultra = false,
   cut = false,
   snap = 0.5,
@@ -473,7 +464,7 @@ lift.onpointermove = e => {
   const raised = structuredClone(drag.level);
   setLiftHeight(raised, h, drag.part);
   preview.levels[current().level] = raised;
-  scene.update(preview, plan, cut ? current().level : -1, undefined, mapView ?? true, aaa, ultra);
+  scene.update(preview, plan, cut ? current().level : -1, undefined, mapView ?? true, ultra);
 };
 lift.onpointerup = () => {
   const drag = raising;
@@ -1242,7 +1233,6 @@ const stateMenu=stateControl.querySelector('select')!;
 stateMenu.title=t('État du bâtiment · rendu Extra','Building condition · Extra detail');
 modelTools.append(
   mapButton,
-  aaaButton,
   ultraButton,
   stateControl,
   cutButton,
@@ -1979,23 +1969,18 @@ function refresh() {
   stateControl.hidden=mapButton.hidden;
   stateMenu.disabled=busy||proposing||!!pendingJoin;
   stateMenu.value=doc().condition??'maintained';
-  aaaButton.hidden=mapButton.hidden;
-  aaaButton.disabled=doc().condition==='ruin';
   ultraButton.hidden=mapButton.hidden;
-  ultraButton.disabled=aaaButton.disabled;
+  ultraButton.disabled=doc().condition==='ruin';
   const highDetail=ultra && !ultraButton.disabled && !ultraButton.hidden && (cut || showMU);
-  const premium=showMU && aaa && !aaaButton.disabled && !highDetail;
   ultraButton.setAttribute('aria-pressed',String(highDetail));
-  aaaButton.setAttribute('aria-pressed',String(premium));
-  mapButton.setAttribute('aria-pressed',String(showMU && !premium && !highDetail));
+  mapButton.setAttribute('aria-pressed',String(showMU && !highDetail));
   if (plan && !empty) safely(() => {
     try {
-      scene?.update(doc(), plan!, cut ? current().level : -1, selectedRoom, showMU, premium || highDetail, highDetail);
+      scene?.update(doc(), plan!, cut ? current().level : -1, selectedRoom, showMU, highDetail);
     } catch (error) {
       if (!showMU) throw error;
       mapView = false;
       ultraButton.setAttribute('aria-pressed','false');
-      aaaButton.setAttribute('aria-pressed','false');
       mapButton.setAttribute('aria-pressed','false');
       scene?.update(doc(), plan!, -1, selectedRoom, false);
       tell(t('Vue MU indisponible. Volumes éditables affichés. ','MU view unavailable. Showing editable volumes. ') + String(error));

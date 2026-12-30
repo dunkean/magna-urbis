@@ -10,17 +10,19 @@
 - Local Ultra city preview uses workshop shapes for individual building variations, area rerolls and free plots. Open a building from the tour to edit it.
 - Towns can now request infirmaries, hospices, healing houses, clinics and hospitals according to population and culture.
 - Local city preview offers an Ultra building detail setting and a guided tour. Reroll workshop landmarks and houses on the same plots, or return to the previous draw.
-- Workshop AAA and Ultra roofs show deeper overlapping courses, rounded tiles and uneven thatch. Ultra adds irregular edges along exposed eaves and gables.
+- At street level in the Ultra town pilot, wealthy homes and public buildings have worn stone forecourts or modern paving slabs.
+- The workshop now offers Extra and Ultra. In the Ultra town pilot, eaves and recessed joinery cast soft local shadows that follow daylight.
+- Workshop Ultra roofs show deeper overlapping courses, rounded tiles and uneven thatch. Ultra adds irregular edges along exposed eaves and gables.
 - Workshop doors, windows and lamps now follow the raised floor of each stilt house.
 - Fixed a workshop preview failure when an angled room shared the edge of a stair tower.
 - Workshop lighting and façade fittings follow local materials and building use. New pā council houses use wood and thatch. Woven walls show individual reeds. Thatch follows pyramidal slopes and porches keep their own grain around curved buildings.
-- Inspect overlapping roof courses, rounded clay channels and hewn log walls in AAA and Ultra. Barbarian houses use horizontal logs. Medina earthwork keeps a quieter finish and modern previews retain cooler city lighting.
+- Inspect overlapping roof courses, rounded clay channels and hewn log walls in Ultra. Barbarian houses use horizontal logs. Medina earthwork keeps a quieter finish and modern previews retain cooler city lighting.
 - Wood keeps its growth rings, knots and hewn edges when new. Exposure silvers boards and adds rain marks, damp and moss as they age.
-- Workshop AAA and Ultra now show earthen render, compacted earth and material-specific grain in raking light. The city material classes once again reach the editable façade.
+- Workshop Ultra now shows earthen render, compacted earth and material-specific grain in raking light. The city material classes once again reach the editable façade.
 - Inspect combed thatch, reed and tufted sod, wall-clad gables and roof courses aligned to curved pitches. Ultra adds fitted ridge caps, sky reflections, contact shadows and a stone courtyard.
 - Switch to Ultra in the building workshop for textured relief, finer shadows, sculpted trim and detailed cutaway fittings. Furnish empty rooms on one floor without replacing existing furniture.
 - New building draws open at ground level with the complete exterior. Cutaways keep courtyards level with the street above partial cellars. Room draws keep the selected floor and vary partitions and work areas. Medieval layouts reserve automatic latrines for the ground floor or yard.
-- Workshop façades use the city’s materials and joinery, with doors, windows and chimneys matched to the floor plan. Inspect close-up weathering in building previews or switch on workshop-only AAA details.
+- Workshop façades use the city’s materials and joinery, with doors, windows and chimneys matched to the floor plan. Inspect close-up weathering in building previews or switch from Extra to Ultra for all close-up details.
 - Generate accessible cellars where appropriate, reserve space for sanitation in sleeping quarters and give working areas priority in craft buildings.
 - Explore castle quarters, shared toilets and upper sentry rooms with stairs. Inspect room, door and window counts per floor. Windows follow room use and sentry rooms have narrow openings.
 - See the plan's roofs, doors and windows on workshop façades, with gate surrounds, entrance canopies, dressed masonry and automatic framing after a new building draw.

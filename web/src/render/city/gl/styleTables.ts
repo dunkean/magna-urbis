@@ -1,3 +1,5 @@
+import { ultraTown } from '../../ultraPilot';
+import { courtFinish } from '../courtFinish';
 import { cityPaletteLook } from '../../style/cityPalette';
 import { defaultTownHatch } from '../../style/cityPalette';
 import type { CityFillPlan } from '../../cityGlBuild';
@@ -88,6 +90,7 @@ export interface CityGlDraws {
   buildingLines: boolean;
   /** Paved squares (render background): the sett pass over blocks and parcels. */
   paved?: boolean;
+  courts?: boolean;
   /** The parchment hatching pass (blocks, far footprint) and the canals (live town). */
   hatch?: boolean;
   waterways?: boolean;
@@ -264,14 +267,27 @@ export function* planColorsSteps(scene: CityFillPlan, mesh: Pick<CityGlFillMesh,
     draws.paved ||= r.paved;
   }
   const p0 = mesh.layers.parcels.features[0];
-  if (parcelsShown(plan) || (live?.survey && lod === 'mid' && parcelsShown({ ...plan, lod: 'near' })))
+  const showParcels = parcelsShown(plan) || (live?.survey && lod === 'mid' && parcelsShown({ ...plan, lod: 'near' }));
+  // The tilted view draws the actual roofs in the volume layer. Its ground
+  // tiles can therefore have buildingsVisible=false even with houses on.
+  const courts = ultraTown && live && !live.cave && paletteLook.naturalMaterials && lod === 'close' && view === 'buildings' && s.roof === 'crafted' && s.diagnostic === 'none' && (s.buildingsVisible || live.activityGround);
+  if (showParcels || courts)
     for (let i = 0; i < scene.parcels.length; i++) {
       if ((i + 1) % COLOR_STEP === 0) yield;
       const p = scene.parcels[i],
-        ops = parcelOps(live?.survey && lod === 'mid' ? { ...plan, lod: 'close' } : plan, p, scene.enclosureProfiles?.[p.layout]?.hideLotLines);
+        ops = showParcels && parcelOps(live?.survey && lod === 'mid' ? { ...plan, lod: 'close' } : plan, p, scene.enclosureProfiles?.[p.layout]?.hideLotLines);
+      const finish = courts && courtFinish(p);
+      if (finish) {
+        // The flat pass skips zero alpha. Preserve the plan's outlines
+        // while replacing any reserve tint beneath a built landmark.
+        const index = (p0 + i) * 4;
+        tables.fill[index + 2] = live?.night ? 255 : 0;
+        tables.fill[index] = finish === 'slabs' ? 2 : 1;
+        draws.courts = true;
+      }
       if (!ops) continue;
       const dashed = detailed && !plan.blend && lod === 'close' && p.use === 'reserve';
-      const r = putPaintOps(tables, p0 + i, ops, dashed);
+      const r = putPaintOps(tables, p0 + i, finish ? ops.map(op => ({ ...op, fill: undefined })) : ops, dashed);
       draws.detailedLines ||= r.lined && (dashed || (outlineOf(ops)?.widthPx ?? 0) > 1);
       draws.parcels ||= r.filled;
       draws.parcelLines ||= r.lined;

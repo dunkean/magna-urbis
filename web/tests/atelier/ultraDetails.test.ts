@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { regionalRoof } from '../../src/v2/atelier/plotForms';
 import { facadeProgramme } from '../../src/v2/atelier/facadeProgramme';
 import { urbanCultureNames } from '../../src/v2/urbanLabelNames';
-import { aaaDetails } from '../../src/v2/atelier/aaaDetails';
+import { ultraDetails } from '../../src/v2/atelier/ultraDetails';
 import { level, part } from '../../src/v2/atelier/document';
 import { rectangle } from '../../src/v2/atelier/geometry';
 import type { Design, InteriorPlan } from '../../src/v2/atelier/types';
@@ -25,7 +25,7 @@ function fixture() {
   return { design, plan, floor, storey };
 }
 
-describe('AAA facade details', () => {
+describe('Ultra facade details', () => {
   it('uses the local timber and thatch for new pā meeting houses', () => {
     const {floor}=fixture();
     floor.parts[0].roof='gable';
@@ -47,7 +47,7 @@ describe('AAA facade details', () => {
     expect(programme('cyberpunk').light).toBe('strip');
     expect(programme('elven').light).toBe('living');
     expect(programme('unknown').light).toBe('none');
-    const mesh=aaaDetails({...design,culture:'maori-pa',role:'civic.council-house'},plan,true);
+    const mesh=ultraDetails({...design,culture:'maori-pa',role:'civic.council-house'},plan);
     const names=mesh.faces.map(f=>f.material).join(' ');
     expect(names).toContain('torch-fibre');
     expect(names).not.toMatch(/lantern|flower|painted-sign|dressed-stone/);
@@ -55,10 +55,10 @@ describe('AAA facade details', () => {
   it('only exposes log ends above ground on the outer corners of timber buildings', () => {
     const { design,plan,floor }=fixture();
     design.culture='barbarian';
-    const butts=()=>aaaDetails(design,plan,true).faces.filter(f=>f.material.includes('log-end'));
+    const butts=()=>ultraDetails(design,plan).faces.filter(f=>f.material.includes('log-end'));
     expect(butts()).toHaveLength(0);
     floor.wallMaterial='wood';
-    const mesh=aaaDetails(design,plan,true);
+    const mesh=ultraDetails(design,plan);
     const ends=mesh.faces.filter(f=>f.material.includes('log-end'));
     expect(ends.length).toBeGreaterThan(4);
     for(const f of ends)for(const i of f.vertices){
@@ -71,16 +71,17 @@ describe('AAA facade details', () => {
   });
   it('uses ground-relative positions and protects all thresholds and bays using the current plan', () => {
     const { design, plan, floor, storey } = fixture();
-    const mesh = aaaDetails(design, plan);
-    expect(mesh).toEqual(aaaDetails(design, plan));
-    expect(mesh).toEqual(aaaDetails({ ...design, basements: 0, levels: [floor] }, { ...plan, ground: 0, storeys: [storey] }));
+    const mesh = ultraDetails(design, plan);
+    expect(mesh).toEqual(ultraDetails(design, plan));
+    expect(mesh).toEqual(ultraDetails({ ...design, basements: 0, levels: [floor] }, { ...plan, ground: 0, storeys: [storey] }));
     const materials = mesh.faces.map(face => face.material);
     for (const name of ['lantern-horn', 'painted-sign', 'flower', 'dressed-stone']) {
       expect(materials.some(material => material.startsWith('city3d:detail:' + name + '@'))).toBe(true);
     }
     expect(materials.every(material => /^city3d:detail:[a-z-]+@[0-9a-f]{6}$/.test(material))).toBe(true);
     expect(mesh.vertices.every(v => Number.isFinite(v.x + v.y + v.z) && v.z >= 0 && v.z < floor.height)).toBe(true);
-    const front = mesh.vertices.filter(v => v.y <= 1e-8 && Math.abs(v.x) < 4.74);
+    // Cornices intentionally run above the lintels.
+    const front = mesh.vertices.filter(v => v.y <= 1e-8 && Math.abs(v.x) < 4.74 && v.z <= floor.height - 0.48);
     expect(front.length).toBeGreaterThan(0);
     for (const opening of [...storey.doors, ...storey.windows]) {
       expect(front.every(v => Math.abs(v.x - opening.at.x) >= opening.width / 2 + 0.5 - 1e-8)).toBe(true);
@@ -90,13 +91,13 @@ describe('AAA facade details', () => {
   it('leaves room seams, missing building envelopes and loose walls clear', () => {
     const { design, plan, floor } = fixture();
     const setback = part(rectangle({ x: -4, y: 1 }, { x: 4, y: 5 }));
-    const mesh = aaaDetails({ ...design, levels: [floor, { ...floor, parts: [setback] }] }, plan);
+    const mesh = ultraDetails({ ...design, levels: [floor, { ...floor, parts: [setback] }] }, plan);
     expect(mesh.faces).toHaveLength(0);
   });
 
   it('uses a sconce in modern styles and grows only ivy on neglected temperate buildings', () => {
     const { design, plan } = fixture();
-    const finishes = (d: Design) => aaaDetails(d, plan).faces.map(face => face.material);
+    const finishes = (d: Design) => ultraDetails(d, plan).faces.map(face => face.material);
     const modern = finishes({ ...design, culture: 'american-grid' });
     expect(modern).toContain('city3d:detail:opal-diffuser@f3e0ac');
     expect(modern.some(m => m.includes('lantern-horn'))).toBe(false);
@@ -108,14 +109,12 @@ describe('AAA facade details', () => {
 
   it('adds bevelled, style-specific geometry below the measured wall top in Ultra', () => {
     const { design, plan, floor } = fixture();
-    const base = aaaDetails(design, plan);
     const rich = { ...design, lot: { width: 10, depth: 6, wealth: 0.75 } };
-    const ultra = aaaDetails(rich, plan, true);
-    expect(ultra).toEqual(aaaDetails(rich, plan, true));
-    expect(ultra.faces.slice(0, base.faces.length)).toEqual(base.faces);
-    const added = ultra.faces.slice(base.faces.length);
+    const ultra = ultraDetails(rich, plan);
+    expect(ultra).toEqual(ultraDetails(rich, plan));
+    const added = ultra.faces.filter(face => face.material.startsWith('city3d:detail:moulded-stone@'));
     expect(added.length).toBeGreaterThan(20);
-    expect(added.every(face => face.material.startsWith('city3d:detail:moulded-stone@'))).toBe(true);
+    expect(ultra.faces.some(face => face.material.includes('lantern-horn'))).toBe(true);
     const relief = added.flatMap(face => face.vertices.map(index => ultra.vertices[index]));
     expect(relief.every(v => Number.isFinite(v.x + v.y + v.z) && v.z > floor.height - 0.48 && v.z < floor.height)).toBe(true);
     expect(relief.some(v => v.y > 6.1)).toBe(true);
@@ -123,9 +122,9 @@ describe('AAA facade details', () => {
 
     for (const [wallMaterial, finish] of [['timber', 'oak-peg-head'], ['steel', 'folded-drip-cap']]) {
       const current = { ...rich, levels: [floor, { ...floor, wallMaterial }] };
-      expect(aaaDetails(current, plan, true).faces.some(face => face.material.startsWith(`city3d:detail:${finish}@`))).toBe(true);
+      expect(ultraDetails(current, plan).faces.some(face => face.material.startsWith(`city3d:detail:${finish}@`))).toBe(true);
     }
     const setback = part(rectangle({ x: -4, y: 1 }, { x: 4, y: 5 }));
-    expect(aaaDetails({ ...rich, levels: [floor, { ...floor, parts: [setback] }] }, plan, true).faces).toHaveLength(0);
+    expect(ultraDetails({ ...rich, levels: [floor, { ...floor, parts: [setback] }] }, plan).faces).toHaveLength(0);
   });
 });
