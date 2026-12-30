@@ -72,6 +72,8 @@
 - The notes, pins and title of your last map stay with it, instead of coming back on the new map made at the next visit.
 - Shadows and ground lighting are kept when you pan, zoom or turn the view, instead of being drawn again after each movement.
 
+The experimental Apple Silicon DMG is signed ad hoc and distributed without Apple notarization. Native neural GPU inference has not been verified on a physical Mac for this version.
+
 ## Alpha 0.3.29
 
 - The standalone building workshop lets you draw and raise floors, cut courtyards, preview roofs and edit suggested rooms, openings and furniture in plan and 3D. Open a copy from Floor plans or save an editable building file.
