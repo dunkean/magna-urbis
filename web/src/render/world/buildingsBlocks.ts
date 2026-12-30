@@ -25,7 +25,7 @@ import type { WorldRelief } from './contract';
 import { snowLine } from '../roofSnow';
 import type { VolumeTownLook } from '../city/buildingLook';
 import { VIEW_DEPTH_MAX } from './viewDepth';
-import type { RoofMode } from '../roofMode';
+import { craftedMode, type RoofMode } from '../roofMode';
 
 export const BUILDING_BLOCK = 256;
 /** Cells of a block per side (64 m): the parts of a near block that take their own level. */
@@ -245,7 +245,7 @@ export function worldPaint(scene: Building3dScene, appearance: UrbanBuildingAppe
   };
 }
 /** Only boxes and crafted house details change the retained meshes. */
-export const meshKey = (appearance: UrbanBuildingAppearance): string => (appearance.roof === 'minimal' ? 'boxes' : showsCraftedHouses(appearance) ? 'crafted' : 'massing');
+export const meshKey = (appearance: UrbanBuildingAppearance): string => (appearance.roof === 'minimal' ? 'boxes' : showsCraftedHouses(appearance) ? appearance.roof! : 'massing');
 
 /** The vertices of the buildings `from` to `to` of a block at a level, all groups in one array: a block of a dense town
  * is built in parts over several work slices, then copied part by part into one buffer (one draw). */
@@ -398,4 +398,4 @@ export function blockLevelHeld(block: BuildingBlock, pixels: number, previous: n
 /** blockLevel's `boxed` for a roof mode and a look: minimal roofs are always boxes; a fast look (`light`) draws boxes, or
  * overviews for the roofs a box would flatten (flat, crafted). It changes how buildings are drawn, never which:
  * blockLevel hides a block at the same size in every look, and open volumes keep their mesh at the box level (blockPart). */
-export const lookBoxing = (roof: RoofMode | undefined, light: boolean): boolean | 'overview' => roof === 'minimal' || (light ? (roof === 'flat' || roof === 'crafted' ? 'overview' : true) : false);
+export const lookBoxing = (roof: RoofMode | undefined, light: boolean): boolean | 'overview' => roof === 'minimal' || (light ? (roof === 'flat' || craftedMode(roof) ? 'overview' : true) : false);

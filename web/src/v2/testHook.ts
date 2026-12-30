@@ -44,7 +44,7 @@ import { RURAL_DETAIL_OPTIONS, type RuralRenderOptions } from '../render/ruralDe
 //   __v2Test.editTrace.arm(selector)                  // correlate the next trusted click on this command (optional)
 //   __v2Test.editTrace.report()                       // click diagnostics, last local run, renderer milestones and counters
 //   await __v2Test.setShotAppearance(preset, season, custom?, trees3d?) // update only the display before framing a capture
-//   await __v2Test.buildingDetail(mode?)            // Quality control › Detail of this browser ('minimal' | 'flat' | 'v2' | 'crafted' = Low … Extra):
+//   await __v2Test.buildingDetail(mode?)            // Quality control › Detail of this browser ('minimal' | 'flat' | 'v2' | 'crafted' | 'ultra' = Low … Ultra):
 //                                                     // sets `mode` when given -> { chosen, quality, effective, presented } (roof mode of the look on screen)
 //   await __v2Test.settled({ timeout?, view? })       // resolves once a frame of the last look asked and of the camera is
 //                                                     // drawn complete (FrameState); rejects with the state and its problems

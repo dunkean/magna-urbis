@@ -306,7 +306,7 @@ const current = (): WorkshopSnapshot => journal.now,
   doc = () => current().design,
   floor = () => doc().levels[current().level],
   chosen = () => floor().parts.find(p => p.id === current().selected);
-type WorkshopDetail = RoofMode | 'ultra' | 'editing';
+type WorkshopDetail = RoofMode | 'editing';
 let plan: InteriorPlan | undefined,
   tool: Tool = 'select',
   annexTool = false,

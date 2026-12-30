@@ -2171,13 +2171,14 @@ body.beta-ui .bt-root .bt-styles .bt-pic {
   content: attr(data-initial);
 }
 .bt-detail {
+  flex-wrap: wrap;
   margin: 8px 0;
 }
 .bt-quality {
   margin: 0 0 14px;
 }
 body.beta-ui .bt-root .bt-detail button {
-  flex: 1;
+  flex: 1 0 auto;
   justify-content: center;
   min-height: 44px;
   font-size: 15px;

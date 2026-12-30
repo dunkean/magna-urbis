@@ -1,11 +1,9 @@
-import { expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import { courtFinish, withRuinedCourts } from '../../src/render/city/courtFinish';
 import { DEFAULT_LAYERS, planColors, type TownStyleState } from '../../src/render/city/gl/styleTables';
 import { buildCityScene } from '../../src/render/city/model/scene';
 import type { CityAllocation, CityParcel } from '../../src/render/city/model/contract';
 import { cityGlPlanMesh } from '../../src/render/city/gl/hostTools';
-
-vi.mock('../../src/render/ultraPilot', () => ({ ultraTown: true }));
 
 const home: CityAllocation = { demandId: 'd', role: 'dwelling.house', culture: 'european-organic', function: 'domestic', wealth: 0.81, landmark: false };
 
@@ -46,12 +44,12 @@ it('routes only the selected plots to the cached close paving pass independently
   expect(restored).toBe(scene);
   expect(restored.parcels.map(courtFinish)).toEqual(['setts', undefined, 'slabs']);
   const mesh = cityGlPlanMesh(scene);
-  const state: TownStyleState = { view: 'buildings', palette: 'terrain', layers: { ...DEFAULT_LAYERS, parcelOverlay: false }, buildingsVisible: false, diagnostic: 'none', lod: 'close', roof: 'crafted', live: { activityGround: true, roadLook: 'natural', emphasis: 1 } };
+  const state: TownStyleState = { view: 'buildings', palette: 'terrain', layers: { ...DEFAULT_LAYERS, parcelOverlay: false }, buildingsVisible: false, diagnostic: 'none', lod: 'close', roof: 'ultra', live: { activityGround: true, roadLook: 'natural', emphasis: 1 } };
   const colors = planColors(scene, mesh, state);
   const at = mesh.layers.parcels.features[0] * 4;
   expect(colors.draws.courts).toBe(true);
   expect([...colors.fill.slice(at, at + 12)]).toEqual([1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0]);
-  for (const change of [{ lod: 'far' }, { lod: 'near' }, { view: 'roles' }, { diagnostic: 'access' }, { roof: 'v2' }, { palette: 'parchment' }, { live: undefined }] as Partial<TownStyleState>[]) {
+  for (const change of [{ lod: 'far' }, { lod: 'near' }, { view: 'roles' }, { diagnostic: 'access' }, { roof: 'crafted' }, { roof: 'v2' }, { palette: 'parchment' }, { live: undefined }] as Partial<TownStyleState>[]) {
     expect(planColors(scene, mesh, { ...state, ...change }).draws.courts).toBeFalsy();
   }
 });

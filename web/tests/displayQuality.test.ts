@@ -8,6 +8,21 @@ async function quality() {
 }
 
 describe('display quality policy', () => {
+  it('switches Ultra independently of navigation, keeps the tree choice and restores it after Light', async () => {
+    const saved = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (key:string)=>saved.get(key), setItem:(key:string,value:string)=>saved.set(key,value) });
+    const q=await quality();
+    q.setBuildingDetailPreference('crafted');
+    const notify=vi.fn();
+    q.onDisplayQualityChange(notify);
+    q.setBuildingDetailPreference('ultra');
+    expect(notify).toHaveBeenLastCalledWith(expect.objectContaining({ detail:'ultra', changed:true, treeModel:'billboard' }));
+    expect(q.buildingDetailFor('light')).toBe('minimal');
+    expect((await quality()).buildingDetailFor('full')).toBe('ultra');
+    q.setBuildingDetailPreference('crafted');
+    expect(notify).toHaveBeenLastCalledWith(expect.objectContaining({ detail:'crafted', changed:true, treeModel:'billboard' }));
+  });
+
   it('follows detail until a tree model is pinned, including the current automatic model', async () => {
     const saved = new Map<string, string>();
     vi.stubGlobal('localStorage', { getItem: (key: string) => saved.get(key), setItem: (key: string, value: string) => saved.set(key, value) });

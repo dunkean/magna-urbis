@@ -58,7 +58,7 @@ export interface WorldTreesOptions {
   /** The "3D trees" switch: off, nothing is drawn or built, and the blocks already built are kept for the next time. */
   shown(): boolean;
   /** The building detail level. Extra uses the High tree budget. */
-  detail?(): RoofMode;
+  detail?(): Exclude<RoofMode, 'ultra'>;
   treeModel?(): 'blob' | 'billboard';
   /** Night ambience: the trees take the night tint. */
   night?(): boolean;

@@ -1,4 +1,4 @@
-import { ultraTown } from '../ultraPilot';
+import { craftedMode } from '../roofMode';
 import { createUltraRoof } from '../../v2/atelier/ultraRoof';
 /**
  * Vertices of town buildings, built on the CPU from the display scene (city3d meshes, farms, walls, yards): the faces
@@ -385,7 +385,7 @@ function buildingInk(building: Building3dVisual, paint: BuildingPaint): Building
     ground = buildingGround(building),
     house = Number.isFinite(ground) && !building.id.startsWith('city3d-') && !isYardMesh(building),
     programme = (building as unknown as { programme?: { role?: string; landmark?: boolean } }).programme,
-    textured = !!appearance.textured && appearance.roof !== 'crafted';
+    textured = !!appearance.textured && !craftedMode(appearance.roof);
   const look = cityPaletteLook(paint.look?.frame.palette);
   const paintedHouse = house && appearance.diagnostic === 'none';
   let inset: BuildingInk['inset'];
@@ -494,7 +494,7 @@ function faceLook(ink: BuildingInk, face: FaceOf, raw: string, aperture: Apertur
   }
   // Flat-colour program only: the material class rides on the normal's length (see materialGrain).
   // A face painted by the town look takes the grain family of its pan (the top view's grain marks, COVER_GRAIN_GLSL).
-  const textured = !!appearance.textured && appearance.roof !== 'crafted',
+  const textured = !!appearance.textured && !craftedMode(appearance.roof),
     solid = ink.house && (appearance.roof === 'minimal' || (appearance.roof === 'flat' && face.surface === 'roof'));
   const cls =
     !textured && !solid && face.surface !== 'yard' && appearance.style === 'cartographic' && appearance.diagnostic === 'none' ? (townRoof ? townRoof.family : materialClass(townWall && item!.paint?.wall ? `city3d:wall:${item!.paint.wall}` : id, face.normal, culture)) : 0;
@@ -702,8 +702,9 @@ export function buildingBatches(
   // per triangle.
   const appearance = paint.appearance,
     groups = new Map<string, { batch: BuildingBatchData; length: number; seen?: Set<Vec3> }>(),
-    crafted = appearance.roof === 'crafted',
-    ruinDetail = overview || appearance.roof === 'minimal' ? 0 : !crafted ? 1 : (paint.ultra ?? ultraTown) ? 3 : 2,
+    crafted = craftedMode(appearance.roof),
+    ultra = paint.ultra ?? appearance.roof === 'ultra',
+    ruinDetail = overview || appearance.roof === 'minimal' ? 0 : !crafted ? 1 : ultra ? 3 : 2,
     textured = !!appearance.textured && !crafted,
     slots = textured ? undefined : paint.slots;
   const { houseInset: inset, roofFittings } = cityPaletteLook(paint.look?.frame.palette);
@@ -953,7 +954,7 @@ export function buildingBatches(
       eachBuildingTriangle(building, face => triangles.push(face), overview, featureLod, yardLevel, paint.yardStrips, detailed, !!(slots || roofFittings) && house, ruinDetail);
       // The world view inks living surfaces too; its look table leaves the crowns bare in the styles without that ink (slotLooks).
       const seed = (programme as { atelierSeed?: number } | undefined)?.atelierSeed;
-      if (ultraTown && slots && craftedHouse && !overview && seed !== undefined) appendRoofDetails(triangles, seed);
+      if (ultra && slots && craftedHouse && !overview && seed !== undefined) appendRoofDetails(triangles, seed);
       const ink = (): Uint8Array => roofEdgeMasks(triangles, wall, !!slots && house, !!slots && house);
       let masks: Uint8Array | undefined;
       // The meshes of the world view alone: their detail is one of a few, not a scale.

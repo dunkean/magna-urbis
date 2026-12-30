@@ -1,4 +1,3 @@
-import { ultraTown } from '../../ultraPilot';
 import { courtFinish } from '../courtFinish';
 import { cityPaletteLook } from '../../style/cityPalette';
 import { defaultTownHatch } from '../../style/cityPalette';
@@ -270,7 +269,7 @@ export function* planColorsSteps(scene: CityFillPlan, mesh: Pick<CityGlFillMesh,
   const showParcels = parcelsShown(plan) || (live?.survey && lod === 'mid' && parcelsShown({ ...plan, lod: 'near' }));
   // The tilted view draws the actual roofs in the volume layer. Its ground
   // tiles can therefore have buildingsVisible=false even with houses on.
-  const courts = ultraTown && live && !live.cave && paletteLook.naturalMaterials && lod === 'close' && view === 'buildings' && s.roof === 'crafted' && s.diagnostic === 'none' && (s.buildingsVisible || live.activityGround);
+  const courts = live && !live.cave && paletteLook.naturalMaterials && lod === 'close' && view === 'buildings' && s.roof === 'ultra' && s.diagnostic === 'none' && (s.buildingsVisible || live.activityGround);
   if (showParcels || courts)
     for (let i = 0; i < scene.parcels.length; i++) {
       if ((i + 1) % COLOR_STEP === 0) yield;

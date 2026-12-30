@@ -4,7 +4,6 @@ import type { ExportLayers } from '../render/exportLayers';
 import { buildCityBuildings, snowLevelsOf } from '../render/city/model/buildings';
 import { keepCityBuildings, reuseCityBuildings } from '../render/city/model/buildingsReuse';
 import { withRuinedCourts } from '../render/city/courtFinish';
-import { ultraTown } from '../render/ultraPilot';
 import { buildCityScene, cityGroundSubjects } from '../render/city/model/scene';
 import type { Box, CityBuilding, CityBuildings, CityLayers, CityScene } from '../render/city/model/contract';
 import { paintBuildings, type BuildingPaints } from '../render/city/model/paint';
@@ -208,7 +207,7 @@ export function createNativeCityMap(world: World, prepared?: PreparedCities): Na
     const ready = prepared?.buildings[i];
     const large = prepared?.deferRoofs || largeTown(city) ? { base: ready ?? buildCityBuildings(city.scene, plan, { roofs: false }) } : undefined;
     const buildings = large?.base ?? ready ?? buildCityBuildings(city.scene, plan);
-    if (ultraTown) plan = withRuinedCourts(plan, buildings.items);
+    plan = withRuinedCourts(plan, buildings.items);
     return { plan, canopyBuildings: city.scene?.buildings, buildings, ...(large ? { large } : {}), refused: new Set(city.scene?.refusals.map(refusal => refusal.parcel_id)) };
   });
   // Activity sites (mills, quarries…) outside the towns: their buildings only, no plan.

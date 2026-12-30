@@ -1,5 +1,4 @@
 import { FORECOURT_GLSL, GRAIN_HASH_GLSL, WEAR_NOISE_GLSL } from '../../forecourt';
-import { ultraTown } from '../../ultraPilot';
 import { COVER_GRAINS } from '../../buildingMaterials';
 
 /**
@@ -123,19 +122,17 @@ layout(location = 1) in uint aFeature;
 uniform vec4 uView;
 uniform highp sampler2D uColors;
 out vec3 vColor; out vec2 vPos;
-${ultraTown ? 'flat out float vCourt;' : ''}
+flat out float vCourt;
 ${TABLE_TEXEL}
 void main() {
   int f = int(aFeature);
   vec4 c = texelFetch(uColors, tableTexel(uColors, f), 0);
   vColor = c.rgb; vPos = aPos;
   bool paved = abs(c.a * 255.0 - 253.0) < 0.5;
-  ${ultraTown ? `
   // A transparent fill tagged by the plan table. It contributes nothing
   // to the flat pass and only the yard triangles enter this shader.
   vCourt = c.a == 0. && c.g == 0. ? floor(c.r * 255. + .5) : 0.;
   paved = paved || vCourt == 1. || vCourt == 2.;
-  ` : ''}
   gl_Position = paved ? vec4(aPos * uView.xy + uView.zw, 0.0, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
 }`;
 export const PAVED_FS = `#version 300 es
@@ -143,10 +140,10 @@ precision highp float;
 in vec3 vColor; in vec2 vPos;
 uniform float uMpp;
 out vec4 outColor;
-${ultraTown ? 'flat in float vCourt;\n' + GRAIN_HASH_GLSL + WEAR_NOISE_GLSL + FORECOURT_GLSL : ''}
+flat in float vCourt;
+${GRAIN_HASH_GLSL + WEAR_NOISE_GLSL + FORECOURT_GLSL}
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 void main() {
-  ${ultraTown ? `
   if (vCourt > 0.) {
     // Smoothly dissolve into the unpaved ground before the drape LOD changes.
     float opacity = .94 * (1. - smoothstep(.10,.30,uMpp));
@@ -154,7 +151,7 @@ void main() {
     vec3 tint = vColor.b > .5 ? vec3(.23,.29,.43) : vec3(1.);
     outColor = opacity * vec4(tint * pow(max(surface,vec3(0.)),vec3(1./2.2)),1.);
     return;
-  }` : ''}
+  }
   vec2 g = vPos / vec2(0.9, 0.6); g.x += 0.5 * floor(g.y);
   vec2 fr = fract(g);
   float shown = smoothstep(2.0, 4.5, 0.6 / uMpp), sett = 0.0;

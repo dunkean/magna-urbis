@@ -1,3 +1,4 @@
+import { sceneryMode } from '../../render/roofMode';
 /** WebGL2 presentation of the retained scene in overhead and tilted views. */
 import { cloudsEnabled } from '../../render/world/cloudPreference';
 import type { GroundVeil } from '../../render/world/groundVeil';
@@ -457,7 +458,7 @@ export class ComposedView {
       this.buildings.highlight(this.highlighted);
       live.setLayer('open', (this.openLayer = createOpenHousesLayer(gl, { terrain: () => this.relief(), night: () => this.volumes.buildings.appearance().ambience === 'night', opened: ids => this.buildings?.conceal(ids), invalidate: map.compose })));
       this.openLayer.show(this.open);
-      const vegetation = { ...this.volumes.trees, treeModel: getTreeModelPreference, detail: () => buildingDetailFor(getDisplayQuality()) };
+      const vegetation = { ...this.volumes.trees, treeModel: getTreeModelPreference, detail: () => sceneryMode(buildingDetailFor(getDisplayQuality())) };
       live.setLayer('trees', (this.trees = createWorldTreesLayer(gl, vegetation)));
       live.setLayer('banks', createWorldBankPlantsLayer(gl, {
         ...vegetation,

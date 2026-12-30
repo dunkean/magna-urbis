@@ -70,7 +70,8 @@ it('retains the original source through movement, ruin, both project formats and
     expect(plan.storeys[0].rooms[0].purpose).toBe('archive');
   }
   const [copy] = await importBuildings(new File([binary], 'city.muproj'));
-  expect(copy.load()).toEqual(readDesign(source));
+  // The source stays editable and unchanged. Reopening the placement also restores its current condition.
+  expect(copy.load()).toEqual({ ...readDesign(source), condition: 'ruin' });
   expect(copy.load()).toMatchObject({ authored: { name: true, levels: true }, levels: [{}, { fixed: expect.any(Object) }, { authored: true }] });
   removeStandaloneBuilding(settings, building.id);
   expect(standaloneBuildingsOf(settings)).toEqual([]);

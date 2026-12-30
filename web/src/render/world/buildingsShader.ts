@@ -1,5 +1,5 @@
+import { CLOSE_LIGHT_GLSL } from '../closeLighting';
 import { GRAIN_HASH_GLSL } from '../forecourt';
-import { ultraTown } from '../ultraPilot';
 import { CLOSE_MATERIAL_GLSL, CLOSE_MATERIAL_STATE } from '../closeSurface';
 /**
  * GLSL of town buildings, for the two views that draw them: the shading shared by both (base occlusion, night,
@@ -345,7 +345,7 @@ flat out float houseLayer; flat out vec3 extra;
 out vec3 houseUv;
 out vec3 roofEdge;
 flat out int roofSeams;
-${ultraTown ? 'out vec3 toCamera;' : ''}
+out vec3 toCamera;
 void main(){
   vec3 position=vertex.xyz,normal=normalOrEnds.xyz,albedo=paintOrHeights.xyz;
   float seat=seatOrUv.x;
@@ -451,7 +451,7 @@ void main(){
   grainPosition=place;facadePosition=place;
   vec3 world=vec3(uBlock.xy+place.xz,seat*uRise+place.y*uStand+uBlock.z);
   vDistance=length(world-uEye);
-  ${ultraTown ? 'toCamera=(uEye-world).xzy;' : ''}
+  toCamera=(uEye-world).xzy;
   gl_Position=uProjection*vec4(world,1.);
   // Orthographic plan pixels ignore height; the depth buffer still chooses the uppermost roof.
   if(uTop) gl_Position.z=clamp(-(seat+place.y)*.00001,-.95,.95);
@@ -462,8 +462,7 @@ void main(){
   }
 }`;
 
-// Analytic contact shading in the existing facade pass. No depth pass,
-// screen-space history or per-house render targets. All distances in metres
+// Fallback for distant houses and low incidence. All distances in metres
 // except joinery, which already carries its own normalised aperture chart.
 const NEAR_LIGHT_GLSL = `
 float daylightGain(){
@@ -527,6 +526,30 @@ ${COVER_GRAIN_GLSL}
 ${inspection ? `
 #define HOUSE_CLOSE_INSPECTION
 in vec3 toCamera;
+uniform highp sampler2D uSunDepth;
+uniform mat4 uSunClip;
+uniform mat4 uProjection;
+uniform vec2 uScreenSize;
+uniform vec3 uEye;
+uniform bool uSunReady;
+float localSun(vec3 normal){
+  vec3 world=uEye-toCamera.xzy;
+  vec3 q=(uSunClip*vec4(world+normal.xzy*.035,1.)).xyz*.5+.5;
+  float edge=max(abs(q.x-.5),abs(q.y-.5));
+  if(edge>=.495 || q.z<=0. || q.z>=1.)return 1.;
+  // The light map only spans the nearby streets. Fade the edge and
+  // filter the depth comparisons, never the depths themselves.
+  vec2 texels=vec2(textureSize(uSunDepth,0));
+  vec2 p=q.xy*texels-.5, f=fract(p);
+  ivec2 uv=ivec2(floor(p));
+  float z=q.z-.00015;
+  vec4 lit=step(vec4(z),vec4(texelFetch(uSunDepth,uv,0).r,
+      texelFetch(uSunDepth,uv+ivec2(1,0),0).r,
+      texelFetch(uSunDepth,uv+ivec2(0,1),0).r,
+      texelFetch(uSunDepth,uv+ivec2(1,1),0).r));
+  float blocked=1.-mix(mix(lit.x,lit.y,f.x),mix(lit.z,lit.w,f.x),f.y);
+  return 1.-blocked*(1.-smoothstep(.38,.495,edge));
+}
 vec3 eye, light;
 bool premium=false, ultra=false, modernStudio=false, medina=false;
 float exposure=.38;
@@ -534,7 +557,7 @@ ${CLOSE_MATERIAL_STATE}
 ` : ''}
 ${HOUSE_SURFACE_GLSL}
 ${STREET_SURFACE_GLSL}
-${inspection ? CLOSE_MATERIAL_GLSL + NEAR_LIGHT_GLSL : ''}
+${inspection ? CLOSE_MATERIAL_GLSL + CLOSE_LIGHT_GLSL + NEAR_LIGHT_GLSL : ''}
 ${ROOF_INK_GLSL}
 // One leaf in a jittered cell. The two sides of the midrib face different ways.
 // Block-local coordinates stay fixed on a hedge when the eye turns.
@@ -581,6 +604,7 @@ vec3 hedgeFoliage(vec3 paint,vec3 p,vec3 normal,float fp){
   return paint*vec3(.92+warm,1.+.23*warm,1.09-.72*warm)*light*mix(.84,1.,smoothstep(.04,.94,p.y));
 }
 void main(){
+  ${inspection ? 'if(uHouseShadow.z<0.){color=vec4(0.);return;}' : ''}
   if(uHouseShadow.z>0.){
     color=vec4(uHouseShadow.z*vec3(.13,.11,.08),uHouseShadow.z);
     return;
@@ -592,6 +616,13 @@ void main(){
   bool lit=materialClass>31.5;float cls=lit?0.:materialClass;
   bool front=houseLayer<.5&&extra.z>63.5&&extra.x<.5;
   vec3 rgb;
+  ${inspection ? `
+  float litSun=uSunReady && vDistance<185. ? localSun(N) : 1.;
+  float ambient=1., studio=0.;
+  if(depthRange.x>0. && fp<.115 && vDistance<160.){
+    float w=(1.-smoothstep(.062,.115,fp))*(1.-smoothstep(80.,160.,vDistance));
+    ambient=mix(1.,ambientVisibility(N.xzy,-toCamera.xzy,uProjection,gl_FragCoord.xy/uScreenSize),w);
+  }` : ''}
   if(planGrainFade< -1.5&&fp<.14)rgb=hedgeFoliage(base,grainPosition,N,fp);
   else ${inspection ? `
   // Keep the map's own daylight, weather, shadows and fog. Stop paying for
@@ -607,7 +638,14 @@ void main(){
     float incidence=dot(light,N),bump=dot(light,reliefNormal);
     float relief=clamp(1.+.45*(bump-incidence),.6,1.35);
     vec3 rich=pow(max(surface,vec3(0.)),vec3(1./2.2))*cavity*relief;
-    if(uNight==0)rich*=nearDaylight(N,reliefNormal,incidence,fp);
+    if(uNight==0){
+      rich*=nearDaylight(N,reliefNormal,incidence,fp);
+      // The map keeps its sun angle, sky strength and haze. The BRDF,
+      // material cavities, reflected light and highlights match HouseView.
+      studio=weight*daylightGain();
+      vec3 inspected=inspectionLight(surface,reliefNormal,normalize(toCamera),light,litSun,max(0.,bump),ambient,vec2(0.),cls==16.,grainPosition);
+      rich=mix(rich,pow(inspected,vec3(1./2.2)),daylightGain());
+    }
     rgb=rich;
     if(weight<1.){
       ultra=false; premium=false;
@@ -640,8 +678,13 @@ void main(){
   }else if(townGain<=0.){
     float light=buildingLight(N);
     if(planGrainFade< -1.5)light=mix(light,.87,.62*(1.-smoothstep(.035,.14,fp)));
+    ${inspection ? 'light=mix(light,1.,studio);' : ''}
     rgb=buildingNight(rgb*light*baseOcclusion(n,facadePosition),facadePosition,lit,wallGlow(extra,N,grainPosition,facadePosition.y,fp))+cityWindows(extra,cls,N,grainPosition,facadePosition.y,fp);
   }
+  ${inspection ? `
+  // Joinery and trim have no surface layer but still receive contact light.
+  float shade=.39*(1.-litSun)*daylightGain()*smoothstep(.02,.35,dot(N,roofSunDirection()));
+  rgb*=mix((1.-shade)*mix(.48,1.,ambient),1.,studio);` : ''}
   if(uRoofInkDpr>0.){
     if(uRoofInk.a>0.){
       vec3 widths=roofSeams<0?vec3(uRoofInkWidth.x):mix(vec3(uRoofInkWidth.y),vec3(uRoofInkWidth.z),notEqual(ivec3(roofSeams)&ivec3(1,2,4),ivec3(0)));
@@ -656,4 +699,4 @@ void main(){
 
 // Keep the ordinary fragment for shared layers and non-pilot builds.
 export const WORLD_BUILDING_FS = buildingFragment(false);
-export const WORLD_HOUSE_FS = ultraTown ? buildingFragment(true) : WORLD_BUILDING_FS;
+export const WORLD_HOUSE_FS = buildingFragment(true);

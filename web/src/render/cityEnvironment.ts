@@ -1,3 +1,4 @@
+import { craftedMode } from './roofMode';
 import { GROUND_STYLES, mapDrawing, STYLE_SPECS } from './style';
 import { NEAR_SCALE, TEXTURE_SCALE } from './lod';
 /** Physical and display inputs for town rendering. */
@@ -18,7 +19,7 @@ import { cityBuildingAppearance } from './cityDrawOptions';
 export const cityGroundLook = (r: ResolvedAppearance) => ({
   ambience: r.composition.ambience,
   underdark: r.underdark,
-  craftedBeds: r.composition.buildings.roof === 'crafted',
+  craftedBeds: craftedMode(r.composition.buildings.roof),
   waterLook: r.composition.networks.water.look,
   waterVisible: r.ground.layers.water,
   groundCover: r.composition.vegetation.procedural,

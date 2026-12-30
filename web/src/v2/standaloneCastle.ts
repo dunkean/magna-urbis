@@ -70,5 +70,5 @@ export function castlePart(poly: Vec2[], i: number, ruin: boolean, seed: string)
   const roof = ruin || wall ? 'flat' : tower ? 'cone' : i === 0 ? 'pyramid' : 'hip';
   const piece: MassingPiece = { floors: Math.max(1, Math.round(eave / 3.2)), eave_m: eave, rise_m: roof === 'flat' ? 0 : tower ? 6 : 5, roof, ridges: [], wall: 'stone', cover: roof === 'flat' ? 'stone' : 'slate', tone: rng.float(), ...(wall || ruin ? { openings: 'none' } : {}) };
   return { poly, use: CASTLE, arch: ruin ? CASTLE + '.ruin' : CASTLE, material: 'stone', storeys: piece.floors, roof: ruin ? 'none' : tower ? 'conical' : wall ? 'flat' : i === 0 ? 'pyramidal' : 'hip', massing: [piece],
-    ...(ruin && { ruin: { seed: seed + '/wall/' + i, eave: height, wall: 'stone' } }) };
+    ...(ruin && { ruin: { seed: seed + '/wall/' + i, eave, wall: 'stone', tone: piece.tone } }) };
 }

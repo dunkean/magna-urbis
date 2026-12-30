@@ -5,7 +5,7 @@ import { TerrainHeights } from '../src/render/world/heights';
 import { createWorldTreesLayer } from '../src/render/world/treesLayer';
 import { TREE_MAX_BLOCKS, treeMemoryBudget, treeTriangleBudget } from '../src/render/world/treesRange';
 import { TREE_DISTANCE_DEFAULT, TREE_DISTANCE_MAX, clampTreeDistance, type TreeInputs } from '../src/render/terrain3dTrees';
-import type { RoofMode } from '../src/render/roofMode';
+import { sceneryMode, type RoofMode } from '../src/render/roofMode';
 
 function glMock(): WebGL2RenderingContext {
   return new Proxy({} as WebGL2RenderingContext, {
@@ -24,7 +24,7 @@ describe('world tree range', () => {
     vi.mocked(gl.getUniformLocation).mockImplementation((_, key) => key as unknown as WebGLUniformLocation);
     let detail: RoofMode = 'v2',
       distance = 600;
-    const layer = createWorldTreesLayer(gl, { inputs: () => inputs, terrain: () => terrain, detail: () => detail, distance: () => distance, shown: () => true, invalidate: () => {} });
+    const layer = createWorldTreesLayer(gl, { inputs: () => inputs, terrain: () => terrain, detail: () => sceneryMode(detail), distance: () => distance, shown: () => true, invalidate: () => {} });
     const frame = (scale: number, now: number, yaw = 0.3) => {
       const camera = createFrameCamera(),
         view = { cx: 1200, cy: 1200, scale, pitch: 1.05, yaw };

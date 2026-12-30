@@ -6,11 +6,11 @@ import { ultraTown } from './ultraPilot';
  * Roof-coloured town footprints (tilted boxes), no texture/grain or modelled trees; text keeps its full settings.
  * Half-density ground tiers, no finer-tier prefetch and no MSAA keep fill rate and retained work bounded.
  * Quality is a choice of this browser, not of the map: recipes never carry it, so switching quality and exporting never
- * touch a style. It also owns the building detail level (low … extra): Light draws low, Full draws the chosen level.
+ * touch a style. It also owns the building detail level (low … Ultra): Light draws low, Full draws the chosen level.
  * Light is only ever chosen: by the user or the page's performance level. Nothing measures the page and demotes it on
  * its own (a cold shader compile once read as "slow" and silently degraded capable machines).
  */
-import { DEFAULT_ROOF_MODE, ROOF_MODES, type RoofMode } from './roofMode';
+import { craftedMode, DEFAULT_ROOF_MODE, ROOF_MODES, type RoofMode } from './roofMode';
 export const DISPLAY_QUALITIES = ['auto', 'full', 'light'] as const;
 export type DisplayQuality = (typeof DISPLAY_QUALITIES)[number];
 export type ResolvedDisplayQuality = Exclude<DisplayQuality, 'auto'>;
@@ -43,7 +43,7 @@ const stored = read(DISPLAY_QUALITY_STORAGE_KEY),
 let override = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('quality');
 if (override !== 'full' && override !== 'light') override = null;
 let preference: DisplayQuality = valid(stored) ? stored : 'auto';
-let detail: RoofMode = ultraTown ? 'crafted' : ROOF_MODES.includes(storedDetail as RoofMode) ? (storedDetail as RoofMode) : DEFAULT_ROOF_MODE;
+let detail: RoofMode = ultraTown ? 'ultra' : ROOF_MODES.includes(storedDetail as RoofMode) ? (storedDetail as RoofMode) : DEFAULT_ROOF_MODE;
 let treeModel: TreeModel | 'auto' = storedTreeModel === 'blob' || storedTreeModel === 'billboard' ? storedTreeModel : 'auto';
 const LIVE_PIXEL_RATIO_CAP = 1.5;
 let policy: ResolvedDisplayQuality | undefined,
@@ -66,7 +66,7 @@ export function setBuildingDetailPreference(next: RoofMode): void {
   emit('detail');
 }
 /** Before an explicit choice, keep each detail level's historical tree model. */
-export const defaultTreeModel = (): TreeModel => (detail === 'crafted' ? 'billboard' : 'blob');
+export const defaultTreeModel = (): TreeModel => (craftedMode(detail) ? 'billboard' : 'blob');
 export const getTreeModelChoice = (): TreeModel | 'auto' => treeModel;
 export const getTreeModelPreference = (): TreeModel => (treeModel === 'auto' ? defaultTreeModel() : treeModel);
 export function setTreeModelPreference(next: TreeModel | 'auto'): void {

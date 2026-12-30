@@ -1,4 +1,3 @@
-import { ultraTown } from '../../render/ultraPilot';
 /**
  * The toolbar's Quality control: one place for how much the map draws, in 2D and 3D. Quality (Auto, Full, Light) picks
  * the flat Light display or the style's full one, the box buildings and the modelled trees; Detail is the scene
@@ -16,7 +15,7 @@ const copy = (en: string, fr: string): string => {
   return en;
 };
 const QUALITY_LABELS: Record<DisplayQuality, string> = { auto: copy('Auto', 'Auto'), full: copy('Full', 'Complète'), light: copy('Light', 'Légère') };
-export const DETAIL_LABELS: Record<RoofMode, string> = { minimal: copy('Low', 'Faible'), flat: copy('Medium', 'Moyen'), v2: copy('High', 'Élevé'), crafted: ultraTown ? 'Ultra' : copy('Extra', 'Maximal') };
+export const DETAIL_LABELS: Record<RoofMode, string> = { minimal: copy('Low', 'Faible'), flat: copy('Medium', 'Moyen'), v2: copy('High', 'Élevé'), crafted: 'Extra', ultra: 'Ultra' };
 const T = {
   quality: copy('Quality', 'Qualité'),
   detail: copy('Detail', 'Détail'),
@@ -27,8 +26,8 @@ const T = {
     'Complète dessine le style en entier. Légère est un affichage allégé : chaque style abandonne son détail le plus coûteux (Satellite les houppiers précalculés, Parchemin ses lavis, en gardant ses bois gravés), avec des routes simples, des bâtiments en blocs et sans arbres modélisés. Auto suit le niveau de performance de l’appareil, réglé dans Réglages › Performance ; il peut changer quand l’appareil mesure sa vitesse. Les exports sont toujours en qualité complète.',
   ),
   detailHelp: copy(
-    'Low shows flat blocks, Medium adds sloping roofs and High adds 3D shading. Extra adds regional entrances, roofs and materials. In Satellite, enable 3D trees for grass, seasonal cereals, small stones and finer foliage. View depth and tree distance control the range of ground detail. Light quality always uses Low.',
-    'Faible affiche des blocs, Moyen ajoute les pentes des toits et Élevé les ombres 3D. Maximal enrichit les entrées, toitures et matériaux selon la culture. En vue Satellite, activez les arbres 3D pour voir les herbes, les céréales de saison, les petites pierres et les feuillages détaillés. La profondeur de vue et la distance des arbres règlent la portée des détails au sol. La qualité légère impose le niveau Faible.',
+    'Low shows flat blocks, Medium adds sloping roofs and High adds 3D shading. Extra adds regional entrances, roofs and materials for navigation. Ultra adds close-up relief, shadows and lighting. In Satellite, enable 3D trees for grass, seasonal cereals, small stones and finer foliage. View depth and tree distance control the range of ground detail. Light quality always uses Low.',
+    'Faible affiche des blocs, Moyen ajoute les pentes des toits et Élevé les ombres 3D. Extra enrichit les entrées, toitures et matériaux pendant la navigation. Ultra ajoute du relief, des ombres et un éclairage plus fin de près. En vue Satellite, activez les arbres 3D pour voir les herbes, les céréales de saison, les petites pierres et les feuillages détaillés. La profondeur de vue et la distance des arbres règlent la portée des détails au sol. La qualité légère impose le niveau Faible.',
   ),
   detailLight: copy('Light quality draws low detail.', 'La qualité légère dessine un détail faible.'),
 };

@@ -5,7 +5,7 @@ import type { MaterialSlots } from '../../../rust/bridge/housesContract';
 import type { ArchitectureFunction } from '../../../rust/bridge/urbanArchitecture';
 import { nightRoof } from './cityNight';
 import type { GroundSnowSettings } from './seasonPalette';
-import type { RoofMode } from './roofMode';
+import { craftedMode, type RoofMode } from './roofMode';
 import type { CityPaletteLook } from './style/cityPalette';
 import type { CityPalette } from './city/model/contract';
 
@@ -33,7 +33,7 @@ export interface UrbanBuildingAppearance {
   /** Textured materials (3D): PBR roofs and walls by cover / wall id. */ textured?: boolean;
 }
 /** Geometry, picking and the surface atlas use the same set of visible detailed houses. */
-export const showsCraftedHouses = (appearance: UrbanBuildingAppearance | undefined): boolean => appearance?.roof === 'crafted' && appearance.diagnostic === 'none' && appearance.style !== 'silhouette';
+export const showsCraftedHouses = (appearance: UrbanBuildingAppearance | undefined): boolean => !!appearance && craftedMode(appearance.roof) && appearance.diagnostic === 'none' && appearance.style !== 'silhouette';
 export const buildingColors = (colors: RenderColors | undefined, ambience?: 'day' | 'night'): RenderColors | undefined => {
   const ink = ambienceLook(ambience).buildingInk;
   return ink ? { ...ink, ...colors } : colors;

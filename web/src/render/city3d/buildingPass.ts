@@ -1,3 +1,4 @@
+import { craftedMode } from '../roofMode';
 import { STREET_SURFACE_GLSL } from '../world/streetSurface';
 /**
  * The WebGL2 building pass of a standalone 3D view: a building scene in sectors of 256 m with levels of detail, the
@@ -427,7 +428,7 @@ export class UrbanBuildingPass {
     if (!this.sectors.length && !this.source?.grove) return false;
     ++this.tick;
     // Textured materials: the atlases load once (the flat colours show until they arrive).
-    const wantTex = !!this.appearance.textured && this.appearance.roof !== 'crafted';
+    const wantTex = !!this.appearance.textured && !craftedMode(this.appearance.roof);
     if (wantTex && !this.texturesRequested) {
       this.texturesRequested = true;
       loadMaterialImages().then(
