@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { distToRing } from '../../src/gen/geo/poly';
 import { example } from '../../src/v2/atelier/document';
 import { validateDesign } from '../../src/v2/atelier/geometry';
-import { footprint, size } from '../../src/v2/atelier/planFootprint';
+import { footprint, size, clip } from '../../src/v2/atelier/planFootprint';
 import { sheetSeeds } from '../../src/v2/atelier/sheetReview';
 import { stronghold } from '../../src/v2/atelier/stronghold';
 import { recommendedLot } from '../../src/v2/atelier/variants';
@@ -36,7 +36,12 @@ describe('automatic strongholds', () => {
         }
         for (const [i, level] of design.levels.entries()) {
           const map = footprint(level);
-          expect(map.land).toHaveLength(1);
+          if(!i) expect(map.land).toHaveLength(1);
+          // Independent turret floors are served vertically, with no aerial
+          // corridor to the keep. A separate island needs a full support.
+          if(i)for(const island of map.land) {
+            expect(size(clip([island],footprint(design.levels[i-1]).land,'difference'))).toBeLessThan(.001);
+          }
           expect(map.bodies).toHaveLength(level.parts.length);
           expect(size(map.land)).toBeCloseTo(size(level.parts), 6);
           expect(map.bodies.flat().every(p => Math.abs(p.x) <= width / 2 && Math.abs(p.y) <= depth / 2)).toBe(true);

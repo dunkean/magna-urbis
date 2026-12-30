@@ -66,7 +66,7 @@ const programmes: Partial<Record<InteriorPlan['recipe'], Programme>> = {
   store: programme(['store'], { store: 9, loft: 3, office: 1 }),
   stable: programme(['stable', 'tack'], { stable: 8, store: 4, loft: 6, tack: 1 }),
   watch: programme(['guardroom'], { chamber: 3, store: 4, armoury: 2, dormitory: 2 }),
-  fort: programme(['hall', 'guardroom', 'dormitory', 'armoury', 'kitchen', 'refectory'], { guardroom: 3, dormitory: 6, chamber: 5, host: 2, armoury: 2, stable: 1, infirmary: 1, buttery: 2, office: 1 }),
+  fort: programme(['hall', 'guardroom', 'dormitory', 'armoury', 'kitchen', 'refectory'], { guardroom: 3, dormitory: 4, chamber: 4, host: 2, armoury: 2, stable: 1, infirmary: 1, buttery: 2, office: 2, store: 2, parlour: 2, servants: 2 }),
   barracks: programme(['dormitory', 'guardroom', 'armoury', 'refectory', 'kitchen'], { dormitory: 10, chamber: 3, armoury: 2, infirmary: 1, buttery: 2 }),
   palace: programme(['throne', 'chamber', 'kitchen', 'host', 'servants', 'refectory'], { chamber: 6, parlour: 5, servants: 4, guardroom: 2, library: 1, office: 2, buttery: 2, bath: 1 }),
   public: programme(['hall', 'office', 'archive'], { office: 5, archive: 2, parlour: 4, reception: 1 }),
@@ -426,6 +426,10 @@ export function allocateProgramme(role: string, storeys: PlanStorey[], seed: num
     if (x.neighbours.some(r => unsuitableNeighbours(r,{kind}))) return -Infinity;
     const {wealth, communal, court, row} = context;
     const area = x.room.area;
+    if (family==='fort') {
+      if(use==='chamber'||use==='host')return value+(x.floor?12:-9)-Math.abs(area-21)/5;
+      if(use==='kitchen'||use==='armoury'||use==='guardroom')return value+(x.floor?-14:6)-Math.abs(area-26)/7;
+    }
     if ((use==='study' || use==='bath') && family!=='baths' && area>26) return -Infinity;
     if ((kind==='buttery' || kind==='closet') && area>18) return -Infinity;
     if (use==='buttery' && !x.neighbours.some(r=>r.kind==='kitchen') && ![...(x.node.parent?.edges??[])].some(n=>n.room.kind==='kitchen')) return -Infinity;
@@ -470,6 +474,11 @@ export function allocateProgramme(role: string, storeys: PlanStorey[], seed: num
   const count = (use: Use) => counts[use] ?? 0;
   const add = (use: Use) => (counts[use] = count(use) + 1);
   for (const use of yard) add(use);
+  if(context && family==='fort'){
+    ceilings.stable=1;
+    ceilings.dormitory=/castle|kasbah/.test(role) ? Math.max(1,Math.ceil(slots/14)) : Math.ceil(slots/5);
+    ceilings.guardroom=3;
+  }
   if (yard.includes('stable')) ceilings.stable=1;
   const pending = new Set<Space>();
   const changed = new Set<Space>();
@@ -554,6 +563,11 @@ export function allocateProgramme(role: string, storeys: PlanStorey[], seed: num
   if (family === 'house' && count('parlour')) add('hall');
   const additions: Use[] = [];
   const priorities = p.priorities.filter(use=>!context || family!=='inn' || use!=='buttery');
+  if(context && family==='fort' && /castle|kasbah/.test(role)){
+    priorities.splice(0,priorities.length,'hall','chamber','kitchen','guardroom','dormitory','armoury','refectory');
+    if(slots>=8)additions.push('host');
+    if(slots>=5)priorities.push('privy');
+  }
   if (p === boarding && pending.size >= 8) priorities.push('office', 'laboratory', 'infirmary');
   if (p === boarding && pending.size >= 13) priorities.push('reception', 'common', 'study');
   // In a boarding school with a distinct great hall, reserve it for communal

@@ -63,6 +63,16 @@ vec3 surfacePattern(vec3 c,vec3 f){
   }
   if(k==13.) return floorPattern(c,vec3(f.xy*vec2(2.6,2.3),2.));
   if(k==14.) return floorPattern(c,vec3(f.xy*vec2(3.2,3.8),2.));
+  if(k==15.) {
+    vec2 p=vp.xz;
+    vec2 d=max(fwidth(p),vec2(.0001));
+    vec2 big=abs(fract(p/5.+.5)-.5)*5./d;
+    vec2 fine=abs(fract(p+.5)-.5)/d;
+    float grid=1.-smoothstep(.15,.82,min(big.x,big.y));
+    float minor=(1.-smoothstep(.1,.65,min(fine.x,fine.y)))*(1.-smoothstep(.08,.2,max(d.x,d.y)));
+    float grain=wearNoise(p*2.)*.022+wearNoise(p*.21)*.065;
+    return vec3(.33,.31,.255)*(1.+grain-grid*.14-minor*.065);
+  }
   return floorPattern(c,f);
 }
 void main(){
@@ -268,7 +278,7 @@ export class HouseView {
   }
   reset(): void {
     if (!this.model) return;
-    Object.assign(this.orbit, { yaw: this.model.facing + 0.3, pitch: this.model.pitch ?? 0.95, zoom: 1 });
+    Object.assign(this.orbit, { yaw: this.model.facing + (this.canvas.closest('.atelier .model') ? 0.46 : 0.3), pitch: this.model.pitch ?? 0.95, zoom: 1 });
     this.aim = [0, 0];
     this.needsFit = !this.canvas.clientWidth || !this.canvas.clientHeight;
     if (!this.needsFit) this.fit();

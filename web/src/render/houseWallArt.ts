@@ -136,22 +136,23 @@ const seam = (x: number) => Math.min(fract(x), 1 - fract(x));
 function masonry(style: Finish, f: Fields): Sample {
   const fired = style === 'brick' || style === 'handBrick';
   const coursed = style === 'coursedStone';
-  const rough = coursed || style === 'rubble' || style === 'slate' || style === 'coral';
-  const rows = fired ? 36 : style === 'slate' ? 18 : rough ? 12 : 8;
-  const cols = fired ? 13 : rough ? 6 : 4;
+  const cut = style === 'ashlar' || coursed;
+  const rough = style === 'rubble' || style === 'slate' || style === 'coral';
+  const rows = fired ? 36 : style === 'slate' ? 18 : rough ? 11 : cut ? 9 : 8;
+  const cols = fired ? 13 : rough ? 6 : cut ? 5 : 4;
   const split = style === 'handBrick';
   return (u, v, p) => {
-    const bed = v + (rough ? 0.011 : 0.0016) * f.noise(u, v, 8, 8, 1);
+    const bed = v + (rough ? 0.0045 : 0.0011) * f.noise(u, v, 8, 8, 1);
     const row = Math.floor(bed * rows),
       cy = ((row % rows) + rows) % rows;
-    const dx = rough ? 0.048 * f.noise(u, v, 8, 16, 4) : 0;
+    const dx = rough ? 0.013 * f.noise(u, v, 8, 16, 4) : 0;
     const count = cols * (split && cy % 4 === 3 ? 2 : 1);
-    const offset = (cy % 2) * 0.5 + (rough ? f.cell(1, cy, 9) * 0.26 : 0);
+    const offset = (cy % 2) * 0.5 + (rough || cut ? f.cell(1, cy, 9) * (rough ? 0.23 : 0.075) : 0);
     const across = (u + dx) * count + offset,
       col = Math.floor(across);
     const lot = f.cell(((col % count) + count) % count, cy, 3);
     const edge = Math.min(seam(across) / count, seam(bed * rows) / rows);
-    const grout = unit(1 - edge / (fired ? 0.0023 : 0.0038));
+    const grout = unit(1 - edge / (fired ? 0.0023 : cut || rough ? 0.0058 : 0.0038));
     const bevel = unit(1 - edge / (rough ? 0.011 : 0.005));
     if (fired) {
       p.r += lot * 5;
@@ -162,7 +163,7 @@ function masonry(style: Finish, f: Fields): Sample {
       const bedding = f.noise(u, v, 4, 32, 7);
       p.r += lot * 3;
       p.b -= lot * 2;
-      return 209 + lot * 6 + bedding * 5 + p.cloud * 5 + p.speckle * 3 - grout * 13 - bevel * 3;
+      return 209 + lot * 6 + bedding * 5 + p.cloud * 5 + p.speckle * 3 - grout * (coursed ? 36 : 13) - bevel * 3;
     }
     if (style === 'coral') {
       const shell = unit((f.noise(u, v, 64, 64, 2) - 0.38) * 3);
@@ -173,6 +174,12 @@ function masonry(style: Finish, f: Fields): Sample {
     // Chiselling catches light on part of a dressed face. Its direction changes
     // with the block so marks never continue through a joint into the next stone.
     const tool = style === 'ashlar' ? unit((f.noise(u, v, 16, 16, 4) + lot * 0.18) * 1.8) * 3.6 * Math.sin(2 * Math.PI * (96 * u + (lot > 0 ? 48 : -48) * v + lot)) : 0;
+    if(cut||style==='rubble'){
+      // Recessed mortar and a thin lit arris. Vary whole blocks,
+      // keeping horizontal bedding continuous across every tile.
+      const arris=unit(1-Math.abs(seam(bed*rows)/rows-.006)/.003);
+      return 213+lot*(cut?11:14)+p.cloud*4+p.speckle*3+tool+arris*8-grout*53-bevel*7;
+    }
     return 212 + lot * (fired ? 10 : 7) + p.cloud * 7 + p.speckle * 4 + tool - grout * (style === 'snow' ? 6 : 18) - bevel * (rough ? 9 : 4);
   };
 }

@@ -1,3 +1,5 @@
+import { facadeDetails } from './facadeDetails';
+import type { InteriorPlan } from './types';
 import { millRole } from './millSites';
 import { houseSurfaceMapper } from '../../render/houseSurfaceUv';
 import { houseSurfaceLayer, HOUSE_TILE_LAYERS } from '../../render/houseSurfaceTexture';
@@ -33,16 +35,20 @@ export function detailedExterior(d:Design):boolean {
 
 // Same placed sources, silhouette stage and final Extra geometry as the
 // world's standalone pass. The workshop owns the ground disc and camera.
-export function cityExterior(d: Design, base: HouseModel, ranges?: RoofRange[]): HouseModel {
+export function cityExterior(d: Design, base: HouseModel, ranges?: RoofRange[], plan?: InteriorPlan): HouseModel {
   const site = d.condition==='ruin' ? undefined : keptIsolatedScene(d);
   if (site) return mapExterior(city3dScene(site).buildings, base, d, ranges);
   const native = d.condition==='ruin' ? undefined : keptCity(d);
   const city = native ?? projectCity(d, base.centre);
+  // Preserve native and isolated city geometry verbatim. On workshop
+  // projections use only the openings of the current plan.
+  const measured= !native && !d.isolated && d.condition!=='ruin' && plan?.storeys.length===d.levels.length ? plan : undefined;
+  if(measured)for(const piece of city.pieces??[])piece.massing.openings='none';
   const buildings = city3dFarmBuildings(city3dFarmSources([standaloneFarmstead(city)], undefined, undefined), {});
-  return mapExterior(buildings, base, d, ranges);
+  return mapExterior(buildings, base, d, ranges, measured);
 }
 
-export function mapExterior(buildings: readonly Building3dVisual[], base: HouseModel, d?: Design, ranges?: RoofRange[]): HouseModel {
+export function mapExterior(buildings: readonly Building3dVisual[], base: HouseModel, d?: Design, ranges?: RoofRange[], measured?: InteriorPlan): HouseModel {
   const colors = new Map<string, ReturnType<typeof rgb>>();
   const buffer: number[] = [];
   let radius = base.radius, high = 0;
@@ -90,14 +96,29 @@ export function mapExterior(buildings: readonly Building3dVisual[], base: HouseM
     }
     ranges.push({level,id,end:base.data.length+buffer.length});
   }
+  if(d&&measured){
+    const accents=facadeDetails(d,measured);
+    for(const {vertices,normal:[nx,ny,nz],material} of accents.faces){
+      const color=rgb('#'+material.slice(-6));
+      for(let j=2;j<vertices.length;j++)for(const k of [0,j-1,j]){
+        const v=accents.vertices[vertices[k]];
+        buffer.push(v.x-base.centre.x,v.z,v.y-base.centre.y,nx,nz,ny,...color,0,0,0);
+      }
+    }
+  }
   if (!buffer.length || !Number.isFinite(radius+high)) throw Error('MU · Invalid map exterior');
   const data = new Float32Array(base.data.length + buffer.length);
   data.set(base.data);
   data.set(buffer, base.data.length);
+  // The workshop plinth uses the same shadow receiver as the house.
+  // Reserve pattern 15 for the drafting grid on its top face only.
+  if(d&&ranges)for(let i=0;i<base.data.length;i+=STRIDE){
+    if(data[i+4]>.99&&Math.abs(data[i+1])<.001)data[i+11]=15;
+  }
   const factor = (radius+7)/(base.radius+7);
   for (let i=0; i<base.data.length; i+=STRIDE) {
     data[i] *= factor;
     data[i+2] *= factor;
   }
-  return {...base, exposure:exposure(d), data, count:data.length/STRIDE, radius, pitch:0.58, bounds:[-0.4,high], floor:high/2-0.8};
+  return {...base, exposure:exposure(d), data, count:data.length/STRIDE, radius, pitch:d && familyOf(d.role)==='fort' ? 0.53 : 0.58, bounds:[-0.4,high], floor:high/2-0.8};
 }

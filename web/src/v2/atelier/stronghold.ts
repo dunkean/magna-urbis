@@ -69,6 +69,20 @@ export function stronghold(role: string, culture: string, width: number, depth: 
   const point = (x: number, y: number): Point => ({ x: (mirror * (x - 50) * w) / 100, y: ((y - 50) * d) / 100 });
   const add = (ring: Vertex[], cap: Cap, floors = 1, purpose?: Part['program']) => {
     const shape = polygon(ring.map(([x, y]) => point(x, y)));
+    // A tall sentry tower has real floors. The uncovered parapet and
+    // short turrets retain their headroom and the original eave datum.
+    if (purpose === 'tower' && cap.extra >= 3.4) {
+      const axes = ['x', 'y'] as const;
+      const span = Math.min(...axes.map(axis => {
+        const coords = shape.outer.map(p => p[axis]);
+        return Math.max(...coords) - Math.min(...coords);
+      }));
+      if (span >= 5.2) {
+        const rooms = Math.floor(cap.extra / 3.4);
+        floors += rooms;
+        cap = { ...cap, extra: cap.extra - rooms * 3.4 };
+      }
+    }
     for (let i = 0; i < floors; i++) {
       const current = (levels[i] ??= level([], i === 0 ? (timber ? 3.3 : 4.4) : 3.4));
       if (!canopy) {

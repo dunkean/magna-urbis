@@ -100,6 +100,16 @@ async function run() {
           }
           const result = await pilotDesign('catalogue', seed, 'pilot', d, seed, async () => solver);
           entry.rooms = result.levels.map(l => (l.fixed ?? l.layout).rooms.map(r => [r.kind,r.purpose]));
+          if(mode==='castles'){
+            const plans=result.levels.map(l=>l.fixed??l.layout);
+            const graph=accessGraph(plans);
+            const functions=plans.flatMap(s=>s.rooms.map(r=>r.purpose??r.kind));
+            entry.windows=plans.map(s=>s.windows.length);
+            entry.shafts=plans.map(s=>s.stairs.length);
+            if(!entry.windows.some(Boolean))throw Error('Blind castle');
+            if(graph.some(g=>g.some(n=>!n.reachable)))throw Error('Inaccessible wing');
+            if(!['chamber','privy','kitchen','dormitory'].every(use=>functions.includes(use)))throw Error('Incomplete residence');
+          }
           if(mode==='indoor'){
             const plans=result.levels.map(l=>l.fixed??l.layout);
             const graph=accessGraph(plans);
@@ -138,6 +148,7 @@ async function run() {
       if(rows.some(r=>r.entries.some(e=>e.error)))throw Error('Missing draw in exterior review');
       if(rows.some(r=>r.profiles<2 || r.equipment===1))throw Error('Fixed exterior profile or equipment in review');
     }
+    if(mode==='castles' && rows.some(r=>r.entries.some(e=>e.error)))throw Error('Castle regression');
     if (mode==='indoor' && rows.some(r=>r.entries.some(e=>e.error))) throw Error('Indoor sanitation regression');
     if (rows.some(r => r.entries.some(e => !e.structure))) throw Error('Missing geometry in review');
     return;

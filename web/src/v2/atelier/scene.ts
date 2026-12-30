@@ -52,7 +52,7 @@ function finishOf(d: Design, culture: string, base: RoofTradition, level?: Level
     front: culture === 'medina' ? accent : culture === 'elven' ? rgb('#ba925e') : tint(wood, 1.18),
     ground: rgb(['sand', 'ochre', 'whitewash', 'aegean'].includes(identity.family) ? '#ad9f82' : '#969582'),
     slab: tint(stone, 0.65),
-    wallPattern: (extra && -houseSurfaceLayer('wall',culture,tradition.wall)) || wallPattern[tradition.wall] || 0,
+    wallPattern: (extra && -houseSurfaceLayer('wall',culture,level?.wallMaterial ?? tradition.wall)) || wallPattern[level?.wallMaterial ?? tradition.wall] || 0,
     roofPattern: (extra && -houseSurfaceLayer('roof',culture,tradition.cover)) || roofPattern[tradition.cover] || 0,
   };
 }
@@ -126,7 +126,7 @@ export function atelierModel(d: Design, plan: InteriorPlan, cut: number, selecte
       return { ...level, facade, wallPattern, lining, liningPattern, selectedRoom: i === slice ? selectedRoom : undefined };
     }),
     walls = houseModel(house, { ...plan, culture, storeys }, slice, finish.facade, false, false, { ...built, storeys: showCity ? [] : constructionLevels });
-  if (showCity) return cityExterior(d, walls, ranges);
+  if (showCity) return cityExterior(d, walls, ranges, plan);
   const roof: number[] = [];
   ranges?.push({ level: -1, id: '', end: walls.data.length });
   function appendFeatures(mesh: RoofBuilder) {
@@ -227,9 +227,10 @@ export function createScene(
       const next: RoofRange[] = [];
       model = atelierModel(d, plan, cut, selectedRoom, next, mapView);
       ranges = next;
+      const reframe=fresh||design?.role!==d.role||design?.culture!==d.culture||design?.massingSeed!==d.massingSeed;
       design = d;
       matrix = undefined;
-      view.show(model, fresh);
+      view.show(model, reframe);
       // Picking must reach the roof or wall behind any overhanging leaves.
       const end = ranges.at(-1)?.end;
       if (end && end < model.data.length) model = { ...model, data: model.data.subarray(0, end), count: end / STRIDE };

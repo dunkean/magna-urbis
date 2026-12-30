@@ -39,7 +39,7 @@ import { members, mergeRoofs, splitRoofs } from './roofLayer';
 import { uid } from './document';
 import { area, LEVEL_LIMIT, transform, validateDesign } from './geometry';
 import { Journal, draftKey, example, level, readDesign, transferKey, type Snapshot } from './document';
-import { t, fr, roofs, fittings, uses, cultures } from './catalogue';
+import { t, fr, roofs, fittings, uses, cultures, workshopLabels } from './catalogue';
 import { clearRoom, functionsOf, refurnish, roomUse, turnItem } from './roomEdit';
 import { inRoom, lightenRoom } from './roomFurnish';
 import { el, row, icon, button, field, select, number, commands } from './controls';
@@ -1617,6 +1617,16 @@ function renderPanel() {
   const scope = el('div', 'scope');
   scope.append(el('strong', '', levelName), el('span', '', l.parts.reduce((sum, p) => sum + area(p), 0).toFixed(1) + ' m²'));
   panel.append(scope);
+  const storey=plan?.storeys[current().level];
+  if(storey && storey.wall!==0 && !busy && !proposing){
+    const count=(n:number,single:string,plural:string)=>n+' '+(n===1?single:plural);
+    const summary=[
+      count(storey.rooms.length,t('pièce','room'),t('pièces','rooms')),
+      count(storey.doors.length,t('porte','door'),t('portes','doors')),
+      count(storey.windows.length,t('fenêtre','window'),t('fenêtres','windows')),
+    ];
+    panel.append(el('small','floor-count',summary.join(' · ')));
+  }
   const siteBody = p?.siteBody === undefined ? undefined : doc().isolated?.bodies[p.siteBody];
   if (siteBody) panel.append(el('small', '', (uses[siteBody.role] ?? siteBody.role) + ' · ' + siteBody.form));
   const again = button(t('Relancer les plans', 'Reroll all layouts'), () => void redrawRooms(), false, t('Nouveau plan pour tous les niveaux automatiques', 'New plan for every automatic floor'));
@@ -1837,10 +1847,10 @@ function refresh() {
   generator.toggle.setAttribute('aria-expanded', String(generator.bar.classList.contains('expanded')));
   compose.disabled = proposing || busy;
   transfer.disabled = pilotEnabled || proposing || busy || !plan || !doc().levels[ground()].parts.length;
-  meta.textContent = [uses[doc().role] ?? doc().role, cultures[doc().culture] ?? doc().culture, doc().levels.length + t(' niv.', ' levels'), Math.round(doc().levels.reduce((sum, l) => sum + l.parts.reduce((n, p) => n + area(p), 0), 0)) + ' m²'].join('   ·   ');
+  meta.textContent = [workshopLabels[doc().role] ?? uses[doc().role] ?? doc().role, cultures[doc().culture] ?? doc().culture, doc().levels.length + t(' niv.', ' levels'), Math.round(doc().levels.reduce((sum, l) => sum + l.parts.reduce((n, p) => n + area(p), 0), 0)) + ' m²'].join('   ·   ');
   if (pilotEnabled && doc().lot) meta.textContent += t(' · Richesse ', ' · Wealth ') + Math.round(doc().lot!.wealth*100) + ' %';
   if (unifiedDraw) meta.textContent += (doc().massingSeed!==undefined ? t(' · Bâtiment ', ' · Building ') + doc().massingSeed : '') + t(' · Plan ', ' · Layout ') + doc().seed;
-  if (unifiedDraw && plan && /caravanserai|funduq|dharamshala/.test(doc().role)) {
+  if (unifiedDraw && plan && /caravanserai|funduq|dharamshala|castle|kasbah/.test(doc().role)) {
     const toilets = plan.storeys.flatMap((s, i) => s.rooms.some(r => r.kind === 'privy') ? [title(i)] : []);
     meta.textContent += toilets.length ? ' · WC ' + toilets.join(', ') : t(' · Latrines manquantes', ' · Missing privy');
   }

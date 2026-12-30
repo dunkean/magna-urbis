@@ -569,6 +569,10 @@ export async function propose(d: Design, bare = false, catalogue = false, yard: 
       break;
     }
   }
+  if (bare && catalogue && recipe==='fort' && !dedicatedPlan && maps[ground].programs.includes('keep')) {
+    const { reserveQuarters } = await import('./fortQuarters');
+    reserveQuarters(storeys,ground,saved,d.seed);
+  }
   if (!dedicatedPlan && !site && (!bare || catalogue))
     warnings.push(
       ...allocateProgramme(
@@ -624,6 +628,23 @@ export async function propose(d: Design, bare = false, catalogue = false, yard: 
   if (catalogue && recipe === 'stable' && !saved[ground]) {
     const { openStableLobby } = await import('./pilotInterfaces');
     if (openStableLobby(storeys[ground])) finishWindows(storeys[ground], d.levels[ground], 0, true);
+  }
+  // Programme-generated fort floors have no native windows. Place them
+  // once the rooms, courtyard doors, landings and service routes are final.
+  if (catalogue && bare && recipe==='fort') {
+    for(let i=ground;i<storeys.length;i++) {
+      if(saved[i])continue;
+      const s=storeys[i];
+      s.windows=[];
+      finishWindows(s,d.levels[i],i-ground,true);
+      for(const win of s.windows) {
+        const room=s.rooms[win.room];
+        const part=d.levels[i].parts[room.body];
+        if((part?.windows??d.levels[i].windows)!=='auto')continue;
+        const slit=room.kind==='tower'||room.kind==='privy'||room.kind==='landing'||room.purpose==='guardroom';
+        win.width=Math.min(win.width,slit ? .36 : i===ground ? .62 : .95);
+      }
+    }
   }
   storeys.forEach((s, i) => limitNewWindows(s, d.levels[i], saved[i]?.rooms.length ?? 0));
   const plan: InteriorPlan = {

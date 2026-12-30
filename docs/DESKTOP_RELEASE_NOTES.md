@@ -1,5 +1,8 @@
 ## Alpha 0.3.30
 
+- Explore castle quarters, shared toilets and upper sentry rooms with stairs. Inspect room, door and window counts per floor. Windows follow room use and sentry rooms have narrow openings.
+- See the plan's roofs, doors and windows on workshop façades, with gate surrounds, entrance canopies, dressed masonry and automatic framing after a new building draw.
+
 - Filter workshop sheets by buildings or outdoor sites. Explore new mill, mausoleum, workshop and courtyard layouts, irrigated gardens, burial grounds and charcoal yards.
 
 - Switch on MU Extra surface relief and set building condition from new to ruined without changing the editable floor plans.

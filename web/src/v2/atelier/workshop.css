@@ -527,3 +527,5 @@ main.atelier {
 @media (max-width:1180px) {
   .atelier .exterior-state span {display:none}
 }
+
+.atelier .floor-count { display:block; font-size:12px; color:var(--vellum); font-variant-numeric:tabular-nums; margin:0 0 10px; }

@@ -234,3 +234,14 @@ export function link(storeys: PlanStorey[], levels: Level[], footprints: Footpri
     }
   }
 }
+
+// Continue a turret's own shaft down through a storey which touches a
+// gallery in plan but has no passable doorway to its main stair.
+export function serveTurret(low:PlanStorey,high:PlanStorey,ring:Point[]){
+  const flight=high.stairs.find(f=>inside(f,ring)&&low.rooms.some(r=>inside(f,r.outline))&&free(low,f))
+    ?? between(low,high,shape(ring),false,false,false);
+  if(!flight)return false;
+  reserve(low,flight);
+  reserve(high,flight);
+  return true;
+}
