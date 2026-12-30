@@ -1,3 +1,4 @@
+import { disposition } from './sitePlots';
 import { Rng } from '../../gen/core/rng';
 import { familyOf } from '../interiors/families';
 import { level, part } from './document';
@@ -18,10 +19,11 @@ export function ceremonial(role: string, culture: string, width: number, depth: 
   const canopy = culture === 'elven';
   const domed = dry || ['persian', 'byzantine-greek', 'indian-temple', 'ottoman'].includes(culture);
   const formal = rng.chance(court ? 0.8 : canopy ? 0.28 : 0.55);
+  const layout = tomb ? disposition(role,culture,seed) : -1;
   const plan = tomb
-    ? rng.pick(['sanctuary', 'avenue', 'cross', 'cloister', 'terraces'] as const)
+    ? layout === 3 ? 'avenue' : 'cloister'
     : rng.pick(['forecourt', 'terraces', 'wings', 'avenue', 'cloister', 'courts'] as const);
-  const middle = plan === 'cross' || plan === 'wings' || plan === 'terraces' || plan === 'sanctuary';
+  const middle = plan === 'wings' || plan === 'terraces';
   const cy = middle ? 50 : rng.int(26, 33);
   const scale = 0.84 + 0.09 * wealth + rng.range(0, 0.06);
   const w = Math.min(width, depth * 1.24, 104) * scale;
@@ -80,11 +82,36 @@ export function ceremonial(role: string, culture: string, width: number, depth: 
       [x + a, y + 7], [x - a, y + 7], [x - 7, y + a], [x - 7, y - a]], floors, cap, 'tower');
   };
 
+  // Three smaller memorials with a shared entrance axis. Leave the two
+  // extensive processional estates below for a court or a long avenue.
+  if(tomb && layout < 3) {
+    const vault=(x:number,y:number,r:number,a:number,cap:Cap) =>
+      mass([[x-a,y-r],[x+a,y-r],[x+r,y-a],[x+r,y+a],[x+a,y+r],[x-a,y+r],[x-r,y+a],[x-r,y-a]],1,cap);
+    if(layout===0){
+      vault(0,43,27,13,{...peak,rise:8,pitch:40});
+      span(-10,70,10,87,1,{...hall,roof:dry?'flat':'gable'},'porch');
+      span(-9,5,9,16,1,walk);
+      return {levels,entrance:point(0,87)};
+    }
+    if(layout===1){
+      // A tapering sepulchre over a square chamber with clipped corners.
+      vault(0,40,30,25,{roof:'pyramid',pitch:domed?43:53,rise:8,cover:dry?stone:accent});
+      for(const sign of [-1,1])span(sign*30,22,sign*46,58,1,{...walk,roof:'flat'});
+      span(-13,70,13,91,1,{...portal,rise:1},'porch');
+      return {levels,entrance:point(0,91)};
+    }
+    // Twin family vaults across a transverse gallery.
+    for(const sign of [-1,1])vault(sign*25,28,18,9,{...peak,pitch:48,rise:9});
+    span(-40,46,40,60,1,walk);
+    span(-12,60,12,84,1,{...hall,roof:domed?'barrel':'gable'});
+    span(-16,84,16,95,1,{...walk,roof:'flat'},'porch');
+    return {levels,entrance:point(0,95)};
+  }
   // Four great bays around the audience chamber or burial vault. Shorter
   // arms leave the corner pavilions projecting beyond the principal facade.
   const r = tomb ? 12 : 10;
   const flank = 21;
-  const satellites = plan !== 'cross' && (tomb || formal || rng.chance(0.55));
+  const satellites = (tomb || formal || rng.chance(0.55));
   const lantern = !tomb && silhouette.chance(0.35 + wealth * 0.6);
   const drum = (radius: number, flat: number): Vertex[] => [
     [-flat, cy - radius], [flat, cy - radius], [radius, cy - flat], [radius, cy + flat],
@@ -125,8 +152,8 @@ export function ceremonial(role: string, culture: string, width: number, depth: 
   // sides open and carries the approach down the main axis instead.
   const closed = plan === 'cloister' || plan === 'courts' || (plan === 'forecourt' && formal);
   const retreat = plan === 'terraces';
-  const approach = plan === 'avenue' || plan === 'cross';
-  const rear = middle && (retreat || plan === 'cross');
+  const approach = plan === 'avenue';
+  const rear = middle && retreat;
   const spire = { ...turret, rise: tomb ? high + 4 : high * 0.75 };
   const sideFloors = w < 50 ? 1 : Math.min(storeys, galleryFloors);
   const frontage = plan === 'courts' ? 65 : 92;

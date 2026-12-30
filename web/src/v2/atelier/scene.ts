@@ -1,3 +1,4 @@
+import { workingMill } from './millSites';
 import { houseSurfaceLayer } from '../../render/houseSurfaceTexture';
 import { featureBox, featureSails } from '../../render/city3d/features';
 import { RoofBuilder } from '../../render/city3d/roofGeometry';
@@ -160,6 +161,8 @@ export function atelierModel(d: Design, plan: InteriorPlan, cut: number, selecte
       ranges?.push({ level: s, id: part.id, end: walls.data.length + roof.length });
     }
   }
+  const machinery=slice<0?workingMill(d):undefined;
+  if(machinery)appendFeatures(machinery);
   // Use the city's actual mill machinery, attached to the highest shaft.
   // Leave the cutaway and the roof picking ranges unobstructed.
   const mill = d.role === 'rural.windmill' || d.role === 'wind_gristmill';

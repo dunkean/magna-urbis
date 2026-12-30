@@ -109,7 +109,7 @@ export function featureSails(roof: RoofBuilder, x: number, y: number, len: numbe
 /** Water wheel: two rims, eight spokes a side, float boards across the width and the axle through the hub, in dark wet
  * timber, turning in the vertical plane across the axle (`angle`), axle centre at (x, y, z). An overshot wheel gets its
  * launder: a trough on two trestles that reaches the top of the wheel. About 140 triangles. */
-function featureWheel(roof: RoofBuilder, x: number, y: number, radius: number, width: number, z: number, angle: number, turn: number, variant: string | undefined, ground: number): void {
+export function featureWheel(roof: RoofBuilder, x: number, y: number, radius: number, width: number, z: number, angle: number, turn: number, variant: string | undefined, ground: number): void {
   const ax = Math.cos(angle),
     ay = Math.sin(angle),
     tx = -ay,

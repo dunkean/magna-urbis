@@ -1,5 +1,7 @@
 ## Alpha 0.3.30
 
+- Filter workshop sheets by buildings or outdoor sites. Explore new mill, mausoleum, workshop and courtyard layouts, irrigated gardens, burial grounds and charcoal yards.
+
 - Switch on MU Extra surface relief and set building condition from new to ruined without changing the editable floor plans.
 - Browse five seeds per building at three scales, step between cultures on the same row and inspect detailed MU exteriors on compatible workshop buildings.
 - Keep isolated site sheets responsive while MU searches for river and roadside placements.

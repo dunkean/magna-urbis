@@ -27,7 +27,35 @@ try{
     await row.locator('.picture:enabled').nth(4).waitFor();
     console.log(i,role,Date.now()-t,'ms, longest task',await p.evaluate(()=>window.maxPause));
   };
-  if(process.argv.includes('--editor')){
+  if(process.argv.includes('--sites')){
+    const capture=async (id,folder)=>{
+      await p.locator('.jump').selectOption(id);
+      const row=p.locator('.sheet-row[data-role="'+id+'"]');
+      await row.locator('.picture:enabled').nth(4).waitFor();
+      await row.screenshot({path:dir+folder+'-'+id+'.png'});
+      console.log(id,await row.locator('h2').textContent());
+    };
+    await p.goto(base);
+    await p.locator('.picture:enabled').first().waitFor();
+    const total=await p.locator('.sheet-row').count();
+    const filter=p.locator('header select').filter({has:p.locator('option[value="grounds"]')});
+    await filter.selectOption('grounds');
+    await p.locator('.sheet-row[data-role=charcoal]').waitFor({state:'attached'});
+    const sites=await p.locator('.sheet-row').count();
+    assert(sites>100 && sites<total);
+    for(const id of ['charcoal','charcoal_clamp','chinampa','open.cemetery','garden','funerary.mausoleum.ruin','open.common','open.garden','civic.arena'])await capture(id,'after18');
+    await filter.selectOption('buildings');
+    await p.locator('.sheet-row[data-role=boat_gristmill]').waitFor({state:'attached'});
+    assert.equal(await p.locator('.sheet-row').count(),total-sites);
+    for(const id of ['boat_gristmill','funerary.mausoleum','monastic_dormitory','public_latrine','rural.watermill','civic.townhall','worship.monastery'])await capture(id,'after18');
+    await p.goto(base+'&culture=elven&q=dwelling');
+    await capture('dwelling','elf18');
+    await p.goto(base+'&view=cut&scope=buildings&q=boat_gristmill');
+    await capture('boat_gristmill','cut18');
+    assert.equal(await p.locator('.sheet-row').count(),1);
+    console.log('filters',sites,total-sites);
+    assert.deepEqual(errors,[]);
+  }else if(process.argv.includes('--editor')){
     await p.goto(base.replace('&planches=1',''));
     await p.waitForFunction(()=>window.__v2Test?.atelier?.()?.design?.levels?.length);
     const settled=()=>p.evaluate(()=>window.__v2Test.settled());

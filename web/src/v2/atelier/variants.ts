@@ -1,3 +1,5 @@
+import { millProfiles, millRole } from './millSites';
+import { plotOptions } from './sitePlots';
 import { towers } from './highRise';
 /** The planner knows many more names (farm buildings, isolated sites, etc.)
  * than the free-plot endpoint. Select a town form without losing the original
@@ -26,6 +28,7 @@ export function complexVariant(role: string): ComplexVariant | undefined {
 }
 const custom: Record<string, [string, string]> = {
   ...towers,
+  ...millProfiles,
   ...Object.fromEntries(Object.entries(compounds).map(([id, value]) => [id, value.names])),
   auto: ['Automatique', 'Automatic'],
   [CASTLE]: ['Château européen', 'European castle'],
@@ -149,7 +152,9 @@ export function variantsFor(role: string, culture: string): Variant[] {
   else if (related.length < 2) related.push('lot.long', 'lot.wide');
   const extra = complexVariant(role);
   if (extra) related.unshift(extra);
+  if(millRole(role)) related.unshift(...Object.keys(millProfiles));
   const list = [...new Set(['auto', ...(role==='commerce.skyscraper' ? Object.keys(towers) : related)])].map(option);
+  for(const [id,[fr,en]] of Object.entries(plotOptions(role)))list.push({id,fr,en});
   const form = cityRole(role, culture);
   if (!isSite(family) && form && role !== CASTLE)
     list.splice(1, 0, form === role ? { id:'mu.city', fr:'Ville MU · parcelle libre', en:'MU city · free plot' }
@@ -185,6 +190,7 @@ const minimum: Record<string, Lot> = {
 };
 export const minimumLot = (id: string): Lot => minimum[id] ?? [8, 8];
 const sizes: Record<string, Lot> = {
+  'boat_gristmill':[14,23],
   'commerce.skyscraper':[34,40],
   [CASTLE]: [52, 64],
   'defence.castle': [44, 54],

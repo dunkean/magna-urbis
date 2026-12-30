@@ -1,3 +1,4 @@
+import { familyOf, isSite } from '../interiors/families';
 import { visibleRoles, workshopEssentials } from './roleGroups';
 import { volumePicker } from './compareVolumes';
 import { nextExterior } from './exteriorDraw';
@@ -182,11 +183,15 @@ export function createGenerator(doc: () => Design, load: (build: () => Promise<D
       new Option(all, '@more'),
       group(
         t('Dans cette culture', 'In this culture'),
-        ordered.filter(k => local.has(k)),
+        ordered.filter(k => local.has(k) && !isSite(familyOf(k))),
       ),
       group(
         t('Autres fonctions', 'Other uses'),
-        ordered.filter(k => !local.has(k)),
+        ordered.filter(k => !local.has(k) && !isSite(familyOf(k))),
+      ),
+      group(
+        t('Terrains et installations', 'Grounds and installations'),
+        ordered.filter(k => isSite(familyOf(k))),
       ),
     );
     node.value = role;

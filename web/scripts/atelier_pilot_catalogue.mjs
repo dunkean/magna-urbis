@@ -65,14 +65,15 @@ async function run() {
   const { rectangle, circle, combine } = await load('geometry');
   if (['--city', '--sheets', '--castles', '--indoor'].includes(process.argv[2])) {
     const mode = process.argv[2].slice(2);
-    const { uses } = await load('catalogue');
+    const { uses, workshopLabels } = await load('catalogue');
+    const { familyOf, isSite } = await load('../interiors/families');
     const { sheetSeeds } = await load('sheetReview');
     const { validateDesign } = await load('geometry');
     const { footprint } = await load('planFootprint');
     const { roofSurfaces } = await load('roofLayer');
     const cultures = mode === 'indoor' ? ['european-contemporary','cyberpunk','global-high-rise','solarpunk'] : mode === 'city' ? ['giant-hold','myconid-colony','elven'] : ['european-organic','medina','elven'];
     const roles = mode === 'indoor' ? ['dwelling','commerce.inn','commerce.caravanserai','commerce.skyscraper'] : mode === 'city' ? ['dwelling','cottage','commerce.inn','civic.giant-hall']
-      : mode === 'castles' ? ['defence.castle','defence.castle.european'] : Object.keys(uses);
+      : mode === 'castles' ? ['defence.castle','defence.castle.european'] : Object.keys({...uses,...workshopLabels});
     const rows = [];
     for (const culture of cultures) for (const role of roles) for (const variant of mode === 'city' ? ['auto','mu.city'] : ['auto']) {
       const [width, depth] = recommendedLot(role, culture, variant);
@@ -85,7 +86,18 @@ async function run() {
             {catalogue:true, varyOpenSite:true}));
           d.levels.forEach((level,i) => { footprint(level); roofSurfaces(d,i); });
           entry.structure = d.levels.map(l => l.parts.map(p => [p.outer.length,p.holes.length,p.annexUse ?? ''].join('/')).sort().join(',')).join('|');
-          if (mode === 'sheets') continue;
+          if (mode === 'sheets') {
+            // Compare structure without dimensions, colour or translation.
+            // A roofless site is composed by the floor solver, so measuring
+            // just the shell misses the very thing the reviewer will see.
+            entry.profile = d.levels.map(l => l.parts.map(p => [p.outer.length,p.holes.length,p.roof].join('/')).sort().join(',')).join('|');
+            if (isSite(familyOf(role))) {
+              const site = await pilotDesign('catalogue', seed, 'pilot', d, seed, async () => solver);
+              const floor = site.levels[0].layout ?? site.levels[0].fixed;
+              entry.equipment = (floor.furniture ?? []).map(item=>item.kind).sort().join(',');
+            }
+            continue;
+          }
           const result = await pilotDesign('catalogue', seed, 'pilot', d, seed, async () => solver);
           entry.rooms = result.levels.map(l => (l.fixed ?? l.layout).rooms.map(r => [r.kind,r.purpose]));
           if(mode==='indoor'){
@@ -103,7 +115,11 @@ async function run() {
         } catch (e) { entry.error = String(e); }
       }
       const distinct = new Set(entries.map(e=>e.structure).filter(Boolean)).size;
-      rows.push({culture, role, variant, width, depth, distinct, entries});
+      const stats = mode==='sheets' ? {
+        profiles: new Set(entries.map(e=>e.profile).filter(Boolean)).size,
+        equipment: isSite(familyOf(role)) ? new Set(entries.map(e=>e.equipment)).size : undefined,
+      } : {};
+      rows.push({culture, role, variant, width, depth, distinct, ...stats, entries});
     }
     writeFileSync(dir + mode + '-review.json', JSON.stringify(rows));
     for (const variant of new Set(rows.map(r => r.variant))) {
@@ -111,6 +127,16 @@ async function run() {
       const entries = group.flatMap(r => r.entries);
       console.log(mode, variant, entries.length, 'draws,', entries.filter(e => e.error).length, 'errors, distinct shapes per row (1 to 5)',
         [1,2,3,4,5].map(n => group.filter(r => r.distinct === n).length));
+    }
+    if(mode==='sheets') {
+      for(const culture of cultures){
+        const local=rows.filter(r=>r.culture===culture);
+        console.log(culture,'profile counts from 1 to 5',[1,2,3,4,5].map(n=>local.filter(r=>r.profiles===n).length));
+        const weak=local.filter(r=>r.profiles<2 || r.equipment===1);
+        console.log(culture,'fixed profiles or equipment',weak.map(r=>r.role).join(' ')||'none');
+      }
+      if(rows.some(r=>r.entries.some(e=>e.error)))throw Error('Missing draw in exterior review');
+      if(rows.some(r=>r.profiles<2 || r.equipment===1))throw Error('Fixed exterior profile or equipment in review');
     }
     if (mode==='indoor' && rows.some(r=>r.entries.some(e=>e.error))) throw Error('Indoor sanitation regression');
     if (rows.some(r => r.entries.some(e => !e.structure))) throw Error('Missing geometry in review');

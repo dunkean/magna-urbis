@@ -1,3 +1,4 @@
+import { courtRole, plantPlots } from './sitePlots';
 import { highRiseFloors } from './highRise';
 import { ruralFloors } from './ruralEstates';
 import { serviceFloors } from './serviceEstates';
@@ -231,7 +232,7 @@ export async function propose(d: Design, bare = false, catalogue = false, yard: 
   // A central yard is real ground in the editor. MU builds its sand,
   // paving or pool from the encircling bodies rather than a fifth stand.
   const surface = jobs[ground];
-  if (site && catalogue && surface.card.bodies.length === maps[ground].bodies.length && nativeCourt(d.role, maps[ground])) {
+  if (site && catalogue && surface.card.bodies.length === maps[ground].bodies.length && nativeCourt(courtRole(d.role), maps[ground])) {
     surface.card = { ...surface.card, bodies: surface.card.bodies.slice(0, -1) };
   }
   const cache = new Map<string, Promise<InteriorPlan>>();
@@ -383,7 +384,10 @@ export async function propose(d: Design, bare = false, catalogue = false, yard: 
     }),
   );
   const storeys = choices.map(c => c.storey);
-  if (site && catalogue && !saved[ground]) siteDetails(storeys[ground], recipe);
+  if (site && catalogue && !saved[ground]) {
+    siteDetails(storeys[ground], recipe);
+    plantPlots(d,storeys[ground]);
+  }
   if (bare)
     storeys.forEach((s, i) => {
       if (saved[i]) return;

@@ -1,6 +1,7 @@
+import { millSite } from './millSites';
 import { highRise } from './highRise';
 import { rememberCity } from './citySource';
-import { openEstate } from './openEstates';
+import { disposition, sitePlots } from './sitePlots';
 import { ruralEstate } from './ruralEstates';
 import { serviceEstate } from './serviceEstates';
 import { sacredSite } from './sacredSites';
@@ -315,13 +316,22 @@ export async function townDesign(d: Design, width: number, depth: number, varian
     delete generated.city;
     return generated;
   };
+  if (catalogue && (variant==='auto'||variant.startsWith('mill.'))) {
+    const works=millSite(role,culture,width,depth,lot.wealth,seed,variant);
+    if(works)return result(works.levels,works.entrance,true);
+  }
   if (catalogue && role==='commerce.skyscraper' && variant!=='mu.city') {
     const tower=highRise(variant,culture,width,depth,lot.wealth,seed);
     return result(tower.levels,tower.entrance,true);
   }
   // Ask the same Rust free-plot generator as the city. In particular,
   // the lot polygon is not the dwelling ring for fungal caps or trees.
-  const nativeHome = catalogue && variant === 'auto' && (
+  // A city tree contains a single hollow trunk. Mix it with editable
+  // houses in the canopy on lots with enough room for branching floors.
+  // An explicit MU city draw always retains its exact native geometry.
+  const canopy = culture==='elven' && Math.min(width,depth)>=12 &&
+    ['dwelling','dwelling.house','cottage','housing'].includes(role) && disposition(role,culture,seed)>=2;
+  const nativeHome = catalogue && variant === 'auto' && !canopy && (
     role === 'dwelling' ||
     (['myconid-colony', 'giant-hold', 'elven'].includes(culture) &&
       ['dwelling.house', 'cottage', 'housing', 'civic.giant-hall'].includes(role))
@@ -357,9 +367,11 @@ export async function townDesign(d: Design, width: number, depth: number, varian
     return reshaped
       ? design : rememberCity(design, building);
   }
+  if (catalogue && site && (variant==='auto'||variant.startsWith('plot.'))) {
+    const outdoor=sitePlots(role,culture,width,depth,lot.wealth,seed,variant);
+    if(outdoor)return result(outdoor.levels,outdoor.entrance,true);
+  }
   if (catalogue && variant === 'auto') {
-    const outdoor = openEstate(role, culture, width, depth, lot.wealth, seed);
-    if (outdoor) return result(outdoor.levels, outdoor.entrance, true);
     const spire = arcaneTower(role, culture, width, depth, lot.wealth, seed);
     if (spire) return result(spire.levels, spire.entrance, true);
     const fortress = stronghold(role, culture, width, depth, lot.wealth, seed);
@@ -429,7 +441,7 @@ export async function townDesign(d: Design, width: number, depth: number, varian
     const x = width * 0.48, y = depth * 0.48;
     const quay = tenth(y * port.range(0.18, 0.51));
     const max = Math.min(4, Math.floor(2 * x / 5.5));
-    const count = port.int(1, max);
+    const count = 1 + disposition(role,culture,seed)%max;
     const gap = count === 1 ? 0 : port.range(1.3, 2.25);
     const span = count === 1 ? x * port.range(0.65, 1.33) : (2 * x + gap) / count - gap;
     const dock = (l: number, r: number, a: number, b: number) => ({

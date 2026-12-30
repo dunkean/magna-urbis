@@ -1,3 +1,4 @@
+import { millRole } from './millSites';
 import { houseSurfaceMapper } from '../../render/houseSurfaceUv';
 import { houseSurfaceLayer, HOUSE_TILE_LAYERS } from '../../render/houseSurfaceTexture';
 import { CITY3D_MATERIALS } from '../../render/city3d/materials';
@@ -24,7 +25,7 @@ export function exposure(d?:Design) {
 // projecting their roofs onto the ground would fill the voids below.
 export function detailedExterior(d:Design):boolean {
   if (keptCity(d)) return true;
-  if (!d.variant || d.isolated || d.culture==='elven' || isSpire(d.role) ||
+  if (!d.variant || (millRole(d.role) && (d.variant==="auto" || d.variant.startsWith("mill."))) || d.isolated || d.culture==='elven' || isSpire(d.role) ||
       d.role==='commerce.skyscraper' || d.role==='rural.windmill' || d.role==='wind_gristmill' || isSite(familyOf(d.role)) ||
       d.levels.some(l=>l.authored || l.fixed || l.looseWalls?.length)) return false;
   return true;

@@ -1,3 +1,4 @@
+import { familyOf, isSite } from '../interiors/families';
 import { siteInput, isolatedModel, isolatedNames, isolatedSiteDesign, hasBank } from './isolatedSites';
 import type { CityPlacementRequest } from '../../ui/urbanSilhouettes';
 import { SiteQueue } from './siteQueue';
@@ -43,7 +44,10 @@ const uses = lodging ? Object.fromEntries([...pairs].map(([key,{role}])=>[key,ro
 const ordered = isolated || lodging ? Object.keys(uses) : [...new Set(['defence.castle.european', 'arcane_alchemy_tower', 'elite.palace', 'dwelling', 'cottage', 'worship.cathedral', 'worship.temple.major', 'commerce.caravanserai', 'commerce.inn', 'defence.arsenal', 'civic.bathhouse', 'commerce.exchange', 'commerce.market', 'civic.harbour', 'craft.shipyard', 'well', 'funerary.mausoleum', 'civic.academy', 'commerce.skyscraper', ...Object.keys(uses)])].filter(r => Object.hasOwn(uses, r));
 const culture = menu(cultures, params.get('culture') || 'european-organic');
 const wealth = menu(Object.fromEntries(Array.from({ length: 21 }, (_, i) => [String(i * 5), i * 5 + ' %'])), params.get('wealth') || '55');
-const scope = menu({ all: t('Toutes les fonctions', 'All uses'), local: t('Usages locaux', 'Local uses'), removed: t('Lignes retirées', 'Removed rows'), todo: t('À vérifier', 'Pending'), fix: t('À corriger', 'To fix') }, params.get('scope') || 'all');
+const scope = menu({ all: t('Toutes les fonctions', 'All uses'), ...(!lodging && !isolated && {
+  buildings: t('Bâtiments seuls', 'Buildings only'),
+  grounds: t('Terrains et installations', 'Grounds and installations'),
+}), local: t('Usages locaux', 'Local uses'), removed: t('Lignes retirées', 'Removed rows'), todo: t('À vérifier', 'Pending'), fix: t('À corriger', 'To fix') }, params.get('scope') || 'all');
 const query = el('input');
 query.type = 'search';
 query.value = params.get('q') ?? '';
@@ -410,7 +414,8 @@ async function refresh(keep = false) {
   values.clear();
   for (const entry of entries) if (Object.hasOwn(uses,entry.role)) values.set(cellKey(entry.role, entry.seed), entry);
   count();
-  const roles = sheetRoles(ordered, uses, new Set(cultureRoles(c)), query.value, scope.value, values, removed);
+  const roles = sheetRoles(ordered, uses, new Set(cultureRoles(c)), query.value, scope.value, values, removed)
+    .filter(r => scope.value==='grounds' ? isSite(familyOf(r)) : scope.value!=='buildings' || !isSite(familyOf(r)));
   info.textContent = lodging ? t('Même parcelle, culture, richesse et graine pour chaque paire. Cliquer pour ouvrir le plan.', 'Same lot, culture, wealth and seed in each pair. Click to open the plan.') : isolated ? roles.length + ' / ' + ordered.length + t(' sites · 5 graines · Volumes MU sur terrain témoin. Cliquer pour agrandir.', ' sites · 5 seeds · MU geometry on test terrain. Click to enlarge.') :
     roles.length +
     ' / ' +
