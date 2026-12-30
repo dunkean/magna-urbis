@@ -20,7 +20,7 @@ void main(){ vn=n; vc=c; vf=f; vp=p; vec4 s=sun*vec4(p+n*.03,1.); vs=s.xyz*.5+.5
 const EXTRA = `
 uniform float exposure;
 #define HOUSE_CLOSE_INSPECTION
-uniform bool ultra, premium;
+uniform bool ultra, premium, modernStudio, medina;
 uniform vec3 eye;
 vec3 reliefNormal;
 float cavity=1., reliefDepth=.016, gloss=.03;
@@ -48,12 +48,12 @@ vec3 exterior(vec3 c){
     reliefDepth=metal?.006:hard?.032:cls==7 || cls==8?.038:cls<19?.024:.014;
     gloss=metal?.23:hard?.037:cls<19?.074:.045;
   }
-  if(premium && (cls==7 || cls==8)){
+  if(premium && (cls==7 || cls==8 || cls==9)){
     // Coherent straw bundles flow downhill even on long, uninterrupted pans.
     float clump=wearNoise(chart.xy*vec2(3.2,.39)+1.4);
     chart.x+=.053*(clump-.5);
     chart.y+=.072*(wearNoise(chart.xy*vec2(1.7,.45))-.5);
-    paint*=mix(vec3(.74,.67,.59),vec3(1.13,1.05,.89),clump);
+    paint*=mix(vec3(.71,.66,.59),vec3(1.02,.96,.85),clump);
     gloss=.012;
   }
   if(premium && (cls==24 || cls==14 || cls==19 || cls==15)){
@@ -64,12 +64,21 @@ vec3 exterior(vec3 c){
     float field=wearNoise(pos*.74+.28*wearNoise(pos*2.7));
     float wash=wearNoise(pos*vec2(6.7,.85)+.32*field);
     float dust=smoothstep(.33,.86,.72*field+.28*wash);
+    if(medina && earth) dust=.43+.31*(dust-.5);
     paint*=mix(vec3(.89,.834,.776),vec3(1.057,1.083,1.11),dust);
     if(!earth)paint=mix(pow(max(c,vec3(0.)),vec3(1./2.2)),paint,.46);
     reliefDepth=earth?.018:.009;
     gloss=earth?.007:.018;
   }
   vec3 skin=craftedSurface(paint,layer,n,vp,chart,float(cls),fp);
+  if(premium && medina && (cls==24 || cls==14)){
+    skin=mix(paint,skin,.69);
+    reliefNormal=normalize(mix(n,reliefNormal,.70));
+  }
+  if(premium && modernStudio && (cls==30 || cls==16 || cls==31)){
+    reliefNormal=normalize(mix(n,reliefNormal,.39));
+    skin=mix(paint,skin,.83);
+  }
   if(premium && cls>0 && cls<31 && fp<.042){
     // Grain smaller than an atlas texel, filtered in metres. Avoid
     // embossing the pigment of every wall as though it were cut stone.
@@ -83,6 +92,8 @@ vec3 exterior(vec3 c){
     float grit=wearNoise(q*.39+3.1)-.5;
     float strength=mineral?.168:fibre?.215:.073;
     float detail=pores*keep+.54*grit*(1.-smoothstep(.013,.042,fp));
+    if(medina && (cls==24 || cls==14)) detail*=.35;
+    if(modernStudio)detail*=.32;
     skin*=1.+strength*detail;
     vec3 gx=cross(dFdy(vp),n),gy=cross(n,dFdx(vp));
     float det=dot(dFdx(vp),gx);
@@ -99,6 +110,7 @@ vec3 exterior(vec3 c){
   float streak=wearNoise(uv*vec2(5.,1.35));
   float damp=(1.-smoothstep(.0,1.4,p.y+.38*patches))*.47;
   float stain=smoothstep(.72,1.35,patches+.16*streak)*.35+damp;
+  if(modernStudio || medina)age*=.55;
   float grey=dot(ink,vec3(.21,.72,.07));
   if(cls==20 || cls==21 || cls==11){
     float run=wearNoise(uv*vec2(16.,2.)+.56*streak);
@@ -453,7 +465,7 @@ export class HouseView {
     } else this.last = 0;
     const { yaw, pitch } = this.orbit,
       edge = model.radius + 7,
-      light = this.premium ? unit([Math.sin(model.facing-0.64),.98,Math.cos(model.facing-0.64)]) : unit([-0.5, 1.05, 0.38]),
+      light = this.premium && model.studio!=='modern' ? unit([Math.sin(model.facing-0.64),.98,Math.cos(model.facing-0.64)]) : unit([-0.5, 1.05, 0.38]),
       height = model.bounds ? Math.max(0, model.bounds[1]) : 0,
       wide = 1 / (edge + 1 + height * 0.51),
       reach = Math.max(60, edge + height + 10),
@@ -488,6 +500,8 @@ export class HouseView {
     gl.uniformMatrix4fv(gl.getUniformLocation(this.draws, 'sun'), false, sun);
     gl.uniform3f(gl.getUniformLocation(this.draws, 'light'), ...light);
     gl.uniform1f(gl.getUniformLocation(this.draws, 'edge'), edge);
+    gl.uniform1i(gl.getUniformLocation(this.draws,'modernStudio'),Number(this.premium && model.studio==='modern'));
+    gl.uniform1i(gl.getUniformLocation(this.draws,'medina'),Number(this.premium && model.studio==='medina'));
     gl.uniform1i(gl.getUniformLocation(this.draws,'premium'),Number(this.premium));
     gl.uniform1i(gl.getUniformLocation(this.draws,'ultra'),Number(this.ultra));
     gl.uniform3f(gl.getUniformLocation(this.draws,'eye'),...eye);
@@ -506,6 +520,7 @@ export class HouseView {
         if(ready===this.surfaces.ready){this.request();break;}
       }while(!gl.isContextLost());
     }
+    if(this.premium)this.surfaces.enableRoofRelief();
     gl.uniform1f(gl.getUniformLocation(this.draws,'exposure'),model.exposure??0);
     gl.uniform1i(gl.getUniformLocation(this.draws,'uHouseSurface'),1);
     gl.uniform1f(gl.getUniformLocation(this.draws,'uHouseSurfaceReady'),this.surfaces.ready);

@@ -14,7 +14,20 @@ export const size = (pieces: Shape[]): number => pieces.reduce((sum, s) => sum +
 type Geom = ReturnType<typeof toGeom>;
 export function clip(a: Shape[], b: Shape[], op: 'intersection' | 'difference' | 'xor' | 'union'): Shape[] {
   const operation = polygonClipping[op] as (a: Geom, b: Geom) => Geom;
-  return fromGeom(operation(toGeom(a), toGeom(b)), Number.MIN_VALUE, false, true);
+  const left = toGeom(a), right = toGeom(b);
+  let result: Geom;
+  try {
+    result = operation(left, right);
+  } catch (error) {
+    // At an oblique room boundary a computed intersection can differ from
+    // the slab edge by a few ulps. Retry just that failed sweep on a shared
+    // micrometre lattice. Do not snap the plan or discard stairwell holes.
+    if (!(error instanceof Error && error.message.startsWith('Unable to complete output ring'))) throw error;
+    const scale = 1e6;
+    const grid = (g: Geom): Geom => g.map(poly => poly.map(ring => ring.map(([x, y]) => [Math.round(x * scale), Math.round(y * scale)])));
+    result = operation(grid(left), grid(right)).map(poly => poly.map(ring => ring.map(([x, y]) => [x / scale, y / scale])));
+  }
+  return fromGeom(result, Number.MIN_VALUE, false, true);
 }
 
 export function ranges(s: Shape): Shape[] {

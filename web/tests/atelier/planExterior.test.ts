@@ -44,4 +44,16 @@ it('replaces MU openings with the measured thresholds and only caps actual heart
   plan.storeys[0].windows=[];
   plan.storeys[0].hearths=[{outline:rectangle({x:-3,y:-2},{x:-2,y:-1}).outer}];
   expect(inspect()).toEqual({doors:[3,3],centers:[],chimney:true});
+  // The wall and deck are above the plot, but the measured plan is
+  // identical. Both openings must move by the height of the stilts.
+  volumes[0].stilts_m=1.97;
+  volumes[0].minor=true;
+  plan.storeys[0].windows=[{at:{x:-2,y:4},along:{x:1,y:0},room:0,width:.9}];
+  const raised=city3dFarmBuildings(city3dFarmSources([standaloneFarmstead(city)],undefined,undefined),{});
+  const result=planExterior(raised,d,plan);
+  const z:number[]=[];
+  for(const b of result.buildings)eachBuildingTriangle(b,t=>{
+    if([OPENING,LIT_WINDOW].includes(t.material??''))z.push(Math.min(...t.points.map(p=>p[2])));
+  },false,undefined,0,false,true,true);
+  expect(z.sort()).toEqual([1.98,1.98,2.9,2.9]);
 });

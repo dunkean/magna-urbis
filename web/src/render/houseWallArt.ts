@@ -82,7 +82,7 @@ finishes('drow-enclave', { rubble: 'obsidian' });
 finishes('medina persian al-andalus hadhrami-tower roman-core byzantine-greek', { lime: 'whitewash', brick: 'handBrick' });
 finishes('sahel ksar-oasis hausa-kano native-pueblo egyptian-planned', { earth: 'clay' });
 finishes('newar ottoman chinese korean japanese-jokamachi vietnamese-citadel javanese-courts', { boards: 'oiledWood', brick: 'handBrick' });
-finishes('norse-ringfort barbarian-norse slavic-gord russian-kremlin', { boards: 'logs' });
+finishes('barbarian barbarian-celtic norse-ringfort barbarian-norse slavic-gord russian-kremlin', { boards: 'logs' });
 finishes('goblin-warren orcish lizardfolk-swamp', { boards: 'salvagedWood' });
 finishes('industrial-victorian hanseatic flemish-cloth-town italian-comune', { brick: 'handBrick' });
 finishes('dystopian-brutalism modernist-functionalist', { concrete: 'boardConcrete', door: 'metalDoor', window: 'metalWindow' });
@@ -360,13 +360,28 @@ function organic(style: Finish, f: Fields): Sample {
 }
 
 function woven(style: Finish, f: Fields): Sample {
+  if (style === 'bamboo') return (u, v, p) => {
+    // Split culms lashed to horizontal rails. Each culm has its own
+    // colour and node spacing, while the rails continue around corners.
+    const a = u*32 + .065*f.noise(u,v,16,2,4);
+    const id = Math.floor(a) & 31;
+    const age = f.cell(id,0,19);
+    const node = seam(v*(7+(id%3)) + f.cell(id,1,13));
+    const rib = unit(1 - seam(v*4+.52)*35);
+    const tie = rib * unit(1-seam(a*.5)*10);
+    p.r += age*5;
+    p.b -= 6 + age*6;
+    return 201 + 16*age + 15*Math.sin(fract(a)*Math.PI) - 53*unit(1-seam(a)*7)
+      + 7*f.noise(u,v,128,4,1) + p.cloud*9 + p.speckle*5
+      - 29*unit(1-node*22) - rib*42 + tie*56;
+  };
   return (u, v, p) => {
     const warp = v + 0.002 * f.noise(u, v, 8, 16, 1);
-    const n = style === 'bamboo' ? 48 : 62,
+    const n = 48,
       y = warp * n;
     const crossing = Math.floor(v * n) + Math.floor(u * 16);
-    const weft = style === 'wattle' ? unit(1 - seam(u * 16 + 0.012 * p.cloud) * 26) * (crossing & 1 ? 8 : -8) : 0;
-    return 213 + p.cloud * 6 + p.speckle * 4 + 4 * Math.sin(y * 2 * Math.PI) - 15 * unit(1 - seam(y) * 10) + weft;
+    const weft = unit(1 - seam(u * 16 + 0.012 * p.cloud) * 12) * (crossing & 1 ? 22 : -31);
+    return 205 + p.cloud * 12 + p.speckle * 6 + 13 * Math.sin(y * 2 * Math.PI) - 28 * unit(1 - seam(y) * 7) + weft;
   };
 }
 

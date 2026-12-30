@@ -55,6 +55,11 @@ vec3 forecourt(vec2 p){
   // distance. Long-period stains and moss cross individual stone edges.
   vec2 d=fwidth(p);
   float aa=max(d.x,d.y);
+  if(modernStudio){
+    vec2 gap=abs(fract(p/1.8+.5)-.5)*1.8;
+    float seam=1.-smoothstep(.0,.009+aa,min(gap.x,gap.y));
+    return vec3(.184,.20,.225)*(.98+.075*wearNoise(p*2.7)-.32*seam);
+  }
   float patina=wearNoise(p*.47+vec2(3.2,1.3));
   vec2 q=p+vec2(.012*wearNoise(p*2.7),.015*wearNoise(p*1.95));
   float row=floor(q.y/.245);
@@ -83,6 +88,10 @@ vec3 inspectLight(vec3 c,vec3 n,float lit,float d){
   // Light from the sky reaches the shadows, warmer ground bounce reaches
   // the underside of cornices. The small specular lobe follows the relief.
   vec3 sun=vec3(1.63,1.325,.998);
+  if(modernStudio){
+    diffuse=mix(vec3(.31,.345,.39),vec3(.48,.545,.63),up);
+    sun=vec3(1.11,1.15,1.21);
+  }
   float spec=pow(max(0.,dot(n,normalize(light+V))),gloss>.1?48.:24.);
   float rim=pow(1.-clamp(dot(n,V),0.,1.),4.);
   vec3 a=cavity*(c*(diffuse*ao+sun*d*lit*mix(.52,1.,ao)) + sun*spec*gloss*(1.+rim)*lit*d*ao);
@@ -93,6 +102,7 @@ vec3 inspectLight(vec3 c,vec3 n,float lit,float d){
     a=mix(a,sky*ao,.23+.53*rim);
   }
   vec2 screen=ultra ? gl_FragCoord.xy/vec2(textureSize(cameraDepth,0))-.5 : vec2(0.);
+  if(modernStudio) return clamp(a*(1.-.18*dot(screen,screen)),0.,1.);
   a*=1.17-.34*dot(screen,screen);
   // Gentle filmic shoulder in linear space preserves coloured highlights.
   return clamp(a*(1.22*a+.32)/(a*(1.14*a+.57)+.26),0.,1.);

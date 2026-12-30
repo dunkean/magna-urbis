@@ -19,10 +19,14 @@ describe('fronts of houses', () => {
       for (let i=0; i<data.length; i+=4) sum += Math.abs(data[i]-data[(i+4*stride)%data.length]);
       return sum;
     }
-    const boards = tile('barbarian'), logs = tile('barbarian-norse');
+    const boards = tile('bastide'), logs = tile('barbarian');
+    for (const culture of ['barbarian','barbarian-celtic','barbarian-norse']) {
+      expect(houseWallStyle(culture,'wood')).toBe('logs');
+      expect(houseWallStyle(culture,'door')).toBe('door');
+    }
     expect(contrast(boards, 1)).toBeGreaterThan(2 * contrast(boards, size));
     expect(contrast(logs, size)).toBeGreaterThan(2 * contrast(logs, 1));
-    const repeated = tile('barbarian');
+    const repeated = tile('bastide');
     expect(boards.every((v,i)=>v===repeated[i])).toBe(true);
     const render = tile('sahel','earth'), lifts = tile('medina','earth');
     expect(contrast(render, 1)).toBeGreaterThan(2*size*size);

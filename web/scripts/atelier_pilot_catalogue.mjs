@@ -40,6 +40,10 @@ const server = await createServer({
 });
 const load = name => server.ssrLoadModule('/src/v2/atelier/' + name + '.ts');
 async function run() {
+  if (process.argv[2] === '--textures') {
+    const { auditTextures } = await import('./atelier_textures.mjs');
+    return auditTextures(load, dir);
+  }
   if (process.argv[2] === '--lodging') {
     const { auditLodging } = await import('./atelier_lodging.mjs');
     return auditLodging(load,urban,solver,dir);

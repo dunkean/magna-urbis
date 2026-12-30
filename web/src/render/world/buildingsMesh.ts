@@ -34,6 +34,7 @@ import type { BuildingFeatureLod } from '../urbanBuildingFeatureLod';
 import { massingLookOf, OPENING } from '../city3d/materials';
 import { volumeRoofPaint, volumeWallColor, type VolumeTownLook } from '../city/buildingLook';
 import type { CityBuilding } from '../city/model/contract';
+import { houseWallStyle } from '../houseWallArt';
 import { houseSurfaceLayer, HOUSE_TILE_LAYERS } from '../houseSurfaceTexture';
 import { roofFaceForm } from '../houseRoofArt';
 import { houseSurfaceMapper } from '../houseSurfaceUv';
@@ -310,6 +311,15 @@ export function craftedLayer(face: BuildingTriangle, id: string, culture: string
   if (id === 'city3d:tree:trunk') return houseSurfaceLayer('wall', culture, 'trunk');
   if (id === 'city3d:tree:crown') return houseSurfaceLayer('roof', culture, 'canopy');
   const m = displayMaterial(id);
+  // A porch post is a single upright, even where façades are built
+  // from horizontal logs. Both triangles span the whole rectangular post.
+  if (m?.[1] === 'wall' && (m[2] === 'wood' || m[2] === 'timber') && houseWallStyle(culture, m[2]) === 'logs') {
+    const [a, b, c] = face.points;
+    const span = Math.max(Math.hypot(a[0]-b[0], a[1]-b[1]), Math.hypot(a[0]-c[0], a[1]-c[1]), Math.hypot(b[0]-c[0], b[1]-c[1]));
+    const height = Math.max(a[2], b[2], c[2]) - Math.min(a[2], b[2], c[2]);
+    // The thin boards and raking braces are also cut from a single piece.
+    if (span < .42 || height < .24 || (face.material && Math.abs(face.normal[2]) > .1)) return houseSurfaceLayer('wall', culture, 'joinery');
+  }
   if (m?.[1] === 'wall') return m[2] in WALL_CLASS ? houseSurfaceLayer('wall', culture, m[2]) : 0;
   if (m?.[1] === 'cover') return houseSurfaceLayer('roof', culture, m[2], roofFaceForm(face.normal, role));
   if (id && id !== face.materials.coating && id !== face.materials.cladding) return 0;

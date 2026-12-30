@@ -1,7 +1,7 @@
 import type { Allocation } from './gpu/allocation';
 import { gpuContext } from './gpu/context';
 import { houseWallStyle, paintHouseWall } from './houseWallArt';
-import { houseRoofStyle, paintHouseRoof, type RoofFaceForm } from './houseRoofArt';
+import { houseRoofStyle, paintHouseRoof, roofHeight, type RoofFaceForm } from './houseRoofArt';
 
 /** Each repeating square covers three metres. IDs live as long as the mesh caches and are shared by both 3D views. */
 export const HOUSE_TILE_SIZE = 256;
@@ -84,6 +84,13 @@ export function houseSurfaceMips(layer: number, user?: object): readonly HTMLCan
   return mips;
 }
 
+// Barked ends are geometry. Along the body of each hewn log, a segment
+// of the cylinder projects past the bedding, on the same datum as the art.
+export function logHeight(_u:number,v:number) {
+  const x=2*(v*11-Math.floor(v*11))-1;
+  return 3+65*Math.sqrt(Math.max(0,1-x*x));
+}
+
 /** Per-context array. Publish a layer only after every mip has been uploaded to keep transitions clean. */
 export class HouseSurfaceTexture {
   texture?: WebGLTexture;
@@ -118,12 +125,45 @@ export class HouseSurfaceTexture {
     return this.ready >= tiles.length;
   }
 
+  private profiled = 0;
+  /** A workshop-only upgrade of the existing array. Raw bytes avoid canvas
+   * premultiplication of the albedo by the height in the fourth channel.
+   * Keep colour mips intact and box-filter the independent height signal. */
+  enableRoofRelief(): void {
+    const gl=this.gl;
+    if(!this.texture || this.profiled>=this.ready)return;
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY,this.texture);
+    for(;this.profiled<this.ready;this.profiled++){
+      const tile=tiles[this.profiled];
+      const profile=tile.kind==='roof' ? roofHeight(tile.style)
+        : tile.style==='logs' ? logHeight : undefined;
+      if(!profile || !tile.mips)continue;
+      let previous: Uint8ClampedArray | undefined;
+      for(const [level,mip] of tile.mips.entries()){
+        const w=mip.width;
+        const rgba=mip.getContext('2d')!.getImageData(0,0,w,w).data;
+        for(let y=0;y<w;y++)for(let x=0;x<w;x++){
+          const i=4*(y*w+x)+3;
+          if(previous){
+            const j=4*(4*y*w+2*x)+3;
+            rgba[i]=(previous[j]+previous[j+4]+previous[j+8*w]+previous[j+8*w+4])*.25;
+          }else{
+            rgba[i]=Math.min(240,3.2*profile((x+.5)/w,(y+.5)/w));
+          }
+        }
+        gl.texSubImage3D(gl.TEXTURE_2D_ARRAY,level,0,0,this.profiled,w,w,1,gl.RGBA,gl.UNSIGNED_BYTE,rgba);
+        previous=rgba;
+      }
+    }
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY,null);
+  }
+
   /** After a loss the ledger has already forgotten the charge: its release is then a no-op. */
   lost(): void {
     this.charge?.release();
     this.charge = undefined;
     this.texture = undefined;
-    this.ready = 0;
+    this.ready = this.profiled = 0;
   }
   dispose(): void {
     releaseHouseSurfacePixels(this);
@@ -164,28 +204,35 @@ vec3 houseSurface(vec3 base, float layer, vec3 N, vec3 p, vec3 surfaceMetres){
 #ifdef HOUSE_CLOSE_INSPECTION
   // Use the very same UV chart, mip footprint and pigment as the city. March
   // only on a resolved surface, in metres projected onto its tangent plane.
+  // The roof profile is metric. A dark slate and a pale slate sit at
+  // the same height. Walls retain their original pigment-based relief.
+  bool profiled=premium && textureGrad(uHouseSurface,vec3(uv,layer-1.),dx,dy).a<.97;
+  float amplitude=profiled?.080:reliefDepth;
   float closeWeight=ultra ? 1.-smoothstep(.006,.026,footprint) : 0.;
   if(closeWeight>0. && abs(determinant)>1e-10){
     vec3 V=normalize(eye-p);
     float facing=dot(N,V);
     vec2 shift=(dx*dot(V,rx)+dy*dot(V,ry))/determinant;
-    shift*=reliefDepth*closeWeight*smoothstep(.04,.33,facing)/max(.33,facing);
+    shift*=amplitude*closeWeight*smoothstep(.04,.33,facing)/max(.33,facing);
+    if(profiled)uv+=shift*.52;
     float previous=1.;
     for(int i=0;i<=10;i++){
       float stepDepth=float(i)*.1;
-      float inkHeight=dot(textureGrad(uHouseSurface,vec3(uv-shift*stepDepth,layer-1.),dx,dy).rgb,vec3(.2126,.7152,.0722));
-      float delta=1.-smoothstep(.36,.92,inkHeight)-stepDepth;
+      vec4 texel=textureGrad(uHouseSurface,vec3(uv-shift*stepDepth,layer-1.),dx,dy);
+      float height=profiled?texel.a:smoothstep(.36,.92,dot(texel.rgb,vec3(.2126,.7152,.0722)));
+      float delta=1.-height-stepDepth;
       if(delta<=0.){
         float depth=max(0.,stepDepth+.1*delta/max(previous-delta,.0001));
         uv-=shift*depth;
-        cavity=1.-.34*depth*closeWeight;
+        cavity=1.-(profiled?.15:.34)*depth*closeWeight;
         break;
       }
       previous=delta;
     }
   }
 #endif
-  vec3 ink=textureGrad(uHouseSurface,vec3(uv,layer-1.),dx,dy).rgb;
+  vec4 centre=textureGrad(uHouseSurface,vec3(uv,layer-1.),dx,dy);
+  vec3 ink=centre.rgb;
   vec3 pigment=mix(vec3(1.),ink/.82,.9);
   // Slow changes of exposure across the whole building, independent of the repeating units.
   // Both block grids are multiples of 256 m; these phases remain fixed as the mesh changes level.
@@ -199,23 +246,47 @@ vec3 houseSurface(vec3 base, float layer, vec3 N, vec3 p, vec3 surfaceMetres){
   if(footprint<.035&&abs(determinant)>1e-10){
     const float t=1./${HOUSE_TILE_SIZE}.;
     const vec3 luma=vec3(.2126,.7152,.0722);
-    vec3 plusU=textureGrad(uHouseSurface,vec3(uv+vec2(t,0.),layer-1.),dx,dy).rgb;
-    vec3 plusV=textureGrad(uHouseSurface,vec3(uv+vec2(0.,t),layer-1.),dx,dy).rgb;
+    vec4 plusU=textureGrad(uHouseSurface,vec3(uv+vec2(t,0.),layer-1.),dx,dy);
+    vec4 plusV=textureGrad(uHouseSurface,vec3(uv+vec2(0.,t),layer-1.),dx,dy);
     // At arm's length a central difference keeps highlights centred on both
     // sides of a joint. Retain the cheaper forward sample on smaller houses.
-    vec2 dh=vec2(dot(plusU-ink,luma),dot(plusV-ink,luma))*(.022/t);
+    vec2 dh=vec2(dot(plusU.rgb-ink,luma),dot(plusV.rgb-ink,luma))*(.022/t);
+#ifdef HOUSE_CLOSE_INSPECTION
+    vec2 slope=vec2(plusU.a,plusV.a)-centre.aa;
+#endif
     if(footprint<.011){
-      vec3 minusU=textureGrad(uHouseSurface,vec3(uv-vec2(t,0.),layer-1.),dx,dy).rgb;
-      vec3 minusV=textureGrad(uHouseSurface,vec3(uv-vec2(0.,t),layer-1.),dx,dy).rgb;
-      vec2 central=vec2(dot(plusU-minusU,luma),dot(plusV-minusV,luma))*(.046/(2.*t));
+      vec4 minusU=textureGrad(uHouseSurface,vec3(uv-vec2(t,0.),layer-1.),dx,dy);
+      vec4 minusV=textureGrad(uHouseSurface,vec3(uv-vec2(0.,t),layer-1.),dx,dy);
+      vec2 central=vec2(dot(plusU.rgb-minusU.rgb,luma),dot(plusV.rgb-minusV.rgb,luma))*(.046/(2.*t));
       dh=mix(central,dh,smoothstep(.004,.011,footprint));
+#ifdef HOUSE_CLOSE_INSPECTION
+      slope=mix(.5*vec2(plusU.a-minusU.a,plusV.a-minusV.a),slope,smoothstep(.004,.011,footprint));
+#endif
     }
+#ifdef HOUSE_CLOSE_INSPECTION
+    if(profiled){
+      dh=dh*.37+slope*(amplitude/t);
+      float resolved=1.-smoothstep(.006,.026,footprint);
+      // Sample up-sun in the real chart, including hips and rotated pans.
+      // Contact is strongest directly beneath the previous course.
+      vec2 ray=(dx*dot(light,rx)+dy*dot(light,ry))/determinant;
+      float sunHeight=max(.04,dot(light,N));
+      float blocker=0.;
+      for(int j=1;j<=3;j++){
+        float reach=.011*float(j*j);
+        float above=textureGrad(uHouseSurface,vec3(uv+ray*reach,layer-1.),dx,dy).a-centre.a;
+        blocker=max(blocker,above*amplitude-sunHeight*reach);
+      }
+      float lip=clamp(max(-slope.y,0.)*2.,0.,1.);
+      cavity*=1.-resolved*(.39*smoothstep(.001,.019,blocker)+.22*lip);
+    }
+#endif
     vec3 gradient=(dot(dh,dx)*rx+dot(dh,dy)*ry)/determinant;
 #ifdef HOUSE_CLOSE_INSPECTION
     // Supply the perturbed normal to the complete lighting pass exactly once.
     if(premium){
-      gradient*=mix(.91+reliefDepth*19.,1.23+reliefDepth*34.,closeWeight);
-      gradient/=max(1.,length(gradient)/.95);
+      gradient*=profiled ? 1.46 : mix(.91+reliefDepth*19.,1.23+reliefDepth*34.,closeWeight);
+      gradient/=max(1.,length(gradient)/(profiled?1.8:.95));
       reliefNormal=normalize(N-gradient*(1.-smoothstep(.009,.035,footprint)));
       return base*mix(vec3(1.),pigment,fade);
     }

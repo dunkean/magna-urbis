@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { regionalRoof } from '../../src/v2/atelier/plotForms';
+import { facadeProgramme } from '../../src/v2/atelier/facadeProgramme';
+import { urbanCultureNames } from '../../src/v2/urbanLabelNames';
 import { aaaDetails } from '../../src/v2/atelier/aaaDetails';
 import { level, part } from '../../src/v2/atelier/document';
 import { rectangle } from '../../src/v2/atelier/geometry';
@@ -23,6 +26,49 @@ function fixture() {
 }
 
 describe('AAA facade details', () => {
+  it('uses the local timber and thatch for new pā meeting houses', () => {
+    const {floor}=fixture();
+    floor.parts[0].roof='gable';
+    floor.parts[0].coverMaterial='tile';
+    regionalRoof([floor],'civic.council-house','maori-pa',631,.55);
+    expect(floor.wallMaterial).toBe('wood');
+    expect(floor.coverMaterial).toBe('thatch');
+    expect(floor.parts[0].coverMaterial).toBeUndefined();
+  });
+  it('uses the cultural palette and purpose of the entrance', () => {
+    const {design,plan}=fixture();
+    const programme=(culture:string,role='civic.council-house')=>facadeProgramme({...design,culture,role});
+    for(const culture of Object.keys(urbanCultureNames))expect(programme(culture).group,culture).not.toBe('unknown');
+    expect(programme('maori-pa')).toMatchObject({light:'torch',count:2,signs:false,trim:false});
+    expect(programme('maori-pa','dwelling').light).toBe('none');
+    expect(programme('medina').light).toBe('pierced');
+    expect(programme('chinese').light).toBe('paper');
+    expect(programme('industrial-victorian').light).toBe('gas');
+    expect(programme('cyberpunk').light).toBe('strip');
+    expect(programme('elven').light).toBe('living');
+    expect(programme('unknown').light).toBe('none');
+    const mesh=aaaDetails({...design,culture:'maori-pa',role:'civic.council-house'},plan,true);
+    const names=mesh.faces.map(f=>f.material).join(' ');
+    expect(names).toContain('torch-fibre');
+    expect(names).not.toMatch(/lantern|flower|painted-sign|dressed-stone/);
+  });
+  it('only exposes log ends above ground on the outer corners of timber buildings', () => {
+    const { design,plan,floor }=fixture();
+    design.culture='barbarian';
+    const butts=()=>aaaDetails(design,plan,true).faces.filter(f=>f.material.includes('log-end'));
+    expect(butts()).toHaveLength(0);
+    floor.wallMaterial='wood';
+    const mesh=aaaDetails(design,plan,true);
+    const ends=mesh.faces.filter(f=>f.material.includes('log-end'));
+    expect(ends.length).toBeGreaterThan(4);
+    for(const f of ends)for(const i of f.vertices){
+      const p=mesh.vertices[i];
+      expect(Math.abs(p.x)).toBeGreaterThan(4.5);
+      expect(Math.min(Math.abs(p.y),Math.abs(p.y-6))).toBeLessThan(.5);
+      expect(p.z).toBeGreaterThan(0);
+      expect(p.z).toBeLessThan(floor.height);
+    }
+  });
   it('uses ground-relative positions and protects all thresholds and bays using the current plan', () => {
     const { design, plan, floor, storey } = fixture();
     const mesh = aaaDetails(design, plan);

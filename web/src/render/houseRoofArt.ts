@@ -646,10 +646,80 @@ function sod(ctx: Brush, seed: number) {
   }
 }
 
+// The inspection view stores height separately from colour, in the
+// existing RGBA tile. 0..240 represent 0..75 mm, 255 is unprofiled.
+// Keep the metric repeat, running bond and random phases of the artwork.
+export type RoofHeight = (u: number, v: number) => number;
+export function roofHeight(style: string): RoofHeight | undefined {
+  const phase = (x: number) => x - Math.floor(x);
+  const edge = (x: number) => Math.min(phase(x),1-phase(x));
+  const dome = (x: number) => Math.sqrt(Math.max(0,1-x*x));
+  const ramp = (t: number) => Math.min(1,Math.max(0,t));
+  const seed = roofSeed(style);
+  if (['tile','slate','shingle','slab','obsidian','leaf-scale'].includes(style)) {
+    const scale=style==='leaf-scale', rock=style==='slab'||style==='obsidian';
+    const cols=rock?6:scale?9:13, rows=scale?8:12;
+    const rise=style==='tile'?34:style==='slate'?21:rock?28:25;
+    const crown=style==='tile'?14:scale?10:4;
+    return (u,v) => {
+      const row=Math.floor(v*rows);
+      let x=phase(u*cols-(row&1)*.5), y=phase(v*rows);
+      // The rounded toe of the upper course overlaps the next head.
+      const toe=(scale?.34:style==='tile'?.15:.06)*Math.pow(x*2-1,2);
+      if(y>1-toe){x=phase(x+.5);y-=1;}
+      const bevel=ramp(edge(x)*14);
+      return 4+bevel*(rise*ramp(y+.02)+crown*(1-(2*x-1)**2));
+    };
+  }
+  if (['pantile','glazed','bamboo','country-clay','pressed-clay'].includes(style)) {
+    const cane=style==='bamboo', pressed=style==='pressed-clay', handmade=style==='country-clay';
+    const cols=cane?25:pressed?12:handmade?16:style==='glazed'?11:10;
+    const offsets=Array.from({length:cols},(_,i)=>(pressed||handmade)?.32*random(seed^Math.imul(i+1,0x85ebca6b))():0);
+    return (u,v) => {
+      const x=phase(u*cols),y=phase(v*(handmade?9:8)-offsets[wrap(Math.floor(u*cols),cols)]);
+      if(cane)return 4+33*dome(2*x-1)+3*ramp(1-edge(y)*17);
+      if(pressed)return 6+18*y+14*dome((x-.14)/.14)+14*dome((x-.86)/.14);
+      return 6+17*y+48*dome((x-.785)/.208)+12*Math.max(0,1-dome((x-.29)/.31))*(x<.59?1:0);
+    };
+  }
+  if (style==='thatch'||style==='reed'||style==='palm'){
+    const reed=style==='reed', rows=reed?5:6;
+    // Soft overlaps rather than vertical steps at the cut. The binding
+    // follows the bundles continuously over the edge of the swatch.
+    const bundles=noiseField(19,3,random(seed^124));
+    const wisps=noiseField(58,8,random(seed^313));
+    const wave=noiseField(reed?17:12,rows,random(seed^461));
+    return (u,v)=>{
+      const x=phase(u),y=phase(v);
+      const t=y*rows+.29*wave(x,y);
+      return 30+14*bundles(x,y)+6*wisps(x,y)+9*Math.sin(Math.PI*t)**2;
+    };
+  }
+  if (['metal','cassette','riveted','service-panel','glazing','solar','bitumen'].includes(style)){
+    const glass=style==='solar'||style==='glazing', plate=['cassette','riveted','service-panel'].includes(style);
+    const cols=glass||plate?3:6, rows=glass?4:plate?3:2;
+    return (u,v)=>{
+      const y=v*rows, x=u*cols-(glass?0:(Math.floor(y)&1)*.5);
+      const fold=ramp(1-edge(x-1.5*cols/SIDE)*SIDE/(cols*2.7));
+      return 8+fold*(plate?21:32)+ramp(1-edge(y)*SIDE/(rows*2))*11;
+    };
+  }
+  if(style==='turf'||style==='bark'){
+    const clumps=noiseField(17,14,random(seed)), blades=noiseField(56,44,random(seed^364));
+    return (u,v)=>33+19*clumps(phase(u),phase(v))+9*blades(phase(u),phase(v));
+  }
+  return undefined;
+}
+
+function roofSeed(style:string,variant=0){
+  let seed=variant|0;
+  for(let i=0;i<style.length;i++)seed=(Math.imul(seed,31)+style.charCodeAt(i))|0;
+  return seed;
+}
+
 /** Paint one opaque tile whose average sRGB luminance is approximately .82. */
 export function paintHouseRoof(ctx: Brush, size: number, style: string, variant = 0): void {
-  let seed = variant | 0;
-  for (let i = 0; i < style.length; i++) seed = (Math.imul(seed, 31) + style.charCodeAt(i)) | 0;
+  const seed = roofSeed(style,variant);
   ctx.save();
   ctx.scale(size / SIDE, size / SIDE);
   ctx.fillStyle = grey(209);

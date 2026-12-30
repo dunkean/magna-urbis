@@ -148,10 +148,19 @@ export function regionalRoof(levels: Level[], role: string, culture: string, see
   if (isSite(familyOf(role))) return;
   const look = cultureHouseLook(culture),
     h = habitat(culture, wealth);
+  // A generic civic shell can bring its own stone and tile. Select
+  // local timber and roofing on a new draw only, before any user edits.
+  const localHall = familyOf(role) === 'public' && look.wall === 'wood' &&
+    ['maori-pa', 'pnw-plank-village', 'guarani-village'].includes(culture);
   const canopy = culture === 'elven',
     shaped = ['dome', 'cone', 'tent', 'barrel'].includes(look.roof);
   const rng = new Rng('roofline/' + role + '/' + culture + '/' + seed);
   for (const [i, l] of levels.entries()) {
+    if (localHall) {
+      l.wallMaterial = look.wall;
+      l.coverMaterial = look.cover;
+      for (const p of l.parts) if (p.roof !== 'none') delete p.coverMaterial;
+    }
     if (canopy) {
       // Native templates may import stone and tiles from the source model.
       // Let the same MU palette supply bark and timber as on the city map.

@@ -1,3 +1,4 @@
+import { indoorSanitation } from './habitat';
 import { aaaDetails } from './aaaDetails';
 import { workingMill } from './millSites';
 import { houseSurfaceLayer } from '../../render/houseSurfaceTexture';
@@ -234,6 +235,8 @@ export function createScene(
     update(d, plan, cut, selectedRoom, mapView, aaa, ultra) {
       const next: RoofRange[] = [];
       model = atelierModel(d, plan, cut, selectedRoom, next, mapView, aaa, ultra);
+      if (indoorSanitation(d.culture)) model.studio='modern';
+      else if(d.culture==='medina'||d.culture==='maghreb')model.studio='medina';
       ranges = next;
       const reframe=fresh||(cut<0)!==(lastCut<0)||design?.role!==d.role||design?.culture!==d.culture||design?.massingSeed!==d.massingSeed;
       lastCut = cut;

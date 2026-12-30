@@ -130,7 +130,7 @@ export function mapExterior(input: readonly Building3dVisual[], base: HouseModel
   }
   if(ridges)detail(ridges.finish());
   if(resolved) detail(resolved.accents);
-  if(aaa && measured && d) detail(aaaDetails(d,measured,ultra));
+  if(aaa && measured && d) detail(aaaDetails(d,measured,ultra,resolved?.lift));
   if (!buffer.length || !Number.isFinite(radius+high)) throw Error('MU · Invalid map exterior');
   const data = new Float32Array(base.data.length + buffer.length);
   data.set(base.data);

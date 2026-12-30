@@ -4,6 +4,7 @@ import { featureBox } from '../../render/city3d/features';
 import { OPENING, LIT_WINDOW } from '../../render/city3d/materials';
 import { ringArea, RoofBuilder } from '../../render/city3d/roofGeometry';
 import { isBuildingProjection, MINOR_VOLUME_ROLE, type Building3dVisual, type OverviewVolume } from '../../render/urbanBuildingGeometry';
+import { alongWall, type Wall } from '../interiors/walls';
 import { facadeDetails } from './facadeDetails';
 import type { Design, InteriorPlan } from './types';
 
@@ -16,8 +17,9 @@ export function planExterior(input: readonly Building3dVisual[], d: Design, plan
     if (isBuildingProjection(b)) return b;
     // MU also exports stacks and dormers as raised minor volumes. A
     // ground-level minor volume can instead be a real annex with a door.
+    // Its stilt deck is the local ground, including on a raised porch.
     const bodies = (b.volumes as OverviewVolume[]).filter(v =>
-      v.role !== MINOR_VOLUME_ROLE || v.z_m < b.ground_z_m + .3 || !!v.authoredExterior
+      v.role !== MINOR_VOLUME_ROLE || v.z_m - (v.stiltHeight_m ?? 0) < b.ground_z_m + .3 || !!v.authoredExterior
     ).map(v => {
       if (!v.roof_mesh || v.authoredExterior || v.displayTree || v.fruiting || v.envelope === 'open' || !v.footprint[0]) return v;
       const mesh = v.roof_mesh;
@@ -29,8 +31,23 @@ export function planExterior(input: readonly Building3dVisual[], d: Design, plan
     return { ...b, volumes:bodies };
   });
   const accents = new RoofBuilder();
-  if (!volumes.length) return { buildings, accents };
-  const features = facadeDetails(d,plan);
+  // A native deck raises the house above the plot. Plans start at
+  // floor zero. Match each wall separately so a low annex stays low.
+  const raised = volumes.filter(v => v.stiltHeight_m);
+  const lift = raised.length ? (wall: Wall) => {
+    const mid = alongWall(wall, wall.length / 2, 0);
+    let distance = .08, height = 0;
+    for (const v of raised) for (const body of v.footprint) for (const ring of [body.outer, ...body.holes]) {
+      const gap = distToRing(ring, mid);
+      if (gap < distance) {
+        distance = gap;
+        height = v.stiltHeight_m ?? 0;
+      }
+    }
+    return height;
+  } : undefined;
+  if (!volumes.length) return { buildings, accents, lift };
+  const features = facadeDetails(d,plan,lift);
   for (const f of features.faces) {
     const points = f.vertices.map(i => features.vertices[i]);
     if (f.material !== OPENING) {
@@ -78,5 +95,5 @@ export function planExterior(input: readonly Building3dVisual[], d: Design, plan
     featureBox(accents,x,y,.7,.66,.16,0,roof+1.12,'city3d:detail:cap@bca387');
     featureBox(accents,x,y,.42,.38,.03,0,roof+1.28,'city3d:detail:soot@392f28');
   }
-  return { buildings, accents };
+  return { buildings, accents, lift };
 }

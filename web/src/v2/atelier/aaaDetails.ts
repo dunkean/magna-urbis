@@ -1,3 +1,5 @@
+import { facadeProgramme, type EntranceLight } from './facadeProgramme';
+import { houseWallStyle } from '../../render/houseWallArt';
 import { pointInRing, segSegT } from '../../gen/geo/poly';
 import { Rng } from '../../gen/core/rng';
 import { featureBox } from '../../render/city3d/features';
@@ -124,8 +126,67 @@ function clearIntervals(wall: Wall): Interval[] {
   ]);
 }
 
-function lantern(mesh: RoofBuilder, f: Facade, x: number, z: number, modern: boolean, paper: boolean) {
-  if (modern) {
+function lantern(mesh: RoofBuilder, f: Facade, x: number, z: number, kind: EntranceLight) {
+  if(kind==='none')return;
+  // Sweep a closed section about the local vertical. Torches lean away
+  // from the wall. The other forms hang or sit on a projecting shelf.
+  const body=(levels:number[][],finish:string,facets=8)=>{
+    let last:ReturnType<Facade['p']>[]=[];
+    for(const [height,radius,out] of levels){
+      const ring=Array.from({length:facets},(_,i)=>{
+        const a=i*2*Math.PI/facets;
+        return f.p(x+radius*Math.cos(a),z+height,out+radius*Math.sin(a));
+      });
+      if(last.length)for(let i=0;i<facets;i++){
+        const j=(i+1)%facets;
+        mesh.gable([last[i],last[j],ring[j],ring[i]],finish,f.p(x,z,out));
+      }else mesh.face(ring.slice().reverse(),finish);
+      last=ring;
+    }
+    mesh.face(last,finish);
+  };
+  if(kind==='torch'){
+    const cord=material('torch-binding','77532f');
+    f.box(x,.085,.052,.14,z-.23,.24,oak);
+    body([[-.38,.026,.057],[.08,.042,.254]],material('torch-shaft','704224'));
+    body([[.01,.045,.224],[.19,.084,.307],[.23,.068,.32]],material('torch-fibre','ab793e'));
+    for(const y of [-.19,-.13,.052,.106,.157]) {
+      const out=.22+y*.44, width=y<0?.042:.077;
+      body([[y,width,out],[y+.021,width,out+.009]],cord);
+    }
+    body([[.223,.071,.32],[.25,.056,.332]],material('charred-wick','362923'));
+    return;
+  }
+  if(kind==='strip'){
+    f.box(x,.16,.053,.155,z-.37,.57,material('light-housing','243541'));
+    f.box(x,.058,.14,.026,z-.31,.46,material('light-strip','4af8fa'));
+    f.box(x-.052,.021,.14,.03,z+.02,.13,material('status-light','ff578a'));
+    return;
+  }
+  if(kind==='living'||kind==='crystal'){
+    const plant=kind==='living';
+    f.box(x,.055,.15,.34,z+.17,.041,plant?oak:iron);
+    body([[-.29,.017,.284],[-.07,.116,.284],[.081,.084,.284],[.175,.021,.284]],
+      plant?material('luminous-pod','aade8c'):material('crystal-lamp','81addf'),plant?9:5);
+    return;
+  }
+  if(kind==='oil'||kind==='basket'||kind==='forge'){
+    const shelf=kind==='oil'?material('clay-shelf','926042'):iron;
+    f.box(x,.086,.14,.32,z-.132,.067,shelf);
+    if(kind==='oil'){
+      body([[-.09,.058,.22],[-.047,.138,.22],[.01,.102,.22]],material('oil-cup','b16f39'));
+      f.box(x,.04,.32,.052,z-.01,.063,material('wick','53351f'));
+    }else{
+      body([[-.09,.055,.245],[.125,.144,.245]],material('brazier','483730'));
+      for(let j=0;j<7;j++){
+        const y=-.067+j*.031, r=.078+j*.012;
+        body([[y,r,.245],[y+.013,r,.245]],iron);
+      }
+      if(kind==='forge')f.box(x,.28,.244,.27,z+.155,.056,material('forge-hood','625045'));
+    }
+    return;
+  }
+  if(kind==='electric') {
     f.box(x, 0.25, 0.045, 0.14, z - 0.2, 0.31, zinc);
     f.box(x, 0.19, 0.105, 0.028, z - 0.145, 0.18, material('opal-diffuser', 'f3e0ac'));
     return;
@@ -134,7 +195,17 @@ function lantern(mesh: RoofBuilder, f: Facade, x: number, z: number, modern: boo
   f.box(x, 0.052, 0.225, 0.49, z + 0.21, 0.055, iron);
   mesh.gable([f.p(x - 0.018, z - 0.11, 0.045), f.p(x - 0.018, z + 0.21, 0.37), f.p(x - 0.018, z + 0.15, 0.37)], iron, f.p(x + 0.1, z, 0.2));
   f.box(x, 0.036, 0.415, 0.04, z + 0.11, 0.11, iron);
-  if (paper) {
+  if(kind==='pierced'||kind==='gas'){
+    const brass=material('brass-shade','986031');
+    const faceted=kind==='pierced';
+    body([[-.265,.034,.415],[-.19,.119,.415],[.018,.12,.415],[.108,.033,.415]],
+      faceted?brass:material('gas-glass','f2d59b'),6);
+    if(faceted)for(const y of [-.135,-.058])for(const offset of [-.045,.045])
+      f.front(x+offset,.522,[[-.024,z+y],[0,z+y+.029],[.024,z+y],[0,z+y-.029]],material('lamp-cutout','f6b451'));
+    body([[.012,.133,.415],[.12,.044,.415]],faceted?brass:iron,6);
+    return;
+  }
+  if (kind==='paper') {
     const ring = (u: number, r: number) => Array.from({ length: 8 }, (_, j) => {
       const a = (j * Math.PI) / 4;
       return f.p(x + Math.cos(a) * r, z + u, 0.415 + Math.sin(a) * r);
@@ -223,18 +294,50 @@ function ivy(f: Facade, x: number, height: number, rng: Rng) {
   }
 }
 
+// A visible butt belongs to a perpendicular exterior log, never a
+// partition. Alternate the lap direction and leave every opening clear.
+function logEnds(mesh: RoofBuilder, f: ReturnType<typeof facade>, wall: Wall, height: number, parts: readonly Shape[]) {
+  for(const end of [0,wall.length]){
+    const corner=f.p(end,0,0);
+    if(!parts.some(part=>part.outer.some((p,i,ring)=>{
+      if(Math.hypot(p.x-corner.x,p.y-corner.y)>.025)return false;
+      const prev=ring[(i+ring.length-1)%ring.length], next=ring[(i+1)%ring.length];
+      const u=prev.x-p.x,v=prev.y-p.y,x=next.x-p.x,y=next.y-p.y;
+      return Math.hypot(u,v)>1 && Math.hypot(x,y)>1 && Math.abs(u*x+v*y)<.04*Math.hypot(u,v)*Math.hypot(x,y);
+    })))continue;
+    const s=end ? end-.25 : .25;
+    if(!f.supported(s-.124,s+.124,.23)||wall.openings.some(o=>o.from<s+.17 && o.to>s-.17))continue;
+    const parity=Math.abs(wall.along.x)>.707 ? 0 : 1;
+    for(let i=parity; i<10 && mesh.faces.length<880;i+=2){
+      const z=height-(i+.5)*3/11;
+      if(z<.13)break;
+      const depth=.154+.029*Math.sin(13*i+corner.x+corner.y);
+      const ring=(out:number,r:number)=>Array.from({length:10},(_,k)=>{
+        const angle=k*Math.PI/5;
+        return f.p(s+Math.cos(angle)*r,z+Math.sin(angle)*r,out);
+      });
+      const root=ring(-.035,.126),tip=ring(depth,.119),heart=ring(depth+.008,.096);
+      const back=f.p(s,z,-1);
+      for(let j=0;j<10;j++){
+        const k=(j+1)%10;
+        mesh.gable([root[j],root[k],tip[k],tip[j]],oak,f.p(s,z,0));
+        mesh.gable([tip[j],tip[k],heart[k],heart[j]],material('log-rind','65432c'),back);
+      }
+      mesh.gable(heart,material('log-end','bb895c'),back);
+    }
+  }
+}
+
 /** Close-up props on the measured workshop facade, in ground-relative metres. */
-export function aaaDetails(d: Design, plan: InteriorPlan, ultra = false): RoofBuilder {
+export function aaaDetails(d: Design, plan: InteriorPlan, ultra = false, lift?: (wall: Wall) => number): RoofBuilder {
   const mesh = new RoofBuilder();
   const ground = d.basements ?? plan.ground ?? 0;
   const culture = d.culture === 'maghreb' ? 'medina' : d.culture;
   const style = habitat(culture, d.lot?.wealth ?? 0.5);
   const modern = style.indoorSanitation;
-  const paper = /japan|chinese|korean/.test(culture);
+  const fittings=facadeProgramme(d);
   const family = familyOf(d.role);
   const inn = family === 'inn' || family === 'tavern';
-  const commercial = inn || family === 'shop' || family === 'craft' || family === 'market';
-  const domestic = inn || family === 'house' || family === 'mansion' || family === 'farm';
   const fort = family === 'fort' || family === 'gate';
   const neglected = d.condition === 'neglected' || d.condition === 'ruin';
   const weathered = d.condition === 'weathered' || neglected;
@@ -254,8 +357,10 @@ export function aaaDetails(d: Design, plan: InteriorPlan, ultra = false): RoofBu
     walls.sort((a, b) => frontage(b) - frontage(a) || b.length - a.length);
     for (const wall of walls) {
       if (mesh.faces.length >= 1_100) break;
-      const f = facade(mesh, wall, base, level.parts, approaches);
+      const f = facade(mesh, wall, base + (lift?.(wall) ?? 0), level.parts, approaches);
       const rng = new Rng(`${d.massingSeed ?? d.seed}/aaa/${i - ground}/${wall.a.x.toFixed(2)}/${wall.a.y.toFixed(2)}/${wall.length.toFixed(2)}`);
+      if (ultra && houseWallStyle(culture,level.wallMaterial ?? reliefWall)==='logs' && wall.length>1.8)
+        logEnds(mesh,f,wall,level.height,level.parts);
       const clear = clearIntervals(wall);
       const available = (s: number, w: number, depth: number) =>
         clear.some(([lo, hi]) => s - w / 2 >= lo && s + w / 2 <= hi) && f.supported(s - w / 2, s + w / 2, depth);
@@ -263,21 +368,21 @@ export function aaaDetails(d: Design, plan: InteriorPlan, ultra = false): RoofBu
       const spare = (s: number, w: number) => !reserved.some(([lo, hi]) => s + w / 2 > lo - 0.12 && s - w / 2 < hi + 0.12);
       const occupy = (s: number, w: number) => reserved.push([s - w / 2, s + w / 2]);
 
-      if (i === ground && !neglected && level.height > 2.4) {
+      if (i === ground && !neglected && level.height > 2.05) {
         for (const { from, to, door } of wall.openings) {
           if (!door || (!door.front && !fort)) continue;
           const sides = [to + 0.85, from - 0.85];
           for (const s of sides) {
-            if (lit >= (fort || commercial ? 2 : 1) || !available(s, 0.36, 0.56) || !spare(s, 0.36)) continue;
-            lantern(mesh, f, s, Math.min(2.15, level.height - 0.42), modern, paper);
+            if (lit >= fittings.count || !available(s, 0.36, 0.56) || !spare(s, 0.36)) continue;
+            lantern(mesh, f, s, Math.min(2.15, level.height - 0.42), fittings.light);
             occupy(s, 0.36);
             lit++;
-            if (!fort) break;
+            if (fittings.count<2) break;
           }
-          if (door.front && commercial && !signed) {
+          if (door.front && fittings.signs && !signed) {
             const s = [from - 0.88, to + 0.88, from - 1.54, to + 1.54].find(x => spare(x, 0.61) && available(x, 0.61, 0.14));
             if (s !== undefined) {
-              plaque(f, s, Math.min(1.86, level.height - 0.43), inn, style.court, modern);
+              plaque(f, s, Math.min(1.86, level.height - 0.43), inn && !fittings.ceramic, fittings.ceramic, modern);
               occupy(s, 0.61);
               signed = true;
             }
@@ -285,7 +390,7 @@ export function aaaDetails(d: Design, plan: InteriorPlan, ultra = false): RoofBu
         }
       }
 
-      if (i === ground && masonry && courses < 24 && level.height > 1.8) {
+      if (i === ground && fittings.trim && masonry && courses < 24 && level.height > 1.8) {
         for (const [lo, hi] of clear) {
           const width = hi - lo;
           if (width < 0.8 || !f.supported(lo, hi, 0.12)) continue;
@@ -296,7 +401,7 @@ export function aaaDetails(d: Design, plan: InteriorPlan, ultra = false): RoofBu
         }
       }
 
-      if (domestic && !neglected && planted < 7 && wall.openings.some(o => o.window) && level.height > 2.15) {
+      if (fittings.plants && planted < 7 && wall.openings.some(o => o.window) && level.height > 2.15) {
         // Keep the entire planting beside the bay. Even low or full-height
         // glazing remains free, and the window can still open outwards.
         const w = modern ? 0.95 : 0.82;
@@ -308,7 +413,7 @@ export function aaaDetails(d: Design, plan: InteriorPlan, ultra = false): RoofBu
         }
       }
 
-      if (i === ground && weathered && !style.dry && !modern && vines < (neglected ? 3 : 1)) {
+      if (i === ground && weathered && fittings.ivy && !style.dry && !modern && vines < (neglected ? 3 : 1)) {
         const s = clear.map(([lo, hi]) => lo + Math.min((hi - lo) / 2, 0.76)).find(x => spare(x, 1.24) && available(x, 1.24, 0.2));
         if (s !== undefined && level.height >= 1.8) {
           ivy(f, s, Math.min(level.height - 0.25, rng.range(1.15, neglected ? 3.2 : 2.15)), rng);
@@ -317,7 +422,7 @@ export function aaaDetails(d: Design, plan: InteriorPlan, ultra = false): RoofBu
         }
       }
 
-      if (!modern && !masonry && !style.dry && i > ground && courses < 24 && level.height > 1.8 && wall.length > 2.5) {
+      if (fittings.joists && !masonry && !style.dry && i > ground && courses < 24 && level.height > 1.8 && wall.length > 2.5) {
         // Exposed joist ends are grouped along the floor line on timber work.
         for (const [lo, hi] of clear) {
           const width = hi - lo;
@@ -332,7 +437,7 @@ export function aaaDetails(d: Design, plan: InteriorPlan, ultra = false): RoofBu
         }
       }
 
-      if (ultra && d.condition !== 'ruin' && wall.length >= 2 && level.height >= 2.15 && reliefs.length < 12) {
+      if (ultra && fittings.trim && d.condition !== 'ruin' && wall.length >= 2 && level.height >= 2.15 && reliefs.length < 12) {
         const wallFinish = level.wallMaterial ?? reliefWall;
         const kind: ReliefKind = /glass|steel/.test(wallFinish) ? 'metal'
           : /wood|timber|bamboo/.test(wallFinish) ? 'wood'

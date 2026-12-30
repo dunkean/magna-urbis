@@ -7,7 +7,7 @@ import { eachBuildingTriangle } from '../src/render/urbanBuildingGeometry';
 import { buildCityBuildings } from '../src/render/cityCanvas';
 import type { PlacedBuilding } from '../../rust/bridge/urbanArchitecture';
 import type { Surface } from '../../rust/bridge/housesContract';
-import { buildingBatches, BUILDING_STRIDE } from '../src/render/world/buildingsMesh';
+import { buildingBatches, BUILDING_STRIDE, craftedLayer } from '../src/render/world/buildingsMesh';
 import { houseSurfaceLayer } from '../src/render/houseSurfaceTexture';
 import { houseSurfaceMapper } from '../src/render/houseSurfaceUv';
 
@@ -74,6 +74,33 @@ describe('culture house exteriors', () => {
     });
     expect(ends).toBeGreaterThanOrEqual(2);
     expect(pans).toBeGreaterThanOrEqual(2);
+  });
+  it('preserves the width of a porch wall pointing away from a roundhouse', () => {
+    const b=silhouetteBuilding(house('barbarian-celtic',circle(),{},'cone',3));
+    const project=houseSurfaceMapper(b)({points:[[6,11,0],[6,13,0],[6,13,2]],surface:'wall',
+      materials:b.volumes[0].materials,normal:[1,0,0]},'city3d:wall:wood',false);
+    expect(Math.abs(project([6,13,0])[0]-project([6,11,0])[0])).toBeCloseTo(2);
+  });
+  it('keeps vertical post grain on a log cabin porch', () => {
+    const b=silhouetteBuilding(house('barbarian-norse',rect(),{},'gable',3));
+    const layer=(w:number)=>craftedLayer({points:[[0,0,0],[w,0,0],[w,0,2]],surface:'wall',materials:b.volumes[0].materials,normal:[0,-1,0]},
+       'city3d:wall:wood','barbarian-norse',new Map(),'dwelling');
+    expect(layer(.31)).toBe(houseSurfaceLayer('wall','barbarian-norse','joinery'));
+    expect(layer(5)).not.toBe(layer(.31));
+  });
+  it('keeps straw aligned on a rectangular cone even with a rounded-off summit', () => {
+    const b=silhouetteBuilding(house('ethiopian-highland',rect(),{},'cone',3));
+    const project=houseSurfaceMapper(b)({points:[[0,8,3],[12,8,3],[6,3.996,7]],surface:'roof',
+      materials:b.volumes[0].materials,normal:[0,Math.SQRT1_2,Math.SQRT1_2]},'city3d:cover:thatch',false);
+    expect(project([6,3.996,7])[0]).toBeCloseTo(project([6,8,3])[0]);
+    expect(Math.abs(project([0,8,3])[0]-project([12,8,3])[0])).toBeCloseTo(12);
+  });
+  it('projects a barrel gable independently from the skin of its arch', () => {
+    const b=silhouetteBuilding(house('native-iroquoian',rect(),{},'barrel',3));
+    const project=houseSurfaceMapper(b)({points:[[12,0,3],[12,8,3],[12,4,7]],surface:'roof',
+      materials:b.volumes[0].materials,normal:[1,0,0]},'city3d:cover:bark',false);
+    expect(Math.abs(project([12,0,3])[0]-project([12,8,3])[0])).toBeGreaterThan(7);
+    expect(project([12,4,3])[1]-project([12,4,7])[1]).toBeCloseTo(4);
   });
   it('lays radial thatch courses at constant slant distance from the eaves', () => {
     const b=silhouetteBuilding(house('barbarian',circle(),{},'cone',3));
