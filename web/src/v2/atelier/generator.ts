@@ -46,7 +46,7 @@ function footprint(d: Design) {
   return svg;
 }
 
-export function createGenerator(doc: () => Design, load: (build: () => Promise<Design>, replaceEdited?: boolean) => Promise<boolean>, apply: (role: string, culture: string, wealth: number) => void, pilot = false, unified = false) {
+export function createGenerator(doc: () => Design, load: (build: (signal: AbortSignal) => Promise<Design>, replaceEdited?: boolean) => Promise<boolean>, apply: (role: string, culture: string, wealth: number) => void, pilot = false, unified = false) {
   const bar = el('div', 'generator'),
     toggle = button(t('Générateur', 'Generator'), () => bar.classList.toggle('expanded'));
   toggle.className = 'generator-toggle';
@@ -252,12 +252,12 @@ export function createGenerator(doc: () => Design, load: (build: () => Promise<D
     if (pool) result.variant = kind;
     return result;
   }
-  async function drawBuilding() {
+  async function drawBuilding(signal: AbortSignal) {
     const before = doc();
     const sameSettings = before.role===role && before.culture===culture && (before.variant??'auto')===variant &&
       (!before.lot || (before.lot.width===width && before.lot.depth===depth && before.lot.wealth===wealth));
     if (!unified || manualSeed || variant.startsWith(copyKey) || variant==='mixed' || variant==='collection') return build();
-    const different = await nextExterior(sameSettings ? before : undefined,seed,n=>build(role,variant,n),prepareCatalogue);
+    const different = await nextExterior(sameSettings ? before : undefined,seed,n=>build(role,variant,n),prepareCatalogue,signal);
     if (different) return different;
     throw Error(t('Même silhouette sur huit essais. Changez de variante ou de taille de parcelle.', 'Same silhouette after eight tries. Change the variant or lot size.'));
   }
@@ -265,11 +265,14 @@ export function createGenerator(doc: () => Design, load: (build: () => Promise<D
     if (locked) return;
     settings.open = false;
     dialog.classList.add('loading');
-    if (await load(() => (preview ? Promise.resolve(preview) : drawBuilding()), unified)) {
-      if (dialog.open) dialog.close();
-      if (!unified) bar.classList.remove('expanded');
+    try {
+      if (await load(signal => (preview ? Promise.resolve(preview) : drawBuilding(signal)), unified)) {
+        if (dialog.open) dialog.close();
+        if (!unified) bar.classList.remove('expanded');
+      }
+    } finally {
+      dialog.classList.remove('loading');
     }
-    dialog.classList.remove('loading');
   }
   const dialog = el('dialog', 'models');
   const search = el('input'),
@@ -305,7 +308,13 @@ export function createGenerator(doc: () => Design, load: (build: () => Promise<D
   side.append(search, featured, ...(pilot ? [studies] : []), mine, list);
   body.append(name, description, resultMessage, variants);
   dialog.append(top, side, body);
-  dialog.onclose = () => revision++;
+  dialog.onclose = () => {
+    if (dialog.open) return;
+    revision++;
+    // Buttons capture the full candidate designs, including their layouts.
+    variants.replaceChildren();
+    resultMessage.replaceChildren();
+  };
   function menu(active: string) {
     featured.setAttribute('aria-pressed', String(active === ''));
     studies.setAttribute('aria-pressed',String(active==='#'));
@@ -337,8 +346,16 @@ export function createGenerator(doc: () => Design, load: (build: () => Promise<D
       variants.replaceChildren();
       const files=import.meta.glob('./studies/*.mub.json',{query:'?raw',import:'default'});
       for (const loadFile of Object.values(files)) {
-        const design=readDesign(await loadFile() as string);
-        if (ticket!==revision || !dialog.open) return;
+        let design: Design;
+        try {
+          const text = await loadFile() as string;
+          if (ticket!==revision || !dialog.open) return;
+          design = readDesign(text);
+        } catch (error) {
+          if (ticket!==revision || !dialog.open) return;
+          resultMessage.textContent = String(error);
+          continue;
+        }
         const card=el('div','model-option');
         const b=button(design.name,()=>void commit(structuredClone(design)));
         b.prepend(footprint(design));

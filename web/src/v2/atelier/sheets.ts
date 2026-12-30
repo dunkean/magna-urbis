@@ -354,6 +354,7 @@ function addRow(grid: HTMLElement, role: string, revision: number) {
               tile.classList.add('shell-only');
               throw e;
             }
+            if (revision !== version || !tile.isConnected) return;
             if (cache.size >= 60) cache.delete(cache.keys().next().value!);
             cache.set(id, design);
           }
@@ -381,6 +382,19 @@ function addRow(grid: HTMLElement, role: string, revision: number) {
 
 let observer: IntersectionObserver | undefined;
 const rows = new Map<string, HTMLElement>();
+// Editing a comment keeps its off-screen row alive. The observer won't
+// report a second exit when focus moves away, so evict it on blur too.
+const outside = new WeakSet<HTMLElement>();
+function evict(host: HTMLElement) {
+  if (!outside.has(host) || host.contains(document.activeElement)) return;
+  for (const canvas of Array.from(host.querySelectorAll('canvas'))) canvas.width = 0;
+  host.replaceChildren();
+}
+grid.addEventListener('focusout', event => {
+  const host = (event.target as Element).closest<HTMLElement>('.sheet-row');
+  if (event.relatedTarget instanceof Node && host?.contains(event.relatedTarget)) return;
+  if (host && outside.has(host)) queueMicrotask(() => evict(host));
+});
 function jumpTo(role: string) {
   const row = rows.get(role);
   if (!row) return;
@@ -403,7 +417,7 @@ async function refresh(keep = false) {
   const c = culture.value,
     w = Number(wealth.value);
   const entries = await db.read(c, w).catch(e => {
-    fault(e);
+    if (revision === version) fault(e);
     return [];
   });
   if (revision !== version) return;
@@ -441,11 +455,14 @@ async function refresh(keep = false) {
       for (const entry of events) {
         const host = entry.target as HTMLElement;
         if (entry.isIntersecting) {
+          outside.delete(host);
           if (!host.childElementCount) addRow(host, host.dataset.role!, revision);
-        } else if (!host.contains(document.activeElement)) {
-          host.replaceChildren();
+        } else {
+          outside.add(host);
+          if (host.childElementCount) evict(host);
         }
       }
+      jobs = jobs.filter(job => job.host.isConnected);
       sites.pump();
       void run();
     },
@@ -471,6 +488,15 @@ for (const input of [wealth, culture, scope, query, view])
     if (!keep) params.delete('role');
     void refresh(keep);
   };
+window.addEventListener('pagehide', event => {
+  if (event.persisted) return;
+  version++;
+  observer?.disconnect();
+  jobs = [];
+  sites.dispose();
+  paint.dispose();
+  cache.clear();
+});
 if (params.get('test') === '1' && params.get('bake') === '1') {
   void import('./sheetArchive').then(m => m.installArchive(ordered, uses, paint));
 } else void refresh();

@@ -4,6 +4,17 @@ import { rectangle } from '../../src/v2/atelier/geometry';
 import { nextExterior } from '../../src/v2/atelier/exteriorDraw';
 
 describe('New building',()=>{
+  it('does not plan or retry a candidate discarded during its draw', async () => {
+    const cancel = new AbortController();
+    const attempts: number[] = [];
+    const draw = nextExterior(undefined, 3, async seed => {
+      attempts.push(seed);
+      cancel.abort();
+      return example(true);
+    }, async () => { throw Error('Discarded plan'); }, cancel.signal);
+    await expect(draw).rejects.toMatchObject({ name: 'AbortError' });
+    expect(attempts).toEqual([3]);
+  });
   it('ignores regenerated ids and prefers an extra wing or floor over a small size change',async()=>{
     const d=example(true);
     const chosen=await nextExterior(d,3,async seed=>{

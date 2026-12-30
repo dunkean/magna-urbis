@@ -125,6 +125,18 @@ export function fits(storey: PlanStorey, land: Shape[]): boolean {
 /** Never draw a bridge across an explicitly cut void, even for an arena or a pool. */
 export function contained(outline: Point[], land: Shape[]): boolean {
   if (!land.length || !(Math.abs(polygonArea(outline)) > 1e-8)) return false;
+  // Furniture and stair checks commonly share a rectangular floor. In a
+  // convex rectangle containment of every vertex also proves every edge.
+  // Keep the clipping tolerance for anything just beyond the boundary.
+  if (land.length === 1 && !land[0].holes.length && land[0].outer.length === 4) {
+    const [a, b, c, d] = land[0].outer;
+    if (a.x !== c.x && a.y !== c.y &&
+        ((a.x === b.x && b.y === c.y && c.x === d.x && d.y === a.y) ||
+         (a.y === b.y && b.x === c.x && c.y === d.y && d.x === a.x))) {
+      const { minX, maxX, minY, maxY } = bbox(land[0].outer);
+      if (outline.every(p => p.x >= minX && p.x <= maxX && p.y >= minY && p.y <= maxY)) return true;
+    }
+  }
   try {
     return size(clip([shape(outline)], land, 'difference')) < 1e-7;
   } catch {

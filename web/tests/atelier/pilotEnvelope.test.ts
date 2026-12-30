@@ -2,9 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import samples from '../../../rust/crates/interiors/src/pilot/cases.json';
 import { level, part } from '../../src/v2/atelier/document';
 import { rectangle, validateDesign } from '../../src/v2/atelier/geometry';
-import { pilotDesign } from '../../src/v2/atelier/pilot';
+import { pilotDesign, streetPlan } from '../../src/v2/atelier/pilot';
 import { pilotEnvelope } from '../../src/v2/atelier/pilotEnvelope';
-import { fits, footprint, shape, size } from '../../src/v2/atelier/planFootprint';
+import { contained, fits, footprint, shape, size } from '../../src/v2/atelier/planFootprint';
 import { drawSurface } from '../../src/v2/atelier/surfaces';
 import type { Design, PlanStorey } from '../../src/v2/atelier/types';
 
@@ -45,6 +45,31 @@ function fakePilot() {
 describe('rerolling a larger pilot envelope', () => {
   beforeEach(() => vi.stubEnv('VITE_ATELIER_PILOT', '1'));
   afterEach(() => vi.unstubAllEnvs());
+
+  it('only shortcuts containment in a solid rectangle, including its boundary', () => {
+    const shell = box(0, 0, 8, 10);
+    const item = box(0, 3, 8, 6).outer;
+    expect(contained(item, [shell])).toBe(true);
+    expect(contained(item, [{ outer: [...shell.outer].reverse(), holes: [] }])).toBe(true);
+    expect(contained(item, [{ ...shell, holes: [box(2, 4, 3, 5).outer] }])).toBe(false);
+    expect(contained(item, [shape([{ x: 4, y: 0 }, { x: 8, y: 5 }, { x: 4, y: 10 }, { x: 0, y: 5 }])])).toBe(false);
+    expect(contained(box(0, 3, 8.1, 6).outer, [shell])).toBe(false);
+  });
+
+  it('replaces stale programme warnings on a fast draw and refuses a missing storey', async () => {
+    const d = house();
+    delete d.basements;
+    d.levels.shift();
+    d.levels.forEach(l => l.windows = 'auto');
+    d.generationNote = 'Programme réduit, ancien tirage.';
+    const wasm = fakePilot();
+    const next = await pilotDesign('catalogue', 12, 'pilot', d, 12, async () => wasm);
+    expect(next.generationNote).toBeUndefined();
+    expect(d.generationNote).toContain('ancien tirage');
+    expect(wasm.pilot_plan_json).toHaveBeenCalledOnce();
+    wasm.pilot_plan_json.mockReturnValue(JSON.stringify({ storeys: [hall(true)] }));
+    expect(streetPlan(d, wasm)).toBeUndefined();
+  });
 
   it.each(['union', 'add'] as const)('solves only new space after %s and preserves user settings', async op => {
     const d = house();

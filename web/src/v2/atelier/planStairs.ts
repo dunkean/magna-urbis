@@ -24,9 +24,7 @@ function free(s: PlanStorey, f: Flight): boolean {
 
 const inside = (f: Flight, ring: Point[]): boolean => [f.foot, f.head, ...f.outline].every(p => polygonContains(ring, p)) && !ring.some((p, i) => f.outline.some((q, j) => segSegT(p, ring[(i + 1) % ring.length], q, f.outline[(j + 1) % f.outline.length])));
 
-function overlaps(a: Point[], b: Point[]): boolean {
-  const x = bbox(a),
-    y = bbox(b);
+function overlaps(x: ReturnType<typeof bbox>, y: ReturnType<typeof bbox>): boolean {
   return x.minX < y.maxX && y.minX < x.maxX && x.minY < y.maxY && y.minY < x.maxY;
 }
 
@@ -53,10 +51,15 @@ function between(low: PlanStorey, high: PlanStorey, component: Shape, protectLow
   const priority = new Map<Shape, number>();
   const publicRoom = (kind: string) => ['passage', 'landing', 'gallery', 'porch', 'gateway'].includes(kind);
   const entry = high.doors.find(d => d.front);
-  for (const a of low.rooms)
-    for (const b of high.rooms) {
-      if ((low.pilotAccess || high.pilotAccess) && (descending ? !cellarOrigin(b) : sleeping(a))) continue;
-      if (!overlaps(a.outline, b.outline) || !overlaps(component.outer, b.outline)) continue;
+  const pilot = low.pilotAccess || high.pilotAccess;
+  const bounds = bbox(component.outer);
+  const upper = high.rooms.map(room => ({ room, box: bbox(room.outline) }))
+    .filter(({ room, box }) => overlaps(bounds, box) && (!pilot || !descending || cellarOrigin(room)));
+  for (const a of low.rooms) {
+    if (pilot && !descending && sleeping(a)) continue;
+    const lower = bbox(a.outline);
+    for (const { room: b, box } of upper) {
+      if (!overlaps(lower, box)) continue;
       try {
         const common = clip([shape(a.outline)], [shape(b.outline)], 'intersection');
         for (const part of common) {
@@ -78,6 +81,7 @@ function between(low: PlanStorey, high: PlanStorey, component: Shape, protectLow
         continue;
       }
     }
+  }
   const clearance = Math.max(low.wall ?? OUTER_WALL, high.wall ?? OUTER_WALL);
   const arrival = descending ? low : high;
   const aisle = (arrival.partition ?? PARTITION) / 2 + 0.8;
@@ -151,7 +155,8 @@ function between(low: PlanStorey, high: PlanStorey, component: Shape, protectLow
 export function reserve(s: PlanStorey, f: Flight): void {
   if (s.stairs.some(t => sameFlight(f, t))) return;
   if (!s.rooms.some(r => inside(f, r.outline))) {
-    const touched = s.rooms.filter(r => polygonContains(r.outline, f.foot) || polygonContains(r.outline, f.head) || (overlaps(r.outline, f.outline) && crosses(r.outline, f.outline)));
+    const bounds = bbox(f.outline);
+    const touched = s.rooms.filter(r => polygonContains(r.outline, f.foot) || polygonContains(r.outline, f.head) || (overlaps(bbox(r.outline), bounds) && crosses(r.outline, f.outline)));
     if (touched.length > 1) {
       const zones = new Set(touched.map(r => r.zone).filter(z => z !== undefined));
       const zone = 1 + Math.max(0, ...s.rooms.map(r => r.zone ?? 0));
@@ -210,6 +215,10 @@ export function link(storeys: PlanStorey[], levels: Level[], footprints: Footpri
       for (const f of candidates) {
         const native = common.includes(f);
         if (descending && (a.pilotAccess || b.pilotAccess) && !b.rooms.some(r => cellarOrigin(r) && polygonContains(r.outline, f.head))) continue;
+        // A suggested flight from upstairs must obey the same rule as a
+        // newly fitted one. Preserve any existing shaft on the saved floor.
+        if (!descending && saved[i - 1] && (a.pilotAccess || b.pilotAccess) && !a.stairs.some(t => sameFlight(f, t))
+          && a.rooms.some(r => sleeping(r) && polygonContains(r.outline, f.foot))) continue;
         // An inserted floor must carry both shafts of a multi-wing building
         // through to the next existing floor, even on a connected outline.
         const through = !descending && a.pilotAccess && !saved[i] && a.stairs.includes(f)

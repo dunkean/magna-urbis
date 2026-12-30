@@ -55,6 +55,7 @@ type WorkshopSnapshot = Snapshot & { pilot?: PilotSelection; pilotEdited?: boole
 let pilotPanel: PilotPanel | undefined;
 let pilotStarting = pilotEnabled;
 let revision = 0;
+let planRevision = 0;
 let lastJoin: JoinReview | undefined;
 let pendingJoin: { report: JoinReview; keep: () => void; advice: ReturnType<typeof explainBlocked> } | undefined;
 let routeStart = '';
@@ -119,9 +120,10 @@ const compose = button(t('Composer un bâtiment', 'Create a building'), () => ge
 compose.className = 'compose primary';
 compose.setAttribute('aria-label', compose.textContent!);
 const transfer = button(t('Vers la carte', 'Send to map'), async () => {
+  const design = doc();
   try {
     const { preparePlacement } = await import('./placement');
-    preparePlacement(doc());
+    preparePlacement(design);
     tell(
       t(
         'Copie prête. Sur la carte de ce navigateur, ouvrez Bâtiment → Générer → Dernier envoi de l’atelier. Sur un autre serveur, utilisez le fichier .mub.json.',
@@ -253,28 +255,51 @@ function persistDraft() {
   });
 }
 let proposing = false;
+let joining = false;
 
-async function suggest(build: () => Promise<Design>, abandonEdits = false): Promise<boolean> {
+function cancelPreview() {
+  pendingJoin = undefined;
+  journal.cancelReplacement();
+  if (joining || pilotPanel?.loading) {
+    revision++;
+    if (joining) joining = busy = false;
+    pilotPanel?.sync();
+  }
+}
+function beginReplacement(draw = false) {
+  cancelPreview();
+  if (pilotStarting && !pilotPanel) revision++;
+  const signal = journal.beginReplacement();
+  if (draw) {
+    proposing = true;
+    signal.addEventListener('abort', () => { proposing = false; }, { once: true });
+  }
+  refresh();
+  return signal;
+}
+
+async function suggest(build: (signal: AbortSignal) => Promise<Design>, abandonEdits = false): Promise<boolean> {
   const before = current();
   if (proposing || busy) return false;
-  proposing = true;
-  refresh();
+  const fromModels = generator.models.open;
+  const signal = beginReplacement(true);
+  const stale = () => signal.aborted || (fromModels && !generator.models.open);
   let candidate: Design | undefined;
   try {
-    candidate = await build();
-    if (current() !== before) return false;
+    candidate = await build(signal);
+    if (stale()) return false;
     const generated = abandonEdits ? structuredClone(candidate) : keepBuildingEdits(before.design, candidate);
     // Keep the accepted building onscreen until the complete replacement,
     // including its editable layouts, can be opened from the saved file.
     if (pilotEnabled) {
       const result = await prepareCatalogue(generated);
-      if (current() !== before) return false;
+      if (stale()) return false;
       if (!abandonEdits) checkPreservedRoutes(before.design, result);
       replace(result,[],{id:'catalogue',draw:result.seed,engine:'pilot'}, unifiedDraw);
       return true;
     }
     const result = await propose(generated);
-    if (current() !== before) return false;
+    if (stale()) return false;
     generated.levels.forEach((l, i) => {
       if (!l.fixed) l.layout = result.plan.storeys[i];
     });
@@ -282,16 +307,18 @@ async function suggest(build: () => Promise<Design>, abandonEdits = false): Prom
     replace(validateDesign(generated), result.warnings);
     return true;
   } catch (e) {
-    if (current() !== before) return false;
+    if (stale()) return false;
     if (e instanceof DrawConflict && candidate) {
       const rejected = candidate;
-      generator.conflict(e.message, () => current() === before ? suggest(async () => rejected, true) : Promise.resolve(false));
+      generator.conflict(e.message, () => !stale() ? suggest(async () => rejected, true) : Promise.resolve(false));
     } else if (generator.active) generator.error(String(e));
     else tell(e);
     return false;
   } finally {
-    proposing = false;
-    refresh();
+    if (!signal.aborted) {
+      proposing = false;
+      refresh();
+    }
   }
 }
 const current = (): WorkshopSnapshot => journal.now,
@@ -599,16 +626,18 @@ function update(fn: (d: Design, l: Level, s: WorkshopSnapshot) => void, messages
  * are blocked, leave both the file and undo stack alone until the user
  * explicitly chooses to keep a draft for manual correction. */
 async function previewJoin(next: WorkshopSnapshot, previous: InteriorPlan, notes: string[], crop?: CutReview) {
+  journal.cancelReplacement();
   const pick = next.pilot!;
   const index = next.level;
   const added = next.design.levels[index].extend ?? [];
   const ticket = ++revision;
   pendingJoin = lastJoin = undefined;
-  busy = true;
+  joining = busy = true;
   pilotPanel?.sync();
   refresh();
   try {
     const { pilotAddition } = await import('./pilot');
+    if (revision !== ticket || current().level !== index) return;
     const result = await pilotAddition(next.design, pick.id, pick.core ?? pick.draw);
     if (revision !== ticket || current().level !== index) return;
     if (!fits(result.plan.storeys[index], footprint(next.design.levels[index]).land)) {
@@ -646,7 +675,7 @@ async function previewJoin(next: WorkshopSnapshot, previous: InteriorPlan, notes
     if (ticket === revision) tell(e);
   } finally {
     if (ticket === revision) {
-      busy = false;
+      joining = busy = false;
       refresh();
     }
   }
@@ -665,7 +694,9 @@ function planMessages(messages: string[]) {
   }).join(' ');
 }
 function changed(fit = false, notes: string[] = [], report?: JoinReview) {
-  if (pilotEnabled) revision++;
+  revision++;
+  const ticket = ++planRevision;
+  joining = false;
   pendingJoin = undefined;
   lastJoin = report;
   routeStart = '';
@@ -687,7 +718,7 @@ function changed(fit = false, notes: string[] = [], report?: JoinReview) {
       return propose(d, pilotEnabled && !!pick);
     })
     .then(value => {
-      if (!value) return;
+      if (ticket !== planRevision || !value) return;
       value.plan.storeys.forEach((storey, i) => {
         const l = doc().levels[i];
         if (!l.fixed) l.layout = storey;
@@ -703,20 +734,21 @@ function changed(fit = false, notes: string[] = [], report?: JoinReview) {
       if (fit) scene?.reset();
     })
     .catch(e => {
+      if (ticket !== planRevision) return;
       busy = false;
       warning.textContent = String(e);
       refresh();
     });
 }
 function travel(back: boolean) {
-  if (pendingJoin) {
-    pendingJoin = undefined;
+  if (pendingJoin || joining || proposing || pilotPanel?.loading) {
+    cancelPreview();
     refresh();
     return;
   }
   if (journal.travel(back)) {
     generator.sync();
-    selectedRoom = undefined;
+    selectedRoom = selectedItem = inspectedJourney = pickStart = projectRoom = undefined;
     roofSelection = roofMode && current().selected ? roofMembers([current().selected!]) : [];
     changed();
   }
@@ -731,21 +763,22 @@ async function redrawRooms(only?: number) {
   if (only === undefined) draft.seed = seed;
   else draft.levels[only].seed = seed;
   for (const [i, level] of draft.levels.entries()) if (acceptsRoomDraw(before.design, i, only)) delete level.layout;
-  proposing = true;
-  refresh();
+  const signal = beginReplacement(true);
   try {
     const result = await propose(draft);
-    if (current() !== before) return;
+    if (signal.aborted) return;
     result.plan.storeys.forEach((s, i) => { if (!draft.levels[i].fixed) draft.levels[i].layout = s; });
     const design = validateDesign(keepRoomDraw(before.design, { ...draft, seed }, only));
     journal.commit({ ...before, design });
     generator.sync();
     changed(false, result.warnings);
   } catch (error) {
-    if (current() === before) tell(error);
+    if (!signal.aborted) tell(error);
   } finally {
-    proposing = false;
-    refresh();
+    if (!signal.aborted) {
+      proposing = false;
+      refresh();
+    }
   }
 }
 
@@ -810,6 +843,7 @@ function remove() {
   });
 }
 function go(i: number) {
+  if (joining && i !== current().level) cancelPreview();
   if (pendingJoin && pendingJoin.report.level !== i) pendingJoin = undefined;
   board.cancel();
   current().level = i;
@@ -1000,10 +1034,10 @@ library.onchange = () =>
       const design = readDesign(raw);
       const selection = pilotEnabled && JSON.parse(raw).atelierPilot;
       if (!selection) return replace(design);
-      const ticket = revision;
+      const signal = beginReplacement();
       void import('./pilot').then(m=>{
-        if (ticket === revision) replace(design, [], m.savedSelection(selection,design));
-      }).catch(tell);
+        if (!signal.aborted) replace(design, [], m.savedSelection(selection,design));
+      }).catch(error => { if (!signal.aborted) tell(error); });
     }
   });
 function download() {
@@ -1014,17 +1048,18 @@ file.onchange = async () => {
   const f = file.files?.[0];
   file.value = '';
   if (!f) return;
+  const signal = beginReplacement();
   try {
-    const before = current();
     const { importBuildings } = await import('./importBuilding');
+    if (signal.aborted) return;
     const entries = await importBuildings(f);
-    if (before !== current()) return;
+    if (signal.aborted) return;
     if (!entries.length) throw Error(t('Aucun bâtiment dans ce fichier.', 'No buildings in this file.'));
     if (entries.length === 1) {
       const design = entries[0].load();
       const selection = pilotEnabled && entries[0].atelierPilot
         ? (await import('./pilot')).savedSelection(entries[0].atelierPilot, design) : undefined;
-      if (before === current()) replace(design, [], selection);
+      if (!signal.aborted) replace(design, [], selection);
       return;
     }
     const picker = el('dialog', 'models picker'),
@@ -1038,6 +1073,7 @@ file.onchange = async () => {
       list.replaceChildren(
         ...matches.slice(0, 200).map(item =>
           button(item.name, () => {
+            if (signal.aborted) return;
             try {
               replace(item.load());
               picker.close();
@@ -1060,11 +1096,15 @@ file.onchange = async () => {
       error,
       list,
     );
-    picker.onclose = () => picker.remove();
+    picker.onclose = () => {
+      if (!signal.aborted) journal.cancelReplacement();
+      picker.remove();
+    };
+    signal.addEventListener('abort', () => picker.close(), { once: true });
     root.append(picker);
     picker.showModal();
   } catch (e) {
-    tell(e);
+    if (!signal.aborted) tell(e);
   }
 };
 name.onchange = () => {
@@ -1190,6 +1230,7 @@ const stateControl=select<NonNullable<Design['condition']>>(t('État','Condition
   if (busy || proposing || pendingJoin) return;
   const next=structuredClone(current());
   next.design.condition=condition;
+  cancelPreview();
   journal.commit(next);
   cut=false;
   mapView=true;
@@ -1892,7 +1933,7 @@ function refresh() {
     meta.textContent += toilets.length ? ' · WC ' + toilets.join(', ') : t(' · Latrines manquantes', ' · Missing privy');
   }
   meta.title = meta.textContent;
-  undo.disabled = !journal.undoable && !pendingJoin;
+  undo.disabled = !journal.undoable && !pendingJoin && !joining && !proposing;
   redo.disabled = !journal.redoable;
   exterior.setAttribute('aria-pressed', String(!layout && !roofMode));
   interior.setAttribute('aria-pressed', String(layout));
@@ -1975,13 +2016,15 @@ document.addEventListener('keydown', e => {
       travel(key === 'z' && !e.shiftKey);
     }
   } else if (key === 'escape') {
-    pendingJoin = undefined;
+    cancelPreview();
     setTool(layout ? 'pickRoom' : 'select');
   }
   else if (key === 'delete') remove();
 });
 window.addEventListener('pagehide', e => {
   if (!e.persisted) {
+    planRevision++;
+    cancelPreview();
     board.destroy();
     scene?.destroy();
   }
@@ -2013,8 +2056,10 @@ if (pilotEnabled) {
           const next = snapshot(d, index);
           if (sameCase && d.levels[index].parts.some(p => p.id === current().selected)) next.selected = current().selected;
           next.pilot = selection;
-          if (initial) journal.now = next;
-          else journal.commit(next);
+          if (initial) {
+            journal.cancelReplacement();
+            journal.now = next;
+          } else journal.commit(next);
           layout = cut = !(unifiedDraw && initial);
           roofMode = false;
           roofSelection = [];

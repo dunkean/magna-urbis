@@ -14,7 +14,7 @@ function envelope(d:Design) {
   return JSON.stringify(d.levels.slice(d.basements??0).map(l=>[l.height,l.parts.map(p=>[p.outer,p.holes,p.extra,p.roof,p.pitch,p.turn])]));
 }
 
-export async function nextExterior(before:Design | undefined, seed:number, build:(seed:number)=>Promise<Design>, check?:(candidate:Design)=>Promise<Design>) {
+export async function nextExterior(before:Design | undefined, seed:number, build:(seed:number)=>Promise<Design>, check?:(candidate:Design)=>Promise<Design>, signal?:AbortSignal) {
   const shape=before && structure(before), previous=before && envelope(before);
   const changed:Design[]=[];
   let rejected: unknown;
@@ -38,14 +38,19 @@ export async function nextExterior(before:Design | undefined, seed:number, build
     }
   };
   for(let offset=0;offset<8;offset++) {
+    signal?.throwIfAborted();
     const next=await build((seed-1+offset)%0xffffffff+1);
+    signal?.throwIfAborted();
     if (structure(next)!==shape) {
       const plan = await accept(next);
+      signal?.throwIfAborted();
       if (plan) return plan;
     } else if (envelope(next)!==previous) changed.push(next);
   }
   for (const candidate of changed) {
+    signal?.throwIfAborted();
     const plan = await accept(candidate);
+    signal?.throwIfAborted();
     if (plan) return plan;
   }
   if (rejected) throw rejected;

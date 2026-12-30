@@ -103,9 +103,15 @@ export function accessGraph(storeys: PlanStorey[], ground = 0, local?: { outdoor
         }
       }
     }
+    const zones = new Map<number, AccessNode[]>();
     for (const a of nodes) {
       if (a.room.zone === undefined) continue;
-      for (const b of nodes.slice(0, a.index)) if (a.room.zone === b.room.zone && openSeam(a.room, b.room)) join(a, b);
+      const peers = zones.get(a.room.zone);
+      if (!peers) zones.set(a.room.zone, [a]);
+      else {
+        for (const b of peers) if (openSeam(a.room, b.room)) join(a, b);
+        peers.push(a);
+      }
     }
     if (!level) continue;
     for (const f of s.stairs) {
@@ -196,15 +202,32 @@ export function auditRoutes(plan: InteriorPlan, ground: number) {
 
 /** The workshop replaces its display snapshot after each edit. Reuse its
  * route inspection across selections and repaints, never across proposals. */
-const displayed = new WeakMap<InteriorPlan, ReturnType<typeof auditRoutes>>();
+const displayed = new WeakMap<InteriorPlan, {
+  ground: number;
+  routes: ReturnType<typeof auditRoutes>;
+  blocked: Map<AccessNode, boolean>;
+}>();
 export function displayRoutes(plan: InteriorPlan, ground = plan.ground ?? 0, walk?: [number,number][]) {
-  const routes = displayed.get(plan) ?? auditRoutes(plan, ground);
-  for (const [level,index] of walk ?? []) {
+  let cached = displayed.get(plan);
+  if (!cached || cached.ground !== ground) {
+    cached = { ground, routes: auditRoutes(plan, ground), blocked: new Map() };
+    displayed.set(plan, cached);
+  }
+  const { routes, blocked } = cached;
+  // A repaint keeps the most recent walk. A fresh walk replaces its findings
+  // without dropping rooms already flagged by the public route audit.
+  if (!walk) return routes;
+  for (const [node, alreadyFlagged] of blocked) {
+    delete node.walkBlocked;
+    if (!alreadyFlagged) routes.review.delete(node);
+  }
+  blocked.clear();
+  for (const [level,index] of walk) {
     const node = routes.floors[level]?.[index];
-    if (!node) continue;
+    if (!node || blocked.has(node)) continue;
+    blocked.set(node, routes.review.has(node));
     node.walkBlocked = true;
     routes.review.add(node);
   }
-  displayed.set(plan, routes);
   return routes;
 }

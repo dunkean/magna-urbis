@@ -61,7 +61,19 @@ export class Journal {
   private past: Snapshot[] = [];
   private future: Snapshot[] = [];
   private ticket = 0;
+  private replacement?: AbortController;
   constructor(public now: Snapshot) {}
+  // Loading a file or drawing a candidate must not interrupt computation
+  // of the displayed plan. Only the latest candidate may replace it.
+  beginReplacement() {
+    this.cancelReplacement();
+    this.replacement = new AbortController();
+    return this.replacement.signal;
+  }
+  cancelReplacement() {
+    this.replacement?.abort();
+    this.replacement = undefined;
+  }
   get undoable() {
     return !!this.past.length;
   }
@@ -69,6 +81,7 @@ export class Journal {
     return !!this.future.length;
   }
   commit(next: Snapshot) {
+    this.cancelReplacement();
     this.past.push(this.now);
     if (this.past.length > 80) this.past.shift();
     this.future = [];
@@ -79,6 +92,7 @@ export class Journal {
     const [src, dest] = back ? [this.past, this.future] : [this.future, this.past];
     const next = src.pop();
     if (!next) return false;
+    this.cancelReplacement();
     dest.push(this.now);
     this.now = next;
     this.ticket++;

@@ -5,7 +5,7 @@ import { validateDesign } from './geometry';
 import { clip, footprint, fits, size, type Footprint } from './planFootprint';
 import { coreCard, growSite } from './pilotMassing';
 import { pilotEnvelope } from './pilotEnvelope';
-import { propose, requests } from './propose';
+import { proposeWithAccess, requests } from './propose';
 import { habitat, upperSanitation, reuseUpperServices } from './habitat';
 import { allocateProgramme } from './programmeEngine';
 import { reviseWindows } from './planOpenings';
@@ -134,13 +134,12 @@ export async function checkPilotWalk(plan: InteriorPlan, levels: Level[]) {
   return walkEdited(plan, await getModule(), levels);
 }
 
-async function inspected(d: Design, catalogue = false) {
-  const result = await propose(d,true,catalogue);
+async function inspected(d: Design, catalogue = false, maps?: Footprint[]) {
+  const { proposal: result, graph } = await proposeWithAccess(d,true,catalogue,maps);
   if (result.plan.storeys.some(s=>s.pilotAccess)) {
     result.walk = await checkPilotWalk(result.plan,d.levels);
     if (result.walk?.length) {
-      const floors = accessGraph(result.plan.storeys,d.basements);
-      if (result.walk.some(([i,j])=>floors[i][j].reachable)) result.warnings.push(t('Le test de marche MU signale un passage trop étroit.', 'MU walk check found a narrow or blocked passage.'));
+      if (result.walk.some(([i,j])=>graph[i][j].reachable)) result.warnings.push(t('Le test de marche MU signale un passage trop étroit.', 'MU walk check found a narrow or blocked passage.'));
     }
   }
   return result;
@@ -152,12 +151,13 @@ export async function pilotAddition(source: Design, id: string, core: number) {
   const sample = samples[(cellarCases[id] ?? id) as keyof typeof samples]?.card;
   if (!sample || !source.levels.some(l => l.parts.length && !l.layout && !l.fixed)) return inspected(source, id === 'catalogue');
   const d = structuredClone(source);
-  const p = profile(d, d.levels.map(footprint), sample);
+  const maps = d.levels.map(footprint);
+  const p = profile(d, maps, sample);
   const { jobs, native } = p;
   if (native.length === Math.max(...sample.bodies.map(b => b.floors)) && jobs.every(j => j.card === jobs[0].card)) {
     installExtensions(d, p, core, await getModule());
   }
-  return inspected(d);
+  return inspected(d, false, maps);
 }
 
 // A rejected draw can be retried with a different seed. This is separate
@@ -179,6 +179,10 @@ export async function pilotBuilding(id: string, draw: number, moduleForDraw = ge
 // in Rust. Avoid polygon Boolean operations and a second walk on its exact
 // domain. Any unsupported drawing goes through the full atelier solver.
 export function streetPlan(d:Design, wasm:Pick<Module,'pilot_plan_json'>): InteriorPlan | undefined {
+  return streetDraw(d, wasm)?.plan;
+}
+
+function streetDraw(d: Design, wasm: Pick<Module,'pilot_plan_json'>) {
   const {levels,role,entrance,culture,seed}=d;
   if (!entrance || d.basements || !levels.length || levels.length>2 ||
     !['dwelling','dwelling.house','dwelling.row','dwelling.townhouse','commerce.shop','dwelling.shop'].includes(role)) return;
@@ -192,15 +196,18 @@ export function streetPlan(d:Design, wasm:Pick<Module,'pilot_plan_json'>): Inter
   let plan:InteriorPlan;
   try { plan=JSON.parse(wasm.pilot_plan_json(JSON.stringify(card),String(seed))); }
   catch {return;}
+  if (plan.storeys.length !== levels.length || plan.storeys.some(s => !s.rooms.length)) return;
   plan.culture=culture;
   for (const l of plan.storeys) l.pilotAccess=true;
-  allocateProgramme(role==='commerce.shop'?'dwelling.shop':role,plan.storeys,seed,[],levels.map(l=>l.seed),d.variant,d.setting,habitat(culture,d.lot?.wealth??0.55));
+  const warnings = allocateProgramme(role==='commerce.shop'?'dwelling.shop':role,plan.storeys,seed,[],levels.map(l=>l.seed),d.variant,d.setting,habitat(culture,d.lot?.wealth??0.55));
   for (const nodes of accessGraph(plan.storeys)) {
     const issues=accessIssues(nodes);
-    if (issues.indirect.length || issues.disconnected.length || nodes.some(n=>n.incompatible || !n.reachable)) return;
+    if (issues.indirect.length || issues.disconnected.length || issues.privateStairs.length || nodes.some(n=>n.incompatible || !n.reachable)) return;
   }
-  return plan;
+  return { plan, warnings };
 }
+
+const generationNote = (warnings: string[]) => warnings.filter(n => n.startsWith('Programme réduit')).join(' ') || undefined;
 
 // Only a deliberate change of example replaces the envelope. Work on a
 // detached copy so a rejected or superseded request cannot alter the journal.
@@ -255,9 +262,10 @@ async function drawPlan(id:string, draw:number, engine:'mu'|'pilot', current:Des
     if (!l.fixed) delete l.layout;
   }
   if (catalogue && engine==='pilot') {
-    const fast = streetPlan(design,await moduleForDraw());
+    const fast = streetDraw(design,await moduleForDraw());
     if (fast) {
-      levels.forEach((l,i)=>l.layout=fast.storeys[i]);
+      levels.forEach((l,i)=>l.layout=fast.plan.storeys[i]);
+      design.generationNote = generationNote(fast.warnings);
       return validateDesign(design);
     }
   }
@@ -332,12 +340,9 @@ async function drawPlan(id:string, draw:number, engine:'mu'|'pilot', current:Des
     l.extend = parts.shift();
     return parts;
   }) : [];
-  const proposal = await propose(design, engine === 'pilot', catalogue && engine === 'pilot');
+  let { proposal, graph } = await proposeWithAccess(design, engine === 'pilot', catalogue && engine === 'pilot', maps);
   let { plan } = proposal;
-  if (catalogue) {
-    const notes = proposal.warnings.filter(n=>n.startsWith('Programme réduit'));
-    design.generationNote = notes.join(' ') || undefined;
-  }
+  if (catalogue) design.generationNote = generationNote(proposal.warnings);
   // A freshly drawn stair against a former facade can occupy the entire
   // shared wall. Try fitting its two landings AFTER reserving the door.
   // Never move a locked flight, a continuous shaft, or a user's edit.
@@ -349,7 +354,11 @@ async function drawPlan(id:string, draw:number, engine:'mu'|'pilot', current:Des
     const { repairPartitions } = await import('./pilotInterfaces');
     candidate.storeys[0] = repairPartitions(candidate.storeys[0], 0, []).storey;
     link(candidate.storeys, levels, maps, [], new Set([1]));
-    if (accessGraph(candidate.storeys).every(nodes => nodes.every(n => n.reachable))) plan = candidate;
+    const repaired = accessGraph(candidate.storeys);
+    if (repaired.every(nodes => nodes.every(n => n.reachable))) {
+      plan = candidate;
+      graph = repaired;
+    }
   }
   while (stages.some(batches=>batches.length)) {
     for (const [i,l] of levels.entries()) {
@@ -359,10 +368,11 @@ async function drawPlan(id:string, draw:number, engine:'mu'|'pilot', current:Des
       if (batch) l.extend = batch;
       else delete l.extend;
     }
-    plan = (await propose(design,true)).plan;
+    const next = await proposeWithAccess(design,true,false,maps);
+    plan = next.proposal.plan;
+    graph = next.graph;
   }
   if (engine === 'pilot' && !isSite(familyOf(design.role))) {
-    const graph = accessGraph(plan.storeys, ground);
     for (const [i, nodes] of graph.entries()) {
       const floor = i - ground;
       if (enlarged && levels[i].fixed) {

@@ -37,14 +37,25 @@ function previewPlan(d: Design): InteriorPlan {
 }
 export function painter(scratch: HTMLCanvasElement) {
   let scene: HouseView | undefined;
-  return (d: Design | HouseModel, canvas: HTMLCanvasElement, cut = false) => {
-    scene ??= new HouseView(
-      scratch,
-      () => {},
-      () => {
-        scene = undefined;
-      },
-    );
+  const release = () => {
+    scene?.dispose();
+    scene = undefined;
+  };
+  let lost = false;
+  const onLost = (event?: Event) => {
+    event?.preventDefault();
+    lost = true;
+    release();
+  };
+  const restored = () => { lost = false; };
+  scratch.addEventListener('webglcontextrestored', restored);
+  const dispose = () => {
+    scratch.removeEventListener('webglcontextrestored', restored);
+    release();
+  };
+  const paint = (d: Design | HouseModel, canvas: HTMLCanvasElement, cut = false) => {
+    if (lost) throw Error('WebGL context lost');
+    scene ??= new HouseView(scratch, () => {}, onLost);
     const render = (design:Design) => {
       const plan=previewPlan(design);
       if(!cut && detailedExterior(design)) {
@@ -60,4 +71,5 @@ export function painter(scratch: HTMLCanvasElement) {
     canvas.height = scratch.height;
     canvas.getContext('2d')!.drawImage(scratch, 0, 0);
   };
+  return Object.assign(paint, { dispose });
 }

@@ -47,6 +47,24 @@ describe('Ultra city display pilot', () => {
     expect(insidePlot(source.buildings[0].footprint, courtyard)).toBe(false);
     expect(insidePlot([rectangle({ x: 114, y: 140 }, { x: 152, y: 150 })], shape)).toBe(false);
   });
+  it('clips re-entrant plots even if all four corners of a building are on land', () => {
+    const notch = {
+      outer: [
+        [0, 0],
+        [12, 0],
+        [12, 12],
+        [7, 12],
+        [7, 4],
+        [5, 4],
+        [5, 12],
+        [0, 12],
+      ].map(([x, y]) => ({ x, y })),
+      holes: [],
+    };
+    expect(insidePlot([rectangle({ x: 1, y: 2 }, { x: 11, y: 10 })], notch)).toBe(false);
+    expect(insidePlot([shape], shape)).toBe(true);
+    expect(insidePlot(source.buildings[0].footprint, { outer: shape.outer.slice().reverse(), holes: [] })).toBe(true);
+  });
   it('keeps archive identities, uses real catalogue geometry and lets the city raise the new roofs', async () => {
     const old = structuredClone(source);
     const display = await pilotTown(source, town, () => true);
@@ -137,8 +155,31 @@ describe('Ultra city display pilot', () => {
     expect(next[0].footprint).not.toEqual(first[0].footprint);
     expect(next[1]).toEqual(first[1]);
     expect(await run()).toEqual(next);
+    const rolled = () => pilotTown(batch, [city], () => true, 2, { town: 'main', settings });
+    const before = (await rolled()).buildings;
+    settings.urban!.buildings!['main/p/request'] = { seed: 'from-inspector', wealth: 0.9 };
+    const edited = (await rolled()).buildings;
+    expect(edited[0]).not.toBe(before[0]);
+    expect(edited[1]).toBe(before[1]);
+    expect((await rolled()).buildings[0]).toBe(edited[0]);
+    const fresh = await pilotTown(structuredClone(batch), [structuredClone(city)], () => true, 2, { town: 'main', settings });
+    expect(fresh.buildings).toEqual(edited);
     rerollUrbanSeeds(settings, ['main'], 'houses');
     expect((await run())[1].footprint).not.toEqual(first[1].footprint);
+  });
+  it('invalidates inherited edits after the retained quarter layout changes', async () => {
+    const site = { id: 'p/building', parcel_id: 'p', surface: source.buildings[0].footprint };
+    const district = (shape: Parcel['shape']) => [{ quarters: [{ shape }] }] as RustTownSnapshot['layouts'];
+    const city = { ...town[0], sites: [site], layouts: district(shape) } as RustTownSnapshot;
+    const settings = { options: { seed: 'seed' }, urban: { local: { main: { layout: { overrides: { quarters: { 0: { houseConfig: { seed: 'quarter' } } } } } } } }, local: {} } as unknown as V2Settings;
+    const run = async () => (await pilotTown(source, [city], () => true, 1, { town: 'main', settings })).buildings[0];
+    const inside = await run();
+    expect(await run()).toBe(inside);
+    city.layouts = district(rectangle({ x: 0, y: 0 }, { x: 8, y: 8 }));
+    const outside = await run();
+    expect(outside.footprint).not.toEqual(inside.footprint);
+    city.layouts = district(shape);
+    expect(await run()).toEqual(inside);
   });
   it('keeps urban care facilities in the medical family and provides editable envelopes', async () => {
     const { familyOf } = await import('../../src/v2/interiors/families');

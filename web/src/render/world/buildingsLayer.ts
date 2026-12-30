@@ -30,6 +30,7 @@ import type { Building3dVisual } from '../urbanBuildingGeometry';
 import { CoverGrainTexture } from './buildingsGrain';
 import { COVER_GRAIN_MAX_MPP } from '../buildingMaterials';
 import { HouseSurfaceTexture, houseSurfaceCount } from '../houseSurfaceTexture';
+import { ultraTown } from '../ultraPilot';
 import { CRAFTED_BLOCK_MARGIN } from '../craftedMassingBounds';
 import { BuildingBlockCache, type BuildingLevel as Level, type BuildingSlot as Slot } from './buildingsCache';
 import { drawPanels } from './buildingsPanels';
@@ -1134,7 +1135,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
       const filling = switching || colour(deadline) || (!more && repaint(deadline));
       trimDormant();
       if (showsCraftedHouses(appearance) && (houseSurfaces?.ready ?? 0) < houseSurfaceCount()) {
-        houseSurfaces ??= new HouseSurfaceTexture(gl);
+        houseSurfaces ??= new HouseSurfaceTexture(gl, ultraTown);
         const before = houseSurfaces.ready;
         const caughtUp = houseSurfaces.step(noteSubmission);
         if (houseSurfaces.ready > before) options.invalidate();

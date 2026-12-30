@@ -5,6 +5,33 @@ import type { InteriorPlan, Proposal } from '../src/v2/atelier/types';
 import { area } from '../src/v2/atelier/geometry';
 
 describe('atelier documents', () => {
+  it('lets the last import supersede earlier candidates without cancelling the visible plan', async () => {
+    const journal = new Journal({ design: example(true), level: 0 });
+    const result = { warnings: [], plan: {} as InteriorPlan };
+    const plan = journal.compute(async () => result);
+    const first = journal.beginReplacement();
+    const last = journal.beginReplacement();
+    expect(first.aborted).toBe(true);
+    expect(last.aborted).toBe(false);
+    expect(await plan).toBe(result);
+    journal.cancelReplacement();
+    expect(last.aborted).toBe(true);
+    expect(journal.undoable).toBe(false);
+  });
+  it('never revives a cancelled candidate when undo and redo restore the same snapshot', () => {
+    const journal = new Journal({ design: example(true), level: 0 });
+    const first = journal.beginReplacement();
+    const later = { design: example(true, true), level: 0 };
+    journal.commit(later);
+    expect(first.aborted).toBe(true);
+    const second = journal.beginReplacement();
+    journal.travel(true);
+    const third = journal.beginReplacement();
+    journal.travel(false);
+    expect(journal.now).toBe(later);
+    expect(second.aborted).toBe(true);
+    expect(third.aborted).toBe(true);
+  });
   it('ignores a stale solver result even when the new gesture is undone', async () => {
     const doc = example(true),
       history = new Journal({ design: doc, level: 0 });

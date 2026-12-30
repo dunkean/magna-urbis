@@ -2,6 +2,7 @@ import { CLOSE_MATERIAL_GLSL, CLOSE_MATERIAL_STATE } from '../../render/closeSur
 import { INSPECTION_GLSL } from './inspection';
 import { STREET_SURFACE_GLSL } from '../../render/world/streetSurface';
 import { BUILDING_GRAIN_GLSL } from '../../render/world/buildingsShader';
+import { startVolumeProgram, uniformsOf } from '../../render/world/volumes';
 import { HOUSE_SURFACE_GLSL, HouseSurfaceTexture } from '../../render/houseSurfaceTexture';
 /** The opened house on a canvas of its own: turned by hand, drawn only when something changes. */
 import { FLOOR_PATTERN_GLSL } from '../../render/world/openHousesLayer';
@@ -105,6 +106,7 @@ void main(){
 }`;
 const DEPTH = `#version 300 es
 layout(location=0) in vec3 p; uniform mat4 sun; void main(){ gl_Position=sun*vec4(p,1.); }`;
+const DRAW_UNIFORMS = ['view', 'sun', 'light', 'edge', 'modernStudio', 'medina', 'premium', 'ultra', 'eye', 'depthRange', 'cameraDepth', 'exposure', 'uHouseSurface', 'uHouseSurfaceReady'] as const;
 
 type V3 = [number, number, number];
 const unit = (v: V3): V3 => {
@@ -134,10 +136,12 @@ export class HouseView {
   private readonly gl: WebGL2RenderingContext;
   private readonly draws: WebGLProgram;
   private readonly depths: WebGLProgram;
+  private readonly depthMatrix: WebGLUniformLocation | null;
+  private readonly uniforms: ReturnType<typeof uniformsOf<(typeof DRAW_UNIFORMS)[number]>>;
   private readonly array: WebGLVertexArrayObject;
   private readonly buffer: WebGLBuffer;
   private readonly surfaces: HouseSurfaceTexture;
-  private shade: WebGLTexture;
+  private shade?: WebGLTexture;
   private ultra = false;
   private premium = false;
   private cameraDepth?: { texture: WebGLTexture; target: WebGLFramebuffer; w: number; h: number };
@@ -165,7 +169,17 @@ export class HouseView {
     this.gl = gl;
     this.surfaces = new HouseSurfaceTexture(gl);
     this.draws = this.program(VERTEX, FRAGMENT.replace('vec3 surfacePattern',EXTRA+INSPECTION_GLSL+'\nvec3 surfacePattern'));
-    this.depths = this.program(DEPTH, `#version 300 es\nprecision mediump float; void main(){}`);
+    try {
+      this.depths = this.program(DEPTH, `#version 300 es\nprecision mediump float; void main(){}`);
+    } catch (error) {
+      gl.deleteProgram(this.draws);
+      throw error;
+    }
+    this.depthMatrix = gl.getUniformLocation(this.depths, 'sun');
+    this.uniforms = uniformsOf(gl, this.draws, DRAW_UNIFORMS);
+    gl.useProgram(this.draws);
+    gl.uniform1i(this.uniforms.cameraDepth, 2);
+    gl.uniform1i(this.uniforms.uHouseSurface, 1);
     this.array = gl.createVertexArray()!;
     this.buffer = gl.createBuffer()!;
     gl.bindVertexArray(this.array);
@@ -175,7 +189,6 @@ export class HouseView {
       gl.vertexAttribPointer(i, 3, gl.FLOAT, false, STRIDE * 4, i * 12);
     }
     this.target = gl.createFramebuffer()!;
-    this.shade = this.shadowMap();
 
     const { signal } = this.abort;
     this.resize = new ResizeObserver(() => this.request());
@@ -251,6 +264,12 @@ export class HouseView {
     this.aim[0] = Math.max(-far, Math.min(far, this.aim[0] - (dx * Math.cos(yaw) + dy * Math.sin(yaw)) * metres));
     this.aim[1] = Math.max(-far, Math.min(far, this.aim[1] + (dx * Math.sin(yaw) - dy * Math.cos(yaw)) * metres));
   }
+  private releaseCameraDepth(): void {
+    if (!this.cameraDepth) return;
+    this.gl.deleteFramebuffer(this.cameraDepth.target);
+    this.gl.deleteTexture(this.cameraDepth.texture);
+    this.cameraDepth = undefined;
+  }
   private depthPass(w:number,h:number,view:Float32Array,count:number) {
     const gl=this.gl;
     if(!this.cameraDepth) this.cameraDepth={texture:gl.createTexture()!,target:gl.createFramebuffer()!,w:0,h:0};
@@ -267,7 +286,7 @@ export class HouseView {
     }
     gl.clear(gl.DEPTH_BUFFER_BIT);
     gl.useProgram(this.depths);
-    gl.uniformMatrix4fv(gl.getUniformLocation(this.depths,'sun'),false,view);
+    gl.uniformMatrix4fv(this.depthMatrix,false,view);
     gl.drawArrays(gl.TRIANGLES,0,count);
     gl.bindFramebuffer(gl.FRAMEBUFFER,null);
   }
@@ -290,19 +309,13 @@ export class HouseView {
     return shade;
   }
   private program(vertex: string, fragment: string): WebGLProgram {
-    const { gl } = this,
-      program = gl.createProgram()!;
-    for (const [type, source] of [
-      [gl.VERTEX_SHADER, vertex],
-      [gl.FRAGMENT_SHADER, fragment],
-    ] as const) {
-      const shader = gl.createShader(type)!;
-      gl.shaderSource(shader, source);
-      gl.compileShader(shader);
-      gl.attachShader(program, shader);
+    const gl = this.gl;
+    const program = startVolumeProgram(gl, vertex, fragment);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      const message = gl.getProgramInfoLog(program);
+      gl.deleteProgram(program);
+      throw new Error(message || 'The 3D view could not be prepared.');
     }
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program) || 'The 3D view could not be prepared.');
     return program;
   }
 
@@ -312,9 +325,9 @@ export class HouseView {
     const { gl } = this;
     if (ultra !== this.ultra) {
       this.ultra = ultra;
-      const previous = this.shade;
-      this.shade = this.shadowMap();
-      gl.deleteTexture(previous);
+      if (!ultra) this.releaseCameraDepth();
+      if (this.shade) gl.deleteTexture(this.shade);
+      this.shade = undefined;
     }
     this.canvas.classList.toggle('ultra',this.premium);
     this.model = model;
@@ -392,12 +405,13 @@ export class HouseView {
     gl.enable(gl.DEPTH_TEST);
     if (!this.shaded) {
       this.shaded = true;
+      this.shade ??= this.shadowMap();
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.target);
       const size=this.ultra ? SHADOW*2 : SHADOW;
       gl.viewport(0, 0, size, size);
       gl.clear(gl.DEPTH_BUFFER_BIT);
       gl.useProgram(this.depths);
-      gl.uniformMatrix4fv(gl.getUniformLocation(this.depths, 'sun'), false, sun);
+      gl.uniformMatrix4fv(this.depthMatrix, false, sun);
       gl.drawArrays(gl.TRIANGLES, 0, model.count);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     }
@@ -413,23 +427,24 @@ export class HouseView {
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.useProgram(this.draws);
-    gl.uniformMatrix4fv(gl.getUniformLocation(this.draws, 'view'), false, view);
-    gl.uniformMatrix4fv(gl.getUniformLocation(this.draws, 'sun'), false, sun);
-    gl.uniform3f(gl.getUniformLocation(this.draws, 'light'), ...light);
-    gl.uniform1f(gl.getUniformLocation(this.draws, 'edge'), edge);
-    gl.uniform1i(gl.getUniformLocation(this.draws,'modernStudio'),Number(this.premium && model.studio==='modern'));
-    gl.uniform1i(gl.getUniformLocation(this.draws,'medina'),Number(this.premium && model.studio==='medina'));
-    gl.uniform1i(gl.getUniformLocation(this.draws,'premium'),Number(this.premium));
-    gl.uniform1i(gl.getUniformLocation(this.draws,'ultra'),Number(this.ultra));
-    gl.uniform3f(gl.getUniformLocation(this.draws,'eye'),...eye);
-    gl.uniform2f(gl.getUniformLocation(this.draws,'depthRange'),near,far);
-    gl.uniform1i(gl.getUniformLocation(this.draws,'cameraDepth'),2);
+    const u = this.uniforms;
+    gl.uniformMatrix4fv(u.view, false, view);
+    gl.uniformMatrix4fv(u.sun, false, sun);
+    gl.uniform3f(u.light, ...light);
+    gl.uniform1f(u.edge, edge);
+    gl.uniform1i(u.modernStudio,Number(this.premium && model.studio==='modern'));
+    gl.uniform1i(u.medina,Number(this.premium && model.studio==='medina'));
+    gl.uniform1i(u.premium,Number(this.premium));
+    gl.uniform1i(u.ultra,Number(this.ultra));
+    gl.uniform3f(u.eye,...eye);
+    gl.uniform2f(u.depthRange,near,far);
     gl.activeTexture(gl.TEXTURE2);
     gl.bindTexture(gl.TEXTURE_2D,this.ultra ? this.cameraDepth!.texture : null);
     gl.activeTexture(gl.TEXTURE0);
     // A cold atlas may wait for MU's material sheet. Resume on a future
     // frame instead of blocking the editor while the image decodes.
-    if(model.exposure!==undefined || this.ultra){
+    if(this.premium)this.surfaces.enableRoofRelief();
+    if(model.exposure!==undefined || this.premium){
       let ready;
       do {
         ready=this.surfaces.ready;
@@ -437,14 +452,12 @@ export class HouseView {
         if(ready===this.surfaces.ready){this.request();break;}
       }while(!gl.isContextLost());
     }
-    if(this.premium)this.surfaces.enableRoofRelief();
-    gl.uniform1f(gl.getUniformLocation(this.draws,'exposure'),model.exposure??0);
-    gl.uniform1i(gl.getUniformLocation(this.draws,'uHouseSurface'),1);
-    gl.uniform1f(gl.getUniformLocation(this.draws,'uHouseSurfaceReady'),this.surfaces.ready);
+    gl.uniform1f(u.exposure,model.exposure??0);
+    gl.uniform1f(u.uHouseSurfaceReady,this.surfaces.ready);
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY,this.surfaces.texture??null);
     gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, this.shade);
+    gl.bindTexture(gl.TEXTURE_2D, this.shade!);
     gl.drawArrays(gl.TRIANGLES, 0, model.count);
     this.drawn((p, height) => {
       const v = [p.x - model.centre.x, height, p.y - model.centre.y, 1],
@@ -453,14 +466,23 @@ export class HouseView {
     }, view);
   }
   dispose(): void {
-    if(this.cameraDepth){
-      this.gl.deleteTexture(this.cameraDepth.texture);
-      this.gl.deleteFramebuffer(this.cameraDepth.target);
-    }
-    this.surfaces.dispose();
+    if (this.abort.signal.aborted) return;
     this.abort.abort();
     this.resize.disconnect();
     cancelAnimationFrame(this.frame);
-    if (!this.gl.isContextLost()) this.gl.getExtension('WEBGL_lose_context')?.loseContext();
+    this.model = undefined;
+    this.releaseCameraDepth();
+    this.surfaces.dispose();
+    const gl = this.gl;
+    if (gl.isContextLost()) return;
+    gl.useProgram(null);
+    gl.bindVertexArray(null);
+    gl.deleteVertexArray(this.array);
+    gl.deleteBuffer(this.buffer);
+    gl.deleteFramebuffer(this.target);
+    if (this.shade) gl.deleteTexture(this.shade);
+    gl.deleteProgram(this.depths);
+    gl.deleteProgram(this.draws);
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
   }
 }

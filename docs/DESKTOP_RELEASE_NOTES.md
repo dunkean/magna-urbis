@@ -1,5 +1,8 @@
 ## Alpha 0.3.32
 
+- Editing a single building after a town reroll now reuses unchanged neighbours. Workshop previews and imports no longer overwrite more recent edits.
+- Ultra city views show the raised roof courses and rounded logs up close. Small scenes reserve less texture memory and leaving Ultra releases the extra depth texture.
+- Workshop plans avoid routing new flights of stairs through existing bedrooms and update access warnings after changes.
 - Shipyards now show working decks and roofed slipways on timber posts in the workshop and city preview. Open yards keep their exposed decks.
 - Local Ultra city preview uses workshop shapes for individual building variations, area rerolls and free plots. Open a building from the tour to edit it.
 - Towns can now request infirmaries, hospices, healing houses, clinics and hospitals according to population and culture.

@@ -6,6 +6,7 @@ import { hash } from '../../render/city3d/massing';
 import { standaloneFarmstead } from '../standaloneBuildings';
 import { area } from './geometry';
 import { poleOf } from '../../gen/names/pole';
+import { isConvex } from '../../gen/geo/split';
 import { toGeom } from '../../gen/geo/bool';
 import polygonClipping from '../../vendor/polygonClipping';
 import { projectCity } from './projection';
@@ -25,7 +26,10 @@ import type { TourStop } from '../../render/ultraPilot';
 
 type Source = PlacedBuilding & { programme?: { role?: string; atelierSeed?: number; wealth?: number; landmark?: boolean; state?: string } };
 type Replacement = { building: PlacedBuilding; stop: TourStop };
-const cache = new WeakMap<Source, { parcel: Parcel; key: string; result?: Replacement }>();
+// The native scene is immutable. Keep only the baseline and the latest
+// variation per source identity, even after thousands of rerolls.
+type Fit = { parcel: Parcel; key: string; result?: Replacement; last?: { signature: string; chosen?: Replacement } };
+const cache = new WeakMap<Source, Fit>();
 
 // Fit in the direction of the actual frontage. A parcel's bounding box
 // is only a starting point. The full footprint still has to fit the plot.
@@ -49,14 +53,30 @@ export function lotFrame(parcel: Parcel, home: PlacedBuilding) {
 }
 
 export function insidePlot(parts: Shape[], plot: Shape) {
+  if (!parts.length || parts.some(p => p.outer.length < 3 || !(area(p) > 0.01))) return false;
+  // A segment joining two interior points stays inside a convex lot.
+  // Leave contacts, reverse winding, concavities and courtyards to MU's
+  // polygon difference, with the original absolute city coordinates.
+  const ring = plot.outer;
+  if (!plot.holes.length && ring.length >= 3 && isConvex(ring, 0)) {
+    let contact = false;
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i],
+        b = ring[(i + 1) % ring.length],
+        dx = b.x - a.x,
+        dy = b.y - a.y;
+      for (const part of parts)
+        for (const p of part.outer) {
+          const cross = dx * (p.y - a.y) - dy * (p.x - a.x);
+          if (cross < -1e-8) return false;
+          if (!(cross > 1e-8)) contact = true;
+        }
+    }
+    if (!contact) return true;
+  }
   const difference = polygonClipping.difference as (a: ReturnType<typeof toGeom>, b: ReturnType<typeof toGeom>) => ReturnType<typeof toGeom>;
-  return (
-    parts.length > 0 &&
-    parts.every(p => p.outer.length >= 3 && area(p) > 0.01) &&
-    // Preserve the city's absolute doubles. The editor's bounded local
-    // millimetre grid rejects far-away plots and short cadastral edges.
-    parts.every(part => difference(toGeom(part), toGeom(plot)).length === 0)
-  );
+  const target = toGeom(plot);
+  return parts.every(part => difference(toGeom(part), target).length === 0);
 }
 
 // Use the very same recipe in the city, the house preview and the free plot.
@@ -95,16 +115,19 @@ async function replace(b: Source, parcel: Parcel, seed: number, edit?: HouseEdit
   const { width, depth } = frame;
   if (!Number.isFinite(width + depth) || Math.min(width, depth) < 5) return;
   const wealth = edit?.wealth ?? b.programme?.wealth ?? 0.5;
-  const trials = [0.91, 0.78, 0.65].map(ratio => ({ ...frame, width: width * ratio, depth: depth * ratio }));
-  // A crooked fort lot can taper to a point on one side. Its largest
-  // clear circle gives a second centre, away from the narrow tip.
-  if (b.programme?.landmark || !parcel.front) {
-    const { p, r } = poleOf(parcel.shape.outer, parcel.shape.holes);
-    const angle = (Math.atan2(p.x - b.entrance.x, b.entrance.y - p.y) * 180) / Math.PI;
-    for (const factor of [2.05, 1.67, 1.405]) trials.push({ center: p, angle, width: r * factor, depth: r * factor });
+  // The secondary centre of a tapering lot takes a full polygon search.
+  // Defer it until all three ordinary sizes have failed.
+  function* trials() {
+    for (const ratio of [0.91, 0.78, 0.65]) yield { ...frame, width: width * ratio, depth: depth * ratio };
+    if (b.programme?.landmark || !parcel.front) {
+      const { p, r } = poleOf(parcel.shape.outer, parcel.shape.holes);
+      const angle = (Math.atan2(p.x - b.entrance.x, b.entrance.y - p.y) * 180) / Math.PI;
+      for (const factor of [2.05, 1.67, 1.405]) yield { center: p, angle, width: r * factor, depth: r * factor };
+    }
+    yield { ...frame, width: width * 0.53, depth: depth * 0.53 };
   }
-  trials.push({ ...frame, width: width * 0.53, depth: depth * 0.53 });
-  for (const { center, angle, width: w, depth: h } of trials) {
+  const minimumArea = b.footprint.reduce((sum, p) => sum + area(p), 0) * 0.32;
+  for (const { center, angle, width: w, depth: h } of trials()) {
     const lot = { width: Math.min(190, w), depth: Math.min(190, h), wealth };
     if (Math.min(lot.width, lot.depth) < 4) continue;
     const variant = b.programme?.landmark && Math.max(w, h) < 9 && familyOf(role) === 'watch' ? 'tower.round' : 'auto';
@@ -119,7 +142,7 @@ async function replace(b: Source, parcel: Parcel, seed: number, edit?: HouseEdit
       const footprint = site.parts.map(part => ({ outer: part.poly, holes: part.holes ?? [] }));
       if (!insidePlot(footprint, parcel.shape)) continue;
       const occupied = footprint.reduce((sum, p) => sum + area(p), 0);
-      if (occupied < b.footprint.reduce((sum, p) => sum + area(p), 0) * 0.32) continue;
+      if (occupied < minimumArea) continue;
       const programme = { ...b.programme, atelierSeed: d.massingSeed ?? d.seed, atelierVariant: d.variant, atelierLot: d.lot, massing: site.parts.map(p => p.massing![0]) };
       const height = model.height ?? 6;
       const building = { ...b, transform: { ...b.transform, orientation_deg: angle + turn }, footprint, roof_footprint: footprint, entrance: site.entry ?? b.entrance, programme };
@@ -131,6 +154,23 @@ async function replace(b: Source, parcel: Parcel, seed: number, edit?: HouseEdit
 // Work from the native allocation on every draw. Shared plots cannot
 // safely be given to one occupant. Never mutate the saved source.
 type Recipe = { settings: V2Settings; town: string };
+// Scope membership belongs to the immutable source geometry, independently
+// of the chosen material or seed. Do not retain obsolete layouts or lots.
+function membership(locate: typeof siteQuarter) {
+  const layouts = new WeakMap<RustTownSnapshot['layouts'], WeakMap<object, string | undefined>>();
+  return (geometry: RustTownSnapshot['layouts'], site: NonNullable<RustTownSnapshot['sites']>[number]) => {
+    let sites = layouts.get(geometry);
+    if (!sites) {
+      sites = new WeakMap();
+      layouts.set(geometry, sites);
+    }
+    if (!sites.has(site)) sites.set(site, locate(geometry, site));
+    return sites.get(site);
+  };
+}
+const quarterFor = membership(siteQuarter);
+const blockFor = membership(siteBlock);
+
 function choices(city: RustTownSnapshot, recipe?: Recipe) {
   const edits = new Map<string, HouseEditConfig>();
   if (!recipe) return { edits, salt: '' };
@@ -138,11 +178,12 @@ function choices(city: RustTownSnapshot, recipe?: Recipe) {
   const local = settings.urban?.local?.[town];
   const layout = (local?.layout ?? {}) as LayoutConfig,
     parcels = (local?.parcels ?? {}) as ParcelConfig;
-  const scoped = Object.values(layout.overrides?.quarters ?? {}).some(e => e.houseConfig) || Object.values(parcels.overrides?.blocks ?? {}).some(e => e.houseConfig);
+  const quarters = Object.values(layout.overrides?.quarters ?? {}).some(e => e.houseConfig);
+  const blocks = Object.values(parcels.overrides?.blocks ?? {}).some(e => e.houseConfig);
   for (const site of city.sites ?? []) {
     const own = settings.urban?.buildings?.[town + '/' + site.id] ?? settings.urban?.buildings?.[site.id];
-    if (!own && !scoped && !parcels.overrides?.parcels?.[site.parcel_id]?.houseConfig) continue;
-    const patch = scopedHouseEdit(layout, parcels, scoped ? siteQuarter(city.layouts, site) : undefined, site.parcel_id, own, scoped ? siteBlock(city.layouts, site) : undefined);
+    if (!own && !quarters && !blocks && !parcels.overrides?.parcels?.[site.parcel_id]?.houseConfig) continue;
+    const patch = scopedHouseEdit(layout, parcels, quarters ? quarterFor(city.layouts, site) : undefined, site.parcel_id, own, blocks ? blockFor(city.layouts, site) : undefined);
     if (patch.seed || patch.wealth != null || patch.overrides) edits.set(site.parcel_id, patch);
   }
   const base = urbanSeed(settings, town);
@@ -166,7 +207,8 @@ export async function pilotTown(source: PlacementBatch, cities: readonly RustTow
   const rank = (b: Source) => (b.programme?.landmark || familyOf(b.programme!.role!) === 'hospital' ? 0 : /^(dwelling\.(row|shop|house)|dwelling)$/.test(b.programme!.role!) ? 2 : 1);
   // A native edit appends the regenerated house to the batch. Equal-sized
   // neighbours must not start or stop using the workshop as a side effect.
-  candidates.sort((a, b) => rank(a) - rank(b) || b.useful_area_m2 - a.useful_area_m2 || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const ranks = new Map(candidates.map(b => [b, rank(b)]));
+  candidates.sort((a, b) => ranks.get(a)! - ranks.get(b)! || b.useful_area_m2 - a.useful_area_m2 || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const replacements = new Map<PlacedBuilding, PlacedBuilding>(),
     stops: TourStop[] = [];
   let last = performance.now(),
@@ -179,11 +221,13 @@ export async function pilotTown(source: PlacementBatch, cities: readonly RustTow
     // Hand-picked houses, even the smallest shop far down the street,
     // have their own budget and cannot displace an automatic draw.
     const automatic = attempts < 144 && regular < 80;
+    if (!automatic && !edits.size) break;
     if (!automatic && !edit) continue;
     if (automatic) attempts++;
     const parcel = lots.get(b.parcel_id)!;
     const root = b.id + '|' + b.programme!.role + '|' + b.culture.culture;
     const key = root + (salt ? '|' + salt : '');
+    const errorsBefore = failed;
     const trySeed = async (value: string, patch?: HouseEditConfig) => {
       try {
         return await replace(b, parcel, hash(value) % 999999, patch);
@@ -196,19 +240,28 @@ export async function pilotTown(source: PlacementBatch, cities: readonly RustTow
     let item = cache.get(b);
     if (!item || item.parcel !== parcel || item.key !== key) {
       item = { parcel, key, result: await trySeed(key) };
-      cache.set(b, item);
+      if (current() && failed === errorsBefore) cache.set(b, item);
     }
     if (automatic && item.result) regular++;
     let chosen = item.result;
-    if (edit && current()) {
-      // Only a new seed changes the volume draw. Material pins alone
-      // retain the previous footprint, as in the native inspector.
-      const requested = key + (edit.seed ? '|house|' + edit.seed : '') + (roll ? '|' + roll : '');
-      chosen = await trySeed(requested, edit);
-      for (let retry = 1; retry <= 3 && !chosen && current(); retry++) chosen = await trySeed(requested + '|retry' + retry, edit);
-    } else if (chosen && roll && current()) {
-      const requested = key + '|' + roll;
-      chosen = (await trySeed(requested)) ?? (await trySeed(requested + '|retry')) ?? chosen;
+    if (!current()) return source;
+    if (edit || (chosen && roll)) {
+      // Scope edits can change materials and wealth without changing the seed.
+      const signature = JSON.stringify([roll, edit]);
+      if (item.last?.signature === signature) chosen = item.last.chosen;
+      else {
+        const requested = key + (edit?.seed ? '|house|' + edit.seed : '') + (roll ? '|' + roll : '');
+        if (edit) {
+          chosen = await trySeed(requested, edit);
+          for (let retry = 1; retry <= 3 && !chosen && current(); retry++) chosen = await trySeed(requested + '|retry' + retry, edit);
+        } else {
+          let next = await trySeed(requested);
+          if (!next && current()) next = await trySeed(requested + '|retry');
+          chosen = next ?? chosen;
+        }
+        if (!current()) return source;
+        if (failed === errorsBefore) item.last = { signature, chosen };
+      }
     }
     if (chosen) {
       replacements.set(b, chosen.building);

@@ -103,7 +103,8 @@ type Noise = (u: number, v: number, across: number, down: number, salt?: number)
 function fields(seed: number) {
   let state = (seed + 1) >>> 0;
   const rand = () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296;
-  const lattice = Float32Array.from({ length: 256 * 256 }, () => rand() * 2 - 1);
+  const lattice = new Float32Array(256 * 256);
+  for (let i = 0; i < lattice.length; i++) lattice[i] = rand() * 2 - 1;
   const cell = (x: number, y: number, salt = 0) => lattice[(((y + 37 * salt) & 255) << 8) + ((x + 61 * salt) & 255)];
   // Every octave closes on the tile boundary, including directional fields on
   // bent grain. Grid sizes are powers of two; negative coordinates wrap too.

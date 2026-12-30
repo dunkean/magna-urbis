@@ -81,4 +81,21 @@ describe('vertical access in separate ranges', () => {
     expect(ground.rooms[0].kind).toBe('chamber');
     expect([...ground.stairs, ...upper.stairs]).toHaveLength(0);
   });
+
+  it('rejects a suggested upper flight through an accepted bedroom', () => {
+    const shell = box(0, 0, 6, 8);
+    const ground: PlanStorey = {
+      rooms: [{ body: 0, kind: 'chamber', area: 48, outline: shell.outer }],
+      stairs: [], doors: [], windows: [], hearths: [], pilotAccess: true,
+    };
+    const upper = structuredClone(ground);
+    upper.rooms[0].kind = 'landing';
+    upper.stairs.push({ foot: { x: 2, y: 2 }, head: { x: 2, y: 6 }, outline: box(1.5, 2.5, 2.5, 5.5).outer });
+    const levels = [level([part(shell)]), level([part(shell)])];
+    levels[0].layout = ground;
+    const warnings: string[] = [];
+    link([ground, upper], levels, levels.map(footprint), warnings);
+    expect([...ground.stairs, ...upper.stairs]).toHaveLength(0);
+    expect(warnings).toHaveLength(1);
+  });
 });

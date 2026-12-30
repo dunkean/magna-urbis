@@ -12,7 +12,7 @@ import type { InteriorCard } from '../interiors/contract';
 import { familyOf, isSite, mainUse } from '../interiors/families';
 import { interiorPlan } from '../interiors/plans';
 import { area, combine, valid } from './geometry';
-import { clip, size, contained, fits, lacksSupport, footprint, footprintOf, shape, type Footprint } from './planFootprint';
+import { clip, size, contained, fits, floorLand, lacksSupport, footprint, footprintOf, shape, type Footprint } from './planFootprint';
 import { annexKind, detached } from './annex';
 import { academicLayout } from './academicLayout';
 import { reserveJunctions } from './planCirculation';
@@ -152,7 +152,7 @@ function select(plan: InteriorPlan, index: number, map: Footprint, i: number, to
 function checkAccess(d: Design, plan: InteriorPlan, warnings: string[], maps?: Footprint[]) {
   const ground = d.basements ?? 0;
   const floors = accessGraph(plan.storeys, ground);
-  const land = maps?.map(m => m.land) ?? d.levels.map(l => (l.parts.length > 1 ? combine(l.parts, [], 'union') : l.parts));
+  const land = maps?.map(m => m.land) ?? d.levels.map(l => (l.parts.length > 1 ? floorLand(l.parts) : l.parts));
   for (const [i, nodes] of floors.entries()) {
     if (plan.storeys[i].wall === 0) continue;
     const floor = i - ground;
@@ -179,9 +179,17 @@ function checkAccess(d: Design, plan: InteriorPlan, warnings: string[], maps?: F
     if (issues.privateStairs.length) warnings.push(`Niveau ${floor} — escalier accessible par une pièce.`);
     if (issues.indirect.length && nodes.some(n => n.room.kind === 'passage')) warnings.push(`Niveau ${floor} — ${issues.indirect.length} pièce(s) en enfilade.`);
   }
+  return floors;
 }
 
 export async function propose(d: Design, bare = false, catalogue = false, yard: AnnexUse[] = []): Promise<Proposal> {
+  return (await proposeWithAccess(d, bare, catalogue, undefined, yard)).proposal;
+}
+
+/** Reuse the envelope and the final access check within a single draw.
+ * The graph is cyclic and must stay outside the serializable proposal. */
+export async function proposeWithAccess(d: Design, bare: boolean, catalogue: boolean, envelope?: Footprint[], yard: AnnexUse[] = []):
+  Promise<{ proposal: Proposal; graph: ReturnType<typeof accessGraph> }> {
   const warnings: string[] = [];
   const ground = d.basements ?? 0;
   const indoor = indoorSanitation(d.culture);
@@ -192,15 +200,15 @@ export async function propose(d: Design, bare = false, catalogue = false, yard: 
   if (d.levels.every((l, i) => !l.extend && (saved[i] || !l.parts.length))) {
     const storeys = saved.map(s => (s ? structuredClone(s) : empty()));
     const plan: InteriorPlan = { recipe, culture: d.culture, storeys, attic: false, fallback: 0, faults: [], ...(ground ? { ground } : {}) };
-    checkAccess(d, plan, warnings);
-    return { plan, warnings };
+    const graph = checkAccess(d, plan, warnings, envelope);
+    return { proposal: { plan, warnings }, graph };
   }
   // Replay authored outbuildings as extensions. Their use is explicit and
   // their threshold faces the yard, so they must not be partitioned as a
   // second copy of the principal building by a multi-body MU recipe.
   if (catalogue && !saved[ground] && d.levels[ground].parts.some(p => p.annexUse)) {
     const base = d.levels[ground];
-    const land = footprint(base).land;
+    const land = (envelope?.[ground] ?? footprint(base)).land;
     const annexes = base.parts.filter(p => p.annexUse && detached(p, land) && ![ground - 1, ground + 1].some(j => d.levels[j] && size(clip([p], d.levels[j].parts, 'intersection')) > 0));
     if (annexes.length && annexes.length < base.parts.length) {
       const levels = [...d.levels];
@@ -215,12 +223,12 @@ export async function propose(d: Design, bare = false, catalogue = false, yard: 
       const target = bbox(annexes.flatMap(p => p.outer));
       openYard(core.plan.storeys[ground], { x: (target.minX + target.maxX) / 2, y: (target.minY + target.maxY) / 2 });
       const full = d.levels.map((l, i) => ({ ...l, layout: core.plan.storeys[i], extend: i === ground ? annexes : undefined }));
-      const extended = await propose({ ...d, levels: full }, true);
-      extended.warnings.push(...core.warnings.filter(n => n.startsWith('Programme réduit')));
+      const extended = await proposeWithAccess({ ...d, levels: full }, true, false, envelope);
+      extended.proposal.warnings.push(...core.warnings.filter(n => n.startsWith('Programme réduit')));
       return extended;
     }
   }
-  const maps = d.levels.map(footprint);
+  const maps = envelope ?? d.levels.map(footprint);
   const dedicatedPlan = catalogue && bare ? highRiseFloors(d) ?? ruralFloors(d) ?? serviceFloors(d) : undefined;
   const composed = dedicatedPlan ?? (catalogue && bare ? treeStoreys(d, isSpire(d.role)) : undefined);
   // Keep the worker's floor numbers, body heights and draw keys identical
@@ -682,6 +690,6 @@ export async function propose(d: Design, bare = false, catalogue = false, yard: 
     faults: choices.flatMap((c, i) => c.faults.map(f => (f && typeof f === 'object' && 'storey' in f ? { ...f, storey: i } : f))),
     ...(ground ? { ground } : {}),
   };
-  checkAccess(d, plan, warnings, maps);
-  return { plan, warnings: [...new Set(warnings)] };
+  const graph = checkAccess(d, plan, warnings, maps);
+  return { proposal: { plan, warnings: [...new Set(warnings)] }, graph };
 }

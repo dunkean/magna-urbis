@@ -201,6 +201,20 @@ describe('pilot union interfaces', () => {
     expect(accessIssues(nodes).indirect).toHaveLength(0);
   });
 
+  it('replaces walk findings on the same display snapshot and retains unrelated route failures', async () => {
+    const d = courtyard();
+    const s = d.levels[0].layout!;
+    s.doors = s.doors.filter(d => d.rooms[0] !== 3);
+    const { plan } = await propose(d, true);
+    const routes = displayRoutes(plan, 0, [[0, 0], [0, 0], [0, 3]]);
+    const [entrance, , , isolated] = routes.nodes;
+    expect(displayRoutes(plan).review.has(entrance)).toBe(true);
+    const updated = displayRoutes(plan, 0, []);
+    expect(updated.review.has(entrance)).toBe(false);
+    expect(updated.review.has(isolated)).toBe(true);
+    expect(updated.nodes.some(n => n.walkBlocked)).toBe(false);
+  });
+
   it.each(['union','add'] as const)('reserves an actual passage and preserves a room for %s', async operation => {
     const before = courtyard();
     const snapshot = structuredClone(before);

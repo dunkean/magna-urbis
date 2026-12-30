@@ -809,7 +809,8 @@ export function paintHouseRoof(ctx: Brush, size: number, style: string, variant 
     for (let x = 0; x < size; x++) {
       const u = (x + 0.5) / size,
         offset = (y * size + x) * 4;
-      const spot = spots(u, v),
+      const cloud = clouds(u, v),
+        spot = spots(u, v),
         fleck = grain(u, v);
       let relief = 0,
         red = 0,
@@ -838,7 +839,7 @@ export function paintHouseRoof(ctx: Brush, size: number, style: string, variant 
           }
         }
       } else if (style === 'cuticle') {
-        const fibre = Math.sin(2 * Math.PI * (v * 28 + clouds(u, v) * 1.8 + spot * 0.38));
+        const fibre = Math.sin(2 * Math.PI * (v * 28 + cloud * 1.8 + spot * 0.38));
         relief = 3.8 * fibre + 4 * spot;
         red = 3 * spot;
         blue = -3 * spot;
@@ -852,13 +853,13 @@ export function paintHouseRoof(ctx: Brush, size: number, style: string, variant 
         blue = -18 - 18 * spot;
       } else if (straw) {
         // Fine grain follows the stalks, while intermittent rain streaks mute the warm straw.
-        const damp = Math.max(0, clouds(u, v) * 0.55 + spot * 0.65 - 0.1);
+        const damp = Math.max(0, cloud * 0.55 + spot * 0.65 - 0.1);
         relief = -24 * damp + 13 * fleck;
         red = -11 * damp;
         green = 5 * damp;
         blue = 6 * damp;
-      } else if (style === 'earth' && Math.abs(spot + 0.07 * fleck) < 0.015 && clouds(u, v) > 0.1) relief = -23;
-      const weather = relief + (turf ? 38 : soft ? 12 : 19) * clouds(u, v) + (turf ? 28 : soft ? 5 : 11) * spot + (turf ? 18 : wood ? 31 : grit ? 22 : soft ? 6 : 10) * fleck + (rand() - 0.5) * (grit ? 24 : turf ? 19 : soft ? 5 : 9);
+      } else if (style === 'earth' && Math.abs(spot + 0.07 * fleck) < 0.015 && cloud > 0.1) relief = -23;
+      const weather = relief + (turf ? 38 : soft ? 12 : 19) * cloud + (turf ? 28 : soft ? 5 : 11) * spot + (turf ? 18 : wood ? 31 : grit ? 22 : soft ? 6 : 10) * fleck + (rand() - 0.5) * (grit ? 24 : turf ? 19 : soft ? 5 : 9);
       data[offset] += weather + red;
       data[offset + 1] += weather + green;
       data[offset + 2] += weather + blue;
