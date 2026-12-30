@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
-import { houseSunProjection } from '../../src/render/world/houseSun';
+import { createCameraPose, poseCamera } from '../../src/render/world/camera';
+import { houseSunProjection, houseDepthGain, HOUSE_PLAN_LIFT } from '../../src/render/world/houseSun';
 import { meshKey } from '../../src/render/world/buildingsBlocks';
 
 import { WORLD_BUILDING_FS, WORLD_BUILDING_VS, WORLD_HOUSE_FS } from '../../src/render/world/buildingsShader';
@@ -17,6 +18,23 @@ it('keeps close lighting and the local depth sampler out of navigation', () => {
   expect(WORLD_HOUSE_FS).toContain('inspectionLight(surface');
   expect(WORLD_BUILDING_FS).not.toContain('cameraDepth');
   expect(WORLD_BUILDING_FS).not.toContain('uSunDepth');
+});
+
+it('never projects the plan depth lift onto other roofs, including rotated plans and standing trees', () => {
+  const camera = (pitch: number, yaw = 0, standing = false) =>
+    poseCamera(createCameraPose(), { cx: 300, cy: 400, scale: 12, pitch, yaw, standing }, 900);
+  for (const pose of [camera(0), camera(0, .38), camera(0, 0, true), camera(.01)]) {
+    expect(houseDepthGain(pose.stand)).toBe(0);
+  }
+  expect(camera(0, 0, true).tilted).toBe(true);
+  expect(houseDepthGain(HOUSE_PLAN_LIFT)).toBe(0);
+  const partial = houseDepthGain(camera(.1).stand);
+  expect(partial).toBeGreaterThan(0);
+  expect(partial).toBeLessThan(1);
+  expect(houseDepthGain(camera(.4).stand)).toBe(1);
+  expect(WORLD_BUILDING_VS).toContain(`uStand<${HOUSE_PLAN_LIFT}`);
+  expect(WORLD_HOUSE_FS).toContain('uDepthGain.x>0.');
+  expect(WORLD_HOUSE_FS).toContain('uDepthGain.y>0.');
 });
 
 it('keeps roof detail in different mesh caches for Extra and Ultra', () => {

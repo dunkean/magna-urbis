@@ -5,6 +5,15 @@ import type { LiveFrame } from '../live/contract';
 // Fixed 2 MiB sun map, plus one capped camera depth buffer in Ultra.
 // World x,y are horizontal and z is up.
 // The same target-relative vertices are used for both projections.
+// Trees or yaw can keep the perspective camera active while the houses
+// are flat. Below this height the vertex shader separates floors only in
+// clip space for visibility. That artificial height must never cast shadows.
+export const HOUSE_PLAN_LIFT = 0.05;
+export function houseDepthGain(stand: number): number {
+  const t = Math.max(0, Math.min(1, (stand - HOUSE_PLAN_LIFT) / (0.6 - HOUSE_PLAN_LIFT)));
+  return t * t * (3 - 2 * t);
+}
+
 const SIZE = 1024;
 export const HOUSE_SUN_HALF_WIDTH = 32;
 export function houseSunProjection(direction: readonly number[], out = new Float32Array(16)): Float32Array {

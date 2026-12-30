@@ -31,7 +31,7 @@ import type { Building3dVisual } from '../urbanBuildingGeometry';
 import { CoverGrainTexture } from './buildingsGrain';
 import { COVER_GRAIN_MAX_MPP } from '../buildingMaterials';
 import { HouseSurfaceTexture, houseSurfaceCount } from '../houseSurfaceTexture';
-import { HouseDepth } from './houseSun';
+import { HouseDepth, houseDepthGain } from './houseSun';
 import { CRAFTED_BLOCK_MARGIN } from '../craftedMassingBounds';
 import { BuildingBlockCache, type BuildingLevel as Level, type BuildingSlot as Slot } from './buildingsCache';
 import { drawPanels } from './buildingsPanels';
@@ -144,7 +144,7 @@ const UNIFORMS = [
   'depthRange',
   'uSunClip',
   'uSunDepth',
-  'uSunReady',
+  'uDepthGain',
   'uEffects',
   'uLook',
   'uSelection',
@@ -1355,12 +1355,13 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
               if (inspection) {
                 const fx = visualEffects(appearance?.roof);
                 gl.uniform4f(u.uEffects, +fx.light, +fx.bump, +fx.patina, +fx.culture);
-                gl.uniform1i(u.uSunReady, 0);
+                const gain = houseDepthGain(camera.stand);
+                gl.uniform2f(u.uDepthGain, 0, 0);
                 gl.uniform1i(u.uSunDepth, 2);
                 gl.uniform1i(u.cameraDepth, 2);
                 gl.uniform2f(u.depthRange, 0, 1);
                 gl.uniform2f(u.uScreenSize, frame.width, frame.height);
-                if ((fx.ao || fx.shadows) && !flat && !night && !cave && !h && frame.view.scale >= 7 && (roofSun?.strength ?? 1) > 0) {
+                if (gain > 0 && (fx.ao || fx.shadows) && !flat && !night && !cave && !h && frame.view.scale >= 7 && (roofSun?.strength ?? 1) > 0) {
                   if (fx.shadows) sunMap ??= new HouseDepth(gl);
                   if (fx.ao) cameraMap ??= new HouseDepth(gl,true);
                   const direction = roofSun?.direction ?? [-.70,-.36,.62];
@@ -1370,7 +1371,8 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
                     drawBlocks(false, true);
                   };
                   const ready = fx.shadows && sunMap?.render(frame, direction, depthPass);
-                  if (fx.ao && cameraMap?.render(frame, direction, depthPass)) {
+                  const ambient = fx.ao && cameraMap?.render(frame, direction, depthPass);
+                  if (ambient) {
                     gl.uniform1i(u.cameraDepth, 5);
                     gl.uniform2f(u.depthRange, camera.near, camera.far);
                   }
@@ -1379,8 +1381,8 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
                   if (ready && sunMap) {
                     gl.uniformMatrix4fv(u.uSunClip, false, sunMap.matrix);
                     gl.uniform1i(u.uSunDepth, 4);
-                    gl.uniform1i(u.uSunReady, 1);
                   }
+                  gl.uniform2f(u.uDepthGain, ready ? gain : 0, ambient ? gain : 0);
                 }
               }
               // A style's house shadows show by day whether or not its ground is lit (Minimal has no relief light).

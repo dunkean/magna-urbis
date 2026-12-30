@@ -20,6 +20,7 @@ import { ROOF_PLANE_LIGHT_GLSL } from '../roofPlaneLight';
 import { COVER_GRAIN_GLSL } from '../buildingMaterials';
 import { HOUSE_SURFACE_GLSL } from '../houseSurfaceTexture';
 import { LEAF_SHARE } from '../houseFrontPaint';
+import { HOUSE_PLAN_LIFT } from './houseSun';
 import { STREET_SURFACE_GLSL } from './streetSurface';
 
 // Walls darken towards their foot (cheap ambient occlusion over the first 2.4 m); roofs and ground-less
@@ -461,8 +462,8 @@ void main(){
   // Orthographic plan pixels ignore height; the depth buffer still chooses the uppermost roof.
   if(uTop) gl_Position.z=clamp(-(seat+place.y)*.00001,-.95,.95);
   // Lying flat among standing trees (treesLayer.ts LEAST_STAND), a gate's roof, its vault and the wall walk would share one depth: it is read as if they stood a little.
-  else if(uStand<.05){
-    vec4 lifted=uProjection*vec4(world.xy,world.z+place.y*(.05-uStand),1.);
+  else if(uStand<${HOUSE_PLAN_LIFT}){
+    vec4 lifted=uProjection*vec4(world.xy,world.z+place.y*(${HOUSE_PLAN_LIFT}-uStand),1.);
     gl_Position.z=lifted.z/lifted.w*gl_Position.w;
   }
 }`;
@@ -536,7 +537,7 @@ uniform mat4 uSunClip;
 uniform mat4 uProjection;
 uniform vec2 uScreenSize;
 uniform vec3 uEye;
-uniform bool uSunReady;
+uniform vec2 uDepthGain; // sunlight, ambient occlusion
 uniform bool uTop;
 uniform vec4 uEffects;
 float localSun(vec3 normal){
@@ -624,11 +625,11 @@ void main(){
   bool front=houseLayer<.5&&extra.z>63.5&&extra.x<.5;
   vec3 rgb;
   ${inspection ? `
-  float litSun=uSunReady && vDistance<185. ? localSun(N) : 1.;
+  float litSun=uDepthGain.x>0. && vDistance<185. ? mix(1.,localSun(N),uDepthGain.x) : 1.;
   float ambient=1., studio=0.;
-  if(depthRange.x>0. && fp<.115 && vDistance<160.){
+  if(uDepthGain.y>0. && fp<.115 && vDistance<160.){
     float w=(1.-smoothstep(.062,.115,fp))*(1.-smoothstep(80.,160.,vDistance));
-    ambient=mix(1.,ambientVisibility(N.xzy,-toCamera.xzy,uProjection,gl_FragCoord.xy/uScreenSize),w);
+    ambient=mix(1.,ambientVisibility(N.xzy,-toCamera.xzy,uProjection,gl_FragCoord.xy/uScreenSize),w*uDepthGain.y);
   }` : ''}
   if(planGrainFade< -1.5&&fp<.14)rgb=hedgeFoliage(base,grainPosition,N,fp);
   else ${inspection ? `

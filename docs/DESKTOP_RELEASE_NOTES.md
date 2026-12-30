@@ -1,5 +1,7 @@
 ## Alpha 0.3.32
 
+- Ultra no longer casts a dark rectangle over roofs when panning a top-down map. Local shadows and ambient occlusion fade in as buildings rise with the camera tilt.
+
 - Buildings sharing a plot can be edited and rerolled individually. The workshop marks the available ground and keeps neighbouring buildings in place.
 
 - New variation uses workshop designs at every graphics setting. Individual building rerolls can update a single plot, with new stable yards, side ranges and haylofts.
