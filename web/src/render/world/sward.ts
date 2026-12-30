@@ -1,5 +1,7 @@
 import { forestHash } from '../../../../rust/bridge/terrainForest';
 import { smoothstep } from '../util';
+import { landformLimits } from '../ground/modules/climate';
+import type { TreeInputs } from '../terrain3dTrees';
 
 /** Noise.glsl planeNoise(...).x, also surf() at z=0. Only the four
  * gradients on the map plane contribute. No allocations per corner. */
@@ -20,6 +22,39 @@ function plane(px: number, py: number, salt: number): number {
     c = corner(ix, iy + 1, x, y - 1, salt),
     d = corner(ix + 1, iy + 1, x - 1, y - 1, salt);
   return (a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v) * 5.25;
+}
+
+export const SURFACE = { soil: 0, stone: 1, sandOrSalt: 2 } as const;
+
+/** Approximate the resolved landEnv.glsl bands on wild ground. The shortest
+ * wavelength is 48 m, so share four samples across the whole 8 m patch.
+ * Interpolate continuous fields before thresholding to avoid square edges. */
+export function mineralPatch(inputs: TreeInputs, left: number, top: number, side: number) {
+  const limits = landformLimits(inputs.climateZone);
+  if (!limits) return;
+  const [sand, gravel, pavement, pan] = limits;
+  const { seed, height, field } = inputs;
+  function sample(x: number, y: number) {
+    const h = (a: number, b: number) => height(Math.max(0, Math.min(field.width, a)), Math.max(0, Math.min(field.width, b))) ?? 0;
+    const mean = (h(x - 300, y) + h(x + 300, y) + h(x, y - 300) + h(x, y + 300)) / 4;
+    const mosaic = 0.72 * plane(x / 2400, y / 2400, seed + 613) + 0.28 * plane(x / 670, y / 670, seed + 617);
+    const mottle = pan === Infinity ? 0 : plane(x / 900, y / 900, seed + 701);
+    const edge = 0.42 * plane(x / 210, y / 210, seed + 771) + 0.2 * plane(x / 48, y / 48, seed + 772);
+    return { mean, mosaic, mottle, edge };
+  }
+  const nw = sample(left, top), ne = sample(left + side, top);
+  const sw = sample(left, top + side), se = sample(left + side, top + side);
+  return (dx: number, dy: number, z: number, slope: number) => {
+    if (slope >= 0.28) return SURFACE.soil;
+    const u = dx / side, v = dy / side;
+    const mix = (key: keyof typeof nw) => (nw[key] + u * (ne[key] - nw[key])) * (1 - v) + (sw[key] + u * (se[key] - sw[key])) * v;
+    const rel = Math.max(-1, Math.min(1, (z - mix('mean')) / 45));
+    const m = mix('mosaic'), e = mix('edge');
+    if (slope < 0.04 && pan < Infinity && -0.6 * (m + mix('mottle')) - 1.4 * rel + 0.5 * e > pan - 0.21) return SURFACE.sandOrSalt;
+    if (slope < 0.18 && 0.95 * m - 0.8 * rel + 0.3 * e > sand - 0.12) return SURFACE.sandOrSalt;
+    if (0.6 * m + 1.4 * rel + e > pavement - 0.04 || -0.95 * m + 0.5 * rel + 0.3 * e > gravel) return SURFACE.stone;
+    return SURFACE.soil;
+  };
 }
 
 /** Fully resolved landSite.glsl grove and crag, evaluated only at patch

@@ -1,6 +1,7 @@
 /** A distant sky behind the landscape and a thin, transparent cloud deck seen from above.
  * Both share one bounded march target. The second pass reads the scene's depth through the depth test. */
 import { createTexture } from '../gpu/targets';
+import { gpuContext } from '../gpu/context';
 import { resetLiveState, type LiveFrame } from '../live/contract';
 import type { MaterialLight } from '../live/materialLight';
 import { startVolumeProgram, uniformsOf, volumeProgramLinked, NIGHT_HAZE, VOLUME_HAZE, VOLUME_LIGHT } from './volumes';
@@ -8,6 +9,12 @@ import { releaseWorldTexture, type WorldTexture } from './worldTexture';
 import march from './clouds.glsl?raw';
 
 const W = 768, H = 384;
+/** Reserve the noise and the march target together. A temporary lack of
+ * headroom while ground tiles load must not disable the sky for this map. */
+export function cloudResolution(available: number): number {
+  const room = available - 256 * 256 * 2;
+  return room >= W * H * 4 ? 1 : room >= W * H ? .5 : 0;
+}
 const vertex = `#version 300 es
 out vec2 uv;
 void main(){
@@ -125,6 +132,7 @@ export class CloudSky {
   private extent?: WebGLUniformLocation | null;
   private plane?: WebGLUniformLocation | null;
   private failed = false;
+  private resolution = 1;
 
   constructor(private readonly gl: WebGL2RenderingContext, private readonly redraw: () => void) {}
 
@@ -132,6 +140,8 @@ export class CloudSky {
   work(frame: LiveFrame, side: number): boolean {
     if (this.failed || this.uniforms || (!visibleStrip(frame) && !orbitDeck(frame, side))) return false;
     const gl = this.gl;
+    this.resolution = cloudResolution(gpuContext(gl).ledger.available());
+    if (!this.resolution) return false;
     resetLiveState(gl, frame.target, frame.width, frame.height);
     try {
       if (!this.prepare()) return true;
@@ -158,7 +168,7 @@ export class CloudSky {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 256, 256, gl.RG, gl.UNSIGNED_BYTE, cloudNoise());
-    const sky = createTexture(gl, { owner: 'world:cloudSky', priority: 'optional', format: 'RGBA8', width: W, height: H });
+    const sky = createTexture(gl, { owner: 'world:cloudSky', priority: 'optional', format: 'RGBA8', width: W * this.resolution, height: H * this.resolution });
     if (!sky.ok) throw new Error(sky.reason);
     this.sky = sky;
     this.framebuffer = gl.createFramebuffer() ?? undefined;
@@ -182,12 +192,14 @@ export class CloudSky {
       if (side !== undefined && !visibleStrip(frame)) this.wind.pause();
       return 0;
     }
-    const { bottom, w, h } = strip, gl = this.gl;
+    const { bottom } = strip, gl = this.gl;
     try {
       if (!this.uniforms) {
-        this.redraw();
+        // Wait for other layers to free space without a busy redraw loop.
+        if (this.resolution || cloudResolution(gpuContext(gl).ledger.available())) this.redraw();
         return 0;
       }
+      const w = Math.min(strip.w, W * this.resolution), h = Math.min(strip.h, H * this.resolution);
       resetLiveState(gl, target, width, height);
       const u = this.uniforms, { forward, right, up, eye, focal } = camera;
       const t = this.wind.advance(frame.now, this.redraw);

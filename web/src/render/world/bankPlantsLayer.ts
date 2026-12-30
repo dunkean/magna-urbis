@@ -128,10 +128,13 @@ void main(){
       vec2 slope=(mod(floor(shape.w/vec2(1.,256.)),256.)-128.)/64.;
       bool rock=shape.y<2.5;
       bool bush=shape.y==${TUFT.shrub}||shape.y==${TUFT.sedge};
-      vec2 delta=(uv*(rock?1.32:bush?1.28:1.13)-(rock?.075:bush?.31:.19)*uSun.xy)*shape.x*fade;
+      // Short, sparse blades intercept little light. A full-size contact
+      // under each low tundra tuft reads as a dark spot on bare ground.
+      float bladeCover=shape.y==${TUFT.plain}.?smoothstep(.06,.27,plant.w):1.;
+      vec2 delta=(uv*(rock?1.32:bush?1.28:1.13)-(rock?.075:bush?.31:.19)*uSun.xy)*shape.x*fade*mix(.68,1.,bladeCover);
       pos+=rock?seatStone(vec3(delta,0.)):vec3(delta,dot(slope,delta)*uRelief.x);
       pos.z+=rock?.005:.012;
-      localPos=vec3(uv,rock?.56:bush?.53:.35);
+      localPos=vec3(uv,rock?.56:bush?.53:mix(.055,.35,bladeCover));
       stone=-1.;
       gl_Position=fade<=0.?vec4(2.,2.,2.,1.):uProjection*vec4(pos,1.);
       return;

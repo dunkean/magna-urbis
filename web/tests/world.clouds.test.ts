@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cloudsEnabled, setCloudsEnabled } from '../src/render/world/cloudPreference';
-import { cloudNoise, cloudStrip, CloudWind } from '../src/render/world/clouds';
+import { cloudNoise, cloudResolution, cloudStrip, CloudWind } from '../src/render/world/clouds';
 import { FIELD_OF_VIEW, MAX_PITCH } from '../src/render/world/camera';
 import { mountWorldCloudControl } from '../src/v2/page/worldClouds';
 
@@ -13,6 +13,12 @@ afterEach(() => {
 });
 
 describe('Volumetric sky', () => {
+  it('can admit a compact sky after a temporary budget refusal', () => {
+    const noise = 256 * 256 * 2, compact = 384 * 192 * 4;
+    expect(cloudResolution(noise + compact - 1)).toBe(0);
+    expect(cloudResolution(noise + compact)).toBe(.5);
+    expect(cloudResolution(noise + 4 * compact)).toBe(1);
+  });
   it('starts off and persists the shared 3D control without changing map content', () => {
     const input = { checked: true, onchange: () => {} };
     const storage = new Map<string, string>();

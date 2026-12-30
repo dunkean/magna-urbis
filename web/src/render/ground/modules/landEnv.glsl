@@ -106,7 +106,8 @@ Environment environment(Site site, float temperature, float rainfall, uint seed,
   e.grass *= soilArt.w;
   e.organic = clamp(traceOrganic + soilArt.z * (0.4 + 0.6 * wet), 0.0, max(1.0 - e.sand - e.clay, 0.0));
   float fringe = bank * (1.0 - sm(0.12, 0.45, slope)) * (1.0 - e.snow) * (1.0 - e.rock);
-  e.grass = max(e.grass, 0.9 * fringe) * (1.0 - water);
+  float sterile = min(1.0, e.units.pan + e.units.rim + e.units.sand + e.units.pavement);
+  e.grass = max(e.grass, 0.9 * fringe * (1.0 - sterile)) * (1.0 - water);
   e.wet = max(wet, mix(0.4, 0.8, arid) * fringe);
   e.regionalForest = vec2(0.0);
   if (floorOnly) {

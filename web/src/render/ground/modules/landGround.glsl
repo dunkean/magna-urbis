@@ -182,6 +182,40 @@ vec3 paintLandforms(vec3 color, Site site, Environment env, vec3 micro, uint see
   return color;
 }
 
+// Wind-stretched heath follows the shoulders of the terrain. In low
+// hollows the same mat breaks into raised islands over dark damp peat.
+vec3 tundraGround(vec3 ground, Site site, Environment env, vec3 grain, uint seed, inout vec2 formSlope) {
+  float fp = site.footprint;
+  float exposed = clamp(1.0 - env.units.pavement - env.units.gravel - env.units.wash, 0.0, 1.0);
+  float amount = exposed * (1.0 - sm(0.25, 0.8, env.rock)) * (1.0 - sm(13.0, 34.0, fp));
+  if (amount < 0.005) return ground;
+  vec2 p = rot(site.world, vec2(0.8, 0.6));
+  float detail = 1.0 - sm(0.7, 4.5, fp);
+  float heath = pattern(p, 164.0, fp, seed + 1821u);
+  float bend = pattern(site.world, 78.0, fp, seed + 1822u);
+  p += vec2(4.0 * bend, 6.0 * heath);
+  float mat = pattern(p / vec2(1.0, 1.42), 19.0, fp, seed + 1823u) * (0.25 + 0.75 * detail);
+  float cushion = 0.0;
+  if (fp < 1.5) {
+    vec3 mound = planeNoise(p / vec2(3.2, 5.1), seed + 1824u) * (1.0 - sm(0.45, 1.5, fp));
+    cushion = mound.x;
+    formSlope += amount * rot(mound.yz / vec2(3.2, 5.1), vec2(0.8, -0.6)) * 0.026;
+  }
+  float rel = clamp(site.tpi * 40.0, -1.0, 1.0);
+  float rise = 0.40 * heath + 0.24 * bend + 0.34 * mat + 0.19 * cushion + 0.68 * rel;
+  float damp = clamp(env.wet + 0.38 * env.mottle - rel - 0.42 * heath, 0.0, 1.0);
+  float edge = min(0.75, 0.11 + 0.06 * fp);
+  float peat = damp * (1.0 - sm(-0.45 - edge, -0.1 + edge, rise));
+  float lichen = sm(0.36 - edge, 0.83 + edge, rise) * (1.0 - 0.55 * damp);
+  float rust = sm(0.04 - edge, 0.7 + edge, bend - 0.42 * mat + env.tone - 0.5);
+  vec3 heathTint = mix(vec3(0.38, 0.41, 0.26), vec3(0.47, 0.36, 0.24), rust);
+  vec3 colour = mix(heathTint, vec3(0.32, 0.38, 0.26), damp);
+  colour = mix(colour, vec3(0.22, 0.23, 0.19), peat);
+  colour = mix(colour, vec3(0.58, 0.56, 0.42), lichen);
+  colour *= grain * (1.0 + 0.052 * clamp(mat + cushion, -1.5, 1.5));
+  return mix(ground, colour * mix(vec3(1.0), uClimateHerb, 0.56), amount * (0.48 + 0.28 * detail));
+}
+
 // open_ground: colour in rgb, form slope in the out parameter.
 vec3 openGround(Site site, vec2 baseGradient, Environment env, Substrate base, Micro micro, uint seed, out vec2 formSlope) {
   vec2 world = site.world;
@@ -263,6 +297,7 @@ vec3 openGround(Site site, vec2 baseGradient, Environment env, Substrate base, M
     meadow = mix(meadow, vec3(0.53, 0.46, 0.28) * uClimateHerb, 0.21 * sun);
     open = mix(open, meadow, turf * (1.0 - sm(4.0, 10.0, fp)));
   }
+  if (zone() == 5 && fp < 34.0 && env.snow < 1.0) open = tundraGround(open, site, env, micro.tone, seed, formSlope);
   float coastal = (1.0 - sm(160.0, 400.0, site.shore)) * sm(0.0, 0.15, site.openness);
   open = mix(open, base.sediment * 0.9, base.flats * (1.0 - env.grass * (1.0 - coastal)));
   if (env.snow > 0.0) {

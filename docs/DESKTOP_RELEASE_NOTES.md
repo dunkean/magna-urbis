@@ -1,5 +1,7 @@
 ## Alpha 0.3.30
 
+- Arctic ground now shows low heath, pale lichen and darker damp hollows in Satellite. Short grass casts softer shadows. Extra adds scattered pebbles on tundra and stony desert plains and keeps grass off salt flats, dunes and exposed mineral ground.
+- Volumetric clouds can return automatically when GPU memory becomes available again.
 - See seasonal 3D crops on High as well as Extra. Rice paddies have fuller plants and less regular rows up close.
 - Satellite billboard trees fade in at full size and use matching overhead crowns and foliage colours across detail levels. Tropical greens are softer.
 

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { TreeInputs } from '../src/render/terrain3dTrees';
 import { COVER_SIDE, groundCoverSteps, screeMesh } from '../src/render/world/groundCover';
 import { BANK_STRIDE } from '../src/render/world/bankPlants';
+import { mineralPatch, SURFACE } from '../src/render/world/sward';
 
 const field = { x: 0, y: 0, width: 500, n: 1, rgba: new Uint8Array(4), key: 'm' };
 const summer: TreeInputs = { field, seed: 27, climate: { temperature: 14, precipitation: 890 }, season: 0.5, zone: 1, renderV2: 1, water: () => 0, height: () => 22 };
@@ -12,6 +13,28 @@ function patch(change: Partial<TreeInputs> = {}, x = 0) {
   return v.value;
 }
 describe('dry ground around the eye', () => {
+  it('keeps salt crusts bare and scatters small stones on open desert and tundra', () => {
+    // At the origin all noise fields vanish. A 50 m depression on
+    // the steppe reaches the salt rim, a level plateau stays fertile.
+    const steppe = { ...summer, climateZone: 'steppe' } as const;
+    const basin = { ...steppe, height: (x: number, y: number) => x > 200 || y > 200 ? 122 : 22 };
+    expect(mineralPatch(basin, 0, 0, COVER_SIDE)?.(0, 0, 22, 0)).toBe(SURFACE.sandOrSalt);
+    expect(mineralPatch(steppe, 0, 0, COVER_SIDE)?.(0, 0, 22, 0)).toBe(SURFACE.soil);
+    expect(patch(basin).grass).toBeLessThan(patch(steppe).grass);
+    const occupation = { ...field, rgba: Uint8Array.of(0, 0, 6, 255) };
+    expect(patch({ ...basin, occupation }).grass).toBeLessThan(patch({ ...steppe, occupation }).grass);
+    for (const climateZone of ['arctic', 'desert'] as const) {
+      let stones = 0;
+      for (let x = 0; x < 12; x++) {
+        const block = patch({ climateZone }, x);
+        if (climateZone === 'desert') expect(block.grass).toBe(0);
+        stones += block.count - block.grass;
+      }
+      expect(stones).toBeGreaterThan(0);
+      expect(stones).toBeLessThan(80);
+    }
+  });
+
   it('revisiting a patch restores the same plants even after other patches were requested', () => {
     const first = patch();
     expect(first.grass).toBeGreaterThan(35);

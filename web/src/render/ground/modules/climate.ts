@@ -276,6 +276,14 @@ export function ochreHerb([r, g, b]: readonly number[]): [number, number, number
   return [r, green, b + (Math.min(b, green * 0.8) - b) * warm];
 }
 
+/** Landform thresholds for near-ground placement, in landEnv.glsl order. */
+const mineralLimits = new Map(ZONES.map(([name, climate]) => [name, climate.art[6].map(share =>
+  share > 0 ? 0.5 * Math.log((1 - share) / share) : Infinity)]));
+export function landformLimits(zone?: string) {
+  const limits = zone && mineralLimits.get(zone);
+  return limits && limits.some(Number.isFinite) ? limits : undefined;
+}
+
 /** Base vegetation, exposed earth and rock (the zone's gravel) colours, shared with the lightweight city preview. */
 export function groundBiomeTints(zone: string) {
   const art = (ZONES.find(([name]) => name === zone) ?? ZONES[0])[1].art;
