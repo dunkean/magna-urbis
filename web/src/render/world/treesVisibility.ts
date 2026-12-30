@@ -48,21 +48,34 @@ export class TreeRise {
   private from = 0;
   private since = -Infinity;
   private value = 0;
+  private spatial = false;
   private seen = -Infinity;
   /** The dissolve needs the next frame. */
   get moving(): boolean {
-    return this.value !== Number(this.up);
+    return !this.spatial && this.value !== Number(this.up);
   }
   reset(now = -Infinity): 0 {
     this.seen = now;
+    this.spatial = false;
     this.up = false;
     this.since = -Infinity;
     return (this.value = this.from = 0);
   }
-  at(approach: number, frame: Pick<LiveFrame, 'now' | 'exportBackground'>): number {
-    const now = Number.isFinite(frame.now) ? frame.now : performance.now(),
-      up = approach >= (this.up ? STAND.leave : STAND.enter);
-    if (up !== this.up) {
+  at(approach: number, frame: Pick<LiveFrame, 'now' | 'exportBackground'>, overheadAtlas = false): number {
+    const now = Number.isFinite(frame.now) ? frame.now : performance.now();
+    // Only the overhead atlas shares its projection with the underlying map.
+    // Track zoom in either direction without a trailing timed redraw. Leave
+    // this band before the models gain height or the ground drops its trees.
+    if (overheadAtlas) {
+      this.spatial = true;
+      this.seen = now;
+      this.value = smooth((approach - STAND.leave) / (0.75 - STAND.leave));
+      this.up = this.value >= 0.5;
+      return this.value;
+    }
+    const up = approach >= (this.up ? STAND.leave : STAND.enter);
+    if (this.spatial || up !== this.up) {
+      this.spatial = false;
       this.up = up;
       this.from = this.value;
       this.since = now;

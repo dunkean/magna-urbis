@@ -7,7 +7,7 @@
 - New variation uses workshop designs at every graphics setting. Individual building rerolls can update a single plot, with new stable yards, side ranges and haylofts.
 - The workshop shows the map plot boundary and checks every floor before accepting edits. Extending one wing keeps the others in place. Oblique room partitions no longer split triangular houses on import.
 
-- Satellite forests keep steadier colour across zoom levels. Regional tiles blend together, and ground and road transitions continue after the camera stops.
+- Satellite forests keep steadier colour across zoom levels. Top-down billboards use their map projections. With Always 3D trees, the transition follows the zoom without exposing the forest floor. Regional tiles blend together, and ground and road transitions continue after the camera stops.
 - Narrow crop strips read as one field when the map cannot resolve their edges. Extra and Ultra show more grass in unpaved plots and gardens.
 
 - Regional views reveal the terrain in complete layers. Small zoom-outs keep ready ground tiles. Close overhead views soften excessively dark roof textures while preserving tile joints and slate colours.

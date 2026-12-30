@@ -408,8 +408,14 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
   // Near Satellite plans use the same roots and horizontal projections as the orbit.
   // Printed maps retain their own stamps. Only the V2 compositor exposes a model selector.
   const projectedPlan = (trees = source): boolean => !!options.treeModel && !!trees && !trees.painted && !options.palette?.().paper;
+  // Satellite billboards already supply their overhead images to the ground
+  // and town passes. Switching to a posed camera on zoom alone replaces both
+  // tile pyramids and starts a second forest (including its 600 ms rise).
+  const atlasPlan = (): boolean => options.treeModel?.() === 'billboard' && !options.locked?.();
+  const overheadAtlas = (frame: LiveFrame): boolean => !frame.camera.free && frame.camera.pitch === 0 && options.treeModel?.() === 'billboard' && projectedPlan();
+  const flatAtlas = (frame: LiveFrame): boolean => overheadAtlas(frame) && !options.locked?.();
   // A free eye can look straight down through a canopy. It never switches to a flat map.
-  const allPitches = (frame: LiveFrame): boolean => always() || projectedPlan() || (frame.camera.free && !source?.painted);
+  const allPitches = (frame: LiveFrame): boolean => always() || (projectedPlan() && !flatAtlas(frame)) || (frame.camera.free && !source?.painted);
   /** Pitch at or below which this look's trees stay flat: later for the billboards (crownMode.ts BILLBOARD_PLAN_ANGLE). */
   const planAngle = (frame: LiveFrame): number => (allPitches(frame) ? -Infinity : treePlanAngle(!!source?.painted));
   let source: Omit<TreeInputs, 'height'> | undefined,
@@ -1100,8 +1106,9 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     const shownBefore = opacity;
     // A rapid return overhead should never leave upright profiles over the fully painted plan for
     // the remainder of the timed fade. In the first half of the tilt band also cap them by angle.
-    const angular = source?.painted ? Math.min(1, 2 * billboardTilt(camera.pitch)) : 1;
-    opacity = standing && relief && inputs && angular ? standUp.at(approach, frame) * angular : standUp.reset(frame.now ?? performance.now());
+    const angular = source?.painted ? Math.min(1, 2 * billboardTilt(camera.pitch)) : flatAtlas(frame) ? 0 : 1;
+    const overhead = overheadAtlas(frame);
+    opacity = standing && relief && inputs && angular ? standUp.at(approach, frame, overhead) * angular : standUp.reset(frame.now ?? performance.now());
     if (opacity !== shownBefore) prepared = false;
     // The last tree is down: the next plan is that of a view without trees.
     if (!opacity && shownBefore) plannedRelief = -1;
@@ -1155,7 +1162,9 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     // At 70% of the rise, most crowns already occupy their cells. Waiting
     // for the last root left a complete second stand through almost the
     // entire 600 ms transition. Keep the floor a bit longer on reversal.
-    const threshold = source?.painted ? (groundAway ? 0.65 : 0.8) : groundAway ? 0.53 : 0.7;
+    // The atlas transition starts on top of its matching plan projection.
+    // Keep that projection until every root has its full area, in both directions.
+    const threshold = overhead ? 1 : source?.painted ? (groundAway ? 0.65 : 0.8) : groundAway ? 0.53 : 0.7;
     const floor = drawable() && camera.pitch > planAngle(frame) && stats.opacity >= threshold;
     if (floor !== groundAway) {
       groundAway = floor;
@@ -1569,7 +1578,9 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     failure: () => drawFailure,
     pendingPresentation: () => !drawFailure && (presentationPending || (wasStanding && !!stats.opacity && (cursor < candidates.length || (!!building && wanted.has(building.key)) || [...flights.keys()].some(key => wanted.has(key))))) && options.shown(),
     changing: () => standUp.moving || presentationPending,
-    standInPlan: distance => !drawFailure && options.shown() && (opacity > 0 || distance <= PLAN_REACH * clampTreeDistance(options.distance())) && (always() || projectedPlan(options.inputs())),
+    standInPlan: distance => !drawFailure && options.shown() && !atlasPlan() &&
+      (opacity > 0 || distance <= PLAN_REACH * clampTreeDistance(options.distance())) &&
+      (always() || projectedPlan(options.inputs())),
     submittedWork: () => submitted,
     work(budgetMs, frame) {
       submitted = false;
@@ -1683,7 +1694,11 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
             rise = camera.rise,
             // A locked stand keeps its depth. The unlocked plan has only enough thickness for
             // correct overlap, and rises continuously with the terrain on the first orbit.
-            stand = projectedPlan() ? (always() ? 1 : LEAST_STAND + (1 - LEAST_STAND) * rise) : always() ? Math.max(LEAST_STAND, rise) : rise,
+            // In a locked overhead view bring the models onto their plan
+            // footprints before exchanging them with the ground. Otherwise
+            // perspective exposes side slices through the fading canopy.
+            lockedRise = !camera.free && options.treeModel?.() === 'billboard' ? Math.max(rise, smoothstep(0.75, 1, approach)) : 1,
+            stand = projectedPlan() ? LEAST_STAND + (1 - LEAST_STAND) * (always() ? lockedRise : rise) : always() ? Math.max(LEAST_STAND, rise) : rise,
             drawnPerMetre = relief.exaggeration * rise,
             far = limits.far;
           if (visibleCount) {

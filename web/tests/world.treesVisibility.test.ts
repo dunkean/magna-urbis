@@ -87,6 +87,20 @@ describe('standing up', () => {
     }
   });
 
+  it('tracks the locked atlas by zoom without a delayed floor change and resumes a timed tilt', () => {
+    const rise = new TreeRise();
+    expect(rise.at(1, at(0), true)).toBe(1);
+    const middle = rise.at(0.55, at(50), true);
+    expect(middle).toBeCloseTo(0.5);
+    expect(rise.moving).toBe(false);
+    expect(rise.at(0.2, at(100), true)).toBe(0);
+    expect(rise.at(0.55, at(200), true)).toBe(middle);
+    expect(rise.at(0.55, at(2200), true)).toBe(middle);
+    expect(rise.at(1, at(2210))).toBe(middle);
+    expect(rise.moving).toBe(true);
+    expect(rise.at(1, at(2900))).toBe(1);
+  });
+
   it('does not flicker around the threshold and is whole at once in a still picture', () => {
     const rise = new TreeRise();
     for (let i = 0; i < 40; i++) rise.at(0.55, at(16 * i));

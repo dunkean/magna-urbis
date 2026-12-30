@@ -97,13 +97,13 @@ it('retains the map until the first stand, then removes the flat forest under th
   }
 });
 
-it.each(['blob', 'billboard'] as const)('retains the same near plan and orbit stand with %s and a fixed triangle budget', mode => {
+it.each(['blob', 'billboard'] as const)('uses the %s plan at every zoom and respects the standing tree override and triangle budget', mode => {
   const gl = mockGl(),
     terrain = new TerrainHeights(new Float32Array(16).fill(20), 4, 4000, 0, 1),
     inputs = { field: { x: 0, y: 0, width: 4000, n: 1, rgba: new Uint8Array([235, 110, 80, 255]), key: 'forest' }, seed: 5, climate: { temperature: 10, precipitation: 900 }, renderV2: 1, zone: 0, season: 0.45, water: () => 0 };
   let locked = false;
   const layer = createWorldTreesLayer(gl, { inputs: () => inputs, terrain: () => terrain, distance: () => 600, treeModel: () => mode, locked: () => locked, shown: () => true, invalidate() {} });
-  const pose = (pitch: number, now: number) => {
+  const pose = (pitch: number, now: number, standing = true) => {
     const camera = createFrameCamera(), view = { cx: 1200, cy: 1200, scale: 4, pitch, yaw: 1.35, standing: true };
     frameCamera(camera, view, 1440, 900, 1440, 900, 1, terrain);
     const f = { gl, camera, view, now, cssW: 1440, cssH: 900, width: 1440, height: 900, dpr: 1, quality: 'full' } as unknown as LiveFrame;
@@ -112,6 +112,11 @@ it.each(['blob', 'billboard'] as const)('retains the same near plan and orbit st
     layer.draw({ ...f, now: now + 800 });
     expect(layer.failure?.()).toBeUndefined();
     const stats = layer.stats!();
+    if (!standing) {
+      expect(stats.opacity).toBe(0);
+      expect(stats.instances).toBe(0);
+      return { ...stats };
+    }
     expect(stats.opacity).toBe(1);
     expect(stats.triangles).toBeLessThanOrEqual(250000);
     expect(stats.instances).toBeGreaterThan(0);
@@ -119,15 +124,22 @@ it.each(['blob', 'billboard'] as const)('retains the same near plan and orbit st
   };
   try {
     expect(layer.standInPlan(2000)).toBe(false);
-    expect(layer.standInPlan(250)).toBe(true);
-    const plan = pose(0, 0);
+    expect(layer.standInPlan(250)).toBe(mode === 'blob');
+    const plan = pose(0, 0, mode === 'blob');
     locked = true;
-    expect(pose(0, 1000).instances).toBe(plan.instances);
+    expect(layer.standInPlan(250)).toBe(true);
+    const lockedPlan = pose(0, 1000);
+    if (mode === 'blob') expect(lockedPlan.instances).toBe(plan.instances);
     locked = false;
+    expect(layer.standInPlan(250)).toBe(mode === 'blob');
     expect(pose(0.01, 2000).crownsAway).toBe(1);
     const dense = pose(0.3, 3000);
     expect(dense.profileTrees).toBeGreaterThan(0);
     expect(dense.instances).toBeGreaterThan(31250);
+    if (mode === 'billboard') {
+      expect(layer.standInPlan(100)).toBe(false);
+      pose(0, 4000, false);
+    }
   } finally {
     layer.dispose();
   }
