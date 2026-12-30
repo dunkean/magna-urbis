@@ -1,5 +1,6 @@
 ## Alpha 0.3.31
 
+- Roads stay sharper when zooming out in 3D.
 - Garden hedges have irregular leafy crowns, narrower bases and small shoots up close.
 - In Satellite, wind ripples and mineral grains texture exposed desert sand. Dune fields show asymmetric ridges up close.
 - Orbital clouds sit higher above the landscape.

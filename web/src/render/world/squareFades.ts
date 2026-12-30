@@ -66,6 +66,17 @@ export class SquareFades {
       square.from = undefined;
       return undefined;
     }
+    // Both samples cover this exact square. A larger UV span means more
+    // ink texels: never draw a magnified road over its sharper replacement.
+    // Where the ground is also changing, fade it under the same new ink.
+    if (ink && ink.span > (from.ink?.span ?? 0)) {
+      if (same(from.tile, from.slot, tile)) {
+        square.from = undefined;
+        return undefined;
+      }
+      from.ink = square.ink;
+      from.inkSlot = square.inkSlot;
+    }
     // The layer of a tile baked again or evicted meanwhile holds something else.
     if (!moving || strength <= 0 || !ground.hold?.(from.tile, from.slot) || (from.ink && !drape?.hold?.(from.ink, from.inkSlot))) {
       square.from = undefined;

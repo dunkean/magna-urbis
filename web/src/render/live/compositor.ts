@@ -607,8 +607,12 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     const tilted = presentedDrape.camera.tilted;
     const coarseDrape = tilted && !drape.tiles.pageCount();
     // The streets on the ground come before the finer houses: a blurred street shows, a wall without its windows hardly does.
-    const drapeFirst = tilted && (coarseDrape || drapeWaited || drapePending);
-    if (drapeFirst && drapeWork(coarseDrape || drapeWaited ? budgetMs : budgetMs * DRAPE_SHARE, refine || coarseDrape)) pending = true;
+    // At low frame rates refinement may be suspended for the whole gesture.
+    // Keep genuinely undersampled streets moving within the reduced slice,
+    // leaving at least the usual half millisecond for the ground.
+    const urgentInk = tilted && !refine && !!presentedDrape.moving && drape.magnifiedInk;
+    const drapeFirst = tilted && (coarseDrape || drapeWaited || drapePending || urgentInk);
+    if (drapeFirst && drapeWork(coarseDrape || (drapeWaited && !urgentInk) ? budgetMs : budgetMs * DRAPE_SHARE, refine || coarseDrape || urgentInk)) pending = true;
     for (let i = 1; i < LIVE_LAYER_ORDER.length; i++) othersPending ||= !!stats.pending[LIVE_LAYER_ORDER[i]];
     // In the top view the volumes only prepare a later tilt: they take what the picture on screen leaves.
     let shownPending = !!last && !last.camera.tilted && (options.restPending() || options.visiblePending());

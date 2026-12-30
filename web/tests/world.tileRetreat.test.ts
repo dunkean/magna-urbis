@@ -27,6 +27,20 @@ describe('zoom-out at the edge of a modelled stand', () => {
     expect(show(48, true)).toBeDefined();
     expect(show(64, false)).toBeUndefined();
   });
+
+  it('immediately shows sharper roads even while the ground is fading', () => {
+    const fades = new SquareFades(), source = { hold: () => true } as unknown as DrapeTiles;
+    const base = image({ source: { slot: 1 } });
+    const show = (now: number, ground: DrapeTile, span: number) => {
+      fades.begin();
+      return fades.shows(2, 1, 0, ground, image({ source: { slot: now }, span }), now, true, source, source);
+    };
+    expect(show(0, base, 0.125)).toBeUndefined();
+    expect(show(16, base, 0.25)).toBeUndefined();
+    const next = image({ source: { slot: 2 } });
+    expect(show(32, next, 0.5)?.from.ink?.span).toBe(0.5);
+    expect(show(48, next, 1)?.from.ink?.span).toBe(1);
+  });
   it.each([{ crownFree: true }, { bareLayer: 7, barePage: 1 }])('waits for the matching parent floor over %j', variant => {
     const retreat = new TileRetreat(), coarse = image({ floorPending: true });
     const child = image({ ...variant, layer: 4 });

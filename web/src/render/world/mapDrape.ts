@@ -229,6 +229,10 @@ export class MapDrape {
     };
   }
 
+  get magnifiedInk(): boolean {
+    return this.pyramid.hasMagnifiedInk;
+  }
+
   private sources: readonly DrapeSource[] = [];
   private coverageDeferred = false;
   private refreshCoverage(): void {
@@ -618,8 +622,14 @@ export class MapDrape {
       let deferrals = 0;
       const deadline = performance.now() + budgetMs;
       const canGrow = !frame.moving && stats.capacity + 1 < limit && now >= this.retryLayersAt;
-      // Warm parents only into free layers already allocated for the view. Exact requests can reclaim them.
-      const next = tilted ? () => (atlas.layers === COARSE_LAYERS && pyramid.nextCoarse(finest)) || pyramid.next(finest) || (!frame.moving && pyramid.nextParent()) : () => pyramid.nextCoarse(finest, frame.view.cx / size, frame.view.cy / size);
+      // After visible work and its parents, use spare space in the regular
+      // cache for the foreground that a wider orbit would bring into view.
+      const next = () => {
+        if (!tilted) return pyramid.nextCoarse(finest, frame.view.cx / size, frame.view.cy / size);
+        if ((atlas.layers === COARSE_LAYERS && pyramid.nextCoarse(finest)) || pyramid.next(finest)) return true;
+        if (frame.moving) return false;
+        return pyramid.nextParent() || (fullTilt && !pyramid.deferred.size && (!canGrow || pyramid.size < atlas.layers - 1) && pyramid.nextRetreat(frame.view.cx / size, frame.view.cy / size));
+      };
       stats.full = 0;
       try {
         for (let steps = 0; ; steps++) {

@@ -383,8 +383,13 @@ export class DrapedGround {
             y = 2 * iy + (q >> 1),
             part = quadrants[q],
             child = tileKey(tier + 1, x, y);
-          part.tier = Math.min(finest, Math.max(shown, previous.get(child) ?? shown));
-          if (!tiles.resolve(tier + 1, x, y, part.tier, priority, part.tile) || part.tile.page >= MAX_PAGES || part.tile.span < tile.span * 0.5) quadrantOf(part.tile, tile, q);
+          // A merge must not requeue the four old road tiles (including those
+          // never baked). resolve can still show a resident finer tile, and
+          // TileRetreat recovers earlier descendants across larger jumps.
+          // Only the ground may need the old tier for a change of tree cover.
+          part.tier = shown;
+          const groundTier = (previousCrowns.get(child) ?? 0) & ~crowns ? Math.min(finest, Math.max(shown, previous.get(child) ?? shown)) : shown;
+          if (!tiles.resolve(tier + 1, x, y, groundTier, priority, part.tile) || part.tile.page >= MAX_PAGES || part.tile.span < tile.span * 0.5) quadrantOf(part.tile, tile, q);
           part.ink = !!drape?.resolve(tier + 1, x, y, part.tier, priority, part.drape, !!frame.moving);
           if (ink && (!part.ink || part.drape.span < ink.span * 0.5)) {
             quadrantOf(part.drape, ink, q);
