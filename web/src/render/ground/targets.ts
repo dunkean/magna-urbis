@@ -94,6 +94,16 @@ export class BakeTargets {
     return !bytes || gpuContext(this.gl).ledger.fits(bytes);
   }
 
+  /** Drop the retained attachments of a failed tile size, including their cached framebuffers.
+   * withScratch has already rolled back any new candidates from the failed attempt. */
+  discardScratch(side: number): void {
+    const pool = this.scratch.get(side);
+    if (!pool) return;
+    for (const { storage } of pool.values()) this.release(storage);
+    this.scratch.delete(side);
+    this.scratchEpoch++;
+  }
+
   /** Admit a tile's complete set before issuing any pass. On failure release only the newly made storage. */
   withScratch<T>(side: number, required: boolean, build: (get: (slot: ScratchSlot) => ScratchTarget) => T): T {
     const pool = this.scratch.get(side) ?? new Map<string, ScratchTarget>();
@@ -193,10 +203,16 @@ export class BakeTargets {
     releaseBakeTexture(this.gl, texture);
   }
 
-  reclaim(now: number, over: boolean, pressure: boolean, maxRootSide: number, active: ReadonlySet<ScratchTarget>): void {
+  reclaim(now: number, over: boolean, pressure: boolean, maxRootSide: number, active: ReadonlySet<ScratchTarget>, trimImmediately: boolean): void {
     for (const [side, pool] of this.scratch) {
       for (const [key, target] of pool) {
-        if (!(over && side > maxRootSide) && (active.has(target) || (!pressure && now - target.used < IDLE_RELEASE_MS))) continue;
+        // A visible tile requires these attachments even when the atlas is
+        // over budget. Rebuilding and synchronously validating them every
+        // second stalls navigation. Keep the hot set through one reclaim
+        // interval, except on a budget cut or an explicit storage refusal.
+        if (over && side > maxRootSide) {
+          if (!trimImmediately && active.has(target) && now - target.used < 1500) continue;
+        } else if (active.has(target) || (!pressure && now - target.used < IDLE_RELEASE_MS)) continue;
         this.release(target.storage);
         pool.delete(key);
         this.scratchEpoch++;

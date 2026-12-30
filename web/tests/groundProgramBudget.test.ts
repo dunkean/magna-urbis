@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { GROUND_FS, GROUND_VS } from '../src/render/live/groundLayer';
-import { TERRAIN_FS, TERRAIN_VS } from '../src/render/world/terrainShader';
+import { terrainFragment, TERRAIN_FS, TERRAIN_VS } from '../src/render/world/terrainShader';
 import { assembleFamily, glslBytes } from '../src/render/ground/assemble';
 import { GROUND_FAMILIES, gpuFamilyFor } from '../src/render/ground/registry';
 import { PHYSICAL_FAMILY } from '../src/render/ground/families/physical';
@@ -10,7 +10,12 @@ import { FLAT_FAMILY } from '../src/render/ground/families/flat';
 import { CAVERN_FAMILY } from '../src/render/ground/families/cavern';
 
 describe('display ground program budget', () => {
+  it('uses the same samplers with manual height interpolation and keeps close detail out of the map', () => {
+    expect(terrainFragment(false).match(/uniform sampler/g)).toEqual(TERRAIN_FS.match(/uniform sampler/g));
+    expect(GROUND_FS).not.toContain('uCloseTerrain');
+  });
   it.each([
+    ['tilted without linear filtering', TERRAIN_VS, terrainFragment(false)],
     ['overhead', GROUND_VS, GROUND_FS],
     ['tilted', TERRAIN_VS, TERRAIN_FS],
   ])('keeps the expanded %s program within 20 kB', (_projection, vertex, fragment) => {

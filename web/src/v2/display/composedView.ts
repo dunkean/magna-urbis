@@ -1,4 +1,5 @@
 /** WebGL2 presentation of the retained scene in overhead and tilted views. */
+import { cloudsEnabled } from '../../render/world/cloudPreference';
 import type { GroundVeil } from '../../render/world/groundVeil';
 import { isUnderdarkBiome } from '../../gen/biomes';
 import { styleStack } from '../../render/style/spec';
@@ -30,7 +31,7 @@ import { createWorldBankPlantsLayer } from '../../render/world/bankPlantsLayer';
 import { createOpenHousesLayer, type OpenHouseMesh, type OpenHousesLayer } from '../../render/world/openHousesLayer';
 import { walkHouses } from '../interiors/walkHouses';
 import { createWorldCaveLayer } from '../../render/world/caveLayer';
-import { buildingDetailFor, getDisplayQuality } from '../../render/displayQuality';
+import { buildingDetailFor, getDisplayQuality, getTreeModelPreference } from '../../render/displayQuality';
 import { LIVE_LOOK_QUALITY, liveLookPixelRatio } from '../../render/style/defaults';
 import { handheldDevice } from '../../../../rust/bridge/deviceClass';
 import { RESTORE_TIMEOUT_MS } from '../../ui/glContextRecovery';
@@ -412,7 +413,8 @@ export class ComposedView {
         veil: () => this.groundVeil,
         cave: this.volumes.cave,
         night: this.volumes.trees.night,
-        treeCoverage: () => (this.volumes.trees.shown() ? this.trees?.coverage : undefined),
+        clouds: () => cloudsEnabled(map.resolved?.composition.variant),
+        treeCoverage: () => (this.volumes.trees.shown() ? this.trees?.groundCoverage : undefined),
         townCanopy: () => !!map.resolved?.composition.vegetation.procedural && !cityPaletteLook(map.resolved.city.palette).noCanopyMask,
         invalidate: map.compose,
       };
@@ -455,8 +457,14 @@ export class ComposedView {
       this.buildings.highlight(this.highlighted);
       live.setLayer('open', (this.openLayer = createOpenHousesLayer(gl, { terrain: () => this.relief(), night: () => this.volumes.buildings.appearance().ambience === 'night', opened: ids => this.buildings?.conceal(ids), invalidate: map.compose })));
       this.openLayer.show(this.open);
-      live.setLayer('trees', (this.trees = createWorldTreesLayer(gl, { ...this.volumes.trees, detail: () => buildingDetailFor(getDisplayQuality()) })));
-      live.setLayer('banks', createWorldBankPlantsLayer(gl, this.volumes.trees));
+      const vegetation = { ...this.volumes.trees, treeModel: getTreeModelPreference, detail: () => buildingDetailFor(getDisplayQuality()) };
+      live.setLayer('trees', (this.trees = createWorldTreesLayer(gl, vegetation)));
+      live.setLayer('banks', createWorldBankPlantsLayer(gl, {
+        ...vegetation,
+        palette: () => this.volumes.bankPalette,
+        towns: () => map.resolved?.city.visible && map.exportLayers.city !== false ? this.parts.town.city?.scenes() : undefined,
+        readableGardens: () => !!map.resolved?.city.readableGardens,
+      }));
       live.setLayer('cave', createWorldCaveLayer(gl, { cave: this.volumes.cave, terrain: () => this.relief(), invalidate: map.compose }));
     }
     if (owners.cartography !== cartography.renderer) {

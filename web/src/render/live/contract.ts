@@ -137,6 +137,8 @@ export interface LiveLayer {
   ready(frame: LiveFrame): boolean;
   /** Draws the layer. Only called when `ready(frame)` returned true for the same frame. */
   draw(frame: LiveFrame, multiplyGroup?: boolean): void;
+  /** Ground atmosphere over the depth-tested scene but under labels, including in the flat view. */
+  drawAtmosphere?(frame: LiveFrame): void;
   /** Features that keep full opacity after this layer's isolated group is composited. */
   drawOver?(frame: LiveFrame): void;
   /** Preparation between frames: bake a tile, upload a mesh, record a list. Does at most about `budgetMs` of work for
@@ -366,6 +368,8 @@ export interface LiveGroundOptions {
   cave?(): WorldCave | undefined;
   /** The look is a night one: a tilted frame stands under a dark sky and a dark haze. */
   night?(): boolean;
+  /** Optional, camera-only sky. Changes require a composition frame, never a new material bake. */
+  clouds?(): boolean;
   /** Where the modelled trees are drawn (render/world/treesLayer.ts): crowns may leave only the tiles it covers. */
   treeCoverage?(): CoverageQuery | undefined;
   /** Asks for a new frame (a finer tile arrived). */

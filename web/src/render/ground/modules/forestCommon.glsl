@@ -74,10 +74,6 @@ float occHedge(Occupation o, float height, float dry, vec2 world, uint seed) {
   return mix(0.16, 0.94, sm(-0.2, 0.2, hedgeNoise)) * sm(3.0, 8.0, height) * (1.0 - dry);
 }
 
-float occTrees(Occupation o, float height, float dry, vec2 world, uint seed) {
-  return occAllow(o, height) + (o.open < (o.cls == 1 ? 5.0 : 7.0) ? occHedge(o, height, dry, world, seed) : 0.0);
-}
-
 // patch() and, when lobe is true, the 14 m edge lobe noise of ForestTile::apply: one forestNoise call site in a short loop
 // (each call was an inlined copy for FXC). The lobe comes back in w.
 vec4 forestPatchLobe(vec2 world, uint seed, bool lobe) {
@@ -110,6 +106,7 @@ struct Crown {
   float edge;
   uint id;
   vec4 phases;
+  uint formDraw;
 };
 
 struct Hit {
@@ -120,6 +117,7 @@ struct Hit {
   float top;
   float relative;
   vec2 slope;
+  vec2 projection; // baked leaf/bark shade and leaf share, zero for analytic and brushed crowns
 };
 
 bool isLarch(Crown c) {
@@ -131,9 +129,9 @@ vec3 snowed(vec3 crown, float load) {
 }
 
 vec3 forestPalette(Stand st, float needle) {
-  vec3 broad = mix(vec3(0.21, 0.31, 0.13), vec3(0.16, 0.30, 0.11), st.climate.trop);
-  broad = mix(broad, vec3(0.31, 0.32, 0.19), st.climate.dry * (1.0 - 0.5 * st.climate.trop));
-  return mix(broad, mix(vec3(0.15, 0.25, 0.16), vec3(0.20, 0.24, 0.15), st.climate.dry), needle);
+  vec3 broad = mix(vec3(0.20, 0.33, 0.12), vec3(0.18, 0.30, 0.15), st.climate.trop);
+  broad = mix(broad, vec3(0.31, 0.33, 0.18), st.climate.dry * (1.0 - 0.5 * st.climate.trop));
+  return mix(broad, mix(vec3(0.15, 0.27, 0.15), vec3(0.20, 0.25, 0.15), st.climate.dry), needle);
 }
 
 float autumnFall() {

@@ -71,7 +71,7 @@ export class MaterialTiles implements MaterialGroundTiles {
     const geometry = groundGeometry(context);
     // Prepared channels include seasonal flow, colour and drawn width. They change the baked appearance without
     // changing the terrain grids or the position of a tile.
-    const styleKey = JSON.stringify([recipe, configuration.waterLookKey ?? configuration.waterGeometryKey, configuration.riverRegime, configuration.cartographicRivers, configuration.coldDesertPlots]);
+    const styleKey = JSON.stringify([recipe, configuration.waterLookKey ?? configuration.waterGeometryKey, configuration.riverRegime, configuration.cartographicRivers, configuration.coldDesertPlots, configuration.forestPlans]);
     const materialKey = `${geometry.terrain}#${JSON.stringify([geometry.land, configuration.waterGeometryKey])}#${styleKey}`;
     const current = this.current;
     if (current?.gpu.materialKey === materialKey) {

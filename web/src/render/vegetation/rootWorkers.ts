@@ -123,13 +123,15 @@ export class RootWorkers {
   }
 
   /** The least busy worker with room for one more block. Answers nobody waits for any more still count: the worker makes them first. */
-  private lane(): Lane | undefined {
+  private lane(wide: boolean): Lane | undefined {
     const least = this.lanes.reduce<Lane | undefined>((best, lane) => (best && best.jobs.size <= lane.jobs.size ? best : lane), undefined);
-    return least && least.jobs.size < IN_FLIGHT ? least : undefined;
+    return least && least.jobs.size < (wide ? 3 * IN_FLIGHT : IN_FLIGHT) ? least : undefined;
   }
   /** Asks for a block of the source last published; undefined when the workers have enough to do. */
-  request(bx: number, by: number, farms?: readonly FarmTree[], yards?: readonly YardTree[]): RootJob | undefined {
-    const lane = this.lane();
+  request(bx: number, by: number, farms?: readonly FarmTree[], yards?: readonly YardTree[], wide = false): RootJob | undefined {
+    // At rest on a large view, a small queue drains before the next redraw.
+    // Keep the normal short queue on the move and when fetching the fringe.
+    const lane = this.lane(wide);
     if (!lane) return undefined;
     const id = ++this.serial,
       job: RootJob = { ms: 0 };

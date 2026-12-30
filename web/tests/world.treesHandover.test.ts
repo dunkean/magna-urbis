@@ -83,6 +83,12 @@ describe('tree handover between the flat ground and the standing trees', () => {
     expect(glsl).toContain('if (crownVis > 0.0) {');
     expect(glsl).toContain('float shown = modelled ? 0.0 : cs.shown;');
     expect(glsl).toContain('cs.nearFade * leaf');
+    const coarseFloor = glsl.slice(glsl.indexOf('if (modelled) {'), glsl.indexOf('if (crownVis > 0.0)'));
+    expect(coarseFloor).toContain('lfloor(mix(occupiedOpen, litter');
+    expect(coarseFloor).toContain('canopy = 0.0;');
+    expect(coarseFloor).toContain('crownHeight = 0.0;');
+    expect(coarseFloor).toContain('reveal = 1.0;');
+    expect(glsl).toContain('float snowMean = modelled ? 0.0 : s.snowMean;');
     expect(graph).not.toContain('context.modelledTrees === true || metres >= CROWN_FOOTPRINT_LIMIT');
     expect(glsl).not.toMatch(/if \(fp < uModelledTreeFootprint\) \{/);
   });

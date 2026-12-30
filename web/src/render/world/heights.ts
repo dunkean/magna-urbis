@@ -11,6 +11,7 @@
  */
 import type { WorldRelief } from './contract';
 import type { GroundShape } from './groundShape';
+import type { RiverBed } from './riverBed';
 import type { GridRect } from '../heightPatch';
 import { shoreOffset } from '../shoreDetail';
 
@@ -61,6 +62,9 @@ export class TerrainHeights implements WorldRelief {
   solidAt?: (x: number, y: number) => boolean;
   /** The ground shaped for the towns of the map, set whole by its maker (v2/display/worldVolumes.ts) for each town content. */
   shape?: GroundShape;
+  /** Drawn channels affect picking and bank vegetation. Bridges and buildings
+   * remain seated on the uncut groundAt surface, as they do across moats. */
+  riverBed?: RiverBed;
 
   constructor(
     /** Control heights in metres, row by row from the north-west corner. */
@@ -106,7 +110,8 @@ export class TerrainHeights implements WorldRelief {
 
   heightAt(x: number, y: number): number {
     const natural = this.naturalAt(x, y);
-    return this.shape ? natural + this.shape.drawnAt(x, y) * this.exaggeration : natural;
+    const level = this.shape ? natural + this.shape.drawnAt(x, y) * this.exaggeration : natural;
+    return this.riverBed && level > 0 ? this.riverBed.levelAt(x, y, level) : level;
   }
   groundAt(x: number, y: number): number {
     const natural = this.naturalAt(x, y);
@@ -126,6 +131,17 @@ export class TerrainHeights implements WorldRelief {
       by = Math.floor(gy);
     splineWeights(gx - bx, wx);
     splineWeights(gy - by, wy);
+    // Most inland samples have four consecutive controls in each row.
+    // Preserve the row sums and their order. Coasts need the indices
+    // again for the gradient, and the outer cells repeat edge controls.
+    if (!this.shore && bx >= 1 && by >= 1 && bx + 2 < n && by + 2 < n) {
+      let height = 0;
+      for (let j = 0, at = (by - 1) * n + bx - 1; j < 4; j++, at += n) {
+        const sum = data[at] * wx[0] + data[at + 1] * wx[1] + data[at + 2] * wx[2] + data[at + 3] * wx[3];
+        height += sum * wy[j];
+      }
+      return Math.max(height, this.floor);
+    }
     for (let i = 0; i < 4; i++) {
       columns[i] = Math.max(0, Math.min(n - 1, bx + i - 1));
       rows[i] = Math.max(0, Math.min(n - 1, by + i - 1)) * n;

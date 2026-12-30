@@ -75,7 +75,9 @@ it('keeps the painted gallery roots as low 3D shrubs where canopy stature is zer
   inputs.emittedId = (_hash, cell) => roots.push(cell);
   inputs.water = x => Number(x < 32);
   const plants = buildNearTrees(inputs, { ...view, area });
-  expect(roots.length).toBeGreaterThan(30);
+  // Open banks alternate groups of shrubs with clearings along this 96 m reach.
+  expect(roots.length).toBeGreaterThan(15);
+  expect(roots.length).toBeLessThan(32);
   expect(roots.length).toBe(plants.length / TREE_STRIDE);
   for (let i = 0; i < plants.length; i += TREE_STRIDE) {
     expect(plants[i]).toBeGreaterThanOrEqual(32);

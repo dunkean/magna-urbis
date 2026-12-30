@@ -1,11 +1,7 @@
 ## Alpha 0.3.32
 
 - Local city preview offers an Ultra building detail setting and a guided tour. Reroll workshop landmarks and houses on the same plots, or return to the previous draw.
-
-## Alpha 0.3.30
-
 - Workshop AAA and Ultra roofs show deeper overlapping courses, rounded tiles and uneven thatch. Ultra adds irregular edges along exposed eaves and gables.
-
 - Workshop doors, windows and lamps now follow the raised floor of each stilt house.
 - Fixed a workshop preview failure when an angled room shared the edge of a stair tower.
 - Workshop lighting and façade fittings follow local materials and building use. New pā council houses use wood and thatch. Woven walls show individual reeds. Thatch follows pyramidal slopes and porches keep their own grain around curved buildings.
@@ -15,36 +11,28 @@
 - Inspect combed thatch, reed and tufted sod, wall-clad gables and roof courses aligned to curved pitches. Ultra adds fitted ridge caps, sky reflections, contact shadows and a stone courtyard.
 - Switch to Ultra in the building workshop for textured relief, finer shadows, sculpted trim and detailed cutaway fittings. Furnish empty rooms on one floor without replacing existing furniture.
 - New building draws open at ground level with the complete exterior. Cutaways keep courtyards level with the street above partial cellars. Room draws keep the selected floor and vary partitions and work areas. Medieval layouts reserve automatic latrines for the ground floor or yard.
-
 - Workshop façades use the city’s materials and joinery, with doors, windows and chimneys matched to the floor plan. Inspect close-up weathering in building previews or switch on workshop-only AAA details.
 - Generate accessible cellars where appropriate, reserve space for sanitation in sleeping quarters and give working areas priority in craft buildings.
-
 - Explore castle quarters, shared toilets and upper sentry rooms with stairs. Inspect room, door and window counts per floor. Windows follow room use and sentry rooms have narrow openings.
 - See the plan's roofs, doors and windows on workshop façades, with gate surrounds, entrance canopies, dressed masonry and automatic framing after a new building draw.
-
 - Filter workshop sheets by buildings or outdoor sites. Explore new mill, mausoleum, workshop and courtyard layouts, irrigated gardens, burial grounds and charcoal yards.
-
 - Switch on MU Extra surface relief and set building condition from new to ruined without changing the editable floor plans.
 - Browse five seeds per building at three scales, step between cultures on the same row and inspect detailed MU exteriors on compatible workshop buildings.
 - Keep isolated site sheets responsive while MU searches for river and roadside placements.
 - Keep automatically generated toilets indoors in modern and futuristic cultures.
 - Generate office towers with five selectable profiles, shared stairs and toilets on every office floor.
 - Use the recommended lot when switching cultures unless you set the dimensions manually. New Building can replace a design with cellars, and Undo restores the previous building.
-
 - Compare MU and workshop inns and caravanserais on matching plots.
 - MU inns can now have side courts or detached stables, and large caravanserais can include a second yard. Guest facilities can open directly onto a shared outdoor space.
 - View entire isolated sites in the enlarged preview and open them from their review sheets, keeping native building uses and installation details. Waterside previews follow the same bank preferences as the map.
 - Redraw a single floor while preserving neighbouring layouts and stair connections. Review conflicts before replacing edited buildings.
 - Improve circulation around stair landings and enclosed courtyard pavilions. Guest buildings can reserve a sanitary room and a stable with a separate yard entrance.
-
 - Compare isolated buildings and activity sites in their own five-seed sheets using MU settlement generation.
 - Find workshop uses under a single entry for each group of synonyms. Search Models to access original names. The MU preview now requires a matching form or a named adaptation.
 - Houses adapt their wings, roof junctions and details to the plot without a separate house complexity setting.
 - Myconid dwellings build their layered crowns directly at each level of detail.
-
 - Inspect the map's close geometry in the workshop with MU view, including layered fungal dwellings and detailed elven trees. Keep native volumes through interior changes, saving and placement.
 - Use the displayed seed for MU free plots and identify substitutions when a workshop use has no exact city form.
-
 - Compare five seeded 3D options on the current plot before replacing a building. Open the review sheets at its current use.
 - Vary mills, longhouses, workshops, theatres, shrines, terraced sites and service courts. Windmills use the city's sail geometry.
 - Try the MU city free-plot variant in the workshop. Giant homes use tall stone storeys and myconid homes use fungal caps.
@@ -54,38 +42,23 @@
 - Explore hollow elven trees and inhabited branches, and round wizard towers with projecting rooms on different floors.
 - Remove rows from the review sheet by culture, restore them later and export the hidden uses with your notes.
 - Redraw rooms from an upper floor, keep the current storey when possible and locate small privies on the plan.
-
 - Standalone stables can open directly into the stall hall, with a separate yard entrance for the service lobby when needed.
-
 - Generate monumental palace courts, mausoleums and ridge fortresses, or compact cottages with stepped wings and varied street fronts.
 - Keep steep diagonal rampart passages wide enough to reach the towers and render intersecting roof ridges on tombs.
-
 - Scroll through all workshop uses in one sheet, jump to any row, and compare five exterior studies before generating the interiors.
 - Workshops, inns, farmsteads, schools and fortifications now vary their wings, yards and upper floors by site. Elven exteriors include branching trees and canopy roofs, hidden in cutaways.
-
 - Review workshop buildings side by side for each use and culture across five fixed seeds. Inspect cutaways, open a design in the editor, and save or export local decisions and comments.
-
 - Generated gables and hipped roofs on new wings and outbuildings now have a visible slope. Terrace roofs stay flat.
-
 - The workshop pilot now shows use, culture and lot controls alongside New building and Redraw rooms. New buildings open with roofs visible and prefer a different arrangement of wings or floors. Room draws keep the exterior and show a cutaway.
-
 - Workshop pilot castles vary the keep, guard towers and hall by seed and wealth. Larger plots can fit service buildings in the bailey and outdoor privies around schools and inns.
-
 - Generate workshop pilot buildings by use, culture, wealth and plot size. Draw fresh volumes, reroll rooms within the current outline or start with an empty plot.
 - Mix local models with procedural buildings or draw from a collection by use, culture and available space. Saved models keep their authored layouts.
 - Open four editable studies in the pilot model browser, including Chambord, Edinburgh, Mont-Saint-Michel and the Taj Mahal.
-
 - Draw a separate workshop, privy or other outbuilding in the workshop pilot. An accessible yard can connect its entrance to the main building.
 - Try another building in the pilot to change the footprint, wings and outbuildings. Reroll the rooms separately to keep the chosen volumes.
 - Keep workshop pilot designs in the local library and reopen them with their seeds. Small rectangular outbuildings show usable floor area with wall corners counted once.
-
 - In the workshop pilot, attached wings seek an interior doorway and a passage to the main building. Detached annexes keep their own entrance. Large plans retain floor textures at every zoom. Reroll tries up to six seeds and identifies the floors that changed.
 - Keep bedroom doors separate from service storage in the pilot. Cellars can open off kitchens, workshops or shared circulation. Automatic windows now have one allowance per room across all facades, with a single opening for ordinary bedrooms.
-
-- In 3D Walk, keep walking at a house door to step inside. Explore furnished rooms, take the stairs and walk back out through the front door.
-- Look through framed windows at the street in daylight or at night while walking inside a house.
-- See furniture on legs, made beds, shelves, banded barrels and open hearths in Walk and the single-house view. Roofs off keeps its simpler furniture.
-- Walk straight through the front door without a camera jump or turn. Roofs off and the building window use the same street entrance.
 - In the local pilot, joining a wing now checks public routes, moves blocked doors and makes room for a passage when needed. Bare extensions keep the rest of the building and its furnishings intact.
 - Inspect new doors and trace the route between two rooms. If an addition blocks access, review the outline before keeping it for manual edits.
 - Reroll the local pilot examples after adding wings. The new draw keeps the enlarged footprint and checks connections to protected floors.
@@ -93,6 +66,63 @@
 - Preview a manual door at its chosen width, review cuts that isolate rooms and reopen a saved pilot building with its generator, seed and locked floors. The pilot also checks bare floor plans for narrow passages with the map's walk test.
 - In the pilot, courtyard doors can turn a corner when an extension covers their wall. The walk check accounts for edited wall thicknesses and unfinished partitions. If a new draw blocks a passage, keep the current layout and try the next seed.
 - Allow extra space to turn on new stair landings in the pilot. In narrow houses, stairs favour the facade so the same stairwell can also serve the cellar.
+
+- Reduce work while zooming out, loading forests and drawing fields, sand, roofs, hedges and clouds.
+
+## Alpha 0.3.31
+
+- Roads stay sharper when zooming out in 3D.
+- Garden hedges have irregular leafy crowns, narrower bases and small shoots up close.
+- In Satellite, wind ripples and mineral grains texture exposed desert sand. Dune fields show asymmetric ridges up close.
+- Orbital clouds sit higher above the landscape.
+- Keep distant sea and mountain slopes visible when walking with a wide field of view.
+- Fewer flat treetops show through 3D forests and gardens while moving or zooming.
+- Reduce pauses when loading terrain and house textures during navigation.
+
+The experimental Apple Silicon DMG is signed ad hoc and distributed without Apple notarization. Native neural GPU inference has not been verified on a physical Mac for this version.
+
+## Alpha 0.3.30
+
+- Arctic ground now shows low heath, pale lichen and darker damp hollows in Satellite. Short grass casts softer shadows. Extra adds scattered pebbles on tundra and stony desert plains and keeps grass off salt flats, dunes and exposed mineral ground.
+- Volumetric clouds can return automatically when GPU memory becomes available again.
+- See seasonal 3D crops on High as well as Extra. Rice paddies have fuller plants and less regular rows up close.
+- Satellite billboard trees fade in at full size and use matching overhead crowns and foliage colours across detail levels. Tropical greens are softer.
+
+- Nearby rivers lie level across the channel, with raised banks that follow the waterline.
+- Painted Map oaks, lindens, spruces and pines change angle with the camera and keep their crown size as you zoom. Satellite and Painted Map foliage is greener.
+- Walk across bridge decks and moat crossings. The ground keeps nearby textures ready when you turn or step backwards.
+- Garden walls and railings have slimmer profiles and finer details up close. Hedges follow the climate and have a continuous leafy crown.
+- See slowly drifting clouds and soft shadows from orbit or overhead in Satellite and Painted Satellite. Toggle them in the camera bar or style options.
+- Satellite and Painted Satellite show Billboard trees from above. Savanna acacias have new branching silhouettes.
+- Rice basins follow each farm with curved banks, varied shapes and staggered planting dates. Cultivated fields have cleaner colours.
+- Rice paddies follow the seasons with connected banks and planted rows. Marshes show open pools and reed beds.
+- Satellite meadows and commons vary with moisture and grazing. Fields show planting strips, grassy margins and scattered hedgerow trees. Rivers have greener banks and small groves.
+- Painted Map uses golden washes, deeper woodland colours, shaded slopes and turquoise water with inked shorelines.
+- Painted Satellite shares Satellite trees. Zooming keeps the ground beneath 3D woods more consistent while new tiles load.
+- Extra adds grass to town gardens and open yards, gravel along shorelines and in shallow streams, and occasional stones below cliffs and in grassland.
+- Keep ground textures visible through rapid 3D zoom changes and see bridge decks and parapets more clearly from afar.
+- Satellite towns use overhead views of the tree models. Large forests show the nearest trees first and keep distant crowns at lower detail.
+- In Extra, see seasonal rice, oilseeds, legumes, terrace crops and vegetable gardens up close.
+- In Satellite, follow the same trees from close overhead views into an orbit. Dense forests keep more trees, and Billboard 3D adds spreading acacias and date palms.
+- In close 3D views, rivers sit slightly below their banks.
+- Choose Blob 3D or Billboard 3D trees in either interface. Satellite billboards now have individual leafy branches up close and a compact fallback when graphics memory is tight.
+- In tilted Painted Map, Parchment and Engraving views, nearby trees now have trunks and branching crowns drawn with the map's own brushwork.
+- Keep the map visible if detailed ground tiles fail to load while zooming. Low detail skips the extra rock textures.
+- In Extra, see flared trunks, finer crowns and dappled shadows on nearby Satellite trees.
+- Follow the same trees from the flat map into tilted views in Painted Map, Parchment and Engraving, with steadier forest density.
+- In Extra, find clusters of pebbles along riverbanks and just inside the water. Grass fills more gaps, with only occasional small stones in plains and woods.
+- In tilted Satellite views, follow exposed rock across slopes and cliffs as you zoom. Nearby 3D forests hide the flat treetops beneath them.
+- Reduce stuttering when zooming out in detailed 3D views.
+- See broader arching fronds and thicker, ringed palm trunks in Satellite. Leafy crowns are continuous, firs taper and trees cast shadows in High and Extra, with softer greens on meadows, rough grazing and marshes.
+- In Extra with 3D trees on, extend the reach of grasses and small stones with View depth or tree distance. Cereal fields grow from shoots to ripe ears and leave stubble after harvest.
+- See fractured rock and sedimentary layers catch the light on steep cliffs in tilted Satellite views. The rock keeps its local colour.
+- Keep tree cover steadier while zooming and flying, and see nearby roof shapes sooner when approaching a town.
+- Walk closer to see weathered masonry, roof seams and timber market stalls in detailed 3D views.
+- Finish loading the terrain on steep wooded slopes without repeatedly rebuilding the same tiles.
+- In 3D Walk, keep walking at a house door to step inside. Explore furnished rooms, take the stairs and walk back out through the front door.
+- Look through framed windows at the street in daylight or at night while walking inside a house.
+- See furniture on legs, made beds, shelves, banded barrels and open hearths in Walk and the single-house view. Roofs off keeps its simpler furniture.
+- Walk straight through the front door without a camera jump or turn. Roofs off and the building window use the same street entrance.
 - In the local pilot, add and reroll cellars and upper floors around protected layouts. Bedroom doors swing inward on plans, stairs favour walls and corners, and courtyard inns can have a pantry off the kitchen.
 - Use a single workshop toolbar with Volumes, Interior and Roofs tabs in the inspector. Preview moves on the plan and set windows separately for each wing.
 - Compare six building designs by use and culture, draw connected wings, add cellars and choose realistic or fantasy rooms. Place a workshop copy on the map and reopen it from the project.
@@ -124,6 +154,8 @@
 - A page left open during an update of the site keeps its floor plans, and a house whose plan cannot be loaded keeps its roof instead of showing one bare room.
 - The notes, pins and title of your last map stay with it, instead of coming back on the new map made at the next visit.
 - Shadows and ground lighting are kept when you pan, zoom or turn the view, instead of being drawn again after each movement.
+
+The experimental Apple Silicon DMG is signed ad hoc and distributed without Apple notarization. Native neural GPU inference has not been verified on a physical Mac for this version.
 
 ## Alpha 0.3.29
 

@@ -1,0 +1,140 @@
+import { gpuContext } from '../gpu/context';
+import crowns from './forest/crowns.webp?url';
+import compact from './forest/crowns-compact.webp?url';
+import small from './forest/crowns-small.webp?url';
+import { fullMipLevels, shapeBytes } from '../gpu/allocation';
+import { createTexture } from '../gpu/targets';
+import { checkWorldUpload, releaseWorldTexture, type WorldTexture } from './worldTexture';
+
+function storage(width: number, height: number) {
+  return { format: 'RGBA8' as const, width, height, levels: fullMipLevels(width, height) };
+}
+function sheet(url: string, side: 256 | 128 | 64) {
+  const width = 14 * side, height = 9 * side;
+  // Visible Extra trees retain the 2.625 MiB sheet even if ground pages fill the ledger.
+  const priority: 'required' | 'optional' = side === 64 ? 'required' : 'optional';
+  return { url, side, width, height, priority, bytes: shapeBytes(storage(width, height)) };
+}
+const sheets = [sheet(crowns, 256), sheet(compact, 128), sheet(small, 64)];
+type Sheet = (typeof sheets)[number];
+interface Request {
+  sheet: Sheet;
+  image?: HTMLImageElement;
+}
+const fits = (sheet: Sheet, room: number): boolean => sheet.priority === 'required' || sheet.bytes <= room;
+const UNIT = 1;
+
+/** Keep the old shader until a complete sheet is resident. Only work slices start
+ * decodes and uploads. No timer or invalidation loop while waiting for room. */
+export class ForestAtlas {
+  private request?: Request;
+  private texture?: WorldTexture;
+  private resident: 0 | Sheet['side'] = 0;
+  // A refused upload waits for more headroom. Broken files wait for reset.
+  private readonly refusedAt = new Map<Sheet, number>();
+
+  get side(): 0 | 64 | 128 | 256 {
+    return this.resident;
+  }
+
+  prepare(gl: WebGL2RenderingContext, invalidate: () => void): void {
+    if (this.texture || typeof Image === 'undefined' || gl.isContextLost()) return;
+    const gpu = gpuContext(gl);
+    const room = gpu.ledger.available();
+    if (this.request) {
+      const { sheet, image } = this.request;
+      if (!image) return;
+      this.request = undefined;
+      // Ground pages can take the room between decode and upload.
+      if (fits(sheet, room)) {
+        this.texture = upload(gl, image, sheet);
+        if (this.texture) {
+          this.resident = sheet.side;
+          invalidate();
+          return;
+        }
+        if (gl.isContextLost()) return;
+        // A failed required allocation below budget needs real room for the sheet
+        // before retrying. Tiny releases by other layers must not restart decoding.
+        this.refusedAt.set(sheet, Math.max(room, sheet.bytes - 1));
+      }
+    }
+    const next = sheets.find(s => fits(s, room) && room > (this.refusedAt.get(s) ?? -1) && s.width <= gpu.limits().maxTextureSize);
+    if (!next) return;
+    this.request = { sheet: next };
+    void this.decode(this.request, invalidate);
+  }
+
+  private async decode(request: Request, invalidate: () => void): Promise<void> {
+    const { sheet } = request;
+    try {
+      const image = new Image();
+      image.decoding = 'async';
+      image.src = sheet.url;
+      await image.decode();
+      if (this.request !== request) return;
+      if (image.naturalWidth === sheet.width && image.naturalHeight === sheet.height) request.image = image;
+    } catch {
+      if (this.request !== request) return;
+    }
+    if (!request.image) {
+      this.refusedAt.set(sheet, Infinity);
+      this.request = undefined;
+    }
+    invalidate();
+  }
+
+  bind(gl: WebGL2RenderingContext, location: WebGLUniformLocation | null): boolean {
+    // Even the inactive branch must not inherit another pass's integer texture on unit zero.
+    gl.uniform1i(location, UNIT);
+    gl.activeTexture(gl.TEXTURE0 + UNIT);
+    gl.bindTexture(gl.TEXTURE_2D, this.texture?.handle ?? null);
+    gl.activeTexture(gl.TEXTURE0);
+    return !!this.texture;
+  }
+
+  reset(gl: WebGL2RenderingContext, lost: boolean): void {
+    if (this.texture) releaseWorldTexture(gl, this.texture, lost);
+    this.request = this.texture = undefined;
+    this.resident = 0;
+    this.refusedAt.clear();
+  }
+}
+
+function upload(gl: WebGL2RenderingContext, image: HTMLImageElement, sheet: Sheet): WorldTexture | undefined {
+  // createTexture uses unit zero. Save state only on this one upload, never per draw.
+  const active = gl.getParameter(gl.ACTIVE_TEXTURE);
+  gl.activeTexture(gl.TEXTURE0);
+  const previous = gl.getParameter(gl.TEXTURE_BINDING_2D);
+  const unpack = gl.getParameter(gl.PIXEL_UNPACK_BUFFER_BINDING);
+  const names = [gl.UNPACK_FLIP_Y_WEBGL, gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, gl.UNPACK_COLORSPACE_CONVERSION_WEBGL,
+    gl.UNPACK_ROW_LENGTH, gl.UNPACK_SKIP_PIXELS, gl.UNPACK_SKIP_ROWS];
+  const saved = names.map(name => Number(gl.getParameter(name)));
+  let texture: WorldTexture | undefined;
+  try {
+    const made = createTexture(gl, {
+      owner: 'world:forest-atlas', priority: sheet.priority, ...storage(sheet.width, sheet.height), filter: 'mipmap',
+    });
+    if (!made.ok) return;
+    texture = made;
+    checkWorldUpload(gl, 'Forest crowns', () => {
+      gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, null);
+      for (const name of names) gl.pixelStorei(name, name === gl.UNPACK_COLORSPACE_CONVERSION_WEBGL ? gl.NONE : 0);
+      // Weight every mip by coverage. The fragment shader divides by the
+      // filtered alpha so transparent texels cannot darken fine branches.
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 1);
+      gl.bindTexture(gl.TEXTURE_2D, made.handle);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, image);
+      gl.generateMipmap(gl.TEXTURE_2D);
+    });
+    return made;
+  } catch {
+    if (texture) releaseWorldTexture(gl, texture);
+    return;
+  } finally {
+    names.forEach((name, i) => gl.pixelStorei(name, saved[i]));
+    gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, unpack);
+    gl.bindTexture(gl.TEXTURE_2D, previous);
+    gl.activeTexture(active);
+  }
+}

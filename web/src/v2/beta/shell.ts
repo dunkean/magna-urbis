@@ -724,6 +724,8 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
         theme.show(false);
         root.remove();
       }
+      // Apply the new map height before the ordinary resize listeners see it.
+      if (state.world) state.client.viewer.resizeForInterface();
       window.dispatchEvent(new Event('resize'));
       sync();
     },

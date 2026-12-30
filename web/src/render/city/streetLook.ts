@@ -14,7 +14,7 @@ import type { CityLayers, CityLod, CityPalette, CityStreet } from './model/contr
 import type { Point } from '../../../../rust/bridge/urban';
 import type { RenderColors } from '../customColors';
 import { groundRoadLook, type RoadLook } from '../composition';
-import { regionalStreetKind, regionalRoadSurface } from '../roadSurfaces';
+import { BRIDGE_CLEAR_PX, regionalStreetKind, regionalRoadSurface } from '../roadSurfaces';
 import { isBoardwalk } from '../cityGround';
 import { BLEND_ROAD_PX, STRUCTURE_ROLES, blendTone, isBlended, softStreet, type BlendTone } from '../groundBlend';
 import type { SurfaceEnd } from '../roadSurface';
@@ -75,7 +75,13 @@ export const streetShown = (s: Pick<CityStreet, 'rank' | 'role'>, lod: CityLod):
 /** Draw order key: descending rank, crossings last. */
 export const streetOrder = (s: Pick<CityStreet, 'rank' | 'role'>): number => (CROSSINGS.has(s.role) ? -1 : s.rank);
 /** Minimum on-screen width of a street, CSS px. */
-export const streetMinPx = (role: string, rank: number, planPath = false): number => (isBoardwalk(role) ? 0.8 : role === 'mole' ? 3.4 : (planPath ? PLAN_PATH_STREET_MIN_PX : STREET_MIN_PX)[Math.min(4, Math.max(0, rank))]);
+export const streetMinPx = (role: string, rank: number, planPath = false): number => {
+  if (isBoardwalk(role)) return 0.8;
+  if (role === 'mole') return 3.4;
+  const floor = (planPath ? PLAN_PATH_STREET_MIN_PX : STREET_MIN_PX)[Math.min(4, Math.max(0, rank))];
+  // The urban stroke is the clear deck: its casing sits entirely outside it.
+  return role === 'bridge' ? Math.max(floor, BRIDGE_CLEAR_PX) : floor;
+};
 /** The plan path's own floors (planPath.ts): ranks 2 to 4 a tenth of a pixel narrower. */
 const PLAN_PATH_STREET_MIN_PX: readonly number[] = [3, 2.4, 1.6, 1.1, 0.8];
 /** How streets are painted in a frame: a tone of the ground, a translucent wash, or the ink of the plan. */

@@ -61,6 +61,8 @@ export interface Viewer {
   /** Set the view directly (clamped). Debug / scripted screenshots. */
   setView(v: View): void;
   zoomBy(factor: number): void;
+  /** Remeasure the map after switching interfaces, retaining an inclined orbit's distance. */
+  resizeForInterface(): void;
   invalidate(): void;
   getView(): View;
   /** Eases the camera to a pitch (radians, 0 looks straight down) and a yaw (radians clockwise from north; the
@@ -141,6 +143,10 @@ export function createViewer(o: ViewerOptions): Viewer {
     setRelief: nav.setRelief,
     setWalkCollisions: nav.setWalkCollisions,
     zoomBy: f => nav.zoomBy(f),
+    resizeForInterface() {
+      presentation.size(true);
+      invalidate();
+    },
     invalidate,
     getView: () => nav.camera,
     async waitForFrame() {

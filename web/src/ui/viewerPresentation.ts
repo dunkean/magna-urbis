@@ -94,12 +94,12 @@ export function createViewerPresentation(o: ViewerOptions, nav: ViewerNavigation
     force = true;
   };
 
-  const size = (): void => {
+  const size = (preserveOrbit = false): void => {
     const r = container.getBoundingClientRect();
     dpr = liveDevicePixelRatio();
     w = Math.max(1, Math.round(r.width));
     h = Math.max(1, Math.round(r.height));
-    nav.resize(w, h);
+    nav.resize(w, h, preserveOrbit);
     if (!source && !direct) {
       const pw = Math.round(w * dpr),
         ph = Math.round(h * dpr);

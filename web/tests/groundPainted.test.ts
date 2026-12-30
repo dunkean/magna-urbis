@@ -76,6 +76,10 @@ describe('painted map on the GPU', () => {
       expect(inferred[name]).toEqual(dry[name]);
     }
     expect(temperate.uPaintGrass).toEqual(paint.grass);
+    const tints = temperate.uPaintCrownTints as number[];
+    expect(tints).toHaveLength(12);
+    expect(tints.every(v => Number.isFinite(v) && v > 0)).toBe(true);
+    expect(new Set(tints).size).toBeGreaterThan(4);
     expect(dry.uPaintCrops).toEqual(temperate.uPaintCrops);
     const passes = assembleFamily(PAINTED_MAP_FAMILY);
     expect(passes.find(pass => pass.pass === 'painted-ground')!.source).toContain('uPaintGrass');
@@ -86,7 +90,7 @@ describe('painted map on the GPU', () => {
     const physical = assembleFamily(PHYSICAL_FAMILY).find(pass => pass.pass === 'land-holding')!.source;
     const painted = assembleFamily(PAINTED_MAP_FAMILY).find(pass => pass.pass === 'painted-ground')!.source;
     // holdingAngle: the nearest texel's angle byte, never a filtered blend of two plots.
-    for (const shader of [physical, painted]) expect(shader).toContain('return float(texelFetch(uLandDetail, nearest, 0).g);');
+    for (const shader of [physical, painted]) expect(shader).toContain('return vec2(texelFetch(uLandDetail, nearest, 0).rg);');
     expect(physical).toContain('vec2 across = cropAcross(cropSample)');
     expect(painted).toContain('vec2 acrossRows = cropAcross(cropSample)');
   });

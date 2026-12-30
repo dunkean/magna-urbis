@@ -6,6 +6,7 @@ import type { AnyGroundBakeContext } from '../src/render/ground/module';
 import type { MaterialConfiguration } from '../src/render/ground/source';
 import type { MaterialRecipe } from '../src/render/style/spec';
 import { createFrameCamera, frameCamera } from '../src/render/world/camera';
+import { TerrainHeights } from '../src/render/world/heights';
 import { DEFAULT_TERRAIN_LIGHTING } from '../src/render/terrainLighting';
 import { roofPlaneLight, roofSceneSun } from '../src/render/roofPlaneLight';
 import { roofSnowShare } from '../src/render/roofSnow';
@@ -37,6 +38,9 @@ const CONSTANTS: Record<string, number> = {
 const ROOT_SIDE = MATERIAL_ROOT_PIXELS + 2 * MATERIAL_TILE_GUTTER;
 
 interface Script {
+  /** Exercise physical tree coverage with the mock's inexpensive flat bake. */
+  forestSlope?: TerrainHeights;
+  cutForest?: boolean;
   /** Program links: false makes every program fail, 'bake' only those after the layer's own (the family's). */
   links?: boolean | 'bake';
   /** Results of getError, in order; NO_ERROR once exhausted. */
@@ -124,7 +128,7 @@ function fixture(script: Script = {}, material?: MaterialGroundTiles) {
     mapSize = 1024;
   const sun = roofSceneSun(DEFAULT_TERRAIN_LIGHTING);
   const light = () => ({ ...sun, night: false, exaggeration: 2, heightMin, heightSpan: 300, mode: 'unlit' as const });
-  const recipe: MaterialRecipe = { schemaVersion: 1, kind: 'flat', albedo: [0.4, 0.5, 0.6], height: 0 };
+  const recipe: MaterialRecipe = script.forestSlope ? ({ schemaVersion: 1, kind: 'physical' } as MaterialRecipe) : { schemaVersion: 1, kind: 'flat', albedo: [0.4, 0.5, 0.6], height: 0 };
   const source = { height: { x: 0, y: 0, width: 1024, n: 4, data: new Float32Array(16) } };
   const contexts = new Map<number, AnyGroundBakeContext>();
   const context = () => contexts.get(revision) ?? contexts.set(revision, { recipe, source, configuration: { recipe, heightEncoding: { min: heightMin, span: 300 }, waterGeometryKey: '', riverRegime: false }, heightEncoding: { min: heightMin, span: 300 } }).get(revision)!;
@@ -133,7 +137,9 @@ function fixture(script: Script = {}, material?: MaterialGroundTiles) {
   const milestone = vi.fn();
   let family = FLAT_FAMILY;
   const renderer: MaterialGroundTiles = { contentRevision: () => revision, lighting: light, groundBake: () => ({ context: context(), family }), rootBaked, bakeFailed, milestone };
-  const layer = createLiveGroundLayer(gl, { renderer: () => material ?? renderer, mapSize: () => mapSize, paper: () => '#fff', terrain: () => undefined, invalidate: () => {} });
+  const coverage = { revision: () => script.cutForest ? 2 : 1, covers: () => !script.cutForest,
+    coversPart: () => !!script.cutForest, reach: () => 300 };
+  const layer = createLiveGroundLayer(gl, { renderer: () => material ?? renderer, mapSize: () => mapSize, paper: () => '#fff', terrain: () => script.forestSlope, treeCoverage: script.forestSlope ? () => coverage : undefined, invalidate: () => {} });
   // Without KHR_parallel_shader_compile (this mock) a family links one program per slice: two slices start and link the
   // Flat family's single pass and bake; a third polls the miniature copy.
   const work = (view = frame) => {
@@ -381,6 +387,24 @@ describe('live material ground', () => {
     expect(gpuContext(gl).ledger.stats().owners['ground:root'].bytes).toBe(0);
   });
 
+  it('surfaces a persistent scratch failure on the first root once, without marking it ready', () => {
+    const { frame, gl, layer, work, bakeFailed } = fixture();
+    const spy = vi.spyOn(groundBaker(gl), 'bake').mockImplementation(() => {
+      throw new GroundStorageError(gl, 'bake:scratch', 'incomplete');
+    });
+    try {
+      work();
+      work();
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(bakeFailed).toHaveBeenCalledTimes(1);
+      expect(bakeFailed.mock.calls[0][0]).toMatchObject({ stage: 'allocate', owner: 'bake:scratch', revision: 1 });
+      expect(layer.ready(frame)).toBe(false);
+    } finally {
+      spy.mockRestore();
+      layer.dispose();
+    }
+  });
+
   it('keeps the last good root when a replacement raises out-of-memory or an incomplete framebuffer, without throwing', () => {
     for (const code of [OUT_OF_MEMORY, INVALID_FRAMEBUFFER_OPERATION]) {
       const { frame, layer, work, change, bakeFailed, rootBaked, script, get } = fixture();
@@ -515,6 +539,97 @@ describe('live material ground', () => {
     }
   });
 
+  it('keeps the resident forest floor through a multi-tier zoom before any new bake', () => {
+    const heights = new TerrainHeights(new Float32Array(128 * 128).fill(20), 128, 1024, 0, 1);
+    const { frame, layer, work, script } = fixture({ forestSlope: heights });
+    const at = (scale: number, now: number): LiveFrame => {
+      const camera = createFrameCamera(), view = { cx: 512, cy: 512, scale, pitch: 0.6 };
+      frameCamera(camera, view, 600, 600, 600, 600, 1, heights);
+      return { ...frame, camera, view, now };
+    };
+    try {
+      const wide = at(1.5, 0);
+      work(wide);
+      for (let i = 0; i < 120; i++) {
+        const f = { ...wide, now: 20 * i };
+        layer.draw(f);
+        if (!layer.work(100, f) && i > 4 && !layer.stats!().pending) break;
+      }
+      expect(layer.stats!().treeCovered).toBeGreaterThan(0);
+      expect(layer.stats!().pending).toBe(0);
+      const baked = layer.stats!().baked;
+      // Only floor tiles were requested in this footprint. When the
+      // radius crosses it the outside map can be a coarser ancestor.
+      script.cutForest = true;
+      layer.draw({ ...wide, now: 2900, moving: true });
+      expect(layer.stats!().treeCovered).toBeGreaterThan(0);
+      expect(layer.stats!().crownsUnderTrees).toBe(0);
+      script.cutForest = false;
+      for (const [i, scale] of [24, 12, 1.5, 18].entries()) {
+        layer.draw({ ...at(scale, 3000 + 20 * i), moving: true });
+        expect(layer.stats!().treeCovered).toBeGreaterThan(0);
+        expect(layer.stats!().crownsUnderTrees).toBe(0);
+        expect(layer.stats!().baked).toBe(baked);
+      }
+    } finally {
+      layer.dispose();
+    }
+  });
+
+  it.each([
+    ['shared', 128],
+    ['discrete', 128],
+    ['discrete', 512],
+  ] as const)('settles a steep forest walk without cycling through unusable ancestors (%s, %i controls)', (device, n) => {
+    const heights = new TerrainHeights(
+      Float32Array.from({ length: n * n }, (_, i) => 200 + 110 * Math.sin((Math.floor(i / n) * 0.18 * 128) / n)),
+      n,
+      4000,
+      0,
+      1.5,
+    );
+    const flags = globalThis as { __muLayerDiagnostics?: boolean };
+    const diagnostics = flags.__muLayerDiagnostics;
+    flags.__muLayerDiagnostics = true;
+    const { frame, gl, layer, work, resize } = fixture({ forestSlope: heights });
+    if (device === 'discrete') {
+      vi.spyOn(gpuContext(gl), 'renderer').mockReturnValue('NVIDIA GeForce RTX 3090');
+      gpuContext(gl).ledger.limit = 4 * 2 ** 30;
+    }
+    resize(4000);
+    const camera = createFrameCamera(),
+      view = { cx: 2200, cy: 1100, eye: 0, scale: 1.5, pitch: 1.19, yaw: 0.05 };
+    frameCamera(camera, view, 1440, 900, 1440, 900, 1, heights);
+    const tilted = { ...frame, camera, view, width: 1440, height: 900, cssW: 1440, cssH: 900 };
+    try {
+      work(tilted);
+      for (let i = 0; i < 180; i++) {
+        const f = { ...tilted, now: i * 20 };
+        layer.draw(f);
+        const more = layer.work(100, f);
+        // A visible view can be sharp while spare pages are still being
+        // filled with the other crown mode and the upcoming zoom-out.
+        if (i > 4 && !more && !layer.stats!().pending) break;
+      }
+      const stats = layer.stats!();
+      expect(stats.treeCovered).toBeGreaterThan(0);
+      expect(stats.pending).toBe(0);
+      expect(stats.withheld).toBe(0);
+      // Once prefetch has finished, an idle view must stop baking.
+      const baked = stats.baked;
+      for (let i = 0; i < 8; i++) {
+        const f = { ...tilted, now: 4000 + i * 20 };
+        layer.draw(f);
+        layer.work(100, f);
+      }
+      expect(layer.stats!().baked).toBe(baked);
+      expect(layer.stats!().otherTier).toBe(0);
+    } finally {
+      flags.__muLayerDiagnostics = diagnostics;
+      layer.dispose();
+    }
+  });
+
   it('B1 reprojects the displayed road patch through a four-tier zoom-out before new tiles can bake', () => {
     const { frame, layer, work, change, get } = fixture();
     const at = (scale: number): LiveFrame => ({ ...frame, now: 10_000, view: { cx: 512, cy: 512, scale }, worldToPixel: [scale, scale, 300 - 512 * scale, 300 - 512 * scale] });
@@ -556,13 +671,13 @@ describe('live material ground', () => {
     bake.mockRestore();
   });
 
-  it('treats a refused refinement scratch as an optional refusal: the root stays, the slice stops, a view change retries', () => {
+  it.each(['budget', 'incomplete'] as const)('keeps the root and waits for a view change after a refinement scratch refusal (%s)', reason => {
     const { gl, frame, layer, work, bakeFailed } = fixture();
     work();
     const baker = groundBaker(gl),
       bake = baker.bake.bind(baker);
     const spy = vi.spyOn(baker, 'bake').mockImplementation((context, family, target, address) => {
-      if (address.level > 0) throw new GroundStorageError(gl, 'bake:scratch', 'budget');
+      if (address.level > 0) throw new GroundStorageError(gl, 'bake:scratch', reason);
       bake(context, family, target, address);
     });
     const refined = () => spy.mock.calls.filter(call => call[3].level > 0).length;
@@ -576,10 +691,27 @@ describe('live material ground', () => {
     // Same view, same room: no new attempt.
     layer.work!(100, near);
     expect(refined()).toBe(asked);
-    // The view changed: asked again.
-    layer.work!(100, { ...near, view: { ...near.view, cx: 700 } });
-    expect(refined()).toBe(asked + 1);
-    spy.mockRestore();
+    const changed = { ...near, view: { ...near.view, cx: 700 } };
+    const clock = vi.spyOn(performance, 'now');
+    try {
+      if (reason === 'incomplete') {
+        for (let i = 1; i <= 8; i++) layer.work!(100, { ...near, moving: true, view: { ...near.view, scale: 2.2 + i / 10 } });
+        layer.work!(100, changed);
+        expect(refined()).toBe(asked);
+        clock.mockReturnValue(performance.now() + 1000);
+        layer.work!(100, near);
+        expect(refined()).toBe(asked); // Time alone cannot restart a failed refinement.
+      }
+      layer.work!(100, changed);
+      expect(refined()).toBe(asked + 1);
+      layer.work!(100, { ...changed, exportBackground: false });
+      expect(layer.stats!().pending).toBeGreaterThan(0);
+      expect(layer.failure!()).toBeUndefined();
+    } finally {
+      clock.mockRestore();
+      spy.mockRestore();
+      layer.dispose();
+    }
   });
 
   it('links the default family early, holds its warm-up draws until the generation chain ends, then warms one per slice', () => {

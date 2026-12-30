@@ -477,7 +477,8 @@ export class GroundInputs {
         request = pending.requests.get(module)!;
       }
       if (request.state === 'failed') throw request.error;
-      for (const { name, data, format, width, height } of request.data) yield* this.stageTexture(pending, name, data, format, width, height, 1, [data]);
+      for (const { name, data, format, width, height, filter, levels } of request.data)
+        yield* this.stageTexture(pending, name, data, format, width, height, filter === 'mipmap' ? levels ?? 1 : 1, [data]);
     }
   }
 
@@ -503,9 +504,10 @@ export class GroundInputs {
     this.submissionCount++;
     pending.candidates.push(texture);
     if (levels > 1) {
-      // Explicit LOD reads must address the uploaded levels; integer textures cannot use linear filtering.
+      // Module art has a single base level. Data grids supply their own chain and keep nearest filtering.
       this.submitUpload(texture.handle, () => {
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST_MIPMAP_NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, input ? gl.NEAREST_MIPMAP_NEAREST : gl.LINEAR_MIPMAP_LINEAR);
+        if (!input) gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, levels - 1);
       });
     }
@@ -531,6 +533,10 @@ export class GroundInputs {
         yield true;
       }
       level++;
+    }
+    if (!input && levels > 1) {
+      this.submitUpload(texture.handle, () => gl.generateMipmap(gl.TEXTURE_2D));
+      yield true;
     }
     pending.textures.set(name, { texture, from, layout: key, input, used: 0 });
   }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { DrapeTile } from '../src/render/world/contract';
+import { CROWN_COVERAGE, DrapeCoverage, type DrapeTile } from '../src/render/world/contract';
 import { TilePyramid, TileRequests, tileKey } from '../src/render/world/tilePyramid';
 
 const tile = (): DrapeTile => ({ page: 0, layer: 0, u0: 0, v0: 0, span: 1 });
@@ -87,6 +87,47 @@ describe('tile pyramid of the map drape', () => {
     pyramid.begin();
     expect(pyramid.resolve(3, 2, 2, 2, 1, out)).toBe(true);
     expect(out.layer).toBe(parent);
+  });
+
+  it('holds a recently shown descendant without requesting it and rejects superseded worlds or recycled slots', () => {
+    const pyramid = new TilePyramid(1),
+      out = tile();
+    pyramid.reset(4);
+    const bake = (x: number) => pyramid.baked(6, x, 1, pyramid.spare(6, x, 1));
+    bakeAll(pyramid, 0);
+    bake(3);
+    bake(4);
+    pyramid.begin();
+    pyramid.resolve(7, 6, 3, 6, 1, out);
+    const slot = out.layer;
+    pyramid.begin();
+    expect(pyramid.recent(6, 4, 1, out)).toBe(false);
+    expect(pyramid.recent(6, 3, 1, out)).toBe(true);
+    expect(out).toMatchObject({ layer: slot, span: 1, u0: 0, v0: 0 });
+    expect(pyramid.pending(8)).toBe(0);
+    pyramid.stale();
+    expect(pyramid.recent(6, 3, 1, out)).toBe(false);
+    pyramid.reset(4);
+    bakeAll(pyramid, 0);
+    bake(3);
+    expect(pyramid.recent(6, 3, 1, out)).toBe(false);
+  });
+
+  it('trades the incoming parent for its own fine tile first when every slot is on screen', () => {
+    const pyramid = new TilePyramid(1),
+      out = tile();
+    pyramid.reset(4);
+    bakeAll(pyramid, 0);
+    for (const x of [0, 4]) pyramid.baked(6, x, 0, pyramid.spare(6, x, 0));
+    pyramid.begin();
+    for (const x of [0, 4]) pyramid.resolve(6, x, 0, 5, 1, out);
+    const slot = pyramid.spare(5, 2, 0);
+    expect(slot).toBeGreaterThanOrEqual(0);
+    expect(pyramid.needs(6, 4, 0)).toBe(false);
+    pyramid.baked(5, 2, 0, slot);
+    expect(pyramid.needs(6, 0, 0)).toBe(false);
+    expect(pyramid.needs(6, 4, 0)).toBe(true);
+    expect(pyramid.needs(5, 2, 0)).toBe(false);
   });
 
   it('keeps a tile whose region changed as the stand-in of a square that had not shown it', () => {
@@ -258,6 +299,25 @@ describe('tile pyramid of the map drape', () => {
     expect([p.tier, p.ix, p.iy]).toEqual([3, 1, 1]);
   });
 
+  it('refreshes only visible tree stamps during a gesture and reconciles the rest at release', () => {
+    const p = new TilePyramid(1), out = tile();
+    const trees = 1 << DrapeCoverage.YardTrees, walls = 1 << DrapeCoverage.Enclosures;
+    p.reset(8);
+    bakeAll(p, 0);
+    p.baked(3, 1, 1, p.spare(3, 1, 1));
+    p.deferCoverage(true, CROWN_COVERAGE);
+    p.updateCoverage(tier => tier ? trees | walls : 0);
+    p.begin();
+    p.resolve(3, 1, 1, 3, 0, out);
+    expect(p.next(8)).toBe(true);
+    expect(p.coverageFor(3, 1, 1)).toBe(trees);
+    p.baked(3, 1, 1, p.spare(3, 1, 1), trees);
+    expect(p.next(8)).toBe(false);
+    p.deferCoverage(false);
+    expect(p.next(8)).toBe(true);
+    expect(p.coverageFor(3, 1, 1)).toBe(trees | walls);
+  });
+
   it('U4 bakes the parents of a settled view into free layers only, and gives them up first', () => {
     const p = new TilePyramid(2),
       out = tile();
@@ -308,6 +368,84 @@ describe('tile pyramid of the map drape', () => {
     p.begin();
     expect(p.resolve(3, 2, 1, 3, 0, out)).toBe(true);
     expect(out.span).toBe(1);
+  });
+
+  it('prepares the newly exposed foreground beyond the old parents, within spare layers', () => {
+    const p = new TilePyramid(2), out = tile();
+    p.reset(14);
+    bakeAll(p, 1);
+    p.begin();
+    for (const x of [32, 34]) {
+      p.baked(6, x, 32, p.spare(6, x, 32));
+      p.resolve(6, x, 32, 6, x === 34 ? 1 : 2, out);
+    }
+    // Two immediate parents, one common grandparent. Three layers remain.
+    while (p.nextParent()) p.baked(p.tier, p.ix, p.iy, p.spare(p.tier, p.ix, p.iy));
+    expect(p.nextRetreat(0, 0)).toBe(false);
+    for (const address of [[4, 9, 8], [3, 5, 4], [2, 3, 2]]) {
+      expect(p.nextRetreat(0.5, 0.5)).toBe(true);
+      expect([p.tier, p.ix, p.iy]).toEqual(address);
+      p.baked(p.tier, p.ix, p.iy, p.spare(p.tier, p.ix, p.iy));
+    }
+    expect(p.nextRetreat(0.5, 0.5)).toBe(false);
+    p.begin();
+    expect(p.resolve(5, 18, 16, 5, 1, out, true)).toBe(true);
+    expect(out.span).toBe(0.5);
+    expect(p.pending(6)).toBe(1);
+    expect(p.needs(6, 34, 32)).toBe(false);
+    // A shifted focus can reuse an unvisited prediction, then stops. No
+    // loop trading the same layers and no eviction of the old viewpoint.
+    p.begin();
+    for (const x of [32, 34]) p.resolve(6, x, 32, 6, 1, out);
+    let shifted = 0;
+    while (shifted < 10 && p.nextRetreat(34 / 64, 0.5)) {
+      p.baked(p.tier, p.ix, p.iy, p.spare(p.tier, p.ix, p.iy));
+      shifted++;
+    }
+    expect(shifted).toBeGreaterThan(0);
+    expect(shifted).toBeLessThan(10);
+    expect(p.needs(6, 32, 32)).toBe(false);
+    expect(p.needs(6, 34, 32)).toBe(false);
+  });
+
+  it('rechecks deferred predictions and follows a new orbit target or foreground priority within a selection', () => {
+    const p = new TilePyramid(2), out = tile();
+    p.reset(16);
+    bakeAll(p, 1);
+    p.begin();
+    p.resolve(6, 32, 32, 6, 2, out);
+    p.resolve(6, 34, 32, 6, 1, out);
+    const next = (cx = 0.5) => {
+      expect(p.nextRetreat(cx, 0.5)).toBe(true);
+      return [p.tier, p.ix, p.iy];
+    };
+    expect(next()).toEqual([4, 9, 8]);
+    p.deferred.add(tileKey(4, 9, 8));
+    expect(next()).toEqual([3, 5, 4]);
+    p.deferred.clear();
+    expect(next()).toEqual([4, 9, 8]);
+    expect(next(34 / 64)).toEqual([4, 8, 8]);
+    p.resolve(6, 32, 32, 6, 0, out);
+    expect(next(34 / 64)).toEqual([4, 7, 8]);
+  });
+
+  it('sharpens exposed roads before replacing a finer tile during the same gesture', () => {
+    const p = new TilePyramid(2), out = tile();
+    p.reset(10);
+    bakeAll(p, 1);
+    p.baked(4, 4, 0, p.spare(4, 4, 0));
+    p.begin();
+    p.resolve(4, 4, 0, 4, 1, out);
+    p.begin();
+    p.resolve(4, 4, 0, 3, 1, out, true);
+    expect(out.span).toBe(1);
+    expect(p.hasMagnifiedInk).toBe(false);
+    p.resolve(4, 6, 0, 3, 2, out, true);
+    expect(out.span).toBeLessThan(0.5);
+    expect(p.hasMagnifiedInk).toBe(true);
+    expect(bakeAll(p, 8)).toEqual(['3/3/0', '3/2/0']);
+    p.begin();
+    expect(p.hasMagnifiedInk).toBe(false);
   });
 
   it('passes over a deferred tile without losing it, and names it again once cleared', () => {

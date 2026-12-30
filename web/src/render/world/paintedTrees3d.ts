@@ -2,8 +2,7 @@
  * The 3D trees of the Painted map and the Parchment stand on the 2D trees: the Painted map's woods stamps (paintedPlacement.ts,
  * the TS mirror of paintedTrees.glsl paintRoot and paintWoodsKeep; vegetationMix.ts vegetationPick for the brush) and the
  * parchment's wood marks (paperMarks.glsl paperMark at true size), with the same brush, variant, pigment and size. The tilted
- * view draws them as billboards of that specimen's authored side view (paintedTreesShader.ts), its foliage at the 2D crown's
- * colour, so a tree of the flat map becomes the same tree upright.
+ * view uses those very brushes on branches in space, retaining their side profiles at small projected sizes.
  *
  * Instances use the tree layer's TREE_STRIDE layout: x, y (m), ground height (m), crown radius (m) | sprite cell side (m), brush
  * (index + 1, negative when mirrored), bare brush + turn share (packTurn), range jitter (rad, read by the layer's distance
@@ -14,6 +13,7 @@
  * height. Both keep trunks off the drawn water; a tree can differ from its ground crown only on a trunk within a texel of it.
  * Both also hold a woods root against forestCrown's beach and cliff draw (paintWoodsRooted), the Satellite crowns' rule.
  */
+import { canopyPigments } from '../ground/modules/painted/paintedCanopy';
 import { forestHash, type ForestField, type LandDetail } from '../../../../rust/bridge/terrainForest';
 import type { ClimateZone } from '../../../../rust/bridge/terrainClimate';
 import { season } from '../ground/modules/climate';
@@ -29,7 +29,8 @@ import type { CanopyTree, CityCanopy } from '../cityGrove';
 import { PAPER_BRUSH_SPAN } from '../ground/modules/paper/paperBrushes';
 import { PAPER_MARKS } from '../ground/modules/paper/paper.params';
 import { uniformName, type GroundParamOverrides } from '../ground/params';
-import { PATCH_CDF } from '../ground/modules/paper/paper';
+import { PATCH_CDF, scallopSalt } from '../ground/modules/paper/paper';
+import { engravedTree, PAPER_SPACING } from './engravedTrees';
 import { VEGETATION_FAMILIES, type VegetationFamily } from '../ground/modules/vegetationAtlas';
 import { SYMBOL_CELLS } from '../parchmentSymbols';
 import { penSymbol, sheetTreeMarks, TEX_SALT } from '../cartography/symbols';
@@ -83,7 +84,7 @@ type Paint = Extract<MaterialRecipe, { kind: 'paintedMap' }>['paintedMap']['pain
 /** The draw uniforms of the brushed trees: the look's pigments and the season's leaf, autumn, spring and crown snow. A season
  * change makes a new palette, never new instances. */
 export interface PaintedTreePalette {
-  /** Painted map: the four pigments' factors on a brush tint (paintLeafColor's lightness and 30 % of the hue); Parchment: the
+  /** Painted map: the four pigments' factors on a brush tint (canopyPigments); Parchment: the
    * symbols' fill and ink. */
   tints: Float32Array;
   /** The colour the leaves turn toward (paintLeafColor), the trunks' between fill and ink on the parchment. */
@@ -116,14 +117,8 @@ const PAINT_SNOW = [0.925, 0.93, 0.915];
  * crowns' snow by the calendar's crown snow). `snowAt`: the ground snow at a height (seasonPalette.ts groundSnowAtAltitude). */
 export function paintedTreePalette(paint: Paint, painted: Extract<MaterialRecipe, { kind: 'paintedMap' }>['paintedMap'], snowAt: (metres: number) => number): PaintedTreePalette {
   // The ground's own recipe (zone and calendar), so a shedding tree is bare in 3D exactly when the 2D woods are (uClimateSeason.y).
-  const year = season({ recipe: painted } as never),
-    mean = [0, 1, 2].map(i => paint.crowns.reduce((sum, c) => sum + c[i], 0) / 4),
-    luma = (c: readonly number[]) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-  // paintLeafColor's factor of each pigment on the brush tint (uPaintCrownMean: the pigments' mean).
-  const tints = paint.crowns.flatMap(own => {
-    const lightness = luma(own) / Math.max(luma(mean), 0.02);
-    return own.map((c, i) => lightness * (1 + (c / Math.max(mean[i] * lightness, 0.02) - 1) * 0.3));
-  });
+  const year = season({ recipe: painted } as never);
+  const { tints } = canopyPigments(paint.crowns);
   const town = paint.crownAtlas === 'inked' ? treeSeason(0) : undefined;
   return {
     tints: Float32Array.from(tints),
@@ -181,7 +176,7 @@ export interface PaintedTreeSource {
   tufts?: { key: number; at(minX: number, minY: number, side: number): readonly GrassTuft[] };
   engravedTrees?: { key: number; at(minX: number, minY: number, side: number): readonly SheetTree[] };
   /** The parchment's mark rules (paper.ts paperWoods: uPaperDensity, uPaperTrees). */
-  paper?: { density: number; conifer: number; palm: number; larch: number; zone: ClimateZone };
+  paper?: { density: number; conifer: number; palm: number; larch: number; zone: ClimateZone; scalloped?: boolean };
 }
 export type TreeAtlas = 'painted' | 'inked' | 'paper';
 /** A grass tuft of the flat sheet: its point (m), its symbol size (m) and its variant (0..1). */
@@ -241,8 +236,6 @@ const INKED_TOWN_TREE = 1 << 21;
 const PAINTED_ORCHARD = 1 << 22;
 /** Instance float 6: the bare brush (integer part) and the brush turn as a share of a full turn. */
 const packTurn = (bare: number, turn: number): number => bare + ((((turn / (2 * Math.PI)) % 1) + 1) % 1);
-/** The parchment marks' lattice (paperWoods.glsl PAPER_SPACING) and salt (paper.params.ts paperMarks.salt). */
-const PAPER_SPACING = 6;
 /** The z of a parchment mark cell's cliff draw (paperWoods.glsl PAPER_ROCK_DRAW), apart from its placement (1201), species
  * (1202) and tone (1203) hashes. */
 const PAPER_ROCK_DRAW = 1237;
@@ -297,12 +290,19 @@ const PAINTED = family('painted'),
 export class PaintedTreePlacement {
   private readonly zone: ClimateZone;
   private readonly art: readonly number[];
+  private readonly engravingSalt: number;
+  readonly engraved: boolean;
+  /** A change of lattice must retire the old sprites before the next stand streams in. */
+  readonly standKey: string;
   /** Only placement and brush selection enter the block key. Pigments and season are draw uniforms. */
   readonly key: string;
   readonly palette: PaintedTreePalette;
   readonly atlas: TreeAtlas;
 
   constructor(private readonly source: PaintedTreeSource) {
+    this.engraved = !!source.paper?.scalloped;
+    this.engravingSalt = this.engraved ? scallopSalt(source.seed) : 0;
+    this.standKey = JSON.stringify([source.atlas, source.spacing, source.paper, source.seed, source.zone, source.forest]);
     this.key = JSON.stringify([source.spacing, source.seed, source.climate, source.zone, source.forest, source.atlas, source.biome, source.townValue, source.paper, source.tufts?.key, source.engravedTrees?.key]);
     this.palette = source.palette;
     this.atlas = source.atlas;
@@ -464,13 +464,23 @@ export class PaintedTreePlacement {
       salt = (seed ^ (PAPER_MARKS.members.salt.value as number)) >>> 0,
       // paperMarks.glsl uPaperBrushFamily: the zone's family of each mark kind (vegetationMix.ts vegetationMarks).
       slots = vegetationMarks(rules.zone),
-      x0 = Math.floor(minX / PAPER_SPACING) - 1,
-      x1 = Math.floor((minX + side) / PAPER_SPACING),
-      y0 = Math.floor(minY / PAPER_SPACING) - 1,
-      y1 = Math.floor((minY + side) / PAPER_SPACING);
-    for (let cy = y0; cy <= y1; cy++) {
+      x0 = Math.floor(minX / PAPER_SPACING),
+      x1 = Math.ceil((minX + side) / PAPER_SPACING),
+      y0 = Math.floor(minY / PAPER_SPACING),
+      y1 = Math.ceil((minY + side) / PAPER_SPACING);
+    for (let cy = y0; cy < y1; cy++) {
       if (cy > y0 && (cy - y0) % ROW_BAND === 0) yield;
-      for (let cx = x0; cx <= x1; cx++) {
+      for (let cx = x0; cx < x1; cx++) {
+        if (rules.scalloped) {
+          const mark = engravedTree(inputs, cx, cy, this.engravingSalt, rules);
+          if (!mark || mark.x < minX || mark.y < minY || mark.x >= minX + side || mark.y >= minY + side) continue;
+          const { x, y, ground, radius, needle, variant, jitter, tone } = mark,
+            family = VEGETATION_FAMILIES[slots[needle ? 1 : 0]],
+            brush = family.first + Math.floor(variant * family.count);
+          // Scalloped crowns keep their ink in winter. Only snow changes with the season.
+          out.push(x, y, ground, radius, (2 * radius) / PAPER_BRUSH_SPAN, brush + 1, packTurn(brush, 0), jitter, 1, 1, 1, packTree(0, false, 0, needle ? 128 + Math.round(0.65 * tone) : tone, 0));
+          continue;
+        }
         const placement = forestHash(cx, cy, 1201, salt),
           species = forestHash(cx, cy, 1202, salt);
         if (byte(species, 0) >= rules.density) continue;

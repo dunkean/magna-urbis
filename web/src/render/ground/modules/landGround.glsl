@@ -81,9 +81,10 @@ Micro overviewMicro(Site site, Environment env, Substrate base, uint seed, float
       float ledges = 0.0;
       for (int i = 0; i < 3 + uLoopZero; i++) {
         float thickness = i == 0 ? 18.0 : i == 1 ? 4.5 : 1.1;
+        float k = 1.0 - sm(0.125, 0.25, fp * (slope + 0.3) / (0.55 * thickness));
+        if (k == 0.0) break; // all subsequent strata are thinner
         float z = base.rise / thickness;
         z = z + 0.25 * sin(2.1 * z) + 0.08 * sin(5.3 * z + 1.7) + (i == 0 ? 0.3 * band : 0.0);
-        float k = 1.0 - sm(0.125, 0.25, fp * (slope + 0.3) / (0.55 * thickness));
         ledges += (i == 0 ? 0.30 : i == 1 ? 0.22 : 0.14) * bed(z, seed + uint(41 + i)) * k * (0.25 + 0.75 * sm(-0.5, 0.5, i == 2 ? 0.0 : -band));
       }
       tone += face * relief * ledges * dry;
@@ -92,13 +93,17 @@ Micro overviewMicro(Site site, Environment env, Substrate base, uint seed, float
   return Micro(hue * clamp(tone, 0.55, 1.45), microSlope * dry, cavity);
 }
 
+vec2 sandWind(uint seed) {
+  float a = 0.006135923 * float(seed & 1023u);
+  return vec2(cos(a), sin(a));
+}
+
 // dunes: (tone, slope.xy)
 vec3 dunes(Site site, float amount, uint seed) {
   float fp = site.footprint;
   float wavelength = 150.0 + 350.0 * float((seed >> 10) & 255u) / 255.0;
   if (amount <= 0.01 || fp >= 0.3 * wavelength) return vec3(0.0);
-  float a = 0.006135923 * float(seed & 1023u);
-  vec2 dir0 = vec2(cos(a), sin(a));
+  vec2 dir0 = sandWind(seed);
   vec3 bend = noiseBand(site.world, 3.6 * wavelength, seed + 781u);
   vec3 kink = noiseBand(site.world, 1.3 * wavelength, seed + 782u);
   float swell = (0.55 + 0.45 * sm(-1.2, 0.8, bend.x - 0.6 * kink.x)) * amount;
@@ -119,6 +124,61 @@ vec3 dunes(Site site, float amount, uint seed) {
   return o;
 }
 
+// Wind deposits on the exposed desert floor. Only the mobile landform
+// carries slip faces. On firm sandy ground the wind just combs the surface.
+// The return value is a normal perturbation, never a change of elevation.
+vec2 windSand(inout vec3 colour, vec2 world, float fp, uint seed, Environment env, float exposed, out float deposit) {
+  deposit = 0.0;
+  Landforms u = env.units;
+  float dry = clamp(exposed * (1.0 - env.wet) * (1.0 - env.snow) * (1.0 - env.grass), 0.0, 1.0);
+  float dune = dry * u.sand;
+  float loose = sm(0.32, 0.74, env.sand) * (1.0 - sm(0.14, 0.56, env.rock));
+  loose *= 1.0 - clamp(u.gravel + u.pavement + u.pan + u.rim + u.wash, 0.0, 1.0);
+  float sand = max(dune, dry * loose);
+  if (sand < 0.01 || (dune < 0.01 && fp >= 0.5)) return vec2(0.0);
+  deposit = sm(0.04, 0.7, sand) * (1.0 - sm(0.18, 0.48, fp));
+  vec2 wind = sandWind(seed);
+  vec2 p = rot(world, vec2(wind.x, -wind.y));
+  vec2 slope = vec2(0.0);
+  float tone = 0.0, shelter = 0.0;
+  float ripple = fp < 0.30 * 1.65 ? 0.72 * sqrt(sand) + 0.28 * dune : 0.0;
+  // Secondary dunes, low drifts and fine ripples share the wind of the
+  // existing large forms. Warp the crest lines more across than along it.
+  // Use the local phase gradient for both the light and the sampling limit.
+  for (int i = 0; i < 3 + uLoopZero; i++) {
+    float period = i == 0 ? 18.5 : i == 1 ? 1.65 : 0.36;
+    if (fp >= 0.30 * period) break;
+    float amount = i == 0 ? sqrt(dune) : ripple;
+    if (amount < 0.01) continue;
+    vec2 scale = period * vec2(3.9, 2.25);
+    vec3 warp = planeNoise(p / scale, seed + 785u + uint(i));
+    float wave = TAU / period;
+    float phase = p.x * wave + 1.65 * warp.x;
+    vec2 rate = vec2(wave, 0.0) + 1.65 * warp.yz / scale;
+    float pixel = fp * max(wave, length(rate)) / TAU;
+    float keep = amount * (1.0 - sm(0.095, 0.30, pixel));
+    if (keep == 0.0) continue;
+    // Break the ridges into tongues with a long rising windward face,
+    // a rolled lip and a steeper, slightly darker lee. Differentiate the
+    // profile analytically instead of sampling neighbouring ground texels.
+    float strength = keep * (0.48 + 0.52 * sm(-1.3, 0.5, warp.x)) * (1.0 - 0.65 * shelter);
+    float skew = phase - 0.69 * sin(phase);
+    float crest = sin(skew);
+    float grade = cos(skew) * (1.0 - 0.69 * cos(phase)) * (1.0 + 0.52 * crest);
+    if (i == 0) shelter = strength * sm(0.12, 1.35, -grade);
+    slope += rate * (strength * grade * (i == 0 ? 0.72 : i == 1 ? 0.024 : 0.0058));
+    tone += strength * (i == 0 ? 0.12 : 0.066) * (crest - 0.55 * max(0.0, -grade));
+  }
+  colour *= 1.0 + tone * vec3(0.82, 1.0, 1.32);
+  // Resolve darker mineral grains against the pale surface only while
+  // they cover several texels. The sheltered slip face is smoother.
+  if (fp < 0.018) {
+    float grain = pattern(world, 0.06, fp, seed + 789u);
+    colour *= 1.0 + vec3(0.055, 0.068, 0.081) * sand * (1.0 - 0.52 * shelter) * clamp(grain, -1.6, 1.15);
+  }
+  return rot(slope, wind) * inversesqrt(1.0 + 1.6 * dot(slope, slope));
+}
+
 vec3 panFloor(Site site, vec4 color, float tone, uint seed) {
   vec2 world = site.world;
   float fp = site.footprint;
@@ -128,16 +188,17 @@ vec3 panFloor(Site site, vec4 color, float tone, uint seed) {
   vec3 clay = color.rgb * mix(vec3(0.79, 0.68, 0.56), vec3(1.02, 0.90, 0.76), sm(-1.0, 1.2, clayTone + 0.32 * basin));
   vec3 crust = mix(vec3(0.78, 0.75, 0.67), vec3(0.91, 0.90, 0.83), sm(-1.0, 1.0, basin + 0.65 * clayTone));
   vec3 pan = mix(clay, crust, salt) * (0.97 + 0.06 * tone);
-  if (fp < 3.0) {
+  if (fp < 8.0 * 0.26) {
     vec2 q = rot(world, vec2(0.85, 0.53)) + 1.05 * vec2(clayTone, pattern(world, 17.0, fp, seed + 1703u));
     float grain = pattern(world, 1.3, fp, seed + 1704u);
     for (int i = 0; i < 2 + uLoopZero; i++) {
       float size = i == 0 ? 8.0 : 1.35;
       float pixel = fp / size;
-      if (pixel > 0.3) continue;
+      if (pixel >= 0.26) break;
+      float broken = sm(-0.9, 0.65, clayTone + 0.5 * grain + (i == 0 ? 0.65 : -0.45));
+      if (broken == 0.0) continue;
       vec2 p = i == 0 ? vec2(q.x, q.y / 0.73) : rot(q, vec2(0.79, -0.62));
       vec4 fc = facets((p + vec2(0.12, -0.09) * grain) / size, seed + uint(1705 + i));
-      float broken = sm(-0.9, 0.65, clayTone + 0.5 * grain + (i == 0 ? 0.65 : -0.45));
       float width = (i == 0 ? 0.024 : 0.040) * (0.65 + 0.7 * broken);
       float aa = max(pixel, 0.006);
       float gap = 1.0 - sm(max(width - aa, 0.0), width + aa, fc.y);
@@ -155,7 +216,7 @@ vec3 paintLandforms(vec3 color, Site site, Environment env, vec3 micro, uint see
   float tone = 0.93 + 0.14 * env.tone;
   float fp = site.footprint;
   float block = 0.0, joint = 0.0, border = 0.0;
-  if (u.gravel + u.pavement > 0.01 && fp < 7.5) {
+  if (u.gravel + u.pavement > 0.01 && fp < 14.0 * 0.25) {
     for (int i = 0; i < 2 + uLoopZero; i++) {
       float size = i == 0 ? 14.0 : 3.2;
       float keep = 1.0 - sm(size * 0.1, size * 0.25, fp);
@@ -180,6 +241,40 @@ vec3 paintLandforms(vec3 color, Site site, Environment env, vec3 micro, uint see
   color = mix(color, uClimateArt[9].rgb * 0.56 * micro, 0.75 * u.rim);
   if (u.pan > 0.001) color = mix(color, panFloor(site, uClimateArt[9], env.tone, seed), u.pan);
   return color;
+}
+
+// Wind-stretched heath follows the shoulders of the terrain. In low
+// hollows the same mat breaks into raised islands over dark damp peat.
+vec3 tundraGround(vec3 ground, Site site, Environment env, vec3 grain, uint seed, inout vec2 formSlope) {
+  float fp = site.footprint;
+  float exposed = clamp(1.0 - env.units.pavement - env.units.gravel - env.units.wash, 0.0, 1.0);
+  float amount = exposed * (1.0 - sm(0.25, 0.8, env.rock)) * (1.0 - sm(13.0, 34.0, fp));
+  if (amount < 0.005) return ground;
+  vec2 p = rot(site.world, vec2(0.8, 0.6));
+  float detail = 1.0 - sm(0.7, 4.5, fp);
+  float heath = pattern(p, 164.0, fp, seed + 1821u);
+  float bend = pattern(site.world, 78.0, fp, seed + 1822u);
+  p += vec2(4.0 * bend, 6.0 * heath);
+  float mat = pattern(p / vec2(1.0, 1.42), 19.0, fp, seed + 1823u) * (0.25 + 0.75 * detail);
+  float cushion = 0.0;
+  if (fp < 1.5) {
+    vec3 mound = planeNoise(p / vec2(3.2, 5.1), seed + 1824u) * (1.0 - sm(0.45, 1.5, fp));
+    cushion = mound.x;
+    formSlope += amount * rot(mound.yz / vec2(3.2, 5.1), vec2(0.8, -0.6)) * 0.026;
+  }
+  float rel = clamp(site.tpi * 40.0, -1.0, 1.0);
+  float rise = 0.40 * heath + 0.24 * bend + 0.34 * mat + 0.19 * cushion + 0.68 * rel;
+  float damp = clamp(env.wet + 0.38 * env.mottle - rel - 0.42 * heath, 0.0, 1.0);
+  float edge = min(0.75, 0.11 + 0.06 * fp);
+  float peat = damp * (1.0 - sm(-0.45 - edge, -0.1 + edge, rise));
+  float lichen = sm(0.36 - edge, 0.83 + edge, rise) * (1.0 - 0.55 * damp);
+  float rust = sm(0.04 - edge, 0.7 + edge, bend - 0.42 * mat + env.tone - 0.5);
+  vec3 heathTint = mix(vec3(0.38, 0.41, 0.26), vec3(0.47, 0.36, 0.24), rust);
+  vec3 colour = mix(heathTint, vec3(0.32, 0.38, 0.26), damp);
+  colour = mix(colour, vec3(0.22, 0.23, 0.19), peat);
+  colour = mix(colour, vec3(0.58, 0.56, 0.42), lichen);
+  colour *= grain * (1.0 + 0.052 * clamp(mat + cushion, -1.5, 1.5));
+  return mix(ground, colour * mix(vec3(1.0), uClimateHerb, 0.56), amount * (0.48 + 0.28 * detail));
 }
 
 // open_ground: colour in rgb, form slope in the out parameter.
@@ -248,6 +343,22 @@ vec3 openGround(Site site, vec2 baseGradient, Environment env, Substrate base, M
   }
   open = mix(open, wetColor, 0.8 * env.wet);
   open *= mix(vec3(1.0), uClimateHerb, max(env.grass, 0.3) * (1.0 - env.rock));
+  // Grassland between holdings. Low hollows carry denser, cooler turf,
+  // dry shoulders catch the light; the fine lay follows the same swath
+  // as the Extra meadow tufts. Leave arid minerals and scree untouched.
+  float turf = cov * (1.0 - env.wet) * (1.0 - sm(0.39, 0.75, env.slope));
+  if (turf > 0.015 && fp < 10.0) {
+    vec2 p = rot(world, vec2(0.8, 0.6));
+    float bed = pattern(p, 34.0, fp, seed + 1014u);
+    float lay = 0.0;
+    if (fp < 2.3) lay = planeNoise(p / vec2(4.2, 9.4), seed + 1121u).x * (1.0 - sm(0.8, 2.3, fp));
+    float swathe = clamp(0.68 * bed + 0.34 * lay + 0.30 * rel - 0.36 * rill, -1.0, 1.0);
+    float sun = sm(0.06, 0.76, swathe);
+    vec3 meadow = open * (vec3(0.99, 0.99, 1.02) + vec3(0.11, 0.075, 0.047) * swathe);
+    meadow = mix(meadow, vec3(0.53, 0.46, 0.28) * uClimateHerb, 0.21 * sun);
+    open = mix(open, meadow, turf * (1.0 - sm(4.0, 10.0, fp)));
+  }
+  if (zone() == 5 && fp < 34.0 && env.snow < 1.0) open = tundraGround(open, site, env, micro.tone, seed, formSlope);
   float coastal = (1.0 - sm(160.0, 400.0, site.shore)) * sm(0.0, 0.15, site.openness);
   open = mix(open, base.sediment * 0.9, base.flats * (1.0 - env.grass * (1.0 - coastal)));
   if (env.snow > 0.0) {
@@ -315,7 +426,9 @@ vec4 groundDetail(vec2 world, uint seed, float footprint, float dry, float rock)
     float keep = detailVisibility(wavelength * aspect * BAND[band].w, footprint);
     float slope = BAND[band].y / wavelength;
     variance += slope * slope * (1.0 + 1.0 / (aspect * aspect)) * DIR[band].z * (1.0 - keep * keep);
-    if (keep <= 0.0 || dry <= 0.0) continue;
+    // Keep the unresolved variance above even where gravel contributes
+    // no clasts. The nine neighbouring stones would all be weighted zero.
+    if (keep <= 0.0 || dry <= 0.0 || (band == 2 && rock <= 0.30)) continue;
     vec2 cs = DIR[band].xy;
     uint q = (seed >> 29) & 3u;
     cs = q == 1u ? vec2(-cs.y, cs.x) : q == 2u ? -cs : q == 3u ? vec2(cs.y, -cs.x) : cs;
@@ -389,6 +502,12 @@ LandGround landGround(vec2 world, LandSiteSub s, LandEnv le) {
   Micro micro = overviewMicro(site, env, sub, seed, water);
   vec2 formSlope;
   g.open = openGround(envSite, base.gradient, env, sub, micro, seed, formSlope);
+  vec2 sandSlope = vec2(0.0);
+  float deposit = 0.0;
+  if (uPhysicalLookKind == 0 && zone() == 7 && fp < 5.55) {
+    float exposedSand = (1.0 - water) * (1.0 - tended) * (1.0 - sub.beach) * (1.0 - sub.flats);
+    sandSlope = windSand(g.open, world, fp, seed, env, exposedSand, deposit);
+  }
   g.groundGradient = s.surfaceGradient + formSlope;
   float gain = mix(0.02 + 0.43 * env.rock + 0.07 * (1.0 - env.grass), 0.008, env.snow);
   // Multiscale re-details the level-0 surface: both ground_detail fields from one call site.
@@ -402,11 +521,14 @@ LandGround landGround(vec2 world, LandSiteSub s, LandEnv le) {
     if (i == 0) detail = d;
     else msDetail = d;
   }
-  g.normal = normalize(vec3(-g.groundGradient - (detail.yz + micro.slope + sub.rockSlope) * gain, 1.0));
+  // Fine sand covers the generic stony bumps instead of adding another
+  // frequency to them. Leave the structural terrain and its height intact.
+  float crust = 1.0 - 0.85 * deposit;
+  g.normal = normalize(vec3(-g.groundGradient - (detail.yz + micro.slope + sub.rockSlope) * (gain * crust) - sandSlope, 1.0));
   g.ao = clamp(1.0 - (0.10 * max(-detail.x * 12.0, 0.0) + 0.09 * (sub.rockCavity + micro.cavity) * (1.0 - env.snow)) * env.rock, 0.8, 1.0);
   g.roughness = clamp(sqrt(sqrt(pow(mix(0.88, 0.54, env.rock), 4.0) + gain * gain * detail.w)), 0.4, 0.98);
   float sward = clamp(detail.x * 4.0, -1.0, 1.0) * 0.025 * env.grass * (1.0 - env.snow) * detailVisibility(0.32, fp);
-  g.flr = 1.0 + clamp(detail.x * 10.0, -1.0, 1.0) * mix(mix(0.04, 0.06, env.rock), 0.006, env.snow) + sward;
+  g.flr = 1.0 + clamp(detail.x * 10.0, -1.0, 1.0) * mix(mix(0.04, 0.06, env.rock), 0.006, env.snow) * crust + sward;
   g.height = landHeight + detail.x * gain;
   vec3 closedTinted = sub.closed * uClimateArt[4].rgb;
   if (look == 1) {

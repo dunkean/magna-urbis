@@ -25,10 +25,40 @@ vec3 yellowCrop(float crop, float date) {
   return mix(rape, sun, sm(0.555, 0.585, crop));
 }
 
+// Long harvesting passes inside a holding. Derive their frame from its
+// unfiltered angle alone: the crop tone varies within a strip and across
+// mips. Neither that nor a change of tile may move a row by a metre.
+vec3 fieldBands(vec3 color, vec2 world, vec2 across, float angleByte, float grain, float date, float fp, float edge, uint seed) {
+  uint frame = fhash(ivec3(int(angleByte), 491, 0), seed);
+  vec3 r = vec3(uvec3(frame, frame >> 8, frame >> 16) & 255u) / 255.0;
+  float width = 12.0 + 15.0 * r.x;
+  float visible = 1.0 - sm(0.23, 0.88, fp / width);
+  if (visible <= 0.0) return color;
+  float along = dot(world, vec2(across.y, -across.x));
+  float bend = (1.4 + 4.2 * r.y) * sin(along * 0.009 + 6.283185 * r.z);
+  float u = (dot(world, across) + bend) / width + r.y;
+  // Blend neighbours at their actual common boundary. A broad band is
+  // still readable after its narrow division has fallen below a pixel.
+  float boundary = floor(u + 0.5);
+  float d = (u - boundary) * width;
+  float aa = max(0.34, 0.55 * fp);
+  uint pair = fhash(ivec3(int(boundary), 492, 0), frame);
+  uint prev = fhash(ivec3(int(boundary) - 1, 492, 0), frame);
+  float tone = mix(float(prev & 255u), float(pair & 255u), sm(-aa, aa, d)) / 255.0;
+  float seam = (1.0 - sm(0.0, 0.49 + aa, abs(d))) * min(1.0, 0.62 / aa);
+  float growing = sm(0.15, 0.37, date) * (1.0 - sm(0.64, 0.72, date));
+  float strength = visible * sm(0.2, 1.65 + 0.35 * fp, edge);
+  float contrast = mix(0.105, 0.22, grain * growing) * (0.65 + 0.55 * r.z);
+  vec3 strip = color * (1.0 + contrast * (tone - 0.5) - 0.086 * seam);
+  // In some cereal fields a delayed strip stays olive among the straw.
+  float late = (1.0 - sm(0.04, 0.23, tone)) * grain * growing * sm(0.39, 0.51, date);
+  strip = mix(strip, vec3(0.415, 0.45, 0.255), 0.46 * late);
+  return mix(color, strip, strength);
+}
+
 Holding holding(OccSite site, float green, vec3 bare, float dry) {
   vec2 world = site.world;
   float fp = site.footprint;
-  float cell = byteCell(uLandDetail, uLandDetailRect);
   CropSample cropSample = sampleCrop(world, fp);
   float sd = cropSample.edge;
   float edge = max(sd, 0.0);
@@ -38,20 +68,31 @@ Holding holding(OccSite site, float green, vec3 bare, float dry) {
   h.hasCrop = true;
   h.crop = cropByte;
   uint salt = site.seed + 977u;
-  float patchy = noise3(vec3(world / 70.0, cropByte * 23.0), salt);
-  float soil = noise3(vec3(world / 23.0, cropByte * 23.0), salt + 1u);
-  float crop = clamp(cropByte + patchy * 0.012, 0.0, 1.0);
-  vec3 color = mix(fieldTone(crop, green, site.date), fieldDry(crop, green, bare), dry);
+  // Noise may change the light on a crop, never which crop occupies the plot.
+  float crop = cropByte;
+  // Same climatic shift as the raised ears in world/groundCover.ts.
+  float date = site.date - 0.062 * uClimateSeason.w - 0.036 * sm(2.0, 12.0, uClimateYear.x);
+  float inside;
+  int landClass = mLandClass(world, inside);
+  vec3 field = fieldTone(crop, green, site.date);
+  // Wheat and barley, then rye and oats, on either side of the oilseeds.
+  float grain = sm(0.24, 0.30, crop) * (1.0 - sm(0.43, 0.51, crop) + sm(0.62, 0.70, crop) - sm(0.79, 0.87, crop));
+  if (landClass == 0) {
+    float gold = sm(0.40, 0.51, date);
+    vec3 stalk = mix(vec3(0.395, 0.452, 0.251), vec3(0.675, 0.607, 0.407), gold);
+    stalk = mix(stalk, vec3(0.548, 0.475, 0.336), sm(0.62, 0.69, date));
+    field = mix(field, stalk, grain * green * (0.79 - 0.39 * sm(0.43, 0.70, crop)));
+    field = mix(field, vec3(0.428, 0.337, 0.266), 0.38 * (1.0 - sm(0.07, 0.19, crop)));
+  }
+  vec3 color = mix(field, fieldDry(crop, green, bare), dry);
   float yellow = sm(0.45, 0.52, crop) * (1.0 - sm(0.62, 0.69, crop));
-  if (yellow > 0.0) color = mix(color, yellowCrop(crop, site.date), yellow);
-  float mottle = sm(0.25, 0.9, 0.5 + 0.5 * sin(cropByte * 157.0 + 1.3));
-  color *= 1.0 + mottle * (0.025 * patchy + 0.02 * soil);
+  if (yellow > 0.0) color = mix(color, yellowCrop(crop, landClass == 0 ? date : site.date), yellow);
   float ridge = (1.0 - sm(2.4, 5.0, fp)) * (1.0 - sm(0.16, 0.24, crop)) * sm(0.35, 0.75, 0.5 + 0.5 * sin(cropByte * 97.0 + 0.4));
   float row = 1.0 - sm(0.35, 0.95, fp);
-  // Straight furrows and their relief would cross the hillside's contour walls.
-  float inside;
-  if ((ridge > 0.0 || row > 0.0) && !terraceClass(mLandClass(world, inside))) {
+  // Cereal furrows would cross contour walls and ripple flooded rice beds.
+  if (fp < 24.0 && !terraceClass(landClass) && !paddyClass(landClass)) {
     vec2 across = cropAcross(cropSample);
+    if (landClass == 0) color = fieldBands(color, world, across, cropSample.angleByte, grain, date, fp, edge, salt);
     float u = dot(world, across);
     float phase = u * 6.2831855 / 10.0;
     color *= 1.0 + 0.018 * cos(phase) * ridge;
@@ -64,18 +105,53 @@ Holding holding(OccSite site, float green, vec3 bare, float dry) {
     h.slope = across * slope;
   }
   float speck = 1.0 - sm(0.25, 0.7, fp);
-  if (speck > 0.0) color *= 1.0 + speck * 0.05 * surf(world, 1.0 / 1.7, salt + 4u);
-  float close = 1.0 - sm(0.7, 2.6, fp);
-  if (close > 0.0) {
-    float balk = close * sm(-0.15, 0.35, patchy) * (1.0 - sm(0.12, 0.55, edge + 0.15 * soil));
-    color = mix(color, mix(vec3(0.33, 0.31, 0.21), vec3(0.32, 0.38, 0.22), green) * (1.0 + 0.08 * patchy), balk * 0.45);
-    h.roughness = mix(0.94, 0.86, balk);
+  if (speck > 0.0) color *= 1.0 + speck * 0.016 * surf(world, 1.0 / 1.7, salt + 4u);
+  // Both 3D fields belong to the margins alone. Each axis of noise3
+  // contributes at most 0.5 before scaling: the nearer lattice plane
+  // carries the larger interpolation weight. Thus |noise3| <= 7.875.
+  float close = 0.0, limit = 0.0, outer = 0.0;
+  float aa = max(0.29, 0.55 * fp);
+  bool margin = false;
+  if (landClass != 0) {
+    close = 1.0 - sm(0.7, 2.6, fp);
+    limit = (1.0 - sm(0.0, max(fp * 0.8, 1.2), edge)) * (1.0 - close) * (1.0 - sm(14.0, 40.0, fp));
+    margin = (close > 0.0 && edge < 2.0) || limit > 0.0;
+  } else if (fp < 36.0) {
+    outer = (2.0 * mLandDetailLevel(world, 0).b - 1.0) * detailEdgeRange();
+    margin = outer < 4.0 + aa;
   }
-  float limit = (1.0 - sm(0.0, max(fp * 0.8, 1.2), edge)) * (1.0 - close) * (1.0 - sm(14.0, 40.0, fp));
-  if (limit > 0.0) {
-    float lod = max(log2(fp / cell), 0.0);
-    float contrast = sm(0.04, 0.15, abs(mLandDetailSample(world, lod + 1.5).r - cropByte));
-    color *= 1.0 - 0.1 * limit * contrast * sm(-0.3, 0.3, soil + 0.5 * patchy);
+  float patchy = 0.0, soil = 0.0;
+  if (margin) {
+    patchy = noise3(vec3(world / 70.0, cropByte * 23.0), salt);
+    soil = noise3(vec3(world / 23.0, cropByte * 23.0), salt + 1u);
+  }
+  if (landClass != 0) {
+    // Keep the existing parcel margins beneath authored class marks.
+    if (close > 0.0) {
+      float balk = close * sm(-0.15, 0.35, patchy) * (1.0 - sm(0.12, 0.55, edge + 0.15 * soil));
+      color = mix(color, mix(vec3(0.33, 0.31, 0.21), vec3(0.32, 0.38, 0.22), green) * (1.0 + 0.08 * patchy), balk * 0.45);
+      h.roughness = mix(0.94, 0.86, balk);
+    }
+    if (limit > 0.0) {
+      float lod = max(log2(fp / byteCell(uLandDetail, uLandDetailRect)), 0.0);
+      float contrast = sm(0.04, 0.15, abs(mLandDetailSample(world, lod + 1.5).r - cropByte));
+      color *= 1.0 - 0.1 * limit * contrast * sm(-0.3, 0.3, soil + 0.5 * patchy);
+    }
+  } else if (fp < 36.0) {
+    // Narrow soil line between strips. A wider unploughed margin only
+    // follows the outer parcel limit (blue), never the internal strips.
+    float fade = 1.0 - sm(12.0, 36.0, fp);
+    float earth = (1.0 - sm(0.04, 0.42 + aa, edge)) * min(1.0, 0.72 / aa) * fade;
+    float width = 1.55 + 0.28 * patchy;
+    float verge = (1.0 - sm(width - aa, width + aa, outer)) * min(1.0, width / aa) * fade;
+    vec3 grass = mix(vec3(0.382, 0.336, 0.228), vec3(0.335, 0.399, 0.222), green * (1.0 - dry));
+    color = mix(color, grass * (1.0 + 0.047 * soil), 0.77 * verge);
+    color = mix(color, vec3(0.34, 0.277, 0.192), 0.48 * earth);
+    h.roughness = mix(0.94, 0.86, max(verge, earth));
+  }
+  if (paddyClass(landClass)) {
+    float flood = sm(0.08, 0.19, date) * (1.0 - sm(0.49, 0.66, date));
+    h.roughness = mix(h.roughness, 0.43, flood * (1.0 - 0.74 * sm(0.16, 0.45, date)));
   }
   h.color = color;
   return h;

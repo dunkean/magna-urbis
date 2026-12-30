@@ -317,8 +317,13 @@ void main() {
     gl_FragDepth = uUnion.x + (slot + clamp(0.5 + distanceInPixels / 1024.0, 0.0, 0.999)) / 192.0;
   }
   float a = clamp(0.5 - d / uDevPx, 0.0, 1.0);
-  if (uPass == 0 && (uTownStreet == 2 || natural)) a *= 1.0 - smoothstep(-max(0.5 * uMpp, 0.25), 0.5 * uDevPx, d);
-  if (uPass == 0 && uCasingFeather > 0.0) a = 1.0 - smoothstep(-uCasingFeather * uMpp, 0.5 * uDevPx, d);
+  // Only a bridge has both the crossing and the solid-edge flags. Its stone edge keeps
+  // the single device-pixel antialiasing above, even on a map with soft road shoulders.
+  bool bridge = (vMeta & 272u) == 272u;
+  if (uPass == 0 && !bridge) {
+    if (uTownStreet == 2 || natural) a *= 1.0 - smoothstep(-max(0.5 * uMpp, 0.25), 0.5 * uDevPx, d);
+    if (uCasingFeather > 0.0) a = 1.0 - smoothstep(-uCasingFeather * uMpp, 0.5 * uDevPx, d);
+  }
   if (vDash.y > 0.0) {
     float run = mod(vAlong, vDash.x + vDash.y);
     a *= 1.0 - smoothstep(vDash.x - 0.5 * uDevPx, vDash.x + 0.5 * uDevPx, run);
@@ -363,12 +368,15 @@ void main() {
   if (uBridgeDeck == 1 && uPass == 1 && (vMeta & 400u) == 272u) {
     float parapet = max(0.9, 1.3 * uMpp), kerb = max(0.3, 0.7 * uMpp), joint = max(1.6, 3.0 * uMpp);
     float edge = hw - t;
-    color = edge < parapet ? mix(color, vec3(0.93, 0.89, 0.80), 0.35)
+    vec3 stone = edge < parapet ? mix(color, vec3(0.93, 0.89, 0.80), 0.35)
       : edge < parapet + kerb ? color * 0.42
       : color * (mod(vAlong, joint) < max(0.25, 0.8 * uMpp) ? 0.7 : 0.84);
+    // Two parapets and two kerbs already occupy four pixels. Keep the centre
+    // readable while the deck is too narrow to fit the masonry.
+    color = mix(color, stone, smoothstep(4.0, 6.0, 2.0 * hw / uMpp));
   }
   if (uTownStreet > 0 && uPass == 1) {
-    if ((vMeta & 272u) == 272u && 2.0 * hw > 3.5 * uMpp) {
+    if (bridge && 2.0 * hw > 3.5 * uMpp) {
       float offset = max(0.65, 1.15 * uMpp), line = max(0.30, 0.72 * uMpp);
       float rail = abs(hw - t - offset) - 0.5 * line;
       color = mix(color, uRailInk, clamp(0.5 - rail / uDevPx, 0.0, 1.0) * smoothstep(3.5, 4.2, 2.0 * hw / uMpp));

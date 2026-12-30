@@ -148,7 +148,7 @@ void paintTrees(inout Material m, out vec4 layer, out float bump, vec2 at, float
   float overview = paintWoodsOverview(fp);
   vec3 canopy = prmix(uPaintWood, uPaintCrownMean, 0.75) * (0.91 + 0.18 * mottle);
   vec3 wood = prmix(prmix(uPaintWood, canopy, overview), PAINT_SNOW * 0.78, 0.45 * snow);
-  m.albedo = prmix(m.albedo, wood, cover * (0.25 + 0.55 * coarse + 0.17 * overview) * (1.0 - through));
+  m.albedo = prmix(m.albedo, wood, cover * (0.49 + 0.38 * coarse + 0.10 * overview) * (1.0 - through));
   if (uPaintModelledTrees && !hedges) return;
   bool woods = !uPaintModelledTrees && coarse < 1.0;
   // Dense woods overlap two or three deep: crowns are laid from the north, so the southernmost root is in front (LAYERS = 6).

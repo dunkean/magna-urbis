@@ -9,11 +9,15 @@
  * drape one texture array, and the only data sent while the camera moves is the list of the squares to draw, a few
  * kilobytes; a frame whose camera and tiles are those of the previous one sends nothing.
  */
+import { CliffRelief } from './cliffRelief';
+import { WALK_EYE_HEIGHT } from './camera';
+import type { CloudSky } from './clouds';
+import { CHANNEL_DEPTH, RiverWindow } from './riverBed';
 import { createHeightTexture, HeightTextureSlot } from './heightTexture';
 import { MATERIAL_ROOT_PIXELS, type LiveFrame } from '../live/contract';
 import type { MaterialLight } from '../live/materialLight';
 import { contourBand, contourPx, type ContourInkSource } from '../live/contourInk';
-import { DrapeCoverage, type DrapedGroundStats, type DrapeTile, type DrapeTiles } from './contract';
+import { CROWN_COVERAGE, type DrapedGroundStats, type DrapeTile, type DrapeTiles } from './contract';
 import { drapeFootprintDepth, drapeLevels, drapePriority, drapeTier, SquareRanges, squareOnScreen } from './footprint';
 import type { GroundShape } from './groundShape';
 import { GroundShapeTexture } from './groundShapeTexture';
@@ -24,6 +28,7 @@ import { SQUARE_FLOATS, SQUARE_TRIANGLES, TerrainMesh, type TerrainUniforms } fr
 import { GroundVeilPass, type GroundVeil } from './groundVeil';
 import { MAX_SQUARE_FADES, SquareFades } from './squareFades';
 import { tileKey } from './tilePyramid';
+import { quadrantOf, TileRetreat } from './tileRetreat';
 import { NIGHT_HAZE, hazeDistance } from './volumes';
 import { CAVE_DUSK, GROUND_LAMPS, caveFogRange, caveGroundLamps, type WorldCave } from './cave';
 import { releaseWorldTexture, type WorldTexture } from './worldTexture';
@@ -36,16 +41,16 @@ const HAZE: readonly [number, number, number] = [0.77, 0.85, 0.88];
 const MAX_PAGES = 64;
 /** First of the three texture units of the shaped ground (GroundShapeTexture.bind). */
 const SHAPE_UNIT = 3;
-const CROWN_COVERAGE = (1 << DrapeCoverage.YardTrees) | (1 << DrapeCoverage.SheetTrees);
 
-function quadrantOf(out: DrapeTile, parent: DrapeTile, q: number): void {
-  Object.assign(out, parent);
-  out.span *= 0.5;
-  out.u0 += (q & 1) * out.span;
-  out.v0 += (q >> 1) * out.span;
+/** Free cameras share the same pose on foot and at touchdown. */
+export function walkingGround(frame: LiveFrame): boolean {
+  const { camera } = frame;
+  return camera.free && !frame.view.indoor && frame.exportBackground === undefined && camera.eye[2] - camera.target[2] <= WALK_EYE_HEIGHT + .01;
 }
 
 export class DrapedGround {
+  readonly cliffs = new CliffRelief();
+  readonly channels = new RiverWindow();
   readonly stats: DrapedGroundStats = { drawCalls: 0, triangles: 0, patches: 0, uploads: 0, otherTier: 0, drapeOtherTier: 0 };
   private presented = false;
   /** The survey interval shown (contourBand). */
@@ -75,6 +80,7 @@ export class DrapedGround {
   private readonly ranges = new Int32Array(MAX_PATCHES * 4);
   /** The squares that still show their previous tile over the new one: instances after the others in the buffer. */
   private readonly fades = new SquareFades();
+  private readonly retreat = new TileRetreat();
   private readonly fadePages = new Int32Array(MAX_SQUARE_FADES * 2);
   private readonly fadeSquares = new Float32Array(MAX_SQUARE_FADES * SQUARE_FLOATS);
   private fadeCount = 0;
@@ -84,7 +90,7 @@ export class DrapedGround {
   private anchorX = 0;
   private anchorY = 0;
   /** What the squares in the buffer were selected for: a frame with the same values draws them again as they are. */
-  private readonly selectedFor = new Float64Array(16 + 3 + 9).fill(NaN);
+  private readonly selectedFor = new Float64Array(16 + 3 + 10).fill(NaN);
   private selectedDrape?: DrapeTiles;
   private selectedHeights?: TerrainHeights;
   private selectedShape?: GroundShape;
@@ -129,6 +135,7 @@ export class DrapedGround {
     const key = this.selectedFor,
       camera = frame.camera;
     let same = this.selectedHeights === heights && this.selectedShape === heights?.shape && this.selectedDrape === frame.drape;
+    if (this.selectedHeights !== heights || this.selectedDrape !== frame.drape || key[24] !== this.tiles.mapSize()) this.retreat.clear();
     const note = (index: number, value: number): void => {
       if (key[index] !== value) {
         key[index] = value;
@@ -146,6 +153,7 @@ export class DrapedGround {
     note(25, frame.drape ? frame.drape.revision() : -1);
     note(26, Number(!!frame.moving));
     note(27, heights?.revision ?? -1);
+    note(28, Number(this.channels.active));
     this.selectedDrape = frame.drape;
     this.selectedHeights = heights;
     this.selectedShape = heights?.shape;
@@ -166,15 +174,23 @@ export class DrapedGround {
     // walk still emits coarse squares in the distance and retains its patch budget.
     const finest = tiles.finestTier(frame.dpr);
     const eyeHeight = lodEyeHeight(camera);
+    // For a walker distance is the reach of the entire map. Using it as the focus depth ranked
+    // a central patch hundreds of metres away before the ground alongside the walker.
+    const focusDepth = walkingGround(frame) ? 16 : camera.distance;
     // The walk's floor on square depths (patches.ts).
     const nearDepth = Math.hypot(camera.eye[0] - camera.target[0], camera.eye[1] - camera.target[1], camera.eye[2] - camera.target[2]) * 0.05;
     const textureLevels = drapeLevels(camera.focal, eyeHeight, mapSize, tiles.tilePixels, finest);
     query.levels = Math.max(textureLevels, shape ? shapedPatchLevels(levels, mapSize) : levels);
-    query.ratio = patchRatio(camera.focal / frame.dpr, frame.quality);
-    query.low = heights ? (heights.low + (shape?.low ?? 0) * heights.exaggeration) * camera.rise : 0;
+    // Near a channel, even a coarse DEM needs sub-metre cells for the banks.
+    const cut = this.channels.active ? CHANNEL_DEPTH : 0;
+    if (cut) query.levels = Math.max(query.levels, Math.min(16, Math.ceil(Math.log2(mapSize / (0.25 * LATTICE)))));
+    // Keep ridgelines on the same lattice when a walk starts or stops.
+    query.ratio = patchRatio(camera.focal / frame.dpr, walkingGround(frame) ? 'full' : frame.quality);
+    query.low = heights ? (heights.low + (shape?.low ?? 0) * heights.exaggeration - cut) * camera.rise : 0;
     query.high = heights ? (heights.high + (shape?.high ?? 0) * heights.exaggeration) * camera.rise : 0;
     query.tanX = frame.width / (2 * camera.focal);
     query.tanY = frame.height / (2 * camera.focal);
+    const cornerDepth = 1 / Math.hypot(1, query.tanX, query.tanY);
     const list = this.patches;
     selectPatches(list, camera, query);
     // Cells are counted from an anchor near the target, a whole number of cells of every level: the positions of a
@@ -198,6 +214,7 @@ export class DrapedGround {
     tiles.begin();
     drape?.begin();
     this.fades.begin();
+    this.retreat.begin();
     this.fadeCount = 0;
     // The tier of each square in the last selection (or of its parent, for a square that has just split).
     const previous = this.tierOf,
@@ -209,24 +226,25 @@ export class DrapedGround {
       quadrants = this.quadrants;
     this.crownsBefore = previousCrowns;
     currentCrowns.clear();
-    const squareCrowns = (t: DrapeTile, ink: DrapeTile | undefined) => Number(!!t.crownFree) | ((ink?.coverage ?? 0) & CROWN_COVERAGE);
-    const write = (found: Float32Array, o: number, tier: number, x: number, y: number, layer: number, t: DrapeTile, ink: DrapeTile | undefined, split: boolean, cut: number): void => {
+    const squareCrowns = (t: DrapeTile, ink: DrapeTile | undefined) => Number(!!t.crownFree || (t.bareLayer ?? -1) >= 0 || !!t.floorPending) | ((ink?.coverage ?? 0) & CROWN_COVERAGE);
+    const write = (found: Float32Array, o: number, tier: number, x: number, y: number, layer: number, t: DrapeTile, ink: DrapeTile | undefined, split: number, cut: number): void => {
       const finer = 2 ** (tier - 1);
       found[o] = x * LATTICE - anchorX * finer;
       found[o + 1] = y * LATTICE - anchorY * finer;
       found[o + 2] = coarsest / finer;
       found[o + 3] = layer;
-      found[o + 4] = t.u0;
-      found[o + 5] = t.v0;
-      found[o + 6] = t.span;
+      const floor = cut === 1 && t.bareSpan !== undefined;
+      found[o + 4] = floor ? t.bareU0! : t.u0;
+      found[o + 5] = floor ? t.bareV0! : t.v0;
+      found[o + 6] = floor ? t.bareSpan! : t.span;
       found[o + 7] = ink?.u0 ?? 0;
       found[o + 8] = ink?.v0 ?? 0;
       found[o + 9] = ink?.span ?? 0;
       found[o + 10] = ink?.layer ?? -1;
-      found[o + 11] = Number(split);
+      found[o + 11] = split;
       found[o + 12] = cut;
     };
-    const put = (tier: number, x: number, y: number, page: number, layer: number, t: DrapeTile, ink: DrapeTile | undefined, split: boolean, cut: number): void => {
+    const put = (tier: number, x: number, y: number, page: number, layer: number, t: DrapeTile, ink: DrapeTile | undefined, split: number, cut: number): void => {
       write(found, count * SQUARE_FLOATS, tier, x, y, layer, t, ink, split, cut);
       const inkPage = ink?.page ?? 0,
         pages = page + MAX_PAGES * inkPage;
@@ -242,7 +260,24 @@ export class DrapedGround {
       pageOf[count++] = batch;
     };
     /** `after`: instances still to come at the least, kept room for. */
-    const add = (tier: number, x: number, y: number, wanted: number, t: DrapeTile, ink: DrapeTile | undefined, split: boolean, after: number): void => {
+    const add = (tier: number, x: number, y: number, wanted: number, t: DrapeTile, ink: DrapeTile | undefined, depth: number, after: number): void => {
+      // The shader scales its vertex step by 1 + split. Draw texture
+      // fragments of the same mesh, never extra levels of displaced relief.
+      const step = 1 << depth,
+        split = step - 1;
+      if (frame.exportBackground === undefined && step < LATTICE / 2 && count + 4 + after <= MAX_PATCHES) {
+        const missing = this.retreat.missing(tier, x, y, wanted, t, ink, tiles, drape);
+        if (missing) {
+          for (let q = 0; q < 4; q++) {
+            const sx = 2 * x + (q & 1),
+              sy = 2 * y + (q >> 1);
+            const part = this.retreat.quadrant(depth, missing, tier + 1, sx, sy, q, t, ink, tiles, drape);
+            add(tier + 1, sx, sy, wanted, part.tile, part.hasInk ? part.ink : undefined, depth + 1, after + 3 - q);
+          }
+          return;
+        }
+      }
+      if (frame.exportBackground === undefined) this.retreat.shown(tier, x, y, t, ink);
       const span = 2 ** (wanted - tier);
       if (t.span < span) otherTier++;
       if (ink && ink.span < span) drapeOtherTier++;
@@ -275,7 +310,7 @@ export class DrapedGround {
         relief = 0;
       const spanM = mapSize / 2 ** tier;
       const range = heights ? this.squareRanges.of(heights, key, ix * spanM, iy * spanM, spanM) : undefined;
-      if (!squareOnScreen(camera, ix, iy, spanM, range?.[0] ?? 0, range?.[1] ?? 0, this.boxClip)) continue;
+      if (!squareOnScreen(camera, ix, iy, spanM, (range?.[0] ?? 0) - cut, range?.[1] ?? 0, this.boxClip)) continue;
       if (range) {
         const span = spanM,
           { eye, forward } = camera;
@@ -283,9 +318,18 @@ export class DrapedGround {
         const box = along(ix * span, (ix + 1) * span, eye[0], forward[0]) + along(iy * span, (iy + 1) * span, eye[1], forward[1]) + along(range[0] * camera.rise, range[1] * camera.rise, eye[2], forward[2]);
         nearest = Math.max(nearDepth, Math.min(nearest, box));
         relief = ((range[1] - range[0]) * camera.rise) / span;
+        if (camera.free) {
+          // On foot the spline support and global town offsets can be much
+          // taller than an entire patch. Keep that safe box for clipping.
+          // No visible point projects closer than its horizontal range times
+          // the cosine at the corner of the frustum.
+          const dx = Math.max(0, ix * span - eye[0], eye[0] - (ix + 1) * span);
+          const dy = Math.max(0, iy * span - eye[1], eye[1] - (iy + 1) * span);
+          nearest = Math.max(nearest, Math.hypot(dx, dy) * cornerDepth);
+        }
       }
       const depth = drapeFootprintDepth(nearest, eyeHeight, relief);
-      const priority = drapePriority(nearest, camera.distance, list.centreOffset[i]);
+      const priority = drapePriority(nearest, focusDepth, list.centreOffset[i]);
       let childTiers = -1,
         childCrowns = 0;
       if (!previous.has(key) && previous.size)
@@ -319,7 +363,7 @@ export class DrapedGround {
         if (resolved) {
           for (let q = 0; q < 4; q++) {
             const part = quadrants[q];
-            add(tier + 1, 2 * ix + (q & 1), 2 * iy + (q >> 1), needed, part.tile, part.ink ? part.drape : undefined, true, list.count - i + 2 - q);
+            add(tier + 1, 2 * ix + (q & 1), 2 * iy + (q >> 1), needed, part.tile, part.ink ? part.drape : undefined, 1, list.count - i + 2 - q);
           }
           continue;
         }
@@ -330,8 +374,8 @@ export class DrapedGround {
       const ink = drape?.resolve(tier, ix, iy, shown, priority, drapeTile, !!frame.moving) ? drapeTile : undefined;
       const span = 2 ** (shown - tier),
         crowns = squareCrowns(tile, ink);
-      // A merge must not discard the four sharp submissions just because their shared parent is still baking.
-      // Keep at most one split level, within the original instance budget, and morph the geometry as the parent.
+      // Check the immediate children for crown transitions and the moving
+      // ink hold. add() also handles jumps past several levels.
       if (childTiers >= 0 && count + list.count - i + 3 <= MAX_PATCHES && (tile.span < span || (drape && (!ink || ink.span < span || (frame.moving && childTiers > shown))) || childCrowns & ~crowns)) {
         let improved = false;
         for (let q = 0; q < 4; q++) {
@@ -339,8 +383,13 @@ export class DrapedGround {
             y = 2 * iy + (q >> 1),
             part = quadrants[q],
             child = tileKey(tier + 1, x, y);
-          part.tier = Math.min(finest, Math.max(shown, previous.get(child) ?? shown));
-          if (!tiles.resolve(tier + 1, x, y, part.tier, priority, part.tile) || part.tile.page >= MAX_PAGES || part.tile.span < tile.span * 0.5) quadrantOf(part.tile, tile, q);
+          // A merge must not requeue the four old road tiles (including those
+          // never baked). resolve can still show a resident finer tile, and
+          // TileRetreat recovers earlier descendants across larger jumps.
+          // Only the ground may need the old tier for a change of tree cover.
+          part.tier = shown;
+          const groundTier = (previousCrowns.get(child) ?? 0) & ~crowns ? Math.min(finest, Math.max(shown, previous.get(child) ?? shown)) : shown;
+          if (!tiles.resolve(tier + 1, x, y, groundTier, priority, part.tile) || part.tile.page >= MAX_PAGES || part.tile.span < tile.span * 0.5) quadrantOf(part.tile, tile, q);
           part.ink = !!drape?.resolve(tier + 1, x, y, part.tier, priority, part.drape, !!frame.moving);
           if (ink && (!part.ink || part.drape.span < ink.span * 0.5)) {
             quadrantOf(part.drape, ink, q);
@@ -351,12 +400,12 @@ export class DrapedGround {
         if (improved) {
           for (let q = 0; q < 4; q++) {
             const part = quadrants[q];
-            add(tier + 1, 2 * ix + (q & 1), 2 * iy + (q >> 1), part.tier, part.tile, part.ink ? part.drape : undefined, true, list.count - i + 2 - q);
+            add(tier + 1, 2 * ix + (q & 1), 2 * iy + (q >> 1), part.tier, part.tile, part.ink ? part.drape : undefined, 1, list.count - i + 2 - q);
           }
           continue;
         }
       }
-      add(tier, ix, iy, shown, tile, ink, false, list.count - i - 1);
+      add(tier, ix, iy, shown, tile, ink, 0, list.count - i - 1);
     }
     this.stats.otherTier = otherTier;
     this.stats.drapeOtherTier = drapeOtherTier;
@@ -386,7 +435,7 @@ export class DrapedGround {
   /** Draws the ground of a tilted frame over `paper`, the colour around the map (0..1 components); in the Underdark
    * (`cave`) under no sky, in the cave's own light; at `night` under a dark one. `horizon`: the map's sun horizon for
    * `lighting` (live/sunHorizon.ts), the relief's long cast shadows. */
-  draw(frame: LiveFrame, heights: TerrainHeights | undefined, paper: readonly [number, number, number], cave?: WorldCave, night = false, lighting?: MaterialLight, canopyOverDrape = false, survey?: ContourInkSource, horizon?: SunHorizon, veil?: GroundVeil): void {
+  draw(frame: LiveFrame, heights: TerrainHeights | undefined, paper: readonly [number, number, number], cave?: WorldCave, night = false, lighting?: MaterialLight, canopyOverDrape = false, survey?: ContourInkSource, horizon?: SunHorizon, veil?: GroundVeil, clouds?: CloudSky): void {
     const gl = this.gl,
       camera = frame.camera,
       stats = this.stats;
@@ -399,9 +448,11 @@ export class DrapedGround {
     gl.clearColor(paper[0] + (air[0] - paper[0]) * rise, paper[1] + (air[1] - paper[1]) * rise, paper[2] + (air[2] - paper[2]) * rise, 1);
     gl.clearDepth(1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    stats.drawCalls = this.draws;
+    // No depth writes: every terrain silhouette, tree or roof will cover the sky.
+    const sky = clouds?.draw(frame, night, lighting) ?? 0;
+    stats.drawCalls = this.draws + sky;
     stats.patches = this.count;
-    stats.triangles = this.count * SQUARE_TRIANGLES;
+    stats.triangles = this.count * SQUARE_TRIANGLES + sky;
     if (!this.draws) return;
     const first = !this.presented ? performance.now() : 0;
     const u = mesh.uniforms,
@@ -419,12 +470,13 @@ export class DrapedGround {
       mesh.lightUniforms?.({ ...lighting, marchExaggeration: 1, shadowExaggeration }, frame.quality, horizon);
     }
     // What the vertex shader reads, the same for the ground and the picture over it.
+    const physical = frame.quality === 'full' && !!lighting && (lighting.mode ?? 'physical') === 'physical' && !lighting.paper && !cave && rise > 0.5;
     const geometry = (u: TerrainUniforms): void => {
       gl.uniformMatrix4fv(u.uProjection, false, camera.targetViewProjection);
       gl.uniform2f(u.uAnchor, this.anchorX, this.anchorY);
       gl.uniform3f(u.uTarget, camera.target[0], camera.target[1], camera.target[2]);
       gl.uniform3f(u.uEye, eyeX, eyeY, eyeZ);
-      gl.uniform3f(u.uLevel, this.query.ratio * 2 * LATTICE, morphStart(this.query.ratio), lodEyeHeight(camera));
+      gl.uniform3f(u.uLevel, this.patches.ratio * 2 * LATTICE, morphStart(this.patches.ratio), lodEyeHeight(camera));
       if (heights) gl.uniform4f(u.uGrid, heights.n / heights.width, heights.n, Math.max(heights.floor, -1e30), heights.exaggeration * rise);
       else gl.uniform4f(u.uGrid, 1, 1, 0, 0);
       gl.uniform1f(u.uShore, heights?.shore ? 1 : 0);
@@ -433,8 +485,12 @@ export class DrapedGround {
       gl.uniform1i(u.uShapeIndex, SHAPE_UNIT + 1);
       gl.uniform1i(u.uShapeSide, this.shape.side);
       gl.uniform1i(u.uHeights, 1);
+      this.channels.bind(gl, u, rise);
     };
     geometry(u);
+    gl.uniform1i(u.uCloseTerrain, Number(physical));
+    const relief = this.cliffs.bind(gl, u.uCliffNormals, frame.quality);
+    gl.uniform1i(u.uCliffDetail, Number(physical && relief));
     gl.uniform3f(u.uHaze, air[0], air[1], air[2]);
     if (cave && heights) {
       const fog = caveFogRange(cave, camera, heights.exaggeration, this.fog);
@@ -499,6 +555,7 @@ export class DrapedGround {
       });
     else if (this.veil) this.releaseVeil();
     this.shape.bind(SHAPE_UNIT, false);
+    this.channels.unbind(gl);
     gl.activeTexture(gl.TEXTURE2);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
     gl.activeTexture(gl.TEXTURE1);
@@ -515,16 +572,21 @@ export class DrapedGround {
 
   /** Every GL handle is dead; the next `prepare` builds them again. */
   contextLost(): void {
+    this.channels.reset(this.gl, true);
+    this.cliffs.reset(this.gl, true);
     this.releaseHeights(true);
     this.releaseVeil();
     this.presented = false;
     this.mesh = undefined;
     this.shape.contextLost();
     this.selectedFor.fill(NaN);
+    this.retreat.clear();
     this.count = this.draws = 0;
   }
 
   dispose(): void {
+    this.channels.reset(this.gl, this.gl.isContextLost());
+    this.cliffs.reset(this.gl, this.gl.isContextLost());
     this.mesh?.dispose();
     this.shape.dispose();
     this.releaseHeights(this.gl.isContextLost());

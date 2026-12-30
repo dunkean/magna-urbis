@@ -11,9 +11,9 @@ const STORAGE_KEY = 'magna-urbis-v2-view-depth';
 
 registerMessages({
   'View depth': { en: 'View depth', fr: 'Profondeur de vue' },
-  'Extend building detail and visibility to the whole town (uses more GPU memory and triangles)': {
-    en: 'Extend building detail and visibility to the whole town (uses more GPU memory and triangles)',
-    fr: 'Étendre le détail et la visibilité des bâtiments à toute la ville (utilise plus de mémoire graphique et de triangles)',
+  'See detailed buildings farther away and extend ground cover in Extra (uses more GPU memory and triangles)': {
+    en: 'See detailed buildings farther away and extend ground cover in Extra (uses more GPU memory and triangles)',
+    fr: 'Voir les bâtiments détaillés plus loin et étendre les détails au sol en Maximal (utilise plus de mémoire graphique et de triangles)',
   },
 });
 
@@ -25,7 +25,7 @@ export function mountWorldDepthControl(state: PageState): void {
     setViewDepth(defaultDepth);
   }
   const bar = $('#world-bar');
-  insertHTML(bar, 'beforeend', '<label title="Extend building detail and visibility to the whole town (uses more GPU memory and triangles)">View depth <input type="range" data-view-depth min="1" max="8" step="0.25" value="1" aria-label="View depth"></label>');
+  insertHTML(bar, 'beforeend', '<label title="See detailed buildings farther away and extend ground cover in Extra (uses more GPU memory and triangles)">View depth <input type="range" data-view-depth min="1" max="8" step="0.25" value="1" aria-label="View depth"></label>');
   const slider = bar.querySelector<HTMLInputElement>('[data-view-depth]')!;
   slider.value = String(getViewDepth());
   slider.oninput = () => {

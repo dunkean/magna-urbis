@@ -37,6 +37,8 @@ export interface MaterialConfiguration {
   riverRegime: boolean;
   cartographicRivers?: boolean;
   coldDesertPlots?: boolean;
+  /** Use the horizontal projections of the 3D models for resolved physical tree crowns. */
+  forestPlans?: boolean;
   rivers?: Float32Array;
   estuaries?: Float32Array;
 }

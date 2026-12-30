@@ -1,6 +1,5 @@
 import { ultraTown } from '../ultraPilot';
 import { CLOSE_MATERIAL_GLSL, CLOSE_MATERIAL_STATE } from '../closeSurface';
-import { STREET_SURFACE_GLSL } from './streetSurface';
 /**
  * GLSL of town buildings, for the two views that draw them: the shading shared by both (base occlusion, night,
  * underdark, the procedural grain of covers and walls, and daylight), and the program of the tilted
@@ -20,6 +19,7 @@ import { ROOF_PLANE_LIGHT_GLSL } from '../roofPlaneLight';
 import { COVER_GRAIN_GLSL } from '../buildingMaterials';
 import { HOUSE_SURFACE_GLSL } from '../houseSurfaceTexture';
 import { LEAF_SHARE } from '../houseFrontPaint';
+import { STREET_SURFACE_GLSL } from './streetSurface';
 
 // Walls darken towards their foot (cheap ambient occlusion over the first 2.4 m); roofs and ground-less
 // works (city walls, bridges: facadePosition.y = -10000) are left as they are.
@@ -137,20 +137,26 @@ vec3 materialGrain(vec3 color,float cls,vec3 N,vec3 p,float fp){
   }
   float row=floor(q.y/cw.y);
   vec2 u=vec2(q.x/cw.x+bond*mod(row,2.),q.y/cw.y),f=fract(u);
-  float keepRow=grainKeep(cw.y,fp),keepColumn=grainKeep(cw.x,fp);
+  float keepRow=grainKeep(cw.y,fp),keepColumn=grainKeep(cw.x,fp),keepUnit=min(keepRow,keepColumn);
   float g=-k.x*grainJoint(f.y,cw.z)*keepRow-k.y*grainJoint(f.x,cw.w)*keepColumn;
-  g+=k.z*(grainHash(floor(u)+cls*17.)*2.-1.)*min(keepRow,keepColumn);
-  g+=k.w*grainNoise(q/run+cls)*grainKeep(min(run.x,run.y),fp);
+  // Each noise takes four sine hashes. Skip only terms with zero weight after filtering.
+  if(k.z*keepUnit>0.)g+=k.z*(grainHash(floor(u)+cls*17.)*2.-1.)*keepUnit;
+  float keepSoft=grainKeep(min(run.x,run.y),fp);
+  if(k.w*keepSoft>0.)g+=k.w*grainNoise(q/run+cls)*keepSoft;
   // Two octaves around six pixels, cross-faded: the tone of groups of units, as fine as the pixel at every distance.
-  float level=log2(max(fp,.002)*6.),lo=floor(level);vec2 s=q/w.yz;
-  g+=w.x*(1.-min(keepRow,keepColumn))*(1.-smoothstep(.5,1.,fp))*mix(grainNoise(s*exp2(-lo)+cls*3.7),grainNoise(s*exp2(-lo-1.)+cls*9.1),level-lo);
+  float weather=w.x*(1.-keepUnit)*(1.-smoothstep(.5,1.,fp));
+  if(weather>0.){
+    float level=log2(max(fp,.002)*6.),lo=floor(level);vec2 s=q/w.yz;
+    g+=weather*mix(grainNoise(s*exp2(-lo)+cls*3.7),grainNoise(s*exp2(-lo-1.)+cls*9.1),level-lo);
+  }
   // From the street, the joints of masonry and boards are plain to see, and the posts, rails and braces of a frame are dark.
   if((c>20&&c<24)||c==29)g*=1.+.9*(1.-smoothstep(.03,.15,fp));
-  if(masonry&&close>0.){
+  if(masonry&&close>0.&&keepUnit>0.){
     // Recessed mortar with an irregular arris. A cut at the top of a stone
     // exposes a sunward bevel, the underside remains in ambient shade.
     bool rough=c==23||c==27;
-    float chip=max(0.,grainNoise(q*19.)-.24)*grainKeep(.065,fp);
+    float keepChip=grainKeep(.065,fp),chip=0.;
+    if(keepChip>0.)chip=max(0.,grainNoise(q*19.)-.24)*keepChip;
     float radius=(c==22?.005:rough?.012:.007)+chip*(rough?.024:.008);
     vec2 edge=min(f,1.-f)*cw.xy;
     float dist=min(edge.x,edge.y),aa=max(.002,.38*fp);
@@ -158,7 +164,7 @@ vec3 materialGrain(vec3 color,float cls,vec3 N,vec3 p,float fp){
     float lip=1.-smoothstep(0.,(rough?.017:.008)+aa,abs(dist-radius));
     vec3 sun=roofSunDirection();
     float side=edge.x<edge.y?dot(sun.xz,vec2(-d.y,d.x))*sign(f.x-.5):sun.y*sign(f.y-.5);
-    float strength=close*min(keepColumn,keepRow);
+    float strength=close*keepUnit;
     g+=strength*(.12*side*lip-.22*joint+.013);
     // A trace of lime desaturates the joint between fired bricks.
     if(c==22)color=mix(color,vec3(dot(color,vec3(.3,.59,.11))),.52*strength*joint);
@@ -382,6 +388,13 @@ void main(){
   // The table's code (buildingsMesh.ts faceCode: the material class, plus 64 x the grain gain in sixteenths of a face the
   // town look painted) unless the face has its own. Block-local metres keep the grain's hashes exact.
   float lookCode=floor(ink.a/16.);
+  // Lot masonry, boards and wattle carry a grain class directly. House
+  // classes come from the look table below.
+  // Explicit class 17 on a yard face denotes foliage. Decode before
+  // fetching roof classes from the look table, which also uses 17.
+  bool hedge=!swatch&&code==17.;
+  if(hedge)code=0.;
+  bool lotGrain=!swatch&&code>20.5&&code<25.5;
   if(code<.5)code=lookCode;
   // extra: the snow (1 to 15) of the table, or the night light of a wall (16 to 31) with the place of its lit opening.
   float glow=mod(a.y,32.);
@@ -413,7 +426,7 @@ void main(){
     if(uTop&&roof&&n.y>.05)gl_Position.z=clamp(-seat*.00001,-.95,.95);
     return;
   }
-  planGrainFade=0.;
+  planGrainFade=hedge?-2.:lotGrain?-1.:0.;
   if(roof&&n.y>.05&&uPlanRoof.x>0.){
     // A gently sloped luma adjustment keeps the order of light and dark pans.
     float luma=dot(base,vec3(.30,.59,.11));
@@ -426,11 +439,10 @@ void main(){
     planGrainFade=.55*uPlanRoof.x*uPlanRoof.y;
   }
   if(materialClass>32.5){
-    // A strip of lot boundary: its normal is the side of the line the vertex lies on. It stays about a pixel wide however
-    // far, and sinks into the ground before its block is left out: no width or presence ever jumps.
+    // Let distant parcel lines fall below a pixel, then sink before the block is left out.
     float pixels=uYard.x/max((uProjection*vec4(uBlock.xy+place.xz,seat*uRise+place.y*uStand+uBlock.z,1.)).w,1.);
     float stand=smoothstep(uYard.y,uYard.z,pixels);
-    place.xz+=n.xz*(stand*clamp(.42/pixels-.1,0.,1.2));
+    place.xz+=n.xz*(stand*clamp(.22/pixels-.1,0.,.42));
     place.y*=stand;
     n=materialClass>33.5?vec3(0.,1.,0.):n;
     materialClass=0.;
@@ -481,6 +493,50 @@ ${HOUSE_SURFACE_GLSL}
 ${STREET_SURFACE_GLSL}
 ${ultraTown ? CLOSE_MATERIAL_GLSL : ''}
 ${ROOF_INK_GLSL}
+// One leaf in a jittered cell. The two sides of the midrib face different ways.
+// Block-local coordinates stay fixed on a hedge when the eye turns.
+float hedgeLeaf(vec2 coord,float footprint){
+  vec3 seed=fract(floor(coord).xyx*vec3(.1031,.11369,.13787));
+  seed+=dot(seed,seed.yzx+19.19);
+  vec3 r=fract((seed.xxy+seed.yzz)*seed.zyx);
+  vec2 q=fract(coord)-.5-.29*(r.xy-.5);
+  vec2 axis=normalize(vec2(r.z-.5,.035+.3*r.x));
+  vec2 local=vec2(dot(q,axis),dot(q,vec2(axis.y,-axis.x)));
+  vec2 d=local*vec2(2.4+.88*r.y,4.2+1.9*r.x);
+  float aa=clamp(footprint*4.,.065,.8);
+  float blade=1.-smoothstep(.85-aa,1.+aa,dot(d,d)+.47*abs(d.x));
+  float fold=smoothstep(-aa,aa,d.y);
+  // Neighbouring leaves can catch light or face into the bush. A bright
+  // centre in every cell reads as rows of dots on a long side.
+  return blade*(.74*r.z+.28*fold+.16*d.x-.44);
+}
+vec3 hedgeFoliage(vec3 paint,vec3 p,vec3 normal,float fp){
+  // Two oblique cuts through the same bush avoid a change of projection at
+  // the shoulders. Vary broad clumps first, then resolve overlapping leaves.
+  vec2 a=vec2(.83*p.x+.56*p.z,p.y+.27*p.z);
+  vec2 b=vec2(.83*p.z-.56*p.x,p.y-.33*p.x);
+  float crown=grainNoise(a*3.3)+.72*grainNoise(b*5.2);
+  float keepBuds=grainKeep(.105,fp),buds=0.;
+  if(keepBuds>0.)buds=grainNoise((a+b)*7.3)*keepBuds;
+  float light=.98+.25*crown+.28*buds;
+  float warm=.06*crown+.04*buds;
+  if(fp<.033){
+    float keep=1.-smoothstep(.008,.033,fp);
+    // Fade a projection as it turns edge-on. Its elongated specks used
+    // to read as bright parallel streaks down the sides of long hedges.
+    float wa=abs(dot(normal,vec3(-.56,-.224,.83))),wb=abs(dot(normal,vec3(-.83,-.274,-.56)));
+    vec2 bend=vec2(.62*buds+.36*crown,.55*crown-.31*buds);
+    vec2 q=a*12.7+bend,r=b*13.3-bend.yx;
+    mat2 turn=mat2(.8,.6,-.6,.8);
+    float leaf=hedgeLeaf(q,fp*12.7)+.8*hedgeLeaf(turn*q*1.41+4.3,fp*18.);
+    float fine=hedgeLeaf(r,fp*13.3)+.8*hedgeLeaf(turn*r*1.47+11.,fp*19.5);
+    float spray=mix(leaf,fine,wb/max(wa+wb,.0000001));
+    light+=keep*(.85*spray+.19*grainNoise((a-b)*19.+bend));
+    warm+=keep*.09*spray;
+  }
+  // Cooler recessed twigs, warm tips and a darker root zone.
+  return paint*vec3(.92+warm,1.+.23*warm,1.09-.72*warm)*light*mix(.84,1.,smoothstep(.04,.94,p.y));
+}
 void main(){
   if(uHouseShadow.z>0.){
     color=vec4(uHouseShadow.z*vec3(.13,.11,.08),uHouseShadow.z);
@@ -493,7 +549,8 @@ void main(){
   bool lit=materialClass>31.5;float cls=lit?0.:materialClass;
   bool front=houseLayer<.5&&extra.z>63.5&&extra.x<.5;
   vec3 rgb;
-  ${ultraTown ? `
+  if(planGrainFade< -1.5&&fp<.14)rgb=hedgeFoliage(base,grainPosition,N,fp);
+  else ${ultraTown ? `
   // Keep the map's own daylight, weather, shadows and fog. Stop paying for
   // inspection below the point where individual courses cease to resolve.
   if(houseLayer>.5 && fp<.115 && vDistance<185. && uCave.x<.5){
@@ -516,8 +573,8 @@ void main(){
   if(houseLayer>.5)rgb=craftedSurface(base,houseLayer,N,grainPosition,houseUv,cls,fp);
   else if(townGain>0.&&cls>.5&&cls<18.5)rgb=coverGrainMarks(base,cls,N,grainPosition,townGain,flatCoverDirection);
   else rgb=materialGrain(base,cls,N,grainPosition,fp);
-  if(houseLayer<.5 && !front && fp<.14 && cls>.5 && cls<30.5) rgb=streetSurface(rgb,base,int(cls+.5),N,grainPosition,fp,false,townGain,flatCoverDirection);
-  rgb=mix(rgb,base,planGrainFade);
+  if(planGrainFade> -1.5 && houseLayer<.5 && !front && fp<.14 && cls>.5 && cls<30.5) rgb=streetSurface(rgb,base,int(cls+.5),N,grainPosition,fp,false,townGain,flatCoverDirection);
+  rgb=mix(rgb,base,planGrainFade<0.?smoothstep(.035,.14,fp):planGrainFade);
   if(front){vec4 opening=openingFront(base,houseUv.xy,extra.z-64.);rgb=mix(opening.rgb,mix(uJoineryInk.rgb,uJoineryPaper,min(1.,1.15*dot(opening.rgb,vec3(.3,.59,.11)))),uJoineryInk.a);lit=lit&&opening.a>.5;}
   if(uCave.x<.5)rgb=storeyWindows(rgb,extra,cls,N,grainPosition,facadePosition.y,fp);
   // Snow over the cover, in the light the cover is in: a face the town look painted carries its night already.
@@ -533,6 +590,7 @@ void main(){
     if(lit&&uCave.x<1.5)rgb=mix(rgb,vec3(1.,.64,.28),.9*(1.-smoothstep(.45,1.2,length(fwidth(facadePosition)))));
   }else if(townGain<=0.){
     float light=buildingLight(N);
+    if(planGrainFade< -1.5)light=mix(light,.87,.62*(1.-smoothstep(.035,.14,fp)));
     rgb=buildingNight(rgb*light*baseOcclusion(n,facadePosition),facadePosition,lit,wallGlow(extra,N,grainPosition,facadePosition.y,fp))+cityWindows(extra,cls,N,grainPosition,facadePosition.y,fp);
   }
   if(uRoofInkDpr>0.){

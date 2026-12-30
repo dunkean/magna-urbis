@@ -303,7 +303,18 @@ export class GroundBaker {
     const pixel = [x * pixels - gutter, y * pixels - gutter] as const;
     const root = level === 0 && pixels === MATERIAL_ROOT_PIXELS;
     const variant = crownFree ? this.crownFreeVariant(programs, view) : undefined;
-    const plan = this.tilePlan(programs, variant?.view ?? view, metres, side, root || visible);
+    const tileView = variant?.view ?? view;
+    let plan: TilePlan;
+    try {
+      plan = this.tilePlan(programs, tileView, metres, side, root || visible);
+    } catch (error) {
+      // Only attachment admission is replayable. No pass, page write or timer has begun for this tile.
+      if (!(error instanceof GroundStorageError && error.owner === 'bake:scratch' && error.reason === 'incomplete') || this.lost) throw error;
+      this.targets.discardScratch(side);
+      for (const family of this.families.values()) family.plans.delete(side);
+      if (this.lost) throw error;
+      plan = this.tilePlan(programs, tileView, metres, side, root || visible);
+    }
     const sample = this.timer.beginTile(family.name, { level, x, y });
     const world = this.worlds.get(programs.worldLayout);
     let complete = false;
@@ -516,6 +527,7 @@ export class GroundBaker {
   private reclaim(programs: FamilyPrograms, now: number, force = false): void {
     const ledger = gpuContext(this.gl).ledger;
     if (!force && now < this.nextReclaim && this.budget === ledger.limit) return;
+    const trimImmediately = force || ledger.limit < this.budget;
     this.nextReclaim = now + 1000;
     this.budget = ledger.limit;
     const over = ledger.used() > ledger.limit;
@@ -532,7 +544,7 @@ export class GroundBaker {
     const active = new Set<ScratchTarget>();
     for (const plans of programs.plans.values()) for (const plan of plans.values()) for (const target of plan.scratch) active.add(target);
     const epoch = this.targets.scratchEpoch;
-    this.targets.reclaim(now, over, pressure, ROOT_SIDE, active);
+    this.targets.reclaim(now, over, pressure, ROOT_SIDE, active, trimImmediately);
     if (this.targets.scratchEpoch !== epoch) for (const family of this.families.values()) family.plans.clear();
   }
 

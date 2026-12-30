@@ -25,8 +25,8 @@ const hex = (c: readonly number[]): string =>
     .join('');
 const mix = (a: readonly number[], b: readonly number[], t: number): number[] => a.map((v, i) => v + (b[i] - v) * t);
 const shade = (c: readonly number[], k: number): number[] => c.map(v => v * k);
-/** Four hedge tones by climate, earthy rather than green; the families of cultureIdentity pick one. */
-const HEDGES: Record<string, string> = { temperate: '#5f5340', dry: '#7b6a4b', lush: '#524c38', cold: '#5b5549' };
+/** Hedge foliage by climate, shared by the plan and the raised boundary. */
+const HEDGES: Record<string, string> = { temperate: '#526b36', dry: '#757344', lush: '#3e663b', cold: '#4d6244' };
 const CLIMATE: Record<string, string> = {
   whitewash: 'dry',
   aegean: 'dry',

@@ -110,6 +110,7 @@ export function createAppearanceActions(state: PageState, actions: PageActions) 
   /** The preset and export availability follow the current composition. */
   function syncDisplayWidgets(): void {
     state.sceneControls.sync();
+    state.syncWorldTrees?.();
     const world = state.world ?? undefined;
     syncStyleMenu($<HTMLSelectElement>('#map-style'), currentComposition(state.settings, world), state.settings.appearance?.base?.name, appearanceCustomized(state.settings, world));
     actions.syncExportOptions();

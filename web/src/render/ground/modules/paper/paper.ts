@@ -184,14 +184,14 @@ export const paperMarks: GroundModule<PaperRecipeJson> = {
 };
 
 // Lattice hash as a fraction of 2^32.
-function fieldHash(x: number, y: number, salt: number): number {
+export function fieldHash(x: number, y: number, salt: number): number {
   let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(salt, 2246822519)) >>> 0;
   h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
 // brush_hash(seed, 0, 0, 101) folded into the scallop salt: ((h as u64 * 0x7fff_ffff) >> 32) as u32.
-function scallopSalt(seed: number): number {
+export function scallopSalt(seed: number): number {
   let h = Math.imul(seed >>> 0, 0x85ebca6b) >>> 0;
   h = Math.imul(h ^ 101, 0xc2b2ae35) >>> 0;
   h = (h ^ (h >>> 16)) >>> 0;
@@ -202,6 +202,13 @@ const VARIANTS = 24,
   SAMPLES = 72,
   SILHOUETTE_WIDTH = SAMPLES + 2;
 let silhouetteTable: GroundTextureData | undefined;
+
+/** Shared with the upright trees of the engraving (world/engravedTrees.ts). */
+export const scallopNeedleRadius = (variant: number): number => Math.fround(4.7 * (0.92 + 0.16 * fieldHash(variant, 307, 1)));
+export function scallopSpeciesSample(x: number, y: number, offset: number): number {
+  const n = Math.sin(x * 127.1 + y * 311.7 + offset) * 43758.5453;
+  return Math.fround(n - Math.floor(n));
+}
 
 // Crown silhouettes and needle radii: row species * 24 + variant;
 // columns 0..71 radii, 72 stretch, 73 needle radius.
@@ -224,7 +231,7 @@ function silhouettes(): GroundTextureData {
             : (0.86 + 0.07 * Math.sin(angle * 2 + phase2) + 0.04 * Math.sin(angle * 3 + phase) + 0.04 * tuft) * (0.93 + 0.07 * scallop ** 0.6);
       }
       data[row + SAMPLES] = stretch;
-      data[row + SAMPLES + 1] = 4.7 * (0.92 + 0.16 * fieldHash(variant, 307, 1));
+      data[row + SAMPLES + 1] = scallopNeedleRadius(variant);
     }
   return (silhouetteTable = { name: 'uPaperSilhouettes', width: SILHOUETTE_WIDTH, height: 2 * VARIANTS, format: 'r32f', data, filter: 'nearest' });
 }
@@ -253,11 +260,7 @@ function speciesLattice(raster: MaterialRaster<Uint8Array> | undefined): Species
     const side = Math.max(...[raster.x, raster.y].map((v, axis) => Math.floor(((v + raster.width) * frequency) / 420) + 2 - lo[axis] + 1));
     const data = new Float32Array(side * side);
     const offset = (9 + frequency * 13) * 74.7;
-    for (let j = 0; j < side; j++)
-      for (let i = 0; i < side; i++) {
-        const n = Math.sin((lo[0] + i) * 127.1 + (lo[1] + j) * 311.7 + offset) * 43758.5453;
-        data[j * side + i] = n - Math.floor(n);
-      }
+    for (let j = 0; j < side; j++) for (let i = 0; i < side; i++) data[j * side + i] = scallopSpeciesSample(lo[0] + i, lo[1] + j, offset);
     origin.push(lo[0], lo[1]);
     textures.push({ name, width: side, height: side, format: 'r32f', data, filter: 'nearest' });
   }

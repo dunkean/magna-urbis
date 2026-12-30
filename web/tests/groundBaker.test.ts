@@ -275,6 +275,88 @@ describe('ground baker ownership', () => {
     expect(ledger.used()).toBe(0);
   });
 
+  const retryFamily: GroundFamily = {
+    ...family('retry', 0),
+    passes: [
+      { name: 'first', kind: 'tile', modules: [], main: 'void main() {}', outputs: [{ name: 'a', format: 'rgba32ui' }] },
+      { name: 'detail', kind: 'tile', modules: [], main: 'void main() {}', outputs: [{ name: 'b', format: 'rgba32ui' }], reads: ['a'], skip: (_, metres) => metres > 6 },
+      { name: 'finish', kind: 'tile', modules: [], main: 'void main() { oPlane0 = vec4(1.0); }', reads: ['a', 'b'] },
+    ],
+  };
+
+  it('keeps recently used visible attachments under pressure until navigation pauses', () => {
+    const { gl, mock } = mockGl();
+    const baker = new GroundBaker(gl), input = context();
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(100);
+    try {
+      gpuContext(gl).ledger.limit = 200_000;
+      prepare(baker, input, retryFamily);
+      const tile = { ...root, pixels: 512, level: 1 };
+      baker.bake(input, retryFamily, externalPage, tile, false, true);
+      mock.checkFramebufferStatus.mockClear();
+      clock.mockReturnValue(1200);
+      prepare(baker, input, retryFamily);
+      baker.bake(input, retryFamily, externalPage, tile, false, true);
+      expect(mock.checkFramebufferStatus).not.toHaveBeenCalled();
+      clock.mockReturnValue(3500);
+      prepare(baker, input, retryFamily);
+      expect(gpuContext(gl).ledger.stats().owners['bake:scratch'].bytes).toBe(0);
+    } finally {
+      clock.mockRestore();
+      baker.dispose();
+    }
+  });
+
+  it('rebuilds incomplete scratch once before drawing, retiring the other variant’s cached framebuffer', () => {
+    const { gl, mock } = mockGl();
+    const baker = new GroundBaker(gl), input = context();
+    prepare(baker, input, retryFamily);
+    baker.bake(input, retryFamily, externalPage, root);
+    const retained = mock.createFramebuffer.mock.results.at(-2)!.value;
+    mock.checkFramebufferStatus.mockClear().mockReturnValueOnce(gl.FRAMEBUFFER_INCOMPLETE_ATTACHMENT);
+    mock.drawArrays.mockClear();
+    baker.bake(input, retryFamily, externalPage, { ...root, level: 1 });
+    expect(mock.checkFramebufferStatus).toHaveBeenCalledTimes(3); // rejected detail, fresh first and detail
+    expect(mock.drawArrays).toHaveBeenCalledTimes(3);
+    expect(gl.deleteFramebuffer).toHaveBeenCalledWith(retained);
+    expect(gpuContext(gl).ledger.stats().owners['bake:scratch'].count).toBe(2);
+    vi.mocked(gl.bindFramebuffer).mockClear();
+    baker.bake(input, retryFamily, externalPage, root);
+    expect(gl.bindFramebuffer).not.toHaveBeenCalledWith(gl.FRAMEBUFFER, retained);
+    baker.dispose();
+    expect(gpuContext(gl).ledger.used()).toBe(0);
+  });
+
+  it('stops after the second incomplete scratch without drawing or keeping partial attachments', () => {
+    const { gl, mock } = mockGl();
+    const baker = new GroundBaker(gl), input = context();
+    prepare(baker, input, retryFamily);
+    mock.drawArrays.mockClear();
+    mock.checkFramebufferStatus.mockClear().mockReturnValue(gl.FRAMEBUFFER_INCOMPLETE_ATTACHMENT);
+    expect(() => baker.bake(input, retryFamily, externalPage, root)).toThrow(/bake:scratch failed \(incomplete\)/);
+    expect(mock.checkFramebufferStatus).toHaveBeenCalledTimes(2);
+    expect(mock.drawArrays).not.toHaveBeenCalled();
+    expect(gpuContext(gl).ledger.stats().owners['bake:scratch'].bytes).toBe(0);
+    baker.dispose();
+    expect(gl.deleteFramebuffer).toHaveBeenCalledTimes(mock.createFramebuffer.mock.calls.length);
+    expect(gpuContext(gl).ledger.used()).toBe(0);
+  });
+
+  it('does not retry a scratch check that lost the context', () => {
+    const { gl, mock, lose } = mockGl();
+    const baker = new GroundBaker(gl), input = context();
+    prepare(baker, input, retryFamily);
+    mock.drawArrays.mockClear();
+    mock.checkFramebufferStatus.mockClear().mockImplementationOnce(() => {
+      lose();
+      return gl.FRAMEBUFFER_INCOMPLETE_ATTACHMENT;
+    });
+    expect(() => baker.bake(input, retryFamily, externalPage, root)).toThrow(/bake:scratch failed \(lost\)/);
+    expect(mock.checkFramebufferStatus).toHaveBeenCalledTimes(1);
+    expect(mock.drawArrays).not.toHaveBeenCalled();
+    expect(baker.lost).toBe(true);
+  });
+
   it('keeps scratch outputs attached and shares sampler binds across tiles in a slice', () => {
     const { gl, mock } = mockGl({ uniforms: { uHeight: 'SAMPLER_2D', uStage: 'UNSIGNED_INT_SAMPLER_2D' } });
     const height: GroundModule = { name: 'height', requires: [], inputs: ['height'], glsl: 'uniform sampler2D uHeight;', uniforms: () => ({}) };

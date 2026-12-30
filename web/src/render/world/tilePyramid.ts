@@ -20,6 +20,11 @@ const MAX_WANTED = 1024;
  * (`next`): one bake shows 16 such tiles at a quarter of their density, where the coarse tiers of a tilt fresh from the
  * top view had the lines of tier 0 or 1, or no town plan at all. The ground's layer keeps the same rule. */
 export const COVER_TIERS = 2;
+/** A fast wheel retreat can pass several tiers before another idle slice.
+ * Limit the extra work to a small part of the existing full-quality atlas. */
+const RETREAT_TIERS = 4;
+const RETREAT_TILES = 48;
+const RETREAT_KEEP_FRAMES = 60;
 
 interface Tile {
   tier: number;
@@ -196,7 +201,7 @@ export class TilePyramid {
   tier = 0;
   ix = 0;
   iy = 0;
-  private readonly tiles = new TileTable<Tile>();
+  private readonly tiles = new Map<number, Tile>();
   private readonly free: number[] = [];
   private generation = 0;
   private victim?: number;
@@ -206,11 +211,21 @@ export class TilePyramid {
   /** A parent prepared speculatively becomes hot once a tile in its view is drawn. */
   private parentKey = -1;
   private spareParent = false;
+  /** Projection and eviction exclusions depend on the ranked requests and
+   * orbit target, not on the bakes that fill the cache between calls. */
+  private readonly forecast = new Set<number>();
+  private readonly projected = Array.from({ length: RETREAT_TILES }, () => ({ key: 0, tier: 0, ix: 0, iy: 0 }));
+  private projectedCount = 0;
+  private projectedRevision = -1;
+  private projectedX = 0;
+  private projectedY = 0;
+  private forecastVictim?: number;
   private rootGeneration = -1;
   /** Frame counter: the tiles the last frame showed (`used === stamp`) are never evicted. */
   private stamp = 0;
   private readonly wanted = new TileRequests();
   hasMissingRequests = false;
+  hasMagnifiedInk = false;
   /** Tiles a source could not start yet (mapDrape.ts): `next`, `nextCoarse` and `nextParent` pass over them until the
    * drape clears the set, so one tile waiting for a town plan does not hold every other tile of the view. */
   readonly deferred = new Set<number>();
@@ -231,7 +246,7 @@ export class TilePyramid {
   /** Scratch keys of `requestedCapacity` and `missingCovers`, neither of which calls the other. */
   private readonly scratch = new Set<number>();
   /** The coverage mask of the last `updateCoverage`, for the tiles baked after it. */
-  private mask?: (tier: number, x: number, y: number, held: number) => number;
+  private mask?: (tier: number, x: number, y: number, held: number, channels?: number) => number;
 
   /** `coarseTiers`: tiers 0..coarseTiers-1 are baked whatever the view and never evicted. */
   constructor(private readonly coarseTiers: number) {}
@@ -246,6 +261,7 @@ export class TilePyramid {
     for (let slot = capacity - 1; slot >= 0; slot--) this.free.push(slot);
     this.wanted.clear();
     this.deferred.clear();
+    this.hasMagnifiedInk = false;
     this.hasMissingRequests = false;
     this.rescan();
     this.revision++;
@@ -339,8 +355,9 @@ export class TilePyramid {
    * baked with another coverage stays drawable and is baked again in place, as a dirty one: dropping it made the
    * square fall to an ancestor, often the root, and blurred the roads and streets sharing the tile for a tuft of trees
    * or a fence. The price is a few frames of a tile without (or with doubled) flat crowns or fences. */
-  updateCoverage(mask: (tier: number, x: number, y: number, held: number) => number): void {
+  updateCoverage(mask: (tier: number, x: number, y: number, held: number, channels?: number) => number): void {
     this.mask = mask;
+    if (this.coverageDeferred && this.liveCoverage) return;
     let changed = false;
     for (const tile of this.tiles.values()) {
       const next = mask(tile.tier, tile.ix, tile.iy, tile.wantedCoverage);
@@ -375,19 +392,25 @@ export class TilePyramid {
   begin(): void {
     this.stamp++;
     this.wanted.clear();
+    this.hasMagnifiedInk = false;
     this.hasMissingRequests = false;
   }
   private coverageDeferred = false;
+  private liveCoverage = 0;
 
-  /** Camera-only changes wait for the end of a gesture. A new tile or real content edit is still baked immediately. */
-  deferCoverage(defer: boolean): void {
-    if (this.coverageDeferred === defer) return;
+  /** Camera-only changes normally wait for the end of a gesture. Channels
+   * with an independent moving layer can opt in on visible addresses only. */
+  deferCoverage(defer: boolean, live = 0): void {
+    if (this.coverageDeferred === defer && this.liveCoverage === live) return;
+    const resume = this.coverageDeferred && this.liveCoverage && !defer;
     this.coverageDeferred = defer;
+    this.liveCoverage = live;
+    if (resume && this.mask) this.updateCoverage(this.mask);
     this.rescan();
   }
 
   private readonly painted = (tile: Tile): boolean => tile.generation === this.generation && !tile.dirty;
-  private readonly current = (tile: Tile): boolean => this.painted(tile) && (this.coverageDeferred || tile.coverage === tile.wantedCoverage);
+  private readonly current = (tile: Tile): boolean => this.painted(tile) && !((tile.coverage ^ tile.wantedCoverage) & (this.coverageDeferred ? this.liveCoverage : -1));
   private readonly recentlyShown = (tile: Tile): boolean => tile.shown >= Math.max(0, this.stamp - 1);
   private readonly retained = (tile: Tile): boolean => this.painted(tile) && this.recentlyShown(tile) && tile.coverage === tile.wantedCoverage;
   private readonly drawable = (tile: Tile): boolean => tile.tier === 0 || tile.generation === this.generation || (this.rootGeneration >= 0 && tile.generation === this.rootGeneration) || this.recentlyShown(tile);
@@ -395,6 +418,19 @@ export class TilePyramid {
   /** Captures can read the atlas without changing the last presented view's requests or holds. */
   read(squareTier: number, sx: number, sy: number, tier: number, out: DrapeTile): boolean {
     return !!this.pick(squareTier, sx, sy, tier, out);
+  }
+  /** A fine piece of a merged square. Never revive a tile from a different
+   * publication or a slot reassigned while the camera moved. */
+  recent(tier: number, x: number, y: number, out: DrapeTile): boolean {
+    const tile = this.tiles.get(tileKey(tier, x, y));
+    if (!tile || tile.generation !== this.generation || !this.recentlyShown(tile)) return false;
+    tile.used = tile.shown = this.stamp;
+    out.page = out.u0 = out.v0 = 0;
+    out.layer = tile.slot;
+    out.span = 1;
+    out.source = tile;
+    out.coverage = tile.coverage;
+    return true;
   }
   private pick(squareTier: number, sx: number, sy: number, tier: number, out: DrapeTile, retainFiner = false): Tile | undefined {
     // Keep at most one finer tier visible through a moving camera's retreat. The requested tier still warms underneath,
@@ -423,12 +459,26 @@ export class TilePyramid {
       iy = sy >> shift;
     // A source can invalidate a currently exact tile between draws. Keep the whole footprint so
     // the work slice can schedule it even when no new camera frame has registered a miss.
-    if (this.wanted.add(tier, ix, iy, priority)) this.hasMissingRequests ||= this.needs(tier, ix, iy);
-    // A neighbouring view may fill the atlas before the zoom-out reaches its parent levels. Touch those
-    // addresses with their child, while letting an exact visible request reclaim them under real pressure.
-    for (let up = 1; up <= COVER_TIERS && tier - up >= this.coarseTiers; up++) {
-      const parent = this.tiles.get(tileKey(tier - up, ix >> up, iy >> up));
-      if (parent) parent.used = this.stamp;
+    // During a gesture, a magnified stand-in needs detail before a similarly
+    // placed square that already has sharp ink but wants a coverage repaint
+    // or a parent. Keep relative depth order within each group.
+    const blurred = retainFiner && (!tile || tile.tier < tier);
+    this.hasMagnifiedInk ||= blurred;
+    if (this.wanted.add(tier, ix, iy, blurred ? priority * 0.25 : priority)) {
+      if (this.coverageDeferred && this.liveCoverage && this.mask) {
+        const shown = this.tiles.get(tileKey(tier, ix, iy));
+        if (shown) {
+          const next = this.mask(tier, ix, iy, shown.wantedCoverage, this.liveCoverage);
+          shown.wantedCoverage ^= (next ^ shown.wantedCoverage) & this.liveCoverage;
+        }
+      }
+      this.hasMissingRequests ||= this.needs(tier, ix, iy);
+      // Touch the parents once per requested address, even when several
+      // mesh patches share the same image. Exact requests can reclaim them.
+      for (let up = 1; up <= COVER_TIERS && tier - up >= this.coarseTiers; up++) {
+        const parent = this.tiles.get(tileKey(tier - up, ix >> up, iy >> up));
+        if (parent) parent.used = this.stamp;
+      }
     }
     if (!tile) return false;
     tile.used = tile.shown = this.stamp;
@@ -492,12 +542,12 @@ export class TilePyramid {
     }
     return true;
   }
-  /** A cover is asked for by no square: it takes a free layer or the layer of another cover the last frame did not
-   * show (`spare`), never a tile kept for another view (revisiting it would bake it again); when there is none, the
+  /** A cover can also reclaim an unused speculative parent. Never take a tile
+   * kept for another view (revisiting it would bake it again); when there is none, the
    * wanted tile goes first and the atlas grows as before. */
   private coverRoom(): boolean {
     if (this.tiles.size < this.capacity - 1) return true;
-    for (const tile of this.tiles.values()) if (tile.cover && tile.used < this.stamp) return true;
+    for (const tile of this.tiles.values()) if ((tile.cover || tile.used < 0) && tile.used < this.stamp) return true;
     return false;
   }
   /** The covers of the wanted tiles still missing: the stand-ins of their squares until they are baked, kept from an
@@ -547,11 +597,87 @@ export class TilePyramid {
       }
     return false;
   }
+  /** Parents alone cover only the old footprint. For a stationary orbit
+   * target, halving the scale doubles the distance of each ground point
+   * from that target. In the next tier's grid this is just a translation.
+   * Cover the whole footprint at half density before refining the foreground. */
+  private projectRetreat(cx: number, cy: number): void {
+    const { wanted, forecast } = this;
+    this.projectedRevision = wanted.revision;
+    this.projectedX = cx;
+    this.projectedY = cy;
+    this.projectedCount = 0;
+    forecast.clear();
+    // The requests can still belong to a prior camera or a cropped view.
+    let centred = false;
+    for (let i = 0; i < wanted.count; i++) {
+      const side = 2 ** wanted.tier[i];
+      if (wanted.x[i] === Math.floor(cx * side) && wanted.y[i] === Math.floor(cy * side)) {
+        centred = true;
+        break;
+      }
+    }
+    if (!centred) return;
+    project: for (let half = 1; half >= 0; half--) {
+      for (const i of wanted.ranked()) {
+        const n = 2 ** wanted.tier[i];
+        for (let up = 1; up <= RETREAT_TIERS; up++) {
+          const tier = wanted.tier[i] - up - half;
+          if (tier < this.coarseTiers) break;
+          const side = n >> up;
+          const ix = (wanted.x[i] - Math.round(cx * (n - side))) >> half;
+          const iy = (wanted.y[i] - Math.round(cy * (n - side))) >> half;
+          if (ix < 0 || iy < 0 || ix >= (side >> half) || iy >= (side >> half)) continue;
+          const key = tileKey(tier, ix, iy);
+          if (forecast.has(key)) continue;
+          forecast.add(key);
+          const entry = this.projected[this.projectedCount++];
+          entry.key = key;
+          entry.tier = tier;
+          entry.ix = ix;
+          entry.iy = iy;
+          if (this.projectedCount === RETREAT_TILES) break project;
+        }
+      }
+    }
+  }
+  /** Recheck residency, deferrals and the oldest victim on every call.
+   * A full cache can recycle old predictions without cycling through this
+   * view's forecast, parents or recently visited addresses. */
+  nextRetreat(cx: number, cy: number): boolean {
+    if (this.projectedRevision !== this.wanted.revision || this.projectedX !== cx || this.projectedY !== cy) this.projectRetreat(cx, cy);
+    for (let i = 0; i < this.projectedCount; i++) {
+      const { key, tier, ix, iy } = this.projected[i];
+      if (this.tiles.has(key) || this.deferred.has(key)) continue;
+      this.found(tier, ix, iy);
+      this.parentKey = key;
+      return this.tiles.size < this.capacity - 1 || this.chooseForecastVictim();
+    }
+    return false;
+  }
+  private chooseForecastVictim(): boolean {
+    const { wanted, forecast } = this;
+    // Only a full table needs to exclude the parents baked since the last draw.
+    if (forecast.size === this.projectedCount) {
+      for (let i = 0; i < wanted.count; i++) {
+        for (let up = 1; up <= COVER_TIERS && wanted.tier[i] - up >= this.coarseTiers; up++) forecast.add(tileKey(wanted.tier[i] - up, wanted.x[i] >> up, wanted.y[i] >> up));
+      }
+    }
+    let oldest = Math.max(0, this.stamp - RETREAT_KEEP_FRAMES);
+    for (const [key, tile] of this.tiles) {
+      if (tile.tier < this.coarseTiers || tile.used >= oldest || forecast.has(key) || wanted.has(tile.tier, tile.ix, tile.iy)) continue;
+      oldest = tile.used;
+      this.forecastVictim = key;
+      if (oldest < 0) break;
+    }
+    return this.forecastVictim !== undefined;
+  }
   /** A table change may have brought back a need or a cover before the ranks `next` resumes from. */
   private rescan(): void {
     this.rankedFor = -1;
   }
   private found(tier: number, ix: number, iy: number): boolean {
+    this.forecastVictim = undefined;
     this.parentKey = -1;
     this.tier = tier;
     this.ix = ix;
@@ -577,18 +703,30 @@ export class TilePyramid {
     this.spareCover = key === this.coverKey;
     this.spareParent = key === this.parentKey;
     if (!this.needsRoom(tier, ix, iy)) return this.free.pop() ?? -1;
+    if (this.spareParent && this.forecastVictim !== undefined) {
+      const slot = this.free.pop();
+      if (slot === undefined) return -1;
+      this.victim = this.forecastVictim;
+      return slot;
+    }
     let victim: Tile | undefined,
-      victimKey = 0;
+      victimKey = 0,
+      victimRank = Infinity;
     const wanted = this.wanted;
     const exact = wanted.has(tier, ix, iy),
       covers = exact ? this.missingCovers() : undefined;
     for (const [key, tile] of this.tiles) {
-      if (tile.tier < this.coarseTiers || (this.spareCover && !tile.cover) || (tile.used >= this.stamp && (!exact || wanted.has(tile.tier, tile.ix, tile.iy) || covers!.has(key)))) continue;
-      // Speculation yields before an exact view the user has seen. Compare age within the same class.
-      const speculative = tile.shown < 0;
-      if (!victim || (speculative === victim.shown < 0 ? tile.used < victim.used : speculative)) {
+      if (tile.tier < this.coarseTiers || (this.spareCover && !tile.cover && tile.used >= 0) || (tile.used >= this.stamp && (!exact || wanted.has(tile.tier, tile.ix, tile.iy) || covers!.has(key)))) continue;
+      // Take speculation, then off-screen tiles. If the screen fills the
+      // atlas, trade a child for its incoming parent before taking a tile
+      // elsewhere that still has no replacement. Publication is atomic.
+      const shift = tile.tier - tier;
+      const replaced = shift > 0 && tile.ix >> shift === ix && tile.iy >> shift === iy;
+      const rank = tile.shown < 0 ? 0 : tile.shown < this.stamp ? 1 : replaced ? 2 : 3;
+      if (!victim || rank < victimRank || (rank === victimRank && tile.used < victim.used)) {
         victim = tile;
         victimKey = key;
+        victimRank = rank;
       }
     }
     if (!victim) return -1;

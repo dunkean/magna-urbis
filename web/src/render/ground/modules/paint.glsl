@@ -6,8 +6,7 @@ struct Paint {
   float roughness;
   float opacity;
   float extraSnow;
-  float fieldShare;
-  vec2 fieldSlope;
+  vec2 slope; // weighted furrows and open vegetation, applied before packing
   float marsh;
   float orchard;
   float heath;

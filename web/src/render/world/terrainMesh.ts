@@ -22,11 +22,16 @@ export const TERRAIN_UNIFORMS = [
   'uGrid',
   'uShore',
   'uHeights',
+  'uBed',
+  'uChannel',
   'uTiles',
   'uDrape',
   'uSurveyContour',
   'uSurveyInk',
   'uCanopyOverDrape',
+  'uCloseTerrain',
+  'uCliffNormals',
+  'uCliffDetail',
   'uCrownReach',
   'uShape',
   'uShapeIndex',
@@ -43,7 +48,7 @@ type UniformName = (typeof TERRAIN_UNIFORMS)[number];
 export type TerrainUniforms = Record<UniformName, WebGLUniformLocation | null>;
 
 export class TerrainMesh {
-  readonly program: WebGLProgram;
+  private current?: { program: WebGLProgram; fragment: string; started: number };
   uniforms = {} as TerrainUniforms;
   lightUniforms?: ReturnType<typeof materialLightUniforms>;
   private vao?: WebGLVertexArrayObject;
@@ -52,14 +57,7 @@ export class TerrainMesh {
   private instances?: WebGLBuffer;
   private readonly sent = new Float32Array(MAX_PATCHES * SQUARE_FLOATS);
   private sentLength = 0;
-  private readonly fragment: string;
-  private readonly started: number;
-
-  constructor(private readonly gl: WebGL2RenderingContext) {
-    this.fragment = terrainFragment(!!gl.getExtension('OES_texture_float_linear'));
-    this.started = performance.now();
-    this.program = startVolumeProgram(gl, TERRAIN_VS, this.fragment);
-  }
+  constructor(private readonly gl: WebGL2RenderingContext) {}
 
   get ready(): boolean {
     return !!this.vao;
@@ -68,10 +66,15 @@ export class TerrainMesh {
   prepare(): boolean {
     if (this.ready) return true;
     const gl = this.gl;
-    if (!volumeProgramLinked(gl, this.program, 'World terrain')) return false;
-    noteMaterialLightLink('tilted', this.started, TERRAIN_VS, this.fragment);
-    this.uniforms = uniformsOf(gl, this.program, TERRAIN_UNIFORMS);
-    this.lightUniforms = materialLightUniforms(gl, this.program);
+    if (!this.current) {
+      const fragment = terrainFragment(!!gl.getExtension('OES_texture_float_linear'));
+      this.current = { started: performance.now(), fragment, program: startVolumeProgram(gl, TERRAIN_VS, fragment) };
+    }
+    const pass = this.current;
+    if (!volumeProgramLinked(gl, pass.program, 'World terrain')) return false;
+    noteMaterialLightLink('tilted', pass.started, TERRAIN_VS, pass.fragment);
+    this.uniforms = uniformsOf(gl, pass.program, TERRAIN_UNIFORMS);
+    this.lightUniforms = materialLightUniforms(gl, pass.program);
     const side = LATTICE + 1,
       points = new Float32Array(side * side * 2),
       triangles = new Uint16Array(INDICES);
@@ -133,7 +136,7 @@ export class TerrainMesh {
   /** Before `drawSquares`: the program and the mesh; the caller sets the uniforms and the textures. */
   bind(): void {
     const gl = this.gl;
-    gl.useProgram(this.program);
+    gl.useProgram(this.current!.program);
     gl.bindVertexArray(this.vao!);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.instances!);
   }
@@ -156,7 +159,8 @@ export class TerrainMesh {
 
   dispose(): void {
     const gl = this.gl;
-    gl.deleteProgram(this.program);
+    if (this.current) gl.deleteProgram(this.current.program);
+    this.current = undefined;
     gl.deleteVertexArray(this.vao ?? null);
     gl.deleteBuffer(this.lattice ?? null);
     gl.deleteBuffer(this.indices ?? null);

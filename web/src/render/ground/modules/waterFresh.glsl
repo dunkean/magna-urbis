@@ -160,6 +160,14 @@ Fresh waterChannel(RiverChannel ch, LandSite s, inout Material m, float crown, b
   }
   if (ch.damp > 0.0) {
     float running = sm(0.2, 0.7, ch.dampRunning);
+    // The existing damp mask follows both banks and fluctuates along
+    // the reach. Reuse it for a grassy fringe outside the wet channel.
+    if (uWaterLookKind == 0) {
+      float apron = sm(0.0, 0.31, ch.damp) * running * crown * bare;
+      float green = sm(0.0, 0.06, m.albedo.g - m.albedo.b) * (1.0 - sm(0.32, 0.68, length(s.gradient)));
+      vec3 rush = mix(m.albedo * vec3(0.81, 0.92, 0.79), vec3(0.235, 0.305, 0.171), 0.53);
+      m.albedo = mix(m.albedo, rush, 0.81 * apron * green);
+    }
     m.albedo *= 1.0 - 0.3 * ch.damp * running * crown;
     m.albedo = mix(m.albedo, waterLookBedInk(), 0.4 * ch.damp * (1.0 - running) * bare * crown);
   }

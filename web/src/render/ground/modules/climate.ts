@@ -216,7 +216,7 @@ const ZONES: readonly (readonly [string, ZoneClimate])[] = [
   [
     'tropical',
     {
-      art: [[1.0, 0.0, 1.0, 0.55], [0.0, 0.0, 0.1, 1.0], [0.22, 0.37, 0.14, 0.45], [0.52, 0.34, 0.23, 0.4], [0.86, 1.1, 0.86, 0.1], [0.36, 0.56, 0.24, 0.0], [0, 0, 0, 0], [0.45, 0.3, 0.22, 0.0], [0.5, 0.4, 0.3, 0.0], PAN],
+      art: [[1.0, 0.0, 1.0, 0.55], [0.0, 0.0, 0.1, 1.0], [0.22, 0.37, 0.14, 0.45], [0.52, 0.34, 0.23, 0.4], [1.02, 0.98, 1.0, 0.1], [0.36, 0.56, 0.24, 0.0], [0, 0, 0, 0], [0.45, 0.3, 0.22, 0.0], [0.5, 0.4, 0.3, 0.0], PAN],
       herb: [
         [1.1, 1.02, 0.82],
         [1.0, 1.02, 0.96],
@@ -274,6 +274,14 @@ export function ochreHerb([r, g, b]: readonly number[]): [number, number, number
   const warm = Math.min(1, Math.max(0, (r / g - 1.25) * 3));
   const green = g + (Math.max(g, r / 1.4) - g) * warm;
   return [r, green, b + (Math.min(b, green * 0.8) - b) * warm];
+}
+
+/** Landform thresholds for near-ground placement, in landEnv.glsl order. */
+const mineralLimits = new Map(ZONES.map(([name, climate]) => [name, climate.art[6].map(share =>
+  share > 0 ? 0.5 * Math.log((1 - share) / share) : Infinity)]));
+export function landformLimits(zone?: string) {
+  const limits = zone && mineralLimits.get(zone);
+  return limits && limits.some(Number.isFinite) ? limits : undefined;
 }
 
 /** Base vegetation, exposed earth and rock (the zone's gravel) colours, shared with the lightweight city preview. */

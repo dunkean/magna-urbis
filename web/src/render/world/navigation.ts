@@ -45,7 +45,10 @@ const ORBIT_REACH = 4;
 
 const ground = (relief: WorldRelief | undefined, x: number, y: number): number => (relief ? relief.heightAt(x, y) : 0);
 /** The altitude of a walking eye over (x, y). */
-export const walkingEye = (relief: WorldRelief | undefined, x: number, y: number): number => ground(relief, x, y) + WALK_EYE_HEIGHT;
+export function walkingEye(relief: WorldRelief | undefined, x: number, y: number, collisions?: Terrain3dCollisions): number {
+  const floor = ground(relief, x, y);
+  return (collisions ? collisions.walkHeight(x, y, floor) : floor) + WALK_EYE_HEIGHT;
+}
 
 const pose = createCameraPose(),
   point: [number, number] = [0, 0];
@@ -93,7 +96,7 @@ export function moveFreeEye(view: View, mode: 'walk' | 'fly', forward: number, r
     let cx = view.cx + dx,
       cy = view.cy + dy;
     if (collisions) [cx, cy] = collisions.move(view.cx, view.cy, dx, dy, undefined, 1, walkPoint);
-    const next = { ...view, cx, cy, eye: walkingEye(relief, cx, cy) };
+    const next = { ...view, cx, cy, eye: walkingEye(relief, cx, cy, collisions) };
     return interiors?.contact(next, dx, dy) ?? next;
   }
   const pitch = clampLook(view.pitch),

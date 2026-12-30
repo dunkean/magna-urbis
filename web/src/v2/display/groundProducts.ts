@@ -3,6 +3,7 @@ import type { World } from '../../gen/types';
 import type { ResolvedAppearance } from '../../render/appearanceRecipe';
 import type { V2Settings } from '../contracts';
 import { setRoadCanopy } from '../../render/roadStyle';
+import { getTreeModelPreference } from '../../render/displayQuality';
 import { v2BuildingOccupation, v2DisplayForest } from '../displayForest';
 import type { ForestOccupation } from '../../../../rust/bridge/terrainForest';
 import { brushClearance, brushOptions, type StampProduct } from '../../render/live/stampProducts';
@@ -37,7 +38,7 @@ function warmMaterialFields(world: World, terrain: TerrainData): void {
 export class GroundProducts implements Ground {
   private tiles?: MaterialTiles;
   private materialInput?: { terrain: TerrainData; key: string; forest: string; satellite: boolean; source: MaterialSource; occupation?: ForestOccupation; world: World };
-  private materialLook?: { appearance: ResolvedAppearance; terrain: TerrainData; world: World; settings: V2Settings; water: boolean; woods: boolean; key: string; configuration?: MaterialConfiguration };
+  private materialLook?: { appearance: ResolvedAppearance; terrain: TerrainData; world: World; settings: V2Settings; water: boolean; woods: boolean; forestPlans: boolean; key: string; configuration?: MaterialConfiguration };
   private materialPatch?: Promise<void>;
   private materialPatchAbort?: AbortController;
   materialPresentedRevision?: number;
@@ -62,8 +63,10 @@ export class GroundProducts implements Ground {
     if (!r || !terrain || !world || !settings) return undefined;
     const water = this.map.exportLayers.water !== false && r.ground.layers.water && r.composition.networks.water.visible;
     const woods = this.map.exportLayers.landuse !== false;
+    const look = r.composition.recipe.ground.look;
+    const forestPlans = woods && (look === 'satellite' || look === 'satellite-2') && getTreeModelPreference() === 'billboard';
     const held = this.materialLook;
-    if (held?.appearance === r && held.terrain === terrain && held.world === world && held.settings === settings && held.water === water && held.woods === woods) return held.configuration;
+    if (held?.appearance === r && held.terrain === terrain && held.world === world && held.settings === settings && held.water === water && held.woods === woods && held.forestPlans === forestPlans) return held.configuration;
     const effective = displayTerrainSettings(settings, world.mapSize);
     const coldDesertPlots = effective.climateZone === 'steppe' && displayBiomeName(settings, world) === 'desert';
     const stack = styleStack(r);
@@ -80,6 +83,7 @@ export class GroundProducts implements Ground {
       r.ground.style,
       effective.climateZone,
       coldDesertPlots,
+      forestPlans,
       climateOf(effective),
       effective.hydrology?.riverMode,
       terrainWaterRevision(terrain, world.terrain),
@@ -88,9 +92,9 @@ export class GroundProducts implements Ground {
       moats,
     ]);
     const material = held?.terrain === terrain && held.world.seed === world.seed && held.key === key ? held.configuration : materialConfiguration(terrain, effective, r, world, cities, water, moats);
-    const prepared = coldDesertPlots && material ? { ...material, coldDesertPlots } : material;
+    const prepared = (coldDesertPlots || forestPlans) && material ? { ...material, coldDesertPlots, forestPlans } : material;
     const configuration = !woods && prepared?.recipe.kind === 'paper' && prepared.recipe.paper.symbols ? { ...prepared, recipe: { ...prepared.recipe, paper: { ...prepared.recipe.paper, symbols: undefined } } } : prepared;
-    this.materialLook = { appearance: r, terrain, world, settings, water, woods, key, configuration };
+    this.materialLook = { appearance: r, terrain, world, settings, water, woods, forestPlans, key, configuration };
     return configuration;
   }
 

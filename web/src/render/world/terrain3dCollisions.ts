@@ -1,5 +1,6 @@
-import type { Point, Polygon, Surface } from '../../../../rust/bridge/housesContract';
+import type { Point, Polygon, Surface, Vertex3 } from '../../../../rust/bridge/housesContract';
 import type { BoundaryBuilding } from '../craftedBoundaries';
+import { MOAT_DECK_THICKNESS } from '../city3dMoat';
 import type { Building3dScene, Building3dVisual } from '../urbanBuildingGeometry';
 import { ringContains } from '../ringRows';
 import { WALK_EYE_HEIGHT } from './camera';
@@ -17,6 +18,7 @@ interface Entry {
   low: number;
   high: number;
   scaled: boolean;
+  deck?: Vertex3[];
   cells: Entry[][];
   seen: number;
 }
@@ -107,8 +109,8 @@ export class Terrain3dCollisions {
     this.entryCount -= previous?.length ?? 0;
     const entries: Entry[] = [];
     this.buildings.set(building.id, entries);
-    const insert = (footprint: Surface, low: number, high: number, scaled = false): void => {
-      if (!Number.isFinite(low) || !Number.isFinite(high) || high - low < 0.01) return;
+    const insert = (footprint: Surface, low: number, high: number, scaled = false, deck?: Vertex3[]): void => {
+      if (!Number.isFinite(low) || !Number.isFinite(high) || (!deck && high - low < 0.01)) return;
       for (const shape of footprint) {
         if (shape.outer.length < 3) continue;
         let x0 = Infinity,
@@ -125,7 +127,7 @@ export class Terrain3dCollisions {
         const rings = [shape.outer, ...shape.holes];
         // ringContains lazily buckets long rings: prepare that cache with the index.
         for (const ring of rings) ringContains(ring, x0, y0);
-        const entry: Entry = { building, shape, rings, ground: building.ground_z_m, low, high, scaled, cells: [], seen: 0 };
+        const entry: Entry = { building, shape, rings, ground: building.ground_z_m, low, high, scaled, deck, cells: [], seen: 0 };
         entries.push(entry);
         if (++this.entryCount > this.candidates.length) this.candidates.push(undefined);
         for (let cy = Math.floor(y0 / CELL); cy <= Math.floor(y1 / CELL); cy++) {
@@ -140,7 +142,26 @@ export class Terrain3dCollisions {
         }
       }
     };
-    if (building.walkSolids) {
+    const moat = building.recipe_id === 'city3d-wall' && building.id.endsWith(':moat-bridge');
+    if ((building.recipe_id === 'city3d-bridge' || moat) && !('projection' in building)) {
+      // Bridge and wet causeway caps follow the actual road camber. WallMesh
+      // winds the underside in reverse, but normalises both normals upwards.
+      for (const volume of building.volumes) {
+        if (!moat && !volume.id.endsWith(':deck')) continue;
+        const mesh = volume.roof_mesh;
+        for (const face of mesh.faces) {
+          if (face.vertices.length !== 3) continue;
+          const vertices = face.vertices.map(i => mesh.vertices[i]);
+          const [a, b, c] = vertices;
+          const area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+          // A moat bridge batches its rails into the same mesh. Only the
+          // deck has an underside, directly below its walking surface.
+          if (moat ? area >= 0 : area <= 0) continue;
+          const deck = moat ? vertices.map(p => ({ ...p, z: p.z + MOAT_DECK_THICKNESS })) : vertices;
+          insert([{ outer: deck, holes: [] }], 0, 0, false, deck);
+        }
+      }
+    } else if (building.walkSolids) {
       for (const solid of building.walkSolids) insert(solid.footprint, solid.z_min_m, solid.z_max_m, true);
     } else if ('yard' in building) {
       // Fences, hedges and low walls: one thin quad per segment of each run, seated on the ground under its stations. Runs
@@ -165,7 +186,7 @@ export class Terrain3dCollisions {
         }
       }
     } else if (building.recipe_id.startsWith('city3d-') || 'yard' in building) {
-      // Quays, bridges and boardwalk decks are walkable ground, not solid lots.
+      // Quays and boardwalk decks are not solid lots.
       return;
     } else if ('projection' in building) {
       insert(building.footprint, building.ground_z_m, building.ground_z_m + building.height_m);
@@ -196,7 +217,7 @@ export class Terrain3dCollisions {
         if (!cell) continue;
         for (let i = 0; i < cell.length; i++) {
           const entry = cell[i];
-          if (entry.seen !== serial) {
+          if (!entry.deck && entry.seen !== serial) {
             entry.seen = serial;
             this.candidates[count++] = entry;
           }
@@ -205,6 +226,32 @@ export class Terrain3dCollisions {
     }
     this.candidateCount = count;
     return count;
+  }
+
+  /** Match worldSeat at each corner before interpolating, including where
+   * terrain exaggeration differs from the bridge's physical thickness. */
+  private deckVertex(p: Vertex3): number {
+    if (!this.terrain || this.terrainExaggeration <= 0 || this.terrainExaggeration === 1) return p.z;
+    const ground = this.terrain.groundAt?.(p.x, p.y) ?? this.terrain.heightAt(p.x, p.y);
+    return p.z + ground * (1 - 1 / this.terrainExaggeration);
+  }
+
+  /** Only the walkable surface under the feet. No radius expansion at the
+   * sides, no floor outside the span, and no effect on a flyer's altitude. */
+  walkHeight(x: number, y: number, ground: number): number {
+    const cell = this.cells.get(Math.floor(y / CELL))?.get(Math.floor(x / CELL));
+    if (!cell) return ground;
+    for (const entry of cell) {
+      if (!entry.deck) continue;
+      const [a, b, c] = entry.deck;
+      const bx = b.x - a.x, by = b.y - a.y, cx = c.x - a.x, cy = c.y - a.y;
+      const area = bx * cy - by * cx;
+      const u = ((x - a.x) * cy - (y - a.y) * cx) / area;
+      const v = ((y - a.y) * bx - (x - a.x) * by) / area;
+      if (u < -1e-8 || v < -1e-8 || u + v > 1 + 1e-8) continue;
+      ground = Math.max(ground, (1 - u - v) * this.deckVertex(a) + u * this.deckVertex(b) + v * this.deckVertex(c));
+    }
+    return ground;
   }
 
   /** For the planner, only when touching a door. The arrays of a normal sweep stay allocation-free. */

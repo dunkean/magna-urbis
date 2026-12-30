@@ -14,8 +14,11 @@ export function regionalRoadSurface(kind: 'major' | 'minor', scale: number, widt
   return { fill, casing: fill + 2 * edge };
 }
 
-export const regionalBridgeDeck = (width: number, scale: number): number => Math.max(width + 1, 2 / scale);
+/** Clear deck between the two rails. A single CSS pixel gets blended into both rails on a diagonal or a drape tile. */
+export const BRIDGE_CLEAR_PX = 2;
 export const regionalBridgeRail = (scale: number): number => Math.max(1.1, 1 / scale);
+/** Distance between rail centrelines: together the two inside half-rails take up one rail width. */
+export const regionalBridgeDeck = (width: number, scale: number): number => Math.max(width + 1, BRIDGE_CLEAR_PX / scale + regionalBridgeRail(scale));
 
 export function regionalBridgeSurface(width: number, scale: number): { deck: number; pad: number; rail: number } {
   return { deck: regionalBridgeDeck(width, scale), pad: 1.5, rail: regionalBridgeRail(scale) };

@@ -63,8 +63,8 @@ export async function exportTreeInputs(world: World, settings: V2Settings): Prom
     crownSnow: ground.v2Calendar?.crownSnow,
     calendar: ground.v2Calendar,
     renderV2: look ? 0 : 1,
-    // The physical stand inked in the paper ramp for the cartographic styles.
-    paperMap: !look && (selected.traits.paperMap || !!GROUND_STYLES[selected.styleId].paperCanopy),
+    // Only cartographic trees use the paper ramp. A physical paper wash belongs to the ground.
+    paperMap: !look && GROUND_STYLES[selected.styleId].physical?.kind !== 'paperWash' && (selected.traits.paperMap || !!GROUND_STYLES[selected.styleId].paperCanopy),
     water: v2VegetationWater(world, rivers),
     painted: look && new PaintedTreePlacement({ ...look, seed: ground.seed >>> 0, climate, zone: ground.climateZone }),
     farms: farmTreeIndex(world.landuse?.farmsteads),

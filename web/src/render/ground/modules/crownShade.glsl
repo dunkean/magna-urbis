@@ -54,14 +54,14 @@ vec3 resolvedColor(Stand st, Hit hit, float leaf, float snow, float fp, float cl
   float bough = 0.64 + clump;
   float rel = hit.relative;
   vec3 k = st.climate.kind;
-  if (c.needle) {
+  if (c.needle && hit.projection.x <= 0.0) {
     vec2 jitter = vec2(2.0 * tone - 1.0, 2.0 * fract(tone * 7.31) - 1.0);
     float band = dot(hit.slope, jitter) / sqrt(1.0 + dot(hit.slope, hit.slope));
     bough = abs(cos(atan(hit.slope.y, hit.slope.x) * (3.5 + floor(tone * 3.0)) + 6.2831855 * tone));
     float tiers = rel * (19.0 + 11.0 * special) + 6.2831855 * tone + 0.9 * band + 2.2 * bough * rel;
     float whorl = (0.025 * (cos(tiers + 1.2 * sin(rel * 7.0 + tone * 9.0)) + 0.35 * cos(tiers * 1.73 + special * 8.0)) + 0.14 * (bough * bough - 0.45) * rel + 0.22 * (0.33 - rel * rel)) * sm(2.0, 6.0, c.radius / fp);
     color = color * (1.0 + whorl) * mix(vec3(1.22, 1.36, 1.1), vec3(1.0), st.needle);
-  } else {
+  } else if (!c.needle) {
     float fall = autumnFall() * (1.0 - k.x - k.y - k.z);
     float pick = fract(tone * 5.31);
     vec3 hue = pick < 0.38 ? vec3(0.86, 0.46, 0.07) : pick < 0.56 ? vec3(0.64, 0.18, 0.07) : pick < 0.86 ? vec3(0.86, 0.66, 0.1) : vec3(0.3, 0.4, 0.12);
@@ -74,6 +74,7 @@ vec3 resolvedColor(Stand st, Hit hit, float leaf, float snow, float fp, float cl
   if (isLarch(c)) color = mix(color, vec3(0.62, 0.41, 0.10), autumnFall());
   color *= uClimateArt[4].rgb * crownInk(); // canopy tint and the brush ink (1 without brushes)
   color = mix(color, vec3(0.21, 0.18, 0.16) * (0.88 + 0.24 * tone), 1.0 - leaf);
+  if (hit.projection.x > 0.0) color = mix(vec3(0.31, 0.27, 0.23), color, hit.projection.y) * hit.projection.x;
   float cap = sm(0.06, 0.66, 0.75 * (1.0 - rel) + 0.3 * (bough - 0.5) + 0.3 * (fract(tone * 9.71) - 0.5));
   float thin = mix(0.395, 0.12, needle);
   float load = (thin + (snowLoad(needle) - thin) / 0.54 * cap) * (1.0 + 0.3 * (fract(tone * 4.37) - 0.5));
@@ -97,10 +98,11 @@ CrownShade crownShade(vec2 world, LandGround g) {
   float crownLeaf = c.needle && !isLarch(c) ? 1.0 : uClimateSeason.y;
   cs.has = true;
   cs.crownLeaf = crownLeaf;
-  cs.shown = hit.cover * mix(crownLeaf < 1.0 ? bareCrown(hit, fp) : 0.0, 1.0, crownLeaf);
-  vec2 slope = hit.slope * (crownBrushed() ? 0.25 : mix(0.2, 1.0, crownLeaf));
+  bool projected = hit.projection.x > 0.0;
+  cs.shown = projected ? hit.cover : hit.cover * mix(crownLeaf < 1.0 ? bareCrown(hit, fp) : 0.0, 1.0, crownLeaf);
+  vec2 slope = hit.slope * (projected ? 0.48 : crownBrushed() ? 0.25 : mix(0.2, 1.0, crownLeaf));
   if (c.needle && !crownBrushed()) slope *= min(0.34 * hit.relative / max(length(slope), 0.001), 1.0);
-  vec3 clump = crownBrushed() ? vec3(0.0) : leafClump(world, c, fp, landSeed());
+  vec3 clump = projected || crownBrushed() ? vec3(0.0) : leafClump(world, c, fp, landSeed());
   float foliageDetail = (c.needle ? 0.3 : crownLeaf) * mix(0.55, 1.0, hit.relative);
   if (!c.needle) slope += foliageDetail * clump.yz;
   cs.slope = slope;

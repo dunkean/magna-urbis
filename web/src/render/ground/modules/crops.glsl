@@ -59,12 +59,13 @@ float holdingCoverage(vec2 world, float footprint, vec2 limit) {
 }
 
 // A row belongs to one plot. Filtering its direction rotates world-space row coordinates by metres across one texel.
-float holdingAngle(vec2 point) {
+vec2 holdingFrame(vec2 point) {
   ivec4 c;
   vec2 f = bilinearAt(point, uLandDetailRect, textureSize(uLandDetail, 0).x, c);
   ivec2 nearest = ivec2(f.x < 0.5 ? c.x : c.z, f.y < 0.5 ? c.y : c.w);
-  return float(texelFetch(uLandDetail, nearest, 0).g);
+  return vec2(texelFetch(uLandDetail, nearest, 0).rg);
 }
+float holdingAngle(vec2 point) { return holdingFrame(point).y; }
 
 struct CropSample {
   float tone;
@@ -78,16 +79,7 @@ vec2 cropAcross(CropSample crop) {
   return vec2(-sin(angle), cos(angle));
 }
 
-CropSample sampleCrop(vec2 world, float footprint) {
-  float cell = byteCell(uLandDetail, uLandDetailRect);
-  if (cell <= 6.0 || footprint >= cell) {
-    vec3 edge = holdingEdge(world, footprint);
-    // Sample just inside the fine strip so tones and directions meet at its edge.
-    vec2 point = cell > 6.0 || edge.yz == vec2(0.0) ? world : world + edge.yz * (cell * 1.2 - edge.x);
-    vec4 detail = mLandDetailSample(point, max(log2(footprint / cell), 0.0));
-    return CropSample(detail.r, holdingAngle(point), edge.x, detail.a > 0.0);
-  }
-
+CropSample sampleParcel(vec2 world) {
   // With one crop per coarse parcel, its tone and direction identify it in the four adjacent texels.
   // Restore the sign of the edge distance for each parcel before filtering. Across a shared edge,
   // the distances then interpolate through zero on the boundary even when it runs diagonally.
@@ -113,4 +105,16 @@ CropSample sampleCrop(vec2 world, float footprint) {
   vec4 limits = vec4(samples[0].b, samples[1].b, samples[2].b, samples[3].b) - 127.5;
   float edge = min(first - second, dot(weights, limits)) * detailEdgeRange() / 127.5;
   return CropSample(float(samples[best].r) / 255.0, float(samples[best].g), edge, keys[best] != 0u);
+}
+
+CropSample sampleCrop(vec2 world, float footprint) {
+  float cell = byteCell(uLandDetail, uLandDetailRect);
+  if (cell <= 6.0 || footprint >= cell) {
+    vec3 edge = holdingEdge(world, footprint);
+    // Sample just inside the fine strip so tones and directions meet at its edge.
+    vec2 point = cell > 6.0 || edge.yz == vec2(0.0) ? world : world + edge.yz * (cell * 1.2 - edge.x);
+    vec4 detail = mLandDetailSample(point, max(log2(footprint / cell), 0.0));
+    return CropSample(detail.r, holdingAngle(point), edge.x, detail.a > 0.0);
+  }
+  return sampleParcel(world);
 }

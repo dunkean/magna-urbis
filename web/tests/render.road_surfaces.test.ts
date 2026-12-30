@@ -62,7 +62,19 @@ describe('road surfaces', () => {
     expect(regionalRoadSurface('major', 0.16).fill).toBe(10);
     expect(regionalRoadSurface('minor', 0.16).fill).toBe(5);
     expect(regionalBridgeSurface(8, 1)).toEqual({ deck: 9, pad: 1.5, rail: 1.1 });
-    expect(regionalBridgeSurface(8, 0.16)).toEqual({ deck: 12.5, pad: 1.5, rail: 6.25 });
+    expect(regionalBridgeSurface(8, 0.16)).toEqual({ deck: 18.75, pad: 1.5, rail: 6.25 });
+  });
+
+  it('keeps the clear deck and each rail readable on the way out and back across map and drape scales', () => {
+    for (const width of [2.4, 5, 8]) {
+      for (const scale of [2, 0.48, 0.24, 0.12, 0.06, 0.04, 0.16, 1, 2]) {
+        const { deck, rail, pad } = regionalBridgeSurface(width, scale);
+        const clear = (deck - rail) * scale;
+        expect(clear).toBeCloseTo(Math.max(2, (width + 1 - rail) * scale));
+        expect(rail * scale).toBeCloseTo(Math.max(1, 1.1 * scale));
+        expect(pad).toBe(1.5);
+      }
+    }
   });
 
   it('reproduces the 10km p4uefz export without turning its 8m roads into 42.5m white bands', () => {

@@ -8,6 +8,40 @@ async function quality() {
 }
 
 describe('display quality policy', () => {
+  it('follows detail until a tree model is pinned, including the current automatic model', async () => {
+    const saved = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (key: string) => saved.get(key), setItem: (key: string, value: string) => saved.set(key, value) });
+    const q = await quality();
+    const notify = vi.fn();
+    q.onDisplayQualityChange(notify);
+    expect(q.getTreeModelPreference()).toBe('blob');
+    q.setBuildingDetailPreference('crafted');
+    expect(q.getTreeModelPreference()).toBe('billboard');
+    expect(saved.has(q.TREE_MODEL_STORAGE_KEY)).toBe(false);
+    q.setTreeModelPreference('billboard');
+    expect(notify).toHaveBeenLastCalledWith(expect.objectContaining({ reason: 'tree-model', treeModel: 'billboard', changed: false }));
+    q.setBuildingDetailPreference('minimal');
+    expect(q.getTreeModelPreference()).toBe('billboard');
+    const reopened = await quality();
+    expect(reopened.getTreeModelPreference()).toBe('billboard');
+    reopened.onDisplayQualityChange(notify);
+    reopened.setTreeModelPreference('blob');
+    expect(notify).toHaveBeenLastCalledWith(expect.objectContaining({ reason: 'tree-model', treeModel: 'blob', changed: true }));
+    reopened.setBuildingDetailPreference('crafted');
+    expect(reopened.getTreeModelPreference()).toBe('blob');
+    reopened.setTreeModelPreference('auto');
+    expect(reopened.getTreeModelPreference()).toBe('billboard');
+    expect((await quality()).getTreeModelChoice()).toBe('auto');
+  });
+
+  it('keeps the tree selector usable when storage is denied or corrupt', async () => {
+    vi.stubGlobal('localStorage', { getItem: () => 'unknown', setItem: () => { throw new Error('private'); } });
+    const q = await quality();
+    expect(q.getTreeModelChoice()).toBe('auto');
+    q.setTreeModelPreference('billboard');
+    expect(q.getTreeModelPreference()).toBe('billboard');
+  });
+
   it('resolves Auto to the policy, below an explicit preference, and keeps captures full', async () => {
     const q = await quality();
     expect(q.getDisplayQuality()).toBe('full');

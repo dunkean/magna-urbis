@@ -22,6 +22,27 @@ function selection(view: View, ratio = 3) {
 const side = (tier: number): number => MAP / 2 ** tier;
 
 describe('terrain patches', () => {
+  it('keeps the entire horizon when a wide walking view exceeds the fine mesh budget', () => {
+    const camera = createFrameCamera();
+    camera.eye.set([20000, 20000, 100]);
+    camera.target.set([20000, 20000, 98.3]);
+    camera.forward.set([0, 1, 0]);
+    camera.right.set([1, 0, 0]);
+    camera.up.set([0, 0, 1]);
+    const list = new PatchList();
+    selectPatches(list, camera, { mapSize: MAP, levels: 16, ratio: 5, low: -20, high: 1300, tanX: 1.6, tanY: 0.452 });
+    expect(list.overflow).toBe(false);
+    expect(list.ratio).toBeLessThan(5);
+    for (let x = 1; x < MAP; x += 811) {
+      let holders = 0;
+      for (let i = 0; i < list.count; i++) {
+        const span = side(list.tier[i]);
+        if (list.ix[i] === Math.floor(x / span) && list.iy[i] === Math.floor((MAP - 1) / span)) holders++;
+      }
+      expect(holders).toBe(1);
+    }
+  });
+
   it('has as many levels as the height grid has detail', () => {
     // 2048 heights: the finest cell is half a height cell, 64 of them per node, so 2048 / 32 = 64 = 2^6 nodes across.
     expect(patchLevels(2048)).toBe(7);
@@ -149,6 +170,25 @@ describe('terrain heights', () => {
     expect(drawn.high).toBe(2 * (-30 + 20 * 7 + 5 * 7));
     // Clamped at the map edge.
     expect(drawn.heightAt(-500, 420)).toBe(drawn.heightAt(0, 420));
+  });
+
+  it('bounds the full spline surface across a ridge, including tiny squares at the map edge', () => {
+    const n = 16,
+      span = 2;
+    const data = Float32Array.from({ length: n * n }, (_, i) => 70 + 45 * Math.sin(i % n) + 10 * Math.cos(Math.floor(i / n)));
+    const heights = new TerrainHeights(data, n, 512, 0, 1.8);
+    const ranges = new SquareRanges();
+    for (const x of [0, 18, 65, 112, 256, 510])
+      for (const y of [0, 27, 111, 510]) {
+        const [lo, hi] = ranges.of(heights, x + y * 512, x, y, span);
+        expect(hi - lo).toBeLessThan(8);
+        for (let dx = 0; dx <= span; dx += 0.5)
+          for (let dy = 0; dy <= span; dy += 0.5) {
+            const z = heights.heightAt(x + dx, y + dy);
+            expect(z).toBeGreaterThanOrEqual(lo);
+            expect(z).toBeLessThanOrEqual(hi);
+          }
+      }
   });
 
   it('keeps the square ranges of a long flight bounded, and gives a dropped square the same range again', () => {

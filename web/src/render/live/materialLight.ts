@@ -31,8 +31,7 @@ export function materialLight(lighting: TerrainLighting, presentation: Pick<Mate
   return { ...roofSceneSun(lighting), ...presentation, exaggeration: lighting.exaggeration };
 }
 
-/** Painted satellite's wash of Satellite colours, shared by its lit ground tiles (paperMaterial) and its 3D trees and bank plants
- * (world/treesShader.ts, bankPlantsLayer.ts), so a crown keeps its colour when the 2D ground hands it over to a 3D tree. */
+/** Painted satellite's wash of Satellite colours, shared by the ground and the bank plants. */
 export const PAPER_WASH_GLSL = `// Paper wash pigments from the albedo (no occupation context or grain): open land in sepia by its lightness, woods in olive
 // inks, water desaturated; all tinted by the paper against parchment's own. Woods are dark green or canopy cover: under 3D
 // trees the tile holds the stand cover over a crown-free colour that alone reads as open land. Woods keep half of their
@@ -74,7 +73,10 @@ uniform vec2 uMaterialHorizon;
 ${MOONLIGHT_GLSL}
 ${PAPER_WASH_GLSL}
 vec3 paperMaterial(vec3 rgb, float liquid, float canopy) {
-  return uMaterialPaper.a == 0. ? rgb : paperWash(rgb, liquid, canopy, uMaterialPaper.rgb);
+  // The alpha plane contains the resolved crown share, or the distant stand mean.
+  // Retain Satellite's pigments over crowns; soften the boundary at filtered edges.
+  if (uMaterialPaper.a == 0. || canopy >= .25) return rgb;
+  return mix(paperWash(rgb, liquid, canopy, uMaterialPaper.rgb), rgb, smoothstep(0., .25, canopy));
 }
 vec3 gradeMaterial(vec3 rgb) {
   return uMaterialNight ? moonlight(rgb) : rgb;
@@ -132,6 +134,8 @@ vec4 materialTap(vec3 p, int stride, int plane, vec2 offset, float lod) {
 }
 // tileGrad: screen derivatives of tile.xy (dFdx, dFdy), zero for one level-0 sample (the top view and its resolved tiles).
 // world: the map position (m) of the point. The light of a world point does not depend on the tier or mip that carries it.
+// Reuse the mask tap for close terrain detail. Paper and unlit surfaces never expose soil.
+float dryLand=0.,warmRock=0.,rockShare=0.;
 vec3 lightMaterial(vec3 tile, float uvPerMetre, vec2 world, vec3 eye, vec4 tileGrad) {
   ivec3 size = textureSize(uTiles, 0);
   int layers = size.z / 3;
@@ -156,6 +160,12 @@ vec3 lightMaterial(vec3 tile, float uvPerMetre, vec2 world, vec3 eye, vec4 tileG
     return gradeMaterial(rgb);
   }
   vec4 masks = materialPlane(p, layers, 2, grad);
+  // Satellite landGround writes .88 for soil and .54 for exposed rock,
+  // increased by filtered microrelief. Painted crops, swards, towns and
+  // canopy have their own rougher finish. Read the final blended material.
+  rockShare=(1.-smoothstep(.59,.805,masks.a))*(1.-surface.a);
+  warmRock=smoothstep(.01,.14,surface.r-surface.b);
+  dryLand=1.-smoothstep(.02,.36,max(max(masks.r,masks.g),masks.b));
   surface.rgb = paperMaterial(surface.rgb, masks.r, surface.a);
   float height = materialHeight(relief), shadow = 0.;
   // Metres per texel of the level read.

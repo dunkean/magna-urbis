@@ -12,6 +12,13 @@ const smooth = (x: number): number => {
 };
 
 export class TreeCoverage {
+  /** A ridge can still carry a skyline when the eye and target are both outside the individual-tree band.
+   * Judge that relief in CSS pixels. A near-vertical view or a subpixel crown stays with the painted ground. */
+  canopy(frame: LiveFrame): number {
+    const camera = frame.camera,
+      pixels = (TREE_SIZE_M * camera.focal * camera.rise * Math.sin(camera.pitch)) / (frame.dpr * Math.max(0.5, camera.distance));
+    return smooth((camera.pitch - 0.45) / 0.4) * smooth((pixels - 4) / 4);
+  }
   /** The target sets the zoom fade. Eye clearance keeps the foreground as the orbit lowers.
    * Distant trees fade independently in the draw shader. `always`: at every pitch, a crown being as wide from above. */
   opacity(frame: LiveFrame, relief: WorldRelief, radius: number, always = false): number {

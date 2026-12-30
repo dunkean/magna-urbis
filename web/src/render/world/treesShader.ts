@@ -1,8 +1,11 @@
 /** Indexed tree silhouettes. All three levels read the same instances, palette and seasonal colours. */
 import fruitCrown from '../ground/modules/fruitCrown.glsl?raw';
 import { PAPER_WASH_GLSL } from '../live/materialLight';
-import { SNOW_LUT, TREE_DECIDUOUS, TREE_FRUIT, TREE_LARCH, TREE_NEEDLE, TREE_PROFILE_GLSL } from '../terrain3dTrees';
+import { SNOW_LUT, TREE_DECIDUOUS, TREE_FRUIT, TREE_LARCH, TREE_NEEDLE, TREE_PALM, TREE_PROFILE_GLSL } from '../terrain3dTrees';
 import { TREE_FADE_VS } from './treesFade';
+import { TREE_CROWN_FS } from './treeCrown';
+import { FOREST_FS, FOREST_VS } from './forestSheets';
+import { TREE_PROFILE_QUAD_VS, TREE_PROFILE_STEM_FS } from './treeProfiles';
 
 interface TreeMesh {
   segments: number;
@@ -92,10 +95,12 @@ layout(location=1) in vec4 treeShape;
 layout(location=2) in vec4 treeColor;
 layout(location=3) in vec4 meshVertex; // profile ring, bough parity, unit cross-section direction
 uniform mat4 uProjection;
-uniform vec4 uBlock; // origin relative to target, terrain height offset, streaming fade
-uniform vec2 uRelief;
+uniform vec4 uBlock; // origin relative to target, size boost, streaming fade
+uniform vec3 uRelief; // ground scale, tree scale, terrain height offset
 
 uniform highp int uSegments;
+uniform bool uModelledCrown;
+uniform bool uExtraFoliage;
 uniform float uFocal; // CSS pixels of a metre at a metre
 uniform vec3 uFacing; // screen-right direction on the ground (xy), vertical component toward the eye (z)
 uniform vec3 uTreeUp;
@@ -103,6 +108,7 @@ uniform vec3 uTrunk;
 uniform vec4 uPaper; // painted satellite's paper (rgb) and whether it applies (a)
 uniform vec3 eye;
 uniform vec3 treeLight;
+uniform float treeStrength;
 uniform float fogDistance;
 uniform int uNight;
 // The season (terrain3dTrees.ts treeSeasonUniforms); the instances carry season-independent colours and flags.
@@ -112,6 +118,7 @@ uniform vec2 uSnowBand;     // altitudes (m) of the first and last snow samples
 uniform float uSnowLut[${SNOW_LUT}];
 // The painted woods of the zone from afar (treesLayer.ts woodLook): tints of the broadleaves and the firs, floor, and open sward with its share in leaf.
 uniform vec3 uWoodTint;
+uniform vec3 uSheetTint;
 uniform vec3 uWoodNeedle;
 uniform vec3 uWoodFloor;
 uniform vec4 uWoodOpen;
@@ -120,8 +127,10 @@ out vec3 grain;
 out vec3 ray;
 flat out vec4 crownAlbedo; // colour before the haze, and the haze
 flat out vec3 crownCentre;
-flat out vec4 crownAxes; // xyz radii, w marks a distant fir
+flat out vec4 crownAxes; // raycast xyz radii, w fruit -1 or fir 1. Without a raycast, w stem -2 or fir 2.
 flat out vec3 crownRotation; // cosine, sine, grain offset
+flat out vec2 crownModel; // projected diameter in CSS pixels, fork radius in crown units
+flat out float sheetOpacity;
 
 ${TREE_PROFILE_GLSL}
 ${TREE_FADE_VS}
@@ -152,7 +161,7 @@ vec3 seasonColour(vec3 c,int flags,float tint,float far){
 float woodTone(vec3 toEye){
   float c=clamp(dot(toEye,treeLight),-1.,1.);
   float facing=(sqrt(1.-c*c)+(3.14159265-acos(c))*c)*.21220659;
-  return 1.025*(.82+.52*treeLight.z)/(.82+.52*facing);
+  return mix(1.,1.025*(.82+.52*max(treeLight.z,0.))/(.82+.52*facing),treeStrength);
 }
 // Share (0..1) of a tree that is seen as part of the wood rather than for itself.
 float woodShare(float radius,float metres){
@@ -168,21 +177,46 @@ float snowCover(float z){
   int i=min(int(t),${SNOW_LUT - 2});
   return mix(uSnowLut[i],uSnowLut[i+1],t-float(i));
 }
+${TREE_PROFILE_QUAD_VS}
+${FOREST_VS}
 void main(){
   vec2 place=uBlock.xy+treeBase.xy;
   int id=int(meshVertex.x),form=int(treeShape.z+.5);
+  bool palm=(int(treeColor.w+.5)&${TREE_PALM})!=0;
   bool spire=form==1,parasol=form>=2,needle=form==1||form==3;
-  float grown=treeGrowth(vec3(place,treeBase.z*uRelief.x+uBlock.z),treeShape.x,treeShape.w);
+  vec3 root=vec3(place,treeBase.z*uRelief.x+uRelief.z);
+  float grown=treeGrowth(root,treeShape.x,treeShape.w);
   if(grown<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
-  float h=treeShape.x*grown,r=treeBase.w*grown,bottom=clamp(h-treeShape.y*grown,.02*h,.75*h);
-  float stem=max(max(needle?h/90.:h/64.,r/(needle?8.:12.)),.17*grown);
+  sheetOpacity=1.;
+  if(uSegments==0&&meshVertex.y>=10.){
+    int attributes=int(treeColor.w+.5);
+    if((attributes&${TREE_FRUIT})==0){
+      // treeGrowth is a length factor for solid meshes. Transfer its
+      // covered area to opacity without moving the projected silhouette.
+      sheetOpacity=grown*grown;
+      standTree(root,treeShape.x,treeBase.w*canopyWidth(root),needle,parasol,palm,attributes);
+      return;
+    }
+    if(id<0){gl_Position=vec4(2.,2.,2.,1.);return;}
+  }
+  float h=treeShape.x*grown,r=treeBase.w*grown*canopyWidth(root),bottom=palm?.60*h:clamp(h-treeShape.y*grown,.02*h,.75*h);
+  // Keep the map's readable stems at a distance. Around the walker the bole tapers from a slimmer
+  // foot, entirely inside its former footprint. Use root distance for every vertex and every mesh.
+  float nearby=1.-smoothstep(40.,90.,length(eye-root));
+  float mapStem=max(max(needle?h/90.:h/64.,r/(needle?8.:12.)),.17*grown);
+  float stem=mix(mapStem,max(max(h/(needle?125.:110.),r/(needle?18.:16.)),.055*grown),nearby);
+  if(palm)stem=clamp(.023*h,.16*grown,.36*grown);
   float u=0.,width=stem,y=0.;
   vec3 contour=vec3(0.);
   vec2 dir,offset=vec2(0.),phase=vec2(cos(treeShape.w),sin(treeShape.w));
   vec3 normal;
   bool trunk;
+  // The ten-sided raycast proxy repeats its lower rim three times and
+  // its upper rim twice. Reuse three of those rings for the close bole.
+  bool sculpt=uExtraFoliage&&uModelledCrown&&uSegments==10&&!palm&&uPaper.a==0.&&nearby>0.;
+  float barkTone=1.;
   // The tufts of a fruit tree leave its crown open below: its stem goes on up to their middle.
-  float collar=(int(treeColor.w+.5)&${TREE_FRUIT})!=0?mix(bottom,h,.5):bottom;
+  float collar=(int(treeColor.w+.5)&${TREE_FRUIT})!=0?mix(bottom,h,.5):palm?mix(bottom,h,.39):bottom;
   if(uSegments<0){
     vec2 limb=mat2(phase.x,phase.y,-phase.y,phase.x)*meshVertex.xz;
     if(uSegments==-2)limb+=uFacing.xy*meshVertex.w;
@@ -193,7 +227,7 @@ void main(){
     trunk=id<4;
     float side=(id%2==0)?-1.:1.;
     dir=uFacing.xy*side;
-    if(trunk){y=id<2?-.25:collar;width=id<2?stem*1.18:stem*.78;}
+    if(trunk){y=id<2?-.25:collar;width=stem*(id<2?mix(1.18,1.05,nearby):mix(.78,.62,nearby));}
     else {
       float band=float((id-4)/2)-1.;
       u=band<0.?0.:band>0.?1.:spire?.18:parasol?.68:.45;
@@ -204,9 +238,51 @@ void main(){
     }
     normal=normalize(vec3(dir*.52+vec2(-uFacing.y,uFacing.x)*.7, trunk?.15:.24+u));
   }else{
-    trunk=id<0;
+    trunk=id<0||(sculpt&&id<=2);
     dir=mat2(phase.x,phase.y,-phase.y,phase.x)*meshVertex.zw;
-    if(trunk){y=id==-2?-.25:id==-3?max(collar,mix(bottom,h,.25)):collar;width=id==-2?stem*1.3:stem*.78;}
+    if(sculpt&&trunk){
+      // Five sections, independently fluted. All variation is seeded by
+      // the root, never by the view. Keep the centreline pinned at both
+      // the ground and the crown's axial branch, including short firs.
+      float detail=smoothstep(.04,.9,nearby);
+      vec2 side=vec2(-phase.y,phase.x);
+      vec3 seed=fract(treeShape.w*vec3(3.13,5.91,8.17));
+      float lobe=fract(dot(meshVertex.zw,vec2(4.37,7.53))+seed.z);
+      float buttress=(1.-meshVertex.y)*(.44+.56*lobe);
+      float collarFoot=min(.24*collar,stem*(1.9+1.1*lobe));
+      float t=id==-2?0.:id==-1?collarFoot/max(.001,collar):id==0?.33+.13*seed.y:id==1?.72+.11*lobe:1.;
+      float bow=needle?.42:1.;
+      float arc=4.*t*(1.-t);
+      vec2 drift=phase*(.34+.63*seed.x)+side*((seed.y-.5)*1.5+(.5-t)*1.75);
+      offset=drift*(min(.065*collar,.97*stem)*arc*bow*detail);
+      float twist=detail*(arc*(seed.z-.5)*.49+(lobe-.5)*.16);
+      dir=normalize(dir+vec2(-dir.y,dir.x)*twist);
+      float flute=(lobe-.5)*.15+(.5-meshVertex.y)*.105;
+      float radius=1.-.33*t+flute;
+      y=t*collar;
+      if(id==-2){
+        // The skirt starts below grade. Long uneven toes alternate with
+        // recesses so the roots meet the path as separate buttresses.
+        y=-.25-detail*max(0.,stem*1.35-.25);
+        radius=1.36+.19*lobe+(needle?1.38:2.26)*buttress;
+      }else if(id==-1){
+        radius+=.095+.53*buttress;
+      }else if(id==2){
+        // Raised shoulders at the first boughs, with a continuous core
+        // around the centred leader. Reduce their reach on low conifers.
+        vec2 axis=mat2(phase.x,phase.y,-phase.y,phase.x)*dir;
+        float bough=max(abs(dot(axis,vec2(.986,-.167))),dot(axis,vec2(.07,-.997)));
+        float shoulder=smoothstep(.86,.99,bough)*(.53+.47*lobe)*(needle?.38:1.);
+        radius=.80+.4*flute+.22*shoulder;
+        // Overlap the raycast leader across the entire rim, including
+        // the side away from the first branches.
+        y+=detail*(.55+.15*shoulder)*min(.08*(h-bottom),stem);
+      }
+      float plain=mix(mix(1.3,1.12,nearby),mix(.78,.62,nearby),clamp((y+.25)/(collar+.25),0.,1.));
+      width=stem*mix(plain,radius,detail);
+      barkTone+=detail*(.61*flute+(id==-2?-.28+.29*buttress:id==-1?-.10+.18*buttress:0.));
+    }
+    else if(trunk){y=id==-2?-.25:id==-3?max(collar,mix(bottom,h,.25)):collar;width=stem*(id==-2?mix(1.3,1.12,nearby):mix(.78,.62,nearby));}
     else {
       int k=id;
       // The middle mesh has just two rim rings. Its lower rim is the skirt of the fir.
@@ -221,35 +297,80 @@ void main(){
     // A fir is lit as its far card is: a change of mesh shows neither in its outline nor in its tone.
     normal=trunk?vec3(dir,0.):spire?normalize(vec3(dir*(u>=1.?0.:1.)/r,.96/(h-bottom))):normalize(vec3(dir*(u>=1.?0.:1.),(u-.32)*2.6));
   }
+  // Wild palm crowns are deeper than the compact garden forms. Keep
+  // cultivated centres fixed on the plan and the lean inside the crown margin.
+  vec2 lean=palm&&treeShape.y>.3*treeShape.x?phase*(.13*r):vec2(0.);
+  if(palm&&trunk&&uSegments>=0){
+    // Reuse the middle mesh's fan as a four-cornered stem with a centre
+    // vertex. A cone would pinch to a point below the fronds.
+    if(uSegments==8){
+      dir=uFacing.xy*(meshVertex.z+meshVertex.w);
+      y=id==-3?.5*collar:meshVertex.z>meshVertex.w?-.25:collar;
+      normal=normalize(vec3(dir+vec2(-uFacing.y,uFacing.x),.08));
+    }
+    float along=clamp(y/collar,0.,1.);
+    offset=lean*along;
+    width=stem*mix(1.13,.83,along);
+  }
   if(!trunk&&parasol)offset+=phase*(.14*r*u);
   vec2 local=offset+dir*width;
-  vec3 pos=vec3(place+local,treeBase.z*uRelief.x+y*uRelief.y+uBlock.z);
-  // Bound the solid crown; the same planes define the broadleaf silhouette at every mesh budget.
+  vec3 pos=vec3(place+local,treeBase.z*uRelief.x+y*uRelief.y+uRelief.z);
+  // Every mesh budget encloses the same group of leaves. A branch seen through a gap keeps its
+  // depth, even when a neighbouring stand has used up the solid mesh budget.
   bool firCard=spire&&!trunk&&uSegments==0;
-  bool solidCrown=(form==0&&!trunk&&uSegments>=0)||firCard;
-  vec2 spread=firCard?vec2(1.):vec2(.96+.04*phase.x,.89+.075*phase.y);
+  bool profile=uSegments==0&&(meshVertex.y==9.||meshVertex.y==22.);
+  bool solidCrown=((form==0||uModelledCrown)&&!trunk&&uSegments>=0)||firCard||profile;
+  vec2 spread=(spire||palm)?vec2(1.):vec2(.96+.04*phase.x,.89+.075*phase.y);
   bool fruit=(int(treeColor.w+.5)&${TREE_FRUIT})!=0;
-  crownAxes=solidCrown?vec4(r*spread,.5*(h-bottom)*uRelief.y,fruit?-1.:float(firCard)):vec4(0.);
-  crownCentre=vec3(place,treeBase.z*uRelief.x+uBlock.z+.5*(h+bottom)*uRelief.y);
+  crownAxes=solidCrown?vec4(r*spread,.5*(h-bottom)*uRelief.y,palm?3.:fruit?-1.:spire?1.:parasol?2.:0.):vec4(0.);
+  crownCentre=vec3(place+lean,treeBase.z*uRelief.x+uRelief.z+.5*(h+bottom)*uRelief.y);
   crownRotation=vec3(phase,treeShape.w*13.);
   if(solidCrown){
-    if(uSegments==0){
+    if(profile){
+      float halfHeight=.5*h*uRelief.y;
+      pos=profileQuad(root+vec3(lean,halfHeight),1.08*r,halfHeight);
+      contour=vec3(lean,-.5*(h+bottom)*uRelief.y);
+    }else if(uSegments==0){
       float bound=length(vec2(r,crownAxes.z));
-      pos=crownCentre+bound*(vec3(uFacing.xy,0.)*contour.x+uTreeUp*contour.y);
+      float halfWidth=bound;
+      if(uModelledCrown&&!fruit){
+        // A tall fir otherwise invokes the fragment shader across a square several times wider
+        // than its crown. Allow for the projection of the nearest side at the edge of the screen.
+        float radius=1.04*r;
+        float reach=radius*abs(uTreeUp.z)+crownAxes.z*abs(uFacing.z);
+        float offsetX=abs(dot(uFacing.xy,crownCentre.xy-eye.xy));
+        halfWidth=min(bound,radius+(radius+offsetX)*reach/max(.001,treeDepth(crownCentre)-reach));
+      }
+      pos=crownCentre+halfWidth*vec3(uFacing.xy,0.)*contour.x+bound*uTreeUp*contour.y;
     }else{
-      pos=crownCentre+vec3(dir*r*1.16,(id<=2?-1.:1.)*crownAxes.z);
+      // Rings 3 and 4 still enclose the entire raycast. The shared tip
+      // closes the upper lid, and the collar joins the underside.
+      pos=crownCentre+vec3(sculpt&&id==5?vec2(0.):dir*r*1.16,(id<=(sculpt?3:2)?-1.:1.)*crownAxes.z);
     }
   }
   ray=pos-eye;
   gl_Position=uProjection*vec4(pos,1.);
-  // Anisotropic bark grain, larger crown clumps. Coordinates stay in local
-  // metres so the texture remains attached while the camera moves.
-  vec2 chart=mat2(phase.x,-phase.y,phase.y,phase.x)*local;
-  vec2 grainUv=parasol&&!trunk?vec2(chart.x,chart.y+.32*y):vec2(chart.x+.71*chart.y,y+.29*chart.y);
-  grain=uSegments>0?vec3(grainUv*(trunk?vec2(3.6,.72):vec2(spire?2.1:1.42,1.56))+phase*47.,trunk?.34:spire?.26:.35):contour;
+  // Reuse the unused axes of non-raycast surfaces. Even a low-detail stem can fill the screen
+  // when a walker passes a tree in a dense block.
+  if(trunk&&uSegments>=0){
+    crownAxes=vec4(0.,stem,nearby,palm?-3.:-2.);
+    grain=vec3(dir*width,y);
+  }else if(spire&&uSegments>0&&!solidCrown){
+    crownAxes=vec4(0.,0.,.5*(h-bottom)*uRelief.y,2.);
+    grain=vec3(mat2(phase.x,phase.y,-phase.y,phase.x)*local/r,2.*u-1.);
+  }else if(parasol&&uSegments>0){
+    vec2 chart=mat2(phase.x,-phase.y,phase.y,phase.x)*local;
+    grain=vec3(vec2(chart.x,chart.y+.32*y)*vec2(1.42,1.56)+phase*47.,.35);
+  }else grain=contour;
   int flags=int(treeColor.w+.5);
   float metres=length(eye-crownCentre),share=trunk&&uSegments>=0?0.:woodShare(r,metres);
+  crownModel=vec2(2.*r*uFocal/max(1.,metres),clamp(.72*stem/max(.001,r),.039,.14));
   vec3 tint=trunk?uTrunk:seasonColour(treeColor.rgb,flags,treeShape.w/6.2831853,share);
+  if(trunk&&uSegments>=0){
+    float bark=fract(treeShape.w*7.31);
+    vec3 hue=palm?vec3(1.48,1.52,1.51):needle?vec3(1.12,.99,.92):vec3(1.,1.06,1.12);
+    tint*=mix(vec3(1.),hue*(.99+.46*bark),nearby)*barkTone;
+  }
   if(uSegments<0)tint=vec3(.26,.235,.21)*(uSegments==-1?meshVertex.w:1.);
   bool falls=(flags&${TREE_DECIDUOUS | TREE_LARCH})!=0;
   float lying=snowCover(treeBase.z),bareness=1.-uSeasonColour.x;
@@ -261,6 +382,16 @@ void main(){
     if(uSegments>=0)tint=mix(tint,mix(uWoodOpen.rgb,lyingSnow,lying),share*uWoodOpen.a);
   }
   bool paper=uPaper.a>0.;
+  // Vary leaf pigments at the root, without tinting snow, autumn leaves, paper or the painted distance.
+  if(!paper&&!trunk&&uSegments>=0){
+    float green=smoothstep(.005,.075,tint.g-max(tint.r,tint.b));
+    float warm=fract(treeShape.w*5.17);
+    vec3 hue=needle?mix(vec3(1.05,.95,.94),vec3(1.26,1.02,.79),warm):
+             palm?mix(vec3(.92,.89,1.04),vec3(1.12,.98,.93),warm):
+             mix(vec3(.92,.9,1.06),vec3(1.12,.99,.93),warm);
+    float luma=dot(tint,vec3(.25,.65,.1));
+    tint=mix(tint,mix(tint*hue,vec3(luma),.15),green*(1.-.84*share));
+  }
   // Diffuse skylight on satellite foliage matches the lifted dark colours of the
   // terrain material. Paper foliage takes the wash of its ground instead.
   vec3 sky=vec3(.77,.85,.88);
@@ -268,9 +399,9 @@ void main(){
   // The painted firs show their dark boughs through the snow, a standing one from above mostly its load.
   float load=lying*((flags&${TREE_NEEDLE})!=0?uFruitSnow.z*(1.-.25*share):uFruitSnow.w);
   float snow=solidCrown?min(load/.45,.95):uSegments<0?load*u:trunk?0.:min(load/.45*mix(.45,1.35,u),.95);
-  bool firMesh=spire&&!trunk&&uSegments>0;
+  bool firMesh=spire&&!trunk&&uSegments>0&&!solidCrown;
   vec2 light=firMesh?vec2(.82,.52):vec2(.9,.4);
-  float lit=(light.x+light.y*max(dot(normal,treeLight),0.))/(light.x+light.y*max(treeLight.z,0.));
+  float lit=mix(1.,(light.x+light.y*max(dot(normal,treeLight),0.))/(light.x+light.y*max(treeLight.z,0.)),treeStrength);
   // Painted satellite: the seasoned, snowed Satellite colour through the ground's paper wash, as the 2D crown it replaces
   // (materialLight.ts paperMaterial over crownShade.glsl): the same olive by lightness, autumn hue and warm snow. Crowns are
   // canopy; bare limbs are washed by their colour alone, as the ground's thin bareCrown limbs are; the stem keeps its bark.
@@ -291,7 +422,11 @@ void main(){
 }`;
 
 /** Opaque silhouettes. Only the outside corners of the far crown card are clipped. */
-export const WORLD_TREE_FS = `#version 300 es
+// The atlas never traces the Blob model's groups of intersecting branches.
+// Exclude them before compilation so the driver does not optimise both renderers at startup.
+function treeFragment(atlas: boolean) {
+  return `#version 300 es
+${atlas ? '#define ATLAS_TREES' : ''}
 precision highp float;
 in vec3 colour;
 in vec3 grain;
@@ -300,12 +435,21 @@ flat in vec4 crownAlbedo;
 flat in vec3 crownCentre;
 flat in vec4 crownAxes;
 flat in vec3 crownRotation;
+flat in vec2 crownModel;
+flat in float sheetOpacity;
 uniform vec3 eye;
+uniform vec3 uTrunk;
 uniform vec3 treeLight;
+uniform float treeStrength;
 uniform float uFlattened; // height drawn over the height the crowns are lit with
 uniform mat4 uProjection;
 uniform highp int uSegments;
 uniform highp int uNight;
+uniform highp ivec4 uCrownCounts; // broadleaf groups, fir whorls, fronds, secondary sprays
+uniform highp ivec3 uProfileCounts; // orchard groups, fir faces, broadleaf plane pairs
+uniform bool uExtraFoliage;
+uniform bool uModelledCrown;
+uniform vec4 uPaper;
 out vec4 color;
 float grainHash(vec2 p){
   vec3 q=fract(vec3(p.xyx)*.1031);
@@ -317,6 +461,119 @@ float grainNoise(vec2 p){
   f=f*f*(3.-2.*f);
   return mix(mix(grainHash(i),grainHash(i+vec2(1.,0.)),f.x),mix(grainHash(i+vec2(0.,1.)),grainHash(i+1.),f.x),f.y)-.5;
 }
+#ifdef ATLAS_TREES
+// Only orchard fruit and the temporary, pre-decode silhouettes need this
+// lighting path. The sampled profiles carry their own twig-scale occlusion.
+const float WALK_FULL=256.,WALK_END=576.;
+float walkFoliage(vec3 local,float distance2,float light,bool fir){return light;}
+float crownLight(vec3 p,vec3 local,float distance2,bool fir){
+  return 1.+.26*grainNoise(p.xy+vec2(.6,-.5)*p.z);
+}
+#else
+float crownNoise(vec3 p){
+  float slice=floor(p.z),f=fract(p.z);
+  return mix(grainNoise(p.xy+vec2(17.,37.)*slice),grainNoise(p.xy+vec2(17.,37.)*(slice+1.)),f*f*(3.-2.*f));
+}
+// Both the faceted fir and its distant card use this same crown chart. Slightly irregular shelves of
+// boughs shade the needles beneath them. Finer leaves disappear before their spacing goes subpixel.
+float foliage(vec3 p,float footprint,float clump,bool fir){
+  float light=1.;
+  if(fir&&!uModelledCrown){
+    float tier=fract(p.z*1.35+.64*clump+.12*(p.x+p.y));
+    float skirt=smoothstep(.03,.24,tier)*(1.-smoothstep(.24,.94,tier));
+    light+=.34*(skirt-.46)*(1.-smoothstep(.12,.42,footprint));
+  }
+  float fine=1.-smoothstep(.045,.15,footprint);
+  if(fine>0.){
+    vec2 uv=vec2(p.x+.61*p.y,p.z-.73*p.y)*5.2;
+    float leaves=uModelledCrown?crownNoise(p*vec3(6.7,6.7,9.3)+1.9*clump):grainNoise(uv+1.6*clump);
+    light+=fine*(.24*leaves+.096*(smoothstep(-.09,.09,leaves)-.5));
+  }
+  return light;
+}
+// A near crown is sampled in metres from its centre, at the actual surface hit. In particular,
+// the underside joins the stem (grain.z in metres) to the first fir ring (grain.z = -1).
+// That interpolation cannot serve as height: every metre of trunk became several concentric tiers.
+// The same 3D field covers the underside and sides without stretching a planar leaf texture.
+const float WALK_FULL=16.*16.,WALK_END=24.*24.;
+// Tilted leaves in a spray. Fold the two sides around their midrib and
+// filter out the narrow tips before the leaf itself falls below a pixel.
+float leaflets(vec2 p,float width,bool fir){
+  vec2 cell=floor(p),uv=fract(p)-.5;
+  float phase=grainHash(cell);
+  uv-=.25*(fract(phase*vec2(13.71,7.89))-.5);
+  vec2 axis=normalize(vec2(phase-.5,.19));
+  float x=dot(uv,vec2(axis.y,-axis.x)),y=dot(uv,axis);
+  float edge=abs(x)+(fir?.26:.48)*abs(y)-(.29+.085*phase);
+  float shape=1.-smoothstep(-width,width,max(edge,abs(y)-.45));
+  return shape*(.54+.7*phase+.34*y+.18*smoothstep(-width,width,x))-.41;
+}
+float walkFoliage(vec3 local,float distance2,float mapLight,bool fir){
+  if(distance2>=WALK_END)return mapLight;
+  float fp=max(length(dFdx(local)),length(dFdy(local)));
+  // Turn the field off the world axes, then break up each bough into smaller, offset sprays.
+  vec3 p=mat3(2.,2.,-1., -1.,2.,2., 2.,-1.,2.)*local/3.;
+  vec3 seed=vec3(1.,-.7,.43)*crownRotation.z;
+  float bough=crownNoise(1.45*p+seed);
+  bool rich=uModelledCrown&&uPaper.a==0.&&crownAxes.w>=0.;
+  float shade=(rich?.68:.42)*bough*(1.-smoothstep(.2,.52,fp));
+  if(fp<.15){
+    float spray=crownNoise(4.7*p.zxy+seed.yzx+1.35*bough);
+    float tips=smoothstep(-.16,.19,spray+.38*bough)-.5;
+    shade+=(rich?.47*spray+.31*tips:.24*spray+.19*tips)*(1.-smoothstep(.045,.15,fp));
+    if(fp<.048){
+      // Narrow needle clusters or rounder leaf groups. Filter out the smallest marks first.
+      vec3 scale=fir?vec3(7.,16.,13.):vec3(11.,13.,10.);
+      float leaf=crownNoise(scale*p.yzx+seed.zxy+1.8*spray);
+      float fleck=smoothstep(-.12,.14,leaf+.3*spray)-.5;
+      shade+=(.2*leaf+.14*fleck)*(1.-smoothstep(.014,.048,fp));
+      if(rich){
+        vec2 uv=vec2(p.x+.53*p.y,p.z-.77*p.y)*(fir?vec2(18.,7.):vec2(10.,8.));
+        float glint=leaflets(uv+seed.xy+vec2(1.7*spray+.84*leaf,1.3*bough-.9*leaf),clamp(fp*4.,.045,.25),fir);
+        shade+=(.16*glint+.22*leaf)*(1.-smoothstep(.013,.048,fp));
+        shade=clamp(shade,-.68,.83);
+      }
+    }
+  }
+  return mix(1.+shade,mapLight,smoothstep(WALK_FULL,WALK_END,distance2));
+}
+float crownLight(vec3 p,vec3 local,float distance2,bool fir){
+  if(!uExtraFoliage)distance2=WALK_END;
+  float footprint=max(length(dFdx(p)),length(dFdy(p)));
+  float light=1.;
+  // The original aerial shading is unchanged. Skip its noise and tier evaluation under the canopy.
+  if(distance2>WALK_FULL&&footprint<.9){
+    float noise=crownNoise(p);
+    light+=(fir?.22:.48)*(1.-smoothstep(.35,.9,footprint))*noise;
+    if(footprint<.42)light*=foliage(p,footprint,noise,fir);
+  }
+  return walkFoliage(local,distance2,light,fir);
+}
+// Bark in local metres. The creases wander slowly up each trunk. Two horizontal coordinates keep
+// the ridges legible around the facets, including on the stems drawn with a single quad.
+#endif
+float barkLight(vec3 local,float seed){
+  vec2 wood=local.xy*18.+seed;
+  float fp=max(fwidth(local.z),max(length(dFdx(wood)),length(dFdy(wood))));
+  float seen=1.-smoothstep(.35,.91,fp);
+  if(seen<=0.)return 1.;
+  float knot=grainNoise(vec2(local.z*.85,wood.x*.26+wood.y*.19));
+  vec2 fibres=wood+vec2(.31,-.23)*local.z+vec2(.88,-.67)*knot;
+  float ridge=grainNoise(fibres);
+  float split=1.-smoothstep(.01,.13,abs(ridge+.1));
+  float tone=.55*ridge+.26*knot+.42*(.22-split);
+  if(fp<.32)tone+=.45*(1.-smoothstep(.10,.32,fp))*grainNoise(3.1*fibres+local.z);
+  if(uExtraFoliage&&uModelledCrown&&crownAxes.w== -2.&&uPaper.a==0.){
+    // Narrow incisions break along the longer creases. The lip on
+    // either side catches the light before the groove goes subpixel.
+    float edge=abs(ridge+.09+.21*knot);
+    float cut=1.-smoothstep(.009,.065,edge);
+    float lip=1.-smoothstep(.008,.066,abs(edge-.085));
+    tone+=(.14*lip-.27*cut)*(1.-smoothstep(.055,.25,fp));
+    tone=max(-.75,tone);
+  }
+  return 1.+tone*seen;
+}
 // Clip the view ray against one crown plane. Keep the normals at both ends for views inside a tree.
 void clipFace(vec3 n,float limit,vec3 p,vec3 v,inout vec2 span,inout vec3 nearN,inout vec3 farN){
   float rate=dot(n,v),gap=limit-dot(n,p);
@@ -326,6 +583,9 @@ void clipFace(vec3 n,float limit,vec3 p,vec3 v,inout vec2 span,inout vec3 nearN,
   if(rate>0.&&hit<span.y){span.y=hit;farN=n;}
 }
 ${fruitCrown}
+${atlas ? '' : TREE_CROWN_FS}
+${FOREST_FS}
+${TREE_PROFILE_STEM_FS}
 const vec3 broadFaces[6]=vec3[6](
   vec3(0.,.52573,.85065),vec3(0.,-.52573,.85065),
   vec3(.52573,.85065,0.),vec3(-.52573,.85065,0.),
@@ -333,22 +593,50 @@ const vec3 broadFaces[6]=vec3[6](
 void main(){
   vec3 base=colour;
   gl_FragDepth=gl_FragCoord.z;
+  if(crownAxes.w==4.){
+    color=vec4(forestColour(),1.)*sheetOpacity;
+    return;
+  }
+  if(crownAxes.w==5.){
+    color=vec4(forestProfile(),1.)*sheetOpacity;
+    return;
+  }
   if(crownAxes.x>0.){
     vec3 d=ray/crownAxes.xyz,start=(eye-crownCentre)/crownAxes.xyz;
     float a=dot(d,d),mid=-dot(start,d)/a;
     vec3 closest=start+mid*d;
-    bool fir=crownAxes.w>.5,fruit=crownAxes.w<-.5;
-    float disc=(fir?2.:fruit?1.45:1.)-dot(closest,closest);
-    if(disc<0.)discard;
+    bool fir=crownAxes.w==1.,fruit=crownAxes.w<-.5;
+    bool palm=crownAxes.w==3.;
+    // Keep the overflow inexpensive. Broadleaves use the ellipsoid chord
+    // directly, firs the faceted cone. Fruit tufts and fronds keep their shape.
+    bool simple=uSegments==0&&grain.z<0.&&!palm&&!fruit;
+#ifdef ATLAS_TREES
+    const bool grouped=false;
+#else
+    bool grouped=(uModelledCrown||palm)&&!fruit&&!simple;
+#endif
+    float disc=(grouped?2.1:fir?2.:fruit?1.45:1.)-dot(closest,closest);
+    if(disc<0.){profileMiss();return;}
     float invSpeed=inversesqrt(a),halfChord=sqrt(disc);
     mat2 turn=mat2(crownRotation.x,crownRotation.y,-crownRotation.y,crownRotation.x);
     vec3 v=vec3(turn*d.xy,d.z)*invSpeed,p0=vec3(turn*closest.xy,closest.z);
     vec2 span=vec2(-halfChord,halfChord);
     vec3 nearN=vec3(0.),farN=vec3(0.);
+    vec3 finish=vec3(1.,1.,0.);
+#ifndef ATLAS_TREES
+    if(grouped){
+      float hit;
+      if(palm)hit=palmCrown(p0,v,-mid/invSpeed,nearN,finish);
+      else if(fir)hit=firCrown(p0,v,-mid/invSpeed,nearN,finish);
+      else hit=treeGroups(p0,v,-mid/invSpeed,crownAxes.w==2.,nearN,finish);
+      if(hit>2.){profileMiss();return;}
+      span=vec2(hit);
+    }else
+#endif
     if(fruit){
       // First visible tuft on this ray, in the same frame at all three mesh budgets.
       span=vec2(2.,-2.);
-      for(int i=0;i<5;i++){
+      for(int i=0;i<uProfileCounts.x;i++){
         vec4 tuft=fruitTuft(i,crownRotation.xy);
         vec3 delta=p0-tuft.xyz;
         float along=-dot(delta,v);
@@ -368,54 +656,108 @@ void main(){
       // The far silhouette has a horizontal underside and the two slopes of the meshes' rings (WORLD_NEEDLE_R).
       clipFace(vec3(0.,0.,-1.),1.,p0,v,span,nearN,farN);
       vec2 dir=vec2(1.,0.);
-      for(int i=0;i<8;i++){
+      for(int i=0;i<uProfileCounts.y;i++){
         clipFace(vec3(dir,.354),.566,p0,v,span,nearN,farN);
         clipFace(vec3(dir,.657),.657,p0,v,span,nearN,farN);
         dir=.70710678*vec2(dir.x-dir.y,dir.x+dir.y);
       }
-    }else{
+    }else if(!simple){
       // Unequally deep facets bevel the ovoid without giving every crown the same outline.
-      for(int i=0;i<6;i++){
+      for(int i=0;i<uProfileCounts.z;i++){
         vec3 n=broadFaces[i];
         float cut=.876+.023*n.x+.015*n.y;
         clipFace(n,cut,p0,v,span,nearN,farN);
         clipFace(-n,cut-.026*n.z,p0,v,span,nearN,farN);
       }
     }
-    if(span.x>span.y)discard;
+    if(span.x>span.y){profileMiss();return;}
     bool inside=mid+span.x*invSpeed<=0.;
     float stepAlong=inside?span.y:span.x,t=mid+stepAlong*invSpeed;
     if(t<=0.)discard;
     vec3 surface=closest+(d*invSpeed)*stepAlong;
     vec3 face=inside?farN:nearN;
     face.xy=transpose(turn)*face.xy;
-    vec3 normal=normalize((fir?face:mix(surface,face,dot(face,face)>.5?.80:0.))/crownAxes.xyz*vec3(1.,1.,uFlattened));
+    if(grouped&&!fir&&!palm&&finish.z<.5)face=mix(normalize(face),surface,.38);
+    vec3 normal=normalize(((fir||grouped)?face:mix(surface,face,dot(face,face)>.5?.80:0.))/crownAxes.xyz*vec3(1.,1.,uFlattened));
     vec4 clip=uProjection*vec4(eye+t*ray,1.);
     gl_FragDepth=.5+.5*clip.z/clip.w;
     // Clumps follow the surface in three dimensions, including when its silhouette is a few pixels wide.
     vec3 p=vec3(turn*surface.xy,surface.z)*4.+crownRotation.z;
-    float detail=1.-smoothstep(.35,.9,max(length(dFdx(p)),length(dFdy(p))));
-    float lit=(.82+.52*max(dot(normal,treeLight),0.))/(.82+.52*treeLight.z);
-    base=crownAlbedo.rgb*lit;
-    if(detail>0.){
-      float slice=floor(p.z),f=fract(p.z);
-      float noise=mix(grainNoise(p.xy+vec2(17.,37.)*slice),grainNoise(p.xy+vec2(17.,37.)*(slice+1.)),f*f*(3.-2.*f));
-      base*=1.+(fir?.22:.48)*detail*noise;
+    float lit=mix(1.,(.82+.52*max(dot(normal,treeLight),0.))/(.82+.52*max(treeLight.z,0.)),treeStrength);
+    if(grouped&&finish.z>.5){
+      base=uTrunk*(uNight==1?vec3(.149,.196,.31):vec3(1.))*lit*.87;
+      if(uExtraFoliage&&uPaper.a==0.&&crownModel.x>40.){
+        float wood=barkLight(surface*crownAxes.xyz,crownRotation.z);
+        base*=mix(1.,1.16*wood,smoothstep(40.,115.,crownModel.x));
+      }
+    }else{
+      base=crownAlbedo.rgb*lit;
+      if(palm&&uPaper.a==0.)base*=mix(vec3(1.28,1.04,.81),vec3(1.),smoothstep(0.,.36,finish.x));
+      if(simple)base*=.94+.10*surface.z+.06*surface.y;
+      else if(!palm)base*=crownLight(p,surface*crownAxes.xyz,t*t*dot(ray,ray),fir);
+      if(grouped){
+        float resolved=smoothstep(7.,32.,crownModel.x);
+        // A ray to the sun passing through the core of the crown puts the lower, interior sprays
+        // into shade. Keep the edges open to skylight and the distant woods at their painted tone.
+        vec3 sun=normalize(treeLight/crownAxes.xyz);
+        vec3 across=surface+sun*max(0.,-dot(surface,sun));
+        float sheltered=1.-smoothstep(.08,.58,dot(across,across));
+        float top=smoothstep(-.78,.76,surface.z);
+        float shade=.86+.23*top+.09*max(dot(normal,treeLight),0.)-.19*sheltered;
+        base*=mix(1.,finish.y*mix(1.,shade,clamp(treeStrength,0.,1.)),resolved);
+        if(uPaper.a==0.&&uNight==0){
+          float sunlit=top*(.35+.65*max(dot(normal,treeLight),0.));
+          base*=mix(vec3(1.),mix(vec3(.93,.95,1.02),vec3(1.105,1.055,.92),sunlit),resolved*treeStrength);
+        }
+      }
     }
     color=vec4(mix(base,uNight==1?vec3(.018,.028,.065):vec3(.77,.85,.88),crownAlbedo.a),1.);
     return;
   }
-  if(uSegments==0&&grain.z>.5){
+  if(crownAxes.w< -1.5){
+    float relief=crownAxes.z>0.?barkLight(grain,crownRotation.z):1.;
+    if(crownAxes.w< -2.5){
+      float ring=grain.z*4.2+.38*dot(grain.xy,crownRotation.xy)+.21*sin(grain.z*4.+crownRotation.z);
+      float scar=fract(ring);
+      relief=mix(1.,.31*relief+.67+.16*scar-.30*smoothstep(.71,.98,scar),1.-smoothstep(.10,.52,fwidth(ring)));
+    }else if(uExtraFoliage&&uModelledCrown&&uPaper.a==0.&&crownAxes.z>0.){
+      // Surface gradient of the bark in metres. Use the actual bent
+      // mesh as the tangent frame so fissures turn with each buttress.
+      vec3 dx=dFdx(ray),dy=dFdy(ray);
+      vec3 face=cross(dx,dy);
+      float area=length(face);
+      vec3 n=face/max(area,1.e-10);
+      float bump=.008*relief;
+      vec3 slope=(cross(dy,n)*dFdx(bump)+cross(n,dx)*dFdy(bump))/max(area,1.e-10);
+      float signView=dot(n,ray)>0.?-1.:1.;
+      vec3 lit=normalize(n-slope)*signView;
+      float change=max(0.,dot(lit,treeLight))-max(0.,dot(n*signView,treeLight));
+      relief*=1.+treeStrength*clamp(.65*change,-.32,.32);
+    }
+    if(uSegments==0||(uSegments==8&&crownAxes.w< -2.5)){
+      float edge=length(grain.xy)/max(.001,crownAxes.y);
+      relief*=1.12-.33*smoothstep(.24,1.,edge);
+    }
+    base*=mix(1.,relief,crownAxes.z);
+  }else if(crownAxes.w>1.5){
+    vec3 local=ray+(eye-crownCentre);
+    // When looking up at distant firs, keep the underside in the crown's height chart too.
+    vec3 chart=grain;
+    chart.z=mix(chart.z,local.z/max(.001,crownAxes.z),smoothstep(0.,1.,ray.z));
+    base*=crownLight(chart*4.+crownRotation.z,local,dot(ray,ray),true);
+  }else if(uSegments==0&&grain.z>.5){
     float rr=dot(grain.xy,grain.xy);
     if(rr>1.)discard;
     base*=.87+.17*sqrt(1.-rr)-.035*grain.x;
-  }
-  // Billboards are too small for any grain. A derivative gate removes the
-  // pattern before its clumps or strands are subpixel, including on a tilt.
-  if(uSegments>0){
+  }else if(uSegments>0){
     vec2 fp=fwidth(grain.xy);
     float seen=1.-smoothstep(.30,.88,max(fp.x,fp.y));
-    if(seen>0.)base*=1.+grain.z*seen*grainNoise(grain.xy);
+    float distance2=uExtraFoliage?dot(ray,ray):WALK_END;
+    float light=distance2>WALK_FULL&&seen>0.?1.+grain.z*seen*grainNoise(grain.xy):1.;
+    base*=walkFoliage(ray+(eye-crownCentre),distance2,light,false);
   }
-  color=vec4(base,1.);
+  color=vec4(base,1.)*sheetOpacity;
 }`;
+}
+export const WORLD_TREE_FS = treeFragment(false);
+export const BILLBOARD_TREE_FS = treeFragment(true);

@@ -21,7 +21,13 @@ vec3 paintWaterWash(vec2 at, float distance, float shelf, float fp, bool sea) {
     float sampledWidth = sea ? width : max(width, aa * 0.25);
     ink += detail * (k == 0 ? 0.72 : k == 1 ? 0.52 : k == 2 ? 0.43 : 0.36) * paintLine(distance - edge, sampledWidth, aa);
   }
-  return prmix(wash, uPaintWaterLine, min(ink * uPaintRows.y, 1.0));
+  // A darker keyline at the water's edge with a thin strip of light
+  // just offshore. Fade the pair before the marks overlap in one pixel.
+  float lip = paintLine(distance, sea ? 1.6 : 0.92, aa);
+  float glint = paintLine(distance - (sea ? 5.2 : 2.3), sea ? 1.45 : 0.58, aa);
+  float keep = 1.0 - sm(1.7, 5.5, fp);
+  wash = prmix(wash, uPaintSeaDeep * 0.68, lip * keep * 0.63);
+  return prmix(wash, uPaintWaterLine, min((ink * 0.79 + glint * keep * 0.52) * uPaintRows.y, 1.0));
 }
 
 // The end of the Painted map (pass painted-compose): fresh water with the painted wash as its pigment

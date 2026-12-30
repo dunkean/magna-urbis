@@ -2,6 +2,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Surface } from '../../rust/bridge/housesContract';
 import type { PlacedBuilding } from '../../rust/bridge/urbanArchitecture';
 import { silhouetteBuilding } from '../src/render/city3d/silhouette';
+import { city3dBridges } from '../src/render/city3d/bridges';
+import { wallPiece, WallMesh } from '../src/render/city3d/wallGeometry';
+import { moatDecks } from '../src/render/city3dMoat';
 import type { Building3dVisual } from '../src/render/urbanBuildingGeometry';
 import { WALK_EYE_HEIGHT } from '../src/render/world/camera';
 import { TerrainHeights } from '../src/render/world/heights';
@@ -30,6 +33,53 @@ describe('single camera walk collisions', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  it('stands on the rendered bridge strips from bank to bank, including a stationary camera and a replaced span', () => {
+    const [bridge] = city3dBridges([{ path: [{ x: 96, y: 120 }, { x: 144, y: 120 }], widths: [4], role: 'bridge' }], () => 20);
+    const collisions = new Terrain3dCollisions({ buildings: [bridge] }, relief, relief.exaggeration);
+    const nav = createViewerNavigation(() => true, () => {});
+    nav.setRelief(() => relief);
+    nav.setWalkCollisions(() => collisions);
+    nav.setView({ cx: 96, cy: 120, scale: 4, pitch: 1, yaw: Math.PI / 2 });
+    nav.setNavigation('walk');
+    const road = 60 + WALK_EYE_HEIGHT;
+    expect(nav.camera.eye).toBeCloseTo(road + 0.12);
+    nav.stride(1, 0, 2);
+    // 48 m span with 0.6 m camber. Terrain x3, road thickness unchanged.
+    expect(nav.camera.eye).toBeCloseTo(road + 0.72);
+    expect(collisions.walkHeight(120, 122.2, 60)).toBeCloseTo(60.72); // below the parapet
+    expect(collisions.walkHeight(120, 122.5, 60)).toBe(60);
+    expect(collisions.solid(120, 120, 60, 62)).toBe(false);
+    const end = moveFreeEye(nav.camera, 'walk', 1, 0, 0, 2, false, relief, collisions);
+    expect(end.eye).toBeCloseTo(road + 0.12);
+    expect(moveFreeEye(end, 'walk', 1, 0, 0, 0.2, false, relief, collisions).eye).toBeCloseTo(road);
+    collisions.replace({ ...bridge, volumes: [] });
+    expect(nav.camera.eye).toBeCloseTo(road);
+  });
+
+  it('stands on a moat span above the cut without taking the height of the raised rails', () => {
+    const mesh = new WallMesh();
+    const crossing = { kind: 'bridge', run: 0, path: [{ x: 10, y: 30 }, { x: 42, y: 30 }], half_width_m: 2 };
+    moatDecks({ form: 'dry', crossings: [crossing] }, () => 10, (...args) => mesh.prism(...args), 'stone', 'stone');
+    const bridge = wallPiece('city3d-wall:0:0:moat-bridge', 'gate', mesh, 'stone')!;
+    const land = { width: 100, low: 18, high: 30, heightAt: () => 18, groundAt: () => 30 };
+    const collisions = new Terrain3dCollisions({ buildings: [bridge] }, land, 3);
+    expect(collisions.walkHeight(26, 30, 18)).toBeCloseTo(30.3);
+    expect(collisions.walkHeight(26, 32.2, 18)).toBeCloseTo(30.3);
+    expect(collisions.walkHeight(26, 33, 18)).toBe(18);
+  });
+
+  it('uses the wet causeway across a depression but leaves the ground and flight path outside the road alone', () => {
+    const bed = (x: number) => x > 100 && x < 140 ? 3 : 10;
+    const water = (x: number) => x > 100 && x < 140 ? 8 : NaN;
+    const buildings = city3dBridges([{ path: [{ x: 90, y: 80 }, { x: 150, y: 80 }], widths: [5], role: 'causeway' }], bed, water);
+    const land = { width: 1000, low: 3, high: 10, heightAt: bed };
+    const collisions = new Terrain3dCollisions({ buildings }, land);
+    const view = { cx: 120, cy: 80, scale: 4, pitch: Math.PI / 2, yaw: 0, eye: 6 };
+    expect(moveFreeEye(view, 'walk', 0, 0, 0, 0, false, land, collisions).eye).toBeCloseTo(10.12 + WALK_EYE_HEIGHT);
+    expect(moveFreeEye(view, 'fly', 0, 0, 0, 0, false, land, collisions).eye).toBe(6);
+    expect(collisions.walkHeight(120, 83, 3)).toBe(3);
   });
 
   it('stops wheel/touch strides, slides on held keys and stops the same eye flying into a house', () => {

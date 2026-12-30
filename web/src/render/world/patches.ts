@@ -68,8 +68,10 @@ export function lodEyeHeight(camera: PatchCamera): number {
  * cells are those of the level `levels - tier`. */
 export class PatchList {
   count = 0;
-  /** The budget ran out: part of the map is drawn coarser than asked. */
+  /** True while an incomplete walk needs to be retried. */
   overflow = false;
+  /** Actual refinement range, also used to morph the shared edges in the shader. */
+  ratio = MIN_RATIO;
   readonly tier = new Uint8Array(MAX_PATCHES);
   readonly ix = new Uint16Array(MAX_PATCHES);
   readonly iy = new Uint16Array(MAX_PATCHES);
@@ -140,14 +142,15 @@ function emit(level: number, ix: number, iy: number): void {
 
 /** Draws the node (level, ix, iy) or refines it. False: it is out of the range of its level, its parent draws it. */
 function visit(level: number, ix: number, iy: number): boolean {
+  if (list.overflow) return true;
   const size = query.mapSize / 2 ** (top - level),
     x = ix * size,
     y = iy * size,
     distance = reach(x, y, size);
-  if (level < top && distance > query.ratio * size) return false;
+  if (level < top && distance > list.ratio * size) return false;
   if (hidden(x, y, size)) return true;
-  // Whole: the finest level, a node out of the range of the level below, or a budget nearly spent.
-  if (level === 0 || distance > (query.ratio * size) / 2 || list.count > MAX_PATCHES - 64) {
+  // Never coarsen just the last branches: their edges would no longer match their neighbours.
+  if (level === 0 || distance > (list.ratio * size) / 2) {
     for (let q = 0; q < 4; q++) emit(level, ix * 2 + (q & 1), iy * 2 + (q >> 1));
     return true;
   }
@@ -168,7 +171,16 @@ export function selectPatches(into: PatchList, from: PatchCamera, given: PatchQu
   eyeHeight = lodEyeHeight(from);
   viewDepth = Math.hypot(from.eye[0] - from.target[0], from.eye[1] - from.target[1], from.eye[2] - from.target[2]);
   nearDepth = viewDepth * 0.05;
-  into.count = 0;
-  into.overflow = false;
-  visit(top, 0, 0);
+  into.ratio = given.ratio;
+  // Very wide free-eye views can fill the list before visiting the horizon.
+  // Retry the whole selection at a consistent range, then drop the finest
+  // level if necessary. The root alone always fits.
+  for (;;) {
+    into.count = 0;
+    into.overflow = false;
+    visit(top, 0, 0);
+    if (!into.overflow) return;
+    if (into.ratio > MIN_RATIO) into.ratio = Math.max(MIN_RATIO, into.ratio - 1);
+    else top--;
+  }
 }

@@ -52,7 +52,7 @@ export function paintedTreeLook(world: World, resolved: ResolvedAppearance, grou
     palette: paperTreePalette(symbols.fill, symbols.ink, symbols, { color: paper.paper.color, params: paper.params }),
     atlas: 'paper',
     forest: true,
-    paper: { density: symbols.density, conifer: symbols.conifer, palm: symbols.palm, larch: symbols.larch, zone: symbols.zone },
+    paper: { density: symbols.density, conifer: symbols.conifer, palm: symbols.palm, larch: symbols.larch, zone: symbols.zone, scalloped: symbols.drawing === 'scalloped' },
     tufts: scene && { key: productRevision(scene), at: sheetTufts(scene.textures, world.seed) },
     engravedTrees: scene && { key: productRevision(scene), at: parchmentTrees(scene.textures, world.seed) },
   };

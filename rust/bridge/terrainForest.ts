@@ -23,8 +23,8 @@ export const V2_FOREST_PROFILE_VERSION = 'optical-thinning4';
 export const FOREST_FIELD = { cell: 150, tree: 0.15, hedge: 2.5, v2Hedge: 5, verge: 7 } as const;
 
 /** Crown pigments shared by the painted forest and modelled trees. */
-export const FOREST_CROWN_PIGMENTS = { broad: [0.21, 0.31, 0.13], tropical: [0.16, 0.3, 0.11], dry: [0.31, 0.32, 0.19], conifer: [0.15, 0.25, 0.16], dryConifer: [0.2, 0.24, 0.15] } as const;
-// Keep the emitted shader unchanged while exposing the same pigments to the instanced trees.
+export const FOREST_CROWN_PIGMENTS = { broad: [0.20, 0.33, 0.12], tropical: [0.18, 0.30, 0.15], dry: [0.31, 0.33, 0.18], conifer: [0.15, 0.27, 0.15], dryConifer: [0.2, 0.25, 0.15] } as const;
+// Keep in sync with forestPalette in forestCommon.glsl.
 const crownPigment = (rgb: readonly number[]): string => `vec3(${rgb.map(c => c.toFixed(2).slice(1)).join(',')})`;
 /** Occupation RGBA8: R/G signed distance to open/forest land, encoded
  * clamp(128+16d) in native texels (positive inside); B class id (0 none,

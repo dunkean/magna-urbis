@@ -24,6 +24,7 @@ import { GROUND_LAMPS } from './cave';
 import { GROUND_SHAPE_GLSL, ROAD_SQUEEZE_FIELD_GLSL } from './groundShapeTexture';
 import { LATTICE } from './patches';
 import { SHORE_DETAIL_VERTEX_GLSL } from '../shoreDetail';
+import { ROCK_SURFACE } from './rockSurface';
 
 export const TERRAIN_VS = `#version 300 es
 precision highp float; precision highp sampler2D;
@@ -50,64 +51,93 @@ uniform vec3 uLevel;
 // Height grid: cells per metre, cells per side, lowest height drawn (m), metres drawn per metre of height.
 uniform vec4 uGrid;
 uniform sampler2D uHeights;
+uniform highp sampler2D uBed;
+uniform vec3 uChannel;
 // 1 on a coastal map (TerrainHeights.shore).
 uniform float uShore;
+uniform bool uCliffDetail;
 uniform vec4 uCave;
 ${SHORE_DETAIL_VERTEX_GLSL}
 ${GROUND_SHAPE_GLSL}
 out vec3 vUv; out vec3 vDrapeUv; out vec2 vSlope; out float vDistance; out vec3 vWorld;
+out vec3 vLocal;
 // Texture coordinates per metre of the ground tile and of the drape tile of the square.
 flat out vec2 vPerMetre;
 flat out float vCrownCut;
 const float CELLS = ${LATTICE}.0;
-vec4 weights(float t) { float t2 = t * t, t3 = t2 * t, s = 1.0 - t; return vec4(s * s * s, 3.0 * t3 - 6.0 * t2 + 4.0, -3.0 * t3 + 3.0 * t2 + 3.0 * t + 1.0, t3) / 6.0; }
-vec4 slopes(float t) { float t2 = t * t, s = 1.0 - t; return vec4(-s * s, 3.0 * t2 - 4.0 * t, -3.0 * t2 + 2.0 * t + 1.0, t2) * 0.5; }
+vec4 weights(float t){
+  float t2=t*t,t3=t2*t,s=1.-t;
+  return vec4(s*s*s,3.*t3-6.*t2+4.,-3.*t3+3.*t2+3.*t+1.,t3)/6.;
+}
+vec4 slopes(float t){
+  float t2=t*t,s=1.-t;
+  return vec4(-s*s,3.*t2-4.*t,-3.*t2+2.*t+1.,t2)*.5;
+}
 void main() {
-  float cell = aSquare.z, geometryStep = 1.0 + aSplit.x, range = uLevel.x * cell * geometryStep;
-  vec2 grid = floor(aLattice / geometryStep);
-  vec2 unmoved = (aSquare.xy + grid * geometryStep) * cell + uAnchor;
-  float morph = clamp((length(vec3(unmoved - uEye.xy, uLevel.z)) - uLevel.y * range) / ((1.0 - uLevel.y) * range), 0.0, 1.0);
-  vec2 lattice = (grid - fract(grid * 0.5) * 2.0 * morph) * geometryStep;
-  vec2 place = (aSquare.xy + lattice) * cell + uAnchor;
-  vec2 g = clamp((uTarget.xy + place) * uGrid.x, vec2(0.0), vec2(uGrid.y)) - 0.5;
-  vec2 b = floor(g), t = g - b;
-  ivec2 first = ivec2(b) - 1, last = ivec2(int(uGrid.y) - 1);
-  vec4 wx = weights(t.x), wy = weights(t.y);
-  bool needSlope = uShore > 0.5 || uCave.x > 0.0;
-  vec4 sx = needSlope ? slopes(t.x) : vec4(0.0), sy = needSlope ? slopes(t.y) : vec4(0.0);
-  float height = 0.0; vec2 slope = vec2(0.0);
-  for (int j = 0; j < 4; j++) {
-    float row = 0.0, rowSlope = 0.0;
-    for (int i = 0; i < 4; i++) {
-      float control = texelFetch(uHeights, clamp(first + ivec2(i, j), ivec2(0), last), 0).r;
-      row += control * wx[i];
-      if (needSlope) rowSlope += control * sx[i];
+  float cell=aSquare.z,stepM=1.+aSplit.x,range=uLevel.x*cell*stepM;
+  vec2 grid=floor(aLattice/stepM);
+  vec2 unmoved=(aSquare.xy+grid*stepM)*cell+uAnchor;
+  float morph=clamp((length(vec3(unmoved-uEye.xy,uLevel.z))-uLevel.y*range)/((1.-uLevel.y)*range),0.,1.);
+  vec2 lattice=(grid-fract(grid*0.5)*2.0*morph)*stepM;
+  vec2 place=(aSquare.xy+lattice)*cell+uAnchor;
+  vec2 at=uTarget.xy+place;
+  vec2 g=clamp(at*uGrid.x,0.,uGrid.y)-.5;
+  vec2 b=floor(g),t=g-b;
+  ivec2 first=ivec2(b)-1,last=ivec2(int(uGrid.y)-1);
+  vec4 wx=weights(t.x),wy=weights(t.y);
+  bool grad=uCliffDetail||uShore>0.5||uCave.x>0.;
+  vec4 sx=slopes(t.x),sy=slopes(t.y);
+  float height=0.;vec2 slope=vec2(0.);
+  for (int j=0;j<4;j++) {
+    float row=0.,dx=0.;
+    for (int i=0;i<4;i++) {
+      float h=texelFetch(uHeights,clamp(first+ivec2(i,j),ivec2(0),last),0).r;
+      row+=h*wx[i];
+      if (grad) dx+=h*sx[i];
     }
-    height += row * wy[j];
-    if (needSlope) slope += vec2(rowSlope * wy[j], row * sy[j]);
+    height+=row*wy[j];
+    if (grad) slope+=vec2(dx*wy[j],row*sy[j]);
   }
-  slope *= uGrid.x;
+  slope*=uGrid.x;
   // A coastal map: the fractal shore detail of the drawn coastline (render/shoreDetail.ts), so the mesh meets the drape's shore.
-  if (uShore > 0.5) height += shoreHeightOffset(uTarget.xy + place, height, length(slope), 1.0 / uGrid.x);
-  if (height < uGrid.z) { height = uGrid.z; slope = vec2(0.0); }
-  if (uShapeSide > 0) {
-    vec2 at = uTarget.xy + place;
-    ivec2 block = shapeBlock(at);
-    int slot = shapeSlot(block);
-    if (slot >= 0) {
+  if (uShore > 0.5) height += shoreHeightOffset(at, height, length(slope), 1.0 / uGrid.x);
+  if (height<uGrid.z) { height=uGrid.z;slope=vec2(0.);}
+  if (uShapeSide>0) {
+    ivec2 block=shapeBlock(at);
+    int slot=shapeSlot(block);
+    if (slot>=0) {
       height += shapeMove(at, block, slot);
-      if (uCave.x > 0.0) slope += 0.5 * vec2(shapeMove(at + vec2(1.0, 0.0)) - shapeMove(at - vec2(1.0, 0.0)), shapeMove(at + vec2(0.0, 1.0)) - shapeMove(at - vec2(0.0, 1.0)));
+      if (uCave.x>0.) {
+        vec2 d=vec2(1.,0.);
+        slope+=.5*vec2(shapeMove(at+d)-shapeMove(at-d),shapeMove(at+d.yx)-shapeMove(at-d.yx));
+      }
     }
   }
-  vec3 position = vec3(place, height * uGrid.w - uTarget.z);
-  gl_Position = uProjection * vec4(position, 1.0);
-  vUv = vec3(aTile.xy + lattice / CELLS * aTile.z, aSquare.w);
-  vDrapeUv = vec3(aDrape.xy + lattice / CELLS * aDrape.z, aDrape.w);
-  vPerMetre = vec2(aTile.z, aDrape.z) / (CELLS * cell);
-  vCrownCut = aSplit.y;
-  vSlope = slope * uGrid.w;
-  vDistance = length(position - uEye);
-  vWorld = vec3(uTarget.xy + place, height * uGrid.w);
+  vec3 pos=vec3(place,height*uGrid.w-uTarget.z);
+  // The cut is in displayed metres, independent of relief exaggeration.
+  // Apply it before projection, identically on shared vertices and the veil.
+  if(uChannel.z>0.){
+    float d=distance(pos,uEye);
+    if(d<96.&&height>0.){
+      // RG32F is nearest-only on baseline WebGL2. Interpolate the weighted
+      // level and influence together, then restore the map's vertical scale.
+      vec2 coord=clamp(2.*(at-uChannel.xy)-.5,vec2(0.),vec2(510.999));
+      ivec2 ij=ivec2(coord);
+      vec2 f=fract(coord);
+      vec2 water=mix(mix(texelFetch(uBed,ij,0).rg,texelFetch(uBed,ij+ivec2(1,0),0).rg,f.x),
+                     mix(texelFetch(uBed,ij+ivec2(0,1),0).rg,texelFetch(uBed,ij+ivec2(1),0).rg,f.x),f.y);
+      pos.z+=(water.x*uChannel.z-water.y*height*uGrid.w)*(1.-smoothstep(56.,96.,d));
+    }
+  }
+  gl_Position=uProjection*vec4(pos,1.);
+  vLocal=pos;
+  vUv=vec3(aTile.xy+lattice/CELLS*aTile.z,aSquare.w);
+  vDrapeUv=vec3(aDrape.xy+lattice/CELLS*aDrape.z,aDrape.w);
+  vPerMetre=vec2(aTile.z,aDrape.z)/(CELLS*cell);
+  vCrownCut=aSplit.y;
+  vSlope=slope*uGrid.w;
+  vDistance=length(pos-uEye);
+  vWorld = vec3(at, height);
 }`;
 
 export const terrainFragment = (linear: boolean) => `#version 300 es
@@ -118,6 +148,9 @@ uniform sampler2D uHeights;
 uniform vec3 uSurveyContour; // interval, thin and index widths
 uniform vec4 uSurveyInk;
 uniform bool uCanopyOverDrape;
+uniform bool uCloseTerrain;
+uniform bool uCliffDetail;
+uniform sampler2DArray uCliffNormals;
 // Distance of the haze (m) and its strength.
 uniform vec2 uAir;
 uniform vec3 uHaze;
@@ -129,6 +162,7 @@ uniform vec4 uCaveLamps[${GROUND_LAMPS}]; uniform int uCaveLampCount;
 uniform vec4 uGrid;
 ${ROAD_SQUEEZE_FIELD_GLSL}
 in vec3 vUv; in vec3 vDrapeUv; in vec2 vSlope; in float vDistance; in vec3 vWorld;
+in vec3 vLocal;
 flat in vec2 vPerMetre;
 flat in float vCrownCut;
 // Radius (m) within which the standing trees are whole around the target and the ground under the eye (treesFade.ts).
@@ -137,8 +171,20 @@ out vec4 outColor;
 uniform vec3 uEye;
 uniform vec3 uTarget;
 ${MATERIAL_LIGHT_GLSL}
+${ROCK_SURFACE}
 ${contourHeightGlsl(linear)}
 ${surveyContourGlsl}
+// Use the ground plane on flat outcrops and vertical projections on cliffs.
+// Only blend axes around their seams. Negative image V runs uphill.
+vec3 cliffNormal(vec3 p,float w,float flatness,float lod,float layer){
+  vec3 q=vec3(0.);
+  if(flatness<1.){
+    if(w<1.)q.xz=(1.-w)*(textureLod(uCliffNormals,vec3(p.xz,layer),lod).xy*2.-1.);
+    if(w>0.)q.yz+=w*(textureLod(uCliffNormals,vec3(p.yz,layer),lod).xy*2.-1.);
+  }
+  if(flatness>0.)q=mix(q,vec3(textureLod(uCliffNormals,vec3(p.xy,layer),lod).xy*2.-1.,0.),flatness);
+  return q;
+}
 // The ground in the cave's own light (the 3D ground's cavernSection, without its texels): columnar stone on the
 // walls, read along the wall and its height; a dim ambient; the lanterns as point lights above their town.
 vec3 caveGround(vec3 rgb, vec3 normal) {
@@ -168,10 +214,34 @@ void main() {
   }
   // Ground seen at a low angle is squeezed along the screen's vertical, and a tile minified there shimmers: four
   // samples along that axis, spread by what the squeeze exceeds the other axis by. Unsqueezed, they are one sample.
-  vec2 push = vec2(0.0);
-  if (uSqueezeSide > 0) push = roadSqueeze(vWorld.xy, uGrid.w);
-  vec2 drapeUv = vDrapeUv.xy + push * vPerMetre.y;
-  vec3 rgb = lightMaterial(vUv, vPerMetre.x, vWorld.xy, uEye + uTarget - vWorld, tileGrad);
+  vec2 drapeUv=vDrapeUv.xy;
+  if(uSqueezeSide>0)drapeUv+=roadSqueeze(vWorld.xy,uGrid.w)*vPerMetre.y;
+  vec3 rgb = lightMaterial(vUv, vPerMetre.x, vWorld.xy, uEye-vLocal, tileGrad);
+  vec3 wx=dFdx(vLocal),wy=dFdy(vLocal);
+  float pixel=max(length(wx),length(wy));
+  if(uCloseTerrain&&dryLand>0.){
+    float rock=rockShare;
+    if(rock<1.&&vDistance<105.&&pixel<.35){
+      float grit=stoneNoise(vWorld.xy*3.7+vWorld.yx*vec2(2,-2))-.5;
+      rgb+=rgb*.19*grit*dryLand*(1.-rock)*(1.-smoothstep(42.,105.,vDistance))*(1.-smoothstep(.085,.35,pixel));
+    }
+    if(uCliffDetail&&rock>.005&&vDistance<3600.){
+      // Original metres preserve the dip as the user zooms or changes relief.
+      // Both scales share one projection and the same continuous mip filter.
+      vec3 p=vec3(vWorld.xy,-vWorld.z);
+      p.z+=dot(p.xy,vec2(.13,-.08))+24.*stoneNoise(p.xy/168.);
+      vec3 n=normalize(vec3(-vSlope,1.));
+      float w=smoothstep(.29,.71,n.x*n.x/max(.001,dot(n.xy,n.xy)));
+      float t=1.-smoothstep(.42,.85,length(vSlope)/max(.001,uGrid.w));
+      float lod=log2(max(.09,pixel));
+      vec3 a=cliffNormal(p/vec3(407.,407.,297.),w,t,lod+1.6,0.);
+      vec3 b=cliffNormal(p/vec3(84.,84.,61.),w,t,lod+3.8,1.);
+      vec3 q=mix(a,b,.36+.29*warmRock);
+      vec3 f=normalize(n+q-n*dot(q,n));
+      float light=dot(f-n,normalize(uMaterialSun.xyz))+.45*(f.z-n.z);
+      rgb*=1.+dryLand*rock*min(1.,uMaterialSun.w)*(1.-smoothstep(1800.,3600.,vDistance))*clamp(.65*light,-.42,.39);
+    }
+  }
   float contour = 0.0;
   if (uSurveyContour.x > 0.0) {
     float h = contourHeight(uHeights, vWorld.xy * (uGrid.x / uGrid.y));
@@ -180,14 +250,16 @@ void main() {
   }
   // Filter the road and map ink over the actual projected texel footprint, including sideways in an orbit.
   // At magnification one sample suffices. The tile has one level, so anisotropic minification needs explicit taps.
-  vec2 across = dFdx(drapeUv), along = dFdy(drapeUv);
-  vec2 major = dot(along, along) >= dot(across, across) ? along : across;
-  float excess = 1.0 - 1.0 / max(1.0, length(major) * float(textureSize(uDrape, 0).x));
-  vec2 drapeSpread = major * excess;
+  vec2 dx=dFdx(drapeUv),dy=dFdy(drapeUv);
   if (vDrapeUv.z >= 0.0) {
-    vec4 drape;
-    if (excess == 0.0) drape = textureLod(uDrape, vec3(drapeUv, vDrapeUv.z), 0.0);
-    else drape = 0.25 * (textureLod(uDrape, vec3(drapeUv - 0.375 * drapeSpread, vDrapeUv.z), 0.0) + textureLod(uDrape, vec3(drapeUv - 0.125 * drapeSpread, vDrapeUv.z), 0.0) + textureLod(uDrape, vec3(drapeUv + 0.125 * drapeSpread, vDrapeUv.z), 0.0) + textureLod(uDrape, vec3(drapeUv + 0.375 * drapeSpread, vDrapeUv.z), 0.0));
+    vec2 axis=dot(dy,dy)>=dot(dx,dx)?dy:dx;
+    float excess=1.-1./max(1.,length(axis)*float(textureSize(uDrape,0).x));
+    vec4 drape=vec4(0.);
+    if(excess==0.)drape=textureLod(uDrape,vec3(drapeUv,vDrapeUv.z),0.);
+    else for(int i=0;i<4;i++){
+      vec2 tap=drapeUv+axis*excess*(.25*float(i)-.375);
+      drape+=.25*textureLod(uDrape,vec3(tap,vDrapeUv.z),0.);
+    }
     if (uCanopyOverDrape) {
       float side = float(textureSize(uTiles, 0).x);
       vec2 crownUv = (vUv.xy * (side - ${2 * MATERIAL_TILE_GUTTER}.) + ${MATERIAL_TILE_GUTTER}.) / side;
