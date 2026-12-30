@@ -1,6 +1,7 @@
 import type { Design, InteriorPlan, Level, Part, PlanStorey, Point, Proposal, Shape } from './types';
 import type { InteriorCard } from '../interiors/contract';
-import { combine, rectangle, validateDesign } from './geometry';
+import { clip, fits, floorLand, shape } from './planFootprint';
+import { rectangle, validateDesign } from './geometry';
 
 export const uid = () => crypto.randomUUID();
 export const part = (s: Shape, from?: Part): Part => ({
@@ -37,13 +38,15 @@ export function localStorey(source: PlanStorey, move: (p: Point) => Point): Plan
 export function fromPlan(card: InteriorCard, plan: InteriorPlan, name: string): Design {
   const origin = card.bodies[0].outline[0];
   const move = (p: Point) => ({ x: p.x - origin.x, y: p.y - origin.y });
-  const levels = plan.storeys.map(s => {
+  const levels = plan.storeys.map((s, index) => {
     const fixed = localStorey(s, move);
-    const parts = combine(
-      fixed.rooms.map(r => ({ outer: r.outline, holes: [] })),
-      [],
-      'union',
-    ).map(shape => part(shape));
+    // Keep the native outline if it covers this floor exactly. Otherwise
+    // dissolve partitions before rounding, especially oblique T-junctions.
+    const shells = card.bodies.filter(b => b.floors > index).map(b => shape(b.outline.map(move)));
+    const rooms = fixed.rooms.map(r => shape(r.outline));
+    const land = shells.length && fits({...fixed, grounds: []}, shells)
+      ? shells : clip(rooms, [], 'union');
+    const parts = floorLand(land.map(p => part(p))).map(p => part(p));
     const b = card.bodies[s.rooms[0]?.body ?? 0];
     const l = level(parts, b?.eave ? Math.max(2.2, Math.min(15, b.eave / b.floors)) : 3.2);
     return { ...l, fixed };

@@ -72,7 +72,7 @@ export function roofSurfaces(d: Design, index: number): RoofSurface[] {
 
       // Neighbouring raised walls can share a seam even where the cut took
       // nothing away. A separate building on the same level stays pitched.
-      const setback = parts[0].roof === 'auto' && blocking.some(p => combine([outline], [p], 'union').length === 1);
+      const setback = parts[0].roof === 'auto' && blocking.some(p => clip([outline], [p], 'union').length === 1);
       const overhangs = nearby.filter(m => m.base > extra + 1e-7);
       return pieces.map(piece => {
         const source = parts.length === 1 ? parts[0] : (parts.find(p => clip([piece], [p], 'intersection').length) ?? parts[0]);

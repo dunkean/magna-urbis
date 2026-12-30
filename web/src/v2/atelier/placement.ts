@@ -1,5 +1,4 @@
-import { bbox } from '../../gen/core/geom';
-import { keptCity } from './citySource';
+import { projectionOffset } from './plotLimit';
 import { localStorey } from './document';
 import type { InteriorCard } from '../interiors/contract';
 import { MAX_WORKSHOP_BYTES, type StandaloneBuilding } from '../standaloneBuildings';
@@ -56,9 +55,7 @@ export async function workshopInterior(source: string) {
 /** Undo the same centring as projectCity, then apply the map placement.
  * Roofless maps count up from ground level. Basements stay in the editor. */
 export function planAt({design,plan,ground}: Awaited<ReturnType<typeof workshopInterior>>, center:Point, angle:number) {
-  const b = bbox(design.levels.slice(ground).flatMap(l=>l.parts.flatMap(p=>p.outer)));
-  const native = keptCity(design);
-  const x = native ? 0 : (b.minX + b.maxX)/2, y = native ? 0 : (b.minY + b.maxY)/2;
+  const {x,y} = projectionOffset(design);
   const c = Math.cos(angle*Math.PI/180), s = Math.sin(angle*Math.PI/180);
   function rotate(p:Point) { return {x:c*p.x-s*p.y,y:s*p.x+c*p.y}; }
   function move(p:Point) {

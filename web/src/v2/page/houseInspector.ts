@@ -166,7 +166,9 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
           ]);
         };
         const before = identity(b);
-        void actions.generate('town', hit.settlement, 'buildings', undefined, undefined, undefined, false, true).then(done => {
+        const id = (b as UrbanBuilding & { nativeId?: string }).nativeId;
+        const local = variation && ultraTown && id ? {reroll:id} : true;
+        void actions.generate('town', hit.settlement, 'buildings', undefined, undefined, undefined, false, local).then(done => {
           if (!done || !state.world) return;
           const after = townUrban(state.world, hit.settlement)?.buildings.find(building => (building as UrbanBuilding & { nativeRequestId?: string }).nativeRequestId === requestId);
           if (after && variation && ultraTown) {

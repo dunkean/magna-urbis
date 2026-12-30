@@ -119,8 +119,8 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
 
   /** `local`: an edit made from a selection inside the built town `key` (quarter, block, parcel, building). Only that
    * town is rebuilt: its neighbours, the countryside, the terrain and the land use are kept. */
-  async function generate(action: Action, key?: string, townStage?: V2TownStage, terrainStage?: string, keys?: string[], cityOutput?: string, keepCustom = false, local = false, history?: HistoryChange): Promise<boolean> {
-    const localEdit = local && action === 'town' && !!key;
+  async function generate(action: Action, key?: string, townStage?: V2TownStage, terrainStage?: string, keys?: string[], cityOutput?: string, keepCustom = false, local: boolean | {reroll:string} = false, history?: HistoryChange): Promise<boolean> {
+    const localEdit = !!local && action === 'town' && !!key;
     const trace = localEdit ? beginLocalEditTrace?.({ action: 'town', town: key!, stage: townStage }) : undefined;
     if (state.busy) {
       trace?.finish('refused', 'busy');
@@ -192,10 +192,18 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
         settings.urban!.local![town].growth = { ...control.growth, protectedBuildings };
       }
       const workshop = ultraTown && !history && !terrainStage && (action === 'town' || action === 'towns' || action === 'all') ? await import('../atelier/townPilot') : undefined;
-      const engineBase = workshop && base ? workshop.allocation(base) : base;
-      let result = await state.client.run(action, settings, engineBase, key, townStage, terrainStage, keys, cityOutput, undefined, false, undefined, localEdit, trace);
+      const single = workshop && base && key && typeof local === 'object'
+        ? await workshop.rollBuilding(base,settings,key,local.reroll,()=>!state.cancelled)
+        : undefined;
+      if (single) {
+        settings = single.settings;
+        state.settings = settings;
+        state.client.invalidateRetained();
+      }
+      const engineBase = !single && workshop && base ? workshop.allocation(base) : base;
+      let result = single?.world ?? await state.client.run(action, settings, engineBase, key, townStage, terrainStage, keys, cityOutput, undefined, false, undefined, localEdit, trace);
       // A wall, a street or a quarter cuts lots again: what was made by hand on them follows its ground, in a second short run.
-      const carried = localEdit && !state.cancelled ? carryLotEdits(settings, base, result, key) : undefined;
+      const carried = !single && localEdit && !state.cancelled ? carryLotEdits(settings, base, result, key) : undefined;
       if (carried) {
         const kept = await state.client.run(action, carried, result, key, townStage, undefined, undefined, undefined, undefined, false, undefined, true).catch(error => {
           actions.log(`Earlier edits could not follow their lots: ${error instanceof Error ? error.message : String(error)}`);
@@ -209,7 +217,7 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
           revision = state.projectRevision;
         }
       }
-      if (workshop && !state.cancelled) {
+      if (workshop && !single && !state.cancelled) {
         result = await workshop.seedTown(result, () => !state.cancelled, settings, base ? workshop.townDraw(base)?.roll : undefined);
       }
       trace?.phase('engineEnd');

@@ -1,3 +1,4 @@
+import { editOnMap } from './editOnMap';
 /**
  * The inside of a house: its storeys in 3D with the roof taken off, and the plan of the storey shown. Opened from a
  * house of the map or of the building window; nothing is computed or drawn before, or once it is closed.
@@ -32,12 +33,13 @@ export interface Opened {
   outside?: { scene: Building3dScene; appearance: UrbanBuildingAppearance };
   /** Frames a battle around it on the map. */
   battle?: () => void;
+  mapEntity?: import('../entityPick').Entity;
 }
 const PAPER = '#f3ead6';
 /** The whole house, roof on. */
 const ROOF = -1;
 
-export function openInterior(state: PageState, actions: PageActions, { house, title, facade = '#c9b793', outside, battle }: Opened): void {
+export function openInterior(state: PageState, actions: PageActions, { house, title, facade = '#c9b793', outside, battle, mapEntity }: Opened): void {
   let card = house.card;
   let workshop: Awaited<ReturnType<typeof workshopPlan>> | undefined;
   const { dialog, body, tell } = openDialog('interior-dialog', title, close),
@@ -98,6 +100,10 @@ export function openInterior(state: PageState, actions: PageActions, { house, ti
       void load();
     }),
     copy = button(M.editCopy, () => {
+      if (mapEntity) {
+        editOnMap(state,actions,mapEntity,title);
+        return;
+      }
       if (plan) void editWorkshopCopy(title, house.atelier ?? { card, plan }, tell);
     }),
     picture = button(M.picture, () => void save('png')),

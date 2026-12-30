@@ -1,5 +1,8 @@
 ## Alpha 0.3.32
 
+- New variation uses workshop designs at every graphics setting. Individual building rerolls can update a single plot, with new stable yards, side ranges and haylofts.
+- The workshop shows the map plot boundary and checks every floor before accepting edits. Extending one wing keeps the others in place. Oblique room partitions no longer split triangular houses on import.
+
 - Regional views reveal the terrain in complete layers. Small zoom-outs keep ready ground tiles. Close overhead views soften excessively dark roof textures while preserving tile joints and slate colours.
 
 - Editing a street during a guided building tour keeps the camera over the edited area.

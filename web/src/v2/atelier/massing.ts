@@ -1,3 +1,4 @@
+import { stableYard } from './stables';
 import utilityForms from '../../../../rust/crates/core/src/urban/forms/roles_monuments_b.json';
 import { millSite } from './millSites';
 import { highRise } from './highRise';
@@ -300,7 +301,8 @@ export async function townDesign(d: Design, width: number, depth: number, varian
   const notes: string[] = [];
   const compound = complexVariant(role);
   const roomy = width >= 32 && depth >= 36;
-  const [minW, minD] = roomy && variant === compound ? [32, 36] : minimumLot(form ?? role);
+  const stable = catalogue && variant === 'auto' && family === 'stable';
+  const [minW, minD] = stable ? [4, 4] : roomy && variant === compound ? [32, 36] : minimumLot(form ?? role);
   const bound = (x: number, min: number) => (Number.isFinite(x) ? Math.min(200, Math.max(min, x)) : min);
   const lot = { width: bound(width, minW), depth: bound(depth, minD), wealth: Number.isFinite(wealth) ? Math.max(0, Math.min(1, wealth)) : 0.55 };
   if (lot.width !== width || lot.depth !== depth) notes.push('Parcelle ajustée à ' + lot.width + ' × ' + lot.depth + ' m pour cette forme.');
@@ -317,6 +319,10 @@ export async function townDesign(d: Design, width: number, depth: number, varian
     delete generated.city;
     return generated;
   };
+  if (stable) {
+    const yard = stableYard(role, culture, width, depth, lot.wealth, seed);
+    return result(yard.levels, yard.entrance, true);
+  }
   if (catalogue && (variant==='auto'||variant.startsWith('mill.'))) {
     const works=millSite(role,culture,width,depth,lot.wealth,seed,variant);
     if(works)return result(works.levels,works.entrance,true);

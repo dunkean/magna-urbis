@@ -1,3 +1,5 @@
+import { rerollSeed } from '../../../../rust/bridge/generationSeed';
+import { withHouseEdit } from '../page/housePreview';
 import { readDesign } from './document';
 import { getLanguage } from '../i18n';
 import type { PlacementBatch, PlacedBuilding } from '../../../../rust/bridge/urbanArchitecture';
@@ -8,13 +10,14 @@ import { hash } from '../../render/city3d/massing';
 import { standaloneFarmstead } from '../standaloneBuildings';
 import { area } from './geometry';
 import { poleOf } from '../../gen/names/pole';
-import { isConvex } from '../../gen/geo/split';
-import { toGeom } from '../../gen/geo/bool';
-import polygonClipping from '../../vendor/polygonClipping';
+import { insidePlot } from './plotLimit';
+export { insidePlot } from './plotLimit';
 import { projectCity } from './projection';
 import { catalogueExterior } from './catalogueDraw';
 import { uses } from './catalogue';
-import { familyOf } from '../interiors/families';
+import { familyOf, isSite } from '../interiors/families';
+import { buildingTypeOf } from '../urbanEditOptions';
+import { readMassing } from '../../render/cityMassing';
 import type { FreePlotRequest } from '../../../../rust/bridge/urbanFreePlot';
 import type { LayoutConfig, ParcelConfig } from '../../../../rust/bridge/urbanConfig';
 import type { V2Settings } from '../contracts';
@@ -54,33 +57,6 @@ export function lotFrame(parcel: Parcel, home: PlacedBuilding) {
   return { center, angle: (angle * 180) / Math.PI, width: hi - lo, depth: front - back };
 }
 
-export function insidePlot(parts: Shape[], plot: Shape) {
-  if (!parts.length || parts.some(p => p.outer.length < 3 || !(area(p) > 0.01))) return false;
-  // A segment joining two interior points stays inside a convex lot.
-  // Leave contacts, reverse winding, concavities and courtyards to MU's
-  // polygon difference, with the original absolute city coordinates.
-  const ring = plot.outer;
-  if (!plot.holes.length && ring.length >= 3 && isConvex(ring, 0)) {
-    let contact = false;
-    for (let i = 0; i < ring.length; i++) {
-      const a = ring[i],
-        b = ring[(i + 1) % ring.length],
-        dx = b.x - a.x,
-        dy = b.y - a.y;
-      for (const part of parts)
-        for (const p of part.outer) {
-          const cross = dx * (p.y - a.y) - dy * (p.x - a.x);
-          if (cross < -1e-8) return false;
-          if (!(cross > 1e-8)) contact = true;
-        }
-    }
-    if (!contact) return true;
-  }
-  const difference = polygonClipping.difference as (a: ReturnType<typeof toGeom>, b: ReturnType<typeof toGeom>) => ReturnType<typeof toGeom>;
-  const target = toGeom(plot);
-  return parts.every(part => difference(toGeom(part), target).length === 0);
-}
-
 // Use the very same recipe in the city, the house preview and the free plot.
 export async function drawExterior(role: string, culture: string, seed: number, lot: NonNullable<Design['lot']>, variant: string, edit?: Pick<FreePlotRequest, 'overrides'>) {
   const d = await catalogueExterior({ version: 1, name: role, role, culture, seed, lot, levels: [] }, variant, true, id => id);
@@ -110,9 +86,25 @@ export async function drawExterior(role: string, culture: string, seed: number, 
   return d;
 }
 
+// The native feasibility pass can mark a service as open land even
+// though siteVisualScene already shows a fully roofed preview on it.
+// Classify only that visual copy. The allocation, terrain deficit and
+// population remain the native generator's, including on the next run.
+function visualUse(b: Source): PlacedBuilding['function'] | undefined {
+  if (b.function !== 'open_space') return b.function;
+  const role = b.programme?.role;
+  if (!role || isSite(familyOf(role)) || b.domestic_units || !b.diagnostics?.includes('silhouette:preview')) return;
+  const mass = readMassing(b.programme,b.footprint);
+  if (!mass?.some(p=>p.eave_m >= 2 && p.cover !== 'ruin' && !p.yardFrame)) return;
+  const use = buildingTypeOf(b.culture.culture,role).function;
+  if (use === 'workshop' || use === 'warehouse' || use === 'collective') return use;
+}
+
 async function replace(b: Source, parcel: Parcel, seed: number, edit?: HouseEditConfig): Promise<Replacement | undefined> {
   const role = b.programme!.role!,
     culture = b.culture.culture;
+  const use = visualUse(b);
+  if (!use) return;
   const frame = lotFrame(parcel, b);
   const { width, depth } = frame;
   if (!Number.isFinite(width + depth) || Math.min(width, depth) < 5) return;
@@ -121,7 +113,7 @@ async function replace(b: Source, parcel: Parcel, seed: number, edit?: HouseEdit
   // Defer it until all three ordinary sizes have failed.
   function* trials() {
     for (const ratio of [0.91, 0.78, 0.65]) yield { ...frame, width: width * ratio, depth: depth * ratio };
-    if (b.programme?.landmark || !parcel.front) {
+    if (b.programme?.landmark || !parcel.front || edit?.seed || familyOf(role) === 'stable') {
       const { p, r } = poleOf(parcel.shape.outer, parcel.shape.holes);
       const angle = (Math.atan2(p.x - b.entrance.x, b.entrance.y - p.y) * 180) / Math.PI;
       for (const factor of [2.05, 1.67, 1.405]) yield { center: p, angle, width: r * factor, depth: r * factor };
@@ -147,9 +139,9 @@ async function replace(b: Source, parcel: Parcel, seed: number, edit?: HouseEdit
       if (!insidePlot(footprint, parcel.shape)) continue;
       const occupied = footprint.reduce((sum, p) => sum + area(p), 0);
       if (occupied < minimumArea) continue;
-      const programme = { ...b.programme, atelierSeed: d.massingSeed ?? d.seed, atelierVariant: d.variant, atelierLot: d.lot, massing: site.parts.map(p => p.massing![0]) };
+      const programme = { ...b.programme, atelierSeed: d.massingSeed ?? d.seed, atelierVariant: d.variant, atelierLot: d.lot, atelierCenter: center, massing: site.parts.map(p => p.massing![0]) };
       const height = model.height ?? 6;
-      const building = { ...b, transform: { ...b.transform, orientation_deg: angle + turn }, footprint, roof_footprint: footprint, entrance: site.entry ?? b.entrance, programme };
+      const building = { ...b, function: use, transform: { ...b.transform, orientation_deg: angle + turn }, footprint, roof_footprint: footprint, entrance: site.entry ?? b.entrance, programme };
       return { building, stop: { id: b.id, role, label: uses[role] ?? role, center, angle: angle + turn, height, size: Math.max(model.lot[0], model.lot[1], height * 1.35), seed: d.seed } };
     }
   }
@@ -206,9 +198,9 @@ export async function pilotTown(source: PlacementBatch, cities: readonly RustTow
   for (const b of source.buildings) counts.set(b.parcel_id, (counts.get(b.parcel_id) ?? 0) + 1);
   const candidates = (source.buildings as Source[]).filter(b => {
     const role = b.programme?.role;
-    return role && uses[role] && b.recipe_id === 'silhouette' && b.function !== 'open_space' && !b.historicalCondition && !b.programme?.state && counts.get(b.parcel_id) === 1 && lots.has(b.parcel_id);
+    return role && uses[role] && b.recipe_id === 'silhouette' && visualUse(b) && !b.historicalCondition && !b.programme?.state && counts.get(b.parcel_id) === 1 && lots.has(b.parcel_id);
   });
-  const rank = (b: Source) => (b.programme?.landmark || familyOf(b.programme!.role!) === 'hospital' ? 0 : /^(dwelling\.(row|shop|house)|dwelling)$/.test(b.programme!.role!) ? 2 : 1);
+  const rank = (b: Source) => (b.programme?.landmark || ['hospital','stable'].includes(familyOf(b.programme!.role!)) ? 0 : /^(dwelling\.(row|shop|house)|dwelling)$/.test(b.programme!.role!) ? 2 : 1);
   // A native edit appends the regenerated house to the batch. Equal-sized
   // neighbours must not start or stop using the workshop as a side effect.
   const ranks = new Map(candidates.map(b => [b, rank(b)]));
@@ -358,6 +350,56 @@ export function projectScene(world: World, place: NonNullable<ReturnType<typeof 
   return { ...world, urban: place === primary(world) ? urban : world.urban, settlements: world.settlements?.map(p => (p === place ? { ...p, urban } : p)), debug: { ...world.debug, v2RustCities: { ...records, [place.key]: snapshot } } };
 }
 
+// A die in the inspector changes one allocation. Keep all other buildings
+// by identity, including those outside the automatic workshop cohort.
+export async function rollBuilding(world: World, settings: V2Settings, townKey: string, id: string, current: () => boolean) {
+  const town = nativeCityRecords(world)?.[townKey];
+  const place = world.settlements?.find(p => p.key === townKey);
+  const scene = town?.scene;
+  if (!town || !place || !scene || !town.layouts?.length) return;
+  const previous = draws.get(scene) ?? (place === primary(world) ? townDraw(world) : undefined);
+  const source = previous?.source ?? scene;
+  const home = source.buildings.find(b => b.id === id) as Source | undefined;
+  const before = scene.buildings.find(b => b.id === id);
+  if (!home || !before || home.programme?.atelierSeed != null ||
+      source.buildings.some(b => b !== home && b.parcel_id === home.parcel_id)) return;
+  const site = town.sites?.find(s => s.parcel_id === home.parcel_id);
+  const parcel = town.partitions?.flatMap(p=>p.parcels).find(p=>p.id === home.parcel_id);
+  if (!site || !parcel) return;
+  const key = townKey + '/' + site.id;
+  const own = settings.urban?.buildings?.[key];
+  if (!own?.seed || (own.culture && own.culture !== home.culture.culture)) return;
+  const roll = previous?.roll ?? 0;
+  const local = {...town, sites:[site], partitions:town.partitions?.filter(p=>p.parcels.includes(parcel)).map(p=>({...p,parcels:[parcel]}))};
+  const lot = {...source, buildings:[home]};
+  // Keep the accepted recipe reproducible on reload. Try a different
+  // arrangement first, then a different footprint, never a tint alone.
+  let fallback: { building: PlacedBuilding; stop: TourStop; seed: string } | undefined;
+  let seed = own.seed;
+  const footprint = JSON.stringify(before.footprint);
+  for (let attempt=0; attempt<4 && current(); attempt++) {
+    const edited = attempt === 0 ? settings : withHouseEdit(settings,key,{...own,seed});
+    const result = await pilotTown(lot,[local],current,roll,{settings:edited,town:townKey});
+    const stop = draws.get(result)?.stops[0];
+    const building = result.buildings[0];
+    if (!stop) return;
+    if (JSON.stringify(building.footprint) !== footprint) {
+      const match = {building,stop,seed};
+      if (before.footprint.length !== building.footprint.length) { fallback=match; break; }
+      fallback ??= match;
+    }
+    seed = rerollSeed(seed,['house']);
+  }
+  if (!current() || !fallback) return;
+  const { building,stop } = fallback;
+  const after = {...scene,buildings:scene.buildings.map(b=>b===before ? building : b)};
+  const stops = [...(previous?.stops ?? []).filter(s=>s.id!==id),stop];
+  const result = projectScene(world,place,town,after);
+  const recipe = {settings:withHouseEdit(settings,key,{...own,seed:fallback.seed}),town:townKey};
+  draws.set(after,{source,stops,roll,recipe});
+  return {world:result, settings:recipe.settings};
+}
+
 export async function previewLot(base: World, settings: V2Settings, town: string, lot: PlacementBatch) {
   const snapshot = nativeCityRecords(base)?.[town];
   if (!snapshot) return lot;
@@ -395,7 +437,7 @@ export function projectWorkshopEdit(b: Source, parcel: Parcel, edit: WorkshopEdi
     throw Error(getLanguage()==='fr' ? 'Le bâtiment déborde de la parcelle. Réduisez son emprise.' : 'The building extends beyond its plot.');
   const programme = { ...b.programme, role:d.role, atelierSeed:d.massingSeed ?? d.seed, workshop:model.atelier, workshopFrame:{center:edit.center,angle:edit.angle},
     massing:parts.map(p => p.massing![0]) };
-  return { ...b, culture:{...b.culture,culture:d.culture}, transform:{...b.transform,orientation_deg:edit.angle},
+  return { ...b, function:visualUse(b) ?? b.function, culture:{...b.culture,culture:d.culture}, transform:{...b.transform,orientation_deg:edit.angle},
     footprint, roof_footprint:footprint, entrance:site.entry ?? b.entrance, programme };
 }
 

@@ -1,3 +1,6 @@
+import { example, level, part } from '../../src/v2/atelier/document';
+import { designInside, fitOrigin, localPlot, offset, projectionOffset } from '../../src/v2/atelier/plotLimit';
+import { rollBuilding, projectWorkshopEdit } from '../../src/v2/atelier/townPilot';
 import type { V2Settings } from '../../src/v2/contracts';
 import { rerollUrbanSeeds } from '../../src/v2/urbanSeeds';
 import type { World } from '../../src/gen/types';
@@ -41,6 +44,77 @@ const source = {
 } as unknown as PlacementBatch;
 
 describe('Ultra city display pilot', () => {
+  it('rerolls a single stable in the inspector and replays its accepted seed without touching neighbours', async () => {
+    const home = {...source.buildings[0],programme:{role:'commerce.stable', wealth:.6}};
+    const neighbour = {...source.buildings[0],id:'q/b',parcel_id:'q',roof_footprint:[]};
+    const main = {...town[0], scene:{...source,open_spaces:[],buildings:[home,neighbour]},
+      sites:[{id:'p/request', parcel_id:'p',surface:home.footprint}],
+      layouts:[{blocks:[],quarters:[],streets:[],culture:'european-organic'}]};
+    let world = {stats:{},debug:{v2RustCities:{main}},settlements:[{key:'main',population:4000,culture:'european-organic'}]} as unknown as World;
+    const settings = {options:{seed:'seed'},urban:{buildings:{}},local:{}} as unknown as V2Settings;
+    const shapes = new Set<string>(), ranges = new Set<number>();
+    for(let i=0;i<8;i++) {
+      settings.urban!.buildings!['main/p/request'] = {seed:'test-'+i};
+      const next = await rollBuilding(world,settings,'main',home.id,()=>true);
+      expect(next).toBeDefined();
+      world = next!.world;
+      const scene = nativeCityRecords(world)!.main.scene!;
+      const drawn = scene.buildings[0];
+      expect(scene.buildings[1]).toBe(neighbour);
+      expect(insidePlot(drawn.footprint,shape)).toBe(true);
+      shapes.add(JSON.stringify(drawn.footprint));
+      ranges.add(drawn.footprint.length);
+      expect(city3dScene(scene).buildings[0].volumes.length).toBeGreaterThan(0);
+      const full = await pilotTown(main.scene,[main as unknown as RustTownSnapshot],()=>true,0,{town:'main',settings:next!.settings});
+      expect(full.buildings[0]).toEqual(drawn);
+    }
+    expect(shapes.size).toBe(8);
+    expect(ranges.size).toBeGreaterThanOrEqual(2);
+  });
+  it('recognises roofed service previews without converting empty land, open sites or household deficits', async () => {
+    const programme={role:'commerce.stable',deficit:{cause:'pente'},massing:[{roof:'gable',eave_m:4,cover:'tile'}]};
+    const home = {...source.buildings[0],function:'open_space' as const,diagnostics:['silhouette:preview'],programme};
+    const run = async (item: PlacedBuilding) => (await pilotTown({...source,buildings:[item]},town,()=>true)).buildings[0];
+    const visible = await run(home);
+    expect(visible.function).toBe('workshop');
+    expect(home.function).toBe('open_space');
+    expect(visible.footprint).not.toEqual(home.footprint);
+    for(const plain of [{...home,diagnostics:[]},{...home,domestic_units:1},
+      {...home,programme:{...programme,role:'open.common'}},{...home,programme:{...programme,massing:[]}}])
+      expect(await run(plain)).toBe(plain);
+  });
+  it('varies compact stables and respects a tapering frontage on every draw', async () => {
+    const triangle={...parcel, shape:{outer:[{x:100,y:100},{x:120,y:100},{x:100,y:118}],holes:[]},front:[{x:100,y:100},{x:120,y:100}]};
+    const home={...source.buildings[0],programme:{role:'horse_stable'},footprint:[rectangle({x:101,y:101},{x:109,y:108})]};
+    const city={partitions:[{parcels:[triangle]}]} as unknown as RustTownSnapshot;
+    const forms = new Set<string>();
+    for (let i=0; i<6; i++) {
+      const after=await pilotTown({...source, buildings:[home]},[city],()=>true,i);
+      const parts=after.buildings[0].footprint;
+      expect(after.buildings[0]).not.toBe(home);
+      expect(insidePlot(parts,triangle.shape)).toBe(true);
+      forms.add(JSON.stringify(parts));
+    }
+    expect(forms.size).toBe(6);
+  });
+  it('keeps a fixed survey origin on an oblique lot, including after an asymmetric extension', () => {
+    const origin={x:122,y:126}, angle=37;
+    const plot=localPlot(shape,origin,angle);
+    const d=example(true);
+    d.levels[0].parts.push(part(rectangle({x:8,y:0},{x:15,y:4})));
+    expect(designInside(d,plot)).toBe(true);
+    const center=offset(origin,projectionOffset(d),angle);
+    const after=projectWorkshopEdit(source.buildings[0],parcel,{center,angle,parcel:'p',source:JSON.stringify(d)});
+    const mapped=after.footprint.flatMap(p=>p.outer);
+    const expected=offset(origin,{x:-8,y:-5},angle);
+    expect(mapped.some(q=>Math.hypot(q.x-expected.x,q.y-expected.y)<1e-6)).toBe(true);
+    d.levels.push(level([part(rectangle({x:5,y:-1},{x:86,y:1}))]));
+    expect(designInside(d,plot)).toBe(false);
+    expect(fitOrigin(d,plot)).toBeUndefined();
+    const courtyard={...plot,holes:[rectangle({x:1,y:1},{x:3,y:3}).outer]};
+    expect(designInside(example(true),courtyard)).toBe(false);
+  });
+
   it('faces the street and rejects holes and parts over the boundary', () => {
     expect(Math.abs(lotFrame(parcel, source.buildings[0]).angle)).toBeCloseTo(180);
     const courtyard = { ...shape, holes: [rectangle({ x: 112, y: 114 }, { x: 128, y: 125 }).outer] };

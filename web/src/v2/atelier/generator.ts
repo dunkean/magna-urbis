@@ -9,7 +9,9 @@ import { button, el, number, row, select } from './controls';
 import { t, uses, cultures, fr, workshopLabels as labels } from './catalogue';
 import { catalogueExterior, prepareCatalogue } from './catalogueDraw';
 import { cityRole, variantsFor, recommendedLot } from './variants';
-import type { Design } from './types';
+import type { Design, Shape } from './types';
+import { bbox } from '../../gen/core/geom';
+import { fitOrigin } from './plotLimit';
 import { createCompositionDialog } from './createDialog';
 
 const favourites = ['defence.castle.european', 'defence.fort', 'worship.cathedral', 'worship.parish', 'worship.monastery', 'worship.mosque.friday', 'worship.temple.major', 'elite.palace', 'civic.amphitheatre', 'dwelling.courtyard', 'commerce.inn', 'defence.tower'];
@@ -46,7 +48,7 @@ function footprint(d: Design) {
   return svg;
 }
 
-export function createGenerator(doc: () => Design, load: (build: (signal: AbortSignal) => Promise<Design>, replaceEdited?: boolean) => Promise<boolean>, apply: (role: string, culture: string, wealth: number) => void, pilot = false, unified = false) {
+export function createGenerator(doc: () => Design, load: (build: (signal: AbortSignal) => Promise<Design>, replaceEdited?: boolean) => Promise<boolean>, apply: (role: string, culture: string, wealth: number) => void, pilot = false, unified = false, plot?: Shape) {
   const bar = el('div', 'generator'),
     toggle = button(t('Générateur', 'Generator'), () => bar.classList.toggle('expanded'));
   toggle.className = 'generator-toggle';
@@ -247,7 +249,19 @@ export function createGenerator(doc: () => Design, load: (build: (signal: AbortS
     delete input.basements;
     delete input.city;
     delete input.condition;
-    const result = await catalogueExterior(input, pool ? 'auto' : kind, pilot, titleOf);
+    const generate = () => catalogueExterior(input, pool ? 'auto' : kind, pilot, titleOf);
+    let result: Design | undefined;
+    if (plot) {
+      const box = bbox(plot.outer);
+      for (const fraction of [1, .84, .68, .52, .4]) {
+        input.lot.width = Math.min(w, box.maxX - box.minX) * fraction;
+        input.lot.depth = Math.min(h, box.maxY - box.minY) * fraction;
+        if (Math.min(input.lot.width, input.lot.depth) < 4) break;
+        const candidate = await generate();
+        if (fitOrigin(candidate,plot)) { result = candidate; break; }
+      }
+      if (!result) throw Error(t('Ce modèle ne tient pas sur la parcelle de la carte.', 'This model does not fit the map plot.'));
+    } else result = await generate();
     if (!autoLot && id===role && result.lot) result.lot.manual=true;
     if (pool) result.variant = kind;
     return result;

@@ -365,7 +365,7 @@ export function installEditHistory(state: PageState, actions: PageActions): Edit
     const call = () => generate(action, key, townStage, terrainStage, keys, cityOutput, keepCustom, local);
     // Refused at once by generate itself; a preview stage shows a map over the committed one without changing it.
     if (state.busy || (terrainStage && terrainStage !== 'cover-climate')) return call();
-    const edit = local || (action === 'town' && !!key);
+    const edit = !!local || (action === 'town' && !!key);
     const towns = action === 'town' || action === 'towns';
     const label = edit ? (townStage === 'buildings' ? 'Building edit' : 'Settlement edit') : action === 'roads' ? 'Roads' : 'Settlements rebuilt';
     // A new relief starts another map; places and roads made again are an edit of the map they were on.

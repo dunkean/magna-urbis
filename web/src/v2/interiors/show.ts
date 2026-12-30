@@ -72,6 +72,12 @@ export class HouseShow {
       return;
     }
     const same = this.inside?.house.card.id === inside.house.card.id && this.inside?.house.atelier?.source === inside.house.atelier?.source;
+    if (same && this.inside?.house.footprint !== inside.house.footprint) {
+      // The lot ID survives a reroll. Don't leave stale floor buttons active
+      // while the replacement's floor plan is being computed.
+      this.plan = this.workshop = undefined;
+      this.storeys.replaceChildren();
+    }
     if (!same) {
       this.level = ROOF;
       this.flat = false;
@@ -80,7 +86,11 @@ export class HouseShow {
       this.rooms.hidden = this.paper.hidden = this.shell.hidden = true;
     }
     this.element.hidden = false;
-    this.timer = window.setTimeout(() => void this.load(inside, draws[inside.house.card.id] ?? 0, mine), same ? 0 : WAIT_MS);
+    const load = () => void this.load(inside, draws[inside.house.card.id] ?? 0, mine);
+    // A variation keeps the lot identity. Only debounce navigation between lots.
+    const building = inside.outside?.scene.buildings[0];
+    if (building && building.id === this.inside?.outside?.scene.buildings[0]?.id) load();
+    else this.timer = window.setTimeout(load, same ? 0 : WAIT_MS);
   }
 
   private async load(inside: Inside, draw: number, mine: number): Promise<void> {

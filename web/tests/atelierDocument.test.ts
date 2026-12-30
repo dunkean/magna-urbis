@@ -2,9 +2,32 @@ import { describe, it, expect } from 'vitest';
 import { example, Journal, fromPlan, readDesign } from '../src/v2/atelier/document';
 import { storeysOf } from '../src/v2/atelier/massing';
 import type { InteriorPlan, Proposal } from '../src/v2/atelier/types';
-import { area } from '../src/v2/atelier/geometry';
+import { area, combine } from '../src/v2/atelier/geometry';
 
 describe('atelier documents', () => {
+  it('opens a triangular row house without a millimetre slit at an oblique T-junction', () => {
+    const point = (x: number, y: number) => ({ x: 875.7312 + x, y: 529.3721 + y });
+    const a = point(0,0), b = point(13,0), c = point(0,10), d = point(5.59,5.7);
+    const m = point(5.59 * .33,5.7 * .33);
+    const n = point(5.59 * .67,5.7 * .67);
+    const rooms = [[a,d,c], [a,b,m], [m,b,n], [n,b,d]].map(outline => ({
+      body: 0, kind: 'chamber' as const, area: area({outer:outline, holes:[]}), outline,
+    }));
+    const gridRooms = rooms.map(r=>({outer:r.outline.map(p=>({x:p.x-a.x,y:p.y-a.y})), holes:[]}));
+    expect(()=>combine(gridRooms, [], 'union')).toThrow('Boolean result is invalid on the millimetre grid');
+    const floor = { rooms, doors: [], windows: [{ at: point(2.5,0), along:{x:1,y:0}, width:1, room:1 }], stairs: [], hearths: [] };
+    const plan: InteriorPlan = {recipe:'house',attic:false,fallback:0,faults:[],storeys:[floor,floor]};
+    const design = fromPlan({id:'row',role:'dwelling.row',culture:'european-organic',
+      bodies:[{outline:[a,b,c],floors:2}],entrance:b,neighbours:[]},plan,'Row');
+    for (const l of readDesign(JSON.stringify(design)).levels) {
+      expect(l.parts).toHaveLength(1);
+      expect(l.parts[0].holes).toEqual([]);
+      expect(area(l.parts[0])).toBeCloseTo(65,7);
+      expect(l.fixed!.rooms).toHaveLength(4);
+      expect(l.fixed!.rooms[1].outline[2].x).toBeCloseTo(1.8447,8);
+      expect(l.fixed!.windows[0].at.x).toBeCloseTo(2.5,8);
+    }
+  });
   it('lets the last import supersede earlier candidates without cancelling the visible plan', async () => {
     const journal = new Journal({ design: example(true), level: 0 });
     const result = { warnings: [], plan: {} as InteriorPlan };

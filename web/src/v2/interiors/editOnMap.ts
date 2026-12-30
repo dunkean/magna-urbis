@@ -1,3 +1,4 @@
+import type { Point } from '../atelier/types';
 import type { Entity } from '../entityPick';
 import type { PageActions, PageState } from '../page/contract';
 import { getLanguage } from '../i18n';
@@ -11,56 +12,77 @@ import { checkStandalonePlacement, standaloneBuildingsOf } from '../standaloneBu
 export function editOnMap(state: PageState, actions: PageActions, entity: Entity, title: string) {
   let world = state.world;
   const fr = getLanguage() === 'fr';
-  const house = insideOf(state,entity)?.house;
+  const house = insideOf(state, entity)?.house;
   if (!world || !house) {
-    actions.toast(fr ? 'Ce bâtiment n’a pas de plan éditable.' : 'No editable floor plan.',true);
+    actions.toast(fr ? 'Ce bâtiment n’a pas de plan éditable.' : 'No editable floor plan.', true);
     return;
   }
   const { card } = house;
-  const alone = selectedStandalone(state,entity);
+  const alone = selectedStandalone(state, entity);
   const town = entity.hit?.settlement;
-  const home = town && entity.hit ? placedAt(shownScene(world,town),entity.hit.building) : undefined;
-  const data = (home as {programme?: {atelierSeed?: number; atelierVariant?: string; atelierLot?: {width:number; depth:number;wealth:number};role?:string}})?.programme;
+  const home = town && entity.hit ? placedAt(shownScene(world, town), entity.hit.building) : undefined;
+  const data = (home as { programme?: { atelierSeed?: number; atelierCenter?: Point; atelierVariant?: string; atelierLot?: { width: number; depth: number; wealth: number }; role?: string } })?.programme;
   const id = town + '/' + home?.id;
   const saved = state.settings.workshopBuildings?.[id];
-  const points = home?.footprint.flatMap(p=>p.outer) ?? [];
-  const coords = (axis:'x'|'y') => points.map(p=>p[axis]);
-  const middle = (axis:'x'|'y') => (Math.min(...coords(axis))+Math.max(...coords(axis)))/2;
-  const center = saved?.center ?? (home ? {x:middle('x'),y:middle('y')} : undefined);
+  const city = town && home ? nativeCityRecords(world)?.[town] : undefined;
+  const parcel = city?.partitions?.flatMap(p => p.parcels).find(p => p.id === home?.parcel_id);
+  const shared = city?.scene?.buildings.some(b => b.id !== home?.id && b.parcel_id === home?.parcel_id);
   let angle = saved?.angle ?? 0;
+  let origin: Point | undefined;
   async function source() {
-    if (house!.atelier) return house!.atelier;
-    const {fromPlan} = await import('../atelier/document');
-    if (home && data?.atelierLot && data.atelierSeed && data.role) {
-      const {drawExterior} = await import('../atelier/townPilot');
-      const design = await drawExterior(data.role,home.culture.culture,data.atelierSeed-1,data.atelierLot,data.atelierVariant ?? 'auto');
+    const { fromPlan, readDesign } = await import('../atelier/document');
+    const { offset, localPlot, midpoint, projectionOffset, zero } = await import('../atelier/plotLimit');
+    let copy = house!.atelier;
+    if (!copy && home && data?.atelierLot && data.atelierSeed && data.role) {
+      const { drawExterior } = await import('../atelier/townPilot');
+      const design = await drawExterior(data.role, home.culture.culture, data.atelierSeed - 1, data.atelierLot, data.atelierVariant ?? 'auto', {
+        overrides: state.settings.urban?.buildings?.[town + '/' + (entity.hit?.building as { nativeRequestId?: string })?.nativeRequestId]?.overrides,
+      });
       angle = home.transform.orientation_deg;
-      return { name:title, source:JSON.stringify(design) };
+      copy = { name: title, source: JSON.stringify(design) };
     }
-    const plan = await planForDisplay(card,state.settings.interiors?.[card.id] ?? 0);
-    return { name:title, source:JSON.stringify(fromPlan(card,plan,title)) };
+    if (!copy) {
+      const plan = await planForDisplay(card, state.settings.interiors?.[card.id] ?? 0);
+      copy = { name: title, source: JSON.stringify(fromPlan(card, plan, title)) };
+      origin = card.bodies[0].outline[0];
+    }
+    if (!home || !parcel || shared || alone) return copy;
+    if (!origin) {
+      // Older saves did not store the centre. Recover the oriented box,
+      // not the axis-aligned centre of a rotated L-shaped building.
+      const center = saved?.center ?? data?.atelierCenter ?? offset(zero, midpoint(home.footprint.flatMap(p => p.outer.map(q => offset(zero, q, -angle)))), angle);
+      const delta = projectionOffset(readDesign(copy.source));
+      origin = offset(center, { x: -delta.x, y: -delta.y }, angle);
+    }
+    return { ...copy, plot: localPlot(parcel.shape, origin, angle) };
   }
-  const parcel = town && home && nativeCityRecords(world)?.[town]?.partitions?.some(p=>p.parcels.some(l=>l.id===home.parcel_id));
-  const apply = async (text:string) => {
+  const apply = async (text: string, shift: Point = { x: 0, y: 0 }) => {
     const changed = () => Error(fr ? 'La carte a changé. Rouvrez ce bâtiment depuis la carte.' : 'Map changed. Reopen this building from the map.');
     if (alone) {
-      const [{readPlacement},{saveStandalone,checkMessage}] = await Promise.all([import('../atelier/placement'),import('../page/standalonePlacement')]);
+      const [{ readPlacement }, { saveStandalone, checkMessage }] = await Promise.all([import('../atelier/placement'), import('../page/standalonePlacement')]);
       if (!world || state.world !== world || state.busy) throw changed();
-      const next = {...readPlacement(text,alone.center), id:alone.id, angle:alone.angle, road:alone.road};
-      const check = checkStandalonePlacement(world,standaloneBuildingsOf(state.settings),next,next.id);
+      const next = { ...readPlacement(text, alone.center), id: alone.id, angle: alone.angle, road: alone.road };
+      const check = checkStandalonePlacement(world, standaloneBuildingsOf(state.settings), next, next.id);
       if (!check.ok) throw Error(checkMessage(check));
-      if (!await saveStandalone(state,actions,next)) throw changed();
-    } else if (town && home && center) {
-      const {changeWorkshopBuilding} = await import('../atelier/townPilot');
+      if (!(await saveStandalone(state, actions, next))) throw changed();
+    } else if (town && home && origin) {
+      const { readDesign } = await import('../atelier/document');
+      const { offset, projectionOffset } = await import('../atelier/plotLimit');
+      const center = offset(origin, offset(shift, projectionOffset(readDesign(text))), angle);
+      const { changeWorkshopBuilding } = await import('../atelier/townPilot');
       if (!world || state.world !== world || state.busy) throw changed();
-      const edit = {source:text,center,angle,parcel:home.parcel_id};
-      const next = changeWorkshopBuilding(world,town,home.id,edit);
+      const edit = { source: text, center, angle, parcel: home.parcel_id };
+      const next = changeWorkshopBuilding(world, town, home.id, edit);
       const old = state.settings.workshopBuildings;
-      state.settings.workshopBuildings = {...old,[id]:edit};
-      try { await actions.applyDirectMapEdit(next,'Building changed'); }
-      catch(e) { state.settings.workshopBuildings=old; throw e; }
+      state.settings.workshopBuildings = { ...old, [id]: edit };
+      try {
+        await actions.applyDirectMapEdit(next, 'Building changed');
+      } catch (e) {
+        state.settings.workshopBuildings = old;
+        throw e;
+      }
     }
     world = state.world;
   };
-  void editWorkshopCopy(title,source(),(m,e)=>actions.toast(m,e),alone || parcel ? apply : undefined);
+  void editWorkshopCopy(title, source(), (m, e) => actions.toast(m, e), alone || (parcel && !shared) ? apply : undefined);
 }

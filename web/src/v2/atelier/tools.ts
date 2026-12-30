@@ -5,6 +5,7 @@ export type DrawTool = 'select' | 'rectangle' | 'circle' | 'polygon' | 'entrance
 export type EditTool = 'drawWall' | 'pickRoom' | 'room' | 'split' | 'merge' | 'wall' | 'door' | 'window' | 'furniture' | 'stairs' | 'erase' | 'move';
 export type Tool = DrawTool | EditTool;
 export interface BoardState {
+  plot?: Shape;
   design: Design;
   plan?: InteriorPlan;
   level: number;

@@ -1,3 +1,4 @@
+import { designInside, fitOrigin, localPlot, plotKey } from './plotLimit';
 import { funeraryPlan } from '../interiors/funerary';
 import type { RoofMode } from '../../render/roofMode';
 import './atelier.css';
@@ -53,7 +54,7 @@ import type { PilotPanel, PilotSelection } from './pilotPanel';
 const pilotEnabled = import.meta.env.VITE_ATELIER_PILOT === '1' && new URLSearchParams(location.search).get('plans') === '1';
 const unifiedDraw = pilotEnabled && new URLSearchParams(location.search).get('compare') !== '1';
 
-type WorkshopSnapshot = Snapshot & { pilot?: PilotSelection; pilotEdited?: boolean };
+type WorkshopSnapshot = Snapshot & { shift?: Point; pilot?: PilotSelection; pilotEdited?: boolean };
 let pilotPanel: PilotPanel | undefined;
 let pilotStarting = pilotEnabled;
 let revision = 0;
@@ -103,6 +104,20 @@ compose.className = 'compose primary';
 compose.setAttribute('aria-label', compose.textContent!);
 const targetKey = sessionStorage.getItem('mu-atelier:target');
 const link = targetKey && typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(targetKey) : undefined;
+const boundary: Shape | undefined = link ? JSON.parse(sessionStorage.getItem(plotKey) ?? 'null') : undefined;
+function plotOf(s: WorkshopSnapshot) {
+  return boundary && (s.shift ? localPlot(boundary, s.shift) : boundary);
+}
+function requireFit(design: Design, plot?: Shape) {
+  if (plot && !designInside(design,plot)) throw Error(t(
+    'Le bâtiment dépasse la limite en pointillés. Réduisez ou déplacez le volume.',
+    'Building outside the dashed plot boundary. Reduce or move the volume.'));
+}
+function placeReplacement(s: WorkshopSnapshot) {
+  if (!boundary) return;
+  s.shift = fitOrigin(s.design,boundary);
+  requireFit(s.design,plotOf(s));
+}
 let applying = false;
 const transfer = button(link ? t('Appliquer sur la carte', 'Apply to map') : t('Vers la carte', 'Send to map'), async () => {
   const design = doc();
@@ -110,6 +125,7 @@ const transfer = button(link ? t('Appliquer sur la carte', 'Apply to map') : t('
     const { preparePlacement } = await import('./placement');
     if (link) {
       if (applying) return;
+      requireFit(design,plotOf(current()));
       applying = true;
       transfer.disabled = true;
       const finish = (message: string) => {
@@ -121,7 +137,8 @@ const transfer = button(link ? t('Appliquer sur la carte', 'Apply to map') : t('
       link.onmessage = ({ data }) => finish(data.ok ? t('Bâtiment mis à jour sur la carte.', 'Map building updated.') : data.error);
       // Keep the approved layout, including furniture and manual locks.
       const levels = design.levels.map((l,i) => l.fixed || !plan?.storeys[i] ? l : {...l,layout:plan.storeys[i]});
-      link.postMessage(JSON.stringify({...design,levels}));
+      const source = JSON.stringify({...design,levels});
+      link.postMessage(boundary ? {source, shift:current().shift} : source);
       return;
     }
     preparePlacement(design);
@@ -232,6 +249,7 @@ function readPilotDraft(): WorkshopSnapshot | undefined {
     if (!saved) return;
     const value = JSON.parse(saved);
     const first = snapshot(validateDesign(value.design));
+    if (boundary && Number.isFinite(value.shift?.x) && Number.isFinite(value.shift?.y)) first.shift = value.shift;
     const pick = value.pilot;
     if (typeof pick?.id === 'string' && (pick.engine === 'mu' || pick.engine === 'pilot') && Number.isInteger(pick.draw) && pick.draw >= 0 && pick.draw <= 0xffffffff) {
       first.pilot = { id: pick.id, engine: pick.engine, draw: pick.draw };
@@ -248,8 +266,8 @@ const journal = new Journal(pilotEnabled ? pilotDraft ?? snapshot(example(fr, tr
 function persistDraft() {
   safely(() => {
     if (pilotEnabled) {
-      const { design, pilot, pilotEdited } = current();
-      if (pilotDraft || pilot || revision > 1) storage.setItem(pilotDraftKey, JSON.stringify({ design, pilot, pilotEdited }));
+      const { design, pilot, pilotEdited, shift } = current();
+      if (pilotDraft || pilot || revision > 1) storage.setItem(pilotDraftKey, JSON.stringify({ design, pilot, pilotEdited, shift }));
     } else {
       storage.setItem(draftKey, JSON.stringify(doc()));
     }
@@ -600,6 +618,7 @@ function update(fn: (d: Design, l: Level, s: WorkshopSnapshot) => void, messages
     const next = structuredClone(current());
     fn(next.design, next.design.levels[next.level], next);
     next.design = validateDesign(next.design);
+    requireFit(next.design,plotOf(next));
     markDrawEdits(doc(), next.design);
     const cuts = pilotEnabled && next.pilot?.engine === 'pilot' ? new Map<number,CutReview>() : undefined;
     const notes = prepareLayouts(doc(), next.design, cuts);
@@ -787,6 +806,7 @@ function replace(d: Design, notes: string[] = [], selection?: PilotSelection, ex
   // The replacement owns its own floors. A matching storey number is
   // not a reference to the same floor, especially across a cellar change.
   const next = snapshot(d, d.basements ?? 0);
+  placeReplacement(next);
   if (pilotEnabled && !selection) selection = {id:'catalogue',draw:d.seed,engine:'pilot'};
   if (selection) {
     next.pilot = selection;
@@ -1287,7 +1307,7 @@ const generator = createGenerator(doc, suggest, (role, culture, wealth) => {
     })
   )
     generator.sync();
-}, pilotEnabled, unifiedDraw);
+}, pilotEnabled, unifiedDraw, boundary);
 root.insertBefore(generator.bar, deck);
 root.append(generator.dialog, generator.models);
 if (generator.picker) root.append(generator.picker);
@@ -1943,6 +1963,7 @@ function refresh() {
     const toilets = plan.storeys.flatMap((s, i) => s.rooms.some(r => r.kind === 'privy') ? [title(i)] : []);
     meta.textContent += toilets.length ? ' · WC ' + toilets.join(', ') : t(' · Latrines manquantes', ' · Missing privy');
   }
+  if (boundary) meta.textContent += t(' · Parcelle MU ', ' · Map plot ') + Math.round(area(boundary)) + ' m²';
   meta.title = meta.textContent;
   undo.disabled = !journal.undoable && !pendingJoin && !joining && !proposing;
   redo.disabled = !journal.redoable;
@@ -1979,7 +2000,7 @@ function refresh() {
   const selectedVolume = pilotEnabled && layout ? undefined : chosen();
   info.textContent = (focusedRoom?.area ?? (selectedVolume ? area(selectedVolume) : floor().parts.reduce((s, p) => s + area(p), 0))).toFixed(1) + ' m²';
   progress.textContent = proposing ? t('Création du bâtiment…', 'Generating building…') : busy ? t('Calcul du plan…', 'Planning…') : '';
-  board.update({ design: doc(), level: current().level, selected: pilotEnabled && layout ? undefined : current().selected, selectedRoom, selectedItem, ghostAbove, roofMode, roofSelection, plan, tool, snap, labels, access: showAccess, french: fr,
+  board.update({ design: doc(), plot: plotOf(current()), level: current().level, selected: pilotEnabled && layout ? undefined : current().selected, selectedRoom, selectedItem, ghostAbove, roofMode, roofSelection, plan, tool, snap, labels, access: showAccess, french: fr,
     journey: inspectedJourney, blockedAddition: pendingJoin?.report.added, freeThreshold: pendingJoin?.advice.hint, doorWidth: options.width,
     changedDoors: lastJoin?.level === current().level && !showAccess && !roofMode ? lastJoin.doors : undefined });
   const empty = !doc().levels.some(l => l.parts.length);
@@ -2056,6 +2077,10 @@ if (pilotEnabled) {
             && current().design.levels.length === d.levels.length && d.levels.every((l,i)=>l.id===doc().levels[i].id);
           const index = sameCase ? Math.min(current().level, d.levels.length - 1) : d.basements ?? 0;
           const next = snapshot(d, index);
+          if (sameCase) {
+            next.shift = current().shift;
+            requireFit(d,plotOf(next));
+          } else placeReplacement(next);
           if (sameCase && d.levels[index].parts.some(p => p.id === current().selected)) next.selected = current().selected;
           next.pilot = selection;
           if (initial) {

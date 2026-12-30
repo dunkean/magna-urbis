@@ -1,3 +1,4 @@
+import { insidePlot } from './plotLimit';
 import { BOOL_GRID } from '../../gen/geo/bool';
 import { locate } from '../../gen/geo/split';
 import { heart, named, paintStorey, type StoreyLook } from '../interiors/draw';
@@ -162,6 +163,7 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents, look
     if (!all.length && renderPlan) {
       for (const room of renderPlan.plan.storeys[renderPlan.index].rooms) all.push(...room.outline);
     }
+    if (!outline && state?.plot) all.push(...state.plot.outer);
     const entrance = state?.design.entrance;
     if (!outline && entrance) all.push(entrance);
     if (!all.length) {
@@ -413,7 +415,8 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents, look
 
   function drawPreview(): void {
     if (gesture?.kind === 'shape' && gesture.preview) {
-      outline(gesture.preview, TEAL, 1.6, '#16776f19', [5, 3]);
+      const blocked = state?.plot && !insidePlot([gesture.preview],state.plot);
+      outline(gesture.preview, blocked ? INVALID : TEAL, 1.6, blocked ? '#a3453430' : '#16776f19', [5, 3]);
       if (gesture.tool === 'rectangle') dimensions(gesture.preview);
       else dimension(gesture.from, gesture.to, { x: 0, y: -8 });
     }
@@ -503,6 +506,14 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents, look
     ctx.fillStyle = PAPER;
     ctx.fillRect(0, 0, width, height);
     grid();
+    if (state?.plot) {
+      ctx.beginPath();
+      ctx.rect(0,0,width,height);
+      for (const ring of rings(state.plot)) trace(ctx, ring, screen);
+      ctx.fillStyle = '#58432c36';
+      ctx.fill('evenodd');
+      outline(state.plot, TEAL, 2, undefined, [8,4]);
+    }
 
     if (state?.roofMode) {
       for (const part of parts()) outline(part, '#84785f85', 1, '#84785f14', [5, 4]);
@@ -527,6 +538,7 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents, look
         let placed: Shape[] = [];
         try {
           if (preview.valid) placed = freeSurface(preview.shape, parts().filter(part => part.id !== current.id));
+          if (state?.plot && !insidePlot(placed,state.plot)) placed = [];
         } catch {
           // A contour that cannot be clipped is shown as blocked.
         }

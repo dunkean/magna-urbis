@@ -170,6 +170,6 @@ export function insideOf(state: PageState, entity: Entity): Inside | undefined {
 export function openInteriorOf(state: PageState, actions: PageActions, entity: Entity, title: string, battle?: () => void): boolean {
   const inside = insideOf(state, entity);
   if (!inside) return false;
-  void import('./window').then(({ openInterior }) => openInterior(state, actions, { ...inside, title: inside.house.atelier?.name ?? title, battle })).catch(error => actions.toast(String(error instanceof Error ? error.message : error), true));
+  void import('./window').then(({ openInterior }) => openInterior(state, actions, { ...inside, title: inside.house.atelier?.name ?? title, battle, mapEntity: entity.hit ? entity : undefined })).catch(error => actions.toast(String(error instanceof Error ? error.message : error), true));
   return true;
 }
