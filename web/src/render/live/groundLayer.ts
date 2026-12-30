@@ -215,7 +215,20 @@ export function createLiveGroundLayer(
 } {
   let state: GlState | undefined;
   // Prewarm warm-ups held back by a running generation resume when it ends.
-  const stopIdleWatch = onGenerationIdle(() => options.invalidate());
+  const requestWarmup = options.requestWork ?? options.invalidate;
+  const stopIdleWatch = onGenerationIdle(requestWarmup);
+  // Avoid a first-use shader compile for an unrelated look between two wheel gestures.
+  let prewarmAfter = 0, prewarmTimer: ReturnType<typeof setTimeout> | undefined;
+  function cancelPrewarm() {
+    if (prewarmTimer !== undefined) clearTimeout(prewarmTimer);
+    prewarmTimer = undefined;
+  }
+  function resumePrewarm() {
+    prewarmTimer = undefined;
+    const wait = prewarmAfter - performance.now();
+    if (wait > 0) prewarmTimer = setTimeout(resumePrewarm, Math.ceil(wait));
+    else if (!gl.isContextLost() && !generationRunning()) requestWarmup();
+  }
   const pages = new GroundPages(gl),
     miniature = new GroundMiniature(gl);
   /** The view tier of the last top-view frame on screen (viewTier's hysteresis); -1 before one. */
@@ -1672,7 +1685,18 @@ export function createLiveGroundLayer(
   /** The tile is shown by the frame (directly, as an ancestor or as a child of a shown tile). */
   function shown(frame: LiveFrame, tier: number, ix: number, iy: number): boolean {
     // A tilted frame is selected again for any new tile (DrapeTiles.revision).
-    return frame.camera.tilted || (tier <= viewTier(frame) + 1 && inView(frame, tier, ix, iy, 0));
+    if (frame.camera.tilted) return true;
+    const wanted = viewTier(frame);
+    if (tier > wanted + 1 || !inView(frame, tier, ix, iy, 0)) return false;
+    // The regional view withholds incomplete levels. Wake it on completion
+    // of each visible tier, not on each child hidden behind the same parent.
+    if (!frame.moving && frame.exportBackground === undefined && !scratchRefusal && !slotsFull &&
+        topTier >= 0 && topTier < wanted && tier > topTier && tier <= wanted &&
+        wanted <= (wideCover ? WIDE_TIER : PINNED_TIER) + 1) {
+      const [sx, sy, tx, ty] = frame.worldToPixel;
+      return completeCover(tier, -tx / sx, -ty / sy, (frame.width - tx) / sx, (frame.height - ty) / sy);
+    }
+    return true;
   }
 
   function pushItem(items: Float32Array, index: number, x0: number, y0: number, x1: number, y1: number, u0: number, v0: number, u1: number, v1: number, slot: number, alpha: number): void {
@@ -2234,9 +2258,14 @@ export function createLiveGroundLayer(
         for (const family of PREWARM_FAMILIES) {
           if (family === gpu?.family || warmed.has(family)) continue;
           if (family !== PREWARM_FAMILIES[0] && !settled) break;
+          if (performance.now() < prewarmAfter) {
+            if (prewarmTimer === undefined) resumePrewarm();
+            break;
+          }
           const prewarm = (baker ??= groundBaker(gl)).link(family);
           if (prewarm === 'failed') continue;
-          if (prewarm === 'compiling' || (prewarm === 'ready' && idle && !warmFamily(family, frame, started, 0))) options.invalidate();
+          if (prewarm === 'compiling' || (prewarm === 'ready' && idle && !warmFamily(family, frame, started, 0))) requestWarmup();
+          else if (warmed.has(family)) requestWarmup();
           break;
         }
       }
@@ -2341,6 +2370,7 @@ export function createLiveGroundLayer(
       const lighting = frame.materialLight ?? materialLight();
       light = frame.quality === 'light';
       if (frame.exportBackground === undefined) {
+        if (frame.moving) prewarmAfter = performance.now() + 3000;
         noteCoverQuality(frame);
         if (frame.camera.tilted) motion = undefined;
         else noteMotion(frame);
@@ -2530,6 +2560,7 @@ export function createLiveGroundLayer(
       pageCeiling = pressureCap = Infinity;
       contextFailure = failure = undefined;
       bakeFailure = familyReadyRevision = rootPresentedRevision = -1;
+      cancelPrewarm();
       warmed = new WeakSet();
       scratchRefusal = slotsFull = forcedRoom = undefined;
       forced = 0;
@@ -2571,6 +2602,7 @@ export function createLiveGroundLayer(
 
     dispose(): void {
       stopIdleWatch();
+      cancelPrewarm();
       watchRoom(false);
       if (!gl.isContextLost()) draped?.dispose();
       clouds?.dispose();

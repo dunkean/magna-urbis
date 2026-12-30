@@ -372,6 +372,8 @@ export interface LiveGroundOptions {
   clouds?(): boolean;
   /** Where the modelled trees are drawn (render/world/treesLayer.ts): crowns may leave only the tiles it covers. */
   treeCoverage?(): CoverageQuery | undefined;
+  /** Background shader preparation can continue without presenting a new image. */
+  requestWork?(): void;
   /** Asks for a new frame (a finer tile arrived). */
   invalidate(): void;
   townCanopy?(): boolean;

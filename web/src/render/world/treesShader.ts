@@ -1,7 +1,7 @@
 /** Indexed tree silhouettes. All three levels read the same instances, palette and seasonal colours. */
 import fruitCrown from '../ground/modules/fruitCrown.glsl?raw';
 import { PAPER_WASH_GLSL } from '../live/materialLight';
-import { SNOW_LUT, TREE_DECIDUOUS, TREE_FRUIT, TREE_LARCH, TREE_NEEDLE, TREE_PALM, TREE_PROFILE_GLSL } from '../terrain3dTrees';
+import { SNOW_LUT, TREE_DECIDUOUS, TREE_FRUIT, TREE_LARCH, TREE_NEEDLE, TREE_PALM, TREE_SCRUB, TREE_PROFILE_GLSL } from '../terrain3dTrees';
 import { TREE_FADE_VS } from './treesFade';
 import { TREE_CROWN_FS } from './treeCrown';
 import { FOREST_FS, FOREST_VS } from './forestSheets';
@@ -194,7 +194,10 @@ void main(){
       // treeGrowth is a length factor for solid meshes. Transfer its
       // covered area to opacity without moving the projected silhouette.
       sheetOpacity=grown*grown;
-      standTree(root,treeShape.x,treeBase.w*canopyWidth(root),needle,parasol,palm,attributes);
+      // Sink the bare part of a low gallery stem. Keep its top, footprint
+      // and the atlas projection used in plan view unchanged at every LOD.
+      float buried=(attributes&${TREE_SCRUB})!=0?.36*treeShape.x:0.;
+      standTree(root-vec3(0.,0.,buried*uRelief.y),treeShape.x+buried,treeBase.w*canopyWidth(root),needle,parasol,palm,attributes);
       return;
     }
     if(id<0){gl_Position=vec4(2.,2.,2.,1.);return;}

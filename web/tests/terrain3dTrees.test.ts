@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildNearTrees, buildNearTreesSteps, seasonedTree, treeSeasonUniforms, TREE_STRIDE, type TreeInputs } from '../src/render/terrain3dTrees';
+import { buildNearTrees, buildNearTreesSteps, seasonedTree, treeSeasonUniforms, TREE_SCRUB, TREE_STRIDE, type TreeInputs } from '../src/render/terrain3dTrees';
 import { CLIMATE_ZONES, CLIMATE_ZONE_VALUES, type ClimateZone } from '../../rust/bridge/terrainClimate';
 import { FOREST_BIOMES, forestGiant, forestSocial, type ForestSocial } from '../../rust/bridge/terrainForestStature';
 import { forestHash } from '../../rust/bridge/terrainForest';
@@ -83,6 +83,24 @@ it('keeps the painted gallery roots as low 3D shrubs where canopy stature is zer
     expect(plants[i]).toBeGreaterThanOrEqual(32);
     expect(plants[i + 4]).toBeLessThan(2.5);
   }
+});
+
+it('keeps low savanna river plants leafy and lets mature acacias stand above them', () => {
+  const inputs = stand(0, fieldByte(4), 0, 'savanna');
+  const bank = new Uint8Array(inputs.field.rgba.length);
+  for (let i = 0; i < bank.length; i += 4) bank.set([128, 128, 48, 180], i);
+  inputs.field.bank = bank;
+  const trees = buildNearTrees(inputs, { ...view, area: { minX: 0, minY: 0, maxX: 192, maxY: 192 } });
+  let shrubs = 0, acacias = 0;
+  for (let i = 0; i < trees.length; i += TREE_STRIDE) {
+    if (trees[i + 11] & TREE_SCRUB) {
+      expect(trees[i + 6]).toBe(0);
+      expect(trees[i + 5]).toBeGreaterThan(trees[i + 4] * 0.9);
+      shrubs++;
+    } else if (trees[i + 6] === 2) acacias++;
+  }
+  expect(shrubs).toBeGreaterThan(0);
+  expect(acacias).toBeGreaterThan(0);
 });
 
 it.each(['alpine', 'continental', 'steppe'] as const)('loads %s crowns with the snow at their elevation', zone => {

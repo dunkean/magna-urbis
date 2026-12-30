@@ -421,6 +421,7 @@ export class ComposedView {
         cave: this.volumes.cave,
         night: this.volumes.trees.night,
         clouds: () => cloudsEnabled(map.resolved?.composition.variant),
+        requestWork: live.requestWork,
         treeCoverage: () => (this.volumes.trees.shown() ? this.trees?.groundCoverage : undefined),
         townCanopy: () => !!map.resolved?.composition.vegetation.procedural && !cityPaletteLook(map.resolved.city.palette).noCanopyMask,
         invalidate: map.compose,

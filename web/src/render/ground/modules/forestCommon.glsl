@@ -107,6 +107,7 @@ struct Crown {
   uint id;
   vec4 phases;
   uint formDraw;
+  bool scrub;
 };
 
 struct Hit {

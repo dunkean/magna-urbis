@@ -265,6 +265,23 @@ it('reserves the larger rest slice for a new appearance', () => {
   expect(f.work.mock.calls[1][0]).toBe(14);
 });
 
+it('keeps the dissolve alive while an upload waits without redrawing static layers', async () => {
+  const f = fixture();
+  f.work.mockReturnValue(true);
+  f.compositor.draw(view, 8, 8, 1, true);
+  f.complete();
+  f.time(70);
+  f.compositor.draw(view, 8, 8, 1, false);
+  await Promise.resolve();
+  expect(f.compositor.layerPending('overlay')).toBe(true);
+  expect(f.invalidate).toHaveBeenLastCalledWith('dissolve');
+  f.time(440);
+  f.compositor.presentDissolve();
+  f.time(510);
+  f.compositor.presentDissolve();
+  expect(liveStats().dissolving).toBe(true);
+});
+
 it('blends the retained scene without submitting the layers again until another frame is due', async () => {
   const f = fixture();
   const draw = vi.fn();

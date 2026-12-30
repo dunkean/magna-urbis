@@ -192,20 +192,20 @@ try {
         // leave windows between contiguous fans of bipinnate foliage.
         function pad(base, azimuth, width, tint) {
           const depth = between(.64, .92) * width;
-          const tilt = between(-.16, .17);
+          const tilt = between(-.28, .24);
           const count = 11 + Math.floor(4 * rand());
           for (let j = 0; j < count; j++) {
             const a = j * golden + azimuth;
             const rho = Math.sqrt((j + .5) / count);
             const reach = radial(azimuth, width * Math.cos(a)).add(radial(azimuth + Math.PI / 2, depth * Math.sin(a)));
             const tip = base.clone().addScaledVector(reach, rho * .84);
-            tip.y += width * (.41 - .22 * rho * rho + tilt * Math.cos(a) + between(-.11, .13));
+            tip.y += width * (.48 - .47 * rho * rho + tilt * Math.cos(a) + between(-.11, .13));
             const elbow = base.clone().lerp(tip, .54).add(radial(a, .072, -.09));
             limb([base, elbow, tip], [.029, .019, .008], 4);
             for (let k = 0; k < 9; k++) {
               const dir = k * golden + a;
               const p = k === 0 ? elbow : tip;
-              const q = p.clone().add(radial(dir, between(.21, .53) * width, between(-.07, .42) * width));
+              const q = p.clone().add(radial(dir, between(.21, .53) * width, between(-.14, .52) * width));
               const edge = radial(dir + Math.PI / 2, between(.17, .36) * width, between(-.16, .16));
               const shade = tint * between(.8, 1.21);
               const i = leaves.vertex(p.clone().sub(edge), .81 * shade, 0, 0);
@@ -218,46 +218,55 @@ try {
           }
         }
 
-        // Two unequal primary axes rather than radial spokes out of the
-        // trunk. Subordinate limbs peel away successively along each axis.
-        const lean = short ? .87 : -.51;
-        const summit = short ? 8.86 : 9.02;
-        for (const sign of [-1, 1]) {
-          const main = lean + (sign < 0 ? Math.PI : 0);
-          const leader = radial(main + sign * .18, sign > 0 ? 2.06 : 1.63,
-            fork.y + (sign > 0 ? 3.1 : 2.48));
-          const spine = bough(fork, leader, sign > 0 ? .208 : .179, .111, -.17, .31 * sign);
-          // The lower tree has a pair of flanking limbs. The tall one has
-          // a single swept-back skirt just below its almost level table.
-          for (let i = 0; i < 3; i++) {
-            const low = i === 0 && (short || sign < 0);
-            const a = main + sign * [1.01, -.98, .04][i] + between(-.21, .21);
-            const base = spine[[2, 4, 5][i]];
-            const spread = between(5.65, 7.18) - (short ? .49 : 0);
-            const y = summit - (low ? short ? between(1.85, 2.51) : 1.36 : between(.21, .87));
-            const arm = bough(base, radial(a, spread, y), i === 2 ? .112 : .123, .041, between(.29, .68), between(-.62, .62));
-            const tint = between(.86, 1.1) * (low ? .91 : 1);
-            // Branchlets depart in opposing directions at different nodes.
-            // Their outer sprays curve back toward a shared crown envelope.
-            for (let k = 0; k < 3; k++) {
-              const side = k === 0 ? -1 : 1;
-              const angle = a + (k === 2 ? 0 : side * between(.31, .56));
-              const tip = radial(angle, k === 2 ? spread + between(.24, .81) : spread * between(.68, .99), y + between(.23, .79));
-              const twig = bough(arm[[2, 3, 5][k]], tip, k === 2 ? .041 : .064, .021, .19, side * .23);
-              pad(tip, angle, between(1.14, 1.56), tint);
-              const second = twig[3].clone().add(radial(angle - side * 1.39, between(.78, 1.53), between(.32, .69)));
-              bough(twig[2], second, .035, .016, .15, -.14);
-              pad(second, angle + 1.57, between(.91, 1.34), tint * .96);
-            }
-            if (!low) {
-              const peak = radial(a + between(-.47, .47), between(1.37, 2.95), summit + between(-.41, .18));
-              const upright = bough(arm[1], peak, .084, .032, .15, -.35 * sign);
-              pad(peak, a, between(1.32, 1.68), 1.05);
-              const spire = peak.clone().add(radial(a + 1.87, 1.58, -.35));
-              bough(upright[3], spire, .043, .021, .14, .21);
-              pad(spire, a + .63, 1.26, .96);
-            }
+        // A wind-pruned umbrella and an older, low, spreading tree. Each
+        // scaffold has its own bearing, reach and height. In particular the
+        // two side elevations should not be mirror images of the same fan.
+        // [azimuth, reach, height of the last fork, bend, foliage scale]
+        const arms = short ? [
+          [-.25, 6.85, 6.39, -.78, 1.08], [ .82, 4.12, 7.65,  .55, 1.13],
+          [1.76, 5.86, 6.81, -.48,  .93], [2.91, 6.09, 7.54,  .71, 1.18],
+          [3.89, 4.68, 7.88,  .64, 1.03], [5.06, 5.63, 6.01, -.66,  .94],
+        ] : [
+          [-.36, 7.18, 7.85,  .58, 1.15], [ .55, 5.70, 7.44, -.62,  .96],
+          [1.48, 6.66, 7.86,  .82, 1.03], [2.36, 4.72, 8.19, -.58, 1.14],
+          [3.28, 6.51, 7.26, -.91, 1.07], [4.67, 6.04, 7.90,  .74, 1.05],
+        ];
+        // Three unequal leaders carry the weight. Their secondaries leave
+        // at different nodes, with a much more horizontal final growth habit.
+        const leaders = [];
+        for (let i = 0; i < arms.length; i += 2) {
+          const [a, , y, bend] = arms[i];
+          const origin = i === 4 ? leaders[0][1] : fork;
+          const elbow = radial(a + .36, i === 2 ? 2.64 : 1.94, y - (short ? 2.05 : 1.84));
+          leaders.push(bough(origin, elbow, i === 4 ? .154 : .196, .116, -.21, bend * .62));
+        }
+        for (const [i, [a, reach, y, bend, scale]] of arms.entries()) {
+          const trunk = leaders[i >> 1];
+          const shoulder = radial(a + .10, reach * .79, y - .96);
+          const arm = bough(trunk[i % 2 ? 3 : 5], shoulder, .124, .068, .27, bend * .71);
+          const colour = between(.91, 1.08);
+          // Loose clusters separated by windows to the sky. Each crown edge
+          // is built from several overlapping fans, including a lower skirt.
+          for (const [j, side] of [-1, 1, 0].entries()) {
+            const dir = a + side * between(.22, .39);
+            const end = radial(dir, reach * (side ? between(.76, 1.01) : 1.09),
+              y + between(-.33, .36) - (j === 0 && i % 2 ? .54 : 0));
+            const twig = bough(arm[2 + j + (j === 2 ? 1 : 0)], end,
+              side ? .063 : .069, .019, -.14, .21 * (side || 1));
+            const fan = between(1.02, 1.54) * scale;
+            pad(end, dir, fan, colour);
+            const off = dir + (side || 1) * 1.29;
+            const edge = twig[3].clone().add(radial(off, between(.62, 1.18), between(.07, .49)));
+            bough(twig[2], edge, .036, .015, .07, -.15);
+            pad(edge, off, fan * .79, colour * .92);
           }
+          // Fill the top from the leaders, so no pole rises through empty air.
+          const head = radial(a + .25, between(1.36, 3.13), (short ? 8.31 : 8.55) + between(-.47, .24));
+          const shoot = bough(trunk[4], head, .089, .032, -.22, bend * .45);
+          pad(head, a, between(1.22, 1.65), colour * 1.04);
+          const inner = shoot[3].clone().add(radial(a - 1.23, 1.32, .19));
+          bough(shoot[2], inner, .052, .017, -.12, .23);
+          pad(inner, a, 1.13, colour * .97);
         }
       }
 
@@ -490,7 +499,7 @@ try {
               // Keep fork undersides in shade even where the open crown
               // exposes bark to the sky. Mute the orange of sunlit limbs.
               float bark=.94+.06*cos(21.*atan(local.z,local.x)+8.*local.y);
-              rgb=vec3(.402,.312,.231)*shade*bark;
+              rgb=vec3(.326,.268,.209)*shade*bark;
               ao=.65+.35*exposure/13.+.19*normalize(n).y;
               #endif
             }else{

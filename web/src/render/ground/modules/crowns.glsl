@@ -196,5 +196,7 @@ Crown forestCrown(ivec2 cell, int level, float spacing, bool search, bool edgeZe
   // terrain3dTrees.treeForm uses this independent draw for acacias and date palms.
   uint formDraw = fhash(ivec3(cell, level * 2 + 83), seed);
   if (giant || hedgerow || bankFringe || cls == 7) formDraw |= 0xff000000u;
-  return Crown(true, centre, radius, spacing, height, depth, needle, riparian, edge, id, vec4(cos(a0), sin(a0), cos(a1), sin(a1)), formDraw);
+  // Match the gallery plants in terrain3dTrees, including the low fringe limit.
+  bool scrub = zone() == 8 && (gal > 0.0 || hedgerow) && !needle && height < (bankFringe ? 6.0 : 4.0);
+  return Crown(true, centre, radius, spacing, height, depth, needle, riparian, edge, id, vec4(cos(a0), sin(a0), cos(a1), sin(a1)), formDraw, scrub);
 }

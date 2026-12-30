@@ -63,7 +63,7 @@ export const TREE_BLOCK = TREE_CELL_BLOCK;
 /** World blocks between two partial installs of a stream that is still being built (nearest blocks first). */
 const PARTIAL_BLOCKS = 96;
 /** Floats per instance: (x, y, ground z, r) (h, crown length, form: 0 broadleaf 1 conifer 2 parasol broadleaf 3 parasol conifer, phase =
- * tint x 2 pi) (season-independent r, g, b, flags: TREE_LEAFLESS | TREE_LARCH | TREE_FRUIT | TREE_DECIDUOUS | TREE_NEEDLE | TREE_PALM as an integer). */
+ * tint x 2 pi) (season-independent r, g, b, flags: TREE_LEAFLESS | TREE_LARCH | TREE_FRUIT | TREE_DECIDUOUS | TREE_NEEDLE | TREE_PALM | TREE_SCRUB as an integer). */
 export const TREE_STRIDE = 12;
 
 export interface TreeInputs {
@@ -173,7 +173,8 @@ export const TREE_LEAFLESS = 1, // may stand bare (deciduous broadleaf, larch, f
   TREE_FRUIT = 4,
   TREE_DECIDUOUS = 8, // broadleaf autumn hues and leaf fall
   TREE_NEEDLE = 16, // the conifers' snow retention
-  TREE_PALM = 32; // evergreen fronds, including cultivated palms and warm lowland groves
+  TREE_PALM = 32, // evergreen fronds, including cultivated palms and warm lowland groves
+  TREE_SCRUB = 64; // low gallery broadleaf, with foliage down to the bank
 /** The season of the trees as draw uniforms (treesShader.ts WORLD_TREE_VS). */
 export interface TreeSeason {
   /** Leaf state of the deciduous trees: below 0.5 they draw their branches. */
@@ -1110,7 +1111,13 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
           // The bank envelope can carry living shrubs even where background stand height is zero.
           // The ground draws their crowns from the lattice radius, so keep those exact roots in 3D.
           // Low stand crowns (krummholz, scrub, young growth) are painted too: V2 keeps them as small trees.
-          const lowCrown = height * (giant ? FOREST_GIANT_PAINTED : social.share) < 1.5;
+          const paintedHeight = height * (giant ? FOREST_GIANT_PAINTED : social.share);
+          const lowCrown = paintedHeight < 1.5;
+          // Use the common stand estimate before biome caps and clearance tests,
+          // exactly as crowns.glsl does for the corresponding overhead stamp.
+          const fringeLimit = small ? (bankFringe && !field ? 4.5 : 2.4) + 7.5 * vigour * vigour : Infinity;
+          const scrub = biomeRow === 8 && (gal > 0 || hedgerow) && !isNeedle &&
+            (small ? Math.min(paintedHeight, fringeLimit, 3.8 * spread) : paintedHeight) < (bankFringe ? 6 : 4);
           const bankShrub = gal > 0 && lowCrown;
           if (gal <= 0 && ((!v2 && lowCrown) || r < 0.4)) continue;
           const z = grounded ? ground : inputs.height(cx, cy);
@@ -1132,7 +1139,7 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
           // Broaden slender crowns within their existing planting cell before reducing height.
           // Clearings still win: a constrained crown keeps its painted radius and a shorter stem.
           if (small) {
-            tree = Math.min(tree, (bankFringe && !field ? 4.5 : 2.4) + 7.5 * vigour * vigour, 3.8 * width);
+            tree = Math.min(tree, fringeLimit, 3.8 * width);
             form.crown = Math.max(form.crown, 0.91 - 0.34 * vigour);
           } else if (form.shape === FORM_SPIRE) {
             const broader = Math.min(Math.max(width, tree / 10.4), 1.14 * s);
@@ -1141,11 +1148,11 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
             // A giant's widened crown stays a conifer's: a cone taller than wide, whatever its painted crown.
             if (krumm < 0.5) width = Math.min(width, 0.2 * tree + 1);
           }
-          if (bankShrub) {
+          if (bankShrub || scrub) {
             form.shape = FORM_BROAD;
             form.crown = 0.94;
-            tree = clamp(1.35 * width, 0.6, 2.4);
-          } else tree = Math.max(1.5, tree);
+          }
+          tree = bankShrub ? clamp(1.35 * width, 0.6, 2.4) : Math.max(1.5, tree);
           // Keep the whole modelled forest crown off planted parcels, including sub-texel boundary slivers. A crown that
           // would reach into one narrows to half its width rather than leave a hole where its flat crown stood.
           if (orchardRoom && open > -1.5 * radius && !crownClears(orchardRoom, cx, cy, width)) {
@@ -1157,7 +1164,7 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
           // Identify a minority of existing broadleaves after placement, so neither the root lattice nor the
           // other species' draws change. Rainforest groves favour low ground; in dry zones follow bank galleries.
           let palm = false;
-          if (!small && !isNeedle && !giant && !town && !field && tree >= 4 && tree <= 32 && width <= tree * 0.7 && (biomeRow === 9 || (gal > 0 && (biomeRow === 7 || biomeRow === 8 || biomeRow === 10)))) {
+          if (!scrub && !small && !isNeedle && !giant && !town && !field && tree >= 4 && tree <= 32 && width <= tree * 0.7 && (biomeRow === 9 || (gal > 0 && (biomeRow === 7 || biomeRow === 8 || biomeRow === 10)))) {
             const warmth = sstep(16, 23, T - 0.0065 * z),
               grove = sstep(-0.06, 0.28, perlin(cx / 80, cy / 80, 0, 0, (seed + 2617) >>> 0)),
               share = warmth * (0.03 + 0.38 * grove) * (biomeRow === 9 ? 1 : sstep(0, 0.35, gal));
@@ -1173,7 +1180,7 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
           const cellId = (i & 255) | ((j & 255) << 8) | (level << 16);
           if (distributed && inputs.emittedId) blockIds.push(h2, cellId);
           else inputs.emittedId?.(h2, cellId);
-          emit(cx, cy, z, width, tree, palm ? 0.4 * tree : crown, palm ? FORM_BROAD : form.shape, tint * 6.2831853, c[0], c[1], c[2], palm ? TREE_PALM : flags);
+          emit(cx, cy, z, width, tree, palm ? 0.4 * tree : crown, palm ? FORM_BROAD : form.shape, tint * 6.2831853, c[0], c[1], c[2], palm ? TREE_PALM : scrub ? flags | TREE_SCRUB : flags);
           if (!distributed && count >= cap) return out.slice(0, count);
         }
     }

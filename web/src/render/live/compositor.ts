@@ -166,6 +166,8 @@ export interface LiveCompositor {
   readTile(tile: ExportTile, bytes: Uint8Array, output: { background: boolean; groundOnly: boolean; furniture?: HTMLCanvasElement }): boolean;
   finishReadback(): void;
   requestFrame(): void;
+  /** Resume preparation without marking the displayed picture dirty. */
+  requestWork(): void;
   /** Stops the background work (the page is hidden behind another view). */
   setPaused(paused: boolean): void;
   dispose(): void;
@@ -1106,7 +1108,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       if (!sceneShown || !scene || !quad) return options.invalidate();
       const { width, height } = canvas;
       resetLiveState(gl, null, width, height);
-      showScene(dissolve.mix(quad, scene.texture, performance.now(), false), width, height);
+      showScene(dissolve.mix(quad, scene.texture, performance.now(), waitingForPicture(presentedDrape.camera.tilted)), width, height);
       resetLiveState(gl, null, width, height);
       continueDissolve(false);
     },
@@ -1153,6 +1155,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       captureGroup.drop();
       captureIsolation.drop();
     },
+    requestWork: schedule,
     requestFrame() {
       if (!disposed) options.invalidate();
     },
@@ -1275,11 +1278,21 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     quad!.draw(picture, -1, -1, 1, 1, 1);
   }
 
-  function continueDissolve(owed: boolean): void {
+  // A queued upload extends the dissolve, but work runs independently and
+  // invalidates the picture on arrival. Hidden layers cannot delay this view.
+  function waitingForPicture(tilted: boolean): boolean {
+    if (tilted && (drapePending || drapeWaited)) return true;
+    return LIVE_LAYER_ORDER.some(name => {
+      const layer = layers[name];
+      return shown[name] && stats.pending[name] && !!layer && (tilted ? !!(layer.tilts || layer.drape) : !layer.tiltOnly);
+    });
+  }
+
+  function continueDissolve(redraw: boolean): void {
     stats.dissolving = sceneShown && dissolve.running;
     // Once the scene is complete, the animation changes only the mix of two retained textures.
     // A tile arriving in the meantime still requests a full frame through the normal revision.
-    if (stats.dissolving) queueMicrotask(() => options.invalidate(owed ? undefined : 'dissolve'));
+    if (stats.dissolving) queueMicrotask(() => options.invalidate(redraw ? undefined : 'dissolve'));
   }
 
   function drawFrame(frame: Frame, view: View, cssW: number, cssH: number, dpr: number, moving: boolean, readback = false): boolean {
@@ -1313,7 +1326,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     if (!readback) dissolve.begin(view, width, height, started, sceneShown && scene && scene === held ? scene.resolve : undefined);
     sceneShown = !readback && !!scene;
     const target = scene?.fbo ?? null;
-    let owed = false;
+    let redraw = false;
     if (traceStyle && !layerTimers && !opProbe) timer.begin(moving);
     opProbe?.frame(moving);
     try {
@@ -1330,8 +1343,11 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       if (scene) {
         layerTimers?.resolve.begin(moving);
         blit(scene.fbo, scene.resolve, [0, 0, width, height]);
-        owed = moving || drapePending || drapeWaited || Object.values(stats.pending).some(Boolean) || LIVE_LAYER_ORDER.some(name => layers[name]?.changing?.());
-        showScene(readback ? scene.texture : dissolve.mix(quad!, scene.texture, started, owed), width, height);
+        redraw = moving || LIVE_LAYER_ORDER.some(name => {
+          const layer = layers[name];
+          return shown[name] && layer?.changing && (tilted ? layer.tilts : !layer.tiltOnly) && layer.changing();
+        });
+        showScene(readback ? scene.texture : dissolve.mix(quad!, scene.texture, started, redraw || waitingForPicture(tilted)), width, height);
         layerTimers?.resolve.end();
       }
     } finally {
@@ -1359,7 +1375,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     }
     stats.active = true;
     // The dissolve needs the next frame: asked after this one, not from inside it.
-    continueDissolve(owed);
+    continueDissolve(redraw);
     if (traceStyle) stats.drapeLayers = tilted && drape.stats.tiles ? bakedDrapeLayers : undefined;
     if (!workFailure) delete stats.reason;
     stats.frames++;

@@ -714,6 +714,31 @@ describe('live material ground', () => {
     }
   });
 
+  it('keeps other looks out of a two second wheel pause and resumes at rest', () => {
+    const { gl, frame, layer, work } = fixture();
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(100);
+    const end = noteGenerationRun();
+    try {
+      work();
+      layer.draw({ ...frame, moving: true });
+    } finally {
+      end();
+    }
+    const warm = vi.spyOn(groundBaker(gl), 'warm');
+    const otherStyle = () => warm.mock.calls.some(([family]) => family === PREWARM_FAMILY);
+    try {
+      clock.mockReturnValue(2100);
+      work();
+      expect(otherStyle()).toBe(false);
+      clock.mockReturnValue(3200);
+      for (let i = 0; i < 300 && !otherStyle(); i++) layer.work!(100, frame);
+      expect(otherStyle()).toBe(true);
+    } finally {
+      clock.mockRestore();
+      layer.dispose();
+    }
+  });
+
   it('links the default family early, holds its warm-up draws until the generation chain ends, then warms one per slice', () => {
     const { gl, frame, layer, work } = fixture();
     const chain = noteGenerationRun(),

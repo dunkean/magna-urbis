@@ -20,7 +20,7 @@ Rows are numbered from zero at the top. Keep the order in sync with `forestSheet
 | 7 | Tall date palm | 7829 | 9.18 m stipe with 32 fronds |
 | 8 | Short date palm | 17173 | 6.4 m stipe with 37 fronds |
 
-Acacia limbs split into secondary forks and shallow irregular pads of compound foliage. Date palm fronds emerge in a spiral around one stipe. The young central spears stand upright and the older fronds arch outward and down. Two alternating rows of folded, tapered leaflets follow each midrib. The leaflets, old petiole bases, trunk scars and hanging fruit strands all project from the same geometry in every view.
+The two acacias branch into three main leaders at unequal heights. Each carries two swept arms, with separate terminal fans and irregular clusters of compound foliage. The high umbrella and the low spreading tree use the same projections for the overhead stamps, standing cards and distant profiles. Low savanna hedges and gallery shrubs use broadleaf crowns with their stems recessed. Date palm fronds emerge in a spiral around one stipe. The young central spears stand upright and the older fronds arch outward and down. Two alternating rows of folded, tapered leaflets follow each midrib. The leaflets, old petiole bases, trunk scars and hanging fruit strands all project from the same geometry in every view.
 
 ## Projection and scale
 

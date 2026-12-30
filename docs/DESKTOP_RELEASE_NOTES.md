@@ -12,6 +12,8 @@
 - The workshop shows the map plot boundary and checks every floor before accepting edits. Extending one wing keeps the others in place. Oblique room partitions no longer split triangular houses on import.
 
 - Workshop grid, labels and floor overlays update the plan without rebuilding the 3D model. Height previews follow the display refresh, and repeated building draws leave time for input.
+- Zooming leaves inactive map styles until the camera rests. Static layers can finish their fade without redrawing the whole scene while tiles load.
+- Satellite acacias have new branching silhouettes and overhead crowns. Low savanna riverbank shrubs keep foliage down to the ground in the billboard view.
 - Satellite forests keep steadier colour across zoom levels. Top-down billboards use their map projections. With Always 3D trees, the transition follows the zoom without exposing the forest floor. Regional tiles blend together, and ground and road transitions continue after the camera stops.
 - Narrow crop strips read as one field when the map cannot resolve their edges. Large maps soften field margins that are narrower than the parcel grid. Extra and Ultra show more grass in unpaved plots and gardens.
 

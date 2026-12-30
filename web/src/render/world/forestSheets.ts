@@ -44,7 +44,7 @@ export const FOREST_MESHES = [forestMesh(8, 5), forestMesh(4, 3), forestMesh(0, 
 
 // Offset from mid-height to the leafy table in the two acacia models.
 // The distant ray intersection must hit the same plane as the mesh.
-const tableOffset = 'float tableOffset(float row){return row==3.?.345:row==6.?.30:0.;}';
+const tableOffset = 'float tableOffset(float row){return row==3.?.314:row==6.?.278:0.;}';
 
 export const FOREST_VS = `
 ${tableOffset}
@@ -67,10 +67,14 @@ void standTree(vec3 root,float h,float r,bool needle,bool parasol,bool palm,int 
   bool acacia=parasol&&!needle&&!palm;
   vec2 model=forestFrame(seed,needle,acacia,palm);
   float row=model.x,radius=model.y*r;
+  // Open-grown trees can inherit a wide planting cell from a tall stand.
+  // Keep the frame broad but never squash a full scaffold into a thin disk.
+  // The distant canopy borrows area from neighbours, never their height.
+  if(acacia)h=max(h,model.y*treeBase.w*(row==3.?.97:.85));
   float height=h*uRelief.y;
   float marker=meshVertex.y;
   float width=min(radius,.35*h)*(row==0.?.049:row==1.?.05:row==2.?.054:row==3.?.042:row==4.?.043:.041);
-  if(acacia)width=.037*radius;
+  if(acacia)width=.032*radius;
   if(palm)width=.048*radius;
   crownCentre=root+vec3(0.,0.,height*.5);
   crownRotation=vec3(phase,seed*13.);

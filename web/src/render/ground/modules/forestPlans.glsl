@@ -8,7 +8,7 @@ vec2 planFrame(Crown c) {
   float phase = draw(c.id * 0x9e3779b9u, 0) * 6.2831853;
   float r = c.radius, h = c.height;
   bool acacia = false, palm = false;
-  if (!c.needle) {
+  if (!c.needle && !c.scrub) {
     acacia = draw(c.formDraw, 0) < (zone() == 7 ? 0.75 : forestClimate().kind.z);
     if ((zone() == 9 || (c.riparian && (zone() == 7 || zone() == 8 || zone() == 10))) &&
         h >= 4.0 && h <= 32.0 && r <= 0.7 * h && draw(c.formDraw, 24) < 0.41) {
