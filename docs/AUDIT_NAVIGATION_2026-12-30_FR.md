@@ -30,22 +30,22 @@ En ville à 1 440p, le 95e centile dépasse deux intervalles d’un écran à 60
 
 ## Pilote après la 0.3.31
 
-Sur la même carte de 4 km, le navigateur affiche 1 920 × 1 080 pixels et la portée des arbres est de 5 km. Pour chaque vue, on compare un passage de la 0.3.31 et deux du pilote sur la RTX 3090. Chaque passage comprend 120 changements de caméra, avec une capture avant le mouvement et le profilage du navigateur pendant le mouvement. Les deux valeurs de chaque colonne du pilote correspondent aux passages successifs. Les nuages sont activés à partir de la vue orbitale.
+Sur la même carte de 4 km, le navigateur affiche 1 920 × 1 080 pixels et la portée des arbres est de 5 km. Pour chaque vue, on compare un passage de la 0.3.31 et un du pilote optimisé sur la RTX 3090, après rétablissement des billboards de la 0.3.31. Chaque passage comprend 120 changements de caméra, avec une capture avant le mouvement et le profilage du navigateur pendant le mouvement. Les nuages sont activés à partir de la vue orbitale.
 
 | Vue | Arbres à la dernière image | CPU moyen 0.3.31 (ms) | CPU moyen pilote (ms) | Intervalle p95 0.3.31 (ms) | Intervalle p95 pilote (ms) |
 |---|---:|---:|---:|---:|---:|
-| Lisière | 15 566 | 3,20 | 3,07 / 3,01 | 19,84 | 19,49 / 19,07 |
-| Marche au pont | 4 012 | 3,48 | 2,91 / 3,18 | 21,03 | 19,18 / 20,06 |
-| Ville | 10 888 | 4,07 | 3,07 / 2,85 | 22,08 | 29,39 / 21,52 |
-| Orbite | 122 925 | 6,53 | 5,15 / 4,97 | 21,33 | 18,20 / 18,53 |
-| Massif éloigné | 24 589 | 3,31 | 2,42 / 2,26 | 19,88 | 18,41 / 17,58 |
+| Lisière | 15 566 | 3,20 | 3,59 | 19,84 | 18,77 |
+| Marche au pont | 4 012 | 3,48 | 3,84 | 21,03 | 22,41 |
+| Ville | 10 888 | 4,07 | 3,46 | 22,08 | 22,89 |
+| Orbite | 122 925 | 6,53 | 5,60 | 21,33 | 19,38 |
+| Massif éloigné | 24 589 | 3,31 | 2,78 | 19,88 | 17,86 |
 
-Le temps CPU mesure le travail du moteur par image. L’intervalle entre deux rappels du navigateur dépend aussi du GPU, du navigateur et de l’affichage. Les nombres d’arbres envoyés au GPU à la dernière image sont identiques sur les trois passages. Les niveaux de détail peuvent varier au cours d’un passage.
+Le temps CPU mesure le travail du moteur par image. L’intervalle entre deux rappels du navigateur dépend aussi du GPU, du navigateur et de l’affichage. Les nombres d’arbres envoyés au GPU à la dernière image sont identiques sur les deux passages. Les niveaux de détail peuvent varier au cours d’un passage.
 
-- En orbite, le temps CPU des arbres passe de 2,71 à 1,96 et 1,92 ms. Leur temps GPU moyen passe de 4,19 à 3,45 et 3,61 ms. La vue de ville reste variable et le coût GPU de ses arbres augmente de 0,80 à 1,25 et 1,52 ms. En lisière il reste autour de 2,7 ms.
-- Au pont, le plus long intervalle passe de 318 à 332 et 321 ms. En répétant le mouvement sur le pilote sans capture ni profilage, on observe des maxima de 47, 28 et 22 ms. Cela ne permet pas de déterminer la cause de la pause ni de garantir son absence en jeu.
+- En orbite, le temps CPU des arbres passe de 2,71 à 2,14 ms. Leur temps GPU moyen passe de 4,19 à 4,44 ms. En ville, le coût GPU des arbres passe de 0,80 à 1,10 ms. En lisière il reste autour de 2,7 ms.
+- Au pont, le plus long intervalle passe de 318 à 43 ms. Des essais précédents avec capture et profilage ont donné des pauses de plus de 300 ms, contre 22 à 47 ms sans ces outils. La cause reste incertaine. Le temps CPU moyen augmente en marche et en lisière.
 - La projection des tuiles anticipées est réutilisée tant que les demandes et la cible sont stables. Les shaders évitent les calculs sans contribution sur les parcelles, le sable, les strates, les toits, les haies et les nuages. Ces mesures globales ne quantifient pas le gain isolé de chaque matériau.
 - Sur une grille de 512 × 512, les 300 000 hauteurs intérieures et les 300 000 hauteurs avec traitement du littoral sont identiques à celles du code publié, bords compris. Sous Node 24, la médiane de cinq passages sur les 300 000 points sans littoral passe de 37 à 29 ms.
-- Les deux maillages proches utilisent 126 et 30 triangles par arbre au lieu de 130 et 34. Les deux plans supprimés étaient écartés dans le shader. La feuille de textures principale passe de 1 851 850 à 1 813 330 octets, à résolution et mémoire GPU inchangées.
+- Les deux maillages proches utilisent 126 et 30 triangles par arbre au lieu de 130 et 34. Les deux plans supprimés étaient écartés dans le shader. Les trois résolutions de la feuille de textures et les vues de dessus des arbres urbains sont identiques à celles de la 0.3.31.
 
 Ces parcours courts ne mesurent ni le chargement à froid d’une carte de 40 km ni les performances sur un autre matériel.

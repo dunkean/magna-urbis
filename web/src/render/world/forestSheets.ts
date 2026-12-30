@@ -108,9 +108,6 @@ void standTree(vec3 root,float h,float r,bool needle,bool parasol,bool palm,int 
       float z=clamp((tip.z+.97)/1.94,0.,1.);
       vec3 centre=root+vec3(turn*tip.xy*radius,z*height);
       float span=reach*(.235+.165*t)*radius;
-      // Avoid magnifying a single flat spray across the screen when
-      // walking through a bough. Keep its attachment fixed.
-      span=min(span,256.*length(centre-eye)/max(1.,uFocal));
       vec2 q=(meshVertex.zw-.5)*span;
       vec2 radial=turn*tip.xy;
       float lean=1.28*dot(radial,uFacing.xy)+.72*(t-.5);
@@ -262,7 +259,7 @@ vec3 forestColour(){
   vec3 c=texel.rgb/texel.a;
   bool shoot=crownAxes.x==13.;
   float leaf=shoot?1.:smoothstep(-.012,.045,c.g-c.r);
-  float light=shoot?1.03:1.;
+  float light=shoot?1.11:1.;
   // Resolve actual twigs only inside a close crown. Coordinates in metres
   // follow the tree through a change of mip, camera angle or texture budget.
   float close=1.-smoothstep(.0018,.005,sqrt(footprint));

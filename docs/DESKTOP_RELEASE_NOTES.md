@@ -1,6 +1,5 @@
 ## Alpha 0.3.32
 
-- Satellite billboard trees have tiered pine branches, clearer oak and ash crowns and broader patches of shade. The overhead view uses the same new trees.
 - Reduce work while zooming out, loading forests and drawing fields, sand, roofs, hedges and clouds.
 
 ## Alpha 0.3.31
