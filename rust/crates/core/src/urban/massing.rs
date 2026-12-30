@@ -451,10 +451,12 @@ pub(super) fn massing(m: &Input) -> Value {
             let base_eave = |n: u32| {
                 metric_scale * eave.map_or_else(|| n as f64 * storey_m + if shop && i == main { SHOP_EXTRA_M * body } else { 0.0 }, |e| e * body)
             };
-            if min_frame(ring).is_none() {
+            // Convex decomposition below only partitions the exterior ring.
+            // Keep the perforated footprint for terraces as well as pitched roofs.
+            if min_frame(ring).is_none() || (!shape.holes.is_empty() && kind == "flat") {
                 return Piece::Raw(json!({"floors":n,"eave_m":round2(base_eave(n)),"rise_m":0.0,"roof":"flat","ridges":[],"cover":cover,"wall":wall,"tone":round2(lot_tone)}));
             }
-            if !shape.holes.is_empty() && !matches!(kind, "flat" | "dome") {
+            if !shape.holes.is_empty() {
                 // A court body is a ring: half the range width (area over the
                 // whole eave length) sets the rise.
                 let perimeter: f64 = std::iter::once(ring)

@@ -94,6 +94,21 @@ describe('city 3D silhouettes', () => {
       expect(d.every(x => x > 0) || d.every(x => x < 0)).toBe(false);
     }
   });
+  it('cuts a courtyard out of an old medina roof even when the saved volumes meet inside it', () => {
+    const court = { outer: rect(0, 0, 40, 36)[0].outer, holes: [rect(4, 4, 32, 28)[0].outer.reverse()] };
+    const flat: MassingPiece = { roof: 'flat', floors: 2, eave_m: 6, rise_m: 0, ridges: [], wall: 'earth', cover: 'earth' };
+    const volumes = [0, 20].map(x => ({ ...flat, ring: rect(x, 0, 20, 36)[0].outer.map(p => [p.x, p.y]) }));
+    const home = silhouette('medina', [court], { role: 'dwelling.tenement', massing: [{ ...flat, volumes }] });
+    const scene = city3dScene({ schema_version: '1', generator_version: 'silhouette', buildings: [home], refusals: [], open_spaces: [] });
+    let roofArea = 0;
+    eachBuildingTriangle(scene.buildings[0], t => {
+      if (t.surface !== 'roof') return;
+      const [a, b, c] = t.points;
+      roofArea += Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])) / 2;
+    });
+    expect(roofArea).toBeCloseTo(40 * 36 - 32 * 28, 4);
+  });
+
   it('raises city massing with the same roof faces as the 2D map', () => {
     const footprint = rect(0, 0, 12, 6),
       massing = [{ floors: 2, eave_m: 6, rise_m: 3, roof: 'hip', ridges: [[3, 3, 9, 3]], cover: 'slate', wall: 'brick' }];

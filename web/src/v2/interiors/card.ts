@@ -3,7 +3,7 @@ import type { World } from '../../gen/types';
 import type { PlacedBuilding, PlacementBatch } from '../../../../rust/bridge/urbanArchitecture';
 import { polygonArea, polygonContains } from '../../gen/core/geom';
 import { readMassing } from '../../render/cityMassing';
-import { orientedBox } from '../../render/city3d/roofGeometry';
+import { ranges } from './courtRanges';
 import { farmId } from '../../render/farmTrees';
 import { farmPlacedBuildings, placeholderPlacedBuildings } from '../../render/farmRoofs';
 import { activityScene } from '../activitySites';
@@ -14,7 +14,6 @@ import { ringCentroid } from '../buildingPlacement';
 import type { TownHit } from '../entityPick';
 import { isRoofless, rampartBuildings } from './ramparts';
 import type { InteriorCard, Point } from './contract';
-import { surfaceTriangles } from '../../render/urbanBuildingGeometry';
 import { familyOf, isSite } from './families';
 import { streetFront } from './streetDoor';
 
@@ -33,32 +32,6 @@ export interface House {
 type Box = [number, number, number, number];
 const boxOf = (ring: readonly Point[]): Box => [Math.min(...ring.map(p => p.x)), Math.min(...ring.map(p => p.y)), Math.max(...ring.map(p => p.x)), Math.max(...ring.map(p => p.y))];
 const meet = (a: Box, b: Box, pad: number): boolean => a[0] < b[2] + pad && a[2] > b[0] - pad && a[1] < b[3] + pad && a[3] > b[1] - pad;
-/** The part of a ring on one side of a line: `n` · p <= d. */
-function side(ring: readonly Point[], n: Point, d: number): Point[] {
-  const out: Point[] = [],
-    over = (p: Point): number => p.x * n.x + p.y * n.y - d;
-  ring.forEach((a, i) => {
-    const b = ring[(i + 1) % ring.length],
-      [s, t] = [over(a), over(b)];
-    if (s <= 0) out.push(a);
-    if (s < 0 !== t < 0 && s !== t) out.push({ x: a.x + ((b.x - a.x) * s) / (s - t), y: a.y + ((b.y - a.y) * s) / (s - t) });
-  });
-  return out;
-}
-/** A house around its court, as four ranges. */
-function ranges(outer: Point[], court: readonly Point[]): Point[][] {
-  const box = orientedBox([...court]);
-  if (!box) return [outer];
-  const { axis } = box,
-    across = { x: -axis.y, y: axis.x },
-    span = (n: Point): [number, number] => [Math.min(...court.map(p => p.x * n.x + p.y * n.y)), Math.max(...court.map(p => p.x * n.x + p.y * n.y))],
-    back = (n: Point): Point => ({ x: -n.x, y: -n.y }),
-    [u0, u1] = span(axis),
-    [v0, v1] = span(across),
-    middle = side(side(outer, axis, u1), back(axis), -u0);
-  return [side(outer, axis, u0), side(outer, back(axis), -u1), side(middle, across, v0), side(middle, back(across), -v1)].filter(ring => ring.length > 2 && Math.abs(polygonArea(ring)) > 4);
-}
-
 /** The middle of the longest wall, a step outside, away from the neighbours. */
 function doorstep(rings: readonly Point[][], neighbours: readonly Point[][]): Point {
   const walls = rings.flatMap(ring => {
@@ -82,14 +55,8 @@ export function houseOf(home: Home, role: string, neighbours: Point[][] = [], fl
     if (outer.length < 3) return;
     const levels = Math.max(1, Math.round(massing?.[i]?.floors ?? floors)),
       eave = massing?.[i]?.eave_m ?? height ?? levels * 2.8,
-      court = [...holes].sort((a, b) => Math.abs(polygonArea(b)) - Math.abs(polygonArea(a)))[0];
-    let parts = court ? ranges(outer, court) : [outer];
-    // Preserve narrow ranges, oblique courts and additional holes exactly.
-    if (court) {
-      const area = Math.abs(polygonArea(outer)) - holes.reduce((sum, hole) => sum + Math.abs(polygonArea(hole)), 0);
-      if (holes.length > 1 || !parts.length || Math.abs(parts.reduce((sum, p) => sum + Math.abs(polygonArea(p)), 0) - area) > 0.001) parts = surfaceTriangles([{ outer, holes }]).map(triangle => [...triangle]);
-    }
-    for (const outline of parts) {
+      parts = ranges({ outer, holes });
+    for (const { outer: outline } of parts) {
       bodies.push({ outline: outline.map(({ x, y }) => ({ x, y })), floors: levels, eave: massing?.[i]?.eave_m ?? height });
       eaves.push(Math.max(2.2 * levels, eave));
     }

@@ -138,6 +138,24 @@ fn a_low_gable_closes_at_the_wall_and_a_thin_return_stays_flat() {
 }
 
 #[test]
+fn generated_courts_never_replace_their_footprint_with_solid_volumes() {
+    let mut plan = rect(0., 0., 38., 34.);
+    plan.holes.push(rect(4., 4., 34., 30.).outer);
+    let parts = [(plan, "building")];
+    for (culture, roof) in [("medina", "flat"), ("european-organic", "gable"), ("medina", "dome")] {
+        let arch = json!({"roof":roof, "storeys":[2,2], "material":"stone"});
+        let m = massing(&Input { culture, ..input(&parts, &arch, &[], "courtyard") });
+        let p = &m[0];
+        assert!(p.get("volumes").is_none(), "{culture} {roof}: {p}");
+        assert!(p["roof"] == "ring" || p["roof"] == "flat");
+        if roof == "flat" {
+            assert_eq!(p["roof"], "flat");
+            assert_eq!(p["rise_m"], 0.0);
+        }
+    }
+}
+
+#[test]
 fn a_court_keeps_its_opening_through_roof_and_pitch_edits() {
     let mut plan = rect(0., 0., 20., 20.);
     plan.holes.push(rect(6., 6., 14., 14.).outer);

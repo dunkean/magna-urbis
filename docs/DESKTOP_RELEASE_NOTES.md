@@ -1,5 +1,7 @@
 ## Alpha 0.3.32
 
+- Courtyards stay open under flat and pitched roofs, including in saved cities. Floor plans follow the wings around irregular courtyards instead of splitting them into triangular rooms.
+
 - Workshop bridges and projecting floors keep the open space underneath on the map. Selecting a tower outlines the whole building, and cutaways follow the edited floors and stairwells. Isolated workshop buildings open all their wings together.
 - New storeys inherit the source walls, windows and roof style. The map reuses one workshop tab and asks before replacing unsaved edits.
 - New variation respects the building type selected in the inspector, including a change from an inn to a fort.

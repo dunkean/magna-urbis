@@ -9,7 +9,7 @@ import { netPolygonArea, polygonArea } from '../gen/core/geom';
 import { treeDwelling, treeCrownFaces, type TreeDwelling } from './cityTrees';
 import { roofPlaneLight, type RoofSun } from './roofPlaneLight';
 import type { RoofOutline } from './roofOutline';
-import { intersectionS, unionS } from '../gen/geo/bool';
+import { intersection, intersectionS, unionS } from '../gen/geo/bool';
 import { earcut } from './cityGlEarcut';
 import { pointInRing } from './util';
 type Shape = Surface[number];
@@ -250,7 +250,13 @@ export function pieceVolumes(shape: Shape, m: MassingPiece): ResolvedVolume[] {
       if (tint) resolved.tint = tint;
       if (typeof v.roof_form === 'string') resolved.roof_form = v.roof_form;
     }
-  if (out.length)
+  // Older city saves split flat or domed courtyard houses using only the
+  // outside wall. Keep authored wings and bridges, but never let a solid
+  // ground volume fill a void in its own footprint.
+  const fillsCourt = shape.holes?.length && out.some(v =>
+    !v.minor && !v.base_m && shape.holes.some(hole => intersection(v.shape, { outer: hole, holes: [] }).some(p => netPolygonArea(p.outer, p.holes) > 0.01)),
+  );
+  if (out.length && !fillsCourt)
     return out.map(v => {
       if (v.detail?.form !== 'tree') return v;
       const tree = treeDwelling(v.shape.outer, v.eave_m, v.rise_m, v.detail.tree_seed ?? JSON.stringify(v.shape.outer));
@@ -828,7 +834,7 @@ export function volumeRoof(v: ResolvedVolume, piece: number, vol: number): RoofF
       ] as [Point, Point],
   );
   if (outer.length < 3) return [];
-  if (v.roof === 'ring') ring(f, shape, eave, rise);
+  if (v.roof === 'ring' || shape.holes?.length) ring(f, shape, eave, v.roof === 'flat' ? 0 : rise);
   else if (v.roof === 'dome') dome(f, outer, eave, rise);
   else if (v.roof === 'tent' && rise > 0.05) tent(f, outer, eave, rise);
   else if (v.roof === 'shed' && ridges.length) shed(f, outer, ridges[0], eave, rise);

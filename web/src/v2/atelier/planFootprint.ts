@@ -1,57 +1,11 @@
 /** A MU body/room has a single ring. Keep the drawn wings when they are disjoint,
  * dissolve overlaps, and give the solver adjoining ranges around each courtyard. */
 import { bbox, dist, lerp, polygonArea } from '../../gen/core/geom';
-import { fromGeom, toGeom } from '../../gen/geo/bool';
-import polygonClipping from '../../vendor/polygonClipping';
 import { area, combine, has, valid } from './geometry';
 import type { Level, Part, PlanStorey, Point, Shape } from './types';
-
-export const shape = (outer: Point[]): Shape => ({ outer, holes: [] });
+import { clip, ranges, shape } from '../interiors/courtRanges';
+export { clip, ranges, shape };
 export const size = (pieces: Shape[]): number => pieces.reduce((sum, s) => sum + area(s), 0);
-
-// Solver cuts are floating point. Snapping each room separately to the editor grid
-// would create hairline gaps along oblique walls and at T-junctions.
-type Geom = ReturnType<typeof toGeom>;
-export function clip(a: Shape[], b: Shape[], op: 'intersection' | 'difference' | 'xor' | 'union'): Shape[] {
-  const operation = polygonClipping[op] as (a: Geom, b: Geom) => Geom;
-  const left = toGeom(a), right = toGeom(b);
-  let result: Geom;
-  try {
-    result = operation(left, right);
-  } catch (error) {
-    // At an oblique room boundary a computed intersection can differ from
-    // the slab edge by a few ulps. Retry just that failed sweep on a shared
-    // micrometre lattice. Do not snap the plan or discard stairwell holes.
-    if (!(error instanceof Error && error.message.startsWith('Unable to complete output ring'))) throw error;
-    const scale = 1e6;
-    const grid = (g: Geom): Geom => g.map(poly => poly.map(ring => ring.map(([x, y]) => [Math.round(x * scale), Math.round(y * scale)])));
-    result = operation(grid(left), grid(right)).map(poly => poly.map(ring => ring.map(([x, y]) => [x / scale, y / scale])));
-  }
-  return fromGeom(result, Number.MIN_VALUE, false, true);
-}
-
-export function ranges(s: Shape): Shape[] {
-  if (!s.holes.length) return [s];
-  const h = s.holes[0];
-  const { minX, minY, maxX, maxY } = bbox(s.outer);
-  const hole = bbox(h);
-  // Four ranges for a rectangular court. For a curved or oblique court a cut
-  // through the middle avoids slivers at tangencies. Each cut opens at least one hole.
-  const square = h.length === 4 && h.every((p, i) => p.x === h[(i + 1) % 4].x || p.y === h[(i + 1) % 4].y);
-  const cuts = square ? [hole.minX, hole.maxX] : [(hole.minX + hole.maxX) / 2];
-  return [...cuts, maxX].flatMap((right, i) => {
-    const left = cuts[i - 1] ?? minX;
-    const strip = shape([
-      { x: left, y: minY },
-      { x: right, y: minY },
-      { x: right, y: maxY },
-      { x: left, y: maxY },
-    ]);
-    const pieces = clip([s], [strip], 'intersection');
-    if (pieces.some(p => p.holes.length >= s.holes.length)) throw new Error('Impossible de découper la cour.');
-    return pieces.flatMap(ranges);
-  });
-}
 
 // A khan's polygonal towers can touch the wings at one vertex.
 // Their union pinches at that vertex and has no single valid contour.
