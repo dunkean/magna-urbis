@@ -17,7 +17,7 @@ import { createHeightTexture, HeightTextureSlot } from './heightTexture';
 import { MATERIAL_ROOT_PIXELS, type LiveFrame } from '../live/contract';
 import type { MaterialLight } from '../live/materialLight';
 import { contourBand, contourPx, type ContourInkSource } from '../live/contourInk';
-import { DrapeCoverage, type DrapedGroundStats, type DrapeTile, type DrapeTiles } from './contract';
+import { CROWN_COVERAGE, type DrapedGroundStats, type DrapeTile, type DrapeTiles } from './contract';
 import { drapeFootprintDepth, drapeLevels, drapePriority, drapeTier, SquareRanges, squareOnScreen } from './footprint';
 import type { GroundShape } from './groundShape';
 import { GroundShapeTexture } from './groundShapeTexture';
@@ -41,7 +41,6 @@ const HAZE: readonly [number, number, number] = [0.77, 0.85, 0.88];
 const MAX_PAGES = 64;
 /** First of the three texture units of the shaped ground (GroundShapeTexture.bind). */
 const SHAPE_UNIT = 3;
-const CROWN_COVERAGE = (1 << DrapeCoverage.YardTrees) | (1 << DrapeCoverage.SheetTrees);
 
 /** Free cameras share the same pose on foot and at touchdown. */
 export function walkingGround(frame: LiveFrame): boolean {
@@ -185,7 +184,8 @@ export class DrapedGround {
     // Near a channel, even a coarse DEM needs sub-metre cells for the banks.
     const cut = this.channels.active ? CHANNEL_DEPTH : 0;
     if (cut) query.levels = Math.max(query.levels, Math.min(16, Math.ceil(Math.log2(mapSize / (0.25 * LATTICE)))));
-    query.ratio = patchRatio(camera.focal / frame.dpr, frame.quality);
+    // Keep ridgelines on the same lattice when a walk starts or stops.
+    query.ratio = patchRatio(camera.focal / frame.dpr, walkingGround(frame) ? 'full' : frame.quality);
     query.low = heights ? (heights.low + (shape?.low ?? 0) * heights.exaggeration - cut) * camera.rise : 0;
     query.high = heights ? (heights.high + (shape?.high ?? 0) * heights.exaggeration) * camera.rise : 0;
     query.tanX = frame.width / (2 * camera.focal);
@@ -233,9 +233,10 @@ export class DrapedGround {
       found[o + 1] = y * LATTICE - anchorY * finer;
       found[o + 2] = coarsest / finer;
       found[o + 3] = layer;
-      found[o + 4] = t.u0;
-      found[o + 5] = t.v0;
-      found[o + 6] = t.span;
+      const floor = cut === 1 && t.bareSpan !== undefined;
+      found[o + 4] = floor ? t.bareU0! : t.u0;
+      found[o + 5] = floor ? t.bareV0! : t.v0;
+      found[o + 6] = floor ? t.bareSpan! : t.span;
       found[o + 7] = ink?.u0 ?? 0;
       found[o + 8] = ink?.v0 ?? 0;
       found[o + 9] = ink?.span ?? 0;
@@ -470,7 +471,7 @@ export class DrapedGround {
       gl.uniform2f(u.uAnchor, this.anchorX, this.anchorY);
       gl.uniform3f(u.uTarget, camera.target[0], camera.target[1], camera.target[2]);
       gl.uniform3f(u.uEye, eyeX, eyeY, eyeZ);
-      gl.uniform3f(u.uLevel, this.query.ratio * 2 * LATTICE, morphStart(this.query.ratio), lodEyeHeight(camera));
+      gl.uniform3f(u.uLevel, this.patches.ratio * 2 * LATTICE, morphStart(this.patches.ratio), lodEyeHeight(camera));
       if (heights) gl.uniform4f(u.uGrid, heights.n / heights.width, heights.n, Math.max(heights.floor, -1e30), heights.exaggeration * rise);
       else gl.uniform4f(u.uGrid, 1, 1, 0, 0);
       gl.uniform1f(u.uShore, heights?.shore ? 1 : 0);

@@ -527,6 +527,7 @@ export class GroundBaker {
   private reclaim(programs: FamilyPrograms, now: number, force = false): void {
     const ledger = gpuContext(this.gl).ledger;
     if (!force && now < this.nextReclaim && this.budget === ledger.limit) return;
+    const trimImmediately = force || ledger.limit < this.budget;
     this.nextReclaim = now + 1000;
     this.budget = ledger.limit;
     const over = ledger.used() > ledger.limit;
@@ -543,7 +544,7 @@ export class GroundBaker {
     const active = new Set<ScratchTarget>();
     for (const plans of programs.plans.values()) for (const plan of plans.values()) for (const target of plan.scratch) active.add(target);
     const epoch = this.targets.scratchEpoch;
-    this.targets.reclaim(now, over, pressure, ROOT_SIDE, active);
+    this.targets.reclaim(now, over, pressure, ROOT_SIDE, active, trimImmediately);
     if (this.targets.scratchEpoch !== epoch) for (const family of this.families.values()) family.plans.clear();
   }
 

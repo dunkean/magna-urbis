@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { DrapeTile } from '../src/render/world/contract';
+import { CROWN_COVERAGE, DrapeCoverage, type DrapeTile } from '../src/render/world/contract';
 import { TilePyramid, TileRequests, tileKey } from '../src/render/world/tilePyramid';
 
 const tile = (): DrapeTile => ({ page: 0, layer: 0, u0: 0, v0: 0, span: 1 });
@@ -297,6 +297,25 @@ describe('tile pyramid of the map drape', () => {
     p.deferCoverage(false);
     expect(p.next(8)).toBe(true);
     expect([p.tier, p.ix, p.iy]).toEqual([3, 1, 1]);
+  });
+
+  it('refreshes only visible tree stamps during a gesture and reconciles the rest at release', () => {
+    const p = new TilePyramid(1), out = tile();
+    const trees = 1 << DrapeCoverage.YardTrees, walls = 1 << DrapeCoverage.Enclosures;
+    p.reset(8);
+    bakeAll(p, 0);
+    p.baked(3, 1, 1, p.spare(3, 1, 1));
+    p.deferCoverage(true, CROWN_COVERAGE);
+    p.updateCoverage(tier => tier ? trees | walls : 0);
+    p.begin();
+    p.resolve(3, 1, 1, 3, 0, out);
+    expect(p.next(8)).toBe(true);
+    expect(p.coverageFor(3, 1, 1)).toBe(trees);
+    p.baked(3, 1, 1, p.spare(3, 1, 1), trees);
+    expect(p.next(8)).toBe(false);
+    p.deferCoverage(false);
+    expect(p.next(8)).toBe(true);
+    expect(p.coverageFor(3, 1, 1)).toBe(trees | walls);
   });
 
   it('U4 bakes the parents of a settled view into free layers only, and gives them up first', () => {

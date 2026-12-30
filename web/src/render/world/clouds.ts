@@ -53,12 +53,15 @@ function visibleStrip({ width, height, camera, quality }: LiveFrame) {
  * Small local maps get a lower deck so that they can show patches of cloud when fitted. */
 function orbitDeck({ camera, width, height, quality }: LiveFrame, side: number) {
   const altitude = camera.eye[2] - camera.target[2];
-  const level = Math.min(900, Math.max(300, side * .18));
-  if (altitude <= level * 1.24 || camera.forward[2] - camera.up[2] * height / (2 * camera.focal) >= 0) return;
-  const gain = Math.min(1, (altitude / level - 1.24) / 1.25);
+  // Raise the orbital deck without stretching the clouds or changing the free-eye sky.
+  const size = Math.min(900, Math.max(300, side * .18));
+  const level = camera.free ? size : size * 1.6;
+  const clearance = (altitude - level) / size;
+  if (clearance <= .24 || camera.forward[2] - camera.up[2] * height / (2 * camera.focal) >= 0) return;
+  const gain = Math.min(1, (clearance - .24) / (camera.free ? 1.25 : .8));
   const ratio = quality === 'light' ? .5 : 1;
   return {
-    altitude, level, gain: gain * gain * (3 - 2 * gain),
+    altitude, level, size, gain: gain * gain * (3 - 2 * gain),
     w: Math.min(576 * ratio, Math.ceil(width / 2)), h: Math.min(320 * ratio, Math.ceil(height / 2)), bottom: 0,
   };
 }
@@ -119,7 +122,7 @@ export class CloudWind {
   }
 }
 
-const names = ['uForward', 'uUp', 'uRight', 'uOrigin', 'uWind', 'uOrbit', 'uSun', 'uHaze', 'uPaper', 'uNight'] as const;
+const names = ['uForward', 'uUp', 'uRight', 'uOrigin', 'uWind', 'uOrbit', 'uCloudSize', 'uSun', 'uHaze', 'uPaper', 'uNight'] as const;
 
 export class CloudSky {
   readonly wind = new CloudWind();
@@ -219,8 +222,10 @@ export class CloudSky {
       gl.uniform3f(u.uUp, up[0] * ay, up[1] * ay, up[2] * ay);
       gl.uniform2f(u.uOrigin, eye[0], eye[1]);
       gl.uniform2f(u.uWind, 1.15 * t, .36 * t);
-      if (deck) gl.uniform4f(u.uOrbit, deck.altitude, deck.level, side!, deck.gain);
-      else gl.uniform4f(u.uOrbit, 0, 0, 0, 0);
+      if (deck) {
+        gl.uniform4f(u.uOrbit, deck.altitude, deck.level, side!, deck.gain);
+        gl.uniform1f(u.uCloudSize, deck.size);
+      } else gl.uniform4f(u.uOrbit, 0, 0, 0, 0);
       gl.uniform3f(u.uSun, ...(lighting?.direction ?? VOLUME_LIGHT));
       gl.uniform3f(u.uHaze, ...(night ? NIGHT_HAZE : VOLUME_HAZE));
       gl.uniform1i(u.uNight, Number(night));

@@ -284,6 +284,29 @@ describe('ground baker ownership', () => {
     ],
   };
 
+  it('keeps recently used visible attachments under pressure until navigation pauses', () => {
+    const { gl, mock } = mockGl();
+    const baker = new GroundBaker(gl), input = context();
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(100);
+    try {
+      gpuContext(gl).ledger.limit = 200_000;
+      prepare(baker, input, retryFamily);
+      const tile = { ...root, pixels: 512, level: 1 };
+      baker.bake(input, retryFamily, externalPage, tile, false, true);
+      mock.checkFramebufferStatus.mockClear();
+      clock.mockReturnValue(1200);
+      prepare(baker, input, retryFamily);
+      baker.bake(input, retryFamily, externalPage, tile, false, true);
+      expect(mock.checkFramebufferStatus).not.toHaveBeenCalled();
+      clock.mockReturnValue(3500);
+      prepare(baker, input, retryFamily);
+      expect(gpuContext(gl).ledger.stats().owners['bake:scratch'].bytes).toBe(0);
+    } finally {
+      clock.mockRestore();
+      baker.dispose();
+    }
+  });
+
   it('rebuilds incomplete scratch once before drawing, retiring the other variant’s cached framebuffer', () => {
     const { gl, mock } = mockGl();
     const baker = new GroundBaker(gl), input = context();

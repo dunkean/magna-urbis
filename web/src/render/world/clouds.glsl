@@ -4,6 +4,7 @@ uniform sampler2D uNoise;
 uniform vec3 uForward, uUp, uRight, uSun, uHaze;
 uniform vec2 uOrigin, uWind;
 uniform vec4 uOrbit; // altitude, cloud level, map side, distance fade
+uniform float uCloudSize;
 uniform bool uNight, uPaper;
 in vec2 uv;
 out vec4 colour;
@@ -31,21 +32,27 @@ vec4 deck(vec3 ray) {
   if(ray.z>=-.025) return vec4(0.);
   vec2 slope=ray.xy/(-ray.z);
   vec2 ground=uOrigin+slope*height;
+  // In orbit the far edge of a raised deck projects above the horizon.
+  // Clip its shadow to the ground and its billows to the sky over the map.
+  vec2 above=ground-slope*level;
   vec2 edge=min(ground,side-ground);
-  float fade=uOrbit.w*smoothstep(.025,.19,-ray.z)*smoothstep(0.,min(120.,side*.035),min(edge.x,edge.y));
-  if(fade<=0.) return vec4(0.);
+  vec2 cloudEdge=min(above,side-above);
+  float groundFade=smoothstep(0.,min(120.,side*.035),min(edge.x,edge.y));
+  float cloudFade=level>uCloudSize ? smoothstep(0.,min(.55*uCloudSize,side*.14),min(cloudEdge.x,cloudEdge.y)) : groundFade;
+  float fade=uOrbit.w*smoothstep(.025,.19,-ray.z);
+  if(fade<=0. || max(cloudFade,groundFade)<=0.) return vec4(0.);
 
   // Follow the same weather as the high sky, with closer, smaller billows.
-  float scale=900./level;
-  vec2 centre=ground-uWind-slope*level;
+  float scale=900./uCloudSize;
+  vec2 centre=above-uWind;
   vec3 axes=vec3(.00152,.00181,.0032)*scale;
-  vec3 toSun=uSun*axes*(level*.135);
+  vec3 toSun=uSun*axes*(uCloudSize*.135);
   vec3 rgb=vec3(0.);
   float through=1.;
-  for(int i=0;i<8;i++){
+  if(cloudFade>0.) for(int i=0;i<8;i++){
     float h=1.-(float(i)+.5)/8.;
-    float dz=level*.46*(h-.5);
-    vec3 p=vec3(centre-slope*dz,level+dz)*axes;
+    float dz=uCloudSize*.46*(h-.5);
+    vec3 p=vec3(centre-slope*dz,uCloudSize+dz)*axes;
     float field=mass(p);
     float rho=smoothstep(.54,.77,field-.24*(1.-profile(h)));
     if(rho<.01) continue;
@@ -63,11 +70,11 @@ vec4 deck(vec3 ray) {
   float shadow=0.;
   if(!uNight && uSun.z>.02){
     vec2 shift=uSun.xy*level/max(.32,uSun.z);
-    vec3 p=vec3(ground-uWind+shift,level)*axes;
+    vec3 p=vec3(ground-uWind+shift,uCloudSize)*axes;
     float broad=.54*lattice(p)+.28*lattice(p.yxz*2.13+13.)+.09;
-    shadow=.135*smoothstep(.50,.75,broad)*smoothstep(.02,.24,uSun.z);
+    shadow=groundFade*.135*smoothstep(.50,.75,broad)*smoothstep(.02,.24,uSun.z);
   }
-  const float opacity=.45;
+  float opacity=.45*cloudFade;
   float alpha=opacity*(1.-through);
   return fade*vec4(opacity*rgb+vec3(.065,.092,.13)*shadow*(1.-alpha),alpha+shadow*(1.-alpha));
 }

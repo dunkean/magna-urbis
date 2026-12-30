@@ -104,11 +104,13 @@ export interface DrapeTile {
   crownFree?: boolean;
   /** This square needs the forest floor but no suitable floor or pair is resident yet. */
   floorPending?: boolean;
-  /** The crown-free twin of a crowned ground tile (same address, so the same part of it), for a square the standing
-   * trees cover only in part: the terrain shows it within their reach (`DrapeTiles.crownReach`) and the crowned tile
-   * beyond. Layer -1: none. */
+  /** Forest floor for a square the standing trees cover only in part. Layer -1: none.
+   * During a zoom its resident tile can be at another resolution, with its own UVs. */
   bareLayer?: number;
   barePage?: number;
+  bareU0?: number;
+  bareV0?: number;
+  bareSpan?: number;
   /** Which standing details the vector tile leaves out. */
   coverage?: number;
   /** The baked tile, for `DrapeTiles.hold`. */
@@ -154,6 +156,7 @@ export enum DrapeCoverage {
   SheetTrees,
   Boardwalks,
 }
+export const CROWN_COVERAGE = (1 << DrapeCoverage.YardTrees) | (1 << DrapeCoverage.SheetTrees);
 
 /** One tile of the map drape while it is baked, as a `DrapeSource` paints it. The tile is premultiplied RGBA,
  * transparent where nothing is painted; the sources paint in the order of the layers, each over the previous ones. */

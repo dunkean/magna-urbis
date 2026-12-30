@@ -65,7 +65,9 @@ export function houseSurfaceMips(layer: number, user?: object): readonly HTMLCan
   for (let size = HOUSE_TILE_SIZE; size >= 1; size /= 2) {
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = size;
-    const ctx = canvas.getContext('2d');
+    // The roof painter reads its pixels back and all levels are uploaded to
+    // WebGL. A GPU canvas would stall behind the entire landscape draw.
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
     if (!ctx) return [];
     if (mips.length) ctx.drawImage(mips[mips.length - 1], 0, 0, size, size);
     else {
@@ -108,8 +110,8 @@ export class HouseSurfaceTexture {
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.REPEAT);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.REPEAT);
-      const aniso = gl.getExtension('EXT_texture_filter_anisotropic');
-      if (aniso) gl.texParameterf(gl.TEXTURE_2D_ARRAY, aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(4, gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+      const aniso = gpuContext(gl).anisotropy();
+      if (aniso) gl.texParameterf(gl.TEXTURE_2D_ARRAY, aniso.parameter, Math.min(4, aniso.max));
     } else gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.texture);
     noteSubmission?.();
     for (const [level, mip] of mips.entries()) gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, level, 0, 0, this.ready, mip.width, mip.height, 1, gl.RGBA, gl.UNSIGNED_BYTE, mip);

@@ -474,6 +474,49 @@ ${COVER_GRAIN_GLSL}
 ${HOUSE_SURFACE_GLSL}
 ${ROOF_INK_GLSL}
 ${STREET_SURFACE_GLSL}
+// One leaf in a jittered cell. The two sides of the midrib face different ways.
+// Block-local coordinates stay fixed on a hedge when the eye turns.
+float hedgeLeaf(vec2 coord,float footprint){
+  vec3 seed=fract(floor(coord).xyx*vec3(.1031,.11369,.13787));
+  seed+=dot(seed,seed.yzx+19.19);
+  vec3 r=fract((seed.xxy+seed.yzz)*seed.zyx);
+  vec2 q=fract(coord)-.5-.29*(r.xy-.5);
+  vec2 axis=normalize(vec2(r.z-.5,.035+.3*r.x));
+  vec2 local=vec2(dot(q,axis),dot(q,vec2(axis.y,-axis.x)));
+  vec2 d=local*vec2(2.4+.88*r.y,4.2+1.9*r.x);
+  float aa=clamp(footprint*4.,.065,.8);
+  float blade=1.-smoothstep(.85-aa,1.+aa,dot(d,d)+.47*abs(d.x));
+  float fold=smoothstep(-aa,aa,d.y);
+  // Neighbouring leaves can catch light or face into the bush. A bright
+  // centre in every cell reads as rows of dots on a long side.
+  return blade*(.74*r.z+.28*fold+.16*d.x-.44);
+}
+vec3 hedgeFoliage(vec3 paint,vec3 p,vec3 normal,float fp){
+  // Two oblique cuts through the same bush avoid a change of projection at
+  // the shoulders. Vary broad clumps first, then resolve overlapping leaves.
+  vec2 a=vec2(.83*p.x+.56*p.z,p.y+.27*p.z);
+  vec2 b=vec2(.83*p.z-.56*p.x,p.y-.33*p.x);
+  float crown=grainNoise(a*3.3)+.72*grainNoise(b*5.2);
+  float buds=grainNoise((a+b)*7.3)*grainKeep(.105,fp);
+  float light=.98+.25*crown+.28*buds;
+  float warm=.06*crown+.04*buds;
+  if(fp<.033){
+    float keep=1.-smoothstep(.008,.033,fp);
+    // Fade a projection as it turns edge-on. Its elongated specks used
+    // to read as bright parallel streaks down the sides of long hedges.
+    float wa=abs(dot(normal,vec3(-.56,-.224,.83))),wb=abs(dot(normal,vec3(-.83,-.274,-.56)));
+    vec2 bend=vec2(.62*buds+.36*crown,.55*crown-.31*buds);
+    vec2 q=a*12.7+bend,r=b*13.3-bend.yx;
+    mat2 turn=mat2(.8,.6,-.6,.8);
+    float leaf=hedgeLeaf(q,fp*12.7)+.8*hedgeLeaf(turn*q*1.41+4.3,fp*18.);
+    float fine=hedgeLeaf(r,fp*13.3)+.8*hedgeLeaf(turn*r*1.47+11.,fp*19.5);
+    float spray=mix(leaf,fine,wb/max(wa+wb,.0000001));
+    light+=keep*(.85*spray+.19*grainNoise((a-b)*19.+bend));
+    warm+=keep*.09*spray;
+  }
+  // Cooler recessed twigs, warm tips and a darker root zone.
+  return paint*vec3(.92+warm,1.+.23*warm,1.09-.72*warm)*light*mix(.84,1.,smoothstep(.04,.94,p.y));
+}
 void main(){
   if(uHouseShadow.z>0.){
     color=vec4(uHouseShadow.z*vec3(.13,.11,.08),uHouseShadow.z);
@@ -486,20 +529,11 @@ void main(){
   bool lit=materialClass>31.5;float cls=lit?0.:materialClass;
   bool front=houseLayer<.5&&extra.z>63.5&&extra.x<.5;
   vec3 rgb;
-  if(planGrainFade< -1.5&&fp<.14){
-    // Leaf groups on the clipped surface. Both orientations meet at the
-    // shoulders, and the fine leaves disappear before becoming subpixel.
-    vec3 p=grainPosition;
-    vec2 a=vec2(.83*p.x+.56*p.z,p.y+.27*p.z);
-    vec2 b=vec2(.83*p.z-.56*p.x,p.y-.33*p.x);
-    float tuft=grainNoise(a*4.8)+grainNoise(b*5.9);
-    float leaf=grainNoise(a*24.)+grainNoise(b*32.);
-    rgb=base*(1.08+.135*tuft+.115*leaf*(1.-smoothstep(.012,.049,fp)));
-  }
+  if(planGrainFade< -1.5&&fp<.14)rgb=hedgeFoliage(base,grainPosition,N,fp);
   else if(houseLayer>.5)rgb=houseSurface(base,houseLayer,N,grainPosition,houseUv);
   else if(townGain>0.&&cls>.5&&cls<18.5)rgb=coverGrainMarks(base,cls,N,grainPosition,townGain,flatCoverDirection);
   else rgb=materialGrain(base,cls,N,grainPosition,fp);
-  if(fp<.14&&cls>.5&&cls<30.5&&!front)
+  if(fp<.14&&cls>.5&&cls<30.5&&!front&&planGrainFade> -1.5)
     rgb=streetSurface(rgb,base,int(cls+.5),N,grainPosition,fp,houseLayer>.5,townGain,flatCoverDirection);
   rgb=mix(rgb,base,planGrainFade<0.?smoothstep(.035,.14,fp):planGrainFade);
   if(front){vec4 opening=openingFront(base,houseUv.xy,extra.z-64.);rgb=mix(opening.rgb,mix(uJoineryInk.rgb,uJoineryPaper,min(1.,1.15*dot(opening.rgb,vec3(.3,.59,.11)))),uJoineryInk.a);lit=lit&&opening.a>.5;}
@@ -517,6 +551,7 @@ void main(){
     if(lit&&uCave.x<1.5)rgb=mix(rgb,vec3(1.,.64,.28),.9*(1.-smoothstep(.45,1.2,length(fwidth(facadePosition)))));
   }else if(townGain<=0.){
     float light=buildingLight(N);
+    if(planGrainFade< -1.5)light=mix(light,.87,.62*(1.-smoothstep(.035,.14,fp)));
     rgb=buildingNight(rgb*light*baseOcclusion(n,facadePosition),facadePosition,lit,wallGlow(extra,N,grainPosition,facadePosition.y,fp))+cityWindows(extra,cls,N,grainPosition,facadePosition.y,fp);
   }
   if(uRoofInkDpr>0.){

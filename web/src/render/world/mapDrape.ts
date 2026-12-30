@@ -43,7 +43,7 @@ import { gpuContext } from '../gpu/context';
 import { resetLiveState, type CoverageQuery } from '../live/contract';
 import { createIsolatedGroup, type GroupTarget } from '../live/isolatedGroup';
 import { MAX_SCALE, type Rect4 } from '../view';
-import type { DrapeCanvas, DrapeFrame, DrapeKey, DrapeSource, DrapeTile, DrapeTiles } from './contract';
+import { CROWN_COVERAGE, type DrapeCanvas, type DrapeFrame, type DrapeKey, type DrapeSource, type DrapeTile, type DrapeTiles } from './contract';
 import { DrapeAtlas } from './drapeAtlas';
 import { TilePyramid, tileKey } from './tilePyramid';
 import { startVolumeProgram, volumeProgramLinked } from './volumes';
@@ -173,7 +173,7 @@ export class MapDrape {
   /** The tile being baked, as the sources see it. */
   private readonly queries: (CoverageQuery | undefined)[] = [];
   private readonly coverageRevisions: number[] = [];
-  private readonly maskFor = (tier: number, x: number, y: number, held: number): number => {
+  private readonly maskFor = (tier: number, x: number, y: number, held: number, channels = -1): number => {
     if (!tier) return 0; // The pinned root must always carry the full plan.
     const side = this.gridSize / 2 ** tier;
     let mask = 0;
@@ -184,6 +184,7 @@ export class MapDrape {
     for (let i = 0; i < this.queries.length; i++) {
       const query = this.queries[i],
         bit = 1 << i;
+      if (!(channels & bit)) continue;
       // A prepared upright stand can bridge the end of a gesture without baking its flat marks back in.
       if (query?.covers(minX, minY, maxX, maxY) || (held & bit && query?.soon?.(minX, minY, maxX, maxY))) mask |= bit;
     }
@@ -231,7 +232,6 @@ export class MapDrape {
   private sources: readonly DrapeSource[] = [];
   private coverageDeferred = false;
   private refreshCoverage(): void {
-    if (this.coverageDeferred) return;
     const sources = this.sources,
       pyramid = this.pyramid;
     let coverageChanged = false,
@@ -240,6 +240,9 @@ export class MapDrape {
       if (source.coverage)
         for (const { channel, query } of source.coverage) {
           channels |= 1 << channel;
+          // Keep the live callbacks attached even when a town or a new
+          // look arrives mid-gesture. The full table waits until rest.
+          if (this.coverageDeferred && !(CROWN_COVERAGE & (1 << channel))) continue;
           const current = query(),
             revision = current?.revision() ?? -1;
           if (this.queries[channel] !== current || this.coverageRevisions[channel] !== revision) coverageChanged = true;
@@ -467,7 +470,9 @@ export class MapDrape {
     if (!frame) return false;
     const tilted = frame.camera.tilted;
     this.coverageDeferred = tilted && !!frame.moving;
-    pyramid.deferCoverage(this.coverageDeferred);
+    // Standing trees move every frame. Reconcile their stamps on the visible
+    // addresses only, leaving roads and the other coverage channels alone.
+    pyramid.deferCoverage(this.coverageDeferred, CROWN_COVERAGE);
     if (!tilted && frame.moving) return false;
     if (this.wasTilted && !tilted) {
       pyramid.begin();

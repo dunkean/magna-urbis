@@ -1,7 +1,7 @@
 /** The tile that shows a square of the tilted ground changes while the camera moves: a sharper one was baked, or the
  * square wants another tier. Swapped in one frame, whole squares of the ground blinked. The square is drawn with its new
  * tile at once, and for a moment once more over it with the tile it showed before, fading away. */
-import type { DrapeTile, DrapeTiles } from './contract';
+import { CROWN_COVERAGE, type DrapeTile, type DrapeTiles } from './contract';
 
 /** Length of a fade, and the most squares that fade together (each costs a draw call). */
 export const SQUARE_FADE_MS = 180;
@@ -60,6 +60,12 @@ export class SquareFades {
     const from = square.from,
       strength = 1 - (now - square.since) / SQUARE_FADE_MS;
     if (!from) return undefined;
+    // A refinement can arrive mid-fade, including immediately after a parent
+    // split. Never paint the previous representation over the current stand.
+    if (!!from.tile.crownFree !== !!tile.crownFree || (((from.ink?.coverage ?? 0) ^ (ink?.coverage ?? 0)) & CROWN_COVERAGE)) {
+      square.from = undefined;
+      return undefined;
+    }
     // The layer of a tile baked again or evicted meanwhile holds something else.
     if (!moving || strength <= 0 || !ground.hold?.(from.tile, from.slot) || (from.ink && !drape?.hold?.(from.ink, from.inkSlot))) {
       square.from = undefined;

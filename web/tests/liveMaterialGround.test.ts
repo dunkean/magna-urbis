@@ -40,6 +40,7 @@ const ROOT_SIDE = MATERIAL_ROOT_PIXELS + 2 * MATERIAL_TILE_GUTTER;
 interface Script {
   /** Exercise physical tree coverage with the mock's inexpensive flat bake. */
   forestSlope?: TerrainHeights;
+  cutForest?: boolean;
   /** Program links: false makes every program fail, 'bake' only those after the layer's own (the family's). */
   links?: boolean | 'bake';
   /** Results of getError, in order; NO_ERROR once exhausted. */
@@ -136,7 +137,8 @@ function fixture(script: Script = {}, material?: MaterialGroundTiles) {
   const milestone = vi.fn();
   let family = FLAT_FAMILY;
   const renderer: MaterialGroundTiles = { contentRevision: () => revision, lighting: light, groundBake: () => ({ context: context(), family }), rootBaked, bakeFailed, milestone };
-  const coverage = { revision: () => 1, covers: () => true };
+  const coverage = { revision: () => script.cutForest ? 2 : 1, covers: () => !script.cutForest,
+    coversPart: () => !!script.cutForest, reach: () => 300 };
   const layer = createLiveGroundLayer(gl, { renderer: () => material ?? renderer, mapSize: () => mapSize, paper: () => '#fff', terrain: () => script.forestSlope, treeCoverage: script.forestSlope ? () => coverage : undefined, invalidate: () => {} });
   // Without KHR_parallel_shader_compile (this mock) a family links one program per slice: two slices start and link the
   // Flat family's single pass and bake; a third polls the miniature copy.
@@ -539,7 +541,7 @@ describe('live material ground', () => {
 
   it('keeps the resident forest floor through a multi-tier zoom before any new bake', () => {
     const heights = new TerrainHeights(new Float32Array(128 * 128).fill(20), 128, 1024, 0, 1);
-    const { frame, layer, work } = fixture({ forestSlope: heights });
+    const { frame, layer, work, script } = fixture({ forestSlope: heights });
     const at = (scale: number, now: number): LiveFrame => {
       const camera = createFrameCamera(), view = { cx: 512, cy: 512, scale, pitch: 0.6 };
       frameCamera(camera, view, 600, 600, 600, 600, 1, heights);
@@ -556,6 +558,13 @@ describe('live material ground', () => {
       expect(layer.stats!().treeCovered).toBeGreaterThan(0);
       expect(layer.stats!().pending).toBe(0);
       const baked = layer.stats!().baked;
+      // Only floor tiles were requested in this footprint. When the
+      // radius crosses it the outside map can be a coarser ancestor.
+      script.cutForest = true;
+      layer.draw({ ...wide, now: 2900, moving: true });
+      expect(layer.stats!().treeCovered).toBeGreaterThan(0);
+      expect(layer.stats!().crownsUnderTrees).toBe(0);
+      script.cutForest = false;
       for (const [i, scale] of [24, 12, 1.5, 18].entries()) {
         layer.draw({ ...at(scale, 3000 + 20 * i), moving: true });
         expect(layer.stats!().treeCovered).toBeGreaterThan(0);

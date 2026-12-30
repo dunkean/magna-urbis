@@ -57,6 +57,7 @@ function mockGl(options: { errors?: number[]; nullTexture?: boolean; status?: nu
     texStorage2D: vi.fn(),
     texStorage3D: vi.fn(),
     texParameteri: vi.fn(),
+    texParameterf: vi.fn(),
     bindRenderbuffer: vi.fn(),
     renderbufferStorage: vi.fn(),
     renderbufferStorageMultisample: vi.fn(),
@@ -75,6 +76,20 @@ function mockGl(options: { errors?: number[]; nullTexture?: boolean; status?: nu
 const page = { owner: 'ground:page', format: 'RGBA8' as const, width: 536, height: 536, layers: 48 };
 
 describe('checked GPU storage', () => {
+  it('only reads the anisotropy limit once per context generation when streaming pages', () => {
+    const { gl, mock, lose, restore } = mockGl();
+    gpuContext(gl);
+    mock.getExtension.mockReturnValue({ TEXTURE_MAX_ANISOTROPY_EXT: 21, MAX_TEXTURE_MAX_ANISOTROPY_EXT: 22 } as never);
+    const upload = () => createTexture(gl, { ...page, anisotropy: 4 });
+    expect(upload().ok && upload().ok).toBe(true);
+    expect(mock.getParameter.mock.calls.filter(([key]) => key === 22)).toHaveLength(1);
+    expect(mock.texParameterf).toHaveBeenCalledTimes(2);
+    lose();
+    restore();
+    expect(upload().ok).toBe(true);
+    expect(mock.getParameter.mock.calls.filter(([key]) => key === 22)).toHaveLength(2);
+  });
+
   it('only reads GL errors in a production context with explicit GL debugging', () => {
     vi.stubEnv('MODE', 'production');
     vi.stubGlobal('location', { search: '?test=1&debug=display' });

@@ -3,6 +3,7 @@ import type { PlacedBuilding } from '../../../rust/bridge/urbanArchitecture';
 import type { Vertex3 } from '../../../rust/bridge/housesContract';
 import type { BuildingTriangle, BuildingVector as V, OverviewVolume } from './urbanBuildingGeometry';
 import { orientedBox, RoofBuilder } from './city3d/roofGeometry';
+import { hedgeProfile } from './city3d/hedge';
 import { roleFamily } from './cityRoles';
 import type { SiteBuilding } from './siteArchitecture';
 
@@ -219,22 +220,34 @@ function build(boundary: Boundary, culture: string): Detail {
           }
         }
       } else if (line.parcel && kind === 'hedge') {
-        // Shared sections wrap the bend and keep the silhouette continuous.
-        // Leave the actual ends open to the path, with no tuft across a gate.
-        const n = Math.ceil(len / 0.54);
+        // Folded sprays break the ridge and flanks without a mesh per leaf.
+        const n = Math.ceil(len / .68), step = len / n;
         const section = (k: number): V[] => {
-          const x = len * k / n, px = a.x + dx * x, py = a.y + dy * x;
-          const bend = 0.032 * Math.sin(px * 2.8 - py * 3.2);
-          const w = half * (1.14 + 0.13 * Math.sin(px * 5 + py * 3.5));
-          const top = H + 0.061 * Math.sin(px * 1.6 + py * 2.3) + bend;
-          return [[x, -w * .68, -.15], [x, -w + bend, top * .56], [x, -.76 * w, top - .095 + bend],
-            [x, bend, top], [x, .78 * w, top - .088 - bend], [x, w + bend, top * .57], [x, w * .68, -.15]];
+          const x = k * step;
+          return hedgeProfile(a.x + dx * x, a.y + dy * x, half, H, true).map(([offset, z]) => [x, offset, z]);
         };
         let last = section(0);
         if (!line.closed && j === 1) face(last, side);
         for (let k = 1; k <= n; k++) {
           const next = section(k);
-          for (let i = 0; i < 6; i++) face([last[i], next[i], next[i+1], last[i+1]], i === 2 || i === 3 ? cap : side);
+          for (let i = 0; i < 6; i++) face([last[i], next[i], next[i + 1], last[i + 1]], i === 2 || i === 3 ? cap : side);
+          if (step > .16) {
+            const phase = a.x * 2.97 - a.y * 1.67 + k * 4.13;
+            const spray = (i: number, along: number, out: number, up: number, width: number) => {
+              const p = last[i], q = next[i];
+              const x = p[0] + step * along, y = p[1] + (q[1] - p[1]) * along, z = p[2] + (q[2] - p[2]) * along;
+              const base: V = [x, y - .42 * out, z - .36 * up];
+              const tip: V = [x + width * Math.sin(phase), y + out, z + up];
+              face([base, [x + width, y + out * .68, z + up * .38], tip], cap);
+              face([base, tip, [x - width, y + out * .41, z + up * .63]], i === 3 ? cap : side);
+            };
+            const sign = Math.sin(phase) < 0 ? -1 : 1;
+            const width = Math.min(.16, step * .25);
+            spray(3, .46 + .19 * Math.cos(phase), sign * .085, .085 + .055 * Math.sin(3 * phase), width);
+            spray(2, .5 + .21 * Math.cos(phase * 3), -.14, .12 + .085 * Math.sin(phase), width);
+            spray(4, .5 - .21 * Math.cos(phase * 2), .14, .15 + .08 * Math.cos(phase), width);
+            spray(sign > 0 ? 1 : 5, .52 - .22 * Math.sin(phase * 2), -sign * .12, .18 + .09 * Math.cos(phase), width);
+          }
           last = next;
         }
         if (!line.closed && j === points.length - 1) face(last.reverse(), side);

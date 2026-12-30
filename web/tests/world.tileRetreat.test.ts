@@ -1,10 +1,32 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { DrapeTile, DrapeTiles } from '../src/render/world/contract';
-import { TileRetreat } from '../src/render/world/tileRetreat';
+import { DrapeCoverage, type DrapeTile, type DrapeTiles } from '../src/render/world/contract';
+import { quadrantOf, TileRetreat } from '../src/render/world/tileRetreat';
+import { SquareFades } from '../src/render/world/squareFades';
 
 const image = (extra: Partial<DrapeTile> = {}): DrapeTile => ({ page: 0, layer: 1, span: 1, u0: 0, v0: 0, ...extra });
 
 describe('zoom-out at the edge of a modelled stand', () => {
+  it('subdivides the floor UV independently of a sharper outside map and clears it on a matched pair', () => {
+    const out = image();
+    quadrantOf(out, image({ bareLayer: 7, bareU0: 0.5, bareV0: 0, bareSpan: 0.25 }), 3);
+    expect(out).toMatchObject({ u0: 0.5, v0: 0.5, span: 0.5, bareU0: 0.625, bareV0: 0.125, bareSpan: 0.125 });
+    quadrantOf(out, image({ bareLayer: 5 }), 0);
+    expect(out.bareSpan).toBeUndefined();
+  });
+
+  it.each([0, 1 << DrapeCoverage.YardTrees, 1 << DrapeCoverage.SheetTrees])('does not fade old crowns back over the live stand (channel %i)', mask => {
+    const fades = new SquareFades(), source = { hold: () => true } as unknown as DrapeTiles;
+    const show = (now: number, active: boolean) => {
+      fades.begin();
+      return fades.shows(2, 1, 0, image({ source: { slot: now }, crownFree: !mask && active }),
+        image({ source: { slot: now }, coverage: active ? mask : 0 }), now, true, source, source);
+    };
+    expect(show(0, false)).toBeUndefined();
+    expect(show(16, false)).toBeDefined();
+    expect(show(32, true)).toBeUndefined();
+    expect(show(48, true)).toBeDefined();
+    expect(show(64, false)).toBeUndefined();
+  });
   it.each([{ crownFree: true }, { bareLayer: 7, barePage: 1 }])('waits for the matching parent floor over %j', variant => {
     const retreat = new TileRetreat(), coarse = image({ floorPending: true });
     const child = image({ ...variant, layer: 4 });

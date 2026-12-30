@@ -203,10 +203,16 @@ export class BakeTargets {
     releaseBakeTexture(this.gl, texture);
   }
 
-  reclaim(now: number, over: boolean, pressure: boolean, maxRootSide: number, active: ReadonlySet<ScratchTarget>): void {
+  reclaim(now: number, over: boolean, pressure: boolean, maxRootSide: number, active: ReadonlySet<ScratchTarget>, trimImmediately: boolean): void {
     for (const [side, pool] of this.scratch) {
       for (const [key, target] of pool) {
-        if (!(over && side > maxRootSide) && (active.has(target) || (!pressure && now - target.used < IDLE_RELEASE_MS))) continue;
+        // A visible tile requires these attachments even when the atlas is
+        // over budget. Rebuilding and synchronously validating them every
+        // second stalls navigation. Keep the hot set through one reclaim
+        // interval, except on a budget cut or an explicit storage refusal.
+        if (over && side > maxRootSide) {
+          if (!trimImmediately && active.has(target) && now - target.used < 1500) continue;
+        } else if (active.has(target) || (!pressure && now - target.used < IDLE_RELEASE_MS)) continue;
         this.release(target.storage);
         pool.delete(key);
         this.scratchEpoch++;

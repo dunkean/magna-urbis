@@ -35,6 +35,8 @@ export interface GpuContext {
   readonly timer: TimerEpoch;
   /** Device limits, read once per generation. */
   limits(): GpuLimits;
+  /** The anisotropy limit is fixed for the life of this context generation. */
+  anisotropy(): { parameter: number; max: number } | null;
   /** Driver name, read once after each context restoration. */
   renderer(): string;
   /** Error flags require an ANGLE round trip. Read them for `?debug=gl` and unit tests. */
@@ -61,6 +63,7 @@ function createGpuContext(gl: WebGL2RenderingContext): GpuContext {
   const debugErrors = import.meta.env.MODE === 'test' || (typeof location !== 'undefined' && new URLSearchParams(location.search).getAll('debug').includes('gl'));
   let generation = 0,
     limits: GpuLimits | undefined,
+    anisotropy: { parameter: number; max: number } | null | undefined,
     renderer: string | undefined,
     unattributed: number[] = [];
   const ledger = createAllocationLedger(FULL_CONTEXT_BYTES),
@@ -70,6 +73,7 @@ function createGpuContext(gl: WebGL2RenderingContext): GpuContext {
     ledger.clear();
     timer.reset();
     limits = undefined;
+    anisotropy = undefined;
     renderer = undefined;
     unattributed = [];
   });
@@ -79,6 +83,12 @@ function createGpuContext(gl: WebGL2RenderingContext): GpuContext {
     },
     ledger,
     timer,
+    anisotropy() {
+      if (gl.isContextLost()) return null;
+      if (anisotropy !== undefined) return anisotropy;
+      const ext = gl.getExtension('EXT_texture_filter_anisotropic');
+      return (anisotropy = ext ? { parameter: ext.TEXTURE_MAX_ANISOTROPY_EXT, max: Number(gl.getParameter(ext.MAX_TEXTURE_MAX_ANISOTROPY_EXT)) } : null);
+    },
     renderer() {
       if (gl.isContextLost()) return '';
       if (renderer !== undefined) return renderer;

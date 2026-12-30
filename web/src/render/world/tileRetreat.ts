@@ -15,6 +15,11 @@ export function quadrantOf(out: DrapeTile, parent: DrapeTile, q: number): void {
   out.span *= 0.5;
   out.u0 += (q & 1) * out.span;
   out.v0 += (q >> 1) * out.span;
+  out.bareSpan = parent.bareSpan === undefined ? undefined : parent.bareSpan * 0.5;
+  if (out.bareSpan !== undefined) {
+    out.bareU0 = parent.bareU0! + (q & 1) * out.bareSpan;
+    out.bareV0 = parent.bareV0! + (q >> 1) * out.bareSpan;
+  }
 }
 
 /** Sparse index of the actual texture addresses presented last frame. A fast

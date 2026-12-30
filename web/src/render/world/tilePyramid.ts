@@ -231,7 +231,7 @@ export class TilePyramid {
   /** Scratch keys of `requestedCapacity` and `missingCovers`, neither of which calls the other. */
   private readonly scratch = new Set<number>();
   /** The coverage mask of the last `updateCoverage`, for the tiles baked after it. */
-  private mask?: (tier: number, x: number, y: number, held: number) => number;
+  private mask?: (tier: number, x: number, y: number, held: number, channels?: number) => number;
 
   /** `coarseTiers`: tiers 0..coarseTiers-1 are baked whatever the view and never evicted. */
   constructor(private readonly coarseTiers: number) {}
@@ -339,8 +339,9 @@ export class TilePyramid {
    * baked with another coverage stays drawable and is baked again in place, as a dirty one: dropping it made the
    * square fall to an ancestor, often the root, and blurred the roads and streets sharing the tile for a tuft of trees
    * or a fence. The price is a few frames of a tile without (or with doubled) flat crowns or fences. */
-  updateCoverage(mask: (tier: number, x: number, y: number, held: number) => number): void {
+  updateCoverage(mask: (tier: number, x: number, y: number, held: number, channels?: number) => number): void {
     this.mask = mask;
+    if (this.coverageDeferred && this.liveCoverage) return;
     let changed = false;
     for (const tile of this.tiles.values()) {
       const next = mask(tile.tier, tile.ix, tile.iy, tile.wantedCoverage);
@@ -378,16 +379,21 @@ export class TilePyramid {
     this.hasMissingRequests = false;
   }
   private coverageDeferred = false;
+  private liveCoverage = 0;
 
-  /** Camera-only changes wait for the end of a gesture. A new tile or real content edit is still baked immediately. */
-  deferCoverage(defer: boolean): void {
-    if (this.coverageDeferred === defer) return;
+  /** Camera-only changes normally wait for the end of a gesture. Channels
+   * with an independent moving layer can opt in on visible addresses only. */
+  deferCoverage(defer: boolean, live = 0): void {
+    if (this.coverageDeferred === defer && this.liveCoverage === live) return;
+    const resume = this.coverageDeferred && this.liveCoverage && !defer;
     this.coverageDeferred = defer;
+    this.liveCoverage = live;
+    if (resume && this.mask) this.updateCoverage(this.mask);
     this.rescan();
   }
 
   private readonly painted = (tile: Tile): boolean => tile.generation === this.generation && !tile.dirty;
-  private readonly current = (tile: Tile): boolean => this.painted(tile) && (this.coverageDeferred || tile.coverage === tile.wantedCoverage);
+  private readonly current = (tile: Tile): boolean => this.painted(tile) && !((tile.coverage ^ tile.wantedCoverage) & (this.coverageDeferred ? this.liveCoverage : -1));
   private readonly recentlyShown = (tile: Tile): boolean => tile.shown >= Math.max(0, this.stamp - 1);
   private readonly retained = (tile: Tile): boolean => this.painted(tile) && this.recentlyShown(tile) && tile.coverage === tile.wantedCoverage;
   private readonly drawable = (tile: Tile): boolean => tile.tier === 0 || tile.generation === this.generation || (this.rootGeneration >= 0 && tile.generation === this.rootGeneration) || this.recentlyShown(tile);
@@ -436,7 +442,16 @@ export class TilePyramid {
       iy = sy >> shift;
     // A source can invalidate a currently exact tile between draws. Keep the whole footprint so
     // the work slice can schedule it even when no new camera frame has registered a miss.
-    if (this.wanted.add(tier, ix, iy, priority)) this.hasMissingRequests ||= this.needs(tier, ix, iy);
+    if (this.wanted.add(tier, ix, iy, priority)) {
+      if (this.coverageDeferred && this.liveCoverage && this.mask) {
+        const shown = this.tiles.get(tileKey(tier, ix, iy));
+        if (shown) {
+          const next = this.mask(tier, ix, iy, shown.wantedCoverage, this.liveCoverage);
+          shown.wantedCoverage ^= (next ^ shown.wantedCoverage) & this.liveCoverage;
+        }
+      }
+      this.hasMissingRequests ||= this.needs(tier, ix, iy);
+    }
     // A neighbouring view may fill the atlas before the zoom-out reaches its parent levels. Touch those
     // addresses with their child, while letting an exact visible request reclaim them under real pressure.
     for (let up = 1; up <= COVER_TIERS && tier - up >= this.coarseTiers; up++) {

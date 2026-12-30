@@ -2,6 +2,7 @@ import { expect, it, vi } from 'vitest';
 import type { LiveFrame } from '../src/render/live/contract';
 import { createFrameCamera, frameCamera } from '../src/render/world/camera';
 import { TerrainHeights } from '../src/render/world/heights';
+import { TreeYards } from '../src/render/world/paintedTrees3d';
 import { createWorldTreesLayer } from '../src/render/world/treesLayer';
 import { mockGl } from './helpers/worldBuildings';
 
@@ -32,7 +33,8 @@ it('retains the map until the first stand, then removes the flat forest under th
     terrain = new TerrainHeights(new Float32Array(16).fill(20), 4, 4000, 0, 1),
     inputs = { field: { x: 0, y: 0, width: 4000, n: 1, rgba: new Uint8Array([235, 110, 80, 255]), key: 'forest' }, seed: 5, climate: { temperature: 10, precipitation: 900 }, renderV2: 1, zone: 0, season: 0.45, water: () => 0 };
   let shown = true;
-  const layer = createWorldTreesLayer(gl, { inputs: () => inputs, terrain: () => terrain, distance: () => 600, shown: () => shown, invalidate() {} }),
+  const yards = new TreeYards([]);
+  const layer = createWorldTreesLayer(gl, { inputs: () => inputs, terrain: () => terrain, distance: () => 600, yardTrees: () => yards, shown: () => shown, invalidate() {} }),
     floor = layer.groundCoverage;
   const frame = (cx: number, cy: number, scale: number, pitch: number, now: number) => {
     const camera = createFrameCamera(),
@@ -56,6 +58,7 @@ it('retains the map until the first stand, then removes the flat forest under th
     expect(layer.stats!().canopyRoots).toBe(0);
     expect(layer.stats!().budgetCut).toBeGreaterThan(0);
     expect(floor.covers(1199, 1199, 1201, 1201)).toBe(true);
+    expect(layer.yardCoverage.covers(1199, 1199, 1201, 1201)).toBe(true);
     expect(floor.covers(1295, 1199, 1297, 1201)).toBe(false);
     expect(floor.reach!()).toBe(510);
     expect(floor.coversPart!(1200, 1200, 2000, 1201)).toBe(true);
@@ -76,11 +79,18 @@ it('retains the map until the first stand, then removes the flat forest under th
     expect(floor.covers(3229, 801, 3231, 803)).toBe(true);
     expect(floor.reach!()).toBeGreaterThan(600);
     expect(layer.coverage.covers(3229, 801, 3231, 803)).toBe(false);
+    // The full individual stand no longer fits, but the skyline owns
+    // its town stamps even for a moving camera and on the first rest frame.
+    for (const [i, moving] of [true, false].entries()) {
+      floor.revision({ ...far, now: 3020 + i * 10, moving });
+      expect(layer.yardCoverage.covers(3229, 801, 3231, 803)).toBe(true);
+    }
     shown = false;
     expect(floor.covers(3229, 801, 3231, 803)).toBe(false);
     shown = true;
     floor.revision(frame(3230, 802, 0.7, 0, 3100));
     expect(floor.reach!()).toBe(0);
+    expect(layer.yardCoverage.covers(3229, 801, 3231, 803)).toBe(false);
     expect(floor.covers(3229, 801, 3231, 803)).toBe(false);
   } finally {
     layer.dispose();

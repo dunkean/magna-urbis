@@ -4,7 +4,7 @@
 import { DetailBudget } from './detailBudget';
 import { smoothstep } from '../util';
 import type { LiveFrame, LiveLayerStats, CoverageQuery } from '../live/contract';
-import { BILLBOARD_FADE, billboardTilt, CROWN_FREE_OPACITY, crownFreeWanted, treePlanAngle } from '../live/crownMode';
+import { BILLBOARD_FADE, billboardTilt, crownFreeWanted, treePlanAngle } from '../live/crownMode';
 import type { RoofMode } from '../roofMode';
 import { TreeDiagnostics, layerDiagnosticsEnabled } from '../live/layerDiagnostics';
 import { TREE_LEAFLESS, TREE_STRIDE, clampTreeDistance, treeBiomeKey, treeClimateKind, treeLimits, treeSeasonUniforms, V2_ZONE_FOREST, type TreeInputs, type TreeLimits, type TreeSeason } from '../terrain3dTrees';
@@ -1112,7 +1112,10 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     // already holds the transition, so the floor can follow the same plan angle as the draw.
     // Flat stamps are high contrast. Exchange them once most of the sprite area is present,
     // before the very last branches unfold, and hold the mode through a small reversal.
-    const threshold = source?.painted ? (groundAway ? 0.65 : 0.8) : groundAway ? CROWN_FREE_OPACITY.leave : CROWN_FREE_OPACITY.enter;
+    // At 70% of the rise, most crowns already occupy their cells. Waiting
+    // for the last root left a complete second stand through almost the
+    // entire 600 ms transition. Keep the floor a bit longer on reversal.
+    const threshold = source?.painted ? (groundAway ? 0.65 : 0.8) : groundAway ? 0.53 : 0.7;
     const floor = drawable() && camera.pitch > planAngle(frame) && stats.opacity >= threshold;
     if (floor !== groundAway) {
       groundAway = floor;
@@ -1488,6 +1491,23 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
   const standingSoon = coverageFor(false, true).covers;
   const sheetTrees = (minX: number, minY: number, maxX: number, maxY: number): boolean => source?.painted?.atlas === 'paper' || !!source?.farms?.meets(minX, minY, maxX, maxY);
   const coverageQuery: CoverageQuery = { ...coverageFor(false), soon: standingSoon };
+  // The town and farm stamps belong to the same stand as the material
+  // crowns. Requiring every understory instance to fit the triangle budget
+  // put all the stamps back under a thinned or collective stand. A vector
+  // tile cannot be cut per pixel, so use its centre for small edge tiles
+  // only. Never erase the distant map on behalf of a single near corner.
+  const stampCoverage = (present: CoverageQuery['covers']): CoverageQuery => ({
+    revision: queryRevision,
+    covers(x, y, X, Y) {
+      if (!groundAway || !present(x, y, X, Y)) return false;
+      const floor = floorAt(x, y, X, Y);
+      if (floor !== 'cut') return floor === 'bare';
+      if (Math.max(X - x, Y - y) > Math.max(TREES_BLOCK, floorReach() - limits.near)) return false;
+      const cx = (x + X) * 0.5, cy = (y + Y) * 0.5;
+      return floorAt(cx - 0.1, cy - 0.1, cx + 0.1, cy + 0.1) === 'bare';
+    },
+    soon: (x, y, X, Y) => present(x, y, X, Y) && floorAt(x, y, X, Y) === 'soon',
+  });
   return {
     name: 'trees',
     coverage: coverageQuery,
@@ -1498,10 +1518,10 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       soon: (x, y, X, Y) => floorAt(x, y, X, Y) === 'soon',
       reach: () => (groundAway && !drawFailure && options.shown() ? floorReach() : 0),
     },
-    yardCoverage: { revision: queryRevision, covers: (x, y, X, Y) => !!yards && coverageQuery.covers(x, y, X, Y), soon: (x, y, X, Y) => !!yards && standingSoon(x, y, X, Y) },
+    yardCoverage: stampCoverage(() => !!yards),
     grassCoverage: coverageFor(true),
     // Only the tiles that show such trees have a second drawing: the engraved ones of the paper sheet, the farms' of every look.
-    sheetTreeCoverage: { revision: queryRevision, covers: (x, y, X, Y) => sheetTrees(x, y, X, Y) && coverageQuery.covers(x, y, X, Y), soon: (x, y, X, Y) => sheetTrees(x, y, X, Y) && standingSoon(x, y, X, Y) },
+    sheetTreeCoverage: stampCoverage(sheetTrees),
     tilts: true,
     tiltOnly: true,
     ready: () => !drawFailure,

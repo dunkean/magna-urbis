@@ -12,6 +12,7 @@ import { TOP_LIGHT, yardMeshTint, yardRuns, yardStyle, type YardRun, type YardGa
 import { SeatedMeshes } from './seatedMeshes';
 import { City3dHeight } from './types';
 import { RoofBuilder } from './roofGeometry';
+import { hedgeProfile } from './hedge';
 import { mat, tinted, roofMat, slots } from './materials';
 import { baseVolume } from './volume';
 
@@ -19,7 +20,7 @@ import { baseVolume } from './volume';
  * once per station (<= 6 m) and every vertex keeps the ground under it, so the display exaggeration lifts the fence with the
  * relief and never stretches it. Cost and triangles stay linear in fence length.
  * Looks: plank fence = a sheet of boards between posts; wattle = a woven sheet zig-zagging between stakes, two tones;
- * hedge = a two-tier volume with a bulging side and an irregular top; wall = a body under a wider coping. Sheets are single faces
+ * hedge = a continuous crown over a narrower base; wall = a body under a wider coping. Sheets are single faces
  * (the pass draws both sides) and posts two crossed quads: a tenth of a metre needs no box. Gates get a jamb on each side.
  * Colours come from yardStyle, shared with the plan. Everything starts below the ground: no z-fighting.
  * Batched per 128 m cell, material and culture. The batch footprint is a zero-area diagonal of its box: it gives the
@@ -217,9 +218,9 @@ function yardBatch(key: string, { runs, gates }: YardGroup, gatePosts: Set<Point
           m,
         );
     };
-    return { band, sheet, post };
+    return { band, sheet, post, at, face };
   };
-  const { band, sheet, post } = painter(batch);
+  const { band, sheet, post, at, face } = painter(batch);
   const extend = (p: Point, h: number): void => {
     batch.minX = Math.min(batch.minX, p.x - h);
     batch.minY = Math.min(batch.minY, p.y - h);
@@ -257,35 +258,22 @@ function yardBatch(key: string, { runs, gates }: YardGroup, gatePosts: Set<Point
         ends,
       );
     } else if (e.material === 'hedge') {
-      // The detail mesh replaces both bands with a single clipped hedge.
+      // One connected crown. The middle of each shrub is wider than its foot and
+      // its ridge leans across the run, without a flat cap or a horizontal seam.
       const start = batch.roof.faces.length;
       const H = 1.1 + 0.25 * (noise(line[0].x, line[0].y, 7) - 0.5),
         ss = yardFiner(line, POST_M);
-      const w = ss.map(st => 0.18 + 0.05 * noise(st.x, st.y, 3)),
-        crown = ss.map(st => H + 0.2 * (noise(st.x, st.y, 5) - 0.5));
       half = 0.21;
       height = H;
-      band(
-        line,
-        st => st.g - 0.2,
-        st => st.g + 0.65 * H,
-        () => -half,
-        () => half,
-        t.body,
-        true,
-        ends,
-      );
-      band(
-        ss,
-        st => st.g + 0.65 * H,
-        (st, j) => st.g + crown[j],
-        (_, j) => -w[j],
-        (_, j) => w[j],
-        t.body,
-        true,
-        ends,
-        t.top,
-      );
+      const section = (s: YardStation) => hedgeProfile(s.x, s.y, half, H, false).map(([offset, z]) => at(s, offset, s.g + z));
+      let prev = section(ss[0]);
+      if (ends) face(prev, prev.map(() => ss[0].g), t.body);
+      for (let j = 1; j < ss.length; j++) {
+        const next = section(ss[j]), g = [ss[j - 1].g, ss[j].g, ss[j].g, ss[j - 1].g];
+        for (let i = 0; i < 4; i++) face([prev[i], next[i], next[i + 1], prev[i + 1]], g, i === 1 || i === 2 ? t.top : t.body);
+        prev = next;
+      }
+      if (ends) face(prev.reverse(), prev.map(() => ss[ss.length - 1].g), t.body);
       batch.sheetFaces.push([start, batch.roof.faces.length]);
     } else {
       const wattle = e.fenceStyle === 'wattle',

@@ -1,3 +1,12 @@
+## Alpha 0.3.31
+
+- Garden hedges have irregular leafy crowns, narrower bases and small shoots up close.
+- In Satellite, wind ripples and mineral grains texture exposed desert sand. Dune fields show asymmetric ridges up close.
+- Orbital clouds sit higher above the landscape.
+- Keep distant sea and mountain slopes visible when walking with a wide field of view.
+- Fewer flat treetops show through 3D forests and gardens while moving or zooming.
+- Reduce pauses when loading terrain and house textures during navigation.
+
 ## Alpha 0.3.30
 
 - Arctic ground now shows low heath, pale lichen and darker damp hollows in Satellite. Short grass casts softer shadows. Extra adds scattered pebbles on tundra and stony desert plains and keeps grass off salt flats, dunes and exposed mineral ground.
