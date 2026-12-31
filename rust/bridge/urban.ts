@@ -722,7 +722,9 @@ export async function createUrbanEngine(runtime?: ExecutionRuntime): Promise<Urb
    * reuses its plan and never asks; a job that arrives later starts a new call. On a failed call each job runs alone:
    * its own result or its own error. */
   let wave: { t: SettlementTerrain; jobs: { job: QuartersJob; resolve: (json: string) => void; reject: (error: unknown) => void }[]; expected: number; timer: ReturnType<typeof setTimeout> } | undefined;
-  const QUARTERS_WAVE_WAIT_MS = 3000;
+  // Bound idle time when a cached neighbour skips quarters entirely. This
+  // limits only batch formation, never the computation or a late arrival.
+  const QUARTERS_WAVE_WAIT_MS = 64;
   const flushQuarters = (): void => {
     const current = wave;
     if (!current) return;

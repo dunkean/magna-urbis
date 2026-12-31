@@ -547,7 +547,10 @@ export async function generateRustTown(
       });
       break;
     }
-    if (raster) {
+    // Only the native bridge uploads a raster and signals terrainSent. WASM
+    // consumes it locally in run(), which also computes the whole stage.
+    const uploading = !!raster && backend === 'native';
+    if (uploading) {
       resume ??= shown;
       report('urban-terrain', 'Sending the terrain to the urban engine…', 0);
     }
@@ -555,7 +558,7 @@ export async function generateRustTown(
       if (resume) report(resume.stage, resume.label, resume.completed, resume.total);
       resume = undefined;
     };
-    if (!raster) resumed();
+    if (!uploading) resumed();
     // Native session chain: send handles for the products the engine already holds (never with a terrain upload).
     const held = backend === 'native' && !raster ? retained : undefined;
     let input = extras;

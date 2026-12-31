@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CROWN_COVERAGE, DrapeCoverage, type DrapeTile } from '../src/render/world/contract';
-import { TilePyramid, TileRequests, tileKey } from '../src/render/world/tilePyramid';
+import { selectTile, TilePyramid, TileRequests, tileKey } from '../src/render/world/tilePyramid';
 
 const tile = (): DrapeTile => ({ page: 0, layer: 0, u0: 0, v0: 0, span: 1 });
 /** Bakes whatever `next` names until nothing is left or no layer is free; returns the tiles baked, in order. */
@@ -16,6 +16,18 @@ function bakeAll(pyramid: TilePyramid, finest: number): string[] {
 }
 
 describe('tile pyramid of the map drape', () => {
+  it('keeps only a valid last-frame ground sample one level sharper while moving', () => {
+    const tiles = new Map([[tileKey(1, 0, 0), 1], [tileKey(2, 1, 1), 2], [tileKey(3, 3, 2), 3]]);
+    const out = tile(), ready = () => true;
+    const pick = (wanted: number, last?: number) => selectTile(tiles, 3, 3, 2, wanted, out, ready, ready, ready, 0, last === undefined ? undefined : t => t === last);
+    expect(pick(2, 3)).toBe(3);
+    expect(out.span).toBe(1);
+    expect(pick(2)).toBe(2);
+    expect(out).toMatchObject({ span: 0.5, u0: 0.5, v0: 0 });
+    expect(pick(2, 1)).toBe(2);
+    expect(pick(1, 3)).toBe(1);
+  });
+
   it('bakes tier 0 first, then what the frame wants nearest first, then the coarse tiers', () => {
     const pyramid = new TilePyramid(2);
     pyramid.reset(16);

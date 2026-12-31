@@ -6,6 +6,23 @@ import { MAX_SQUARE_FADES, SquareFades } from '../src/render/world/squareFades';
 const image = (extra: Partial<DrapeTile> = {}): DrapeTile => ({ page: 0, layer: 1, span: 1, u0: 0, v0: 0, ...extra });
 
 describe('zoom-out at the edge of a modelled stand', () => {
+  it.each([45, 135])('reverses a ground fade continuously after %i ms', elapsed => {
+    const fades = new SquareFades(), ground = { hold: () => true } as unknown as DrapeTiles;
+    const a = image({ source: { slot: 1 } }), b = image({ source: { slot: 2 } });
+    const show = (now: number, tile: DrapeTile) => {
+      fades.begin();
+      return fades.shows(2, 1, 0, tile, undefined, now, true, ground, undefined);
+    };
+    show(0, a);
+    show(10, b);
+    const opacityA = show(10 + elapsed, b)!.strength;
+    const reversed = show(10 + elapsed, a)!;
+    expect(reversed.from.tile.source).toBe(b.source);
+    expect(reversed.strength).toBeCloseTo(1 - opacityA);
+    expect(reversed.from).not.toHaveProperty('from');
+    expect(show(10 + 2 * elapsed, a)).toBeUndefined();
+  });
+
   it('subdivides the floor UV independently of a sharper outside map and clears it on a matched pair', () => {
     const out = image();
     quadrantOf(out, image({ bareLayer: 7, bareU0: 0.5, bareV0: 0, bareSpan: 0.25 }), 3);

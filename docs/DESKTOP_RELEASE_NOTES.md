@@ -5,6 +5,7 @@
 - Open large towns in 3D with less initial memory. Roofs and façades gain detail as you approach, with hillside doors and foundations kept at their original heights.
 - Save matching street plans and unchanged cadastral records once while retaining reassigned lots and redrawn streets.
 - Save smaller binary projects by sharing unchanged plot outlines, building footprints and programmes. Custom façades, materials and edited lots stay with the map.
+- Reduce close-up ground flicker when moving in 3D. Web generation now shows town planning during local computation and spends less time waiting for cached towns.
 
 ## Alpha 0.3.32
 

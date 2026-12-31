@@ -185,7 +185,13 @@ export function findTile<T>(tiles: ReadonlyMap<number, T>, squareTier: number, s
 
 /** Resolve an address shared by the material and ink pages. A recently shown root must never mask
  * a sharp resident ancestor on the other side of a tile boundary. */
-export function selectTile<T>(tiles: ReadonlyMap<number, T>, square: number, x: number, y: number, wanted: number, out: DrapeTile, exact: (tile: T) => boolean, recent: (tile: T) => boolean, drawable: (tile: T) => boolean, minTier = 0): T | undefined {
+export function selectTile<T>(tiles: ReadonlyMap<number, T>, square: number, x: number, y: number, wanted: number, out: DrapeTile, exact: (tile: T) => boolean, recent: (tile: T) => boolean, drawable: (tile: T) => boolean, minTier = 0, retainFiner?: (tile: T) => boolean): T | undefined {
+  // A small motion can lower the requested tier for just one frame. Keep
+  // the last sharp sample while it is still valid, without requesting it.
+  if (retainFiner && wanted < square && wanted + 1 >= minTier) {
+    const finer = findTile(tiles, square, x, y, wanted + 1, out, retainFiner, wanted + 1, wanted + 1);
+    if (finer) return finer;
+  }
   return (
     findTile(tiles, square, x, y, wanted, out, exact, wanted, wanted) ??
     findTile(tiles, square, x, y, square, out, recent, Math.max(1, wanted, minTier)) ??
@@ -435,8 +441,7 @@ export class TilePyramid {
   private pick(squareTier: number, sx: number, sy: number, tier: number, out: DrapeTile, retainFiner = false): Tile | undefined {
     // Keep at most one finer tier visible through a moving camera's retreat. The requested tier still warms underneath,
     // and a completed draw cannot jump to a different road texture just because it backed across a tier boundary.
-    const finer = retainFiner && tier < squareTier ? findTile(this.tiles, squareTier, sx, sy, tier + 1, out, this.retained, tier + 1, tier + 1) : undefined;
-    const tile = finer ?? selectTile(this.tiles, squareTier, sx, sy, tier, out, this.painted, this.recentlyShown, this.drawable);
+    const tile = selectTile(this.tiles, squareTier, sx, sy, tier, out, this.painted, this.recentlyShown, this.drawable, 0, retainFiner ? this.retained : undefined);
     if (!tile) return undefined;
     out.page = 0;
     out.layer = tile.slot;

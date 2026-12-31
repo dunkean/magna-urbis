@@ -58,11 +58,23 @@ export class SquareFades {
     const above = square ? undefined : this.before(parent);
     const was: Shown | undefined = square ?? (above && { tile: quarter(above.tile, q), ink: above.ink && quarter(above.ink, q), slot: above.slot, inkSlot: above.inkSlot });
     const changed = !!was && (!same(was.tile, was.slot, tile) || !same(was.ink, was.inkSlot, ink));
-    // The ground tile and the map tile of a square land a frame or two apart: the second change joins the fade under way.
-    const fading = changed && square?.from && now - square.since < SQUARE_FADE_MS / 2 ? square : undefined;
     this.count++;
     if (!square || changed) {
-      square = { tile: { ...tile }, ink: ink && { ...ink }, slot: tile.source?.slot ?? -1, inkSlot: ink?.source?.slot ?? -1, from: fading?.from ?? (changed && moving ? was : undefined), since: fading?.since ?? now, seen: 0 };
+      // Copy only the two samples, never a chain of previous fades.
+      let from: Shown | undefined = moving && was ? { tile: was.tile, ink: was.ink, slot: was.slot, inkSlot: was.inkSlot } : undefined;
+      let since = now;
+      if (moving && square?.from) {
+        const old = square.from, elapsed = now - square.since;
+        if (elapsed < SQUARE_FADE_MS && same(old.tile, old.slot, tile) && same(old.ink, old.inkSlot, ink)) {
+          // Reverse at the current opacity. Smoothstep is symmetric.
+          since = now - (SQUARE_FADE_MS - elapsed);
+        } else if (elapsed < SQUARE_FADE_MS / 2) {
+          // Ground and ink often arrive a frame apart. Join their fades.
+          from = old;
+          since = square.since;
+        }
+      }
+      square = { tile: { ...tile }, ink: ink && { ...ink }, slot: tile.source?.slot ?? -1, inkSlot: ink?.source?.slot ?? -1, from, since, seen: 0 };
       this.squares.set(key, square);
     }
     square.seen = this.frame;

@@ -58,9 +58,9 @@ describe('bounded native urban sessions across background batches', () => {
     const replaced = [{ ...roads[0], rank: 1 }];
     expect(townCompositionFingerprint(before, replaced, after)).not.toBe(expected);
   });
-  it('prepares one raster per lane across batches, then releases every session before a new pass', async () => {
+  it.each(['native', 'rust'] as const)('reports uploads only for native and reuses the raster per lane (%s)', async backend => {
     const options = makeOptions({ seed: 'warm-lane-rasters', culture: 'european-organic', population: 10 });
-    const settings = { options, extent: 6000, local: {}, urban: { backend: 'native' }, runtime: { backend: 'native', localServer: 'http://127.0.0.1:8791' } } as V2Settings;
+    const settings = { options, extent: 6000, local: {}, urban: { backend }, runtime: { backend, localServer: 'http://127.0.0.1:8791' } } as V2Settings;
     const heights = new Float32Array(16).fill(10);
     const world = {
       seed: options.seed,
@@ -71,11 +71,14 @@ describe('bounded native urban sessions across background batches', () => {
       stats: { 'v2.terrainKey': 'same-retained-ground' },
     } as unknown as World;
     native.run.mockImplementation(async request => ({ layouts: request.sites.map((site: { key: string; center: { x: number; y: number } }) => ({ key: site.key, center: site.center, culture: options.culture, quarters: [], blocks: [], streets: [], warnings: [] })) }));
+    const stages: string[] = [];
     const batch = async (start: number) => {
-      for (let lane = 0; lane < 4; lane++) await generateRustTown(world, settings, `farm-${start + lane}`, undefined, 'layout', lane, []);
+      for (let lane = 0; lane < 4; lane++) await generateRustTown(world, settings, `farm-${start + lane}`, p => stages.push(p.stage), 'layout', lane, []);
     };
     await batch(0);
     await batch(4);
+    expect(stages.filter(stage => stage === 'urban-terrain')).toHaveLength(backend === 'native' ? 4 : 0);
+    expect(stages).toContain('urban-layout');
     expect(native.create).toHaveBeenCalledTimes(4);
     expect(native.run.mock.calls.filter(([r]) => r.raster)).toHaveLength(4);
     expect(native.run).toHaveBeenCalledTimes(8);

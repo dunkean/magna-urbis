@@ -47,6 +47,11 @@ vi.mock('../../rust/pkg/wasm/magna_urbis_wasm.js', async () => {
     }
     free(): void {}
     set_urban_geometry(): void {}
+    urban_quarters_batch(jobs: string): string {
+      const batch = JSON.parse(jobs) as { seed: string }[];
+      calls.list.push(batch.map(j => j.seed).join(','));
+      return batch.map(() => '[]').join('\u001e');
+    }
     urban_quarters_resident(_seed: string, _sites: string, _config: string, _roads: string, early?: (layouts: string) => void): string {
       calls.list.push('quarters');
       early?.('[]');
@@ -111,6 +116,30 @@ afterEach(() => {
 });
 
 describe('resident urban products', () => {
+  it('flushes an incomplete group promptly and still accepts a late neighbour', async () => {
+    vi.stubGlobal('indexedDB', undefined);
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(emptyWasm()));
+    const engine = await createUrbanEngine();
+    // Load the module before starting the clock and isolate scheduling
+    // from the asynchronous persistent-cache digest.
+    const hooks = { transient: true };
+    await engine.run({ id: 0, kind: 'quarters', seed: 'warm', raster: raster() }, hooks);
+    calls.list.length = 0;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const first = engine.run({ id: 1, kind: 'quarters', seed: '1', batch: 2 }, hooks);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(calls.list).toEqual(['1']);
+      expect((await first).layouts).toEqual([]);
+      const later = [2, 3].map(id => engine.run({ id, kind: 'quarters', seed: String(id), batch: 2 }, hooks));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(calls.list).toEqual(['1', '2,3']);
+      expect((await Promise.all(later)).map(x => x.layouts)).toEqual([[], []]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('chains quarters, parcels, programme and building sites by ids without re-sending geometry', async () => {
     vi.stubGlobal('indexedDB', undefined);
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(emptyWasm()));

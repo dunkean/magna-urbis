@@ -333,6 +333,9 @@ export function createLiveGroundLayer(
    * shows its crown-free one, the 2D the view returns to when the trees leave (a tilt back, a tree block going stale),
    * and the crown-free tile baked ahead for a square the trees are about to cover. */
   const heldDrapeTiles = new Set<Tile>();
+  // Fade overlays are still visible. They are neither disposable offscreen
+  // twins nor the most recently selected ground for the next frame.
+  const fadingDrapeTiles = new Set<Tile>();
   const drawnTopTiles = new Set<Tile>();
   const retreatPatches = new Set<number>();
   const litUse: number[] = [];
@@ -704,6 +707,7 @@ export function createLiveGroundLayer(
     bare.clear();
     drawnDrapeTiles.clear();
     heldDrapeTiles.clear();
+    fadingDrapeTiles.clear();
     drawnTopTiles.clear();
   }
 
@@ -721,6 +725,7 @@ export function createLiveGroundLayer(
     bare.clear();
     drawnDrapeTiles.clear();
     heldDrapeTiles.clear();
+    fadingDrapeTiles.clear();
     drawnTopTiles.clear();
     motion = undefined;
     tileRevision++;
@@ -1014,7 +1019,7 @@ export function createLiveGroundLayer(
   }
 
   /** A tile the last tilted frame kept without drawing it (`heldDrapeTiles`), and that no square asks for. */
-  const heldTwin = (tile: Tile): boolean => drewTilted && heldDrapeTiles.has(tile) && !drawnDrapeTiles.has(tile) && !requested(tile);
+  const heldTwin = (tile: Tile): boolean => drewTilted && heldDrapeTiles.has(tile) && !drawnDrapeTiles.has(tile) && !fadingDrapeTiles.has(tile) && !requested(tile);
   /** A square on screen asks for this very tile, in the crown variant the tile holds. */
   const requested = (tile: Tile): boolean => wanted.priorityOf(tile.tier, tile.ix, tile.iy, Number(bare.get(tileKey(tile.tier, tile.ix, tile.iy)) === tile)) < AHEAD_PRIORITY;
 
@@ -1038,7 +1043,7 @@ export function createLiveGroundLayer(
    * with the finer tiles hidden under it until the next gesture. No loop: the tiles a view asks for and their ancestors
    * are never taken and nothing baked for a view is finer than what it asks, so a stand-in given up does not come
    * back; `forced` bounds the count per room whatever happens. */
-  function standInSlot(frame: LiveFrame, tier: number, ix: number, iy: number, shownToo: boolean): number {
+  function standInSlot(frame: LiveFrame, tier: number, ix: number, iy: number, crownFree: boolean, shownToo: boolean): number {
     if (forced >= pages.refinementPages * LAYERS) return -1;
     const tilted = frame.camera.tilted,
       k = tilted ? 0 : viewTier(frame),
@@ -1050,12 +1055,13 @@ export function createLiveGroundLayer(
     for (const cache of [tiles, bare])
       for (const [key, tile] of cache) {
         if (!isFineSlot(tile.slot) || !drawable(tile) || tile.used < stamp) continue;
+        if (tilted && fadingDrapeTiles.has(tile)) continue;
         if (tilted ? wanted.has(tile.tier, tile.ix, tile.iy, Number(cache === bare)) || !wantedAbove(tile) : tile.tier <= k) continue;
         const shift = tile.tier - tier,
           up = tile.tier - k,
           over = tilted ? undefined : tiles.get(tileKey(k, tile.ix >> up, tile.iy >> up)),
           span = gridSize / 2 ** tile.tier;
-        const replaced = (shift > 0 && tier >= k && tile.ix >> shift === ix && tile.iy >> shift === iy) || (!!over && drawable(over));
+        const replaced = (cache === (crownFree ? bare : tiles) && shift > 0 && tier >= k && tile.ix >> shift === ix && tile.iy >> shift === iy) || (!!over && drawable(over));
         if (!replaced && !shownToo) continue;
         const rank = replaced ? Infinity : tilted ? tile.tier : ((tile.ix + 0.5) * span - cx) ** 2 + ((tile.iy + 0.5) * span - cy) ** 2;
         if (rank > victimRank) {
@@ -1538,7 +1544,7 @@ export function createLiveGroundLayer(
         let slot = existing && drawable(existing) ? existing.slot : allocate(foundTier, foundX, foundY, request, crownFree);
         if (slot < 0 && visible && frame && frame.exportBackground === undefined && foundTier > PINNED_TIER && !gl.isContextLost()) {
           // Every slot is marked on screen. A finer stand-in the next frame no longer needs gives its own at once.
-          slot = standInSlot(frame, foundTier, foundX, foundY, false);
+          slot = standInSlot(frame, foundTier, foundX, foundY, crownFree, false);
           // Else the marks may be about to go: the frame drew last what it no longer draws (`waitingForSlot`), is
           // behind the tiles (one landed or left since: the ancestor whose last quarter was just baked is still
           // marked) or fades tiles in over their ancestors. The next frames release those slots; holding the view now
@@ -1555,7 +1561,7 @@ export function createLiveGroundLayer(
             }
           }
           // Then a finer stand-in still on screen: its square shows an ancestor until its own tile is baked.
-          if (slot < 0) slot = standInSlot(frame, foundTier, foundX, foundY, true);
+          if (slot < 0) slot = standInSlot(frame, foundTier, foundX, foundY, crownFree, true);
         }
         if (slot < 0) {
           if (!visible) {
@@ -1905,9 +1911,10 @@ export function createLiveGroundLayer(
       wanted.clear();
       drawnDrapeTiles.clear();
       heldDrapeTiles.clear();
+      fadingDrapeTiles.clear();
       stats.treeCovered = stats.crownsUnderTrees = 0;
     },
-    resolve(squareTier: number, sx: number, sy: number, tier: number, priority: number, out: DrapeTile): boolean {
+    resolve(squareTier: number, sx: number, sy: number, tier: number, priority: number, out: DrapeTile, retainFiner = false): boolean {
       tier = shownTier(tier);
       const shift = squareTier - tier,
         ix = sx >> shift,
@@ -1921,8 +1928,9 @@ export function createLiveGroundLayer(
       out.floorPending = false;
       // Most nearby squares already have their floor. Avoid walking the
       // entire crowned ancestry only to overwrite its coordinates below.
-      const bareTile = crownFree ? selectTile(bare, squareTier, sx, sy, tier, out, exactTile, recentTreeTile, exactTile, 1) : undefined;
-      const crowned = bareTile ? undefined : selectTile(tiles, squareTier, sx, sy, tier, out, exactTile, recentTile, pictureTile);
+      const retain = retainFiner ? recentTreeTile : undefined;
+      const bareTile = crownFree ? selectTile(bare, squareTier, sx, sy, tier, out, exactTile, recentTreeTile, exactTile, 1, retain) : undefined;
+      const crowned = bareTile ? undefined : selectTile(tiles, squareTier, sx, sy, tier, out, exactTile, recentTile, pictureTile, 0, retain);
       wanted.add(tier, ix, iy, priority, Number(crownFree));
       if (cut || ahead) wanted.add(tier, ix, iy, cut ? priority : priority + AHEAD_PRIORITY, 1);
       // Retain a previous map tile for a turn back overhead without baking a second high-resolution
@@ -1948,7 +1956,7 @@ export function createLiveGroundLayer(
         const twin = bare.get(tileKey(tile.tier, tile.ix, tile.iy));
         let floor = twin && twin.generation === tile.generation && pictureTile(twin) ? twin : undefined;
         if (!floor && exactTile(tile)) {
-          floor = selectTile(bare, squareTier, sx, sy, tier, floorUv, exactTile, recentTreeTile, exactTile, 1);
+          floor = selectTile(bare, squareTier, sx, sy, tier, floorUv, exactTile, recentTreeTile, exactTile, 1, retain);
           if (floor) {
             out.bareU0 = floorUv.u0;
             out.bareV0 = floorUv.v0;
@@ -2010,7 +2018,7 @@ export function createLiveGroundLayer(
       if (!tile || tile.slot !== slot || !pictureTile(tile)) return false;
       const key = tileKey(tile.tier, tile.ix, tile.iy);
       if (tiles.get(key) !== tile && bare.get(key) !== tile) return false;
-      heldDrapeTiles.add(tile);
+      fadingDrapeTiles.add(tile);
       return true;
     },
     pageCount: () => (state ? pages.textures.length : 0),
@@ -2395,6 +2403,7 @@ export function createLiveGroundLayer(
         const terrain = options.terrain();
         draped.draw(frame, terrain, paperRgb(), options.cave?.(), options.night?.(), lighting, overlayCanopy, options.surveyContours?.(), sunHorizon.current(terrain, lighting), options.veil?.(), atmosphere(frame));
         for (const tile of heldDrapeTiles) tile.used = stamp;
+        for (const tile of fadingDrapeTiles) tile.used = stamp;
         for (const tile of drawnDrapeTiles) markDrawn(tile);
         drawnRevision = tileRevision;
         stats.drawCalls = draped.stats.drawCalls;
@@ -2578,6 +2587,7 @@ export function createLiveGroundLayer(
       bare.clear();
       drawnDrapeTiles.clear();
       heldDrapeTiles.clear();
+      fadingDrapeTiles.clear();
       drawnTopTiles.clear();
       resolver = undefined;
       resolveFailed = topMaskFailed = false;

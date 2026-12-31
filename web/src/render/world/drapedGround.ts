@@ -219,6 +219,7 @@ export class DrapedGround {
     // this pose. A second fade here would resubmit every visible layer
     // for 180 ms. Keep square fades when moving or without a retained frame.
     if (frame.moving) this.lastMotion = frame.now;
+    const retainFiner = !!frame.moving && frame.exportBackground === undefined;
     const blend = !frame.blendingScene && frame.quality !== 'light' && frame.exportBackground === undefined && (frame.moving || frame.now - this.lastMotion < 900);
     this.fades.begin();
     this.retreat.begin();
@@ -364,7 +365,7 @@ export class DrapedGround {
             x = 2 * ix + (q & 1),
             y = 2 * iy + (q >> 1);
           part.tier = needed;
-          resolved = tiles.resolve(tier + 1, x, y, needed, priority, part.tile) && part.tile.page < MAX_PAGES && resolved;
+          resolved = tiles.resolve(tier + 1, x, y, needed, priority, part.tile, retainFiner) && part.tile.page < MAX_PAGES && resolved;
           part.ink = !!drape?.resolve(tier + 1, x, y, needed, priority, part.drape, !!frame.moving);
         }
         if (resolved) {
@@ -377,13 +378,13 @@ export class DrapedGround {
       }
       const wanted = Math.min(needed, tier);
       const shown = wanted === 0 && tier > 0 && finest > 0 && camera.focal / depth > MATERIAL_ROOT_PIXELS / mapSize ? 1 : wanted;
-      if (!tiles.resolve(tier, ix, iy, shown, priority, tile) || tile.page >= MAX_PAGES) continue;
+      if (!tiles.resolve(tier, ix, iy, shown, priority, tile, retainFiner) || tile.page >= MAX_PAGES) continue;
       const ink = drape?.resolve(tier, ix, iy, shown, priority, drapeTile, !!frame.moving) ? drapeTile : undefined;
       const span = 2 ** (shown - tier),
         crowns = squareCrowns(tile, ink);
       // Check the immediate children for crown transitions and the moving
-      // ink hold. add() also handles jumps past several levels.
-      if (childTiers >= 0 && count + list.count - i + 3 <= MAX_PATCHES && (tile.span < span || (drape && (!ink || ink.span < span || (frame.moving && childTiers > shown))) || childCrowns & ~crowns)) {
+      // ground and ink hold. add() also handles jumps past several levels.
+      if (childTiers >= 0 && count + list.count - i + 3 <= MAX_PATCHES && (tile.span < span || (drape && (!ink || ink.span < span)) || (retainFiner && childTiers > shown) || childCrowns & ~crowns)) {
         let improved = false;
         for (let q = 0; q < 4; q++) {
           const x = 2 * ix + (q & 1),
@@ -396,7 +397,7 @@ export class DrapedGround {
           // Only the ground may need the old tier for a change of tree cover.
           part.tier = shown;
           const groundTier = (previousCrowns.get(child) ?? 0) & ~crowns ? Math.min(finest, Math.max(shown, previous.get(child) ?? shown)) : shown;
-          if (!tiles.resolve(tier + 1, x, y, groundTier, priority, part.tile) || part.tile.page >= MAX_PAGES || part.tile.span < tile.span * 0.5) quadrantOf(part.tile, tile, q);
+          if (!tiles.resolve(tier + 1, x, y, groundTier, priority, part.tile, retainFiner) || part.tile.page >= MAX_PAGES || part.tile.span < tile.span * 0.5) quadrantOf(part.tile, tile, q);
           part.ink = !!drape?.resolve(tier + 1, x, y, part.tier, priority, part.drape, !!frame.moving);
           if (ink && (!part.ink || part.drape.span < ink.span * 0.5)) {
             quadrantOf(part.drape, ink, q);
