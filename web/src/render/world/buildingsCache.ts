@@ -934,10 +934,10 @@ export class BuildingBlockCache {
         const room = Math.max(1, Math.min(BUILD_CHUNK, Math.floor((deadline - performance.now()) / this.buildingMs))),
           to = Math.min(count, job.next + room, job.cell < CELLS ? cells[job.cell + 1] : count),
           chunkStart = performance.now(),
-          part = blockPart(job.slot.block, job.level, paint, seat!, job.next, to);
+          part = blockPart(job.slot.block, job.level, paint, seat!, job.next, to, job.panels);
         this.buildingMs = Math.max(0.02, this.buildingMs * 0.7 + ((performance.now() - chunkStart) / (to - job.next)) * 0.3);
         countWork('volumes.meshBuildingVisits', to - job.next);
-        const indexed = indexBuildingPart(job.panels ? job.panels.extract(part) : part, job.unique);
+        const indexed = indexBuildingPart(part, job.unique);
         if (job.panels) {
           indexed.low = Math.min(indexed.low, job.panels.low);
           indexed.high = Math.max(indexed.high, job.panels.high);

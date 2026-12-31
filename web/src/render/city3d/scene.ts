@@ -23,6 +23,8 @@ export interface City3dSceneOptions {
   ground?: SeatGround;
   waterAt?: City3dHeight;
   terraces?: boolean;
+  /** World display only. Distant blocks need the body before any roof faces. */
+  deferRoofs?: boolean;
 }
 
 /** Seats of the footprint pieces of a building on the natural ground, as city3dScene seats it: what the ground is shaped to
@@ -39,7 +41,7 @@ export function city3dScene(scene: PlacementBatch, options: City3dSceneOptions =
   // Thousands of full tree meshes exceed the page's 4 GB and kill it (elven 10k).
   const lightTrees = scene.buildings.filter(hasTreeDwelling).length > LIGHT_TREES_FROM;
   const { heightAt, waterAt, ground } = options;
-  const buildings = scene.buildings.map(source => withRoleModel(source, silhouetteBuilding(source, heightAt, waterAt, lightTrees, options.terraces ?? true, ground)));
+  const buildings = scene.buildings.map(source => withRoleModel(source, silhouetteBuilding(source, heightAt, waterAt, lightTrees, options.terraces ?? true, ground, options.deferRoofs)));
   if (heightAt) buildings.forEach((b, i) => facades.set(scene.buildings[i], new WeakRef(b)));
   return { ...scene, materials: [...(scene.materials ?? []), ...CITY3D_MATERIALS], buildings };
 }

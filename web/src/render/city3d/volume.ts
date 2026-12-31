@@ -5,10 +5,11 @@
 import type { ArchitectureVolume } from '../../../../rust/bridge/urbanArchitecture';
 import type { MaterialSlots, Surface } from '../../../../rust/bridge/housesContract';
 import { RoofMesh } from './types';
+import { deferHouseRoof, type HouseRoof } from './packedRoof';
 
 // ---------------------------------------------------------------- buildings
-export function baseVolume(id: string, footprint: Surface, z: number, wall: number, rise: number, materials: MaterialSlots, roof: RoofMesh, roofSystem: string, foundation: ArchitectureVolume['foundation'], levels?: ArchitectureVolume['levels']): ArchitectureVolume {
-  return {
+export function baseVolume(id: string, footprint: Surface, z: number, wall: number, rise: number, materials: MaterialSlots, roof: RoofMesh | HouseRoof, roofSystem: string, foundation: ArchitectureVolume['foundation'], levels?: ArchitectureVolume['levels']): ArchitectureVolume {
+  const volume: Omit<ArchitectureVolume, 'roof_mesh'> = {
     id,
     footprint,
     levels: levels ?? [{ index: 0, footprint, z_m: z, height_m: wall }],
@@ -22,7 +23,8 @@ export function baseVolume(id: string, footprint: Surface, z: number, wall: numb
     materials,
     role: 'main',
     envelope: 'walled',
-    roof_mesh: roof,
     foundation,
   };
+  if ('build' in roof) return deferHouseRoof(volume, roof);
+  return Object.assign(volume, { roof_mesh: roof });
 }

@@ -150,7 +150,7 @@ const fungalCache: Record<FungalDetail, RecentCache<ArchitectureVolume, Mesh>> =
 /** The fruiting bodies of a myconid volume at a building detail: Extra's model at every detail, coarser below Extra
  * (fungalForm.ts). Undefined for any other volume, or when the volume keeps its own roof. */
 export function fungalRoofMesh(volume: OverviewVolume, culture: string, detail: FungalDetail): Mesh | undefined {
-  if (!volume.roof_mesh || !isFungalCap(volume, culture)) return undefined;
+  if (!isFungalCap(volume, culture) || !volume.roof_mesh) return undefined;
   const cache = fungalCache[detail];
   let mesh = cache.get(volume);
   if (!mesh) cache.set(volume, (mesh = fungalDwelling(volume, detail)));

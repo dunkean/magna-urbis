@@ -4,7 +4,7 @@
  */
 import type { ArchitectureVolume, PlacedBuilding } from '../../../../rust/bridge/urbanArchitecture';
 import { surfaceTriangles, MINOR_VOLUME_ROLE, type OverviewVolume, type SeatedVolume } from '../urbanBuildingGeometry';
-import { pieceTerrace, pieceVolumes, readMassing, scaledRing, shedWalls, stiltDeck, stiltSupports, volumeRoof, type MassingPiece } from '../cityMassing';
+import { pieceTerrace, pieceVolumes, withVolumeFaces, readMassing, scaledRing, shedWalls, stiltDeck, stiltSupports, volumeRoof, type MassingPiece, type ResolvedVolume } from '../cityMassing';
 import { lightCrowns } from '../cityTrees';
 import { City3dHeight } from './types';
 import { surfaceArea, ringCentre, RoofBuilder, flatRoof, orientedBox, ringArea, ridgeRoof, insetRoof } from './roofGeometry';
@@ -13,15 +13,73 @@ import { silhouetteMassing, Programme, hash, CITY3D_LEVEL_M } from './massing';
 import { CITY3D_FOOTING_DEPTH_M, CITY3D_POST_SINK_M, footprintTerrain, massingSeats, shapedTo, terraceFooting, wholeSeat, type PieceSeat, type SeatGround } from './terrainSeat';
 import { treeDetails, trunkFoot, stiltPosts } from './treeDwelling';
 import { baseVolume } from './volume';
-import { lazyRoof, packRoof } from './packedRoof';
+import { type HouseRoof, lazyRoof, packRoof } from './packedRoof';
 import type { RoofMesh } from './types';
 import { featureBox, overhang, shedFrame, standingFeatures } from './features';
-import { volumeDetails } from './volumeDetails';
+import { hillsideOpenings, volumeDetails } from './volumeDetails';
 
 const PLANAR_ROOFS = new Set(['gable', 'hip', 'pyramid', 'shed', 'ring']);
 
 /** Ground drop under a body from which its openings look at the ground along its walls, m. */
 const OPENINGS_DROP_M = 0.3;
+
+/** Same roof faces and ordering for immediate and streamed buildings. */
+function roofShell(roof: RoofBuilder, v: ResolvedVolume, i: number, j: number, base: number, wallId: string, crown: string): void {
+  const centre = ringCentre(v.shape.outer), over = v.detail?.overhang_m ?? 0;
+  for (const face of volumeRoof(v, i, j)) {
+    const points = face.points.map(p => ({ ...p, z: p.z + base }));
+    // Lofting a gable also emits its triangular end walls. A
+    // vertical panel carries the wall finish, never courses of
+    // thatch or tile, nor a second flat skirt at the threshold.
+    // Some generated ridges stop 5 cm inside the end wall, even
+    // for a shallow loft. Accept a batter of up to 1 in 16.
+    if (v.roof === 'gable' && Math.abs(face.normal[2]) < 1 / 16) {
+      roof.gable(points, wallId, centre);
+      continue;
+    }
+    if (face.holes?.length)
+      for (const triangle of surfaceTriangles([{ outer: points, holes: face.holes }]))
+        roof.face(
+          triangle.map(p => ({ ...p, z: points[0].z })),
+          crown,
+        );
+    else roof.face(points, crown, face.hiddenEdge, face.lines);
+    // Explicit pans already carry their eaves: no skirt is added to them.
+    if (over > 0 && !v.pans) overhang(roof, points, base + v.eave_m, centre, over, crown);
+  }
+  for (const gable of [...(v.gables ?? []), ...shedWalls(v)])
+    roof.gable(
+      gable.map(p => ({ ...p, z: p.z + base })),
+      wallId,
+      centre,
+    );
+}
+
+/** Only display data, never a live sampler. Read the hillside openings while
+ * the correct relief is still installed. Flat walls can resolve openings later. */
+class HouseRecipe implements HouseRoof {
+  private readonly openings?: ReturnType<typeof hillsideOpenings>;
+  constructor(private readonly v: ResolvedVolume, private readonly i: number, private readonly j: number,
+    private readonly base: number, private readonly id: string, private readonly cellar: boolean,
+    private readonly wall: string, private readonly crown: string, heightAt?: City3dHeight) {
+    if (heightAt) this.openings = hillsideOpenings(v, base, id, heightAt, cellar);
+  }
+  build(): RoofMesh {
+    const roof = new RoofBuilder();
+    roofShell(roof, withVolumeFaces(this.v), this.i, this.j, this.base, this.wall, this.crown);
+    return roof.mesh();
+  }
+  finish(shell: RoofMesh): RoofMesh {
+    const roof = new RoofBuilder();
+    // An overview reader may still hold the original arrays.
+    for (const point of shell.vertices) roof.vertices.push(point);
+    for (const face of shell.faces) roof.faces.push(face);
+    if (this.openings) this.openings.append(roof);
+    else volumeDetails(roof, this.v, this.base, this.wall, this.id, undefined, this.cellar);
+    return roof.mesh();
+  }
+}
+
 /** The seats last computed for a building: the ground is shaped to them before its mesh stands on them. */
 const SEATS = new WeakMap<PlacedBuilding, { ground?: SeatGround; waterAt?: City3dHeight; seats: PieceSeat[] }>();
 const fixedFarmSeat = (building: PlacedBuilding): boolean => (building as PlacedBuilding & { programme?: { fixedFarmSeat?: boolean } }).programme?.fixedFarmSeat === true;
@@ -50,7 +108,7 @@ export function silhouetteSeats(building: PlacedBuilding, ground?: SeatGround, w
  * terrain sample under the whole footprint so no wall floats above a slope or a cliff. `terraces`: false drops the
  * built terraces of the massing (Advanced › "Built terraces"), each piece then standing on its own footing. `ground`: the
  * natural ground the floors are cut into (terrainSeat.ts); `heightAt` is the ground as drawn around them. */
-export function silhouetteBuilding(building: PlacedBuilding, heightAt?: City3dHeight, waterAt?: City3dHeight, lightTrees = false, terraces = true, ground: SeatGround | undefined = heightAt && { at: heightAt, cut: true }): PlacedBuilding {
+export function silhouetteBuilding(building: PlacedBuilding, heightAt?: City3dHeight, waterAt?: City3dHeight, lightTrees = false, terraces = true, ground: SeatGround | undefined = heightAt && { at: heightAt, cut: true }, deferRoofs = false): PlacedBuilding {
   const footprint = building.footprint,
     area = surfaceArea(footprint),
     m = silhouetteMassing(building, area);
@@ -73,7 +131,7 @@ export function silhouetteBuilding(building: PlacedBuilding, heightAt?: City3dHe
     // City massing (cityMassing.ts): one volume per preview piece, its own height and roof. Each body is seated on the
     // ground under it (a barn downhill of its house stands on its own ground, not lifted to the house floor); on a stilt
     // site every piece stays above the water under it.
-    const pieces = footprint.map((shape, i) => pieceVolumes(shape, massing[i]));
+    const pieces = footprint.map((shape, i) => pieceVolumes(shape, massing[i], deferRoofs));
     if (culture === 'necropolis') for (const piece of pieces) for (const volume of piece)
       volume.detail = { ...volume.detail, openings: 'none' };
     const seats = silhouetteSeats(building, ground, waterAt);
@@ -96,6 +154,9 @@ export function silhouetteBuilding(building: PlacedBuilding, heightAt?: City3dHe
           roof = new RoofBuilder();
         const materials = paletteSlots(plain, culture, v.wall, v.cover, v.tone, role + (v.wall === 'stone' ? ' monument' : ''), v.tint),
           wallId = materials.coating;
+        const deferred = deferRoofs && !compound && !piece.yardFrame && !v.tree && !v.detail?.form && !v.detail?.stilts_m &&
+          !v.detail?.features?.length && v.cover !== 'ruin' && v.rise_m > 0.05 && PLANAR_ROOFS.has(v.roof);
+        if (!deferred) v = withVolumeFaces(v);
         if (v.cover === 'ruin') {
           // Keep the source plan for seats, collision and editing. The same
           // iterator builds the breached masonry for drawing and picking.
@@ -132,7 +193,6 @@ export function silhouetteBuilding(building: PlacedBuilding, heightAt?: City3dHe
           return lazyRoof(volume, mesh);
         }
         const over = v.detail?.overhang_m ?? 0,
-          centre = ringCentre(v.shape.outer),
           lift = v.detail?.stilts_m ?? 0;
         const body = wallId;
         if (lift > 0) {
@@ -157,35 +217,8 @@ export function silhouetteBuilding(building: PlacedBuilding, heightAt?: City3dHe
         const greens = form === 'tree',
           crown = greens ? 'city3d:tree:crown@5f8247' : materials.cladding,
           roofStart = roof.faces.length;
-        // fungalRoofMesh builds the crown directly at the requested detail.
-        if (form !== 'mushroom' && yard !== 'deck')
-          for (const face of volumeRoof(v, i, j)) {
-            const points = face.points.map(p => ({ ...p, z: p.z + base }));
-            // Lofting a gable also emits its triangular end walls. A
-            // vertical panel carries the wall finish, never courses of
-            // thatch or tile, nor a second flat skirt at the threshold.
-            // Some generated ridges stop 5 cm inside the end wall, even
-            // for a shallow loft. Accept a batter of up to 1 in 16.
-            if (v.roof === 'gable' && Math.abs(face.normal[2]) < 1 / 16) {
-              roof.gable(points, wallId, centre);
-              continue;
-            }
-            if (face.holes?.length)
-              for (const triangle of surfaceTriangles([{ outer: points, holes: face.holes }]))
-                roof.face(
-                  triangle.map(p => ({ ...p, z: points[0].z })),
-                  crown,
-                );
-            else roof.face(points, crown, face.hiddenEdge, face.lines);
-            // Explicit pans already carry their eaves: no skirt is added to them.
-            if (over > 0 && !v.pans) overhang(roof, points, base + v.eave_m, centre, over, crown);
-          }
-        for (const gable of [...(v.gables ?? []), ...shedWalls(v)])
-          roof.gable(
-            gable.map(p => ({ ...p, z: p.z + base })),
-            wallId,
-            centre,
-          );
+        // Fungal roofs use the crown for their requested detail.
+        if (!deferred && form !== 'mushroom' && yard !== 'deck') roofShell(roof, v, i, j, base, wallId, crown);
         const roofEnd = roof.faces.length;
         const bodyShape = organic ? { outer: scaledRing(v.shape.outer, form === 'tree' ? 0.22 : 0.3), holes: [] } : v.shape;
         if (yard) {
@@ -210,7 +243,7 @@ export function silhouetteBuilding(building: PlacedBuilding, heightAt?: City3dHe
             );
           }
           volumeDetails(roof, v, base, body, `${building.id}:${i}:${j}`);
-        } else volumeDetails(roof, v, base, body, `${building.id}:${i}:${j}`, lift > 0 ? undefined : openingGround, !terrace);
+        } else if (!deferred) volumeDetails(roof, v, base, body, `${building.id}:${i}:${j}`, lift > 0 ? undefined : openingGround, !terrace);
         const standing = roof.faces.length;
         standingFeatures(roof, v, base);
         const system = v.roof === 'flat' ? 'RF-FLAT' : v.roof === 'hip' || v.roof === 'pyramid' || v.roof === 'tent' ? 'RF-HIP' : 'RF-GABLE';
@@ -223,7 +256,7 @@ export function silhouetteBuilding(building: PlacedBuilding, heightAt?: City3dHe
           v.eave_m - raisedBy,
           Math.max(0, v.rise_m),
           materials,
-          roof.mesh(),
+          deferred ? new HouseRecipe(v, i, j, base, `${building.id}:${i}:${j}`, !terrace, wallId, crown, openingGround) : roof.mesh(),
           system,
           { ...foundation, footprint: raisedBy || terrace ? [] : [bodyShape], z_max_m: lift > 0 ? foundation.z_min_m : ground },
           [{ index: 0, footprint: [bodyShape], z_m: z0, height_m: v.eave_m + base - z0 }],
@@ -243,7 +276,7 @@ export function silhouetteBuilding(building: PlacedBuilding, heightAt?: City3dHe
         else if (roof.faces.length > standing) volume.overview_faces = [standing, roof.faces.length];
         // The overview LOD drops small decorative volumes (urbanBuildingGeometry.ts).
         if (v.minor) volume.role = MINOR_VOLUME_ROLE;
-        return packRoof(volume);
+        return deferred ? volume : packRoof(volume);
       });
     });
     const treeCrowns = massing.some(p => p.volumes?.some(v => v.form === 'tree'));

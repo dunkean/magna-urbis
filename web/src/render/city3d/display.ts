@@ -125,6 +125,7 @@ export type City3dReuse = WeakMap<PlacedBuilding, { building: PlacedBuilding; li
  * buildings already made, and keeps those made here; light tree dwellings are always made again (their steps count them). */
 export function* city3dBuildingsSteps(scene: PlacementBatch | undefined, options: City3dSceneOptions, reuse?: City3dReuse): Generator<void, City3dDisplayScene | undefined> {
   if (!scene) return city3dBuildings(scene, options);
+  const displayOptions = { deferRoofs: true, ...options };
   const trees = scene.buildings.filter(isTreeDwelling),
     light = trees.length > LIGHT_TREES_FROM,
     order = new Map(scene.buildings.map((b, i) => [b, i]));
@@ -146,7 +147,7 @@ export function* city3dBuildingsSteps(scene: PlacementBatch | undefined, options
   let materials: City3dDisplayScene['materials'];
   for (const chunk of chunks) {
     if (!chunk.length) continue;
-    const part = city3dScene({ ...scene, buildings: chunk }, options);
+    const part = city3dScene({ ...scene, buildings: chunk }, displayOptions);
     materials ??= part.materials;
     part.buildings.forEach((building, i) => {
       made.push({ source: chunk[i], building });

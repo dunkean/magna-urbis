@@ -46,8 +46,35 @@ export function overhang(roof: RoofBuilder, points: Vertex3[], eave: number, c: 
   }
 }
 
+/** Resolve hillside openings against the current relief once. Keep the span on the
+ * actual facade and its two absolute elevations until a near mesh is requested.
+ * Only upright walls on the outer ring use this representation. */
+export class FacadeLayout {
+  private readonly spans: number[] = [];
+  private readonly materials: string[] = [];
+  constructor(
+    private readonly ring: Point[],
+    private readonly outward: number,
+  ) {}
+  add(a: Point, s0: number, s1: number, z0: number, z1: number, off: number, material: string, door: boolean): void {
+    const edge = this.ring.indexOf(a);
+    this.spans.push(door ? ~edge : edge, s0, s1, z0, z1, off);
+    this.materials.push(material);
+  }
+  append(roof: RoofBuilder): void {
+    const rows = this.spans;
+    for (let i = 0; i < rows.length; i += 6) {
+      const door = rows[i] < 0,
+        edge = door ? ~rows[i] : rows[i];
+      const draw = door ? facadeDoor : facadeQuad;
+      draw(roof, this.ring[edge], this.ring[(edge + 1) % this.ring.length], this.outward, rows[i + 1], rows[i + 2], rows[i + 3], rows[i + 4], rows[i + 5], this.materials[i / 6]);
+    }
+  }
+}
+
 /** Facade quad on an edge: `s0..s1` metres along it from `a`, `z0..z1` up, `off` out of the wall. */
-export function facadeQuad(roof: RoofBuilder, a: Point, b: Point, outward: number, s0: number, s1: number, z0: number, z1: number, off: number, material: string, batter?: { center: Point; ground: number; height: number }): void {
+export function facadeQuad(roof: RoofBuilder | FacadeLayout, a: Point, b: Point, outward: number, s0: number, s1: number, z0: number, z1: number, off: number, material: string, batter?: { center: Point; ground: number; height: number }): void {
+  if (roof instanceof FacadeLayout) return roof.add(a, s0, s1, z0, z1, off, material, false);
   const l = Math.hypot(b.x - a.x, b.y - a.y) || 1,
     ux = (b.x - a.x) / l,
     uy = (b.y - a.y) / l,
@@ -63,8 +90,9 @@ export function facadeQuad(roof: RoofBuilder, a: Point, b: Point, outward: numbe
 
 /** Mark the entry face at construction, including doors raised above the street or cut into a hillside. */
 export function facadeDoor(...args: Parameters<typeof facadeQuad>): void {
-  const roof = args[0],
-    before = roof.faces.length;
+  const roof = args[0];
+  if (roof instanceof FacadeLayout) return roof.add(args[1], args[4], args[5], args[6], args[7], args[8], args[9], true);
+  const before = roof.faces.length;
   facadeQuad(...args);
   if (roof.faces.length > before) roof.faces[before].entrance = true;
 }

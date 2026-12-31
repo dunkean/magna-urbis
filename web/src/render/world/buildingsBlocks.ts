@@ -1,3 +1,4 @@
+import type { FacadePanels } from './buildingsPanels';
 /**
  * The town of the world view in blocks, without GL: which buildings each world block holds, where a vertex stands on
  * the terrain (the seat), the level of detail a block wants in a frame, and its vertices at that level. buildingsCache owns the uploads and retained levels; buildingsLayer selects and draws them.
@@ -266,14 +267,14 @@ export const meshKey = (appearance: UrbanBuildingAppearance): string => (appeara
 
 /** The vertices of the buildings `from` to `to` of a block at a level, all groups in one array: a block of a dense town
  * is built in parts over several work slices, then copied part by part into one buffer (one draw). */
-export function blockPart(block: BuildingBlock, level: number, paint: BuildingPaint, seat: BuildingSeat, from: number, to: number): Float32Array {
+export function blockPart(block: BuildingBlock, level: number, paint: BuildingPaint, seat: BuildingSeat, from: number, to: number, panels?: FacadePanels): Float32Array {
   paint.slots?.at(level);
   // From afar a flight of steps is the painted street alone.
   const buildings = block.buildings.slice(from, to).filter(b => level === 0 || !b.id.startsWith('city3d-stairs'));
   if (block.yard) return joinParts(buildingBatches(buildings, block.origin, paint, level > 0, undefined, level, seat).map(batch => batch.data));
   const extra = showsCraftedHouses(paint.appearance),
     farTree = (b: Building3dVisual): Building3dVisual => (isBuildingProjection(b) ? b : farTreeBuilding(b, extra));
-  if (level !== BOX_LEVEL) return joinParts(buildingBatches(buildings, block.origin, paint, level > 0, undefined, undefined, seat, level > 0 ? farTree : undefined).map(batch => batch.data));
+  if (level !== BOX_LEVEL) return joinParts(buildingBatches(buildings, block.origin, paint, level > 0, undefined, undefined, seat, level > 0 ? farTree : undefined, panels).map(batch => batch.data));
   // An open volume (a tree dwelling's trunk and crown, a hall on posts) has no body a box could stand for: its box was a
   // solid column and its overview a floating cap, so it keeps its own mesh, or its far one (farTreeBuilding).
   const minimal = paint.appearance.roof === 'minimal';

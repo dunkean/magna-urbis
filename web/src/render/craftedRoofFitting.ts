@@ -1,3 +1,4 @@
+import { overviewRoof } from './city3d/packedRoof';
 import { RecentCache } from './recentCache';
 import type { Vertex3 } from '../../../rust/bridge/housesContract';
 import type { BuildingVector, OverviewVolume } from './urbanBuildingGeometry';
@@ -28,7 +29,7 @@ export function craftedRoofFitting(volume: OverviewVolume, culture: string, quad
   for (const c of volume.id) seed = (Math.imul(31, seed) + c.charCodeAt(0)) | 0;
   seed = Math.imul(seed ^ (seed >>> 16), 0x45d9f3b) >>> 0;
   if (seed % 100 > (plant ? 69 : compact ? 86 : 63)) return;
-  const mesh = volume.roof_mesh,
+  const mesh = compact ? overviewRoof(volume) : volume.roof_mesh,
     [start, end] = volume.overview_roof_faces ?? [0, mesh.faces.length];
   let area = 0,
     points: Vertex3[] | undefined,

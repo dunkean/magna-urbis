@@ -5,6 +5,7 @@ import type { NativeBuildingProjection } from '../ui/urbanBuildingProjection';
 import { retainBuildingFeature, type BuildingFeatureLod } from './urbanBuildingFeatureLod';
 import { earcut } from './cityGlEarcut';
 import type { RoofMesh } from './city3d/types';
+import { overviewRoof } from './city3d/packedRoof';
 import { boundaryOf, emitBoundary } from './craftedBoundaries';
 import { craftedYurt } from './craftedYurt';
 import { craftedArchitecture } from './craftedArchitecture';
@@ -507,7 +508,7 @@ export function eachBuildingTriangle(building: Building3dVisual, emit: (triangle
       continue;
     }
     if (volume.envelope !== 'open') for (const level of volume.levels) extrude(level.footprint, level.z_m, level.height_m, level.materials ?? volume.materials, false);
-    const mesh = volume.roof_mesh;
+    const mesh = overview ? overviewRoof(volume) : volume.roof_mesh;
     if (!overview) {
       if (crown?.volume === volume) emitRoofFaces(crown.mesh, volume.materials, out);
       if (front?.volume === volume) emitRoofFaces(front.mesh, volume.materials, out);

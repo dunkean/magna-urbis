@@ -5,7 +5,7 @@
 import type { Point, Vertex3 } from '../../../../rust/bridge/housesContract';
 import { scaledRing, type ResolvedVolume } from '../cityMassing';
 import { RoofBuilder, ringArea, insetRing, ringCentre } from './roofGeometry';
-import { featureDome, featureBox, facadeDoor, facadeQuad } from './features';
+import { featureDome, featureBox, facadeDoor, facadeQuad, FacadeLayout } from './features';
 import { OPENING, LIT_WINDOW } from './materials';
 import { hash, CITY3D_LEVEL_M } from './massing';
 import { frontRhythm } from '../houseFrontPaint';
@@ -200,6 +200,23 @@ export function volumeDetails(roof: RoofBuilder, v: ResolvedVolume, ground: numb
     }
     return;
   }
+  openings(roof, v, ground, id, out, parapet, groundAt, cellar);
+}
+
+/** Pitched, upright houses have no rooftop boxes or parapets. Resolve only the
+ * placement of their openings before the shared terrain sampler changes. */
+export function hillsideOpenings(v: ResolvedVolume, ground: number, id: string, groundAt: City3dHeight, cellar: boolean): FacadeLayout {
+  const ring = v.shape.outer,
+    out = ringArea(ring) >= 0 ? 1 : -1;
+  const layout = new FacadeLayout(ring, out);
+  openings(layout, v, ground, id, out, 0, groundAt, cellar);
+  return layout;
+}
+
+function openings(roof: RoofBuilder | FacadeLayout, v: ResolvedVolume, ground: number, id: string, out: number, parapet: number, groundAt: City3dHeight | undefined, cellar: boolean): void {
+  const d = v.detail ?? {},
+    n = v.shape.outer.length,
+    eave = ground + v.eave_m;
   // Edges by length: red trim band, then a door and windows on the longest ones.
   // Small decorative volumes (chimneys, dormers, porches) have no openings.
   if (d.openings === 'none' || v.minor) return;
@@ -286,7 +303,7 @@ export function volumeDetails(roof: RoofBuilder, v: ResolvedVolume, ground: numb
 
 /** Openings of the storeys under the floor, on the walls the hill leaves bare downhill: windows level along each wall, and a
  * door at the ground where a whole storey stands free. */
-function lowerStorey(roof: RoofBuilder, edges: readonly { a: Point; b: Point; l: number }[], out: number, floor: number, outside: (e: { a: Point; b: Point; l: number }, s: number) => number, h: number): void {
+function lowerStorey(roof: RoofBuilder | FacadeLayout, edges: readonly { a: Point; b: Point; l: number }[], out: number, floor: number, outside: (e: { a: Point; b: Point; l: number }, s: number) => number, h: number): void {
   let doors = 0;
   for (const e of edges) {
     const count = Math.max(1, Math.floor((e.l - 0.6) / 2.8));

@@ -197,7 +197,50 @@ function fillsCourtyard(shape: Shape, m: MassingPiece, volumes: ResolvedVolume[]
   courtChecks.set(m, { shape, fills });
   return fills;
 }
-export function pieceVolumes(shape: Shape, m: MassingPiece): ResolvedVolume[] {
+// An immutable programme already owns the numeric face lists. A streamed display
+// volume needs their point objects only when a block asks for the roof.
+const deferredFaces = new WeakMap<ResolvedVolume, MassingVolume>();
+export function withVolumeFaces(volume: ResolvedVolume): ResolvedVolume {
+  const source = deferredFaces.get(volume);
+  if (!source) return volume;
+  const decoded = { ...volume };
+  decodeFaces(decoded, source);
+  return decoded;
+}
+function decodeFaces(resolved: ResolvedVolume, v: MassingVolume): void {
+  const pans = readFaces(v.pans), gables = readFaces(v.gables);
+  if (pans) {
+    resolved.pans = pans;
+    if (Array.isArray(v.pan_lines))
+      resolved.panLines = pans.map((pan, i) => {
+        const lines = v.pan_lines![i];
+        return Array.isArray(lines) &&
+          lines.every((line, j) => {
+            if (!Array.isArray(line) || line.length !== 3) return false;
+            const [side, from, to] = line,
+              prev = lines[j - 1];
+            return Number.isInteger(side) && side >= 0 && side < pan.length && finite(from) && finite(to) && from >= 0 && to <= 1 && from < to && (!prev || prev[0] < side || (prev[0] === side && prev[2] <= from));
+          })
+          ? lines
+          : undefined;
+      });
+    if (Array.isArray(v.pan_snow_sources)) {
+      const sources = new Map<string, Vertex3[]>();
+      resolved.panSnowSources = pans.map((_, i) => {
+        const source = v.pan_snow_sources![i];
+        if (!Array.isArray(source) || source.length < 9 || source.length % 3 !== 0 || !source.every(finite)) return undefined;
+        const key = source.join(',');
+        const cached = sources.get(key);
+        if (cached) return cached;
+        const points = readFaces([source])?.[0];
+        if (points) sources.set(key, points);
+        return points;
+      });
+    }
+  }
+  if (gables?.length) resolved.gables = gables;
+}
+export function pieceVolumes(shape: Shape, m: MassingPiece, deferFaces = false): ResolvedVolume[] {
   const out: ResolvedVolume[] = [];
   if (Array.isArray(m.volumes))
     for (const v of m.volumes) {
@@ -225,40 +268,10 @@ export function pieceVolumes(shape: Shape, m: MassingPiece): ResolvedVolume[] {
           features: Array.isArray(v.features) ? v.features.filter(f => f && ['x', 'y', 'w', 'd', 'h', 'angle'].every(k => finite((f as unknown as Record<string, unknown>)[k]))) : undefined,
         },
       });
-      const resolved = out[out.length - 1],
-        pans = readFaces(v.pans),
-        gables = readFaces(v.gables);
+      const resolved = out[out.length - 1];
       if (finite(v.base_m) && v.base_m > 0) resolved.base_m = Math.min(v.base_m, v.eave_m);
-      if (pans) {
-        resolved.pans = pans;
-        if (Array.isArray(v.pan_lines))
-          resolved.panLines = pans.map((pan, i) => {
-            const lines = v.pan_lines![i];
-            return Array.isArray(lines) &&
-              lines.every((line, j) => {
-                if (!Array.isArray(line) || line.length !== 3) return false;
-                const [side, from, to] = line,
-                  prev = lines[j - 1];
-                return Number.isInteger(side) && side >= 0 && side < pan.length && finite(from) && finite(to) && from >= 0 && to <= 1 && from < to && (!prev || prev[0] < side || (prev[0] === side && prev[2] <= from));
-              })
-              ? lines
-              : undefined;
-          });
-        if (Array.isArray(v.pan_snow_sources)) {
-          const sources = new Map<string, Vertex3[]>();
-          resolved.panSnowSources = pans.map((_, i) => {
-            const source = v.pan_snow_sources![i];
-            if (!Array.isArray(source) || source.length < 9 || source.length % 3 !== 0 || !source.every(finite)) return undefined;
-            const key = source.join(',');
-            const cached = sources.get(key);
-            if (cached) return cached;
-            const points = readFaces([source])?.[0];
-            if (points) sources.set(key, points);
-            return points;
-          });
-        }
-      }
-      if (gables?.length) resolved.gables = gables;
+      if (deferFaces && (v.pans || v.gables)) deferredFaces.set(resolved, v);
+      else decodeFaces(resolved, v);
       if (v.minor === true) resolved.minor = true;
       const tint = wallTint(v.tint) ?? wallTint(m.tint);
       if (tint) resolved.tint = tint;

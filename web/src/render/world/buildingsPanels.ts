@@ -79,21 +79,26 @@ export class FacadePanels {
     this.high = Math.max(this.high, v[a + 9] + Math.max(v[a + 1], v[c + 1]));
     return true;
   }
-  /** Compact the remaining triangles in place, before indexing. */
-  extract(data: Float32Array): Float32Array {
+  /** Flush one painted building to the shared instance buffer before growing the next
+   * one. Earlier vertices and the unused tail of the batch are outside this range. */
+  compact(data: Float32Array, start: number, end: number): number {
     const bits = new Uint32Array(data.buffer, data.byteOffset, data.length);
-    let at = 0,
-      from = 0;
-    for (let i = 0; i + 6 * S <= data.length; i += 3 * S) {
+    let at = start,
+      from = start;
+    for (let i = start; i + 6 * S <= end; i += 3 * S) {
       if (!this.take(data, bits, i)) continue;
       if (at !== from) data.copyWithin(at, from, i);
       at += i - from;
       from = i + 6 * S;
       i += 3 * S;
     }
-    if (!from) return data;
-    data.copyWithin(at, from);
-    const length = at + data.length - from;
+    if (from === start) return end;
+    data.copyWithin(at, from, end);
+    return at + end - from;
+  }
+  extract(data: Float32Array): Float32Array {
+    const length = this.compact(data, 0, data.length);
+    if (length === data.length) return data;
     return length < data.length / 2 ? data.slice(0, length) : data.subarray(0, length);
   }
   /** Append to the ordinary vertex storage, whose allocation already includes these bytes. */

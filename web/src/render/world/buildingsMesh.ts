@@ -1,3 +1,4 @@
+import type { FacadePanels } from './buildingsPanels';
 import { visualEffects } from '../visualEffects';
 import { houseFittings } from './houseFittings';
 import { craftedMode } from '../roofMode';
@@ -698,6 +699,7 @@ export function buildingBatches(
   yardLevel?: number,
   seat: BuildingSeat = viewSeat,
   visualOf?: (source: Building3dVisual) => Building3dVisual,
+  panels?: FacadePanels,
 ): BuildingBatchData[] {
   // Vertices go straight into one growing Float32Array per group. `seen` holds the colour objects already checked
   // against the palette (a building's faces share a few of them), so the palette is scanned once per colour, not once
@@ -714,6 +716,7 @@ export function buildingBatches(
   const patterns = showsCraftedHouses(appearance) ? new Map(paint.materials.map(m => [m.id, m.pattern])) : undefined;
   const litWalls: LitWall[] = [],
     litOpenings: LitOpening[] = [];
+  let panelStart = 0;
   for (const source of buildings) {
     // Box and crafted projections keep their own paint inputs, but their slots belong to the scene object.
     const original = visualOf ? visualOf(source) : source;
@@ -985,6 +988,12 @@ export function buildingBatches(
       for (let i = 0; i < triangles.length; i++) paintTriangle(triangles[i], masks[i] ?? 0);
     } else eachBuildingTriangle(building, paintTriangle, overview, featureLod, yardLevel, paint.yardStrips, detailed, false, ruinDetail);
     if (litWalls.length) lightWalls(litWalls, tower ? [] : litOpenings, overview || tower ? (h >>> 16) % 32 : undefined, !!craftedHouse && !tower, !!slots);
+    // Night lighting writes to the original triangle offsets. Once it is done, reclaim
+    // the space taken by rectangular faces before painting the next house.
+    if (panels && slots) {
+      const group = groups.get('slot');
+      if (group) group.length = panelStart = panels.compact(group.batch.data, panelStart, group.length);
+    }
   }
   const batches: BuildingBatchData[] = [];
   for (const { batch, length } of groups.values()) {

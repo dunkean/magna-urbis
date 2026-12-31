@@ -52,10 +52,11 @@ export function projectTowns(world?: World) {
   const debug = world?.debug;
   const cities = debug?.v2RustCities as Record<string, RustTownSnapshot> | undefined;
   function link(value: unknown, original: unknown) {
-    if (!value || !original || typeof value !== 'object' || typeof original !== 'object' || !sameData(value, original)) return;
+    if (!value || !original || typeof value !== 'object' || typeof original !== 'object' || !sameData(value, original)) return false;
     const source = aliases.get(original) ?? original;
     aliases.set(value, source);
     aliases.set(source, source);
+    return true;
   }
   function layer(urban: UrbanLayer | undefined, city: RustTownSnapshot | undefined) {
     if (!urban || !city) return;
@@ -84,6 +85,9 @@ export function projectTowns(world?: World) {
       if (!city || typeof city !== 'object') continue;
       snapshots.add(city);
       const { partitions, programmePartitions, sites, scene } = city;
+      // The street stage normally reuses the composition plan. An import can
+      // have two equal copies, or a separately seeded, genuinely different plan.
+      if (Array.isArray(city.layouts) && Array.isArray(city.compositionLayouts) && city.layouts !== city.compositionLayouts) link(city.compositionLayouts, city.layouts);
       // These two normally share one immutable array. The earlier cadastre
       // may have different uses or cuts and must remain independent.
       if (Array.isArray(partitions) && Array.isArray(programmePartitions) && partitions !== programmePartitions) link(programmePartitions, partitions);
@@ -95,7 +99,10 @@ export function projectTowns(world?: World) {
           if (!Array.isArray(parcels) || !Array.isArray(previous)) continue;
           for (let j = 0; j < parcels.length; j++) {
             const parcel = parcels[j];
-            if (parcel?.id && parcel.id === previous[j]?.id) link(previous[j].shape?.outer, parcel.shape?.outer);
+            if (!parcel?.id || parcel.id !== previous[j]?.id) continue;
+            // Share the complete immutable record only when it survived the
+            // programme untouched. A reassigned lot may still share its outline.
+            if (!link(previous[j], parcel)) link(previous[j].shape?.outer, parcel.shape?.outer);
           }
         }
       }

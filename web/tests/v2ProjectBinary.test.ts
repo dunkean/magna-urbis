@@ -227,6 +227,25 @@ describe('V2 binary project files', () => {
     expect(opened.mods).toEqual(mods);
   });
 
+  it('shares exact cadastral records and composition plans while preserving changed uses and streets', async () => {
+    const { settings, world } = fixture();
+    const layouts = [{ key: 'main', streets: [{ path: [{ x: 2, y: 3 }] }] }];
+    const parcels = ['lot1', 'lot2'].map(id => ({ id, use: 'garden', shape: { outer: [{ x: 1, y: 2 }] } }));
+    const city = { layouts, compositionLayouts: structuredClone(layouts), partitions: [{ parcels }], cadastralPartitions: [{ parcels: structuredClone(parcels) }] };
+    city.cadastralPartitions[0].parcels[1].use = 'farm';
+    const other = structuredClone(city);
+    other.compositionLayouts[0].streets[0].path[0].y += 1e-8;
+    world.debug = { v2RustCities: { main: city, other } } as never;
+    const opened = await parseProjectBinary(await (await serializeProjectBinary(settings, world)).arrayBuffer());
+    const read = opened.world!.debug!.v2RustCities as unknown as { main: typeof city; other: typeof city };
+    expect(read).toEqual({ main: city, other });
+    expect(read.main.layouts).toBe(read.main.compositionLayouts);
+    expect(read.other.layouts).not.toBe(read.other.compositionLayouts);
+    expect(read.main.partitions[0].parcels[0]).toBe(read.main.cadastralPartitions[0].parcels[0]);
+    expect(read.main.partitions[0].parcels[1]).not.toBe(read.main.cadastralPartitions[0].parcels[1]);
+    expect(city.partitions[0].parcels[0]).not.toBe(city.cadastralPartitions[0].parcels[0]);
+  });
+
   it('never folds changed sites, manually drawn rings or differently assigned parcels into the original', async () => {
     const { settings, world } = fixture();
     const ring = [
