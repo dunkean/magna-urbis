@@ -1,7 +1,7 @@
 import type { Design, InteriorPlan, Level, Part, PlanStorey, Point, Proposal, Shape } from './types';
 import type { InteriorCard } from '../interiors/contract';
 import { clip, fits, floorLand, shape } from './planFootprint';
-import { rectangle, validateDesign } from './geometry';
+import { combine, rectangle, snapRing, valid, validateDesign } from './geometry';
 
 export const uid = () => crypto.randomUUID();
 export const part = (s: Shape, from?: Part): Part => ({
@@ -35,6 +35,34 @@ export function localStorey(source: PlanStorey, move: (p: Point) => Point): Plan
   for (const item of [...s.doors, ...s.windows]) item.at = move(item.at);
   return s;
 }
+/** Map plans have floating-point T-junctions. Where the exact union leaves
+ * a hairline slit, give both sides of each shared wall the same vertices
+ * before snapping to the workshop grid. Keep the rooms themselves intact. */
+function roomLand(rooms: Shape[], shells: Shape[]): Shape[] {
+  try {
+    if (shells.length) return floorLand(shells.map(p => part(p)));
+    return combine(clip(rooms, [], 'union'), [], 'union');
+  } catch (error) {
+    const points = rooms.flatMap(room => room.outer);
+    if (!rooms.every(valid) || points.length > 4096) throw error;
+    const divided = rooms.map(({ outer }) =>
+      shape(
+        outer.flatMap((a, i) => {
+          const b = outer[(i + 1) % outer.length],
+            dx = b.x - a.x,
+            dy = b.y - a.y,
+            length = Math.hypot(dx, dy);
+          const along = (p: Point) => (p.x - a.x) * dx + (p.y - a.y) * dy;
+          const tolerance = 0.0005;
+          const interior = points.filter(p => Math.abs((p.x - a.x) * dy - (p.y - a.y) * dx) <= tolerance * length && along(p) > tolerance * length && along(p) < length * (length - tolerance));
+          return [a, ...interior.sort((p, q) => along(p) - along(q))];
+        }),
+      ),
+    );
+    return floorLand(divided.map(({ outer }) => part(shape(snapRing(outer, true)))));
+  }
+}
+
 export function fromPlan(card: InteriorCard, plan: InteriorPlan, name: string): Design {
   const origin = card.bodies[0].outline[0];
   const move = (p: Point) => ({ x: p.x - origin.x, y: p.y - origin.y });
@@ -42,10 +70,11 @@ export function fromPlan(card: InteriorCard, plan: InteriorPlan, name: string): 
     const fixed = localStorey(s, move);
     // Keep the native outline if it covers this floor exactly. Otherwise
     // dissolve partitions before rounding, especially oblique T-junctions.
-    const shells = card.bodies.filter(b => b.floors > index).map(b => shape(b.outline.map(move)));
+    const floor = plan.attic && index === plan.storeys.length - 1 ? Math.max(0, index - 1) : index;
+    const shells = card.bodies.filter(b => b.floors > floor).map(b => shape(b.outline.map(move)));
     const rooms = fixed.rooms.map(r => shape(r.outline));
-    const land = shells.length && fits({ ...fixed, grounds: [] }, shells) ? shells : clip(rooms, [], 'union');
-    const parts = floorLand(land.map(p => part(p))).map(p => part(p));
+    const land = roomLand(rooms, shells.length && fits({ ...fixed, grounds: [] }, shells) ? shells : []);
+    const parts = land.map(p => part(p));
     const b = card.bodies[s.rooms[0]?.body ?? 0];
     const l = level(parts, b?.eave ? Math.max(2.2, Math.min(15, b.eave / b.floors)) : 3.2);
     return { ...l, fixed };

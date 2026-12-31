@@ -5,6 +5,23 @@ import type { InteriorPlan, Proposal } from '../src/v2/atelier/types';
 import { area, combine } from '../src/v2/atelier/geometry';
 
 describe('atelier documents', () => {
+  it('joins room corners separated by roundoff without changing the plan or filling a courtyard', () => {
+    const box = (x: number, y: number, right: number, bottom: number) => [
+      { x, y },
+      { x: right, y },
+      { x: right, y: bottom },
+      { x, y: bottom },
+    ];
+    const rooms = [box(0, 0, 5, 2), box(5 + 1e-10, 0, 10, 2), box(0, 2, 6, 6), box(8, 2, 10, 6), box(0, 6, 10, 8)].map(outline => ({ outline, kind: 'hall' as const, area: area({ outer: outline, holes: [] }), body: 0 }));
+    const plan: InteriorPlan = { recipe: 'house', attic: false, fallback: 0, faults: [], storeys: [{ rooms, doors: [], windows: [], stairs: [], hearths: [] }] };
+    const card = { id: 'pal', role: 'dwelling.row', bodies: [{ outline: box(0, 0, 10, 8), floors: 1 }], entrance: { x: 1, y: 0 }, neighbours: [] };
+    const design = readDesign(JSON.stringify(fromPlan(card, plan, 'Pal')));
+    const [floor] = design.levels;
+    expect(floor.parts).toHaveLength(1);
+    expect(floor.parts[0].holes).toHaveLength(1);
+    expect(area(floor.parts[0])).toBeCloseTo(72, 7);
+    expect(floor.fixed!.rooms).toEqual(rooms);
+  });
   it('opens a triangular row house without a millimetre slit at an oblique T-junction', () => {
     const point = (x: number, y: number) => ({ x: 875.7312 + x, y: 529.3721 + y });
     const a = point(0, 0),

@@ -1,5 +1,6 @@
 ## Alpha 0.3.33
 
+- Open row houses in the workshop even when tiny gaps between room outlines used to break the floor plan.
 - Switch a quarter to an orthogonal grid without losing the selected district when the surrounding town plan changes.
 - Fix a coastal terrain shader error that prevented procedural maps from generating with WebGPU.
 - After a local building edit, reshape the ground only around the affected lots and keep unchanged foundations.

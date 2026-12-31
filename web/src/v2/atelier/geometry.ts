@@ -123,7 +123,7 @@ function openRing(points: Point[]): Point[] {
   return points.length > 1 && samePoint(points[0], points[points.length - 1]) ? points.slice(0, -1) : points;
 }
 
-function snapRing(points: Point[], dropCollapsedEdges = false): Point[] {
+export function snapRing(points: Point[], dropCollapsedEdges = false): Point[] {
   const result: Point[] = [];
   for (const point of points) {
     const p = snapPoint(point);
