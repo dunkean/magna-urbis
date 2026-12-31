@@ -128,6 +128,8 @@ export interface Quay {
   shape: Shape;
   deck_z_m: number;
   material: string;
+  /** V2 waterfront added after allocation. Removed before reusing the plan as engine input. */
+  parcelId?: string;
 }
 /** Town canal water (urban/lagoon.rs): one level per reach, bridges and lock gates over it. */
 export interface Waterway {
@@ -316,6 +318,7 @@ export interface CultureMapping {
 export interface UrbanDemand {
   id: string;
   role?: string;
+  site?: string;
   function: string;
   unit: 'domesticUnits' | 'usefulAreaM2';
   requested: number;
@@ -335,6 +338,7 @@ export interface UrbanAllocation {
   parcelId: string;
   demandId: string;
   role?: string;
+  districtRole?: string;
   landmark?: boolean;
   households?: number;
   residents?: number;

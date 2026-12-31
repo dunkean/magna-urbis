@@ -1,5 +1,6 @@
 ## Alpha 0.3.33
 
+- Harbour lots can gain a quay and jetty where the bank and channel leave room for both.
 - Set density, fortifications, building proportions and special building counts before placing a new town. Other towns keep their settings.
 - Adjust population spread separately for each settlement class. Shared maps keep these settings.
 - Start the first map with temperate hills and choose when to generate it.

@@ -404,6 +404,7 @@ export function mergeHouseDelta(previous: PlacementBatch, delta: PlacementBatch,
 export { projectRustTown } from './rustTownProjection';
 import { projectRustTown } from './rustTownProjection';
 import { fitRiverLandings } from './riverLandings';
+import { withParcelQuays, withoutParcelQuays } from './parcelQuays';
 
 /** Execute only invalidated native stages; house edits do not rerun terrain, layouts or cadastral partition. */
 /** Towns a run generates at once on the shared WASM engine (`townLanes.ts`): their quarters requests form one batch. */
@@ -469,7 +470,7 @@ export async function generateRustTown(
     shown = { stage, label, completed, total };
     onProgress?.(shown);
   };
-  const shownPlan = (world.debug?.v2RustCities as Record<string, RustTownSnapshot> | undefined)?.[key];
+  const shownPlan = withoutParcelQuays((world.debug?.v2RustCities as Record<string, RustTownSnapshot> | undefined)?.[key]);
   const previous = shownPlan?.declineCounts && shownPlan.growthSource ? (peaks.get(shownPlan.growthSource.layout) ?? { ...shownPlan, layoutKey: '', compositionKey: undefined, editState: undefined }) : shownPlan;
   const importedLayout = previous?.importedLayout;
   const roads = townRoadStreets(world);
@@ -1250,7 +1251,18 @@ export async function generateRustTown(
       return quays === structure.quays ? layout : { ...layout, structure: { ...structure, quays } };
     });
   }
-  const projection = stageIndex < 3 ? { ...snapshot, scene: undefined, partitions: stageIndex === 0 ? undefined : stageIndex === 1 ? (snapshot.cadastralPartitions ?? snapshot.partitions) : (snapshot.programmePartitions ?? snapshot.partitions) } : snapshot;
+  const partitions = stageIndex === 0 ? undefined : stageIndex === 1 ? (snapshot.cadastralPartitions ?? snapshot.partitions) : stageIndex === 2 ? (snapshot.programmePartitions ?? snapshot.partitions) : snapshot.partitions;
+  if (stageIndex >= 2 && partitions) {
+    const layouts = snapshot.layouts.map(layout =>
+      withParcelQuays(
+        layout,
+        partitions.find(p => p.key === layout.key),
+        () => townRaster(settings, world),
+      ),
+    );
+    if (layouts.some((layout, i) => layout !== snapshot.layouts[i])) snapshot.layouts = layouts;
+  }
+  const projection = stageIndex < 3 ? { ...snapshot, scene: undefined, partitions } : snapshot;
   const projected = performance.now();
   const urban = projectRustTown(projection, selected.population, history?.culture ?? options.culture);
   stageMs.townProjection = performance.now() - projected;
