@@ -18,8 +18,8 @@ import { decorWaterSvg } from '../../ui/decorWater';
 import { terrainStyle } from '../../render/terrainStyle';
 import { displayTerrainSettings } from '../displayBiome';
 import { drawnWaterKey } from '../../render/waterRegime';
-import { vectorWaterSvg, vectorOverlaySvg, riverSegments, type WaterDisplay, type VectorOverlay } from '../../ui/vectorWaterRender';
-import { hydrologySegments, renderHydrology } from '../../../../rust/bridge/hydrologyRender';
+import { vectorWaterSvg, vectorOverlaySvg, type WaterDisplay, type VectorOverlay } from '../../ui/vectorWaterRender';
+import { renderHydrology } from '../../../../rust/bridge/hydrologyRender';
 import type { HydrologyOverlay } from '../../../../rust/bridge/hydrology';
 import { isFantasyStyle } from '../../../../rust/bridge/fantasyPainting';
 import { isResourceDiagnostic } from '../../render/displayDiagnostics';
@@ -27,7 +27,7 @@ import { resourceOverlayBody } from '../resourceLayer';
 import { nativeCitiesOf } from '../nativeProducts';
 import { marineTerrain } from '../terrainProjection';
 import { MoatEnvelopes, moatEnvelopeKey } from '../../render/moatEnvelope';
-import { projectedRiverSegments } from './materialInputs';
+import { terrainRiverSegments } from './riverSegments';
 import type { DisplayParts, Water } from './contract';
 import type { MapState } from './mapState';
 
@@ -130,8 +130,8 @@ export class WaterProducts implements Water {
       const cached = this.streetMask;
       if (cached?.source === source && cached.key === key && cached.network === t.water?.rivers) streetWater = cached.segments;
       else {
-        const segments = t.water ? riverSegments(t.water, display) : t.hydrology ? hydrologySegments(t.hydrology, '#285e62') : projectedRiverSegments(saved, moats);
-        streetWater = segments.length ? segments : undefined;
+        const segments = terrainRiverSegments(t, saved, display);
+        streetWater = segments?.length ? segments : undefined;
         this.streetMask = { source, key, network: t.water?.rivers, segments: streetWater };
       }
     }

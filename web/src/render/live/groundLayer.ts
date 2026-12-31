@@ -25,7 +25,9 @@ import { PAGE_MIP_LEVELS } from '../ground/pageMips';
 import { PREWARM_FAMILIES } from '../ground/registry';
 import type { GroundFamily } from '../ground/assemble';
 import { createSunHorizon } from './sunHorizon';
-import { createMaterialLightResolver, materialLightKey, materialLightUniforms, noteMaterialLightLink, MATERIAL_CAVE_LAMPS_GLSL, MATERIAL_LIGHT_GLSL, RESOLVED_MATERIAL_GLSL, type MaterialLight } from './materialLight';
+import { createMaterialLightResolver, materialLightKey, materialLightUniforms, noteMaterialLightLink, type MaterialLight } from './materialLight';
+import { GROUND_VS, GROUND_FS, TOP_CANOPY_FS, compileGroundProgram } from './groundPrograms';
+export { GROUND_VS, GROUND_FS } from './groundPrograms';
 import { canvasColor } from '../gpu/colors';
 import { contextGeneration, gpuContext } from '../gpu/context';
 import { checkedRun } from '../gpu/targets';
@@ -83,51 +85,6 @@ const SLOT_WAIT_MS = 2.5 * FADE_MS;
 const ROOM_WATCH_MS = 250;
 const ROOM_WATCH_MAX_MS = 4000;
 const SCRATCH_RETRY_MS = 500;
-export const GROUND_VS = `#version 300 es
-layout(location=0) in vec4 aDst;
-layout(location=1) in vec4 aSrc;
-layout(location=2) in vec2 aLayerAlpha;
-uniform vec2 uSize;
-// World position of the frame's top-left pixel (xy, with the remainder float32 drops in zw) and device pixels per metre:
-// the instances stay in world metres, a moving view changes these two uniforms only.
-uniform vec4 uOrigin; uniform vec2 uScale;
-out vec3 vUv; out float vAlpha;
-flat out float vPerMetre; out vec2 vWorld;
-void main() {
-  vec2 c = vec2(gl_VertexID & 1, gl_VertexID >> 1);
-  vec2 world = mix(aDst.xy, aDst.zw, c);
-  vec2 p = ((world - uOrigin.xy) - uOrigin.zw) * uScale;
-  vUv = vec3(mix(aSrc.xy, aSrc.zw, c), aLayerAlpha.x); vAlpha = aLayerAlpha.y;
-  vPerMetre = (aSrc.z - aSrc.x) / (aDst.z - aDst.x); vWorld = world;
-  gl_Position = vec4(p.x / uSize.x * 2.0 - 1.0, 1.0 - p.y / uSize.y * 2.0, 0.0, 1.0);
-}`;
-export const GROUND_FS = `#version 300 es
-precision highp float; precision highp sampler2DArray;
-uniform sampler2DArray uTiles;
-uniform sampler2DArray uLitTiles;
-in vec3 vUv; in float vAlpha;
-out vec4 outColor;
-flat in float vPerMetre; in vec2 vWorld; ${MATERIAL_LIGHT_GLSL}${MATERIAL_CAVE_LAMPS_GLSL}${RESOLVED_MATERIAL_GLSL}
-void main() {
-  bool resolved = vAlpha > 1.;
-  float alpha = resolved ? vAlpha - 2. : vAlpha;
-  vec3 color = resolved ? sampleResolvedMaterial(uLitTiles, vUv) : lightMaterial(vUv, vPerMetre, vWorld, vec3(0., 0., 1.), vec4(0.));
-  outColor = vec4(lightCavernTowns(color, vWorld) * alpha, alpha);
-}`;
-
-const TOP_CANOPY_FS = `#version 300 es
-precision highp float;
-uniform highp sampler2DArray uTiles;
-in vec3 vUv;
-in float vAlpha;
-out vec4 outColor;
-void main() {
-  float side = float(textureSize(uTiles, 0).x);
-  vec2 uv = (vUv.xy * (side - ${MATERIAL_TILE_GUTTER * 2}.0) + ${MATERIAL_TILE_GUTTER}.0) / side;
-  float opacity = vAlpha > 1.0 ? vAlpha - 2.0 : vAlpha;
-  outColor = vec4(0.0, 0.0, 0.0, opacity * texture(uTiles, vec3(uv, vUv.z)).a);
-}`;
-
 interface Tile {
   tier: number;
   ix: number;
@@ -180,28 +137,6 @@ function cssRgb(css: string): [number, number, number] {
   return rgba && rgba !== 'invalid' ? [rgba[0], rgba[1], rgba[2]] : [1, 1, 1];
 }
 
-/** A linked program; throws a `program` GpuStageError when it does not link while the context is alive. */
-function compile(gl: WebGL2RenderingContext, name: string, vs: string, fs: string): WebGLProgram {
-  const program = gl.createProgram();
-  if (!program) throw new GpuStageError('program', 'ground', `Live ground ${name} program: no program object`, contextGeneration(gl));
-  for (const [type, source] of [
-    [gl.VERTEX_SHADER, vs],
-    [gl.FRAGMENT_SHADER, fs],
-  ] as const) {
-    const shader = gl.createShader(type);
-    if (!shader) continue;
-    gl.shaderSource(shader, source);
-    gl.compileShader(shader);
-    gl.attachShader(program, shader);
-    gl.deleteShader(shader);
-  }
-  gl.linkProgram(program);
-  if (gl.getProgramParameter(program, gl.LINK_STATUS) || gl.isContextLost()) return program;
-  const log = gl.getProgramInfoLog(program);
-  gl.deleteProgram(program);
-  throw new GpuStageError('program', 'ground', `Live ground ${name} program: ${log}`, contextGeneration(gl));
-}
-
 export function createLiveGroundLayer(
   gl: WebGL2RenderingContext,
   options: LiveGroundOptions,
@@ -218,7 +153,8 @@ export function createLiveGroundLayer(
   const requestWarmup = options.requestWork ?? options.invalidate;
   const stopIdleWatch = onGenerationIdle(requestWarmup);
   // Avoid a first-use shader compile for an unrelated look between two wheel gestures.
-  let prewarmAfter = 0, prewarmTimer: ReturnType<typeof setTimeout> | undefined;
+  let prewarmAfter = 0,
+    prewarmTimer: ReturnType<typeof setTimeout> | undefined;
   function cancelPrewarm() {
     if (prewarmTimer !== undefined) clearTimeout(prewarmTimer);
     prewarmTimer = undefined;
@@ -325,7 +261,9 @@ export function createLiveGroundLayer(
   /** The last frame this layer drew was tilted (`yieldTopView` keeps a tilt's tiles). */
   let drewTilted = false;
   // One 3x3 neighbourhood a tier below walking detail. Its tiles can stand in for all four children.
-  let walkTier = -1, walkX = 0, walkY = 0;
+  let walkTier = -1,
+    walkX = 0,
+    walkY = 0;
   let interval = DEFAULT_FRAME_MS,
     lastFrame = -Infinity;
   const drawnDrapeTiles = new Set<Tile>();
@@ -600,8 +538,7 @@ export function createLiveGroundLayer(
     // screens. Use the same pinned 2048 px cover on both sides: otherwise
     // whole forests alternate between averaged pigment and visible crowns.
     // These pages already warm at rest. Leave light mode and exports alone.
-    if (tier === 1 && max >= PINNED_TIER && frame.exportBackground === undefined && frame.quality === 'full'
-        && density * gridSize >= (heldTier === PINNED_TIER ? 512 : 640) && lookRecipe?.kind === 'physical') tier = PINNED_TIER;
+    if (tier === 1 && max >= PINNED_TIER && frame.exportBackground === undefined && frame.quality === 'full' && density * gridSize >= (heldTier === PINNED_TIER ? 512 : 640) && lookRecipe?.kind === 'physical') tier = PINNED_TIER;
     // Pages kept from another mode hold tiles too.
     const admitted = Math.max(pageLimit(), Math.min(pages.refinementPages, residentLimit()));
     if (frame.exportBackground === undefined) {
@@ -650,7 +587,7 @@ export function createLiveGroundLayer(
     const started = performance.now(),
       vertex = GROUND_VS,
       fragment = GROUND_FS,
-      program = compile(gl, 'top', vertex, fragment);
+      program = compileGroundProgram(gl, 'top', vertex, fragment);
     noteMaterialLightLink('top', started, vertex, fragment);
     const vao = gl.createVertexArray()!,
       instances = gl.createBuffer()!;
@@ -1100,15 +1037,18 @@ export function createLiveGroundLayer(
       clearTimeout(roomWatch);
     }
     roomWatchMs = Math.min(ROOM_WATCH_MAX_MS, Math.max(ROOM_WATCH_MS, roomWatchMs * 2));
-    roomWatch = setTimeout(() => {
-      roomWatch = undefined;
-      if (gl.isContextLost()) return;
-      const due = scratchRefusal?.wakeAt;
-      if (ledger.used() < roomSeen.used || ledger.limit > roomSeen.limit || (due !== undefined && performance.now() >= due)) {
-        roomWatchMs = 0;
-        options.invalidate();
-      } else watchRoom(true);
-    }, wakeAt === undefined ? roomWatchMs : Math.min(roomWatchMs, Math.max(1, Math.ceil(wakeAt - performance.now()))));
+    roomWatch = setTimeout(
+      () => {
+        roomWatch = undefined;
+        if (gl.isContextLost()) return;
+        const due = scratchRefusal?.wakeAt;
+        if (ledger.used() < roomSeen.used || ledger.limit > roomSeen.limit || (due !== undefined && performance.now() >= due)) {
+          roomWatchMs = 0;
+          options.invalidate();
+        } else watchRoom(true);
+      },
+      wakeAt === undefined ? roomWatchMs : Math.min(roomWatchMs, Math.max(1, Math.ceil(wakeAt - performance.now()))),
+    );
     // Never the reason a Node process (the tests) stays alive.
     (roomWatch as unknown as { unref?: () => void }).unref?.();
   }
@@ -1252,7 +1192,8 @@ export function createLiveGroundLayer(
             // before the foreground map has consumed every work slice.
             if (wanted.variant[i] !== 1 || wanted.tier[i] <= base) continue;
             const shift = wanted.tier[i] - base;
-            const x = wanted.x[i] >> shift, y = wanted.y[i] >> shift;
+            const x = wanted.x[i] >> shift,
+              y = wanted.y[i] >> shift;
             if (!needs(base, x, y, bare)) continue;
             foundX = x;
             foundY = y;
@@ -1288,20 +1229,22 @@ export function createLiveGroundLayer(
         if (walkTier > WIDE_TIER && pages.free.length > 2) {
           const n = 2 ** walkTier;
           let best = -Infinity;
-          for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-            const x = walkX + dx, y = walkY + dy;
-            const behind = frame.camera.free ? -dx * frame.camera.forward[0] - dy * frame.camera.forward[1] : 2 - dx * dx - dy * dy;
-            if (behind < 0 || behind <= best || x < 0 || y < 0 || x >= n || y >= n) continue;
-            const mode = crownMode(walkTier, walkTier, x, y);
-            const floor = mode === 'bare' || mode === 'soon';
-            // Even a stale address can be a visible stand-in. Only fill genuinely absent addresses.
-            if ((floor ? bare : tiles).has(tileKey(walkTier, x, y))) continue;
-            foundTier = walkTier;
-            foundX = x;
-            foundY = y;
-            foundBare = floor;
-            best = behind;
-          }
+          for (let dy = -1; dy <= 1; dy++)
+            for (let dx = -1; dx <= 1; dx++) {
+              const x = walkX + dx,
+                y = walkY + dy;
+              const behind = frame.camera.free ? -dx * frame.camera.forward[0] - dy * frame.camera.forward[1] : 2 - dx * dx - dy * dy;
+              if (behind < 0 || behind <= best || x < 0 || y < 0 || x >= n || y >= n) continue;
+              const mode = crownMode(walkTier, walkTier, x, y);
+              const floor = mode === 'bare' || mode === 'soon';
+              // Even a stale address can be a visible stand-in. Only fill genuinely absent addresses.
+              if ((floor ? bare : tiles).has(tileKey(walkTier, x, y))) continue;
+              foundTier = walkTier;
+              foundX = x;
+              foundY = y;
+              foundBare = floor;
+              best = behind;
+            }
           if (best > -Infinity) return 'walk';
         }
         foundBare = false;
@@ -1696,9 +1639,7 @@ export function createLiveGroundLayer(
     if (tier > wanted + 1 || !inView(frame, tier, ix, iy, 0)) return false;
     // The regional view withholds incomplete levels. Wake it on completion
     // of each visible tier, not on each child hidden behind the same parent.
-    if (!frame.moving && frame.exportBackground === undefined && !scratchRefusal && !slotsFull &&
-        topTier >= 0 && topTier < wanted && tier > topTier && tier <= wanted &&
-        wanted <= (wideCover ? WIDE_TIER : PINNED_TIER) + 1) {
+    if (!frame.moving && frame.exportBackground === undefined && !scratchRefusal && !slotsFull && topTier >= 0 && topTier < wanted && tier > topTier && tier <= wanted && wanted <= (wideCover ? WIDE_TIER : PINNED_TIER) + 1) {
       const [sx, sy, tx, ty] = frame.worldToPixel;
       return completeCover(tier, -tx / sx, -ty / sy, (frame.width - tx) / sx, (frame.height - ty) / sy);
     }
@@ -1794,8 +1735,10 @@ export function createLiveGroundLayer(
   // parent visible until all visible children can be shown at once. Do
   // not block a pan, a cold start or a view under allocation pressure.
   function completeCover(k: number, x0: number, y0: number, x1: number, y1: number): boolean {
-    const n = 2 ** k, span = gridSize / n;
-    const right = Math.min(n, Math.ceil(x1 / span)), bottom = Math.min(n, Math.ceil(y1 / span));
+    const n = 2 ** k,
+      span = gridSize / n;
+    const right = Math.min(n, Math.ceil(x1 / span)),
+      bottom = Math.min(n, Math.ceil(y1 / span));
     for (let y = Math.max(0, Math.floor(y0 / span)); y < bottom; y++)
       for (let x = Math.max(0, Math.floor(x0 / span)); x < right; x++) {
         const tile = tiles.get(tileKey(k, x, y));
@@ -1810,8 +1753,7 @@ export function createLiveGroundLayer(
   function overviewTier(k: number, x0: number, y0: number, x1: number, y1: number): number {
     const pinned = wideCover ? WIDE_TIER : PINNED_TIER;
     if (scratchRefusal || slotsFull || k > pinned + 1) return k;
-    if (k > PINNED_TIER && topTier === k - 1 && lookRecipe?.kind === 'physical'
-        && !completeCover(k, x0, y0, x1, y1) && completeCover(topTier, x0, y0, x1, y1)) return topTier;
+    if (k > PINNED_TIER && topTier === k - 1 && lookRecipe?.kind === 'physical' && !completeCover(k, x0, y0, x1, y1) && completeCover(topTier, x0, y0, x1, y1)) return topTier;
     if (k <= overviewShown || k > pinned) return k;
     if (x1 <= 0 || y1 <= 0 || x0 >= gridSize || y0 >= gridSize || Math.min(x1 - x0, y1 - y0) < gridSize * 0.5) return k;
     for (let tier = k; tier > overviewShown; tier--) {
@@ -2183,7 +2125,7 @@ export function createLiveGroundLayer(
     if (size !== gridSize) resetTiles(size);
     if (!s.topMask && !topMaskFailed && (options.townCanopy?.() || renderer?.groundBake()?.context.recipe.kind === 'paintedMap')) {
       try {
-        const program = compile(gl, 'top-view canopy', GROUND_VS, TOP_CANOPY_FS);
+        const program = compileGroundProgram(gl, 'top-view canopy', GROUND_VS, TOP_CANOPY_FS);
         s.topMask = { program, uSize: gl.getUniformLocation(program, 'uSize'), uOrigin: gl.getUniformLocation(program, 'uOrigin'), uScale: gl.getUniformLocation(program, 'uScale'), uTiles: gl.getUniformLocation(program, 'uTiles') };
         options.invalidate();
       } catch (error) {
@@ -2448,8 +2390,7 @@ export function createLiveGroundLayer(
       // Cross the overview boundary in both directions. The weight depends
       // on camera density, not which individual tile completed this frame.
       regionalMix = 1;
-      if (live && k === wanted && k > PINNED_TIER && k <= (wideCover ? WIDE_TIER : PINNED_TIER) + 1
-          && frame.quality === 'full' && lookRecipe?.kind === 'physical') {
+      if (live && k === wanted && k > PINNED_TIER && k <= (wideCover ? WIDE_TIER : PINNED_TIER) + 1 && frame.quality === 'full' && lookRecipe?.kind === 'physical') {
         const t = Math.max(0, Math.min(1, (viewLevel(frame.view.scale, frame) - k + 1) / 0.48));
         if (t < 1 && completeCover(k - 1, minX, minY, maxX, maxY)) regionalMix = t * t * (3 - 2 * t);
       }

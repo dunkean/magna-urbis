@@ -8,7 +8,9 @@ import type { World, Vec2, Polyline } from '../gen/types';
 import type { View } from '../render/view';
 import { screenToWorld } from '../render/view';
 import type { V2Settings } from './contracts';
-import { getLanguage, numberLocale, onLanguageChange, registerMessages, setText, translate } from './i18n';
+import { networkWords as T } from './networkEditorMessages';
+import { STYLE_ID, CSS } from './networkEditorStyle';
+import { getLanguage, numberLocale, onLanguageChange, setText, translate } from './i18n';
 import { getDistanceUnit, formatDistance, unitFactor, onUnitsChange } from './units';
 import {
   ROAD_CLASS_ORDER,
@@ -121,155 +123,6 @@ export interface NetworkEditor {
   destroy(): void;
 }
 
-const copy = (en: string, fr: string): string => {
-  registerMessages({ [en]: { en, fr } });
-  return en;
-};
-const T = {
-  checkNetwork: copy('Check network', 'Vérifier le réseau'),
-  networkOk: copy('No dead end or loose road found.', 'Aucune impasse ni route isolée.'),
-  networkIssues: copy('{n} network warnings, {s} on this road.', '{n} alertes réseau, dont {s} sur cette route.'),
-  networkJunctions: copy('{n} junctions.', '{n} carrefours.'),
-  bendLeft: copy('Bend left', 'Courber à gauche'),
-  bendRight: copy('Bend right', 'Courber à droite'),
-  endSnapped: copy('Road end joined to the network.', 'Extrémité raccordée au réseau.'),
-  rebuildTitle: copy('Rebuild town blocks', 'Reconstruire des îlots'),
-  rebuildBlocks: copy('{town}: {n} blocks will be rebuilt.', '{town} : {n} îlots seront reconstruits.'),
-  rebuildConfirm: copy('Validate and rebuild', 'Valider et reconstruire'),
-  title: copy('Regional network', 'Réseau régional'),
-  autoHint: copy(
-    'Click the start, then double-click the end (a settlement, a junction or any point): the road is routed between them. Single clicks in between add waypoints. Enter on the map finishes the road. Esc cancels the trace. Click outside the map to finish at a regional entry.',
-    'Cliquez le départ, puis double-cliquez l’arrivée (localité, carrefour ou point libre) : la route est tracée entre les deux. Les clics intermédiaires ajoutent des étapes. Entrée sur la carte termine la route. Échap annule le tracé. Cliquez hors carte pour terminer sur une entrée régionale.',
-  ),
-  routing: copy('Calculating the route over the terrain…', 'Calcul du parcours sur le relief…'),
-  noRoute: copy('No road route could be found between these points.', 'Aucun parcours praticable entre ces deux points. Choisissez une autre arrivée.'),
-  roads: copy('Edit roads', 'Modifier les routes'),
-  draw: copy('Draw a road', 'Tracer une route'),
-  rivers: copy('Edit rivers', 'Modifier les rivières'),
-  riverDraw: copy('Draw a river', 'Tracer une rivière'),
-  finishRiver: copy('Finish river', 'Terminer la rivière'),
-  riverAdded: copy('River added.', 'Rivière ajoutée.'),
-  riverDrawHint: copy('Place points from the source downstream, then finish the river.', 'Placez les points de la source vers l’aval, puis terminez la rivière.'),
-  riverWidth: copy('Channel width', 'Largeur du cours d’eau'),
-  riverDrawUnavailable: copy('Use vector hydrology or a terrain without automatic rivers to draw a river.', 'Utilisez l’hydrologie vectorielle ou un terrain sans rivières automatiques pour tracer une rivière.'),
-  idle: copy(
-    'Choose a tool, then work on the map. Edits apply directly to this map and are saved with the complete project; regenerating the region replaces them.',
-    'Choisissez un outil puis travaillez sur la carte. Les modifications s’appliquent directement à cette carte et sont enregistrées dans le projet complet ; régénérer la région les remplace.',
-  ),
-  roadsHint: copy(
-    'Click: select a line or point. Shift+click or hold: select a segment. Drag a point to reshape; double-click or Alt+drag the line to add a point. Right-click a point to remove it. Delete removes the selection.',
-    'Clic : ligne ou point. Maj+clic ou appui long : segment. Glissez un point pour modifier le tracé ; double-clic ou Alt+glisser sur la ligne pour ajouter un point. Clic droit sur un point pour le retirer. Suppr retire la sélection.',
-  ),
-  addPoint: copy('Add a waypoint', 'Ajouter une étape'),
-  addHint: copy('Click the selected road where you want a new waypoint. Esc cancels.', 'Cliquez sur la route à l’endroit où ajouter une étape. Échap annule.'),
-  addRiver: copy('Place a source', 'Poser une source'),
-  creationHint: copy('Click dry land: the river finds its own way down to the nearest water or to the edge of the map.', 'Cliquez sur la terre ferme : la rivière trouve elle-même son chemin jusqu’à l’eau la plus proche ou jusqu’au bord de la carte.'),
-  moveSource: copy('Move the source', 'Déplacer la source'),
-  moveSourceHint: copy('Click the new place of the source.', 'Cliquez le nouvel emplacement de la source.'),
-  sourceMoved: copy('Source moved.', 'Source déplacée.'),
-  created: copy('River created.', 'Rivière créée.'),
-  riversHint: copy('Point at a river to highlight it, click to select it with its tributaries and channels. Delete removes the selection.', 'Survolez une rivière pour la repérer, cliquez pour la sélectionner avec ses affluents et ses bras. Suppr retire la sélection.'),
-  riverPreviewing: copy('Tracing the course downhill…', 'Calcul du cours vers l’aval…'),
-  rerouteRiver: copy('Reroute a reach', 'Dévier un tronçon'),
-  riverReshapeUnavailable: copy('Regenerate the terrain to reshape rivers on this map.', 'Régénérez le relief pour remodeler les rivières de cette carte.'),
-  riverReach: copy('River reach', 'Tronçon de rivière'),
-  waypointsHint: copy(
-    'Choose a reach, then click the map to add a waypoint where it falls along the course. Drag a waypoint to move it; right-click or Delete removes it. The blue line previews the course the water takes downhill. Both anchors stay fixed.',
-    'Choisissez un tronçon, puis cliquez sur la carte pour ajouter un point de passage à sa place le long du cours. Glissez un point pour le déplacer ; clic droit ou Suppr le retire. La ligne bleue prévisualise le cours de l’eau vers l’aval. Les deux extrémités restent fixes.',
-  ),
-  applyRiver: copy('Apply course', 'Appliquer le tracé'),
-  riverMoved: copy('River course, bed and crossings updated.', 'Tracé, lit de rivière et franchissements mis à jour.'),
-  road: copy('Road {n}', 'Route {n}'),
-  roadInfo: copy('{distance} · {points} handles', '{distance} · {points} poignées'),
-  cls: copy('Class', 'Catégorie'),
-  width: copy('Width (m)', 'Largeur (m)'),
-  deleteRoad: copy('Delete road', 'Supprimer la route'),
-  removePoint: copy('Remove point', 'Retirer le point'),
-  deselect: copy('Deselect', 'Désélectionner'),
-  points: copy('{n} points', '{n} points'),
-  finish: copy('Finish road', 'Terminer la route'),
-  cancel: copy('Cancel', 'Annuler'),
-  riverPlan: copy('{name} and {n} upstream or side channels', '{name} et {n} affluents ou bras'),
-  riverOnly: copy('{name} alone', '{name} seule'),
-  aRiver: copy('This river', 'Cette rivière'),
-  throughLakes: copy('Also follow rivers that feed it through a lake', 'Suivre aussi les rivières qui l’alimentent à travers un lac'),
-  deleteRiver: copy('Delete river and tributaries', 'Supprimer la rivière et ses affluents'),
-  working: copy('Updating the map…', 'Mise à jour de la carte…'),
-  forest: copy('Regrowing the forest over the former bed…', 'Reboisement de l’ancien lit…'),
-  roadDeleted: copy('Road deleted.', 'Route supprimée.'),
-  roadAdded: copy('Road added.', 'Route ajoutée.'),
-  riverDeleted: copy('River deleted with {n} channels. Rebuild the towns on its banks to update their waterfront.', 'Rivière supprimée avec {n} chenaux. Reconstruisez les villes riveraines pour mettre à jour leurs rives.'),
-  noWorld: copy('Create the terrain first.', 'Créez d’abord le terrain.'),
-  overlay: copy('Network editing overlay', 'Calque d’édition du réseau'),
-  highway: copy('Highway', 'Grande route'),
-  main: copy('Main road', 'Route principale'),
-  local: copy('Local road', 'Route locale'),
-  track: copy('Track', 'Chemin'),
-  trail: copy('Trail', 'Sentier'),
-  cutPoint: copy('Cut the road here', 'Couper la route ici'),
-  entry: copy('Regional entry', 'Entrée régionale'),
-  deleteEntry: copy('Delete regional entry and its road', 'Supprimer l’entrée régionale et sa route'),
-  confirmEntry: copy('Delete this regional entry and its road? Shared road sections will be kept.', 'Supprimer cette entrée régionale et sa route ? Les tronçons partagés seront conservés.'),
-  cutPreview: copy('The red gap previews the road cut. Click the scissors to apply.', 'L’interruption rouge prévisualise la coupure. Cliquez sur les ciseaux pour l’appliquer.'),
-  undo: copy('Undo road edit', 'Annuler la modification de route'),
-  undoRiver: copy('Undo river edit', 'Annuler la modification de rivière'),
-  redoRiver: copy('Redo river edit', 'Rétablir la modification de rivière'),
-  riverRestored: copy('River edit undone.', 'Modification de rivière annulée.'),
-  riverDeletedAgain: copy('River edit reapplied.', 'Modification de rivière réappliquée.'),
-  riverMapChanged: copy('The map changed. Select the river again.', 'La carte a changé. Sélectionnez à nouveau la rivière.'),
-  finishRoadsFirst: copy('Finish or cancel the road edits before editing rivers.', 'Terminez ou annulez l’édition des routes avant de modifier les rivières.'),
-  editDrawnRiver: copy('Edit drawn course', 'Modifier le tracé'),
-  drawnRiverHint: copy(
-    'Click to add points after the last one, drag a point to move it, right-click a point to remove it. Finish replaces the drawn river.',
-    'Cliquez pour ajouter des points après le dernier, glissez un point pour le déplacer, clic droit sur un point pour le retirer. Terminer remplace la rivière tracée.',
-  ),
-  riverReshaped: copy('Drawn river updated.', 'Rivière tracée mise à jour.'),
-  riverConvertHint: copy('Drawing here converts the grid drainage into an editable vector network; the original rivers are kept as lines.', 'Tracer ici convertit le drainage en grille en réseau vectoriel modifiable ; les rivières d’origine sont conservées comme lignes.'),
-  noSourceReason: copy(
-    'Rivers from a source need the vector hydrology replay data; regenerate the terrain with vector hydrology to enable them.',
-    'Les rivières depuis une source demandent les données de rejeu de l’hydrologie vectorielle ; régénérez le relief en hydrologie vectorielle pour les activer.',
-  ),
-  packedReason: copy('This map keeps packed legacy hydrology. Regenerate the terrain with vector hydrology to draw or move rivers.', 'Cette carte garde une hydrologie ancienne compactée. Régénérez le relief en hydrologie vectorielle pour tracer ou déplacer des rivières.'),
-  noNativeReason: copy('This map has no retained terrain data. Regenerate the terrain to edit its rivers.', 'Cette carte n’a pas conservé ses données de relief. Régénérez le relief pour modifier ses rivières.'),
-  deletedValley: copy('This course runs into the valley of a deleted river. Choose a source that drains to existing water.', 'Ce cours rejoint la vallée d’une rivière supprimée. Choisissez une source qui se déverse dans une eau existante.'),
-  deletedReceiver: copy('This source drains into a deleted river. Choose a source that reaches existing water.', 'Cette source se déverse dans une rivière supprimée. Choisissez une source qui atteint une eau existante.'),
-  deletedReroute: copy('This course now drains into a deleted river. Keep the waypoints closer to the current bed.', 'Ce cours se déverse désormais dans une rivière supprimée. Rapprochez les points de passage du lit actuel.'),
-  drawnOnly: copy('Only a drawn river can be reshaped point by point.', 'Seule une rivière tracée peut être remodelée point par point.'),
-  redo: copy('Redo road edit', 'Rétablir la modification de route'),
-  reroll: copy('Reroll route', 'Autre trajet'),
-  sameRoute: copy('This search found the same practicable route.', 'Cette recherche a retrouvé le même trajet praticable.'),
-  validate: copy('Finish Editing', 'Terminer l’édition'),
-  cancelEdits: copy('Cancel road edits', 'Annuler l’édition des routes'),
-  continueEdits: copy('Continue road editing', 'Continuer l’édition des routes'),
-  pending: copy('Road editing in progress · settlements update when you validate.', 'Édition des routes en cours · les localités seront mises à jour à la validation.'),
-  lineSelected: copy('Line selected', 'Ligne sélectionnée'),
-  pointSelected: copy('Point selected', 'Point sélectionné'),
-  segmentSelected: copy('Segment selected', 'Segment sélectionné'),
-  changedOne: copy('1 edit · Ctrl+Z to undo', '1 modification · Ctrl+Z pour annuler'),
-  changed: copy('{n} edits · Ctrl+Z to undo', '{n} modifications · Ctrl+Z pour annuler'),
-  pointAdded: copy('Control point added.', 'Point de contrôle ajouté.'),
-  pointRemoved: copy('Control point removed.', 'Point de contrôle retiré.'),
-  roadMoved: copy('Road updated.', 'Route mise à jour.'),
-  roadCut: copy('Road cut into two lines.', 'Route coupée en deux lignes.'),
-  segmentRemoved: copy('Road segment deleted.', 'Segment de route supprimé.'),
-  complete: copy('Road edits applied.', 'Modifications des routes appliquées.'),
-  undone: copy('Road edit undone.', 'Modification de route annulée.'),
-  redone: copy('Road edit restored.', 'Modification de route rétablie.'),
-  // Phones and tablets have no keyboard: these hints name the touch gestures and the on-screen buttons instead.
-  touchAutoHint: copy(
-    'Tap to place waypoints. Tap the last point or Finish road to finish. Tap outside the map to finish at a regional entry.',
-    'Touchez pour poser les points de passage. Touchez le dernier point ou Terminer la route pour terminer. Touchez hors carte pour terminer sur une entrée régionale.',
-  ),
-  touchRoadsHint: copy(
-    'Tap: select line or point. Double-tap: add a point, or select the line from a point. Hold: select a segment. Remove point and Delete road remove them.',
-    'Toucher : ligne ou point. Double toucher : ajouter un point, ou revenir du point à la ligne. Appui long : segment. Retirer le point et Supprimer la route les retirent.',
-  ),
-  touchAddHint: copy('Tap the selected road where you want a new waypoint. Tap Add a waypoint again to cancel.', 'Touchez la route à l’endroit où ajouter une étape. Touchez de nouveau Ajouter une étape pour annuler.'),
-  touchChangedOne: copy('1 edit · ↶ to undo', '1 modification · ↶ pour annuler'),
-  mixed: copy('Other edits followed these roads: take them back one by one with Undo.', 'D’autres retouches ont suivi ces routes : annulez-les une par une.'),
-  kept: copy('Your drawing is kept: take its tool again to finish it.', 'Votre tracé est gardé : reprenez son outil pour le terminer.'),
-  touchChanged: copy('{n} edits · ↶ to undo', '{n} modifications · ↶ pour annuler'),
-};
 const CLASS_LABEL: Record<RoadClass, string> = { highway: T.highway, main: T.main, local: T.local, track: T.track, trail: T.trail };
 const SVG = 'http://www.w3.org/2000/svg';
 const SNAP_PX = 12,
@@ -286,29 +139,6 @@ const GOLD = '#dcb86f',
   INK = '#26271f',
   PAPER = '#f7f0dc',
   DANGER = '#d9725a';
-const STYLE_ID = 'v2-network-editor-style';
-const CSS = `.v2-network-editor{display:grid;gap:9px;margin:12px 0;padding:12px;border:1px solid #dcb86f33;border-radius:7px;background:#ffffff05}
-.v2-network-editor .v2-network-tools{display:flex;gap:5px;flex-wrap:wrap}.v2-network-editor .v2-network-tools button{flex:1 1 30%;font-size:11px;padding:7px 8px}
-.v2-network-editor button[aria-pressed=true]{border-color:#dcb86f88;background:#dcb86f1c;color:var(--gold)}
-.v2-network-editor .v2-network-detail{display:grid;gap:8px}.v2-network-editor .v2-network-detail:empty{display:none}
-.v2-network-editor .v2-network-row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}.v2-network-editor .v2-network-row button{font-size:11px;padding:7px 10px}
-.v2-network-editor label{display:grid;gap:4px;font-size:10px;color:var(--muted)}.v2-network-editor label.checkline{display:flex;align-items:center;gap:7px}
-.v2-network-editor select,.v2-network-editor input[type=number]{width:100%;min-width:0;background:var(--field);color:inherit;border:1px solid var(--line);border-radius:6px;padding:6px 8px}
-.v2-network-editor .danger{border-color:#dd977d66;color:#ffd7c1}.v2-network-editor strong{font-weight:500;font-size:12px}
-.v2-network-overlay{position:absolute;inset:0;width:100%;height:100%;z-index:1;pointer-events:none;overflow:hidden;touch-action:none;user-select:none}
-.v2-network-overlay [data-role]{pointer-events:all}.v2-network-overlay [data-role=road]{pointer-events:stroke;cursor:move}
-.v2-network-overlay [data-role=vertex],.v2-network-overlay [data-role=river-waypoint]{cursor:grab}.v2-network-overlay [data-role=draw-last]{cursor:pointer}
-.v2-network-overlay [data-role=segment]{pointer-events:stroke;cursor:move}.v2-network-overlay [aria-disabled=true]{opacity:.4;cursor:default}
-.v2-network-overlay[data-adding=true] [data-role=road]{cursor:crosshair}
-.v2-network-overlay [role=button]{cursor:pointer}.v2-network-overlay [data-fixed=true]{cursor:default}
-.v2-network-banner{position:absolute;top:84px;left:50%;transform:translateX(-50%);z-index:2;max-width:min(560px,80%);padding:8px 13px;font-size:11px;line-height:1.5;pointer-events:none;text-align:center}
-.canvas-wrap.v2-network-active canvas{cursor:crosshair}.canvas-wrap.v2-network-active[data-network-hover=true] canvas{cursor:pointer}
-.v2-network-shortcuts{position:absolute;left:22px;top:125px;z-index:4;display:flex;gap:4px;padding:4px}
-.v2-network-shortcuts button{font-size:11px;padding:6px 9px}
-.v2-network-shortcuts button[aria-pressed=true]{color:#ffdc93;border-color:#dcb86f;background:#665435}
-.v2-road-session{position:absolute;bottom:140px;left:22px;z-index:5;display:flex;align-items:center;gap:7px;padding:10px;width:290px;max-width:calc(100% - 24px);flex-wrap:wrap;border:1px solid #dcb86f66;border-radius:8px;pointer-events:auto}.map-bottom>.v2-road-session{bottom:calc(100% + 12px);left:0}.v2-road-session[hidden]{display:none}.v2-road-session span{font-size:11px;line-height:1.4;width:100%}.v2-road-session button{font-size:11px;padding:8px 11px}.v2-road-session [data-road-validate]{order:-1;width:100%;padding:14px 12px;font-size:16px;font-weight:600}.v2-road-session [data-road-feedback]{color:#ffdc93;max-height:64px;overflow:auto}
-@media(max-width:720px){.v2-network-shortcuts{left:12px;top:195px}}`;
-
 const fmt = (template: string, values: Record<string, string | number>): string =>
   translate(template).replace(/\{(\w+)\}/g, (_, key: string) => {
     const v = values[key];
@@ -1052,17 +882,21 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
       const edits = [];
       const changes = connectedRoadControls(w, index, controls);
       const town = w.roads![index].urban?.key;
-      const direct = town && !trimmed && !reroll && !cls && changes.every(c => {
-        const r = w.roads![c.index];
-        return innerStreet(r) && r.urban?.key === town;
-      });
+      const direct =
+        town &&
+        !trimmed &&
+        !reroll &&
+        !cls &&
+        changes.every(c => {
+          const r = w.roads![c.index];
+          return innerStreet(r) && r.urban?.key === town;
+        });
       for (const change of changes) {
         let geometry: RoadGeometry | undefined;
         const original = w.roads![change.index],
           first = original.routingVariant ?? 0;
         for (let attempt = reroll && change.index === index ? 1 : 0; attempt <= (reroll && change.index === index ? 6 : 0); attempt++) {
-          geometry = !reroll && innerStreet(original) ? reshapeStreet(original, change.controls, w.mapSize)
-            : await requestRoute(w, change.controls, change.index === index && cls ? cls : roadClassOf(w, change.index), first + attempt, change.index);
+          geometry = !reroll && innerStreet(original) ? reshapeStreet(original, change.controls, w.mapSize) : await requestRoute(w, change.controls, change.index === index && cls ? cls : roadClassOf(w, change.index), first + attempt, change.index);
           if (world() !== source || current !== 'roads') return;
           if (!reroll || change.index !== index || geometry.path.length !== original.path.length || geometry.path.some((p, i) => !sameRoadPoint(p, original.path[i]))) break;
         }
@@ -2278,7 +2112,7 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
         if (entry >= 0) for (const index of roadEntryDeletionPlan(w, entry)) if (index !== selected) nodes.push(line(w.roads![index].path, GOLD, 5, { opacity: 0.7 }));
         if (drag?.moved && preview && drag.fronts) {
           for (const ring of drag.fronts(preview)) {
-            if (ring.length) nodes.push(line([...ring, ring[0]], PAPER, 1.8, { 'stroke-dasharray': '5 3', opacity: .9 }));
+            if (ring.length) nodes.push(line([...ring, ring[0]], PAPER, 1.8, { 'stroke-dasharray': '5 3', opacity: 0.9 }));
           }
         }
         const shown = drag?.moved && preview ? preview.path : road.path;

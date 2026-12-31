@@ -85,3 +85,20 @@ Le survol de la même pièce, du même pan ou du même élément sélectionnable
 - Le premier index de collision et certaines étapes globales des clôtures, dont le graphe des limites, restent synchrones. Les mesures de zoom ne quantifient pas le coût de ces étapes.
 - Le passage complet de la suite urbaine Rust donne 1 111 réussites, 26 tests ignorés et un échec. La ville khmère de 10 000 habitants avec rivière conserve deux rues sans façade. Ce cas figure déjà dans [le contrôle du pilote 15](AUDIT_BATIMENTS_PILOTE_15_FR.md). Les règles de voirie et le test sont inchangés.
 - Les mesures de navigation ne couvrent pas les autres cartes graphiques ni la carte neuronale de 14 km.
+
+### Mesure CPU du 31 décembre 2026
+
+Depuis `web`, lancer `node scripts/v2_town_costs.mjs out/todo-b/mega-20.muproj` avec cette sauvegarde locale ou indiquer un autre projet binaire contenant une ville construite. Un passage Node sur un seul processeur logique, à priorité réduite, a donné les temps suivants sur 20 km.
+
+| Travail | Volume | Durée |
+| --- | ---: | ---: |
+| Première préparation des bâtiments 3D | 43 649 bâtiments | 8 252,8 ms |
+| Premier index de collisions | 43 649 bâtiments | 2 753,9 ms |
+| Nouvelle préparation après remplacement d’un objet | 43 648 voisins réutilisés | 77,6 ms |
+| Remplacement dans l’index | 1 bâtiment | 0,2 ms |
+| Premier graphe des limites | 45 610 anneaux, 237 004 nœuds, 278 840 arêtes | 827,7 ms |
+| Reprise du graphe conservé | mêmes anneaux | 244,2 ms |
+
+Le graphe inclut toutes les parcelles hors réserves, même les cours ouvertes. La préparation 3D remplace un bâtiment par une copie de géométrie identique. Ce chronométrage isole le coût de l’invalidation, sans clic, calcul de plan, transfert au GPU ni présentation de l’image. Le premier index reste le poste synchrone le plus long de ces deux structures. Ce relevé unique ne donne ni fréquence d’images ni mesure de mémoire vidéo.
+
+Depuis le passage Rust décrit plus haut, la classification finale des voies tient compte des coupes de berge. Le test ciblé inchangé de la ville khmère passe avec 1 900 silhouettes et aucune rue vide.

@@ -3,7 +3,6 @@ import { seedHash } from '../../../../rust/bridge/terrainAdjust';
 import { retainedCaveField } from '../../../../rust/bridge/terrainCave';
 import type { ForestField, ForestOccupation } from '../../../../rust/bridge/terrainForest';
 import { shoreRingFor } from '../../../../rust/bridge/terrainForestBeach';
-import { hydrologySegments } from '../../../../rust/bridge/hydrologyRender';
 import { calendarSeason, seaIceAt, seasonWeights } from '../../../../rust/bridge/terrainRenderV2Zones';
 import type { World } from '../../gen/types';
 import type { ResolvedAppearance } from '../../render/appearanceRecipe';
@@ -12,7 +11,8 @@ import { styleStack, type MaterialWorldInputs } from '../../render/style/spec';
 import { lakeTextureData, seaDistanceSurface } from '../../render/terrainWater';
 import { freshWater, freshWaterReach, waterBed } from '../../render/waterPalette';
 import { drawnWaterKey, waterClimate } from '../../render/waterRegime';
-import { lakeShores, riverSegments } from '../../ui/vectorWaterRender';
+import { lakeShores } from '../../ui/vectorWaterRender';
+import { terrainRiverSegments } from './riverSegments';
 import { MoatEnvelopes } from '../../render/moatEnvelope';
 import { underdarkCavernOf } from '../../render/underdarkCavern';
 import { terrainWaterRevision, type nativeCitiesOf } from '../nativeProducts';
@@ -138,32 +138,24 @@ export function materialWorldInputs(effective: TerrainSettings, r: ResolvedAppea
     climate: { temperature: climate.temperature, rainfall: climate.precipitation, zone },
     cave: underdarkCavernOf(r.composition.recipe),
     heightRange,
-    water: { coldOffset: -year.cool, thaw: year.thaw ? blend(year.thaw) : 0, seaIce: seaIceAt(zone, year.seaIce, weights), lakeDrawdown: drawn.drop, lakeIce: drawn.ice, riverMouths: false, proceduralLakeShore, fresh: freshWater(season), reach: freshWaterReach(zone), bed: waterBed(zone) },
+    water: {
+      coldOffset: -year.cool,
+      thaw: year.thaw ? blend(year.thaw) : 0,
+      seaIce: seaIceAt(zone, year.seaIce, weights),
+      lakeDrawdown: drawn.drop,
+      lakeIce: drawn.ice,
+      riverMouths: false,
+      proceduralLakeShore,
+      fresh: freshWater(season),
+      reach: freshWaterReach(zone),
+      bed: waterBed(zone),
+    },
   } as const satisfies Extract<MaterialWorldInputs, { kind: 'physical' }>;
   return { world, season };
 }
 
 export function prepareWorldMaterial(style: NonNullable<ReturnType<typeof styleStack>>['material'], world: Extract<MaterialWorldInputs, { kind: 'physical' }>) {
   return prepareMaterialRecipe(style, { kind: 'flat', height: 0 }) ?? prepareMaterialRecipe(style, world);
-}
-
-/** Saved terrain carries river paths and measured widths in its own local map coordinates. */
-export function projectedRiverSegments(rivers: World['terrain']['rivers'], envelopes: MoatEnvelopes): Float32Array {
-  const segments: number[] = [];
-  for (const { path, width } of rivers) {
-    const cut = envelopes.empty ? undefined : envelopes.courseCut(path.flatMap(({ x, y }) => [x, y]));
-    const end = cut?.segment ?? path.length - 2;
-    for (let i = 0; i <= end; i++) {
-      const a = path[i],
-        b = path[i + 1],
-        endWidth = width[i + 1] ?? width[i] ?? 0,
-        startWidth = width[i] ?? endWidth,
-        t = i === cut?.segment ? cut.t : 1;
-      if (t <= 0) break;
-      segments.push(a.x, a.y, a.x + t * (b.x - a.x), a.y + t * (b.y - a.y), startWidth, startWidth + t * (endWidth - startWidth), 40 / 255, 94 / 255, 98 / 255);
-    }
-  }
-  return Float32Array.from(segments);
 }
 
 export function materialConfiguration(t: TerrainData, effective: TerrainSettings, r: ResolvedAppearance, source: Pick<World, 'seed' | 'terrain'>, cities: ReturnType<typeof nativeCitiesOf>, waterVisible: boolean, moats: string): MaterialConfiguration | undefined {
@@ -182,14 +174,12 @@ export function materialConfiguration(t: TerrainData, effective: TerrainSettings
   const vectorMouths = !!t.water?.rivers && (riverMode === 'vector' || t.water.editedNetwork);
   if (water) {
     const envelopes = new MoatEnvelopes(cities.flatMap(city => city.layouts));
-    if (t.water) {
-      rivers = riverSegments(
-        t.water,
-        { style: r.ground.style, showLakes: water.lakes, showOxbows: water.oxbows, riverArea: t.water.riverArea ?? 0.02, riverMode, overlay: 'none', season, material: true, thread: true, cut: envelopes.empty ? undefined : points => envelopes.courseCut(points) },
-        mouths,
-      );
-    } else if (t.hydrology) rivers = hydrologySegments(t.hydrology, '#285e62');
-    else if (source.terrain.rivers.length) rivers = projectedRiverSegments(source.terrain.rivers, envelopes);
+    rivers = terrainRiverSegments(
+      t,
+      source.terrain.rivers,
+      { style: r.ground.style, showLakes: water.lakes, showOxbows: water.oxbows, riverArea: t.water?.riverArea ?? 0.02, riverMode, overlay: 'none', season, material: true, thread: true, cut: envelopes.empty ? undefined : points => envelopes.courseCut(points) },
+      mouths,
+    );
   }
   // Vector channels supply a shore-clipped plume where they meet open water. The shallow-water capsule blend
   // is for gridded or projected channels, which have no explicit mouth geometry.

@@ -3,7 +3,8 @@ import { reportMachineFrame } from '../../v2/machineTier';
 import { contextBudget, gpuContext } from '../gpu/context';
 import { IdleErrorRead } from '../gpu/glErrors';
 import { vectorSubmission } from '../gpu/liveRasterizer';
-import { deleteFence, GpuStageError, insertFence, pollFence, type GpuFence } from '../gpu/submission';
+import { preparationFences } from './preparationFences';
+import { GpuStageError } from '../gpu/submission';
 import { LIVE_CONTEXT_ATTRIBUTES, LIVE_LAYER_ORDER, forgetLiveState, resetLiveState, setLiveTargetOrigin, type LiveFrame, type LiveLayer, type LiveLayerName, type LiveLayerState, type LiveLayerStats } from './contract';
 import { createGpuTimer } from './gpuTimer';
 import { createIsolatedGroup, groupBounds, type GroupBounds, type GroupTarget, type IsolatedGroup } from './isolatedGroup';
@@ -57,13 +58,6 @@ const WORK_BACKGROUND_MS = 12,
   BACKGROUND_POLL_MS = 50,
   /** A background task shorter than this that queued nothing for the graphics process did no work. */
   BACKGROUND_WORKED_MS = 1;
-/** Preparation slices the GPU may have in flight. A still view that waits for its picture takes more: with two, the
- * building meshes of an edited town spent half of their time waiting for a graphics card that had nothing to do. */
-const MAX_FENCES = 2,
-  AWAITED_FENCES = 4;
-/** A fence still silent after this is given up; the next ones are, after the second, until one is heard again. */
-const FENCE_PATIENCE_MS = 1500;
-const FENCE_SILENT_MS = 100;
 const GROUP_BUCKET = 64;
 /** A live group grows by this margin while the view moves, so a zoom does not reallocate at every bucket; at rest a
  * group holding more than `GROUP_SHRINK` times the largest area its frame asked is reallocated to that area. */
@@ -406,15 +400,6 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
   const hiddenPage = (): boolean => document.hidden === true;
   /** Inside a frame or a work slice: a frame request raised now comes from a live layer (LiveCompositor.busy). */
   let busy = 0;
-  /** Back-pressure of the preparation. A slice queues work for the graphics process (tile bakes with the terrain
-   * shader, mesh and texture uploads, overlay bakes) in a few milliseconds of main-thread time, but that work takes
-   * the graphics process far longer: slices following each other at rest piled up hundreds of milliseconds of it, and
-   * the first frame of the next gesture waited behind the pile (measured 100 to 580 ms on a large town). A fence
-   * closes each slice. Two slices may be in flight, the second only in a later frame than the first (at rest, of the page: nothing new may be presented): the
-   * fence reports a frame or more late (several on a loaded CPU, where the graphics process is starved), and one slice
-   * per round trip left the tiles of a pan a frame or more apart. Each slice keeps its own budget, so a frame still
-   * gets at most one slice of work and the pile is two slices at most. The poll never waits. */
-  const fences: { fence: GpuFence; frame: number; at: number }[] = [];
   /** Frames presented; the same and the page's frames at rest, for the in-flight rule above. */
   let presented = 0,
     ticks = 0;
@@ -422,13 +407,8 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     submitted = false,
     /** The last slice asked for was admitted (false: it waited behind a fence and ran nothing). */
     admitted = false;
-  let fencePatience = FENCE_PATIENCE_MS;
-  const releaseFences = (): void => {
-    for (const { fence } of fences) deleteFence(gl, fence);
-    fences.length = 0;
-  };
   const failWork = (message: string): void => {
-    releaseFences();
+    pacing.releaseFences();
     workFailure = new GpuStageError('context', 'compositor', message, gpu.generation);
     stats.reason = message;
     console.warn(`Live compositor: ${message}`);
@@ -436,27 +416,13 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     options.invalidate();
   };
   /** The view is still and waits for its picture: no gesture nor animation is at stake between two slices. */
+  const pacing = preparationFences(gl, failWork);
   const awaited = (): boolean => frameValid && !frame.moving && options.visiblePending();
   const admitWork = (): 'ready' | 'pending' | 'unavailable' => {
     if (workFailure || lost || disposed || gl.isContextLost()) return 'unavailable';
-    while (fences.length) {
-      const state = pollFence(gl, fences[0].fence);
-      // The fence only paces the preparation: one the driver never tells about (seen on Vulkan) must not end it for good.
-      if (state === 'pending' && performance.now() - fences[0].at < fencePatience) break;
-      if (state === 'failed') {
-        failWork('GPU preparation fence failed.');
-        return 'unavailable';
-      }
-      if (state === 'lost') {
-        releaseFences();
-        return 'unavailable';
-      }
-      fencePatience = state === 'pending' ? FENCE_SILENT_MS : FENCE_PATIENCE_MS;
-      deleteFence(gl, fences.shift()!.fence);
-    }
-    if (fences.length >= (awaited() ? AWAITED_FENCES : MAX_FENCES) || fences[fences.length - 1]?.frame === ticks) return 'pending';
-    submitted = false;
-    return 'ready';
+    const status = pacing.admit(ticks, awaited());
+    if (status === 'ready') submitted = false;
+    return status;
   };
   /** While the page shows nothing new, Chrome on Direct3D tells a finished submission about 270 ms late instead of at the
    * next frame, and the preparation of a view at rest waited on it at every slice. One pixel nobody can see changes with
@@ -485,12 +451,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
   };
   const fenceWork = (): void => {
     if (!submitted || lost || disposed || gl.isContextLost()) return;
-    const fence = insertFence(gl);
-    if (!fence.sync) {
-      if (!gl.isContextLost()) failWork('Could not insert a GPU preparation fence.');
-      return;
-    }
-    fences.push({ fence, frame: ticks, at: performance.now() });
+    if (!pacing.submit(ticks)) return;
     wakePage();
     idleErrors.schedule();
   };
@@ -761,7 +722,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     lost = true;
     frameValid = false;
     cancelWork();
-    fences.length = 0;
+    pacing.lost();
     initFailure = undefined;
     workFailure = undefined;
     idleErrors.cancel();
@@ -1174,7 +1135,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       channel?.port1.close();
       channel = undefined;
       idleErrors.cancel();
-      releaseFences();
+      pacing.releaseFences();
       canvas.removeEventListener('webglcontextlost', onLost);
       canvas.removeEventListener('webglcontextrestored', onRestored);
       opProbe?.dispose();
@@ -1345,10 +1306,12 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       if (scene) {
         layerTimers?.resolve.begin(moving);
         blit(scene.fbo, scene.resolve, [0, 0, width, height]);
-        redraw = moving || LIVE_LAYER_ORDER.some(name => {
-          const layer = layers[name];
-          return shown[name] && layer?.changing && (tilted ? layer.tilts : !layer.tiltOnly) && layer.changing();
-        });
+        redraw =
+          moving ||
+          LIVE_LAYER_ORDER.some(name => {
+            const layer = layers[name];
+            return shown[name] && layer?.changing && (tilted ? layer.tilts : !layer.tiltOnly) && layer.changing();
+          });
         showScene(readback ? scene.texture : dissolve.mix(quad!, scene.texture, started, redraw || waitingForPicture(tilted)), width, height);
         layerTimers?.resolve.end();
       }
