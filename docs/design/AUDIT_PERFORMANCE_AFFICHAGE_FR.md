@@ -102,3 +102,13 @@ Depuis `web`, lancer `node scripts/v2_town_costs.mjs out/todo-b/mega-20.muproj` 
 Le graphe inclut toutes les parcelles hors réserves, même les cours ouvertes. La préparation 3D remplace un bâtiment par une copie de géométrie identique. Ce chronométrage isole le coût de l’invalidation, sans clic, calcul de plan, transfert au GPU ni présentation de l’image. Le premier index reste le poste synchrone le plus long de ces deux structures. Ce relevé unique ne donne ni fréquence d’images ni mesure de mémoire vidéo.
 
 Depuis le passage Rust décrit plus haut, la classification finale des voies tient compte des coupes de berge. Le test ciblé inchangé de la ville khmère passe avec 1 900 silhouettes et aucune rue vide.
+
+### Ville de 60 000 habitants et mémoire vidéo
+
+Le parcours `large` du 31 décembre utilise une bastide de 60 000 habitants sur 8 km, graine `pal`. Chrome travaille sur deux processeurs logiques, moteur WebAssembly existant sur un fil, ANGLE D3D11, RTX 3090 et une page de 1 400 × 900. Le délai entre les images est volontairement allongé (`MAGNA_PAGE_REST=2`, `MAGNA_FAN_MAX=36`). Ce parcours contrôle la mémoire et le fonctionnement. Il ne permet pas de comparer les vitesses de navigation.
+
+Windows a relevé jusqu’à **1 708 Mio dédiés** au groupe de processus Chrome du test. La mémoire totale de la carte mesurée par `nvidia-smi` culmine à 7 201 Mio, dont environ 5 500 Mio déjà utilisés hors test. Le compteur par processus est la somme de `DedicatedUsage` de `Win32_PerfFormattedData_GPUPerformanceCounters_GPUProcessMemory` pour ces seuls PID. Sur 34 échantillons espacés d’environ trois secondes, la ventilation reste à 30 %. Des pointes entre les relevés restent possibles. L’ancien relevé de 4 Go ne documente pas assez ses conditions pour en déduire un gain.
+
+Le passage en 3D puis les styles Atlas, Cadastre et Painted Map aboutissent sans perte du rendu. L’occupation du sol prend 3 150 ms, la génération des villes 38 323 ms, dont 24 511 ms de quartiers, 3 802 ms de parcelles et 6 308 ms de sites de construction. Les compteurs du moteur sont imbriqués. Ils ne séparent pas la fusion des maisons.
+
+Après ce relevé, le cache cesse de préparer les bâtiments hors champ lorsque les maillages visibles remplissent son budget. Les niveaux demandés à l’écran restent prioritaires. Le test de cache vérifie la reprise après hausse du budget. Le relevé ci-dessus ne mesure pas le gain de cette protection.

@@ -811,6 +811,28 @@ describe('optional layer diagnostics', () => {
 });
 
 describe('building level cache', () => {
+  it('pauses offscreen uploads while the visible meshes fill the budget and resumes when it grows', () => {
+    let budget = 1;
+    const heights = relief(2400),
+      scene = town(9, heights, 130),
+      cache = new BuildingBlockCache(mockGl(), () => budget),
+      paint = worldPaint(scene, { style: 'cartographic', diagnostic: 'none' }, new TownAltitudes()),
+      seat = worldSeat(heights, heights.exaggeration);
+    cache.setBlocks(grouped(scene, heights));
+    const [visible, offscreen] = cache.slots;
+    visible.seen = 1;
+    visible.need = 1;
+    cache.work(Infinity, 1, paint, seat, vi.fn(), false);
+    expect(visible.levels[0]).toBeDefined();
+    budget = cache.bytes;
+    cache.work(Infinity, 1, paint, seat, vi.fn());
+    expect(offscreen.levels.some(Boolean)).toBe(false);
+    budget = 96 * 1024 * 1024;
+    cache.work(Infinity, 1, paint, seat, vi.fn());
+    expect(offscreen.levels.at(-1)).toBeDefined();
+    cache.clear();
+  });
+
   it('builds the levels the top view requests and defers the off-screen overview', () => {
     const heights = relief(2400),
       scene = town(9, heights, 130),

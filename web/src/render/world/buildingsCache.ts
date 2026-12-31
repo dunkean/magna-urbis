@@ -883,14 +883,17 @@ export class BuildingBlockCache {
       const slot = active.slot,
         wanted = slot.seen === tick && slot.need && (slot.need & (1 << active.level) || this.firstLevel(slot) === active.level),
         urgent = this.top(this.front, true) && this.front.headRank === 0;
-      if (!wanted && (!prepareOverview || !active.overview || (this.tilted && urgent))) this.setAside(active);
+      if (!wanted && (!prepareOverview || !active.overview || this.bytes >= this.budget() || (this.tilted && urgent))) this.setAside(active);
       else if (!active.cover && urgent && (!this.tilted || this.front.headOrder < (slot.priority ?? slot.depth))) this.setAside(active);
     }
     let built = false;
     for (;;) {
       if (!this.pending) {
+        // The visible meshes alone may fill the cache. Do not allocate speculative
+        // levels in that case, even if the quota for overview meshes is still free.
         const inView = this.top(this.front, true),
-          around = prepareOverview && !this.spilled && this.coarseBytes < this.budget() * OVERVIEW_SHARE && this.top(this.ahead, false);
+          budget = this.budget(),
+          around = prepareOverview && !this.spilled && this.bytes < budget && this.coarseBytes < budget * OVERVIEW_SHARE && this.top(this.ahead, false);
         let queue: JobQueue;
         if (inView && this.front.headRank === 0) queue = this.front;
         else if (around && this.ahead.headRank === 1 && (!inView || this.aheadRun < NEIGHBOUR_RUN)) {
