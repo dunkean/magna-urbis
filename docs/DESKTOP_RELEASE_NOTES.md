@@ -1,5 +1,6 @@
 ## Alpha 0.3.33
 
+- Manual farming intensity ranges from half to twice the usual cultivated area target, subject to land and access. Auto keeps the seeded landscape.
 - Streets left without a frontage after riverbank cuts become paths, including in Khmer towns.
 - Keep hand-drawn roads and their junctions on the map where you drew them.
 - Changing the display biome refreshes forest density and tree symbols on the existing map.

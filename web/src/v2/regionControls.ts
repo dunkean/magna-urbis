@@ -135,15 +135,7 @@ export const regionControlFields: ParameterField[] = [
       'Une fois la ville principale affichée, les petits lieux sont construits par lots limités, les plus grands voisins d’abord. Un lot ne déclenche jamais une grande ville non sélectionnée. 0 = jamais.',
     ),
   ),
-  n(
-    'cropSurplus',
-    'Farmland surplus (0 = subsistence, 2 = export)',
-    'Surplus agricole (0 = subsistance, 2 = export)',
-    0,
-    2,
-    0.05,
-    copy('Cultivated area = settled population × 0.7 ha per inhabitant × (1 + surplus).', 'Surface cultivée = population sédentaire × 0,7 ha par habitant × (1 + surplus).'),
-  ),
+  n('cropSurplus', 'Farmland surplus (0 = subsistence, 2 = export)', 'Surplus agricole (0 = subsistance, 2 = export)', 0, 2, 0.05, copy('Base target per inhabitant = 0.7 ha × (1 + surplus).', 'Surface cible de base par habitant = 0,7 ha × (1 + surplus).')),
   {
     ...n(
       'farmingIntensity',
@@ -153,8 +145,8 @@ export const regionControlFields: ParameterField[] = [
       100,
       5,
       copy(
-        'At 0, farms stay scattered. At 100, fields join up on suitable land. Clear the value to let the seed vary the landscape.',
-        'À 0, les fermes restent dispersées. À 100, les champs se rejoignent sur les terres propices. Effacez la valeur pour laisser la graine varier le paysage.',
+        'At 0, scattered fields aim for half the usual area. At 50, the target stays unchanged. At 100, connected fields aim for twice the usual area, where land and access allow. Clear for Auto.',
+        'À 0, les champs dispersés visent la moitié de la surface habituelle. À 50, la cible reste inchangée. À 100, les champs se rejoignent et visent le double si le terrain et les accès le permettent. Effacez la valeur pour revenir en mode Auto.',
       ),
     ),
     optional: true,

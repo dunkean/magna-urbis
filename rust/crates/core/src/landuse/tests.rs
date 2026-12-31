@@ -402,6 +402,60 @@ fn productive_land_shared_by_two_villages_keeps_uncultivated_gaps() {
 }
 
 #[test]
+fn farming_intensity_changes_the_cultivated_area_on_retained_maps() {
+    // Measure final polygons (fields including closes, gardens and orchards, minus holes)
+    // and report the earlier cell selection separately. The denominator includes the lake.
+    let measure = |study: &mut Input, intensity: u32, factor: f64| {
+        study.plan.as_mut().unwrap()["farmingIntensity"] = serde_json::json!(intensity);
+        let out = generate_rural(study).unwrap();
+        let ha = study.map_size.powi(2) / 1e4;
+        let selected = out.stats["field.selectedHa"];
+        let cultivated = out.stats["field.geometricHa"];
+        let share = 100.0 * cultivated / ha;
+        println!(
+            "farming: {} at {intensity}%: {cultivated:.2}/{ha:.2} ha ({share:.2}%), {selected:.2} ha selected",
+            study.seed,
+        );
+        assert_eq!(out.stats["field.intensityFactor"], factor);
+        assert!(selected <= out.stats["field.budgetHa"]);
+        assert!(selected <= out.stats["field.labourHa"]);
+        assert!(cultivated > 0.0 && cultivated <= ha);
+        share
+    };
+    let mut plain = rural_study();
+    assert_eq!(generate_rural(&plain).unwrap().stats["field.intensityFactor"], 1.0);
+    let low = measure(&mut plain, 0, 0.5);
+    let middle = measure(&mut plain, 50, 1.0);
+    let high = measure(&mut plain, 100, 2.0);
+    assert!(low < middle && middle < high, "cultivated shares {low}, {middle}, {high}");
+
+    let mut wooded = rural_study();
+    wooded.seed = "wooded-hamlet".into();
+    wooded.natural_forest = (0..wooded.w * wooded.h)
+        .map(|i| if i % wooded.w >= wooded.w / 2 { 0.8 } else { 0.0 })
+        .collect();
+    measure(&mut wooded, 100, 2.0);
+
+    let mut lake = rural_study();
+    lake.seed = "lakeside-village".into();
+    lake.plan.as_mut().unwrap()["population"] = serde_json::json!(450);
+    lake.geometry["settlements"][0]["population"] = serde_json::json!(450);
+    let shore = piece(rect(950.0, 800.0, 400.0, 500.0, 0.0));
+    lake.geometry["terrain"]["lakes"] = serde_json::json!([shore.outer]);
+    for i in 0..lake.w * lake.h {
+        let x = (i % lake.w) as f64 * lake.cell + lake.cell / 2.0;
+        let y = (i / lake.w) as f64 * lake.cell + lake.cell / 2.0;
+        lake.d_water[i] = ((x - 950.0).abs() - 200.0).max(0.0).hypot(((y - 800.0).abs() - 250.0).max(0.0)) as f32;
+        if inside(&shore, p(x, y)) {
+            lake.water[i] = 2;
+            lake.pass[i] = 0;
+        }
+    }
+    lake.cost = crate::site::travel_cost(lake.w, lake.cell, lake.travel_from.unwrap(), &lake.pass, &lake.height);
+    assert!(measure(&mut lake, 100, 2.0) <= 100.0 * (1.0 - region_area(&shore) / lake.map_size.powi(2)));
+}
+
+#[test]
 fn farmland_share_scales_the_cultivated_area() {
     let kind_area = |layer: &Layer, kind: &str| layer.areas.iter().filter(|a| a.kind == kind).map(|a| region_area(&a.region())).sum::<f64>();
     let today = generate_rural(&rural_study()).unwrap();

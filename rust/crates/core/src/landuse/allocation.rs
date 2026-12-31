@@ -493,11 +493,19 @@ impl Surface<'_> {
             std::iter::once(self.main_pop)
                 .chain(self.secondary.iter().map(|st| num(&st["population"]))),
         );
-        let holding = (self.holding_ha / ha)
+        // A manual setting changes the target area as well as the gaps between fields. Scale
+        // both limits so the slider also works where households, rather than demand, limit crops.
+        // Keep the seed's original budget in Auto. The manual curve passes through ½, 1 and 2.
+        let area_factor = if plan["farmingIntensity"].is_number() {
+            0.5 + self.intensity * (0.5 + self.intensity)
+        } else {
+            1.0
+        };
+        let holding = (self.holding_ha * area_factor / ha)
             .round()
             .max(1.0) as usize;
         let labour = (households * holding as f64).ceil() as usize;
-        let budget = (people * BASE_HA_PER_HEAD * (1.0 + crop_surplus) * self.farmland_share * self.crop_share / ha)
+        let budget = (people * BASE_HA_PER_HEAD * (1.0 + crop_surplus) * self.farmland_share * self.crop_share * area_factor / ha)
             .ceil() as usize;
         let continuity = smooth(self.intensity, 0.20, 1.0);
         // The old ring is an area limit, not a physical boundary. In a farming
@@ -509,6 +517,7 @@ impl Surface<'_> {
         stats.insert("field.people".into(), people.round());
         stats.insert("field.cropSurplus".into(), crop_surplus);
         stats.insert("field.farmingIntensity".into(), self.intensity * 100.0);
+        stats.insert("field.intensityFactor".into(), area_factor);
         stats.insert("field.farmlandShare".into(), self.farmland_share);
         stats.insert("field.households".into(), households.round());
         stats.insert("field.holdingHa".into(), holding as f64 * ha);
