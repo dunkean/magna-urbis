@@ -26,7 +26,7 @@ import { mountUrbanControls } from '../urbanControls';
 import { mountSubdivisionActions, mountDeletedSubdivisions, mountGroupEditor, pickMapRegion, rerolledArea } from '../localUrbanEditor';
 import { affectedFootprint, applyGroupPatch, areasInRegion, deleteAreas, deletedAreas, groupEligibility, groupExclusion, groupValues, NUMERIC_FIELDS, parseGroupInput, pendingFields, restoreArea, ringCentroid, type GroupPatch } from '../subdivisionGroup';
 import { screenToWorld } from '../../render/view';
-import { extendSelection, mergeSubdivisions, planMerge, rerollSubdivisionBuildings, resetSubdivisionChildren, runSettingsTransaction, type AreaSelection, type SelectedArea } from '../subdivisionEdits';
+import { extendSelection, mergeSubdivisions, planMerge, quarterDrawing, rerollSubdivisionBuildings, resetSubdivisionChildren, runSettingsTransaction, type AreaSelection, type SelectedArea } from '../subdivisionEdits';
 import { $, esc } from './dom';
 import { areaRings, besideWater, quarterNear } from '../areaUse';
 import { mountAreaUse, shapeToolsOf } from './shapeTools';
@@ -845,7 +845,7 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
           scope.layout ??= {};
           scope.layout.overrides ??= {};
           const entries = (scope.layout.overrides.quarters ??= {});
-          if (value) entries[nativeId] = value as QuarterOverride;
+          if (value) entries[nativeId] = quarterDrawing(entries[nativeId], value as QuarterOverride);
           else delete entries[nativeId];
           // A merged quarter stays one quarter: its other parts take the same settings.
           syncQuarterMerge(next, settlement.key, nativeId);

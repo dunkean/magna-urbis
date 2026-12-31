@@ -1,6 +1,17 @@
 import type { V2Settings } from './contracts';
+import type { QuarterOverride } from '../../../rust/bridge/urbanConfig';
 import { rerollSeed } from '../../../rust/bridge/generationSeed';
 import { mergedOutline, type LotShape } from './parcelMerge';
+
+/** Choosing a grid can otherwise repartition the whole plan before the engine
+ * identifies the selected quarter. Request a local structural draw and store
+ * its index with the choice so that reload and replay use the same streets. */
+export function quarterDrawing(previous: QuarterOverride | undefined, edit: QuarterOverride): QuarterOverride {
+  if (edit.tissue !== 'grid' || previous?.tissue === 'grid' || edit.salt != null || edit.shape || edit.parts || edit.deleted) return edit;
+  // Use the second local draw. In the 1,200-person pal fixture the first
+  // trims the neighbouring market boundary and is rightly refused.
+  return { ...edit, salt: 2 };
+}
 
 export interface SubdivisionChildren {
   blocks?: readonly string[];

@@ -3,7 +3,7 @@ import { defaultLayoutConfig, defaultParcelConfig } from '../../rust/bridge/urba
 import { geometryConfigs, localArchitectureSettings, refusedUse, requireHouseEditSuccess, scopedHouseEdit, isMassingEdit, massingEditApplied } from '../../rust/bridge/urbanHouseEdits';
 import { architectureProfile, type PlacementBatch, type PlacementRequest } from '../../rust/bridge/urbanArchitecture';
 import { houseControlDefaults } from '../src/v2/urbanControlSchema';
-import { rerollSubdivisionBuildings, resetSubdivisionChildren } from '../src/v2/subdivisionEdits';
+import { quarterDrawing, rerollSubdivisionBuildings, resetSubdivisionChildren } from '../src/v2/subdivisionEdits';
 import type { V2Settings } from '../src/v2/contracts';
 import type { World } from '../src/gen/types';
 import { featureDisplayName } from '../src/v2/mapPresentation';
@@ -208,5 +208,19 @@ describe('subdivision architecture inheritance and variations', () => {
     expect(settings.urban!.local!.town.parcels!.overrides!.parcels!.one).toBeUndefined();
     expect(settings.urban!.buildings!['town/two/building'].pack).toBe('EUR-MED');
     expect(settings.urban!.local!.town.parcels!.overrides!.parcels!.two.role).toBe('dwelling');
+  });
+});
+
+describe('quarter grid selection', () => {
+  it('requests a local structural draw only for a new grid and preserves the recipe', () => {
+    const edit = { tissue: 'grid', density: 1.2 };
+    const next = quarterDrawing({ tissue: 'organic' }, edit);
+    expect(next).toEqual({ ...edit, salt: 2 });
+    expect(edit).not.toHaveProperty('salt');
+    expect(quarterDrawing(next, next)).toBe(next);
+    expect(quarterDrawing({ tissue: 'grid' }, edit)).toBe(edit);
+    expect(quarterDrawing(undefined, { ...edit, salt: 4 }).salt).toBe(4);
+    expect(quarterDrawing(undefined, { ...edit, shape: { outer: [], holes: [] } }).salt).toBeUndefined();
+    expect(quarterDrawing(undefined, { tissue: 'organic' }).salt).toBeUndefined();
   });
 });
