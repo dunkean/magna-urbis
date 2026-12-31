@@ -3,7 +3,7 @@
  * Without --only: every journey. Pictures of the failures and summary.json go to out/journeys. Exit 1 when a step failed. */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { runJourney } from './journeys/session.mjs';
-import { CARDS, TOOLS, card, chain, culture, first, square, tool } from './journeys/journeys.mjs';
+import { CARDS, TOOLS, card, chain, culture, first, landscape, large, redrawWall, square, tool, zoom } from './journeys/journeys.mjs';
 
 const option = (name, fallback) => {
   const at = process.argv.indexOf('--' + name);
@@ -13,6 +13,10 @@ const url = option('url', 'http://127.0.0.1:5180'),
   out = option('out', 'out/journeys'),
   journeys = {
     first: { body: first, town: false },
+    landscape: { body: landscape, town: false, phone: true },
+    zoom: { body: zoom, town: false, limit: 300000 },
+    large: { body: large, town: false, limit: 480000 },
+    redrawWall: { body: redrawWall, town: false, limit: 240000 },
     culture: { body: culture, town: false },
     square: { body: square },
     ...Object.fromEntries(CARDS.map(level => [`card:${level}`, { body: card(level) }])),
@@ -26,7 +30,10 @@ if (unknown.length) throw new Error(`Unknown journeys: ${unknown.join(', ')}. Kn
 
 mkdirSync(out, { recursive: true });
 const results = [];
-for (const name of wanted) results.push(await runJourney(name, { url, out, town: journeys[name].town }, journeys[name].body));
+for (const name of wanted) {
+  const { body, ...options } = journeys[name];
+  results.push(await runJourney(name, { url, out, ...options }, body));
+}
 writeFileSync(`${out}/summary.json`, JSON.stringify(results, null, 1));
 const failed = results.flatMap(({ name, steps }) => steps.filter(step => step.notes.length).map(step => `${name} · ${step.label} ${step.detail} ${step.notes.join(' | ')}`));
 console.log(`\n${results.length} journeys, ${results.reduce((sum, { steps }) => sum + steps.length, 0)} steps, ${failed.length} failed`);

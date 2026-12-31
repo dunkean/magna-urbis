@@ -12,7 +12,7 @@ export interface IllustrationLanguage { translate(source: string): string; local
 export function mountIllustration(options: { host: Element; capture: () => Promise<IllustrationCapture>; prepareBattlemap?: (settings: { pixels: number; cellMetres: number }) => void | Promise<void>; navigation?: IllustrationNavigation; animate?: IllustrationAnimation; language?: IllustrationLanguage; /** Address of the native engine, which starts Codex. */ engine?: () => string; defaultService?: string }): { button: HTMLButtonElement; dialog: HTMLDialogElement; open(output?: 'illustration' | 'battlemap'): void; /** How the battlemap this window painted over `frame` goes on beyond its sides. */ extensionOf(frame: { x0: number; y0: number; width: number; height: number }, map: unknown): Promise<IllustrationExtension | undefined>; /** To call after a change of the page's language. */ localise(): void; dispose(): void };
 export function serviceUrl(value: string): string;
 export function targetSize(width: number, height: number, pixels?: number): { width: number; height: number };
-export function captureViewport(viewport: Element, options?: { exclude?: string[]; structural?: boolean; width?: number }): Promise<Blob>;
+export function captureViewport(viewport: Element, options?: { exclude?: string[]; structural?: boolean; width?: number; height?: number; left?: number; top?: number }): Promise<Blob>;
 export function dataUrl(blob: Blob): Promise<string>;
 export function canvasBlob(canvas: HTMLCanvasElement): Promise<Blob>;
 export function saveIllustrationFile(blob: Blob, name: string, fallbackUrl?: string): Promise<string | undefined>;

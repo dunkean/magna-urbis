@@ -112,3 +112,18 @@ Windows a relevé jusqu’à **1 708 Mio dédiés** au groupe de processus Chrom
 Le passage en 3D puis les styles Atlas, Cadastre et Painted Map aboutissent sans perte du rendu. L’occupation du sol prend 3 150 ms, la génération des villes 38 323 ms, dont 24 511 ms de quartiers, 3 802 ms de parcelles et 6 308 ms de sites de construction. Les compteurs du moteur sont imbriqués. Ils ne séparent pas la fusion des maisons.
 
 Après ce relevé, le cache cesse de préparer les bâtiments hors champ lorsque les maillages visibles remplissent son budget. Les niveaux demandés à l’écran restent prioritaires. Le test de cache vérifie la reprise après hausse du budget. Le relevé ci-dessus ne mesure pas le gain de cette protection.
+
+### Zoom et carte de combat
+
+Sur la carte procédurale de 20 km, le parcours `zoom` cible une ville de 900 habitants, graine `pal`. Les huit échelles de 0,04 à 5,12 px/m ont été comparées à l’aller puis au retour après deux secondes d’arrêt. Les images stabilisées de 1 400 × 900 px sont identiques aux trois premières échelles. À 0,32 et 0,64 px/m, 654 puis 144 pixels diffèrent, dont 181 puis 57 de plus de 15 niveaux sur un canal. Aux trois échelles suivantes, au plus 19 pixels diffèrent d’une unité. Les vues ne montrent pas de rupture persistante entre routes, forêt et terrain. Ce contrôle ne mesure pas les images intermédiaires pendant le geste.
+
+Sur le même projet, une fenêtre de 96 × 96 m centrée sur la ville a fourni la scène d’une carte de combat de 2 048 × 2 048 px. Le fond de test est uni, le sol et les accessoires sont activés. La mesure commence à la collecte des objets et se termine au retour du PNG. Chrome signale les tâches du fil principal d’au moins 50 ms via `PerformanceObserver`.
+
+| Étape | Lots sur le fil principal | Dessin et PNG dans un worker |
+| --- | ---: | ---: |
+| Collecte de la scène | 260 ms | 293 ms |
+| Peinture et encodage | 10 346 ms | 8 836 ms |
+| Plus longue tâche de l’interface | 8 771 ms | 135 ms |
+| Taille du PNG | 5 692 979 octets | 5 692 979 octets |
+
+Un seul passage par configuration sur deux processeurs logiques. La réception du PNG depuis le worker a été vérifiée. Le repli par lots reste utile sans `OffscreenCanvas`, mais peut encore bloquer pendant la restitution des commandes du canevas. Une taille de fichier identique ne garantit pas l’identité des pixels.

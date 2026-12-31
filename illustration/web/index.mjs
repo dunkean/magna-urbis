@@ -44,10 +44,10 @@ export async function canvasBlob(canvas) {
 }
 
 /** Freeze all canvas layers before the first await, then resolve SVG images from the frozen clone. */
-export async function captureViewport(viewport, { exclude = [], structural = false, width = Infinity } = {}) {
+export async function captureViewport(viewport, { exclude = [], structural = false, width = Infinity, height = Infinity, left = 0, top = 0 } = {}) {
   viewport.querySelectorAll('[data-city-canvas]').forEach(host => host.dispatchEvent(new Event('illustration:capture')));
-  // `width`: the left part of the view, when something covers the rest.
-  const full = viewport.getBoundingClientRect(), rect = new DOMRect(full.x, full.y, Math.min(width, full.width), full.height);
+  // CSS pixels relative to the viewport, before scaling the frozen layers.
+  const full = viewport.getBoundingClientRect(), rect = new DOMRect(full.x + left, full.y + top, Math.min(width, full.width - left), Math.min(height, full.height - top));
   if (rect.width < 1 || rect.height < 1) throw Error(t('Vue inactive.'));
   const size = targetSize(rect.width, rect.height, Math.min(2097152, rect.width * rect.height * Math.min(2, devicePixelRatio || 1) ** 2));
   const output = document.createElement('canvas'); Object.assign(output, size);

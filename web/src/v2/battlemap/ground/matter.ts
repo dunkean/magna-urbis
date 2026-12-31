@@ -7,45 +7,53 @@ import { battleRandom } from './random';
 import { trace } from './shapes';
 import type { BattleScene } from './scene';
 
-type Ctx = CanvasRenderingContext2D;
+type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+function scratch(width: number, height: number): Ctx {
+  if (typeof document === 'undefined') return new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true })!;
+  const canvas = document.createElement('canvas');
+  Object.assign(canvas, { width, height });
+  return canvas.getContext('2d', { willReadFrequently: true })!;
+}
 /** Pixels of a tile's side, for `TILE_METRES` of ground. */
 const TILE = 1024,
   TILE_METRES = 11;
 
+type Mark = readonly [number, number, number, () => void];
 /** A tile of matter in greys around the middle one, seamless: every mark is drawn again across the edges. */
-function tile(seed: number, marks: (ctx: Ctx, random: () => number) => readonly (readonly [number, number, number, () => void])[]): Uint8ClampedArray {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = TILE;
-  const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+function* tile(seed: number, marks: (ctx: Ctx, random: () => number) => Generator<Mark>): Generator<void, Uint8ClampedArray> {
+  const ctx = scratch(TILE, TILE),
+    canvas = ctx.canvas;
   ctx.fillStyle = 'rgb(128 128 128)';
   ctx.fillRect(0, 0, TILE, TILE);
-  for (const [x, y, reach, draw] of marks(ctx, battleRandom(seed)))
+  let count = 0;
+  for (const [x, y, reach, draw] of marks(ctx, battleRandom(seed))) {
+    if (count++ % 64 === 0) yield;
     for (const dx of [-TILE, 0, TILE])
       for (const dy of [-TILE, 0, TILE]) {
         if (x + dx < -reach || y + dy < -reach || x + dx > TILE + reach || y + dy > TILE + reach) continue;
         ctx.setTransform(1, 0, 0, 1, x + dx, y + dy);
         draw();
       }
+  }
   const { data } = ctx.getImageData(0, 0, TILE, TILE);
   canvas.width = canvas.height = 0;
   return data;
 }
 const grey = (value: number, alpha: number): string => `rgb(${value} ${value} ${value} / ${alpha})`;
 
-const grass = (): Uint8ClampedArray =>
-  tile(11, (ctx, random) => {
-    const marks: [number, number, number, () => void][] = [];
+const grass = () =>
+  tile(11, function* (ctx, random): Generator<Mark> {
     for (let i = 0; i < 260; i++) {
       const r = 30 + random() * 90,
         light = random() < 0.5;
-      marks.push([random() * TILE, random() * TILE, r, () => blot(ctx, r, light ? 165 : 88, 0.16)]);
+      yield [random() * TILE, random() * TILE, r, () => blot(ctx, r, light ? 165 : 88, 0.16)];
     }
     // Tufts: a fan of blades, dark at the foot and lit at the tip.
     for (let i = 0; i < 5200; i++) {
       const size = 5 + random() ** 2 * 15,
         lean = random() * Math.PI * 2,
         blades = Array.from({ length: 3 + Math.floor(random() * 4) }, () => [lean + (random() - 0.5) * 1.5, size * (0.6 + random() * 0.6), random()] as const);
-      marks.push([
+      yield [
         random() * TILE,
         random() * TILE,
         30,
@@ -61,23 +69,21 @@ const grass = (): Uint8ClampedArray =>
             ctx.stroke();
           }
         },
-      ]);
+      ];
     }
-    return marks;
   });
 
-const earth = (): Uint8ClampedArray =>
-  tile(23, (ctx, random) => {
-    const marks: [number, number, number, () => void][] = [];
+const earth = () =>
+  tile(23, function* (ctx, random): Generator<Mark> {
     for (let i = 0; i < 300; i++) {
       const r = 14 + random() * 70,
         light = random() < 0.5;
-      marks.push([random() * TILE, random() * TILE, r, () => blot(ctx, r, light ? 170 : 84, 0.13)]);
+      yield [random() * TILE, random() * TILE, r, () => blot(ctx, r, light ? 170 : 84, 0.13)];
     }
     for (let i = 0; i < 9000; i++) {
       const r = 0.6 + random() * 1.3,
         tone = random() < 0.5 ? 60 : 200;
-      marks.push([
+      yield [
         random() * TILE,
         random() * TILE,
         3,
@@ -85,7 +91,7 @@ const earth = (): Uint8ClampedArray =>
           ctx.fillStyle = grey(tone, 0.3);
           ctx.fillRect(-r, -r, 2 * r, 2 * r);
         },
-      ]);
+      ];
     }
     // Pebbles: a shade under, a body, a light on the side of the sun.
     for (let i = 0; i < 1900; i++) {
@@ -93,7 +99,7 @@ const earth = (): Uint8ClampedArray =>
         turn = random() * Math.PI,
         flat = 0.6 + random() * 0.35,
         tone = 118 + random() * 60;
-      marks.push([
+      yield [
         random() * TILE,
         random() * TILE,
         r * 2,
@@ -107,9 +113,8 @@ const earth = (): Uint8ClampedArray =>
           oval(r * 0.25, -r * 0.2, 1.05, grey(40, 0.3));
           oval(0, 0, 1, grey(tone, 0.7));
         },
-      ]);
+      ];
     }
-    return marks;
   });
 function blot(ctx: Ctx, r: number, tone: number, alpha: number): void {
   const fill = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
@@ -138,14 +143,14 @@ function sample(data: Uint8ClampedArray, x: number, y: number): number {
 }
 
 /** Roofs, water and crowns keep the map's own drawing: opaque where the ground must not be touched. */
-function keptMask(scene: BattleScene, width: number, height: number): Uint8ClampedArray {
-  const canvas = document.createElement('canvas');
-  Object.assign(canvas, { width, height });
-  const ctx = canvas.getContext('2d', { willReadFrequently: true })!,
+function* keptMask(scene: BattleScene, width: number, height: number): Generator<void, Uint8ClampedArray> {
+  const ctx = scratch(width, height),
+    canvas = ctx.canvas,
     scale = width / scene.rect.width;
   ctx.setTransform(scale, 0, 0, scale, -scene.rect.x * scale, -scene.rect.y * scale);
   ctx.lineJoin = ctx.lineCap = 'round';
   for (const { rings } of scene.houses) {
+    yield;
     trace(ctx, rings);
     ctx.fill('evenodd');
     // The eaves overhang the walls.
@@ -153,10 +158,12 @@ function keptMask(scene: BattleScene, width: number, height: number): Uint8Clamp
     ctx.stroke();
   }
   for (const water of scene.waters) {
+    yield;
     trace(ctx, water);
     ctx.fill('evenodd');
   }
   for (const [x0, y0, x1, y1, w0, w1] of scene.rivers) {
+    yield;
     ctx.beginPath();
     ctx.moveTo(x0, y0);
     ctx.lineTo(x1, y1);
@@ -164,6 +171,7 @@ function keptMask(scene: BattleScene, width: number, height: number): Uint8Clamp
     ctx.stroke();
   }
   for (const [x, y, r] of [...scene.crowns, ...scene.orchard]) {
+    yield;
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fill();
@@ -173,22 +181,26 @@ function keptMask(scene: BattleScene, width: number, height: number): Uint8Clamp
   return data;
 }
 
-export function paintGround(ctx: Ctx, scene: BattleScene): void {
-  tiles ??= { grass: grass(), earth: earth() };
+export function* paintGround(ctx: Ctx, scene: BattleScene): Generator<void> {
+  tiles ??= { grass: yield* grass(), earth: yield* earth() };
   const { width, height } = ctx.canvas,
-    kept = keptMask(scene, width, height),
-    image = ctx.getImageData(0, 0, width, height),
+    kept = yield* keptMask(scene, width, height);
+  yield;
+  const image = ctx.getImageData(0, 0, width, height),
     { data } = image,
     step = (scene.rect.width / width) * (TILE / TILE_METRES),
     x0 = scene.rect.x * (TILE / TILE_METRES),
     y0 = scene.rect.y * (TILE / TILE_METRES);
-  for (let y = 0, i = 0; y < height; y++)
+  for (let y = 0, i = 0; y < height; y++) {
+    yield;
+    const v = y0 + y * step;
     for (let x = 0; x < width; x++, i += 4) {
       const free = 1 - kept[i + 3] / 255;
       if (!free) continue;
       const u = x0 + x * step,
-        v = y0 + y * step,
-        [r, g, b] = [data[i], data[i + 1], data[i + 2]];
+        r = data[i],
+        g = data[i + 1],
+        b = data[i + 2];
       // Water the plan does not know of.
       if (b > r * 1.15 && b > g * 0.98) continue;
       const sum = r + g + b + 24,
@@ -201,5 +213,7 @@ export function paintGround(ctx: Ctx, scene: BattleScene): void {
       data[i + 1] = g * light;
       data[i + 2] = b * light;
     }
+  }
+  yield;
   ctx.putImageData(image, 0, 0);
 }

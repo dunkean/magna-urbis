@@ -58,6 +58,12 @@ The **seed** is the number behind every draw. The same seed and the same setting
 
 **Roads.** Click a road, then drag its points. Double-click the line to add a point, right-click a point to remove it. To draw, click the start and double-click the end: the road finds its way over the ground between them. **Finish** rebuilds the towns the road crosses, once.
 
+### Place a town with its own settings
+
+Choose **Town**, enter the population and culture, then open **Advanced**. Set density and fortifications first. Expand the sections below to change the mix of buildings or specify how many special buildings the new town should contain.
+
+Choose **Apply** to keep these choices while you select the site. **Build** places the town. These settings apply to the new town alone. **Restore default settings** clears the draft before you build.
+
 ## The card of an object
 
 With **Select**, a click opens a card. The line at its top goes from the smallest thing to the largest: house, lot, block, quarter, town. Click one of them to change level.
@@ -71,11 +77,28 @@ The pencil renames, the pin adds a note for your game.
 
 ## Inside the houses
 
+### Change a building on its plot
+
+1. Select **House** and click a building. Choose **Edit in workshop**. Leave the map open while the plan loads in the workshop tab.
+2. Check the floor selector before moving a wall or adding a door. Use the cutaway to check that the stairs reach the rooms above. The exterior view shows how the roof and openings fit together.
+3. Choose **Apply to map** and wait for confirmation. If the proposed footprint crosses the available plot, reduce it or move it away from the neighbouring buildings and apply again.
+4. Return to the map and save a project to keep the edited building. Closing the workshop without applying leaves the map unchanged.
+
+### Copy a building with several wings
+
+Select one wing and choose **Duplicate**. The outline follows the pointer. Leave room for the entire outline, including detached wings. Click to place the copy or press Escape to cancel. A collision on any wing can prevent placement.
+
+In the full interface, use **Move east**, **Move north** and **Rotate (°)** to position the selected building as a whole. A negative distance moves west or south. Check the preview and apply the change. Undo reverses the whole operation in one step.
+
+### Inspect the interior
+
 Every building card offers **Exterior**, **Plan** and a cutaway view. Choose **Floor plans** to see the model and the plan side by side, including changes you are previewing. Houses open storey by storey. Open sites show their features, such as a landing, a well or a ring of trees. The plan can be saved as a picture or for a virtual tabletop.
 
 **Roofs off** in the view bar takes the roofs off on the map itself: zoom in to see the rooms. Tabletop scenes framed in that state are exported open too.
 
 ## The look of the map
+
+Changing the display biome redraws the forest on the current terrain. For example, switch from tropical to desert to compare the tree cover without moving towns or roads. The Arctic can show sea ice throughout the year. Nordic and Alpine seas freeze around midwinter. The custom calendar lets you override the seasonal ice values.
 
 The button at the left of the view bar opens **Look**: the style (parchment, atlas, topographic, cadastre, satellite and others), the layers, the light, the hour and the texts. The look never changes the map itself.
 
@@ -87,6 +110,14 @@ The button at the left of the view bar opens **Look**: the style (parchment, atl
 - **Copy the code of this map** gives a short text that makes the same map again from its seed and settings.
 - **Export** writes pictures (PNG, SVG), scenes for virtual tabletops (Foundry VTT, Roll20, Owlbear Rodeo, Universal VTT), battlemaps to print at an inch a square (PDF), 3D models (glTF, OBJ, Godot, Unity), heightmaps and names. Exporting never generates anything again.
 - **Illustrate** sends a capture of the view to an image service with your own key, or to a model on your computer. Nothing is sent before you press its button. The pictures stay in the history of this browser.
+
+### Choose what to keep
+
+For an editable copy, use **Save map** before changing the relief or trying another seed. A share code describes generation settings. Use the project file when another person needs the buildings, plans and other changes you made by hand.
+
+Choose **Export → Names · JSON** to collect the names you typed. The file groups settlement names under `places` and other names under `labels`, keyed by their identifiers. Moving, styling or hiding an existing label alone does not add a name. Restore a generated name to remove its override from subsequent exports.
+
+For an illustration of a flat map, pan and zoom until the area you want is visible. The capture excludes paper outside the map and the part hidden behind the docked window. A tilted camera keeps its full view.
 
 ## Reading the settings
 
@@ -266,7 +297,8 @@ One line each, in the order of the app. Settings that work the same way share th
 - **Cities**, **Towns**, **Villages**, **Hamlets**, **Farmsteads** — How many places of this size the map gets.
 - **Isolated buildings** — How many buildings stand alone in the country: mills, workshops, shrines.
 - **Isolated buildings density** — How close together those buildings stand.
-- **Farming intensity** — At 0, farms stay scattered. At 100, fields join up on suitable land.
+- **Population spread by class** — Adjust each class separately. At 0%, the region determines the sizes. At 100%, the generator samples equal intervals across the available range. A fixed population or density limits the spread to preserve the total. Manually entered populations stay fixed.
+- **Farming intensity** — A manual value of 0 targets half the usual cultivated area, 50 keeps the usual target and 100 doubles it. Suitable land and access can limit the result. For example, a settlement that normally needs 40 ha will aim for 80 ha at 100. Clear the value to let the seed choose the pattern.
 - **Highway**, **Main road**, **Local road**, **Track** — How many roads of this class leave the map.
 - **Name profile** — Chooses the linguistic tradition used to generate place names.
 - **Name source** — Chooses real geographic names, invented names or a mixture.

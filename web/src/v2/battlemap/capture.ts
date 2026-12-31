@@ -69,7 +69,7 @@ export async function captureBattlemap(host: CaptureHost, painted = false): Prom
       inside = scene.opened && (await import('../interiors/battle')),
       houses = (await inside?.openHouses(world, area, settings.interiors)) ?? [],
       drawn = await host.exportPng(world, settings, resolveSettingsAppearance(settings, world, 'export'), orthographicExportFrame(area, PAINTED_SIDE), { labels: false });
-    finished = await battlePicture(inside ? await inside.openPicture(drawn, area, houses, true) : drawn, world, settings, area, { ground: true, props: true, opened: houses });
+    finished = await battlePicture(inside ? await inside.openPicture(drawn, area, houses, true) : drawn, world, settings, area, { ground: true, props: true, opened: houses, captured: scene });
   }
   const town = place && (CULTURE_LOOKS as Record<string, { look?: string; life?: string; modern?: boolean }>)[culture],
     prompt = battlemapPrompt(scene, {

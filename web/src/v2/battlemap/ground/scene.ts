@@ -4,7 +4,7 @@ import type { V2Settings } from '../../contracts';
 import type { Building3dVisual } from '../../../render/urbanBuildingGeometry';
 import type { ExportRect } from '../../../ui/exportCropGeometry';
 import { captureScene } from '../captureScene';
-import type { Domain, Ring } from '../scene';
+import type { BattlemapScene, Domain, Ring } from '../scene';
 import { farmId, farmTrees } from '../../../render/farmTrees';
 import { activityScene } from '../../activitySites';
 import { withOpenHouses, type OpenHouse } from '../../interiors/battle';
@@ -47,15 +47,17 @@ export interface BattleScene {
 const MARGIN = 14;
 const flat = (ring: Points): Ring => ring.flatMap(p => [p.x, p.y]);
 
-export async function battleScene(world: World, settings: V2Settings, rect: ExportRect, opened: readonly OpenHouse[] = []): Promise<BattleScene> {
+export async function battleScene(world: World, settings: V2Settings, rect: ExportRect, opened: readonly OpenHouse[] = [], captured?: BattlemapScene): Promise<BattleScene> {
   const { doors, lights, low, high } = withOpenHouses(battleObjects(world, rect), opened);
   const near = (points: Points, pad = MARGIN): boolean => {
     let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
     for (const p of points) ((x0 = Math.min(x0, p.x)), (y0 = Math.min(y0, p.y)), (x1 = Math.max(x1, p.x)), (y1 = Math.max(y1, p.y)));
     return x0 <= rect.x + rect.width + pad && x1 >= rect.x - pad && y0 <= rect.y + rect.height + pad && y1 >= rect.y - pad;
   };
-  const { waters, rivers, crowns } = await captureScene(world, settings, { x0: rect.x, y0: rect.y, width: rect.width, height: rect.height });
-  const scene: BattleScene = { rect, houses: [], ways: [], waters, rivers, crowns, markets: [], sheds: [], orchard: [], fixtures: [], doors, lights, fences: [...low, ...high] };
+  // Capture and paint share the same frame in metres, even at different resolutions.
+  // Keep the extra farm ponds local to this picture, away from the saved animation.
+  const { waters, rivers, crowns } = captured ?? (await captureScene(world, settings, { x0: rect.x, y0: rect.y, width: rect.width, height: rect.height }));
+  const scene: BattleScene = { rect, houses: [], ways: [], waters: [...waters], rivers, crowns, markets: [], sheds: [], orchard: [], fixtures: [], doors, lights, fences: [...low, ...high] };
   const house = (building: Building3dVisual): void => {
     const surfaces = 'roof_footprint' in building && building.roof_footprint?.length ? [...building.footprint, ...building.roof_footprint] : building.footprint;
     const rings: Domain[] = surfaces.filter(s => s.outer.length > 2 && near(s.outer)).map(s => [flat(s.outer), ...s.holes.map(flat)]);

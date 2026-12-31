@@ -54,11 +54,20 @@ function fits(scene: BattleScene, prop: Prop, placed: readonly Prop[]): boolean 
   if (scene.fences.some(fence => along(fence, size[1] + 0.2))) return false;
   if (scene.waters.some(water => ringDistance(water[0], x, y) < reach) || scene.rivers.some(([ax, ay, bx, by, w]) => segmentDistance(x, y, ax, ay, bx, by) < w / 2 + reach)) return false;
   if (scene.fixtures.some(ring => ringDistance(ring, x, y) < reach + 0.3)) return false;
-  if ([...scene.crowns, ...scene.orchard].some(([cx, cy, r]) => Math.hypot(cx - x, cy - y) < r * 0.7 + reach)) return false;
+  const underTree = ([cx, cy, r]: readonly number[]) => Math.hypot(cx - x, cy - y) < r * 0.7 + reach;
+  if (scene.crowns.some(underTree) || scene.orchard.some(underTree)) return false;
   return placed.every(other => Math.hypot(other.x - x, other.y - y) > reach + Math.hypot(...other.size) * 0.8);
 }
 
 export function placeProps(scene: BattleScene): Prop[] {
+  const steps = placePropsSteps(scene);
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+  }
+}
+
+export function* placePropsSteps(scene: BattleScene): Generator<void, Prop[]> {
   const placed: Prop[] = [];
   const put = (kind: PropKind, x: number, y: number, turn: number, random: () => number): boolean => {
     const k = 0.9 + random() * 0.25,
@@ -81,6 +90,7 @@ export function placeProps(scene: BattleScene): Prop[] {
       reach = Math.hypot(x1 - x0, y1 - y0) / 2;
     for (let v = -reach; v <= reach; v += 6.5)
       for (let u = -reach; u <= reach; u += 5) {
+        yield;
         const [lost, du, dv] = [random(), random() - 0.5, random() - 0.5],
           x = cx + (u + du) * c - (v + dv) * s,
           y = cy + (u + du) * s + (v + dv) * c;
@@ -93,6 +103,7 @@ export function placeProps(scene: BattleScene): Prop[] {
       random = battleRandom(textHash(house.id)),
       goods = goodsOf(house);
     for (let i = 0; i < ring.length; i += 2) {
+      yield;
       const j = (i + 2) % ring.length,
         [ax, ay] = [ring[i], ring[i + 1]],
         [dx, dy] = [ring[j] - ax, ring[j + 1] - ay],
@@ -121,7 +132,7 @@ export function placeProps(scene: BattleScene): Prop[] {
   return placed;
 }
 
-type Ctx = CanvasRenderingContext2D;
+type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 const shade = ([r, g, b]: readonly number[], k: number): string => `rgb(${Math.round(r * k)} ${Math.round(g * k)} ${Math.round(b * k)})`;
 const WOOD = [134, 98, 62],
   DARK = [92, 66, 44],
@@ -134,8 +145,9 @@ const WOOD = [134, 98, 62],
   ];
 
 /** Draws the props in map metres, each with a shadow on the side the houses throw theirs. */
-export function paintProps(ctx: Ctx, props: readonly Prop[], shadow: readonly [number, number]): void {
+export function* paintProps(ctx: Ctx, props: readonly Prop[], shadow: readonly [number, number]): Generator<void> {
   for (const prop of props) {
+    yield;
     const [w, d] = prop.size,
       [c, s] = [Math.cos(prop.turn), Math.sin(prop.turn)],
       high = { stall: 1.1, cart: 0.5, hay: 0.55, stone: 0.18, bench: 0.25, bush: 0.45 }[prop.kind as string] ?? 0.4,
@@ -298,7 +310,7 @@ const DRAW: Record<PropKind, (ctx: Ctx, w: number, d: number, tone: number, ligh
 };
 
 /** The courses of tiles of a farm's roofs, which the map leaves in plain colours: rows along the ridge, whatever the slope. */
-export function paintCourses(ctx: Ctx, sheds: readonly Domain[]): void {
+export function* paintCourses(ctx: Ctx, sheds: readonly Domain[]): Generator<void> {
   for (const rings of sheds) {
     const [ring] = rings,
       random = battleRandom(textHash(ring.map(v => v.toFixed(1)).join()));
@@ -317,6 +329,7 @@ export function paintCourses(ctx: Ctx, sheds: readonly Domain[]): void {
     ctx.clip('evenodd');
     ctx.rotate(turn);
     for (let v = v0; v < v1; v += 0.36) {
+      yield;
       for (let u = u0 - random() * 0.4; u < u1;) {
         const width = 0.28 + random() * 0.3,
           tone = random();
@@ -333,38 +346,47 @@ export function paintCourses(ctx: Ctx, sheds: readonly Domain[]): void {
 
 /** Leafy crowns over the map's own, which are facets or blurs at this scale: clumps from the outside in, lit on the side of
  * the sun, in the colour the map gives each tree, so that a season stays what it is. */
-export function paintCrowns(ctx: Ctx, scene: BattleScene, shadow: readonly [number, number]): void {
+export function* paintCrowns(ctx: Ctx, scene: BattleScene, shadow: readonly [number, number]): Generator<void> {
   const at = 1 / (Math.hypot(...shadow) || 1),
     { a: scale, e: left, f: top } = ctx.getTransform(),
     crowns = [...scene.crowns.map(([x, y, r]) => [x, y, r, Math.abs(x * 7.3 + y * 3.1) % 1] as const), ...scene.orchard].sort((a, b) => a[2] - b[2]);
+  if (!crowns.length) return;
   // The picture is read once: a read per crown froze the page for a wood.
   const { width, height } = ctx.canvas,
     { data } = ctx.getImageData(0, 0, width, height);
-  const colourOf = (x: number, y: number, r: number): number[] => {
+  function* colourOf(x: number, y: number, r: number): Generator<void, number[]> {
     const side = Math.max(1, Math.round(r * 0.8 * scale)),
       x0 = Math.round(x * scale + left - side / 2),
       y0 = Math.round(y * scale + top - side / 2),
       sum = [0, 0, 0];
     let seen = 0;
-    for (let k = 0; k < side * side; k += 7) {
-      const px = x0 + (k % side),
-        py = y0 + Math.floor(k / side),
-        i = 4 * (py * width + px);
-      if (px < 0 || py < 0 || px >= width || py >= height || !data[i + 3]) continue;
-      for (let c = 0; c < 3; c++) sum[c] += data[i + c];
-      seen++;
+    // At very close zoom a crown can span many pictures. Intersect each row first,
+    // preserving the original stride of seven over the uncropped square.
+    const first = Math.max(0, -x0),
+      end = Math.min(side, width - x0);
+    for (let row = Math.max(0, -y0); row < Math.min(side, height - y0); row++) {
+      if (row % 32 === 0) yield;
+      const start = row * side + first;
+      for (let column = first + ((7 - (start % 7)) % 7); column < end; column += 7) {
+        const i = 4 * ((y0 + row) * width + x0 + column);
+        if (!data[i + 3]) continue;
+        for (let c = 0; c < 3; c++) sum[c] += data[i + c];
+        seen++;
+      }
     }
     if (!seen) return [84, 106, 46];
     // A crown drawn dark is lifted to the light of day.
     const lift = Math.max(1, 88 / (Math.max(...sum) / seen || 1));
     return sum.map(value => (value / seen) * lift);
-  };
-  // Read before any is painted: crowns overlap.
-  const colours = crowns.map(([x, y, r]) => colourOf(x, y, r));
-  crowns.forEach(([x, y, radius, shape], k) => {
+  }
+  for (const [x, y, radius, shape] of crowns) {
+    yield;
+    // Includes the furthest blade (1.47 radii), shadow and two pixels of antialiasing.
+    const pad = radius * 1.6 * scale + 2;
+    if (x * scale + left < -pad || y * scale + top < -pad || x * scale + left > width + pad || y * scale + top > height + pad) continue;
     const random = battleRandom(textHash(`${x.toFixed(1)},${y.toFixed(1)}`)),
       r = radius * 1.1,
-      colour = colours[k],
+      colour = yield* colourOf(x, y, radius),
       leaf = Math.min(0.5, radius * 0.15),
       count = Math.round(Math.min(4000, 7 * (radius / leaf) ** 2));
     ctx.beginPath();
@@ -376,6 +398,7 @@ export function paintCrowns(ctx: Ctx, scene: BattleScene, shadow: readonly [numb
     ctx.fillStyle = shade(colour, 0.5);
     ctx.fill();
     for (let i = 0; i < count; i++) {
+      if (i % 128 === 0) yield;
       const t = Math.max(0, Math.min(1, 1 - i / count + (random() - 0.5) * 0.3)),
         angle = i * 2.399 + shape * 6,
         // Three to five boughs give the crown its outline.
@@ -389,12 +412,13 @@ export function paintCrowns(ctx: Ctx, scene: BattleScene, shadow: readonly [numb
       ctx.fillStyle = shade(colour, 0.62 + 0.72 * lit + (random() - 0.5) * 0.3);
       ctx.fill();
     }
-  });
+  }
 }
 
 /** A worn slab before each door, and the lamps of the scene. */
-export function paintDoorsteps(ctx: Ctx, { doors, lights, houses }: BattleScene, shadow: readonly [number, number]): void {
+export function* paintDoorsteps(ctx: Ctx, { doors, lights, houses }: BattleScene, shadow: readonly [number, number]): Generator<void> {
   for (const { a, b, width } of doors) {
+    yield;
     const [x, y] = [(a.x + b.x) / 2, (a.y + b.y) / 2],
       turn = Math.atan2(b.y - a.y, b.x - a.x),
       [nx, ny] = [-Math.sin(turn), Math.cos(turn)],
@@ -409,6 +433,7 @@ export function paintDoorsteps(ctx: Ctx, { doors, lights, houses }: BattleScene,
     ctx.restore();
   }
   for (const { x, y, kind } of lights) {
+    yield;
     const r = kind === 'fire' ? 0.4 : 0.17,
       glow = ctx.createRadialGradient(x, y, 0, x, y, r * 5);
     glow.addColorStop(0, 'rgb(255 214 130 / 0.5)');

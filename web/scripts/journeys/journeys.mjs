@@ -98,6 +98,170 @@ export async function first(journey) {
   await step('towns', () => generate(journey, 'Build the towns'), { judge: has(now => now.built > 0 && now.houses > 0) });
 }
 
+export async function landscape({ page, step, tool }) {
+  for (const width of [740, 640, 844]) {
+    await step(`Undo beside the panel at ${width}px`, async () => {
+      await page.setViewportSize({ width, height: 360 });
+      await tool('new');
+      const panel = page.locator('.bt-side:visible').first();
+      await panel.waitFor();
+      const undo = await page.locator('.bt-top .bt-undo').boundingBox();
+      if (!undo || undo.x < 0 || undo.x + undo.width > (await panel.boundingBox()).x) throw Error('Undo covered by the side panel');
+      return `${undo.width}px`;
+    });
+  }
+}
+
+/** Leave a contact sheet's worth of frames for checking ground, forest and road transitions. */
+export async function zoom({ page, step, out, wait, tool }) {
+  await step(
+    '900 people on 20 km',
+    async () => {
+      await page.evaluate(async () => {
+        const main = { key: 'main', name: '', population: 900, culture: 'european-organic', siteType: 'auto', sitePrefs: {} };
+        await window.__v2Test.runRegion({ extent: 20000, options: { population: 900, culture: main.culture, seed: 'pal', mapSize: 20000 }, region: { autoBuildPopulation: 0, placement: { mode: 'list', list: [main] } }, places: 'main' });
+        await window.__v2Test.settled({ timeout: 90000 });
+      });
+    },
+    { slow: 120000 },
+  );
+  const centre = await page.evaluate(() => window.__v2Test.world()?.settlements?.find(place => place.key === 'main' && place.urban)?.center);
+  if (!centre) throw Error('No built town');
+  await page.keyboard.press('Escape');
+  await tool('hand');
+  await page.locator('#beta-card').waitFor({ state: 'hidden' });
+  const scales = [0.04, 0.08, 0.16, 0.32, 0.64, 1.28, 2.56, 5.12];
+  for (const [direction, stops] of [
+    ['in', scales],
+    ['out', scales.slice().reverse()],
+  ]) {
+    if (direction === 'out') await wait(2000);
+    for (const scale of stops) {
+      await step(`zoom ${direction} ${scale}`, async () => {
+        await page.evaluate(
+          async ({ centre, scale }) => {
+            const api = window.__v2Test;
+            api.setView({ cx: centre.x, cy: centre.y, scale });
+            await api.settled({ timeout: 30000 });
+            if (api.display().live !== 'compositor') throw Error('Missing compositor');
+          },
+          { centre, scale },
+        );
+        await page.locator('#map').screenshot({ path: `${out}/zoom-${direction}-${scale}.png` });
+      });
+    }
+  }
+}
+
+async function buildTown(page, population, culture, extent, walls) {
+  return page.evaluate(
+    async ({ population, culture, extent, walls }) => {
+      const main = { key: 'main', name: '', population, culture, siteType: 'auto', sitePrefs: {} };
+      const api = window.__v2Test;
+      await api.runRegion({ extent, options: { population, culture, seed: 'pal', mapSize: extent, walls }, region: { autoBuildPopulation: 0, placement: { mode: 'list', list: [main] } }, places: 'main' });
+      await api.settled({ timeout: 90000 });
+      const town = api.world().settlements.find(t => t.key === 'main');
+      if (!town?.urban?.buildings?.length || town.population !== population || (town.urban.config?.culture ?? town.culture) !== culture) throw Error('Wrong or missing town');
+      return JSON.stringify(api.stageReport('main').timings);
+    },
+    { population, culture, extent, walls },
+  );
+}
+
+export async function large({ page, step, town, look }) {
+  await step('60,000 people on 8 km', () => buildTown(page, 60000, 'bastide', 8000, 'none'), { slow: 300000 });
+  const centre = await town((world, t) => t.center);
+  await step(
+    'approach in 3D',
+    async () => {
+      await look(centre, 1.2, 700, 450, 0.8);
+      await page.evaluate(async () => {
+        const api = window.__v2Test;
+        await api.settled({ timeout: 60000 });
+        const style = api.style();
+        if (api.display().live !== 'compositor' || style.presenter !== 'composed' || style.camera !== 'tilted') throw Error('3D view lost');
+      });
+    },
+    { slow: 90000 },
+  );
+  for (const preset of ['atlas', 'cadastre', 'painted-map']) {
+    await step(
+      preset,
+      () =>
+        page.evaluate(async preset => {
+          const api = window.__v2Test;
+          await api.setShotAppearance(preset, 6);
+          await api.settled({ timeout: 45000 });
+          const report = api.style();
+          if (report.requested?.preset !== preset || report.presenter !== 'composed' || report.materialPending || !report.layers.length) throw Error('Style did not settle');
+          return report.presentedVariant;
+        }, preset),
+      { slow: 60000 },
+    );
+  }
+}
+
+/** Use the actual wall grips and the delayed whole-town command. A changed overlay alone is insufficient. */
+export async function redrawWall({ page, step, town, tool, look }) {
+  await step('fortified town', () => buildTown(page, 3500, 'khmer', 5000, 'single'), { slow: 120000 });
+  const wall = () => town((w, t, u) => u.walls?.find(w => w.role === 'town' && w.path.length > 3)?.path);
+  const before = await wall();
+  const gates = () => town((w, t, u) => u.walls?.find(w => w.role === 'town')?.gates?.length);
+  const count = await gates();
+  if (!before) throw Error('No town wall');
+  const regenerate = page.getByRole('button', { name: 'Regenerate the town', exact: true });
+  const pending = await step(
+    'draw a bend in the wall',
+    async () => {
+      const side = before
+        .slice(1)
+        .map((b, i) => ({ x: (before[i].x + b.x) / 2, y: (before[i].y + b.y) / 2, dx: b.x - before[i].x, dy: b.y - before[i].y, length: Math.hypot(b.x - before[i].x, b.y - before[i].y) }))
+        .sort((a, b) => b.length - a.length)[0];
+      await tool('select');
+      await page.locator('.bt-levels button[data-level=""]').click();
+      await look(side, 3);
+      await page.mouse.click(330, 420);
+      // On a long curtain both vertices can be off screen. Insert at the visible midpoint.
+      const points = page.locator('.handle.middle[data-shape^="wall:"]');
+      await points.first().waitFor({ state: 'attached' });
+      const grip = await points.evaluateAll(
+        nodes =>
+          nodes
+            .map(n => n.getBoundingClientRect())
+            .map(b => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 }))
+            .filter(p => p.x > 110 && p.x < 870 && p.y > 110 && p.y < 800)
+            .sort((a, b) => Math.hypot(a.x - 330, a.y - 420) - Math.hypot(b.x - 330, b.y - 420))[0],
+      );
+      if (!grip) throw Error('No visible wall point');
+      await page.mouse.move(grip.x, grip.y);
+      await page.mouse.down();
+      try {
+        await page.mouse.move(grip.x - (16 * side.dy) / side.length, grip.y + (16 * side.dx) / side.length, { steps: 6 });
+      } finally {
+        await page.mouse.up();
+      }
+      await regenerate.waitFor();
+      if (JSON.stringify(await wall()) !== JSON.stringify(before)) throw Error('Wall committed before confirmation');
+    },
+    { slow: 45000 },
+  );
+  if (!pending && !(await regenerate.isVisible())) return;
+  await step(
+    'Regenerate the town',
+    async () => {
+      await regenerate.click();
+      await regenerate.waitFor({ state: 'hidden', timeout: 60000 });
+      await page.evaluate(() => window.__v2Test.settled({ timeout: 60000 }));
+      const after = await wall();
+      if (!after || JSON.stringify(after) === JSON.stringify(before) || !(await town((w, t, u) => u.buildings?.length))) throw Error('No new town with edited wall');
+      const remaining = await gates();
+      if (count && !remaining) throw Error('All gates lost');
+      return JSON.stringify({ before: count, after: remaining, overrides: await page.evaluate(() => Object.values(window.__v2Test.settings().urban?.local?.main?.layout?.overrides?.walls ?? {}).map(w => ({ path: w.path?.length, gates: w.gates?.length }))) });
+    },
+    { slow: 90000 },
+  );
+}
+
 export async function culture(journey) {
   const { step, facts } = journey;
   await step('everything', () => generate(journey, 'Generate everything'), { slow: 40000 });
@@ -248,7 +412,7 @@ export const card = level => async journey => {
       {
         judge: async ({ notes, said, dialogs }) => {
           changed = await keep('now', 'start');
-          if (!changed.length && !said.length && !dialogs.length && before[0] === (await text()) && before[1] === (await around())) notes.push('NO EFFECT');
+          if (name !== 'Edit in workshop' && !changed.length && !said.length && !dialogs.length && before[0] === (await text()) && before[1] === (await around())) notes.push('NO EFFECT');
           if (!changed.length) return;
           await closeDialogs();
           await undo();
@@ -293,6 +457,21 @@ async function use(control, { tag, type, name }) {
     return '→ Testname';
   }
   if (type === 'color' || type === 'file') return 'left alone';
+  if (name === 'Edit in workshop') {
+    const map = control.page();
+    // The first popup is about:blank. Only the loaded editor can confirm that the plan arrived.
+    const [editor] = await Promise.all([map.waitForEvent('popup', { timeout: 8000 }), control.click({ timeout: 2500 })]);
+    try {
+      await editor.waitForURL(url => url.searchParams.get('atelier') === '1', { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await editor.waitForFunction(() => window.__v2Test?.atelier instanceof Function, null, { timeout: 30000 });
+      await editor.evaluate(() => window.__v2Test.settled());
+    } finally {
+      await editor.close();
+      await map.bringToFront();
+      await map.waitForFunction(() => document.visibilityState === 'visible');
+    }
+    return 'plan loaded, back to map';
+  }
   await control.click({ timeout: 2500 });
   return '';
 }

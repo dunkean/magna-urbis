@@ -10,9 +10,9 @@ const IGNORED = /status of 400|vite|WebSocket|No available adapters|READ-usage|G
   SLOW_MS = 12000;
 
 /** Runs `body(journey)` within `limit` ms. Resolves to { steps, failures }, with a picture of every failure in `out`. */
-export async function runJourney(name, { url, out, limit = 150000, town = true }, body) {
-  const local = /127\.0\.0\.1|localhost/.test(url),
-    context = await launchV2Chrome({ gpu: true, viewport: { width: 1400, height: 900 } }),
+export async function runJourney(name, { url, out, limit = 150000, town = true, phone = false }, body) {
+  const local = !process.argv.includes('--web') && /127\.0\.0\.1|localhost/.test(url),
+    context = await launchV2Chrome({ gpu: true, viewport: phone ? { width: 740, height: 360 } : { width: 1400, height: 900 }, hasTouch: phone }),
     steps = [],
     errors = [],
     started = Date.now();
@@ -28,11 +28,12 @@ export async function runJourney(name, { url, out, limit = 150000, town = true }
     page.on('pageerror', error => errors.push(error.message));
     page.on('console', message => message.type() === 'error' && !IGNORED.test(message.text()) && errors.push(message.text().slice(0, 300)));
     page.on('dialog', dialog => dialog.accept().catch(() => {}));
-    await openV2(page, url, { profile: local ? 'local' : 'web', ...(local ? { localServer: 'http://127.0.0.1:8791' } : {}), ui: 'beta' });
+    await openV2(page, url, { profile: local ? 'local' : 'web', ...(local ? { localServer: 'http://127.0.0.1:8791' } : {}), ...(process.argv.includes('--single-thread') ? { threads: 'off' } : {}), ui: 'beta' });
     await page.evaluate(watchPage);
     const wait = ms => page.waitForTimeout(ms);
     const journey = {
       page,
+      out,
       wait,
       record,
       failures,

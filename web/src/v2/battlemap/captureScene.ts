@@ -18,6 +18,7 @@ import { materialConfiguration } from '../display/materialInputs';
 import { exportRoots, exportTreeInputs } from '../exportTrees';
 import { drawnNativeCities } from '../nativeSceneEdits';
 import { renderScene } from '../renderScene';
+import { finish } from './slices';
 import { chimneyPoint, clipDomain, emptyScene, frameContains, ringArea, roundPoint as r2, type BattlemapScene, type Domain, type Frame, type Ring, type SceneBuilding, type OpenedHouses } from './scene';
 
 type Points = readonly { x: number; y: number }[];
@@ -28,17 +29,6 @@ const MARGIN = 12;
 /** Under this floor area (m²) a building is a shed without a hearth. */
 const HEATED_AREA = 45;
 const WET: ReadonlySet<string> = new Set(['marsh', 'stagnant', 'low', 'full', 'tidal']);
-
-/** Runs generator work in slices, so that a capture never freezes the page. */
-async function finish<T>(steps: Generator<void, T>): Promise<T> {
-  for (let until = performance.now() + 12; ;) {
-    const step = steps.next();
-    if (step.done) return step.value;
-    if (performance.now() < until) continue;
-    await new Promise(resolve => setTimeout(resolve));
-    until = performance.now() + 12;
-  }
-}
 
 function buildingOf(building: Building3dVisual): SceneBuilding | undefined {
   const outer = building.footprint[0];

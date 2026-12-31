@@ -1,5 +1,6 @@
 /** Connect the existing illustration client to the current V2 view. */
 import { drawnBiome, sceneMoment } from './sceneMoment';
+import { illustrationFrame } from './visibleMap';
 import { captureViewport, mountIllustration, type IllustrationExtension, type IllustrationPlan, type IllustrationTile } from '../../../illustration/web/index.mjs';
 import { openAiDimensions } from '../../../illustration/web/openai.mjs';
 import type { World } from '../gen/types';
@@ -121,7 +122,9 @@ export function mountV2Illustration(options: V2IllustrationOptions) {
       }
       const settings = options.getSettings(),
         { element, view: whole } = options.getViewport(),
-        { view, width: seen, height: tall } = options.getVisible?.() ?? { view: whole, width: element.clientWidth, height: element.clientHeight };
+        crop = illustrationFrame(options.getVisible?.() ?? { view: whole, width: element.clientWidth, height: element.clientHeight }, world);
+      if (!crop) throw Error(windowText('Vue inactive.'));
+      const { view, width: seen, height: tall, left, top } = crop;
       const scenes = drawnNativeCities(world)
         .map(city => city.scene)
         .filter(scene => scene !== undefined);
@@ -154,7 +157,7 @@ export function mountV2Illustration(options: V2IllustrationOptions) {
         },
       };
       const context = illustrationContext({ ...facts, view: { ...view }, camera: captureCamera(view, tall, (x, y) => groundHeight(world, x, y)), width: seen, height: tall });
-      const image = await captureViewport(element, { width: seen }),
+      const image = await captureViewport(element, { width: seen, height: tall, left, top }),
         opened = options.getOpened?.();
       if (opened) Object.assign(context.visibleScene as object, { openedHouses: Object.keys(opened.draws).length });
       // A plan view keeps its scene beside the picture, so that the battlemap collection can animate it (battlemap/).

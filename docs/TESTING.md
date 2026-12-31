@@ -50,14 +50,20 @@ The partial scripts remain: `npm run test:fast`, `npm run test:slow`, `npm run t
 
 `node scripts/journeys.mjs --angle=d3d11` uses the new interface as a person does, in a real Chrome on the graphics card: it presses, draws, chooses, undoes, and looks at what a person would notice. Run it on the local page (Vite on 5180, engine on 8791) before a publication, and with `--url https://magna-urbis.org` after it.
 
+Use `--web` for the WASM engine on a local URL. Add `--single-thread` to disable the WASM worker pool on a quiet run. The large town, wall and zoom journeys have longer limits for their generation and inspection steps.
+
 | Journey | What it does |
 | --- | --- |
 | `first` | From the empty page: relief, places, a road by hand, a smaller land, places again, towns |
 | `culture` | The culture chosen under Generate reaches the towns when they are built again |
+| `landscape` | With touch input and a 360 px high screen, Undo clears the open side panel at three phone widths |
+| `large` | Build a bastide of 60,000 on 8 km, report stage times, tilt into 3D and check Atlas, Cadastre and Painted Map |
+| `redrawWall` | Drag a wall point in a Khmer town, verify it stays pending, then regenerate the town and check the new wall and houses |
+| `zoom` | Build a town of 900 on a 20 km map. Compare the eight ground, forest and road frames on the way in with the same frames after a two-second pause on the way out |
 | `card:<level>` | Every control of the card of a house, lot, block, quarter, town, wall, street, road, river, field and of the ground |
 | `tool:<id>`, `tool3d:<id>` | Every control of a tool with a gesture on the map, flat, then in 3D for the brushes |
 | `square` | A square of the plan becomes housing, and undo gives it back |
-| `chain:<seed>` | A random run of actions, the same for one seed; any other number can be added in `journeys.mjs` |
+| `chain:<seed>` | A repeatable sequence of actions. When a house opens the workshop, wait for the plan, close that tab and confirm that the map is visible before continuing |
 
 A step fails on an error or a refusal, a control without effect, a tool that leaves the hand, an undo that does not give the map back, a progress shown twice, a map that stays in its fallback, or a wait of more than 12 s. A journey stops at 150 s. `--only first,card:House,chain:4` runs a few; pictures of the failures and `summary.json` go to `out/journeys`. One run at a time: it takes the graphics card.
 

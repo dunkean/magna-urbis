@@ -1,5 +1,7 @@
 ## Alpha 0.3.33
 
+- Battlemap painting and PNG export run in the background where supported. Other browsers draw in small batches.
+- Flat illustrations crop the paper outside the map. Undo stays clear of the side panel on phones in landscape.
 - Rebuilding a wall reports automatic gate additions as an update. Lost gates and changes to explicit gate choices still raise warnings.
 - Pause offscreen building uploads when visible 3D meshes fill their memory budget.
 - Redraw the old and new sites of relocated buildings separately and refresh waterfront works after town edits.

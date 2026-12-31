@@ -1,6 +1,6 @@
 import type { Domain, Ring } from '../scene';
 
-export function trace(ctx: CanvasRenderingContext2D, rings: Domain): void {
+export function trace(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, rings: Domain): void {
   ctx.beginPath();
   for (const ring of rings) {
     for (let i = 0; i < ring.length; i += 2) i ? ctx.lineTo(ring[i], ring[i + 1]) : ctx.moveTo(ring[0], ring[1]);
