@@ -107,6 +107,18 @@ const inRing = (ring: readonly Point[], x: number, y: number): boolean => {
   }
   return inside;
 };
+/** Attach only after generation so a change of finish cannot change the road plan.
+ * Reuse the list and each untouched layout for the renderer's identity caches. */
+export function withStreetSurface(layouts: Layout[], surface?: RoadPavement): Layout[] {
+  if (layouts.every(layout => layout.streetSurface === surface)) return layouts;
+  return layouts.map(layout => {
+    if (layout.streetSurface === surface) return layout;
+    const updated = { ...layout };
+    if (surface) updated.streetSurface = surface;
+    else delete updated.streetSurface;
+    return updated;
+  });
+}
 const streetPavements = new WeakMap<Layout, readonly RoadPavement[] | null>();
 /** Surface of each street of a town, by street index; undefined when the town paves nothing. Computed once per layout. */
 export function layoutStreetPavements(layout: Layout | undefined): readonly RoadPavement[] | undefined {
@@ -120,7 +132,7 @@ export function layoutStreetPavements(layout: Layout | undefined): readonly Road
     const c = heaviest(mix);
     return c ? culturePavement(c) : undefined;
   };
-  const city = ofMix(facet?.city) ?? own;
+  const city = layout.streetSurface ?? ofMix(facet?.city) ?? own;
   const quarters = layout.quarters.map((q, i) => ofMix(facet?.quarters?.[String(i)]) ?? ofMix(q.zone ? facet?.zones?.[q.zone] : undefined) ?? city);
   if (city === 'earth' && quarters.every(p => p === 'earth')) out = null;
   else if (quarters.every(p => p === city)) out = layout.streets.map(() => city);

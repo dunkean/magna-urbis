@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { architectureProfile } from '../../../rust/bridge/urbanArchitecture';
-import { culturePavement, layoutStreetPavements } from '../../src/render/roadPavement';
+import { culturePavement, layoutStreetPavements, withStreetSurface } from '../../src/render/roadPavement';
 import { assignPalette } from '../../src/v2/buildingPalettes';
 import { readCultureVariant, stageCultureVariant, stageVariantPalette, townCultureVariant } from '../../src/v2/cultureVariant';
 import { resolveRustUrbanControls } from '../../src/v2/rustUrban';
+import { validateSettings } from '../../src/v2/project';
 import { defaultSettings } from '../../src/v2/settings';
 import { writeUrbanControl } from '../../src/v2/urbanControls';
 
@@ -15,6 +16,48 @@ describe('town culture variants', () => {
     for (const input of ['{', 'null', '[]', '{}', '{"base":"unknown"}', '{"base":"bastide","plots":3}', '{"base":"bastide","palette":"own:1"}', '{"base":"bastide","layout":{}}']) {
       expect(readCultureVariant(input)).toBeUndefined();
     }
+  });
+
+  it('overrides only the finish and restores the original street culture on reset', () => {
+    const draft = defaultSettings();
+    const recipe = { ...variant, surface: 'earth' as const };
+    expect(readCultureVariant(JSON.stringify(recipe))).toEqual(recipe);
+    expect(readCultureVariant(JSON.stringify({ ...recipe, surface: 'unknown' }))).toBeUndefined();
+    stageCultureVariant(draft, 'main', recipe);
+    validateSettings(draft);
+    expect(townCultureVariant(draft, 'main', 'medina').surface).toBe('earth');
+    const config = resolveRustUrbanControls(draft, 'main', draft.options).layout;
+    const original = [
+      {
+        key: 'main',
+        center: { x: 0, y: 0 },
+        culture: variant.base,
+        config,
+        streets: [
+          {
+            path: [
+              { x: 0, y: 0 },
+              { x: 9, y: 2 },
+            ],
+            widths: [4, 4],
+            role: 'street' as const,
+            rank: 2 as const,
+          },
+        ],
+        blocks: [],
+        quarters: [],
+        warnings: [],
+      },
+    ];
+    const changed = withStreetSurface(original, draft.urban?.local?.main.streetSurface);
+    expect(changed[0].streets).toBe(original[0].streets);
+    expect(layoutStreetPavements(original[0])).toEqual(['asphalt']);
+    expect(layoutStreetPavements(changed[0])).toBeUndefined();
+    expect(withStreetSurface(changed, 'earth')).toBe(changed);
+    stageCultureVariant(draft, 'main', variant);
+    expect(draft.urban?.local?.main.streetSurface).toBeUndefined();
+    expect(layoutStreetPavements(withStreetSurface(changed, draft.urban?.local?.main.streetSurface)[0])).toEqual(['asphalt']);
+    expect(resolveRustUrbanControls(draft, 'main', draft.options).layout).toEqual(config);
   });
 
   it('sends independent sources to the town generator and reads the matching street material', () => {

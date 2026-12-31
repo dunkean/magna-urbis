@@ -1,3 +1,4 @@
+import { withStreetSurface } from '../render/roadPavement';
 import { cityNamedSite } from '../render/cityGeneration';
 import { defaultCityLayoutConfig as defaultLayoutConfig } from '../render/cityGeneration';
 import polygonClipping from 'polygon-clipping';
@@ -1262,6 +1263,7 @@ export async function generateRustTown(
     );
     if (layouts.some((layout, i) => layout !== snapshot.layouts[i])) snapshot.layouts = layouts;
   }
+  snapshot.layouts = withStreetSurface(snapshot.layouts, settings.urban?.local?.[key]?.streetSurface);
   const projection = stageIndex < 3 ? { ...snapshot, scene: undefined, partitions } : snapshot;
   const projected = performance.now();
   const urban = projectRustTown(projection, selected.population, history?.culture ?? options.culture);

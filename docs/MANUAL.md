@@ -70,7 +70,7 @@ With **Select**, a click opens a card. The line at its top goes from the smalles
 
 - **House:** its use, storeys and roof, its floor plans, **Protect**, **Reroll house**, **Duplicate**, **Delete house**. A protected house stays when its town is rebuilt.
 - **Lot, block, quarter:** use, culture, density, enclosure, and new houses drawn by chance.
-- **Town:** people, street pattern, culture, walls, **Move the town**, its history, and **Another plan**, which draws the whole town again. The names you gave to its blocks, lots and houses go with the old plan; the town keeps its own name.
+- **Town:** people, street pattern, culture, walls, **Move the town**, its history, and **Another plan**, which draws the whole town again. The names you gave to its blocks, lots and houses go with the old plan; the town keeps its own name. In **Derive a culture**, choose **Street surface** to use trodden earth or asphalt without changing the street pattern. Choose **From street culture** to restore the usual surface. Quarter and zone rules still take priority.
 - **Road, river, wall, field:** what you can edit there, and the settings that made it.
 
 The pencil renames, the pin adds a note for your game.

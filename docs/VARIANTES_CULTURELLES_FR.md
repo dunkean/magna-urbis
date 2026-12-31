@@ -4,7 +4,7 @@
 
 1. Sélectionnez une ville et ouvrez **Dériver une culture** sous le champ **Culture**. Ce parcours utilise le moteur Rust de V2, en WebAssembly ou en natif.
 2. Choisissez la culture de départ. Chaque source laissée sur **Selon la culture de départ** reprend cette culture.
-3. Choisissez les **Rues**. La mention sous ce champ indique le sol associé à leur culture, terre ou asphalte. Le choix agit aussi sur le tracé. Les chemins conservent leur sol naturel.
+3. Choisissez les **Rues** pour définir le tracé. Sous **Sol des rues**, gardez le revêtement indiqué ou imposez **Terre battue** ou **Asphalte**. Ce choix seul ne modifie pas le plan. Les règles propres aux quartiers et aux zones restent prioritaires. Les chemins gardent leur sol naturel.
 4. Réglez séparément les **Parcelles**, les **Maisons** et les **Monuments et utilitaires**. La dernière source concerne notamment les lieux de culte, marchés et moulins. Leur présence dépend encore du programme de la ville.
 5. Gardez la palette actuelle, reprenez les couleurs culturelles ou choisissez une palette de toits et de murs. Les réglages de couleur plus locaux restent prioritaires. Pour personnaliser les nuances, utilisez ensuite **Couleurs**.
 6. Cliquez sur **Mettre en attente**. Vérifiez les paramètres dans l’inspecteur, puis reconstruisez la ville. La variante remplace les quatre sources générales. Elle garde les règles par zone, les choix explicites d’architecture et les réglages de maisons, étages compris. Ces choix peuvent primer sur la variante. Un nouveau tracé peut déplacer ou faire disparaître des parcelles et leurs bâtiments. Vous pouvez abandonner les changements en attente avant reconstruction.
@@ -15,13 +15,14 @@ Le projet conserve les choix appliqués sous forme de paramètres locaux. Pour r
 {
   "base": "bastide",
   "streets": "american-grid",
+  "surface": "earth",
   "houses": "copper-bastide",
   "monuments": "roman-core",
   "palette": "preset:slate"
 }
 ```
 
-Ici, la ville garde le parcellaire de la bastide. Les rues suivent la grille américaine avec son asphalte. La palette ardoise et granit remplace les couleurs ordinaires des maisons de Copper Bastide. Supprimez `palette` pour garder la palette du lieu, ou choisissez `"culture"` pour demander les couleurs propres aux bâtiments.
+Ici, la ville garde le parcellaire de la bastide. Les rues suivent la grille américaine, avec un sol en terre battue. Le champ facultatif `surface` accepte `earth` ou `asphalt`. Supprimez-le pour retrouver le sol de la culture des rues. La palette ardoise et granit remplace les couleurs ordinaires des maisons de Copper Bastide. Supprimez `palette` pour garder la palette du lieu, ou choisissez `"culture"` pour demander les couleurs propres aux bâtiments.
 
 ## Pour les contributeurs
 
@@ -30,4 +31,4 @@ Ici, la ville garde le parcellaire de la bastide. Les rues suivent la grille am�
 - [Le calcul du revêtement](../web/src/render/roadPavement.ts) lit la culture dominante des rues. Pour choisir explicitement une surface dans le code, ajoutez l’identifiant de la culture dans `CULTURE_PAVEMENT` avec `earth` ou `asphalt`. Les cultures contribuées reprennent par défaut l’époque et le revêtement de leur base.
 - Pour créer une entrée permanente du catalogue, partez de [Copper Bastide](../contributions/urban-cultures.json) et suivez le [guide de contribution](FIRST_CONTRIBUTION.md). Ce chemin permet aussi de réutiliser un kit de volumes et de distinguer les palettes `homes` et `special`.
 
-Cette première version compose les formes disponibles. Elle ne crée ni identifiant de culture global ni géométrie inédite. Le sol proposé concerne les rues et reste lié à leur tracé. Les textures de terrain, les sols des cours et la création de nouveaux volumes sont des travaux distincts.
+Cette première version compose les formes disponibles. Elle ne crée ni identifiant de culture global ni géométrie inédite. Le sol proposé concerne les rues de la ville. Les textures de terrain, les sols des cours et la création de nouveaux volumes sont des travaux distincts.

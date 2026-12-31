@@ -9,6 +9,10 @@ const messages = {
   'Derive a culture': 'Dériver une culture',
   'Base culture': 'Culture de départ',
   'From base culture': 'Selon la culture de départ',
+  'Street surface': 'Sol des rues',
+  'From street culture': 'Selon la culture des rues',
+  'Trodden earth': 'Terre battue',
+  Asphalt: 'Asphalte',
   'Street surface · earth': 'Sol des rues · terre',
   'Street surface · asphalt': 'Sol des rues · asphalte',
   'Roof and wall palette': 'Palette des toits et des murs',
@@ -52,9 +56,14 @@ export function cultureVariantEditor(current: HTMLSelectElement, initial: () => 
     const base = culture('Base culture', false);
     if (choices.some(c => c.value === current.value)) base.value = current.value;
     const surface = document.createElement('small');
+    const material = document.createElement('select');
+    material.append(new Option('From street culture', ''), new Option('Trodden earth', 'earth'), new Option('Asphalt', 'asphalt'));
     const facets = VARIANT_FACETS.map(key => {
       const input = culture(STYLE_FACET_TEXT[key].title[0], true);
-      if (key === 'streets') root.append(surface);
+      if (key === 'streets') {
+        field('Street surface', material);
+        root.append(surface);
+      }
       return { key, input };
     });
     const palette = document.createElement('select');
@@ -87,11 +96,14 @@ export function cultureVariantEditor(current: HTMLSelectElement, initial: () => 
       base.value = variant.base;
       palette.value = variant.palette ?? '';
       for (const { key, input } of facets) input.value = variant[key] ?? '';
+      material.value = variant.surface ?? '';
+      surface.hidden = !!variant.surface;
       setText(surface, culturePavement(variant.streets ?? variant.base) === 'asphalt' ? 'Street surface · asphalt' : 'Street surface · earth');
     };
     const update = () => {
       const variant: CultureVariant = { base: base.value };
       for (const { key, input } of facets) if (input.value) variant[key] = input.value;
+      if (material.value === 'earth' || material.value === 'asphalt') variant.surface = material.value;
       if (palette.value) variant.palette = palette.value;
       json.value = JSON.stringify(variant, null, 2);
       show(variant);

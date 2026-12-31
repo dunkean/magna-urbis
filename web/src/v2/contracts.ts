@@ -58,7 +58,7 @@ export interface V2UrbanControls {
 export interface V2UrbanSettings extends V2UrbanControls {
   /** Absent = follows the terrain engine (`runtime.backend`). */
   backend?: 'typescript' | 'rust' | 'native';
-  local?: Record<string, V2UrbanControls & { growth?: TownGrowth }>;
+  local?: Record<string, V2UrbanControls & { growth?: TownGrowth; streetSurface?: 'earth' | 'asphalt' }>;
   /** `${settlementKey}/${nativeRequestId}` (shown by the inspector); bare request ids are a global fallback. */
   buildings?: Record<string, import('../../../rust/bridge/urbanHouseEdits').HouseEditConfig>;
 }

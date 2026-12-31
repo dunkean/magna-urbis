@@ -186,6 +186,8 @@ export interface Claim {
 /** A site of a `quarters` request: `neighbours` are the claims of the earlier towns it must keep off and join. */
 export type UrbanSite = RoadSite & { neighbours?: Claim[] };
 export interface Layout {
+  /** Optional town-wide display choice, attached after native generation. */
+  streetSurface?: 'earth' | 'asphalt';
   config?: LayoutConfig;
   programme?: UrbanProgramme;
   key: string;

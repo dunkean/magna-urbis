@@ -8,7 +8,7 @@
 - Set roof and wall palettes on farms, isolated buildings and copies. Assigned colours take priority over colours by use.
 - Duplicate, move and turn a building with all its wings together. Placement checks every wing.
 - Road access warnings now distinguish a single settlement. Undo identifies the building action.
-- Derive a town’s culture from existing street, lot, house and landmark styles, preview the street surface and reuse the recipe as JSON.
+- Derive a town’s culture from existing street, lot, house and landmark styles, choose earth or asphalt independently of the street layout and reuse the recipe as JSON.
 - See galleries, projecting bays and verandas suited to local architecture, with lower courtyard walls in several Asian towns.
 - Harbour lots can gain a quay and jetty where the bank and channel leave room for both.
 - Set density, fortifications, building proportions and special building counts before placing a new town. Other towns keep their settings.

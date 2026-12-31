@@ -1,4 +1,5 @@
 /** A portable, single-source subset of the native hybrid-city sheet. A variant never creates a new engine id. */
+import type { RoadPavement } from '../render/roadPavement';
 import type { StyleSheet } from '../../../rust/bridge/urbanConfig';
 import { assignPalette, assignedPalette, CULTURE_COLOURS, PRESET_PALETTES } from './buildingPalettes';
 import type { V2Settings, V2UrbanControls, V2UrbanSettings } from './contracts';
@@ -6,7 +7,7 @@ import { urbanCultureChoices } from './urbanControlSchema';
 import { urbanEffectiveValues } from './urbanControls';
 
 export const VARIANT_FACETS = ['streets', 'plots', 'houses', 'monuments'] as const;
-export type CultureVariant = { base: string; palette?: string } & Partial<Record<(typeof VARIANT_FACETS)[number], string>>;
+export type CultureVariant = { base: string; palette?: string; surface?: RoadPavement } & Partial<Record<(typeof VARIANT_FACETS)[number], string>>;
 const cultures = new Set(urbanCultureChoices().map(c => c.value));
 const sources = new Set<string>(['base', ...VARIANT_FACETS]);
 const palettes = new Set([CULTURE_COLOURS, ...PRESET_PALETTES.map(p => p.id)]);
@@ -22,6 +23,7 @@ export function readCultureVariant(text: string): CultureVariant | undefined {
   if (!value || typeof value !== 'object' || Array.isArray(value) || !Object.hasOwn(value, 'base')) return;
   for (const [key, id] of Object.entries(value)) {
     if (typeof id !== 'string') return;
+    if (key === 'surface' && (id === 'earth' || id === 'asphalt')) continue;
     if (key === 'palette' ? !palettes.has(id) : !sources.has(key) || !cultures.has(id)) return;
   }
   return value as CultureVariant;
@@ -29,8 +31,10 @@ export function readCultureVariant(text: string): CultureVariant | undefined {
 
 /** Re-open single-source choices from the project. A weighted mix remains in the advanced editor. */
 export function townCultureVariant(settings: V2Settings, key: string, fallback: string): CultureVariant {
-  const layout = settings.urban?.local?.[key]?.layout;
+  const local = settings.urban?.local?.[key];
+  const layout = local?.layout;
   const recipe: CultureVariant = { base: layout?.culture || fallback };
+  if (local?.streetSurface) recipe.surface = local.streetSurface;
   for (const facet of VARIANT_FACETS) {
     const styles = layout?.styleSheet?.[facet]?.city?.styles;
     if (styles?.length === 1 && styles[0].culture !== recipe.base) recipe[facet] = styles[0].culture;
@@ -52,7 +56,9 @@ export function stageCultureVariant(settings: V2Settings, key: string, variant: 
   settings.local[key] = { ...settings.local[key], culture: variant.base };
   const urban: V2UrbanSettings = (settings.urban ??= { backend: settings.runtime?.backend ?? 'rust' });
   urban.local ??= {};
-  const town: V2UrbanControls = (urban.local[key] ??= {});
+  const town: NonNullable<V2UrbanSettings['local']>[string] = (urban.local[key] ??= {});
+  if (variant.surface) town.streetSurface = variant.surface;
+  else delete town.streetSurface;
   town.layout = { ...town.layout, culture: variant.base, styleSheet: sheet };
   // resolveRustUrbanControls otherwise pins every building to layout.culture. An empty
   // architecture profile lets the native site generator read the houses and monuments facets.

@@ -235,6 +235,7 @@ export function validateSettings(value: unknown): asserts value is V2Settings {
         validateUrbanSeed(local.seed);
         validateStageSeeds(local.seeds);
         checkEnum(local.through, stages, 'étape urbaine locale');
+        checkEnum(local.streetSurface, ['earth', 'asphalt'], 'sol des rues');
         delete local.architecture;
         if (local.growth !== undefined && !validTownGrowth(local.growth)) throw new Error(GROWTH_POPULATION_ERROR);
       }
