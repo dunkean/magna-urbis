@@ -186,15 +186,7 @@ export function sitePlots(role: string, culture: string, width: number, depth: n
 // Imported furniture, edited contours and saved designs keep their own layout.
 export function plantPlots(d: Design, s: PlanStorey) {
   const family = familyOf(d.role);
-  if (
-    !['garden', 'cemetery', 'common', 'plaza'].includes(family) ||
-    d.role === 'lore.necropolis' ||
-    !(d.variant === 'auto' || d.variant?.startsWith('plot.')) ||
-    d.basements ||
-    d.levels[0].authored ||
-    !s.rooms.length
-  )
-    return;
+  if (!['garden', 'cemetery', 'common', 'plaza'].includes(family) || d.role === 'lore.necropolis' || !(d.variant === 'auto' || d.variant?.startsWith('plot.')) || d.basements || d.levels[0].authored || !s.rooms.length) return;
   const plots = s.rooms.map(r => bbox(r.outline));
   if (plots.some((b, i) => Math.abs(area({ outer: s.rooms[i].outline, holes: [] }) - (b.maxX - b.minX) * (b.maxY - b.minY)) > 1e-5)) return;
   const h = habitat(d.culture, d.lot?.wealth ?? 0.55);
@@ -204,17 +196,10 @@ export function plantPlots(d: Design, s: PlanStorey) {
     const width = b.maxX - b.minX,
       depth = b.maxY - b.minY;
     const at = (x: number, y: number) => ({ x: b.minX + x * width, y: b.minY + y * depth });
-    const box = (kind: FittingKind, x: number, y: number, x2: number, y2: number) =>
-      out.push({ kind, outline: [at(x, y), at(x2, y), at(x2, y2), at(x, y2)] });
+    const box = (kind: FittingKind, x: number, y: number, x2: number, y2: number) => out.push({ kind, outline: [at(x, y), at(x2, y), at(x2, y2), at(x, y2)] });
     const tree = (x: number, y: number, r: number) => {
       const p = at(x, y);
-      out.push({
-        kind: 'tree',
-        outline: Array.from({ length: 10 }, (_, i) => ({
-          x: p.x + r * Math.sin((i * Math.PI) / 5),
-          y: p.y + r * Math.cos((i * Math.PI) / 5),
-        })),
-      });
+      out.push({ kind: 'tree', outline: Array.from({ length: 10 }, (_, i) => ({ x: p.x + r * Math.sin((i * Math.PI) / 5), y: p.y + r * Math.cos((i * Math.PI) / 5) })) });
     };
     const clamp = (n: number, max: number) => Math.max(1, Math.min(max, Math.floor(n)));
     if (d.role === 'open.garden') {
@@ -224,8 +209,7 @@ export function plantPlots(d: Design, s: PlanStorey) {
       const length = Math.max(width, depth),
         breadth = Math.min(width, depth);
       const n = clamp(length / (h.dry ? 4.7 : 3.4), 7);
-      const avenue = (kind: FittingKind, x: number, y: number, x2: number, y2: number) =>
-        across ? box(kind, x, y, x2, y2) : box(kind, y, x, y2, x2);
+      const avenue = (kind: FittingKind, x: number, y: number, x2: number, y2: number) => (across ? box(kind, x, y, x2, y2) : box(kind, y, x, y2, x2));
       const pool = index === 0 || (h.court && index % 2 === 0);
       if (pool) {
         avenue('pool', 0.22, 0.25, 0.78, 0.75);
@@ -245,8 +229,7 @@ export function plantPlots(d: Design, s: PlanStorey) {
       const wet = d.role === 'chinampa' || d.role === 'irrigated_terrace';
       const across = width > depth;
       const n = clamp(Math.min(width, depth) / (wet ? 2.3 : 1.75), 5);
-      const strip = (kind: FittingKind, x: number, x2: number) =>
-        across ? box(kind, 0.025, x, 0.975, x2) : box(kind, x, 0.025, x2, 0.975);
+      const strip = (kind: FittingKind, x: number, x2: number) => (across ? box(kind, 0.025, x, 0.975, x2) : box(kind, x, 0.025, x2, 0.975));
       for (let i = 0; i < n; i++) {
         const a = i / n;
         if (wet) strip('pool', a + 0.01 / n, a + 0.26 / n);
@@ -260,8 +243,7 @@ export function plantPlots(d: Design, s: PlanStorey) {
           if (nx >= 5 && ny >= 3 && i === Math.floor(nx / 2)) continue;
           if (index === 0 && ny >= 4 && j === Math.floor(ny / 2)) continue;
           if (i === 0 && j === 0 && index === 0) box('statue', 0.24 / nx, 0.19 / ny, 0.76 / nx, 0.81 / ny);
-          else if ((i === nx - 1 && j === 0 && nx >= 3) || (i === 0 && j === ny - 1 && ny >= 3))
-            tree((i + 0.5) / nx, 0.5 / ny, Math.min(width / nx, depth / ny) * 0.4);
+          else if ((i === nx - 1 && j === 0 && nx >= 3) || (i === 0 && j === ny - 1 && ny >= 3)) tree((i + 0.5) / nx, 0.5 / ny, Math.min(width / nx, depth / ny) * 0.4);
           else box('grave', (i + 0.15) / nx, (j + 0.13) / ny, (i + 0.85) / nx, (j + 0.87) / ny);
         }
     } else {
@@ -272,10 +254,8 @@ export function plantPlots(d: Design, s: PlanStorey) {
         for (let j = 0; j < ny; j++) {
           const rim = !i || !j || i === nx - 1 || j === ny - 1;
           const border = family === 'common' ? rim && (i + j + index) % 2 === 0 : rim;
-          if (orchard || (border && (!h.dry || rng.chance(0.62))))
-            tree((i + 0.5) / nx, (j + 0.5) / ny, Math.min(width / nx, depth / ny) * rng.range(0.24, 0.43));
-          else if (!orchard && i === Math.floor(nx / 2) && j === Math.floor(ny / 2))
-            box(family === 'plaza' ? 'font' : 'bench', (i + 0.16) / nx, (j + 0.32) / ny, (i + 0.84) / nx, (j + 0.68) / ny);
+          if (orchard || (border && (!h.dry || rng.chance(0.62)))) tree((i + 0.5) / nx, (j + 0.5) / ny, Math.min(width / nx, depth / ny) * rng.range(0.24, 0.43));
+          else if (!orchard && i === Math.floor(nx / 2) && j === Math.floor(ny / 2)) box(family === 'plaza' ? 'font' : 'bench', (i + 0.16) / nx, (j + 0.32) / ny, (i + 0.84) / nx, (j + 0.68) / ny);
         }
     }
   }

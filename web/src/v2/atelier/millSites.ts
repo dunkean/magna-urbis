@@ -75,14 +75,7 @@ export function millSite(role: string, culture: string, width: number, depth: nu
 // the mill wall and carry the boat's deck on two tapered hulls.
 export function workingMill(d: Design) {
   const floor = d.levels[d.basements ?? 0];
-  if (
-    !millRole(d.role) ||
-    !hydraulic(d.role) ||
-    floor.authored ||
-    !floor.parts.length ||
-    !(d.variant === 'auto' || d.variant?.startsWith('mill.'))
-  )
-    return;
+  if (!millRole(d.role) || !hydraulic(d.role) || floor.authored || !floor.parts.length || !(d.variant === 'auto' || d.variant?.startsWith('mill.'))) return;
   const boat = d.role === 'boat_gristmill';
   const mesh = new RoofBuilder(),
     main = bbox(floor.parts[0].outer);
@@ -127,8 +120,7 @@ export function workingMill(d: Design) {
     const outrigger = wheelX + side * (span / 2 + 0.53);
     hull(outrigger, 0.44);
     const centre = (main.minX + main.maxX) / 2;
-    for (const y of [a + 0.24, b - 0.24])
-      featureBox(mesh, (centre + outrigger) / 2, y, Math.abs(outrigger - centre) + 0.5, 0.32, 0.19, 0, 0.1, timber);
+    for (const y of [a + 0.24, b - 0.24]) featureBox(mesh, (centre + outrigger) / 2, y, Math.abs(outrigger - centre) + 0.5, 0.32, 0.19, 0, 0.1, timber);
   }
   return mesh;
 }

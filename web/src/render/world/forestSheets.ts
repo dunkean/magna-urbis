@@ -7,7 +7,8 @@ import forestFrame from './forestFrame.glsl?raw';
  * The closest two levels carry a separate tapered, rooted bole.
  */
 function forestMesh(sides: number, rings: number) {
-  const vertices: number[] = [], indices: number[] = [];
+  const vertices: number[] = [],
+    indices: number[] = [];
   // The overhead projection is always whole. Omit its two unused slices
   // from the buffer instead of projecting and clipping eight vertices.
   const cards = sides ? 7 : 3;
@@ -16,8 +17,7 @@ function forestMesh(sides: number, rings: number) {
     // The first three quads can instead carry the established six-triangle
     // orchard proxy. Mixed blocks need no sorting or extra draw calls.
     const first = [0, 4, 6][i];
-    for (let k = 0; k < 4; k++)
-      vertices.push(i < 3 ? first + k : -9, i === 6 ? 20 : (sides ? 13 : 10) + i, k % 2, k >> 1);
+    for (let k = 0; k < 4; k++) vertices.push(i < 3 ? first + k : -9, i === 6 ? 20 : (sides ? 13 : 10) + i, k % 2, k >> 1);
     indices.push(start, start + 1, start + 2, start + 1, start + 3, start + 2);
   }
   for (let j = 0; j < rings; j++) {
@@ -26,17 +26,19 @@ function forestMesh(sides: number, rings: number) {
       const t = (2 * Math.PI * i) / sides;
       vertices.push(-9, 24 + j / (rings - 1), Math.cos(t), Math.sin(t));
       if (!j) continue;
-      const a = base + i, b = base + ((i + 1) % sides);
+      const a = base + i,
+        b = base + ((i + 1) % sides);
       indices.push(a - sides, b - sides, a, b - sides, b, a);
     }
   }
   // Use the nearest mesh's remaining 48 triangles for real sprigs on
   // the outside of the crown. Their centres come from the offline tree.
-  if (sides === 8) for (let j = 0; j < 24; j++) {
-    const start = vertices.length / 4;
-    for (let k = 0; k < 4; k++) vertices.push(-9, 30 + j, k % 2, k >> 1);
-    indices.push(start, start + 1, start + 2, start + 1, start + 3, start + 2);
-  }
+  if (sides === 8)
+    for (let j = 0; j < 24; j++) {
+      const start = vertices.length / 4;
+      for (let k = 0; k < 4; k++) vertices.push(-9, 30 + j, k % 2, k >> 1);
+      indices.push(start, start + 1, start + 2, start + 1, start + 3, start + 2);
+    }
   return { segments: 0, vertices, indices };
 }
 

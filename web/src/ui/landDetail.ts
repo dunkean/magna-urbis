@@ -104,7 +104,8 @@ const MAX_STRIP_CELL = 6;
 function readableStrips(area: LandArea, cell: number): boolean {
   if (cell > MAX_STRIP_CELL || !area.strips?.length) return false;
   if (area.kind !== 'field' || area.landClass || cell <= 1) return true;
-  let total = 0, narrow = 0;
+  let total = 0,
+    narrow = 0;
   for (const ring of area.strips) {
     const size = Math.abs(polygonArea(ring));
     let perimeter = 0;

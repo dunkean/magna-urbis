@@ -143,13 +143,13 @@ export function compound(parts: PlacedBuilding[], entrance?: House['card']['entr
 export function workshopSites(list: PlacedBuilding[], settings: object): PlacedBuilding[] {
   const sources = standaloneBuildingsOf(settings).filter(b => b.atelier && !b.ruin);
   if (!sources.length) return list;
-  const sites = new Map(sources.map(b => [farmId({pos:b.center}), b]));
-  const parts = new Map<string,PlacedBuilding[]>();
+  const sites = new Map(sources.map(b => [farmId({ pos: b.center }), b]));
+  const parts = new Map<string, PlacedBuilding[]>();
   for (const piece of list) {
     if (!sites.has(piece.parcel_id)) continue;
     const group = parts.get(piece.parcel_id) ?? [];
     group.push(piece);
-    parts.set(piece.parcel_id,group);
+    parts.set(piece.parcel_id, group);
   }
   return list.flatMap(piece => {
     const group = parts.get(piece.parcel_id);
@@ -158,10 +158,7 @@ export function workshopSites(list: PlacedBuilding[], settings: object): PlacedB
     if (piece !== group[0]) return [];
     const home = compound(group);
     const { center, angle } = site;
-    return [Object.assign(home, { programme: {
-      ...(home as {programme?:object}).programme, role:site.role, workshop:site.atelier,
-      workshopFrame:{center,angle}, workshopParts:group.map(p=>p.id),
-    } })];
+    return [Object.assign(home, { programme: { ...(home as { programme?: object }).programme, role: site.role, workshop: site.atelier, workshopFrame: { center, angle }, workshopParts: group.map(p => p.id) } })];
   });
 }
 export const canOpen = (world: World, entity: Entity): boolean => (entity.hit ? !!houseAt(world, entity.hit) : !!aloneAt(world, entity));
@@ -196,6 +193,8 @@ export function insideOf(state: PageState, entity: Entity): Inside | undefined {
 export function openInteriorOf(state: PageState, actions: PageActions, entity: Entity, title: string, battle?: () => void): boolean {
   const inside = insideOf(state, entity);
   if (!inside) return false;
-  void import('./window').then(({ openInterior }) => openInterior(state, actions, { ...inside, title: inside.house.atelier?.name ?? title, battle, mapEntity: entity.hit ? entity : undefined })).catch(error => actions.toast(String(error instanceof Error ? error.message : error), true));
+  void import('./window')
+    .then(({ openInterior }) => openInterior(state, actions, { ...inside, title: inside.house.atelier?.name ?? title, battle, mapEntity: entity.hit ? entity : undefined }))
+    .catch(error => actions.toast(String(error instanceof Error ? error.message : error), true));
   return true;
 }

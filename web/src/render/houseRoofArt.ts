@@ -390,7 +390,7 @@ function palmThatch(ctx: Brush, seed: number): void {
 function combedThatch(ctx: Brush, reed: boolean, seed: number): void {
   const rows = reed ? 5 : 6;
   const height = SIDE / rows;
-  const straw = (tone: number, warm = 0): string => reed ? pigment(tone, 5 + warm, 0, -9 - warm) : pigment(tone, 8 + warm, -1, -12 - warm);
+  const straw = (tone: number, warm = 0): string => (reed ? pigment(tone, 5 + warm, 0, -9 - warm) : pigment(tone, 8 + warm, -1, -12 - warm));
   ctx.fillStyle = straw(191);
   ctx.fillRect(0, 0, SIDE, SIDE);
   ctx.lineCap = 'round';
@@ -625,24 +625,27 @@ function noiseField(cols: number, rows: number, rand: Random): (u: number, v: nu
 // Individual clumps of sod on a pitched roof. Keep the roots dark
 // and the tips sun-bleached. Copy crossed edges into the adjacent tile.
 function sod(ctx: Brush, seed: number) {
-  const rand=random(seed), wind=noiseField(6,5,rand);
-  for(let i=0;i<3200;i++){
-    const x=rand()*SIDE, y=rand()*SIDE;
-    const lean=wind(x/SIDE,y/SIDE)*.74;
-    const size=2+rand()*5;
-    const tone=rand()*37;
-    const blades=Array.from({length:4},()=>({
-      dx:(lean+rand()-.5)*size, dy:size*(.5+.55*rand()), base:rand()*3-1.5
-    }));
-    for(const ox of [0,x<10?SIDE:-SIDE])for(const oy of [0,y<10?SIDE:-SIDE]){
-      const u=x+ox,v=y+oy;
-      if(u < -10 || u > SIDE+10 || v < -10 || v > SIDE+10)continue;
-      for(const blade of blades){
-        const left=u+blade.base, tip=left+blade.dx;
-        stroke(ctx,126+tone,1.14,left,v,tip,v-blade.dy);
-        stroke(ctx,215+tone,.89,left-.45+blade.dx*.25,v-blade.dy*.26,tip-.45,v-blade.dy);
+  const rand = random(seed),
+    wind = noiseField(6, 5, rand);
+  for (let i = 0; i < 3200; i++) {
+    const x = rand() * SIDE,
+      y = rand() * SIDE;
+    const lean = wind(x / SIDE, y / SIDE) * 0.74;
+    const size = 2 + rand() * 5;
+    const tone = rand() * 37;
+    const blades = Array.from({ length: 4 }, () => ({ dx: (lean + rand() - 0.5) * size, dy: size * (0.5 + 0.55 * rand()), base: rand() * 3 - 1.5 }));
+    for (const ox of [0, x < 10 ? SIDE : -SIDE])
+      for (const oy of [0, y < 10 ? SIDE : -SIDE]) {
+        const u = x + ox,
+          v = y + oy;
+        if (u < -10 || u > SIDE + 10 || v < -10 || v > SIDE + 10) continue;
+        for (const blade of blades) {
+          const left = u + blade.base,
+            tip = left + blade.dx;
+          stroke(ctx, 126 + tone, 1.14, left, v, tip, v - blade.dy);
+          stroke(ctx, 215 + tone, 0.89, left - 0.45 + blade.dx * 0.25, v - blade.dy * 0.26, tip - 0.45, v - blade.dy);
+        }
       }
-    }
   }
 }
 
@@ -652,78 +655,94 @@ function sod(ctx: Brush, seed: number) {
 export type RoofHeight = (u: number, v: number) => number;
 export function roofHeight(style: string): RoofHeight | undefined {
   const phase = (x: number) => x - Math.floor(x);
-  const edge = (x: number) => Math.min(phase(x),1-phase(x));
-  const dome = (x: number) => Math.sqrt(Math.max(0,1-x*x));
-  const ramp = (t: number) => Math.min(1,Math.max(0,t));
+  const edge = (x: number) => Math.min(phase(x), 1 - phase(x));
+  const dome = (x: number) => Math.sqrt(Math.max(0, 1 - x * x));
+  const ramp = (t: number) => Math.min(1, Math.max(0, t));
   const seed = roofSeed(style);
-  if (['tile','slate','shingle','slab','obsidian','leaf-scale'].includes(style)) {
-    const scale=style==='leaf-scale', rock=style==='slab'||style==='obsidian';
-    const cols=rock?6:scale?9:13, rows=scale?8:12;
-    const rise=style==='tile'?39:style==='slate'?28:rock?28:32;
-    const crown=style==='tile'?21:scale?13:6;
-    const rng=random(seed^739);
-    const roll=Array.from({length:cols*rows},()=>8*rng()-4);
-    return (u,v) => {
-      let row=Math.floor(v*rows);
-      let x=phase(u*cols-(row&1)*.5), y=phase(v*rows);
+  if (['tile', 'slate', 'shingle', 'slab', 'obsidian', 'leaf-scale'].includes(style)) {
+    const scale = style === 'leaf-scale',
+      rock = style === 'slab' || style === 'obsidian';
+    const cols = rock ? 6 : scale ? 9 : 13,
+      rows = scale ? 8 : 12;
+    const rise = style === 'tile' ? 39 : style === 'slate' ? 28 : rock ? 28 : 32;
+    const crown = style === 'tile' ? 21 : scale ? 13 : 6;
+    const rng = random(seed ^ 739);
+    const roll = Array.from({ length: cols * rows }, () => 8 * rng() - 4);
+    return (u, v) => {
+      let row = Math.floor(v * rows);
+      let x = phase(u * cols - (row & 1) * 0.5),
+        y = phase(v * rows);
       // The rounded toe of the upper course overlaps the next head.
-      const toe=(scale?.34:style==='tile'?.15:.06)*Math.pow(x*2-1,2);
-      if(y>1-toe){x=phase(x+.5);y-=1;row++;}
-      const bevel=ramp(edge(x)*14);
-      const col=wrap(Math.floor(u*cols-(row&1)*.5),cols);
-      const tilt=roll[wrap(row,rows)*cols+col]*(2*x-1);
-      return 4+bevel*((rise+tilt)*ramp(y+.02)+crown*(1-(2*x-1)**2));
+      const toe = (scale ? 0.34 : style === 'tile' ? 0.15 : 0.06) * Math.pow(x * 2 - 1, 2);
+      if (y > 1 - toe) {
+        x = phase(x + 0.5);
+        y -= 1;
+        row++;
+      }
+      const bevel = ramp(edge(x) * 14);
+      const col = wrap(Math.floor(u * cols - (row & 1) * 0.5), cols);
+      const tilt = roll[wrap(row, rows) * cols + col] * (2 * x - 1);
+      return 4 + bevel * ((rise + tilt) * ramp(y + 0.02) + crown * (1 - (2 * x - 1) ** 2));
     };
   }
-  if (['pantile','glazed','bamboo','country-clay','pressed-clay'].includes(style)) {
-    const cane=style==='bamboo', pressed=style==='pressed-clay', handmade=style==='country-clay';
-    const cols=cane?25:pressed?12:handmade?16:style==='glazed'?11:10;
-    const offsets=Array.from({length:cols},(_,i)=>(pressed||handmade)?.32*random(seed^Math.imul(i+1,0x85ebca6b))():0);
-    return (u,v) => {
-      const x=phase(u*cols),y=phase(v*(handmade?9:8)-offsets[wrap(Math.floor(u*cols),cols)]);
-      if(cane)return 4+33*dome(2*x-1)+3*ramp(1-edge(y)*17);
-      if(pressed)return 6+18*y+14*dome((x-.14)/.14)+14*dome((x-.86)/.14);
-      return 6+17*y+48*dome((x-.785)/.208)+12*Math.max(0,1-dome((x-.29)/.31))*(x<.59?1:0);
+  if (['pantile', 'glazed', 'bamboo', 'country-clay', 'pressed-clay'].includes(style)) {
+    const cane = style === 'bamboo',
+      pressed = style === 'pressed-clay',
+      handmade = style === 'country-clay';
+    const cols = cane ? 25 : pressed ? 12 : handmade ? 16 : style === 'glazed' ? 11 : 10;
+    const offsets = Array.from({ length: cols }, (_, i) => (pressed || handmade ? 0.32 * random(seed ^ Math.imul(i + 1, 0x85ebca6b))() : 0));
+    return (u, v) => {
+      const x = phase(u * cols),
+        y = phase(v * (handmade ? 9 : 8) - offsets[wrap(Math.floor(u * cols), cols)]);
+      if (cane) return 4 + 33 * dome(2 * x - 1) + 3 * ramp(1 - edge(y) * 17);
+      if (pressed) return 6 + 18 * y + 14 * dome((x - 0.14) / 0.14) + 14 * dome((x - 0.86) / 0.14);
+      return 6 + 17 * y + 48 * dome((x - 0.785) / 0.208) + 12 * Math.max(0, 1 - dome((x - 0.29) / 0.31)) * (x < 0.59 ? 1 : 0);
     };
   }
-  if (style==='thatch'||style==='reed'||style==='palm'){
-    const reed=style==='reed', rows=reed?5:6;
+  if (style === 'thatch' || style === 'reed' || style === 'palm') {
+    const reed = style === 'reed',
+      rows = reed ? 5 : 6;
     // Soft overlaps rather than vertical steps at the cut. The binding
     // follows the bundles continuously over the edge of the swatch.
-    const bundles=noiseField(19,3,random(seed^124));
-    const wisps=noiseField(58,8,random(seed^313));
-    const wave=noiseField(reed?17:12,rows,random(seed^461));
-    return (u,v)=>{
-      const x=phase(u),y=phase(v);
-      const t=y*rows+.29*wave(x,y);
-      return 30+16*bundles(x,y)+8*wisps(x,y)+13*Math.sin(Math.PI*t)**2;
+    const bundles = noiseField(19, 3, random(seed ^ 124));
+    const wisps = noiseField(58, 8, random(seed ^ 313));
+    const wave = noiseField(reed ? 17 : 12, rows, random(seed ^ 461));
+    return (u, v) => {
+      const x = phase(u),
+        y = phase(v);
+      const t = y * rows + 0.29 * wave(x, y);
+      return 30 + 16 * bundles(x, y) + 8 * wisps(x, y) + 13 * Math.sin(Math.PI * t) ** 2;
     };
   }
-  if (['metal','cassette','riveted','service-panel','glazing','solar','bitumen'].includes(style)){
-    const glass=style==='solar'||style==='glazing', plate=['cassette','riveted','service-panel'].includes(style);
-    const cols=glass||plate?3:6, rows=glass?4:plate?3:2;
-    return (u,v)=>{
-      const y=v*rows, x=u*cols-(glass?0:(Math.floor(y)&1)*.5);
-      const fold=ramp(1-edge(x-1.5*cols/SIDE)*SIDE/(cols*2.7));
-      return 8+fold*(plate?21:32)+ramp(1-edge(y)*SIDE/(rows*2))*11;
+  if (['metal', 'cassette', 'riveted', 'service-panel', 'glazing', 'solar', 'bitumen'].includes(style)) {
+    const glass = style === 'solar' || style === 'glazing',
+      plate = ['cassette', 'riveted', 'service-panel'].includes(style);
+    const cols = glass || plate ? 3 : 6,
+      rows = glass ? 4 : plate ? 3 : 2;
+    return (u, v) => {
+      const y = v * rows,
+        x = u * cols - (glass ? 0 : (Math.floor(y) & 1) * 0.5);
+      const fold = ramp(1 - (edge(x - (1.5 * cols) / SIDE) * SIDE) / (cols * 2.7));
+      return 8 + fold * (plate ? 21 : 32) + ramp(1 - (edge(y) * SIDE) / (rows * 2)) * 11;
     };
   }
-  if(style==='turf'||style==='bark'){
-    const clumps=noiseField(17,14,random(seed)), blades=noiseField(56,44,random(seed^364));
-    return (u,v)=>33+19*clumps(phase(u),phase(v))+9*blades(phase(u),phase(v));
+  if (style === 'turf' || style === 'bark') {
+    const clumps = noiseField(17, 14, random(seed)),
+      blades = noiseField(56, 44, random(seed ^ 364));
+    return (u, v) => 33 + 19 * clumps(phase(u), phase(v)) + 9 * blades(phase(u), phase(v));
   }
   return undefined;
 }
 
-function roofSeed(style:string,variant=0){
-  let seed=variant|0;
-  for(let i=0;i<style.length;i++)seed=(Math.imul(seed,31)+style.charCodeAt(i))|0;
+function roofSeed(style: string, variant = 0) {
+  let seed = variant | 0;
+  for (let i = 0; i < style.length; i++) seed = (Math.imul(seed, 31) + style.charCodeAt(i)) | 0;
   return seed;
 }
 
 /** Paint one opaque tile whose average sRGB luminance is approximately .82. */
 export function paintHouseRoof(ctx: Brush, size: number, style: string, variant = 0): void {
-  const seed = roofSeed(style,variant);
+  const seed = roofSeed(style, variant);
   ctx.save();
   ctx.scale(size / SIDE, size / SIDE);
   ctx.fillStyle = grey(209);
@@ -773,7 +792,7 @@ export function paintHouseRoof(ctx: Brush, size: number, style: string, variant 
       combedThatch(ctx, style === 'reed', seed);
       break;
     case 'turf':
-      sod(ctx,seed);
+      sod(ctx, seed);
       break;
     case 'canopy':
       canopy(ctx, seed);

@@ -10,7 +10,10 @@ import { checkWorldUpload, releaseWorldTexture, type WorldTexture } from './worl
 
 export const CHANNEL_DEPTH = 0.12;
 const BANK_END = 2;
-const SIDE = 512, STEP = 0.5, SPAN = SIDE * STEP, UNIT = 8;
+const SIDE = 512,
+  STEP = 0.5,
+  SPAN = SIDE * STEP,
+  UNIT = 8;
 
 function smooth(t: number): number {
   return t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
@@ -18,10 +21,15 @@ function smooth(t: number): number {
 
 function sample(grid: MaterialRaster<Uint8Array | Float32Array>, x: number, y: number, stride = 1): number {
   const { n, width, data } = grid;
-  const u = Math.max(0, Math.min(n - 1, (x - grid.x) * n / width - 0.5));
-  const v = Math.max(0, Math.min(n - 1, (y - grid.y) * n / width - 0.5));
-  const i = Math.floor(u), j = Math.floor(v), fx = u - i, fy = v - j;
-  const a = (j * n + i) * stride, b = a + (j < n - 1 ? n * stride : 0), dx = i < n - 1 ? stride : 0;
+  const u = Math.max(0, Math.min(n - 1, ((x - grid.x) * n) / width - 0.5));
+  const v = Math.max(0, Math.min(n - 1, ((y - grid.y) * n) / width - 0.5));
+  const i = Math.floor(u),
+    j = Math.floor(v),
+    fx = u - i,
+    fy = v - j;
+  const a = (j * n + i) * stride,
+    b = a + (j < n - 1 ? n * stride : 0),
+    dx = i < n - 1 ? stride : 0;
   return (data[a] * (1 - fx) + data[a + dx] * fx) * (1 - fy) + (data[b] * (1 - fx) + data[b + dx] * fx) * fy;
 }
 
@@ -35,7 +43,11 @@ export class RiverBed {
   private priorities?: Float32Array;
   private target = 0;
   private weight = 0;
-  constructor(private readonly pack: RiverPack, private readonly source: MaterialSource, private readonly terrain: TerrainHeights) {
+  constructor(
+    private readonly pack: RiverPack,
+    private readonly source: MaterialSource,
+    private readonly terrain: TerrainHeights,
+  ) {
     this.cell = pack.levels ? new Float32Array(pack.index.buffer, pack.index.byteOffset + 8, 1)[0] : 1;
   }
 
@@ -46,12 +58,14 @@ export class RiverBed {
       const n = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 4));
       levels = new Float32Array(n + 1);
       for (let k = 0; k <= n; k++) {
-        const x = c[i] - origin[0] + dx * (k / n), y = c[i + 1] - origin[1] + dy * (k / n);
+        const x = c[i] - origin[0] + dx * (k / n),
+          y = c[i + 1] - origin[1] + dy * (k / n);
         levels[k] = Math.max(0, this.terrain.naturalAt(x, y) - CHANNEL_DEPTH);
       }
       this.profiles.set(i, levels);
     }
-    const u = t * (levels.length - 1), lo = Math.min(levels.length - 2, Math.floor(u));
+    const u = t * (levels.length - 1),
+      lo = Math.min(levels.length - 2, Math.floor(u));
     return levels[lo] + (levels[lo + 1] - levels[lo]) * (u - lo);
   }
 
@@ -61,8 +75,10 @@ export class RiverBed {
   private section(i: number, x: number, y: number, best: number): number {
     const c = this.pack.capsules;
     if (c[i + 8] < 0 || c[i + 6] <= 0) return best;
-    const dx = c[i + 2] - c[i], dy = c[i + 3] - c[i + 1];
-    const px = x - c[i], py = y - c[i + 1];
+    const dx = c[i + 2] - c[i],
+      dy = c[i + 3] - c[i + 1];
+    const px = x - c[i],
+      py = y - c[i + 1];
     const t = Math.max(0, Math.min(1, (px * dx + py * dy) / Math.max(1e-12, dx * dx + dy * dy)));
     const width = c[i + 4] + (c[i + 5] - c[i + 4]) * t;
     // Most candidates in a spatial bin miss the wet channel and both
@@ -90,22 +106,24 @@ export class RiverBed {
 
   /** Map coordinates are local, while the bake's records include the terrain origin. */
   levelAt(x: number, y: number, ground: number): number {
-    const { index, origin } = this.pack, n = index[1];
-    const i = Math.floor(x / this.cell), j = Math.floor(y / this.cell);
+    const { index, origin } = this.pack,
+      n = index[1];
+    const i = Math.floor(x / this.cell),
+      j = Math.floor(y / this.cell);
     if (i < 0 || j < 0 || i >= n || j >= n) return ground;
     const slot = index[0] + j * n + i;
     let best = 0;
-    for (let k = index[slot]; k < index[slot + 1]; k++)
-      best = this.section(index[k] * RIVER_INSTANCE_FLOATS, x + origin[0], y + origin[1], best);
+    for (let k = index[slot]; k < index[slot + 1]; k++) best = this.section(index[k] * RIVER_INSTANCE_FLOATS, x + origin[0], y + origin[1], best);
     return best ? ground + this.weight * (this.target - ground) : ground;
   }
 
   /** Premultiply the water level by its influence, so filtering across the
    * dry edge cannot interpolate a mountain down towards sea level. */
   raster(left: number, top: number, pixels: Float32Array): boolean {
-    const priority = this.priorities ??= new Float32Array(SIDE * SIDE);
+    const priority = (this.priorities ??= new Float32Array(SIDE * SIDE));
     priority.fill(0);
-    const { index, origin, capsules: c } = this.pack, n = index[1];
+    const { index, origin, capsules: c } = this.pack,
+      n = index[1];
     const ids = new Set<number>();
     for (let y = Math.max(0, Math.floor(top / this.cell)); y < n && y * this.cell < top + SPAN; y++)
       for (let x = Math.max(0, Math.floor(left / this.cell)); x < n && x * this.cell < left + SPAN; x++) {
@@ -124,17 +142,19 @@ export class RiverBed {
       const x1 = Math.min(SIDE - 1, Math.ceil((Math.max(c[i], c[i + 2]) + r - left) / STEP));
       const y0 = Math.max(1, Math.floor((Math.min(c[i + 1], c[i + 3]) - r - top) / STEP));
       const y1 = Math.min(SIDE - 1, Math.ceil((Math.max(c[i + 1], c[i + 3]) + r - top) / STEP));
-      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
-        const at = y * SIDE + x;
-        const a = left + (x + 0.5) * STEP, b = top + (y + 0.5) * STEP;
-        const rank = this.section(i, a, b, priority[at]);
-        if (rank > priority[at]) {
-          priority[at] = rank;
-          pixels[2 * at] = this.target * this.weight;
-          pixels[2 * at + 1] = this.weight;
-          if (this.weight) wet = true;
+      for (let y = y0; y < y1; y++)
+        for (let x = x0; x < x1; x++) {
+          const at = y * SIDE + x;
+          const a = left + (x + 0.5) * STEP,
+            b = top + (y + 0.5) * STEP;
+          const rank = this.section(i, a, b, priority[at]);
+          if (rank > priority[at]) {
+            priority[at] = rank;
+            pixels[2 * at] = this.target * this.weight;
+            pixels[2 * at + 1] = this.weight;
+            if (this.weight) wet = true;
+          }
         }
-      }
     }
     return wet;
   }
@@ -179,7 +199,7 @@ export class RiverWindow {
     this.top = Math.round(y / 16) * 16 - SPAN / 2;
     const changed = this.active;
     this.active = false;
-    const pixels = this.pixels ??= new Float32Array(2 * SIDE * SIDE);
+    const pixels = (this.pixels ??= new Float32Array(2 * SIDE * SIDE));
     if (!this.bed.raster(this.left, this.top, pixels)) return changed;
     if (!this.texture) {
       const made = createTexture(gl, { owner: 'world:river-bed', priority: 'required', format: 'RG32F', filter: 'nearest', width: SIDE, height: SIDE });

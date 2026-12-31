@@ -64,7 +64,8 @@ export class SquareFades {
       let from: Shown | undefined = moving && was ? { tile: was.tile, ink: was.ink, slot: was.slot, inkSlot: was.inkSlot } : undefined;
       let since = now;
       if (moving && square?.from) {
-        const old = square.from, elapsed = now - square.since;
+        const old = square.from,
+          elapsed = now - square.since;
         if (elapsed < SQUARE_FADE_MS && same(old.tile, old.slot, tile) && same(old.ink, old.inkSlot, ink)) {
           // Reverse at the current opacity. Smoothstep is symmetric.
           since = now - (SQUARE_FADE_MS - elapsed);
@@ -83,7 +84,7 @@ export class SquareFades {
     if (!from) return undefined;
     // A refinement can arrive mid-fade, including immediately after a parent
     // split. Never paint the previous representation over the current stand.
-    if (!!from.tile.crownFree !== !!tile.crownFree || (((from.ink?.coverage ?? 0) ^ (ink?.coverage ?? 0)) & CROWN_COVERAGE)) {
+    if (!!from.tile.crownFree !== !!tile.crownFree || ((from.ink?.coverage ?? 0) ^ (ink?.coverage ?? 0)) & CROWN_COVERAGE) {
       square.from = undefined;
       return undefined;
     }

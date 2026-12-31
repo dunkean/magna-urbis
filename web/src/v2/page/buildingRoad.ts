@@ -71,11 +71,13 @@ export async function wayToRoad(settings: V2Settings, world: World, from: Vec2, 
         if (!/unreachable|route could be found|cannot reach|no path|no route|water|steep|cross|tunnel|slope|blocked/i.test(String(e))) throw e;
       }
       if (point !== target) continue;
-      const near = [...(world.roads ?? []).map(r => r.path), ...ways].filter(p => p.length > 1)
-        .map(p => nearestOnPolyline(p, from)).sort((a,b) => a.distance-b.distance);
-      for (const {point:p,distance:d} of near) {
-        if (targets.length >= 5 || d > Math.max(120, distance(target)*3)) break;
-        if (targets.every(q => Math.hypot(q.x-p.x,q.y-p.y)>8)) targets.push({x:p.x,y:p.y});
+      const near = [...(world.roads ?? []).map(r => r.path), ...ways]
+        .filter(p => p.length > 1)
+        .map(p => nearestOnPolyline(p, from))
+        .sort((a, b) => a.distance - b.distance);
+      for (const { point: p, distance: d } of near) {
+        if (targets.length >= 5 || d > Math.max(120, distance(target) * 3)) break;
+        if (targets.every(q => Math.hypot(q.x - p.x, q.y - p.y) > 8)) targets.push({ x: p.x, y: p.y });
       }
     }
     return undefined;
@@ -112,7 +114,7 @@ export async function withBuildingRoad(state: PageState, actions: PageActions, w
     throw Error(translate(NO_WAY));
   }
   const source = sourceOf(building.id),
-    { world: next } = addRoad(bare, path, { snap: Math.min(5, Math.hypot(path[0].x-path.at(-1)!.x, path[0].y-path.at(-1)!.y)*.35), cls, editorSource: source }),
+    { world: next } = addRoad(bare, path, { snap: Math.min(5, Math.hypot(path[0].x - path.at(-1)!.x, path[0].y - path.at(-1)!.y) * 0.35), cls, editorSource: source }),
     pieces = (next.roads ?? []).flatMap((road, i) => (road.editorSource === source ? [{ path: road.path, width: road.width, cls: roadClassOf(next, i) }] : []));
   if (pieces.length) {
     const previous = roadOverridesOn(world, state.settings.roadOverrides);

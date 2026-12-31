@@ -14,7 +14,7 @@ const quarter = (n: number) => Math.round(n * 4) / 4;
  * Keep the first bay big enough to carry the stair and all upper floors.
  * Coordinates run from the street towards the garden. */
 export function cottage(role: string, culture: string, width: number, depth: number, wealth: number, seed: number): { levels: Level[]; entrance: Point } | undefined {
-  const hut = huts.has(role) || /_(shelter|hut)$/.test(role) && !/stable|goat|yak|llama|reindeer|veterinary/.test(role);
+  const hut = huts.has(role) || (/_(shelter|hut)$/.test(role) && !/stable|goat|yak|llama|reindeer|veterinary/.test(role));
   if (!(hut || homes.has(role)) || !(width >= 8 && width <= 18 && depth >= 10 && depth <= 24)) return;
   const h = habitat(culture, wealth);
   const elven = culture === 'elven';
@@ -26,13 +26,14 @@ export function cottage(role: string, culture: string, width: number, depth: num
   // the local starting position is independent of proportions and roof rolls.
   const ticket = (Math.imul(seed ^ (seed >>> 8), 0x9e3779b1) >>> 0) / 4294967296;
   const phase = new Rng('cottages/' + culture + '/' + role).float();
-  const choices = w < 10.5 || d < 12
-    ? ['hall', 'return', 'gable', 'long', 'stagger', 'head']
-    : h.court
-      ? ['court', 'side', 'return', 'garden', 'stagger', 'recess', 'head', 'court', 'pair', 'side', 'cross', 'gable']
-      : row
-        ? ['pair', 'long', 'head', 'side', 'gable', 'stagger', 'garden', 'return', 'pair', 'cross', 'recess', 'lean']
-        : ['return', 'garden', 'gable', 'cross', 'long', 'recess', 'side', 'pair', 'stagger', 'head', 'court', 'lean'];
+  const choices =
+    w < 10.5 || d < 12
+      ? ['hall', 'return', 'gable', 'long', 'stagger', 'head']
+      : h.court
+        ? ['court', 'side', 'return', 'garden', 'stagger', 'recess', 'head', 'court', 'pair', 'side', 'cross', 'gable']
+        : row
+          ? ['pair', 'long', 'head', 'side', 'gable', 'stagger', 'garden', 'return', 'pair', 'cross', 'recess', 'lean']
+          : ['return', 'garden', 'gable', 'cross', 'long', 'recess', 'side', 'pair', 'stagger', 'head', 'court', 'lean'];
   const form = choices[Math.floor(((ticket + phase) % 1) * choices.length)];
   const bays: Bay[] = [];
   const bay = (left: number, front: number, right: number, back: number) => bays.push({ left, front, right, back });
@@ -119,7 +120,8 @@ export function cottage(role: string, culture: string, width: number, depth: num
       const shared = bays.some(other => other !== b && x >= other.left && x <= other.right && y >= other.front && y <= other.back);
       if (!facet || shared) ring.push(at(x, y));
       else {
-        const a = at(x + dx * cut, y), c = at(x, y + dy * cut);
+        const a = at(x + dx * cut, y),
+          c = at(x, y + dy * cut);
         ring.push(...(dx === dy ? [c, a] : [a, c]));
       }
     }
@@ -140,7 +142,11 @@ export function cottage(role: string, culture: string, width: number, depth: num
   const tall = !hut && !h.communal && area(parts[0]) >= 49 && height.chance((row ? 0.6 : 0.12) + h.wealth * 0.72);
   if (tall) {
     const full = !['lean', 'court', 'recess', 'cross', 'side'].includes(form) && height.chance(row ? 0.55 : 0.32);
-    const repeat = (count: number) => level(parts.slice(0, count).map(p => part(structuredClone(p), p)), rise(2.55));
+    const repeat = (count: number) =>
+      level(
+        parts.slice(0, count).map(p => part(structuredClone(p), p)),
+        rise(2.55),
+      );
     levels.push(repeat(full ? parts.length : 1));
     if (row && area(parts[0]) >= 60 && height.chance(h.wealth * 0.55)) levels.push(repeat(1));
   } else if (parts.length > 1) {

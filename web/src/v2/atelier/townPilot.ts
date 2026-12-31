@@ -97,9 +97,9 @@ function visualUse(b: Source): PlacedBuilding['function'] | undefined {
   if (b.function !== 'open_space') return b.function;
   const role = b.programme?.role;
   if (!role || isSite(familyOf(role)) || b.domestic_units || !b.diagnostics?.includes('silhouette:preview')) return;
-  const mass = readMassing(b.programme,b.footprint);
-  if (!mass?.some(p=>p.eave_m >= 2 && p.cover !== 'ruin' && !p.yardFrame)) return;
-  const use = buildingTypeOf(b.culture.culture,role).function;
+  const mass = readMassing(b.programme, b.footprint);
+  if (!mass?.some(p => p.eave_m >= 2 && p.cover !== 'ruin' && !p.yardFrame)) return;
+  const use = buildingTypeOf(b.culture.culture, role).function;
   if (use === 'workshop' || use === 'warehouse' || use === 'collective') return use;
 }
 
@@ -208,7 +208,7 @@ export async function pilotTown(source: PlacementBatch, cities: readonly RustTow
     if (recipe?.manualOnly && !edits.get(b.parcel_id)?.seed) return false;
     return role && uses[role] && b.recipe_id === 'silhouette' && visualUse(b) && !b.historicalCondition && !b.programme?.state && counts.get(b.parcel_id) === 1 && lots.has(b.parcel_id);
   });
-  const rank = (b: Source) => (b.programme?.landmark || ['hospital','stable'].includes(familyOf(b.programme!.role!)) ? 0 : /^(dwelling\.(row|shop|house)|dwelling)$/.test(b.programme!.role!) ? 2 : 1);
+  const rank = (b: Source) => (b.programme?.landmark || ['hospital', 'stable'].includes(familyOf(b.programme!.role!)) ? 0 : /^(dwelling\.(row|shop|house)|dwelling)$/.test(b.programme!.role!) ? 2 : 1);
   // A native edit appends the regenerated house to the batch. Equal-sized
   // neighbours must not start or stop using the workshop as a side effect.
   const ranks = new Map(candidates.map(b => [b, rank(b)]));
@@ -374,7 +374,15 @@ export function projectScene(world: World, place: NonNullable<ReturnType<typeof 
 
 // Ignore the emission order of towers and wings. A shuffle is not a new plan.
 function outlineSignature(building: PlacedBuilding) {
-  return building.footprint.map(({ outer }) => outer.map(p => Math.round(p.x * 100) + ',' + Math.round(p.y * 100)).sort().join(';')).sort().join('|');
+  return building.footprint
+    .map(({ outer }) =>
+      outer
+        .map(p => Math.round(p.x * 100) + ',' + Math.round(p.y * 100))
+        .sort()
+        .join(';'),
+    )
+    .sort()
+    .join('|');
 }
 
 // A die in the inspector changes one allocation. Keep all other buildings
@@ -395,7 +403,7 @@ export async function rollBuilding(world: World, settings: V2Settings, townKey: 
   const selected = settings.urban?.local?.[townKey]?.parcels?.overrides?.parcels?.[home.parcel_id];
   if (town.editState && parcelEditPending(town.editState, home.parcel_id, selected)) return;
   if (selected?.role && selected.role !== 'auto' && selected.role !== home.programme?.role) return;
-  const parcel = town.partitions?.flatMap(p=>p.parcels).find(p=>p.id === home.parcel_id);
+  const parcel = town.partitions?.flatMap(p => p.parcels).find(p => p.id === home.parcel_id);
   if (!parcel) return;
   const visible = withHandEdits(world, townKey, scene);
   const shape = editingPlot(parcel.shape, before, visible.buildings);
@@ -403,23 +411,14 @@ export async function rollBuilding(world: World, settings: V2Settings, townKey: 
   if (!shared && home.programme?.atelierSeed != null) return;
   const requests = town.sites?.filter(s => s.parcel_id === home.parcel_id);
   const request = requests?.find(s => s.id === id) ?? requests?.[0];
-  const site = shared ? {
-    offset: 0, preview: true, function: home.function, culture: home.culture, ground_z_m: home.ground_z_m,
-    access_id: home.access_id, entrance: home.entrance, ...request,
-    id, parcel_id: home.parcel_id, surface: before.footprint,
-  } : request;
+  const site = shared ? { offset: 0, preview: true, function: home.function, culture: home.culture, ground_z_m: home.ground_z_m, access_id: home.access_id, entrance: home.entrance, ...request, id, parcel_id: home.parcel_id, surface: before.footprint } : request;
   if (!site) return;
   const key = townKey + '/' + site.id;
   const own = settings.urban?.buildings?.[key];
   if (!own?.seed || (own.culture && own.culture !== home.culture.culture)) return;
   const roll = previous?.roll ?? 0;
-  const local: RustTownSnapshot = {
-    ...town, sites: [site],
-    partitions: town.partitions?.filter(p => p.parcels.includes(parcel)).map(p => ({
-      ...p, parcels: [shared ? { ...parcel, shape } : parcel],
-    })),
-  };
-  const lot = {...source, buildings:[home]};
+  const local: RustTownSnapshot = { ...town, sites: [site], partitions: town.partitions?.filter(p => p.parcels.includes(parcel)).map(p => ({ ...p, parcels: [shared ? { ...parcel, shape } : parcel] })) };
+  const lot = { ...source, buildings: [home] };
   // Replaying the previous workshop document here would mask the draw.
   const drawSettings = settings.workshopBuildings ? { ...settings, workshopBuildings: undefined } : settings;
   // Keep the accepted recipe reproducible on reload. Try a different
@@ -428,42 +427,38 @@ export async function rollBuilding(world: World, settings: V2Settings, townKey: 
   let seed = own.seed;
   const footprint = outlineSignature(before);
   const last = preview && outlineSignature(preview);
-  for (let attempt=0; attempt<4 && current(); attempt++) {
-    const edited = attempt === 0 ? drawSettings : withHouseEdit(drawSettings,key,{...own,seed});
-    const result = await pilotTown(lot,[local],current,roll,{settings:edited,town:townKey});
+  for (let attempt = 0; attempt < 4 && current(); attempt++) {
+    const edited = attempt === 0 ? drawSettings : withHouseEdit(drawSettings, key, { ...own, seed });
+    const result = await pilotTown(lot, [local], current, roll, { settings: edited, town: townKey });
     const stop = draws.get(result)?.stops[0];
     const building = result.buildings[0];
     const candidate = stop && outlineSignature(building);
     if (stop && candidate !== footprint && candidate !== last) {
-      const match = {building,stop,seed};
-      if ((preview ?? before).footprint.length !== building.footprint.length) { fallback=match; break; }
+      const match = { building, stop, seed };
+      if ((preview ?? before).footprint.length !== building.footprint.length) {
+        fallback = match;
+        break;
+      }
       fallback ??= match;
     }
-    seed = rerollSeed(seed,['house']);
+    seed = rerollSeed(seed, ['house']);
   }
   if (!current()) return;
-  if (!fallback && home.programme?.role === 'defence.kasbah') throw new HouseFitError(getLanguage() === 'fr'
-    ? 'Aucun autre plan de kasbah ne tient ici. Relancez le dé pour essayer un autre plan.'
-    : 'No other kasbah plan fits here. Roll again to try another plan.');
-  if (!fallback && shared) throw new HouseFitError(getLanguage() === 'fr'
-    ? 'Aucune variante ne tient dans la sous-parcelle disponible. Le bâtiment est conservé.'
-    : 'No variant fits the available sublot. The building was kept.');
+  if (!fallback && home.programme?.role === 'defence.kasbah') throw new HouseFitError(getLanguage() === 'fr' ? 'Aucun autre plan de kasbah ne tient ici. Relancez le dé pour essayer un autre plan.' : 'No other kasbah plan fits here. Roll again to try another plan.');
+  if (!fallback && shared) throw new HouseFitError(getLanguage() === 'fr' ? 'Aucune variante ne tient dans la sous-parcelle disponible. Le bâtiment est conservé.' : 'No variant fits the available sublot. The building was kept.');
   if (!fallback) return;
-  const { building,stop } = fallback;
-  const after = {...scene,buildings:scene.buildings.map(b=>b===before ? building : b)};
-  const stops = [...(previous?.stops ?? []).filter(s=>s.id!==id),stop];
-  const result = projectScene(world,place,town,after);
-  const recipe = {settings:withHouseEdit(settings,key,{...own,seed:fallback.seed}),town:townKey};
+  const { building, stop } = fallback;
+  const after = { ...scene, buildings: scene.buildings.map(b => (b === before ? building : b)) };
+  const stops = [...(previous?.stops ?? []).filter(s => s.id !== id), stop];
+  const result = projectScene(world, place, town, after);
+  const recipe = { settings: withHouseEdit(settings, key, { ...own, seed: fallback.seed }), town: townKey };
   if (shared) {
     const doc = (building as { programme?: { workshop?: { source: string } } }).programme?.workshop;
     if (!doc) throw Error('Missing shared plot design');
-    recipe.settings.workshopBuildings = {
-      ...settings.workshopBuildings,
-      [key]: { source: doc.source, center: stop.center, angle: stop.angle, parcel: home.parcel_id },
-    };
+    recipe.settings.workshopBuildings = { ...settings.workshopBuildings, [key]: { source: doc.source, center: stop.center, angle: stop.angle, parcel: home.parcel_id } };
   }
-  draws.set(after,{source,stops,roll,recipe});
-  return {world:result, settings:recipe.settings};
+  draws.set(after, { source, stops, roll, recipe });
+  return { world: result, settings: recipe.settings };
 }
 
 export async function previewLot(base: World, settings: V2Settings, town: string, lot: PlacementBatch) {
@@ -511,33 +506,29 @@ export function projectWorkshopEdit(b: Source, parcel: Parcel, edit: WorkshopEdi
   const model = projectCity(d, edit.center, edit.source);
   const site = standaloneFarmstead({ ...model, angle: edit.angle });
   const parts = site.parts ?? [];
-  const footprint = parts.map(p => ({ outer:p.poly, holes:p.holes ?? [] }));
+  const footprint = parts.map(p => ({ outer: p.poly, holes: p.holes ?? [] }));
   const workshopCellars = cellarLand(d, edit.center, edit.angle);
-  if (!parts.length || parts.some(p=>p.massing?.length !== 1) || !insidePlot(footprint.concat(workshopCellars), parcel.shape)) {
-    if ((parcel.shape as Plot).neighbours) throw new HouseFitError(getLanguage() === 'fr'
-      ? 'Le bâtiment sort de la sous-parcelle disponible. Vérifiez le contour et les bâtiments voisins.'
-      : 'The building extends beyond the available sublot. Check the boundary and adjacent buildings.');
-    throw Error(getLanguage()==='fr' ? 'Le bâtiment déborde de la parcelle. Réduisez son emprise.' : 'The building extends beyond its plot.');
+  if (!parts.length || parts.some(p => p.massing?.length !== 1) || !insidePlot(footprint.concat(workshopCellars), parcel.shape)) {
+    if ((parcel.shape as Plot).neighbours)
+      throw new HouseFitError(getLanguage() === 'fr' ? 'Le bâtiment sort de la sous-parcelle disponible. Vérifiez le contour et les bâtiments voisins.' : 'The building extends beyond the available sublot. Check the boundary and adjacent buildings.');
+    throw Error(getLanguage() === 'fr' ? 'Le bâtiment déborde de la parcelle. Réduisez son emprise.' : 'The building extends beyond its plot.');
   }
-  const programme = { ...b.programme, role:d.role, atelierSeed:d.massingSeed ?? d.seed, workshop:model.atelier, workshopCellars, workshopFrame:{center:edit.center,angle:edit.angle},
-    massing:parts.map(p => p.massing![0]) };
-  return { ...b, function:visualUse(b) ?? b.function, culture:{...b.culture,culture:d.culture}, transform:{...b.transform,orientation_deg:edit.angle},
-    footprint, roof_footprint:footprint, entrance:site.entry ?? b.entrance, programme };
+  const programme = { ...b.programme, role: d.role, atelierSeed: d.massingSeed ?? d.seed, workshop: model.atelier, workshopCellars, workshopFrame: { center: edit.center, angle: edit.angle }, massing: parts.map(p => p.massing![0]) };
+  return { ...b, function: visualUse(b) ?? b.function, culture: { ...b.culture, culture: d.culture }, transform: { ...b.transform, orientation_deg: edit.angle }, footprint, roof_footprint: footprint, entrance: site.entry ?? b.entrance, programme };
 }
 
 export function changeWorkshopBuilding(world: World, townKey: string, id: string, edit: WorkshopEdit): World {
-  const place = world.settlements?.find(p=>p.key === townKey);
+  const place = world.settlements?.find(p => p.key === townKey);
   const town = nativeCityRecords(world)?.[townKey];
   const scene = town?.scene;
-  const parcel = town?.partitions?.flatMap(p=>p.parcels).find(p=>p.id === edit.parcel);
-  const before = scene?.buildings.find(b=>b.id === id);
-  if (!place || !town || !scene || !parcel || !before || before.parcel_id !== edit.parcel)
-    throw Error(getLanguage()==='fr' ? 'La parcelle a changé.' : 'The plot changed.');
+  const parcel = town?.partitions?.flatMap(p => p.parcels).find(p => p.id === edit.parcel);
+  const before = scene?.buildings.find(b => b.id === id);
+  if (!place || !town || !scene || !parcel || !before || before.parcel_id !== edit.parcel) throw Error(getLanguage() === 'fr' ? 'La parcelle a changé.' : 'The plot changed.');
   const visible = withHandEdits(world, townKey, scene);
   const shape = editingPlot(parcel.shape, before, visible.buildings);
   const building = projectWorkshopEdit(before, { ...parcel, shape }, edit);
-  const after = {...scene, buildings:scene.buildings.map(b=>b===before ? building : b)};
-  const original = draws.get(scene) ?? {source:scene, stops:[], roll:0};
+  const after = { ...scene, buildings: scene.buildings.map(b => (b === before ? building : b)) };
+  const original = draws.get(scene) ?? { source: scene, stops: [], roll: 0 };
   draws.set(after, original);
-  return projectScene(world,place,town,after);
+  return projectScene(world, place, town, after);
 }

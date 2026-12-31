@@ -33,7 +33,8 @@ export function plantingAt(rows: LandDetail | undefined, garden: boolean, x: num
   const byte = classes && onGrid(classes, x, y) ? classes.data[texel(classes, x, y)] : 0;
   const id = LAND_CLASSES[(byte & ((1 << ROW_LEVEL_SHIFT) - 1)) - 1];
   const [u, v] = rowAxisOfByte(rows.rgba[at + 1]);
-  const across = y * u - x * v, along = x * u + y * v;
+  const across = y * u - x * v,
+    along = x * u + y * v;
   if (id) {
     const level = byte >> ROW_LEVEL_SHIFT;
     const period = rowSpacingOfLevel(id, level);
@@ -43,7 +44,7 @@ export function plantingAt(rows: LandDetail | undefined, garden: boolean, x: num
       const cell = rows.width / rows.n;
       // Take the lower edge of the quantised bin. Byte 128 touches
       // the berm even when the map cell is tens of metres across.
-      if ((rows.rgba[at + 3] - 128) * Math.max(6, 2.5 * cell) / 127.5 < edge + 0.1) return 0;
+      if (((rows.rgba[at + 3] - 128) * Math.max(6, 2.5 * cell)) / 127.5 < edge + 0.1) return 0;
       // Candidates are already jittered in both directions. A second gate
       // along the drill punched holes in the stand, especially at grazing angles.
       return margin(across, 0.52) < 0.15 ? CROP.rice : 0;
@@ -52,7 +53,7 @@ export function plantingAt(rows: LandDetail | undefined, garden: boolean, x: num
       // Level 7 uses the real curved risers in the strip-distance field.
       if (level === 7) {
         const alpha = gridByte(rows, x, y, 3);
-        const distance = (alpha - 0.5) * 2 * Math.max(6, 2.5 * rows.width / rows.n);
+        const distance = (alpha - 0.5) * 2 * Math.max(6, (2.5 * rows.width) / rows.n);
         // On wide treads the distance saturates. Continue with the parcel
         // direction there rather than filling or clearing a whole plateau.
         return distance > 0.96 && margin(alpha >= 0.999 ? across : distance, 0.56) < 0.18 ? CROP.terrace : 0;

@@ -8,6 +8,6 @@ import { cityPaletteLook } from '../style/cityPalette';
 export function townTreeLook(appearance: ResolvedAppearance) {
   const ground = GROUND_STYLES[appearance.ground.style];
   const treePalette = ground.physical?.kind === 'paperWash' && appearance.city.palette === 'parchment' ? 'terrain' : appearance.city.palette;
-  const treeArt = treePalette === 'terrain' ? 'satellite' : ground.paintedMap?.crownAtlas ?? 'painted';
+  const treeArt = treePalette === 'terrain' ? 'satellite' : (ground.paintedMap?.crownAtlas ?? 'painted');
   return { treePalette, treeArt, trees: cityPaletteLook(treePalette).townTrees } as const;
 }

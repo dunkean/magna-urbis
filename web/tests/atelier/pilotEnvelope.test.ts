@@ -9,15 +9,15 @@ import { drawSurface } from '../../src/v2/atelier/surfaces';
 import type { Design, PlanStorey } from '../../src/v2/atelier/types';
 
 const box = (x: number, y: number, right: number, bottom: number) => rectangle({ x, y }, { x: right, y: bottom });
-const flight = (x: number) => ({
-  foot: { x, y: 3 }, head: { x, y: 7 }, outline: box(x - 0.5, 3.5, x + 0.5, 6.5).outer,
-});
+const flight = (x: number) => ({ foot: { x, y: 3 }, head: { x, y: 7 }, outline: box(x - 0.5, 3.5, x + 0.5, 6.5).outer });
 function hall(ground: boolean, width = 8): PlanStorey {
   return {
     rooms: [{ kind: 'hall', body: 0, outline: box(0, 0, width, 10).outer, area: 10 * width }],
     doors: ground ? [{ at: { x: 3, y: 0 }, along: { x: 1, y: 0 }, width: 1, rooms: [0, null], front: true }] : [],
     windows: [{ at: { x: 5, y: 10 }, along: { x: 1, y: 0 }, width: 1, room: 0 }],
-    stairs: [flight(2)], hearths: [], pilotAccess: true,
+    stairs: [flight(2)],
+    hearths: [],
+    pilotAccess: true,
   };
 }
 function house(): Design {
@@ -29,8 +29,7 @@ function house(): Design {
     l.layout = hall(!floor);
     return l;
   });
-  return { version: 1, name: 'Aux trois arches', culture: 'european-organic', role: 'dwelling',
-    seed: 2, entrance: { x: 3, y: -1 }, basements: 1, levels };
+  return { version: 1, name: 'Aux trois arches', culture: 'european-organic', role: 'dwelling', seed: 2, entrance: { x: 3, y: -1 }, basements: 1, levels };
 }
 function fakePilot() {
   const draw = () => JSON.stringify({ storeys: [hall(true), hall(false)] });
@@ -52,7 +51,16 @@ describe('rerolling a larger pilot envelope', () => {
     expect(contained(item, [shell])).toBe(true);
     expect(contained(item, [{ outer: [...shell.outer].reverse(), holes: [] }])).toBe(true);
     expect(contained(item, [{ ...shell, holes: [box(2, 4, 3, 5).outer] }])).toBe(false);
-    expect(contained(item, [shape([{ x: 4, y: 0 }, { x: 8, y: 5 }, { x: 4, y: 10 }, { x: 0, y: 5 }])])).toBe(false);
+    expect(
+      contained(item, [
+        shape([
+          { x: 4, y: 0 },
+          { x: 8, y: 5 },
+          { x: 4, y: 10 },
+          { x: 0, y: 5 },
+        ]),
+      ]),
+    ).toBe(false);
     expect(contained(box(0, 3, 8.1, 6).outer, [shell])).toBe(false);
   });
 
@@ -60,7 +68,7 @@ describe('rerolling a larger pilot envelope', () => {
     const d = house();
     delete d.basements;
     d.levels.shift();
-    d.levels.forEach(l => l.windows = 'auto');
+    d.levels.forEach(l => (l.windows = 'auto'));
     d.generationNote = 'Programme réduit, ancien tirage.';
     const wasm = fakePilot();
     const next = await pilotDesign('catalogue', 12, 'pilot', d, 12, async () => wasm);

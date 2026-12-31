@@ -39,10 +39,16 @@ export function mountWorldCloudControl(state: PageState): void {
 export function mountCloudViewOption(card: HTMLElement): void {
   const source = $<HTMLInputElement>('#view-volumetric-clouds');
   if (!source) return;
-  insertHTML(card, 'beforeend', '<label class="parameter-field" title="Slow drifting clouds in the sky and over the landscape when zoomed out in Satellite and Painted satellite"><span class="parameter-caption">Volumetric clouds</span><input type="checkbox" id="style-volumetric-clouds"></label>');
+  insertHTML(
+    card,
+    'beforeend',
+    '<label class="parameter-field" title="Slow drifting clouds in the sky and over the landscape when zoomed out in Satellite and Painted satellite"><span class="parameter-caption">Volumetric clouds</span><input type="checkbox" id="style-volumetric-clouds"></label>',
+  );
   const field = card.querySelector<HTMLInputElement>('#style-volumetric-clouds')!;
   field.checked = source.checked;
-  source.addEventListener('change', () => { field.checked = source.checked; });
+  source.addEventListener('change', () => {
+    field.checked = source.checked;
+  });
   field.onchange = () => {
     source.checked = field.checked;
     source.dispatchEvent(new Event('change'));

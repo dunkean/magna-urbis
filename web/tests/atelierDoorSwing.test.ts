@@ -6,12 +6,7 @@ import { paintStorey, type StoreyLook } from '../src/v2/interiors/draw';
 const along = { x: 0.6, y: 0.8 };
 const point = (s: number, t: number): Point => ({ x: along.x * s - along.y * t, y: along.y * s + along.x * t });
 const towardBedroom = ({ x, y }: Point): number => along.x * y - along.y * x;
-const room = (kind: RoomUse, from: number, to: number): PlanRoom => ({
-  kind,
-  body: 0,
-  area: 6 * (to - from),
-  outline: [point(-3, from), point(3, from), point(3, to), point(-3, to)],
-});
+const room = (kind: RoomUse, from: number, to: number): PlanRoom => ({ kind, body: 0, area: 6 * (to - from), outline: [point(-3, from), point(3, from), point(3, to), point(-3, to)] });
 const door: PlanDoor = { at: point(0, 0), along, width: 1, rooms: [0, 1], front: false };
 const bedroomKinds: RoomUse[] = ['chamber', 'dormitory', 'host', 'servants', 'cell'];
 
@@ -22,29 +17,32 @@ function drawDoor(opening: PlanDoor, kind: RoomUse, look?: StoreyLook): Point[][
     strokeStyle: '',
     save() {},
     restore() {},
-    beginPath() { path = []; },
-    moveTo(x: number, y: number) { path.push({ x, y }); },
-    lineTo(x: number, y: number) { path.push({ x, y }); },
+    beginPath() {
+      path = [];
+    },
+    moveTo(x: number, y: number) {
+      path.push({ x, y });
+    },
+    lineTo(x: number, y: number) {
+      path.push({ x, y });
+    },
     closePath() {},
     fill() {},
     stroke() {
       if (['rgb(110 80 50 / 0.55)', '#6e482c', '#96401f'].includes(this.strokeStyle)) doorPaths.push(path);
     },
   };
-  const plan: InteriorPlan = {
-    recipe: 'house',
-    attic: false,
-    fallback: 0,
-    faults: [],
-    storeys: [{ rooms: [room('passage', -6, 0), room(kind, 0, 6)], doors: [opening], windows: [], stairs: [], hearths: [] }],
-  };
+  const plan: InteriorPlan = { recipe: 'house', attic: false, fallback: 0, faults: [], storeys: [{ rooms: [room('passage', -6, 0), room(kind, 0, 6)], doors: [opening], windows: [], stairs: [], hearths: [] }] };
   paintStorey(ctx as unknown as CanvasRenderingContext2D, plan, 0, look);
   return doorPaths;
 }
 
 describe('Atelier bedroom door drawing', () => {
   it.each(bedroomKinds)('swings into %s for either room order and wall tangent', kind => {
-    const roomOrders: PlanDoor['rooms'][] = [[0, 1], [1, 0]];
+    const roomOrders: PlanDoor['rooms'][] = [
+      [0, 1],
+      [1, 0],
+    ];
     const tangents = [along, { x: -along.x, y: -along.y }];
     for (const rooms of roomOrders) {
       for (const tangent of tangents) {

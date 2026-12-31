@@ -3,7 +3,8 @@
 export function movable(panel: HTMLElement, header: HTMLElement, reset?: () => void) {
   let parked: { x: number; y: number } | undefined;
   let drag: { id: number; dx: number; dy: number } | undefined;
-  let tx = 0, ty = 0;
+  let tx = 0,
+    ty = 0;
   const grip = document.createElement('span');
   grip.className = 'bt-panel-grip';
   grip.setAttribute('aria-hidden', 'true');
@@ -37,7 +38,9 @@ export function movable(panel: HTMLElement, header: HTMLElement, reset?: () => v
     parked = { x: e.clientX - drag.dx, y: e.clientY - drag.dy };
     place();
   });
-  header.addEventListener('lostpointercapture', () => { drag = undefined; });
+  header.addEventListener('lostpointercapture', () => {
+    drag = undefined;
+  });
   header.addEventListener('dblclick', e => {
     if (e.target !== grip && e.target !== header) return;
     parked = undefined;

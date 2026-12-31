@@ -100,13 +100,7 @@ export class TerrainHeights implements WorldRelief {
     if (source.exaggeration !== 1 || !(scale > 0) || !Number.isFinite(scale)) throw new RangeError('Expected physical terrain and positive relief scale');
     if (this.exaggeration === scale) return this;
     if (scale === 1) return source;
-    return Object.create(source, {
-      unscaled: { value: source },
-      exaggeration: { value: scale },
-      low: { get: () => source.low * scale },
-      high: { get: () => source.high * scale },
-      riverBed: { writable: true, value: undefined },
-    }) as TerrainHeights;
+    return Object.create(source, { unscaled: { value: source }, exaggeration: { value: scale }, low: { get: () => source.low * scale }, high: { get: () => source.high * scale }, riverBed: { writable: true, value: undefined } }) as TerrainHeights;
   }
 
   /** The relief brush moved the ground inside `rect` (sculpt/session.ts). While the stroke lasts what stands on the map keeps its

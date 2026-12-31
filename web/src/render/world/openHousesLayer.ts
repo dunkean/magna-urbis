@@ -93,7 +93,7 @@ export function createOpenHousesLayer(gl: WebGL2RenderingContext, options: { ter
     failed: ReturnType<typeof volumeFailure> | undefined;
   function opened() {
     const ids = new Set(held.keys());
-    for (const {mesh} of held.values()) if (mesh.parts) for (const part of mesh.parts) ids.add(part);
+    for (const { mesh } of held.values()) if (mesh.parts) for (const part of mesh.parts) ids.add(part);
     options.opened(ids);
   }
   const drop = (id: string): void => {

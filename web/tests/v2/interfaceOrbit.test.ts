@@ -17,7 +17,10 @@ describe('changing the map interface', () => {
   it('keeps the orbit and its target through a round trip and the following resize notifications', () => {
     const nav = navigation();
     const before = poseCamera(createCameraPose(), nav.camera, nav.h);
-    for (const [w, h] of [[1600, 900], [1100, 750]]) {
+    for (const [w, h] of [
+      [1600, 900],
+      [1100, 750],
+    ]) {
       nav.resize(w, h, true);
       nav.resize(w, h);
       nav.step();

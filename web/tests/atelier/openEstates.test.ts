@@ -6,9 +6,25 @@ import { footprint } from '../../src/v2/atelier/planFootprint';
 import { sheetSeeds } from '../../src/v2/atelier/sheetReview';
 
 const courts = ['civic.stadium', 'civic.ballcourt', 'civic.stepwell', 'commerce.maidan'];
-const roles = [...courts, 'civic.arch', 'civic.monument', 'civic.moot-tree', 'civic.war-pit',
-  'craft.kiln', 'craft.ropewalk', 'lore.necropolis', 'paddock', 'worship.grove', 'worship.huaca',
-  'worship.precinct', 'worship.pyramid-precinct', 'worship.stupa', 'worship.ushnu', 'worship.wayside', 'worship.ziggurat'];
+const roles = [
+  ...courts,
+  'civic.arch',
+  'civic.monument',
+  'civic.moot-tree',
+  'civic.war-pit',
+  'craft.kiln',
+  'craft.ropewalk',
+  'lore.necropolis',
+  'paddock',
+  'worship.grove',
+  'worship.huaca',
+  'worship.precinct',
+  'worship.pyramid-precinct',
+  'worship.stupa',
+  'worship.ushnu',
+  'worship.wayside',
+  'worship.ziggurat',
+];
 
 describe('Open estates', () => {
   for (const role of roles) {
@@ -22,10 +38,18 @@ describe('Open estates', () => {
           const parts = ground.parts;
           expect(parts.every(p => p.roof === 'none' && p.outer.every(q => Math.abs(q.x) <= 11 && Math.abs(q.y) <= 14))).toBe(true);
           const net = combine(parts, [], 'union').reduce((n, p) => n + area(p), 0);
-          expect(net).toBeCloseTo(parts.reduce((n, p) => n + area(p), 0), 4);
+          expect(net).toBeCloseTo(
+            parts.reduce((n, p) => n + area(p), 0),
+            4,
+          );
           if (courts.includes(role)) expect(nativeCourt(role, footprint(ground))).toBe(true);
           counts.add(parts.length);
-          signatures.add(parts.map(p => [p.outer.length, p.holes.length].join('/')).sort().join(','));
+          signatures.add(
+            parts
+              .map(p => [p.outer.length, p.holes.length].join('/'))
+              .sort()
+              .join(','),
+          );
         }
         expect(signatures.size, culture).toBeGreaterThanOrEqual(3);
         expect(counts.size, culture).toBeGreaterThanOrEqual(3);
@@ -36,7 +60,9 @@ describe('Open estates', () => {
   it('only lets the worker pave an exact filled court, never an edited opening', () => {
     const ground = openEstate('civic.stadium', 'medina', 68, 88, 0.6, 32)!.levels[0];
     expect(nativeCourt('civic.stadium', footprint(ground))).toBe(true);
-    ground.parts.at(-1)!.outer.forEach(p => { p.x *= 0.85; });
+    ground.parts.at(-1)!.outer.forEach(p => {
+      p.x *= 0.85;
+    });
     expect(nativeCourt('civic.stadium', footprint(ground))).toBe(false);
     ground.parts.pop();
     expect(nativeCourt('civic.stadium', footprint(ground))).toBe(false);

@@ -12,9 +12,9 @@ type Bay = { left: number; front: number; right: number; back: number; use: BayU
 function purpose(role: string): CivicUse | undefined {
   const family = familyOf(role);
   if (role === 'defence.arsenal' || role === 'arsenal') return 'arsenal';
-  if (['commerce.exchange','commerce.bank','civic.customs','weigh_house','trade_office'].includes(role)) return 'exchange';
+  if (['commerce.exchange', 'commerce.bank', 'civic.customs', 'weigh_house', 'trade_office'].includes(role)) return 'exchange';
   if (role === 'civic.harbour' || role === 'harbour_master_house') return 'quay';
-  if (['warehouse','commerce.warehouse', 'river_port_warehouse', 'sea_port_warehouse', 'canal_warehouse', 'fish_merchant_store', 'net_loft'].includes(role)) return 'warehouse';
+  if (['warehouse', 'commerce.warehouse', 'river_port_warehouse', 'sea_port_warehouse', 'canal_warehouse', 'fish_merchant_store', 'net_loft'].includes(role)) return 'warehouse';
   if (family === 'market' && !['commerce.department-store', 'commerce.mall'].includes(role)) return 'market';
   if (family === 'inn' || family === 'tavern' || family === 'baths') return family;
 }
@@ -39,11 +39,11 @@ type Form = (typeof repertory)[CivicUse][number] | (typeof narrow)[number];
  * public door or stair is necessary to reach a shop or a rear store. */
 function ranges(form: Form, use: CivicUse, rng: Rng) {
   const bays: Bay[] = [];
-  const add = (left: number, front: number, right: number, back: number, kind: BayUse = 'range') =>
-    bays.push({ left, front, right, back, use: kind });
+  const add = (left: number, front: number, right: number, back: number, kind: BayUse = 'range') => bays.push({ left, front, right, back, use: kind });
   const wing = use === 'market' ? 'awning' : use === 'baths' ? 'vault' : 'range';
   const end = use === 'arsenal' || use === 'exchange' || use === 'quay' ? 'pavilion' : wing;
-  const a = rng.int(26, 31), b = 100 - a;
+  const a = rng.int(26, 31),
+    b = 100 - a;
   const shoulder = rng.int(31, 39);
   const mid = rng.int(45, 54);
   switch (form) {
@@ -126,7 +126,10 @@ function ranges(form: Form, use: CivicUse, rng: Rng) {
       add(a, 28, b, 72, 'hall');
       add(a, 0, b, 28, 'aisle');
       add(a, 72, b, 100, form === 'rotunda' ? 'pavilion' : wing);
-      for (const [l, r] of [[0, a], [b, 100]]) {
+      for (const [l, r] of [
+        [0, a],
+        [b, 100],
+      ]) {
         const inset = form === 'rotunda' ? 33 : 23;
         add(l, inset, r, 100 - inset, form === 'rotunda' ? 'pavilion' : wing);
       }
@@ -190,8 +193,7 @@ export function civicSite(role: string, culture: string, width: number, depth: n
   const widthCap = use === 'quay' ? 21 : hostel ? 25 : use === 'arsenal' ? 40 : 34;
   const depthCap = use === 'quay' ? 24 : hostel ? 25 : use === 'arsenal' ? 44 : 39;
   const scale = 0.79 + h.wealth * 0.15 + rng.range(0, 0.06);
-  const span = (available: number, cap: number, proportion: number, minimum: number) =>
-    Math.min(available, Math.max(minimum, half(Math.min(available, cap) * proportion)));
+  const span = (available: number, cap: number, proportion: number, minimum: number) => Math.min(available, Math.max(minimum, half(Math.min(available, cap) * proportion)));
   const w = span(width - lane, widthCap, scale * (h.row ? 0.87 : 1), 17);
   const d = span(depth - yard, depthCap, scale * (h.court ? 0.93 : 1), 18);
   const mirror = rng.chance(0.5) ? 1 : -1;
@@ -228,15 +230,18 @@ export function civicSite(role: string, culture: string, width: number, depth: n
 
   // A harbour master's lookout faces the water. Raise only the roof above
   // a working room, so the watch does not create an isolated stair tower.
-  const lookout = use === 'quay' ? bays.reduce((a, b) => b.back > a.back ? b : a) : undefined;
+  const lookout = use === 'quay' ? bays.reduce((a, b) => (b.back > a.back ? b : a)) : undefined;
   function cap(p: Part, bay: Bay) {
-    const hall = bay.use === 'hall', tower = bay.use === 'pavilion' || bay === lookout;
+    const hall = bay.use === 'hall',
+      tower = bay.use === 'pavilion' || bay === lookout;
     let roof: Roof = ridge;
-    let angle = pitch, extra = 0;
+    let angle = pitch,
+      extra = 0;
     if (use === 'baths') {
       // The furnace, dressing range and vaulted flanks sit below the main
       // bathing chamber. Long ranges take a barrel instead of a wide dome.
-      const breadth = w * (bay.right - bay.left), length = d * (bay.back - bay.front);
+      const breadth = w * (bay.right - bay.left),
+        length = d * (bay.back - bay.front);
       const long = Math.max(breadth, length) > 1.7 * Math.min(breadth, length);
       if (hall || tower) {
         roof = long && !domed ? 'barrel' : 'dome';
@@ -281,14 +286,14 @@ export function civicSite(role: string, culture: string, width: number, depth: n
     const ring: Point[] = [];
     // Only bevel exterior corners. Cutting the ends of common seams would
     // leave narrow shafts between wings and shorten their usable door run.
-    const facet = canopy || (use === 'baths' && ['hall', 'pavilion'].includes(bay.use)) ||
-      (bay.use === 'pavilion' && !h.row && !h.dry) || (bay.use === 'hall' && form === 'rotunda');
+    const facet = canopy || (use === 'baths' && ['hall', 'pavilion'].includes(bay.use)) || (bay.use === 'pavilion' && !h.row && !h.dry) || (bay.use === 'hall' && form === 'rotunda');
     const cut = Math.min(0.17 * w * (right - left), 0.17 * d * (back - front), 190);
     function corner(x: number, y: number, dx: number, dy: number) {
       const shared = bays.some(b => b !== bay && b.left <= x && x <= b.right && b.front <= y && y <= b.back);
       if (!facet || shared) ring.push(point(x, y));
       else {
-        const a = point(x + (dx * cut) / w, y), b = point(x, y + (dy * cut) / d);
+        const a = point(x + (dx * cut) / w, y),
+          b = point(x, y + (dy * cut) / d);
         ring.push(...(dx === dy ? [b, a] : [a, b]));
       }
     }
@@ -301,8 +306,7 @@ export function civicSite(role: string, culture: string, width: number, depth: n
 
   const bodies = bays.map(body);
   const floors = rng.fork('floors');
-  const double = use === 'inn' || use === 'exchange' || use === 'quay' ||
-    (use !== 'baths' && floors.chance((use === 'market' ? 0.02 : h.row ? 0.5 : 0.18) + h.wealth * 0.35));
+  const double = use === 'inn' || use === 'exchange' || use === 'quay' || (use !== 'baths' && floors.chance((use === 'market' ? 0.02 : h.row ? 0.5 : 0.18) + h.wealth * 0.35));
   const upper = double ? (area(bodies[0]) < 65 || (use === 'inn' && floors.chance(0.6)) ? 2 : 1) : 0;
   const high = upper && h.row && use !== 'market' && area(bodies[0]) >= 75 && floors.chance(h.wealth * 0.48);
   const levels: Level[] = [];
@@ -311,13 +315,16 @@ export function civicSite(role: string, culture: string, width: number, depth: n
   if (upper) counts.push(upper);
   if (high) counts.push(1);
   for (const [i, count] of counts.entries()) {
-    const storey = level(bodies.slice(0, count).map((source, j) => {
-      const p = part(structuredClone(source));
-      cap(p, bays[j]);
-      if (j < (counts[i + 1] ?? 0)) delete p.extra;
-      if (merchant || use === 'quay') p.windows = 'more';
-      return p;
-    }), i === 0 ? firstRise : half(2.8 + h.wealth * 0.6));
+    const storey = level(
+      bodies.slice(0, count).map((source, j) => {
+        const p = part(structuredClone(source));
+        cap(p, bays[j]);
+        if (j < (counts[i + 1] ?? 0)) delete p.extra;
+        if (merchant || use === 'quay') p.windows = 'more';
+        return p;
+      }),
+      i === 0 ? firstRise : half(2.8 + h.wealth * 0.6),
+    );
     if (!canopy && !h.communal) {
       if (h.dry) storey.wallMaterial = 'plaster';
       else if (use === 'arsenal' || use === 'exchange') storey.wallMaterial = h.row ? 'brick' : 'ashlar';

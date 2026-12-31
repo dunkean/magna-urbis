@@ -59,7 +59,8 @@ describe('Extra cereal fields', () => {
   it('plants rice in the parcel frame, keeping the cross bunds bare through ripening and harvest', () => {
     const paddy = (4 << 5) | (LAND_CLASSES.indexOf('paddy') + 1);
     const rice = (season: number, axis = 128) => fieldAt(season, 0.54, axis, paddy);
-    const ripe = rice(0.56), cut = rice(0.82);
+    const ripe = rice(0.56),
+      cut = rice(0.82);
     expect(ripe.length).toBeGreaterThan(70);
     expect(ripe.length).toBeLessThanOrEqual(400);
     expect(ripe).toEqual(rice(0.56));
@@ -79,10 +80,7 @@ describe('Extra cereal fields', () => {
 
   it('keeps the contour wall, garden paths and standing vines clear', () => {
     const rows = { x: 0, y: 0, width: 2, n: 1, key: 'beds' };
-    const plot = (id: 'terrace' | 'market-garden' | 'huerta' | 'vineyard', edge: number) => ({
-      ...rows, rgba: Uint8Array.of(220, 128, 255, edge),
-      classes: { ...rows, data: Uint8Array.of(((id === 'terrace' ? 7 : 4) << 5) | (LAND_CLASSES.indexOf(id) + 1)) },
-    });
+    const plot = (id: 'terrace' | 'market-garden' | 'huerta' | 'vineyard', edge: number) => ({ ...rows, rgba: Uint8Array.of(220, 128, 255, edge), classes: { ...rows, data: Uint8Array.of(((id === 'terrace' ? 7 : 4) << 5) | (LAND_CLASSES.indexOf(id) + 1)) } });
     expect(plantingAt(plot('terrace', 134), false, 1, 1)).toBe(0);
     expect(plantingAt(plot('terrace', 151), false, 1, 1)).toBe(CROP.terrace);
     for (const id of ['market-garden', 'huerta'] as const) {
@@ -93,7 +91,12 @@ describe('Extra cereal fields', () => {
   });
 
   it('distinguishes legumes and oilseeds and flowers the rapeseed before sunflowers', () => {
-    for (const [tone, kind] of [[0.53, CROP.rape], [0.61, CROP.sunflower], [0.89, CROP.clover], [1, CROP.beans]]) {
+    for (const [tone, kind] of [
+      [0.53, CROP.rape],
+      [0.61, CROP.sunflower],
+      [0.89, CROP.clover],
+      [1, CROP.beans],
+    ]) {
       const crop = fieldAt(0.52, tone);
       expect(crop.length).toBeGreaterThan(25);
       expect(crop.every(p => p.kind === kind)).toBe(true);

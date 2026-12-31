@@ -11,7 +11,10 @@ const CELL = 32,
   SKIN = 1e-5;
 const flatHeight = (): number => 0;
 interface Entry {
-  x0: number; y0: number; x1: number; y1: number;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
   building: Building3dVisual;
   shape: Polygon;
   rings: Point[][];
@@ -209,8 +212,10 @@ export class Terrain3dCollisions {
   private nearby(x: number, y: number, dx = 0, dy = 0, cellsOnly = false): number {
     this.clearCandidates();
     const serial = ++this.serial;
-    const left = Math.min(x, x + dx) - WALK_RADIUS, right = Math.max(x, x + dx) + WALK_RADIUS;
-    const bottom = Math.min(y, y + dy) - WALK_RADIUS, top = Math.max(y, y + dy) + WALK_RADIUS;
+    const left = Math.min(x, x + dx) - WALK_RADIUS,
+      right = Math.max(x, x + dx) + WALK_RADIUS;
+    const bottom = Math.min(y, y + dy) - WALK_RADIUS,
+      top = Math.max(y, y + dy) + WALK_RADIUS;
     let count = 0;
     for (let cy = Math.floor(bottom / CELL); cy <= Math.floor(top / CELL); cy++) {
       const row = this.cells.get(cy);
@@ -248,7 +253,10 @@ export class Terrain3dCollisions {
     for (const entry of cell) {
       if (!entry.deck) continue;
       const [a, b, c] = entry.deck;
-      const bx = b.x - a.x, by = b.y - a.y, cx = c.x - a.x, cy = c.y - a.y;
+      const bx = b.x - a.x,
+        by = b.y - a.y,
+        cx = c.x - a.x,
+        cy = c.y - a.y;
       const area = bx * cy - by * cx;
       const u = ((x - a.x) * cy - (y - a.y) * cx) / area;
       const v = ((y - a.y) * bx - (x - a.x) * by) / area;

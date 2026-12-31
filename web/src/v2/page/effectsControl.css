@@ -1,20 +1,62 @@
 .mu-effects-panel:popover-open {
-  position: fixed; inset: auto; margin: 0; padding: 8px 15px 14px;
-  max-height: 60dvh; width: min(272px, calc(100vw - 20px)); overflow: auto;
-  box-sizing: border-box; border: 1px solid #948269; border-radius: 9px;
-  background: #232824; color: #eee8d7; box-shadow: 0 8px 28px #0006;
-  font: 13px/1.35 system-ui; text-align: left;
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 8px 15px 14px;
+  max-height: 60dvh;
+  width: min(272px, calc(100vw - 20px));
+  overflow: auto;
+  box-sizing: border-box;
+  border: 1px solid #948269;
+  border-radius: 9px;
+  background: #232824;
+  color: #eee8d7;
+  box-shadow: 0 8px 28px #0006;
+  font: 13px/1.35 system-ui;
+  text-align: left;
 }
-.mu-effects-panel strong { display: block; color: #e4c98e; margin: 9px 0 4px; }
-.mu-effects-panel label { display: flex; align-items: center; padding: 4px 0; gap: 9px; cursor: pointer; }
-.mu-effects-panel label:hover { color: white; background: #ffffff0f; }
-.mu-effects-panel input[type=checkbox] { width: 15px; height: 15px; margin: 0; accent-color: #d3b27e; }
-.mu-effects-panel button { margin-top: 12px; width: 100%; }
+.mu-effects-panel strong {
+  display: block;
+  color: #e4c98e;
+  margin: 9px 0 4px;
+}
+.mu-effects-panel label {
+  display: flex;
+  align-items: center;
+  padding: 4px 0;
+  gap: 9px;
+  cursor: pointer;
+}
+.mu-effects-panel label:hover {
+  color: white;
+  background: #ffffff0f;
+}
+.mu-effects-panel input[type='checkbox'] {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: #d3b27e;
+}
+.mu-effects-panel button {
+  margin-top: 12px;
+  width: 100%;
+}
 
-#app .toolbar-row .quality-control { flex-shrink: 0; }
-#app .toolbar-row .quality-field select { width: auto; max-width: 103px; }
+#app .toolbar-row .quality-control {
+  flex-shrink: 0;
+}
+#app .toolbar-row .quality-field select {
+  width: auto;
+  max-width: 103px;
+}
 @media (max-width: 1720px) {
-  #app .toolbar-row .quality-field > span { display: none; }
-  #app .toolbar-row .quality-field select { max-width: 88px; }
-  #app .toolbar-row .quality-control { gap: 4px; }
+  #app .toolbar-row .quality-field > span {
+    display: none;
+  }
+  #app .toolbar-row .quality-field select {
+    max-width: 88px;
+  }
+  #app .toolbar-row .quality-control {
+    gap: 4px;
+  }
 }

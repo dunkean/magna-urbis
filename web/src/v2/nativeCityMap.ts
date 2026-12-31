@@ -282,7 +282,10 @@ export function createNativeCityMap(world: World, prepared?: PreparedCities): Na
     while (!volumeLots) {
       pendingLots ??= collectLots();
       const step = pendingLots.next();
-      if (!step.done) { yield; continue; }
+      if (!step.done) {
+        yield;
+        continue;
+      }
       volumeLots = step.value;
       pendingLots = undefined;
       volumePlan = undefined;

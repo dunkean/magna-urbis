@@ -38,32 +38,33 @@ export function outdoorAreas(s: PlanStorey): (door: PlanDoor, layout?: PlanStore
     // Rust can return -2 and -1.9999999999999991 for the same seam.
     // Keep sub-millimetre intersections where a diagonal meets a facade.
     const round = (v: number) => Math.round(v * 1e6) / 1e6;
-    const free = clip([frame], s.rooms.map(r => shape(r.outline.map(p => ({x:round(p.x), y:round(p.y)})))), 'difference');
+    const free = clip(
+      [frame],
+      s.rooms.map(r => shape(r.outline.map(p => ({ x: round(p.x), y: round(p.y) })))),
+      'difference',
+    );
     // Erode the free space by the pedestrian radius. Circumscribed caps seal
     // diagonal pinches at corners, including those of islands inside the court.
-    const margins = free.flatMap(p => [p.outer, ...p.holes].flatMap(ring =>
-      ring.flatMap((p, i) => [
-        shape(ribbon([p, ring[(i + 1) % ring.length]], 2 * radius)),
-        shape(disk(p, capRadius, 16)),
-      ]),
-    ));
+    const margins = free.flatMap(p => [p.outer, ...p.holes].flatMap(ring => ring.flatMap((p, i) => [shape(ribbon([p, ring[(i + 1) % ring.length]], 2 * radius)), shape(disk(p, capRadius, 16))])));
     let areas;
     try {
       areas = clip(free, margins, 'difference');
     } catch {
       // Tangencies between round huts can leave coincident sweep events.
       // Snap only the clearance masks, preserving the actual wall edges.
-      const snap = margins.map(m => shape(m.outer.map(p => ({x:round(p.x), y:round(p.y)}))));
+      const snap = margins.map(m => shape(m.outer.map(p => ({ x: round(p.x), y: round(p.y) }))));
       try {
         areas = clip(free, snap, 'difference');
       } catch {
         // Partition cuts on curved façades can leave nearly coincident
         // strips. A single convex capsule per segment removes those seams.
         // Circumscribed end caps keep at least the requested clearance.
-        const capsules = free.flatMap(p => [p.outer,...p.holes].flatMap(ring => {
-          const caps = ring.map(v => disk(v, capRadius, 16));
-          return caps.map((cap,i) => shape(convexHull([...cap, ...caps[(i+1)%caps.length]])));
-        }));
+        const capsules = free.flatMap(p =>
+          [p.outer, ...p.holes].flatMap(ring => {
+            const caps = ring.map(v => disk(v, capRadius, 16));
+            return caps.map((cap, i) => shape(convexHull([...cap, ...caps[(i + 1) % caps.length]])));
+          }),
+        );
         areas = clip(free, capsules, 'difference');
       }
     }

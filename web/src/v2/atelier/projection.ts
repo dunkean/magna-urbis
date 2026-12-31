@@ -26,13 +26,7 @@ function massing(part: RoofSurface, level: Level, floors: number, height: number
   const roof = !pitch || part.roof === 'none' ? 'flat' : part.roof === 'auto' ? style.roof : part.roof;
   const axis = orientedBox(part.outer)?.axis ?? { x: 1, y: 0 };
   const turn = Math.atan2(axis.y, axis.x) + (Math.PI * part.turn) / 180;
-  const piece: MassingPiece = {
-    ...plainRoof(part.outer, turn, height, roof, pitch, part.holes),
-    floors,
-    eave_m: height + (part.extra ?? 0),
-    wall: level.wallMaterial ?? style.wall,
-    cover: part.coverMaterial ?? level.coverMaterial ?? style.cover,
-  };
+  const piece: MassingPiece = { ...plainRoof(part.outer, turn, height, roof, pitch, part.holes), floors, eave_m: height + (part.extra ?? 0), wall: level.wallMaterial ?? style.wall, cover: part.coverMaterial ?? level.coverMaterial ?? style.cover };
   if ((part.windows ?? level.windows) === 'none') piece.openings = 'none';
   // A city sub-volume only has one ring. With a courtyard the parent piece
   // must own the roof, otherwise the renderer would fill the court.
@@ -46,9 +40,7 @@ function massing(part: RoofSurface, level: Level, floors: number, height: number
     (kind === 'cover' ? pans : gables).push(points.flatMap(p => [p.x, p.y, p.z]));
   }
   piece.rise_m = top - piece.eave_m;
-  piece.volumes = ranges(part).map(({outer}, i) => ({
-    ...piece, ring: outer.map(p => [p.x, p.y]), pans: i ? [] : pans, gables: i ? [] : gables,
-  }));
+  piece.volumes = ranges(part).map(({ outer }, i) => ({ ...piece, ring: outer.map(p => [p.x, p.y]), pans: i ? [] : pans, gables: i ? [] : gables }));
   return piece;
 }
 
@@ -62,21 +54,29 @@ function column(shape: Shape, levels: Level[], index: number, heights: number[],
   for (let j = index - 1; j >= 0; j--) {
     const floor = levels[j];
     if (!floor.parts.length) continue;
-    const identical = !shape.holes.length && floor.parts.some(p => !p.holes.length && p.outer.length === shape.outer.length &&
-      p.outer.every(({x,y}, k) => x === shape.outer[k].x && y === shape.outer[k].y));
+    const identical = !shape.holes.length && floor.parts.some(p => !p.holes.length && p.outer.length === shape.outer.length && p.outer.every(({ x, y }, k) => x === shape.outer[k].x && y === shape.outer[k].y));
     const under = identical ? [shape] : clip([shape], floor.parts, 'intersection');
-    if (bottom === j + 1 && (identical || Math.abs(size(under) - area) < 1e-7) &&
-        floor.wallMaterial === top.wallMaterial && floor.windows === top.windows) {
+    if (bottom === j + 1 && (identical || Math.abs(size(under) - area) < 1e-7) && floor.wallMaterial === top.wallMaterial && floor.windows === top.windows) {
       bottom = j;
       continue;
     }
-    for (const {outer} of under.flatMap(ranges)) {
+    for (const { outer } of under.flatMap(ranges)) {
       supports.push({
-        ring: outer.map(q => { const p = local(q); return [p.x, p.y]; }),
-        base_m: heights[j], eave_m: heights[j + 1], floors: 1,
-        wall: floor.wallMaterial ?? style.wall, cover: floor.coverMaterial ?? style.cover,
+        ring: outer.map(q => {
+          const p = local(q);
+          return [p.x, p.y];
+        }),
+        base_m: heights[j],
+        eave_m: heights[j + 1],
+        floors: 1,
+        wall: floor.wallMaterial ?? style.wall,
+        cover: floor.coverMaterial ?? style.cover,
         ...(floor.windows === 'none' && { openings: 'none' as const }),
-        roof: 'flat', rise_m: 0, ridges: [], pans: [], gables: [],
+        roof: 'flat',
+        rise_m: 0,
+        ridges: [],
+        pans: [],
+        gables: [],
       });
     }
   }
@@ -98,7 +98,7 @@ export function projectCity(d: Design, center: Point, source?: string): Standalo
   if (city) {
     const ground = d.levels[d.basements ?? 0];
     const entrance = (ground.fixed ?? ground.layout)?.doors.find(door => door.front)?.at ?? d.entrance;
-    return validateStandaloneBuilding({...city, ruin:d.condition==='ruin', ...(d.condition==='neglected' && { neglected: true }), center, entrance, atelier});
+    return validateStandaloneBuilding({ ...city, ruin: d.condition === 'ruin', ...(d.condition === 'neglected' && { neglected: true }), center, entrance, atelier });
   }
   const ground = d.basements ?? 0;
   const levels = d.levels.slice(ground);
@@ -145,8 +145,8 @@ export function projectCity(d: Design, center: Point, source?: string): Standalo
     id: 'standalone-preview',
     center,
     angle: 0,
-    ruin: d.condition==='ruin',
-    ...(d.condition==='neglected' && { neglected: true }),
+    ruin: d.condition === 'ruin',
+    ...(d.condition === 'neglected' && { neglected: true }),
     culture: d.culture,
     role: d.role,
     seed: String(d.seed),

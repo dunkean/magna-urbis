@@ -11,9 +11,7 @@ export function cellarLand(d: Design, center: Point, angle: number): Shape[] {
   if (!d.basements) return [];
   const delta = projectionOffset(d);
   const move = (p: Point) => offset(center, { x: p.x - delta.x, y: p.y - delta.y }, angle);
-  return d.levels.slice(0, d.basements).flatMap(l => l.parts.map(p => ({
-    outer: p.outer.map(move), holes: p.holes.map(r => r.map(move)),
-  })));
+  return d.levels.slice(0, d.basements).flatMap(l => l.parts.map(p => ({ outer: p.outer.map(move), holes: p.holes.map(r => r.map(move)) })));
 }
 
 function occupied(b: PlacedBuilding): Shape[] {
@@ -26,12 +24,14 @@ export function editingPlot(shape: Shape, home: PlacedBuilding, buildings: reado
   if (!peers.length) return shape;
   const land = clip([shape], peers.flatMap(occupied), 'difference');
   const current = occupied(home);
-  const ranked = land.map(cell => ({ cell, overlap: size(clip([cell], current, 'intersection')) }))
-    .sort((a, b) => b.overlap - a.overlap || size([b.cell]) - size([a.cell]));
+  const ranked = land.map(cell => ({ cell, overlap: size(clip([cell], current, 'intersection')) })).sort((a, b) => b.overlap - a.overlap || size([b.cell]) - size([a.cell]));
   if (!ranked.length) throw new HouseFitError(getLanguage() === 'fr' ? 'Toute la parcelle est occupée.' : 'The entire plot is occupied.');
   // A wall across the lot can separate the house from its own outbuilding.
   // Don't offer unrelated pockets such as another household's enclosed yard.
-  const wings = ranked.slice(1).filter(r => r.overlap > 1e-8).map(r => r.cell);
+  const wings = ranked
+    .slice(1)
+    .filter(r => r.overlap > 1e-8)
+    .map(r => r.cell);
   return { ...ranked[0].cell, neighbours: peers.length, wings };
 }
 

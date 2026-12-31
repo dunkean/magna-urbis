@@ -93,15 +93,8 @@ function wingPans(ring: Point[], cap: number, slope: number): Vertex3[][] | unde
   // Opposite edges can collapse to the same ridge a few ulps apart.
   // Canonicalise the coverage test only, so a nearly zero-width sliver
   // cannot form a cycle in polygon-clipping's ring containment graph.
-  const projected = (outer: Point[]) => ({
-    outer: outer.map(({ x, y }) => ({ x: Math.round(x * 1e8) / 1e8, y: Math.round(y * 1e8) / 1e8 })),
-    holes: [],
-  });
-  const covered = clip(
-    [projected(ring)],
-    pans.map(projected),
-    'intersection',
-  );
+  const projected = (outer: Point[]) => ({ outer: outer.map(({ x, y }) => ({ x: Math.round(x * 1e8) / 1e8, y: Math.round(y * 1e8) / 1e8 })), holes: [] });
+  const covered = clip([projected(ring)], pans.map(projected), 'intersection');
   const panArea = pans.reduce((sum, pan) => sum + polygonArea(pan), 0);
   if (Math.abs(panArea - area(outline)) > 1e-5 || Math.abs(covered.reduce((sum, shape) => sum + area(shape), 0) - panArea) > 1e-5) return;
   return pans;

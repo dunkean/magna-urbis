@@ -17,8 +17,7 @@ interface SharedWall {
  * are still free to move once the shafts have been placed. */
 export function reserveJunctions(s: PlanStorey) {
   if (s.rooms.filter(r => isPassage(r.kind)).length < 2) return;
-  const junctions = wallsOf(s).filter(w => !w.outer && !w.loose &&
-    roomSides(s.rooms, w).every(i => i >= 0 && isPassage(s.rooms[i].kind)));
+  const junctions = wallsOf(s).filter(w => !w.outer && !w.loose && roomSides(s.rooms, w).every(i => i >= 0 && isPassage(s.rooms[i].kind)));
   if (junctions.length) connectPassages(s, junctions, true, () => {}, []);
 }
 

@@ -24,21 +24,27 @@ export function facade(mesh: RoofBuilder, wall: Wall, base: number, parts: reado
     featureBox(mesh, at.x, at.y, width, depth, height, angle, at.z, mat);
   };
   const front = (s: number, out: number, points: [number, number][], mat: string) =>
-    mesh.gable(points.map(([u, z]) => p(s + u, z, out)), mat, p(s, 0, out - 1));
+    mesh.gable(
+      points.map(([u, z]) => p(s + u, z, out)),
+      mat,
+      p(s, 0, out - 1),
+    );
 
   // A plan wall can face a terrace, gap in a layout, or another wing. Anchor
   // each fitting to a continuous physical edge and keep its projection clear.
   const supported = (lo: number, hi: number, depth: number, overhead = false) => {
     if (lo < 0.12 || hi > wall.length - 0.12) return false;
     const eps = 0.018;
-    const onEdge = (ring: Point[]) => ring.some((a, i) => {
-      const b = ring[(i + 1) % ring.length];
-      const project = (q: Point) => (q.x - wall.a.x) * wall.along.x + (q.y - wall.a.y) * wall.along.y;
-      const offset = (q: Point) => (q.x - wall.a.x) * wall.inward.x + (q.y - wall.a.y) * wall.inward.y;
-      if (Math.max(Math.abs(offset(a)), Math.abs(offset(b))) > eps) return false;
-      const u = project(a), v = project(b);
-      return Math.min(u, v) <= lo + eps && Math.max(u, v) >= hi - eps;
-    });
+    const onEdge = (ring: Point[]) =>
+      ring.some((a, i) => {
+        const b = ring[(i + 1) % ring.length];
+        const project = (q: Point) => (q.x - wall.a.x) * wall.along.x + (q.y - wall.a.y) * wall.along.y;
+        const offset = (q: Point) => (q.x - wall.a.x) * wall.inward.x + (q.y - wall.a.y) * wall.inward.y;
+        if (Math.max(Math.abs(offset(a)), Math.abs(offset(b))) > eps) return false;
+        const u = project(a),
+          v = project(b);
+        return Math.min(u, v) <= lo + eps && Math.max(u, v) >= hi - eps;
+      });
     if (!rings.some(onEdge)) return false;
     const outer = [p(lo, 0, 0.025), p(hi, 0, 0.025), p(hi, 0, depth), p(lo, 0, depth)];
     if ([lo, (lo + hi) / 2, hi].some(s => !inside(p(s, 0, -0.024))) || outer.some(inside)) return false;
@@ -51,66 +57,122 @@ export type Facade = ReturnType<typeof facade>;
 
 /** A solid, bevelled section bonded into the wall, with individually closed ends. */
 export function lantern(mesh: RoofBuilder, f: Facade, x: number, z: number, kind: EntranceLight) {
-  if(kind==='none')return;
+  if (kind === 'none') return;
   // Sweep a closed section about the local vertical. Torches lean away
   // from the wall. The other forms hang or sit on a projecting shelf.
-  const body=(levels:number[][],finish:string,facets=8)=>{
-    let last:ReturnType<Facade['p']>[]=[];
-    for(const [height,radius,out] of levels){
-      const ring=Array.from({length:facets},(_,i)=>{
-        const a=i*2*Math.PI/facets;
-        return f.p(x+radius*Math.cos(a),z+height,out+radius*Math.sin(a));
+  const body = (levels: number[][], finish: string, facets = 8) => {
+    let last: ReturnType<Facade['p']>[] = [];
+    for (const [height, radius, out] of levels) {
+      const ring = Array.from({ length: facets }, (_, i) => {
+        const a = (i * 2 * Math.PI) / facets;
+        return f.p(x + radius * Math.cos(a), z + height, out + radius * Math.sin(a));
       });
-      if(last.length)for(let i=0;i<facets;i++){
-        const j=(i+1)%facets;
-        mesh.gable([last[i],last[j],ring[j],ring[i]],finish,f.p(x,z,out));
-      }else mesh.face(ring.slice().reverse(),finish);
-      last=ring;
+      if (last.length)
+        for (let i = 0; i < facets; i++) {
+          const j = (i + 1) % facets;
+          mesh.gable([last[i], last[j], ring[j], ring[i]], finish, f.p(x, z, out));
+        }
+      else mesh.face(ring.slice().reverse(), finish);
+      last = ring;
     }
-    mesh.face(last,finish);
+    mesh.face(last, finish);
   };
-  if(kind==='torch'){
-    const cord=material('torch-binding','77532f');
-    f.box(x,.085,.052,.14,z-.23,.24,oak);
-    body([[-.38,.026,.057],[.08,.042,.254]],material('torch-shaft','704224'));
-    body([[.01,.045,.224],[.19,.084,.307],[.23,.068,.32]],material('torch-fibre','ab793e'));
-    for(const y of [-.19,-.13,.052,.106,.157]) {
-      const out=.22+y*.44, width=y<0?.042:.077;
-      body([[y,width,out],[y+.021,width,out+.009]],cord);
+  if (kind === 'torch') {
+    const cord = material('torch-binding', '77532f');
+    f.box(x, 0.085, 0.052, 0.14, z - 0.23, 0.24, oak);
+    body(
+      [
+        [-0.38, 0.026, 0.057],
+        [0.08, 0.042, 0.254],
+      ],
+      material('torch-shaft', '704224'),
+    );
+    body(
+      [
+        [0.01, 0.045, 0.224],
+        [0.19, 0.084, 0.307],
+        [0.23, 0.068, 0.32],
+      ],
+      material('torch-fibre', 'ab793e'),
+    );
+    for (const y of [-0.19, -0.13, 0.052, 0.106, 0.157]) {
+      const out = 0.22 + y * 0.44,
+        width = y < 0 ? 0.042 : 0.077;
+      body(
+        [
+          [y, width, out],
+          [y + 0.021, width, out + 0.009],
+        ],
+        cord,
+      );
     }
-    body([[.223,.071,.32],[.25,.056,.332]],material('charred-wick','362923'));
+    body(
+      [
+        [0.223, 0.071, 0.32],
+        [0.25, 0.056, 0.332],
+      ],
+      material('charred-wick', '362923'),
+    );
     return;
   }
-  if(kind==='strip'){
-    f.box(x,.16,.053,.155,z-.37,.57,material('light-housing','243541'));
-    f.box(x,.058,.14,.026,z-.31,.46,material('light-strip','4af8fa'));
-    f.box(x-.052,.021,.14,.03,z+.02,.13,material('status-light','ff578a'));
+  if (kind === 'strip') {
+    f.box(x, 0.16, 0.053, 0.155, z - 0.37, 0.57, material('light-housing', '243541'));
+    f.box(x, 0.058, 0.14, 0.026, z - 0.31, 0.46, material('light-strip', '4af8fa'));
+    f.box(x - 0.052, 0.021, 0.14, 0.03, z + 0.02, 0.13, material('status-light', 'ff578a'));
     return;
   }
-  if(kind==='living'||kind==='crystal'){
-    const plant=kind==='living';
-    f.box(x,.055,.15,.34,z+.17,.041,plant?oak:iron);
-    body([[-.29,.017,.284],[-.07,.116,.284],[.081,.084,.284],[.175,.021,.284]],
-      plant?material('luminous-pod','aade8c'):material('crystal-lamp','81addf'),plant?9:5);
+  if (kind === 'living' || kind === 'crystal') {
+    const plant = kind === 'living';
+    f.box(x, 0.055, 0.15, 0.34, z + 0.17, 0.041, plant ? oak : iron);
+    body(
+      [
+        [-0.29, 0.017, 0.284],
+        [-0.07, 0.116, 0.284],
+        [0.081, 0.084, 0.284],
+        [0.175, 0.021, 0.284],
+      ],
+      plant ? material('luminous-pod', 'aade8c') : material('crystal-lamp', '81addf'),
+      plant ? 9 : 5,
+    );
     return;
   }
-  if(kind==='oil'||kind==='basket'||kind==='forge'){
-    const shelf=kind==='oil'?material('clay-shelf','926042'):iron;
-    f.box(x,.086,.14,.32,z-.132,.067,shelf);
-    if(kind==='oil'){
-      body([[-.09,.058,.22],[-.047,.138,.22],[.01,.102,.22]],material('oil-cup','b16f39'));
-      f.box(x,.04,.32,.052,z-.01,.063,material('wick','53351f'));
-    }else{
-      body([[-.09,.055,.245],[.125,.144,.245]],material('brazier','483730'));
-      for(let j=0;j<7;j++){
-        const y=-.067+j*.031, r=.078+j*.012;
-        body([[y,r,.245],[y+.013,r,.245]],iron);
+  if (kind === 'oil' || kind === 'basket' || kind === 'forge') {
+    const shelf = kind === 'oil' ? material('clay-shelf', '926042') : iron;
+    f.box(x, 0.086, 0.14, 0.32, z - 0.132, 0.067, shelf);
+    if (kind === 'oil') {
+      body(
+        [
+          [-0.09, 0.058, 0.22],
+          [-0.047, 0.138, 0.22],
+          [0.01, 0.102, 0.22],
+        ],
+        material('oil-cup', 'b16f39'),
+      );
+      f.box(x, 0.04, 0.32, 0.052, z - 0.01, 0.063, material('wick', '53351f'));
+    } else {
+      body(
+        [
+          [-0.09, 0.055, 0.245],
+          [0.125, 0.144, 0.245],
+        ],
+        material('brazier', '483730'),
+      );
+      for (let j = 0; j < 7; j++) {
+        const y = -0.067 + j * 0.031,
+          r = 0.078 + j * 0.012;
+        body(
+          [
+            [y, r, 0.245],
+            [y + 0.013, r, 0.245],
+          ],
+          iron,
+        );
       }
-      if(kind==='forge')f.box(x,.28,.244,.27,z+.155,.056,material('forge-hood','625045'));
+      if (kind === 'forge') f.box(x, 0.28, 0.244, 0.27, z + 0.155, 0.056, material('forge-hood', '625045'));
     }
     return;
   }
-  if(kind==='electric') {
+  if (kind === 'electric') {
     f.box(x, 0.25, 0.045, 0.14, z - 0.2, 0.31, zinc);
     f.box(x, 0.19, 0.105, 0.028, z - 0.145, 0.18, material('opal-diffuser', 'f3e0ac'));
     return;
@@ -119,22 +181,52 @@ export function lantern(mesh: RoofBuilder, f: Facade, x: number, z: number, kind
   f.box(x, 0.052, 0.225, 0.49, z + 0.21, 0.055, iron);
   mesh.gable([f.p(x - 0.018, z - 0.11, 0.045), f.p(x - 0.018, z + 0.21, 0.37), f.p(x - 0.018, z + 0.15, 0.37)], iron, f.p(x + 0.1, z, 0.2));
   f.box(x, 0.036, 0.415, 0.04, z + 0.11, 0.11, iron);
-  if(kind==='pierced'||kind==='gas'){
-    const brass=material('brass-shade','986031');
-    const faceted=kind==='pierced';
-    body([[-.265,.034,.415],[-.19,.119,.415],[.018,.12,.415],[.108,.033,.415]],
-      faceted?brass:material('gas-glass','f2d59b'),6);
-    if(faceted)for(const y of [-.135,-.058])for(const offset of [-.045,.045])
-      f.front(x+offset,.522,[[-.024,z+y],[0,z+y+.029],[.024,z+y],[0,z+y-.029]],material('lamp-cutout','f6b451'));
-    body([[.012,.133,.415],[.12,.044,.415]],faceted?brass:iron,6);
+  if (kind === 'pierced' || kind === 'gas') {
+    const brass = material('brass-shade', '986031');
+    const faceted = kind === 'pierced';
+    body(
+      [
+        [-0.265, 0.034, 0.415],
+        [-0.19, 0.119, 0.415],
+        [0.018, 0.12, 0.415],
+        [0.108, 0.033, 0.415],
+      ],
+      faceted ? brass : material('gas-glass', 'f2d59b'),
+      6,
+    );
+    if (faceted)
+      for (const y of [-0.135, -0.058])
+        for (const offset of [-0.045, 0.045])
+          f.front(
+            x + offset,
+            0.522,
+            [
+              [-0.024, z + y],
+              [0, z + y + 0.029],
+              [0.024, z + y],
+              [0, z + y - 0.029],
+            ],
+            material('lamp-cutout', 'f6b451'),
+          );
+    body(
+      [
+        [0.012, 0.133, 0.415],
+        [0.12, 0.044, 0.415],
+      ],
+      faceted ? brass : iron,
+      6,
+    );
     return;
   }
-  if (kind==='paper') {
-    const ring = (u: number, r: number) => Array.from({ length: 8 }, (_, j) => {
-      const a = (j * Math.PI) / 4;
-      return f.p(x + Math.cos(a) * r, z + u, 0.415 + Math.sin(a) * r);
-    });
-    const foot = ring(-0.25, 0.067), waist = ring(-0.09, 0.123), cap = ring(0.09, 0.068);
+  if (kind === 'paper') {
+    const ring = (u: number, r: number) =>
+      Array.from({ length: 8 }, (_, j) => {
+        const a = (j * Math.PI) / 4;
+        return f.p(x + Math.cos(a) * r, z + u, 0.415 + Math.sin(a) * r);
+      });
+    const foot = ring(-0.25, 0.067),
+      waist = ring(-0.09, 0.123),
+      cap = ring(0.09, 0.068);
     for (let j = 0; j < 8; j++) {
       const k = (j + 1) % 8;
       const mat = material('lantern-paper', j % 2 ? 'dba66a' : 'e8bd7d');
@@ -157,8 +249,19 @@ export function lantern(mesh: RoofBuilder, f: Facade, x: number, z: number, kind
 
 function leaf(f: Facade, s: number, z: number, out: number, size: number, rng: Rng, pigment: string) {
   const turn = rng.range(-2.2, 2.2);
-  const dx = Math.cos(turn) * size, dz = Math.sin(turn) * size;
-  f.front(s, out, [[-dx, z - dz], [-dz * 0.52, z + dx * 0.52], [dx, z + dz], [dz * 0.52, z - dx * 0.52]], pigment);
+  const dx = Math.cos(turn) * size,
+    dz = Math.sin(turn) * size;
+  f.front(
+    s,
+    out,
+    [
+      [-dx, z - dz],
+      [-dz * 0.52, z + dx * 0.52],
+      [dx, z + dz],
+      [dz * 0.52, z - dx * 0.52],
+    ],
+    pigment,
+  );
 }
 
 export function planter(f: Facade, x: number, w: number, z: number, rng: Rng, modern: boolean, dry: boolean) {
@@ -171,7 +274,8 @@ export function planter(f: Facade, x: number, w: number, z: number, rng: Rng, mo
   const blooms = [rng.pick(flowers), rng.pick(flowers)];
   for (let j = 0; j < 8; j++) {
     const s = x + w * ((j + 0.55) / 8 - 0.5);
-    const top = z + rng.range(0.24, 0.37), out = rng.range(0.18, 0.34);
+    const top = z + rng.range(0.24, 0.37),
+      out = rng.range(0.18, 0.34);
     f.box(s, 0.013, out, 0.013, z + 0.18, top - z - 0.18, leaves[0]);
     leaf(f, s - 0.015, top - 0.037, out + 0.015, rng.range(0.045, 0.083), rng, rng.pick(leaves));
     leaf(f, s + 0.021, top - 0.073, out + 0.025, rng.range(0.042, 0.067), rng, rng.pick(leaves));
@@ -189,11 +293,31 @@ export function ivy(f: Facade, x: number, height: number, rng: Rng) {
   for (let j = 1; j <= steps; j++) {
     const z = (j * height) / steps;
     const s = x + Math.sin(j * 0.89) * 0.14;
-    f.front(x, 0.045, [[prev - x - 0.013, low], [prev - x + 0.013, low], [s - x + 0.013, z], [s - x - 0.013, z]], stem);
+    f.front(
+      x,
+      0.045,
+      [
+        [prev - x - 0.013, low],
+        [prev - x + 0.013, low],
+        [s - x + 0.013, z],
+        [s - x - 0.013, z],
+      ],
+      stem,
+    );
     const spread = 0.13 + 0.21 * Math.sin((j / (steps + 3)) * Math.PI);
     for (const dir of [-1, 1]) {
       const u = s + dir * rng.range(0.08, spread);
-      f.front(s, 0.047, [[0, z - 0.025], [u - s, z + 0.035], [u - s, z + 0.047], [0, z - 0.008]], stem);
+      f.front(
+        s,
+        0.047,
+        [
+          [0, z - 0.025],
+          [u - s, z + 0.035],
+          [u - s, z + 0.047],
+          [0, z - 0.008],
+        ],
+        stem,
+      );
       leaf(f, u, z + 0.047, rng.range(0.057, 0.098), rng.range(0.072, 0.129), rng, rng.pick(leaves));
       leaf(f, u + dir * 0.04, z - 0.026, rng.range(0.1, 0.16), rng.range(0.05, 0.088), rng, rng.pick(leaves));
     }

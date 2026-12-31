@@ -423,24 +423,20 @@ export function standaloneFarmstead(b: StandaloneBuilding): Farmstead {
       arch: b.ruin ? `${b.role}.ruin` : (piece?.label ?? b.role),
       roof: massing ? farmRoof[massing.roof] : roof,
       storeys: b.ruin ? 1 : (massing?.floors ?? b.storeys),
-      ...(b.ruin ? { material: RUIN_TAG, ruin: {
-        seed: b.seed + '/wall/' + i,
-        eave: piece?.massing.eave_m ?? b.height ?? 3.1 * (b.storeys ?? 1),
-        ...ruinFinish(piece?.massing, b.culture),
-      } } : {}),
+      ...(b.ruin ? { material: RUIN_TAG, ruin: { seed: b.seed + '/wall/' + i, eave: piece?.massing.eave_m ?? b.height ?? 3.1 * (b.storeys ?? 1), ...ruinFinish(piece?.massing, b.culture) } } : {}),
     };
   });
   const entrance = placedEntrance(b);
   if (b.neglected && !b.ruin && b.pieces && parts.every(p => p.massing?.length === 1)) {
-    const damage = damagedWing(parts.map(p => ({
-      shape: { outer: p.poly, holes: p.holes ?? [] }, massing: p.massing![0] as MassingPiece,
-    })), entrance, b.seed, b.culture);
+    const damage = damagedWing(
+      parts.map(p => ({ shape: { outer: p.poly, holes: p.holes ?? [] }, massing: p.massing![0] as MassingPiece })),
+      entrance,
+      b.seed,
+      b.culture,
+    );
     if (damage) {
       const original = parts[damage.index];
-      parts.splice(damage.index, 1, ...damage.remains.map(({ shape, massing }): FarmBuilding => ({
-        ...original, poly: shape.outer, holes: shape.holes, massing: [massing],
-        roof: massing.cover === 'ruin' ? 'none' : farmRoof[massing.roof],
-      })));
+      parts.splice(damage.index, 1, ...damage.remains.map(({ shape, massing }): FarmBuilding => ({ ...original, poly: shape.outer, holes: shape.holes, massing: [massing], roof: massing.cover === 'ruin' ? 'none' : farmRoof[massing.roof] })));
     }
   }
   return {

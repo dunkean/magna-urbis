@@ -286,7 +286,8 @@ describe('ground baker ownership', () => {
 
   it('keeps recently used visible attachments under pressure until navigation pauses', () => {
     const { gl, mock } = mockGl();
-    const baker = new GroundBaker(gl), input = context();
+    const baker = new GroundBaker(gl),
+      input = context();
     const clock = vi.spyOn(performance, 'now').mockReturnValue(100);
     try {
       gpuContext(gl).ledger.limit = 200_000;
@@ -309,7 +310,8 @@ describe('ground baker ownership', () => {
 
   it('rebuilds incomplete scratch once before drawing, retiring the other variant’s cached framebuffer', () => {
     const { gl, mock } = mockGl();
-    const baker = new GroundBaker(gl), input = context();
+    const baker = new GroundBaker(gl),
+      input = context();
     prepare(baker, input, retryFamily);
     baker.bake(input, retryFamily, externalPage, root);
     const retained = mock.createFramebuffer.mock.results.at(-2)!.value;
@@ -329,7 +331,8 @@ describe('ground baker ownership', () => {
 
   it('stops after the second incomplete scratch without drawing or keeping partial attachments', () => {
     const { gl, mock } = mockGl();
-    const baker = new GroundBaker(gl), input = context();
+    const baker = new GroundBaker(gl),
+      input = context();
     prepare(baker, input, retryFamily);
     mock.drawArrays.mockClear();
     mock.checkFramebufferStatus.mockClear().mockReturnValue(gl.FRAMEBUFFER_INCOMPLETE_ATTACHMENT);
@@ -344,7 +347,8 @@ describe('ground baker ownership', () => {
 
   it('does not retry a scratch check that lost the context', () => {
     const { gl, mock, lose } = mockGl();
-    const baker = new GroundBaker(gl), input = context();
+    const baker = new GroundBaker(gl),
+      input = context();
     prepare(baker, input, retryFamily);
     mock.drawArrays.mockClear();
     mock.checkFramebufferStatus.mockClear().mockImplementationOnce(() => {

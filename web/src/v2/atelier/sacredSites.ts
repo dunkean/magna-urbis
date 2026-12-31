@@ -9,10 +9,7 @@ type Element = 'hall' | 'apse' | 'aisle' | 'arm' | 'porch' | 'tower' | 'drum' | 
 type Cut = 'square' | 'back' | 'front' | 'left' | 'right';
 type Span = (left: number, front: number, right: number, back: number, element: Element, cut?: Cut) => void;
 
-const program: Record<Element, NonNullable<Part['program']>> = {
-  hall: 'nave', apse: 'choir', aisle: 'nave', arm: 'nave', porch: 'porch',
-  tower: 'tower', drum: 'nave', shrine: 'nave',
-};
+const program: Record<Element, NonNullable<Part['program']>> = { hall: 'nave', apse: 'choir', aisle: 'nave', arm: 'nave', porch: 'porch', tower: 'tower', drum: 'nave', shrine: 'nave' };
 
 // The long axis is unbroken from the entrance through the eastern arm.
 // Keep the crossing on the nave so the MU church recipe can lay out a
@@ -243,7 +240,8 @@ export function sacredSite(role: string, culture: string, width: number, depth: 
   const ridge: Roof = canopy || east ? 'hip' : h.dry ? 'flat' : north || family === 'church' ? 'gable' : 'hip';
   const finish = (p: Part, element: Element) => {
     let roof: Roof = ridge;
-    let angle = pitch, extra = 0;
+    let angle = pitch,
+      extra = 0;
     switch (element) {
       case 'hall':
         if (domed && family !== 'mosque') roof = 'dome';
@@ -256,7 +254,7 @@ export function sacredSite(role: string, culture: string, width: number, depth: 
         extra = rise + (great ? 5 : 2);
         break;
       case 'tower':
-        roof = canopy || family === 'mosque' && !h.dry ? 'cone' : domed ? 'dome' : 'pyramid';
+        roof = canopy || (family === 'mosque' && !h.dry) ? 'cone' : domed ? 'dome' : 'pyramid';
         angle = roof === 'dome' ? 53 : cathedral ? roofs.int(64, 72) : roofs.int(53, 65);
         extra = Math.round(rise * 1.8) + roofs.int(4, great ? 11 : 7);
         break;
@@ -279,7 +277,7 @@ export function sacredSite(role: string, culture: string, width: number, depth: 
         extra = Math.round(rise * 0.24);
         break;
       case 'porch':
-        roof = family === 'mosque' ? h.dry ? 'flat' : 'barrel' : ridge;
+        roof = family === 'mosque' ? (h.dry ? 'flat' : 'barrel') : ridge;
         angle = east ? pitch : 28;
         break;
     }
@@ -296,17 +294,18 @@ export function sacredSite(role: string, culture: string, width: number, depth: 
   const parts: Part[] = [];
   const span: Span = (x0, front, x1, back, element, cut = 'square') => {
     if (canopy && cut === 'square' && element === 'porch' && front === 0) cut = 'front';
-    const l = Math.min(x0, x1), r = Math.max(x0, x1);
+    const l = Math.min(x0, x1),
+      r = Math.max(x0, x1);
     const points: Point[] = [];
     // An apse, chapel or side arm has a broad straight joint with the
     // main body. Only its free end projects in facets.
     const corner = (x: number, y: number, sx: number, sy: number) => {
-      const clipped = (cut === 'back' && sy < 0) || (cut === 'front' && sy > 0) ||
-        (cut === 'left' && sx > 0) || (cut === 'right' && sx < 0);
+      const clipped = (cut === 'back' && sy < 0) || (cut === 'front' && sy > 0) || (cut === 'left' && sx > 0) || (cut === 'right' && sx < 0);
       if (!clipped) points.push(at(x, y));
       else {
         const extent = Math.min(w * (r - l), d * (back - front)) * (canopy ? 0.27 : 0.22);
-        const horizontal = at(x + (sx * extent) / w, y), vertical = at(x, y + (sy * extent) / d);
+        const horizontal = at(x + (sx * extent) / w, y),
+          vertical = at(x, y + (sy * extent) / d);
         points.push(...(sx === sy ? [vertical, horizontal] : [horizontal, vertical]));
       }
     };

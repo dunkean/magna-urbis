@@ -27,17 +27,31 @@ describe('Service estates', () => {
       for (const seed of sheetSeeds) {
         const site = serviceEstate(role, culture, w, d, 0.55, seed)!;
         const { levels } = validateDesign({ ...example(true), ...site, role, culture, seed });
-        designs.add(levels.map(l => l.parts.map(p => p.outer.length).sort().join(',')).join('|'));
+        designs.add(
+          levels
+            .map(l =>
+              l.parts
+                .map(p => p.outer.length)
+                .sort()
+                .join(','),
+            )
+            .join('|'),
+        );
         const { x, y } = site.entrance;
         const ring = combine(levels[0].parts, [], 'union')[0].outer;
-        expect(ring.some((a, i) => {
-          const b = ring[(i + 1) % ring.length];
-          return a.y === y && b.y === y && Math.min(a.x, b.x) + 0.85 <= x && Math.max(a.x, b.x) - 0.85 >= x;
-        })).toBe(true);
+        expect(
+          ring.some((a, i) => {
+            const b = ring[(i + 1) % ring.length];
+            return a.y === y && b.y === y && Math.min(a.x, b.x) + 0.85 <= x && Math.max(a.x, b.x) - 0.85 >= x;
+          }),
+        ).toBe(true);
         for (const [i, l] of levels.entries()) {
           const land = combine(l.parts, [], 'union');
           expect(land).toHaveLength(1);
-          expect(area(land[0])).toBeCloseTo(l.parts.reduce((sum, p) => sum + area(p), 0), 4);
+          expect(area(land[0])).toBeCloseTo(
+            l.parts.reduce((sum, p) => sum + area(p), 0),
+            4,
+          );
           expect(l.parts.every(p => p.outer.every(q => Math.abs(q.x) <= w / 2 && Math.abs(q.y) <= d / 2))).toBe(true);
           if (i) expect(combine(l.parts, levels[i - 1].parts, 'difference')).toHaveLength(0);
         }
@@ -56,9 +70,16 @@ describe('Service estates', () => {
 
 describe('Service circulation', () => {
   for (const [role, target] of [
-    ['fish_smokehouse', 'workshop'], ['mechanical_sawmill', 'workshop'], ['rural.sawmill', 'workshop'],
-    ['craft.sawmill', 'workshop'], ['wine_press_house', 'workshop'], ['woodcarver_workshop', 'workshop'],
-    ['theatre', 'stage'], ['civic.theatre', 'stage'], ['manor', 'chamber'], ['military_barracks', 'dormitory'],
+    ['fish_smokehouse', 'workshop'],
+    ['mechanical_sawmill', 'workshop'],
+    ['rural.sawmill', 'workshop'],
+    ['craft.sawmill', 'workshop'],
+    ['wine_press_house', 'workshop'],
+    ['woodcarver_workshop', 'workshop'],
+    ['theatre', 'stage'],
+    ['civic.theatre', 'stage'],
+    ['manor', 'chamber'],
+    ['military_barracks', 'dormitory'],
   ] as const) {
     it(role + ' keeps the principal room off the through-route in all seven layouts', () => {
       for (let seed = 1758; seed < 1765; seed++) {
@@ -69,9 +90,7 @@ describe('Service circulation', () => {
         const nodes = accessGraph(floors).flat();
         expect(nodes.every(n => n.reachable)).toBe(true);
         expect(nodes.some(n => n.room.kind === target)).toBe(true);
-        expect(nodes.filter(n => n.edges.size > 1 || n.stairs).every(n =>
-          ['porch', 'hall', 'landing', 'gallery'].includes(n.room.kind),
-        )).toBe(true);
+        expect(nodes.filter(n => n.edges.size > 1 || n.stairs).every(n => ['porch', 'hall', 'landing', 'gallery'].includes(n.room.kind))).toBe(true);
         expect(floors[0].doors.find(door => door.front)?.at).toEqual(site.entrance);
         for (const [i, floor] of floors.entries()) {
           expect(fits(floor, footprint(d.levels[i]).land)).toBe(true);

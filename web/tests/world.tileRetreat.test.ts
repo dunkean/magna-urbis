@@ -7,8 +7,10 @@ const image = (extra: Partial<DrapeTile> = {}): DrapeTile => ({ page: 0, layer: 
 
 describe('zoom-out at the edge of a modelled stand', () => {
   it.each([45, 135])('reverses a ground fade continuously after %i ms', elapsed => {
-    const fades = new SquareFades(), ground = { hold: () => true } as unknown as DrapeTiles;
-    const a = image({ source: { slot: 1 } }), b = image({ source: { slot: 2 } });
+    const fades = new SquareFades(),
+      ground = { hold: () => true } as unknown as DrapeTiles;
+    const a = image({ source: { slot: 1 } }),
+      b = image({ source: { slot: 2 } });
     const show = (now: number, tile: DrapeTile) => {
       fades.begin();
       return fades.shows(2, 1, 0, tile, undefined, now, true, ground, undefined);
@@ -32,11 +34,11 @@ describe('zoom-out at the edge of a modelled stand', () => {
   });
 
   it.each([0, 1 << DrapeCoverage.YardTrees, 1 << DrapeCoverage.SheetTrees])('does not fade old crowns back over the live stand (channel %i)', mask => {
-    const fades = new SquareFades(), source = { hold: () => true } as unknown as DrapeTiles;
+    const fades = new SquareFades(),
+      source = { hold: () => true } as unknown as DrapeTiles;
     const show = (now: number, active: boolean) => {
       fades.begin();
-      return fades.shows(2, 1, 0, image({ source: { slot: now }, crownFree: !mask && active }),
-        image({ source: { slot: now }, coverage: active ? mask : 0 }), now, true, source, source);
+      return fades.shows(2, 1, 0, image({ source: { slot: now }, crownFree: !mask && active }), image({ source: { slot: now }, coverage: active ? mask : 0 }), now, true, source, source);
     };
     expect(show(0, false)).toBeUndefined();
     expect(show(16, false)).toBeDefined();
@@ -46,9 +48,11 @@ describe('zoom-out at the edge of a modelled stand', () => {
   });
 
   it('does not resurrect old imagery that never fit the previous draw', () => {
-    const fades = new SquareFades(), hold = vi.fn(() => true);
+    const fades = new SquareFades(),
+      hold = vi.fn(() => true);
     const source = { hold } as unknown as DrapeTiles;
-    const old = image({ source: { slot: 1 } }), next = image({ source: { slot: 2 } });
+    const old = image({ source: { slot: 1 } }),
+      next = image({ source: { slot: 2 } });
     const show = (key: number, tile: DrapeTile, now: number) => fades.shows(key, -1, 0, tile, undefined, now, true, source, undefined);
     fades.begin();
     for (let i = 0; i <= MAX_SQUARE_FADES; i++) show(i, old, 0);
@@ -64,7 +68,8 @@ describe('zoom-out at the edge of a modelled stand', () => {
   });
 
   it('immediately shows sharper roads even while the ground is fading', () => {
-    const fades = new SquareFades(), source = { hold: () => true } as unknown as DrapeTiles;
+    const fades = new SquareFades(),
+      source = { hold: () => true } as unknown as DrapeTiles;
     const base = image({ source: { slot: 1 } });
     const show = (now: number, ground: DrapeTile, span: number) => {
       fades.begin();
@@ -77,7 +82,8 @@ describe('zoom-out at the edge of a modelled stand', () => {
     expect(show(48, next, 1)?.from.ink?.span).toBe(1);
   });
   it.each([{ crownFree: true }, { bareLayer: 7, barePage: 1 }])('waits for the matching parent floor over %j', variant => {
-    const retreat = new TileRetreat(), coarse = image({ floorPending: true });
+    const retreat = new TileRetreat(),
+      coarse = image({ floorPending: true });
     const child = image({ ...variant, layer: 4 });
     const recent = vi.fn((_tier: number, _x: number, _y: number, out: DrapeTile) => {
       Object.assign(out, child);

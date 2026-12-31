@@ -529,7 +529,9 @@ ${BUILDING_GRAIN_GLSL}
 ${OPENING_GLSL}
 ${ROOF_SNOW_GLSL}
 ${COVER_GRAIN_GLSL}
-${inspection ? `
+${
+  inspection
+    ? `
 #define HOUSE_CLOSE_INSPECTION
 in vec3 toCamera;
 uniform highp sampler2D uSunDepth;
@@ -562,7 +564,9 @@ vec3 eye, light;
 bool premium=false, ultra=false, modernStudio=false, medina=false;
 float exposure=.38;
 ${CLOSE_MATERIAL_STATE}
-` : ''}
+`
+    : ''
+}
 ${HOUSE_SURFACE_GLSL}
 ${STREET_SURFACE_GLSL}
 ${inspection ? CLOSE_MATERIAL_GLSL + CLOSE_LIGHT_GLSL + NEAR_LIGHT_GLSL : ''}
@@ -624,15 +628,21 @@ void main(){
   bool lit=materialClass>31.5;float cls=lit?0.:materialClass;
   bool front=houseLayer<.5&&extra.z>63.5&&extra.x<.5;
   vec3 rgb;
-  ${inspection ? `
+  ${
+    inspection
+      ? `
   float litSun=uDepthGain.x>0. && vDistance<185. ? mix(1.,localSun(N),uDepthGain.x) : 1.;
   float ambient=1., studio=0.;
   if(uDepthGain.y>0. && fp<.115 && vDistance<160.){
     float w=(1.-smoothstep(.062,.115,fp))*(1.-smoothstep(80.,160.,vDistance));
     ambient=mix(1.,ambientVisibility(N.xzy,-toCamera.xzy,uProjection,gl_FragCoord.xy/uScreenSize),w*uDepthGain.y);
-  }` : ''}
+  }`
+      : ''
+  }
   if(planGrainFade< -1.5&&fp<.14)rgb=hedgeFoliage(base,grainPosition,N,fp);
-  else ${inspection ? `
+  else ${
+    inspection
+      ? `
   // Keep the map's own daylight, weather, shadows and fog. Stop paying for
   // inspection below the point where individual courses cease to resolve.
   if(!uTop && houseLayer>.5 && fp<.115 && vDistance<185. && uCave.x<.5){
@@ -663,7 +673,9 @@ void main(){
       ultra=false; premium=false;
       rgb=mix(craftedSurface(base,houseLayer,N,grainPosition,houseUv,cls,fp),rich,weight);
     }
-  }else` : ''}
+  }else`
+      : ''
+  }
   if(houseLayer>.5)rgb=craftedSurface(base,houseLayer,N,grainPosition,houseUv,cls,fp);
   else if(townGain>0.&&cls>.5&&cls<18.5)rgb=coverGrainMarks(base,cls,N,grainPosition,townGain,flatCoverDirection);
   else rgb=materialGrain(base,cls,N,grainPosition,fp);
@@ -678,11 +690,15 @@ void main(){
   }
   rgb=mix(rgb,base,planGrainFade<0.?smoothstep(.035,.14,fp):planGrainFade);
   if(front){vec4 opening=openingFront(base,houseUv.xy,extra.z-64.);rgb=mix(opening.rgb,mix(uJoineryInk.rgb,uJoineryPaper,min(1.,1.15*dot(opening.rgb,vec3(.3,.59,.11)))),uJoineryInk.a);lit=lit&&opening.a>.5;}
-  ${inspection ? `
+  ${
+    inspection
+      ? `
   if(!uTop && uEffects.x>.5 && front && uNight==0 && uCave.x<.5 && fp<.115 && vDistance<185.){
     float closeWeight=(1.-smoothstep(.062,.115,fp))*(1.-smoothstep(105.,185.,vDistance));
     rgb*=openingShade(houseUv.xy,N,fp,closeWeight);
-  }` : ''}
+  }`
+      : ''
+  }
   if(uCave.x<.5)rgb=storeyWindows(rgb,extra,cls,N,grainPosition,facadePosition.y,fp);
   // Snow over the cover, in the light the cover is in: a face the town look painted carries its night already.
   if(extra.x>.5&&extra.x<15.5&&uCave.x<.5){
@@ -701,10 +717,14 @@ void main(){
     ${inspection ? 'light=mix(light,1.,studio);' : ''}
     rgb=buildingNight(rgb*light*baseOcclusion(n,facadePosition),facadePosition,lit,wallGlow(extra,N,grainPosition,facadePosition.y,fp))+cityWindows(extra,cls,N,grainPosition,facadePosition.y,fp);
   }
-  ${inspection ? `
+  ${
+    inspection
+      ? `
   // Joinery and trim have no surface layer but still receive contact light.
   float shade=.39*(1.-litSun)*daylightGain()*smoothstep(.02,.35,dot(N,roofSunDirection()));
-  rgb*=mix((1.-shade)*mix(.48,1.,ambient),1.,studio);` : ''}
+  rgb*=mix((1.-shade)*mix(.48,1.,ambient),1.,studio);`
+      : ''
+  }
   if(uRoofInkDpr>0.){
     if(uRoofInk.a>0.){
       vec3 widths=roofSeams<0?vec3(uRoofInkWidth.x):mix(vec3(uRoofInkWidth.y),vec3(uRoofInkWidth.z),notEqual(ivec3(roofSeams)&ivec3(1,2,4),ivec3(0)));

@@ -165,7 +165,8 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
   /** The merge in progress, the scene handed to the renderer, the buildings last handed to it (`withBuildings`: they
    * were merged for this town), builds still running. */
   let merging: Generator<void, { plan: CityScene; buildings?: BuildingSet }> | undefined;
-  let mergingLots = false, requestedLots = false;
+  let mergingLots = false,
+    requestedLots = false;
   let requested: CityScene | undefined,
     resident: { plan: CityScene; towns: LiveCityTowns; buildings: BuildingSet | undefined } | undefined,
     requestedTowns = towns,
@@ -249,7 +250,11 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       visibility = env.visibility(),
       planOnlyLook = planOnly(),
       roads = appearance.composition.networks.roads,
-      paintStamp = [visualEffects(cityBuildingAppearance(appearance).roof).courts, !planOnlyLook || cityPaletteLook(appearance.city.palette).engravedPlan ? roofSeasonKey() : '', roads.look === 'natural' || roads.look === 'rendered' ? roadGroundKey() + '|' + mapLandSnowKey() : ''].join('|');
+      paintStamp = [
+        visualEffects(cityBuildingAppearance(appearance).roof).courts,
+        !planOnlyLook || cityPaletteLook(appearance.city.palette).engravedPlan ? roofSeasonKey() : '',
+        roads.look === 'natural' || roads.look === 'rendered' ? roadGroundKey() + '|' + mapLandSnowKey() : '',
+      ].join('|');
     if (look && look.appearance === appearance && look.visibility === visibility && look.planOnly === planOnlyLook && look.paintStamp === paintStamp) return look;
     const city = appearance.city,
       buildingAppearance = cityBuildingAppearance(appearance),

@@ -5,17 +5,13 @@ import type { Design, Level, PlanStorey } from './types';
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const geometry = (l: Level) => l.parts.map(p => [p.outer, p.holes]);
-const parts = (l: Level) => l.parts.map(p => [p.id, p.outer, p.holes, p.roof, p.pitch, p.turn,
-  p.windows, p.coverMaterial, p.extra, p.roofGroup, p.annexUse, p.program]);
-const settings = ({ height, windows, wallThickness, partitionThickness, looseWalls, wallMaterial, innerMaterial, coverMaterial }: Level) =>
-  ({ height, windows, wallThickness, partitionThickness, looseWalls, wallMaterial, innerMaterial, coverMaterial });
+const parts = (l: Level) => l.parts.map(p => [p.id, p.outer, p.holes, p.roof, p.pitch, p.turn, p.windows, p.coverMaterial, p.extra, p.roofGroup, p.annexUse, p.program]);
+const settings = ({ height, windows, wallThickness, partitionThickness, looseWalls, wallMaterial, innerMaterial, coverMaterial }: Level) => ({ height, windows, wallThickness, partitionThickness, looseWalls, wallMaterial, innerMaterial, coverMaterial });
 
 export class DrawConflict extends Error {}
 
 function conflict(floor?: number): never {
-  throw new DrawConflict(floor === undefined
-    ? t('Ce tirage ne conserve pas les niveaux modifiés.', 'This draw cannot keep the edited floors.')
-    : t(`Ce tirage ne conserve pas les modifications du niveau ${floor}.`, `This draw cannot keep the edits on floor ${floor}.`));
+  throw new DrawConflict(floor === undefined ? t('Ce tirage ne conserve pas les niveaux modifiés.', 'This draw cannot keep the edited floors.') : t(`Ce tirage ne conserve pas les modifications du niveau ${floor}.`, `This draw cannot keep the edits on floor ${floor}.`));
 }
 
 /** The document keeps the accepted geometry and plans. These markers identify
@@ -23,10 +19,13 @@ function conflict(floor?: number): never {
 export function markDrawEdits(before: Design, draft: Design) {
   const name = before.name !== draft.name;
   const entrance = !same(before.entrance, draft.entrance);
-  const levels = before.basements !== draft.basements || !same(before.levels.map(l => l.id), draft.levels.map(l => l.id));
-  if (name || entrance || levels) draft.authored = {
-    ...draft.authored, ...(name && { name: true as const }), ...(entrance && { entrance: true as const }), ...(levels && { levels: true as const }),
-  };
+  const levels =
+    before.basements !== draft.basements ||
+    !same(
+      before.levels.map(l => l.id),
+      draft.levels.map(l => l.id),
+    );
+  if (name || entrance || levels) draft.authored = { ...draft.authored, ...(name && { name: true as const }), ...(entrance && { entrance: true as const }), ...(levels && { levels: true as const }) };
   const existing = new Map(before.levels.map(l => [l.id, l]));
   for (const l of draft.levels) {
     const old = existing.get(l.id);
@@ -60,7 +59,10 @@ export function keepBuildingEdits(before: Design, candidate: Design): Design {
       Object.assign(target, structuredClone(settings(original)));
       target.parts = structuredClone(original.parts);
       target.authored = true;
-    } else target.parts.forEach((p, i) => { p.id = original.parts[i].id; });
+    } else
+      target.parts.forEach((p, i) => {
+        p.id = original.parts[i].id;
+      });
     if (original.fixed) {
       delete target.layout;
       delete target.extend;
@@ -77,12 +79,13 @@ const saved = (l: Level | undefined) => l?.fixed ?? l?.layout;
  * a scoped draw, then remove the temporary locks from the accepted result. */
 export function roomDrawInput(before: Design, only?: number) {
   const draft = structuredClone(before);
-  if (only !== undefined) for (const [i, level] of draft.levels.entries()) {
-    if (i !== only && level.layout && !level.fixed) {
-      level.fixed = level.layout;
-      delete level.layout;
+  if (only !== undefined)
+    for (const [i, level] of draft.levels.entries()) {
+      if (i !== only && level.layout && !level.fixed) {
+        level.fixed = level.layout;
+        delete level.layout;
+      }
     }
-  }
   return draft;
 }
 
@@ -118,10 +121,13 @@ export function checkPreservedRoutes(before: Design, after: Design, keep = (i: n
   const ground = after.basements ?? 0;
   const oldPlans = before.levels.map(saved);
   const plans = after.levels.map(saved);
-  const retained = oldPlans.flatMap((plan, index) => plan && keep(index) ? [{ plan, index }] : []);
+  const retained = oldPlans.flatMap((plan, index) => (plan && keep(index) ? [{ plan, index }] : []));
   if (!retained.length) return;
   const graph = (levels: (PlanStorey | undefined)[], entry: number) =>
-    accessGraph(levels.map(plan => plan ?? { rooms: [], doors: [], windows: [], stairs: [], hearths: [] }), entry);
+    accessGraph(
+      levels.map(plan => plan ?? { rooms: [], doors: [], windows: [], stairs: [], hearths: [] }),
+      entry,
+    );
   const oldAccess = graph(oldPlans, oldGround);
   const nextAccess = graph(plans, ground);
   for (const { plan, index } of retained) {
@@ -129,8 +135,7 @@ export function checkPreservedRoutes(before: Design, after: Design, keep = (i: n
     const target = floor + ground;
     if (!same(plan, plans[target])) conflict(floor);
     for (const offset of [-1, 1]) {
-      if (plan.stairs.some(f => oldPlans[index + offset]?.stairs.some(s => sameFlight(f, s)) &&
-          !plans[target + offset]?.stairs.some(s => sameFlight(f, s)))) conflict(floor);
+      if (plan.stairs.some(f => oldPlans[index + offset]?.stairs.some(s => sameFlight(f, s)) && !plans[target + offset]?.stairs.some(s => sameFlight(f, s)))) conflict(floor);
     }
     if (oldAccess[index].some((node, room) => node.reachable && !nextAccess[target][room]?.reachable)) conflict(floor);
   }

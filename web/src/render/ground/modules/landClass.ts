@@ -15,15 +15,15 @@ export function paddySeason(date: number) {
   const gold = smoothstep(0.51, 0.66, date);
   const cut = smoothstep(0.66, 0.73, date);
   const cover = (0.09 + 0.8 * growth) * (1 - 0.74 * cut);
-  return {
-    uRiceBed: [0.35 + 0.014 * water, 0.288 + 0.129 * water, 0.205 + 0.197 * water, water],
-    uRiceLeaf: [0.462 - 0.09 * growth + 0.323 * gold, 0.592 - 0.1 * growth + 0.082 * gold, 0.205 + 0.065 * gold, cover],
-  };
+  return { uRiceBed: [0.35 + 0.014 * water, 0.288 + 0.129 * water, 0.205 + 0.197 * water, water], uRiceLeaf: [0.462 - 0.09 * growth + 0.323 * gold, 0.592 - 0.1 * growth + 0.082 * gold, 0.205 + 0.065 * gold, cover] };
 }
 
 // The refined land-use classes' materials (style/landClasses.ts), over the parent's paint on Satellite and the Painted map.
 export const landClass: GroundModule = {
-  name: 'landClass', glsl, requires: ['noise', 'crops'], inputs: ['landClass', 'landDetail'],
+  name: 'landClass',
+  glsl,
+  requires: ['noise', 'crops'],
+  inputs: ['landClass', 'landDetail'],
   uniforms(ctx) {
     const s = season(ctx);
     const date = s.date - 0.062 * s.rain - 0.036 * smoothstep(2, 12, s.winterCooling);

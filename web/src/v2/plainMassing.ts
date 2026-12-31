@@ -13,11 +13,13 @@ export const massingRoof = (word: string | undefined): MassingRoof => ROOFS[word
 export function plainRoof(ring: readonly Vec2[], orientation: number, height: number, roof: MassingRoof, pitch: number, holes: readonly (readonly Vec2[])[] = []): Pick<MassingPiece, 'eave_m' | 'rise_m' | 'roof' | 'ridges'> {
   // Match urban/massing/edits.rs: divide built area by both eaves, not the span across the void.
   if (holes.length && roof !== 'flat') {
-    let area = 0, perimeter = 0;
+    let area = 0,
+      perimeter = 0;
     for (const boundary of [ring, ...holes]) {
       let twice = 0;
       for (let i = 0; i < boundary.length; i++) {
-        const a = boundary[i], b = boundary[(i + 1) % boundary.length];
+        const a = boundary[i],
+          b = boundary[(i + 1) % boundary.length];
         twice += a.x * b.y - a.y * b.x;
         perimeter += Math.hypot(b.x - a.x, b.y - a.y);
       }

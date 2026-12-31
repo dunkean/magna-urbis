@@ -150,8 +150,7 @@ export function regionalRoof(levels: Level[], role: string, culture: string, see
     h = habitat(culture, wealth);
   // A generic civic shell can bring its own stone and tile. Select
   // local timber and roofing on a new draw only, before any user edits.
-  const localHall = familyOf(role) === 'public' && look.wall === 'wood' &&
-    ['maori-pa', 'pnw-plank-village', 'guarani-village'].includes(culture);
+  const localHall = familyOf(role) === 'public' && look.wall === 'wood' && ['maori-pa', 'pnw-plank-village', 'guarani-village'].includes(culture);
   const canopy = culture === 'elven',
     shaped = ['dome', 'cone', 'tent', 'barrel'].includes(look.roof);
   const rng = new Rng('roofline/' + role + '/' + culture + '/' + seed);

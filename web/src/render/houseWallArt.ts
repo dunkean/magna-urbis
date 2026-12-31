@@ -181,11 +181,11 @@ function masonry(style: Finish, f: Fields): Sample {
     // Chiselling catches light on part of a dressed face. Its direction changes
     // with the block so marks never continue through a joint into the next stone.
     const tool = style === 'ashlar' ? unit((f.noise(u, v, 16, 16, 4) + lot * 0.18) * 1.8) * 3.6 * Math.sin(2 * Math.PI * (96 * u + (lot > 0 ? 48 : -48) * v + lot)) : 0;
-    if(cut||style==='rubble'){
+    if (cut || style === 'rubble') {
       // Recessed mortar and a thin lit arris. Vary whole blocks,
       // keeping horizontal bedding continuous across every tile.
-      const arris=unit(1-Math.abs(seam(bed*rows)/rows-.006)/.003);
-      return 213+lot*(cut?11:14)+p.cloud*4+p.speckle*3+tool+arris*8-grout*53-bevel*7;
+      const arris = unit(1 - Math.abs(seam(bed * rows) / rows - 0.006) / 0.003);
+      return 213 + lot * (cut ? 11 : 14) + p.cloud * 4 + p.speckle * 3 + tool + arris * 8 - grout * 53 - bevel * 7;
     }
     return (fired ? 216 : 212) + lot * (fired ? 13 : 9) + p.cloud * 7 + p.speckle * 5 + tool - grout * (style === 'snow' ? 6 : rough ? 49 : 39) - bevel * (rough ? 12 : 5);
   };
@@ -252,27 +252,26 @@ function wood(style: Finish, f: Fields): Sample {
       x = fract(plank),
       joinery = style === 'joinery',
       tint = f.cell(id, 3, 1),
-      knotX = x - .5 - .19*f.cell(id, 8, 3),
-      knotY = (fract(b + .5 + f.cell(id, 6, 9)) - .5)*boards,
-      radius = Math.hypot(knotX, knotY*.72),
-      active = !joinery && f.cell(id, 9, 5) > -.18 ? 1 : 0,
-      root = active*unit(1-radius*1.6)**2,
-      core = active*unit((.14-radius)*16),
-      eye = active*unit(1-Math.abs(radius-.16)*26),
-      bendKnot = .16*knotX*root,
-      growth = f.noise(bend+bendKnot,b,128,4,11),
-      ring = Math.sin(2*Math.PI*(96*(bend+bendKnot) + .43*grain + .21*wave)),
-      check = unit(1-Math.abs(x-.48-.31*tint-.023*wave)*36)*unit((f.noise(a,b,16,8,2)-.38)*5),
+      knotX = x - 0.5 - 0.19 * f.cell(id, 8, 3),
+      knotY = (fract(b + 0.5 + f.cell(id, 6, 9)) - 0.5) * boards,
+      radius = Math.hypot(knotX, knotY * 0.72),
+      active = !joinery && f.cell(id, 9, 5) > -0.18 ? 1 : 0,
+      root = active * unit(1 - radius * 1.6) ** 2,
+      core = active * unit((0.14 - radius) * 16),
+      eye = active * unit(1 - Math.abs(radius - 0.16) * 26),
+      bendKnot = 0.16 * knotX * root,
+      growth = f.noise(bend + bendKnot, b, 128, 4, 11),
+      ring = Math.sin(2 * Math.PI * (96 * (bend + bendKnot) + 0.43 * grain + 0.21 * wave)),
+      check = unit(1 - Math.abs(x - 0.48 - 0.31 * tint - 0.023 * wave) * 36) * unit((f.noise(a, b, 16, 8, 2) - 0.38) * 5),
       groove = joinery ? 0 : seam(plank),
-      joint = joinery ? 0 : unit(1-groove*(logs?10:14)),
-      lip = joinery ? 0 : unit(1-Math.abs(x-.068)*19);
-    const hewn = logs ? 15*Math.cos((x-.46)*2*Math.PI) : 0;
-    const amplitude = style==='salvagedWood' ? 23 : style==='oiledWood' ? 12 : 17;
-    p.r += 3*tint + 3*grain;
-    p.g -= 3*core;
-    p.b -= 7*tint + 3*grain + 6*core;
-    return 209 + hewn + grain*amplitude + 8*growth + 4*ring + (joinery?0:tint*14)
-      + p.cloud*7 + p.speckle*4 - joint*(logs?65:53) + 10*lip - 47*core - 23*eye - (joinery?0:check*45);
+      joint = joinery ? 0 : unit(1 - groove * (logs ? 10 : 14)),
+      lip = joinery ? 0 : unit(1 - Math.abs(x - 0.068) * 19);
+    const hewn = logs ? 15 * Math.cos((x - 0.46) * 2 * Math.PI) : 0;
+    const amplitude = style === 'salvagedWood' ? 23 : style === 'oiledWood' ? 12 : 17;
+    p.r += 3 * tint + 3 * grain;
+    p.g -= 3 * core;
+    p.b -= 7 * tint + 3 * grain + 6 * core;
+    return 209 + hewn + grain * amplitude + 8 * growth + 4 * ring + (joinery ? 0 : tint * 14) + p.cloud * 7 + p.speckle * 4 - joint * (logs ? 65 : 53) + 10 * lip - 47 * core - 23 * eye - (joinery ? 0 : check * 45);
   };
 }
 
@@ -280,34 +279,34 @@ function wood(style: Finish, f: Fields): Sample {
 // Exposed rammed earth keeps traces of the compacted lifts. Build both in
 // tile space so joints meet across the corners of a wrapped volume.
 function earthenWall(rendered: boolean, f: Fields): Sample {
-  return (u,v,p) => {
-    const drag = f.noise(u,v,8,16,7);
-    const rough = f.noise(u,v,64,64,3);
-    const warp = v + 0.008*p.cloud + 0.003*drag + 0.0015*rough;
-    const bed = f.noise(u,warp,4,64,9);
-    const strokes = f.noise(u,warp+0.022*drag,16,64,4);
-    const sand = f.noise(u,v,128,128,10);
-    const relief = unit((rough + 0.46*p.speckle + 0.26*drag - 0.52)*3.1);
-    const scrape = unit((strokes+0.2*bed-0.31)*2.8);
-    const salt = unit((p.cloud+0.25*drag+0.2*rough-.24)*2.3);
-    const erosion = f.noise(u+.004*drag,v,64,8,6);
+  return (u, v, p) => {
+    const drag = f.noise(u, v, 8, 16, 7);
+    const rough = f.noise(u, v, 64, 64, 3);
+    const warp = v + 0.008 * p.cloud + 0.003 * drag + 0.0015 * rough;
+    const bed = f.noise(u, warp, 4, 64, 9);
+    const strokes = f.noise(u, warp + 0.022 * drag, 16, 64, 4);
+    const sand = f.noise(u, v, 128, 128, 10);
+    const relief = unit((rough + 0.46 * p.speckle + 0.26 * drag - 0.52) * 3.1);
+    const scrape = unit((strokes + 0.2 * bed - 0.31) * 2.8);
+    const salt = unit((p.cloud + 0.25 * drag + 0.2 * rough - 0.24) * 2.3);
+    const erosion = f.noise(u + 0.004 * drag, v, 64, 8, 6);
     let coat = 0;
-    if(rendered){
+    if (rendered) {
       // Rounded footprints of the trowel, with narrow lips where the
       // previous coat has set. Wind erosion exposes pockets of aggregate.
-      const sweep = f.noise(u,warp+0.018*drag,8,16,8);
-      const lip = unit(1-Math.abs(sweep+.06*rough-.16)*11);
-      coat = 7*sweep + 6*strokes + 6*scrape + 8*lip - 7*erosion*unit(.55-drag);
-    }else{
-      const course = 8*warp;
-      const lift = f.cell(3,Math.floor(course)&7,13);
-      const edge = unit(1-seam(course)*14);
-      coat = 9*lift + 9*bed + 4*strokes - edge*(9+7*rough) + 3*scrape;
+      const sweep = f.noise(u, warp + 0.018 * drag, 8, 16, 8);
+      const lip = unit(1 - Math.abs(sweep + 0.06 * rough - 0.16) * 11);
+      coat = 7 * sweep + 6 * strokes + 6 * scrape + 8 * lip - 7 * erosion * unit(0.55 - drag);
+    } else {
+      const course = 8 * warp;
+      const lift = f.cell(3, Math.floor(course) & 7, 13);
+      const edge = unit(1 - seam(course) * 14);
+      coat = 9 * lift + 9 * bed + 4 * strokes - edge * (9 + 7 * rough) + 3 * scrape;
     }
-    p.r += 3*drag - 2*salt;
-    p.g += 2*salt + 2*bed;
-    p.b += 8*salt - 6*drag - 3*bed;
-    return 209 + coat + 12*p.cloud + 9*salt + 8*sand + 11*p.speckle - 22*relief;
+    p.r += 3 * drag - 2 * salt;
+    p.g += 2 * salt + 2 * bed;
+    p.b += 8 * salt - 6 * drag - 3 * bed;
+    return 209 + coat + 12 * p.cloud + 9 * salt + 8 * sand + 11 * p.speckle - 22 * relief;
   };
 }
 
@@ -361,21 +360,20 @@ function organic(style: Finish, f: Fields): Sample {
 }
 
 function woven(style: Finish, f: Fields): Sample {
-  if (style === 'bamboo') return (u, v, p) => {
-    // Split culms lashed to horizontal rails. Each culm has its own
-    // colour and node spacing, while the rails continue around corners.
-    const a = u*32 + .065*f.noise(u,v,16,2,4);
-    const id = Math.floor(a) & 31;
-    const age = f.cell(id,0,19);
-    const node = seam(v*(7+(id%3)) + f.cell(id,1,13));
-    const rib = unit(1 - seam(v*4+.52)*35);
-    const tie = rib * unit(1-seam(a*.5)*10);
-    p.r += age*5;
-    p.b -= 6 + age*6;
-    return 201 + 16*age + 15*Math.sin(fract(a)*Math.PI) - 53*unit(1-seam(a)*7)
-      + 7*f.noise(u,v,128,4,1) + p.cloud*9 + p.speckle*5
-      - 29*unit(1-node*22) - rib*42 + tie*56;
-  };
+  if (style === 'bamboo')
+    return (u, v, p) => {
+      // Split culms lashed to horizontal rails. Each culm has its own
+      // colour and node spacing, while the rails continue around corners.
+      const a = u * 32 + 0.065 * f.noise(u, v, 16, 2, 4);
+      const id = Math.floor(a) & 31;
+      const age = f.cell(id, 0, 19);
+      const node = seam(v * (7 + (id % 3)) + f.cell(id, 1, 13));
+      const rib = unit(1 - seam(v * 4 + 0.52) * 35);
+      const tie = rib * unit(1 - seam(a * 0.5) * 10);
+      p.r += age * 5;
+      p.b -= 6 + age * 6;
+      return 201 + 16 * age + 15 * Math.sin(fract(a) * Math.PI) - 53 * unit(1 - seam(a) * 7) + 7 * f.noise(u, v, 128, 4, 1) + p.cloud * 9 + p.speckle * 5 - 29 * unit(1 - node * 22) - rib * 42 + tie * 56;
+    };
   return (u, v, p) => {
     const warp = v + 0.002 * f.noise(u, v, 8, 16, 1);
     const n = 48,

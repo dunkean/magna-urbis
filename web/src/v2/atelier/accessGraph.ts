@@ -64,25 +64,30 @@ export function accessGraph(storeys: PlanStorey[], ground = 0, local?: { outdoor
   for (const [level, s] of storeys.entries()) {
     const nodes = floors[level];
     const pilot = import.meta.env.VITE_ATELIER_PILOT === '1' && s.pilotAccess;
-    if (pilot) for (const node of nodes) {
-      node.shared = ['hall', 'shop'].includes(node.room.kind) || openWorkshop(node.room);
-      node.single = nodes.length === 1;
-    }
-    if (local?.landings) for (const p of local.landings) {
-      const start = nodes.find(n => polygonContains(n.room.outline, p));
-      if (start) {
-        roots.push(start);
-        physical.add(start);
+    if (pilot)
+      for (const node of nodes) {
+        node.shared = ['hall', 'shop'].includes(node.room.kind) || openWorkshop(node.room);
+        node.single = nodes.length === 1;
       }
-    }
+    if (local?.landings)
+      for (const p of local.landings) {
+        const start = nodes.find(n => polygonContains(n.room.outline, p));
+        if (start) {
+          roots.push(start);
+          physical.add(start);
+        }
+      }
     const outdoors = pilot && level === ground && (local?.outdoor ?? (s.doors.some(d => d.pilotCourt) && outdoorAreas(s)));
     for (const door of s.doors) {
-      const { rooms: [a, b], front, pilotCourt } = door;
+      const {
+        rooms: [a, b],
+        front,
+        pilotCourt,
+      } = door;
       if (b !== null) {
         join(nodes[a], nodes[b]);
-        if (pilot && unsuitableNeighbours(nodes[a].room,nodes[b].room)) nodes[a].incompatible = nodes[b].incompatible = true;
-      }
-      else if (level === ground) {
+        if (pilot && unsuitableNeighbours(nodes[a].room, nodes[b].room)) nodes[a].incompatible = nodes[b].incompatible = true;
+      } else if (level === ground) {
         const area = outdoors ? outdoors(door) : 0;
         if (pilot && area >= 0 && (front || pilotCourt || area > 0)) {
           (nodes[a].exits ??= new Map()).set(area, door);
@@ -122,7 +127,7 @@ export function accessGraph(storeys: PlanStorey[], ground = 0, local?: { outdoor
       low.stairs = high.stairs = true;
       // A stair tower is a shared vertical route, including the belfry
       // flights above a nave. Do not treat other tower rooms as passages.
-      for (const n of [low,high]) if (n.shared !== undefined && n.room.kind==='tower') n.shared=true;
+      for (const n of [low, high]) if (n.shared !== undefined && n.room.kind === 'tower') n.shared = true;
       if (level <= ground && high.shared !== undefined) {
         high.cellar = true;
         if (sleeping(high.room)) high.privateCellar = true;
@@ -142,10 +147,10 @@ export function accessGraph(storeys: PlanStorey[], ground = 0, local?: { outdoor
     const service = node.cellar && serviceCellar(node.room);
     // The nave and choir may be polygons of the same open floor. It is
     // possible to walk across that seam, not through a locked sacristy.
-    const choir = node.shared !== undefined && node.room.kind==='choir' && node.room.zone !== undefined;
+    const choir = node.shared !== undefined && node.room.kind === 'choir' && node.room.zone !== undefined;
     if (!service && !node.shared && !circulationRoom(node.room) && !choir) continue;
     const visit = (next: AccessNode) => {
-      if (choir && (next.level!==node.level || next.room.zone!==node.room.zone || !openSeam(node.room,next.room))) return;
+      if (choir && (next.level !== node.level || next.room.zone !== node.room.zone || !openSeam(node.room, next.room))) return;
       if (service && next.level >= node.level) return;
       if (next.shared !== undefined && next.level === ground && node.level !== ground) return;
       if (!Number.isFinite(next.depth)) {
@@ -175,14 +180,11 @@ export function accessIssues(nodes: AccessNode[]) {
   const disconnected = nodes.filter(n => circulationRoom(n.room) && !Number.isFinite(n.depth));
   const indirect = nodes.filter(n => {
     if (Number.isFinite(n.depth) || circulationRoom(n.room)) return false;
-    if (import.meta.env.VITE_ATELIER_PILOT === '1' && n.shared !== undefined)
-      return ![...n.edges].some(p => Number.isFinite(p.depth) && servicePair(n.room, p.room));
+    if (import.meta.env.VITE_ATELIER_PILOT === '1' && n.shared !== undefined) return ![...n.edges].some(p => Number.isFinite(p.depth) && servicePair(n.room, p.room));
     const support = ['store', 'buttery', 'closet', 'privy'].includes(n.room.kind);
     return !support || ![...n.edges].some(p => Number.isFinite(p.depth) && ['kitchen', 'workshop', 'parlour', 'hall', 'chamber'].includes(p.room.kind));
   });
-  const privateStairs = nodes.filter(n => n.privateCellar || n.stairs && !n.shared && !circulationRoom(n.room)
-    && !(n.cellar && serviceCellar(n.room))
-    && !(n.single && n.edges.size === 1));
+  const privateStairs = nodes.filter(n => n.privateCellar || (n.stairs && !n.shared && !circulationRoom(n.room) && !(n.cellar && serviceCellar(n.room)) && !(n.single && n.edges.size === 1)));
   return { disconnected, indirect, privateStairs };
 }
 
@@ -202,12 +204,8 @@ export function auditRoutes(plan: InteriorPlan, ground: number) {
 
 /** The workshop replaces its display snapshot after each edit. Reuse its
  * route inspection across selections and repaints, never across proposals. */
-const displayed = new WeakMap<InteriorPlan, {
-  ground: number;
-  routes: ReturnType<typeof auditRoutes>;
-  blocked: Map<AccessNode, boolean>;
-}>();
-export function displayRoutes(plan: InteriorPlan, ground = plan.ground ?? 0, walk?: [number,number][]) {
+const displayed = new WeakMap<InteriorPlan, { ground: number; routes: ReturnType<typeof auditRoutes>; blocked: Map<AccessNode, boolean> }>();
+export function displayRoutes(plan: InteriorPlan, ground = plan.ground ?? 0, walk?: [number, number][]) {
   let cached = displayed.get(plan);
   if (!cached || cached.ground !== ground) {
     cached = { ground, routes: auditRoutes(plan, ground), blocked: new Map() };
@@ -222,7 +220,7 @@ export function displayRoutes(plan: InteriorPlan, ground = plan.ground ?? 0, wal
     if (!alreadyFlagged) routes.review.delete(node);
   }
   blocked.clear();
-  for (const [level,index] of walk) {
+  for (const [level, index] of walk) {
     const node = routes.floors[level]?.[index];
     if (!node || blocked.has(node)) continue;
     blocked.set(node, routes.review.has(node));

@@ -159,8 +159,7 @@ export function buildCityBuildings(batch: Pick<PlacementBatch, 'buildings'> | un
     const culture = options.cultures ? options.cultures[bi] : cityBuildingCulture(building, plan);
     // Myconid dwellings: the plan of the fruiting bodies their volumes stand in 3D (fungalForm.ts), outlined by their rims.
     const myconid = isMyconidCulture(culture);
-    const fungal = byPiece && (myconid || volumes?.some(v => v.detail?.form === 'mushroom'))
-      ? fungalPlans(building.id, myconid, byPiece) : undefined;
+    const fungal = byPiece && (myconid || volumes?.some(v => v.detail?.form === 'mushroom')) ? fungalPlans(building.id, myconid, byPiece) : undefined;
     if (volumes) {
       if (fungal || volumes.some(v => v.detail?.stilts_m || ['tree', 'mushroom', 'yurt', 'igloo', 'tower'].includes(v.detail?.form ?? '')))
         surface = volumes.flatMap(

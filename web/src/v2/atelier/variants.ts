@@ -73,18 +73,46 @@ const defaults: Record<string, string> = {
 const bindings: Record<string, string> = {
   // Geometry bindings are deliberately independent of the menu vocabulary.
   // Keep the requested programme even when using a named urban form.
-  arch: 'civic.arch', arena: 'civic.arena', arsenal: 'defence.arsenal',
-  bakery: 'craft.bakery', barn: 'storage.barn', brewery: 'craft.brewery',
-  bath: 'civic.bathhouse', baths: 'civic.bathhouse', public_bathhouse: 'civic.bathhouse',
-  caravanserai: 'commerce.caravanserai', council_house: 'civic.council-house',
-  fort: 'defence.fort', granary: 'storage.granary', hall: 'civic.hall', hammam: 'civic.hammam',
-  hospital: 'civic.hospital', inn: 'commerce.inn', kiln: 'craft.kiln', library: 'civic.library',
-  manor: 'elite.manor', market_hall: 'commerce.market.hall', mausoleum: 'funerary.mausoleum',
-  monument: 'civic.monument', palace: 'elite.palace', prison: 'civic.prison', ropewalk: 'craft.ropewalk',
-  school: 'civic.school', shipyard: 'craft.shipyard', smithy: 'craft.smithy', stable: 'commerce.stable',
-  stepwell: 'civic.stepwell', stupa: 'worship.stupa', tannery: 'craft.tannery', tavern: 'commerce.tavern',
-  temple: 'worship.temple', theatre: 'civic.theatre', thermae: 'civic.thermae', ushnu: 'worship.ushnu',
-  vault: 'civic.vault', warehouse: 'commerce.warehouse',
+  arch: 'civic.arch',
+  arena: 'civic.arena',
+  arsenal: 'defence.arsenal',
+  bakery: 'craft.bakery',
+  barn: 'storage.barn',
+  brewery: 'craft.brewery',
+  bath: 'civic.bathhouse',
+  baths: 'civic.bathhouse',
+  public_bathhouse: 'civic.bathhouse',
+  caravanserai: 'commerce.caravanserai',
+  council_house: 'civic.council-house',
+  fort: 'defence.fort',
+  granary: 'storage.granary',
+  hall: 'civic.hall',
+  hammam: 'civic.hammam',
+  hospital: 'civic.hospital',
+  inn: 'commerce.inn',
+  kiln: 'craft.kiln',
+  library: 'civic.library',
+  manor: 'elite.manor',
+  market_hall: 'commerce.market.hall',
+  mausoleum: 'funerary.mausoleum',
+  monument: 'civic.monument',
+  palace: 'elite.palace',
+  prison: 'civic.prison',
+  ropewalk: 'craft.ropewalk',
+  school: 'civic.school',
+  shipyard: 'craft.shipyard',
+  smithy: 'craft.smithy',
+  stable: 'commerce.stable',
+  stepwell: 'civic.stepwell',
+  stupa: 'worship.stupa',
+  tannery: 'craft.tannery',
+  tavern: 'commerce.tavern',
+  temple: 'worship.temple',
+  theatre: 'civic.theatre',
+  thermae: 'civic.thermae',
+  ushnu: 'worship.ushnu',
+  vault: 'civic.vault',
+  warehouse: 'commerce.warehouse',
 };
 const aliases: Record<string, string> = {
   cottage: 'dwelling.house',
@@ -154,13 +182,12 @@ export function variantsFor(role: string, culture: string): Variant[] {
   else if (related.length < 2) related.push('lot.long', 'lot.wide');
   const extra = complexVariant(role);
   if (extra) related.unshift(extra);
-  if(millRole(role)) related.unshift(...Object.keys(millProfiles));
-  const list = [...new Set(['auto', ...(role==='commerce.skyscraper' ? Object.keys(towers) : related)])].map(option);
-  for(const [id,[fr,en]] of Object.entries(plotOptions(role)))list.push({id,fr,en});
+  if (millRole(role)) related.unshift(...Object.keys(millProfiles));
+  const list = [...new Set(['auto', ...(role === 'commerce.skyscraper' ? Object.keys(towers) : related)])].map(option);
+  for (const [id, [fr, en]] of Object.entries(plotOptions(role))) list.push({ id, fr, en });
   const form = cityRole(role, culture);
   if (!isSite(family) && form && role !== CASTLE)
-    list.splice(1, 0, form === role ? { id:'mu.city', fr:'Ville MU · parcelle libre', en:'MU city · free plot' }
-      : { id:'mu.city', fr:'Adaptation MU · ' + (labels[form] ?? form), en:'MU adaptation · ' + (names.get(form) ?? form) });
+    list.splice(1, 0, form === role ? { id: 'mu.city', fr: 'Ville MU · parcelle libre', en: 'MU city · free plot' } : { id: 'mu.city', fr: 'Adaptation MU · ' + (labels[form] ?? form), en: 'MU adaptation · ' + (names.get(form) ?? form) });
   return list;
 }
 
@@ -170,7 +197,7 @@ export function variantRole(role: string, variant: string) {
 
 type Lot = [number, number];
 const minimum: Record<string, Lot> = {
-  'commerce.skyscraper':[22,22],
+  'commerce.skyscraper': [22, 22],
   [CASTLE]: [CASTLE_MIN, CASTLE_MIN],
   'defence.keep': [10, 10],
   'defence.castle': [30, 34],
@@ -192,8 +219,8 @@ const minimum: Record<string, Lot> = {
 };
 export const minimumLot = (id: string): Lot => minimum[id] ?? [8, 8];
 const sizes: Record<string, Lot> = {
-  'boat_gristmill':[14,23],
-  'commerce.skyscraper':[34,40],
+  boat_gristmill: [14, 23],
+  'commerce.skyscraper': [34, 40],
   [CASTLE]: [52, 64],
   'defence.castle': [44, 54],
   'defence.keep': [18, 22],
@@ -222,7 +249,7 @@ const sizes: Record<string, Lot> = {
   'commerce.market': [30, 34],
   'commerce.market.hall': [26, 34],
   'commerce.warehouse': [21, 30],
-  'arcane_alchemy_tower': [17, 22],
+  arcane_alchemy_tower: [17, 22],
   'civic.wizard-tower': [18, 19],
   'civic.observatory': [15, 20],
 };

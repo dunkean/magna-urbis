@@ -16,8 +16,11 @@ function arrangement(parts: Part[]) {
   };
   const ys = order(ranges.map(b => [b.minY, b.maxY]));
   const view = (mirror: boolean) => {
-    const xs = order(ranges.map(b => mirror ? [-b.maxX, -b.minX] : [b.minX, b.maxX]));
-    return xs.map((x, i) => [...x, ...ys[i]].join(',')).sort().join('/');
+    const xs = order(ranges.map(b => (mirror ? [-b.maxX, -b.minX] : [b.minX, b.maxX])));
+    return xs
+      .map((x, i) => [...x, ...ys[i]].join(','))
+      .sort()
+      .join('/');
   };
   return [view(false), view(true)].sort()[0];
 }
@@ -46,10 +49,13 @@ describe('Civic plots and covered markets', () => {
             else {
               const { x, y } = site.entrance;
               const ring = land[0].outer;
-              expect(ring.some((a, j) => {
-                const b = ring[(j + 1) % ring.length];
-                return a.y === y && b.y === y && Math.min(a.x, b.x) + 0.8 <= x && Math.max(a.x, b.x) - 0.8 >= x;
-              }), [role, culture, seed].join('/')).toBe(true);
+              expect(
+                ring.some((a, j) => {
+                  const b = ring[(j + 1) % ring.length];
+                  return a.y === y && b.y === y && Math.min(a.x, b.x) + 0.8 <= x && Math.max(a.x, b.x) - 0.8 >= x;
+                }),
+                [role, culture, seed].join('/'),
+              ).toBe(true);
             }
           }
           for (const p of levels.flatMap(l => l.parts)) {

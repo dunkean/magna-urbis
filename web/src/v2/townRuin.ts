@@ -19,15 +19,11 @@ interface Remain {
 // A composite piece may use a neutral envelope around a timber ground floor.
 export function ruinFinish(piece: MassingPiece | undefined, culture: string) {
   const facing = piece?.volumes?.find(v => !v.minor && !v.base_m);
-  return {
-    wall: facing?.wall ?? piece?.wall ?? cultureHouseLook(culture).wall,
-    tone: facing?.tone ?? piece?.tone,
-    tint: facing?.tint ?? piece?.tint,
-  };
+  return { wall: facing?.wall ?? piece?.wall ?? cultureHouseLook(culture).wall, tone: facing?.tone ?? piece?.tone, tint: facing?.tint ?? piece?.tint };
 }
 
 /** Keep the street-facing part of a building while the private rear rooms decay. */
-function frontageSurvivor(shape: Shape, front: Point, fraction = .53): Surface {
+function frontageSurvivor(shape: Shape, front: Point, fraction = 0.53): Surface {
   const center = polygonCentroid(shape.outer);
   const direction = norm(sub(center, front));
   if (!direction.x && !direction.y) return [];
@@ -63,8 +59,8 @@ function wallStubs(shape: Shape, finish: ReturnType<typeof ruinFinish>, eave: nu
     const intervals =
       length > 5
         ? [
-            [rng.range(0,.09), rng.range(.3,.5)],
-            [rng.range(.61,.74), rng.range(.81,1)],
+            [rng.range(0, 0.09), rng.range(0.3, 0.5)],
+            [rng.range(0.61, 0.74), rng.range(0.81, 1)],
           ]
         : [[0.19, 0.74]];
     for (const [from, to] of intervals) {
@@ -72,8 +68,8 @@ function wallStubs(shape: Shape, finish: ReturnType<typeof ruinFinish>, eave: nu
       const end = lerp(a, b, to);
       const outlines = intersectionS(shape, [start, end, add(end, inward), add(start, inward)]);
       for (const stub of outlines) {
-        const height = Math.min(eave, 14) * (index===0 && !result.length ? rng.range(.78,.97) : rng.range(.13,.74));
-        result.push({ shape: stub, massing: { floors: 1, eave_m: Math.max(.25,height), rise_m: 0, roof: 'flat', ridges: [], cover: 'ruin', ...finish, openings: 'none' } });
+        const height = Math.min(eave, 14) * (index === 0 && !result.length ? rng.range(0.78, 0.97) : rng.range(0.13, 0.74));
+        result.push({ shape: stub, massing: { floors: 1, eave_m: Math.max(0.25, height), rise_m: 0, roof: 'flat', ridges: [], cover: 'ruin', ...finish, openings: 'none' } });
       }
     }
   }
@@ -91,16 +87,20 @@ function frontRoof(source: PlacedBuilding, piece: MassingPiece | undefined, widt
 // a rear section, with a much smaller loss than a historic partial ruin.
 export function damagedWing(parts: readonly Remain[], entrance: Point | undefined, seed: string, culture: string) {
   const rng = new Rng(seed).fork('early-collapse');
-  let index = -1, best = 0;
+  let index = -1,
+    best = 0;
   parts.forEach(({ shape, massing }, i) => {
     if (massing.cover === 'ruin' || massing.yardFrame || massing.eave_m < 1.5) return;
-    const score = netPolygonArea(shape.outer, shape.holes) * rng.range(.55, 1);
-    if (score > best) { index = i; best = score; }
+    const score = netPolygonArea(shape.outer, shape.holes) * rng.range(0.55, 1);
+    if (score > best) {
+      index = i;
+      best = score;
+    }
   });
   if (index < 0) return;
   const { shape, massing: m } = parts[index];
   const front = entrance ?? shape.outer[0];
-  const fraction = rng.range(.71, .84);
+  const fraction = rng.range(0.71, 0.84);
   const clipped = frontageSurvivor(shape, front, fraction);
   const standing = clipped.length ? clipped : frontageSurvivor(shape, shape.outer[0], fraction);
   if (!standing.length) return;
@@ -108,11 +108,7 @@ export function damagedWing(parts: readonly Remain[], entrance: Point | undefine
   const stubs = differenceS(shape, standing).flatMap(end => wallStubs(end, finish, m.eave_m, rng));
   if (!stubs.length) return;
   // Do not reuse the original roof panels: they span the new breach.
-  const surviving: Remain[] = standing.map(body => ({
-    shape: body,
-    massing: { floors: m.floors, eave_m: m.eave_m, rise_m: m.rise_m,
-      roof: m.rise_m > .1 ? 'hip' : 'flat', ridges: [], cover: m.cover, ...finish },
-  }));
+  const surviving: Remain[] = standing.map(body => ({ shape: body, massing: { floors: m.floors, eave_m: m.eave_m, rise_m: m.rise_m, roof: m.rise_m > 0.1 ? 'hip' : 'flat', ridges: [], cover: m.cover, ...finish } }));
   return { index, remains: surviving.concat(stubs) };
 }
 
@@ -123,8 +119,8 @@ export function necropolisCondition(culture: string, role: string, seed: string,
   if (culture !== 'necropolis' || /^(open|garden|water|harbour|port|health)\.|cemetery|necropolis|infirmary|hospital|hospice|market/.test(role)) return;
   const roll = hash(seed + '/' + role + '/decay') / 0x100000000;
   const eligible = /^(dwelling|storage|funerary|rural|craft)(\.|$)|^mausoleum$/.test(role);
-  if (!occupied && eligible && roll < .26) return 'ruin';
-  if (roll < (eligible ? .57 : .22)) return 'neglected';
+  if (!occupied && eligible && roll < 0.26) return 'ruin';
+  if (roll < (eligible ? 0.57 : 0.22)) return 'neglected';
 }
 
 export function necropolisBuilding(b: HistoricBuilding): PlacedBuilding {
@@ -140,9 +136,7 @@ export function necropolisBuilding(b: HistoricBuilding): PlacedBuilding {
   if (!damage) return b;
   parts.splice(damage.index, 1, ...damage.remains);
   // An early collapse does not evict residents or change a service's role.
-  const result = { ...b, footprint: parts.map(p => p.shape),
-    roof_footprint: parts.filter(p => p.massing.cover !== 'ruin').map(p => p.shape),
-    programme: { ...b.programme, state: 'partial-ruin', massing: parts.map(p => p.massing) } };
+  const result = { ...b, footprint: parts.map(p => p.shape), roof_footprint: parts.filter(p => p.massing.cover !== 'ruin').map(p => p.shape), programme: { ...b.programme, state: 'partial-ruin', massing: parts.map(p => p.massing) } };
   return result;
 }
 
@@ -168,7 +162,7 @@ export function townRuin(building: HistoricBuilding, parcel: Parcel | undefined,
       covered.push(roofed);
       remains.push({ shape: roofed, massing: frontRoof(building, piece, Math.sqrt(netPolygonArea(roofed.outer, roofed.holes))) });
     }
-    const decay = new Rng(building.id+'/collapse/'+index);
+    const decay = new Rng(building.id + '/collapse/' + index);
     const eave = piece?.eave_m ?? building.volumes[index]?.wall_height_m ?? 3.2;
     const finish = ruinFinish(piece, building.culture.culture);
     for (const broken of survivor.length ? differenceS(shape, survivor) : [shape]) remains.push(...wallStubs(broken, finish, eave, decay));

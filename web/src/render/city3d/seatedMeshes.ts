@@ -112,7 +112,11 @@ export class SeatedMeshes {
 
   /** Only install a complete set. Removed batches disappear and an interrupted producer leaves the previous set usable. */
   static compose(reuse: SeatedMeshes | undefined, compose: (batch: Batch) => PlacedBuilding[]): PlacedBuilding[] {
-    return runSteps(this.composeSteps(reuse, function* (batch) { return compose(batch); }));
+    return runSteps(
+      this.composeSteps(reuse, function* (batch) {
+        return compose(batch);
+      }),
+    );
   }
 
   static *composeSteps(reuse: SeatedMeshes | undefined, compose: (batch: Batch) => Generator<void, PlacedBuilding[]>): Generator<void, PlacedBuilding[]> {

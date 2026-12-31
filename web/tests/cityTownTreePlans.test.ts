@@ -16,7 +16,11 @@ it('ships the overhead projections and the three bare crowns in one small WebP',
 
 it('matches planted 3D yard species, phase and footprint in the Satellite plan through winter', () => {
   const seen = new Set<number>();
-  for (const [biome, culture] of [['temperate', 'european-organic'], ['desert', 'medina'], ['tundra', 'siberian-camp']]) {
+  for (const [biome, culture] of [
+    ['temperate', 'european-organic'],
+    ['desert', 'medina'],
+    ['tundra', 'siberian-camp'],
+  ]) {
     const trees = Array.from({ length: 64 }, (_, seed) => ({ x: 8 + seed, y: 8, r: 2, h: 2, trunk: 0.16, seed, lobes: [], culture, site: 'yard' as const }));
     const standing = new TreeYards([{ trees, dwellings: [], walkways: [], stairs: [], altitude: 0 }], biome).modelled(0, 0);
     expect(standing).toHaveLength(trees.length);

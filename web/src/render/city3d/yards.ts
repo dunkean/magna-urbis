@@ -275,13 +275,24 @@ function yardBatch(key: string, { runs, gates }: YardGroup, gatePosts: Set<Point
       height = H;
       const section = (s: YardStation) => hedgeProfile(s.x, s.y, half, H, false).map(([offset, z]) => at(s, offset, s.g + z));
       let prev = section(ss[0]);
-      if (ends) face(prev, prev.map(() => ss[0].g), t.body);
+      if (ends)
+        face(
+          prev,
+          prev.map(() => ss[0].g),
+          t.body,
+        );
       for (let j = 1; j < ss.length; j++) {
-        const next = section(ss[j]), g = [ss[j - 1].g, ss[j].g, ss[j].g, ss[j - 1].g];
+        const next = section(ss[j]),
+          g = [ss[j - 1].g, ss[j].g, ss[j].g, ss[j - 1].g];
         for (let i = 0; i < 4; i++) face([prev[i], next[i], next[i + 1], prev[i + 1]], g, i === 1 || i === 2 ? t.top : t.body);
         prev = next;
       }
-      if (ends) face(prev.reverse(), prev.map(() => ss[ss.length - 1].g), t.body);
+      if (ends)
+        face(
+          prev.reverse(),
+          prev.map(() => ss[ss.length - 1].g),
+          t.body,
+        );
       batch.sheetFaces.push([start, batch.roof.faces.length]);
     } else {
       const wattle = e.fenceStyle === 'wattle',
@@ -302,9 +313,7 @@ function yardBatch(key: string, { runs, gates }: YardGroup, gatePosts: Set<Point
       // The close panels supply their own solid uprights as well as their infill.
       batch.sheetFaces.push([start, batch.roof.faces.length]);
     }
-    batch.details.push({ points: line, closed: run.closed, parcel: e.side,
-      kind: e.material === 'hedge' ? 'hedge' : e.material === 'wall' ? 'stone' : e.fenceStyle === 'wattle' ? 'woven' : 'boards',
-      height, half, side: t.body, cap: t.top });
+    batch.details.push({ points: line, closed: run.closed, parcel: e.side, kind: e.material === 'hedge' ? 'hedge' : e.material === 'wall' ? 'stone' : e.fenceStyle === 'wattle' ? 'woven' : 'boards', height, half, side: t.body, cap: t.top });
     batch.lines.push({ stations: line, closed: run.closed, height, half, side: t.body, top: t.top });
     for (const p of run.path) extend(p, half + 0.1);
   }
@@ -333,7 +342,16 @@ function yardBatch(key: string, { runs, gates }: YardGroup, gatePosts: Set<Point
           true,
           t.top,
         );
-        band(pier, () => ground + H, () => ground + H + 0.065, () => -0.21, () => 0.21, t.top, true, true);
+        band(
+          pier,
+          () => ground + H,
+          () => ground + H + 0.065,
+          () => -0.21,
+          () => 0.21,
+          t.top,
+          true,
+          true,
+        );
       } else post(p, ground, e.material === 'hedge' ? 1.35 : 1.17, 0.055, t.wood);
       extend(p, 0.4);
     }

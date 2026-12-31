@@ -190,15 +190,18 @@ export function* houseModelSteps({ card, eaves }: House, plan: InteriorPlan, sho
   if (onMap) {
     const footing = built?.storeys[0]?.slab.map(s => s.outer) ?? card.bodies.map(body => body.outline);
     for (const outline of footing) block(widened(outline, EAVES), -4, built ? -0.01 : 0.03, FOOTING);
-  }
-  else {
+  } else {
     block(disc, -0.4, 0, built?.ground ?? EARTH);
     if (built?.street) {
       // The foundation occupies the ground footprint. Keep its stairwells
       // open down to the actual steps instead of capping them with earth.
-      const grade = floorAt(heights,built.street.level) - 0.15;
+      const grade = floorAt(heights, built.street.level) - 0.15;
       for (const triangle of surfaceTriangles(built.street.outside(disc)))
-        face(triangle.map((p): V3 => [p.x,grade,p.y]), [0,1,0], built.ground);
+        face(
+          triangle.map((p): V3 => [p.x, grade, p.y]),
+          [0, 1, 0],
+          built.ground,
+        );
     }
   }
   if (!onMap) for (const ring of card.neighbours) if (ring.every(p => Math.hypot(p.x - centre.x, p.y - centre.y) < reach)) block(ring, 0, 0.5, BESIDE);
@@ -331,7 +334,7 @@ export function* houseModelSteps({ card, eaves }: House, plan: InteriorPlan, sho
               frame(from, to, foot - edge, foot + edge);
               if (detailedCut) {
                 frame(from, to, foot - 0.08, foot - 0.02);
-                frame(from, to, foot + (high-foot)*0.58, foot + (high-foot)*0.58 + 0.035);
+                frame(from, to, foot + (high - foot) * 0.58, foot + (high - foot) * 0.58 + 0.035);
               }
               if (to - from >= 0.55) frame((from + to - edge) / 2, (from + to + edge) / 2, foot, high);
             }

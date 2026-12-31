@@ -23,7 +23,8 @@ class Hash {
   /** Same byte order as byte(), but keep both accumulators local while
    * walking a whole rectangle. No channel loop or row subarray. */
   rectangle(data: Uint8Array, start: number, stride: number, bytes: number, rows: number): void {
-    let a = this.a, b = this.b;
+    let a = this.a,
+      b = this.b;
     for (let row = 0; row < rows; row++, start += stride) {
       for (let i = start, end = start + bytes; i < end; i++) {
         const value = data[i];

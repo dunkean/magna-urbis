@@ -15,8 +15,8 @@ export function floorLand(parts: Part[]): Shape[] {
     return parts.length ? combine(parts, [], 'union') : [];
   } catch (error) {
     if (parts.length < 2 || !parts.every(valid)) throw error;
-    for (let i=1; i<parts.length; i++) {
-      if (size(clip([parts[i]], parts.slice(0,i), 'intersection')) > 1e-7) throw error;
+    for (let i = 1; i < parts.length; i++) {
+      if (size(clip([parts[i]], parts.slice(0, i), 'intersection')) > 1e-7) throw error;
     }
     return parts;
   }
@@ -25,8 +25,7 @@ export function floorLand(parts: Part[]): Shape[] {
 // Test connected floor masses, not individual parts. A projecting window
 // or a bridge joined to a supported wing can legitimately have no base.
 export function lacksSupport(upper: Shape[], lower: Shape[], landings: Point[] = []) {
-  return upper.some(part => !landings.some(p => has(part,p) && lower.some(base=>has(base,p))) &&
-    (!lower.length || size(clip([part], lower, 'intersection')) < 1e-5));
+  return upper.some(part => !landings.some(p => has(part, p) && lower.some(base => has(base, p))) && (!lower.length || size(clip([part], lower, 'intersection')) < 1e-5));
 }
 
 export function footprint({ parts }: Level) {
@@ -67,9 +66,9 @@ export function fits(storey: PlanStorey, land: Shape[]): boolean {
     // At an oblique facade two partition cuts can differ by one ULP.
     // Retry just the coverage test on a nanometre grid. Still check
     // the original, unsnapped room areas for overlap below.
-    const snap = (p:Point) => ({x:Math.round(p.x*1e9)/1e9, y:Math.round(p.y*1e9)/1e9});
-    const rounded = (p:Shape) => ({outer:p.outer.map(snap),holes:p.holes.map(h=>h.map(snap))});
-    if (size(clip(covered.map(rounded),land.map(rounded),'xor')) > tolerance) return false;
+    const snap = (p: Point) => ({ x: Math.round(p.x * 1e9) / 1e9, y: Math.round(p.y * 1e9) / 1e9 });
+    const rounded = (p: Shape) => ({ outer: p.outer.map(snap), holes: p.holes.map(h => h.map(snap)) });
+    if (size(clip(covered.map(rounded), land.map(rounded), 'xor')) > tolerance) return false;
   }
   // Even when their union is correct, rooms must not overlap one another.
   const net = grounds.length ? size(clip(rooms, land, 'intersection')) : size(land);
@@ -84,9 +83,7 @@ export function contained(outline: Point[], land: Shape[]): boolean {
   // Keep the clipping tolerance for anything just beyond the boundary.
   if (land.length === 1 && !land[0].holes.length && land[0].outer.length === 4) {
     const [a, b, c, d] = land[0].outer;
-    if (a.x !== c.x && a.y !== c.y &&
-        ((a.x === b.x && b.y === c.y && c.x === d.x && d.y === a.y) ||
-         (a.y === b.y && b.x === c.x && c.y === d.y && d.x === a.x))) {
+    if (a.x !== c.x && a.y !== c.y && ((a.x === b.x && b.y === c.y && c.x === d.x && d.y === a.y) || (a.y === b.y && b.x === c.x && c.y === d.y && d.x === a.x))) {
       const { minX, maxX, minY, maxY } = bbox(land[0].outer);
       if (outline.every(p => p.x >= minX && p.x <= maxX && p.y >= minY && p.y <= maxY)) return true;
     }

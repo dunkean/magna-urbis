@@ -44,8 +44,7 @@ export function fromPlan(card: InteriorCard, plan: InteriorPlan, name: string): 
     // dissolve partitions before rounding, especially oblique T-junctions.
     const shells = card.bodies.filter(b => b.floors > index).map(b => shape(b.outline.map(move)));
     const rooms = fixed.rooms.map(r => shape(r.outline));
-    const land = shells.length && fits({...fixed, grounds: []}, shells)
-      ? shells : clip(rooms, [], 'union');
+    const land = shells.length && fits({ ...fixed, grounds: [] }, shells) ? shells : clip(rooms, [], 'union');
     const parts = floorLand(land.map(p => part(p))).map(p => part(p));
     const b = card.bodies[s.rooms[0]?.body ?? 0];
     const l = level(parts, b?.eave ? Math.max(2.2, Math.min(15, b.eave / b.floors)) : 3.2);

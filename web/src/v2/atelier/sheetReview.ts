@@ -19,7 +19,9 @@ export function sheetRoles(roles: string[], labels: Record<string, string>, loca
       .toLowerCase()
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '');
-  const search = clean(query.trim()).replace(/^(common|garden)s$/, '$1').replace(/^boat gris?t?mill$/, 'boat_gristmill');
+  const search = clean(query.trim())
+    .replace(/^(common|garden)s$/, '$1')
+    .replace(/^boat gris?t?mill$/, 'boat_gristmill');
   return roles.filter(role => {
     if ((scope === 'removed') !== removed.has(role)) return false;
     if (search && !clean(role + ' ' + labels[role]).includes(search)) return false;

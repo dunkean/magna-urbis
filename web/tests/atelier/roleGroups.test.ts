@@ -30,10 +30,10 @@ describe('workshop names and programmes', () => {
     }
   });
   it('keeps distinct programmes even where the exterior is identical', () => {
-    const roles = ['commerce.funduq','commerce.caravanserai','civic.hospital','civic.maristan','commerce.tavern','commerce.taberna','defence.castle','defence.fort'];
+    const roles = ['commerce.funduq', 'commerce.caravanserai', 'civic.hospital', 'civic.maristan', 'commerce.tavern', 'commerce.taberna', 'defence.castle', 'defence.fort'];
     expect(visibleRoles(roles, new Set())).toEqual(roles);
-    for (const id of roles) expect(cityRole(id,'medina')).toBe(id);
-    expect(cityRole('public_latrine','medina')).toBeUndefined();
-    expect(variantsFor('rural.windmill','medina').some(v=>v.id==='mu.city')).toBe(false);
+    for (const id of roles) expect(cityRole(id, 'medina')).toBe(id);
+    expect(cityRole('public_latrine', 'medina')).toBeUndefined();
+    expect(variantsFor('rural.windmill', 'medina').some(v => v.id === 'mu.city')).toBe(false);
   });
 });

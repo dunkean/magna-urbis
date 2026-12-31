@@ -13,7 +13,7 @@ import { fr, uses, workshopLabels } from './catalogue';
 
 export async function sheetDesign(role: string, culture: string, percent: number, seed: number, comparison?: { variant: string; width: number; depth: number }) {
   const variant = comparison?.variant ?? 'auto';
-  const [width, depth] = comparison ? [comparison.width,comparison.depth] : recommendedLot(role, culture, variant);
+  const [width, depth] = comparison ? [comparison.width, comparison.depth] : recommendedLot(role, culture, variant);
   const input = { ...example(fr, true), culture, role, variant, seed: seed - 1, lot: { width, depth, wealth: percent / 100 } };
   const d = await catalogueExterior(input, variant, true, id => workshopLabels[id] ?? uses[id] ?? id);
   // Courtyards, wells, gardens, etc. have no envelope; MU draws their
@@ -47,7 +47,9 @@ export function painter(scratch: HTMLCanvasElement) {
     lost = true;
     release();
   };
-  const restored = () => { lost = false; };
+  const restored = () => {
+    lost = false;
+  };
   scratch.addEventListener('webglcontextrestored', restored);
   const dispose = () => {
     scratch.removeEventListener('webglcontextrestored', restored);
@@ -56,13 +58,16 @@ export function painter(scratch: HTMLCanvasElement) {
   const paint = (d: Design | HouseModel, canvas: HTMLCanvasElement, cut = false) => {
     if (lost) throw Error('WebGL context lost');
     scene ??= new HouseView(scratch, () => {}, onLost);
-    const render = (design:Design) => {
-      const plan=previewPlan(design);
-      if(!cut && detailedExterior(design)) {
-        try { return atelierModel(design,plan,-1,undefined,undefined,true); }
-        catch { /* The map has a stricter volume budget than the workshop. */ }
+    const render = (design: Design) => {
+      const plan = previewPlan(design);
+      if (!cut && detailedExterior(design)) {
+        try {
+          return atelierModel(design, plan, -1, undefined, undefined, true);
+        } catch {
+          /* The map has a stricter volume budget than the workshop. */
+        }
       }
-      return atelierModel(design,plan,cut ? (design.basements??0) : -1,undefined,undefined,false);
+      return atelierModel(design, plan, cut ? (design.basements ?? 0) : -1, undefined, undefined, false);
     };
     const model = 'data' in d ? d : render(d);
     if (!scratch.clientWidth || !scratch.clientHeight || !model.count) throw Error('Empty frame');

@@ -115,11 +115,11 @@ export function recalculate(storey: PlanStorey, walls: readonly Wall[]): PlanRoo
     // Four wall strips overlap at their corners. In a tiny detached
     // building, subtracting them twice can erase most of the usable area.
     if (storey.pilotAccess && external[i] && ring.length === 4) {
-      const w = span(ring[0],ring[1]), h = span(ring[1],ring[2]);
-      if (Math.abs(gross-w*h) < 1e-6 && Math.abs(external[i]-2*(w+h)) < 1e-6
-          && Math.abs(w-span(ring[2],ring[3])) < 1e-6 && Math.abs(h-span(ring[3],ring[0])) < 1e-6) {
-        const margin = 2*(storey.wall ?? OUTER_WALL);
-        return {...room, area:Math.max(0,w-margin)*Math.max(0,h-margin)};
+      const w = span(ring[0], ring[1]),
+        h = span(ring[1], ring[2]);
+      if (Math.abs(gross - w * h) < 1e-6 && Math.abs(external[i] - 2 * (w + h)) < 1e-6 && Math.abs(w - span(ring[2], ring[3])) < 1e-6 && Math.abs(h - span(ring[3], ring[0])) < 1e-6) {
+        const margin = 2 * (storey.wall ?? OUTER_WALL);
+        return { ...room, area: Math.max(0, w - margin) * Math.max(0, h - margin) };
       }
     }
     return { ...room, area: Math.max(0, gross - wallsArea[i]) };

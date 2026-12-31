@@ -256,30 +256,37 @@ const elevations = oncePerStyle(() => decodeVegetationAtlas(() => import('../../
 
 function appendElevations(data: Uint8Array, art: AtlasPixels): void {
   const width = VEGETATION_SPRITE_WIDTH;
-  const offset = (level: typeof PAINTED_VIEWS[number], id: number) =>
-    4 * (width * (VEGETATION_SPRITE_HEIGHT + Math.floor(id / level.columns) * level.cell) + level.x + (id % level.columns) * level.cell);
+  const offset = (level: (typeof PAINTED_VIEWS)[number], id: number) => 4 * (width * (VEGETATION_SPRITE_HEIGHT + Math.floor(id / level.columns) * level.cell) + level.x + (id % level.columns) * level.cell);
   for (let id = 0; id < 16; id++) {
-    const base = PAINTED_VIEWS[0], start = offset(base, id);
-    const origin = 4 * base.cell * (Math.floor(id / 4) * art.width + id % 4);
-    let sum = 0, coverage = 0;
-    for (let y = 0; y < base.cell; y++) for (let x = 0; x < base.cell; x++) {
-      const from = origin + 4 * (y * art.width + x), to = start + 4 * (y * width + x);
-      const alpha = art.data[from + 3];
-      for (let c = 0; c < 3; c++) data[to + c] = Math.round(art.data[from + c] * alpha / 255);
-      data[to + 3] = alpha;
-      if (art.data[from + 1] >= art.data[from]) {
-        sum += data[to + 1];
-        coverage += alpha;
+    const base = PAINTED_VIEWS[0],
+      start = offset(base, id);
+    const origin = 4 * base.cell * (Math.floor(id / 4) * art.width + (id % 4));
+    let sum = 0,
+      coverage = 0;
+    for (let y = 0; y < base.cell; y++)
+      for (let x = 0; x < base.cell; x++) {
+        const from = origin + 4 * (y * art.width + x),
+          to = start + 4 * (y * width + x);
+        const alpha = art.data[from + 3];
+        for (let c = 0; c < 3; c++) data[to + c] = Math.round((art.data[from + c] * alpha) / 255);
+        data[to + 3] = alpha;
+        if (art.data[from + 1] >= art.data[from]) {
+          sum += data[to + 1];
+          coverage += alpha;
+        }
       }
-    }
     // Normalise brightness against the green channel of the foliage alone.
-    data[4 * ((VEGETATION_SPRITE_META.y + 3) * width + VEGETATION_SPRITE_META.x + id)] = Math.round(255 * sum / Math.max(coverage, 1));
+    data[4 * ((VEGETATION_SPRITE_META.y + 3) * width + VEGETATION_SPRITE_META.x + id)] = Math.round((255 * sum) / Math.max(coverage, 1));
     for (let l = 1; l < PAINTED_VIEWS.length; l++) {
-      const src = offset(PAINTED_VIEWS[l - 1], id), dst = offset(PAINTED_VIEWS[l], id), n = PAINTED_VIEWS[l].cell;
-      for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-        const a = src + 8 * (y * width + x), b = dst + 4 * (y * width + x);
-        for (let c = 0; c < 4; c++) data[b + c] = (data[a + c] + data[a + c + 4] + data[a + c + width * 4] + data[a + c + width * 4 + 4] + 2) >> 2;
-      }
+      const src = offset(PAINTED_VIEWS[l - 1], id),
+        dst = offset(PAINTED_VIEWS[l], id),
+        n = PAINTED_VIEWS[l].cell;
+      for (let y = 0; y < n; y++)
+        for (let x = 0; x < n; x++) {
+          const a = src + 8 * (y * width + x),
+            b = dst + 4 * (y * width + x);
+          for (let c = 0; c < 4; c++) data[b + c] = (data[a + c] + data[a + c + 4] + data[a + c + width * 4] + data[a + c + width * 4 + 4] + 2) >> 2;
+        }
     }
   }
 }
@@ -288,8 +295,7 @@ function appendElevations(data: Uint8Array, art: AtlasPixels): void {
 export const loadVegetationSprites = oncePerStyle(async (style): Promise<AtlasPixels> => {
   const cell = VEGETATION_BILLBOARD_CELL,
     size = [VEGETATION_BILLBOARD_COLUMNS * cell, VEGETATION_BILLBOARD_ROWS * cell] as const,
-    [art, crowns, views] = await Promise.all([decodeVegetationAtlas(BILLBOARDS[style], ...size), crownAtlas(style),
-      style === 'paper' ? undefined : elevations('painted').catch(() => undefined)]),
+    [art, crowns, views] = await Promise.all([decodeVegetationAtlas(BILLBOARDS[style], ...size), crownAtlas(style), style === 'paper' ? undefined : elevations('painted').catch(() => undefined)]),
     width = VEGETATION_SPRITE_WIDTH,
     height = VEGETATION_SPRITE_HEIGHT + (views ? 320 : 0),
     data = new Uint8Array(width * height * 4),

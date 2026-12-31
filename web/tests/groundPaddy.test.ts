@@ -8,7 +8,10 @@ import { CROP, plantingAt } from '../src/render/world/cropPlants';
 
 describe('rice basins', () => {
   it('fills before transplanting, closes the canopy, drains, ripens and cuts', () => {
-    const spring = paddySeason(0.21), summer = paddySeason(0.46), autumn = paddySeason(0.66), cut = paddySeason(0.81);
+    const spring = paddySeason(0.21),
+      summer = paddySeason(0.46),
+      autumn = paddySeason(0.66),
+      cut = paddySeason(0.81);
     expect(spring.uRiceBed[3]).toBe(1);
     expect(spring.uRiceBed[2]).toBeGreaterThan(spring.uRiceBed[0]);
     expect(spring.uRiceLeaf[3]).toBeLessThan(0.25);

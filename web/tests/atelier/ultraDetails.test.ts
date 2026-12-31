@@ -11,15 +11,14 @@ function fixture() {
   const outline = rectangle({ x: -5, y: 0 }, { x: 5, y: 6 });
   const floor = level([part(outline)]);
   floor.wallMaterial = 'stone';
-  const design: Design = {
-    version: 1, name: 'Inn', culture: 'european-organic', role: 'commerce.inn',
-    condition: 'maintained', seed: 80, basements: 1, levels: [floor, floor],
-  };
+  const design: Design = { version: 1, name: 'Inn', culture: 'european-organic', role: 'commerce.inn', condition: 'maintained', seed: 80, basements: 1, levels: [floor, floor] };
   const storey: InteriorPlan['storeys'][number] = {
     rooms: [{ kind: 'hall', area: 60, outline: outline.outer, body: 0 }],
     doors: [{ front: true, at: { x: 0, y: 0 }, along: { x: 1, y: 0 }, width: 1.1, rooms: [0, null] }],
     windows: [-2.8, 2.8].map(x => ({ at: { x, y: 0 }, along: { x: 1, y: 0 }, width: 0.9, room: 0 })),
-    stairs: [], hearths: [], looseWalls: [{ a: { x: -4, y: 4 }, b: { x: 4, y: 4 } }],
+    stairs: [],
+    hearths: [],
+    looseWalls: [{ a: { x: -4, y: 4 }, b: { x: 4, y: 4 } }],
   };
   const plan: InteriorPlan = { recipe: 'inn', attic: false, fallback: 0, faults: [], ground: 1, storeys: [storey, storey] };
   return { design, plan, floor, storey };
@@ -27,47 +26,48 @@ function fixture() {
 
 describe('Ultra facade details', () => {
   it('uses the local timber and thatch for new pā meeting houses', () => {
-    const {floor}=fixture();
-    floor.parts[0].roof='gable';
-    floor.parts[0].coverMaterial='tile';
-    regionalRoof([floor],'civic.council-house','maori-pa',631,.55);
+    const { floor } = fixture();
+    floor.parts[0].roof = 'gable';
+    floor.parts[0].coverMaterial = 'tile';
+    regionalRoof([floor], 'civic.council-house', 'maori-pa', 631, 0.55);
     expect(floor.wallMaterial).toBe('wood');
     expect(floor.coverMaterial).toBe('thatch');
     expect(floor.parts[0].coverMaterial).toBeUndefined();
   });
   it('uses the cultural palette and purpose of the entrance', () => {
-    const {design,plan}=fixture();
-    const programme=(culture:string,role='civic.council-house')=>facadeProgramme({...design,culture,role});
-    for(const culture of Object.keys(urbanCultureNames))expect(programme(culture).group,culture).not.toBe('unknown');
-    expect(programme('maori-pa')).toMatchObject({light:'torch',count:2,signs:false,trim:false});
-    expect(programme('maori-pa','dwelling').light).toBe('none');
+    const { design, plan } = fixture();
+    const programme = (culture: string, role = 'civic.council-house') => facadeProgramme({ ...design, culture, role });
+    for (const culture of Object.keys(urbanCultureNames)) expect(programme(culture).group, culture).not.toBe('unknown');
+    expect(programme('maori-pa')).toMatchObject({ light: 'torch', count: 2, signs: false, trim: false });
+    expect(programme('maori-pa', 'dwelling').light).toBe('none');
     expect(programme('medina').light).toBe('pierced');
     expect(programme('chinese').light).toBe('paper');
     expect(programme('industrial-victorian').light).toBe('gas');
     expect(programme('cyberpunk').light).toBe('strip');
     expect(programme('elven').light).toBe('living');
     expect(programme('unknown').light).toBe('none');
-    const mesh=ultraDetails({...design,culture:'maori-pa',role:'civic.council-house'},plan);
-    const names=mesh.faces.map(f=>f.material).join(' ');
+    const mesh = ultraDetails({ ...design, culture: 'maori-pa', role: 'civic.council-house' }, plan);
+    const names = mesh.faces.map(f => f.material).join(' ');
     expect(names).toContain('torch-fibre');
     expect(names).not.toMatch(/lantern|flower|painted-sign|dressed-stone/);
   });
   it('only exposes log ends above ground on the outer corners of timber buildings', () => {
-    const { design,plan,floor }=fixture();
-    design.culture='barbarian';
-    const butts=()=>ultraDetails(design,plan).faces.filter(f=>f.material.includes('log-end'));
+    const { design, plan, floor } = fixture();
+    design.culture = 'barbarian';
+    const butts = () => ultraDetails(design, plan).faces.filter(f => f.material.includes('log-end'));
     expect(butts()).toHaveLength(0);
-    floor.wallMaterial='wood';
-    const mesh=ultraDetails(design,plan);
-    const ends=mesh.faces.filter(f=>f.material.includes('log-end'));
+    floor.wallMaterial = 'wood';
+    const mesh = ultraDetails(design, plan);
+    const ends = mesh.faces.filter(f => f.material.includes('log-end'));
     expect(ends.length).toBeGreaterThan(4);
-    for(const f of ends)for(const i of f.vertices){
-      const p=mesh.vertices[i];
-      expect(Math.abs(p.x)).toBeGreaterThan(4.5);
-      expect(Math.min(Math.abs(p.y),Math.abs(p.y-6))).toBeLessThan(.5);
-      expect(p.z).toBeGreaterThan(0);
-      expect(p.z).toBeLessThan(floor.height);
-    }
+    for (const f of ends)
+      for (const i of f.vertices) {
+        const p = mesh.vertices[i];
+        expect(Math.abs(p.x)).toBeGreaterThan(4.5);
+        expect(Math.min(Math.abs(p.y), Math.abs(p.y - 6))).toBeLessThan(0.5);
+        expect(p.z).toBeGreaterThan(0);
+        expect(p.z).toBeLessThan(floor.height);
+      }
   });
   it('uses ground-relative positions and protects all thresholds and bays using the current plan', () => {
     const { design, plan, floor, storey } = fixture();
@@ -120,7 +120,10 @@ describe('Ultra facade details', () => {
     expect(relief.some(v => v.y > 6.1)).toBe(true);
     expect(relief.every(v => v.y > 0.15 || Math.abs(v.x) > 4.7 || v.z > 2.45)).toBe(true);
 
-    for (const [wallMaterial, finish] of [['timber', 'oak-peg-head'], ['steel', 'folded-drip-cap']]) {
+    for (const [wallMaterial, finish] of [
+      ['timber', 'oak-peg-head'],
+      ['steel', 'folded-drip-cap'],
+    ]) {
       const current = { ...rich, levels: [floor, { ...floor, wallMaterial }] };
       expect(ultraDetails(current, plan).faces.some(face => face.material.startsWith(`city3d:detail:${finish}@`))).toBe(true);
     }

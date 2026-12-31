@@ -34,11 +34,7 @@ describe('Catalogue arrangements on one fixed plot', () => {
         const args = (seed: number) => [role, culture, 38, 42, 0.55, seed] as const;
         expect(new Set(sheetSeeds.map(seed => disposition(role, culture, seed))).size).toBe(5);
         for (const seed of sheetSeeds) {
-          const site =
-            sitePlots(...args(seed), 'auto') ??
-            millSite(...args(seed), 'auto') ??
-            serviceEstate(...args(seed)) ??
-            ceremonial(...args(seed));
+          const site = sitePlots(...args(seed), 'auto') ?? millSite(...args(seed), 'auto') ?? serviceEstate(...args(seed)) ?? ceremonial(...args(seed));
           const design = validateDesign({ ...example(true), role, culture, seed, variant: 'auto', ...site });
           const ground = design.levels[0].parts;
           const union = combine(ground, [], 'union');
@@ -68,13 +64,7 @@ describe('Catalogue arrangements on one fixed plot', () => {
   it('separates formal walks, food gardens and irrigated crops', () => {
     for (const role of ['garden', 'open.garden', 'chinampa', 'cemetery']) {
       const site = sitePlots(role, 'medina', 20, 24, 0.6, 631, 'auto')!;
-      const ground: PlanStorey = {
-        rooms: site.levels[0].parts.map((p, body) => ({ kind: 'ground', body, outline: p.outer, area: area(p) })),
-        doors: [],
-        windows: [],
-        stairs: [],
-        hearths: [],
-      };
+      const ground: PlanStorey = { rooms: site.levels[0].parts.map((p, body) => ({ kind: 'ground', body, outline: p.outer, area: area(p) })), doors: [], windows: [], stairs: [], hearths: [] };
       const design = { ...example(true), variant: 'auto', culture: 'medina', role, ...site };
       plantPlots(design, ground);
       const kinds = new Set(ground.furniture?.map(f => f.kind));

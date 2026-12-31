@@ -92,14 +92,23 @@ function repeatFloor(ctx: Ctx, ring: Point[], look: FloorLook) {
     canvas.width = canvas.height = Math.round(side * 40);
     const tile = canvas.getContext('2d');
     if (!tile) return;
-    tile.scale(40,40);
-    paintFloor(tile, [{x:0,y:0},{x:side,y:0},{x:side,y:side},{x:0,y:side}], look);
-    swatches.set(look,canvas);
+    tile.scale(40, 40);
+    paintFloor(
+      tile,
+      [
+        { x: 0, y: 0 },
+        { x: side, y: 0 },
+        { x: side, y: side },
+        { x: 0, y: side },
+      ],
+      look,
+    );
+    swatches.set(look, canvas);
   }
-  const pattern = ctx.createPattern(canvas,'repeat');
+  const pattern = ctx.createPattern(canvas, 'repeat');
   if (!pattern) return;
   const u = axisOf(ring);
-  pattern.setTransform({a:u.x/40,b:u.y/40,c:-u.y/40,d:u.x/40});
+  pattern.setTransform({ a: u.x / 40, b: u.y / 40, c: -u.y / 40, d: u.x / 40 });
   ctx.fillStyle = pattern;
   ctx.fill();
 }
@@ -110,9 +119,7 @@ function doorLeaf(ctx: Ctx, storey: PlanStorey, door: PlanDoor, bedroomDoorSwing
   if (isArch(door)) return;
   const { at, along, width, rooms } = door,
     first = storey.rooms[rooms[0]],
-    bedroom = bedroomDoorSwing && rooms[1] !== null
-      ? [first, storey.rooms[rooms[1]]].find(room => SLEEPING_ROOMS.has(room.kind))
-      : undefined,
+    bedroom = bedroomDoorSwing && rooms[1] !== null ? [first, storey.rooms[rooms[1]]].find(room => SLEEPING_ROOMS.has(room.kind)) : undefined,
     // Check near the boundary so the probe stays inside shallow rooms.
     probe = bedroom ? 0.1 : 0.45,
     turned = insideRing((bedroom ?? first).outline, { x: at.x - along.y * probe, y: at.y + along.x * probe }) ? 1 : -1,

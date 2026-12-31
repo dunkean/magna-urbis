@@ -91,7 +91,8 @@ it('keeps low savanna river plants leafy and lets mature acacias stand above the
   for (let i = 0; i < bank.length; i += 4) bank.set([128, 128, 48, 180], i);
   inputs.field.bank = bank;
   const trees = buildNearTrees(inputs, { ...view, area: { minX: 0, minY: 0, maxX: 192, maxY: 192 } });
-  let shrubs = 0, acacias = 0;
+  let shrubs = 0,
+    acacias = 0;
   for (let i = 0; i < trees.length; i += TREE_STRIDE) {
     if (trees[i + 11] & TREE_SCRUB) {
       expect(trees[i + 6]).toBe(0);

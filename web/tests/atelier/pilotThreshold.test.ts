@@ -88,15 +88,30 @@ describe('pilot door candidates', () => {
   ];
   it.each(obstacles)('protects the threshold from %s', (_, blocked) => {
     const clear = storey(room(rect(0, 0, 2, 3)), room(rect(0, -3, 2, 0)));
-    expect(doorCandidates(clear, wallsOf(clear).find(wall => !wall.outer)!)).not.toHaveLength(0);
+    expect(
+      doorCandidates(
+        clear,
+        wallsOf(clear).find(wall => !wall.outer)!,
+      ),
+    ).not.toHaveLength(0);
     const s = { ...clear, ...blocked };
-    expect(doorCandidates(s, wallsOf(s).find(wall => !wall.outer && !wall.loose)!)).toEqual([]);
+    expect(
+      doorCandidates(
+        s,
+        wallsOf(s).find(wall => !wall.outer && !wall.loose)!,
+      ),
+    ).toEqual([]);
   });
 
   it('does not make a room-to-room door in a loose wall', () => {
     const s = storey(room(rect(0, 0, 4, 3)));
     s.looseWalls = [{ a: { x: 0, y: 1 }, b: { x: 4, y: 1 } }];
-    expect(doorCandidates(s, wallsOf(s).find(wall => wall.loose)!)).toEqual([]);
+    expect(
+      doorCandidates(
+        s,
+        wallsOf(s).find(wall => wall.loose)!,
+      ),
+    ).toEqual([]);
   });
 
   it('rejects a partition that disappeared when two rooms were merged', () => {

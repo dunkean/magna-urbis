@@ -6,12 +6,7 @@ import { specialRooms } from '../src/v2/atelier/roomLabels';
 import type { PlanStorey } from '../src/v2/interiors/contract';
 
 function floor(n: number): PlanStorey {
-  const rooms = Array.from({ length: n }, (_, i) => ({
-    kind: 'cell' as const,
-    outline: rectangle({ x: i * 6, y: 0 }, { x: i * 6 + 6, y: 6 }).outer,
-    body: 0,
-    area: 30,
-  }));
+  const rooms = Array.from({ length: n }, (_, i) => ({ kind: 'cell' as const, outline: rectangle({ x: i * 6, y: 0 }, { x: i * 6 + 6, y: 6 }).outer, body: 0, area: 30 }));
   return { rooms, stairs: [], windows: [], doors: [], hearths: [] };
 }
 const uses = (s: PlanStorey) => s.rooms.map(r => r.purpose ?? r.kind);

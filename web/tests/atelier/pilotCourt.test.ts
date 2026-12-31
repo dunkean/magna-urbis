@@ -9,7 +9,12 @@ function room(x: number, y: number, right: number, bottom: number): PlanRoom {
     body: 0,
     kind: 'hall',
     area: (right - x) * (bottom - y),
-    outline: [{ x, y }, { x: right, y }, { x: right, y: bottom }, { x, y: bottom }],
+    outline: [
+      { x, y },
+      { x: right, y },
+      { x: right, y: bottom },
+      { x, y: bottom },
+    ],
   };
 }
 
@@ -24,38 +29,32 @@ function courtReachability(s: PlanStorey, entry: PlanDoor) {
 
 // Two doors in the north range look into the same enclosed court before edits.
 function court(...edits: PlanRoom[]): PlanStorey {
-  return {
-    rooms: [room(0, 0, 12, 2), room(0, 2, 2, 8), room(10, 2, 12, 8), room(0, 8, 12, 10), ...edits],
-    doors: [front],
-    windows: [],
-    stairs: [],
-    hearths: [],
-  };
+  return { rooms: [room(0, 0, 12, 2), room(0, 2, 2, 8), room(10, 2, 12, 8), room(0, 8, 12, 10), ...edits], doors: [front], windows: [], stairs: [], hearths: [] };
 }
 
 describe('pilot court access', () => {
   it('reserves one door-sized chord away from the long side of a nearby hall', () => {
-    const ring = Array.from({length: 16}, (_, i) => ({x: 1.15 * Math.cos(i*Math.PI/8), y: 1.15 * Math.sin(i*Math.PI/8)}));
+    const ring = Array.from({ length: 16 }, (_, i) => ({ x: 1.15 * Math.cos((i * Math.PI) / 8), y: 1.15 * Math.sin((i * Math.PI) / 8) }));
     const hall = { outer: room(-12, 1.3, 12, 5).outline, holes: [] };
     const cut = entranceFacet(ring, [hall]);
     const edges = cut.filter((p, i) => {
-      const q = cut[(i+1) % cut.length];
-      return Math.hypot(q.x-p.x, q.y-p.y) >= 1.15;
+      const q = cut[(i + 1) % cut.length];
+      return Math.hypot(q.x - p.x, q.y - p.y) >= 1.15;
     });
     expect(edges).toHaveLength(1);
     expect(edges[0].y).toBeLessThan(0);
-    const full = ring.map(p => ({x: p.x * 4, y: p.y * 4}));
+    const full = ring.map(p => ({ x: p.x * 4, y: p.y * 4 }));
     expect(entranceFacet(full, [])).toBe(full);
   });
 
   it('moves a blocked yard door within its room and leaves the public entrance intact', () => {
-    const street = { ...front, at: {x: 3, y: 0} };
-    const side: PlanDoor = { ...front, rooms: [1, null], front: false, pilotCourt: true, at: {x: 3, y: 2.3} };
-    const s: PlanStorey = { ...court(), rooms: [room(0,0,6,2), room(0,2.3,6,6)], doors:[street,side], wall:0.2 };
+    const street = { ...front, at: { x: 3, y: 0 } };
+    const side: PlanDoor = { ...front, rooms: [1, null], front: false, pilotCourt: true, at: { x: 3, y: 2.3 } };
+    const s: PlanStorey = { ...court(), rooms: [room(0, 0, 6, 2), room(0, 2.3, 6, 6)], doors: [street, side], wall: 0.2 };
     expect(outdoorAreas(s)(side)).toBe(-1);
     expect(moveBlockedEntries(s)).toBe(true);
     expect(s.doors[0]).toBe(street);
-    expect(s.doors[1]).toMatchObject({rooms:[1,null], front:false, pilotCourt:true});
+    expect(s.doors[1]).toMatchObject({ rooms: [1, null], front: false, pilotCourt: true });
     expect(outdoorAreas(s)(s.doors[1])).toBe(0);
   });
 

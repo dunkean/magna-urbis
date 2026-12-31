@@ -67,19 +67,21 @@ export function siteFamily(d: Design, width: number, depth: number, wealth: numb
   let entry = w / 2;
   // The hospice shelters travellers around a protected court. Smaller
   // practices keep treatment on the entrance floor, with a rear dispensary.
-  const forms = hospice ? ['court', 'patio', 'double', 'side', 'court']
-    : outpatient ? ['elbow', 'hall', 'rear', 'tail']
-    : h.court
-    ? ['patio', 'court', 'side', 'elbow', 'patio', 'double', 'court']
-    : row
-      ? ['rear', 'elbow', 'side', 'tail', 'double', 'court', 'rear']
-      : school
-        ? ['double', 'court', 'comb', 'side', 'patio', 'tail', 'elbow']
-        : caravan
-          ? ['court', 'side', 'double', 'patio', 'elbow', 'court', 'tail']
-          : farm
-            ? ['elbow', 'hall', 'rear', 'tail', 'court', 'side', 'elbow']
-            : ['tail', 'elbow', 'court', 'rear', 'side', 'hall', 'double'];
+  const forms = hospice
+    ? ['court', 'patio', 'double', 'side', 'court']
+    : outpatient
+      ? ['elbow', 'hall', 'rear', 'tail']
+      : h.court
+        ? ['patio', 'court', 'side', 'elbow', 'patio', 'double', 'court']
+        : row
+          ? ['rear', 'elbow', 'side', 'tail', 'double', 'court', 'rear']
+          : school
+            ? ['double', 'court', 'comb', 'side', 'patio', 'tail', 'elbow']
+            : caravan
+              ? ['court', 'side', 'double', 'patio', 'elbow', 'court', 'tail']
+              : farm
+                ? ['elbow', 'hall', 'rear', 'tail', 'court', 'side', 'elbow']
+                : ['tail', 'elbow', 'court', 'rear', 'side', 'hall', 'double'];
   let form = forms[Math.floor(draw * forms.length)];
   if (span < 11 || w < 7.5) form = 'hall';
   else if (w < 14 || span < 16) form = ['hall', 'rear', 'elbow', 'tail'][Math.floor(draw * 4)];

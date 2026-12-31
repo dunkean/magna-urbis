@@ -17,12 +17,7 @@ import { treeMaterial } from '../../src/v2/treeLook';
 vi.mock('../../src/v2/displayForest', async original => {
   const field = { key: 'held', n: 1, width: 1024, x: 0, y: 0, rgba: Uint8Array.of(255, 128, 128, 255) };
   const dry = () => 0;
-  return {
-    ...(await original<typeof import('../../src/v2/displayForest')>()),
-    v2DisplayForest: () => field,
-    v2BuildingOccupation: () => ({ read: () => undefined }),
-    v2VegetationWater: () => dry,
-  };
+  return { ...(await original<typeof import('../../src/v2/displayForest')>()), v2DisplayForest: () => field, v2BuildingOccupation: () => ({ read: () => undefined }), v2VegetationWater: () => dry };
 });
 
 describe('Satellite trees over a paper wash', () => {
@@ -46,8 +41,7 @@ describe('Satellite trees over a paper wash', () => {
   });
 
   it('uses the same light-quality forest policy', () => {
-    for (const id of ['satellite', 'satellite-2'] as const)
-      expect(style(id, 'view2d', 'light').stack.material).toMatchObject({ kind: 'physical', forest: { crowns: false } });
+    for (const id of ['satellite', 'satellite-2'] as const) expect(style(id, 'view2d', 'light').stack.material).toMatchObject({ kind: 'physical', forest: { crowns: false } });
   });
 
   it('keeps the physical tree source and model selector inputs on a live switch and in mesh exports', async () => {
@@ -56,7 +50,12 @@ describe('Satellite trees over a paper wash', () => {
     world.settlements = [];
     world.landuse = undefined;
     const settings = defaultSettings();
-    const map = new MapState(() => {}, {} as ConstructorParameters<typeof MapState>[1], false, () => false);
+    const map = new MapState(
+      () => {},
+      {} as ConstructorParameters<typeof MapState>[1],
+      false,
+      () => false,
+    );
     map.world = world;
     map.settings = settings;
     const parts = { town: {}, water: {}, cartography: {} } as unknown as ConstructorParameters<typeof WorldVolumes>[1];

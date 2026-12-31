@@ -19,9 +19,7 @@ export function courtFinish(parcel: Pick<CityParcel, 'allocation' | 'district' |
   return slab ? 'slabs' : 'setts';
 }
 
-type CourtBuilding = Pick<CityBuilding, 'parcel' | 'ruins' | 'role'> & {
-  building: Pick<CityBuilding['building'], 'historicalCondition'> & { programme?: { state?: string | null } | null };
-};
+type CourtBuilding = Pick<CityBuilding, 'parcel' | 'ruins' | 'role'> & { building: Pick<CityBuilding['building'], 'historicalCondition'> & { programme?: { state?: string | null } | null } };
 
 /** Layouts are shared by multiple snapshots. A collapsed building must not
  * leave a permanent mark on the original plan when the user restores it. */

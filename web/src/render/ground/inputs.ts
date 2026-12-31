@@ -477,8 +477,7 @@ export class GroundInputs {
         request = pending.requests.get(module)!;
       }
       if (request.state === 'failed') throw request.error;
-      for (const { name, data, format, width, height, filter, levels } of request.data)
-        yield* this.stageTexture(pending, name, data, format, width, height, filter === 'mipmap' ? levels ?? 1 : 1, [data]);
+      for (const { name, data, format, width, height, filter, levels } of request.data) yield* this.stageTexture(pending, name, data, format, width, height, filter === 'mipmap' ? (levels ?? 1) : 1, [data]);
     }
   }
 

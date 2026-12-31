@@ -6,7 +6,13 @@ import pass from './landCrowns.pass.glsl?raw';
 export const crownsPass = pass;
 
 // forest.rs crown placement (forestCrown), shared by land-crown-cells and land-crowns; uForestLevels is a uniform so the level loop stays rolled.
-export const crowns: GroundModule = { name: 'crowns', glsl, requires: ['noise', 'climate', 'relief', 'landUse', 'stand', 'forestCommon', 'rivers'], inputs: ['height', 'coast', 'lakeCoverage', 'forest', 'bank', 'occupation', 'beach', 'landDetail', 'landClass'], uniforms: () => ({ uForestLevels: 7 }) };
+export const crowns: GroundModule = {
+  name: 'crowns',
+  glsl,
+  requires: ['noise', 'climate', 'relief', 'landUse', 'stand', 'forestCommon', 'rivers'],
+  inputs: ['height', 'coast', 'lakeCoverage', 'forest', 'bank', 'occupation', 'beach', 'landDetail', 'landClass'],
+  uniforms: () => ({ uForestLevels: 7 }),
+};
 
 /**
  * Footprint (m/px) from which no stand can resolve crowns, so the baker skips land-crowns and land-cover never reads its words.

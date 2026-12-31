@@ -277,8 +277,7 @@ export function ochreHerb([r, g, b]: readonly number[]): [number, number, number
 }
 
 /** Landform thresholds for near-ground placement, in landEnv.glsl order. */
-const mineralLimits = new Map(ZONES.map(([name, climate]) => [name, climate.art[6].map(share =>
-  share > 0 ? 0.5 * Math.log((1 - share) / share) : Infinity)]));
+const mineralLimits = new Map(ZONES.map(([name, climate]) => [name, climate.art[6].map(share => (share > 0 ? 0.5 * Math.log((1 - share) / share) : Infinity))]));
 export function landformLimits(zone?: string) {
   const limits = zone && mineralLimits.get(zone);
   return limits && limits.some(Number.isFinite) ? limits : undefined;

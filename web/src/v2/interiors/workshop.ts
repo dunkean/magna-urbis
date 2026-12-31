@@ -6,7 +6,7 @@ import { fileName, saveFile } from '../battlemap/dom';
 import { translate } from '../i18n';
 import { M } from './messages';
 
-type WorkshopCopy = NonNullable<StandaloneBuilding['atelier']> & {plot?: Shape};
+type WorkshopCopy = NonNullable<StandaloneBuilding['atelier']> & { plot?: Shape };
 type Prepared = ReturnType<typeof import('../atelier/placement').workshopInterior>;
 const prepared = new WeakMap<WorkshopCopy, Prepared>();
 
@@ -38,14 +38,16 @@ export async function editWorkshopCopy(title: string, input: WorkshopCopy | { ca
       const { tab } = editor;
       let dispose: (() => void) | undefined;
       try {
-        const values: Record<string,string> = { [transferKey]: source };
+        const values: Record<string, string> = { [transferKey]: source };
         if ('plot' in input && input.plot) values[plotKey] = JSON.stringify(input.plot);
         if (apply && typeof BroadcastChannel !== 'undefined') {
           const key = 'mu-workshop-' + crypto.randomUUID();
           values[targetKey] = key;
           const channel = new BroadcastChannel(key);
           let closed = false;
-          const timer = window.setInterval(() => { if (tab.closed) dispose?.(); }, 3000);
+          const timer = window.setInterval(() => {
+            if (tab.closed) dispose?.();
+          }, 3000);
           dispose = () => {
             closed = true;
             channel.close();
@@ -61,12 +63,14 @@ export async function editWorkshopCopy(title: string, input: WorkshopCopy | { ca
               if (!closed) channel.postMessage({ ok: true });
             } catch (e) {
               if (!closed) channel.postMessage({ error: e instanceof Error ? e.message : String(e) });
-            } finally { busy = false; }
+            } finally {
+              busy = false;
+            }
           };
         }
         const url = new URL(location.pathname, location.href);
         url.searchParams.set('atelier', '1');
-        if (import.meta.env.VITE_ATELIER_PILOT === '1') url.searchParams.set('plans','1');
+        if (import.meta.env.VITE_ATELIER_PILOT === '1') url.searchParams.set('plans', '1');
         if (new URLSearchParams(location.search).get('test') === '1') url.searchParams.set('test', '1');
         url.searchParams.set('lang', document.documentElement.lang);
         if (!editor.load(url, values, dispose)) dispose?.();

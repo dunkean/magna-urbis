@@ -41,8 +41,7 @@ export function stronghold(role: string, culture: string, width: number, depth: 
   const guns = plan === 'bastions';
   const rich = rng.chance(wealth);
   const style = rng.fork('fabric');
-  const square = east || timber || guns || (oasis && culture !== 'persian') ||
-    ['dwarven', 'duergar-hold', 'byzantine-greek', 'ottoman', 'giant-hold'].includes(culture);
+  const square = east || timber || guns || (oasis && culture !== 'persian') || ['dwarven', 'duergar-hold', 'byzantine-greek', 'ottoman', 'giant-hold'].includes(culture);
   const dry = oasis || imperial || guns;
   const finish = timber ? 'shingle' : guns ? 'stone' : oasis ? 'plaster' : east || imperial ? 'tile' : style.pick(['slate', 'lead', 'tile']);
   const face = timber ? 'timber' : oasis ? (rich ? 'plaster' : 'earth') : east || guns ? 'brick' : 'ashlar';
@@ -50,16 +49,8 @@ export function stronghold(role: string, culture: string, width: number, depth: 
   const height = guns || timber ? 2 : Math.min(5, 3 + Number(tall) + Number(wealth >= 0.65));
   const hallFloors = Math.min(height - 1, rich && !military ? 3 : 2);
   const walk: Cap = { roof: 'flat', pitch: 0, extra: timber ? 0.5 : guns ? 1.4 : 2.2, cover: timber ? 'shingle' : 'stone' };
-  const guard: Cap = {
-    roof: dry ? 'flat' : east ? 'hip' : square ? 'pyramid' : 'cone',
-    pitch: dry ? 0 : canopy ? 62 : east ? 31 : timber ? 37 : style.int(46, 55),
-    extra: guns ? 2.4 : timber ? 3 : style.int(5, 8),
-  };
-  const main: Cap = {
-    roof: dry ? 'flat' : east ? 'hip' : canopy ? 'cone' : style.pick(['hip', 'pyramid'] as const),
-    pitch: dry ? 0 : canopy ? 55 : east ? 30 : 43,
-    extra: guns ? 0 : tall ? 3 : 2,
-  };
+  const guard: Cap = { roof: dry ? 'flat' : east ? 'hip' : square ? 'pyramid' : 'cone', pitch: dry ? 0 : canopy ? 62 : east ? 31 : timber ? 37 : style.int(46, 55), extra: guns ? 2.4 : timber ? 3 : style.int(5, 8) };
+  const main: Cap = { roof: dry ? 'flat' : east ? 'hip' : canopy ? 'cone' : style.pick(['hip', 'pyramid'] as const), pitch: dry ? 0 : canopy ? 55 : east ? 30 : 43, extra: guns ? 0 : tall ? 3 : 2 };
   const hall: Cap = { roof: oasis ? 'flat' : timber || style.chance(0.35) ? 'gable' : 'hip', pitch: oasis ? 0 : east ? 29 : 41, extra: 2 };
   const low: Cap = { roof: oasis || guns ? 'flat' : east ? 'hip' : 'gable', pitch: oasis || guns ? 0 : 32, extra: 0.8 };
   const shrine: Cap = { roof: oasis || imperial ? 'dome' : 'gable', pitch: 48, extra: 4.5 };
@@ -75,10 +66,12 @@ export function stronghold(role: string, culture: string, width: number, depth: 
     // short turrets retain their headroom and the original eave datum.
     if (purpose === 'tower' && cap.extra >= 3.4) {
       const axes = ['x', 'y'] as const;
-      const span = Math.min(...axes.map(axis => {
-        const coords = shape.outer.map(p => p[axis]);
-        return Math.max(...coords) - Math.min(...coords);
-      }));
+      const span = Math.min(
+        ...axes.map(axis => {
+          const coords = shape.outer.map(p => p[axis]);
+          return Math.max(...coords) - Math.min(...coords);
+        }),
+      );
       if (span >= 5.2) {
         const rooms = Math.floor(cap.extra / 3.4);
         floors += rooms;
@@ -104,7 +97,17 @@ export function stronghold(role: string, culture: string, width: number, depth: 
     }
   };
   const box = (a: number, b: number, x: number, y: number, cap: Cap, floors = 1, purpose?: Part['program']) =>
-    add([[a, b], [x, b], [x, y], [a, y]], cap, floors, purpose);
+    add(
+      [
+        [a, b],
+        [x, b],
+        [x, y],
+        [a, y],
+      ],
+      cap,
+      floors,
+      purpose,
+    );
   // Leave straight landing faces on the four axes of each round tower. A
   // tangent point on a circle is not a connection for the room solver.
   function tower(x: number, y: number, radius: number, extra = guard.extra, floors = 1, forceSquare = false) {
@@ -114,16 +117,45 @@ export function stronghold(role: string, culture: string, width: number, depth: 
       box(x - radius, y - radius, x + radius, y + radius, cap, floors, 'tower');
       return;
     }
-    const r = radius, a = 0.46 * r, b = 0.77 * r;
-    const outline: Vertex[] = [[-a, -r], [a, -r], [b, -b], [r, -a], [r, a], [b, b],
-      [a, r], [-a, r], [-b, b], [-r, a], [-r, -a], [-b, -b]];
-    add(outline.map(([u, v]) => [x + u, y + v]), cap, floors, 'tower');
+    const r = radius,
+      a = 0.46 * r,
+      b = 0.77 * r;
+    const outline: Vertex[] = [
+      [-a, -r],
+      [a, -r],
+      [b, -b],
+      [r, -a],
+      [r, a],
+      [b, b],
+      [a, r],
+      [-a, r],
+      [-b, b],
+      [-r, a],
+      [-r, -a],
+      [-b, -b],
+    ];
+    add(
+      outline.map(([u, v]) => [x + u, y + v]),
+      cap,
+      floors,
+      'tower',
+    );
   }
   const curtain = (x0: number, y0: number, x1: number, y1: number) => box(x0, y0, x1, y1, walk, 1, 'rampart');
   const slope = (x: number, y: number, end: number, foot: number, cap = walk) => {
     const skew = ((end - x) * w) / ((foot - y) * d);
     const half = Math.max(4, Math.min(6, (135 * Math.hypot(1, skew)) / w));
-    add([[x - half, y], [x + half, y], [end + half, foot], [end - half, foot]], cap, 1, cap === walk ? 'rampart' : undefined);
+    add(
+      [
+        [x - half, y],
+        [x + half, y],
+        [end + half, foot],
+        [end - half, foot],
+      ],
+      cap,
+      1,
+      cap === walk ? 'rampart' : undefined,
+    );
   };
   const passage = (x: number, y: number, foot: number) => box(x - 7, y, x + 7, foot, arch, 1, 'gate');
   // The front door and the exit face free air. Guard chambers flank the
@@ -149,22 +181,35 @@ export function stronghold(role: string, culture: string, width: number, depth: 
       if (!timber) tower(50, 32, 8, 3, height - 1);
       const broad = rng.chance(0.5);
       for (const west of [true, false]) {
-        const x = (n: number) => west ? n : 100 - n;
+        const x = (n: number) => (west ? n : 100 - n);
         const shoulder = rng.int(12, 19);
         const belly = rng.int(1, 6);
         const lodge = west || rich;
         // Outer and inner ends of each radial seam, from hall to gate.
         const joints: [number, number, number, number][] = [
-          [35, 4, 35, 21], [shoulder, 15, shoulder + 9, 29],
+          [35, 4, 35, 21],
+          [shoulder, 15, shoulder + 9, 29],
           [belly, 39, lodge ? 24 : belly + 10, 41],
           [belly, 64, lodge ? 24 : belly + 10, 61],
-          [broad ? 9 : 18, 83, broad ? 20 : 29, 71], [35, 95, 35, 82],
+          [broad ? 9 : 18, 83, broad ? 20 : 29, 71],
+          [35, 95, 35, 82],
         ];
         for (let i = 1; i < joints.length; i++) {
-          const [a, b, c, e] = joints[i - 1], [f, g, h, k] = joints[i];
+          const [a, b, c, e] = joints[i - 1],
+            [f, g, h, k] = joints[i];
           const guardBay = i === 2 || (i === 4 && broad);
           const cap = i === 3 && lodge ? hall : guardBay ? { ...low, extra: guard.extra - 1 } : walk;
-          add([[x(a), b], [x(f), g], [x(h), k], [x(c), e]], cap, 1, cap === walk ? 'rampart' : guardBay ? 'tower' : undefined);
+          add(
+            [
+              [x(a), b],
+              [x(f), g],
+              [x(h), k],
+              [x(c), e],
+            ],
+            cap,
+            1,
+            cap === walk ? 'rampart' : guardBay ? 'tower' : undefined,
+          );
         }
       }
       box(35, 82, 43, 95, low);
@@ -225,10 +270,23 @@ export function stronghold(role: string, culture: string, width: number, depth: 
       // Post-medieval artillery fort. The salient faces project beyond the
       // curtains, with short returning flanks and low casemates behind them.
       const tip = rng.int(5, 9);
-      for (const sx of [1, -1]) for (const sy of [1, -1]) {
-        const bastion: Vertex[] = [[0, 0], [24, tip], [24, 19], [19, 19], [19, 24], [tip, 24]];
-        add(bastion.map(([x, y]) => [sx > 0 ? x : 100 - x, sy > 0 ? y : 100 - y]), guard, 1, 'tower');
-      }
+      for (const sx of [1, -1])
+        for (const sy of [1, -1]) {
+          const bastion: Vertex[] = [
+            [0, 0],
+            [24, tip],
+            [24, 19],
+            [19, 19],
+            [19, 24],
+            [tip, 24],
+          ];
+          add(
+            bastion.map(([x, y]) => [sx > 0 ? x : 100 - x, sy > 0 ? y : 100 - y]),
+            guard,
+            1,
+            'tower',
+          );
+        }
       curtain(24, 8, 76, 18);
       box(34, 18, 66, 36, main, height, 'keep');
       const battery = rng.chance(0.5);

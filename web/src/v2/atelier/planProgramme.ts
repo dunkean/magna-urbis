@@ -150,11 +150,29 @@ const articles: Partial<Record<Recipe, FittingKind>> = {
   rack: 'rack',
   forum: 'stall',
   landing: 'pier',
-  crossing: 'rail', fence: 'rail', ropewalk: 'rack', common: 'tree', arch: 'pier',
-  trap: 'rack', charcoal: 'furnace', channel: 'pump', barrow: 'stone', apiary: 'barrel',
-  steps: 'upperstep', terrace: 'pillar', pit: 'tier', cache: 'crates', stack: 'stone',
-  salt: 'pool', platform: 'dais', tunnel: 'stone', plaza: 'font', stupa: 'pillar',
-  ghat: 'upperstep', quarry: 'stone', stepwell: 'upperstep',
+  crossing: 'rail',
+  fence: 'rail',
+  ropewalk: 'rack',
+  common: 'tree',
+  arch: 'pier',
+  trap: 'rack',
+  charcoal: 'furnace',
+  channel: 'pump',
+  barrow: 'stone',
+  apiary: 'barrel',
+  steps: 'upperstep',
+  terrace: 'pillar',
+  pit: 'tier',
+  cache: 'crates',
+  stack: 'stone',
+  salt: 'pool',
+  platform: 'dais',
+  tunnel: 'stone',
+  plaza: 'font',
+  stupa: 'pillar',
+  ghat: 'upperstep',
+  quarry: 'stone',
+  stepwell: 'upperstep',
   pyre: 'logs',
   shipyard: 'logs',
   pen: 'trough',
@@ -187,20 +205,28 @@ const fittings: Partial<Record<RoomUse, FittingKind>> = {
  * The outer roof ranges can step in or out without forcing corridors. */
 export function compactWorkshop(map: Footprint, toward: Point, seed: number, yardStore: boolean): PlanStorey | undefined {
   if (map.land.length !== 1 || map.land[0].holes.length || map.bodies.length > 2 || map.programs.some(Boolean)) return;
-  const land = map.land[0], gross = area(land);
+  const land = map.land[0],
+    gross = area(land);
   if (gross < 24 || gross > 160) return;
-  const front = land.outer.map((a, i) => {
-    const b = land.outer[(i + 1) % land.outer.length];
-    return { a, b, distance: distToSeg(toward, a, b) };
-  }).filter(w => dist(w.a, w.b) >= 1.5).sort((a,b) => a.distance - b.distance)[0];
+  const front = land.outer
+    .map((a, i) => {
+      const b = land.outer[(i + 1) % land.outer.length];
+      return { a, b, distance: distToSeg(toward, a, b) };
+    })
+    .filter(w => dist(w.a, w.b) >= 1.5)
+    .sort((a, b) => a.distance - b.distance)[0];
   if (!front) return;
-  const axis = norm(sub(front.b, front.a)), normal = perp(axis);
+  const axis = norm(sub(front.b, front.a)),
+    normal = perp(axis);
   const depth = (p: Point) => dot(sub(p, front.a), normal);
-  const back = land.outer.map(depth).reduce((a,b) => Math.abs(a) > Math.abs(b) ? a : b);
+  const back = land.outer.map(depth).reduce((a, b) => (Math.abs(a) > Math.abs(b) ? a : b));
   const plan: PlanStorey = { rooms: [], windows: [], doors: [], stairs: [], hearths: [] };
   const room = (outline: Point[], kind: 'hall' | 'store') => {
     const pole = inscribed(outline, [], 0.1, 1.6).c;
-    const body = Math.max(0, map.bodies.findIndex(ring => polygonContains(ring, pole)));
+    const body = Math.max(
+      0,
+      map.bodies.findIndex(ring => polygonContains(ring, pole)),
+    );
     plan.rooms.push({ body, outline, kind, area: 0, ...(kind === 'hall' && { purpose: 'openWorkshop' }) });
   };
   if (yardStore || gross < 38) room(land.outer, 'hall');
@@ -211,9 +237,8 @@ export function compactWorkshop(map: Footprint, toward: Point, seed: number, yar
       const at = add(front.a, scale(normal, back * fraction));
       const cut = splitOutline(land.outer, at, axis, toward);
       if (!cut || cut.some(r => !valid(shape(r)) || inscribed(r, [], 0.1, 1.3).r < 1.1)) continue;
-      const [work, stock] = cut.sort((a,b) => area(shape(b)) - area(shape(a)));
-      if (area(shape(stock)) < 8 || area(shape(stock)) > gross * 0.36 ||
-          !work.some(p => dist(p, front.a) < 1e-6) || !work.some(p => dist(p, front.b) < 1e-6)) continue;
+      const [work, stock] = cut.sort((a, b) => area(shape(b)) - area(shape(a)));
+      if (area(shape(stock)) < 8 || area(shape(stock)) > gross * 0.36 || !work.some(p => dist(p, front.a) < 1e-6) || !work.some(p => dist(p, front.b) < 1e-6)) continue;
       // In a broad rectangular shop a rear corner can hold all the
       // stock. The other side gives the work floor a second facade.
       const span = dist(front.a, front.b);
@@ -222,8 +247,7 @@ export function compactWorkshop(map: Footprint, toward: Point, seed: number, yar
         if (corner) {
           const bay = shape(corner[rng.int(0, 1)]);
           const rest = clip([land], [bay], 'difference');
-          if (area(bay) >= 8 && valid(bay) && rest.length === 1 && !rest[0].holes.length && valid(rest[0]) &&
-              inscribed(bay.outer, [], 0.1, 1.3).r >= 1.1) {
+          if (area(bay) >= 8 && valid(bay) && rest.length === 1 && !rest[0].holes.length && valid(rest[0]) && inscribed(bay.outer, [], 0.1, 1.3).r >= 1.1) {
             room(rest[0].outer, 'hall');
             room(bay.outer, 'store');
             break;
@@ -249,7 +273,7 @@ function partition(outline: Point[], kinds: RoomUse[], toward: Point, seed: numb
     const { c, u, hu, hv } = obb(ring);
     if (hu < 3 || hv < 1.4) break;
     const sign = dot(sub(toward, c), u) < 0 ? 1 : -1;
-    const shift = Math.min(0.10, Math.max(0, (hu - 2.8) / (2 * hu)));
+    const shift = Math.min(0.1, Math.max(0, (hu - 2.8) / (2 * hu)));
     const fraction = kinds[j] === 'choir' ? 0.72 : 0.5 + rng.range(-shift, shift);
     const at = add(c, scale(u, sign * hu * (2 * fraction - 1)));
     const cut = splitOutline(ring, at, perp(u), at);
@@ -291,15 +315,20 @@ function furnish(s: PlanStorey, ring: Point[], kind: FittingKind, rows: boolean)
  * reuse the compact MU fittings on a rejected or empty native recipe. */
 export function siteDetails(s: PlanStorey, recipe: Recipe) {
   if (!isSite(recipe) || !s.rooms.length || s.furniture?.length) return;
-  const room = s.rooms.reduce((a, b) => a.area > b.area ? a : b);
+  const room = s.rooms.reduce((a, b) => (a.area > b.area ? a : b));
   const piece = articles[recipe] ?? 'stone';
   furnish(s, room.outline, piece, false);
   if (!s.furniture?.length) {
     const { c, r } = inscribed(room.outline, [], 0.02, 1);
     if (r > 0) {
       const a = r * 0.55;
-      const outline = [[-a,-a],[a,-a],[a,a],[-a,a]].map(([x,y])=>({x:c.x+x,y:c.y+y}));
-      s.furniture = [{kind:piece,outline}];
+      const outline = [
+        [-a, -a],
+        [a, -a],
+        [a, a],
+        [-a, a],
+      ].map(([x, y]) => ({ x: c.x + x, y: c.y + y }));
+      s.furniture = [{ kind: piece, outline }];
     }
   }
 }

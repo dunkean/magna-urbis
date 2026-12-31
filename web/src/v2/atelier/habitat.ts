@@ -1,7 +1,7 @@
 import modern from '../../../../rust/crates/core/src/urban/forms/styles_modern.json';
 import type { PlanStorey } from './types';
 
-export const indoorSanitation = (culture:string) => Object.hasOwn(modern.cultures,culture);
+export const indoorSanitation = (culture: string) => Object.hasOwn(modern.cultures, culture);
 
 // In a living tree the street entrance may be only a staircase through
 // the trunk. Shared latrines can serve the inhabited crown directly,
@@ -30,7 +30,6 @@ export function habitat(culture: string, wealth: number) {
   const row = /^(bastide|hanseatic|venetian-lagoon|japanese-jokamachi|dwarven|duergar-hold|gnomish)$/.test(culture);
   const communal = /^(barbarian(-.*)?|norse-ringfort|native-iroquoian|kraal|orcish|celtic-oppidum)$/.test(culture);
   const dry = /^(medina|persian|oasis-caravan|ksar-oasis|sahel|native-pueblo|mesopotamian|egyptian-planned|levantine-tell|nubian-fortified)$/.test(culture);
-  return { indoorSanitation: indoorSanitation(culture), upperSanitation: upperSanitation(culture),
-    court, row, communal, dry, wealth: Math.max(0, Math.min(1, wealth)) };
+  return { indoorSanitation: indoorSanitation(culture), upperSanitation: upperSanitation(culture), court, row, communal, dry, wealth: Math.max(0, Math.min(1, wealth)) };
 }
 export type Habitat = ReturnType<typeof habitat>;

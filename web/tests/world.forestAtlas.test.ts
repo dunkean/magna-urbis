@@ -5,29 +5,53 @@ import { ForestAtlas } from '../src/render/world/forestAtlas';
 /** Exercise the real optional allocation and upload checks against a stateful WebGL stub. */
 function fixture(width?: number) {
   const decode = vi.fn(async () => {});
-  vi.stubGlobal('Image', class {
-    src = '';
-    get naturalWidth() {
-      return width ?? (this.src.includes('crowns-small') ? 896 : this.src.includes('crowns-compact') ? 1792 : 3584);
-    }
-    get naturalHeight() {
-      return this.naturalWidth * 9 / 14;
-    }
-    decode = decode;
-  });
+  vi.stubGlobal(
+    'Image',
+    class {
+      src = '';
+      get naturalWidth() {
+        return width ?? (this.src.includes('crowns-small') ? 896 : this.src.includes('crowns-compact') ? 1792 : 3584);
+      }
+      get naturalHeight() {
+        return (this.naturalWidth * 9) / 14;
+      }
+      decode = decode;
+    },
+  );
   const state = new Map<number, unknown>();
   const bindings = new Map<number, unknown>();
   let active = 100;
   const mock = {
-    NO_ERROR: 0, NONE: 0, TEXTURE0: 100, ACTIVE_TEXTURE: 1, TEXTURE_BINDING_2D: 2, TEXTURE_2D: 3,
-    PIXEL_UNPACK_BUFFER: 4, PIXEL_UNPACK_BUFFER_BINDING: 5, UNPACK_FLIP_Y_WEBGL: 6, UNPACK_PREMULTIPLY_ALPHA_WEBGL: 7,
-    UNPACK_COLORSPACE_CONVERSION_WEBGL: 8, UNPACK_ROW_LENGTH: 9, UNPACK_SKIP_PIXELS: 10, UNPACK_SKIP_ROWS: 11,
-    RGBA8: 12, TEXTURE_MIN_FILTER: 13, TEXTURE_MAG_FILTER: 14, LINEAR_MIPMAP_LINEAR: 15, LINEAR: 16,
-    TEXTURE_WRAP_S: 17, TEXTURE_WRAP_T: 18, CLAMP_TO_EDGE: 19, RGBA: 20, UNSIGNED_BYTE: 21,
+    NO_ERROR: 0,
+    NONE: 0,
+    TEXTURE0: 100,
+    ACTIVE_TEXTURE: 1,
+    TEXTURE_BINDING_2D: 2,
+    TEXTURE_2D: 3,
+    PIXEL_UNPACK_BUFFER: 4,
+    PIXEL_UNPACK_BUFFER_BINDING: 5,
+    UNPACK_FLIP_Y_WEBGL: 6,
+    UNPACK_PREMULTIPLY_ALPHA_WEBGL: 7,
+    UNPACK_COLORSPACE_CONVERSION_WEBGL: 8,
+    UNPACK_ROW_LENGTH: 9,
+    UNPACK_SKIP_PIXELS: 10,
+    UNPACK_SKIP_ROWS: 11,
+    RGBA8: 12,
+    TEXTURE_MIN_FILTER: 13,
+    TEXTURE_MAG_FILTER: 14,
+    LINEAR_MIPMAP_LINEAR: 15,
+    LINEAR: 16,
+    TEXTURE_WRAP_S: 17,
+    TEXTURE_WRAP_T: 18,
+    CLAMP_TO_EDGE: 19,
+    RGBA: 20,
+    UNSIGNED_BYTE: 21,
     isContextLost: vi.fn(() => false),
     getError: () => 0,
-    getParameter: (key: number) => key === 1 ? active : key === 2 ? bindings.get(active) : state.get(key) ?? 4096,
-    activeTexture: (unit: number) => { active = unit; },
+    getParameter: (key: number) => (key === 1 ? active : key === 2 ? bindings.get(active) : (state.get(key) ?? 4096)),
+    activeTexture: (unit: number) => {
+      active = unit;
+    },
     bindTexture: (_target: number, texture: unknown) => bindings.set(active, texture),
     bindBuffer: (_target: number, buffer: unknown) => state.set(5, buffer),
     pixelStorei: (name: number, value: number) => state.set(name, value),
@@ -40,7 +64,8 @@ function fixture(width?: number) {
     uniform1i: vi.fn(),
   };
   const gl = mock as unknown as WebGL2RenderingContext;
-  const atlas = new ForestAtlas(), invalidate = vi.fn();
+  const atlas = new ForestAtlas(),
+    invalidate = vi.fn();
   const prepare = () => atlas.prepare(gl, invalidate);
   const ledger = gpuContext(gl).ledger;
   return { atlas, gl, mock, state, bindings, decode, prepare, invalidate, ledger };
@@ -87,8 +112,13 @@ describe('optional forest atlas', () => {
   it.each([false, true])('premultiplies the top-first sheet and restores WebGL state even on upload failure (%s)', async fail => {
     const { atlas, gl, mock, state, bindings, prepare, ledger } = fixture();
     const original = new Map<number, unknown>([
-      [gl.PIXEL_UNPACK_BUFFER_BINDING, {}], [gl.UNPACK_FLIP_Y_WEBGL, 1], [gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0],
-      [gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, 0x9244], [gl.UNPACK_ROW_LENGTH, 64], [gl.UNPACK_SKIP_PIXELS, 4], [gl.UNPACK_SKIP_ROWS, 6],
+      [gl.PIXEL_UNPACK_BUFFER_BINDING, {}],
+      [gl.UNPACK_FLIP_Y_WEBGL, 1],
+      [gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0],
+      [gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, 0x9244],
+      [gl.UNPACK_ROW_LENGTH, 64],
+      [gl.UNPACK_SKIP_PIXELS, 4],
+      [gl.UNPACK_SKIP_ROWS, 6],
     ]);
     original.forEach((value, key) => state.set(key, value));
     const previous = {};
@@ -188,7 +218,10 @@ describe('optional forest atlas', () => {
     const { atlas, gl, mock, prepare, decode, ledger } = fixture();
     if (reason === 'decode') decode.mockRejectedValueOnce(new Error('missing'));
     if (reason === 'allocation') mock.createTexture.mockReturnValueOnce(null);
-    if (reason === 'upload') mock.texSubImage2D.mockImplementationOnce(() => { throw new Error('upload refused'); });
+    if (reason === 'upload')
+      mock.texSubImage2D.mockImplementationOnce(() => {
+        throw new Error('upload refused');
+      });
     prepare();
     await Promise.resolve();
     prepare();

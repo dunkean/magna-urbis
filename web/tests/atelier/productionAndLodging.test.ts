@@ -25,9 +25,7 @@ describe('Working space and shared sanitation in the catalogue', () => {
 
   it.each(['craft.smithy', 'craft.weaver', 'civic.great-forge'])('gives production the largest usable bay in %s', async role => {
     const ground = level([part(box(0, 0, 15, 9))]);
-    const { plan } = await propose({
-      ...example(true), role, seed: 631, levels: [ground], entrance: { x: 7.5, y: 9 },
-    }, true, true);
+    const { plan } = await propose({ ...example(true), role, seed: 631, levels: [ground], entrance: { x: 7.5, y: 9 } }, true, true);
     const s = plan.storeys[0];
     const work = s.rooms.find(r => r.kind === 'workshop')!;
     const support = s.rooms.filter(r => r.kind === 'shop' || r.kind === 'store');
@@ -52,7 +50,10 @@ describe('Working space and shared sanitation in the catalogue', () => {
         { rooms: [0, 2], at: { x: 10, y: 2 }, along: { x: 1, y: 0 }, width: 1, front: false },
         { rooms: [0, 3], at: { x: 14, y: 2 }, along: { x: 1, y: 0 }, width: 1, front: false },
       ],
-      stairs: [], windows: [], hearths: [], pilotAccess: true,
+      stairs: [],
+      windows: [],
+      hearths: [],
+      pilotAccess: true,
     };
     allocateProgramme('craft.smithy', [floor], 631, [], [], undefined, 'realistic', habitat('dwarven', 0.6), ['workshop']);
     expect(floor.rooms[1].kind).toBe('workshop');
@@ -65,10 +66,9 @@ describe('Working space and shared sanitation in the catalogue', () => {
   ])('opens the compact smithy onto the street and keeps the stair usable, seed %i', async (seed, left, right, backLeft, backRight) => {
     const floor = () => level([part(box(left, 1, right, 8)), part(box(backLeft, -4, backRight, 1))]);
     const ground = floor();
-    const { plan } = await propose({
-      ...example(true), role: 'craft.smithy', seed, levels: [ground, floor()], entrance: { x: 0.8, y: 8 },
-    }, true, true, ['privy']);
-    const s = plan.storeys[0], entry = s.doors.find(d => d.front)!;
+    const { plan } = await propose({ ...example(true), role: 'craft.smithy', seed, levels: [ground, floor()], entrance: { x: 0.8, y: 8 } }, true, true, ['privy']);
+    const s = plan.storeys[0],
+      entry = s.doors.find(d => d.front)!;
     const forge = s.rooms[entry.rooms[0]];
     expect(forge.kind).toBe('workshop');
     expect(forge.area).toBeGreaterThan(40);
@@ -92,20 +92,18 @@ describe('Working space and shared sanitation in the catalogue', () => {
         { rooms: [1, 2], at: { x: 13, y: 2.5 }, along: { x: 0, y: 1 }, width: 1, front: false },
         { rooms: [1, 3], at: { x: 13, y: 7.5 }, along: { x: 0, y: 1 }, width: 1, front: false },
       ],
-      pilotAccess: true, stairs: [], windows: [], hearths: [],
+      pilotAccess: true,
+      stairs: [],
+      windows: [],
+      hearths: [],
     };
   }
 
   it('serves the temple sleeping wing directly from the gallery and preserves the sanctuary', async () => {
     const ground = level([part(box(0, 0, 21, 10))]);
     const native = temple();
-    vi.spyOn(plans, 'interiorPlan').mockResolvedValueOnce({
-      storeys: [native], recipe: 'temple', attic: false, fallback: 0, faults: [],
-    });
-    const { plan } = await propose({
-      ...example(true), role: 'worship.temple', seed: 631, levels: [ground], entrance: { x: 11.5, y: 10 },
-      lot: { width: 24, depth: 14, wealth: 1 },
-    }, true, true);
+    vi.spyOn(plans, 'interiorPlan').mockResolvedValueOnce({ storeys: [native], recipe: 'temple', attic: false, fallback: 0, faults: [] });
+    const { plan } = await propose({ ...example(true), role: 'worship.temple', seed: 631, levels: [ground], entrance: { x: 11.5, y: 10 }, lot: { width: 24, depth: 14, wealth: 1 } }, true, true);
     const s = plan.storeys[0];
     expect(s.rooms[0].purpose).toBe('sanctuary');
     expect(s.rooms[0].outline).toEqual(native.rooms[0].outline);
@@ -126,7 +124,9 @@ describe('Working space and shared sanitation in the catalogue', () => {
   });
 
   it('reserves the actual street floor above a cellar and never cuts a protected floor', async () => {
-    const cellar = temple(), ground = temple(), upper = temple();
+    const cellar = temple(),
+      ground = temple(),
+      upper = temple();
     const floors = [cellar, ground, upper];
     const before = structuredClone(floors);
     expect(await sleepingService(floors, 1, [undefined, ground])).toBeUndefined();
@@ -160,10 +160,11 @@ describe('Working space and shared sanitation in the catalogue', () => {
   });
 
   it('serves sleeping quarters in an elven temple above the hollow trunk', async () => {
-    const role = 'worship.temple', culture = 'elven', seed = 631;
+    const role = 'worship.temple',
+      culture = 'elven',
+      seed = 631;
     const [width, depth] = recommendedLot(role, culture);
-    const design = { ...example(true), role, culture, seed, variant: 'auto', lot: { width, depth, wealth: 0.55 },
-      ...treeHabitat(role, culture, width, depth, 0.55, seed)! };
+    const design = { ...example(true), role, culture, seed, variant: 'auto', lot: { width, depth, wealth: 0.55 }, ...treeHabitat(role, culture, width, depth, 0.55, seed)! };
     const { plan } = await propose(design, true, true);
     const upper = plan.storeys.slice(1).flatMap(s => s.rooms);
     expect(upper.some(r => r.kind === 'chamber')).toBe(true);
@@ -175,12 +176,9 @@ describe('Working space and shared sanitation in the catalogue', () => {
   it('varies the partitions on a fixed envelope and replays the same draw exactly', () => {
     const map = footprint(level([part(box(0, 0, 17, 9))]));
     const entrance = { x: 8.5, y: 9 };
-    const draw = (seed: number) => [
-      academicLayout(map, 1, entrance, seed)!,
-      compactWorkshop(map, entrance, seed, false)!,
-      programme(map, 'house', 0, seed, entrance),
-    ];
-    const first = draw(631), other = draw(632);
+    const draw = (seed: number) => [academicLayout(map, 1, entrance, seed)!, compactWorkshop(map, entrance, seed, false)!, programme(map, 'house', 0, seed, entrance)];
+    const first = draw(631),
+      other = draw(632);
     expect(first).toEqual(draw(631));
     for (const [i, s] of first.entries()) {
       expect(fits(s, map.land) && fits(other[i], map.land)).toBe(true);

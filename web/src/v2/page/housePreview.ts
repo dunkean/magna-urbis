@@ -22,12 +22,7 @@ export interface HousePreview {
   scene?: PlacementBatch;
   /** Why the lot cannot take it. */
   refusal?: string;
-  roll?: {
-    seed: string;
-    base: World;
-    prepared?: World;
-    workshop?: NonNullable<V2Settings['workshopBuildings']>[string];
-  };
+  roll?: { seed: string; base: World; prepared?: World; workshop?: NonNullable<V2Settings['workshopBuildings']>[string] };
 }
 export const HOUSE_PREVIEW_EVENT = 'v2-house-preview';
 /** Several changes in a row ask once. */
@@ -59,7 +54,8 @@ export function housePreview(state: PageState, hit: TownHit | null | undefined):
 
 /** The die changes only this preview. A later draw starts at the accepted seed. */
 export function stageHouseRoll(state: PageState, hit: TownHit, seed: string): void {
-  const town = nativeCityRecords(state.world ?? undefined)?.[hit.settlement], base = runBase(state);
+  const town = nativeCityRecords(state.world ?? undefined)?.[hit.settlement],
+    base = runBase(state);
   if (!town?.scene || state.busy || !base || !state.selectedBuilding || houseId(state.selectedBuilding) !== houseId(hit)) return;
   const previous = housePreview(state, hit);
   const roll = { seed: rerollSeed(previous?.roll?.seed ?? seed, ['house']), base };
@@ -121,16 +117,13 @@ async function compute(state: PageState): Promise<void> {
     }
     validateSettings(settings);
     const workshop = ultraTown ? await import('../atelier/townPilot') : undefined;
-    const single = asked.roll && workshop && building.nativeId
-      ? await workshop.rollBuilding(base, settings, hit.settlement, building.nativeId, () => current === asked, asked.scene?.buildings[0])
-      : undefined;
+    const single = asked.roll && workshop && building.nativeId ? await workshop.rollBuilding(base, settings, hit.settlement, building.nativeId, () => current === asked, asked.scene?.buildings[0]) : undefined;
     if (current !== asked) return;
     let lot: PlacementBatch;
     if (single && asked.roll) {
       const scene = nativeCityRecords(single.world)![hit.settlement].scene!;
       lot = { ...scene, buildings: scene.buildings.filter(b => b.id === building.nativeId) };
-      asked.roll = { base, seed: single.settings.urban?.buildings?.[asked.house]?.seed ?? asked.roll.seed,
-        prepared: single.world, workshop: single.settings.workshopBuildings?.[key] };
+      asked.roll = { base, seed: single.settings.urban?.buildings?.[asked.house]?.seed ?? asked.roll.seed, prepared: single.world, workshop: single.settings.workshopBuildings?.[key] };
     } else {
       const native = await state.client.previewHouse(workshop ? workshop.allocation(base) : base, settings, hit.settlement, building.nativeParcelId!);
       lot = workshop ? await workshop.previewLot(base, settings, hit.settlement, native) : native;

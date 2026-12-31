@@ -9,7 +9,11 @@ import { quarterEditKey, quarterEditSource } from '../../../rust/bridge/urbanQua
 /** The last projection of each snapshot (urban layer, population, culture): a worker/page hop sends the urban layers that
  * share its arrays (naming copies included) without those arrays, and the receiver projects them again (urbanPack.ts). */
 type BuildingLayer = Pick<UrbanLayer, 'buildings' | 'masses'>;
-interface CachedProjection { urban: BuildingLayer; population: number; culture: string }
+interface CachedProjection {
+  urban: BuildingLayer;
+  population: number;
+  culture: string;
+}
 const projections = new WeakMap<RustTownSnapshot, CachedProjection>();
 export const lastProjection = (snapshot: RustTownSnapshot): CachedProjection | undefined => projections.get(snapshot);
 const zones = new Set<UrbanZone>(['core', 'middle', 'edge', 'faubourg', 'village']);
@@ -47,7 +51,8 @@ function projectBuildings(snapshot: RustTownSnapshot, previous?: RustTownSnapsho
     ids: string[] = [];
   // A single request can produce several independent buildings. Only
   // unique plots may use the request id as an alias for the building.
-  const seen = new Set<string>(), shared = new Set<string>();
+  const seen = new Set<string>(),
+    shared = new Set<string>();
   for (const b of snapshot.scene?.buildings ?? []) {
     if (seen.has(b.parcel_id)) shared.add(b.parcel_id);
     seen.add(b.parcel_id);
@@ -59,7 +64,7 @@ function projectBuildings(snapshot: RustTownSnapshot, previous?: RustTownSnapsho
   let oldOffset = 0;
   for (let i = 0; i < current.length; i++) {
     const building = current[i];
-    const requestId = shared.has(building.parcel_id) ? building.id : requestByParcel.get(building.parcel_id) ?? building.id;
+    const requestId = shared.has(building.parcel_id) ? building.id : (requestByParcel.get(building.parcel_id) ?? building.id);
     // The workshop preserves unchanged source objects. Reuse a component
     // only at the corresponding source index and with its current plot alias.
     const prior = old?.[i];

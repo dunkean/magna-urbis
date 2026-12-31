@@ -96,9 +96,9 @@ function houseSurfaceMips(layer: number, user: object): readonly ImageData[] {
 
 // Barked ends are geometry. Along the body of each hewn log, a segment
 // of the cylinder projects past the bedding, on the same datum as the art.
-export function logHeight(_u:number,v:number) {
-  const x=2*(v*11-Math.floor(v*11))-1;
-  return 3+65*Math.sqrt(Math.max(0,1-x*x));
+export function logHeight(_u: number, v: number) {
+  const x = 2 * (v * 11 - Math.floor(v * 11)) - 1;
+  return 3 + 65 * Math.sqrt(Math.max(0, 1 - x * x));
 }
 
 /** Keep the height in the unused alpha byte. Extra reads RGB only, so one
@@ -109,15 +109,16 @@ function addRelief(tile: Tile): boolean {
   if (!profile || !tile.mips) return false;
   let previous: Uint8ClampedArray | undefined;
   for (const { width: w, data } of tile.mips) {
-    for (let y = 0; y < w; y++) for (let x = 0; x < w; x++) {
-      const i = 4 * (y * w + x) + 3;
-      if (previous) {
-        const j = 4 * (4 * y * w + 2 * x) + 3;
-        data[i] = (previous[j] + previous[j + 4] + previous[j + 8 * w] + previous[j + 8 * w + 4]) * .25;
-      } else {
-        data[i] = Math.min(240, 3.2 * profile((x + .5) / w, (y + .5) / w));
+    for (let y = 0; y < w; y++)
+      for (let x = 0; x < w; x++) {
+        const i = 4 * (y * w + x) + 3;
+        if (previous) {
+          const j = 4 * (4 * y * w + 2 * x) + 3;
+          data[i] = (previous[j] + previous[j + 4] + previous[j + 8 * w] + previous[j + 8 * w + 4]) * 0.25;
+        } else {
+          data[i] = Math.min(240, 3.2 * profile((x + 0.5) / w, (y + 0.5) / w));
+        }
       }
-    }
     previous = data;
   }
   tile.profiled = true;
@@ -131,7 +132,10 @@ export class HouseSurfaceTexture {
   /** The context ledger's charge of the whole array, as required storage of the detailed houses. */
   private charge?: Allocation;
   private capacity = 0;
-  constructor(private readonly gl: WebGL2RenderingContext, private relief = false) {}
+  constructor(
+    private readonly gl: WebGL2RenderingContext,
+    private relief = false,
+  ) {}
 
   private upload(index: number): void {
     const gl = this.gl;

@@ -10,7 +10,11 @@ import { roofSurfaces } from '../../src/v2/atelier/roofLayer';
 describe('ceremonial estates', () => {
   it('tiles the stepped tomb roofs even when opposite ridge vertices coincide', () => {
     const culture = 'european-organic';
-    for (const [role, seed] of [['mausoleum', 1763], ['mausoleum', 4789], ['tomb', 1763]] as const) {
+    for (const [role, seed] of [
+      ['mausoleum', 1763],
+      ['mausoleum', 4789],
+      ['tomb', 1763],
+    ] as const) {
       const estate = ceremonial(role, culture, 38, 42, 0.55, seed);
       const d = validateDesign({ ...example(true), role, culture, seed, ...estate });
       for (const pan of roofSurfaces(d, 0)) {
@@ -25,7 +29,13 @@ describe('ceremonial estates', () => {
       const topologies = new Set<string>();
       const base = example(true);
       for (const [seed, culture] of ['medina', 'european-organic', 'elven', 'persian', 'byzantine-greek'].entries()) {
-        const [width, depth] = [[38, 42], [104, 100], [200, 200], [50, 130], [160, 45]][seed];
+        const [width, depth] = [
+          [38, 42],
+          [104, 100],
+          [200, 200],
+          [50, 130],
+          [160, 45],
+        ][seed];
         const estate = ceremonial(role, culture, width, depth, 0.8, seed);
         const d = validateDesign({ ...base, role, culture, seed, ...estate });
         const ground = footprint(d.levels[0]);

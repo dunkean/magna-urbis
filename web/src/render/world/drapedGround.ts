@@ -45,7 +45,7 @@ const SHAPE_UNIT = 3;
 /** Free cameras share the same pose on foot and at touchdown. */
 export function walkingGround(frame: LiveFrame): boolean {
   const { camera } = frame;
-  return camera.free && !frame.view.indoor && frame.exportBackground === undefined && camera.eye[2] - camera.target[2] <= WALK_EYE_HEIGHT + .01;
+  return camera.free && !frame.view.indoor && frame.exportBackground === undefined && camera.eye[2] - camera.target[2] <= WALK_EYE_HEIGHT + 0.01;
 }
 
 export class DrapedGround {
@@ -85,7 +85,9 @@ export class DrapedGround {
   private readonly fadeSquares = new Float32Array(MAX_SQUARE_FADES * SQUARE_FLOATS);
   private fadeCount = 0;
   private lastMotion = -Infinity;
-  get fading(): number { return this.fadeCount; }
+  get fading(): number {
+    return this.fadeCount;
+  }
   private draws = 0;
   private count = 0;
   /** Anchor of the cell grids of the squares in the buffer, relative to their target (m). */
@@ -443,7 +445,19 @@ export class DrapedGround {
   /** Draws the ground of a tilted frame over `paper`, the colour around the map (0..1 components); in the Underdark
    * (`cave`) under no sky, in the cave's own light; at `night` under a dark one. `horizon`: the map's sun horizon for
    * `lighting` (live/sunHorizon.ts), the relief's long cast shadows. */
-  draw(frame: LiveFrame, heights: TerrainHeights | undefined, paper: readonly [number, number, number], cave?: WorldCave, night = false, lighting?: MaterialLight, canopyOverDrape = false, survey?: ContourInkSource, horizon?: SunHorizon, veil?: GroundVeil, clouds?: CloudSky): void {
+  draw(
+    frame: LiveFrame,
+    heights: TerrainHeights | undefined,
+    paper: readonly [number, number, number],
+    cave?: WorldCave,
+    night = false,
+    lighting?: MaterialLight,
+    canopyOverDrape = false,
+    survey?: ContourInkSource,
+    horizon?: SunHorizon,
+    veil?: GroundVeil,
+    clouds?: CloudSky,
+  ): void {
     const gl = this.gl,
       camera = frame.camera,
       stats = this.stats;
@@ -544,7 +558,8 @@ export class DrapedGround {
       // Opacity and UVs are per-instance. Consecutive squares from the
       // same two pages share a draw, preserving their blending order.
       for (let i = 0; i < this.fadeCount;) {
-        const page = this.fadePages[2 * i], inkPage = this.fadePages[2 * i + 1];
+        const page = this.fadePages[2 * i],
+          inkPage = this.fadePages[2 * i + 1];
         let end = i + 1;
         while (end < this.fadeCount && this.fadePages[2 * end] === page && this.fadePages[2 * end + 1] === inkPage) end++;
         const ground = this.tiles.page(page);

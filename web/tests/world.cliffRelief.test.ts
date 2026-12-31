@@ -14,18 +14,17 @@ vi.mock('../src/render/gpu/targets', () => ({
 describe('cliff normal maps by effective scene detail', () => {
   const saved = getBuildingDetailPreference();
   const decode = vi.fn(async () => {});
-  const gl = {
-    NO_ERROR: 0, TEXTURE0: 100, isContextLost: () => false,
-    uniform1i: vi.fn(), activeTexture: vi.fn(), bindTexture: vi.fn(), deleteTexture: vi.fn(),
-    texParameteri: vi.fn(), texSubImage3D: vi.fn(), generateMipmap: vi.fn(),
-  } as unknown as WebGL2RenderingContext;
+  const gl = { NO_ERROR: 0, TEXTURE0: 100, isContextLost: () => false, uniform1i: vi.fn(), activeTexture: vi.fn(), bindTexture: vi.fn(), deleteTexture: vi.fn(), texParameteri: vi.fn(), texSubImage3D: vi.fn(), generateMipmap: vi.fn() } as unknown as WebGL2RenderingContext;
 
   beforeEach(() => {
-    vi.stubGlobal('Image', class {
-      naturalWidth = 1024;
-      naturalHeight = 1024;
-      decode = decode;
-    });
+    vi.stubGlobal(
+      'Image',
+      class {
+        naturalWidth = 1024;
+        naturalHeight = 1024;
+        decode = decode;
+      },
+    );
   });
   afterEach(() => {
     setBuildingDetailPreference(saved);

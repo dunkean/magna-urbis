@@ -10,14 +10,12 @@ export function pilotEnvelope(sample: InteriorCard, maps: Footprint[], ground: n
   // Single rectangular houses can be resized natively. Preserve their
   // existing generator instead of making a thin extension on every side.
   const base = maps[ground];
-  if (depth === 1 && sample.bodies.length === 1 && base.bodies.length === 1 && base.bodies[0].length === 4 &&
-      base.bodies[0].every((v,i,ring) => v.x === ring[(i+1)%4].x || v.y === ring[(i+1)%4].y)) return;
+  if (depth === 1 && sample.bodies.length === 1 && base.bodies.length === 1 && base.bodies[0].length === 4 && base.bodies[0].every((v, i, ring) => v.x === ring[(i + 1) % 4].x || v.y === ring[(i + 1) % 4].y)) return;
   const template = Array.from({ length: depth }, (_, k) => {
     const wings = sample.bodies.filter(b => b.floors > k).map(b => shape(b.outline));
     return footprintOf(combine(wings, [], 'union'), wings);
   });
-  const contains = (i: number, base: Footprint) =>
-    maps[i].land.length && !combine(base.land, maps[i].land, 'difference').length;
+  const contains = (i: number, base: Footprint) => maps[i].land.length && !combine(base.land, maps[i].land, 'difference').length;
   const slots: number[] = [];
   for (const [k, base] of template.entries()) {
     let i = k ? slots[k - 1] + 1 : ground;
@@ -43,7 +41,7 @@ export function pilotEnvelope(sample: InteriorCard, maps: Footprint[], ground: n
     const top = template[depth - 1];
     return i > ground && contains(i, top) ? top : m;
   });
-  const additions = maps.map((m, i) => m === bases[i] ? [] : combine(m.land, bases[i].land, 'difference'));
+  const additions = maps.map((m, i) => (m === bases[i] ? [] : combine(m.land, bases[i].land, 'difference')));
   if (!additions.some(a => a.length)) return;
   return { slots, bases, additions };
 }

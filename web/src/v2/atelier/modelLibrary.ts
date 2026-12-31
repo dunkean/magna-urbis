@@ -55,30 +55,34 @@ export function instantiate(storage: Storage, id: string, role: string, culture:
 // Snapshot once per batch. Do not query browser storage or decode a whole
 // collection for every city parcel. Keep authored sizes, plans and locks.
 export function collection(storage: Storage, culture: string) {
-  const groups = new Map<string,{name:string; width:number; depth:number; design:Design}[]>();
-  for (const m of localModels(storage,culture)) {
+  const groups = new Map<string, { name: string; width: number; depth: number; design: Design }[]>();
+  for (const m of localModels(storage, culture)) {
     try {
       const design = readDesign(storage.getItem(m.id)!);
-      const points = design.levels.flatMap(l=>l.parts.flatMap(p=>p.outer));
+      const points = design.levels.flatMap(l => l.parts.flatMap(p => p.outer));
       if (!points.length) continue;
-      const xs=points.map(p=>p.x), ys=points.map(p=>p.y);
+      const xs = points.map(p => p.x),
+        ys = points.map(p => p.y);
       const models = groups.get(design.role) ?? [];
-      models.push({name:m.name, width:Math.max(...xs)-Math.min(...xs),depth:Math.max(...ys)-Math.min(...ys),design});
-      groups.set(design.role,models);
-    } catch { /* Ignore damaged entries without preventing a procedural draw. */ }
+      models.push({ name: m.name, width: Math.max(...xs) - Math.min(...xs), depth: Math.max(...ys) - Math.min(...ys), design });
+      groups.set(design.role, models);
+    } catch {
+      /* Ignore damaged entries without preventing a procedural draw. */
+    }
   }
-  for (const models of groups.values()) models.sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0);
-  return (role:string,lot:NonNullable<Design['lot']>,seed:number,mixed=false) => {
-    const rng=new Rng('collection/'+culture+'/'+role+'/'+seed);
+  for (const models of groups.values()) models.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  return (role: string, lot: NonNullable<Design['lot']>, seed: number, mixed = false) => {
+    const rng = new Rng('collection/' + culture + '/' + role + '/' + seed);
     if (mixed && !rng.chance(0.35)) return;
-    let selected:Design|undefined, total=0;
-    for (const m of groups.get(role)??[]) {
-      if (m.width>lot.width+1e-6 || m.depth>lot.depth+1e-6) continue;
-      const weight = 1/(1+6*Math.abs((m.design.lot?.wealth??lot.wealth)-lot.wealth));
-      total+=weight;
-      if (rng.float()*total<weight) selected=m.design;
+    let selected: Design | undefined,
+      total = 0;
+    for (const m of groups.get(role) ?? []) {
+      if (m.width > lot.width + 1e-6 || m.depth > lot.depth + 1e-6) continue;
+      const weight = 1 / (1 + 6 * Math.abs((m.design.lot?.wealth ?? lot.wealth) - lot.wealth));
+      total += weight;
+      if (rng.float() * total < weight) selected = m.design;
     }
     if (!selected) return;
-    return {...structuredClone(selected), culture, seed, lot:{...lot}, variant:mixed?'mixed':'collection'};
+    return { ...structuredClone(selected), culture, seed, lot: { ...lot }, variant: mixed ? 'mixed' : 'collection' };
   };
 }

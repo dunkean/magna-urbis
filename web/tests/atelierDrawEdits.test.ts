@@ -5,18 +5,8 @@ import { rectangle, validateDesign } from '../src/v2/atelier/geometry';
 import type { Design, PlanStorey } from '../src/v2/atelier/types';
 
 const box = (x = 0) => rectangle({ x, y: 0 }, { x: x + 8, y: 8 });
-const flight = {
-  outline: rectangle({ x: 1, y: 1 }, { x: 3, y: 2 }).outer,
-  foot: { x: 1, y: 1.5 },
-  head: { x: 3, y: 1.5 },
-};
-const plan = (): PlanStorey => ({
-  rooms: [{ kind: 'hall', area: 64, outline: box().outer, body: 0 }],
-  doors: [],
-  windows: [],
-  stairs: [structuredClone(flight)],
-  hearths: [],
-});
+const flight = { outline: rectangle({ x: 1, y: 1 }, { x: 3, y: 2 }).outer, foot: { x: 1, y: 1.5 }, head: { x: 3, y: 1.5 } };
+const plan = (): PlanStorey => ({ rooms: [{ kind: 'hall', area: 64, outline: box().outer, body: 0 }], doors: [], windows: [], stairs: [structuredClone(flight)], hearths: [] });
 
 function building(): Design {
   const lower = level([part(box())]);

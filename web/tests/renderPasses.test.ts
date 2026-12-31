@@ -107,8 +107,7 @@ describe('render passes', () => {
   it('updates painted woods and the ground together when a retained map becomes a desert', () => {
     const r = resolveStyle({ ...v2, painted: true, vegetation: 'canopy' }, base, { nativeCities: true }, 'view2d');
     expect(r.cartography.painted || r.vegetation.symbols === 'canopy').toBe(true);
-    const keys = (climateZone: 'temperate' | 'desert', density: number) =>
-      passKeys({ r, revisions, layers: {}, effective: climateZone, climateZone, forestEffective: JSON.stringify([{ density }, climateZone]), worldSig: 'same world' });
+    const keys = (climateZone: 'temperate' | 'desert', density: number) => passKeys({ r, revisions, layers: {}, effective: climateZone, climateZone, forestEffective: JSON.stringify([{ density }, climateZone]), worldSig: 'same world' });
     const before = keys('temperate', 1),
       desert = keys('desert', 1);
     expect(desert.cartography).not.toBe(before.cartography);

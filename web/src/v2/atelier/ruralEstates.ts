@@ -52,10 +52,7 @@ export function ruralEstate(role: string, culture: string, width: number, depth:
   const floorHeight = dwelling ? 2.45 : shed ? 3 : tomb || baptistery ? 4.1 : 3.2;
   function bay(x0: number, y0: number, x1: number, y1: number, cap: Cap, floors = 1, bevel = 0, program?: Part['program']) {
     const b = Math.min(bevel, (x1 - x0) * 0.29, (y1 - y0) * 0.29);
-    const shape = polygon(b ? [
-      point(x0 + b, y0), point(x1 - b, y0), point(x1, y0 + b), point(x1, y1 - b),
-      point(x1 - b, y1), point(x0 + b, y1), point(x0, y1 - b), point(x0, y0 + b),
-    ] : [point(x0, y0), point(x1, y0), point(x1, y1), point(x0, y1)]);
+    const shape = polygon(b ? [point(x0 + b, y0), point(x1 - b, y0), point(x1, y0 + b), point(x1, y1 - b), point(x1 - b, y1), point(x0 + b, y1), point(x0, y1 - b), point(x0, y0 + b)] : [point(x0, y0), point(x1, y0), point(x1, y1), point(x0, y1)]);
     for (let i = 0; i < floors; i++) {
       const current = (levels[i] ??= level([], i ? 3 : floorHeight));
       const p = part(structuredClone(shape));
@@ -80,12 +77,12 @@ export function ruralEstate(role: string, culture: string, width: number, depth:
     const porch = plan === 1 || plan === 4;
     const span = Math.min(w - (side ? 2.4 : 0), d - (rear || porch ? 2.5 : 0), housing ? 10 : 8.5);
     const cx = side ? -1.2 : 0;
-    const a = cx - span / 2, b = cx + span / 2;
+    const a = cx - span / 2,
+      b = cx + span / 2;
     const back = (rear ? 1.25 : porch ? -1.25 : 0) - span / 2;
     const end = back + span;
     const facets = !housing && (mill || role === 'silo' || elven || (!dry && plan !== 2) || plan === 4);
-    const floors = housing || minaret ? 3 + Number(plan === 3 || (housing && wealth > 0.65 && plan !== 1))
-      : reservoir || mill ? 2 + Number(plan >= 3) : plan === 0 || plan === 2 ? 1 : 2;
+    const floors = housing || minaret ? 3 + Number(plan === 3 || (housing && wealth > 0.65 && plan !== 1)) : reservoir || mill ? 2 + Number(plan >= 3) : plan === 0 || plan === 2 ? 1 : 2;
     const cover = reservoir ? cupola : housing ? ridge : minaret && dry ? { ...cupola, pitch: 50 } : facets ? cone : ridge;
     const rise = minaret ? 6 : reservoir ? 4 : role === 'silo' ? 5 : mill ? 2 : 1.6;
     bay(a, back, b, end, { ...cover, rise }, floors, facets ? span * 0.28 : 0, minaret ? 'tower' : undefined);
@@ -104,11 +101,20 @@ export function ruralEstate(role: string, culture: string, width: number, depth:
     const extension = Math.min(d * 0.21, dome ? 5 : 3.2);
     const wing = wings ? Math.min(w * 0.215, dome ? 5 : 2.5) : 0;
     const r = Math.min((w - 2 * wing) / 2, (d - (Number(porch) + Number(apse)) * extension) / 2, dome ? 10 : 5);
-    const cy = (Number(apse) - Number(porch)) * extension / 2;
+    const cy = ((Number(apse) - Number(porch)) * extension) / 2;
     const round = role === 'ger' || role === 'roundhouse' || dome || baptistery || (tomb && plan % 2 === 0);
-    const cap: Cap = role === 'ger' ? { roof: 'tent', pitch: 23 } : role === 'roundhouse' ? cone :
-      role === 'pit-house' ? { roof: 'hip', pitch: 22 } : cistern || role === 'ossuary' ? { roof: 'barrel', pitch: 34 } :
-      role === 'mortuary_house' ? ridge : { ...cupola, rise: dome ? 4 : baptistery ? 2.5 : 1.4 };
+    const cap: Cap =
+      role === 'ger'
+        ? { roof: 'tent', pitch: 23 }
+        : role === 'roundhouse'
+          ? cone
+          : role === 'pit-house'
+            ? { roof: 'hip', pitch: 22 }
+            : cistern || role === 'ossuary'
+              ? { roof: 'barrel', pitch: 34 }
+              : role === 'mortuary_house'
+                ? ridge
+                : { ...cupola, rise: dome ? 4 : baptistery ? 2.5 : 1.4 };
     bay(-r, cy - r, r, cy + r, cap, 1, round ? 0.57 * r : 0, baptistery ? 'nave' : undefined);
     const half = Math.max(1.25, r * 0.51);
     if (apse) bay(-half, cy - r - extension, half, cy - r, dwelling || cistern ? lean : ridge, 1, 0.45, baptistery ? 'choir' : undefined);
@@ -161,8 +167,7 @@ export function ruralFloors(d: Design): PlanStorey[] | undefined {
   const floors: PlanStorey[] = [];
   for (const [i, l] of levels.entries()) {
     if (l.layout || l.fixed || l.extend || l.looseWalls?.length || l.parts.some(p => p.holes.length || p.annexUse)) return;
-    if (i && (l.parts.length !== 1 || l.parts[0].outer.length !== core.outer.length ||
-      l.parts[0].outer.some((p, j) => dist(core.outer[j], p) > 0.001))) return;
+    if (i && (l.parts.length !== 1 || l.parts[0].outer.length !== core.outer.length || l.parts[0].outer.some((p, j) => dist(core.outer[j], p) > 0.001))) return;
     const s: PlanStorey = { pilotAccess: true, rooms: [], doors: [], windows: [], stairs: [], hearths: [] };
     const top = i === levels.length - 1;
     const destination = water || mill ? 'workshop' : watch ? 'tower' : role === 'silo' ? 'store' : 'loft';
@@ -177,8 +182,7 @@ export function ruralFloors(d: Design): PlanStorey[] | undefined {
       }
       // Pump rooms serve only their own store. Through traffic in taller
       // shafts stays in the gallery, never in a workshop or a private bay.
-      const kind = j ? (p.program === 'porch' ? 'porch' : 'store')
-        : through ? 'gallery' : top ? destination : i ? 'landing' : 'hall';
+      const kind = j ? (p.program === 'porch' ? 'porch' : 'store') : through ? 'gallery' : top ? destination : i ? 'landing' : 'hall';
       s.rooms.push({ kind, outline: structuredClone(p.outer), area: area(p), body: j });
     }
     if (!i) {

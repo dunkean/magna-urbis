@@ -185,7 +185,19 @@ export function findTile<T>(tiles: ReadonlyMap<number, T>, squareTier: number, s
 
 /** Resolve an address shared by the material and ink pages. A recently shown root must never mask
  * a sharp resident ancestor on the other side of a tile boundary. */
-export function selectTile<T>(tiles: ReadonlyMap<number, T>, square: number, x: number, y: number, wanted: number, out: DrapeTile, exact: (tile: T) => boolean, recent: (tile: T) => boolean, drawable: (tile: T) => boolean, minTier = 0, retainFiner?: (tile: T) => boolean): T | undefined {
+export function selectTile<T>(
+  tiles: ReadonlyMap<number, T>,
+  square: number,
+  x: number,
+  y: number,
+  wanted: number,
+  out: DrapeTile,
+  exact: (tile: T) => boolean,
+  recent: (tile: T) => boolean,
+  drawable: (tile: T) => boolean,
+  minTier = 0,
+  retainFiner?: (tile: T) => boolean,
+): T | undefined {
   // A small motion can lower the requested tier for just one frame. Keep
   // the last sharp sample while it is still valid, without requesting it.
   if (retainFiner && wanted < square && wanted + 1 >= minTier) {
@@ -636,7 +648,7 @@ export class TilePyramid {
           const side = n >> up;
           const ix = (wanted.x[i] - Math.round(cx * (n - side))) >> half;
           const iy = (wanted.y[i] - Math.round(cy * (n - side))) >> half;
-          if (ix < 0 || iy < 0 || ix >= (side >> half) || iy >= (side >> half)) continue;
+          if (ix < 0 || iy < 0 || ix >= side >> half || iy >= side >> half) continue;
           const key = tileKey(tier, ix, iy);
           if (forecast.has(key)) continue;
           forecast.add(key);

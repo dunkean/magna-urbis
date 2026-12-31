@@ -17,8 +17,13 @@ function bakeAll(pyramid: TilePyramid, finest: number): string[] {
 
 describe('tile pyramid of the map drape', () => {
   it('keeps only a valid last-frame ground sample one level sharper while moving', () => {
-    const tiles = new Map([[tileKey(1, 0, 0), 1], [tileKey(2, 1, 1), 2], [tileKey(3, 3, 2), 3]]);
-    const out = tile(), ready = () => true;
+    const tiles = new Map([
+      [tileKey(1, 0, 0), 1],
+      [tileKey(2, 1, 1), 2],
+      [tileKey(3, 3, 2), 3],
+    ]);
+    const out = tile(),
+      ready = () => true;
     const pick = (wanted: number, last?: number) => selectTile(tiles, 3, 3, 2, wanted, out, ready, ready, ready, 0, last === undefined ? undefined : t => t === last);
     expect(pick(2, 3)).toBe(3);
     expect(out.span).toBe(1);
@@ -102,10 +107,16 @@ describe('tile pyramid of the map drape', () => {
   });
 
   it('keeps the requested parent resident under retained fine ink while a neighbour bakes', () => {
-    const p = new TilePyramid(1), out = tile();
+    const p = new TilePyramid(1),
+      out = tile();
     p.reset(5);
     bakeAll(p, 0);
-    for (const [t, x] of [[2, 1], [3, 2], [2, 3]]) p.baked(t, x, 0, p.spare(t, x, 0));
+    for (const [t, x] of [
+      [2, 1],
+      [3, 2],
+      [2, 3],
+    ])
+      p.baked(t, x, 0, p.spare(t, x, 0));
     p.begin();
     p.resolve(3, 2, 0, 3, 1, out);
     p.resolve(2, 3, 0, 2, 2, out);
@@ -122,10 +133,15 @@ describe('tile pyramid of the map drape', () => {
   });
 
   it('protects the retained parent even when the neighbour started baking before the retreat', () => {
-    const p = new TilePyramid(1), out = tile();
+    const p = new TilePyramid(1),
+      out = tile();
     p.reset(4);
     bakeAll(p, 0);
-    for (const [t, x] of [[2, 1], [3, 2]]) p.baked(t, x, 0, p.spare(t, x, 0));
+    for (const [t, x] of [
+      [2, 1],
+      [3, 2],
+    ])
+      p.baked(t, x, 0, p.spare(t, x, 0));
     p.begin();
     p.resolve(3, 2, 0, 3, 1, out);
     p.resolve(2, 0, 0, 2, 2, out);
@@ -351,13 +367,15 @@ describe('tile pyramid of the map drape', () => {
   });
 
   it('refreshes only visible tree stamps during a gesture and reconciles the rest at release', () => {
-    const p = new TilePyramid(1), out = tile();
-    const trees = 1 << DrapeCoverage.YardTrees, walls = 1 << DrapeCoverage.Enclosures;
+    const p = new TilePyramid(1),
+      out = tile();
+    const trees = 1 << DrapeCoverage.YardTrees,
+      walls = 1 << DrapeCoverage.Enclosures;
     p.reset(8);
     bakeAll(p, 0);
     p.baked(3, 1, 1, p.spare(3, 1, 1));
     p.deferCoverage(true, CROWN_COVERAGE);
-    p.updateCoverage(tier => tier ? trees | walls : 0);
+    p.updateCoverage(tier => (tier ? trees | walls : 0));
     p.begin();
     p.resolve(3, 1, 1, 3, 0, out);
     expect(p.next(8)).toBe(true);
@@ -422,7 +440,8 @@ describe('tile pyramid of the map drape', () => {
   });
 
   it('prepares the newly exposed foreground beyond the old parents, within spare layers', () => {
-    const p = new TilePyramid(2), out = tile();
+    const p = new TilePyramid(2),
+      out = tile();
     p.reset(14);
     bakeAll(p, 1);
     p.begin();
@@ -433,7 +452,11 @@ describe('tile pyramid of the map drape', () => {
     // Two immediate parents, one common grandparent. Three layers remain.
     while (p.nextParent()) p.baked(p.tier, p.ix, p.iy, p.spare(p.tier, p.ix, p.iy));
     expect(p.nextRetreat(0, 0)).toBe(false);
-    for (const address of [[4, 9, 8], [3, 5, 4], [2, 3, 2]]) {
+    for (const address of [
+      [4, 9, 8],
+      [3, 5, 4],
+      [2, 3, 2],
+    ]) {
       expect(p.nextRetreat(0.5, 0.5)).toBe(true);
       expect([p.tier, p.ix, p.iy]).toEqual(address);
       p.baked(p.tier, p.ix, p.iy, p.spare(p.tier, p.ix, p.iy));
@@ -460,7 +483,8 @@ describe('tile pyramid of the map drape', () => {
   });
 
   it('rechecks deferred predictions and follows a new orbit target or foreground priority within a selection', () => {
-    const p = new TilePyramid(2), out = tile();
+    const p = new TilePyramid(2),
+      out = tile();
     p.reset(16);
     bakeAll(p, 1);
     p.begin();
@@ -481,7 +505,8 @@ describe('tile pyramid of the map drape', () => {
   });
 
   it('sharpens exposed roads before replacing a finer tile during the same gesture', () => {
-    const p = new TilePyramid(2), out = tile();
+    const p = new TilePyramid(2),
+      out = tile();
     p.reset(10);
     bakeAll(p, 1);
     p.baked(4, 4, 0, p.spare(4, 4, 0));

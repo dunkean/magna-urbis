@@ -15,7 +15,8 @@ export function upperFloor(source: Level, parts: Part[] = []): Level {
 // Match by covered area, never array order. A small tower and the main
 // hall may use different roof forms on the very same floor.
 export function inheritRoof(target: Part, source: Level) {
-  let best: Part | undefined, coverage = 0;
+  let best: Part | undefined,
+    coverage = 0;
   for (const body of source.parts) {
     const overlap = size(clip([target], [body], 'intersection'));
     if (overlap > coverage) {

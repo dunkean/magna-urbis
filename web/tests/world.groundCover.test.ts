@@ -17,7 +17,7 @@ describe('dry ground around the eye', () => {
     // At the origin all noise fields vanish. A 50 m depression on
     // the steppe reaches the salt rim, a level plateau stays fertile.
     const steppe = { ...summer, climateZone: 'steppe' } as const;
-    const basin = { ...steppe, height: (x: number, y: number) => x > 200 || y > 200 ? 122 : 22 };
+    const basin = { ...steppe, height: (x: number, y: number) => (x > 200 || y > 200 ? 122 : 22) };
     expect(mineralPatch(basin, 0, 0, COVER_SIDE)?.(0, 0, 22, 0)).toBe(SURFACE.sandOrSalt);
     expect(mineralPatch(steppe, 0, 0, COVER_SIDE)?.(0, 0, 22, 0)).toBe(SURFACE.soil);
     expect(patch(basin).grass).toBeLessThan(patch(steppe).grass);
@@ -95,9 +95,10 @@ describe('dry ground around the eye', () => {
   it('recognises the foot of a cliff and dry shingle without spreading onto sand, water or farmland', () => {
     const beach = { ...field, beach: { x: 0, y: 0, width: 500, n: 1, data: Uint8Array.of(255) } };
     const shore = { field: beach, height: () => 2, slope: () => 0.24 };
-    let toe = 0, shingle = 0;
+    let toe = 0,
+      shingle = 0;
     for (let bx = 0; bx < 6; bx++) {
-      const edge = patch({ slope: (_, y) => y < 8 ? 0.52 : 1.15 }, bx);
+      const edge = patch({ slope: (_, y) => (y < 8 ? 0.52 : 1.15) }, bx);
       toe += edge.count - edge.grass;
       const block = patch(shore, bx);
       expect(block.grass).toBe(0);

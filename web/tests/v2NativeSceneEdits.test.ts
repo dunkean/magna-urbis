@@ -170,8 +170,18 @@ describe('native 3D scene follows building edits', () => {
   });
 
   it('removes a concave U even when its centre lies outside, leaving an inner pavilion alone', () => {
-    const outer = [[0,0],[12,0],[12,14],[10,14],[10,2],[2,2],[2,14],[0,14]].map(([x,y]) => ({ x, y }));
-    const wing = { outer, holes: [] }, small = { outer: square(5, 5, 2), holes: [] };
+    const outer = [
+      [0, 0],
+      [12, 0],
+      [12, 14],
+      [10, 14],
+      [10, 2],
+      [2, 2],
+      [2, 14],
+      [0, 14],
+    ].map(([x, y]) => ({ x, y }));
+    const wing = { outer, holes: [] },
+      small = { outer: square(5, 5, 2), holes: [] };
     const source = { ...placed('u', 0), footprint: [wing, small], roof_footprint: [wing, small] };
     const ring = [...outer.slice(2), ...outer.slice(0, 2)].reverse().map(p => ({ ...p }));
     expect(withoutPieces(source, [ring])?.footprint).toEqual([small]);

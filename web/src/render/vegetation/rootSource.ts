@@ -95,7 +95,10 @@ export function treeRootSource(inputs: Omit<TreeInputs, 'height'>, heights: Terr
       n: occupation.n,
       rgba: occupation.rgba,
       clearings: occupation.clearings,
-      detail: detail && (renderV2 > 0 || detail.orchards?.length) ? { x: detail.x, y: detail.y, width: detail.width, n: detail.n, rgba: detail.rgba, classes: renderV2 > 0 ? detail.classes : undefined, orchards: detail.orchards?.length ? packOrchards(detail.orchards) : undefined } : undefined,
+      detail:
+        detail && (renderV2 > 0 || detail.orchards?.length)
+          ? { x: detail.x, y: detail.y, width: detail.width, n: detail.n, rgba: detail.rgba, classes: renderV2 > 0 ? detail.classes : undefined, orchards: detail.orchards?.length ? packOrchards(detail.orchards) : undefined }
+          : undefined,
     },
     water,
     heights: { data: heights.data, n: heights.n, width: heights.width, floor: heights.floor, shore: heights.shore },

@@ -10,17 +10,17 @@ async function quality() {
 describe('display quality policy', () => {
   it('switches Ultra independently of navigation, keeps the tree choice and restores it after Light', async () => {
     const saved = new Map<string, string>();
-    vi.stubGlobal('localStorage', { getItem: (key:string)=>saved.get(key), setItem:(key:string,value:string)=>saved.set(key,value) });
-    const q=await quality();
+    vi.stubGlobal('localStorage', { getItem: (key: string) => saved.get(key), setItem: (key: string, value: string) => saved.set(key, value) });
+    const q = await quality();
     q.setBuildingDetailPreference('crafted');
-    const notify=vi.fn();
+    const notify = vi.fn();
     q.onDisplayQualityChange(notify);
     q.setBuildingDetailPreference('ultra');
-    expect(notify).toHaveBeenLastCalledWith(expect.objectContaining({ detail:'ultra', changed:true, treeModel:'billboard' }));
+    expect(notify).toHaveBeenLastCalledWith(expect.objectContaining({ detail: 'ultra', changed: true, treeModel: 'billboard' }));
     expect(q.buildingDetailFor('light')).toBe('minimal');
     expect((await quality()).buildingDetailFor('full')).toBe('ultra');
     q.setBuildingDetailPreference('crafted');
-    expect(notify).toHaveBeenLastCalledWith(expect.objectContaining({ detail:'crafted', changed:true, treeModel:'billboard' }));
+    expect(notify).toHaveBeenLastCalledWith(expect.objectContaining({ detail: 'crafted', changed: true, treeModel: 'billboard' }));
   });
 
   it('follows detail until a tree model is pinned, including the current automatic model', async () => {
@@ -50,7 +50,12 @@ describe('display quality policy', () => {
   });
 
   it('keeps the tree selector usable when storage is denied or corrupt', async () => {
-    vi.stubGlobal('localStorage', { getItem: () => 'unknown', setItem: () => { throw new Error('private'); } });
+    vi.stubGlobal('localStorage', {
+      getItem: () => 'unknown',
+      setItem: () => {
+        throw new Error('private');
+      },
+    });
     const q = await quality();
     expect(q.getTreeModelChoice()).toBe('auto');
     q.setTreeModelPreference('billboard');

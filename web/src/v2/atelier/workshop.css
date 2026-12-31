@@ -511,29 +511,37 @@ main.atelier {
 }
 
 .atelier .viewport-tools :is(.exterior-state, .exterior-detail):not([hidden]) {
-  display:flex;
-  align-items:center;
-  gap:5px;
-  padding-inline:5px;
-  font-size:12px;
-  color:var(--ink);
-  border-inline:1px solid #746c5338;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding-inline: 5px;
+  font-size: 12px;
+  color: var(--ink);
+  border-inline: 1px solid #746c5338;
 }
 .atelier :is(.exterior-state, .exterior-detail) select {
-  min-height:28px;
-  max-width:110px;
-  font-size:13px;
-  color:var(--ink);
-  background:#fffdf1;
-  border:1px solid #746c5366;
-  border-radius:4px;
+  min-height: 28px;
+  max-width: 110px;
+  font-size: 13px;
+  color: var(--ink);
+  background: #fffdf1;
+  border: 1px solid #746c5366;
+  border-radius: 4px;
 }
 .atelier .viewport-tools button[aria-pressed='true'] {
-  background:var(--slate);
-  color:var(--paper);
+  background: var(--slate);
+  color: var(--paper);
 }
-@media (max-width:1180px) {
-  .atelier :is(.exterior-state, .exterior-detail) span {display:none}
+@media (max-width: 1180px) {
+  .atelier :is(.exterior-state, .exterior-detail) span {
+    display: none;
+  }
 }
 
-.atelier .floor-count { display:block; font-size:12px; color:var(--vellum); font-variant-numeric:tabular-nums; margin:0 0 10px; }
+.atelier .floor-count {
+  display: block;
+  font-size: 12px;
+  color: var(--vellum);
+  font-variant-numeric: tabular-nums;
+  margin: 0 0 10px;
+}

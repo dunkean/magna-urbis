@@ -55,8 +55,8 @@ function finishOf(d: Design, culture: string, base: RoofTradition, level?: Level
     front: culture === 'medina' ? accent : culture === 'elven' ? rgb('#ba925e') : tint(wood, 1.18),
     ground: rgb(['sand', 'ochre', 'whitewash', 'aegean'].includes(identity.family) ? '#ad9f82' : '#969582'),
     slab: tint(stone, 0.65),
-    wallPattern: (extra && -houseSurfaceLayer('wall',culture,level?.wallMaterial ?? tradition.wall)) || wallPattern[level?.wallMaterial ?? tradition.wall] || 0,
-    roofPattern: (extra && -houseSurfaceLayer('roof',culture,tradition.cover)) || roofPattern[tradition.cover] || 0,
+    wallPattern: (extra && -houseSurfaceLayer('wall', culture, level?.wallMaterial ?? tradition.wall)) || wallPattern[level?.wallMaterial ?? tradition.wall] || 0,
+    roofPattern: (extra && -houseSurfaceLayer('roof', culture, tradition.cover)) || roofPattern[tradition.cover] || 0,
   };
 }
 
@@ -103,7 +103,7 @@ function construction(d: Design, plan: InteriorPlan, footprints: Shape[][], fini
 }
 
 /** Mesh creation is independent of the canvas so its architectural geometry can be checked directly. */
-export function atelierModel(d: Design, plan: InteriorPlan, cut: number, selectedRoom?: number, ranges?: RoofRange[], mapView?: boolean, ultra=false, quality: RoofMode = 'crafted', live?: { bare: boolean }): HouseModel {
+export function atelierModel(d: Design, plan: InteriorPlan, cut: number, selectedRoom?: number, ranges?: RoofRange[], mapView?: boolean, ultra = false, quality: RoofMode = 'crafted', live?: { bare: boolean }): HouseModel {
   // The closed model must not acquire a deeper plinth, stairwell or wider
   // camera framing when a cellar is added. Keep picking in document indices.
   const ground = d.basements ?? 0;
@@ -111,8 +111,9 @@ export function atelierModel(d: Design, plan: InteriorPlan, cut: number, selecte
   if (ground && (cut < 0 || ruined)) {
     const visible: RoofRange[] = [];
     const cellar = cut >= 0 && cut < ground;
-    const first = cellar ? cut : ground, end = cellar ? cut+1 : undefined;
-    const model = atelierModel({ ...d, basements: 0, levels: d.levels.slice(first,end) }, { ...plan, ground: 0, storeys: plan.storeys.slice(first,end) }, cut < 0 ? cut : cut-first, selectedRoom, visible, mapView, ultra, quality);
+    const first = cellar ? cut : ground,
+      end = cellar ? cut + 1 : undefined;
+    const model = atelierModel({ ...d, basements: 0, levels: d.levels.slice(first, end) }, { ...plan, ground: 0, storeys: plan.storeys.slice(first, end) }, cut < 0 ? cut : cut - first, selectedRoom, visible, mapView, ultra, quality);
     for (const range of visible) ranges?.push(range.level < 0 ? range : { ...range, level: range.level + first });
     return model;
   }
@@ -122,32 +123,34 @@ export function atelierModel(d: Design, plan: InteriorPlan, cut: number, selecte
     finishes = d.levels.map(l => finishOf(d, culture, tradition, l, extra || ultra)),
     finish = finishes[ground],
     showCity = !live && (ruined || (extra && (quality !== 'crafted' || d.condition === 'neglected' || detailedExterior(d)))),
-    footprints = d.levels.map(level => showCity ? level.parts : floorLand(level.parts)),
+    footprints = d.levels.map(level => (showCity ? level.parts : floorLand(level.parts))),
     storeys = d.levels.map((_, s) => storeyAt(d, plan, s, footprints[s])),
     slice = cut < 0 ? -1 : Math.min(Math.max(0, d.levels.length - 1), cut),
     built = construction(d, { ...plan, storeys }, footprints, finish),
-    streetLevel = Math.min(ground,slice),
-    street = streetLevel>0 ? {
-      level:streetLevel,
-      outside:(disc:Point[])=>clip([{outer:disc,holes:[]}],footprints[streetLevel],'difference'),
-    } : undefined,
+    streetLevel = Math.min(ground, slice),
+    street = streetLevel > 0 ? { level: streetLevel, outside: (disc: Point[]) => clip([{ outer: disc, holes: [] }], footprints[streetLevel], 'difference') } : undefined,
     house = { card: { id: 'atelier', role: d.role, culture, entrance: d.entrance ?? { x: 0, y: 0 }, neighbours: [], bodies: footprints.flatMap(foot => foot.map(({ outer }) => ({ outline: outer, floors: 1 }))) }, footprint: footprints[0] ?? [], eaves: [] },
     constructionLevels = built.storeys.map((level, i) => {
       const { facade, wallPattern, lining, liningPattern } = finishes[i];
       return { ...level, facade, wallPattern, lining, liningPattern, selectedRoom: i === slice ? selectedRoom : undefined };
     }),
-    walls = houseModel(house, { ...plan, culture, storeys }, showCity ? -1 : slice, finish.facade, !!live, !!live?.bare, { ...built, street, detailedFloor: ultra && !showCity && slice>=0 ? slice : undefined, storeys: showCity ? [] : constructionLevels });
+    walls = houseModel(house, { ...plan, culture, storeys }, showCity ? -1 : slice, finish.facade, !!live, !!live?.bare, { ...built, street, detailedFloor: ultra && !showCity && slice >= 0 ? slice : undefined, storeys: showCity ? [] : constructionLevels });
   if (live) return walls;
   if (showCity) return cityExterior(d, walls, ranges, plan, ultra, slice, ruined && !extra && !ultra && slice < 0 && quality === 'crafted' ? 'minimal' : quality);
   const roof: number[] = [];
   ranges?.push({ level: -1, id: '', end: walls.data.length });
   function appendFeatures(mesh: RoofBuilder) {
-    for (const {vertices, normal: [nx,ny,nz], material} of mesh.faces) {
+    for (const {
+      vertices,
+      normal: [nx, ny, nz],
+      material,
+    } of mesh.faces) {
       const color = rgb('#' + material.slice(-6));
-      for (let i = 2; i < vertices.length; i++) for (const k of [0, i-1, i]) {
-        const v = mesh.vertices[vertices[k]];
-        roof.push(v.x - walls.centre.x, v.z, v.y - walls.centre.y, nx, nz, ny, ...color, 0, 0, 0);
-      }
+      for (let i = 2; i < vertices.length; i++)
+        for (const k of [0, i - 1, i]) {
+          const v = mesh.vertices[vertices[k]];
+          roof.push(v.x - walls.centre.x, v.z, v.y - walls.centre.y, nx, nz, ny, ...color, 0, 0, 0);
+        }
     }
   }
   let eave = 0.15;
@@ -172,23 +175,25 @@ export function atelierModel(d: Design, plan: InteriorPlan, cut: number, selecte
           for (const k of [0, i - 1, i]) {
             const { x, y, z } = points[k],
               u = x * across.x + y * across.y,
-              v = kind === 'gable' ? eave-z : (x * across.y - y * across.x) * nz - Math.hypot(nx, ny) * (z-eave);
+              v = kind === 'gable' ? eave - z : (x * across.y - y * across.x) * nz - Math.hypot(nx, ny) * (z - eave);
             roof.push(x - walls.centre.x, z, y - walls.centre.y, nx, nz, ny, ...colour, u, v, pattern);
           }
       }
       ranges?.push({ level: s, id: part.id, end: walls.data.length + roof.length });
     }
   }
-  if(ultra && extra)appendFeatures(ultraDetails(d,plan));
-  const machinery=slice<0?workingMill(d):undefined;
-  if(machinery)appendFeatures(machinery);
+  if (ultra && extra) appendFeatures(ultraDetails(d, plan));
+  const machinery = slice < 0 ? workingMill(d) : undefined;
+  if (machinery) appendFeatures(machinery);
   // Use the city's actual mill machinery, attached to the highest shaft.
   // Leave the cutaway and the roof picking ranges unobstructed.
   const mill = d.role === 'rural.windmill' || d.role === 'wind_gristmill';
   const shaft = d.levels.at(-1)?.parts[0];
   if (mill && slice < 0 && shaft && shaft.outer.length >= 4) {
-    const xs = shaft.outer.map(p => p.x), ys = shaft.outer.map(p => p.y);
-    const x = (Math.min(...xs) + Math.max(...xs)) / 2, y = Math.max(...ys);
+    const xs = shaft.outer.map(p => p.x),
+      ys = shaft.outer.map(p => p.y);
+    const x = (Math.min(...xs) + Math.max(...xs)) / 2,
+      y = Math.max(...ys);
     const z = eave + (shaft.extra ?? 0) - 0.6;
     const length = Math.min(z * 0.7, (Math.max(...xs) - Math.min(...xs)) * 0.93, 8);
     if (length > 1) {
@@ -207,7 +212,7 @@ export function atelierModel(d: Design, plan: InteriorPlan, cut: number, selecte
   // MU stacks from the first slab. Sink the cutaway so the street floor
   // remains at 0.15 m, even when the entire selected level is underground.
   const depth = basementDepth(d);
-  const grade = street ? d.levels.slice(0,streetLevel).reduce((h,l)=>h+l.height,0) : 0;
+  const grade = street ? d.levels.slice(0, streetLevel).reduce((h, l) => h + l.height, 0) : 0;
   const low = -0.4 + grade - depth;
   let high = low;
   for (let i = 1; i < data.length; i += STRIDE) {
@@ -223,7 +228,7 @@ export function atelierModel(d: Design, plan: InteriorPlan, cut: number, selecte
   }
   const tall = mill || d.variant === 'mu.city' || culture === 'myconid-colony' || familyOf(d.role) === 'fort' || isSpire(d.role);
   const pitch = slice >= 0 ? 1.06 : d.role === 'commerce.skyscraper' ? 0.35 : tall ? 0.58 : trees ? 0.51 : undefined;
-  return { ...walls, ...trees, ...(extra && {exposure:exposure(d)}), pitch, data, count: data.length / STRIDE, floor: (high + low) / 2 - 0.6, bounds: [low, high] };
+  return { ...walls, ...trees, ...(extra && { exposure: exposure(d) }), pitch, data, count: data.length / STRIDE, floor: (high + low) / 2 - 0.6, bounds: [low, high] };
 }
 
 export function createScene(
@@ -241,15 +246,16 @@ export function createScene(
     () => {},
   );
   if (!canvas.hasAttribute('tabindex')) canvas.tabIndex = 0;
-  let fresh = true, lastCut = -1;
+  let fresh = true,
+    lastCut = -1;
   return {
     update(d, plan, cut, selectedRoom, mapView, ultra, quality) {
       const next: RoofRange[] = [];
       model = atelierModel(d, plan, cut, selectedRoom, next, mapView, ultra, quality);
-      if (indoorSanitation(d.culture)) model.studio='modern';
-      else if(d.culture==='medina'||d.culture==='maghreb')model.studio='medina';
+      if (indoorSanitation(d.culture)) model.studio = 'modern';
+      else if (d.culture === 'medina' || d.culture === 'maghreb') model.studio = 'medina';
       ranges = next;
-      const reframe=fresh||(cut<0)!==(lastCut<0)||design?.role!==d.role||design?.culture!==d.culture||design?.massingSeed!==d.massingSeed;
+      const reframe = fresh || cut < 0 !== lastCut < 0 || design?.role !== d.role || design?.culture !== d.culture || design?.massingSeed !== d.massingSeed;
       lastCut = cut;
       design = d;
       matrix = undefined;

@@ -14,12 +14,7 @@ import type { Layout, Street } from '../../../rust/bridge/urban';
 const p = (x: number, y: number) => ({ x, y });
 const lot = (x: number, y: number, w = 20, h = 20) => ({ outer: [p(x, y), p(x + w, y), p(x + w, y + h), p(x, y + h)], holes: [] });
 const street = (path: Polyline): Street => ({ path, role: 'street', rank: 2, widths: path.map(() => 4) });
-const road = (path: Polyline): NonNullable<World['roads']>[number] => ({
-  kind: 'minor',
-  width: 4,
-  path,
-  urban: { id: 's', layout: 't', key: 't', part: '0', rank: 2, role: 'street', original: street(path), access: false },
-});
+const road = (path: Polyline): NonNullable<World['roads']>[number] => ({ kind: 'minor', width: 4, path, urban: { id: 's', layout: 't', key: 't', part: '0', rank: 2, role: 'street', original: street(path), access: false } });
 const old = [p(20, 50), p(60, 50)],
   next = [p(20, 50), p(40, 54), p(60, 50)];
 const move = { layout: 't', width: 4, old, next };
@@ -64,15 +59,7 @@ describe('direct street and lot controls', () => {
   });
 
   it('reclaims ground on the retreating side and trims the other side without moving the next block', () => {
-    const layout: Layout = {
-      key: 't',
-      culture: 'european-organic',
-      center: p(40, 50),
-      warnings: [],
-      quarters: [],
-      streets: [street(next)],
-      blocks: [above, below, remote].map(shape => ({ shape, kind: 'block', quarter: 0, axis: p(1, 0) })),
-    };
+    const layout: Layout = { key: 't', culture: 'european-organic', center: p(40, 50), warnings: [], quarters: [], streets: [street(next)], blocks: [above, below, remote].map(shape => ({ shape, kind: 'block', quarter: 0, axis: p(1, 0) })) };
     const edits = [{ layout: 't', id: 's', original: street(old), parts: [{ street: street(next), part: '0' }] }];
     const moves = streetMoves([], edits);
     expect(moves).toEqual([move]);

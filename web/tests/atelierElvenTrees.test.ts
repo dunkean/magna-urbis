@@ -4,17 +4,15 @@ import type { RoofRange } from '../src/v2/atelier/pickVolume';
 import type { Design, InteriorPlan, PlanStorey } from '../src/v2/atelier/types';
 import { STRIDE } from '../src/v2/interiors/model';
 
-const outer = [{ x: 10, y: 8 }, { x: 22, y: 8 }, { x: 22, y: 16 }, { x: 10, y: 16 }];
-const design: Design = {
-  version: 1, name: 'Arbour', role: 'dwelling.house', culture: 'elven', seed: 12, entrance: { x: 16, y: 16 },
-  levels: [{ id: 'ground', height: 3, seed: 1, windows: 'auto', parts: [{ id: 'hall', roof: 'hip', outer, holes: [], pitch: 30, turn: 0 }] }],
-};
+const outer = [
+  { x: 10, y: 8 },
+  { x: 22, y: 8 },
+  { x: 22, y: 16 },
+  { x: 10, y: 16 },
+];
+const design: Design = { version: 1, name: 'Arbour', role: 'dwelling.house', culture: 'elven', seed: 12, entrance: { x: 16, y: 16 }, levels: [{ id: 'ground', height: 3, seed: 1, windows: 'auto', parts: [{ id: 'hall', roof: 'hip', outer, holes: [], pitch: 30, turn: 0 }] }] };
 const empty: InteriorPlan = { recipe: 'house', storeys: [], attic: false, fallback: 0, faults: [] };
-const hall: PlanStorey = {
-  rooms: [{ kind: 'hall', body: 0, outline: outer, area: 96 }],
-  doors: [{ at: design.entrance!, front: true, rooms: [0, null], along: { x: 1, y: 0 }, width: 1.4 }],
-  windows: [], stairs: [], hearths: [],
-};
+const hall: PlanStorey = { rooms: [{ kind: 'hall', body: 0, outline: outer, area: 96 }], doors: [{ at: design.entrance!, front: true, rooms: [0, null], along: { x: 1, y: 0 }, width: 1.4 }], windows: [], stairs: [], hearths: [] };
 
 function preview(d = design, plan = empty, cut = -1) {
   const ranges: RoofRange[] = [];

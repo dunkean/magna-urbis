@@ -148,8 +148,7 @@ export function massingEditApplied(programme: PlacementRequest['programme'], pat
  * roof may be lost, never silently accept an unrelated material/storey failure. */
 export function recoveredCourtRoof(programme: PlacementRequest['programme'], patch: Partial<HouseConfig>): boolean {
   const controls = patch.overrides;
-  return !!controls?.roof && ['dome', 'pyramid', 'cone', 'barrel'].includes(massingRoofs[controls.roof])
-    && massingEditApplied(programme, { overrides: { ...controls, roof: null, roof_pitch_deg: null } });
+  return !!controls?.roof && ['dome', 'pyramid', 'cone', 'barrel'].includes(massingRoofs[controls.roof]) && massingEditApplied(programme, { overrides: { ...controls, roof: null, roof_pitch_deg: null } });
 }
 export function scopedHouseEdit(layout: LayoutConfig, parcels: ParcelConfig, quarter: string | undefined, parcel: string, own?: HouseEditConfig, block?: string): Partial<HouseConfig> {
   const { culture: _culture, ...house } = own ?? {};

@@ -27,11 +27,7 @@ function check(data) {
       ev = data[i + 34] - data[i + 10];
     const ratio = Math.abs(du * ev - dv * eu) / cross;
     // Singular values of the mapping from the triangle plane to the atlas.
-    const trace =
-      ((du * du + dv * dv) * (bx * bx + by * by + bz * bz) +
-        (eu * eu + ev * ev) * (ax * ax + ay * ay + az * az) -
-        2 * (du * eu + dv * ev) * (ax * bx + ay * by + az * bz)) /
-      (cross * cross);
+    const trace = ((du * du + dv * dv) * (bx * bx + by * by + bz * bz) + (eu * eu + ev * ev) * (ax * ax + ay * ay + az * az) - 2 * (du * eu + dv * ev) * (ax * bx + ay * by + az * bz)) / (cross * cross);
     const major = Math.sqrt(0.5 * (trace + Math.sqrt(Math.max(0, trace * trace - 4 * ratio * ratio))));
     if (!Number.isFinite(major)) throw Error('invalid triangle');
     triangles++;
@@ -59,9 +55,7 @@ export async function auditTextures(load, dir) {
   // rare building types do not always exercise the same materials.
   const catalogue = process.argv.includes('--roles');
   const ids = Object.keys(cultures).sort();
-  const roles = catalogue
-    ? Object.keys(uses).sort()
-    : ['dwelling', 'civic.council-house', 'commerce.inn', 'worship.temple', 'craft.smithy', 'defence.castle.european', 'elite.palace', 'commerce.market'];
+  const roles = catalogue ? Object.keys(uses).sort() : ['dwelling', 'civic.council-house', 'commerce.inn', 'worship.temple', 'craft.smithy', 'defence.castle.european', 'elite.palace', 'commerce.market'];
   for (const [index, role] of roles.entries()) {
     for (const [i, seed] of sheetSeeds.entries()) {
       // Stride 23 spaces the five samples evenly around the 115 palettes.
@@ -71,12 +65,7 @@ export async function auditTextures(load, dir) {
         const row = { role, culture, seed };
         rows.push(row);
         try {
-          const d = await catalogueExterior(
-            { ...example(true, true), culture, role, seed: seed - 1, lot: { width, depth, wealth: 0.55 } },
-            'auto',
-            true,
-            id => id,
-          );
+          const d = await catalogueExterior({ ...example(true, true), culture, role, seed: seed - 1, lot: { width, depth, wealth: 0.55 } }, 'auto', true, id => id);
           const { plan } = await propose(d, true, true);
           const model = atelierModel(d, plan, -1, undefined, [], true, true);
           // Open sites often use solid-colour geometry. Distinguish those
@@ -92,17 +81,7 @@ export async function auditTextures(load, dir) {
     }
     if (catalogue && (index + 1) % 100 && index + 1 !== roles.length) continue;
     writeFileSync(dir + (catalogue ? 'texture-roles.json' : 'textures.json'), JSON.stringify(rows));
-    console.log(
-      role,
-      rows.length,
-      'total,',
-      rows.filter(r => r.error).length,
-      'errors,',
-      rows.filter(r => r.collapsed).length,
-      'collapsed,',
-      rows.filter(r => r.stretched).length,
-      'stretched',
-    );
+    console.log(role, rows.length, 'total,', rows.filter(r => r.error).length, 'errors,', rows.filter(r => r.collapsed).length, 'collapsed,', rows.filter(r => r.stretched).length, 'stretched');
   }
   console.log(
     'Models with sampled surfaces',
@@ -110,6 +89,5 @@ export async function auditTextures(load, dir) {
     'Triangles',
     rows.reduce((n, r) => n + (r.triangles || 0), 0),
   );
-  if (rows.some(r => r.error || r.collapsed || r.stretched || r.group === 'unknown'))
-    throw Error('Check the texture report for invalid charts or missing cultures');
+  if (rows.some(r => r.error || r.collapsed || r.stretched || r.group === 'unknown')) throw Error('Check the texture report for invalid charts or missing cultures');
 }

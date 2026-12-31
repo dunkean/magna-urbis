@@ -108,8 +108,7 @@ export function streetMoves(previous: readonly UrbanStreetEdit[], edits: readonl
     const before = byId.get(edit.id);
     const a = before ? joined(before.parts) : edit.original ? [edit.original] : [];
     const b = joined(edit.parts);
-    if (a.length !== 1 || b.length !== 1 || a[0].path.length < 2 || b[0].path.length < 2 ||
-        ['regional', 'approach'].includes(a[0].role) || samePath(a[0].path, b[0].path)) return [];
+    if (a.length !== 1 || b.length !== 1 || a[0].path.length < 2 || b[0].path.length < 2 || ['regional', 'approach'].includes(a[0].role) || samePath(a[0].path, b[0].path)) return [];
     return [{ layout: edit.layout, old: a[0].path, next: b[0].path, width: width(a[0]) }];
   });
 }
@@ -618,9 +617,10 @@ export function withRoadEditChanges(before: World, next: World, keys: readonly s
     snapshots = { ...(next.debug?.v2RustCities ?? {}) } as Record<string, RustTownSnapshot>,
     internal = urbanRoadChangedKeys(before, next);
   const previous = before.debug?.v2RustCities as Record<string, RustTownSnapshot> | undefined;
-  for (const key of keys) if (snapshots[key]) {
-    const moves = streetMoves(previous?.[key]?.streetEdits ?? [], snapshots[key].streetEdits ?? []);
-    snapshots[key] = { ...snapshots[key], pendingRoadChanges: { ...changes, moves, adaptAccess: !internal.includes(key) } };
-  }
+  for (const key of keys)
+    if (snapshots[key]) {
+      const moves = streetMoves(previous?.[key]?.streetEdits ?? [], snapshots[key].streetEdits ?? []);
+      snapshots[key] = { ...snapshots[key], pendingRoadChanges: { ...changes, moves, adaptAccess: !internal.includes(key) } };
+    }
   return { ...next, debug: { ...next.debug, v2RustCities: snapshots } };
 }

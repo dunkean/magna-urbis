@@ -25,25 +25,25 @@ export function reserveEditor() {
     if (!current()) return;
     try {
       if (tab.location.href === 'about:blank') tab.close();
-    } catch { active = undefined; }
+    } catch {
+      active = undefined;
+    }
   };
   const load = (url: URL, values: Record<string, string>, dispose?: () => void) => {
     if (!current()) return false;
     tab.focus();
     const status = tab.workshopStatus?.();
     if (status === 'saving') return false;
-    if (status === 'edited' && !window.confirm(document.documentElement.lang === 'fr'
-      ? 'Remplacer le bâtiment ouvert et perdre les modifications non enregistrées ?'
-      : 'Replace the open building and discard unsaved changes?')) return false;
+    if (status === 'edited' && !window.confirm(document.documentElement.lang === 'fr' ? 'Remplacer le bâtiment ouvert et perdre les modifications non enregistrées ?' : 'Replace the open building and discard unsaved changes?')) return false;
     const store = tab.sessionStorage;
     const previous = new Map([transferKey, plotKey, targetKey, pilotDraftKey].map(k => [k, store.getItem(k)]));
     try {
       for (const k of previous.keys()) store.removeItem(k);
-      for (const [k,v] of Object.entries(values)) store.setItem(k,v);
+      for (const [k, v] of Object.entries(values)) store.setItem(k, v);
       tab.opener = null;
       tab.location.replace(url.href);
     } catch (e) {
-      for (const [k,v] of previous) v === null ? store.removeItem(k) : store.setItem(k,v);
+      for (const [k, v] of previous) v === null ? store.removeItem(k) : store.setItem(k, v);
       throw e;
     }
     release?.();

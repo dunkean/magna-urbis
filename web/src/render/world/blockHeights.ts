@@ -11,7 +11,10 @@ export class BlockHeights {
   private shape?: TerrainHeights['shape'];
   private bed?: TerrainHeights['riverBed'];
 
-  constructor(private readonly metres: number, private readonly side: number) {
+  constructor(
+    private readonly metres: number,
+    private readonly side: number,
+  ) {
     this.tags = new Float64Array(side * side);
     this.levels = new Float64Array(side * side);
   }
@@ -27,7 +30,7 @@ export class BlockHeights {
   }
 
   at(bx: number, by: number): number {
-    const index = (by % this.side) * this.side + bx % this.side;
+    const index = (by % this.side) * this.side + (bx % this.side);
     const tag = by * 65536 + bx + 1;
     if (this.tags[index] !== tag) {
       this.levels[index] = this.relief!.heightAt((bx + 0.5) * this.metres, (by + 0.5) * this.metres);

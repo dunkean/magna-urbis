@@ -8,7 +8,8 @@ import { isYardMesh, type Building3dScene } from '../urbanBuildingGeometry';
 
 type Line = { a: Point; b: Point; radius: number };
 function near(a: Point, b: Point, radius: number, x: number, y: number): boolean {
-  const dx = b.x - a.x, dy = b.y - a.y;
+  const dx = b.x - a.x,
+    dy = b.y - a.y;
   const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy || 1)));
   return (x - a.x - t * dx) ** 2 + (y - a.y - t * dy) ** 2 <= radius * radius;
 }
@@ -53,7 +54,7 @@ function gardenLines(scene: CityScene, box: Box): Line[] {
       for (const [a, b] of chunk.beds) lines.push({ a, b, radius: GARDEN_BED_WIDTH / 2 + 0.15 });
     }
     const bins = new SpatialBins(lines.map(l => grow({ ...EMPTY }, [l.a, l.b], l.radius)));
-    gardens.set(scene, query = area => bins.query(area).map(i => lines[i]));
+    gardens.set(scene, (query = area => bins.query(area).map(i => lines[i])));
   }
   return query(box);
 }
@@ -66,20 +67,33 @@ type Site = (typeof SITE)[keyof typeof SITE];
 export class TownGrass {
   private bins?: SpatialBins;
   private extra?: ReturnType<typeof exclusions>;
-  constructor(readonly towns: readonly CityScene[], readonly buildings?: Building3dScene, readonly beds = false) {}
+  constructor(
+    readonly towns: readonly CityScene[],
+    readonly buildings?: Building3dScene,
+    readonly beds = false,
+  ) {}
 
   /** Resolve the retained plan once per 8 m patch, only in Extra. */
   patch(left: number, top: number, side: number): ((x: number, y: number) => Site) | undefined {
     const box = { minX: left - 1, minY: top - 1, maxX: left + side + 1, maxY: top + side + 1 };
-    const nearby = (this.bins ??= new SpatialBins(this.towns.map(t => t.extent), 512)).query(box);
+    const nearby = (this.bins ??= new SpatialBins(
+      this.towns.map(t => t.extent),
+      512,
+    )).query(box);
     if (!nearby.length) return;
-    const plots: { shape: Shape; kind: Site }[] = [], blocked: Shape[] = [], lines: Line[] = [];
+    const plots: { shape: Shape; kind: Site }[] = [],
+      blocked: Shape[] = [],
+      lines: Line[] = [];
     for (const index of nearby) {
       const scene = this.towns[index];
       for (const i of scene.bins.streets.query(box)) {
-        const { joined: { path, pathWidths }, width } = scene.streets[i];
+        const {
+          joined: { path, pathWidths },
+          width,
+        } = scene.streets[i];
         for (let j = 1; j < path.length; j++) {
-          const a = path[j - 1], b = path[j];
+          const a = path[j - 1],
+            b = path[j];
           const radius = Math.max(width, pathWidths[j - 1] || 0, pathWidths[j] || 0) * 0.6 + 0.48;
           if (overlaps(box, grow({ ...EMPTY }, [a, b], radius))) lines.push({ a, b, radius });
         }
@@ -89,10 +103,15 @@ export class TownGrass {
       for (const i of scene.bins.blocks.query(box)) {
         const b = scene.blocks[i];
         if (b.kind === 'place' || b.kind === 'market') blocked.push(b.shape);
-        else if (b.kind === 'common' || (b.kind === 'block' && b.peripheral && !scene.bins.parcels.query(scene.bins.blocks.boxes[i]).some(k => {
-          const p = scene.parcels[k];
-          return p.layout === b.layout && p.block === b.index;
-        }))) {
+        else if (
+          b.kind === 'common' ||
+          (b.kind === 'block' &&
+            b.peripheral &&
+            !scene.bins.parcels.query(scene.bins.blocks.boxes[i]).some(k => {
+              const p = scene.parcels[k];
+              return p.layout === b.layout && p.block === b.index;
+            }))
+        ) {
           for (const shape of b.ground ?? [b.shape]) plots.push({ shape, kind: b.kind === 'common' ? SITE.common : SITE.yard });
         }
       }

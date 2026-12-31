@@ -82,8 +82,7 @@ export function doorCandidates(s: PlanStorey, wall: Wall, anchor?: PlanDoor, wal
     const ring = outline.map(local);
     for (const [i, a] of ring.entries()) {
       const b = ring[(i + 1) % ring.length];
-      for (const range of [project(a, b, low + EPS, -outside - EPS), project(a, b, inside + EPS, high - EPS)])
-        if (range) reserve(...range, EPS);
+      for (const range of [project(a, b, low + EPS, -outside - EPS), project(a, b, inside + EPS, high - EPS)]) if (range) reserve(...range, EPS);
     }
   }
   const free = stretches({ ...wall, openings: cuts.sort((a, b) => a.from - b.from) }, () => true);
@@ -122,6 +121,6 @@ export function manualThreshold(s: PlanStorey, walls: Wall[], at: Point, width: 
   const { wall, along } = nearest;
   const anchor: PlanDoor = { at: alongWall(wall, along), width, along: wall.along, rooms: [-1, null], front: false };
   const candidate = doorCandidates(s, wall, anchor, walls, width)[0];
-  if (!candidate || span(candidate.at, anchor.at) > Math.max(0.45, width/2 + CORNER) + EPS) return { wall, anchor };
+  if (!candidate || span(candidate.at, anchor.at) > Math.max(0.45, width / 2 + CORNER) + EPS) return { wall, anchor };
   return { wall, anchor, candidate };
 }

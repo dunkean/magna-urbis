@@ -335,7 +335,7 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents, look
       const w = (label.max.x - label.min.x) * scale,
         h = (label.max.y - label.min.y) * scale;
       const available = Math.min(Math.max(w, h), Math.sqrt(label.area) * scale * 1.5) - 5;
-      const text = ctx.measureText(label.text).width > available ? (label.privy ? 'WC' : short[label.text] ?? label.text) : label.text;
+      const text = ctx.measureText(label.text).width > available ? (label.privy ? 'WC' : (short[label.text] ?? label.text)) : label.text;
       const span = ctx.measureText(text).width;
       if (!label.privy && (span > available || Math.min(w, h) < fontSize + 2)) continue;
       const vertical = !label.privy && span > w - 5;
@@ -419,7 +419,7 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents, look
 
   function drawPreview(): void {
     if (gesture?.kind === 'shape' && gesture.preview) {
-      const blocked = state?.plot && !insidePlot([gesture.preview],state.plot);
+      const blocked = state?.plot && !insidePlot([gesture.preview], state.plot);
       outline(gesture.preview, blocked ? INVALID : TEAL, 1.6, blocked ? '#a3453430' : '#16776f19', [5, 3]);
       if (gesture.tool === 'rectangle') dimensions(gesture.preview);
       else dimension(gesture.from, gesture.to, { x: 0, y: -8 });
@@ -486,9 +486,9 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents, look
     } else if (state.tool !== 'rectangle' && state.tool !== 'circle' && state.tool !== 'polygon' && state.tool !== 'entrance') {
       const mark = editHints?.hover(state.tool, hover.raw, state.doorWidth);
       if (mark && 'line' in mark && mark.threshold !== undefined) {
-        const [a,b] = mark.line.map(screen);
-        segment(a,b,PAPER,10);
-        segment(a,b,mark.threshold ? TEAL : INVALID,6);
+        const [a, b] = mark.line.map(screen);
+        segment(a, b, PAPER, 10);
+        segment(a, b, mark.threshold ? TEAL : INVALID, 6);
       } else if (mark) markGeometry(mark, state.tool === 'erase' ? INVALID : HOVER, state.tool === 'erase' ? '#a3453422' : '#476b9f16', [5, 3]);
     }
   }
@@ -512,11 +512,11 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents, look
     grid();
     if (state?.plot) {
       ctx.beginPath();
-      ctx.rect(0,0,width,height);
+      ctx.rect(0, 0, width, height);
       for (const cell of cells(state.plot)) for (const ring of rings(cell)) trace(ctx, ring, screen);
       ctx.fillStyle = '#58432c36';
       ctx.fill('evenodd');
-      for (const cell of cells(state.plot)) outline(cell, TEAL, 2, undefined, [8,4]);
+      for (const cell of cells(state.plot)) outline(cell, TEAL, 2, undefined, [8, 4]);
     }
 
     if (state?.roofMode) {
@@ -541,8 +541,12 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents, look
       if (preview) {
         let placed: Shape[] = [];
         try {
-          if (preview.valid) placed = freeSurface(preview.shape, parts().filter(part => part.id !== current.id));
-          if (state?.plot && !insidePlot(placed,state.plot)) placed = [];
+          if (preview.valid)
+            placed = freeSurface(
+              preview.shape,
+              parts().filter(part => part.id !== current.id),
+            );
+          if (state?.plot && !insidePlot(placed, state.plot)) placed = [];
         } catch {
           // A contour that cannot be clipped is shown as blocked.
         }
@@ -591,8 +595,7 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents, look
         if (b === null && !d.pilotCourt && !state?.journey?.doors.has(d)) continue;
         const p = screen(d.at);
         const focus = state?.journey ? state.journey.doors.has(d) : route.has(access[a]) && (b === null ? access[a].entry === d : route.has(access[b]));
-        const clear = pilot ? !review.has(access[a]) && (b === null || !review.has(access[b]))
-          : b !== null && Number.isFinite(access[a].depth) && Number.isFinite(access[b].depth);
+        const clear = pilot ? !review.has(access[a]) && (b === null || !review.has(access[b])) : b !== null && Number.isFinite(access[a].depth) && Number.isFinite(access[b].depth);
         ctx.beginPath();
         ctx.arc(p.x, p.y, focus ? 5 : 3, 0, 2 * Math.PI);
         ctx.fillStyle = focus ? '#ffbc42' : clear ? TEAL : INVALID;
@@ -606,8 +609,8 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents, look
     for (const shape of state?.blockedAddition ?? []) outline(shape, INVALID, 2.5, '#d954373d', [7, 4]);
     if (state?.freeThreshold) {
       const { at, along, width } = state.freeThreshold;
-      const start = screen(step(at, along, -width/2));
-      const end = screen(step(at, along, width/2));
+      const start = screen(step(at, along, -width / 2));
+      const end = screen(step(at, along, width / 2));
       segment(start, end, PAPER, 10);
       segment(start, end, TEAL, 6);
     }
@@ -836,8 +839,7 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents, look
     if (!state || (gesture && gesture.id !== event.pointerId)) return;
     hover = advance(event);
     if (!gesture) sendHint();
-    if (!gesture && !space && !draft.length && !wallStart &&
-        (state.roofMode || state.tool === 'select' || state.tool === 'pickRoom')) {
+    if (!gesture && !space && !draft.length && !wallStart && (state.roofMode || state.tool === 'select' || state.tool === 'pickRoom')) {
       const raw = hover.raw;
       let target: typeof hoverTarget;
       if (state.roofMode) {

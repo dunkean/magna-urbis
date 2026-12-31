@@ -12,17 +12,25 @@ import { SITE, TownGrass } from '../src/render/world/townGrass';
 import { treeBuildings } from '../src/render/world/treesBuildings';
 
 const rect = (x: number, y: number, w: number, h: number) => ({
-  outer: [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }],
+  outer: [
+    { x, y },
+    { x: x + w, y },
+    { x: x + w, y: y + h },
+    { x, y: y + h },
+  ],
   holes: [],
 });
 const parcel = (use: string, shape = rect(0, 0, 8, 8)) => ({ use, shape, layout: 0, block: 0, source: { front: null } });
 function plan(parcels: ReturnType<typeof parcel>[], street = false): CityScene {
   const extent = shapeBox(rect(0, 0, 64, 64));
-  const joined = { path: [{ x: 0, y: 4 }, { x: 8, y: 4 }], pathWidths: [2, 2] };
-  return {
-    parcels, extent, streets: street ? [{ width: 2, joined }] : [],
-    bins: { parcels: new SpatialBins(parcels.map(p => shapeBox(p.shape))), streets: new SpatialBins(street ? [extent] : []), blocks: new SpatialBins([]) },
-  } as unknown as CityScene;
+  const joined = {
+    path: [
+      { x: 0, y: 4 },
+      { x: 8, y: 4 },
+    ],
+    pathWidths: [2, 2],
+  };
+  return { parcels, extent, streets: street ? [{ width: 2, joined }] : [], bins: { parcels: new SpatialBins(parcels.map(p => shapeBox(p.shape))), streets: new SpatialBins(street ? [extent] : []), blocks: new SpatialBins([]) } } as unknown as CityScene;
 }
 
 function cover(scene: CityScene, cls = 7, buildings?: Building3dScene, wet = false, room = 255) {

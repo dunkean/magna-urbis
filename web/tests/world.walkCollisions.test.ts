@@ -36,9 +36,24 @@ describe('single camera walk collisions', () => {
   });
 
   it('stands on the rendered bridge strips from bank to bank, including a stationary camera and a replaced span', () => {
-    const [bridge] = city3dBridges([{ path: [{ x: 96, y: 120 }, { x: 144, y: 120 }], widths: [4], role: 'bridge' }], () => 20);
+    const [bridge] = city3dBridges(
+      [
+        {
+          path: [
+            { x: 96, y: 120 },
+            { x: 144, y: 120 },
+          ],
+          widths: [4],
+          role: 'bridge',
+        },
+      ],
+      () => 20,
+    );
     const collisions = new Terrain3dCollisions({ buildings: [bridge] }, relief, relief.exaggeration);
-    const nav = createViewerNavigation(() => true, () => {});
+    const nav = createViewerNavigation(
+      () => true,
+      () => {},
+    );
     nav.setRelief(() => relief);
     nav.setWalkCollisions(() => collisions);
     nav.setView({ cx: 96, cy: 120, scale: 4, pitch: 1, yaw: Math.PI / 2 });
@@ -60,8 +75,22 @@ describe('single camera walk collisions', () => {
 
   it('stands on a moat span above the cut without taking the height of the raised rails', () => {
     const mesh = new WallMesh();
-    const crossing = { kind: 'bridge', run: 0, path: [{ x: 10, y: 30 }, { x: 42, y: 30 }], half_width_m: 2 };
-    moatDecks({ form: 'dry', crossings: [crossing] }, () => 10, (...args) => mesh.prism(...args), 'stone', 'stone');
+    const crossing = {
+      kind: 'bridge',
+      run: 0,
+      path: [
+        { x: 10, y: 30 },
+        { x: 42, y: 30 },
+      ],
+      half_width_m: 2,
+    };
+    moatDecks(
+      { form: 'dry', crossings: [crossing] },
+      () => 10,
+      (...args) => mesh.prism(...args),
+      'stone',
+      'stone',
+    );
     const bridge = wallPiece('city3d-wall:0:0:moat-bridge', 'gate', mesh, 'stone')!;
     const land = { width: 100, low: 18, high: 30, heightAt: () => 18, groundAt: () => 30 };
     const collisions = new Terrain3dCollisions({ buildings: [bridge] }, land, 3);
@@ -71,9 +100,22 @@ describe('single camera walk collisions', () => {
   });
 
   it('uses the wet causeway across a depression but leaves the ground and flight path outside the road alone', () => {
-    const bed = (x: number) => x > 100 && x < 140 ? 3 : 10;
-    const water = (x: number) => x > 100 && x < 140 ? 8 : NaN;
-    const buildings = city3dBridges([{ path: [{ x: 90, y: 80 }, { x: 150, y: 80 }], widths: [5], role: 'causeway' }], bed, water);
+    const bed = (x: number) => (x > 100 && x < 140 ? 3 : 10);
+    const water = (x: number) => (x > 100 && x < 140 ? 8 : NaN);
+    const buildings = city3dBridges(
+      [
+        {
+          path: [
+            { x: 90, y: 80 },
+            { x: 150, y: 80 },
+          ],
+          widths: [5],
+          role: 'causeway',
+        },
+      ],
+      bed,
+      water,
+    );
     const land = { width: 1000, low: 3, high: 10, heightAt: bed };
     const collisions = new Terrain3dCollisions({ buildings }, land);
     const view = { cx: 120, cy: 80, scale: 4, pitch: Math.PI / 2, yaw: 0, eye: 6 };

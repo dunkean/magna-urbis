@@ -6,19 +6,14 @@ import type { BuildingTriangle, BuildingVector } from '../../src/render/urbanBui
 const colour = [0.61, 0.32, 0.23] as const;
 
 function ridge(cover: string, rise = 0, inward = false): [BuildingTriangle, BuildingTriangle] {
-  const a: BuildingVector = [0, 0, 4], b: BuildingVector = [4, 0, 4 + rise];
+  const a: BuildingVector = [0, 0, 4],
+    b: BuildingVector = [4, 0, 4 + rise];
   const material = `city3d:cover:${cover}`;
   const materials = { ...slots('stone', 'tile'), cladding: material };
   const fall = inward ? -0.5 : 0.5;
   const length = Math.hypot(rise / 4, fall, 1);
-  const left: BuildingTriangle = {
-    points: [a, b, [2, 2, 4 + rise / 2 - 2 * fall]],
-    normal: [-(rise / 4) / length, fall / length, 1 / length], surface: 'roof', materials, material,
-  };
-  const right: BuildingTriangle = {
-    points: [b, a, [2, -2, 4 + rise / 2 - 2 * fall]],
-    normal: [-(rise / 4) / length, -fall / length, 1 / length], surface: 'roof', materials, material,
-  };
+  const left: BuildingTriangle = { points: [a, b, [2, 2, 4 + rise / 2 - 2 * fall]], normal: [-(rise / 4) / length, fall / length, 1 / length], surface: 'roof', materials, material };
+  const right: BuildingTriangle = { points: [b, a, [2, -2, 4 + rise / 2 - 2 * fall]], normal: [-(rise / 4) / length, -fall / length, 1 / length], surface: 'roof', materials, material };
   return [left, right];
 }
 
@@ -58,9 +53,15 @@ describe('Ultra measured roof caps', () => {
   it('covers a split dormer ridge only when both sides agree along its full length', () => {
     const [pan, other] = ridge('tile');
     const strip = (x: number, y: number, z = 4.01): BuildingTriangle => ({
-      ...other, points: [[x, 0, z], [y, 0, z], [(x+y)/2, -2, z-1]],
+      ...other,
+      points: [
+        [x, 0, z],
+        [y, 0, z],
+        [(x + y) / 2, -2, z - 1],
+      ],
     });
-    const first = strip(0, 1.5), second = strip(4, 1.5);
+    const first = strip(0, 1.5),
+      second = strip(4, 1.5);
     const cap = details([first, second, pan]);
     expect(cap.faces.length).toBeGreaterThan(20);
     expect(details([pan, second, first])).toEqual(cap);
@@ -79,9 +80,9 @@ describe('Ultra measured roof caps', () => {
     expect(details([pan, opposite, trim])).toEqual(details([]));
     expect(details([ridge('steel', 0, true)[0], trim])).toEqual(details([]));
     expect(mesh.faces.length).toBeGreaterThan(6);
-    expect(mesh.vertices.every(v => v.y <= 0 && v.y > -.12)).toBe(true);
-    expect(mesh.vertices.filter(v => v.x === 0 || v.x === 4).every(v => v.y >= -.045)).toBe(true);
-    const tips = mesh.vertices.filter(v => v.y < -.05);
+    expect(mesh.vertices.every(v => v.y <= 0 && v.y > -0.12)).toBe(true);
+    expect(mesh.vertices.filter(v => v.x === 0 || v.x === 4).every(v => v.y >= -0.045)).toBe(true);
+    const tips = mesh.vertices.filter(v => v.y < -0.05);
     expect(new Set(tips.map(v => v.z)).size).toBeGreaterThan(5);
     const ruin = createUltraRoof({ seed: 39, condition: 'ruin' });
     for (const f of [pan, trim]) ruin.face(f, colour);
@@ -93,9 +94,9 @@ describe('Ultra measured roof caps', () => {
     for (let i = 0; i < 80; i++) {
       const [pan, trim] = ridge('thatch', 0, true);
       for (const f of [pan, { ...trim, material: 'city3d:detail:ridge@ccbbaa' }]) {
-        const shift = ([x,y,z]: BuildingVector): BuildingVector => [x + 5 * i,y,z];
-        const [a,b,c] = f.points;
-        faces.push({ ...f, points: [shift(a),shift(b),shift(c)] });
+        const shift = ([x, y, z]: BuildingVector): BuildingVector => [x + 5 * i, y, z];
+        const [a, b, c] = f.points;
+        faces.push({ ...f, points: [shift(a), shift(b), shift(c)] });
       }
     }
     const mesh = details(faces);

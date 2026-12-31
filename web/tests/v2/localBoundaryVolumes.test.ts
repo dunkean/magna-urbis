@@ -109,8 +109,9 @@ it('publishes fresh boundaries and flights after an interrupted local edit and a
     };
     // Even a rapid reversal across 1× retains the exact scene, grid and
     // levelled ground. Only display heights and the collision index move.
-    const originalScene = active.buildings.scene(), originalShape = relief.shape;
-    for (const scale of [5, .2, 1, 1.75]) {
+    const originalScene = active.buildings.scene(),
+      originalShape = relief.shape;
+    for (const scale of [5, 0.2, 1, 1.75]) {
       relief = relief.atScale(scale);
       map.settings = { ...settings, appearance: { ...appearance, city: { exaggeration: scale } } };
       begin(active);

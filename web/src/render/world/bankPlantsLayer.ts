@@ -28,10 +28,7 @@ import { PAPER_WASH_GLSL } from '../live/materialLight';
 import { ViewVolume, hazeDistance, startVolumeProgram, uniformsOf, volumeDepth, volumeDepthEnd, volumeFailure, volumeProgramLinked, volumesDrawn, type VolumeLayer } from './volumes';
 
 /** What the trees read of the map and its look: the plants follow the same. */
-export type WorldBankPlantsOptions = Pick<WorldTreesOptions, 'inputs' | 'terrain' | 'buildings' | 'distance' | 'shown' | 'detail' | 'night' | 'palette' | 'invalidate'> & {
-  towns?(): readonly CityScene[] | undefined;
-  readableGardens?(): boolean;
-};
+export type WorldBankPlantsOptions = Pick<WorldTreesOptions, 'inputs' | 'terrain' | 'buildings' | 'distance' | 'shown' | 'detail' | 'night' | 'palette' | 'invalidate'> & { towns?(): readonly CityScene[] | undefined; readableGardens?(): boolean };
 
 /** Farthest plant (m), under the tree distance. */
 const RANGE = 420;
@@ -448,7 +445,9 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
           const key = wantKey[priority[--wanted]];
           if (slots.get(key)?.revision === revision) continue;
           const index = key < 0 ? -1 - key : key;
-          const bx = index % 65536, by = Math.floor(index / 65536), buildings = treeBuildings(scene);
+          const bx = index % 65536,
+            by = Math.floor(index / 65536),
+            buildings = treeBuildings(scene);
           building = { key, steps: key < 0 ? groundCoverSteps(inputs, bx, by, buildings, townGrass, coverMode === 'v2') : bankBlockSteps(inputs, bx, by, buildings) };
         }
         const step = building.steps.next();

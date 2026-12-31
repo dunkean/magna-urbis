@@ -102,18 +102,21 @@ it('checks document size, geometry and layout before replacing a pending transfe
 
 it('keeps a completely suspended floor above the empty storey, ignoring basements', () => {
   const d = document();
-  d.levels.splice(2,0,level([],3));
-  const top = readPlacement(JSON.stringify(d),map).pieces![0].massing;
-  expect(top.volumes!.map(v=>[v.base_m,v.eave_m])).toEqual([[7,11],[0,4]]);
+  d.levels.splice(2, 0, level([], 3));
+  const top = readPlacement(JSON.stringify(d), map).pieces![0].massing;
+  expect(top.volumes!.map(v => [v.base_m, v.eave_m])).toEqual([
+    [7, 11],
+    [0, 4],
+  ]);
 });
 
 it('splits a cantilever without filling a courtyard or moving its original roof', () => {
   const d = document();
-  d.levels[2].parts = [part({...box(100,100,16,12),holes:[box(109,103,4,4).outer]})];
-  const draft = readPlacement(JSON.stringify(d),map);
+  d.levels[2].parts = [part({ ...box(100, 100, 16, 12), holes: [box(109, 103, 4, 4).outer] })];
+  const draft = readPlacement(JSON.stringify(d), map);
   const mass = draft.pieces![0].massing;
-  expect(mass.volumes!.filter(v=>v.base_m===4)).toHaveLength(4);
-  expect(mass.volumes!.filter(v=>!v.base_m)).toHaveLength(1);
+  expect(mass.volumes!.filter(v => v.base_m === 4)).toHaveLength(4);
+  expect(mass.volumes!.filter(v => !v.base_m)).toHaveLength(1);
   expect(mass.volumes![0].pans!.length).toBeGreaterThan(0);
   expect(draft.pieces![0].holes).toHaveLength(1);
 });
@@ -123,14 +126,14 @@ it('opens every roof of an isolated workshop building together without absorbing
   const { farmPlacedBuildings } = await import('../../src/render/farmRoofs');
   const { placedHouse } = await import('../../src/v2/interiors/card');
   const d = document();
-  d.levels[1].parts.push(part(box(112,100,6,6)));
-  const building = readPlacement(JSON.stringify(d),map);
+  d.levels[1].parts.push(part(box(112, 100, 6, 6)));
+  const building = readPlacement(JSON.stringify(d), map);
   const a = standaloneFarmstead(building);
-  const b = standaloneFarmstead({...building,id:'second',center:{x:200,y:300}});
-  const parts = farmPlacedBuildings([a,b],()=>0);
-  const [whole,...others] = workshopSites(parts,{standaloneBuildings:[building]});
+  const b = standaloneFarmstead({ ...building, id: 'second', center: { x: 200, y: 300 } });
+  const parts = farmPlacedBuildings([a, b], () => 0);
+  const [whole, ...others] = workshopSites(parts, { standaloneBuildings: [building] });
   expect(whole.footprint).toHaveLength(2);
-  expect(whole).toMatchObject({programme:{workshopParts:parts.slice(0,2).map(p=>p.id)}});
-  expect(placedHouse(whole,[])?.atelier?.source).toBe(building.atelier?.source);
+  expect(whole).toMatchObject({ programme: { workshopParts: parts.slice(0, 2).map(p => p.id) } });
+  expect(placedHouse(whole, [])?.atelier?.source).toBe(building.atelier?.source);
   expect(others).toEqual(parts.slice(2));
 });

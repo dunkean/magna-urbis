@@ -803,17 +803,7 @@ it('keeps the visible ground and ink through a four-tier tilted retreat until th
       pyramid.baked(tier, xy, xy, slot);
       return slot;
     };
-    const tiles: DrapeTiles = {
-      tilePixels: TILE,
-      mapSize: () => MAP,
-      finestTier: () => 14,
-      revision: () => pyramid.revision,
-      begin: () => pyramid.begin(),
-      resolve: pyramid.resolve.bind(pyramid),
-      recent: pyramid.recent.bind(pyramid),
-      pageCount: () => 1,
-      page: () => ({}),
-    };
+    const tiles: DrapeTiles = { tilePixels: TILE, mapSize: () => MAP, finestTier: () => 14, revision: () => pyramid.revision, begin: () => pyramid.begin(), resolve: pyramid.resolve.bind(pyramid), recent: pyramid.recent.bind(pyramid), pageCount: () => 1, page: () => ({}) };
     bake(0);
     return { tiles, bake, initial: bake(9) };
   };

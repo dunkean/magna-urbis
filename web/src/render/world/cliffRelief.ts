@@ -34,16 +34,19 @@ export class CliffRelief {
         image.src = url;
         return image;
       }));
-      void Promise.all(maps.map(m => m.decode())).then(() => {
-        if (this.maps !== maps) return;
-        this.loaded = true;
-        invalidate();
-      }, () => {
-        if (this.maps === maps) {
-          this.attempted = true;
-          this.maps = undefined;
-        }
-      });
+      void Promise.all(maps.map(m => m.decode())).then(
+        () => {
+          if (this.maps !== maps) return;
+          this.loaded = true;
+          invalidate();
+        },
+        () => {
+          if (this.maps === maps) {
+            this.attempted = true;
+            this.maps = undefined;
+          }
+        },
+      );
       return;
     }
     if (!this.loaded) return;

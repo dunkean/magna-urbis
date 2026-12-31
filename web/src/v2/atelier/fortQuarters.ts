@@ -20,12 +20,12 @@ import type { PlanStorey } from './types';
 function bay(s: PlanStorey, service: boolean, rng: Rng, curved = false, compact = false): PlanStorey | undefined {
   const edges = wallsOf(s)
     .flatMap(w => {
-      if (!w.outer || w.loose || w.length < (curved ? .7 : service ? 2.3 : 4.2)) return [];
+      if (!w.outer || w.loose || w.length < (curved ? 0.7 : service ? 2.3 : 4.2)) return [];
       const host = s.rooms.findIndex(
         r =>
-          (['hall', 'landing', 'gallery', 'tower', 'passage'].includes(r.kind) ||
-            (service && openWorkshop(r) && r.area >= 32)) &&
-          r.zone === undefined && (!curved || !r.purpose || r.kind === 'landing' || openWorkshop(r)) &&
+          (['hall', 'landing', 'gallery', 'tower', 'passage'].includes(r.kind) || (service && openWorkshop(r) && r.area >= 32)) &&
+          r.zone === undefined &&
+          (!curved || !r.purpose || r.kind === 'landing' || openWorkshop(r)) &&
           r.area >= (service ? 15 : 32) &&
           polygonContains(r.outline, alongWall(w, w.length / 2, 0.08)),
       );
@@ -38,7 +38,7 @@ function bay(s: PlanStorey, service: boolean, rng: Rng, curved = false, compact 
     const depth = compact ? 1.37 : service ? 2.35 : Math.min(5, Math.max(3.8, Math.sqrt(r.area) * 0.38));
     const gap = w.length - width;
     const offsets = rng.chance(0.5) ? [0, gap] : [gap, 0];
-    for (const start of curved ? [gap/2] : [...new Set([...offsets, gap * 0.5])]) {
+    for (const start of curved ? [gap / 2] : [...new Set([...offsets, gap * 0.5])]) {
       let cell = shape(
         [
           [start, 0],
@@ -52,20 +52,13 @@ function bay(s: PlanStorey, service: boolean, rng: Rng, curved = false, compact 
       if (curved) {
         const cells = clip([shape(r.outline)], [cell], 'intersection');
         if (cells.length !== 1 || cells[0].holes.length || !valid(cells[0]) || area(cells[0]) < (compact ? 2.45 : 3.5)) continue;
-        cell=cells[0];
+        cell = cells[0];
       }
       if (s.stairs.some(f => [f.head, f.foot, ...f.outline].some(p => near(cell.outer, p, 1.05)))) continue;
       if (s.doors.some(d => near(cell.outer, d.at, d.width / 2 + 1.05))) continue;
       try {
         const rest = clip([shape(r.outline)], [cell], 'difference');
-        if (
-          rest.length !== 1 ||
-          rest[0].holes.length ||
-          !valid(rest[0]) ||
-          area(rest[0]) < (service ? 11 : 21) ||
-          Math.abs(area(shape(r.outline)) - area(rest[0]) - area(cell)) > 0.001
-        )
-          continue;
+        if (rest.length !== 1 || rest[0].holes.length || !valid(rest[0]) || area(rest[0]) < (service ? 11 : 21) || Math.abs(area(shape(r.outline)) - area(rest[0]) - area(cell)) > 0.001) continue;
         const rooms = s.rooms.slice(),
           index = rooms.length;
         rooms[host] = { ...r, outline: rest[0].outer };
@@ -101,8 +94,9 @@ function bay(s: PlanStorey, service: boolean, rng: Rng, curved = false, compact 
   }
 }
 
-export function sanitaryBay(s:PlanStorey) {
-  const bare = {...s,windows:[]}, rng = new Rng('service/'+s.rooms.length);
+export function sanitaryBay(s: PlanStorey) {
+  const bare = { ...s, windows: [] },
+    rng = new Rng('service/' + s.rooms.length);
   return bay(bare, true, rng, true) ?? bay(bare, true, rng, true, true);
 }
 
@@ -122,8 +116,7 @@ export function reserveQuarters(storeys: PlanStorey[], ground: number, saved: (P
     // A tower served from the keep can host a private apartment. A sentry
     // post with a vertical flight or a gate must remain a shared route.
     for (const [j, r] of s.rooms.entries()) {
-      if (r.kind !== 'tower' || r.area < 10 || s.stairs.some(f => polygonContains(r.outline, f.foot) || polygonContains(r.outline, f.head)))
-        continue;
+      if (r.kind !== 'tower' || r.area < 10 || s.stairs.some(f => polygonContains(r.outline, f.foot) || polygonContains(r.outline, f.head))) continue;
       const doors = s.doors.filter(d => d.rooms.includes(j));
       if (doors.length === 1 && doors[0].rooms[1] !== null) r.kind = i === ground ? 'store' : 'chamber';
     }

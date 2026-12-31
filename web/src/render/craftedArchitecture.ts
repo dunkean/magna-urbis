@@ -129,28 +129,30 @@ function joinery(points: Vertex3[], outward: number, culture: string, volume: Ov
     const leaf = finish('door', paint.door);
     bar(0.045, w - 0.045, 0.025, h * 0.83, leaf);
     bar(0.065, w - 0.065, h * 0.83 + 0.015, h * 0.83 + 0.06, pane);
-    if (volume.premiumJoinery && h > 1.4 && w > .54) {
+    if (volume.premiumJoinery && h > 1.4 && w > 0.54) {
       // Work directly on the existing leaf. Its depth, swing side and
       // threshold are shared with the city entry, including raised doors.
       const iron = finish('iron', industrial ? '929b9b' : '312e28');
       const brass = finish('boss', industrial ? 'dbe2dd' : 'c39956');
       const leaves = w >= 1.65 ? 2 : 1;
-      const span = (w-.1)/leaves;
-      for(let i=0;i<leaves;i++){
-        const hinge = i ? w-.05 : .05, sign = i ? -1 : 1;
-        const x=(t:number)=>hinge+sign*span*t;
-        if(!industrial){
-          const boards=Math.min(12,Math.ceil(span/.16));
-          for(let j=1;j<boards;j++)beam(x(j/boards)-.005,x(j/boards)+.005,.04,h*.82,.026,iron);
-          for(const z of [h*.19,h*.66]) {
-            beam(Math.min(x(0),x(.59)),Math.max(x(0),x(.59)),z-.033,z+.033,.042,iron);
-            for(const t of [.09,.3,.53])beam(x(t)-.014,x(t)+.014,z-.014,z+.014,.049,brass);
+      const span = (w - 0.1) / leaves;
+      for (let i = 0; i < leaves; i++) {
+        const hinge = i ? w - 0.05 : 0.05,
+          sign = i ? -1 : 1;
+        const x = (t: number) => hinge + sign * span * t;
+        if (!industrial) {
+          const boards = Math.min(12, Math.ceil(span / 0.16));
+          for (let j = 1; j < boards; j++) beam(x(j / boards) - 0.005, x(j / boards) + 0.005, 0.04, h * 0.82, 0.026, iron);
+          for (const z of [h * 0.19, h * 0.66]) {
+            beam(Math.min(x(0), x(0.59)), Math.max(x(0), x(0.59)), z - 0.033, z + 0.033, 0.042, iron);
+            for (const t of [0.09, 0.3, 0.53]) beam(x(t) - 0.014, x(t) + 0.014, z - 0.014, z + 0.014, 0.049, brass);
           }
         }
-        const u=x(.84), z=Math.min(h*.42,1.05);
-        beam(u-.038,u+.038,z-.102,z+.102,.043,iron);
-        beam(u-.024,u+.024,z-.025,z+.025,.094,brass);
-        beam(u-.079,u+.079,z-.014,z+.014,.105,brass);
+        const u = x(0.84),
+          z = Math.min(h * 0.42, 1.05);
+        beam(u - 0.038, u + 0.038, z - 0.102, z + 0.102, 0.043, iron);
+        beam(u - 0.024, u + 0.024, z - 0.025, z + 0.025, 0.094, brass);
+        beam(u - 0.079, u + 0.079, z - 0.014, z + 0.014, 0.105, brass);
       }
     }
     const underPorch = porch && Math.hypot((a.x + b.x) / 2 - porch.x, (a.y + b.y) / 2 - porch.y, a.z - porch.z) < 0.19;
@@ -166,8 +168,8 @@ function joinery(points: Vertex3[], outward: number, culture: string, volume: Ov
     bar(w * 0.5 - 0.022, w * 0.5 + 0.022, 0, h, pane);
     if (volume.premiumJoinery && !industrial) {
       // Fine glazing bars sit behind the structural mullion.
-      for (const x of [.25,.75]) bar(w*x-.008,w*x+.008,.012,h-.012,pane);
-      for (const y of [.23,.46]) bar(.012,w-.012,h*y-.008,h*y+.008,pane);
+      for (const x of [0.25, 0.75]) bar(w * x - 0.008, w * x + 0.008, 0.012, h - 0.012, pane);
+      for (const y of [0.23, 0.46]) bar(0.012, w - 0.012, h * y - 0.008, h * y + 0.008, pane);
     }
     const v = h * (lattice ? 0.65 : 0.72);
     bar(0.012, w - 0.012, v, v + 0.036, pane);

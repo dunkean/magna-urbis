@@ -104,7 +104,8 @@ it.each(['blob', 'billboard'] as const)('uses the %s plan at every zoom and resp
   let locked = false;
   const layer = createWorldTreesLayer(gl, { inputs: () => inputs, terrain: () => terrain, distance: () => 600, treeModel: () => mode, locked: () => locked, shown: () => true, invalidate() {} });
   const pose = (pitch: number, now: number, standing = true) => {
-    const camera = createFrameCamera(), view = { cx: 1200, cy: 1200, scale: 4, pitch, yaw: 1.35, standing: true };
+    const camera = createFrameCamera(),
+      view = { cx: 1200, cy: 1200, scale: 4, pitch, yaw: 1.35, standing: true };
     frameCamera(camera, view, 1440, 900, 1440, 900, 1, terrain);
     const f = { gl, camera, view, now, cssW: 1440, cssH: 900, width: 1440, height: 900, dpr: 1, quality: 'full' } as unknown as LiveFrame;
     layer.draw(f);

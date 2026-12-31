@@ -101,7 +101,7 @@ export function openInterior(state: PageState, actions: PageActions, { house, ti
     }),
     copy = button(M.editCopy, () => {
       if (mapEntity) {
-        editOnMap(state,actions,mapEntity,title);
+        editOnMap(state, actions, mapEntity, title);
         return;
       }
       if (plan) void editWorkshopCopy(title, house.atelier ?? { card, plan }, tell);

@@ -4,9 +4,7 @@ import { BRUSH_LIMBS, BRUSH_TRIANGLES, spatialTreeLimit } from '../src/render/wo
 import { treeTriangleBudget } from '../src/render/world/treesRange';
 
 it('keeps the original profile mips intact and fits the plan brushes in the same texture', () => {
-  const rects = VEGETATION_SPRITE_LEVELS.map<{ x: number; y: number; right: number; bottom: number }>(({ x, y, cell }) => ({
-    x, y, right: x + 2 * VEGETATION_BILLBOARD_COLUMNS * cell, bottom: y + VEGETATION_BILLBOARD_ROWS * cell,
-  }));
+  const rects = VEGETATION_SPRITE_LEVELS.map<{ x: number; y: number; right: number; bottom: number }>(({ x, y, cell }) => ({ x, y, right: x + 2 * VEGETATION_BILLBOARD_COLUMNS * cell, bottom: y + VEGETATION_BILLBOARD_ROWS * cell }));
   for (const { x, y, cell } of VEGETATION_BOUGH_LEVELS) {
     const right = x + VEGETATION_CROWN_COLUMNS * cell,
       bottom = y + VEGETATION_CROWN_ROWS * cell;

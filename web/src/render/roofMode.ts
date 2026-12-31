@@ -5,4 +5,4 @@ export const DEFAULT_ROOF_MODE: RoofMode = 'v2';
 /** Extra and Ultra share the detailed architectural mesh and surface atlas. */
 export const craftedMode = (mode?: RoofMode): boolean => mode === 'crafted' || mode === 'ultra';
 /** Ultra changes buildings alone. Vegetation keeps its Extra settings and caches. */
-export const sceneryMode = (mode: RoofMode) => mode === 'ultra' ? 'crafted' : mode;
+export const sceneryMode = (mode: RoofMode) => (mode === 'ultra' ? 'crafted' : mode);

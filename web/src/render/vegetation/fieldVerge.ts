@@ -10,15 +10,17 @@ export function fieldVerge(detail: LandDetail | undefined, x: number, y: number,
   // Never run a hedge through the water along an unrelated strip boundary.
   const classes = detail.classes;
   if (classes && onGrid(classes, x, y)) {
-    const ix = Math.min(classes.n - 1, Math.floor((x - classes.x) * classes.n / classes.width));
-    const iy = Math.min(classes.n - 1, Math.floor((y - classes.y) * classes.n / classes.width));
+    const ix = Math.min(classes.n - 1, Math.floor(((x - classes.x) * classes.n) / classes.width));
+    const iy = Math.min(classes.n - 1, Math.floor(((y - classes.y) * classes.n) / classes.width));
     const kind = LAND_CLASSES[(classes.data[iy * classes.n + ix] & 31) - 1];
     if (kind === 'paddy' || kind === 'terrace') return false;
   }
   const { n, rgba } = detail;
   const cell = detail.width / n;
-  const u = (x - detail.x) / cell, v = (y - detail.y) / cell;
-  const i = Math.min(n - 1, Math.floor(u)), j = Math.min(n - 1, Math.floor(v));
+  const u = (x - detail.x) / cell,
+    v = (y - detail.y) / cell;
+  const i = Math.min(n - 1, Math.floor(u)),
+    j = Math.min(n - 1, Math.floor(v));
   const k = 4 * (j * n + i);
   const metres = Math.max(6, 2.5 * cell) / 127.5;
   // The actual holding can reach past the coarser occupation class. Reconstruct the signed boundary

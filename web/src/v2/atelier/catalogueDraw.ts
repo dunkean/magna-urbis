@@ -20,11 +20,12 @@ export async function catalogueExterior(input: Design, variant: string, pilot: b
 // A rejected plan can still be inspected and corrected on an explicit
 // open. Keep this out of automatic draws and never replace a saved plan.
 export async function inspectEnvelope(d: Design, error: unknown): Promise<Design> {
-  if (!(error instanceof Error) || error.name !== 'UnsuitableDraw' ||
-      d.levels.some(l => l.layout || l.extend || l.fixed)) throw error;
+  if (!(error instanceof Error) || error.name !== 'UnsuitableDraw' || d.levels.some(l => l.layout || l.extend || l.fixed)) throw error;
   const draft = structuredClone(d);
   const { plan } = await propose(draft, true, true);
-  draft.levels.forEach((level, i) => { level.layout = plan.storeys[i]; });
+  draft.levels.forEach((level, i) => {
+    level.layout = plan.storeys[i];
+  });
   const { t } = await import('./catalogue');
   draft.generationNote = t('Brouillon · accès à corriger. ', 'Draft · access needs correction. ') + error.message;
   return validateDesign(draft);
@@ -47,7 +48,7 @@ export async function prepareCatalogue(d: Design) {
   // must never reject a valid building or replace it with a different draw.
   try {
     const cellar = catalogueCellar(surface);
-    if (cellar) return await connectCellar(surface, cellar, checkPilotWalk) ?? surface;
+    if (cellar) return (await connectCellar(surface, cellar, checkPilotWalk)) ?? surface;
   } catch (error) {
     if (!(error instanceof Error && /too many .*vertices/.test(error.message))) throw error;
   }

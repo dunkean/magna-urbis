@@ -18,93 +18,104 @@ try {
   const target = base + '/v2.html?atelier=1&plans=1&lang=fr&test=1&planches=1';
   const picture = page.locator('.picture');
   const menus = page.locator('header select');
-  async function loaded(role){
-    const row=page.locator('section[data-role="'+role+'"]');
+  async function loaded(role) {
+    const row = page.locator('section[data-role="' + role + '"]');
     await row.scrollIntoViewIfNeeded();
-    await row.locator('article').nth(4).locator('footer button:last-child:enabled').waitFor({timeout:60000});
-    assert.equal(await row.locator('article').count(),5);
-    console.log(role,await row.locator('.failed').count(),'refused');
-    assert.equal(await row.locator('canvas').evaluateAll(elements=>elements.some(c=>!c.getContext('2d').getImageData(0,0,c.width,c.height).data.some(n=>n>0))),false);
+    await row.locator('article').nth(4).locator('footer button:last-child:enabled').waitFor({ timeout: 60000 });
+    assert.equal(await row.locator('article').count(), 5);
+    console.log(role, await row.locator('.failed').count(), 'refused');
+    assert.equal(
+      await row.locator('canvas').evaluateAll(elements =>
+        elements.some(
+          c =>
+            !c
+              .getContext('2d')
+              .getImageData(0, 0, c.width, c.height)
+              .data.some(n => n > 0),
+        ),
+      ),
+      false,
+    );
     return row;
   }
   await page.goto(target);
-  await page.locator('section.sheet-row').nth(693).waitFor({state:'attached'});
-  assert.equal(await page.locator('section.sheet-row').count(),694);
+  await page.locator('section.sheet-row').nth(693).waitFor({ state: 'attached' });
+  assert.equal(await page.locator('section.sheet-row').count(), 694);
   const firstCastle = await loaded('defence.castle.european');
   await firstCastle.locator('.remove-use').click();
-  await page.waitForFunction(()=>document.querySelectorAll('section.sheet-row').length===693);
+  await page.waitForFunction(() => document.querySelectorAll('section.sheet-row').length === 693);
   await page.reload();
-  await page.waitForFunction(()=>document.querySelectorAll('section.sheet-row').length===693);
+  await page.waitForFunction(() => document.querySelectorAll('section.sheet-row').length === 693);
   await menus.nth(2).selectOption('removed');
-  await page.waitForFunction(()=>document.querySelectorAll('section.sheet-row').length===1);
+  await page.waitForFunction(() => document.querySelectorAll('section.sheet-row').length === 1);
   await (await loaded('defence.castle.european')).locator('.remove-use').click();
-  await page.waitForFunction(()=>document.querySelectorAll('section.sheet-row').length===0);
+  await page.waitForFunction(() => document.querySelectorAll('section.sheet-row').length === 0);
   await menus.nth(2).selectOption('all');
-  await page.waitForFunction(()=>document.querySelectorAll('section.sheet-row').length===694);
-  for(const c of ['european-organic','medina','elven']){
+  await page.waitForFunction(() => document.querySelectorAll('section.sheet-row').length === 694);
+  for (const c of ['european-organic', 'medina', 'elven']) {
     await menus.nth(0).selectOption(c);
     await page.locator('select.jump').selectOption('defence.castle.european');
-    for (const id of ['defence.castle.european','arcane_alchemy_tower','elite.palace']) {
+    for (const id of ['defence.castle.european', 'arcane_alchemy_tower', 'elite.palace']) {
       const row = await loaded(id);
-      assert.equal(await row.locator('.failed').count(),0);
+      assert.equal(await row.locator('.failed').count(), 0);
     }
     await page.locator('select.jump').selectOption('defence.castle.european');
-    await page.locator('.review-grid').evaluate(n=>n.scrollTop=0);
-    await page.screenshot({path:dir+'sheet12-'+c+'.png'});
+    await page.locator('.review-grid').evaluate(n => (n.scrollTop = 0));
+    await page.screenshot({ path: dir + 'sheet12-' + c + '.png' });
     await page.locator('select.jump').selectOption('dwelling');
     await loaded('dwelling');
     await loaded('cottage');
-    await page.screenshot({path:dir+'houses12-'+c+'.png'});
-    for (const first of ['defence.arsenal','civic.harbour','worship.cathedral']) {
+    await page.screenshot({ path: dir + 'houses12-' + c + '.png' });
+    for (const first of ['defence.arsenal', 'civic.harbour', 'worship.cathedral']) {
       await page.locator('select.jump').selectOption(first);
-      const group = first==='defence.arsenal'?['defence.arsenal','civic.bathhouse','commerce.exchange']:first==='civic.harbour'?['civic.harbour','craft.shipyard','well']:['worship.cathedral','worship.temple.major','commerce.caravanserai'];
-      for (const id of group) assert.equal(await (await loaded(id)).locator('.failed').count(),0);
+      const group = first === 'defence.arsenal' ? ['defence.arsenal', 'civic.bathhouse', 'commerce.exchange'] : first === 'civic.harbour' ? ['civic.harbour', 'craft.shipyard', 'well'] : ['worship.cathedral', 'worship.temple.major', 'commerce.caravanserai'];
+      for (const id of group) assert.equal(await (await loaded(id)).locator('.failed').count(), 0);
       await page.locator('select.jump').selectOption(first);
-      await page.screenshot({path:dir+'gallery12-'+c+'-'+first+'.png'});
+      await page.screenshot({ path: dir + 'gallery12-' + c + '-' + first + '.png' });
     }
-    const roles=await page.locator('section.sheet-row').evaluateAll(els=>els.map(e=>e.dataset.role));
-    assert.equal(new Set(roles).size,694);
+    const roles = await page.locator('section.sheet-row').evaluateAll(els => els.map(e => e.dataset.role));
+    assert.equal(new Set(roles).size, 694);
     await page.locator('select.jump').selectOption(roles[350]);
     await loaded(roles[350]);
     await page.locator('select.jump').selectOption(roles[693]);
     await loaded(roles[693]);
     await page.locator('select.jump').selectOption(roles[0]);
     await loaded(roles[0]);
-    assert((await page.locator('article').count())<100);
+    assert((await page.locator('article').count()) < 100);
   }
   await page.locator('input[type=search]').fill('commerce.caravanserai');
   await loaded('commerce.caravanserai');
-  const first=page.locator('article').first();
+  const first = page.locator('article').first();
   await first.locator('footer button').last().click();
   await first.locator('input').fill('Entrée');
   await page.locator('aside button').first().click();
-  assert.equal(await page.locator('[data-status="ok"]').count(),4);
-  const download=page.waitForEvent('download');
+  assert.equal(await page.locator('[data-status="ok"]').count(), 4);
+  const download = page.waitForEvent('download');
   await page.getByText('Exporter les avis').click();
-  const path=dir+'avis12.json';
+  const path = dir + 'avis12.json';
   await (await download).saveAs(path);
-  const saved=JSON.parse(await readFile(path,'utf8'));
-  assert.equal(saved.reviews.length,5);
-  assert.equal(saved.reviews.find(r=>r.status==='fix').comment,'Entrée');
+  const saved = JSON.parse(await readFile(path, 'utf8'));
+  assert.equal(saved.reviews.length, 5);
+  assert.equal(saved.reviews.find(r => r.status === 'fix').comment, 'Entrée');
   await menus.nth(2).selectOption('fix');
   await loaded('commerce.caravanserai');
   await page.reload();
   await loaded('commerce.caravanserai');
-  assert.equal(await first.locator('input').inputValue(),'Entrée');
+  assert.equal(await first.locator('input').inputValue(), 'Entrée');
   await menus.nth(3).selectOption('cut');
   await loaded('commerce.caravanserai');
-  await page.screenshot({path:dir+'sheet12-cut.png'});
+  await page.screenshot({ path: dir + 'sheet12-cut.png' });
   await menus.nth(2).selectOption('all');
   await page.locator('input[type=search]').fill('commerce.caravanserai');
   await menus.nth(0).selectOption('medina');
   await menus.nth(1).selectOption('85');
   await menus.nth(3).selectOption('outside');
   await loaded('commerce.caravanserai');
-  assert.equal(await page.locator('[data-status="fix"]').count(),0);
-  const pending=page.waitForEvent('popup');
+  assert.equal(await page.locator('[data-status="fix"]').count(), 0);
+  const pending = page.waitForEvent('popup');
   await picture.first().click();
-  const popup=await pending;
-  await popup.waitForURL(/v2.html/,{timeout:30000});
+  const popup = await pending;
+  await popup.waitForURL(/v2.html/, { timeout: 30000 });
   await page.close();
   await popup.waitForFunction(() => window.__v2Test?.atelier);
   await settleV2(popup);

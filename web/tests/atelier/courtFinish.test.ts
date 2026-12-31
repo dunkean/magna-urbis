@@ -31,9 +31,7 @@ it('routes only the selected plots to the cached close paving pass independently
     holes: [],
   };
   const source: CityParcel['source'] = { shape, block: 0, use: 'plot', front: null, axis: { x: 1, y: 0 }, rank: 0 };
-  scene.parcels = [home, { ...home, wealth: 0.2 }, { ...home, culture: 'cyberpunk' }].map((allocation, index) => ({
-    index, use: 'plot', shape, allocation, layout: 0, block: 0, zone: 'residential', peripheral: false, source,
-  }));
+  scene.parcels = [home, { ...home, wealth: 0.2 }, { ...home, culture: 'cyberpunk' }].map((allocation, index) => ({ index, use: 'plot', shape, allocation, layout: 0, block: 0, zone: 'residential', peripheral: false, source }));
   const changed = withRuinedCourts(scene, [
     { parcel: 0, building: { historicalCondition: 'partial-ruin' } },
     { parcel: 2, building: { programme: { state: 'ruined' } } },

@@ -24,7 +24,7 @@ export function boardEditHints(plan: InteriorPlan, level: number) {
   // Building the wall graph is independent of the pointer.
   let geometry: Wall[] | undefined;
   let thresholds: Wall[] | undefined;
-  const walls = () => geometry ??= withoutOpenings(storey);
+  const walls = () => (geometry ??= withoutOpenings(storey));
 
   function targetAt(tool: MoveTool, at: Point): Target | undefined {
     if (tool === 'move') return pickPlanItem(storey, at);
@@ -50,7 +50,7 @@ export function boardEditHints(plan: InteriorPlan, level: number) {
     }
     if (tool === 'pickRoom' || tool === 'room' || tool === 'split' || tool === 'merge') {
       if (tool === 'pickRoom') {
-        const item = storey.furniture?.reduce<PlanFitting | undefined>((hit, item) => insideRing(item.outline, at) ? item : hit, undefined);
+        const item = storey.furniture?.reduce<PlanFitting | undefined>((hit, item) => (insideRing(item.outline, at) ? item : hit), undefined);
         if (item) return { shape: shapeOf(item.outline) };
       }
       const room = storey.rooms[roomAt(storey.rooms, at)];
@@ -60,12 +60,12 @@ export function boardEditHints(plan: InteriorPlan, level: number) {
       const cellar = level < (plan.ground ?? 0);
       if (tool === 'window' && cellar) return;
       if (import.meta.env.VITE_ATELIER_PILOT === '1' && storey.pilotAccess && tool === 'door') {
-        const hint = manualThreshold(storey, thresholds ??= wallsOf(storey), at, width, WALL_PICK, cellar);
+        const hint = manualThreshold(storey, (thresholds ??= wallsOf(storey)), at, width, WALL_PICK, cellar);
         if (!hint) return;
-        const {at: p, along} = hint.candidate ?? hint.anchor;
-        return { line: [step(p,along,-width/2),step(p,along,width/2)], threshold: !!hint.candidate };
+        const { at: p, along } = hint.candidate ?? hint.anchor;
+        return { line: [step(p, along, -width / 2), step(p, along, width / 2)], threshold: !!hint.candidate };
       }
-      const hit = nearestWall(walls(), at, wall => cellar ? !wall.outer : tool !== 'window' || wall.outer, WALL_PICK);
+      const hit = nearestWall(walls(), at, wall => (cellar ? !wall.outer : tool !== 'window' || wall.outer), WALL_PICK);
       if (hit) return { line: [hit.wall.a, hit.wall.b] };
     }
   }
@@ -78,9 +78,7 @@ export function boardEditHints(plan: InteriorPlan, level: number) {
       const offset = delta(to, from);
       const by = target.kind === 'partition' ? step({ x: 0, y: 0 }, target.wall.inward, dot(offset, target.wall.inward)) : offset;
       const anchor = step(origin.anchor, by);
-      const mark: BoardMark = 'line' in origin.mark
-        ? { line: [step(origin.mark.line[0], by), step(origin.mark.line[1], by)] }
-        : { shape: shapeOf(origin.mark.shape.outer.map(point => step(point, by))) };
+      const mark: BoardMark = 'line' in origin.mark ? { line: [step(origin.mark.line[0], by), step(origin.mark.line[1], by)] } : { shape: shapeOf(origin.mark.shape.outer.map(point => step(point, by))) };
       const projected = { mark, anchor };
       try {
         const revised = editPlan(plan, level, tool, from, to, MOVE_OPTIONS).storeys[level];
@@ -94,10 +92,10 @@ export function boardEditHints(plan: InteriorPlan, level: number) {
   function movedIndicator(revised: PlanStorey, target: Target, anchor: Point): Indicator | undefined {
     if (target.kind === 'partition') {
       const original = target.wall;
-      const rooms = roomSides(storey.rooms, original).map(index => revised.rooms[index]).filter(Boolean);
-      const hit = nearestWall(withoutOpenings({ ...revised, rooms }), anchor, wall =>
-        !wall.outer && Math.abs(dot(wall.along, original.along)) > 0.999 &&
-        Math.abs(dot(delta(wall.a, anchor), original.inward)) < 0.01, Infinity);
+      const rooms = roomSides(storey.rooms, original)
+        .map(index => revised.rooms[index])
+        .filter(Boolean);
+      const hit = nearestWall(withoutOpenings({ ...revised, rooms }), anchor, wall => !wall.outer && Math.abs(dot(wall.along, original.along)) > 0.999 && Math.abs(dot(delta(wall.a, anchor), original.inward)) < 0.01, Infinity);
       if (hit) return { mark: { line: [hit.wall.a, hit.wall.b] }, anchor };
     } else if (target.kind === 'opening') {
       const opening = (isDoor(target.item) ? revised.doors : revised.windows).at(-1);

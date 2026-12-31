@@ -4,17 +4,19 @@ export const FOREST_PLANS = { columns: 3, rows: 4, cell: 128, levels: 5 } as con
 
 let image: Promise<ImageBitmap> | undefined;
 export const loadForestPlans = (): Promise<ImageBitmap> =>
-  (image ??= import('./forest/town-plans.webp?url').then(async ({ default: url }) => {
-    const response = await fetch(url);
-    if (!response.ok) throw new Error(`Forest plan atlas rejected with HTTP ${response.status}`);
-    const bitmap = await createImageBitmap(await response.blob(), { premultiplyAlpha: 'premultiply', colorSpaceConversion: 'none' });
-    const { columns, rows, cell } = FOREST_PLANS;
-    if (bitmap.width !== columns * cell || bitmap.height !== rows * cell) {
-      bitmap.close();
-      throw new Error('Unexpected forest plan atlas dimensions');
-    }
-    return bitmap;
-  }).catch(error => {
-    image = undefined;
-    throw error;
-  }));
+  (image ??= import('./forest/town-plans.webp?url')
+    .then(async ({ default: url }) => {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`Forest plan atlas rejected with HTTP ${response.status}`);
+      const bitmap = await createImageBitmap(await response.blob(), { premultiplyAlpha: 'premultiply', colorSpaceConversion: 'none' });
+      const { columns, rows, cell } = FOREST_PLANS;
+      if (bitmap.width !== columns * cell || bitmap.height !== rows * cell) {
+        bitmap.close();
+        throw new Error('Unexpected forest plan atlas dimensions');
+      }
+      return bitmap;
+    })
+    .catch(error => {
+      image = undefined;
+      throw error;
+    }));

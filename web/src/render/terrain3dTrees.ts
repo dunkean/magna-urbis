@@ -1116,8 +1116,7 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
           // Use the common stand estimate before biome caps and clearance tests,
           // exactly as crowns.glsl does for the corresponding overhead stamp.
           const fringeLimit = small ? (bankFringe && !field ? 4.5 : 2.4) + 7.5 * vigour * vigour : Infinity;
-          const scrub = biomeRow === 8 && (gal > 0 || hedgerow) && !isNeedle &&
-            (small ? Math.min(paintedHeight, fringeLimit, 3.8 * spread) : paintedHeight) < (bankFringe ? 6 : 4);
+          const scrub = biomeRow === 8 && (gal > 0 || hedgerow) && !isNeedle && (small ? Math.min(paintedHeight, fringeLimit, 3.8 * spread) : paintedHeight) < (bankFringe ? 6 : 4);
           const bankShrub = gal > 0 && lowCrown;
           if (gal <= 0 && ((!v2 && lowCrown) || r < 0.4)) continue;
           const z = grounded ? ground : inputs.height(cx, cy);

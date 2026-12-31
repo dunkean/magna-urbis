@@ -65,12 +65,15 @@ export interface CoverBlock extends BankBlock {
 function hasCrop(o: TreeInputs['occupation'], x: number, y: number): boolean {
   if (!o) return false;
   const scale = o.n / o.width;
-  const first = Math.max(0, Math.floor((x - o.x) * scale)), last = Math.min(o.n, Math.ceil((x + COVER_SIDE - o.x) * scale));
-  const top = Math.max(0, Math.floor((y - o.y) * scale)), bottom = Math.min(o.n, Math.ceil((y + COVER_SIDE - o.y) * scale));
-  for (let j = top; j < bottom; j++) for (let i = first; i < last; i++) {
-    const cls = o.rgba[(j * o.n + i) * 4 + 2];
-    if (cls === 1 || cls === 5) return true;
-  }
+  const first = Math.max(0, Math.floor((x - o.x) * scale)),
+    last = Math.min(o.n, Math.ceil((x + COVER_SIDE - o.x) * scale));
+  const top = Math.max(0, Math.floor((y - o.y) * scale)),
+    bottom = Math.min(o.n, Math.ceil((y + COVER_SIDE - o.y) * scale));
+  for (let j = top; j < bottom; j++)
+    for (let i = first; i < last; i++) {
+      const cls = o.rgba[(j * o.n + i) * 4 + 2];
+      if (cls === 1 || cls === 5) return true;
+    }
   return false;
 }
 
@@ -82,7 +85,8 @@ export function* groundCoverSteps(inputs: TreeInputs, bx: number, by: number, bu
   const ways = occupation?.ways?.length ? wayRoomOf(occupation.ways) : undefined;
   const riverEdge = cropsOnly ? undefined : riverEdgeOf(inputs.water, left, top, COVER_SIDE);
   const mineral = cropsOnly ? undefined : mineralPatch(inputs, left, top, COVER_SIDE);
-  const desert = inputs.climateZone === 'desert', tundra = inputs.climateZone === 'arctic';
+  const desert = inputs.climateZone === 'desert',
+    tundra = inputs.climateZone === 'arctic';
   const townAt = towns?.patch(left, top, COVER_SIDE);
   const year = calendarSeason(inputs.climateZone ?? 'temperate', inputs.calendar);
   const weights = seasonWeights(inputs.season);
@@ -104,7 +108,10 @@ export function* groundCoverSteps(inputs: TreeInputs, bx: number, by: number, bu
   const grass: number[] = [],
     stones: number[] = [];
   const phase = channel(seed, 8) * 6.28;
-  let nw: number | undefined, ne = 0, swRock = 0, se = 0;
+  let nw: number | undefined,
+    ne = 0,
+    swRock = 0,
+    se = 0;
   function rockPattern(dx: number, dy: number): number {
     if (nw === undefined) {
       nw = rockPatternAt(left, top, seed);
@@ -112,7 +119,8 @@ export function* groundCoverSteps(inputs: TreeInputs, bx: number, by: number, bu
       swRock = rockPatternAt(left, top + COVER_SIDE, seed);
       se = rockPatternAt(left + COVER_SIDE, top + COVER_SIDE, seed);
     }
-    const u = dx / COVER_SIDE, v = dy / COVER_SIDE;
+    const u = dx / COVER_SIDE,
+      v = dy / COVER_SIDE;
     return (nw + (ne - nw) * u) * (1 - v) + (swRock + (se - swRock) * u) * v;
   }
   for (let j = 0; j < GRID; j++) {
@@ -196,7 +204,11 @@ export function* groundCoverSteps(inputs: TreeInputs, bx: number, by: number, bu
       // Grazing and common land are also untended in landUse.glsl.
       const surface = (natural || grassy || cls === 10) && mineral ? mineral(dx, dy, z, slope) : SURFACE.soil;
       if (!wet && surface === SURFACE.sandOrSalt) continue;
-      let stone = false, rock = 0, beach = 0, river = false, stray = false;
+      let stone = false,
+        rock = 0,
+        beach = 0,
+        river = false,
+        stray = false;
       if (natural) {
         // Approximate landSite.glsl's substrate from the natural gradient
         // and local climate. Only confidently exposed rock sheds gravel.
@@ -249,13 +261,21 @@ export function* groundCoverSteps(inputs: TreeInputs, bx: number, by: number, bu
       const size = channel(k, 0),
         angle = channel(k, 8) * Math.PI * 2;
       const shrub = cls === 6 && !!sw && sw.tuft > 0.36 && channel(k, 24) < 0.66 * sw.tuft;
-      const radius = stray ? 0.048 + 0.041 * size
-        : river && stone ? 0.09 + 0.18 * size ** 2
-        : stone ? 0.052 + size ** 2 * (0.115 + 0.15 * rock)
-        : crop === CROP.rice ? 0.135 + 0.115 * size
-        : urban ? 0.12 + 0.075 * size
-        : shrub ? 0.21 + 0.14 * size
-        : cls === 0 || cls === 2 || cls === 6 ? 0.16 + 0.11 * size : 0.11 + 0.105 * size;
+      const radius = stray
+        ? 0.048 + 0.041 * size
+        : river && stone
+          ? 0.09 + 0.18 * size ** 2
+          : stone
+            ? 0.052 + size ** 2 * (0.115 + 0.15 * rock)
+            : crop === CROP.rice
+              ? 0.135 + 0.115 * size
+              : urban
+                ? 0.12 + 0.075 * size
+                : shrub
+                  ? 0.21 + 0.14 * size
+                  : cls === 0 || cls === 2 || cls === 6
+                    ? 0.16 + 0.11 * size
+                    : 0.11 + 0.105 * size;
       if ((!preciseLawn && room < radius) || (ways && !ways.keepsCrown(x, y, radius + (river ? 0.55 : 0.16), 0)) || (buildings && !buildings.keeps(x, y, radius + 0.18))) continue;
       // One exact 24-bit integer fits in the existing shape.w float. Two
       // signed gradients seat the contact ellipse on the local tangent.

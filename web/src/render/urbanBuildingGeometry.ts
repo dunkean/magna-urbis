@@ -380,7 +380,17 @@ export function surfaceTriangles(surface: Surface): SurfaceTriangle[] {
 /** One display mesh iterator shared by GPU preparation and picking. All z are
  * absolute physical metres; roof faces are copied from native geometry. `yardStrips`: the coarse levels of a lot
  * boundary are strips (the tilted map) instead of ribbons of a fixed width per level. */
-export function eachBuildingTriangle(building: Building3dVisual, emit: (triangle: BuildingTriangle) => void, overview = false, featureLod?: BuildingFeatureLod, yardLevel = overview ? 1 : 0, yardStrips = false, crafted = false, roofFittings = false, ruinDetail: RuinDetail = overview ? 0 : crafted ? 2 : 1): void {
+export function eachBuildingTriangle(
+  building: Building3dVisual,
+  emit: (triangle: BuildingTriangle) => void,
+  overview = false,
+  featureLod?: BuildingFeatureLod,
+  yardLevel = overview ? 1 : 0,
+  yardStrips = false,
+  crafted = false,
+  roofFittings = false,
+  ruinDetail: RuinDetail = overview ? 0 : crafted ? 2 : 1,
+): void {
   const boundary = crafted && !overview && !isBuildingProjection(building) ? boundaryOf(building) : undefined;
   if (isYardMesh(building)) {
     const {

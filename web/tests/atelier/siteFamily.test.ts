@@ -19,11 +19,11 @@ describe('Seeded workshop sites', () => {
     expect(annex.outer.every(p => Math.abs(p.x) > 9.5 || Math.abs(p.y) > 6.5)).toBe(true);
     expect(tight.levels[1].parts).toHaveLength(1);
   });
-  it('gives pitched roofs a real rise, including annexes, while retaining flat terraces',()=>{
-    for (const culture of ['medina','european-organic','chinese']) {
-      const site=siteFamily({...base,culture,role:'commerce.caravanserai'},25,33,0.55,3)!;
-      for(const p of site.levels.flatMap(l=>l.parts)) {
-        if (culture==='medina') expect([p.roof,p.pitch]).toEqual(['flat',0]);
+  it('gives pitched roofs a real rise, including annexes, while retaining flat terraces', () => {
+    for (const culture of ['medina', 'european-organic', 'chinese']) {
+      const site = siteFamily({ ...base, culture, role: 'commerce.caravanserai' }, 25, 33, 0.55, 3)!;
+      for (const p of site.levels.flatMap(l => l.parts)) {
+        if (culture === 'medina') expect([p.roof, p.pitch]).toEqual(['flat', 0]);
         else expect(p.pitch).toBeGreaterThan(0);
       }
     }
@@ -55,8 +55,14 @@ describe('Seeded workshop sites', () => {
     const edge = { width: 1.8, at: { x: 0, y: 0 }, along: { x: 1, y: 0 } };
     const make = (role: string) => {
       const s: PlanStorey = {
-        stairs: [], windows: [], hearths: [], pilotAccess: true,
-        doors: [{ ...edge, front: true, rooms: [0, null] }, { ...edge, front: false, rooms: [0, 1] }],
+        stairs: [],
+        windows: [],
+        hearths: [],
+        pilotAccess: true,
+        doors: [
+          { ...edge, front: true, rooms: [0, null] },
+          { ...edge, front: false, rooms: [0, 1] },
+        ],
         rooms: [60, 9].map(area => ({ area, body: 0, kind: 'hall', outline: [] })),
       };
       allocateProgramme(role, [s], 631, [], [], undefined, 'realistic', habitat('medina', 0.55), []);

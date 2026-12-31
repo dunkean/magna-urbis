@@ -24,9 +24,13 @@ function passage(a: Part, b: Part) {
 
 describe('Sacred catalogue sites', () => {
   const cases = [
-    ['worship.chapel', 12, 22], ['worship.parish', 24, 40], ['worship.cathedral', 40, 72],
-    ['worship.masjid', 20, 20], ['worship.mosque.friday', 40, 44],
-    ['worship.temple', 16, 20], ['worship.temple.major', 28, 36],
+    ['worship.chapel', 12, 22],
+    ['worship.parish', 24, 40],
+    ['worship.cathedral', 40, 72],
+    ['worship.masjid', 20, 20],
+    ['worship.mosque.friday', 40, 44],
+    ['worship.temple', 16, 20],
+    ['worship.temple.major', 28, 36],
   ] as const;
   for (const [role, w, d] of cases) {
     it(role + ' has distinct, door-connected plans and an exposed threshold', () => {
@@ -41,17 +45,24 @@ describe('Sacred catalogue sites', () => {
           expect(land, context).toHaveLength(1);
           expect(area(land[0]), context).toBeCloseTo(parts.reduce((sum, p) => sum + area(p), 0));
           const reached = new Set([parts[0]]);
-          for (const part of reached) for (const other of parts) {
-            if (!reached.has(other) && passage(part, other)) reached.add(other);
-          }
+          for (const part of reached)
+            for (const other of parts) {
+              if (!reached.has(other) && passage(part, other)) reached.add(other);
+            }
           expect(reached.size, context).toBe(parts.length);
           const { x, y } = site.entrance;
           const ring = land[0].outer;
-          expect(ring.some((a, i) => {
-            const b = ring[(i + 1) % ring.length];
-            return a.y === y && b.y === y && Math.min(a.x, b.x) <= x - 0.8 && Math.max(a.x, b.x) >= x + 0.8;
-          }), context).toBe(true);
-          expect(parts.some(p => p.program === 'nave'), context).toBe(true);
+          expect(
+            ring.some((a, i) => {
+              const b = ring[(i + 1) % ring.length];
+              return a.y === y && b.y === y && Math.min(a.x, b.x) <= x - 0.8 && Math.max(a.x, b.x) >= x + 0.8;
+            }),
+            context,
+          ).toBe(true);
+          expect(
+            parts.some(p => p.program === 'nave'),
+            context,
+          ).toBe(true);
           if (/chapel|parish|cathedral/.test(role)) expect(parts.filter(p => p.program === 'choir')).toHaveLength(1);
           for (const p of parts) {
             expect(p.outer.every(q => Math.abs(q.x) <= w / 2 && Math.abs(q.y) <= d / 2)).toBe(true);

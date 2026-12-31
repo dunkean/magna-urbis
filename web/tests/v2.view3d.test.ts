@@ -140,15 +140,18 @@ describe('3D machine capability in the page', () => {
       const label = { dataset: {}, hidden: true };
       return { value: '', checked: false, disabled: false, onchange: () => {}, closest: () => label, querySelector: () => automatic };
     };
-    const on = field(), model = field(), distance = field(), lock = field();
-    const fields: Record<string, unknown> = {
-      '[data-trees]': on, '[data-tree-model]': model, '[data-tree-distance]': distance, '[data-trees-lock]': lock, '[data-tree-distance-label]': distance.closest(),
-    };
+    const on = field(),
+      model = field(),
+      distance = field(),
+      lock = field();
+    const fields: Record<string, unknown> = { '[data-trees]': on, '[data-tree-model]': model, '[data-tree-distance]': distance, '[data-trees-lock]': lock, '[data-tree-distance-label]': distance.closest() };
     const bar = { querySelector: (selector: string) => fields[selector] };
     vi.stubGlobal('document', { querySelector: (selector: string) => (selector === '#world-bar' ? bar : new EventTarget()) });
     const events = new EventTarget();
     vi.stubGlobal('window', events);
-    const stopCamera = vi.fn(), onCamera = vi.fn((_listener: (view: { pitch: number; yaw: number }) => void) => stopCamera), actions = { scheduleAppearance: vi.fn() };
+    const stopCamera = vi.fn(),
+      onCamera = vi.fn((_listener: (view: { pitch: number; yaw: number }) => void) => stopCamera),
+      actions = { scheduleAppearance: vi.fn() };
     const state = { settings, projectRevision: 0, client: { viewer: { onCamera } } };
     mountWorldTreeControls(state as never, actions as never);
     const camera = onCamera.mock.calls[0][0];

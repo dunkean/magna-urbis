@@ -547,10 +547,13 @@ export class MapDrape {
     const hold = fullTilt && now < this.compactAfter;
     if (hold && layers > target && !frame.moving && this.compactTimer === undefined) {
       // One wake-up under pressure, no polling frames while the camera is idle.
-      this.compactTimer = setTimeout(() => {
-        this.compactTimer = undefined;
-        this.options.invalidate();
-      }, Math.ceil(this.compactAfter - now));
+      this.compactTimer = setTimeout(
+        () => {
+          this.compactTimer = undefined;
+          this.options.invalidate();
+        },
+        Math.ceil(this.compactAfter - now),
+      );
     }
     if (!hold && layers > target && now >= this.retryLayersAt) {
       this.abandon();

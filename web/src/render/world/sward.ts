@@ -42,14 +42,18 @@ export function mineralPatch(inputs: TreeInputs, left: number, top: number, side
     const edge = 0.42 * plane(x / 210, y / 210, seed + 771) + 0.2 * plane(x / 48, y / 48, seed + 772);
     return { mean, mosaic, mottle, edge };
   }
-  const nw = sample(left, top), ne = sample(left + side, top);
-  const sw = sample(left, top + side), se = sample(left + side, top + side);
+  const nw = sample(left, top),
+    ne = sample(left + side, top);
+  const sw = sample(left, top + side),
+    se = sample(left + side, top + side);
   return (dx: number, dy: number, z: number, slope: number) => {
     if (slope >= 0.28) return SURFACE.soil;
-    const u = dx / side, v = dy / side;
+    const u = dx / side,
+      v = dy / side;
     const mix = (key: keyof typeof nw) => (nw[key] + u * (ne[key] - nw[key])) * (1 - v) + (sw[key] + u * (se[key] - sw[key])) * v;
     const rel = Math.max(-1, Math.min(1, (z - mix('mean')) / 45));
-    const m = mix('mosaic'), e = mix('edge');
+    const m = mix('mosaic'),
+      e = mix('edge');
     if (slope < 0.04 && pan < Infinity && -0.6 * (m + mix('mottle')) - 1.4 * rel + 0.5 * e > pan - 0.21) return SURFACE.sandOrSalt;
     if (slope < 0.18 && 0.95 * m - 0.8 * rel + 0.3 * e > sand - 0.12) return SURFACE.sandOrSalt;
     if (0.6 * m + 1.4 * rel + e > pavement - 0.04 || -0.95 * m + 0.5 * rel + 0.3 * e > gravel) return SURFACE.stone;
@@ -78,10 +82,11 @@ export function rockPatternAt(x: number, y: number, seed: number): number {
 export function gravelAt(x: number, y: number, seed: number, deposit: 'rare' | 'bank' | 'scree' = 'scree'): number {
   const u = (0.8 * x + 0.6 * y) / 3.6,
     v = (0.8 * y - 0.6 * x) / 3.6;
-  const i = Math.floor(u), j = Math.floor(v);
+  const i = Math.floor(u),
+    j = Math.floor(v);
   const h = forestHash(i, j, 735, seed);
   // Away from water or exposed rock one 3.6 m cell in 64 keeps a pocket (~830 m²).
-  if ((h >>> 24) < (deposit === 'rare' ? 252 : 52)) return 0;
+  if (h >>> 24 < (deposit === 'rare' ? 252 : 52)) return 0;
   const dx = u - i - 0.3 - (h & 255) * (0.4 / 255);
   const dy = v - j - 0.3 - ((h >>> 8) & 255) * (0.4 / 255);
   const radius = (deposit === 'bank' ? 1.9 : 1) * (0.21 + ((h >>> 16) & 255) * (0.09 / 255));

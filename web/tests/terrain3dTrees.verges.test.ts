@@ -10,27 +10,29 @@ const width = 192;
 const raster = { x: 0, y: 0, n: 48, width, key: 'verge' };
 const bytes = (n: number, colour: (x: number) => number[]) => {
   const data = new Uint8Array(4 * n * n);
-  for (let i = 0; i < n * n; i++) data.set(colour(((i % n) + 0.5) * width / n), i * 4);
+  for (let i = 0; i < n * n; i++) data.set(colour((((i % n) + 0.5) * width) / n), i * 4);
   return data;
 };
 
 /** Four touching field holdings, each with three parallel strips. Only the holding boundaries turn the rows. */
 function fields(turn = true): TreeInputs {
   const detail = bytes(width, x => {
-    const edge = Math.min(x % 16, 16 - x % 16);
-    return [30 + 50 * (Math.floor(x / 16) % 4), turn ? 45 * Math.floor(x / 48) : 0, 255, Math.min(255, Math.round(127.5 + 127.5 * edge / 6))];
+    const edge = Math.min(x % 16, 16 - (x % 16));
+    return [30 + 50 * (Math.floor(x / 16) % 4), turn ? 45 * Math.floor(x / 48) : 0, 255, Math.min(255, Math.round(127.5 + (127.5 * edge) / 6))];
   });
   return {
     field: { ...raster, rgba: bytes(raster.n, () => [195, 72, 0, 128]) },
     occupation: { ...raster, rgba: bytes(raster.n, () => [255, 0, 1, 255]), detail: { ...raster, n: width, rgba: detail } },
     climate: { temperature: 10, precipitation: 1400 },
-    seed: 1369, renderV2: 1, zone: 1, season: 0.5,
+    seed: 1369,
+    renderV2: 1,
+    zone: 1,
+    season: 0.5,
     water: treeWater({ raster: { n: 1, width, water: new Uint8Array(1) } }),
     height: () => 20,
   };
 }
-const trees = (input: TreeInputs, minX = 0, maxX = width) =>
-  buildNearTrees(input, { x: 0, y: 0, forwardX: 0, forwardY: 1, area: { minX, maxX, minY: 0, maxY: width } });
+const trees = (input: TreeInputs, minX = 0, maxX = width) => buildNearTrees(input, { x: 0, y: 0, forwardX: 0, forwardY: 1, area: { minX, maxX, minY: 0, maxY: width } });
 const roots = (data: Float32Array) => Array.from({ length: data.length / TREE_STRIDE }, (_, i) => Array.from(data.subarray(i * TREE_STRIDE, (i + 1) * TREE_STRIDE))).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
 
 it('grows broken hedges between some parallel strips, leaving crop interiors and dry cropland open', () => {
@@ -69,9 +71,11 @@ it('uses the bank envelope on open meadows and still excludes water, ways, build
   const input = fields(false);
   input.field.rgba = bytes(raster.n, () => [0, 65, 0, 128]);
   // The river bank is at x = 80 m, its dry gallery reaches 16 m inland.
-  input.field.bank = bytes(raster.n, x => [128 + Math.min(127, Math.round(Math.abs(x - 80) * 127 / 60)), 128, 32, 180]);
+  input.field.bank = bytes(raster.n, x => [128 + Math.min(127, Math.round((Math.abs(x - 80) * 127) / 60)), 128, 32, 180]);
   input.water = x => Number(x < 80);
-  const setLand = (cls: number, room: number) => { input.occupation!.rgba = bytes(raster.n, () => [255, 0, cls, room]); };
+  const setLand = (cls: number, room: number) => {
+    input.occupation!.rgba = bytes(raster.n, () => [255, 0, cls, room]);
+  };
   setLand(2, 255);
   // The occupation can call a thin strip of planted land a meadow. The finer holding still takes priority.
   expect(trees(input)).toHaveLength(0);
@@ -85,7 +89,12 @@ it('uses the bank envelope on open meadows and still excludes water, ways, build
     expect(radius).toBeLessThanOrEqual(4.25);
     expect(height).toBeLessThanOrEqual(12);
   }
-  for (const [cls, room] of [[2, 128], [8, 255], [9, 0], [5, 255]]) {
+  for (const [cls, room] of [
+    [2, 128],
+    [8, 255],
+    [9, 0],
+    [5, 255],
+  ]) {
     setLand(cls, room);
     expect(trees(input)).toHaveLength(0);
   }

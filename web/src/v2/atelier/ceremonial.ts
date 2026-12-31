@@ -19,10 +19,8 @@ export function ceremonial(role: string, culture: string, width: number, depth: 
   const canopy = culture === 'elven';
   const domed = dry || ['persian', 'byzantine-greek', 'indian-temple', 'ottoman'].includes(culture);
   const formal = rng.chance(court ? 0.8 : canopy ? 0.28 : 0.55);
-  const layout = tomb ? disposition(role,culture,seed) : -1;
-  const plan = tomb
-    ? layout === 3 ? 'avenue' : 'cloister'
-    : rng.pick(['forecourt', 'terraces', 'wings', 'avenue', 'cloister', 'courts'] as const);
+  const layout = tomb ? disposition(role, culture, seed) : -1;
+  const plan = tomb ? (layout === 3 ? 'avenue' : 'cloister') : rng.pick(['forecourt', 'terraces', 'wings', 'avenue', 'cloister', 'courts'] as const);
   const middle = plan === 'wings' || plan === 'terraces';
   const cy = middle ? 50 : rng.int(26, 33);
   const scale = 0.84 + 0.09 * wealth + rng.range(0, 0.06);
@@ -38,18 +36,8 @@ export function ceremonial(role: string, culture: string, width: number, depth: 
   const metal = silhouette.pick(['slate', 'lead', 'zinc']);
   const accent = canopy ? 'shingle' : domed ? stone : metal;
   const high = silhouette.int(8, 12) + Math.round(wealth * 5);
-  const peak: Cap = {
-    roof: tomb || domed ? 'dome' : canopy ? 'cone' : silhouette.pick(['cone', 'pyramid', 'dome'] as const),
-    pitch: tomb || domed ? 54 : canopy ? 67 : 57,
-    rise: high,
-    cover: accent,
-  };
-  const turret: Cap = {
-    roof: domed ? 'dome' : canopy ? 'cone' : silhouette.pick(['cone', 'pyramid'] as const),
-    pitch: domed ? 47 : canopy ? 64 : 56,
-    rise: high * 0.6,
-    cover: accent,
-  };
+  const peak: Cap = { roof: tomb || domed ? 'dome' : canopy ? 'cone' : silhouette.pick(['cone', 'pyramid', 'dome'] as const), pitch: tomb || domed ? 54 : canopy ? 67 : 57, rise: high, cover: accent };
+  const turret: Cap = { roof: domed ? 'dome' : canopy ? 'cone' : silhouette.pick(['cone', 'pyramid'] as const), pitch: domed ? 47 : canopy ? 64 : 56, rise: high * 0.6, cover: accent };
   const hall: Cap = { roof: dry ? 'flat' : canopy ? 'gable' : 'hip', pitch: dry ? 0 : canopy ? 47 : 38, rise: tomb ? 2 : 1 };
   const walk: Cap = { roof: dry ? 'flat' : tomb ? 'barrel' : 'hip', pitch: dry ? 0 : 30, rise: 0 };
   const portal: Cap = { roof: domed ? 'barrel' : 'pyramid', pitch: 45, rise: tomb ? 5 : 3, cover: accent };
@@ -74,48 +62,90 @@ export function ceremonial(role: string, culture: string, width: number, depth: 
     }
   }
   function span(x0: number, y0: number, x1: number, y1: number, floors: number, cap: Cap, program?: Part['program']) {
-    mass([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], floors, cap, program);
+    mass(
+      [
+        [x0, y0],
+        [x1, y0],
+        [x1, y1],
+        [x0, y1],
+      ],
+      floors,
+      cap,
+      program,
+    );
   }
   const pavilion = (x: number, y: number, floors: number, cap: Cap) => {
     const a = canopy || domed ? 3 : 4;
-    mass([[x - a, y - 7], [x + a, y - 7], [x + 7, y - a], [x + 7, y + a],
-      [x + a, y + 7], [x - a, y + 7], [x - 7, y + a], [x - 7, y - a]], floors, cap, 'tower');
+    mass(
+      [
+        [x - a, y - 7],
+        [x + a, y - 7],
+        [x + 7, y - a],
+        [x + 7, y + a],
+        [x + a, y + 7],
+        [x - a, y + 7],
+        [x - 7, y + a],
+        [x - 7, y - a],
+      ],
+      floors,
+      cap,
+      'tower',
+    );
   };
 
   // Three smaller memorials with a shared entrance axis. Leave the two
   // extensive processional estates below for a court or a long avenue.
-  if(tomb && layout < 3) {
-    const vault=(x:number,y:number,r:number,a:number,cap:Cap) =>
-      mass([[x-a,y-r],[x+a,y-r],[x+r,y-a],[x+r,y+a],[x+a,y+r],[x-a,y+r],[x-r,y+a],[x-r,y-a]],1,cap);
-    if(layout===0){
-      vault(0,43,27,13,{...peak,rise:8,pitch:40});
-      span(-10,70,10,87,1,{...hall,roof:dry?'flat':'gable'},'porch');
-      span(-9,5,9,16,1,walk);
-      return {levels,entrance:point(0,87)};
+  if (tomb && layout < 3) {
+    const vault = (x: number, y: number, r: number, a: number, cap: Cap) =>
+      mass(
+        [
+          [x - a, y - r],
+          [x + a, y - r],
+          [x + r, y - a],
+          [x + r, y + a],
+          [x + a, y + r],
+          [x - a, y + r],
+          [x - r, y + a],
+          [x - r, y - a],
+        ],
+        1,
+        cap,
+      );
+    if (layout === 0) {
+      vault(0, 43, 27, 13, { ...peak, rise: 8, pitch: 40 });
+      span(-10, 70, 10, 87, 1, { ...hall, roof: dry ? 'flat' : 'gable' }, 'porch');
+      span(-9, 5, 9, 16, 1, walk);
+      return { levels, entrance: point(0, 87) };
     }
-    if(layout===1){
+    if (layout === 1) {
       // A tapering sepulchre over a square chamber with clipped corners.
-      vault(0,40,30,25,{roof:'pyramid',pitch:domed?43:53,rise:8,cover:dry?stone:accent});
-      for(const sign of [-1,1])span(sign*30,22,sign*46,58,1,{...walk,roof:'flat'});
-      span(-13,70,13,91,1,{...portal,rise:1},'porch');
-      return {levels,entrance:point(0,91)};
+      vault(0, 40, 30, 25, { roof: 'pyramid', pitch: domed ? 43 : 53, rise: 8, cover: dry ? stone : accent });
+      for (const sign of [-1, 1]) span(sign * 30, 22, sign * 46, 58, 1, { ...walk, roof: 'flat' });
+      span(-13, 70, 13, 91, 1, { ...portal, rise: 1 }, 'porch');
+      return { levels, entrance: point(0, 91) };
     }
     // Twin family vaults across a transverse gallery.
-    for(const sign of [-1,1])vault(sign*25,28,18,9,{...peak,pitch:48,rise:9});
-    span(-40,46,40,60,1,walk);
-    span(-12,60,12,84,1,{...hall,roof:domed?'barrel':'gable'});
-    span(-16,84,16,95,1,{...walk,roof:'flat'},'porch');
-    return {levels,entrance:point(0,95)};
+    for (const sign of [-1, 1]) vault(sign * 25, 28, 18, 9, { ...peak, pitch: 48, rise: 9 });
+    span(-40, 46, 40, 60, 1, walk);
+    span(-12, 60, 12, 84, 1, { ...hall, roof: domed ? 'barrel' : 'gable' });
+    span(-16, 84, 16, 95, 1, { ...walk, roof: 'flat' }, 'porch');
+    return { levels, entrance: point(0, 95) };
   }
   // Four great bays around the audience chamber or burial vault. Shorter
   // arms leave the corner pavilions projecting beyond the principal facade.
   const r = tomb ? 12 : 10;
   const flank = 21;
-  const satellites = (tomb || formal || rng.chance(0.55));
+  const satellites = tomb || formal || rng.chance(0.55);
   const lantern = !tomb && silhouette.chance(0.35 + wealth * 0.6);
   const drum = (radius: number, flat: number): Vertex[] => [
-    [-flat, cy - radius], [flat, cy - radius], [radius, cy - flat], [radius, cy + flat],
-    [flat, cy + radius], [-flat, cy + radius], [-radius, cy + flat], [-radius, cy - flat],
+    [-flat, cy - radius],
+    [flat, cy - radius],
+    [radius, cy - flat],
+    [radius, cy + flat],
+    [flat, cy + radius],
+    [-flat, cy + radius],
+    [-radius, cy + flat],
+    [-radius, cy - flat],
   ];
   // The axial bays occupy the spandrels of the octagonal drum. These three
   // shapes share exact vertices even after clipping to the editor grid.
@@ -125,15 +155,25 @@ export function ceremonial(role: string, culture: string, width: number, depth: 
   if (tomb) {
     mass(drum(r, flat), storeys, peak);
     for (const sign of [-1, 1]) {
-      mass([[-r, cy + sign * flank], [r, cy + sign * flank], [r, cy + sign * flat],
-        [flat, cy + sign * r], [-flat, cy + sign * r], [-r, cy + sign * flat]], storeys, hall);
+      mass(
+        [
+          [-r, cy + sign * flank],
+          [r, cy + sign * flank],
+          [r, cy + sign * flat],
+          [flat, cy + sign * r],
+          [-flat, cy + sign * r],
+          [-r, cy + sign * flat],
+        ],
+        storeys,
+        hall,
+      );
     }
   } else {
     // Straight transverse seams leave clearance for the stair landings
     // and partitions on the occupied upper floors of a palace.
-    span(-r,cy-r,r,cy+r,storeys,lantern ? {...peak,pitch:Math.min(70,peak.pitch+6),rise:high+2} : peak);
-    span(-r,cy-flank,r,cy-r,storeys,hall);
-    span(-r,cy+r,r,cy+flank,storeys,hall);
+    span(-r, cy - r, r, cy + r, storeys, lantern ? { ...peak, pitch: Math.min(70, peak.pitch + 6), rise: high + 2 } : peak);
+    span(-r, cy - flank, r, cy - r, storeys, hall);
+    span(-r, cy + r, r, cy + flank, storeys, hall);
   }
   for (const sign of [-1, 1]) {
     span(sign * r, cy - r, sign * flank, cy + r, storeys, hall);
@@ -141,9 +181,22 @@ export function ceremonial(role: string, culture: string, width: number, depth: 
     for (const direction of [-1, 1]) {
       // The inner corner is square and closes exactly against both arms.
       // Cutting all four corners would make four triangular shafts.
-      const corners: Vertex[] = [[r, r], [20, r], [24, r + 4], [24, 20], [20, 24], [r + 4, 24], [r, 20]];
+      const corners: Vertex[] = [
+        [r, r],
+        [20, r],
+        [24, r + 4],
+        [24, 20],
+        [20, 24],
+        [r + 4, 24],
+        [r, 20],
+      ];
       const cap = tomb ? { ...turret, roof: 'dome' as const, pitch: 43, rise: high * 0.38 } : turret;
-      mass(corners.map(([x, y]) => [sign * x, cy + direction * y]), storeys, cap, tomb ? undefined : 'tower');
+      mass(
+        corners.map(([x, y]) => [sign * x, cy + direction * y]),
+        storeys,
+        cap,
+        tomb ? undefined : 'tower',
+      );
     }
   }
 
@@ -163,7 +216,16 @@ export function ceremonial(role: string, culture: string, width: number, depth: 
     const forward = closed || plan === 'forecourt' || (plan === 'wings' && sign > 0) || (retreat && formal);
     const elbow = canopy && !closed && !retreat ? rng.int(-8, 8) : 0;
     const edge = cy + elbow;
-    mass([[sign * flank, cy - 5], [sign * 35, edge - 5], [sign * 35, edge + 5], [sign * flank, cy + 5]], sideFloors, walk);
+    mass(
+      [
+        [sign * flank, cy - 5],
+        [sign * 35, edge - 5],
+        [sign * 35, edge + 5],
+        [sign * flank, cy + 5],
+      ],
+      sideFloors,
+      walk,
+    );
     pavilion(x, edge, sideFloors, forward || back ? turret : spire);
     const returnWing = (a: number, b: number) => span(x - 5, a, x + 5, b, sideFloors, walk);
     if (back) {

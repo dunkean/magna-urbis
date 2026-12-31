@@ -113,7 +113,9 @@ describe('house yards', () => {
     const task = updateYardEnclosureSteps(scene, {}, () => many);
     expect(task.next().done).toBe(false);
     expect(scene.lotEnclosures).toBe(before);
-    for (const _ of task) { /* finish */ }
+    for (const _ of task) {
+      /* finish */
+    }
     expect(scene.lotEnclosures).toEqual(buildYardEnclosures(scene, many).enclosures);
   });
 

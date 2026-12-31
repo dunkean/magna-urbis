@@ -9,7 +9,10 @@ import { CASTLE } from '../../src/v2/standaloneCastle';
 it('joins the catalogue fortifications at real seams and keeps an exterior gateway', async () => {
   const plans = new Set<string>();
   const base = example(true);
-  for (const [role, variant] of [[CASTLE, CASTLE], ['defence.fortress', 'fort.bailey']]) {
+  for (const [role, variant] of [
+    [CASTLE, CASTLE],
+    ['defence.fortress', 'fort.bailey'],
+  ]) {
     for (const [index, culture] of ['european-organic', 'medina', 'elven'].entries()) {
       const design = validateDesign(await townDesign({ ...base, role, culture, seed: index }, 36, 36, variant, 0.8, { catalogue: true }));
       const [ground] = design.levels;

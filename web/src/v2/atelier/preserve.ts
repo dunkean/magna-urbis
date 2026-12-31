@@ -50,21 +50,27 @@ function movePlan(old: Level, level: Level, plan: PlanStorey, next: Design, grou
 /** A small resize on all sides is not a ring of new, unusably thin
  * rooms. Extend only the perimeter, keeping stairs and contents in place. */
 function growRectangle(old: Level, level: Level, plan: PlanStorey) {
-  const [a] = old.parts, [b] = level.parts;
+  const [a] = old.parts,
+    [b] = level.parts;
   if (old.extend || old.parts.length !== 1 || level.parts.length !== 1 || a.id !== b.id) return;
-  if (![a,b].every(p => !p.holes.length && p.outer.length === 4 && p.outer.every((v,i) => {
-    const w = p.outer[(i+1)%4];
-    return v.x === w.x || v.y === w.y;
-  }))) return;
-  const left = bbox(a.outer), right = bbox(b.outer);
+  if (
+    ![a, b].every(
+      p =>
+        !p.holes.length &&
+        p.outer.length === 4 &&
+        p.outer.every((v, i) => {
+          const w = p.outer[(i + 1) % 4];
+          return v.x === w.x || v.y === w.y;
+        }),
+    )
+  )
+    return;
+  const left = bbox(a.outer),
+    right = bbox(b.outer);
   const offsets = [left.minX - right.minX, right.maxX - left.maxX, left.minY - right.minY, right.maxY - left.maxY];
   if (offsets.some(d => d < 0.001 || d > 1.5)) return;
-  const edge = (v: number, min: number, max: number, lo: number, hi: number) =>
-    Math.abs(v - min) < 1e-6 ? lo : Math.abs(v - max) < 1e-6 ? hi : v;
-  const move = (p: Point) => ({
-    x: edge(p.x, left.minX, left.maxX, right.minX, right.maxX),
-    y: edge(p.y, left.minY, left.maxY, right.minY, right.maxY),
-  });
+  const edge = (v: number, min: number, max: number, lo: number, hi: number) => (Math.abs(v - min) < 1e-6 ? lo : Math.abs(v - max) < 1e-6 ? hi : v);
+  const move = (p: Point) => ({ x: edge(p.x, left.minX, left.maxX, right.minX, right.maxX), y: edge(p.y, left.minY, left.maxY, right.minY, right.maxY) });
   const grown = structuredClone(plan);
   for (const room of grown.rooms) room.outline = room.outline.map(move);
   if (!fits(grown, [b])) return;
@@ -101,7 +107,7 @@ function crop(plan: PlanStorey, land: Shape[]): number[] {
   const pieces = (outline: Point[]) => clip([shape(outline)], land, 'intersection').filter(p => area(p) > 1e-8);
   let zone = Math.max(0, ...plan.rooms.map(r => r.zone ?? 0));
   const sources: number[] = [];
-  plan.rooms = plan.rooms.flatMap((room,i) => {
+  plan.rooms = plan.rooms.flatMap((room, i) => {
     if (contained(room.outline, land)) {
       sources.push(i);
       return [room];
@@ -137,8 +143,8 @@ export function extension(plan: PlanStorey, missing: Shape[]): Shape[] {
     // A small infill over two different courtyard doors can still fit
     // a vestibule. Giving it all to the longest wall seals its neighbour.
     if (import.meta.env.VITE_ATELIER_PILOT === '1' && plan.pilotAccess && area(piece) >= 2.5) {
-      const covered = plan.doors.filter(d => d.rooms[1] === null && distToRing(piece.outer,d.at) < 0.02);
-      if (new Set(covered.map(d=>d.rooms[0])).size >= 2 && inscribed(piece.outer,[],0.05,1).r >= 0.62) return true;
+      const covered = plan.doors.filter(d => d.rooms[1] === null && distToRing(piece.outer, d.at) < 0.02);
+      if (new Set(covered.map(d => d.rooms[0])).size >= 2 && inscribed(piece.outer, [], 0.05, 1).r >= 0.62) return true;
     }
     let best = 0;
     let winner: (() => void) | undefined;
@@ -189,8 +195,11 @@ export function losses(before: PlanStorey, after: PlanStorey, i: number, warning
 
 /** Called on a validated draft, before committing to the journal. Nothing
  * in the previous snapshot, the worker cache or the displayed plan changes. */
-export interface CutReview { removed: Shape[]; sources: number[] }
-export function prepareLayouts(before: Design, next: Design, cuts?: Map<number,CutReview>): string[] {
+export interface CutReview {
+  removed: Shape[];
+  sources: number[];
+}
+export function prepareLayouts(before: Design, next: Design, cuts?: Map<number, CutReview>): string[] {
   const warnings: string[] = [];
   const previous = new Map(before.levels.map((l, i) => [l.id, i]));
   const changed = new Set<number>();
@@ -215,8 +224,7 @@ export function prepareLayouts(before: Design, next: Design, cuts?: Map<number,C
     const groundChanged = index === undefined || (index === (before.basements ?? 0)) !== (floor === 0);
     const entryChanged = floor === 0 && !same(before.entrance, next.entrance);
     if (edited) {
-      const moved = movePlan(old, level, plan, next, floor === 0)
-        ?? (import.meta.env.VITE_ATELIER_PILOT === '1' && plan.pilotAccess ? growRectangle(old, level, plan) : undefined);
+      const moved = movePlan(old, level, plan, next, floor === 0) ?? (import.meta.env.VITE_ATELIER_PILOT === '1' && plan.pilotAccess ? growRectangle(old, level, plan) : undefined);
       if (moved) {
         plan = moved;
         changed.add(i);
@@ -230,9 +238,7 @@ export function prepareLayouts(before: Design, next: Design, cuts?: Map<number,C
         const accepted = old.extend ? combine(prior, old.extend, 'difference') : prior;
         // A diagonal overlay can meet the old wall between two grid
         // points. Keep that exact intersection for the room seam.
-        const addedLand = import.meta.env.VITE_ATELIER_PILOT === '1' && plan.pilotAccess
-          ? clip(land, accepted, 'difference').filter(p => area(p) > 1e-8)
-          : combine(land, accepted, 'difference');
+        const addedLand = import.meta.env.VITE_ATELIER_PILOT === '1' && plan.pilotAccess ? clip(land, accepted, 'difference').filter(p => area(p) > 1e-8) : combine(land, accepted, 'difference');
         const added = addedLand.length > 0;
         // A copied wing may already have a complete copied layout. Rehang its openings
         // as for any geometry change, but never ask MU to plan the same floor twice.
@@ -246,14 +252,14 @@ export function prepareLayouts(before: Design, next: Design, cuts?: Map<number,C
           if (cut) {
             sources = crop(plan, land);
             cutWalls(level, land);
-            if (plan.pilotAccess && land.length) cuts?.set(i,{removed,sources});
+            if (plan.pilotAccess && land.length) cuts?.set(i, { removed, sources });
           }
           if (additions.length) level.extend = additions;
           else delete level.extend;
           if (!level.extend && land.length) {
             if (import.meta.env.VITE_ATELIER_PILOT === '1' && plan.pilotAccess && sources) {
-              const floors = next.levels.map((l,k) => k === i ? plan! : saved(l) ?? {stairs:[]});
-              const missing = repairCut(plan, was, sources, level, floor, floor ? incoming(floors,i,ground) : []);
+              const floors = next.levels.map((l, k) => (k === i ? plan! : (saved(l) ?? { stairs: [] })));
+              const missing = repairCut(plan, was, sources, level, floor, floor ? incoming(floors, i, ground) : []);
               if (missing) warnings.push(`Niveau ${floor} — la découpe interrompt un accès.`);
             } else openings(plan, level, floor, next.entrance ?? approach!, !!next.entrance, false, warnings);
           }

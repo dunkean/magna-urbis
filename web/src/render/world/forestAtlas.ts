@@ -10,7 +10,8 @@ function storage(width: number, height: number) {
   return { format: 'RGBA8' as const, width, height, levels: fullMipLevels(width, height) };
 }
 function sheet(url: string, side: 256 | 128 | 64) {
-  const width = 14 * side, height = 9 * side;
+  const width = 14 * side,
+    height = 9 * side;
   // Visible Extra trees retain the 2.625 MiB sheet even if ground pages fill the ledger.
   const priority: 'required' | 'optional' = side === 64 ? 'required' : 'optional';
   return { url, side, width, height, priority, bytes: shapeBytes(storage(width, height)) };
@@ -107,14 +108,11 @@ function upload(gl: WebGL2RenderingContext, image: HTMLImageElement, sheet: Shee
   gl.activeTexture(gl.TEXTURE0);
   const previous = gl.getParameter(gl.TEXTURE_BINDING_2D);
   const unpack = gl.getParameter(gl.PIXEL_UNPACK_BUFFER_BINDING);
-  const names = [gl.UNPACK_FLIP_Y_WEBGL, gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, gl.UNPACK_COLORSPACE_CONVERSION_WEBGL,
-    gl.UNPACK_ROW_LENGTH, gl.UNPACK_SKIP_PIXELS, gl.UNPACK_SKIP_ROWS];
+  const names = [gl.UNPACK_FLIP_Y_WEBGL, gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.UNPACK_ROW_LENGTH, gl.UNPACK_SKIP_PIXELS, gl.UNPACK_SKIP_ROWS];
   const saved = names.map(name => Number(gl.getParameter(name)));
   let texture: WorldTexture | undefined;
   try {
-    const made = createTexture(gl, {
-      owner: 'world:forest-atlas', priority: sheet.priority, ...storage(sheet.width, sheet.height), filter: 'mipmap',
-    });
+    const made = createTexture(gl, { owner: 'world:forest-atlas', priority: sheet.priority, ...storage(sheet.width, sheet.height), filter: 'mipmap' });
     if (!made.ok) return;
     texture = made;
     checkWorldUpload(gl, 'Forest crowns', () => {

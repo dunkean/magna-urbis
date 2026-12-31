@@ -142,7 +142,7 @@ export interface V2Settings {
   /** The floor plan chosen for a building, when it is not its first one: how many times another was asked (interiors/). */
   interiors?: Record<string, number>;
   /** Authored buildings keyed by town and native building, independent of automatic rolls. */
-  workshopBuildings?: Record<string, { source: string; center: {x:number;y:number}; angle: number; parcel: string }>;
+  workshopBuildings?: Record<string, { source: string; center: { x: number; y: number }; angle: number; parcel: string }>;
   /** The user's roof and wall palettes and where they are applied (buildingPalettes.ts). Display only: kept out of `urban`, whose changes mean a town to build again. */
   palettes?: import('./buildingPalettes').PaletteSettings;
   options: Options;

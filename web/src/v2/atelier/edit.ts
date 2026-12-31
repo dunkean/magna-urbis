@@ -68,11 +68,8 @@ function placeOpening(storey: PlanStorey, item: Opening, wallAt: Point, requireO
   const walls = guided ? wallsOf(storey) : withoutOpenings(storey);
   const hint = guided ? manualThreshold(storey, walls, wallAt, width, WALL_PICK, requireOuter === false) : undefined;
   if (guided && !hint) refuse('Choose a wall between rooms or on the facade.', 'Visez un mur entre pièces ou une façade.');
-  if (hint && !hint.candidate) refuse('No clear threshold at this width. Move along the wall or clear the doorway.',
-    'Seuil encombré ou trop étroit. Décalez la porte sur ce mur ou dégagez le passage.');
-  const found = hint?.candidate
-    ? { wall: hint.wall, along: dot(delta(hint.candidate.at, hint.wall.a), hint.wall.along) }
-    : nearestWall(walls, wallAt, wall => wall.length >= width + 2 * CORNER && (requireOuter === undefined || wall.outer === requireOuter), WALL_PICK);
+  if (hint && !hint.candidate) refuse('No clear threshold at this width. Move along the wall or clear the doorway.', 'Seuil encombré ou trop étroit. Décalez la porte sur ce mur ou dégagez le passage.');
+  const found = hint?.candidate ? { wall: hint.wall, along: dot(delta(hint.candidate.at, hint.wall.a), hint.wall.along) } : nearestWall(walls, wallAt, wall => wall.length >= width + 2 * CORNER && (requireOuter === undefined || wall.outer === requireOuter), WALL_PICK);
   if (!found) refuse('Choose a wall with enough space for this opening.', 'Choisissez un mur assez long pour cette ouverture.');
   const { wall, along } = found,
     offset = Math.max(width / 2 + CORNER, Math.min(wall.length - width / 2 - CORNER, along)),
@@ -86,13 +83,12 @@ function placeOpening(storey: PlanStorey, item: Opening, wallAt: Point, requireO
   const placed = openingAt(item, storey.rooms, wall, offset);
   if (!placed) refuse('The adjacent rooms could not be found.', 'Les pièces adjacentes sont introuvables.');
   if (isDoor(placed)) {
-    if (import.meta.env.VITE_ATELIER_PILOT === '1' && storey.pilotAccess && wall.outer
-      && (placed.pilotCourt || storey.doors.some(d => d.pilotCourt) || storey.doors.some(d=>d.front))) {
+    if (import.meta.env.VITE_ATELIER_PILOT === '1' && storey.pilotAccess && wall.outer && (placed.pilotCourt || storey.doors.some(d => d.pilotCourt) || storey.doors.some(d => d.front))) {
       // Re-evaluate the *new* face of a moved door. A backyard service
       // exit is not a public route just because it used to face the court.
       const envelope = convexHull(storey.rooms.flatMap(r => r.outline));
       const owner = placed.rooms[0];
-      const separate = storey.rooms.length > 1 && !walls.some(w => !w.outer && !w.loose && roomSides(storey.rooms,w).includes(owner));
+      const separate = storey.rooms.length > 1 && !walls.some(w => !w.outer && !w.loose && roomSides(storey.rooms, w).includes(owner));
       if (separate || ((placed.pilotCourt || storey.doors.some(d => d.pilotCourt)) && insideRing(envelope, alongWall(wall, offset, -0.36)))) placed.pilotCourt = true;
       else delete placed.pilotCourt;
     }

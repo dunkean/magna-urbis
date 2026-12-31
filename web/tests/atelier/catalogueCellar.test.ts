@@ -16,7 +16,10 @@ const flight = { foot: { x: 2, y: 1 }, head: { x: 2, y: 5 }, outline: box(1.5, 1
 const hall = (front: boolean): PlanStorey => ({
   rooms: [{ kind: 'hall', body: 0, area: 36, outline: base.outer }],
   doors: front ? [{ at: entrance, along: { x: 1, y: 0 }, width: 1, rooms: [0, null], front: true }] : [],
-  windows: [], hearths: [], stairs: [flight], pilotAccess: true,
+  windows: [],
+  hearths: [],
+  stairs: [flight],
+  pilotAccess: true,
 });
 function building(): Design {
   const levels = [true, false].map(front => ({ ...level([part(base)]), layout: hall(front) }));
@@ -27,9 +30,7 @@ function envelope(d: Design) {
 }
 beforeEach(() => {
   vi.stubEnv('VITE_ATELIER_PILOT', '1');
-  vi.mocked(interiorPlan).mockImplementation(async () => ({
-    recipe: 'store', storeys: [{ ...hall(false), stairs: [] }], attic: false, fallback: 0, faults: [],
-  }));
+  vi.mocked(interiorPlan).mockImplementation(async () => ({ recipe: 'store', storeys: [{ ...hall(false), stairs: [] }], attic: false, fallback: 0, faults: [] }));
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -44,9 +45,7 @@ it('extends the accepted shaft into a functional cellar and keeps both inhabited
   const result = await prepareCatalogue(envelope(surface));
   expect(result.basements).toBe(1);
   expect(result.levels.slice(1)).toEqual(snapshot.levels);
-  expect(result.levels[0].layout).toMatchObject({
-    rooms: [{ kind: 'store', purpose: 'wineCellar' }], windows: [], doors: [], stairs: [flight],
-  });
+  expect(result.levels[0].layout).toMatchObject({ rooms: [{ kind: 'store', purpose: 'wineCellar' }], windows: [], doors: [], stairs: [flight] });
   expect(auditRoutes(walk.mock.calls[0][0], 1).review.size).toBe(0);
   expect(surface).toEqual(snapshot);
   expect(await prepareCatalogue(readDesign(JSON.stringify(result)))).toEqual(result);
@@ -66,14 +65,8 @@ it('keeps the original building if the native walk fails and never descends from
 it('uses the original house solver on a new interior seed and retains the excavation and level identities', async () => {
   const surface = building();
   const cellar = catalogueCellar(surface)!;
-  const previous = validateDesign({ ...surface, role: 'dwelling.house', basements: 1,
-    levels: [{ ...cellar, layout: hall(false) }, ...surface.levels] });
-  const wasm = {
-    default: async () => {},
-    pilot_plan_json: vi.fn(() => JSON.stringify({ storeys: [hall(true), hall(false)] })),
-    pilot_extension_json: vi.fn(), pilot_reroll_json: vi.fn(),
-    pilot_walk_json: vi.fn(() => '[]'),
-  };
+  const previous = validateDesign({ ...surface, role: 'dwelling.house', basements: 1, levels: [{ ...cellar, layout: hall(false) }, ...surface.levels] });
+  const wasm = { default: async () => {}, pilot_plan_json: vi.fn(() => JSON.stringify({ storeys: [hall(true), hall(false)] })), pilot_extension_json: vi.fn(), pilot_reroll_json: vi.fn(), pilot_walk_json: vi.fn(() => '[]') };
   const next = await pilot.pilotDesign('catalogue', 22, 'pilot', previous, 22, async () => wasm);
   expect(next).toMatchObject({ basements: 1, massingSeed: 631, seed: 22 });
   expect(next.levels.map(l => [l.id, l.parts])).toEqual(previous.levels.map(l => [l.id, l.parts]));

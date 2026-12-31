@@ -182,7 +182,7 @@ export class HouseView {
     if (!gl) throw new Error('WebGL2 is unavailable.');
     this.gl = gl;
     this.surfaces = new HouseSurfaceTexture(gl);
-    this.draws = this.program(VERTEX, FRAGMENT.replace('vec3 surfacePattern',EXTRA+INSPECTION_GLSL+'\nvec3 surfacePattern'));
+    this.draws = this.program(VERTEX, FRAGMENT.replace('vec3 surfacePattern', EXTRA + INSPECTION_GLSL + '\nvec3 surfacePattern'));
     try {
       this.depths = this.program(DEPTH, `#version 300 es\nprecision mediump float; void main(){}`);
     } catch (error) {
@@ -284,29 +284,30 @@ export class HouseView {
     this.gl.deleteTexture(this.cameraDepth.texture);
     this.cameraDepth = undefined;
   }
-  private depthPass(w:number,h:number,view:Float32Array,count:number) {
-    const gl=this.gl;
-    if(!this.cameraDepth) this.cameraDepth={texture:gl.createTexture()!,target:gl.createFramebuffer()!,w:0,h:0};
-    const depth=this.cameraDepth;
-    gl.bindFramebuffer(gl.FRAMEBUFFER,depth.target);
-    if(w!==depth.w || h!==depth.h) {
-      gl.bindTexture(gl.TEXTURE_2D,depth.texture);
-      gl.texImage2D(gl.TEXTURE_2D,0,gl.DEPTH_COMPONENT24,w,h,0,gl.DEPTH_COMPONENT,gl.UNSIGNED_INT,null);
-      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
-      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
-      gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.TEXTURE_2D,depth.texture,0);
-      depth.w=w;
-      depth.h=h;
+  private depthPass(w: number, h: number, view: Float32Array, count: number) {
+    const gl = this.gl;
+    if (!this.cameraDepth) this.cameraDepth = { texture: gl.createTexture()!, target: gl.createFramebuffer()!, w: 0, h: 0 };
+    const depth = this.cameraDepth;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, depth.target);
+    if (w !== depth.w || h !== depth.h) {
+      gl.bindTexture(gl.TEXTURE_2D, depth.texture);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, w, h, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, depth.texture, 0);
+      depth.w = w;
+      depth.h = h;
     }
     gl.clear(gl.DEPTH_BUFFER_BIT);
     gl.useProgram(this.depths);
-    gl.uniformMatrix4fv(this.depthMatrix,false,view);
-    gl.drawArrays(gl.TRIANGLES,0,count);
-    gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+    gl.uniformMatrix4fv(this.depthMatrix, false, view);
+    gl.drawArrays(gl.TRIANGLES, 0, count);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
   private shadowMap(): WebGLTexture {
-    const gl=this.gl, shade=gl.createTexture()!;
-    const size=this.ultra ? SHADOW*2 : SHADOW;
+    const gl = this.gl,
+      shade = gl.createTexture()!;
+    const size = this.ultra ? SHADOW * 2 : SHADOW;
     gl.bindTexture(gl.TEXTURE_2D, shade);
     gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, size, size);
     for (const [name, value] of [
@@ -342,7 +343,7 @@ export class HouseView {
       if (this.shade) gl.deleteTexture(this.shade);
       this.shade = undefined;
     }
-    this.canvas.classList.toggle('ultra',this.ultra);
+    this.canvas.classList.toggle('ultra', this.ultra);
     this.model = model;
     this.shaded = false;
     if (face) this.reset();
@@ -354,7 +355,7 @@ export class HouseView {
   drawStill(model: HouseModel) {
     this.show(model, true);
     cancelAnimationFrame(this.frame);
-    this.frame=0;
+    this.frame = 0;
     this.draw(performance.now());
   }
   reset(): void {
@@ -408,7 +409,7 @@ export class HouseView {
     } else this.last = 0;
     const { yaw, pitch } = this.orbit,
       edge = model.radius + 7,
-      light = this.ultra && model.studio!=='modern' ? unit([Math.sin(model.facing-0.64),.98,Math.cos(model.facing-0.64)]) : unit([-0.5, 1.05, 0.38]),
+      light = this.ultra && model.studio !== 'modern' ? unit([Math.sin(model.facing - 0.64), 0.98, Math.cos(model.facing - 0.64)]) : unit([-0.5, 1.05, 0.38]),
       height = model.bounds ? Math.max(0, model.bounds[1]) : 0,
       wide = 1 / (edge + 1 + height * 0.51),
       reach = Math.max(60, edge + height + 10),
@@ -420,7 +421,7 @@ export class HouseView {
       this.shaded = true;
       this.shade ??= this.shadowMap();
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.target);
-      const size=this.ultra ? SHADOW*2 : SHADOW;
+      const size = this.ultra ? SHADOW * 2 : SHADOW;
       gl.viewport(0, 0, size, size);
       gl.clear(gl.DEPTH_BUFFER_BIT);
       gl.useProgram(this.depths);
@@ -436,7 +437,7 @@ export class HouseView {
       [near, far] = [Math.max(0.3, distance - extent), distance + extent],
       view = look(eye, at, [f / (w / h), 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) / (near - far), -1, 0, 0, (2 * far * near) / (near - far), 0]);
     gl.viewport(0, 0, w, h);
-    if(this.ultra)this.depthPass(w,h,view,model.count);
+    if (this.ultra) this.depthPass(w, h, view, model.count);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.useProgram(this.draws);
@@ -445,29 +446,32 @@ export class HouseView {
     gl.uniformMatrix4fv(u.sun, false, sun);
     gl.uniform3f(u.light, ...light);
     gl.uniform1f(u.edge, edge);
-    gl.uniform1i(u.modernStudio,Number(this.ultra && model.studio==='modern'));
-    gl.uniform1i(u.medina,Number(this.ultra && model.studio==='medina'));
-    gl.uniform1i(u.ultra,Number(this.ultra));
-    gl.uniform3f(u.eye,...eye);
-    gl.uniform2f(u.depthRange,near,far);
+    gl.uniform1i(u.modernStudio, Number(this.ultra && model.studio === 'modern'));
+    gl.uniform1i(u.medina, Number(this.ultra && model.studio === 'medina'));
+    gl.uniform1i(u.ultra, Number(this.ultra));
+    gl.uniform3f(u.eye, ...eye);
+    gl.uniform2f(u.depthRange, near, far);
     gl.activeTexture(gl.TEXTURE2);
-    gl.bindTexture(gl.TEXTURE_2D,this.ultra ? this.cameraDepth!.texture : null);
+    gl.bindTexture(gl.TEXTURE_2D, this.ultra ? this.cameraDepth!.texture : null);
     gl.activeTexture(gl.TEXTURE0);
     // A cold atlas may wait for MU's material sheet. Resume on a future
     // frame instead of blocking the editor while the image decodes.
-    if(this.ultra)this.surfaces.enableRoofRelief();
-    if(model.exposure!==undefined || this.ultra){
+    if (this.ultra) this.surfaces.enableRoofRelief();
+    if (model.exposure !== undefined || this.ultra) {
       let ready;
       do {
-        ready=this.surfaces.ready;
-        if(this.surfaces.step())break;
-        if(ready===this.surfaces.ready){this.request();break;}
-      }while(!gl.isContextLost());
+        ready = this.surfaces.ready;
+        if (this.surfaces.step()) break;
+        if (ready === this.surfaces.ready) {
+          this.request();
+          break;
+        }
+      } while (!gl.isContextLost());
     }
-    gl.uniform1f(u.exposure,model.exposure??0);
-    gl.uniform1f(u.uHouseSurfaceReady,this.surfaces.ready);
+    gl.uniform1f(u.exposure, model.exposure ?? 0);
+    gl.uniform1f(u.uHouseSurfaceReady, this.surfaces.ready);
     gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D_ARRAY,this.surfaces.texture??null);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.surfaces.texture ?? null);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.shade!);
     gl.drawArrays(gl.TRIANGLES, 0, model.count);

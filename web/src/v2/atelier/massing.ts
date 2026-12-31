@@ -116,20 +116,28 @@ function nativeTiers(body: Body) {
 export function entranceFacet(ring: Body['shape']['outer'], neighbours: Body['shape'][]) {
   const n = ring.length;
   const length = (i: number, span: number) => {
-    const a = ring[i], b = ring[(i + span) % n];
+    const a = ring[i],
+      b = ring[(i + span) % n];
     return Math.hypot(a.x - b.x, a.y - b.y);
   };
   if (n !== 16 || ring.some((_, i) => length(i, 1) >= 1.15)) return ring;
-  let first = -1, skip = 0, best = -Infinity;
+  let first = -1,
+    skip = 0,
+    best = -Infinity;
   for (let span = 2; span <= 4 && first < 0; span++) {
     for (const [i, a] of ring.entries()) {
       if (length(i, span) < 1.15) continue;
-      const b = ring[(i + span) % n], x = (a.x + b.x) / 2, y = (a.y + b.y) / 2;
+      const b = ring[(i + span) % n],
+        x = (a.x + b.x) / 2,
+        y = (a.y + b.y) / 2;
       let clearance = 3;
-      for (const neighbour of neighbours)
-        clearance = Math.min(clearance, distToRing(neighbour.outer, { x, y }));
+      for (const neighbour of neighbours) clearance = Math.min(clearance, distToRing(neighbour.outer, { x, y }));
       const score = clearance + 0.1 * y;
-      if (score > best) { first = i; skip = span; best = score; }
+      if (score > best) {
+        first = i;
+        skip = span;
+        best = score;
+      }
     }
   }
   return first < 0 ? ring : ring.filter((_, i) => i === first || (i - first + n) % n >= skip);
@@ -323,26 +331,21 @@ export async function townDesign(d: Design, width: number, depth: number, varian
     const yard = stableYard(role, culture, width, depth, lot.wealth, seed);
     return result(yard.levels, yard.entrance, true);
   }
-  if (catalogue && (variant==='auto'||variant.startsWith('mill.'))) {
-    const works=millSite(role,culture,width,depth,lot.wealth,seed,variant);
-    if(works)return result(works.levels,works.entrance,true);
+  if (catalogue && (variant === 'auto' || variant.startsWith('mill.'))) {
+    const works = millSite(role, culture, width, depth, lot.wealth, seed, variant);
+    if (works) return result(works.levels, works.entrance, true);
   }
-  if (catalogue && role==='commerce.skyscraper' && variant!=='mu.city') {
-    const tower=highRise(variant,culture,width,depth,lot.wealth,seed);
-    return result(tower.levels,tower.entrance,true);
+  if (catalogue && role === 'commerce.skyscraper' && variant !== 'mu.city') {
+    const tower = highRise(variant, culture, width, depth, lot.wealth, seed);
+    return result(tower.levels, tower.entrance, true);
   }
   // Ask the same Rust free-plot generator as the city. In particular,
   // the lot polygon is not the dwelling ring for fungal caps or trees.
   // A city tree contains a single hollow trunk. Mix it with editable
   // houses in the canopy on lots with enough room for branching floors.
   // An explicit MU city draw always retains its exact native geometry.
-  const canopy = culture==='elven' && Math.min(width,depth)>=12 &&
-    ['dwelling','dwelling.house','cottage','housing'].includes(role) && disposition(role,culture,seed)>=2;
-  const nativeHome = catalogue && variant === 'auto' && !canopy && (
-    role === 'dwelling' ||
-    (['myconid-colony', 'giant-hold', 'elven'].includes(culture) &&
-      ['dwelling.house', 'cottage', 'housing', 'civic.giant-hall'].includes(role))
-  );
+  const canopy = culture === 'elven' && Math.min(width, depth) >= 12 && ['dwelling', 'dwelling.house', 'cottage', 'housing'].includes(role) && disposition(role, culture, seed) >= 2;
+  const nativeHome = catalogue && variant === 'auto' && !canopy && (role === 'dwelling' || (['myconid-colony', 'giant-hold', 'elven'].includes(culture) && ['dwelling.house', 'cottage', 'housing', 'civic.giant-hall'].includes(role)));
   if (form && (variant === 'mu.city' || nativeHome)) {
     const { urbanFreePlot } = await import('../../../../rust/bridge/urbanFreePlot');
     const building = await urbanFreePlot({ role: form, culture, width, depth, wealth: lot.wealth, seed: String(seed) });
@@ -350,11 +353,16 @@ export async function townDesign(d: Design, width: number, depth: number, varian
     const parts = building.parts.map(b => {
       const v = b.massing.volumes?.find(v => !v.minor && (v.form === 'tree' || v.form === 'mushroom'));
       if (!v) return b;
-      const ring = v.ring.map(([x, y]) => ({x, y}));
-      const shape = polygon(entranceFacet(ring, building.parts.filter(other => other !== b).map(other => other.shape)));
+      const ring = v.ring.map(([x, y]) => ({ x, y }));
+      const shape = polygon(
+        entranceFacet(
+          ring,
+          building.parts.filter(other => other !== b).map(other => other.shape),
+        ),
+      );
       return { ...b, shape };
     });
-    const native = storeysOf({...building, parts}, site, family === 'shipyard');
+    const native = storeysOf({ ...building, parts }, site, family === 'shipyard');
     let reshaped = false;
     if (nativeHome && role === 'civic.giant-hall') {
       // Some assemblies meet beneath one high roof, others keep a council
@@ -371,12 +379,11 @@ export async function townDesign(d: Design, width: number, depth: number, varian
       }
     }
     const design = validateDesign(result(native, { x: 0, y: depth / 2 }, true));
-    return reshaped
-      ? design : rememberCity(design, building);
+    return reshaped ? design : rememberCity(design, building);
   }
-  if (catalogue && site && (variant==='auto'||variant.startsWith('plot.'))) {
-    const outdoor=sitePlots(role,culture,width,depth,lot.wealth,seed,variant);
-    if(outdoor)return result(outdoor.levels,outdoor.entrance,true);
+  if (catalogue && site && (variant === 'auto' || variant.startsWith('plot.'))) {
+    const outdoor = sitePlots(role, culture, width, depth, lot.wealth, seed, variant);
+    if (outdoor) return result(outdoor.levels, outdoor.entrance, true);
   }
   if (catalogue && variant === 'auto') {
     const spire = arcaneTower(role, culture, width, depth, lot.wealth, seed);
@@ -385,20 +392,18 @@ export async function townDesign(d: Design, width: number, depth: number, varian
     if (fortress) return result(fortress.levels, fortress.entrance, true);
     if (!/caravanserai|dharamshala|funduq/.test(role)) {
       const tree = treeHabitat(role, culture, width, depth, lot.wealth, seed);
-      const built = tree ?? ruralEstate(role, culture, width, depth, lot.wealth, seed)
-        ?? serviceEstate(role, culture, width, depth, lot.wealth, seed)
-        ?? sacredSite(role, culture, width, depth, lot.wealth, seed) ?? civicSite(role, culture, width, depth, lot.wealth, seed);
+      const built = tree ?? ruralEstate(role, culture, width, depth, lot.wealth, seed) ?? serviceEstate(role, culture, width, depth, lot.wealth, seed) ?? sacredSite(role, culture, width, depth, lot.wealth, seed) ?? civicSite(role, culture, width, depth, lot.wealth, seed);
       if (built) {
         if (['inn', 'lodging'].includes(family)) yardServices(built.levels, width, depth, role, culture, lot.wealth, seed);
         return result(built.levels, built.entrance, true);
       }
     }
-    if ((family==='palace'||family==='tomb'||compound==='palace.courts'||compound==='tomb.galleries')&&width>=38&&depth>=42){
-      const built=ceremonial(role,culture,width,depth,lot.wealth,seed);
-      return result(built.levels,built.entrance,true);
+    if ((family === 'palace' || family === 'tomb' || compound === 'palace.courts' || compound === 'tomb.galleries') && width >= 38 && depth >= 42) {
+      const built = ceremonial(role, culture, width, depth, lot.wealth, seed);
+      return result(built.levels, built.entrance, true);
     }
-    const home=cottage(role,culture,width,depth,lot.wealth,seed);
-    if(home)return result(home.levels,home.entrance,true);
+    const home = cottage(role, culture, width, depth, lot.wealth, seed);
+    if (home) return result(home.levels, home.entrance, true);
     const site = siteFamily(d, width, depth, lot.wealth, seed);
     if (site) return result(site.levels, site.entrance);
   }
@@ -446,20 +451,19 @@ export async function townDesign(d: Design, width: number, depth: number, varian
   if (family === 'shipyard' && !variant.startsWith('site.')) {
     const port = rng.fork('slipways');
     const timber = rng.fork('shed-roofs');
-    const slip = utilityForms.roles['slip-shed'], loft = utilityForms.roles['mould-loft'];
+    const slip = utilityForms.roles['slip-shed'],
+      loft = utilityForms.roles['mould-loft'];
     const draw = ([low, high]: number[]) => tenth(timber.range(low, high));
-    const x = width * 0.48, y = depth * 0.48;
-    const dock = (l: number, r: number, a: number, b: number, profile: { roof: string; pitch: number[] } = slip): Part => ({
-      ...part(rectangle({x: tenth(l), y: tenth(a)}, {x: tenth(r), y: tenth(b)})),
-      roof: profile.roof as Part['roof'], pitch: draw(profile.pitch),
-    });
+    const x = width * 0.48,
+      y = depth * 0.48;
+    const dock = (l: number, r: number, a: number, b: number, profile: { roof: string; pitch: number[] } = slip): Part => ({ ...part(rectangle({ x: tenth(l), y: tenth(a) }, { x: tenth(r), y: tenth(b) })), roof: profile.roof as Part['roof'], pitch: draw(profile.pitch) });
     const parts: Part[] = [];
     if (Math.min(width, depth) < 15) {
       parts.push(dock(-x, x, -y, y));
     } else {
       const quay = tenth(y * port.range(0.18, 0.51));
-      const max = Math.min(4, Math.floor(2 * x / 5.5));
-      const count = 1 + disposition(role, culture, seed) % max;
+      const max = Math.min(4, Math.floor((2 * x) / 5.5));
+      const count = 1 + (disposition(role, culture, seed) % max);
       const gap = count === 1 ? 0 : port.range(1.3, 2.25);
       const span = count === 1 ? x * port.range(0.65, 1.33) : (2 * x + gap) / count - gap;
       parts.push(dock(-x, x, quay, y, loft));

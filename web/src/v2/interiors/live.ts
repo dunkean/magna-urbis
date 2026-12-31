@@ -148,8 +148,9 @@ export function mountLiveRoofs(state: PageState, actions: PageActions): LiveRoof
   function near(x: number, y: number, reach: number): Near[] {
     const world = state.world;
     if (!world) return [];
-    const list = loneBuildings(world), source = (state.settings as StandaloneSettings).standaloneBuildings;
-    if (list !== sites?.list || sites.source !== source) sites = { list, source, grouped: workshopSites(list,state.settings) };
+    const list = loneBuildings(world),
+      source = (state.settings as StandaloneSettings).standaloneBuildings;
+    if (list !== sites?.list || sites.source !== source) sites = { list, source, grouped: workshopSites(list, state.settings) };
     return [...Object.keys(nativeCityRecords(world) ?? {}).map(town => shownScene(world, town)?.buildings ?? []), sites.grouped]
       .flat()
       .flatMap(building => {
@@ -219,10 +220,8 @@ export function mountLiveRoofs(state: PageState, actions: PageActions): LiveRoof
         const { building, at } = job.one,
           beside = around.filter(other => Math.abs(other.at.x - at.x) < BESIDE && Math.abs(other.at.y - at.y) < BESIDE).map(other => other.building),
           house = placedHouse(building, beside),
-          frame = (building as {programme?:{workshopFrame?:{center:{x:number;y:number};angle:number}}}).programme?.workshopFrame,
-          workshop = house?.atelier && frame ? await import('../atelier/placement').then(async m =>
-            m.planAt(await workshopPlan(house.atelier!),frame.center,frame.angle)).catch(()=>undefined)
-            : undefined,
+          frame = (building as { programme?: { workshopFrame?: { center: { x: number; y: number }; angle: number } } }).programme?.workshopFrame,
+          workshop = house?.atelier && frame ? await import('../atelier/placement').then(async m => m.planAt(await workshopPlan(house.atelier!), frame.center, frame.angle)).catch(() => undefined) : undefined,
           plan = house?.atelier && frame ? workshop : house && (await planForDisplay(house.card, job.draw));
         // The plans already known come all at once: the page is not held while their houses are built.
         if (performance.now() - spent > SLICE_MS) {
@@ -241,7 +240,17 @@ export function mountLiveRoofs(state: PageState, actions: PageActions): LiveRoof
         else {
           const level = Math.min(storey, plan.storeys.length - 1),
             model = workshop?.cutaway(level, job.bare) ?? houseModel(house, plan, level, rgb(facadeOf(building)), true, job.bare),
-            mesh: OpenHouseMesh = { id: building.id, parts: (building as {programme?:{workshopParts?:string[]}}).programme?.workshopParts, key: `${job.key}/${meshKey++}`, data: risen(model.data), count: model.count, x: model.centre.x, y: model.centre.y, radius: model.radius, corners: model.corners };
+            mesh: OpenHouseMesh = {
+              id: building.id,
+              parts: (building as { programme?: { workshopParts?: string[] } }).programme?.workshopParts,
+              key: `${job.key}/${meshKey++}`,
+              data: risen(model.data),
+              count: model.count,
+              x: model.centre.x,
+              y: model.centre.y,
+              radius: model.radius,
+              corners: model.corners,
+            };
           job.kept.set(job.key, mesh);
           ready.set(building.id, mesh);
         }

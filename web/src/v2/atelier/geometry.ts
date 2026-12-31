@@ -342,10 +342,7 @@ function readFixed(value: unknown, path: string, reserve: (count: number, path: 
     const second = door.rooms[1] === null ? null : index(door.rooms[1], `${at}.rooms[1]`, rooms.length - 1);
     if (first === second) invalid(`${at}.rooms`, 'a door must connect distinct rooms');
     if (typeof door.front !== 'boolean') invalid(`${at}.front`, 'expected a boolean');
-    return {
-      ...readOpening(door, at), rooms: [first, second], front: door.front,
-      ...(import.meta.env.VITE_ATELIER_PILOT === '1' && door.pilotCourt === true && second === null ? { pilotCourt: true as const } : {}),
-    };
+    return { ...readOpening(door, at), rooms: [first, second], front: door.front, ...(import.meta.env.VITE_ATELIER_PILOT === '1' && door.pilotCourt === true && second === null ? { pilotCourt: true as const } : {}) };
   });
   const windows = list(storey.windows, `${path}.windows`, 1024, (entry, at) => {
     const window = record(entry, at);
@@ -389,12 +386,7 @@ export function validateDesign(value: unknown): Design {
     ...(site.outbuildings === undefined ? {} : { outbuildings: list(site.outbuildings, 'Site.outbuildings', PART_LIMIT, (value, at) => text(value, at, 128)) }),
     bodies: list(site.bodies, 'Site.bodies', PART_LIMIT, (value, at) => {
       const body = record(value, at);
-      return {
-        archetype: text(body.archetype, at + '.archetype', 128),
-        form: text(body.form, at + '.form', 128),
-        role: text(body.role, at + '.role', 128),
-        ...(body.installation === undefined ? {} : { installation: authoredFlag(body.installation, at + '.installation') }),
-      };
+      return { archetype: text(body.archetype, at + '.archetype', 128), form: text(body.form, at + '.form', 128), role: text(body.role, at + '.role', 128), ...(body.installation === undefined ? {} : { installation: authoredFlag(body.installation, at + '.installation') }) };
     }),
   };
   let vertices = 0;
@@ -430,7 +422,7 @@ export function validateDesign(value: unknown): Design {
         ...(part.windows === undefined ? {} : { windows: choice(part.windows, at + '.windows', WINDOWS) }),
         ...(part.coverMaterial === undefined ? {} : { coverMaterial: choice(part.coverMaterial, at + '.coverMaterial', Object.keys(COVERS)) }),
         ...(part.roofGroup === undefined ? {} : { roofGroup: text(part.roofGroup, at + '.roofGroup', 128) }),
-        ...(part.annexUse === undefined ? {} : { annexUse: choice(part.annexUse, at + '.annexUse', ['privy','workshop','store','stable','kitchen','chamber'] as const) }),
+        ...(part.annexUse === undefined ? {} : { annexUse: choice(part.annexUse, at + '.annexUse', ['privy', 'workshop', 'store', 'stable', 'kitchen', 'chamber'] as const) }),
         ...(part.program === undefined ? {} : { program: choice(part.program, at + '.program', ['rampart', 'tower', 'keep', 'gate', 'nave', 'choir', 'porch'] as const) }),
         roof: choice(part.roof, `${at}.roof`, ROOFS),
         pitch: number(part.pitch, `${at}.pitch`, 0, 80),
@@ -466,27 +458,34 @@ export function validateDesign(value: unknown): Design {
   const lot = design.lot === undefined ? undefined : record(design.lot, 'Design.lot');
   const authored = design.authored === undefined ? undefined : record(design.authored, 'Design.authored');
   if (!levels.length) invalid('Design.levels', 'expected at least one level');
-  return readCity({
-    version: 1,
-    name: text(design.name, 'Design.name', 256),
-    ...(lot ? { lot: { width: number(lot.width, 'Design.lot.width', 4, 200), depth: number(lot.depth, 'Design.lot.depth', 4, 200), wealth: number(lot.wealth, 'Design.lot.wealth', 0, 1), ...(lot.manual === true && {manual:true as const}) } } : {}),
-    ...(design.variant === undefined ? {} : { variant: text(design.variant, 'Design.variant', 320) }),
-    ...(design.generationNote === undefined ? {} : { generationNote: text(design.generationNote, 'Design.generationNote', 2048) }),
-    role: text(design.role, 'Design.role', 128),
-    culture: text(design.culture, 'Design.culture', 128),
-    ...(design.massingSeed === undefined ? {} : { massingSeed: index(design.massingSeed, 'Design.massingSeed') }),
-    ...(design.programmeSeed === undefined ? {} : { programmeSeed: index(design.programmeSeed, 'Design.programmeSeed') }),
-    ...(design.condition === undefined ? {} : { condition: choice(design.condition, 'Design.condition', ['new', 'maintained', 'weathered', 'neglected', 'ruin'] as const) }),
-    ...(design.setting === undefined ? {} : { setting: choice(design.setting, 'Design.setting', ['realistic', 'fantasy'] as const) }),
-    ...(design.basements === undefined ? {} : { basements: index(design.basements, 'Design.basements', levels.length - 1) }),
-    seed: index(design.seed, 'Design.seed'),
-    levels,
-    ...(isolated ? { isolated } : {}),
-    ...(authored ? { authored: {
-      ...(authored.name === undefined ? {} : { name: authoredFlag(authored.name, 'Design.authored.name') }),
-      ...(authored.entrance === undefined ? {} : { entrance: authoredFlag(authored.entrance, 'Design.authored.entrance') }),
-      ...(authored.levels === undefined ? {} : { levels: authoredFlag(authored.levels, 'Design.authored.levels') }),
-    } } : {}),
-    ...(design.entrance === undefined ? {} : { entrance: snapPoint(point(design.entrance, 'Design.entrance')) }),
-  }, design.city);
+  return readCity(
+    {
+      version: 1,
+      name: text(design.name, 'Design.name', 256),
+      ...(lot ? { lot: { width: number(lot.width, 'Design.lot.width', 4, 200), depth: number(lot.depth, 'Design.lot.depth', 4, 200), wealth: number(lot.wealth, 'Design.lot.wealth', 0, 1), ...(lot.manual === true && { manual: true as const }) } } : {}),
+      ...(design.variant === undefined ? {} : { variant: text(design.variant, 'Design.variant', 320) }),
+      ...(design.generationNote === undefined ? {} : { generationNote: text(design.generationNote, 'Design.generationNote', 2048) }),
+      role: text(design.role, 'Design.role', 128),
+      culture: text(design.culture, 'Design.culture', 128),
+      ...(design.massingSeed === undefined ? {} : { massingSeed: index(design.massingSeed, 'Design.massingSeed') }),
+      ...(design.programmeSeed === undefined ? {} : { programmeSeed: index(design.programmeSeed, 'Design.programmeSeed') }),
+      ...(design.condition === undefined ? {} : { condition: choice(design.condition, 'Design.condition', ['new', 'maintained', 'weathered', 'neglected', 'ruin'] as const) }),
+      ...(design.setting === undefined ? {} : { setting: choice(design.setting, 'Design.setting', ['realistic', 'fantasy'] as const) }),
+      ...(design.basements === undefined ? {} : { basements: index(design.basements, 'Design.basements', levels.length - 1) }),
+      seed: index(design.seed, 'Design.seed'),
+      levels,
+      ...(isolated ? { isolated } : {}),
+      ...(authored
+        ? {
+            authored: {
+              ...(authored.name === undefined ? {} : { name: authoredFlag(authored.name, 'Design.authored.name') }),
+              ...(authored.entrance === undefined ? {} : { entrance: authoredFlag(authored.entrance, 'Design.authored.entrance') }),
+              ...(authored.levels === undefined ? {} : { levels: authoredFlag(authored.levels, 'Design.authored.levels') }),
+            },
+          }
+        : {}),
+      ...(design.entrance === undefined ? {} : { entrance: snapPoint(point(design.entrance, 'Design.entrance')) }),
+    },
+    design.city,
+  );
 }

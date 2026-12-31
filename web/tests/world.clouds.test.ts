@@ -14,9 +14,10 @@ afterEach(() => {
 
 describe('Volumetric sky', () => {
   it('can admit a compact sky after a temporary budget refusal', () => {
-    const noise = 256 * 256 * 2, compact = 384 * 192 * 4;
+    const noise = 256 * 256 * 2,
+      compact = 384 * 192 * 4;
     expect(cloudResolution(noise + compact - 1)).toBe(0);
-    expect(cloudResolution(noise + compact)).toBe(.5);
+    expect(cloudResolution(noise + compact)).toBe(0.5);
     expect(cloudResolution(noise + 4 * compact)).toBe(1);
   });
   it('starts off and persists the shared 3D control without changing map content', () => {
@@ -56,11 +57,12 @@ describe('Volumetric sky', () => {
 
   it('keeps neighbouring slices of the volume continuous across both texture seams', () => {
     const values = cloudNoise();
-    for (const x of [0, 19, 255]) for (const y of [0, 200, 255]) {
-      const current = (x + y * 256) * 2;
-      const next = (((x + 37) % 256) + ((y + 17) % 256) * 256) * 2;
-      expect(values[current + 1]).toBe(values[next]);
-    }
+    for (const x of [0, 19, 255])
+      for (const y of [0, 200, 255]) {
+        const current = (x + y * 256) * 2;
+        const next = (((x + 37) % 256) + ((y + 17) % 256) * 256) * 2;
+        expect(values[current + 1]).toBe(values[next]);
+      }
   });
 
   it('coalesces idle compositions, stops below the horizon and respects hidden tabs and reduced motion', () => {
@@ -69,7 +71,8 @@ describe('Volumetric sky', () => {
     const media = Object.assign(new EventTarget(), { matches: false });
     vi.stubGlobal('document', page);
     vi.stubGlobal('matchMedia', () => media);
-    const wind = new CloudWind(), draw = vi.fn();
+    const wind = new CloudWind(),
+      draw = vi.fn();
     expect(wind.advance(100, draw)).toBe(0);
     expect(wind.advance(200, draw)).toBeCloseTo(0.1);
     vi.advanceTimersByTime(499);

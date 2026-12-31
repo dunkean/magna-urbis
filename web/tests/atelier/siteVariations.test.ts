@@ -57,9 +57,19 @@ describe('Workshop site variations', () => {
   }
 
   it('keeps detached services within the oblique walls of a ward', () => {
-    const court = polygon([{ x: -12, y: -21 }, { x: 12, y: -21 }, { x: 23, y: 21 }, { x: -23, y: 21 }]);
+    const court = polygon([
+      { x: -12, y: -21 },
+      { x: 12, y: -21 },
+      { x: 23, y: 21 },
+      { x: -23, y: 21 },
+    ]);
     // Split the ring so its bounding boxes leave enough space for services.
-    const corners = [[-26, -24], [26, -24], [26, 24], [-26, 24]].map(([x, y]) => ({ x, y }));
+    const corners = [
+      [-26, -24],
+      [26, -24],
+      [26, 24],
+      [-26, 24],
+    ].map(([x, y]) => ({ x, y }));
     const curtain = corners.map((a, i) => {
       const j = (i + 1) % 4;
       return part(polygon([a, corners[j], court.outer[j], court.outer[i]]));

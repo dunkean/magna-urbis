@@ -47,13 +47,13 @@ function importMassing(name: string, role: string, culture: string, seed: string
   const levels = storeysOf({ ...native, parts: editable }, !isolated && isSite(familyOf(role)), !isolated && familyOf(role) === 'shipyard');
   if (isolated) {
     const assigned = new Set<number>();
-    for (const level of levels) for (const part of level.parts) {
-      const overlap = bodies.map((b, i) => ({ i, area: isolated.bodies[i].installation ? 0 : size(clip([part], [b.shape], 'intersection')) }))
-        .sort((a, b) => b.area - a.area);
-      if (!overlap[0]?.area || overlap[0].area - (overlap[1]?.area ?? 0) < 1e-5) throw Error(t('Un corps ne peut pas être associé au site.', 'A body cannot be matched to the site.'));
-      part.siteBody = overlap[0].i;
-      assigned.add(part.siteBody);
-    }
+    for (const level of levels)
+      for (const part of level.parts) {
+        const overlap = bodies.map((b, i) => ({ i, area: isolated.bodies[i].installation ? 0 : size(clip([part], [b.shape], 'intersection')) })).sort((a, b) => b.area - a.area);
+        if (!overlap[0]?.area || overlap[0].area - (overlap[1]?.area ?? 0) < 1e-5) throw Error(t('Un corps ne peut pas être associé au site.', 'A body cannot be matched to the site.'));
+        part.siteBody = overlap[0].i;
+        assigned.add(part.siteBody);
+      }
     if (assigned.size !== editable.length) throw Error(t('Certains corps se superposent dans le site.', 'Some site bodies overlap.'));
   }
   if (open) for (const level of levels) for (const part of level.parts) part.roof = 'none';
@@ -73,17 +73,18 @@ function importMassing(name: string, role: string, culture: string, seed: string
 
 function standalone(building: StandaloneBuilding): BuildingImport {
   const copy = building.atelier;
-  if (copy) return {
-    name: `${copy.name} · ${building.id}`,
-    load: () => {
-      const design = readDesign(copy.source);
-      // A placement can collapse or be restored after its workshop export.
-      if (building.ruin) design.condition = 'ruin';
-      else if (building.neglected) design.condition = 'neglected';
-      else if (design.condition === 'ruin') design.condition = 'maintained';
-      return design;
-    },
-  };
+  if (copy)
+    return {
+      name: `${copy.name} · ${building.id}`,
+      load: () => {
+        const design = readDesign(copy.source);
+        // A placement can collapse or be restored after its workshop export.
+        if (building.ruin) design.condition = 'ruin';
+        else if (building.neglected) design.condition = 'neglected';
+        else if (design.condition === 'ruin') design.condition = 'maintained';
+        return design;
+      },
+    };
   const name = `${title(building.role)} · ${building.id}`;
   return {
     name,
@@ -151,7 +152,7 @@ export function fromPlaced(name: string, building: PlacedBuilding, role: string,
   const house = placedHouse(building, []);
   if (!house) throw invalid();
   const bounds = isolated && bbox(building.footprint.flatMap(p => p.outer));
-  const origin = bounds ? { x: (bounds.minX + bounds.maxX) / 2, y: (bounds.minY + bounds.maxY) / 2 } : planOrigin ?? house.footprint[0].outer[0];
+  const origin = bounds ? { x: (bounds.minX + bounds.maxX) / 2, y: (bounds.minY + bounds.maxY) / 2 } : (planOrigin ?? house.footprint[0].outer[0]);
   const move = (p: Point): Point => ({ x: p.x - origin.x, y: p.y - origin.y });
   const local = (shape: Shape): Shape => ({ outer: shape.outer.map(move), holes: (shape.holes ?? []).map(hole => hole.map(move)) });
   const look = cultureHouseLook(culture);
@@ -248,7 +249,7 @@ export async function importBuildings(file: File): Promise<BuildingImport[]> {
   if (/\.mub\.json$/i.test(file.name)) {
     const design = readDesign(text);
     const meta = import.meta.env.VITE_ATELIER_PILOT === '1' ? JSON.parse(text).atelierPilot : undefined;
-    return [{ name: design.name, ...(meta && {atelierPilot:meta}), load: () => structuredClone(design) }];
+    return [{ name: design.name, ...(meta && { atelierPilot: meta }), load: () => structuredClone(design) }];
   }
   const value: unknown = JSON.parse(text);
   if (!record(value)) throw invalid();
@@ -256,7 +257,7 @@ export async function importBuildings(file: File): Promise<BuildingImport[]> {
   if (value.version === 1 && Array.isArray(value.levels)) {
     const design = readDesign(text);
     const meta = import.meta.env.VITE_ATELIER_PILOT === '1' ? value.atelierPilot : undefined;
-    return [{ name: design.name, ...(meta ? {atelierPilot:meta} : {}), load: () => structuredClone(design) }];
+    return [{ name: design.name, ...(meta ? { atelierPilot: meta } : {}), load: () => structuredClone(design) }];
   }
   if (record(value.card) && record(value.plan)) {
     const name = typeof value.name === 'string' && value.name.trim() ? value.name.trim() : file.name.replace(/\.json$/i, '');

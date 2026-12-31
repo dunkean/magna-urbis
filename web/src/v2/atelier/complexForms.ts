@@ -181,7 +181,7 @@ export function complexForm(variant: ComplexVariant, width: number, depth: numbe
         const layout = rng.fork('bailey/' + culture);
         const { dry } = habitat(culture, wealth);
         const elven = culture === 'elven';
-        const ridge=width>=42 && depth>=50 && layout.fork('ridge').chance(0.38);
+        const ridge = width >= 42 && depth >= 50 && layout.fork('ridge').chance(0.38);
         const profile = layout.pick(['shield', 'lozenge', 'spur', 'fan', 'taper', 'wards'] as const);
         const pointed = profile === 'shield' || profile === 'lozenge';
         const narrow = profile === 'lozenge' || profile === 'taper';
@@ -204,32 +204,34 @@ export function complexForm(variant: ComplexVariant, width: number, depth: numbe
         // A long stronghold follows a ridge instead of wrapping a square.
         // Control the approach through two offset gates. Across the inner
         // close the chapel, great hall and keep rise in separate steps.
-        if(ridge){
-          const throat=layout.int(37,44),front=layout.int(54,60);
-          const shoulder=layout.int(46,50);
-          const angle=layout.int(5,11);
-          const high=layout.chance(.62);
-          range(5,0,35,24,height,keep);
-          range(35,3,69,20,rich?3:2,{...hall,extra:3,roof:dry?'flat':'gable',pitch:dry?0:45});
-          range(69,3,86,20,watch,turret);
-          wall(14,24,9,shoulder-9);
-          wall(77,20,91,shoulder-9);
-          tower(9,shoulder);tower(91,shoulder);
-          range(18,shoulder-7,throat-7,shoulder+7,1,{...hall,extra:1.6});
-          range(throat-7,shoulder-7,throat+7,shoulder+7,1,gate);
-          range(throat+7,shoulder-7,82,shoulder+7,2,{...hall,extra:1});
-          if(high)range(0,shoulder+9,18,80,2,hall);
-          else wall(9,shoulder+9,9+angle,80);
-          const left=high?9:9+angle;
-          tower(left,89);
-          wall(91,shoulder+9,86,80);
-          tower(86,89);
-          range(left+9,85,front-7,93,1,curtain);
-          range(front-7,80,front+7,100,2,gate);
-          range(front+7,85,77,93,1,curtain);
+        if (ridge) {
+          const throat = layout.int(37, 44),
+            front = layout.int(54, 60);
+          const shoulder = layout.int(46, 50);
+          const angle = layout.int(5, 11);
+          const high = layout.chance(0.62);
+          range(5, 0, 35, 24, height, keep);
+          range(35, 3, 69, 20, rich ? 3 : 2, { ...hall, extra: 3, roof: dry ? 'flat' : 'gable', pitch: dry ? 0 : 45 });
+          range(69, 3, 86, 20, watch, turret);
+          wall(14, 24, 9, shoulder - 9);
+          wall(77, 20, 91, shoulder - 9);
+          tower(9, shoulder);
+          tower(91, shoulder);
+          range(18, shoulder - 7, throat - 7, shoulder + 7, 1, { ...hall, extra: 1.6 });
+          range(throat - 7, shoulder - 7, throat + 7, shoulder + 7, 1, gate);
+          range(throat + 7, shoulder - 7, 82, shoulder + 7, 2, { ...hall, extra: 1 });
+          if (high) range(0, shoulder + 9, 18, 80, 2, hall);
+          else wall(9, shoulder + 9, 9 + angle, 80);
+          const left = high ? 9 : 9 + angle;
+          tower(left, 89);
+          wall(91, shoulder + 9, 86, 80);
+          tower(86, 89);
+          range(left + 9, 85, front - 7, 93, 1, curtain);
+          range(front - 7, 80, front + 7, 100, 2, gate);
+          range(front + 7, 85, 77, 93, 1, curtain);
           // The chapel is a single high space accessed from the inner close.
-          if(layout.chance(.72))range(35,20,52,32,1,{roof:dry?'dome':'gable',extra:3,pitch:44});
-          entrance=point(front,100);
+          if (layout.chance(0.72)) range(35, 20, 52, 32, 1, { roof: dry ? 'dome' : 'gable', extra: 3, pitch: 44 });
+          entrance = point(front, 100);
           break;
         }
         // Narrow-front wards pull their street towers in towards the gate.

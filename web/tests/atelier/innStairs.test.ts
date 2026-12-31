@@ -18,10 +18,7 @@ describe('vertical access in separate ranges', () => {
     const front = [box(-12.6, 8.76, -6.64, 14.6), box(-3.44, 8.76, 12.6, 14.6)];
     const wings = [box(-12.6, -9.6, -8.1, 8.76), box(8.1, -9.6, 12.6, 8.76), box(-12.6, -14.6, 12.6, -9.6)];
     const levels = [level([...front, ...wings].map(s => part(s))), level(front.map(s => part(s)))];
-    const { plan } = await propose({
-      ...example(true), culture: 'giant-hold', variant: 'mu.city', seed: 3251,
-      entrance: { x: 0, y: 15 }, levels,
-    }, true, true);
+    const { plan } = await propose({ ...example(true), culture: 'giant-hold', variant: 'mu.city', seed: 3251, entrance: { x: 0, y: 15 }, levels }, true, true);
     const [ground, upper] = plan.storeys;
     expect(upper.stairs).toHaveLength(2);
     for (const f of upper.stairs) expect(ground.stairs.some(t => sameFlight(f, t))).toBe(true);
@@ -32,14 +29,9 @@ describe('vertical access in separate ranges', () => {
   });
 
   it('keeps the junctions open up a five-storey stack as the two side ranges end', async () => {
-    const bodies = [
-      box(-12.6, 8.76, -6.64, 14.6), box(-3.44, 8.76, 12.6, 14.6),
-      box(-12.6, -9.6, -8.1, 8.76), box(8.1, -9.6, 12.6, 8.76), box(-12.6, -14.6, 12.6, -9.6),
-    ];
+    const bodies = [box(-12.6, 8.76, -6.64, 14.6), box(-3.44, 8.76, 12.6, 14.6), box(-12.6, -9.6, -8.1, 8.76), box(8.1, -9.6, 12.6, 8.76), box(-12.6, -14.6, 12.6, -9.6)];
     const levels = [5, 4, 4, 3, 2].map(n => level(bodies.slice(0, n).map(s => part(s))));
-    const { plan } = await propose({
-      ...example(true), variant: 'mu.city', seed: 3251, entrance: { x: 0, y: 15 }, levels,
-    }, true, true);
+    const { plan } = await propose({ ...example(true), variant: 'mu.city', seed: 3251, entrance: { x: 0, y: 15 }, levels }, true, true);
     for (const [i, s] of plan.storeys.entries()) {
       expect(fits(s, footprint(levels[i]).land)).toBe(true);
       if (!i) continue;
@@ -55,8 +47,17 @@ describe('vertical access in separate ranges', () => {
   });
 
   function rounded(kind: 'hall' | 'chamber') {
-    const arc = [[-2.8, 2.3], [-2.7, 1.8], [-2.06, 0.86], [-1.12, 0.22], [0, 0],
-      [1.12, 0.22], [2.06, 0.86], [2.7, 1.8], [2.8, 2.3]].map(([x, y]) => ({ x, y }));
+    const arc = [
+      [-2.8, 2.3],
+      [-2.7, 1.8],
+      [-2.06, 0.86],
+      [-1.12, 0.22],
+      [0, 0],
+      [1.12, 0.22],
+      [2.06, 0.86],
+      [2.7, 1.8],
+      [2.8, 2.3],
+    ].map(([x, y]) => ({ x, y }));
     const shell = shape([...arc, { x: 2.8, y: 6 }, { x: -2.8, y: 6 }]);
     const room = (kind: PlanRoom['kind'], s: Shape): PlanRoom => ({ body: 0, kind, outline: s.outer, area: area(s) });
     const floor = (...rooms: PlanRoom[]): PlanStorey => ({ rooms, hearths: [], windows: [], doors: [], stairs: [], pilotAccess: true });
@@ -84,10 +85,7 @@ describe('vertical access in separate ranges', () => {
 
   it('rejects a suggested upper flight through an accepted bedroom', () => {
     const shell = box(0, 0, 6, 8);
-    const ground: PlanStorey = {
-      rooms: [{ body: 0, kind: 'chamber', area: 48, outline: shell.outer }],
-      stairs: [], doors: [], windows: [], hearths: [], pilotAccess: true,
-    };
+    const ground: PlanStorey = { rooms: [{ body: 0, kind: 'chamber', area: 48, outline: shell.outer }], stairs: [], doors: [], windows: [], hearths: [], pilotAccess: true };
     const upper = structuredClone(ground);
     upper.rooms[0].kind = 'landing';
     upper.stairs.push({ foot: { x: 2, y: 2 }, head: { x: 2, y: 6 }, outline: box(1.5, 2.5, 2.5, 5.5).outer });

@@ -7,33 +7,26 @@ import type { Design, Level, Part, PlanStorey, Point, Shape } from './types';
 
 const tenth = (v: number) => Math.round(v * 10) / 10;
 const radial = (x: number, y: number, quarter: number): Point =>
-  [{ x, y }, { x: -y, y: x }, { x: -x, y: -y }, { x: y, y: -x }][quarter];
+  [
+    { x, y },
+    { x: -y, y: x },
+    { x: -x, y: -y },
+    { x: y, y: -x },
+  ][quarter];
 
 // A hollow bole with a wide flat chord on each cardinal side. The entire
 // entrance chord is shared with the stair hall, even on the smallest plot.
 function bole(r: number, neck: number, depth = r): Shape {
-  return polygon([0, 1, 2, 3].flatMap(q => [
-    radial(q % 2 ? depth : r, -neck, q), radial(q % 2 ? depth : r, neck, q),
-    radial((q % 2 ? depth : r) * 0.755, (q % 2 ? r : depth) * 0.755, q),
-  ]));
+  return polygon([0, 1, 2, 3].flatMap(q => [radial(q % 2 ? depth : r, -neck, q), radial(q % 2 ? depth : r, neck, q), radial((q % 2 ? depth : r) * 0.755, (q % 2 ? r : depth) * 0.755, q)]));
 }
 
 // Project a leaf-shaped room directly from one chord. Keeping its full width
 // inside the two perpendicular chords makes neighbouring rooms disjoint.
 function bower(q: number, r: number, neck: number, reach: number, half: number, points = 10): Shape {
   const at = (u: number, v: number) => radial(r + u * reach, v, q);
-  if (points === 8) return polygon([
-    at(0, -neck), at(0.39, -half), at(0.75, -half * 0.88), at(1, -half * 0.52),
-    at(1, half * 0.52), at(0.75, half * 0.88), at(0.39, half), at(0, neck),
-  ]);
-  if (points === 12) return polygon([
-    at(0, -neck), at(0.18, -half * 0.81), at(0.41, -half), at(0.63, -half * 0.97), at(0.87, -half * 0.72), at(1, -half * 0.27),
-    at(1, half * 0.27), at(0.87, half * 0.72), at(0.63, half * 0.97), at(0.41, half), at(0.18, half * 0.81), at(0, neck),
-  ]);
-  return polygon([
-    at(0, -neck), at(0.26, -0.91 * half), at(0.54, -half), at(0.83, -0.77 * half), at(1, -0.34 * half),
-    at(1, 0.34 * half), at(0.83, 0.77 * half), at(0.54, half), at(0.26, 0.91 * half), at(0, neck),
-  ]);
+  if (points === 8) return polygon([at(0, -neck), at(0.39, -half), at(0.75, -half * 0.88), at(1, -half * 0.52), at(1, half * 0.52), at(0.75, half * 0.88), at(0.39, half), at(0, neck)]);
+  if (points === 12) return polygon([at(0, -neck), at(0.18, -half * 0.81), at(0.41, -half), at(0.63, -half * 0.97), at(0.87, -half * 0.72), at(1, -half * 0.27), at(1, half * 0.27), at(0.87, half * 0.72), at(0.63, half * 0.97), at(0.41, half), at(0.18, half * 0.81), at(0, neck)]);
+  return polygon([at(0, -neck), at(0.26, -0.91 * half), at(0.54, -half), at(0.83, -0.77 * half), at(1, -0.34 * half), at(1, 0.34 * half), at(0.83, 0.77 * half), at(0.54, half), at(0.26, 0.91 * half), at(0, neck)]);
 }
 
 function chamber(shape: Shape, pitch: number, dome = false): Part {
@@ -64,18 +57,19 @@ export function treeHabitat(role: string, culture: string, width: number, depth:
     levels: Level[] = [],
     hand = rng.chance(0.5) ? 0 : 2,
     // These are structural choices, independent of roof and colour variation.
-    profiles = tower ? ['spire', 'spire', 'cascade', 'hall']
-      : sacred || great ? ['hall', 'hall', 'cascade', 'spire', 'fan']
-      : small ? ['fan', 'hall', 'bower']
-      : working ? ['fan', 'hall', 'bower', 'cascade']
-      : ['fan', 'cascade', 'spire', 'hall', 'bower'],
+    profiles = tower ? ['spire', 'spire', 'cascade', 'hall'] : sacred || great ? ['hall', 'hall', 'cascade', 'spire', 'fan'] : small ? ['fan', 'hall', 'bower'] : working ? ['fan', 'hall', 'bower', 'cascade'] : ['fan', 'cascade', 'spire', 'hall', 'bower'],
     profile = rng.pick(profiles),
     stem = tower ? rng.int(2, 3) : profile === 'spire' ? 2 : !small && rng.chance((great ? 0.38 : 0.09) + wealth * 0.25) ? 2 : 1,
     available = (q: number) => (q % 2 ? depth : width) / 2 - r,
     yard = ['stable', 'farm', 'baths', 'works', 'craft'].includes(family) && available(3) >= 3,
-    axes = rng.pick([
-      [hand, 2 - hand, 3, 1], [3, hand, 1, 2 - hand], [hand, 1, 2 - hand, 3], [hand, 3, 2 - hand, 1],
-    ]).filter(q => available(q) >= (narrowStable ? 2.15 : 2.65) && !(yard && q === 3));
+    axes = rng
+      .pick([
+        [hand, 2 - hand, 3, 1],
+        [3, hand, 1, 2 - hand],
+        [hand, 1, 2 - hand, 3],
+        [hand, 3, 2 - hand, 1],
+      ])
+      .filter(q => available(q) >= (narrowStable ? 2.15 : 2.65) && !(yard && q === 3));
   if (sacred && axes.includes(3)) axes.sort((a, b) => Number(b === 3) - Number(a === 3));
 
   const min = great ? 3 : sacred || lodging || working ? 2 : 1;
@@ -89,8 +83,7 @@ export function treeHabitat(role: string, culture: string, width: number, depth:
   const shiftHall = family === 'stable' && !selected.length && axes.length > 0;
   if (shiftHall) selected.push(axes[0]);
   const count = selected.length;
-  const tiers = profile === 'cascade' ? Math.min(3, Math.max(2, count)) : profile === 'fan' ? 1 :
-    great || lodging || rng.chance(wealth * 0.78) ? 2 : 1;
+  const tiers = profile === 'cascade' ? Math.min(3, Math.max(2, count)) : profile === 'fan' ? 1 : great || lodging || rng.chance(wealth * 0.78) ? 2 : 1;
   const hallFloor = hall && tiers > 1 && count && rng.chance(0.5) ? 0 : tiers - 1;
   const assignments = selected.map((q, j) => {
     const floor = profile === 'cascade' ? j % tiers : profile === 'spire' ? tiers - 1 : rng.int(0, tiers - 1);
@@ -112,8 +105,7 @@ export function treeHabitat(role: string, culture: string, width: number, depth:
     const span = r * rng.range(1.48, great || sacred ? 2.31 : 1.93);
     const rx = broad && (longX || !count) ? Math.min(width * 0.49, span) : r;
     const ry = broad && (!longX || !count) ? Math.min(depth * 0.49, span) : r;
-    const core = chamber(broad ? bole(rx, neck, ry) : structuredClone(trunk),
-      tower || sacred ? 54 : rng.int(34, 46), broad || (!tower && !sacred && rng.chance(0.47)));
+    const core = chamber(broad ? bole(rx, neck, ry) : structuredClone(trunk), tower || sacred ? 54 : rng.int(34, 46), broad || (!tower && !sacred && rng.chance(0.47)));
     const parts = [core];
     for (const { q, floor } of assignments) {
       if (floor !== i) continue;
@@ -138,7 +130,8 @@ export function coreThreshold(core: Part, wing: Part) {
     const b = core.outer[(i + 1) % core.outer.length];
     const horizontal = a.y === b.y;
     if (!horizontal && a.x !== b.x) continue;
-    const u = horizontal ? 'x' : 'y', v = horizontal ? 'y' : 'x';
+    const u = horizontal ? 'x' : 'y',
+      v = horizontal ? 'y' : 'x';
     for (const [j, p] of wing.outer.entries()) {
       const q = wing.outer[(j + 1) % wing.outer.length];
       if (p[v] !== a[v] || q[v] !== a[v] || (p[u] - q[u]) * (a[u] - b[u]) >= 0) continue;
@@ -156,7 +149,8 @@ export function coreThreshold(core: Part, wing: Part) {
  * assigning destinations. Custom drawings still go to MU's general solver. */
 export function treeStoreys(d: Design, arcane = false): PlanStorey[] | undefined {
   if ((!arcane && d.culture !== 'elven') || d.basements || !d.entrance || d.levels.length < 2) return;
-  const floors: PlanStorey[] = [], family = familyOf(d.role);
+  const floors: PlanStorey[] = [],
+    family = familyOf(d.role);
   let radius = Infinity;
   for (const [floor, l] of d.levels.entries()) {
     const [core, ...wings] = l.parts;
@@ -214,8 +208,14 @@ export function stackFlights(levels: Level[], floors: PlanStorey[], radius: numb
     const x = centre.x + (floors.length === 2 ? 0 : side * 0.56);
     const y = centre.y;
     const flight = {
-      outline: [{ x: x - 0.45, y: y - half }, { x: x + 0.45, y: y - half }, { x: x + 0.45, y: y + half }, { x: x - 0.45, y: y + half }],
-      foot: { x, y: y + side * (half + 0.49) }, head: { x, y: y - side * (half + 0.49) },
+      outline: [
+        { x: x - 0.45, y: y - half },
+        { x: x + 0.45, y: y - half },
+        { x: x + 0.45, y: y + half },
+        { x: x - 0.45, y: y + half },
+      ],
+      foot: { x, y: y + side * (half + 0.49) },
+      head: { x, y: y - side * (half + 0.49) },
     };
     for (const floor of [i - 1, i]) {
       if (![flight.foot, flight.head, ...flight.outline].every(p => has(levels[floor].parts[0], p))) return;

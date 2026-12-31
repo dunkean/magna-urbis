@@ -66,22 +66,24 @@ describe('Workshop profiles and personal models', () => {
 
 describe('Workshop collection draw', () => {
   it('only samples eligible, in-bounds models without changing the saved original', () => {
-    const storage=memory(), d=example(true), lot={width:16,depth:10,wealth:0.65};
-    saveModel(storage,{...d,name:'private'},'culture');
-    saveModel(storage,{...d,name:'world'},'all');
-    saveModel(storage,{...d,name:'plain copy'});
-    const draw=collection(storage,'medina');
-    expect(draw(d.role,{...lot,width:15},42)).toBeUndefined();
-    expect(draw('dwelling',lot,42)).toBeUndefined();
-    const picked=draw(d.role,lot,42)!;
+    const storage = memory(),
+      d = example(true),
+      lot = { width: 16, depth: 10, wealth: 0.65 };
+    saveModel(storage, { ...d, name: 'private' }, 'culture');
+    saveModel(storage, { ...d, name: 'world' }, 'all');
+    saveModel(storage, { ...d, name: 'plain copy' });
+    const draw = collection(storage, 'medina');
+    expect(draw(d.role, { ...lot, width: 15 }, 42)).toBeUndefined();
+    expect(draw('dwelling', lot, 42)).toBeUndefined();
+    const picked = draw(d.role, lot, 42)!;
     expect(picked.name).toBe('world');
     expect(picked.culture).toBe('medina');
-    picked.levels[0].parts[0].pitch=45;
-    expect(draw(d.role,lot,42)?.levels).toEqual(d.levels);
-    const local=collection(storage,d.culture);
-    const seeds=Array.from({length:48},(_,i)=>i);
-    const choices=()=>seeds.map(i=>local(d.role,lot,i,true)?.name);
-    expect(new Set(choices())).toEqual(new Set(['private','world',undefined]));
+    picked.levels[0].parts[0].pitch = 45;
+    expect(draw(d.role, lot, 42)?.levels).toEqual(d.levels);
+    const local = collection(storage, d.culture);
+    const seeds = Array.from({ length: 48 }, (_, i) => i);
+    const choices = () => seeds.map(i => local(d.role, lot, i, true)?.name);
+    expect(new Set(choices())).toEqual(new Set(['private', 'world', undefined]));
     expect(choices()).toEqual(choices());
   });
 });

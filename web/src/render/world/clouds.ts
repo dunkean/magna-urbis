@@ -8,12 +8,13 @@ import { startVolumeProgram, uniformsOf, volumeProgramLinked, NIGHT_HAZE, VOLUME
 import { releaseWorldTexture, type WorldTexture } from './worldTexture';
 import march from './clouds.glsl?raw';
 
-const W = 768, H = 384;
+const W = 768,
+  H = 384;
 /** Reserve the noise and the march target together. A temporary lack of
  * headroom while ground tiles load must not disable the sky for this map. */
 export function cloudResolution(available: number): number {
   const room = available - 256 * 256 * 2;
-  return room >= W * H * 4 ? 1 : room >= W * H ? .5 : 0;
+  return room >= W * H * 4 ? 1 : room >= W * H ? 0.5 : 0;
 }
 const vertex = `#version 300 es
 out vec2 uv;
@@ -54,16 +55,13 @@ function visibleStrip({ width, height, camera, quality }: LiveFrame) {
 function orbitDeck({ camera, width, height, quality }: LiveFrame, side: number) {
   const altitude = camera.eye[2] - camera.target[2];
   // Raise the orbital deck without stretching the clouds or changing the free-eye sky.
-  const size = Math.min(900, Math.max(300, side * .18));
+  const size = Math.min(900, Math.max(300, side * 0.18));
   const level = camera.free ? size : size * 1.6;
   const clearance = (altitude - level) / size;
-  if (clearance <= .24 || camera.forward[2] - camera.up[2] * height / (2 * camera.focal) >= 0) return;
-  const gain = Math.min(1, (clearance - .24) / (camera.free ? 1.25 : .8));
-  const ratio = quality === 'light' ? .5 : 1;
-  return {
-    altitude, level, size, gain: gain * gain * (3 - 2 * gain),
-    w: Math.min(576 * ratio, Math.ceil(width / 2)), h: Math.min(320 * ratio, Math.ceil(height / 2)), bottom: 0,
-  };
+  if (clearance <= 0.24 || camera.forward[2] - (camera.up[2] * height) / (2 * camera.focal) >= 0) return;
+  const gain = Math.min(1, (clearance - 0.24) / (camera.free ? 1.25 : 0.8));
+  const ratio = quality === 'light' ? 0.5 : 1;
+  return { altitude, level, size, gain: gain * gain * (3 - 2 * gain), w: Math.min(576 * ratio, Math.ceil(width / 2)), h: Math.min(320 * ratio, Math.ceil(height / 2)), bottom: 0 };
 }
 
 /** A continuous 3D value field in one filtered RG fetch. Green at (x,y) is red one slice ahead. */
@@ -76,9 +74,10 @@ export function cloudNoise(): Uint8Array {
     hash ^= hash << 5;
     values[i] = hash >>> 24;
   }
-  for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) {
-    values[(y * 256 + x) * 2 + 1] = values[(((y + 17) & 255) * 256 + ((x + 37) & 255)) * 2];
-  }
+  for (let y = 0; y < 256; y++)
+    for (let x = 0; x < 256; x++) {
+      values[(y * 256 + x) * 2 + 1] = values[(((y + 17) & 255) * 256 + ((x + 37) & 255)) * 2];
+    }
   return values;
 }
 
@@ -137,7 +136,10 @@ export class CloudSky {
   private failed = false;
   private resolution = 1;
 
-  constructor(private readonly gl: WebGL2RenderingContext, private readonly redraw: () => void) {}
+  constructor(
+    private readonly gl: WebGL2RenderingContext,
+    private readonly redraw: () => void,
+  ) {}
 
   /** Link and allocate only on a compositor work slice, never in the presentation path. */
   work(frame: LiveFrame, side: number): boolean {
@@ -195,16 +197,19 @@ export class CloudSky {
       if (side !== undefined && !visibleStrip(frame)) this.wind.pause();
       return 0;
     }
-    const { bottom } = strip, gl = this.gl;
+    const { bottom } = strip,
+      gl = this.gl;
     try {
       if (!this.uniforms) {
         // Wait for other layers to free space without a busy redraw loop.
         if (this.resolution || cloudResolution(gpuContext(gl).ledger.available())) this.redraw();
         return 0;
       }
-      const w = Math.min(strip.w, W * this.resolution), h = Math.min(strip.h, H * this.resolution);
+      const w = Math.min(strip.w, W * this.resolution),
+        h = Math.min(strip.h, H * this.resolution);
       resetLiveState(gl, target, width, height);
-      const u = this.uniforms, { forward, right, up, eye, focal } = camera;
+      const u = this.uniforms,
+        { forward, right, up, eye, focal } = camera;
       const t = this.wind.advance(frame.now, this.redraw);
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.framebuffer!);
       gl.viewport(0, 0, w, h);
@@ -215,13 +220,14 @@ export class CloudSky {
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, this.noise!.handle);
       // v=0 corresponds to the bottom of the cropped sky, not the bottom of the display.
-      const offset = (i: number) => forward[i] + ((bottom - height / 2) * up[i] - width / 2 * right[i]) / focal;
+      const offset = (i: number) => forward[i] + ((bottom - height / 2) * up[i] - (width / 2) * right[i]) / focal;
       gl.uniform3f(u.uForward, offset(0), offset(1), offset(2));
-      const ax = width / focal, ay = (height - bottom) / focal;
+      const ax = width / focal,
+        ay = (height - bottom) / focal;
       gl.uniform3f(u.uRight, right[0] * ax, right[1] * ax, right[2] * ax);
       gl.uniform3f(u.uUp, up[0] * ay, up[1] * ay, up[2] * ay);
       gl.uniform2f(u.uOrigin, eye[0], eye[1]);
-      gl.uniform2f(u.uWind, 1.15 * t, .36 * t);
+      gl.uniform2f(u.uWind, 1.15 * t, 0.36 * t);
       if (deck) {
         gl.uniform4f(u.uOrbit, deck.altitude, deck.level, side!, deck.gain);
         gl.uniform1f(u.uCloudSize, deck.size);
@@ -242,8 +248,9 @@ export class CloudSky {
           gl.enable(gl.DEPTH_TEST);
           gl.depthFunc(gl.LESS);
           gl.depthMask(false);
-          const dz = deck.level - deck.altitude, k = camera.far / (camera.far - camera.near);
-          gl.uniform4f(this.plane!, offset(2) / dz, up[2] * ay / dz, k * camera.near, k);
+          const dz = deck.level - deck.altitude,
+            k = camera.far / (camera.far - camera.near);
+          gl.uniform4f(this.plane!, offset(2) / dz, (up[2] * ay) / dz, k * camera.near, k);
         }
       }
       gl.drawArrays(gl.TRIANGLES, 0, 3);

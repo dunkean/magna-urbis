@@ -85,7 +85,10 @@ export function mountCard(
   advanced.append(toggle, body);
   scroll.append(lead, house.element, short, parts, advanced);
   element.append(head, scroll);
-  const parked = movable(element, head, () => { placedFor = ''; place(); });
+  const parked = movable(element, head, () => {
+    placedFor = '';
+    place();
+  });
   const editors = entityEditors(state, actions);
   let chain: readonly Entity[] = [],
     empty = (): void => {},
@@ -177,7 +180,7 @@ export function mountCard(
       return;
     }
     if (action.workshop) {
-      return editOnMap(state,actions,entity,entityFacts(entity,input()).title);
+      return editOnMap(state, actions, entity, entityFacts(entity, input()).title);
     }
     if (action.copy) {
       const hit = entity?.hit;
@@ -384,8 +387,7 @@ export function mountCard(
     // the lower left, use the other corner instead of covering it.
     const bottom = area.bottom - element.offsetHeight;
     const overPick = left < area.left + width + GAP && top > bottom - GAP;
-    const x = network ? (overPick ? area.right - width : area.left)
-      : fitsRight ? right + GAP : fitsLeft ? left - GAP - width : area.right - width;
+    const x = network ? (overPick ? area.right - width : area.left) : fitsRight ? right + GAP : fitsLeft ? left - GAP - width : area.right - width;
     const from = Math.round(Math.max(area.left, Math.min(area.right - width, x))),
       title = query('.bt-title'),
       // On the left, under the title of the map.

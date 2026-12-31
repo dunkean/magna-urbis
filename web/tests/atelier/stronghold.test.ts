@@ -36,12 +36,13 @@ describe('automatic strongholds', () => {
         }
         for (const [i, level] of design.levels.entries()) {
           const map = footprint(level);
-          if(!i) expect(map.land).toHaveLength(1);
+          if (!i) expect(map.land).toHaveLength(1);
           // Independent turret floors are served vertically, with no aerial
           // corridor to the keep. A separate island needs a full support.
-          if(i)for(const island of map.land) {
-            expect(size(clip([island],footprint(design.levels[i-1]).land,'difference'))).toBeLessThan(.001);
-          }
+          if (i)
+            for (const island of map.land) {
+              expect(size(clip([island], footprint(design.levels[i - 1]).land, 'difference'))).toBeLessThan(0.001);
+            }
           expect(map.bodies).toHaveLength(level.parts.length);
           expect(size(map.land)).toBeCloseTo(size(level.parts), 6);
           expect(map.bodies.flat().every(p => Math.abs(p.x) <= width / 2 && Math.abs(p.y) <= depth / 2)).toBe(true);
@@ -50,8 +51,7 @@ describe('automatic strongholds', () => {
             expect(level.parts.every(p => supports.has(JSON.stringify(p.outer)))).toBe(true);
           }
         }
-        plans.add([ground.parts.length, gates.length, programs.filter(p => p === 'tower').length,
-          programs.filter(p => p === 'rampart').length].join('/'));
+        plans.add([ground.parts.length, gates.length, programs.filter(p => p === 'tower').length, programs.filter(p => p === 'rampart').length].join('/'));
       }
       expect(plans.size).toBeGreaterThan(1);
     }

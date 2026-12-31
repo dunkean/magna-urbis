@@ -47,7 +47,13 @@ export interface GroupHouse {
 
 export type GroupExclusion = 'filtered' | 'copy' | 'no-source' | 'protected' | 'courtyard';
 /** Why a house does not take a group edit, for the panel. */
-export const GROUP_EXCLUSION_TEXT: Record<GroupExclusion, string> = { courtyard: 'This roof would cover the courtyard', filtered: 'Other type than the filter', copy: 'Copy: edit its original house', 'no-source': 'Generated source not found: regenerate the town first', protected: 'Protected: remove its protection to edit it' };
+export const GROUP_EXCLUSION_TEXT: Record<GroupExclusion, string> = {
+  courtyard: 'This roof would cover the courtyard',
+  filtered: 'Other type than the filter',
+  copy: 'Copy: edit its original house',
+  'no-source': 'Generated source not found: regenerate the town first',
+  protected: 'Protected: remove its protection to edit it',
+};
 
 const requestIdOf = (b: UrbanBuilding): string | undefined => (b as UrbanBuilding & { nativeRequestId?: string }).nativeRequestId;
 const nativeKey = (settlement: string, requestId: string) => `${settlement}/${requestId}`;
@@ -132,7 +138,18 @@ export function groupEligibility(houses: readonly GroupHouse[], mods: readonly u
   const eligible: GroupHouse[] = [],
     excluded: { house: GroupHouse; reason: GroupExclusion }[] = [];
   for (const house of houses) {
-    const reason: GroupExclusion | undefined = options.kind && (house.building.kind || 'house') !== options.kind ? 'filtered' : !house.target ? 'no-source' : house.target.copyId ? 'copy' : !options.forProtection && isProtected(mods, house.target) ? 'protected' : options.roof && incompatibleCourt(house, options.roof) ? 'courtyard' : undefined;
+    const reason: GroupExclusion | undefined =
+      options.kind && (house.building.kind || 'house') !== options.kind
+        ? 'filtered'
+        : !house.target
+          ? 'no-source'
+          : house.target.copyId
+            ? 'copy'
+            : !options.forProtection && isProtected(mods, house.target)
+              ? 'protected'
+              : options.roof && incompatibleCourt(house, options.roof)
+                ? 'courtyard'
+                : undefined;
     if (reason) excluded.push({ house, reason });
     else eligible.push(house);
   }

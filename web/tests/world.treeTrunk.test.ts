@@ -22,13 +22,22 @@ describe('Satellite Maximal trunk', () => {
       expect(top).toBe(Math.max(...triangle.map(ring)));
       sections.set(top, (sections.get(top) ?? 0) + 1);
       for (let j = 0; j < 3; j++) {
-        const a = triangle[j], b = triangle[(j + 1) % 3];
+        const a = triangle[j],
+          b = triangle[(j + 1) % 3];
         if (ring(a) === -2 && ring(b) === -2) continue;
         const key = [Math.min(a, b), Math.max(a, b)].join(',');
         edges.set(key, (edges.get(key) ?? 0) + 1);
       }
     }
-    expect([...sections]).toEqual([[-1, 20], [0, 20], [1, 20], [2, 20], [3, 20], [4, 20], [5, 10]]);
+    expect([...sections]).toEqual([
+      [-1, 20],
+      [0, 20],
+      [1, 20],
+      [2, 20],
+      [3, 20],
+      [4, 20],
+      [5, 10],
+    ]);
     expect([...edges.values()].every(count => count === 2)).toBe(true);
     // The projected crown must fit even between two adjacent rim vertices.
     expect(1.16 * Math.cos(Math.PI / segments)).toBeGreaterThan(1.04);

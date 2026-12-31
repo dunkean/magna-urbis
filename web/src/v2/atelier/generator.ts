@@ -52,7 +52,7 @@ export function createGenerator(doc: () => Design, load: (build: (signal: AbortS
   const bar = el('div', 'generator'),
     toggle = button(t('Générateur', 'Generator'), () => bar.classList.toggle('expanded'));
   toggle.className = 'generator-toggle';
-  if (unified) bar.classList.add('expanded','building-draw');
+  if (unified) bar.classList.add('expanded', 'building-draw');
   let manualSeed = false;
   let role = '',
     culture = '',
@@ -78,19 +78,23 @@ export function createGenerator(doc: () => Design, load: (build: (signal: AbortS
     fillRoles();
     const field = roleField.querySelector('select')!;
     if (field.showPicker && navigator.userActivation?.isActive) {
-      try { field.showPicker(); } catch { field.focus(); }
+      try {
+        field.showPicker();
+      } catch {
+        field.focus();
+      }
     }
   });
-  const styleField = select<string>(unified ? t('Culture','Culture') : t('Architecture', 'Architecture'), cultures, doc().culture, v => {
+  const styleField = select<string>(unified ? t('Culture', 'Culture') : t('Architecture', 'Architecture'), cultures, doc().culture, v => {
     culture = v;
     pick(role);
   });
   const preset = select<string>(t('Variante', 'Variant'), {}, 'auto', setVariant);
-  const generate = button(unified ? t('Nouveau bâtiment','New building') : t('Générer le bâtiment', 'Generate building'), () => void commit());
+  const generate = button(unified ? t('Nouveau bâtiment', 'New building') : t('Générer le bâtiment', 'Generate building'), () => void commit());
   generate.className = 'primary build-model';
-  if (unified) generate.title=t('Remplacer les volumes, les toits et les pièces. Ctrl+Z pour annuler.', 'Replace volumes, roofs and rooms. Undo with Ctrl+Z.');
+  if (unified) generate.title = t('Remplacer les volumes, les toits et les pièces. Ctrl+Z pour annuler.', 'Replace volumes, roofs and rooms. Undo with Ctrl+Z.');
   const applyButton = button(
-    unified ? t('Appliquer aux volumes actuels','Apply to current volumes') : t('Garder les volumes', 'Keep volumes'),
+    unified ? t('Appliquer aux volumes actuels', 'Apply to current volumes') : t('Garder les volumes', 'Keep volumes'),
     () => {
       apply(role, culture, wealth);
       if (!unified) bar.classList.remove('expanded');
@@ -99,7 +103,7 @@ export function createGenerator(doc: () => Design, load: (build: (signal: AbortS
     false,
     t('Appliquer la fonction et le style au dessin actuel. Les pièces protégées restent en place.', 'Apply use and style to the current footprint. Locked rooms stay in place.'),
   );
-  if (unified) applyButton.className='apply-current';
+  if (unified) applyButton.className = 'apply-current';
   const browse = button(t('Modèles', 'Models'), openBrowser);
   browse.className = 'browse';
   const hint = el('div', 'draft-message');
@@ -107,20 +111,21 @@ export function createGenerator(doc: () => Design, load: (build: (signal: AbortS
   conflict.setAttribute('role', 'status');
   bar.append(browse, roleField, styleField, preset, settings, applyButton, generate, hint, conflict);
   const picker = unified ? volumePicker() : undefined;
-  const compare = button(t('5 silhouettes','5 shapes'), () => {
-    settings.open = false;
-    const form = variant === 'mu.city' ? cityRole(role, culture) : undefined;
-    const source = form ? form === role ? t(' · Parcelle MU', ' · MU plot') : ' · MU ≈ ' + titleOf(form) : '';
-    picker?.open({
-      title: titleOf(role) + source + ' · ' + (cultures[culture] ?? culture) + ' · ' + width + ' × ' + depth + ' m',
-      build: n => build(role, variant, n),
-      choose: candidate => load(() => Promise.resolve(candidate), unified),
-    });
-  }, false, t('Comparer cinq bâtiments avant de choisir', 'Compare five buildings before choosing'));
+  const compare = button(
+    t('5 silhouettes', '5 shapes'),
+    () => {
+      settings.open = false;
+      const form = variant === 'mu.city' ? cityRole(role, culture) : undefined;
+      const source = form ? (form === role ? t(' · Parcelle MU', ' · MU plot') : ' · MU ≈ ' + titleOf(form)) : '';
+      picker?.open({ title: titleOf(role) + source + ' · ' + (cultures[culture] ?? culture) + ' · ' + width + ' × ' + depth + ' m', build: n => build(role, variant, n), choose: candidate => load(() => Promise.resolve(candidate), unified) });
+    },
+    false,
+    t('Comparer cinq bâtiments avant de choisir', 'Compare five buildings before choosing'),
+  );
   compare.className = 'compare-volumes';
   if (picker) bar.insertBefore(compare, generate);
   function describeLot() {
-    summary.textContent = width + ' × ' + depth + ' m' + (pilot ? t(' · Richesse ', ' · Wealth ') + Math.round(100*wealth) + ' %' : '');
+    summary.textContent = width + ' × ' + depth + ' m' + (pilot ? t(' · Richesse ', ' · Wealth ') + Math.round(100 * wealth) + ' %' : '');
   }
   function lotSize() {
     if (autoLot) [width, depth] = recommendedLot(role, culture, variant);
@@ -138,8 +143,15 @@ export function createGenerator(doc: () => Design, load: (build: (signal: AbortS
           describeLot();
         }),
       ),
-      number(t('Richesse (%)', 'Wealth (%)'), Math.round(wealth * 100), 0, 100, 5, n => { wealth = n / 100; describeLot(); refresh(); }),
-      number(unified ? t('Graine du prochain bâtiment','Next building seed') : t('Graine suivante', 'Next seed'), seed, 1, 4294967295, 1, n => { seed = Math.floor(n); manualSeed = true; }),
+      number(t('Richesse (%)', 'Wealth (%)'), Math.round(wealth * 100), 0, 100, 5, n => {
+        wealth = n / 100;
+        describeLot();
+        refresh();
+      }),
+      number(unified ? t('Graine du prochain bâtiment', 'Next building seed') : t('Graine suivante', 'Next seed'), seed, 1, 4294967295, 1, n => {
+        seed = Math.floor(n);
+        manualSeed = true;
+      }),
       button(t('Taille conseillée', 'Recommended size'), () => {
         autoLot = true;
         lotSize();
@@ -149,18 +161,13 @@ export function createGenerator(doc: () => Design, load: (build: (signal: AbortS
   function setVariant(id: string) {
     const options = variantsFor(role, culture);
     const models = localModels(localStorage, culture).filter(m => m.role === role);
-    if (pilot && models.length) options.push(
-      {id:'collection',fr:'Collection · tirage',en:'Collection · draw'},
-      {id:'mixed',fr:'Procédural + collection',en:'Procedural + collection'},
-    );
+    if (pilot && models.length) options.push({ id: 'collection', fr: 'Collection · tirage', en: 'Collection · draw' }, { id: 'mixed', fr: 'Procédural + collection', en: 'Procedural + collection' });
     for (const m of models) options.push({ id: m.id, fr: 'Mes modèles · ' + m.name, en: 'My models · ' + m.name });
     variant = options.some(v => v.id === id) ? id : 'auto';
     const node = preset.querySelector('select')!;
     node.replaceChildren(...options.map(v => new Option(fr ? v.fr : v.en, v.id)));
     node.value = variant;
-    node.title = variant === 'mu.city'
-      ? t('Générateur MU de parcelle libre. Utilise la graine affichée.', 'MU free plot. Uses the displayed seed.')
-      : node.selectedOptions[0]?.textContent ?? '';
+    node.title = variant === 'mu.city' ? t('Générateur MU de parcelle libre. Utilise la graine affichée.', 'MU free plot. Uses the displayed seed.') : (node.selectedOptions[0]?.textContent ?? '');
     lotSize();
     refresh();
   }
@@ -203,8 +210,8 @@ export function createGenerator(doc: () => Design, load: (build: (signal: AbortS
     const d = doc();
     role = d.role;
     culture = d.culture;
-    manualSeed=false;
-    const last = unified ? d.massingSeed ?? d.seed : d.seed;
+    manualSeed = false;
+    const last = unified ? (d.massingSeed ?? d.seed) : d.seed;
     seed = last >= 4294967295 ? 1 : last + 1;
     autoLot = !d.lot?.manual;
     if (d.lot) ({ width, depth, wealth } = d.lot);
@@ -229,8 +236,8 @@ export function createGenerator(doc: () => Design, load: (build: (signal: AbortS
     if (unified) {
       compare.hidden = variant.startsWith(copyKey) || variant === 'collection';
       const rooms = bar.querySelector<HTMLButtonElement>('.draw-rooms');
-      if (rooms) rooms.disabled = disabled || pending || !doc().levels.some(l=>l.parts.length);
-      generate.textContent=variant.startsWith(copyKey) ? t('Charger le modèle','Load model') : t('Nouveau bâtiment','New building');
+      if (rooms) rooms.disabled = disabled || pending || !doc().levels.some(l => l.parts.length);
+      generate.textContent = variant.startsWith(copyKey) ? t('Charger le modèle', 'Load model') : t('Nouveau bâtiment', 'New building');
     }
     composition.refresh(disabled);
   }
@@ -239,9 +246,9 @@ export function createGenerator(doc: () => Design, load: (build: (signal: AbortS
     const [w, h] = autoLot || id !== role ? recommendedLot(id, culture, kind) : [width, depth];
     const pool = pilot && (kind === 'collection' || kind === 'mixed');
     if (pool) {
-      const model = collection(localStorage,culture)(id,{width:w,depth:h,wealth},draw,kind==='mixed');
+      const model = collection(localStorage, culture)(id, { width: w, depth: h, wealth }, draw, kind === 'mixed');
       if (model) return model;
-      if (kind==='collection') throw Error(t('Aucun modèle compatible avec cette parcelle. Agrandissez-la ou choisissez le tirage mixte.', 'No model fits this plot. Increase its size or choose a mixed draw.'));
+      if (kind === 'collection') throw Error(t('Aucun modèle compatible avec cette parcelle. Agrandissez-la ou choisissez le tirage mixte.', 'No model fits this plot. Increase its size or choose a mixed draw.'));
     }
     const input = { ...doc(), role: id, culture, seed: draw - 1, programmeSeed: undefined, variant: kind, lot: { width: w, depth: h, wealth }, generationNote: undefined };
     delete input.authored;
@@ -253,25 +260,27 @@ export function createGenerator(doc: () => Design, load: (build: (signal: AbortS
     let result: Design | undefined;
     if (plot) {
       const box = bbox(plot.outer);
-      for (const fraction of [1, .84, .68, .52, .4]) {
+      for (const fraction of [1, 0.84, 0.68, 0.52, 0.4]) {
         input.lot.width = Math.min(w, box.maxX - box.minX) * fraction;
         input.lot.depth = Math.min(h, box.maxY - box.minY) * fraction;
         if (Math.min(input.lot.width, input.lot.depth) < 4) break;
         const candidate = await generate();
-        if (fitOrigin(candidate,plot)) { result = candidate; break; }
+        if (fitOrigin(candidate, plot)) {
+          result = candidate;
+          break;
+        }
       }
       if (!result) throw Error(t('Ce modèle ne tient pas sur la parcelle de la carte.', 'This model does not fit the map plot.'));
     } else result = await generate();
-    if (!autoLot && id===role && result.lot) result.lot.manual=true;
+    if (!autoLot && id === role && result.lot) result.lot.manual = true;
     if (pool) result.variant = kind;
     return result;
   }
   async function drawBuilding(signal: AbortSignal) {
     const before = doc();
-    const sameSettings = before.role===role && before.culture===culture && (before.variant??'auto')===variant &&
-      (!before.lot || (before.lot.width===width && before.lot.depth===depth && before.lot.wealth===wealth));
-    if (!unified || manualSeed || variant.startsWith(copyKey) || variant==='mixed' || variant==='collection') return build();
-    const different = await nextExterior(sameSettings ? before : undefined,seed,n=>build(role,variant,n),prepareCatalogue,signal);
+    const sameSettings = before.role === role && before.culture === culture && (before.variant ?? 'auto') === variant && (!before.lot || (before.lot.width === width && before.lot.depth === depth && before.lot.wealth === wealth));
+    if (!unified || manualSeed || variant.startsWith(copyKey) || variant === 'mixed' || variant === 'collection') return build();
+    const different = await nextExterior(sameSettings ? before : undefined, seed, n => build(role, variant, n), prepareCatalogue, signal);
     if (different) return different;
     throw Error(t('Même silhouette sur huit essais. Changez de variante ou de taille de parcelle.', 'Same silhouette after eight tries. Change the variant or lot size.'));
   }
@@ -309,8 +318,8 @@ export function createGenerator(doc: () => Design, load: (build: (signal: AbortS
     menu('');
     void show('');
   });
-  const studies = button(t('Études historiques','Historical studies'),()=>{
-    search.value='';
+  const studies = button(t('Études historiques', 'Historical studies'), () => {
+    search.value = '';
     menu('#');
     void show('#');
   });
@@ -331,7 +340,7 @@ export function createGenerator(doc: () => Design, load: (build: (signal: AbortS
   };
   function menu(active: string) {
     featured.setAttribute('aria-pressed', String(active === ''));
-    studies.setAttribute('aria-pressed',String(active==='#'));
+    studies.setAttribute('aria-pressed', String(active === '#'));
     mine.setAttribute('aria-pressed', String(active === '@'));
     const query = normalized(search.value);
     const matches = query ? choices.filter(k => normalized(titleOf(k) + ' ' + k).includes(query)) : visibleRoles(choices, new Set(cultureRoles(culture)), active);
@@ -354,26 +363,26 @@ export function createGenerator(doc: () => Design, load: (build: (signal: AbortS
     const ticket = ++revision;
     body.scrollTop = 0;
     resultMessage.textContent = '';
-    if (pilot && id==='#') {
-      name.textContent=studies.textContent;
-      description.textContent=t('Esquisses éditables. Utilisez Bibliothèque pour intégrer une copie aux tirages de votre culture.', 'Editable sketches. Use Library to add a copy to your culture’s draws.');
+    if (pilot && id === '#') {
+      name.textContent = studies.textContent;
+      description.textContent = t('Esquisses éditables. Utilisez Bibliothèque pour intégrer une copie aux tirages de votre culture.', 'Editable sketches. Use Library to add a copy to your culture’s draws.');
       variants.replaceChildren();
-      const files=import.meta.glob('./studies/*.mub.json',{query:'?raw',import:'default'});
+      const files = import.meta.glob('./studies/*.mub.json', { query: '?raw', import: 'default' });
       for (const loadFile of Object.values(files)) {
         let design: Design;
         try {
-          const text = await loadFile() as string;
-          if (ticket!==revision || !dialog.open) return;
+          const text = (await loadFile()) as string;
+          if (ticket !== revision || !dialog.open) return;
           design = readDesign(text);
         } catch (error) {
-          if (ticket!==revision || !dialog.open) return;
+          if (ticket !== revision || !dialog.open) return;
           resultMessage.textContent = String(error);
           continue;
         }
-        const card=el('div','model-option');
-        const b=button(design.name,()=>void commit(structuredClone(design)));
+        const card = el('div', 'model-option');
+        const b = button(design.name, () => void commit(structuredClone(design)));
         b.prepend(footprint(design));
-        b.append(el('small','',titleOf(design.role)));
+        b.append(el('small', '', titleOf(design.role)));
         card.append(b);
         variants.append(card);
       }
@@ -474,15 +483,16 @@ export function createGenerator(doc: () => Design, load: (build: (signal: AbortS
     build,
     relist: () => setVariant(variant),
     error: (message: string) => {
-      if (picker?.dialog.open) { picker.message.textContent = message; return; }
+      if (picker?.dialog.open) {
+        picker.message.textContent = message;
+        return;
+      }
       if (composition.dialog.open) return composition.error(message);
       resultMessage.textContent = message;
       body.scrollTop = 0;
     },
     conflict(message: string, replace: () => Promise<boolean>) {
-      const target = picker?.dialog.open ? picker.message : composition.dialog.open
-        ? composition.dialog.querySelector<HTMLElement>('.create-error') ?? conflict
-        : dialog.open ? resultMessage : conflict;
+      const target = picker?.dialog.open ? picker.message : composition.dialog.open ? (composition.dialog.querySelector<HTMLElement>('.create-error') ?? conflict) : dialog.open ? resultMessage : conflict;
       const abandon = button(t('Remplacer par ce candidat', 'Replace with this candidate'), async () => {
         abandon.disabled = true;
         if (await replace()) {

@@ -156,7 +156,10 @@ describe('Atelier cellars', () => {
       expect(cellar.doors.every(door => door.rooms[1] !== null)).toBe(true);
       expect(cellar.rooms.some(r => r.purpose === 'archive')).toBe(true);
       expect(cellar.furniture?.length).toBeGreaterThan(0);
-      expect(graph[i].every(n => n.reachable), warnings.join(' ')).toBe(true);
+      expect(
+        graph[i].every(n => n.reachable),
+        warnings.join(' '),
+      ).toBe(true);
       expect(accessIssues(graph[i]).privateStairs).toEqual([]);
     }
   });
@@ -194,15 +197,13 @@ describe('Atelier cellars', () => {
     const below = atelierModel(d, plan, 0);
     expect(below.bounds![0]).toBeCloseTo(-0.4 - basementDepth(d));
     expect(below.bounds![1]).toBeLessThan(0);
-    const street = atelierModel(d,plan,1);
+    const street = atelierModel(d, plan, 1);
     expect(street.bounds![1]).toBeCloseTo(2.15);
     expect(street.bounds![0]).toBeCloseTo(-0.4);
     // The top of the yard must stay under the street door, even if the
     // building has a deep cellar. Test the actual triangles, not the camera.
     const yard: number[] = [];
-    for (let k=0;k<street.data.length;k+=STRIDE)
-      if (street.data[k+4]>.99 && Math.hypot(street.data[k],street.data[k+2])>street.radius+6)
-        yard.push(street.data[k+1]);
+    for (let k = 0; k < street.data.length; k += STRIDE) if (street.data[k + 4] > 0.99 && Math.hypot(street.data[k], street.data[k + 2]) > street.radius + 6) yard.push(street.data[k + 1]);
     expect(Math.max(...yard)).toBeCloseTo(0);
   });
 });

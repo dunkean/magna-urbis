@@ -152,7 +152,8 @@ function build(boundary: Boundary, culture: string): Detail {
       const fence = kind === 'boards' || kind === 'woven' || kind === 'rails' || kind === 'palisade';
       if (line.parcel && kind === 'stone') {
         // The narrow continuous bed below the coping closes the mitres on bends.
-        const n = Math.ceil(len / 0.62), step = len / n;
+        const n = Math.ceil(len / 0.62),
+          step = len / n;
         for (let k = 0; k < n; k++) {
           const x = (k + 0.5) * step;
           prism(x, 0, step * 0.49, half + 0.024, H - 0.034, H + 0.027 + 0.005 * Math.sin(x + a.x), cap, cap, 0.96);
@@ -164,12 +165,14 @@ function build(boundary: Boundary, culture: string): Detail {
       } else if (line.parcel && kind === 'boards') {
         // Fenced-backyard cultures leave their frontage open. Keep timber
         // at the rear and give the industrial side returns open ironwork.
-        const iron = (line.parcel !== 'back' && (family === 'industrial' || culture === 'art-deco-metropolis')) ||
-          (line.parcel === 'front' && (family === 'modernist' || family === 'contemporary'));
-        const bar = 'city3d:detail:ironwork@474a46', collar = 'city3d:detail:ironwork@65635b';
-        const n = Math.ceil(len / 0.175), step = len / n;
+        const iron = (line.parcel !== 'back' && (family === 'industrial' || culture === 'art-deco-metropolis')) || (line.parcel === 'front' && (family === 'modernist' || family === 'contemporary'));
+        const bar = 'city3d:detail:ironwork@474a46',
+          collar = 'city3d:detail:ironwork@65635b';
+        const n = Math.ceil(len / 0.175),
+          step = len / n;
         for (let k = 0; k < n; k++) {
-          const x = (k + 0.5) * step, tone = Math.sin(a.x + a.y + k * 2.7);
+          const x = (k + 0.5) * step,
+            tone = Math.sin(a.x + a.y + k * 2.7);
           if (iron) {
             prism(x, 0, 0.012, 0.012, 0.06, H, bar, collar);
             if (family === 'industrial') prism(x, 0, 0.025, 0.019, H, H + 0.076, collar, bar, 0.08);
@@ -178,9 +181,10 @@ function build(boundary: Boundary, culture: string): Detail {
           }
         }
         for (const z of [0.21, 0.81]) rail(0, len, 0, 0, H * z, H * z, iron ? 0.019 : 0.028, iron ? bar : wood);
-        const bays = Math.ceil(len / 2.25), r = iron ? 0.032 : 0.044;
+        const bays = Math.ceil(len / 2.25),
+          r = iron ? 0.032 : 0.044;
         for (let k = 0; k < bays + (j === points.length - 1 && !line.closed ? 1 : 0); k++) {
-          const x = Math.max(r, Math.min(len - r, k * len / bays));
+          const x = Math.max(r, Math.min(len - r, (k * len) / bays));
           prism(x, 0, r, r, -0.07, H + 0.062, iron ? bar : wood);
           prism(x, 0, r + 0.009, r + 0.009, H + 0.062, H + 0.098, iron ? collar : side, iron ? bar : light, 0.63);
         }
@@ -221,7 +225,8 @@ function build(boundary: Boundary, culture: string): Detail {
         }
       } else if (line.parcel && kind === 'hedge') {
         // Folded sprays break the ridge and flanks without a mesh per leaf.
-        const n = Math.ceil(len / .68), step = len / n;
+        const n = Math.ceil(len / 0.68),
+          step = len / n;
         const section = (k: number): V[] => {
           const x = k * step;
           return hedgeProfile(a.x + dx * x, a.y + dy * x, half, H, true).map(([offset, z]) => [x, offset, z]);
@@ -231,22 +236,25 @@ function build(boundary: Boundary, culture: string): Detail {
         for (let k = 1; k <= n; k++) {
           const next = section(k);
           for (let i = 0; i < 6; i++) face([last[i], next[i], next[i + 1], last[i + 1]], i === 2 || i === 3 ? cap : side);
-          if (step > .16) {
+          if (step > 0.16) {
             const phase = a.x * 2.97 - a.y * 1.67 + k * 4.13;
             const spray = (i: number, along: number, out: number, up: number, width: number) => {
-              const p = last[i], q = next[i];
-              const x = p[0] + step * along, y = p[1] + (q[1] - p[1]) * along, z = p[2] + (q[2] - p[2]) * along;
-              const base: V = [x, y - .42 * out, z - .36 * up];
+              const p = last[i],
+                q = next[i];
+              const x = p[0] + step * along,
+                y = p[1] + (q[1] - p[1]) * along,
+                z = p[2] + (q[2] - p[2]) * along;
+              const base: V = [x, y - 0.42 * out, z - 0.36 * up];
               const tip: V = [x + width * Math.sin(phase), y + out, z + up];
-              face([base, [x + width, y + out * .68, z + up * .38], tip], cap);
-              face([base, tip, [x - width, y + out * .41, z + up * .63]], i === 3 ? cap : side);
+              face([base, [x + width, y + out * 0.68, z + up * 0.38], tip], cap);
+              face([base, tip, [x - width, y + out * 0.41, z + up * 0.63]], i === 3 ? cap : side);
             };
             const sign = Math.sin(phase) < 0 ? -1 : 1;
-            const width = Math.min(.16, step * .25);
-            spray(3, .46 + .19 * Math.cos(phase), sign * .085, .085 + .055 * Math.sin(3 * phase), width);
-            spray(2, .5 + .21 * Math.cos(phase * 3), -.14, .12 + .085 * Math.sin(phase), width);
-            spray(4, .5 - .21 * Math.cos(phase * 2), .14, .15 + .08 * Math.cos(phase), width);
-            spray(sign > 0 ? 1 : 5, .52 - .22 * Math.sin(phase * 2), -sign * .12, .18 + .09 * Math.cos(phase), width);
+            const width = Math.min(0.16, step * 0.25);
+            spray(3, 0.46 + 0.19 * Math.cos(phase), sign * 0.085, 0.085 + 0.055 * Math.sin(3 * phase), width);
+            spray(2, 0.5 + 0.21 * Math.cos(phase * 3), -0.14, 0.12 + 0.085 * Math.sin(phase), width);
+            spray(4, 0.5 - 0.21 * Math.cos(phase * 2), 0.14, 0.15 + 0.08 * Math.cos(phase), width);
+            spray(sign > 0 ? 1 : 5, 0.52 - 0.22 * Math.sin(phase * 2), -sign * 0.12, 0.18 + 0.09 * Math.cos(phase), width);
           }
           last = next;
         }

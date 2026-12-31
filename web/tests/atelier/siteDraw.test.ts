@@ -18,13 +18,22 @@ it('connects each projecting laboratory to the round shaft', () => {
     expect(d.levels[0].parts[0].outer).toHaveLength(24);
     expect(d.levels.slice(1).some(l => l.parts.length > 1)).toBe(true);
     const floors = treeStoreys(d, true)!;
-    expect(accessGraph(floors).flat().every(n => n.reachable)).toBe(true);
+    expect(
+      accessGraph(floors)
+        .flat()
+        .every(n => n.reachable),
+    ).toBe(true);
   }
 });
 
 it('equips a bare open site without overwriting existing fittings', () => {
-  const outline = [{x:0,y:0},{x:8,y:0},{x:8,y:8},{x:0,y:8}];
-  const s: PlanStorey = { wall:0, rooms:[{kind:'hall',area:64,body:0,outline}], doors:[], windows:[], stairs:[], hearths:[] };
+  const outline = [
+    { x: 0, y: 0 },
+    { x: 8, y: 0 },
+    { x: 8, y: 8 },
+    { x: 0, y: 8 },
+  ];
+  const s: PlanStorey = { wall: 0, rooms: [{ kind: 'hall', area: 64, body: 0, outline }], doors: [], windows: [], stairs: [], hearths: [] };
   siteDetails(s, 'shipyard');
   expect(s.furniture?.length).toBeGreaterThan(0);
   const fittings = structuredClone(s.furniture);
@@ -34,7 +43,7 @@ it('equips a bare open site without overwriting existing fittings', () => {
 
 it('keeps removed rows out of search and allows restoration', () => {
   const hidden = new Set(['well']);
-  const list = (scope:string) => sheetRoles(['well'], { well:'Puits' }, new Set(), 'puit', scope, new Map(), hidden);
+  const list = (scope: string) => sheetRoles(['well'], { well: 'Puits' }, new Set(), 'puit', scope, new Map(), hidden);
   expect(list('all')).toEqual([]);
   expect(list('removed')).toEqual(['well']);
   hidden.clear();
@@ -42,11 +51,15 @@ it('keeps removed rows out of search and allows restoration', () => {
 });
 
 it('retries only unsuitable automatic draws when changing role', async () => {
-  const build = async (seed:number) => ({...example(true),seed});
+  const build = async (seed: number) => ({ ...example(true), seed });
   const result = await nextExterior(undefined, 9, build, async d => {
-    if (d.seed === 9) throw Object.assign(new Error('Blocked wing'), {name:'UnsuitableDraw'});
+    if (d.seed === 9) throw Object.assign(new Error('Blocked wing'), { name: 'UnsuitableDraw' });
     return d;
   });
   expect(result?.seed).toBe(10);
-  await expect(nextExterior(undefined, 9, build, async () => { throw Error('engine'); })).rejects.toThrow('engine');
+  await expect(
+    nextExterior(undefined, 9, build, async () => {
+      throw Error('engine');
+    }),
+  ).rejects.toThrow('engine');
 });

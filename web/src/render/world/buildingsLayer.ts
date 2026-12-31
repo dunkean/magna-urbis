@@ -354,7 +354,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
   let inspection = false;
   let sunMap: HouseDepth | undefined, cameraMap: HouseDepth | undefined;
   // Retain the other linked variant for the next Extra / Ultra switch.
-  let alternate: {program: Program; warmed: boolean} | undefined;
+  let alternate: { program: Program; warmed: boolean } | undefined;
   /** The program the driver is linking (startVolumeProgram), from the first work slice on. */
   let linking: WebGLProgram | undefined;
   let linkStarted = 0;
@@ -458,14 +458,20 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
       season = `${roofSeasonKey()}|${mapSeasonKey()}`; // the roofs' snow, and the leaves of the town crowns
     const fx = visualEffects(nextAppearance.roof);
     const inspect = showsCraftedHouses(nextAppearance) && (fx.light || fx.bump || fx.patina || fx.shadows || fx.ao || fx.culture);
-    if (!fx.shadows && sunMap) { sunMap.dispose(); sunMap = undefined; }
-    if (!fx.ao && cameraMap) { cameraMap.dispose(); cameraMap = undefined; }
+    if (!fx.shadows && sunMap) {
+      sunMap.dispose();
+      sunMap = undefined;
+    }
+    if (!fx.ao && cameraMap) {
+      cameraMap.dispose();
+      cameraMap = undefined;
+    }
     if (inspect !== inspection) {
       inspection = inspect;
       if (linking) gl.deleteProgram(linking);
       linking = undefined;
       const back = alternate;
-      alternate = program ? {program, warmed} : undefined;
+      alternate = program ? { program, warmed } : undefined;
       program = back?.program;
       warmed = back?.warmed ?? false;
       if (!inspect) {
@@ -1301,7 +1307,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
                   const slot = slots[i];
                   if (sunlight) {
                     const b = slot.block;
-                    if (b.yard || b.minX > tx+96 || b.maxX < tx-96 || b.minY > ty+96 || b.maxY < ty-96) continue;
+                    if (b.yard || b.minX > tx + 96 || b.maxX < tx - 96 || b.minY > ty + 96 || b.maxY < ty - 96) continue;
                   }
                   if (slot !== block) {
                     block = slot;
@@ -1363,8 +1369,8 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
                 gl.uniform2f(u.uScreenSize, frame.width, frame.height);
                 if (gain > 0 && (fx.ao || fx.shadows) && !flat && !night && !cave && !h && frame.view.scale >= 7 && (roofSun?.strength ?? 1) > 0) {
                   if (fx.shadows) sunMap ??= new HouseDepth(gl);
-                  if (fx.ao) cameraMap ??= new HouseDepth(gl,true);
-                  const direction = roofSun?.direction ?? [-.70,-.36,.62];
+                  if (fx.ao) cameraMap ??= new HouseDepth(gl, true);
+                  const direction = roofSun?.direction ?? [-0.7, -0.36, 0.62];
                   const depthPass = (projection: Float32Array) => {
                     gl.uniformMatrix4fv(u.uProjection, false, projection);
                     gl.uniform3f(u.uHouseShadow, 0, 0, -1);
@@ -1443,7 +1449,8 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
             }
           }
         }
-        if (drawn && scene?.grove && !grove?.draw(scene.grove, frame, displayTerrain?.exaggeration ?? heights?.exaggeration ?? 1, night, stats, flat ? undefined : options.cave?.(), groveInk(look?.frame.palette, appearance?.edges, appearance?.diagnostic, frame.dpr))) missingDraw = true;
+        if (drawn && scene?.grove && !grove?.draw(scene.grove, frame, displayTerrain?.exaggeration ?? heights?.exaggeration ?? 1, night, stats, flat ? undefined : options.cave?.(), groveInk(look?.frame.palette, appearance?.edges, appearance?.diagnostic, frame.dpr)))
+          missingDraw = true;
         const previousPresentation = presented;
         presented = !drawn || (!grouping && !missingDraw && (!scene || !!program) && (!drawTotal || (lookTable.current && (!needsGrain(frame) || grainFilled) && (!showsCraftedHouses(appearance) || (houseSurfaces?.ready ?? 0) >= houseSurfaceCount()))));
         if (traceStyle && presented && !previousPresentation && scene) performance.mark('v2work:buildings-presented', { detail: { draws: drawTotal, tilted: camera.tilted } });
@@ -1460,7 +1467,8 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
       dirty = true;
     },
     pick(origin, direction, rise, limit, accept) {
-      const display = options.displayTerrain?.(), terrain = display ?? heights;
+      const display = options.displayTerrain?.(),
+        terrain = display ?? heights;
       return terrain && cache.slots.length ? pickBuilding(cache.blocks, origin, direction, rise, terrain, terrain.exaggeration, limit, accept, showsCraftedHouses(appearance), display?.unscaled ? display.exaggeration : 1) : undefined;
     },
     highlight(id) {

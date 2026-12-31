@@ -5,12 +5,7 @@ import { frontageMotion } from './streetDrag';
 import { contourProblem } from './contourGeometry';
 import { ribbon } from '../gen/geo/offset';
 
-const bounds = (s: Shape) => ({
-  x0: Math.min(...s.outer.map(p => p.x)),
-  y0: Math.min(...s.outer.map(p => p.y)),
-  x1: Math.max(...s.outer.map(p => p.x)),
-  y1: Math.max(...s.outer.map(p => p.y)),
-});
+const bounds = (s: Shape) => ({ x0: Math.min(...s.outer.map(p => p.x)), y0: Math.min(...s.outer.map(p => p.y)), x1: Math.max(...s.outer.map(p => p.x)), y1: Math.max(...s.outer.map(p => p.y)) });
 const overlaps = (a: ReturnType<typeof bounds>, b: ReturnType<typeof bounds>) => a.x0 <= b.x1 && a.x1 >= b.x0 && a.y0 <= b.y1 && a.y1 >= b.y0;
 /** Keep block indexes and all untouched objects stable, including when a new street splits an island. */
 export function roadBlockScope(layout: Layout, changes: RoadChanges): { layout: Layout; affected: Set<number> } {

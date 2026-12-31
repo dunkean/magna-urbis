@@ -1120,8 +1120,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     // Unknown blocks initially reserve full shares. Return unused shares once,
     // when the visible stream settles, without waiting for another camera move.
     // Existing prefixes can only grow, through the ordinary per-frame easing.
-    if (provisionalQuota && standing && cursor >= candidates.length && !frame.moving &&
-        quotas.every(block => slots.get(block.key)?.checked === revision)) {
+    if (provisionalQuota && standing && cursor >= candidates.length && !frame.moving && quotas.every(block => slots.get(block.key)?.checked === revision)) {
       provisionalQuota = false;
       for (const block of quotas) {
         const slot = slots.get(block.key)!;
@@ -1308,7 +1307,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       [tx, ty, tz] = camera.target,
       quality = detail.value * tier.budget;
     let left = spatialTreeLimit(treeTriangleBudget(limits.far), profiles, shadows, quality);
-    let reach = Math.min(limits.far, Math.max(350, (camera.focal * .72) / frame.dpr));
+    let reach = Math.min(limits.far, Math.max(350, (camera.focal * 0.72) / frame.dpr));
     let spatial = 0;
     for (let i = 0; i < visibleCount; i++) {
       visibleSolid[i] = 0;
@@ -1553,7 +1552,8 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       const floor = floorAt(x, y, X, Y);
       if (floor !== 'cut') return floor === 'bare';
       if (Math.max(X - x, Y - y) > Math.max(TREES_BLOCK, floorReach() - limits.near)) return false;
-      const cx = (x + X) * 0.5, cy = (y + Y) * 0.5;
+      const cx = (x + X) * 0.5,
+        cy = (y + Y) * 0.5;
       return floorAt(cx - 0.1, cy - 0.1, cx + 0.1, cy + 0.1) === 'bare';
     },
     soon: (x, y, X, Y) => present(x, y, X, Y) && floorAt(x, y, X, Y) === 'soon',
@@ -1578,9 +1578,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     failure: () => drawFailure,
     pendingPresentation: () => !drawFailure && (presentationPending || (wasStanding && !!stats.opacity && (cursor < candidates.length || (!!building && wanted.has(building.key)) || [...flights.keys()].some(key => wanted.has(key))))) && options.shown(),
     changing: () => standUp.moving || presentationPending,
-    standInPlan: distance => !drawFailure && options.shown() && !atlasPlan() &&
-      (opacity > 0 || distance <= PLAN_REACH * clampTreeDistance(options.distance())) &&
-      (always() || projectedPlan(options.inputs())),
+    standInPlan: distance => !drawFailure && options.shown() && !atlasPlan() && (opacity > 0 || distance <= PLAN_REACH * clampTreeDistance(options.distance())) && (always() || projectedPlan(options.inputs())),
     submittedWork: () => submitted,
     work(budgetMs, frame) {
       submitted = false;
@@ -1705,7 +1703,27 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
             const u = program.u;
             try {
               if (frame.quality === 'full' && !options.night?.() && tierName === 'v2')
-                shadows.draw(frame, relief, visible, visibleKey, visibleAll, visibleCount, limits.near, limits.far, reliefPixels, opacity, appearance, seasonOf(source!).colour[0], stats, canopyFar, canopy, individual, Math.max(0, shadowTriangles), options.detail?.() === 'crafted' && !options.palette?.().paper, !!forest.side && forestWanted(frame));
+                shadows.draw(
+                  frame,
+                  relief,
+                  visible,
+                  visibleKey,
+                  visibleAll,
+                  visibleCount,
+                  limits.near,
+                  limits.far,
+                  reliefPixels,
+                  opacity,
+                  appearance,
+                  seasonOf(source!).colour[0],
+                  stats,
+                  canopyFar,
+                  canopy,
+                  individual,
+                  Math.max(0, shadowTriangles),
+                  options.detail?.() === 'crafted' && !options.palette?.().paper,
+                  !!forest.side && forestWanted(frame),
+                );
               gl.useProgram(program.program);
               volumeDepth(gl);
               const layered = forest.bind(gl, u.uForest) && forestWanted(frame);

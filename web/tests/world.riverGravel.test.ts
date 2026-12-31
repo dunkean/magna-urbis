@@ -8,10 +8,7 @@ import { treeWater } from '../src/render/world/treesWater';
 const field = { x: 0, y: 0, width: 1024, n: 1, rgba: new Uint8Array(4), key: 'river' };
 const raster = { n: 1, width: field.width, water: Uint8Array.of(3) };
 const rivers = Float32Array.of(0, 4, 1024, 4, 4, 4, 1, 0, 0);
-const source: TreeInputs = {
-  field, seed: 387, zone: 1, season: 0.5, renderV2: 1, climate: { temperature: 14, precipitation: 900 },
-  height: x => 24 + 0.14 * x, slope: () => 0.14, water: treeWater({ raster, rivers }),
-};
+const source: TreeInputs = { field, seed: 387, zone: 1, season: 0.5, renderV2: 1, climate: { temperature: 14, precipitation: 900 }, height: x => 24 + 0.14 * x, slope: () => 0.14, water: treeWater({ raster, rivers }) };
 
 function stones(change: Partial<TreeInputs> = {}, blocks = 20) {
   const found = [];
@@ -20,8 +17,7 @@ function stones(change: Partial<TreeInputs> = {}, blocks = 20) {
     let s = steps.next();
     while (!s.done) s = steps.next();
     const { data, grass } = s.value;
-    for (let i = grass * BANK_STRIDE; i < data.length; i += BANK_STRIDE)
-      found.push({ x: bx * COVER_SIDE + data[i], y: data[i + 1], z: data[i + 2], radius: data[i + 4], wet: data[i + 5] === SUBMERGED_STONE });
+    for (let i = grass * BANK_STRIDE; i < data.length; i += BANK_STRIDE) found.push({ x: bx * COVER_SIDE + data[i], y: data[i + 1], z: data[i + 2], radius: data[i + 4], wet: data[i + 5] === SUBMERGED_STONE });
   }
   return found;
 }
@@ -46,7 +42,15 @@ describe('river gravel on the drawn ribbon', () => {
     for (const code of [1, 2]) expect(stones({ water: treeWater({ raster: { ...raster, water: Uint8Array.of(code) }, rivers }) })).toHaveLength(0);
     expect(stones({ water: treeWater({ raster }) })).toHaveLength(0);
     for (const cls of [1, 7, 8, 10, 12]) expect(stones({ occupation: { ...field, rgba: Uint8Array.of(255, 0, cls, 255) } }, 2)).toHaveLength(0);
-    const ways = [{ path: [{ x: 5, y: 0 }, { x: 5, y: 8 }], half: 3 }];
+    const ways = [
+      {
+        path: [
+          { x: 5, y: 0 },
+          { x: 5, y: 8 },
+        ],
+        half: 3,
+      },
+    ];
     const bridge = stones({ occupation: { ...field, rgba: Uint8Array.of(0, 0, 0, 255), ways } });
     expect(bridge.some(p => p.wet)).toBe(true);
     expect(bridge.every(p => Math.abs(p.x - 5) > 3 + p.radius)).toBe(true);

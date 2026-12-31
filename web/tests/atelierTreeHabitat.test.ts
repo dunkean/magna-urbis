@@ -32,15 +32,21 @@ describe('Inhabited elven crowns', () => {
         }
       }
     }
-    expect(accessGraph(floors).flat().every(n => n.reachable)).toBe(true);
+    expect(
+      accessGraph(floors)
+        .flat()
+        .every(n => n.reachable),
+    ).toBe(true);
   });
 
   it('varies the stack with the seed and keeps every projection within the plot', () => {
-    const a = home('dwelling', 631), b = home('dwelling', 7919);
+    const a = home('dwelling', 631),
+      b = home('dwelling', 7919);
     expect(a.levels.length).not.toEqual(b.levels.length);
-    for (const d of [a, b]) for (const level of d.levels) {
-      expect(level.parts.every(p => p.outer.every(v => Math.abs(v.x) <= 6 && Math.abs(v.y) <= 9))).toBe(true);
-    }
+    for (const d of [a, b])
+      for (const level of d.levels) {
+        expect(level.parts.every(p => p.outer.every(v => Math.abs(v.x) <= 6 && Math.abs(v.y) <= 9))).toBe(true);
+      }
     expect(treeHabitat('open.common', 'elven', 14, 14, 0.55, 631)).toBeUndefined();
     expect(treeHabitat('dwelling', 'dwarven', 14, 14, 0.55, 631)).toBeUndefined();
   });
@@ -58,7 +64,8 @@ describe('Inhabited elven crowns', () => {
   it('frames the exterior below the canopy and leaves the plan exposed on a cut', () => {
     const d: Design = home('dwelling', 631);
     const plan: InteriorPlan = { recipe: 'house', storeys: treeStoreys(d)!, attic: false, fallback: 0, faults: [] };
-    const whole = atelierModel(d, plan, -1), open = atelierModel(d, plan, 0);
+    const whole = atelierModel(d, plan, -1),
+      open = atelierModel(d, plan, 0);
     expect(whole.pitch).toBeLessThan(0.7);
     // A cut looks down onto the rooms, clear of the low exterior viewpoint.
     expect(open.pitch).toBeGreaterThan(0.9);

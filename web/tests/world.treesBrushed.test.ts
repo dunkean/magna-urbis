@@ -9,10 +9,7 @@ import { treeCanopy } from '../src/render/world/treesCanopy';
 import { createWorldTreesLayer } from '../src/render/world/treesLayer';
 import { mockGl } from './helpers/worldBuildings';
 
-vi.mock('../src/render/ground/modules/vegetationAtlas', async importOriginal => ({
-  ...(await importOriginal<typeof import('../src/render/ground/modules/vegetationAtlas')>()),
-  loadVegetationSprites: async () => ({ width: 1, height: 1, data: new Uint8Array(4) }),
-}));
+vi.mock('../src/render/ground/modules/vegetationAtlas', async importOriginal => ({ ...(await importOriginal<typeof import('../src/render/ground/modules/vegetationAtlas')>()), loadVegetationSprites: async () => ({ width: 1, height: 1, data: new Uint8Array(4) }) }));
 
 const seed = 41;
 function woods(scalloped: boolean): TreeInputs {

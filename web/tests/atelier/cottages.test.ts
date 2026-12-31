@@ -9,7 +9,12 @@ describe('Small residential plots', () => {
     for (const role of ['dwelling.farm', 'commerce.inn', 'ger', 'roundhouse', 'dwelling.mansion']) {
       expect(cottage(role, 'elven', 12, 18, 0.55, 1)).toBeUndefined();
     }
-    for (const [w, d] of [[7, 18], [12, 9], [19, 18], [12, 25]]) {
+    for (const [w, d] of [
+      [7, 18],
+      [12, 9],
+      [19, 18],
+      [12, 25],
+    ]) {
       expect(cottage('dwelling', 'medina', w, d, 0.55, 1)).toBeUndefined();
     }
   });
@@ -23,10 +28,12 @@ describe('Small residential plots', () => {
         const ground = combine(levels[0].parts, [], 'union');
         const { x, y } = site.entrance;
         const ring = ground[0].outer;
-        expect(ring.some((a, i) => {
-          const b = ring[(i + 1) % ring.length];
-          return a.y === y && b.y === y && Math.min(a.x, b.x) + 0.8 <= x && x <= Math.max(a.x, b.x) - 0.8;
-        })).toBe(true);
+        expect(
+          ring.some((a, i) => {
+            const b = ring[(i + 1) % ring.length];
+            return a.y === y && b.y === y && Math.min(a.x, b.x) + 0.8 <= x && x <= Math.max(a.x, b.x) - 0.8;
+          }),
+        ).toBe(true);
         outlines.add([ring.length, levels[0].parts.length].join('/'));
         if (culture === 'elven') expect(ring.length).toBeGreaterThan(4);
         for (const [i, storey] of levels.entries()) {
@@ -47,7 +54,8 @@ describe('Small residential plots', () => {
 
   it('keeps minimum-size huts low and repeats geometry without sharing editable ids', () => {
     const make = () => cottage('shepherd_hut', 'elven', 8, 10, 0.2, 46)!;
-    const a = make(), b = make();
+    const a = make(),
+      b = make();
     expect(a.levels).toHaveLength(1);
     expect(a.levels[0].parts.map(p => p.outer)).toEqual(b.levels[0].parts.map(p => p.outer));
     expect(a.levels[0].parts[0].id).not.toBe(b.levels[0].parts[0].id);

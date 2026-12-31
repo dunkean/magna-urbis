@@ -53,8 +53,7 @@ function between(low: PlanStorey, high: PlanStorey, component: Shape, protectLow
   const entry = high.doors.find(d => d.front);
   const pilot = low.pilotAccess || high.pilotAccess;
   const bounds = bbox(component.outer);
-  const upper = high.rooms.map(room => ({ room, box: bbox(room.outline) }))
-    .filter(({ room, box }) => overlaps(bounds, box) && (!pilot || !descending || cellarOrigin(room)));
+  const upper = high.rooms.map(room => ({ room, box: bbox(room.outline) })).filter(({ room, box }) => overlaps(bounds, box) && (!pilot || !descending || cellarOrigin(room)));
   for (const a of low.rooms) {
     if (pilot && !descending && sleeping(a)) continue;
     const lower = bbox(a.outline);
@@ -69,10 +68,11 @@ function between(low: PlanStorey, high: PlanStorey, component: Shape, protectLow
           // compact house. The new cellar below can still adapt to the stairs.
           const above = publicRoom(b.kind) ? 4 : entry && high.rooms[entry.rooms[0]] === b ? 2 : 0;
           if (low.pilotAccess || high.pilotAccess) {
-            const shared = (r: typeof a) => publicRoom(r.kind) ? 4 : ['shop', 'hall'].includes(r.kind) ? 3 : descending && serviceCellar(r) ? 2 : 0;
+            const shared = (r: typeof a) => (publicRoom(r.kind) ? 4 : ['shop', 'hall'].includes(r.kind) ? 3 : descending && serviceCellar(r) ? 2 : 0);
             // Choose the shared room on the already accepted floor first.
             // A new floor can still put the landing on either side of its partition.
-            const origin = descending ? b : a, target = descending ? a : b;
+            const origin = descending ? b : a,
+              target = descending ? a : b;
             priority.set(part, shared(origin) * 5 + shared(target));
           } else priority.set(part, descending ? above + Number(publicRoom(a.kind)) : Number(publicRoom(a.kind) && publicRoom(b.kind)));
         }
@@ -217,12 +217,10 @@ export function link(storeys: PlanStorey[], levels: Level[], footprints: Footpri
         if (descending && (a.pilotAccess || b.pilotAccess) && !b.rooms.some(r => cellarOrigin(r) && polygonContains(r.outline, f.head))) continue;
         // A suggested flight from upstairs must obey the same rule as a
         // newly fitted one. Preserve any existing shaft on the saved floor.
-        if (!descending && saved[i - 1] && (a.pilotAccess || b.pilotAccess) && !a.stairs.some(t => sameFlight(f, t))
-          && a.rooms.some(r => sleeping(r) && polygonContains(r.outline, f.foot))) continue;
+        if (!descending && saved[i - 1] && (a.pilotAccess || b.pilotAccess) && !a.stairs.some(t => sameFlight(f, t)) && a.rooms.some(r => sleeping(r) && polygonContains(r.outline, f.foot))) continue;
         // An inserted floor must carry both shafts of a multi-wing building
         // through to the next existing floor, even on a connected outline.
-        const through = !descending && a.pilotAccess && !saved[i] && a.stairs.includes(f)
-          && storeys[i + 1]?.stairs.some(t => sameFlight(f, t));
+        const through = !descending && a.pilotAccess && !saved[i] && a.stairs.includes(f) && storeys[i + 1]?.stairs.some(t => sameFlight(f, t));
         if (served && !native && !through) continue;
         if (!has(component, f.head) || !has(component, f.foot) || !footprints[origin].land.some(s => has(s, f.foot) && has(s, f.head)) || !contained(f.outline, [component]) || !contained(f.outline, footprints[origin].land)) continue;
         if ([a, b].some(s => s.stairs.some(t => !sameFlight(f, t) && crosses(f.outline, t.outline)))) continue;
@@ -246,11 +244,10 @@ export function link(storeys: PlanStorey[], levels: Level[], footprints: Footpri
 
 // Continue a turret's own shaft down through a storey which touches a
 // gallery in plan but has no passable doorway to its main stair.
-export function serveTurret(low:PlanStorey,high:PlanStorey,ring:Point[]){
-  const flight=high.stairs.find(f=>inside(f,ring)&&low.rooms.some(r=>inside(f,r.outline))&&free(low,f))
-    ?? between(low,high,shape(ring),false,false,false);
-  if(!flight)return false;
-  reserve(low,flight);
-  reserve(high,flight);
+export function serveTurret(low: PlanStorey, high: PlanStorey, ring: Point[]) {
+  const flight = high.stairs.find(f => inside(f, ring) && low.rooms.some(r => inside(f, r.outline)) && free(low, f)) ?? between(low, high, shape(ring), false, false, false);
+  if (!flight) return false;
+  reserve(low, flight);
+  reserve(high, flight);
   return true;
 }

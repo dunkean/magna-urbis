@@ -137,8 +137,7 @@ function fixture(script: Script = {}, material?: MaterialGroundTiles) {
   const milestone = vi.fn();
   let family = FLAT_FAMILY;
   const renderer: MaterialGroundTiles = { contentRevision: () => revision, lighting: light, groundBake: () => ({ context: context(), family }), rootBaked, bakeFailed, milestone };
-  const coverage = { revision: () => script.cutForest ? 2 : 1, covers: () => !script.cutForest,
-    coversPart: () => !!script.cutForest, reach: () => 300 };
+  const coverage = { revision: () => (script.cutForest ? 2 : 1), covers: () => !script.cutForest, coversPart: () => !!script.cutForest, reach: () => 300 };
   const layer = createLiveGroundLayer(gl, { renderer: () => material ?? renderer, mapSize: () => mapSize, paper: () => '#fff', terrain: () => script.forestSlope, treeCoverage: script.forestSlope ? () => coverage : undefined, invalidate: () => {} });
   // Without KHR_parallel_shader_compile (this mock) a family links one program per slice: two slices start and link the
   // Flat family's single pass and bake; a third polls the miniature copy.
@@ -543,7 +542,8 @@ describe('live material ground', () => {
     const heights = new TerrainHeights(new Float32Array(128 * 128).fill(20), 128, 1024, 0, 1);
     const { frame, layer, work, script } = fixture({ forestSlope: heights });
     const at = (scale: number, now: number): LiveFrame => {
-      const camera = createFrameCamera(), view = { cx: 512, cy: 512, scale, pitch: 0.6 };
+      const camera = createFrameCamera(),
+        view = { cx: 512, cy: 512, scale, pitch: 0.6 };
       frameCamera(camera, view, 600, 600, 600, 600, 1, heights);
       return { ...frame, camera, view, now };
     };

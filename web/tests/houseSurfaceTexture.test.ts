@@ -2,21 +2,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Keep real style selection and height calculations. The canvas supplies
 // opaque white albedo so even a single premultiplied pixel is detectable.
-vi.mock('../src/render/houseRoofArt', async importOriginal => ({
-  ...await importOriginal<typeof import('../src/render/houseRoofArt')>(),
-  paintHouseRoof: vi.fn(),
-}));
-vi.mock('../src/render/houseWallArt', async importOriginal => ({
-  ...await importOriginal<typeof import('../src/render/houseWallArt')>(),
-  paintHouseWall: vi.fn(),
-}));
+vi.mock('../src/render/houseRoofArt', async importOriginal => ({ ...(await importOriginal<typeof import('../src/render/houseRoofArt')>()), paintHouseRoof: vi.fn() }));
+vi.mock('../src/render/houseWallArt', async importOriginal => ({ ...(await importOriginal<typeof import('../src/render/houseWallArt')>()), paintHouseWall: vi.fn() }));
 
 function context() {
   const uploads: { layer: number; level: number; rgba: Uint8ClampedArray }[] = [];
-  const storage = vi.fn(), deleted = vi.fn();
+  const storage = vi.fn(),
+    deleted = vi.fn();
   const gl = {
-    createTexture: () => ({}), deleteTexture: deleted, texStorage3D: storage,
-    isContextLost: () => false, getExtension: () => null, bindTexture: vi.fn(), texParameteri: vi.fn(),
+    createTexture: () => ({}),
+    deleteTexture: deleted,
+    texStorage3D: storage,
+    isContextLost: () => false,
+    getExtension: () => null,
+    bindTexture: vi.fn(),
+    texParameteri: vi.fn(),
     texSubImage3D(_target: number, level: number, _x: number, _y: number, layer: number, _w: number, _h: number, _d: number, _format: number, _type: number, rgba: Uint8ClampedArray) {
       uploads.push({ layer, level, rgba: rgba.slice() });
     },
@@ -27,14 +27,7 @@ function context() {
 describe('house texture array', () => {
   beforeEach(() => {
     vi.resetModules();
-    vi.stubGlobal('document', { createElement: vi.fn(() => ({
-      getContext: () => ({
-        drawImage: vi.fn(),
-        getImageData: (_x: number, _y: number, width: number, height: number) => ({
-          width, height, data: new Uint8ClampedArray(width * height * 4).fill(255),
-        }),
-      }),
-    })) });
+    vi.stubGlobal('document', { createElement: vi.fn(() => ({ getContext: () => ({ drawImage: vi.fn(), getImageData: (_x: number, _y: number, width: number, height: number) => ({ width, height, data: new Uint8ClampedArray(width * height * 4).fill(255) }) }) })) });
   });
   afterEach(() => vi.unstubAllGlobals());
 
@@ -43,8 +36,10 @@ describe('house texture array', () => {
     houseSurfaceLayer('roof', '', 'tile');
     houseSurfaceLayer('wall', 'barbarian-norse', 'wood');
     houseSurfaceLayer('wall', '', 'brick');
-    const extra = context(), city = context();
-    const normal = new HouseSurfaceTexture(extra.gl), ultra = new HouseSurfaceTexture(city.gl, true);
+    const extra = context(),
+      city = context();
+    const normal = new HouseSurfaceTexture(extra.gl),
+      ultra = new HouseSurfaceTexture(city.gl, true);
     for (let i = 0; i < 3; i++) {
       normal.step();
       ultra.step();
@@ -99,7 +94,12 @@ describe('house texture array', () => {
     expect(storage.mock.calls[1][5]).toBe(32);
     expect(deleted).toHaveBeenCalledWith(original);
     expect(ledger.used()).toBe(2 * bytes);
-    expect(uploads.slice(-17 * 9).filter(m => !m.level).map(m => m.layer)).toEqual(Array.from({ length: 17 }, (_, i) => i));
+    expect(
+      uploads
+        .slice(-17 * 9)
+        .filter(m => !m.level)
+        .map(m => m.layer),
+    ).toEqual(Array.from({ length: 17 }, (_, i) => i));
     expect(uploads[16 * 9].rgba[3]).toBe(uploads[0].rgba[3]);
     atlas.dispose();
     expect(ledger.used()).toBe(0);

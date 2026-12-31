@@ -48,8 +48,7 @@ it('previews distinct compact kasbahs in a secondary town without editing the ma
   const shape = rectangle({ x: 100, y: 100 }, { x: 133.2, y: 133.2 });
   const home = { ...source.buildings[0], culture: { culture: 'medina' }, programme: { role: 'defence.kasbah', landmark: true, wealth: 0.38 } };
   const scene = { ...source, buildings: [home], open_spaces: [] };
-  const city = { scene, partitions: [{ parcels: [{ ...parcel, shape, front: shape.outer.slice(0, 2) }] }],
-    sites: [{ id: home.id, parcel_id: 'p', surface: home.footprint }], layouts: [{ blocks: [], quarters: [], streets: [], culture: 'medina' }] };
+  const city = { scene, partitions: [{ parcels: [{ ...parcel, shape, front: shape.outer.slice(0, 2) }] }], sites: [{ id: home.id, parcel_id: 'p', surface: home.footprint }], layouts: [{ blocks: [], quarters: [], streets: [], culture: 'medina' }] };
   const world = { stats: {}, debug: { v2RustCities: { village: city } }, settlements: [{ key: 'village', population: 900, culture: 'medina' }] } as unknown as World;
   const settings = (seed: string) => ({ options: { seed: 'seed' }, urban: { buildings: { ['village/' + home.id]: { seed } } }, local: {} }) as unknown as V2Settings;
   const first = (await rollBuilding(world, settings('A'), 'village', home.id, () => true))!;
@@ -68,10 +67,8 @@ describe('Shared MU plots', () => {
   const a = { ...source.buildings[0], id: 'a', footprint: [box(102, 118)], programme: { role: 'commerce.stable' } };
   const b = { ...a, id: 'b', footprint: [box(124, 140)], entrance: { x: 132, y: 100 } };
   const batch = { ...source, open_spaces: [], buildings: [a, b] };
-  const main = { ...town[0], scene: batch, layouts: [{ blocks: [], quarters: [], streets: [], culture: 'european-organic' }],
-    sites: [a, b].map(home => ({ id: home.id, parcel_id: 'p', surface: home.footprint })) } as unknown as RustTownSnapshot;
-  const world = { stats: {}, debug: { v2RustCities: { main } },
-    settlements: [{ key: 'main', population: 4000, culture: 'european-organic' }] } as unknown as World;
+  const main = { ...town[0], scene: batch, layouts: [{ blocks: [], quarters: [], streets: [], culture: 'european-organic' }], sites: [a, b].map(home => ({ id: home.id, parcel_id: 'p', surface: home.footprint })) } as unknown as RustTownSnapshot;
+  const world = { stats: {}, debug: { v2RustCities: { main } }, settlements: [{ key: 'main', population: 4000, culture: 'european-organic' }] } as unknown as World;
   const edit = (x: number, y = 115) => ({ center: { x, y }, angle: 0, parcel: 'p', source: JSON.stringify(example(true)) });
   const visible = (w: World) => nativeCityRecords(w)!.main.scene!.buildings;
 
@@ -110,7 +107,12 @@ describe('Shared MU plots', () => {
     expect(insidePlot(home.footprint, plot)).toBe(true);
     expect(insidePlot([box(117, 129)], plot)).toBe(false);
     const rotated = localPlot(plot, { x: 102, y: 115 }, 30);
-    expect(insidePlot(home.footprint.map(p => localPlot(p, { x: 102, y: 115 }, 30)), rotated)).toBe(true);
+    expect(
+      insidePlot(
+        home.footprint.map(p => localPlot(p, { x: 102, y: 115 }, 30)),
+        rotated,
+      ),
+    ).toBe(true);
     expect(insidePlot([box(130, 134)], editingPlot(shape, a, [a, wall]))).toBe(false);
   });
 
@@ -158,74 +160,92 @@ describe('Shared MU plots', () => {
 
 describe('Ultra city display pilot', () => {
   it('rerolls a single stable in the inspector and replays its accepted seed without touching neighbours', async () => {
-    const home = {...source.buildings[0],programme:{role:'commerce.stable', wealth:.6}};
-    const neighbour = {...source.buildings[0],id:'q/b',parcel_id:'q',roof_footprint:[]};
-    const main = {...town[0], scene:{...source,open_spaces:[],buildings:[home,neighbour]},
-      sites:[{id:'p/request', parcel_id:'p',surface:home.footprint}],
-      layouts:[{blocks:[],quarters:[],streets:[],culture:'european-organic'}]};
-    let world = {stats:{},debug:{v2RustCities:{main}},settlements:[{key:'main',population:4000,culture:'european-organic'}]} as unknown as World;
-    const settings = {options:{seed:'seed'},urban:{buildings:{}},local:{}} as unknown as V2Settings;
-    const shapes = new Set<string>(), ranges = new Set<number>();
-    for(let i=0;i<8;i++) {
-      settings.urban!.buildings!['main/p/request'] = {seed:'test-'+i};
-      const next = await rollBuilding(world,settings,'main',home.id,()=>true);
+    const home = { ...source.buildings[0], programme: { role: 'commerce.stable', wealth: 0.6 } };
+    const neighbour = { ...source.buildings[0], id: 'q/b', parcel_id: 'q', roof_footprint: [] };
+    const main = { ...town[0], scene: { ...source, open_spaces: [], buildings: [home, neighbour] }, sites: [{ id: 'p/request', parcel_id: 'p', surface: home.footprint }], layouts: [{ blocks: [], quarters: [], streets: [], culture: 'european-organic' }] };
+    let world = { stats: {}, debug: { v2RustCities: { main } }, settlements: [{ key: 'main', population: 4000, culture: 'european-organic' }] } as unknown as World;
+    const settings = { options: { seed: 'seed' }, urban: { buildings: {} }, local: {} } as unknown as V2Settings;
+    const shapes = new Set<string>(),
+      ranges = new Set<number>();
+    for (let i = 0; i < 8; i++) {
+      settings.urban!.buildings!['main/p/request'] = { seed: 'test-' + i };
+      const next = await rollBuilding(world, settings, 'main', home.id, () => true);
       expect(next).toBeDefined();
       world = next!.world;
       const scene = nativeCityRecords(world)!.main.scene!;
       const drawn = scene.buildings[0];
       expect(scene.buildings[1]).toBe(neighbour);
-      expect(insidePlot(drawn.footprint,shape)).toBe(true);
+      expect(insidePlot(drawn.footprint, shape)).toBe(true);
       shapes.add(JSON.stringify(drawn.footprint));
       ranges.add(drawn.footprint.length);
       expect(city3dScene(scene).buildings[0].volumes.length).toBeGreaterThan(0);
-      const full = await pilotTown(main.scene,[main as unknown as RustTownSnapshot],()=>true,0,{town:'main',settings:next!.settings});
+      const full = await pilotTown(main.scene, [main as unknown as RustTownSnapshot], () => true, 0, { town: 'main', settings: next!.settings });
       expect(full.buildings[0]).toEqual(drawn);
     }
     expect(shapes.size).toBe(8);
     expect(ranges.size).toBeGreaterThanOrEqual(2);
   });
   it('recognises roofed service previews without converting empty land, open sites or household deficits', async () => {
-    const programme={role:'commerce.stable',deficit:{cause:'pente'},massing:[{roof:'gable',eave_m:4,cover:'tile'}]};
-    const home = {...source.buildings[0],function:'open_space' as const,diagnostics:['silhouette:preview'],programme};
-    const run = async (item: PlacedBuilding) => (await pilotTown({...source,buildings:[item]},town,()=>true)).buildings[0];
+    const programme = { role: 'commerce.stable', deficit: { cause: 'pente' }, massing: [{ roof: 'gable', eave_m: 4, cover: 'tile' }] };
+    const home = { ...source.buildings[0], function: 'open_space' as const, diagnostics: ['silhouette:preview'], programme };
+    const run = async (item: PlacedBuilding) => (await pilotTown({ ...source, buildings: [item] }, town, () => true)).buildings[0];
     const visible = await run(home);
     expect(visible.function).toBe('workshop');
     expect(home.function).toBe('open_space');
     expect(visible.footprint).not.toEqual(home.footprint);
-    for(const plain of [{...home,diagnostics:[]},{...home,domestic_units:1},
-      {...home,programme:{...programme,role:'open.common'}},{...home,programme:{...programme,massing:[]}}])
+    for (const plain of [
+      { ...home, diagnostics: [] },
+      { ...home, domestic_units: 1 },
+      { ...home, programme: { ...programme, role: 'open.common' } },
+      { ...home, programme: { ...programme, massing: [] } },
+    ])
       expect(await run(plain)).toBe(plain);
   });
   it('varies compact stables and respects a tapering frontage on every draw', async () => {
-    const triangle={...parcel, shape:{outer:[{x:100,y:100},{x:120,y:100},{x:100,y:118}],holes:[]},front:[{x:100,y:100},{x:120,y:100}]};
-    const home={...source.buildings[0],programme:{role:'horse_stable'},footprint:[rectangle({x:101,y:101},{x:109,y:108})]};
-    const city={partitions:[{parcels:[triangle]}]} as unknown as RustTownSnapshot;
+    const triangle = {
+      ...parcel,
+      shape: {
+        outer: [
+          { x: 100, y: 100 },
+          { x: 120, y: 100 },
+          { x: 100, y: 118 },
+        ],
+        holes: [],
+      },
+      front: [
+        { x: 100, y: 100 },
+        { x: 120, y: 100 },
+      ],
+    };
+    const home = { ...source.buildings[0], programme: { role: 'horse_stable' }, footprint: [rectangle({ x: 101, y: 101 }, { x: 109, y: 108 })] };
+    const city = { partitions: [{ parcels: [triangle] }] } as unknown as RustTownSnapshot;
     const forms = new Set<string>();
-    for (let i=0; i<6; i++) {
-      const after=await pilotTown({...source, buildings:[home]},[city],()=>true,i);
-      const parts=after.buildings[0].footprint;
+    for (let i = 0; i < 6; i++) {
+      const after = await pilotTown({ ...source, buildings: [home] }, [city], () => true, i);
+      const parts = after.buildings[0].footprint;
       expect(after.buildings[0]).not.toBe(home);
-      expect(insidePlot(parts,triangle.shape)).toBe(true);
+      expect(insidePlot(parts, triangle.shape)).toBe(true);
       forms.add(JSON.stringify(parts));
     }
     expect(forms.size).toBe(6);
   });
   it('keeps a fixed survey origin on an oblique lot, including after an asymmetric extension', () => {
-    const origin={x:122,y:126}, angle=37;
-    const plot=localPlot(shape,origin,angle);
-    const d=example(true);
-    d.levels[0].parts.push(part(rectangle({x:8,y:0},{x:15,y:4})));
-    expect(designInside(d,plot)).toBe(true);
-    const center=offset(origin,projectionOffset(d),angle);
-    const after=projectWorkshopEdit(source.buildings[0],parcel,{center,angle,parcel:'p',source:JSON.stringify(d)});
-    const mapped=after.footprint.flatMap(p=>p.outer);
-    const expected=offset(origin,{x:-8,y:-5},angle);
-    expect(mapped.some(q=>Math.hypot(q.x-expected.x,q.y-expected.y)<1e-6)).toBe(true);
-    d.levels.push(level([part(rectangle({x:5,y:-1},{x:86,y:1}))]));
-    expect(designInside(d,plot)).toBe(false);
-    expect(fitOrigin(d,plot)).toBeUndefined();
-    const courtyard={...plot,holes:[rectangle({x:1,y:1},{x:3,y:3}).outer]};
-    expect(designInside(example(true),courtyard)).toBe(false);
+    const origin = { x: 122, y: 126 },
+      angle = 37;
+    const plot = localPlot(shape, origin, angle);
+    const d = example(true);
+    d.levels[0].parts.push(part(rectangle({ x: 8, y: 0 }, { x: 15, y: 4 })));
+    expect(designInside(d, plot)).toBe(true);
+    const center = offset(origin, projectionOffset(d), angle);
+    const after = projectWorkshopEdit(source.buildings[0], parcel, { center, angle, parcel: 'p', source: JSON.stringify(d) });
+    const mapped = after.footprint.flatMap(p => p.outer);
+    const expected = offset(origin, { x: -8, y: -5 }, angle);
+    expect(mapped.some(q => Math.hypot(q.x - expected.x, q.y - expected.y) < 1e-6)).toBe(true);
+    d.levels.push(level([part(rectangle({ x: 5, y: -1 }, { x: 86, y: 1 }))]));
+    expect(designInside(d, plot)).toBe(false);
+    expect(fitOrigin(d, plot)).toBeUndefined();
+    const courtyard = { ...plot, holes: [rectangle({ x: 1, y: 1 }, { x: 3, y: 3 }).outer] };
+    expect(designInside(example(true), courtyard)).toBe(false);
   });
 
   it('faces the street and rejects holes and parts over the boundary', () => {
@@ -391,11 +411,11 @@ describe('Ultra city display pilot', () => {
 });
 
 it('lets the native allocation apply a pending fort choice before rerolling the old inn', async () => {
-  const home = { ...source.buildings[0], programme: { role: 'commerce.inn', wealth: .6 } };
+  const home = { ...source.buildings[0], programme: { role: 'commerce.inn', wealth: 0.6 } };
   const main = { ...town[0], scene: { ...source, buildings: [home] }, layouts: [{ streets: [], blocks: [], quarters: [] }] };
   const world = { debug: { v2RustCities: { main } }, settlements: [{ key: 'main' }] } as unknown as World;
   const settings = { urban: { local: { main: { parcels: { overrides: { parcels: { p: { role: 'defence.fort' } } } } } } } } as unknown as V2Settings;
-  expect(await rollBuilding(world,settings,'main',home.id,()=>true)).toBeUndefined();
+  expect(await rollBuilding(world, settings, 'main', home.id, () => true)).toBeUndefined();
 });
 
 it('carries a bridge, both towers and the edited rooms through city projection and back', async () => {
@@ -404,49 +424,43 @@ it('carries a bridge, both towers and the edited rooms through city projection a
   const { planAt } = await import('../../src/v2/atelier/placement');
   const { area } = await import('../../src/v2/atelier/geometry');
   const d = example(false);
-  const a = part(rectangle({x:0,y:0},{x:6,y:6}));
-  const b = part(rectangle({x:14,y:0},{x:20,y:6}));
-  const bridge = part(rectangle({x:0,y:0},{x:20,y:6}));
-  d.levels = [level([a,b],4),level([bridge],3)];
-  for (const l of d.levels) l.layout = {
-    rooms: l.parts.map((p,body) => ({ kind:'hall', body, area:area(p), outline:p.outer })),
-    doors:[], windows:[], stairs:[], hearths:[],
-  };
-  const edit = {source:JSON.stringify(d), center:{x:120,y:125}, angle:90, parcel:'p'};
+  const a = part(rectangle({ x: 0, y: 0 }, { x: 6, y: 6 }));
+  const b = part(rectangle({ x: 14, y: 0 }, { x: 20, y: 6 }));
+  const bridge = part(rectangle({ x: 0, y: 0 }, { x: 20, y: 6 }));
+  d.levels = [level([a, b], 4), level([bridge], 3)];
+  for (const l of d.levels) l.layout = { rooms: l.parts.map((p, body) => ({ kind: 'hall', body, area: area(p), outline: p.outer })), doors: [], windows: [], stairs: [], hearths: [] };
+  const edit = { source: JSON.stringify(d), center: { x: 120, y: 125 }, angle: 90, parcel: 'p' };
   const home = projectWorkshopEdit(source.buildings[0], parcel, edit);
-  const scene = city3dScene({...source, buildings:[home]});
-  const {volumes,ground_z_m} = scene.buildings[0];
+  const scene = city3dScene({ ...source, buildings: [home] });
+  const { volumes, ground_z_m } = scene.buildings[0];
   expect(volumes).toHaveLength(3);
-  const above = volumes.filter(v=>v.z_m > ground_z_m);
+  const above = volumes.filter(v => v.z_m > ground_z_m);
   expect(above).toHaveLength(1);
-  expect(above[0]).toMatchObject({z_m:ground_z_m+4,wall_height_m:3});
-  const ground = volumes.filter(v=>v.z_m === ground_z_m);
-  expect(ground.map(v=>area(v.footprint[0]))).toEqual([36,36]);
-  const house = placedHouse(home,[home])!;
+  expect(above[0]).toMatchObject({ z_m: ground_z_m + 4, wall_height_m: 3 });
+  const ground = volumes.filter(v => v.z_m === ground_z_m);
+  expect(ground.map(v => area(v.footprint[0]))).toEqual([36, 36]);
+  const house = placedHouse(home, [home])!;
   const prepared = await workshopPlan(house.atelier!);
-  const plan = planAt(prepared,edit.center,edit.angle);
-  expect(plan.storeys.map(s=>s.rooms.map(r=>r.area))).toEqual([[36,36],[120]]);
-  expect(plan.storeys[0].rooms[0].outline[0]).toEqual({x:123,y:115});
-  expect(prepared.design.levels.map(l=>l.parts.length)).toEqual([2,1]);
-  const lower = plan.cutaway(0,false);
-  const upper = plan.cutaway(1,false);
+  const plan = planAt(prepared, edit.center, edit.angle);
+  expect(plan.storeys.map(s => s.rooms.map(r => r.area))).toEqual([[36, 36], [120]]);
+  expect(plan.storeys[0].rooms[0].outline[0]).toEqual({ x: 123, y: 115 });
+  expect(prepared.design.levels.map(l => l.parts.length)).toEqual([2, 1]);
+  const lower = plan.cutaway(0, false);
+  const upper = plan.cutaway(1, false);
   expect(upper.floor - lower.floor).toBeCloseTo(4);
   expect(lower.count).toBeGreaterThan(0);
   expect(upper.count).toBeGreaterThan(lower.count);
   expect(upper.data.every(Number.isFinite)).toBe(true);
   expect(lower.centre).toEqual(edit.center);
-  expect(lower.corners).toContainEqual({x:123,y:135});
-  expect(lower.corners).toContainEqual({x:123,y:115});
+  expect(lower.corners).toContainEqual({ x: 123, y: 135 });
+  expect(lower.corners).toContainEqual({ x: 123, y: 115 });
 });
 
 it('outlines both the tower and main hall from either pick, excluding the other building on their plot', async () => {
   const { buildingRings } = await import('../../src/v2/page/worldPicking');
-  const buildings = ['castle','castle','stables'].map((nativeId,i)=>({
-    nativeId, nativeParcelId:'p', kind:'collective',
-    poly:rectangle({x:i*8,y:0},{x:i*8+8,y:8}).outer,
-  }));
-  const world = {urban:{buildings}} as unknown as World;
-  for (const index of [0,1]) {
-    expect(buildingRings(world,{settlement:'main',index,building:buildings[index]})).toEqual([buildings[0].poly,buildings[1].poly]);
+  const buildings = ['castle', 'castle', 'stables'].map((nativeId, i) => ({ nativeId, nativeParcelId: 'p', kind: 'collective', poly: rectangle({ x: i * 8, y: 0 }, { x: i * 8 + 8, y: 8 }).outer }));
+  const world = { urban: { buildings } } as unknown as World;
+  for (const index of [0, 1]) {
+    expect(buildingRings(world, { settlement: 'main', index, building: buildings[index] })).toEqual([buildings[0].poly, buildings[1].poly]);
   }
 });

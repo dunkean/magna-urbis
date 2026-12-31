@@ -210,7 +210,11 @@ export function createCompositionDialog(selection: () => Selection, current: () 
   const boardHead = el('div', 'create-board-head');
   boardHead.append(boardTitle, recast);
   const boardHint = el('p', 'create-board-hint');
-  const protectedNote = el('p', 'create-protected', t('Les modifications sont conservées si le candidat peut les accueillir. En cas de conflit, vous pourrez choisir explicitement de remplacer le bâtiment.', 'Compatible candidates keep your edits. If there is a conflict, you can explicitly choose to replace the building.'));
+  const protectedNote = el(
+    'p',
+    'create-protected',
+    t('Les modifications sont conservées si le candidat peut les accueillir. En cas de conflit, vous pourrez choisir explicitement de remplacer le bâtiment.', 'Compatible candidates keep your edits. If there is a conflict, you can explicitly choose to replace the building.'),
+  );
   const status = el('p', 'create-status');
   status.setAttribute('role', 'status');
   const alert = el('p', 'create-error');

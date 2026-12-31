@@ -114,8 +114,7 @@ function occupied(s: Shape): boolean {
 function bayEdges(left: number, right: number, count: number, rng: Rng, minimum: number) {
   const pitch = (right - left) / count;
   const shift = Math.min(1.65, pitch * 0.21, Math.max(0, (pitch - minimum) / 2));
-  return Array.from({ length: count + 1 }, (_, i) =>
-    i === 0 ? left : i === count ? right : left + pitch * i + rng.range(-shift, shift));
+  return Array.from({ length: count + 1 }, (_, i) => (i === 0 ? left : i === count ? right : left + pitch * i + rng.range(-shift, shift)));
 }
 
 // A narrow range can support a gallery or a flight, but not both abreast.
@@ -137,17 +136,15 @@ function narrowRange({ floor, junctions }: Wing, court: Point, service: boolean,
     return shape(sign === side ? points.reverse() : points);
   };
   // A 3 m flight plus two 90 cm landings and wall margins.
-  const start = 5.6, end = 2 * hu;
+  const start = 5.6,
+    end = 2 * hu;
   const width = Math.min(1.75, 2 * hv - 2.85);
   const first = service && end - start >= 7.5 ? start + 2.2 : start;
   const count = Math.max(1, Math.min(20, Math.floor((end - first) / 5)));
   const edges = bayEdges(first, end, count, rng, 4.8);
   const rooms = Array.from({ length: count }, (_, i) => bay(edges[i], width, edges[i + 1], 2 * hv));
   if (!rooms.every(occupied)) return;
-  return {
-    landing: bay(0, 0, start, 2 * hv), gallery: bay(start, 0, end, width),
-    service: first > start ? bay(start, width, first, 2 * hv) : undefined, rooms,
-  };
+  return { landing: bay(0, 0, start, 2 * hv), gallery: bay(start, 0, end, width), service: first > start ? bay(start, width, first, 2 * hv) : undefined, rooms };
 }
 
 function divide({ floor, junctions }: Wing, rng: Rng, greatHall: boolean, court: Point, workshopFront?: Point): { gallery: Shape; rooms: Shape[] } {
@@ -199,11 +196,8 @@ function divide({ floor, junctions }: Wing, rng: Rng, greatHall: boolean, court:
       const end = dot(sub(workshopFront, c), u) < 0;
       const fraction = rng.range(0.65, 0.73);
       const cut = l + (r - l) * (end ? 1 - fraction : fraction);
-      const bays = [rect(l - 1, -hv - 1, cut, hv + 1), rect(cut, -hv - 1, r + 1, hv + 1)]
-        .flatMap(half => clip([bank], [half], 'intersection'));
-      if (bays.length === 2 && bays.every(b => valid(b) && !b.holes.length && area(b) >= 8 &&
-          inscribed(b.outer, [], 0.1, 1.3).r >= 1.15 && shared(b, gallery.outer).length >= 1.8) &&
-          Math.max(...bays.map(area)) >= 18) rooms.push(...bays);
+      const bays = [rect(l - 1, -hv - 1, cut, hv + 1), rect(cut, -hv - 1, r + 1, hv + 1)].flatMap(half => clip([bank], [half], 'intersection'));
+      if (bays.length === 2 && bays.every(b => valid(b) && !b.holes.length && area(b) >= 8 && inscribed(b.outer, [], 0.1, 1.3).r >= 1.15 && shared(b, gallery.outer).length >= 1.8) && Math.max(...bays.map(area)) >= 18) rooms.push(...bays);
       else if (shared(bank, gallery.outer).length >= 1.8) rooms.push(bank);
       else return open;
       continue;
@@ -264,11 +258,18 @@ export function academicLayout(map: Footprint, level: number, toward: Point, see
   const wings = ranges(map);
   // An attached range takes its circulation from the shared wall, not
   // the notional entrance of the card used to generate the addition.
-  const contacts = adjoining && wings.flatMap(wing => adjoining.rooms.map(room => {
-    const { center, length } = shared(wing.floor, room.outline);
-    const priority = ['passage','landing','gallery','hall','shop','gateway','porch'].includes(room.kind) ? 1 : 0;
-    return { wing, point: center, length, priority };
-  })).filter(c => c.length >= 1.2).sort((a,b) => b.priority-a.priority || b.length-a.length);
+  const contacts =
+    adjoining &&
+    wings
+      .flatMap(wing =>
+        adjoining.rooms.map(room => {
+          const { center, length } = shared(wing.floor, room.outline);
+          const priority = ['passage', 'landing', 'gallery', 'hall', 'shop', 'gateway', 'porch'].includes(room.kind) ? 1 : 0;
+          return { wing, point: center, length, priority };
+        }),
+      )
+      .filter(c => c.length >= 1.2)
+      .sort((a, b) => b.priority - a.priority || b.length - a.length);
   const entry = contacts?.[0] ?? (level === 0 ? approach(wings, map, toward) : undefined);
   if (entry) entry.wing.junctions.push(entry.point);
   const largest = wings.reduce((a, b) => (area(a.floor) >= area(b.floor) ? a : b));
@@ -292,8 +293,7 @@ export function academicLayout(map: Footprint, level: number, toward: Point, see
     // do this to a through-route, an entrance or an isolated upper floor.
     // Two terminal ranges touching only one another form an independent
     // upper component. Reserve their junction on both sides.
-    const pair = level > 0 && wing.junctions.length === 1 && wings.some(other =>
-      other !== wing && other.junctions.length === 1 && other.junctions[0] === wing.junctions[0]);
+    const pair = level > 0 && wing.junctions.length === 1 && wings.some(other => other !== wing && other.junctions.length === 1 && other.junctions[0] === wing.junctions[0]);
     // The rear bay over a compact shop is a destination. Its only
     // connection already faces the landing in the main range.
     const rear = production && pair && wings.length === 2 && wing !== largest && !above;

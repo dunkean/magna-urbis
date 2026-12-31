@@ -8,7 +8,7 @@ function matches(a: Shape, b: Shape) {
   return Math.abs(area(a) - area(b)) < 1e-6 && size(clip([a], [b], 'xor')) < 1e-6;
 }
 export function detached(p: Shape, land: Shape[]) {
-  return land.length > 1 && land.some(component => matches(p,component));
+  return land.length > 1 && land.some(component => matches(p, component));
 }
 export function singleAnnex(level: Level, p: Part) {
   const plan = level.fixed ?? level.layout;
@@ -21,8 +21,8 @@ export function singleAnnex(level: Level, p: Part) {
 }
 export function annexKind(level: Level, land: Shape[], outline: Part['outer'], indoorOnly = false): AnnexUse | undefined {
   const piece = shape(outline);
-  if (!detached(piece,land)) return;
-  const requested = level.parts.find(p => p.annexUse && matches(piece,p))?.annexUse;
+  if (!detached(piece, land)) return;
+  const requested = level.parts.find(p => p.annexUse && matches(piece, p))?.annexUse;
   if (requested) return requested;
   const m2 = area(piece);
   return !indoorOnly && m2 <= 7 ? 'privy' : m2 < 16 ? 'store' : m2 <= 70 ? 'workshop' : undefined;

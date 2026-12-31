@@ -112,13 +112,15 @@ const unlistenQuality = onDisplayQualityChange(({ changed }) => {
   }
 });
 onPageLeft(unlistenQuality);
-onPageLeft(onEffectsChange(resize => {
-  if (resize) state.client.viewer.resizeForInterface();
-  if (state.world) {
-    state.client.viewer.invalidate();
-    actions.scheduleAppearance(true);
-  }
-}));
+onPageLeft(
+  onEffectsChange(resize => {
+    if (resize) state.client.viewer.resizeForInterface();
+    if (state.world) {
+      state.client.viewer.invalidate();
+      actions.scheduleAppearance(true);
+    }
+  }),
+);
 // Mounted after every form it syncs; it also runs initializeLanguage once every language listener exists.
 mountPreferences(state, actions);
 startJournal(String(import.meta.env.VITE_BUILD_COMMIT ?? 'local'));

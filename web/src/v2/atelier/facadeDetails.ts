@@ -40,14 +40,7 @@ export function facadeDetails(d: Design, plan: InteriorPlan, lift?: (wall: Wall)
           const rows = Math.round(level.height / 0.5);
           for (let k = 0; k < rows; k++) {
             const wide = k % 2 ? 0.46 : 0.31;
-            panel(
-              end ? end - wide : 0,
-              end ? end : wide,
-              (k * level.height) / rows,
-              ((k + 1) * level.height) / rows - 0.03,
-              0.042,
-              k % 2 ? 'wall@c3af93' : 'wall@bba385',
-            );
+            panel(end ? end - wide : 0, end ? end : wide, (k * level.height) / rows, ((k + 1) * level.height) / rows - 0.03, 0.042, k % 2 ? 'wall@c3af93' : 'wall@bba385');
           }
         }
       }
@@ -62,8 +55,8 @@ export function facadeDetails(d: Design, plan: InteriorPlan, lift?: (wall: Wall)
         // Supply exactly the same four corners as MU volumeDetails. Only the
         // plan supplies positions. MU's joinery fits sills, jambs and leaves.
         const draw = door ? facadeDoor : facadeQuad;
-        if(sign > 0) draw(mesh, a, b, 1, from, to, base + low, base + high, .04, OPENING);
-        else draw(mesh, b, a, 1, length-to, length-from, base + low, base + high, .04, OPENING);
+        if (sign > 0) draw(mesh, a, b, 1, from, to, base + low, base + high, 0.04, OPENING);
+        else draw(mesh, b, a, 1, length - to, length - from, base + low, base + high, 0.04, OPENING);
       }
     }
     floor += level.height;

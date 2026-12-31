@@ -191,9 +191,7 @@ function fillsCourtyard(shape: Shape, m: MassingPiece, volumes: ResolvedVolume[]
   if (!shape.holes?.length || !volumes.length) return false;
   const prior = courtChecks.get(m);
   if (prior?.shape === shape) return prior.fills;
-  const fills = volumes.some(v =>
-    !v.minor && !v.base_m && shape.holes.some(hole => intersection(v.shape, { outer: hole, holes: [] }).some(p => netPolygonArea(p.outer, p.holes) > 0.01)),
-  );
+  const fills = volumes.some(v => !v.minor && !v.base_m && shape.holes.some(hole => intersection(v.shape, { outer: hole, holes: [] }).some(p => netPolygonArea(p.outer, p.holes) > 0.01)));
   courtChecks.set(m, { shape, fills });
   return fills;
 }
@@ -208,7 +206,8 @@ export function withVolumeFaces(volume: ResolvedVolume): ResolvedVolume {
   return decoded;
 }
 function decodeFaces(resolved: ResolvedVolume, v: MassingVolume): void {
-  const pans = readFaces(v.pans), gables = readFaces(v.gables);
+  const pans = readFaces(v.pans),
+    gables = readFaces(v.gables);
   if (pans) {
     resolved.pans = pans;
     if (Array.isArray(v.pan_lines))
