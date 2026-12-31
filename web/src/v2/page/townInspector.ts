@@ -14,6 +14,7 @@ import { populationText, populationShortfallText } from '../../render/cityPopula
 import { validateSettings } from '../project';
 import type { V2Settings, V2TownStage } from '../contracts';
 import { runSettingsTransaction } from '../subdivisionEdits';
+import { redrawTownPlan } from './editHistory';
 import { urbanParameterHelp } from '../urbanParameterHelp';
 import { townUrban, retainProtectedBuildingEdits, type BuildingEdit } from '../edits';
 import { mountUrbanControls, writeUrbanControl } from '../urbanControls';
@@ -55,14 +56,16 @@ export function createTownInspector(state: PageState, actions: PageActions) {
   /** A new draw of every stage of one town. */
   async function rerollTown(key: string): Promise<void> {
     if (state.busy) return;
-    resetUrbanChildren(state.settings, { kind: 'settlement', key }, 'layout.tissue');
-    dropTownEdits(key, state.settings);
-    rerollSettlement(state.settings, key);
-    const entrances = rerollTownEntrances(state.settings, state.world, [key]);
-    $<HTMLInputElement>('#seed').value = state.settings.options.seed;
-    actions.touchRecipe();
-    if (entrances && !(await actions.generate('roads'))) return;
-    await actions.generate('town', key);
+    await redrawTownPlan(state, async () => {
+      resetUrbanChildren(state.settings, { kind: 'settlement', key }, 'layout.tissue');
+      dropTownEdits(key, state.settings);
+      rerollSettlement(state.settings, key);
+      const entrances = rerollTownEntrances(state.settings, state.world, [key]);
+      $<HTMLInputElement>('#seed').value = state.settings.options.seed;
+      actions.touchRecipe();
+      if (entrances && !(await actions.generate('roads'))) return false;
+      return actions.generate('town', key);
+    });
   }
   /** The town fields of the inspector edit a draft of the settings, never the project: a run of the town copies the
    * draft's entries of that town into the project as one transaction (a refused or failed run restores the settings and

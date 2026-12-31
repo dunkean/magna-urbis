@@ -75,7 +75,7 @@ export interface EditHistoryControl {
   depth(): { undo: number; redo: number };
   /** One page edit (building edits) as a transaction: held out of the autosave, one undo entry when `run` resolves,
    * the committed recipe and map restored when it throws (the error is rethrown). */
-  edit<R>(label: string, run: () => Promise<R>): Promise<R>;
+  edit<R>(label: string, run: () => Promise<R>, ok?: (result: R) => boolean): Promise<R>;
   /** A change of the notes, of the tracing paper or of the building palettes: one undo entry, which gives back these alone, without a run. */
   note(label: string, change: () => void, coalesce?: string): void;
 }
@@ -90,6 +90,13 @@ const editorHasDraft = (state: PageState): boolean => {
 const controls = new WeakMap<PageState, EditHistoryControl>();
 export function editHistoryOf(state: PageState): EditHistoryControl | undefined {
   return controls.get(state);
+}
+
+/** Rerouting the entrances and drawing the town are one edit. If either
+ * generation is refused, restore both the recipe and the original roads. */
+export function redrawTownPlan(state: PageState, run: () => Promise<boolean>): Promise<boolean> {
+  const history = editHistoryOf(state);
+  return history ? history.edit('Settlement edit', run, done => done) : run();
 }
 
 export function installEditHistory(state: PageState, actions: PageActions): EditHistoryControl {
@@ -403,7 +410,7 @@ export function installEditHistory(state: PageState, actions: PageActions): Edit
       return () => listeners.delete(listener);
     },
     depth: () => history.depth,
-    edit: (label, run) => transaction(label, run, { hold: true, rollback: true }),
+    edit: (label, run, ok) => transaction(label, run, { hold: true, rollback: true, ok }),
     note: noteChange,
   };
   controls.set(state, control);

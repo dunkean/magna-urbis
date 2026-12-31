@@ -21,6 +21,7 @@ import { mountRegionControls } from '../regionControls';
 import { canMakeRegionalRoads, hasRegionalRoads, makeRegionalRoads } from './regionalRoads';
 import { mountMapControls } from '../mapControls';
 import { migrateUrbanSeeds, rerollTownEntrances, rerollUrbanSeeds } from '../urbanSeeds';
+import { redrawTownPlan } from './editHistory';
 import { rerollSeed } from '../../../../rust/bridge/generationSeed';
 import { $ } from './dom';
 
@@ -59,9 +60,9 @@ export function createStageChainActions(state: PageState, actions: PageActions) 
     const order: V2TownStage[] = ['layout', 'parcels', 'programme', 'buildings'];
     const minimum: V2TownStage = stage === 'composition' || stage === 'streets' ? 'layout' : stage === 'parcels' ? 'parcels' : stage === 'programme' ? 'programme' : 'buildings';
     const target = order[Math.max(order.indexOf(minimum), ...keys.map(key => order.indexOf((state.world?.stats[`v2.urbanStage:${key}`] ?? 'buildings') as V2TownStage)))];
-    if (entrances && !(await actions.generate('roads'))) return false;
-    if (keys.length === 1) return actions.generate('town', keys[0], target, undefined, undefined, output);
-    return actions.generate('towns', undefined, target, undefined, keys, output);
+    const draw = () => (keys.length === 1 ? actions.generate('town', keys[0], target, undefined, undefined, output) : actions.generate('towns', undefined, target, undefined, keys, output));
+    if (!entrances) return draw();
+    return redrawTownPlan(state, async () => (await actions.generate('roads')) && draw());
   }
 
   /** `family`: run the whole family (cached upstream stages are kept) instead of previewing this stage. */

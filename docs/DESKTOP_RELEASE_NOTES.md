@@ -1,5 +1,6 @@
 ## Alpha 0.3.33
 
+- Undoing a new town plan now restores both the town and its regional roads in one step.
 - Open row houses in the workshop even when tiny gaps between room outlines used to break the floor plan.
 - Switch a quarter to an orthogonal grid without losing the selected district when the surrounding town plan changes.
 - Fix a coastal terrain shader error that prevented procedural maps from generating with WebGPU.
