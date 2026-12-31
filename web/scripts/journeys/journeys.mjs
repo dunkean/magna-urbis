@@ -158,6 +158,13 @@ async function buildTown(page, population, culture, extent, walls) {
     async ({ population, culture, extent, walls }) => {
       const main = { key: 'main', name: '', population, culture, siteType: 'auto', sitePrefs: {} };
       const api = window.__v2Test;
+      if (walls === 'single') {
+        // Use the curtain planner. A forced footprint trace only accepts gate changes.
+        const settings = api.settings();
+        const layout = settings.urban?.layout;
+        settings.urban = { ...settings.urban, layout: { ...layout, fortification: 'wall', footprint: { ...layout?.footprint, mechanism: 'accessibility' } } };
+        await api.loadSettings(settings);
+      }
       await api.runRegion({ extent, options: { population, culture, seed: 'pal', mapSize: extent, walls }, region: { autoBuildPopulation: 0, placement: { mode: 'list', list: [main] } }, places: 'main' });
       await api.settled({ timeout: 90000 });
       const town = api.world().settlements.find(t => t.key === 'main');
@@ -170,6 +177,16 @@ async function buildTown(page, population, culture, extent, walls) {
 
 export async function large({ page, step, town, look }) {
   await step('60,000 people on 8 km', () => buildTown(page, 60000, 'bastide', 8000, 'none'), { slow: 300000 });
+  await step('check requested terrain backend', () =>
+    page.evaluate(() => {
+      const api = window.__v2Test,
+        { terrain, runtime } = api.settings(),
+        { backend } = api.stageReport('main');
+      if (!runtime.autoBackend && runtime.compute === 'gpu' && terrain.compute === 'gpu-f32' && backend.terrain !== 'rust-webgpu') throw Error('WebGPU sampling lost');
+      if (terrain.generationCompute === 'gpu-erosion' && backend.generation !== 'gpu-erosion-f32') throw Error('GPU erosion lost');
+      return JSON.stringify(backend);
+    }),
+  );
   const centre = await town((world, t) => t.center);
   await step(
     'approach in 3D',
@@ -190,7 +207,7 @@ export async function large({ page, step, town, look }) {
       () =>
         page.evaluate(async preset => {
           const api = window.__v2Test;
-          await api.setShotAppearance(preset, 6);
+          await api.setShotAppearance(preset, 0.5);
           await api.settled({ timeout: 45000 });
           const report = api.style();
           if (report.requested?.preset !== preset || report.presenter !== 'composed' || report.materialPending || !report.layers.length) throw Error('Style did not settle');
@@ -203,7 +220,7 @@ export async function large({ page, step, town, look }) {
 
 /** Use the actual wall grips and the delayed whole-town command. A changed overlay alone is insufficient. */
 export async function redrawWall({ page, step, town, tool, look }) {
-  await step('fortified town', () => buildTown(page, 3500, 'khmer', 5000, 'single'), { slow: 120000 });
+  await step('fortified town', () => buildTown(page, 1200, 'khmer', 3000, 'single'), { slow: 120000 });
   const wall = () => town((w, t, u) => u.walls?.find(w => w.role === 'town' && w.path.length > 3)?.path);
   const before = await wall();
   const gates = () => town((w, t, u) => u.walls?.find(w => w.role === 'town')?.gates?.length);
@@ -221,9 +238,18 @@ export async function redrawWall({ page, step, town, tool, look }) {
       await page.locator('.bt-levels button[data-level=""]').click();
       await look(side, 3);
       await page.mouse.click(330, 420);
+      // A dense curtain only reveals grips near the pointer after selection.
+      await page.mouse.move(332, 421);
+      await page.mouse.move(330, 420);
       // On a long curtain both vertices can be off screen. Insert at the visible midpoint.
       const points = page.locator('.handle.middle[data-shape^="wall:"]');
-      await points.first().waitFor({ state: 'attached' });
+      await points
+        .first()
+        .waitFor({ state: 'attached' })
+        .catch(async () => {
+          const keys = await town((w, t) => w.debug.v2RustCities[t.key].layouts[0].enclosures.map(e => e.edit_key));
+          throw Error('No curtain grips on ' + keys.join(', '));
+        });
       const grip = await points.evaluateAll(
         nodes =>
           nodes
@@ -283,6 +309,7 @@ export async function culture(journey) {
 }
 
 /** Where to click for a card, and the zoom: read in the page from the map, its first town and the plan of the town. */
+const CARD_KIND = { Town: 'settlement', Quarter: 'quarter', Block: 'block', Lot: 'parcel', House: 'building' };
 const PLACES = {
   House: [5, houseNearCentre],
   Lot: [5, houseNearCentre],
@@ -347,12 +374,21 @@ function houseNearCentre(world, town, urban) {
     .sort((a, b) => Math.hypot(a.x - from.x, a.y - from.y) - Math.hypot(b.x - from.x, b.y - from.y))[0];
 }
 
+// Compare the occupied ground per quarter, independently of regenerated IDs
+// and the order in which the planner returned the blocks.
+function blockOutlines(world, town) {
+  const layout = world.debug.v2RustCities[town.key].layouts[0];
+  const byQuarter = layout.quarters.map(() => []);
+  for (const block of layout.blocks) byQuarter[block.quarter].push(JSON.stringify(block.shape.outer.map(p => [Math.round(p.x * 1000), Math.round(p.y * 1000)])));
+  return byQuarter.map(rings => rings.sort().join('|'));
+}
+
 /** Every control of a card, used once; what changed the map is undone and must give it back. */
 export const card = level => async journey => {
-  const { page, step, wait, idle, town, look, tool, keep, controls, control, undo, closeDialogs, record, timeLeft } = journey,
+  const { page, step, wait, idle, town, look, tool, keep, controls, control, undo, closeDialogs, timeLeft } = journey,
     [scale, read] = PLACES[level],
     at = await town(read);
-  if (!at) return record('card', 'none of these on this map', []);
+  if (!at) throw Error('No ' + level + ' on the test map');
   const inCard = '#beta-card button, #beta-card select, #beta-card input, #beta-card summary, #beta-card [role="switch"]',
     text = () =>
       page.evaluate(() => {
@@ -381,7 +417,7 @@ export const card = level => async journey => {
     await wait(500);
     await idle();
   };
-  const taken = { Town: 'settlement', Quarter: 'quarter', Block: 'block', Lot: 'parcel', House: 'building' }[level];
+  const taken = CARD_KIND[level];
   await step('card', select, {
     judge: async ({ notes }) => {
       if (!(await text())) return void notes.push('NO CARD');
@@ -390,13 +426,17 @@ export const card = level => async journey => {
     },
   });
   await keep('start');
-  for (const { name, tag } of (await controls(inCard)).filter(({ name, off }) => !off && !/^(Close|×|Map|Reduce|Fold)$/i.test(name))) {
-    if (timeLeft() < 20000) return record('rest of the card', 'not reached', []);
-    const find = async () => (await controls(inCard)).find(entry => entry.name === name && entry.tag === tag);
+  const list = (await controls(inCard)).filter(({ name, off }) => !off && !/^(Close|×|Map|Reduce|Fold)$/i.test(name));
+  for (let i = journey.start ?? 0; i < list.length; i++) {
+    const { name, tag, type } = list[i];
+    if (timeLeft() < 20000) return journey.resumeAt(i);
+    // The slider and the numeric input have the same visible label.
+    const find = async () => (await controls(inCard)).find(entry => entry.name === name && entry.tag === tag && entry.type === type);
     if (!(await find())) await select();
     const found = await find();
     if (!found || found.off) continue;
     const before = [await text(), await around()];
+    const blocks = level === 'Quarter' && name === 'Orthogonal grid' ? await town(blockOutlines) : undefined;
     let changed = [];
     await step(
       name,
@@ -412,6 +452,10 @@ export const card = level => async journey => {
       {
         judge: async ({ notes, said, dialogs }) => {
           changed = await keep('now', 'start');
+          if (blocks) {
+            const after = await town(blockOutlines);
+            if (blocks.length !== after.length || blocks.filter((shape, i) => shape !== after[i]).length !== 1) notes.push('GRID MUST REDRAW ONE QUARTER');
+          }
           if (name !== 'Edit in workshop' && !changed.length && !said.length && !dialogs.length && before[0] === (await text()) && before[1] === (await around())) notes.push('NO EFFECT');
           if (!changed.length) return;
           await closeDialogs();
@@ -481,17 +525,21 @@ const BRUSHES = { ground: /^(Raise|Lower|Dig|Smooth|Level|Roughen|Original groun
   IDLE_BRUSHES = /^(Dry land|Original ground)/,
   IN_TRAY = '.bt-tray button, .bt-side button';
 
-/** Every control of a tool with a gesture on the map, undone after; the tool must stay in hand. */
 /** A square of the plan turned into housing carries houses, and undo gives the square back. */
 export async function square(journey) {
-  const { page, step, town, look, tool, idle, wait, undo, record } = journey,
-    at = await town((world, town, urban) => {
-      const layout = Object.values(world.debug?.v2RustCities ?? {})[0]?.layouts[0],
-        ring = layout?.blocks.filter(block => block.kind === 'place').sort((a, b) => b.shape.outer.length - a.shape.outer.length)[0]?.shape.outer;
-      return ring && { x: ring.reduce((sum, p) => sum + p.x / ring.length, 0), y: ring.reduce((sum, p) => sum + p.y / ring.length, 0) };
+  const { page, step, town, look, tool, idle, wait, undo } = journey,
+    at = await town((world, town) => {
+      const layout = world.debug.v2RustCities[town.key].layouts[0],
+        reserved = new Set(layout.programme?.reservations?.map(r => r.block)),
+        area = ring => Math.abs(ring.reduce((sum, p, i) => sum + p.x * ring[(i + 1) % ring.length].y - p.y * ring[(i + 1) % ring.length].x, 0)),
+        ring = layout.blocks
+          .filter((block, i) => block.kind === 'place' && !reserved.has(i))
+          .map(b => b.shape.outer)
+          .sort((a, b) => area(b) - area(a))[0];
+      return ring && { ring, x: ring.reduce((sum, p) => sum + p.x / ring.length, 0), y: ring.reduce((sum, p) => sum + p.y / ring.length, 0) };
     });
-  if (!at) return record('square', 'none in this town', []);
-  const squares = () => page.evaluate(() => Object.values(window.__v2Test.world().debug?.v2RustCities ?? {})[0].layouts[0].blocks.filter(block => block.kind === 'place').length),
+  if (!at) throw Error('No editable square on the test map');
+  const squares = () => town((world, town) => world.debug?.v2RustCities?.[town.key]?.layouts?.[0]?.blocks.filter(block => block.kind === 'place').length),
     before = await squares();
   await step(
     'a square becomes housing',
@@ -510,21 +558,41 @@ export async function square(journey) {
         .locator('#beta-card button', { hasText: /^Housing$/ })
         .first()
         .click({ timeout: 4000 });
+      const redraw = page.locator('#beta-card .bt-card-foot .bt-redraw');
+      if (await redraw.isVisible()) await redraw.click();
     },
     {
       judge: async ({ notes }) => {
-        if ((await squares()) !== before - 1) notes.push('THE SQUARE STAYS');
+        const after = await squares();
+        if (after !== before - 1) return notes.push('THE SQUARE STAYS ' + before + ' -> ' + after);
+        const built = await page.evaluate(ring => {
+          const world = window.__v2Test.world();
+          return (world.settlements[0].urban ?? world.urban).buildings.some(({ poly }) => {
+            const x = poly.reduce((sum, p) => sum + p.x / poly.length, 0);
+            const y = poly.reduce((sum, p) => sum + p.y / poly.length, 0);
+            let inside = false;
+            for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+              const a = ring[i],
+                b = ring[j];
+              if (a.y > y !== b.y > y && x < a.x + ((b.x - a.x) * (y - a.y)) / (b.y - a.y)) inside = !inside;
+            }
+            return inside;
+          });
+        }, at.ring);
+        if (!built) notes.push('NO HOUSE ON FORMER SQUARE');
         await undo();
-        if ((await squares()) !== before) notes.push('UNDO DOES NOT GIVE THE SQUARE BACK');
+        const restored = await squares();
+        if (restored !== before) notes.push('UNDO DOES NOT GIVE THE SQUARE BACK ' + restored);
       },
     },
   );
 }
 
+/** Every control of a tool with a gesture on the map, undone after; the tool must stay in hand. */
 export const tool =
   (id, pitch = 0) =>
   async journey => {
-    const { page, step, town, look, facts, keep, controls, control, undo, idle, wait, closeDialogs, record, timeLeft } = journey,
+    const { page, step, town, look, facts, keep, controls, control, undo, idle, wait, closeDialogs, timeLeft } = journey,
       at = await town((world, town) => ({ x: world.mapSize * ((town.core ?? town.center).x > world.mapSize / 2 ? 0.27 : 0.73), y: world.mapSize / 2 })),
       open = async () => {
         await closeDialogs();
@@ -546,12 +614,14 @@ export const tool =
       };
     await open();
     await keep('start');
-    const attempt = async (label, act, { changes = false, stays = true } = {}) => {
-      if (timeLeft() < 15000) return record(label, 'not reached', []);
+    const attempt = async (label, act, { changes = false, stays = true, expectedAnswer } = {}) => {
+      if (timeLeft() < 15000) throw Error('Tool time exhausted before ' + label);
       await step(label, act, {
+        expectedAnswer,
         judge: async ({ notes, said }) => {
           const changed = await keep('now', 'start'),
             kept = (await facts()).tool;
+          if (expectedAnswer && said.includes(expectedAnswer) && changed.length) notes.push('REFUSED SOURCE CHANGED THE MAP');
           if (changes && !changed.length && !said.length) notes.push('NO CHANGE');
           if (stays && changed.length && kept !== id) notes.push(`TOOL BECOMES ${kept}`);
           if (!changed.length) return;
@@ -569,6 +639,22 @@ export const tool =
     const click = () => page.mouse.click(700, 400),
       brush = BRUSHES[id],
       names = (await controls(IN_TRAY)).filter(({ off, name }) => !off && !/^(Close|Fold the panel|Reduce|How it works|\?.*)$/i.test(name)).map(({ name }) => name);
+    // Starting a road makes regional regeneration unavailable. Painting
+    // similarly hides the shape editor. Exercise both before changing mode.
+    const early = id === 'road' ? 'Make the roads again' : id === 'land' ? 'Draw a shape' : undefined;
+    if (early && names.includes(early)) {
+      await attempt(
+        early,
+        async () => {
+          if (!(await press(early))) throw Error('Missing ' + early);
+          if (id === 'land') {
+            await click();
+            await page.keyboard.press('Escape');
+          }
+        },
+        { stays: false },
+      );
+    }
     if (id === 'road')
       await attempt(
         'Draw a road',
@@ -601,12 +687,34 @@ export const tool =
       );
     if (['town', 'building', 'name'].includes(id)) await attempt('click on the map', click);
     for (const name of [...new Set(names)]) {
+      if (name === early) continue;
       const paints = brush?.test(name);
+      if (id === 'water' && name === 'Place a source') {
+        // On pal the centre can drain through an existing channel. A rejected
+        // course must leave the entire map intact. Try a second location too.
+        await attempt(
+          'source near a channel',
+          async () => {
+            if (!(await press(name))) throw Error('Missing source tool');
+            await click();
+          },
+          { changes: true, stays: false, expectedAnswer: '!! The traced bed would intersect an existing channel' },
+        );
+        await attempt(
+          name,
+          async () => {
+            if (!(await press(name))) throw Error('Missing source tool');
+            await page.mouse.click(460, 270);
+          },
+          { changes: true, stays: false },
+        );
+        continue;
+      }
       // Plan tools and pointers of the tray take the hand by design; a brush keeps it.
       await attempt(
         name,
         async () => {
-          if (!(await press(name))) return 'not there any more';
+          if (!(await press(name))) throw Error('Missing tool control: ' + name);
           if (!paints) return id === 'road' || id === 'wall' ? '' : click();
           await page.mouse.move(660, 400);
           await page.mouse.down();
@@ -638,10 +746,14 @@ export const chain = seed => async journey => {
         },
         [random(), random()],
       );
+  const openBrush = async id => {
+    // The toolbar toggles. Reuse an open tray, but leave the river editor
+    // before taking another brush or placing the next source.
+    if (id === 'water' && (await facts()).tool === id && !(await page.locator('.bt-tray button', { hasText: 'Place a source' }).first().isVisible())) await journey.tool('select');
+    await journey.tool(id);
+  };
   const brush = (id, names) => async () => {
-    // Pressed even when it is in hand: the brushes come back after a source.
-    await page.locator(`[data-beta-tool="${id}"]`).click({ timeout: 2500 });
-    await wait(300);
+    await openBrush(id);
     if (id === 'land')
       await page
         .locator('.bt-tray button', { hasText: /^Paint$/ })
@@ -666,22 +778,57 @@ export const chain = seed => async journey => {
   const change = (level, scale) => async () => {
     const at = await house();
     if (!at) return 'no town';
+    await page.keyboard.press('Escape');
     await journey.tool('select');
     await page
       .locator('.bt-levels button', { hasText: new RegExp(`^${level}$`) })
       .first()
       .click({ timeout: 2500 });
     await go(at, scale);
-    await page.mouse.move(327, 418);
-    await page.mouse.click(330, 420);
+    // look() centres the target in orbit mode. In 2D it offsets the map
+    // to put the target clear of the inspector.
+    const [x, y] = await page.evaluate(kind => {
+      const map = document.querySelector('#map'),
+        box = map.getBoundingClientRect();
+      const tilted = window.__v2Test.getView().pitch;
+      const cx = tilted ? box.left + box.width / 2 : 330,
+        cy = tilted ? box.top + box.height / 2 : 420;
+      // The centre of a courtyard may be empty. Pick an actual visible
+      // surface nearby, then use a real click and check the card it opens.
+      for (const r of [0, 12, 30, 60, 100, 150])
+        for (const [dx, dy] of [
+          [0, 0],
+          [0, -1],
+          [-1, 0],
+          [1, 0],
+          [0, 1],
+          [-1, -1],
+          [1, -1],
+          [-1, 1],
+          [1, 1],
+        ]) {
+          if ((r === 0) !== (dx === 0 && dy === 0)) continue;
+          const x = Math.round(cx + r * dx),
+            y = Math.round(cy + r * dy);
+          const pick = window.__v2Test.pick(x - box.left, y - box.top);
+          if (pick?.entities.some(e => e.kind === kind)) return [x, y];
+        }
+      return [cx, cy];
+    }, CARD_KIND[level]);
+    await page.mouse.move(x - 3, y - 2);
+    await page.mouse.click(x, y);
     await wait(400);
     await idle();
+    const kind = await page.locator('#beta-card').getAttribute('data-kind');
+    if (kind !== CARD_KIND[level]) throw Error('Expected ' + level + ', got ' + kind);
     const found = any(
       (await controls('#beta-card .bt-card-body button, #beta-card .bt-card-body select, #beta-card .bt-action')).filter(({ name, off }) => !off && !/Close|Floor plans|Building window|Frame a battle|Illustrat|Export|Duplicate|Delete|palette|colou|Advanced|^Map$/i.test(name)),
     );
     if (!found) throw new Error('empty card');
     const how = await use(control(found.mark), found);
     await wait(300);
+    const browser = page.locator('dialog.culture-browser[open]');
+    if (await browser.isVisible()) await browser.locator('button[data-culture-choice][aria-pressed="false"]').first().click();
     await idle();
     const apply = page.locator('#beta-card .bt-card-foot button').first();
     if ((await apply.isVisible().catch(() => false)) && (await apply.isEnabled())) await apply.click();
@@ -701,11 +848,7 @@ export const chain = seed => async journey => {
         .locator('.bt-view button', { hasText: /^(3D|2D)$/ })
         .first()
         .click({ timeout: 2500 }),
-    undo: async () => {
-      const times = 1 + Math.floor(random() * 3);
-      for (let i = 0; i < times; i++) await journey.undo();
-      return `${times}×`;
-    },
+    undo: () => page.keyboard.press('Control+z'),
     redo: () => page.keyboard.press('Control+y'),
     road: async () => {
       await go(await land(), 0.4);
@@ -715,22 +858,26 @@ export const chain = seed => async journey => {
       ]);
     },
     source: async () => {
-      await journey.tool('water');
+      await openBrush('water');
       await page.locator('.bt-tray button', { hasText: 'Place a source' }).first().click({ timeout: 2500 });
       await go(await land(), 0.6);
       await page.mouse.click(700, 380);
     },
     place: async () => {
+      const start = Date.now();
       await journey.tool('town');
       await go(await land(), 0.5);
+      const framed = Date.now();
       await page.mouse.click(700, 380);
       await wait(400);
       const build = page.locator('.bt-tray button', { hasText: /^Build$/ }).first();
       if (!(await build.isEnabled())) return 'not here';
+      const ready = Date.now();
       await build.click();
+      return `frame ${framed - start} ms, site ${ready - framed} ms, build and settle in remainder`;
     },
     culture: async () => {
-      const wanted = any(['chinese', 'japanese', 'medina', 'european-organic']);
+      const wanted = any(['chinese', 'japanese-jokamachi', 'medina', 'european-organic']);
       await chooseCulture(journey, wanted);
       return `${wanted}, ${await generate(journey, 'Build the towns')}`;
     },
@@ -748,19 +895,41 @@ export const chain = seed => async journey => {
     },
   };
   const act = async name => {
-    const before = await facts();
-    await step(name, actions[name], {
-      slow: name === 'everything' ? 40000 : 15000,
-      // An undo of several steps, and a change of a card that is applied apart, may each have their own progress.
-      runs: name === 'undo' ? 3 : 2,
-      judge: async ({ notes }) => {
-        let now = await facts();
-        // The graphics card may still be preparing the ground of a new map.
-        for (let i = 0; i < 30 && now.display !== 'compositor'; i++, now = await facts()) await wait(250);
-        if (now.display !== 'compositor') notes.push('DISPLAY ' + now.display);
-        if (before.houses && !now.houses && name !== 'everything') notes.push('TOWNS LOST');
-      },
-    });
+    // Leave a picker or an uncommitted move before reaching for the next tool.
+    if (await page.locator('#move-towns[aria-pressed="true"], dialog[open]').count()) await page.keyboard.press('Escape');
+    const settings = page.locator('.bt-settings:visible > button.bt-sq').first();
+    if (await settings.isVisible()) await settings.click();
+    // Check each history command separately, including the redo of the first
+    // town construction. Each key press can show progress only once.
+    const times = name === 'undo' ? 1 + Math.floor(random() * 3) : 1;
+    for (let i = 0; i < times; i++) {
+      const before = await facts();
+      const construction = name === 'undo' && before.houses && (await page.locator('#history-undo').getAttribute('title')) === 'Undo: Settlements rebuilt';
+      if (construction) await journey.keep('built');
+      let rebuild = false;
+      await step(name, actions[name], {
+        slow: name === 'everything' ? 40000 : 15000,
+        runs: name === 'undo' || name === 'redo' ? 1 : 2,
+        judge: async ({ notes }) => {
+          let now = await facts();
+          // The graphics card may still be preparing the ground of a new map.
+          for (let i = 0; i < 30 && now.display !== 'compositor'; i++, now = await facts()) await wait(250);
+          if (now.display !== 'compositor') notes.push('DISPLAY ' + now.display);
+          if (construction && !now.houses) rebuild = true;
+          else if (before.houses && !now.houses && name !== 'everything') notes.push('TOWNS LOST');
+        },
+      });
+      if (rebuild) {
+        await step('redo first construction', actions.redo, {
+          judge: async ({ notes }) => {
+            const left = await journey.keep('rebuilt', 'built');
+            if (left.length) notes.push('Rebuilding changed ' + left.join(', '));
+            if ((await facts()).display !== 'compositor') notes.push('DISPLAY LOST');
+          },
+        });
+        break;
+      }
+    }
   };
   await act('everything');
   const deck = ['house', 'house', 'lot', 'block', 'quarter', 'town', 'raise', 'water', 'water', 'plant', 'tilt', 'tilt', 'undo', 'undo', 'redo', 'road', 'road', 'source', 'place', 'culture', 'everything'];

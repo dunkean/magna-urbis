@@ -28,7 +28,9 @@ export async function runJourney(name, { url, out, limit = 150000, town = true, 
     page.on('pageerror', error => errors.push(error.message));
     page.on('console', message => message.type() === 'error' && !IGNORED.test(message.text()) && errors.push(message.text().slice(0, 300)));
     page.on('dialog', dialog => dialog.accept().catch(() => {}));
-    await openV2(page, url, { profile: local ? 'local' : 'web', ...(local ? { localServer: 'http://127.0.0.1:8791' } : {}), ...(process.argv.includes('--single-thread') ? { threads: 'off' } : {}), ui: 'beta' });
+    const port = Number(process.env.MAGNA_JOURNEY_PORT ?? 8791);
+    if (local && (!Number.isInteger(port) || port < 1 || port > 65535)) throw Error('Invalid local engine port');
+    await openV2(page, url, { profile: local ? 'local' : 'web', ...(local ? { localServer: 'http://127.0.0.1:' + port } : {}), ...(process.argv.includes('--single-thread') ? { threads: 'off' } : {}), ui: 'beta' });
     await page.evaluate(watchPage);
     const wait = ms => page.waitForTimeout(ms);
     const journey = {
@@ -41,7 +43,11 @@ export async function runJourney(name, { url, out, limit = 150000, town = true, 
       /** The end of the work in progress; false when it lasts longer than `max`. */
       idle: async (max = 45000) => {
         for (let calm = 0, from = Date.now(); Date.now() - from < max; await wait(80)) {
-          calm = (await page.evaluate(() => document.querySelector('#app').getAttribute('aria-busy') === 'true')) ? 0 : calm + 1;
+          const { busy, flooded } = await page.evaluate(() => ({ busy: document.querySelector('#app').getAttribute('aria-busy') === 'true', flooded: !!document.querySelector('#shore-roads[open]') }));
+          // A shore brush may flood a road. The operation stays busy until a
+          // person chooses what to do. Keep the route and test the stroke's undo.
+          if (flooded) await page.locator('#shore-roads').getByRole('button', { name: 'Keep roads as they are', exact: true }).click();
+          calm = busy ? 0 : calm + 1;
           if (calm >= 6) return true;
         }
         return false;
@@ -84,7 +90,7 @@ export async function runJourney(name, { url, out, limit = 150000, town = true, 
       },
       closeDialogs: () => page.evaluate(() => document.querySelectorAll('dialog[open]').forEach(dialog => dialog.close())),
       /** One step of a person: `act` is done, its end awaited, then the page is judged. `judge(result)` adds its own notes. */
-      step: async (label, act, { judge, slow = SLOW_MS, runs: allowed = 1 } = {}) => {
+      step: async (label, act, { judge, slow = SLOW_MS, runs: allowed = 1, expectedAnswer } = {}) => {
         errors.length = 0;
         await page.evaluate(() => {
           window.__said.length = 0;
@@ -102,7 +108,7 @@ export async function runJourney(name, { url, out, limit = 150000, town = true, 
         if (!(await journey.idle())) notes.push('NEVER ENDS');
         const ms = Date.now() - from,
           { said, dialogs, runs } = await page.evaluate(() => ({ said: [...new Set(window.__said.splice(0))], dialogs: [...document.querySelectorAll('dialog[open]')].map(dialog => dialog.innerText.replace(/\s+/g, ' ').slice(0, 160)), runs: window.__card.runs }));
-        const refused = said.filter(text => REFUSED.test(text) && !ANSWERS.test(text));
+        const refused = said.filter(text => REFUSED.test(text) && !ANSWERS.test(text) && text !== expectedAnswer);
         if (refused.length) notes.push('REFUSED ' + refused.join(' / '));
         if (errors.length) notes.push('CONSOLE ' + [...new Set(errors)].slice(0, 2).join(' / '));
         if (runs > allowed) notes.push(`PROGRESS SHOWN ${runs} TIMES`);

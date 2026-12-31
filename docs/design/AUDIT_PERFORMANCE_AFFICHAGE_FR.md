@@ -183,3 +183,21 @@ Caméra centrée sur la ville, inclinaison 0,82 rad, orientation 0,4 rad. Six cr
 | 2 | 4,56 → 1,55 | 16,67 / 16,73 | 57 en 998 ms | 14 |
 
 Le premier rapprochement est le moins fluide. Les deux pauses totalisent 40 dessins au premier passage et 28 au second. Le matériau est prêt après chaque pause. Les deux retours indiquent encore du travail de couche (`buildings`, ainsi que `open`, `banks`, `cave` et `text` au premier retour). Le compteur brut inclut les couches masquées. Il ne prouve pas qu’un élément manque à l’écran. Ce relevé unique ne donne ni la cadence physique du moniteur ni une comparaison entre cartes graphiques.
+
+### Parcours locaux du 31 décembre 2026
+
+Les 35 parcours de `web/scripts/journeys.mjs` ont été contrôlés par lots sur la V2 locale. Les reprises des fiches longues ont conservé la même ville et recouvert les derniers contrôles du lot précédent. Le décompte retient les étapes vérifiées, sans les tentatives en échec ni les contrôles exécutés deux fois lors de la reprise. La durée des six séquences dépend du nombre de gestes que la machine peut exécuter avant la fin du temps imparti.
+
+| Groupe | Parcours | Étapes |
+| --- | ---: | ---: |
+| Génération, écran étroit, zoom, grande ville, rempart, culture et place | 7 | 39 |
+| Fiches | 11 | 171 |
+| Outils en plan et en vue inclinée | 11 | 78 |
+| Séquences d’édition | 6 | 132 |
+| Total | 35 | 420 |
+
+La grande ville de 60 000 habitants a utilisé `rust-webgpu` pour le relief et `gpu-erosion-f32` pour l’érosion. Les 18 217 bâtiments ont été produits par le moteur urbain WASM. La fusion principale a pris 356 ms lors du dernier contrôle. L’approche en 3D et les trois styles ont abouti.
+
+Sur la carte `pal` de 3 km, la conversion des 317 maisons testées vers l’atelier a abouti, relecture des documents comprise. Le passage du quartier 3 à la grille a pris 5,4 s et changé les îlots d’un seul quartier. Lors du rejeu complémentaire des 20 quartiers constructibles dans le moteur, le quartier 5 reste refusé par le contrôle d’identité, comme avant la correction. La grille ne force pas la modification d’un voisin.
+
+La séquence 2 comprend deux ajouts de ville. Avec le service Rust local du dépôt limité à deux threads, ils prennent 11,88 et 11,21 s. La première opération en WASM avec le groupe de workers dépasse le seuil de 15 s lors de deux essais (17,20 et 17,46 s). Dans le second essai, le cadrage et le choix du site prennent 1,58 s et la construction jusqu’au retour au repos environ 15,88 s. Le seuil du test reste inchangé. Le premier ajout prend 19,06 s en WASM monothread. Pour reproduire la comparaison, exécuter `node scripts/journeys.mjs --only chain:2 --angle=d3d11` depuis `web` avec Vite et le moteur local, puis relancer avec `--web` et enfin `--web --single-thread`. Les autres parcours ont été contrôlés dans le navigateur. Les essais ne couvrent pas le site publié.

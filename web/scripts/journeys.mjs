@@ -32,9 +32,32 @@ mkdirSync(out, { recursive: true });
 const results = [];
 for (const name of wanted) {
   const { body, ...options } = journeys[name];
-  results.push(await runJourney(name, { url, out, ...options }, body));
+  // A long inspector can need more than one 150 s visit. Close Chrome
+  // between visits, then resume on the same deterministic town.
+  const steps = [];
+  let start = 0;
+  for (;;) {
+    let next;
+    const visit = await runJourney(name, { url, out, ...options }, j =>
+      body({
+        ...j,
+        start,
+        resumeAt: i => {
+          next = i;
+        },
+      }),
+    );
+    steps.push(...visit.steps);
+    if (next === undefined || visit.failures) break;
+    if (next <= start) {
+      steps.push({ label: 'inspector', detail: '', notes: ['NO PROGRESS'], ms: 0 });
+      break;
+    }
+    start = next;
+  }
+  results.push({ name, steps, failures: steps.filter(step => step.notes.length).length });
+  writeFileSync(`${out}/summary.json`, JSON.stringify(results, null, 1));
 }
-writeFileSync(`${out}/summary.json`, JSON.stringify(results, null, 1));
 const failed = results.flatMap(({ name, steps }) => steps.filter(step => step.notes.length).map(step => `${name} · ${step.label} ${step.detail} ${step.notes.join(' | ')}`));
 console.log(`\n${results.length} journeys, ${results.reduce((sum, { steps }) => sum + steps.length, 0)} steps, ${failed.length} failed`);
 failed.forEach(line => console.log('  ' + line.slice(0, 400)));
