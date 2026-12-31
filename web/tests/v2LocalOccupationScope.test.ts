@@ -75,7 +75,18 @@ it('refreshes just the new waterfront after a harbour assignment', () => {
   const world = fixture();
   const next = structuredClone(world);
   const layout = nativeCityRecords(next)!.main.layouts[0];
-  layout.structure = { quays: [{ kind: 'jetty', parcelId: 'pier', shape: { outer: ring(100, 800), holes: [] }, material: 'timber', deck_z_m: 2 }] } as typeof layout.structure;
+  layout.structure = {
+    version: 1,
+    mechanism: 'harbour',
+    family: 'port',
+    reserve: [],
+    allocated: [],
+    centers: [],
+    districts: [],
+    history: [],
+    metrics: { targetArea: 0, allocatedArea: 0, streetArea: 0, reservedArea: 0, grossDensity: 0, plannedPopulation: 0, shortfallArea: 0, components: 0, accessAdded: 0 },
+    quays: [{ kind: 'jetty', parcelId: 'pier', shape: { outer: ring(100, 800), holes: [] }, material: 'timber', deck_z_m: 2 }],
+  };
   const { rects } = editedTownScopes(world, { ...next, terrain: world.terrain, roads: world.roads, landuse: world.landuse }, 'main');
   expect(rects).toHaveLength(1);
   expect(rects![0].y0).toBeGreaterThan(700);

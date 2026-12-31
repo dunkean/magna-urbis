@@ -70,7 +70,7 @@ describe('tree handover between the flat ground and the standing trees', () => {
     expect(read('paperWoods.glsl')).toContain('const uint PAPER_ROCK_DRAW = 1237u;');
     expect(read('paperMarks.glsl')).toContain('paperMarkRooted(paperByte(fhash(ivec3(cell, int(PAPER_ROCK_DRAW)), salt), 0u), centre)');
     expect(read('paperScallops.glsl')).toContain('paperMarkRooted(paperUnitHash(paperFieldHash(c, salt + PAPER_ROCK_DRAW)), point)');
-    const source = readFileSync(new URL('../src/render/world/paintedTrees3d.ts', import.meta.url), 'utf8');
+    const source = readFileSync(new URL('../src/render/world/paintedTreePlacement.ts', import.meta.url), 'utf8');
     expect(source).toContain('const PAPER_ROCK_DRAW = 1237;');
     expect(source).toContain('gate(inputs, PAPER, x, y, radius, byte(forestHash(cx, cy, PAPER_ROCK_DRAW, salt), 0), o)');
   });
