@@ -13,23 +13,7 @@ export interface LocalEditWorkerTrace {
   retainedInput?: boolean;
 }
 
-export type LocalEditPhase =
-  | 'accepted'
-  | 'queueStopped'
-  | 'engineStart'
-  | 'inputPacking'
-  | 'workerSent'
-  | 'workerReceived'
-  | 'internStart'
-  | 'internEnd'
-  | 'engineEnd'
-  | 'showStart'
-  | 'showEnd'
-  | 'worldUiEnd'
-  | 'displayWaitEnd'
-  | 'inspectorStart'
-  | 'inspectorEnd'
-  | 'unlocked';
+export type LocalEditPhase = 'accepted' | 'queueStopped' | 'engineStart' | 'inputPacking' | 'workerSent' | 'workerReceived' | 'internStart' | 'internEnd' | 'engineEnd' | 'showStart' | 'showEnd' | 'worldUiEnd' | 'displayWaitEnd' | 'inspectorStart' | 'inspectorEnd' | 'unlocked';
 
 export interface LocalEditRunTrace {
   phase(phase: LocalEditPhase): void;
