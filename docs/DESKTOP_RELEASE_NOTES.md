@@ -1,3 +1,7 @@
+## Alpha 0.3.33
+
+- Save smaller binary projects by sharing unchanged plot outlines, building footprints and programmes. Custom façades, materials and edited lots stay with the map.
+
 ## Alpha 0.3.32
 
 - Open a building from the map in the workshop. Edit its plan and exterior, then apply the result to its own plot. The workshop marks the available ground and keeps neighbouring buildings in place.

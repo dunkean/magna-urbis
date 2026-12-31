@@ -12,6 +12,7 @@ Dated design specifications and engine plans. They preserve intent and proposed 
 
 ## Engine
 
+- [Binary projects, building data and regional size estimates (FR)](SAUVEGARDE_URBAINE_FR.md).
 - [Building plans, dungeons and linked maps — feasibility study (FR)](PLANS_DONJONS_SOUS_CARTES_FR.md).
 - [Town engine 2: design](TOWN_ENGINE_2_DESIGN_2026-11-21.md) and [plan](TOWN_ENGINE_2_PLAN_2026-11-21.md).
 - [Street graph design](STREET_GRAPH_DESIGN_2026-11-20.md) and [planner stability](PLANNER_STABILITY_DESIGN_2026-11-21.md).

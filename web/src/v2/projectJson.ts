@@ -37,7 +37,7 @@ export function projectJsonChunks(root: unknown): string[] {
 
 /** Walk a project once, emitting its JSON text in chunks. `raster` returns the text of a typed array, or a value of the
  * caller's own that is emitted at its place between two chunks. */
-export function writeProjectJson<T extends object>(root: unknown, raster: (raster: ProjectRaster) => string | T, emit: (piece: string | T) => void): void {
+export function writeProjectJson<T extends object>(root: unknown, raster: (raster: ProjectRaster) => string | T, emit: (piece: string | T) => void, shared?: (child: object) => string | undefined): void {
   const active = new Set<object>();
   let pending = '';
   const flush = () => {
@@ -72,6 +72,8 @@ export function writeProjectJson<T extends object>(root: unknown, raster: (raste
       }
       return;
     }
+    const marker = shared?.(item);
+    if (marker !== undefined) return write(marker);
     if (active.has(item)) throw new TypeError('Converting circular structure to JSON');
     const prototype = Object.getPrototypeOf(item);
     if (!Array.isArray(item) && prototype !== Object.prototype && prototype !== null) {

@@ -185,6 +185,72 @@ describe('V2 binary project files', () => {
     }
   });
 
+  it('shares exact native outlines and explicit programme copies but keeps the edited scene and its materials', async () => {
+    const { settings, world, mods } = fixture();
+    const ring = [
+      { x: 0, y: 0 },
+      { x: 7, y: 0 },
+      { x: 7, y: 9 },
+    ];
+    const site = { id: 'house', parcel_id: 'lot', function: 'dwelling', surface: [{ outer: ring, holes: [] }], programme: { households: 1, details: 'unchanged programme' }, ground_z_m: 2, offset: 0 };
+    const sites = [site] as never[];
+    const scene = siteVisualScene(sites);
+    Object.assign(scene, { materials: [{ id: 'custom stone' }] });
+    scene.buildings[0].transform.orientation_deg = 45;
+    const partitions = [{ parcels: [{ id: 'lot', use: 'dwelling', shape: { outer: ring, holes: [] } }] }];
+    const urban = { buildings: [{ nativeId: 'house', poly: structuredClone(ring) }], masses: [{ outer: structuredClone(ring), holes: [] }], parcels: [{ nativeId: 'lot', poly: structuredClone(ring) }] };
+    const city = { scene, sites, partitions, programmePartitions: structuredClone(partitions), cadastralPartitions: structuredClone(partitions), siteQuery: { tmp: 'transient' }, capacityBasis: 'transient', requests: ['transient'] };
+    city.cadastralPartitions[0].parcels[0].use = 'reserve';
+    world.debug = { v2RustCities: { main: city }, v2ActivityPlans: 'transient' } as never;
+    world.settlements = [{ key: 'main', main: true, urban }] as never;
+    // Simulate an import which lost identity between the scene, sites and projection.
+    const input = JSON.parse(JSON.stringify(city));
+    Object.assign(city, { sites: input.sites });
+    const bytes = await (await serializeProjectBinary(settings, world, mods)).arrayBuffer();
+    const text = await (await unpackBinaryProject(bytes)).text();
+    expect(text).not.toContain('transient');
+    expect(text.split('unchanged programme')).toHaveLength(2);
+    expect(city.siteQuery.tmp).toBe('transient');
+    expect(urban.buildings[0].poly).not.toBe(ring);
+    const opened = await parseProjectBinary(bytes);
+    const cities = opened.world!.debug!.v2RustCities as unknown as { main: typeof city };
+    const read = cities.main;
+    expect(read.scene).toEqual(input.scene);
+    expect(read.partitions).toBe(read.programmePartitions);
+    expect(read.cadastralPartitions).toEqual(input.cadastralPartitions);
+    expect(read.cadastralPartitions).not.toBe(read.partitions);
+    expect(read.scene.buildings[0].footprint).toBe((read.sites[0] as typeof site).surface);
+    const view = opened.world!.settlements![0].urban!;
+    expect(view.buildings[0].poly).toBe(read.scene.buildings[0].footprint[0].outer);
+    expect(view.masses[0].outer).toBe(view.buildings[0].poly);
+    expect(view.parcels[0].poly).toBe(read.partitions[0].parcels[0].shape.outer);
+    expect(opened.mods).toEqual(mods);
+  });
+
+  it('never folds changed sites, manually drawn rings or differently assigned parcels into the original', async () => {
+    const { settings, world } = fixture();
+    const ring = [
+      { x: 0, y: 0 },
+      { x: 3, y: 0 },
+      { x: 3, y: 4 },
+    ];
+    const sites = [{ id: 'a', parcel_id: 'lot', function: 'dwelling', surface: [{ outer: ring, holes: [] }], ground_z_m: 2, offset: 0 }] as never[];
+    const scene = siteVisualScene(sites);
+    scene.buildings[0].ground_z_m = 3;
+    const changed = structuredClone(ring);
+    changed[0].x = 0.0000001;
+    const urban = { buildings: [{ nativeId: 'a', poly: changed }] };
+    const city = { scene, sites, partitions: [{ use: 'garden' }], programmePartitions: [{ use: 'house' }] };
+    world.debug = { v2RustCities: { a: city } } as never;
+    world.settlements = [{ key: 'a', urban }] as never;
+    const opened = await parseProjectBinary(await (await serializeProjectBinary(settings, world)).arrayBuffer());
+    const cities = opened.world!.debug!.v2RustCities as unknown as { a: typeof city };
+    expect(cities.a.scene.buildings[0].ground_z_m).toBe(3);
+    expect(cities.a.programmePartitions).toEqual(city.programmePartitions);
+    expect(opened.world!.settlements![0].urban!.buildings[0].poly).toEqual(changed);
+    expect(cities.a.scene.buildings[0].footprint[0].outer).toEqual(ring);
+  });
+
   it('writes the unedited buildings of a town once, as its sites', async () => {
     const { settings, world } = fixture();
     const surface = [

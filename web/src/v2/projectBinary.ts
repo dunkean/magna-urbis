@@ -2,9 +2,9 @@ import type { World } from '../gen/types';
 import type { V2Project, V2Settings } from './contracts';
 import { parsedProject, projectDocument, reviveProject } from './project';
 import { rasterNumbers, writeProjectJson, type ProjectRaster } from './projectJson';
-import { siteVisualScene, siteVisualSceneSource } from '../ui/urbanSilhouettes';
+import { siteVisualScene } from '../ui/urbanSilhouettes';
+import { projectTowns } from './projectTowns';
 import type { UrbanSiteVisual } from '../ui/urbanSiteStore';
-import type { PlacementBatch } from '../../../rust/bridge/urbanArchitecture';
 
 // All offsets (including block alignment) are relative to the decompressed payload.
 const MAGIC = new Uint8Array([0x4d, 0x55, 0x50, 0x52, 0x4f, 0x4a, 0, 1]);
@@ -61,7 +61,7 @@ class TextParts {
     return this.pending.join('');
   }
   flush(): void {
-    if (this.pending.length) this.parts.push(new Blob(this.pending));
+    if (this.pending.length) this.parts.push(new Blob([this.pending.join('')]));
     this.pending = [];
     this.length = 0;
   }
@@ -71,8 +71,6 @@ const rasterType = (value: object): string => {
   if (!Object.hasOwn(arrayTypes, type)) throw new Error('Unsupported binary project array type.');
   return type;
 };
-
-const drawnFromSites = ({ scene, sites }: { scene?: unknown; sites?: unknown }): boolean => !!sites && !!scene && typeof scene === 'object' && siteVisualSceneSource(scene as PlacementBatch) === sites;
 
 /** Objects down to this depth of the document (world > debug > v2RustCities > town > plan) get a skeleton line of their
  * own from this many characters on. */
@@ -90,6 +88,7 @@ const LINE_DEPTH = 5,
  */
 export function projectBinaryPayload(settings: V2Settings, world?: World, mods: unknown[] = []): Blob {
   const project = projectDocument(settings, world, mods);
+  const towns = projectTowns(world);
   const indices = new Map<object, number>(),
     blocks: TypedArray[] = [],
     lines: Blob[] = [],
@@ -105,15 +104,50 @@ export function projectBinaryPayload(settings: V2Settings, world?: World, mods: 
     }
     return JSON.stringify({ $mub: index, type, length: raster.length });
   };
+  // Batch short geometry lines. Thousands of individual Blobs would make
+  // streaming a large town through CompressionStream unnecessarily expensive.
+  const short = new TextParts();
+  let nextLine = 0;
+  const flushShort = () => {
+    short.flush();
+    for (const part of short.parts) lines.push(part);
+    short.parts.length = 0;
+  };
   const line = (text: TextParts): number => {
-    text.flush();
-    return lines.push(new Blob([...text.parts, '\n'])) - 1;
+    if (text.parts.length || text.size >= LINE_MIN) {
+      flushShort();
+      text.flush();
+      lines.push(new Blob([...text.parts, '\n']));
+    } else short.add(text.text() + '\n');
+    return nextLine++;
+  };
+  const shared = (item: object): string | undefined => {
+    const source = towns.aliases.get(item);
+    if (!source) return;
+    item = source;
+    let known = lineOf.get(item);
+    if (known === undefined) {
+      const own = new TextParts();
+      writeProjectJson<never>(
+        item,
+        reference,
+        piece => own.add(piece),
+        nested => (nested === item ? undefined : shared(nested)),
+      );
+      known = line(own);
+      lineOf.set(item, known);
+    }
+    return `{"$mul":${known}}`;
   };
   function write(value: unknown, depth: number, out: TextParts): void {
+    if (value && typeof value === 'object') {
+      const marker = shared(value);
+      if (marker) return out.add(marker);
+    }
     const array = Array.isArray(value);
     if (depth > LINE_DEPTH || !value || typeof value !== 'object' || (!array && Object.getPrototypeOf(value) !== Object.prototype) || typeof (value as { toJSON?: unknown }).toJSON === 'function') {
       const before = out.size;
-      writeProjectJson<never>(value, reference, piece => out.add(piece));
+      writeProjectJson<never>(value, reference, piece => out.add(piece), shared);
       if (out.size === before) out.add('null');
       return;
     }
@@ -123,10 +157,11 @@ export function projectBinaryPayload(settings: V2Settings, world?: World, mods: 
       own.add(array ? '[' : '{');
       let first = true;
       for (const key of array ? value.keys() : Object.keys(value)) {
+        if (towns.omit(value, key)) continue;
         const child = (value as Record<string | number, unknown>)[key];
         if (!array && (child === undefined || typeof child === 'function' || typeof child === 'symbol')) continue;
         own.add(`${first ? '' : ','}${array ? '' : `${JSON.stringify(key)}:`}`);
-        if (key === 'scene' && drawnFromSites(value as { scene?: unknown; sites?: unknown })) own.add('{"$mus":true}');
+        if (key === 'scene' && towns.scenes.has(value)) own.add('{"$mus":true}');
         else write(child, depth + 1, own);
         first = false;
       }
@@ -140,6 +175,7 @@ export function projectBinaryPayload(settings: V2Settings, world?: World, mods: 
   const root = new TextParts();
   write(project, 0, root);
   line(root);
+  flushShort();
   const skeleton = new Blob(lines);
   let offset = 4 + skeleton.size;
   if (offset > MAX_DECOMPRESSED_PROJECT_BYTES) throw new Error(DECOMPRESSED_LIMIT);
