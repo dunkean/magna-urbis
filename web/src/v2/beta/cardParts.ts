@@ -215,6 +215,7 @@ export function cardRow(row: CardRow, changed: () => void): HTMLElement | undefi
       enter(source, value);
       changed();
     };
+  if (source.dataset.settingPath) element.dataset.cardSetting = source.dataset.settingPath;
   if (row.label) setText(name, row.label);
   else setPlain(name, captionOf(source));
   element.append(name);

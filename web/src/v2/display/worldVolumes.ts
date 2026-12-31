@@ -59,7 +59,7 @@ import { UNDERDARK_CAVERN_DEFAULTS, type CavernField } from '../../render/underd
 import { paintedTrees, SATELLITE_TREES, type TreePalette } from '../../render/world/treesShader';
 import { treeInputsKey } from '../../render/world/treesBlocks';
 import { UrbanGroundCuts } from '../../ui/urbanGroundCuts';
-import { blockOutlines, groundShapeLots } from '../../ui/urbanGroundShape';
+import { blockOutlines, groundShapeLots, groundShapeRegions } from '../../ui/urbanGroundShape';
 import type { Building3dVisual } from '../../render/urbanBuildingGeometry';
 import { clampTreeDistance, TREE_DISTANCE_DEFAULT, type TreeInputs } from '../../render/terrain3dTrees';
 import { renderV2ZoneUniform } from '../../../../rust/bridge/terrainRenderV2Zones';
@@ -74,9 +74,10 @@ import type { MapState } from './mapState';
 import { countWork } from '../../render/workCount';
 import { sameContent } from '../terrainIntern';
 import type { NativeCityMap } from '../nativeCityMap';
-import { localEditRegions, localTownRegions, meetsRects, movedGround, type EditRect } from '../localEditRegion';
+import { localEditRegions, localOccupationRegions, localTownRegions, meetsRects, movedGround, type EditRect } from '../localEditRegion';
+import { sameBuildingPads } from './localGroundShape';
 import { changedRoadBoxes } from '../../render/steepRoads';
-import { changedSceneBuildings, editedNativeCities } from '../nativeSceneEdits';
+import { editedNativeCities } from '../nativeSceneEdits';
 import { nativeCityRecords } from '../nativeProducts';
 import { buildingOccupationSurfaces } from '../../ui/urbanBuildingProjection';
 import { traceStyle } from '../../render/style/trace';
@@ -100,14 +101,6 @@ function buildingBounds(building: Parameters<typeof buildingOccupationSurfaces>[
         box.y1 = Math.max(box.y1, p.y + pad);
       }
   return box;
-}
-
-/** The regions of a local edit plus the boxes of the buildings a building edit moved, removed or added (the retained
- * native products are the same, so localEditRegions does not see them): the ground is shaped again there only. */
-function withBuildingEditRegions(region: readonly EditRect[] | undefined, before: readonly RustTownSnapshot[], after: readonly RustTownSnapshot[]): readonly EditRect[] | undefined {
-  if (!region) return region;
-  const changed = changedSceneBuildings(before, after);
-  return changed.length ? [...region, ...changed.map(b => buildingBounds(b, REGION_LOT_REACH))] : region;
 }
 
 type TreeSource = Omit<TreeInputs, 'height'>;
@@ -665,18 +658,36 @@ export class WorldVolumes {
                 regionalRoads,
               )
             : [],
-        local = held && !r.underdark ? withBuildingEditRegions(localEditRegions(held.inputs.world, world) ?? (sameV2NativeTowns(held.inputs.cities, cities) ? movedGround : localTownRegions)(held.inputs.world, world), held.inputs.cities, cities) : undefined,
-        region = local && [...local, ...roadBoxes],
+        // Local scopes already include old and new footprints, including hand edits. Recreated records with
+        // unchanged content add no work. Keep the 128 m search margin for candidate seats only.
+        local = held && !r.underdark ? (localEditRegions(held.inputs.world, world) ?? (sameV2NativeTowns(held.inputs.cities, cities) ? movedGround : localTownRegions)(held.inputs.world, world)) : undefined,
+        keepPads =
+          held &&
+          local?.length &&
+          sameGroundInputs(held.inputs, next) &&
+          sameV2NativeInputs(held.inputs.cities, cities, 'layouts') &&
+          sameV2NativeInputs(held.inputs.cities, cities, 'partitions') &&
+          localOccupationRegions(held.inputs.world, world)?.length === 0 &&
+          sameBuildingPads(held.inputs.cities, cities, ground),
+        partitions = levelled && !keepPads && !(source && 'projection' in source) ? cities.flatMap(city => city.partitions ?? []) : [],
+        lotsChanged = keepPads ? [] : local && held?.shape ? groundShapeRegions(local, partitions) : local,
+        region = lotsChanged && [...lotsChanged, ...roadBoxes],
         brushed = held && region && held.inputs.heights !== heights;
-      if (held && region && !region.length) shape = held.shape;
-      else if (!r.underdark) {
+      if (held && region && !region.length) {
+        countWork('volumes.shapeRetained');
+        shape = held.shape;
+      } else if (!r.underdark) {
         // Projections of accepted plans keep their recorded heights: nothing is shaped to them.
         const native = source && !('projection' in source) ? source.buildings : undefined,
           // A regional update seats only the buildings near the edit: the lots it shapes again hold no other.
           near = region && held?.shape ? (building: (typeof farms)[number]) => meetsRects(buildingBounds(building, REGION_LOT_REACH), region) : undefined,
           seated = [...(native ?? []), ...farms],
-          pads = yield* city3dPadSteps(near ? seated.filter(near) : seated, ground),
-          lots = groundShapeLots(source && !native ? [] : cities.flatMap(city => city.partitions ?? []), pads, levelled),
+          targets = near ? seated.filter(near) : seated;
+        countWork('volumes.shapeSeats', targets.length);
+        if (near) countWork('volumes.shapeRegions', region!.length);
+        else countWork('volumes.shapeFull');
+        const pads = yield* city3dPadSteps(targets, ground),
+          lots = groundShapeLots(partitions, pads, levelled),
           // The streets are levelled across their width with the lots.
           streets = levelled && !(source && !native) ? layouts.flatMap(l => l.streets) : [],
           cuts = new UrbanGroundCuts(

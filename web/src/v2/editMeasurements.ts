@@ -2,6 +2,7 @@ import type { World } from '../gen/types';
 import type { View } from '../render/view';
 import { townUrban } from './edits';
 import { nativeCityRecords } from './nativeProducts';
+import { localEditRegions, localOccupationRegions, type EditRect } from './localEditRegion';
 import { setLocalEditTrace, type LocalEditCommand, type LocalEditPhase, type LocalEditRunTrace, type LocalEditWorkerTrace } from './localEditTrace';
 
 export interface EditSelection {
@@ -39,7 +40,11 @@ interface EditRun {
   request?: number;
   before?: World;
   after?: World;
+  work?: Record<string, number>;
 }
+
+/** Count work through the end of this revision, independently of when the driver reads its report. */
+const workNow = () => (globalThis as { __muWork?: Record<string, number> }).__muWork ?? {};
 
 const text = (selector: string) => document.querySelector(selector)?.textContent?.trim().slice(0, 300);
 function pageState(busy: boolean, selection?: EditSelection, mode?: string) {
@@ -63,7 +68,20 @@ function worldCounters(before: World | undefined, after: World, town: string) {
   const oldObjects = new Set(previous);
   const newObjects = new Set(next);
   const snapshot = nativeCityRecords(after)?.[town];
+  const previousScene = before && nativeCityRecords(before)?.[town]?.scene,
+    previousHouses = new Set(previousScene?.buildings),
+    current = snapshot?.scene?.buildings ?? [];
+  const scope = (rects: readonly EditRect[] | undefined) => {
+    if (!rects) return { full: true, share: 1 };
+    const span = (lo: number, hi: number) => Math.max(0, Math.min(hi, after.mapSize) - Math.max(lo, 0));
+    const area = rects.reduce((sum, r) => sum + span(r.x0, r.x1) * span(r.y0, r.y1), 0);
+    return { full: false, rectangles: rects.length, share: area / (after.mapSize * after.mapSize) };
+  };
   return {
+    redraw: scope(localEditRegions(before, after)),
+    occupation: scope(localOccupationRegions(before, after)),
+    nativeHouses: current.length,
+    retainedNativeHouses: current.filter(item => previousHouses.has(item)).length,
     buildingsBefore: previous?.length ?? 0,
     buildingsAfter: next?.length ?? 0,
     buildingRecordsNewOrChanged: next?.filter(building => !oldObjects.has(building)).length ?? 0,
@@ -87,6 +105,7 @@ export function editMeasurements(bindings: { isBusy(): boolean; view(): View; se
   function begin(command: LocalEditCommand): LocalEditRunTrace {
     const click = input;
     if (click) click.command = command;
+    const work = { ...workNow() };
     const run: EditRun = { command, click, began: performance.now(), phases: {}, selection: bindings.selection?.() };
     latest = run;
     return {
@@ -101,6 +120,11 @@ export function editMeasurements(bindings: { isBusy(): boolean; view(): View; se
         run.after = after;
       },
       finish: (status, error, request) => {
+        run.work = {};
+        for (const [name, n] of Object.entries(workNow())) {
+          const delta = n - (work[name] ?? 0);
+          if (delta) run.work[name] = delta;
+        }
         Object.assign(run, { status, error, request });
       },
     };
@@ -182,6 +206,8 @@ export function editMeasurements(bindings: { isBusy(): boolean; view(): View; se
         startEpochMs: performance.timeOrigin + origin,
         phasesMs: Object.fromEntries(Object.entries(phases).map(([phase, time]) => [phase, relative(time)])),
         durationsMs: {
+          firstUsefulFrame: render.find(entry => entry.name === 'v2:render:first-useful-frame')?.ms,
+          visibleComplete: render.find(entry => entry.name === 'v2:render:visible-complete')?.ms,
           clickDispatch: part(click?.at, click?.deliveredAt),
           backgroundDrain: part(phases.accepted, phases.queueStopped),
           runtimeSelection: part(phases.engineStart, phases.inputPacking),

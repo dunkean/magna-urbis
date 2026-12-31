@@ -78,14 +78,42 @@ export function blockOutlines(layouts: readonly Layout[]): (x: number, y: number
   return (x, y) => rings[index.find(x, y, i => rings[i])];
 }
 
+function levelledRing(parcel: Partition['parcels'][number]): readonly Point[] | undefined {
+  const ring = parcel.shape?.outer;
+  return SHAPED_USES.has(parcel.use) && ring && ring.length >= 3 && Math.abs(ringArea(ring)) <= GROUND_SHAPE.maxArea ? ring : undefined;
+}
+
+/** A new main floor can move a whole yard. Include the lots meeting the original edit, without spreading the edit
+ * through chains of neighbouring lots. Removed and reshaped parcels already contribute their old and new outlines. */
+export function groundShapeRegions(regions: readonly Box[], partitions: readonly Partition[]): readonly Box[] {
+  if (!regions.length || !partitions.length) return regions;
+  const expanded = regions.map(r => ({ ...r }));
+  for (const partition of partitions)
+    for (const parcel of partition.parcels) {
+      const ring = levelledRing(parcel);
+      if (!ring) continue;
+      const lot = box(ring);
+      for (let i = 0; i < regions.length; i++) {
+        const r = regions[i];
+        if (lot.x1 < r.x0 || lot.x0 > r.x1 || lot.y1 < r.y0 || lot.y0 > r.y1) continue;
+        const target = expanded[i];
+        target.x0 = Math.min(target.x0, lot.x0);
+        target.y0 = Math.min(target.y0, lot.y0);
+        target.x1 = Math.max(target.x1, lot.x1);
+        target.y1 = Math.max(target.y1, lot.y1);
+      }
+    }
+  return expanded;
+}
+
 /** The lots of the shaped uses (none unless `level`) with the pads standing in them (by their centre), the pads of no lot last. */
 export function groundShapeLots(partitions: readonly Partition[], pads: Iterable<GroundShapePad>, level = true): GroundShapeLot[] {
   const lots: { ring?: readonly Point[]; pads: GroundShapePad[] }[] = [],
     index = new LotGrid();
-  for (const partition of partitions)
+  for (const partition of level ? partitions : [])
     for (const parcel of partition.parcels) {
-      const ring = parcel.shape?.outer;
-      if (!level || !SHAPED_USES.has(parcel.use) || !ring || ring.length < 3 || Math.abs(ringArea(ring)) > GROUND_SHAPE.maxArea) continue;
+      const ring = levelledRing(parcel);
+      if (!ring) continue;
       index.add(lots.push({ ring, pads: [] }) - 1, box(ring));
     }
   for (const pad of pads) {
