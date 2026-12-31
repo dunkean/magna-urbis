@@ -3,7 +3,7 @@ import { nativeCityRecords } from '../nativeProducts';
 import { chooseAction } from '../actionDialog';
 import { registerMessages, setHTML, translate } from '../i18n';
 import { validateSettings } from '../project';
-import { canDrawCurtain, enclosureOf, settingsWithWallOverride, towerVertex, wallOverride, withoutWallShape, wallShapeOverride, wallShapePreview, type WallShape, type WallShapeTarget, type XY } from '../wallShape';
+import { canDrawCurtain, enclosureOf, landGates, settingsWithWallOverride, towerVertex, wallOverride, withoutWallShape, wallShapeOverride, wallShapePreview, type WallShape, type WallShapeTarget, type XY } from '../wallShape';
 import { wallResultIssues } from '../wallPassages';
 import type { PageState, PageActions } from './contract';
 import { options, tri, wallStyles } from './dom';
@@ -33,6 +33,7 @@ registerMessages({
   'This circuit is unavailable for editing in the current view.': { en: 'This circuit is unavailable for editing in the current view.', fr: 'Cette enceinte ne peut pas être modifiée dans la vue actuelle.' },
   'The engine could not keep the requested outline on this site.': { en: 'The engine could not keep the requested outline on this site.', fr: 'Le moteur n’a pas pu conserver le tracé demandé sur ce site.' },
   'The engine adjusted the requested gate set.': { en: 'The engine adjusted the requested gate set.', fr: 'Le moteur a adapté l’ensemble des portes demandées.' },
+  'Automatic gates were updated along the new wall.': { en: 'Automatic gates were updated along the new wall.', fr: 'Les portes automatiques ont été recalculées le long du nouveau tracé.' },
   'A changed passage lacks a street approach on one or both sides.': { en: 'A changed passage lacks a street approach on one or both sides.', fr: 'Il manque une rue d’accès d’un côté ou des deux côtés d’un passage modifié.' },
   'A changed passage has no recorded crossing over the nearby ditch.': { en: 'A changed passage has no recorded crossing over the nearby ditch.', fr: 'Aucun franchissement de la douve voisine n’est indiqué pour un passage modifié.' },
   'The selected circuit is absent from the rebuilt settlement.': { en: 'The selected circuit is absent from the rebuilt settlement.', fr: 'L’enceinte sélectionnée est absente du lieu reconstruit.' },
@@ -63,16 +64,23 @@ export async function commitWallShape(state: PageState, actions: PageActions, ta
   const after = nativeCityRecords(state.world)?.[town]?.layouts[0];
   const wall = enclosureOf(state.world, town, key);
   const warnings: string[] = [];
+  let automaticGates = false;
   if (!wall) warnings.push('The selected circuit is absent from the rebuilt settlement.');
   else {
     const issues = wallResultIssues(target.source, wallShapePreview(target.source, draft), wall, after?.streets ?? []);
     if (issues.adaptedPath) warnings.push('The engine could not keep the requested outline on this site.');
-    if (issues.adaptedGates) warnings.push('The engine adjusted the requested gate set.');
+    if (issues.adaptedGates) {
+      // Changing only the curtain leaves automatic entrances up to the street plan.
+      // Report lost gates and changes to a drawn set or an explicit count as warnings.
+      automaticGates = !next.gates && next.gateCount === undefined && landGates(wall).length >= target.source.gates.length;
+      if (!automaticGates) warnings.push('The engine adjusted the requested gate set.');
+    }
     if (issues.approaches) warnings.push('A changed passage lacks a street approach on one or both sides.');
     if (issues.crossings) warnings.push('A changed passage has no recorded crossing over the nearby ditch.');
   }
   if (before.some(w => w.edit_key && w.edit_key !== key && !after?.enclosures?.some(e => e.edit_key === w.edit_key && JSON.stringify(e.path) === JSON.stringify(w.path)))) warnings.push('The engine changed another circuit while rebuilding this settlement.');
   if (warnings.length) actions.toast(warnings.map(message => translate(message)).join(' '), true);
+  else if (automaticGates) actions.toast(translate('Automatic gates were updated along the new wall.'));
   return true;
 }
 

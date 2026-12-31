@@ -1,5 +1,6 @@
 ## Alpha 0.3.33
 
+- Rebuilding a wall reports automatic gate additions as an update. Lost gates and changes to explicit gate choices still raise warnings.
 - Pause offscreen building uploads when visible 3D meshes fill their memory budget.
 - Redraw the old and new sites of relocated buildings separately and refresh waterfront works after town edits.
 - Set roof and wall palettes on farms, isolated buildings and copies. Assigned colours take priority over colours by use.
