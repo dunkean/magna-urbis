@@ -33,6 +33,8 @@
 - Save smaller binary projects by sharing unchanged plot outlines, building footprints and programmes. Custom façades, materials and edited lots stay with the map.
 - Reduce close-up ground flicker when moving in 3D. Web generation now shows town planning during local computation and spends less time waiting for cached towns.
 
+The experimental Apple Silicon DMG is signed ad hoc and distributed without Apple notarization. Native neural GPU inference has not been verified on a physical Mac for this version.
+
 ## Alpha 0.3.32
 
 - Open a building from the map in the workshop. Edit its plan and exterior, then apply the result to its own plot. The workshop marks the available ground and keeps neighbouring buildings in place.
