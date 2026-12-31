@@ -17,7 +17,7 @@ import { changedClearings, localOccupationRegions, sameHoldings, type EditRect }
 import type { Building3dScene } from '../render/urbanBuildingGeometry';
 import { landDetail, withLandDetail, worldLandCultures } from '../ui/landDetail';
 import { prepareLandDetail, retainTerrainDisplayPreparation, runDisplayJob, registerDisplayLanduse, displayWorkerEpoch, type WorkerOccupation } from './displayPrep';
-import { productOwner, productRevision } from '../render/displayProduct';
+import { measureDisplayProduct, productOwner, productRevision } from '../render/displayProduct';
 import { forestCorridors, streetCorridors, type ForestCorridor } from '../render/forestRoom';
 import { layoutStreetPavements } from '../render/roadPavement';
 import { nativeCitiesOf } from './nativeProducts';
@@ -287,12 +287,18 @@ export function withBuildingOccupationAsync(base: ForestOccupation | undefined, 
   if (slot.value) return Promise.resolve(slot.value.detail === base?.detail ? slot.value : { ...slot.value, detail: base?.detail });
   if (slot.pending) return slot.pending.then(value => value && (value.detail === base?.detail ? value : { ...value, detail: base?.detail }));
   if (region && !region.rects.length) return Promise.resolve((slot.value = { ...region.previous, detail: base?.detail, ways: base?.ways, clearings: base?.clearings }));
-  const shapes = buildingOccupationShapes(scene);
+  const start = performance.now();
+  const shapes = measureDisplayProduct('merge:footprints', () => buildingOccupationShapes(scene));
   if (!shapes) return Promise.resolve(base);
   const regional = region && withOccupationShapesRegion(region.previous, base, shapes, region.rects);
   if (regional) return Promise.resolve((slot.value = { ...regional, detail: base?.detail, ways: base?.ways }));
-  const local = (): ForestOccupation => withOccupationShapes(base, shapes);
-  const packed = packOccupationShapes(shapes);
+  let lane = 'worker';
+  const local = (): ForestOccupation => {
+    lane = 'page';
+    return withOccupationShapes(base, shapes);
+  };
+  const packed = measureDisplayProduct('merge:pack', () => packOccupationShapes(shapes));
+  const bytes = packed.byteLength;
   const ref = base && workerOccupations.get(base.rgba),
     retained = ref?.epoch === displayWorkerEpoch() ? ref : undefined;
   const job =
@@ -300,7 +306,10 @@ export function withBuildingOccupationAsync(base: ForestOccupation | undefined, 
       ? Promise.resolve(local())
       : runDisplayJob('merge', { retained, source: !retained && base ? { x: base.x, y: base.y, width: base.width, n: base.n, rgba: base.rgba, key: base.key, clearings: base.clearings, ways: base.ways } : undefined, shapes: packed }, [packed.buffer]).catch(local);
   slot.pending = job
-    .then(result => (slot.value = { ...result, detail: base?.detail, ways: base?.ways }))
+    .then(result => {
+      performance.measure('displayprep:merge:elapsed', { start, detail: { lane, retained: !!retained, buildings: (scene.occupationBuildings ?? scene.buildings).length, shapes: shapes.length, bytes, n: result.n } });
+      return (slot.value = { ...result, detail: base?.detail, ways: base?.ways });
+    })
     .finally(() => {
       slot.pending = undefined;
     });

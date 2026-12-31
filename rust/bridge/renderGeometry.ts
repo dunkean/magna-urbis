@@ -220,5 +220,13 @@ export const occupationTexels = (grid: TexelGrid, packed: Float64Array): Uint8Ar
 /** The texels of `source` on a grid with footprints over them; `clearings` and `ways` are the source's own. */
 export function mergedOccupationTexels(grid: TexelGrid, source: (TexelGrid & { rgba: Uint8Array }) | undefined, shapes: readonly (readonly Ring[])[], clearings: readonly (readonly Ring[])[], ways: readonly Corridor[]): Uint8Array {
   const from = source ?? grid;
-  return core().render_occupation_merge(Float64Array.of(grid.x, grid.y, grid.cell, grid.n, from.x, from.y, from.cell, from.n), source?.rgba ?? new Uint8Array(), joined([writeShapes(shapes), writeShapes(clearings), writeCorridors(ways)]));
+  const grids = Float64Array.of(grid.x, grid.y, grid.cell, grid.n, from.x, from.y, from.cell, from.n);
+  const data = joined([writeShapes(shapes), writeShapes(clearings), writeCorridors(ways)]);
+  const input = source?.rgba ?? new Uint8Array(),
+    wasm = core();
+  // Includes wasm-bindgen copies, excludes JS geometry packing and the result hash.
+  const start = performance.now();
+  const result = wasm.render_occupation_merge(grids, input, data);
+  performance.measure('displayprep:merge:wasm', { start, detail: { n: grid.n, shapes: shapes.length, bytes: data.byteLength } });
+  return result;
 }

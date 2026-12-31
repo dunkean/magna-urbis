@@ -127,3 +127,42 @@ Sur le même projet, une fenêtre de 96 × 96 m centrée sur la ville a fourni l
 | Taille du PNG | 5 692 979 octets | 5 692 979 octets |
 
 Un seul passage par configuration sur deux processeurs logiques. La réception du PNG depuis le worker a été vérifiée. Le repli par lots reste utile sans `OffscreenCanvas`, mais peut encore bloquer pendant la restitution des commandes du canevas. Une taille de fichier identique ne garantit pas l’identité des pixels.
+
+### Raccords au retour du zoom
+
+Un nouveau passage le 31 décembre reproduit les écarts aux deux échelles. En comptant les pixels dont au moins un canal varie de plus de 15 sur 255, on en trouve 181 sur 1 260 000 à 0,32 px/m et 57 à 0,64 px/m. Les plus grands groupes de pixels contigus, diagonales comprises, en comptent respectivement 15 et 10. Tous ces écarts se concentrent dans ou près du bourg. Aucune ligne de raccord visible ne traverse les bois ou les chaussées. Aux six autres échelles, la variation maximale est de deux niveaux. La bande claire à gauche de la première vue correspond au bord de la carte. Le contrôle porte sur les vues stabilisées.
+
+### Du clic à la maison reconstruite en 3D
+
+Depuis `web`, avec Vite local, lancer `node scripts/v2_3d_edit_measure.mjs --web --single-thread --angle=d3d11 --url=http://127.0.0.1:5368`. Ville européenne de 1 200 habitants, graine `pal`, 3 km, inclinaison 0,75 rad, Chrome 159 en D3D11 sur RTX 3090. Un passage par version, trois processeurs logiques, repos entre images réglé à 2. Les temps partent du clic sur le bouton d’application. Le script contrôle la modification dans le résultat généré, puis annule avant l’essai suivant.
+
+| Modification | Première image utile avant → après (ms) | Vue complète avant → après (ms) | Surface des rectangles invalidés | Bâtiments natifs conservés / total après |
+| --- | ---: | ---: | ---: | ---: |
+| Maison de deux à trois niveaux | 1 196 → 1 045 | 1 301 → 1 155 | 0,0491 % | 281 / 282 |
+| Densité du quartier | 2 681 → 2 830 | 2 797 → 2 947 | 0,2922 % | 227 / 285 |
+| Tissu du quartier | 2 730 → 2 199 | 2 846 → 2 315 | 0,3530 % | 223 / 272 |
+| Culture du quartier | 2 881 → 2 369 | 2 997 → 2 464 | 0,3643 % | 222 / 277 |
+
+La correction évite d’étendre le remodelage du terrain de 128 m autour de chaque bâtiment remplacé. Elle englobe les parcelles touchées et conserve les fondations si les entrées nécessaires et les appuis sont inchangés. La marge de recherche des candidats reste large. Pour la maison, 254 candidats sont encore examinés. Les pourcentages mesurent la portée logique de l’édition sur la carte, identique avant et après. Ils ne mesurent ni la surface finale des parcelles remaniées ni les pixels effectivement traités par le GPU. La densité a pris 150 ms de plus sur cet essai. Un seul passage avec pauses ne suffit pas à démontrer un gain de vitesse.
+
+### Fusion des maisons sur 8 km
+
+Depuis `web`, lancer `node scripts/v2_large_merge.mjs --web --single-thread --angle=d3d11 --url http://127.0.0.1:5369`. Un profil Chrome 159 neuf par passage, bastide de 60 000 habitants, graine `pal`, même cadrage et mêmes styles. Le script contrôle le moteur effectif et interroge les chronomètres de la page et du worker de rendu. La double déclaration de `mainland` dans le shader côtier empêchait le premier essai WebGPU. Une fois corrigée, les deux parcours ont terminé la génération, l’approche 3D et les vues Atlas, Cadastre et Painted Map.
+
+| Étape (ms) | Relief et échantillonnage WASM | Érosion et échantillonnage WebGPU f32 |
+| --- | ---: | ---: |
+| Moteur de relief | 3 653 | 5 899 |
+| Région | 4 294 | 4 573 |
+| Occupation du sol | 3 142 | 2 834 |
+| Ville | 38 125 | 36 760 |
+| dont quartiers | 24 677 | 24 707 |
+| dont parcelles | 3 703 | 3 371 |
+| dont sites de construction | 6 063 | 5 595 |
+| dont mise en volumes | 14 | 8 |
+| dont projection urbaine | 43 | 43 |
+| Fusion principale des empreintes avec l’occupation | 346,86 | 299,38 |
+| dont appel de fusion WASM, copies incluses | 228,82 | 197,06 |
+
+Même demande mais deux résultats différents. La version CPU compte 125 quartiers, 19 288 bâtiments urbains et 6 isolés. La version WebGPU en compte 111, 18 217 et 35. L’hydrologie vectorielle, la région et les villes restent sur CPU. Les quartiers dominent dans les deux cas. Un seul essai, incluant la préparation du moteur, ne permet pas de classer les deux méthodes.
+
+La fusion mesurée est celle des empreintes pour le rendu de la végétation, grille de 1 536 de côté. Le premier passage sur les seuls bâtiments isolés (76,45 puis 57,90 ms) est exclu. La fusion principale porte sur 19 294 puis 18 252 formes. Le délai inclut la collecte, l’emballage, le travail déporté et le retour. Le chronomètre intérieur mesure `render_occupation_merge`. Ces durées sont imbriquées. L’assemblage incrémental d’une scène déjà bâtie (`town.houseDeltaMerge`) ne s’exécute pas lors d’une création complète.

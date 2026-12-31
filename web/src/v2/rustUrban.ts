@@ -1151,15 +1151,21 @@ export async function generateRustTown(
       const reuseScene = (previous?.requestKey === requestKey || styleOnlyChange || !!scopedEdit) && snapshot.scene && previous?.houseSettingsKey === houseSettingsKey;
       // A retained scene takes the volumes of its reset lots only: only their sites are projected.
       const resetParcels = reuseScene ? new Set(sites.filter(site => changedStyles.has(site.id)).map(site => site.parcel_id)) : undefined;
+      const volumesStart = performance.now();
       const silhouettes = siteVisualScene(resetParcels ? sites.filter(site => resetParcels.has(site.parcel_id)) : sites);
       const sourceScene = local?.pavilion && keepRoof ? applyCulturePavilion(silhouettes, local.pavilion, b => keepRoof.has(b.id)) : silhouettes;
+      stageMs.houseVolumes = performance.now() - volumesStart;
       if (styleOnlyChange)
         requireHouseEditSuccess(
           sourceScene,
           sites.filter(site => changedStyles.has(site.id) && previous?.scene?.buildings.some(building => building.parcel_id === site.parcel_id)),
         );
       let scene = reuseScene ? snapshot.scene! : sourceScene;
-      if (resetParcels) scene = { ...scene, buildings: [...scene.buildings.filter(b => !resetParcels.has(b.parcel_id)), ...sourceScene.buildings] };
+      if (resetParcels) {
+        const mergeStart = performance.now();
+        scene = { ...scene, buildings: [...scene.buildings.filter(b => !resetParcels.has(b.parcel_id)), ...sourceScene.buildings] };
+        stageMs.houseDeltaMerge = performance.now() - mergeStart;
+      }
       snapshot.scene = scene;
       snapshot.lastBuildingRequests = changedStyles.size + (scopedEdit?.requests ?? 0);
       snapshot.houseSettingsKey = houseSettingsKey;
