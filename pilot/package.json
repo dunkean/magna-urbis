@@ -1,0 +1,16 @@
+{
+  "name": "magna-urbis-interiors-wasm",
+  "type": "module",
+  "version": "0.1.0",
+  "license": "AGPL-3.0-only",
+  "files": [
+    "magna_urbis_interiors_wasm_bg.wasm",
+    "magna_urbis_interiors_wasm.js",
+    "magna_urbis_interiors_wasm.d.ts"
+  ],
+  "main": "magna_urbis_interiors_wasm.js",
+  "types": "magna_urbis_interiors_wasm.d.ts",
+  "sideEffects": [
+    "./snippets/*"
+  ]
+}
