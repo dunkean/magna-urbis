@@ -33,7 +33,7 @@ export function advancedPanel(host: HTMLElement, title: string) {
   return { button, panel, grid };
 }
 
-export function organizeUrbanForm(root: HTMLElement): void {
+export function organizeUrbanForm(root: HTMLElement, placing = false): void {
   const sections = Array.from(root.querySelectorAll<HTMLElement>(':scope > .urban-control-section'));
   if (!sections.length) return;
   const main = document.createElement('div');
@@ -44,6 +44,24 @@ export function organizeUrbanForm(root: HTMLElement): void {
     if (preview) target.append(preview);
   };
   root.prepend(main);
+  // Placement opens inside its own dialog. Keep the commonly requested fields
+  // in view and fold the rest in place, without a second floating panel.
+  if (placing) {
+    for (const path of ['layout.density', 'layout.fortification', 'layout.singularDensity', 'layout.outbuildings', 'layout.backBuildings']) {
+      const field = root.querySelector<HTMLElement>(`[data-field-path="${path}"]`);
+      if (field) placeField(field, main);
+    }
+    for (const section of sections) {
+      const title = section.querySelector<HTMLElement>(':scope > .urban-section-title');
+      if (!title) continue;
+      const details = document.createElement('details'),
+        summary = document.createElement('summary');
+      summary.append(title);
+      details.append(summary, ...Array.from(section.childNodes));
+      section.append(details);
+    }
+    return;
+  }
   if (['quarter', 'block', 'parcel', 'building'].includes(root.dataset.controlScope ?? '')) {
     for (const section of sections) {
       if (section.dataset.section === 'advanced') {

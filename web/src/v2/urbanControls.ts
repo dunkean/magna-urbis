@@ -41,7 +41,7 @@ import { housePackLabel, houseMaterialLabel } from './houseCatalogueNames';
 
 export type UrbanControlScope =
   | { kind: 'global' }
-  | { kind: 'settlement'; key: string; defaults?: Partial<Options> }
+  | { kind: 'settlement'; key: string; defaults?: Partial<Options>; placing?: boolean }
   | { kind: 'quarter' | 'block' | 'parcel'; key: string; id: string; quarter?: string; block?: string; defaults?: Record<string, unknown> }
   | { kind: 'building'; key: string; id: string; quarter?: string; block?: string; parcel?: string; defaults?: HouseEditConfig };
 export interface UrbanControls {
@@ -219,7 +219,9 @@ function prune(value: Record<string, unknown>): void {
 export function writeUrbanControl(settings: V2Settings, scope: UrbanControlScope, path: string, value: unknown): void {
   // Inside a town, the culture of the place is no choice of its own: the engine knows no such culture.
   if (path === 'culture' && value === 'site' && scope.kind === 'quarter') value = undefined;
-  resetUrbanChildren(settings, scope, path);
+  // A new town has no built descendants to invalidate. Keep its other draft fields
+  // when, for example, the density is changed after setting the building mix.
+  if (scope.kind !== 'settlement' || !scope.placing) resetUrbanChildren(settings, scope, path);
   const root = urbanScopeValues(settings, scope, true),
     inherited = urbanInheritedValues(settings, scope);
   // Culture is the whole area's identity. An old pinned model must not survive
@@ -452,7 +454,8 @@ export function localFields(scope: UrbanControlScope): UrbanParameterField[] {
     ];
   // The numeric intensity is always resolved in V2 and shadows the legacy switch in Rust.
   // Keep the legacy key in the recipe catalogue for existing city codes.
-  return urbanControlFields().filter(field => field.path !== 'layout.gateVillages');
+  // The placement toolbar already owns the new town's culture.
+  return urbanControlFields().filter(field => field.path !== 'layout.gateVillages' && !(scope.kind === 'settlement' && scope.placing && field.path === 'layout.culture'));
 }
 
 /** Native urban controls at world, settlement, quarter, lot and individual-house levels.
@@ -759,7 +762,7 @@ export function mountUrbanControls(root: HTMLElement, getSettings: () => V2Setti
     });
     button(box, 'Reset field', () => set('layout.siteArchetypes', undefined));
   }
-  organizeUrbanForm(root);
+  organizeUrbanForm(root, scope.kind === 'settlement' && scope.placing);
   const offLanguage = onLanguageChange(sync);
   bindTree(root);
   sync();

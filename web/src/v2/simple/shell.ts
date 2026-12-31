@@ -21,6 +21,7 @@ import { isTilted } from '../../render/world/camera';
 import { COMPACT_QUERY } from '../page/phoneLayout';
 import { worldTreesAvailable } from '../display/worldVolumes';
 import { placeSettlement, removeSettlement } from '../page/settlementAdd';
+import { settlementOptions } from '../page/settlementOptions';
 import { settlementDisplayName } from '../mapPresentation';
 import { nearestSettlement } from '../edits';
 import { landShapes } from '../landShapes';
@@ -163,6 +164,7 @@ export function mountSimpleInterface(state: PageState, actions: PageActions): vo
     syncBar = (): void => {};
   const compact = matchMedia(COMPACT_QUERY);
 
+  const townOptions = settlementOptions(state, () => ({ population, culture: culture || state.settings.options.culture }));
   const placer = mountTownPlacer({
     map: query('#map')!,
     canvas: state.canvas,
@@ -173,7 +175,7 @@ export function mountSimpleInterface(state: PageState, actions: PageActions): vo
     population: () => population,
     build(point) {
       const connect = state.settings.runtime?.backend !== 'typescript';
-      void placeSettlement(state, actions, { population, culture: culture || state.settings.options.culture, name: '', connect }, point)
+      void placeSettlement(state, actions, { population, culture: culture || state.settings.options.culture, name: '', connect, controls: townOptions.current() }, point)
         .catch(error => actions.toast(String(error), true))
         // The run ended the tool; the next town is placed with the same settings.
         .finally(() => {
@@ -830,7 +832,7 @@ export function mountSimpleInterface(state: PageState, actions: PageActions): vo
         build = make('button', 'simple-gold', 'Build');
       build.id = 'simple-build';
       build.onclick = placer.build;
-      bar.append(people.box, cultures.select, status, build);
+      bar.append(people.box, cultures.select, townOptions.button(), status, build);
       syncBar = () => {
         people.sync();
         cultures.sync(culture || undefined);

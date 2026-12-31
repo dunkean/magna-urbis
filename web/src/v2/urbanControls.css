@@ -314,38 +314,65 @@
   width: auto;
   margin: 0;
 }
+#placement-options-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(620px, 94vw);
+  padding: clamp(10px, 3vw, 22px);
+}
+#placement-options-dialog > :is(.hint, .dialog-actions) {
+  margin: 0;
+  max-width: none;
+}
+#placement-options-dialog .placement-options {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding-inline-end: 6px;
+}
+#placement-options-dialog .placement-options > * {
+  flex: none;
+}
+#placement-options-dialog .urban-control-section > details > summary {
+  padding-top: 10px;
+  cursor: pointer;
+}
+#placement-options-dialog summary > .urban-section-title {
+  display: inline;
+  font-size: 13px;
+}
 /* Special-building counts (programmeCounts.ts): one row per building type. */
-#app .programme-counts-head {
+:is(#app, #placement-options-dialog) .programme-counts-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
-#app .programme-counts-list {
+:is(#app, #placement-options-dialog) .programme-counts-list {
   list-style: none;
   margin: 6px 0;
   padding: 0;
 }
-#app .programme-count {
+:is(#app, #placement-options-dialog) .programme-count {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 4.5em auto auto;
   align-items: center;
   gap: 6px;
   padding: 2px 0;
 }
-#app .programme-count-name {
+:is(#app, #placement-options-dialog) .programme-count-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-#app .programme-count.overridden .programme-count-name {
+:is(#app, #placement-options-dialog) .programme-count.overridden .programme-count-name {
   font-weight: 600;
 }
-#app .programme-count-result {
+:is(#app, #placement-options-dialog) .programme-count-result {
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
-#app .programme-count-add {
+:is(#app, #placement-options-dialog) .programme-count-add {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 4.5em auto;
   gap: 6px;

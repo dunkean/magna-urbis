@@ -2,7 +2,7 @@ import type { Point, RoadConfig, SettlementConfig, SettlementSpec } from '../../
 import type { V2Settings } from './contracts';
 import { CULTURES, SITE_ARCHETYPES, SIZE_SHORTCUT } from '../gen/options';
 import { TERRAIN_RELIEFS } from './terrainSettings';
-import { customPlacesOf, regionalPopulation, withCustomPlaces, type RegionalDemography } from './regionalPopulation';
+import { POPULATION_CLASSES, customPlacesOf, regionalPopulation, withCustomPlaces, type RegionalDemography } from './regionalPopulation';
 import { effectiveRegionalExits, REGIONAL_EXIT_CLASSES } from './regionalExits';
 import { validFmgRegionSource, type FmgRegionSource } from './fmg/fmgRegionSource';
 
@@ -207,15 +207,20 @@ export function validateRegionSettings(value: unknown, width = 100000): void {
   }
   if (region.demography !== undefined) {
     const d = object(region.demography, 'demography');
-    fields(d, ['density', 'population', 'counts', 'isolatedDensity', 'isolatedCount', 'followCulture'], 'demography');
+    fields(d, ['density', 'population', 'counts', 'dispersion', 'isolatedDensity', 'isolatedCount', 'followCulture'], 'demography');
     if (d.density !== undefined) number(d.density, 'Regional density', 0, 10000);
     if (d.population !== undefined) number(d.population, 'Regional population', 0, 100000000, true);
     if (d.isolatedDensity !== undefined) number(d.isolatedDensity, 'Isolated building density', 0, 10);
     if (d.isolatedCount !== undefined) number(d.isolatedCount, 'Isolated buildings', 0, 1000, true);
     if (d.followCulture !== undefined && typeof d.followCulture !== 'boolean') throw new Error('Invalid demography.followCulture.');
+    if (d.dispersion !== undefined) {
+      const dispersion = object(d.dispersion, 'population dispersion');
+      fields(dispersion, POPULATION_CLASSES, 'population dispersion');
+      for (const n of Object.values(dispersion)) number(n, 'Population dispersion', 0, 100, true);
+    }
     if (d.counts !== undefined) {
       const counts = object(d.counts, 'demographic counts');
-      fields(counts, ['city', 'town', 'village', 'hamlet', 'farmstead'], 'demographic counts');
+      fields(counts, POPULATION_CLASSES, 'demographic counts');
       let total = 0;
       for (const n of Object.values(counts)) {
         number(n, 'Settlement count', 0, 1000, true);

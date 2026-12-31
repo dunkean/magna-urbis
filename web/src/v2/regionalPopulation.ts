@@ -14,6 +14,8 @@ export interface RegionalDemography {
   density?: number;
   population?: number;
   counts?: Partial<Record<PopulationClass, number>>;
+  /** Percentage from the regional draw (0) to uniform sizes across each class (100). */
+  dispersion?: Partial<Record<PopulationClass, number>>;
   isolatedDensity?: number;
   isolatedCount?: number;
   followCulture?: boolean;
@@ -55,6 +57,10 @@ const FARM_HOUSEHOLD = 5;
 const MINIMUM = [20000, 1000, 150, 15, FARM_HOUSEHOLD];
 const PLACE_MAXIMUM = 5000000;
 const MAXIMUM = [PLACE_MAXIMUM, 19999, 999, 149, 14];
+export function populationClassRange(id: PopulationClass): [number, number] {
+  const i = POPULATION_CLASSES.indexOf(id);
+  return [MINIMUM[i], MAXIMUM[i]];
+}
 /** Inhabitants of a place added to a class that has no automatic place. */
 const TYPICAL = [30000, 4000, 400, 50, 8];
 /** Performance budget for suggested places. Explicit populations/densities and lists may exceed it. */
@@ -168,6 +174,34 @@ function freeClass(i: number, pinned: (i: number) => boolean): number {
 }
 function typicalSize(i: number, profile: PopulationProfile): number {
   return Math.max(MINIMUM[i], Math.min(TYPICAL[i], profile.maximum));
+}
+/** Spread a class after assigning keys. Its largest place keeps its rank, and changing one class
+ * leaves the other classes and every hand-sized place alone. With a fixed regional total, use
+ * the widest symmetric interval about the class mean that fits the band, then restore rounding. */
+function spreadSizes(group: Slot[], percent: number, min: number, max: number, fixedTotal: boolean, rng: Rng): void {
+  const n = group.length;
+  if (!n || !percent || min >= max || (fixedTotal && n === 1)) return;
+  group.sort((a, b) => b.population - a.population);
+  const total = group.reduce((sum, s) => sum + s.population, 0),
+    mean = total / n,
+    radius = Math.min(mean - min, max - mean);
+  let rest = total;
+  group.forEach((s, i) => {
+    // One seeded sample per equal slice covers the range even for a small list.
+    const uniform = fixedTotal ? mean + radius * (1 - (2 * i) / (n - 1)) : min + Math.floor(((n - 1 - i + rng.float()) * (max - min + 1)) / n);
+    const size = s.population + ((uniform - s.population) * percent) / 100;
+    s.population = fixedTotal ? Math.floor(size) : Math.round(size);
+    rest -= s.population;
+  });
+  if (fixedTotal) {
+    for (const s of group) {
+      if (rest <= 0) break;
+      if (s.population < max) {
+        s.population++;
+        rest--;
+      }
+    }
+  }
 }
 export interface RegionalPopulationPlan {
   areaKm2: number;
@@ -318,6 +352,13 @@ export function regionalPopulation(settings: V2Settings): RegionalPopulationPlan
   }
   // 5. The tally: a custom place replaces the drawn place of its key and counts in the class of its own size.
   const customKeys = new Set(custom.map(p => p.key));
+  POPULATION_CLASSES.forEach((id, i) => {
+    const percent = d.dispersion?.[id];
+    if (!percent) return;
+    const group = slots.filter(s => adjustable(s) && !customKeys.has(keys.get(s)!) && (s.pinned === undefined || s.pinned === i) && bandOf(s.population) === i);
+    const max = typed || pinned(i) ? MAXIMUM[i] : Math.min(MAXIMUM[i], automaticCap);
+    spreadSizes(group, percent, MINIMUM[i], max, typed, root.fork(`dispersion:${id}`));
+  });
   const { counts, meanSizes } = tally(
     [...slots.filter(s => !customKeys.has(keys.get(s)!)).map(s => ({ cls: POPULATION_CLASSES[s.pinned ?? bandOf(s.population)], population: s.population })), ...custom.map(p => ({ cls: classOfPopulation(p.population), population: p.population }))],
     classSizes,

@@ -1,5 +1,8 @@
 ## Alpha 0.3.33
 
+- Set density, fortifications, building proportions and special building counts before placing a new town. Other towns keep their settings.
+- Adjust population spread separately for each settlement class. Shared maps keep these settings.
+- Start the first map with temperate hills and choose when to generate it.
 - Manual farming intensity ranges from half to twice the usual cultivated area target, subject to land and access. Auto keeps the seeded landscape.
 - Streets left without a frontage after riverbank cuts become paths, including in Khmer towns.
 - Keep hand-drawn roads and their junctions on the map where you drew them.

@@ -119,6 +119,26 @@
   display: grid;
   gap: 5px;
 }
+.regional-dispersion {
+  grid-template-columns: minmax(0, 1fr) minmax(60px, 1fr) 36px;
+}
+.regional-dispersion > label {
+  display: grid;
+  gap: 0;
+}
+.regional-dispersion small {
+  font-size: 9px;
+  color: var(--muted);
+}
+.regional-dispersion > input {
+  padding: 0;
+  margin: 0;
+  accent-color: var(--gold);
+}
+.regional-dispersion > output {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
 
 /* Match Region’s compact choice art in the Settlements tab and its advanced panel. */
 #family-settlements .choice .art,

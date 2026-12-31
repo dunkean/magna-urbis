@@ -12,6 +12,7 @@ import { nearestSettlement } from '../edits';
 import { pickOnMap } from '../page/worldPicking';
 import { firstPendingGeneration } from '../fullGeneration';
 import { placeSettlement } from '../page/settlementAdd';
+import { settlementOptions } from '../page/settlementOptions';
 import { placeNewBuilding } from '../page/buildingWindow';
 import { stickySelection } from '../editingTools';
 import { landShapes } from '../landShapes';
@@ -192,6 +193,7 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     return item;
   });
 
+  const townOptions = settlementOptions(state, () => ({ population, culture: culture || state.settings.options.culture }));
   const placer = mountTownPlacer({
     map: query('#map')!,
     canvas: state.canvas,
@@ -203,7 +205,7 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     build(point) {
       const connect = state.settings.runtime?.backend !== 'typescript';
       const known = new Set(state.world?.settlements?.map(place => place.key));
-      void placeSettlement(state, actions, { population, culture: culture || state.settings.options.culture, name: '', connect }, point)
+      void placeSettlement(state, actions, { population, culture: culture || state.settings.options.culture, name: '', connect, controls: townOptions.current() }, point)
         .catch(error => actions.toast(String(error), true))
         .finally(() => {
           if (!active()) return;
@@ -864,6 +866,7 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
             () => culture || state.settings.options.culture,
             value => (culture = value),
           ),
+          townOptions.button(),
           status,
           build,
         ),

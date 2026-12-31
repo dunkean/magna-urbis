@@ -17,6 +17,41 @@ function region(culture = 'european-organic', climate = 'temperate', relief = 'f
   return s;
 }
 describe('regional population and distribution', () => {
+  it('spreads each selected class across its full range and shares the seeded draw', () => {
+    const s = region();
+    s.region = { demography: { counts: { city: 0, town: 0, village: 5, hamlet: 0, farmstead: 10 } } };
+    const base = regionalPopulation(s);
+    s.region.demography!.dispersion = { village: 0, farmstead: 100 };
+    const farms = regionalPopulation(s);
+    expect(farms.places.slice(0, 5)).toEqual(base.places.slice(0, 5));
+    expect(farms.places.slice(5).map(p => p.population)).toEqual([14, 13, 12, 11, 10, 9, 8, 7, 6, 5]);
+    s.region.demography!.dispersion.village = 100;
+    const full = regionalPopulation(s);
+    expect(full.places.slice(5)).toEqual(farms.places.slice(5));
+    expect(full.places.slice(0, 5).map(p => Math.floor((p.population - 150) / 170))).toEqual([4, 3, 2, 1, 0]);
+    expect(full.places.map(p => p.key)).toEqual(base.places.map(p => p.key));
+    expect(effectiveRegion(s).placement.list).toEqual(full.places);
+    expect(regionalPopulation(decodeCityCode(encodeCityCode(s)).settings)).toEqual(full);
+    s.region.demography!.dispersion.village = 50;
+    const half = regionalPopulation(s);
+    expect(half.places.slice(0, 5).map(p => p.population)).toEqual(full.places.slice(0, 5).map((p, i) => Math.round((p.population + base.places[i].population) / 2)));
+  });
+  it('honours fixed regional and local populations and leaves manual lists unchanged', () => {
+    const s = region();
+    s.region = { demography: { population: 2000, counts: { city: 0, town: 0, village: 4, hamlet: 0, farmstead: 0 }, dispersion: { village: 100 } } };
+    s.local.main = { population: 400 };
+    const plan = regionalPopulation(s);
+    expect(plan.allocatedPopulation).toBe(2000);
+    expect(plan.places[0].population).toBe(400);
+    expect(plan.places).toHaveLength(4);
+    expect(Math.min(...plan.places.map(p => p.population))).toBe(150);
+    s.region.placement = { mode: 'list', list: [{ key: 'other', name: 'Other', culture: s.options.culture, siteType: 'auto', sitePrefs: {}, population: 371 }] };
+    expect(regionalPopulation(s).places).toEqual(s.region.placement.list);
+    expect(() => validateRegionSettings(s.region)).not.toThrow();
+    for (const dispersion of [{ village: -1 }, { town: 101 }, { city: 0.1 }, { other: 50 }]) {
+      expect(() => validateRegionSettings({ demography: { dispersion } })).toThrow();
+    }
+  });
   it('draws a continuous rank-size distribution before any class', () => {
     const law = { places: 20, target: 60000, cap: 20000, steepness: 1, jitter: 0.25 };
     const sizes = rankSizes(law, rank => ((rank * 7919) % 97) / 97);

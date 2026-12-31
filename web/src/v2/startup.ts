@@ -143,6 +143,9 @@ export function startupPlan(
   const previous = saved?.settings ?? current;
   const clean = resetSettings(previous);
   clean.appearance = structuredClone(previous.appearance);
+  // On a first visit keep the temperate reference recipe already shown by the page.
+  // The generation buttons own the first run. A stored choice still follows the normal startup policy.
+  if (!saved && options.restore === undefined) return { mode: 'fresh', settings: clean };
   // Keep notes from an unfinished draft which has never been drawn.
   if (saved && !saved.world && !saved.view) {
     clean.tracing = structuredClone(previous.tracing);

@@ -86,7 +86,7 @@ const COAST_MASKS: Record<string, number> = { none: 0, N: 1, E: 4, S: 16, W: 64,
 export const GLOBAL_STEPS = ['settle-sites', 'settle-roads', 'cover-climate', 'relief-noise', 'relief-coast-cut', 'water-hydrology', 'city/*/default', ...URBAN_SEED_STAGES.map(stage => `city/*/${stage}`)];
 const STAGES = [...URBAN_SEED_STAGES, 'default'] as const;
 /** Regional demography fields: typed totals are exact integers; densities in thousandths. */
-export const DEMOGRAPHY_FIELDS = ['population', 'density', 'isolatedDensity', 'isolatedCount', 'followCulture', ...POPULATION_CLASSES.map(c => `counts.${c}`)] as const;
+export const DEMOGRAPHY_FIELDS = ['population', 'density', 'isolatedDensity', 'isolatedCount', 'followCulture', ...POPULATION_CLASSES.map(c => `counts.${c}`), ...POPULATION_CLASSES.map(c => `dispersion.${c}`)] as const;
 const MILLI = new Set<string>(['density', 'isolatedDensity']);
 
 /** The kept leaves of one edit, in its saved shape (cityCodeRecords.ts). */
@@ -636,7 +636,7 @@ export function settingsFromModel(model: CodeModel): V2Settings {
       else if (n === undefined) {
         if (action.kind === 'demography') {
           const field = DEMOGRAPHY_FIELDS[action.field];
-          if (!field) throw new Error(INVALID_CODE);
+          if (!field || (field.startsWith('dispersion.') && action.n > 100)) throw new Error(INVALID_CODE);
           writeSettingPath(((settings.region ??= {}).demography ??= {}), field, field === 'followCulture' ? action.n === 1 : MILLI.has(field) ? action.n / 1000 : action.n);
         } else if (action.kind === 'stage' && GLOBAL_STEPS[action.stage]) variations[GLOBAL_STEPS[action.stage]] = action.n;
         else throw new Error(INVALID_CODE);

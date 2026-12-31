@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defaultSettings } from '../../src/v2/settings';
 import { effectiveTerrainSettings } from '../../src/v2/terrainSettings';
+import { regionalPopulation } from '../../src/v2/regionalPopulation';
 import { validateSettings } from '../../src/v2/project';
 import type { SavedRecipe } from '../../src/v2/autosave';
 import { randomInitialSettings, reloadPreviousMapAtStartup, RESUME_WINDOW_MS, setReloadPreviousMapAtStartup, STARTUP_RESTORE_KEY, startupPlan } from '../../src/v2/startup';
@@ -12,6 +13,32 @@ const draws = (...values: number[]) => {
 };
 
 describe('initial landscape', () => {
+  it('offers the same populated temperate recipe on the first visit without drawing a random landscape', () => {
+    const current = defaultSettings();
+    const random = vi.fn(() => 0.5); // An unrestricted draw would pick the Arctic.
+    for (const handheld of [false, true]) {
+      const plan = startupPlan(current, undefined, { explicit: false, restore: undefined, handheld, random });
+      if (plan.mode !== 'fresh') throw new Error('Expected first visit');
+      expect(plan.settings.extent).toBe(6000);
+      expect(plan.settings.options.seed).toBe('magnas');
+      expect(effectiveTerrainSettings(plan.settings, 6000)).toMatchObject({ climateZone: 'temperate', relief: 'hills' });
+      expect(regionalPopulation(plan.settings).places.some(place => place.population >= 150)).toBe(true);
+      expect(() => validateSettings(plan.settings)).not.toThrow();
+    }
+    expect(random).not.toHaveBeenCalled();
+    expect(startupPlan(current, undefined, { explicit: false, restore: false, random }).mode).toBe('fresh');
+    expect(random).toHaveBeenCalled();
+  });
+
+  it('leaves a deliberately chosen Arctic landscape in shared links and restored projects', () => {
+    const arctic = defaultSettings();
+    arctic.terrain!.climate = 'arctic';
+    arctic.options.biome = 'tundra';
+    const saved = { settings: arctic, mods: [] };
+    expect(startupPlan(arctic, undefined, { explicit: true, restore: undefined })).toEqual({ mode: 'explicit', settings: arctic });
+    expect(startupPlan(defaultSettings(), saved, { explicit: false, restore: true })).toEqual({ mode: 'restore', saved });
+  });
+
   it('removes fixed geography so the initial draw takes effect, while retaining other preferences', () => {
     const before = defaultSettings();
     before.options.culture = 'roman-core';

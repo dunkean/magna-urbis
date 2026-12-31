@@ -1,6 +1,6 @@
 import type { V2Settings } from './contracts';
 import type { World } from '../gen/types';
-import { POPULATION_CLASSES, classOfPopulation, regionalPopulation, automaticPlaceLimit, automaticIsolatedLimit, type RegionalDemography, type PopulationClass } from './regionalPopulation';
+import { POPULATION_CLASSES, classOfPopulation, populationClassRange, regionalPopulation, automaticPlaceLimit, automaticIsolatedLimit, type RegionalDemography, type PopulationClass } from './regionalPopulation';
 import { rerollSeed } from '../../../rust/bridge/generationSeed';
 import { onLanguageChange, registerMessages, setText, translate } from './i18n';
 import './settlementPopulationPanel.css';
@@ -37,6 +37,10 @@ registerMessages(
         'Sites sans résidents : moulins, ateliers, sanctuaires… Les fermes habitées sont comptées au-dessus. L’implantation dépend des terrains et ressources disponibles.',
       'Placed: {places} settlements ({classes}) · {population} inhabitants · {isolated} isolated sites': 'Implantés : {places} lieux ({classes}) · {population} habitants · {isolated} sites isolés',
       'avg. {population} inh.': 'moy. {population} hab.',
+      'Population spread by class': 'Dispersion des populations par catégorie',
+      'At 0% the region sets the sizes. At 100% sizes are uniform across the range. A fixed population or density limits the spread. Set a class count to go beyond automatic size limits.':
+        'À 0 %, la région détermine les tailles. À 100 %, elles se répartissent uniformément sur la plage. Une population ou une densité imposée limite la dispersion. Fixez un effectif pour dépasser les limites automatiques de la catégorie.',
+      'Manual lists keep their own populations.': 'Les listes manuelles conservent leurs populations.',
       'Reroll the places': 'Relancer les lieux',
       'Draw the places again with the next seed: same counts and population rules, new sizes and sites.': 'Tirer de nouveau les lieux avec la graine suivante : mêmes effectifs et règles de population, nouvelles tailles et nouveaux sites.',
       'Sizes are drawn first, from the largest place down to one household: at most {places} automatic places and {isolated} isolated sites on this map. Suggested settlements stay at or below 20,000 inhabitants; a manual population or density can exceed this size and exact counts override the number of places.':
@@ -160,6 +164,52 @@ export function mountSettlementPopulationPanel(
   });
   field('Isolated buildings', 'isolatedCount', 1000, '1', false, 5);
   countHost.append(root.lastElementChild!);
+  const spread = document.createElement('details'),
+    spreadTitle = document.createElement('summary'),
+    spreadHelp = document.createElement('p');
+  spread.className = 'regional-population-help';
+  spreadHelp.className = 'hint';
+  setText(spreadTitle, 'Population spread by class');
+  spread.append(spreadTitle, spreadHelp);
+  const sliders = POPULATION_CLASSES.map((id, i) => {
+    const row = document.createElement('div'),
+      label = document.createElement('label'),
+      title = document.createElement('span'),
+      range = document.createElement('small'),
+      input = document.createElement('input'),
+      value = document.createElement('output');
+    row.className = 'regional-population-field regional-dispersion';
+    setText(title, CLASS_TITLES[i]);
+    label.append(title, range);
+    input.type = 'range';
+    input.id = label.htmlFor = `region-dispersion-${id}`;
+    input.dataset.settingPath = `demography.dispersion.${id}`;
+    input.min = '0';
+    input.max = '100';
+    input.step = '1';
+    value.htmlFor.add(input.id);
+    const show = () => {
+      value.value = `${input.value}%`;
+      input.setAttribute('aria-valuetext', value.value);
+    };
+    input.oninput = show;
+    input.onchange = () => {
+      const region = (api.getSettings().region ??= {}),
+        d = (region.demography ??= {});
+      if (input.valueAsNumber) (d.dispersion ??= {})[id] = input.valueAsNumber;
+      else if (d.dispersion) {
+        delete d.dispersion[id];
+        if (!Object.keys(d.dispersion).length) delete d.dispersion;
+      }
+      api.changed();
+      api.syncForms();
+      sync();
+    };
+    row.append(label, input, value);
+    spread.append(row);
+    return { id, input, range, show };
+  });
+  root.append(spread);
   field('Isolated buildings density', 'isolatedDensity', 10, '.05');
   const isolatedHint = document.createElement('p');
   isolatedHint.className = 'hint';
@@ -228,6 +278,17 @@ export function mountSettlementPopulationPanel(
       input.title = translate(own === undefined ? 'Automatic' : 'Manual');
     }
     deployment.value = String(plan.defaultDensity > 0 ? plan.density / plan.defaultDensity : 0);
+    const placement = s.region?.placement,
+      manual = placement?.mode === 'list' || (!placement?.mode && !!placement?.list?.length);
+    spreadHelp.textContent = translate(manual ? 'Manual lists keep their own populations.' : 'At 0% the region sets the sizes. At 100% sizes are uniform across the range. A fixed population or density limits the spread. Set a class count to go beyond automatic size limits.');
+    for (const { id, input, range, show } of sliders) {
+      input.disabled = manual;
+      input.value = String(d.dispersion?.[id] ?? 0);
+      range.textContent = populationClassRange(id)
+        .map(n => n.toLocaleString(document.documentElement.lang || undefined))
+        .join('–');
+      show();
+    }
     summary.textContent =
       s.region?.placement?.mode === 'list'
         ? translate('Manual list active. Editing these controls returns to regional distribution.')

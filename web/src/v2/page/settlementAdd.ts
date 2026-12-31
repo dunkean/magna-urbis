@@ -7,7 +7,7 @@
  */
 import type { PageActions, PageState } from './contract';
 import type { World, Vec2 } from '../../gen/types';
-import type { V2Settings } from '../contracts';
+import type { V2Settings, V2UrbanControls } from '../contracts';
 import { chooseAction, confirmAction } from '../actionDialog';
 import { registerMessages, setText, translate } from '../i18n';
 import { registerTexts } from '../editTexts';
@@ -47,6 +47,7 @@ export interface SettlementChoice {
   culture: string;
   name: string;
   connect: boolean;
+  controls?: V2UrbanControls;
 }
 
 /** Before a run that places the settlements again: keep or discard the custom places. False: the run is cancelled. */
@@ -121,17 +122,23 @@ async function place(state: PageState, actions: PageActions, world: World, choic
   const key = addSettlement(state.settings, world, { ...choice, position: point });
   // As the settlement inspector's culture field: the town's own culture replaces an inherited cultural template.
   const rust = (state.settings.urban?.backend ?? state.settings.runtime?.backend) !== 'typescript';
-  const ownCulture = (): void => {
+  const applyTownSettings = (): void => {
     state.settings.local[key] = { ...state.settings.local[key], culture: choice.culture };
-    if (rust) writeUrbanControl(state.settings, { kind: 'settlement', key }, 'layout.culture', choice.culture);
+    if (!rust) return;
+    writeUrbanControl(state.settings, { kind: 'settlement', key }, 'layout.culture', choice.culture);
+    if (choice.controls) {
+      const controls = structuredClone(choice.controls);
+      controls.layout = { ...controls.layout, culture: choice.culture };
+      Object.assign(state.settings.urban!.local![key], controls);
+    }
   };
-  ownCulture();
+  applyTownSettings();
   if (first) {
     // With no placement to extend, the custom place joins the initial placement.
     actions.touchRecipe();
     if (!(await actions.generate('region', undefined, undefined, undefined, undefined, undefined, true)) || !state.world?.settlements?.some(town => town.key === key)) throw refused;
     // The first placement starts the towns' own settings again.
-    ownCulture();
+    applyTownSettings();
     if (!connect) {
       work?.next('Building the new settlement…');
       if (!(await actions.generate('town', key))) throw refused;
