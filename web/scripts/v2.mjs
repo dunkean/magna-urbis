@@ -46,7 +46,7 @@ const run = (command, args, cwd = web) => start(command, args, cwd).done;
 const sleep = ms => new Promise(resolveSleep => setTimeout(resolveSleep, ms));
 
 function requireWasm() {
-  const missing = ['wasm/magna_urbis_wasm.js', 'wasm/magna_urbis_wasm_bg.wasm', 'interiors/magna_urbis_interiors_wasm.js', 'interiors/magna_urbis_interiors_wasm_bg.wasm'].filter(file => !existsSync(join(rust, 'pkg', file)));
+  const missing = ['wasm/magna_urbis_wasm.js', 'wasm/magna_urbis_wasm_bg.wasm', 'interiors/magna_urbis_interiors_wasm.js', 'interiors/magna_urbis_interiors_wasm_bg.wasm', 'workshop/magna_urbis_interiors_wasm.js', 'workshop/magna_urbis_interiors_wasm_bg.wasm'].filter(file => !existsSync(join(rust, 'pkg', file)));
   if (missing.length) throw new Error(`Packages WASM absents : ${missing.join(', ')}. Depuis web/, lancez npm run prepare:v2 (Rust et wasm-pack requis), puis relancez cette commande. Les sorties rust/pkg sont générées et ne sont pas suivies par Git.`);
 }
 
@@ -67,6 +67,8 @@ async function prepare() {
       console.log(`V2 preparation · Rust ${crate} → WASM single thread…`);
       await buildWasmVariant('single', { crate, dev });
     }
+    // Loaded on demand by the editor. Keep the map's floor-plan worker lean.
+    await buildWasmVariant('single', { crate: 'interiors-wasm', dev, workshop: true });
   })();
   // Browsers prefer the shared-memory package (pkg/wasm-threads) when the page is cross-origin
   // isolated (COOP/COEP or coi-serviceworker.js) and fall back to pkg/wasm otherwise. Always rebuilt,

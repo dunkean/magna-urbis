@@ -3,7 +3,7 @@
 use magna_urbis_interiors::{Card, furnish_rooms, plan};
 use wasm_bindgen::prelude::*;
 
-/// Isolated workshop experiment. Never included in the shipped module.
+/// Built in the separate workshop package. Not needed by the map's floor-plan worker.
 #[cfg(feature = "pilot")]
 #[wasm_bindgen]
 pub fn pilot_plan_json(card: &str, seed: &str) -> Result<String, String> {

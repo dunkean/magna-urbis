@@ -201,6 +201,7 @@ function v2Resources(): Plugin {
     next();
   };
   const sources = [
+    { prefix: '/pilot/', directory: resolve(root, 'rust/pkg/workshop') },
     { prefix: '/scientific/', directory: resolve(root, 'docs/scientific') },
     { prefix: '/neural/', directory: resolve(root, 'rust/pkg/neural-web') },
   ];
@@ -253,7 +254,10 @@ function v2Resources(): Plugin {
       // Desktop's explicit entry also supports direct links and development parity.
       if (existsSync(resolve(output, 'index.html'))) await cp(resolve(output, 'index.html'), resolve(output, 'v2.html'));
       await mkdir(output, { recursive: true });
-      // Copy only the optional neural runtime, never local model caches or Python environments.
+      for (const file of ['magna_urbis_interiors_wasm.js', 'magna_urbis_interiors_wasm_bg.wasm']) {
+        if (!existsSync(resolve(root, 'rust/pkg/workshop', file))) throw Error('Missing workshop WASM. Run npm run prepare:v2.');
+      }
+      // Never ship local model caches or Python environments.
       for (const source of sources)
         if (existsSync(source.directory))
           await cp(await realpath(source.directory), resolve(output, source.prefix.slice(1)), {
@@ -276,7 +280,7 @@ try {
 }
 
 export default defineConfig({
-  define: { 'import.meta.env.VITE_BUILD_DATE': JSON.stringify(buildDate), 'import.meta.env.VITE_BUILD_COMMIT': JSON.stringify(buildCommit) },
+  define: { 'import.meta.env.VITE_ATELIER_PILOT': JSON.stringify('1'), 'import.meta.env.VITE_BUILD_DATE': JSON.stringify(buildDate), 'import.meta.env.VITE_BUILD_COMMIT': JSON.stringify(buildCommit) },
   root: resolve(web, 'src/ui'),
   appType: 'mpa',
   base: './',

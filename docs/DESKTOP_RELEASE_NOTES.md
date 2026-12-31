@@ -1,129 +1,22 @@
 ## Alpha 0.3.32
 
-- Preview successive building rolls and apply the chosen design when ready. Small kasbahs have distinct courtyard plans, and secondary towns retain hand-picked workshop designs.
-- Move, turn and resize a building before applying the placement in one step. Move across a private access path and drag map cards, settings and confirmation panels out of the way.
+- Open a building from the map in the workshop. Edit its plan and exterior, then apply the result to its own plot. The workshop marks the available ground and keeps neighbouring buildings in place.
+- Preview successive building rolls and apply the chosen design when ready. Buildings sharing a plot can be redrawn individually. Small kasbahs have distinct courtyard plans.
+- Move, turn and resize a building before applying the placement in one step. A moved building can cross its own access path. Drag map cards, settings and confirmation panels out of the way.
+- Browse five designs side by side by culture, use, wealth and plot size. Save designs in the local library and reopen them with their seeds and locked floors.
+- Redraw a floor, extend a wing, add an outbuilding or generate a cellar. Inspect doors, trace routes between rooms and check access to stairs without replacing the rest of the plan.
+- Explore castle quarters, caravanserais, stables, shipyards, sacred buildings and tall office towers. Elven tree dwellings and myconid houses have their own shapes and plans.
+- Courtyards stay open under flat and pitched roofs, including in saved cities. Floor plans follow irregular wings. Bridges, projecting floors and buildings on stilts keep their open spaces.
+- Inspect roof courses, earthen walls, weathered timber, recessed windows and door fittings in the workshop and on the map. Ruins keep their original materials, with broken walls and gaps at every detail level.
+- Switch between five building detail levels. Tune Extra and Ultra lighting, shadows, surface relief, patina, planting and paving in Effects. Optional supersampling covers the whole map.
+- Streets update their junctions and preview adjoining lots as you drag. Shared boundaries move together. Editing on a guided tour keeps the camera over the edited area.
+- Roofs remain readable in close overhead views. Ultra no longer casts a dark rectangle over roofs when panning.
+- Changing relief keeps the town on screen. Zooming preserves ready ground and road tiles and blends regional terrain and forest layers more smoothly.
+- Satellite acacias have new silhouettes and overhead crowns. Low savanna riverbank shrubs stay close to the ground. Extra and Ultra add grass to unpaved plots and gardens.
+- Fields can reach village boundaries. Narrow crop strips and margins merge at distant zoom levels to avoid staircase patterns.
+- Editing a house reuses its unchanged neighbours. Large towns prepare fences in smaller steps. Walking checks fewer distant walls, and the workshop skips unnecessary 3D redraws.
 
-- Courtyards stay open under flat and pitched roofs, including in saved cities. Floor plans follow the wings around irregular courtyards instead of splitting them into triangular rooms.
-
-- Workshop bridges and projecting floors keep the open space underneath on the map. Selecting a tower outlines the whole building, and cutaways follow the edited floors and stairwells. Isolated workshop buildings open all their wings together.
-- New storeys inherit the source walls, windows and roof style. The map reuses one workshop tab and asks before replacing unsaved edits.
-- New variation respects the building type selected in the inspector, including a change from an inn to a fort.
-
-- Ultra no longer casts a dark rectangle over roofs when panning a top-down map. Local shadows and ambient occlusion fade in as buildings rise with the camera tilt.
-
-- Buildings sharing a plot can be edited and rerolled individually. The workshop marks the available ground and keeps neighbouring buildings in place.
-
-- New variation uses workshop designs at every graphics setting. Individual building rerolls can update a single plot, with new stable yards, side ranges and haylofts.
-- The workshop shows the map plot boundary and checks every floor before accepting edits. Extending one wing keeps the others in place. Oblique room partitions no longer split triangular houses on import.
-
-- Workshop grid, labels and floor overlays update the plan without rebuilding the 3D model. Height previews follow the display refresh, and repeated building draws leave time for input.
-- Group roof changes leave incompatible courtyards open. Redrawn houses keep a roof, and removing a concave house leaves neighbouring wings and pavilions intact.
-- Courtyard roof heights now follow the width of the wings. Large towns prepare fences in smaller steps and defer hidden fences. Walking checks fewer distant walls.
-- Editing a house reuses unchanged neighbours and keeps local streets and parcels in place. Group edits combine overlapping map updates faster.
-- The workshop keeps the floor plan on screen while the pointer moves within the same room, furnishing, wall outline or roof.
-- In orbit, settling after a zoom blends the ground and roads once, reducing redraws of the town and trees.
-- Zooming leaves inactive map styles until the camera rests. Static layers can finish their fade without redrawing the whole scene while tiles load.
-- Satellite acacias have new branching silhouettes and overhead crowns. Low savanna riverbank shrubs keep foliage down to the ground in the billboard view.
-- Satellite forests keep steadier colour across zoom levels. Top-down billboards use their map projections. With Always 3D trees, the transition follows the zoom without exposing the forest floor. Regional tiles blend together, and ground and road transitions continue after the camera stops.
-- Narrow crop strips read as one field when the map cannot resolve their edges. Large maps soften field margins that are narrower than the parcel grid. Extra and Ultra show more grass in unpaved plots and gardens.
-
-- Regional views reveal the terrain in complete layers. Small zoom-outs keep ready ground tiles. Close overhead views soften excessively dark roof textures while preserving tile joints and slate colours.
-
-- Editing a street during a guided building tour keeps the camera over the edited area.
-
-- Tune Extra and Ultra independently in Effects. Try lighting, shadows, ambient occlusion, surface relief, patina, cultural finishes, entrance lights, planting, roof trim and paving. Optional supersampling covers the whole map.
-- Looking straight down keeps the roof colours of the map without the dark grid from close-up lighting.
-- Necropolis buildings have stone floors and open passages, with no glazing, door leaves, domestic furnishings or hearths.
-- In the workshop pilot, castles use the same generator as the workshop. Edit a selected building in the workshop and apply it back to its plot.
-- Building placement shows the angle and rotation shortcuts. Connecting a building checks streets and farm drives and tries other nearby approaches if the closest route fails.
-- Road and street cards stay clear of the selected point. Open the street editor or focus the handles of a lot from its card.
-
-- Dragging an inner street updates its junctions and previews the adjoining lots. Releasing it rebuilds the affected blocks, and neighbouring lots share the boundary you move.
-- Changing the relief slider keeps the current town and its 3D buildings on screen while the terrain changes height.
-- Switch between five building detail levels without reloading the map. Use Extra to navigate and Ultra for close-up surface relief, detailed roofs, courtyard paving, ambient occlusion and local shadows between buildings.
-- Ruined standalone castles now keep different surviving heights for each tower and curtain wall.
-- Compare Low through Ultra in the workshop. Neglected buildings can lose part of a wing. Ruins keep their original wall finish, with splintered wood on log houses.
-- Necropolis settlements and workshop draws mix intact, partially collapsed and ruined buildings. Occupied homes keep their residents.
-- Ruins keep broken walls and gaps even on Low in the workshop and 3D views. Extra shows exposed masonry and Ultra adds smaller fragments. Ruins lose their clean paving, roofs and furniture.
-- Keep prepared road tiles when zooming out and prevent skipped terrain transitions from flashing back.
-- Fields can meet village boundaries. Narrow gaps between nearby settlements keep one crop or become grass instead of tiny strips.
-- Editing a single building after a town reroll now reuses unchanged neighbours. Workshop previews and imports no longer overwrite more recent edits.
-- Ultra city views show the raised roof courses and rounded logs up close. Small scenes reserve less texture memory and leaving Ultra releases the extra depth texture.
-- Workshop plans avoid routing new flights of stairs through existing bedrooms and update access warnings after changes.
-- Shipyards now show working decks and roofed slipways on timber posts in the workshop and city preview. Open yards keep their exposed decks.
-- Local Ultra city preview uses workshop shapes for individual building variations, area rerolls and free plots. Open a building from the tour to edit it.
-- Towns can now request infirmaries, hospices, healing houses, clinics and hospitals according to population and culture.
-- Local city preview offers an Ultra building detail setting and a guided tour. Reroll workshop landmarks and houses on the same plots, or return to the previous draw.
-- At street level in the Ultra town pilot, wealthy homes and public buildings have worn stone forecourts or modern paving slabs.
-- The workshop now offers Extra and Ultra. In the Ultra town pilot, eaves and recessed joinery cast soft local shadows that follow daylight.
-- Workshop Ultra roofs show deeper overlapping courses, rounded tiles and uneven thatch. Ultra adds irregular edges along exposed eaves and gables.
-- Workshop doors, windows and lamps now follow the raised floor of each stilt house.
-- Fixed a workshop preview failure when an angled room shared the edge of a stair tower.
-- Workshop lighting and façade fittings follow local materials and building use. New pā council houses use wood and thatch. Woven walls show individual reeds. Thatch follows pyramidal slopes and porches keep their own grain around curved buildings.
-- Inspect overlapping roof courses, rounded clay channels and hewn log walls in Ultra. Barbarian houses use horizontal logs. Medina earthwork keeps a quieter finish and modern previews retain cooler city lighting.
-- Wood keeps its growth rings, knots and hewn edges when new. Exposure silvers boards and adds rain marks, damp and moss as they age.
-- Workshop Ultra now shows earthen render, compacted earth and material-specific grain in raking light. The city material classes once again reach the editable façade.
-- Inspect combed thatch, reed and tufted sod, wall-clad gables and roof courses aligned to curved pitches. Ultra adds fitted ridge caps, sky reflections, contact shadows and a stone courtyard.
-- Switch to Ultra in the building workshop for textured relief, finer shadows, sculpted trim and detailed cutaway fittings. Furnish empty rooms on one floor without replacing existing furniture.
-- New building draws open at ground level with the complete exterior. Cutaways keep courtyards level with the street above partial cellars. Room draws keep the selected floor and vary partitions and work areas. Medieval layouts reserve automatic latrines for the ground floor or yard.
-- Workshop façades use the city’s materials and joinery, with doors, windows and chimneys matched to the floor plan. Inspect close-up weathering in building previews or switch from Extra to Ultra for all close-up details.
-- Generate accessible cellars where appropriate, reserve space for sanitation in sleeping quarters and give working areas priority in craft buildings.
-- Explore castle quarters, shared toilets and upper sentry rooms with stairs. Inspect room, door and window counts per floor. Windows follow room use and sentry rooms have narrow openings.
-- See the plan's roofs, doors and windows on workshop façades, with gate surrounds, entrance canopies, dressed masonry and automatic framing after a new building draw.
-- Filter workshop sheets by buildings or outdoor sites. Explore new mill, mausoleum, workshop and courtyard layouts, irrigated gardens, burial grounds and charcoal yards.
-- Switch on MU Extra surface relief and set building condition from new to ruined without changing the editable floor plans.
-- Browse five seeds per building at three scales, step between cultures on the same row and inspect detailed MU exteriors on compatible workshop buildings.
-- Keep isolated site sheets responsive while MU searches for river and roadside placements.
-- Keep automatically generated toilets indoors in modern and futuristic cultures.
-- Generate office towers with five selectable profiles, shared stairs and toilets on every office floor.
-- Use the recommended lot when switching cultures unless you set the dimensions manually. New Building can replace a design with cellars, and Undo restores the previous building.
-- Compare MU and workshop inns and caravanserais on matching plots.
-- MU inns can now have side courts or detached stables, and large caravanserais can include a second yard. Guest facilities can open directly onto a shared outdoor space.
-- View entire isolated sites in the enlarged preview and open them from their review sheets, keeping native building uses and installation details. Waterside previews follow the same bank preferences as the map.
-- Redraw a single floor while preserving neighbouring layouts and stair connections. Review conflicts before replacing edited buildings.
-- Improve circulation around stair landings and enclosed courtyard pavilions. Guest buildings can reserve a sanitary room and a stable with a separate yard entrance.
-- Compare isolated buildings and activity sites in their own five-seed sheets using MU settlement generation.
-- Find workshop uses under a single entry for each group of synonyms. Search Models to access original names. The MU preview now requires a matching form or a named adaptation.
-- Houses adapt their wings, roof junctions and details to the plot without a separate house complexity setting.
-- Myconid dwellings build their layered crowns directly at each level of detail.
-- Inspect the map's close geometry in the workshop with MU view, including layered fungal dwellings and detailed elven trees. Keep native volumes through interior changes, saving and placement.
-- Use the displayed seed for MU free plots and identify substitutions when a workshop use has no exact city form.
-- Compare five seeded 3D options on the current plot before replacing a building. Open the review sheets at its current use.
-- Vary mills, longhouses, workshops, theatres, shrines, terraced sites and service courts. Windmills use the city's sail geometry.
-- Try the MU city free-plot variant in the workshop. Giant homes use tall stone storeys and myconid homes use fungal caps.
-- Open a rejected silhouette as a marked draft to correct its access. Automatic rerolls still require a usable plan.
-- Restore site structures such as wells, quays, altars and market stalls in exterior studies and the workshop.
-- Compare new castle plans, sacred buildings, exchanges, markets, arsenals, baths and inns with culture-specific wings and courtyards.
-- Explore hollow elven trees and inhabited branches, and round wizard towers with projecting rooms on different floors.
-- Remove rows from the review sheet by culture, restore them later and export the hidden uses with your notes.
-- Redraw rooms from an upper floor, keep the current storey when possible and locate small privies on the plan.
-- Standalone stables can open directly into the stall hall, with a separate yard entrance for the service lobby when needed.
-- Generate monumental palace courts, mausoleums and ridge fortresses, or compact cottages with stepped wings and varied street fronts.
-- Keep steep diagonal rampart passages wide enough to reach the towers and render intersecting roof ridges on tombs.
-- Scroll through all workshop uses in one sheet, jump to any row, and compare five exterior studies before generating the interiors.
-- Workshops, inns, farmsteads, schools and fortifications now vary their wings, yards and upper floors by site. Elven exteriors include branching trees and canopy roofs, hidden in cutaways.
-- Review workshop buildings side by side for each use and culture across five fixed seeds. Inspect cutaways, open a design in the editor, and save or export local decisions and comments.
-- Generated gables and hipped roofs on new wings and outbuildings now have a visible slope. Terrace roofs stay flat.
-- The workshop pilot now shows use, culture and lot controls alongside New building and Redraw rooms. New buildings open with roofs visible and prefer a different arrangement of wings or floors. Room draws keep the exterior and show a cutaway.
-- Workshop pilot castles vary the keep, guard towers and hall by seed and wealth. Larger plots can fit service buildings in the bailey and outdoor privies around schools and inns.
-- Generate workshop pilot buildings by use, culture, wealth and plot size. Draw fresh volumes, reroll rooms within the current outline or start with an empty plot.
-- Mix local models with procedural buildings or draw from a collection by use, culture and available space. Saved models keep their authored layouts.
-- Open four editable studies in the pilot model browser, including Chambord, Edinburgh, Mont-Saint-Michel and the Taj Mahal.
-- Draw a separate workshop, privy or other outbuilding in the workshop pilot. An accessible yard can connect its entrance to the main building.
-- Try another building in the pilot to change the footprint, wings and outbuildings. Reroll the rooms separately to keep the chosen volumes.
-- Keep workshop pilot designs in the local library and reopen them with their seeds. Small rectangular outbuildings show usable floor area with wall corners counted once.
-- In the workshop pilot, attached wings seek an interior doorway and a passage to the main building. Detached annexes keep their own entrance. Large plans retain floor textures at every zoom. Reroll tries up to six seeds and identifies the floors that changed.
-- Keep bedroom doors separate from service storage in the pilot. Cellars can open off kitchens, workshops or shared circulation. Automatic windows now have one allowance per room across all facades, with a single opening for ordinary bedrooms.
-- In the local pilot, joining a wing now checks public routes, moves blocked doors and makes room for a passage when needed. Bare extensions keep the rest of the building and its furnishings intact.
-- Inspect new doors and trace the route between two rooms. If an addition blocks access, review the outline before keeping it for manual edits.
-- Reroll the local pilot examples after adding wings. The new draw keeps the enlarged footprint and checks connections to protected floors.
-- In Access, reconnect rooms after a manual edit without replacing walls or moving furniture. The local pilot also flags blocked stairs and highlights a nearby clear threshold when possible.
-- Preview a manual door at its chosen width, review cuts that isolate rooms and reopen a saved pilot building with its generator, seed and locked floors. The pilot also checks bare floor plans for narrow passages with the map's walk test.
-- In the pilot, courtyard doors can turn a corner when an extension covers their wall. The walk check accounts for edited wall thicknesses and unfinished partitions. If a new draw blocks a passage, keep the current layout and try the next seed.
-- Allow extra space to turn on new stair landings in the pilot. In narrow houses, stairs favour the facade so the same stairwell can also serve the cellar.
-
-- Reduce work while zooming out, loading forests and drawing fields, sand, roofs, hedges and clouds.
-- Reuse terrain heights when turning or walking and skip empty riverbank patches.
+The experimental Apple Silicon DMG is signed ad hoc and distributed without Apple notarization. Native neural GPU inference has not been verified on a physical Mac for this version.
 
 ## Alpha 0.3.31
 

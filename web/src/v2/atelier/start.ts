@@ -52,7 +52,7 @@ import type { Design, InteriorPlan, Part, Shape, Roof, Level, Point } from './ty
 import type { Tool, EditOptions } from './tools';
 import type { PilotPanel, PilotSelection } from './pilotPanel';
 
-const pilotEnabled = import.meta.env.VITE_ATELIER_PILOT === '1' && new URLSearchParams(location.search).get('plans') === '1';
+const pilotEnabled = import.meta.env.VITE_ATELIER_PILOT === '1' && new URLSearchParams(location.search).get('plans') !== '0';
 const unifiedDraw = pilotEnabled && new URLSearchParams(location.search).get('compare') !== '1';
 
 type WorkshopSnapshot = Snapshot & { shift?: Point; pilot?: PilotSelection; pilotEdited?: boolean };
