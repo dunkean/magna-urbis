@@ -41,7 +41,7 @@ registerMessages({
   'Finish or cancel the current tool first.': { en: 'Finish or cancel the current tool first.', fr: 'Terminez ou annulez d’abord l’outil en cours.' },
   'The edit did not complete. The previous state is kept.': { en: 'The edit did not complete. The previous state is kept.', fr: 'La modification n’a pas abouti. L’état précédent est conservé.' },
   'The previous state could not be restored.': { en: 'The previous state could not be restored.', fr: 'L’état précédent n’a pas pu être rétabli.' },
-  'Building edit': { en: 'Building edit', fr: 'Modification de bâtiment' },
+  'Edit a building': { en: 'Edit a building', fr: 'Modifier un bâtiment' },
   'Settlement edit': { en: 'Settlement edit', fr: 'Modification de lieu' },
   'Settlements rebuilt': { en: 'Settlements rebuilt', fr: 'Lieux reconstruits' },
   'Map edit': { en: 'Map edit', fr: 'Modification de la carte' },
@@ -367,7 +367,7 @@ export function installEditHistory(state: PageState, actions: PageActions): Edit
     if (state.busy || (terrainStage && terrainStage !== 'cover-climate')) return call();
     const edit = !!local || (action === 'town' && !!key);
     const towns = action === 'town' || action === 'towns';
-    const label = edit ? (townStage === 'buildings' ? 'Building edit' : 'Settlement edit') : action === 'roads' ? 'Roads' : 'Settlements rebuilt';
+    const label = edit ? (townStage === 'buildings' ? 'Edit a building' : 'Settlement edit') : action === 'roads' ? 'Roads' : 'Settlements rebuilt';
     // A new relief starts another map; places and roads made again are an edit of the map they were on.
     const fresh = action === 'all' || action === 'terrain' || (!towns && action !== 'roads' && !committedWorld()?.settlements?.length && !history.canUndo());
     return transaction(label, call, { ok: done => done, rollback: edit, hold: edit, reset: fresh });

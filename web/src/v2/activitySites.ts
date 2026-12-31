@@ -152,6 +152,8 @@ function objectGround(b: ActivitySite['buildings'][number]): number | undefined 
   const piece = Array.isArray(b.massing) ? (b.massing[0] as { object?: boolean; ground_m?: number } | undefined) : undefined;
   return piece?.object && typeof piece.ground_m === 'number' ? piece.ground_m : undefined;
 }
+/** Heaps, kilns and racks share the building renderer, but do not have a house's roof or walls. */
+export const activityHouse = (b: ActivitySite['buildings'][number]): boolean => objectGround(b) === undefined;
 const scenes = new WeakMap<readonly ActivitySite[], PlacementBatch>();
 export function activityScene(world: World | undefined): PlacementBatch | undefined {
   const sites = activitySitesOf(world);

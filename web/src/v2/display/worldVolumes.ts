@@ -44,7 +44,8 @@ import { YARD_TREE_SCALE } from '../../render/style/defaults';
 import { city3dCanopySteps, cityCanopy, paintGroveCrowns, type City3dCanopy, type CityCanopy } from '../../render/cityGrove';
 import type { CityPalette } from '../../render/city/model/contract';
 import { townTreeBrush, treeSeason } from '../../render/paintedTrees';
-import { placeholderPlacedBuildings } from '../../render/farmRoofs';
+import { paintedFarmItems, placeholderPlacedBuildings } from '../../render/farmRoofs';
+import { buildingPaints, farmPaints } from '../buildingPalettes';
 import { city3dUnderdarkOrnaments, underdarkOrnaments } from '../../render/underdarkOrnaments';
 import type { UrbanBuildingAppearance } from '../../render/urbanBuildingStyle';
 import type { WorldBuildingsOptions } from '../../render/world/buildingsLayer';
@@ -329,7 +330,8 @@ export class WorldVolumes {
   /** Keep an old town on its old terrain during publication, but follow a
    * change of display scale immediately when it still has the same grid. */
   private townTerrain(): TerrainHeights | undefined {
-    const drawn = this.relief(), held = this.townOf?.heights;
+    const drawn = this.relief(),
+      held = this.townOf?.heights;
     return held && held !== (drawn?.unscaled ?? drawn) ? held : drawn;
   }
 
@@ -576,12 +578,15 @@ export class WorldVolumes {
    * of the buildings layer: the same object while nothing it reads changes. */
   private townLook(): VolumeTownLook | undefined {
     const city = this.parts.town.city,
+      world = this.map.world,
+      settings = this.map.settings?.palettes,
+      paints = world && buildingPaints(world, settings),
       resolved = this.map.resolved,
       stamp = roofSeasonKey(),
       of = this.lookOf;
-    if (of && of.city === city && of.paints === city?.paints && of.resolved === resolved && of.stamp === stamp) return of.look;
+    if (of && of.city === city && of.paints === paints && of.resolved === resolved && of.stamp === stamp) return of.look;
     let input: Parameters<typeof roofFrame>[0] | undefined;
-    if (city && resolved) {
+    if ((city || paints?.size) && resolved) {
       const a = cityBuildingAppearance(resolved),
         view = resolved.city.view;
       // Volumes over a plan of coloured footprints take the plan's role colours.
@@ -600,8 +605,17 @@ export class WorldVolumes {
     }
     // Another style with the same roof frame keeps the look object: the buildings layer keeps its meshes.
     const key = JSON.stringify(input ?? null);
-    const look = of && of.city === city && of.paints === city?.paints && of.stamp === stamp && of.key === key ? of.look : input && city ? { frame: roofFrame(input), item: (id: string) => city.building(id), paints: city.paints } : undefined;
-    this.lookOf = { stamp, key, city, paints: city?.paints, resolved, look };
+    const item = (id: string) => {
+      if (!id.startsWith('farm:')) return city?.building(id);
+      if (!world || !paints?.has(id)) return;
+      const farms = farmPaints(world, settings);
+      if (!farms) return;
+      const buildings = paintedFarmItems(world, farms.paints),
+        index = buildings.byId.get(id);
+      return index === undefined ? undefined : buildings.items[index];
+    };
+    const look = of && of.city === city && of.paints === paints && of.stamp === stamp && of.key === key ? of.look : input ? { frame: roofFrame(input), item, paints } : undefined;
+    this.lookOf = { stamp, key, city, paints, resolved, look };
     return look;
   }
 

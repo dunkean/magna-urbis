@@ -1,9 +1,9 @@
 /** A copy of a house follows the pointer until a click puts it down; Escape, or another tool, drops it. */
 import type { PageActions, PageState } from '../page/contract';
 import type { TownHit } from '../entityPick';
-import { previewBuildingPlacement, townUrban } from '../edits';
-import { transformBuilding } from '../buildingPlacement';
-import { duplicateHouse } from '../page/houseEditTools';
+import { townUrban } from '../edits';
+import { ringCentroid } from '../buildingPlacement';
+import { duplicateHouse, housePlacement } from '../page/houseEditTools';
 import { make, query, setText } from './dom';
 import './duplicate.css';
 
@@ -13,14 +13,16 @@ let ending = (): void => {};
 /** One copy is held at a time. */
 export function placeCopy(state: PageState, actions: PageActions, hit: TownHit): void {
   ending();
+  const placement = housePlacement(state, hit);
+  if (!placement) return;
   const map = query('#map')!,
-    { poly } = hit.building,
-    centre = { x: poly.reduce((sum, p) => sum + p.x, 0) / poly.length, y: poly.reduce((sum, p) => sum + p.y, 0) / poly.length },
+    centre = ringCentroid(placement.frame),
     shape = document.createElementNS('http://www.w3.org/2000/svg', 'svg'),
     path = document.createElementNS('http://www.w3.org/2000/svg', 'path'),
     hint = make('p', 'bt-copy-hint'),
     watch = new AbortController();
   shape.setAttribute('class', 'bt-copy');
+  path.setAttribute('fill-rule', 'evenodd');
   shape.append(path);
   map.append(shape, hint);
   let frame = 0,
@@ -31,8 +33,8 @@ export function placeCopy(state: PageState, actions: PageActions, hit: TownHit):
       p = state.client.groundAt(pointer[0] - box.left, pointer[1] - box.top, box.width, box.height);
     if (!p || !state.world) return undefined;
     const by = { dx: p.x - centre.x, dy: p.y - centre.y, angle: 0 },
-      copy = transformBuilding(hit.building, by);
-    return { by, copy, taken: !!previewBuildingPlacement(state.world, hit.settlement, undefined, copy, hit.building)?.collisions.length };
+      report = placement.preview(by, true);
+    return { by, rings: report.moved.flatMap(body => [body.poly, ...(body.courtyards ?? [])]), taken: !report.ok };
   };
   /** Another map, or a town drawn again: there is nothing left to copy. */
   const gone = (): boolean => !state.world || townUrban(state.world, hit.settlement)?.buildings[hit.index] !== hit.building;
@@ -42,7 +44,15 @@ export function placeCopy(state: PageState, actions: PageActions, hit: TownHit):
     const held = at(),
       projection = state.client.viewer.projection(),
       screen: [number, number] = [0, 0];
-    path.setAttribute('d', held && held.copy.poly.every(p => projection.project(p.x, p.y, screen)) ? `M${held.copy.poly.map(p => (projection.project(p.x, p.y, screen), screen.map(v => v.toFixed(1)).join(','))).join('L')}Z` : '');
+    const outlines = held?.rings.map(ring => {
+      const points: string[] = [];
+      for (const p of ring) {
+        if (!projection.project(p.x, p.y, screen)) return '';
+        points.push(screen.map(v => v.toFixed(1)).join(','));
+      }
+      return `M${points.join('L')}Z`;
+    });
+    path.setAttribute('d', outlines?.join('') ?? '');
     shape.classList.toggle('bt-taken', !!held?.taken);
     setText(hint, held?.taken ? 'There is already a building here' : 'Click where the copy goes');
   }

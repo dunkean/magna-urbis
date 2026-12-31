@@ -102,7 +102,9 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
         const edit: BuildingEdit = { type: 'building', ...target.edit, patch };
         // Only this house's metadata edit is replaced: its move, deletion, protection and copies stay.
         if (state.busy) throw new Error('Wait for the current operation to finish.');
-        const next = target.copyId ? state.mods.map(m => (isBuildingEdit(m) && m.copyId === target.copyId ? { ...m, patch } : m)) : [...state.mods.filter(m => !(isBuildingEdit(m) && (m.op ?? 'patch') === 'patch' && sameSourceBuilding(m, edit))), edit];
+        const next = target.copyId
+          ? state.mods.map(m => (isBuildingEdit(m) && m.copyId === target.copyId && sameSourceBuilding(m, edit) ? { ...m, patch } : m))
+          : [...state.mods.filter(m => !(isBuildingEdit(m) && (m.op ?? 'patch') === 'patch' && sameSourceBuilding(m, edit))), edit];
         // One transaction: drawn first, recorded as one undo step, the previous state back if the drawing fails.
         void commitHouseEdit(state, actions, next).then(
           world => world && actions.toast('House edited and retained in the project.'),
@@ -187,7 +189,7 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
         };
         const before = identity(b);
         const id = (b as UrbanBuilding & { nativeId?: string }).nativeId;
-        const local = variation && ultraTown && id ? {reroll:id, base:variation.base, prepared:variation.prepared} : true;
+        const local = variation && ultraTown && id ? { reroll: id, base: variation.base, prepared: variation.prepared } : true;
         void actions.generate('town', hit.settlement, 'buildings', undefined, undefined, undefined, false, local).then(done => {
           // A refused draw must not discard the saved workshop document.
           if (!done && variation && state.settings === next) {
@@ -423,10 +425,7 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
     workshop.type = 'button';
     workshop.className = 'small';
     workshop.textContent = getLanguage() === 'fr' ? 'Modifier dans l’atelier' : 'Edit in workshop';
-    workshop.onclick = () => editOnMap(state, actions, {
-      kind:'building', hit, index:hit.index, town:hit.settlement,
-      point:b.poly[0], rings:buildingRings(state.world, hit),
-    }, $('#building-inspector h3')?.textContent?.trim() || b.kind);
+    workshop.onclick = () => editOnMap(state, actions, { kind: 'building', hit, index: hit.index, town: hit.settlement, point: b.poly[0], rings: buildingRings(state.world, hit) }, $('#building-inspector h3')?.textContent?.trim() || b.kind);
     $('#back-to-city').after(workshop);
     $('#building-inspector').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }

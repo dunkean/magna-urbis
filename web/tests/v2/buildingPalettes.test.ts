@@ -1,12 +1,19 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { World } from '../../src/gen/types';
+import type { Farmstead, World } from '../../src/gen/types';
 import type { PlacedBuilding } from '../../../rust/bridge/urbanArchitecture';
-import { assignPalette, buildingPaints, CULTURE_COLOURS, housePaint, inheritedPalette, palettePath, PRESET_PALETTES, removePalette, savePalette, type BuildingPalette, type PaletteSettings } from '../../src/v2/buildingPalettes';
+import { assignPalette, buildingPaints, CULTURE_COLOURS, farmPaints, housePaint, inheritedPalette, palettePath, PRESET_PALETTES, removePalette, savePalette, sitePaletteTarget, type BuildingPalette, type PaletteSettings } from '../../src/v2/buildingPalettes';
+import { applyBuildingEdits, buildingSignature } from '../../src/v2/edits';
+import { movedFarm } from '../../src/v2/landEdits';
+import type { PageState } from '../../src/v2/page/contract';
+import { housePlacement } from '../../src/v2/page/houseEditTools';
+import { buildingVolumeId } from '../../src/v2/page/worldPicking';
+import { paintedFarmItems } from '../../src/render/farmRoofs';
 import { buildCityBuildings } from '../../src/render/city/model/buildings';
 import { paintBuildings } from '../../src/render/city/model/paint';
 import { planBuildingColors } from '../../src/render/cityBuildingPalette';
-import { roofFrame, volumeRoofPaint, volumeWallColor } from '../../src/render/city/buildingLook';
+import { buildingBody, roofFrame, volumeRoofPaint, volumeWallColor } from '../../src/render/city/buildingLook';
 import { parseProject, serializeProject } from '../../src/v2/project';
+import { parseProjectBinary, serializeProjectBinary } from '../../src/v2/projectBinary';
 import { resolveRustUrbanControls } from '../../src/v2/rustUrban';
 import { defaultSettings } from '../../src/v2/settings';
 import { createNativeCityMap } from '../../src/v2/nativeCityMap';
@@ -16,6 +23,7 @@ import type { LiveCityEnv } from '../../src/render/live/contract';
 
 const layer = vi.hoisted(() => ({ disposed: false, retarget: vi.fn() }));
 vi.mock('../../src/render/city/live/townLayer', () => ({ createLiveCityLayer: () => layer }));
+vi.mock('../../src/v2/page/editHistory', () => ({ editHistoryOf: () => undefined }));
 
 const plain = (id: string, roof: string, wall: string): BuildingPalette => ({ id, name: id, roofs: [{ material: 'slate', color: roof }], walls: [{ material: 'brick', color: wall }] });
 const town = plain('own:town', '#101010', '#aa0000'),
@@ -82,6 +90,104 @@ function map(): World {
 const roofs = (world: World, settings: PaletteSettings) => Object.fromEntries(['a1', 'a2', 'b1', 'c1'].map(id => [id, buildingPaints(world, settings)?.get(id)?.roof]));
 
 describe('building palettes', () => {
+  it('lets a copy keep its source swatch and take an independent palette', async () => {
+    const world = map(),
+      original = { nativeId: 'a1', poly: placed('a1', 'lot-a', 0).footprint[0].outer, kind: 'house' };
+    world.urban = { buildings: [original] } as unknown as World['urban'];
+    const mods = [{ type: 'building', op: 'copy', settlement: 'main', index: 0, signature: buildingSignature(original), nativeId: 'a1', copyId: 'new', transform: { dx: 50, dy: 20, angle: 0 }, patch: {} }],
+      copied = applyBuildingEdits(world, mods).world;
+    const id = buildingVolumeId(copied.urban!.buildings[1])!,
+      target = { town: 'main', level: 'buildings', id } as const,
+      settings = assignPalette({ library, towns: {} }, { ...target, id: 'a1' }, house.id),
+      inherited = buildingPaints(copied, settings)!;
+    expect(inheritedPalette(copied, settings, target)).toBe(house);
+    expect(inherited.get(id)).toBe(inherited.get('a1'));
+    const own = buildingPaints(copied, assignPalette(settings, target, block.id))!;
+    expect(own.get(id)?.roof).toBe('#303030');
+    expect(own.get('a1')?.roof).toBe('#505050');
+    expect(buildingPaints(copied, assignPalette(settings, target, CULTURE_COLOURS))!.has(id)).toBe(false);
+
+    // Duplicate the painted copy, delete its parent, then reopen. The child still names the original geometry.
+    const recipe = defaultSettings();
+    recipe.palettes = assignPalette(settings, target, PRESET_PALETTES[0].id);
+    const state = { pristine: world, world: copied, settings: recipe, mods } as unknown as PageState,
+      placement = housePlacement(state, { settlement: 'main', index: 1, building: copied.urban!.buildings[1] })!,
+      child = placement.duplicate({ dx: 20, dy: 0, angle: 0 }),
+      saved = parseProject(serializeProject(recipe, undefined, child)),
+      reopened = applyBuildingEdits(world, saved.mods).world,
+      childId = buildingVolumeId(reopened.urban!.buildings[1])!;
+    expect(childId).not.toBe(id);
+    expect(reopened.urban!.buildings[1].poly[0]).toEqual({ x: 70, y: 20 });
+    expect(buildingPaints(reopened, saved.settings.palettes)!.get(childId)).toBe(buildingPaints(copied, recipe.palettes)!.get(id));
+    expect(inheritedPalette(reopened, saved.settings.palettes, { ...target, id: childId })).toBe(PRESET_PALETTES[0]);
+    const file = await serializeProjectBinary(recipe, undefined, child);
+    const binary = await parseProjectBinary(await file.arrayBuffer());
+    const again = applyBuildingEdits(world, binary.mods).world;
+    expect(buildingVolumeId(again.urban!.buildings[1])).toBe(childId);
+    expect(buildingPaints(again, binary.settings.palettes)!.get(childId)).toEqual(buildingPaints(reopened, saved.settings.palettes)!.get(childId));
+  });
+
+  it('saves palettes for farms and isolated activities without painting neighbouring farms or their fences', () => {
+    const a = placed('a', 'lot', 0).footprint[0].outer,
+      b = placed('b', 'lot', 20).footprint[0].outer;
+    const world = {
+      landuse: {
+        farmsteads: [
+          { pos: { x: 5, y: 4 }, buildings: [a, b], walls: [a] },
+          { pos: { x: 50, y: 4 }, buildings: [b] },
+        ],
+      },
+      debug: { v2RustRegion: { placement: { activities: [{ id: 'mill', buildings: [{}, { massing: [{ object: true, ground_m: 0 }] }] }] } } },
+    } as unknown as World;
+    const settings = defaultSettings();
+    settings.palettes = assignPalette({ library, towns: {} }, sitePaletteTarget(world, 'farm', 0)!, house.id);
+    settings.palettes = assignPalette(settings.palettes, sitePaletteTarget(world, 'isolated', 0)!, block.id);
+    const saved = parseProject(serializeProject(settings)).settings.palettes!,
+      paints = buildingPaints(world, saved)!,
+      farms = farmPaints(world, saved)!;
+    expect(paints.get('mill/0')?.roof).toBe('#303030');
+    expect(paints.has('mill/1')).toBe(false);
+    expect([...farms.paints.keys()]).toEqual(['farm:50,40:0', 'farm:50,40:1']);
+    const items = paintedFarmItems(world, farms.paints).items;
+    expect(items).toHaveLength(2);
+    for (const item of items) {
+      expect(planBuildingColors(item, 'terrain')).toEqual({ wall: '#aa0000', roof: '#505050' });
+      expect(paints.get(item.id)).toBe(item.paint);
+    }
+    expect(buildingPaints(world, removePalette(saved, house.id))?.size).toBe(1);
+  });
+
+  it('keeps swatches after a move and gives all wings of a standalone house the same colours', () => {
+    const rings = [0, 20].map(x => placed('a', 'lot', x).footprint[0].outer),
+      farm: Farmstead = { pos: { x: 5, y: 4 }, buildings: rings, angle: 0, drive: [], yard: [] },
+      house = { ...farm, tags: ['standalone', 'standalone:standalone-1'], pos: { x: 50, y: 4 } };
+    const rural = (farmsteads: Farmstead[]) => ({ landuse: { farmsteads } }) as unknown as World,
+      world = rural([farm, house]),
+      settings = assignPalette(assignPalette(undefined, sitePaletteTarget(world, 'farm', 0)!, PRESET_PALETTES[0].id), sitePaletteTarget(world, 'farm', 1)!, PRESET_PALETTES[1].id),
+      before = buildingPaints(world, settings)!,
+      after = buildingPaints(rural([movedFarm(house, { x: 200, y: 4 }), movedFarm(farm, { x: 100, y: 4 })]), settings)!;
+    expect(before.size).toBe(4);
+    expect(before.get('farm:500,40:1')).toBe(before.get('farm:500,40:0'));
+    expect(after.get('farm:2000,40:1')).toBe(before.get('farm:500,40:0'));
+    expect(after.get('farm:1000,40:0')).toBe(before.get('farm:50,40:0'));
+  });
+
+  it('keeps role colours on unpainted surfaces and respects explicit swatches in the cadastral style', () => {
+    const base = buildCityBuildings({ buildings: [placed('a1', 'lot-a', 0)] }),
+      frame = { view: 'buildings', footprint: true, diagnostic: 'none', palette: 'cadastre' } as const,
+      volume = roofFrame({ ...frame, mpp: 2, dpr: 1 }),
+      pan = { cover: 'tile', wall: 'plaster', tone: 0.5 },
+      [painted] = paintBuildings(base, new Map([['a1', housePaint(house, 'a1')!]])).items,
+      [wallsOnly] = paintBuildings(base, new Map([['a1', { wallColor: '#aa0000' }]])).items;
+    expect(buildingBody(frame, painted, false).fill).toBe('#505050');
+    expect(buildingBody(frame, wallsOnly, false).fill).toBe(buildingBody(frame, base.items[0], false).fill);
+    expect(volumeWallColor(volume, wallsOnly, pan)).toBe('#aa0000');
+    const roof = (item: typeof painted) => volumeRoofPaint(volume, item, { ...pan, normal: [0, 0, 1] }).color;
+    expect(roof(painted)).not.toBe(roof(base.items[0]));
+    expect(roof(wallsOnly)).toBe(roof(base.items[0]));
+    expect(buildingBody({ ...frame, diagnostic: 'uses' }, painted, false).fill).toBe(buildingBody({ ...frame, diagnostic: 'uses' }, base.items[0], false).fill);
+  });
+
   it('gives a house the closest palette: house, lot, block, quarter, town, then its culture', () => {
     const world = map();
     let settings: PaletteSettings = { library, towns: {} };

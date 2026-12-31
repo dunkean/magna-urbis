@@ -10,7 +10,7 @@ interface PickIndex {
 }
 const retained = new WeakMap<readonly UrbanBuilding[], PickIndex>();
 /** Geometry arrays are immutable snapshots, as in the renderer. Indexes disappear with their source arrays. */
-export function buildingCandidates(buildings: readonly UrbanBuilding[], point: Vec2): number[] {
+export function buildingCandidates(buildings: readonly UrbanBuilding[], point: Vec2, max: Vec2 = point): number[] {
   if (buildings.length < 128) return Array.from({ length: buildings.length }, (_, i) => i);
   let entry = retained.get(buildings);
   if (!entry) {
@@ -50,8 +50,6 @@ export function buildingCandidates(buildings: readonly UrbanBuilding[], point: V
     entry = { index: new TileIndex(size, Math.max(32, size / 128), boxes), minX, minY, maxX, maxY };
     retained.set(buildings, entry);
   }
-  if (point.x < entry.minX || point.y < entry.minY || point.x > entry.maxX || point.y > entry.maxY) return [];
-  const x = point.x - entry.minX,
-    y = point.y - entry.minY;
-  return entry.index.query({ minX: x, minY: y, maxX: x, maxY: y });
+  if (max.x < entry.minX || max.y < entry.minY || point.x > entry.maxX || point.y > entry.maxY) return [];
+  return entry.index.query({ minX: point.x - entry.minX, minY: point.y - entry.minY, maxX: max.x - entry.minX, maxY: max.y - entry.minY });
 }

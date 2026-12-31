@@ -322,10 +322,10 @@ export function craftedLayer(face: BuildingTriangle, id: string, culture: string
   // from horizontal logs. Both triangles span the whole rectangular post.
   if (m?.[1] === 'wall' && (m[2] === 'wood' || m[2] === 'timber') && houseWallStyle(culture, m[2]) === 'logs') {
     const [a, b, c] = face.points;
-    const span = Math.max(Math.hypot(a[0]-b[0], a[1]-b[1]), Math.hypot(a[0]-c[0], a[1]-c[1]), Math.hypot(b[0]-c[0], b[1]-c[1]));
+    const span = Math.max(Math.hypot(a[0] - b[0], a[1] - b[1]), Math.hypot(a[0] - c[0], a[1] - c[1]), Math.hypot(b[0] - c[0], b[1] - c[1]));
     const height = Math.max(a[2], b[2], c[2]) - Math.min(a[2], b[2], c[2]);
     // The thin boards and raking braces are also cut from a single piece.
-    if (span < .42 || height < .24 || (face.material && Math.abs(face.normal[2]) > .1)) return houseSurfaceLayer('wall', culture, 'joinery');
+    if (span < 0.42 || height < 0.24 || (face.material && Math.abs(face.normal[2]) > 0.1)) return houseSurfaceLayer('wall', culture, 'joinery');
   }
   if (m?.[1] === 'wall') return m[2] in WALL_CLASS ? houseSurfaceLayer('wall', culture, m[2]) : 0;
   if (m?.[1] === 'cover') return houseSurfaceLayer('roof', culture, m[2], roofFaceForm(face.normal, role));
@@ -406,7 +406,7 @@ function buildingInk(building: Building3dVisual, paint: BuildingPaint): Building
     buildingValue: paintedHouse ? look.buildingValue : undefined,
     fittings: paintedHouse ? look.roofFittings : undefined,
     inset,
-    item: paint.look && !textured && appearance.diagnostic === 'none' ? paint.look.item(building.id) : undefined,
+    item: paint.look && (!textured || paint.look.paints?.has(building.id)) && appearance.diagnostic === 'none' ? paint.look.item(building.id) : undefined,
     catalogue: { materials: paint.materials as HouseMaterial[] },
     colors: new Map(),
     snow: appearance.style !== 'silhouette' && appearance.diagnostic === 'none' ? mapGroundSnow(paint.snowAltitudes.get(building.id) ?? building.ground_z_m, appearance.roofSnow) : 0,
@@ -745,8 +745,7 @@ export function buildingBatches(
     const mapper = craftedHouse ? houseSurfaceMapper(building) : undefined;
     const condition = building.historicalCondition;
     const inhabited = culture !== 'necropolis' && (!condition || condition === 'occupied' || condition === 'underoccupied');
-    const finishProfile = slots && craftedHouse ?
-      (culture === 'medina' || culture === 'maghreb' ? 1 : electricTown(culture) ? 2 : 0) + (inhabited ? 0 : 4) : 0;
+    const finishProfile = slots && craftedHouse ? (culture === 'medina' || culture === 'maghreb' ? 1 : electricTown(culture) ? 2 : 0) + (inhabited ? 0 : 4) : 0;
     const glow = house && !textured && inhabited ? nightGlow(building.function, building3dHeight(building), ((h >>> 8) & 255) / 256, !!programme?.landmark) : 0;
     // Modern towns light nearly every building, offices too; a tall one has its storeys of windows drawn by the shader.
     const electricCulture = electricTown(culture),
@@ -816,8 +815,7 @@ export function buildingBatches(
       const finish = drawing && !aperture ? drawing + finishOffset : drawing;
       const project = drawing && mapper ? mapper(face, id ?? '', !!aperture) : undefined;
       const lateral = face.lateral,
-        grain = slots && !overview && id === 'city3d:yard:hedge' ? 17 : parcel === 'yard:wall' ? WALL_CLASS.stone
-          : parcel === 'yard:fence' && !id.includes('ironwork') ? (id.endsWith(':wattle') ? WALL_CLASS.wattle : WALL_CLASS.wood) : -1,
+        grain = slots && !overview && id === 'city3d:yard:hedge' ? 17 : parcel === 'yard:wall' ? WALL_CLASS.stone : parcel === 'yard:fence' && !id.includes('ironwork') ? (id.endsWith(':wattle') ? WALL_CLASS.wattle : WALL_CLASS.wood) : -1,
         // Codes 32 to 34 belong to the face whatever its look: a lit window, the side and top of a lot boundary strip.
         fixed = lateral ? (face.normal[2] > 0.5 ? STRIP_TOP_CLASS : STRIP_SIDE_CLASS) : id === 'city3d:wall:lit' ? LIT_CLASS : grain;
       let c: Vec3 | undefined,
@@ -980,7 +978,7 @@ export function buildingBatches(
       if (slots && craftedHouse && !overview && triangles.length && ruinDetail >= 2 && !wall) {
         if (fx.roofTrim && (seed !== undefined || programme?.landmark)) appendRoofDetails(triangles, seed ?? h);
         if (inhabited && !isBuildingProjection(building)) {
-          const wealth = (programme as {wealth?: number} | undefined)?.wealth ?? .5;
+          const wealth = (programme as { wealth?: number } | undefined)?.wealth ?? 0.5;
           const props = houseFittings(triangles, building.footprint, culture, programme?.role ?? '', seed ?? h, ground, wealth, fx);
           if (props) appendDetails(triangles, props, triangles[0].materials, 'wall');
         }
@@ -1020,7 +1018,7 @@ export function appendRoofDetails(triangles: BuildingTriangle[], seed: number) {
   appendDetails(triangles, roof.finish(), slots, 'roof');
 }
 
-function appendDetails(triangles: BuildingTriangle[], mesh: ReturnType<ReturnType<typeof createUltraRoof>['finish']>, slots: BuildingTriangle['materials'], surface: 'wall'|'roof') {
+function appendDetails(triangles: BuildingTriangle[], mesh: ReturnType<ReturnType<typeof createUltraRoof>['finish']>, slots: BuildingTriangle['materials'], surface: 'wall' | 'roof') {
   const point = (i: number): [number, number, number] => {
     const v = mesh.vertices[i];
     return [v.x, v.y, v.z];

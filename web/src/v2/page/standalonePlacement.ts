@@ -11,10 +11,23 @@ import type { Vec2, World } from '../../gen/types';
 import type { BuildingPlan } from '../buildingPreviewPlan';
 import { askBuildingRoad, withBuildingRoad, withoutBuildingRoad } from './buildingRoad';
 import { confirmAction } from '../actionDialog';
+import { assignPalette } from '../buildingPalettes';
 import { registerMessages, translate } from '../i18n';
 import { registerTexts } from '../editTexts';
 import { handheldDevice } from '../../../../rust/bridge/deviceClass';
-import { checkStandalonePlacement, previewRings, putStandaloneBuilding, removeStandaloneBuilding, standaloneBuildingsOf, standaloneOutOfSync, withStandaloneBuildings, type StandaloneBuilding, type StandaloneCheck, type StandaloneConflict } from '../standaloneBuildings';
+import {
+  checkStandalonePlacement,
+  previewRings,
+  putStandaloneBuilding,
+  removeStandaloneBuilding,
+  standaloneBuildingsOf,
+  standaloneOutOfSync,
+  STANDALONE_TAG,
+  withStandaloneBuildings,
+  type StandaloneBuilding,
+  type StandaloneCheck,
+  type StandaloneConflict,
+} from '../standaloneBuildings';
 
 registerMessages(
   Object.fromEntries(
@@ -119,18 +132,28 @@ const snapshot = (state: PageState) => {
 export function saveStandalone(state: PageState, actions: PageActions, building: StandaloneBuilding): Promise<boolean> {
   const before = standaloneBuildingsOf(state.settings).find(b => b.id === building.id),
     // A road follows its building; turning it to ruins or changing its look leaves the road alone.
-    again = before?.road !== building.road || (!!building.road && (before!.center.x !== building.center.x || before!.center.y !== building.center.y || before!.angle !== building.angle || before!.entrance?.x !== building.entrance?.x || before!.entrance?.y !== building.entrance?.y));
+    again =
+      before?.road !== building.road || (!!building.road && (before!.center.x !== building.center.x || before!.center.y !== building.center.y || before!.angle !== building.angle || before!.entrance?.x !== building.entrance?.x || before!.entrance?.y !== building.entrance?.y));
   return commit(state, actions, before ? 'Building changed' : 'Building placed', () => putStandaloneBuilding(state.settings, building), snapshot(state), again ? world => withBuildingRoad(state, actions, world, building) : undefined);
 }
 
 export async function deleteStandalone(state: PageState, actions: PageActions, id: string): Promise<boolean> {
   if (!(await confirmAction('The building leaves the map and the project.', { id: 'delete-standalone-building-dialog', title: 'Delete this building', confirmLabel: 'Delete', danger: true }))) return false;
+  const restore = snapshot(state),
+    site = `${STANDALONE_TAG}:${id}`,
+    palettes = state.settings.palettes;
   const done = await commit(
     state,
     actions,
     'Building removed',
-    () => void removeStandaloneBuilding(state.settings, id),
-    snapshot(state),
+    () => {
+      removeStandaloneBuilding(state.settings, id);
+      if (palettes?.sites?.[site]) state.settings.palettes = assignPalette(palettes, { level: 'sites', id: site });
+    },
+    () => {
+      restore();
+      if (palettes?.sites?.[site]) state.settings.palettes = palettes;
+    },
     world => withoutBuildingRoad(state.settings, world, id),
   );
   if (done) actions.toast('Building deleted.');

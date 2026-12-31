@@ -499,6 +499,9 @@ const frenchFieldLabels = new Map([...fieldLabels].map(([fr, en]) => [en, fr]));
 
 function translateLine(message: string, language: RuntimeLanguage): string {
   message = engineRuntimeAliases.get(message) ?? message;
+  // The local service and WASM can be updated independently of the interface.
+  const roads = /^(\d+) settlements unreachable — no road access$/.exec(message);
+  if (roads) message = roads[1] === '1' ? '1 settlement is unreachable by road' : `${roads[1]} settlements are unreachable by road`;
   // Only machine-readable envelopes: arbitrary names followed by a colon are not wrappers.
   const envelope = /^(\[[a-z_][a-z0-9_-]*\]\s+|[a-z_][a-z0-9_]*: )([\s\S]+)$/u.exec(message);
   if (envelope) {

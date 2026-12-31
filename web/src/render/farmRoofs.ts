@@ -12,8 +12,10 @@ import type { PlacedBuilding } from '../../../rust/bridge/urbanArchitecture';
 import { sampleGrid } from '../gen/core/grid';
 import { roofGrain } from './buildingMaterials';
 import { buildCityBuildings } from './city/model/buildings';
+import { paintBuildings, type BuildingPaints } from './city/model/paint';
+import { planBuildingColors } from './cityBuildingPalette';
 import type { Box, CityBuildings, CityPalette } from './city/model/contract';
-import { drawRoofedBuildings } from './roofPlanInk';
+import { drawRoofedBuildings, shapePath } from './roofPlanInk';
 import { readMassing, type MassingPiece, type MassingRoof } from './cityMassing';
 import { FARM_ENCLOSURES, FARM_PLATFORM_EARTH, farmBuildingRidge, farmEnclosureKind } from './farms';
 import { farmId, farmSeed, farmTrees, unit } from './farmTrees';
@@ -154,10 +156,7 @@ function placeFarm(f: Farmstead, altitude: (x: number, y: number) => number, rai
     // as for a town building: one piece per plan, eave height, roof kind); else the piece derived from the part.
     const sent = Array.isArray(b.massing) && readMassing({ massing: b.massing }, footprint) ? b.massing : undefined;
     const broken = b.ruin;
-    const massing = broken ? [{
-      floors: 1, eave_m: broken.eave, rise_m: 0, roof: 'flat', ridges: [],
-      cover: 'ruin', wall: broken.wall ?? cultureHouseLook(culture).wall, tone: broken.tone, tint: broken.tint, openings: 'none',
-    }] : sent ?? [farmPiece(b, culture, tone)];
+    const massing = broken ? [{ floors: 1, eave_m: broken.eave, rise_m: 0, roof: 'flat', ridges: [], cover: 'ruin', wall: broken.wall ?? cultureHouseLook(culture).wall, tone: broken.tone, tint: broken.tint, openings: 'none' }] : (sent ?? [farmPiece(b, culture, tone)]);
     const seat = seatOnPlatform(b.poly);
     // The farm's culture goes with every building: its roof grain (tile variant, thatch, shingles) and its palette
     // are those of a village of that culture.
@@ -267,9 +266,10 @@ function placeFarm(f: Farmstead, altitude: (x: number, y: number) => number, rai
 }
 
 const retained = new WeakMap<readonly Farmstead[], CityBuildings>();
+const paintedFarms = new WeakMap<CityBuildings, { paints: BuildingPaints; view: CityBuildings }>();
 /** City buildings of a world's farmsteads, built once per farmstead list; every one keeps its own snow altitude
  * (an isolated building is not averaged with a town). `Path`: class of the retained paths. */
-function farmCityBuildings(world: World, Path?: new () => Path2D): CityBuildings | undefined {
+function farmCityBuildings(world: World, Path?: new () => Path2D, paints?: BuildingPaints): CityBuildings | undefined {
   const farmsteads = world.landuse?.farmsteads;
   if (!farmsteads?.length) return undefined;
   let buildings = retained.get(farmsteads);
@@ -280,7 +280,35 @@ function farmCityBuildings(world: World, Path?: new () => Path2D): CityBuildings
     buildings.pathClass = Path;
     retained.set(farmsteads, buildings);
   }
-  return buildings;
+  if (!paints?.size) return buildings;
+  let painted = paintedFarms.get(buildings);
+  if (painted?.paints !== paints) paintedFarms.set(buildings, (painted = { paints, view: paintBuildings(buildings, paints) }));
+  return painted.view;
+}
+
+/** For volumes and flat map symbols, only build the painted farm items, without tessellating their roof pans. */
+const farmItems = new WeakMap<BuildingPaints, CityBuildings>();
+export function paintedFarmItems(world: World, paints: BuildingPaints): CityBuildings {
+  let items = farmItems.get(paints);
+  if (!items) {
+    const selected = new Set(Array.from(paints.keys(), id => id.slice(0, id.lastIndexOf(':')))),
+      farms = (world.landuse?.farmsteads ?? []).filter(farm => selected.has(farmId(farm))),
+      buildings = farmPlacedBuildings(farms, () => 0, false).filter(b => paints.has(b.id));
+    items = paintBuildings(buildCityBuildings({ buildings }, undefined, { roofs: false }), paints);
+    farmItems.set(paints, items);
+  }
+  return items;
+}
+
+/** On a map made of flat symbols, keep the map ink and fill only the assigned roofs. */
+export function drawFarmSwatches(ctx: CanvasRenderingContext2D, world: World, paints: BuildingPaints, viewport: Box, Path: new () => Path2D): void {
+  const { items, bins } = paintedFarmItems(world, paints);
+  for (const i of bins.query(viewport)) {
+    const item = items[i];
+    if (!item.paint?.roof && !item.paint?.cover) continue;
+    ctx.fillStyle = planBuildingColors(item, 'terrain').roof;
+    for (const shape of item.surface) ctx.fill(shapePath(shape, Path), 'evenodd');
+  }
 }
 
 /** Paints the farm buildings in view as town buildings are painted; `ctx` is in world coordinates. Returns how many. */
@@ -292,10 +320,11 @@ interface CountrysideRoofFrame {
   night?: boolean;
   Path?: new () => Path2D;
   roofAppearance?: Pick<UrbanBuildingAppearance, 'roof' | 'smoothRoofs'>;
+  paints?: BuildingPaints;
 }
 
 export function drawFarmRoofs(ctx: CanvasRenderingContext2D, world: World, o: CountrysideRoofFrame): number {
-  const buildings = farmCityBuildings(world, o.Path);
+  const buildings = farmCityBuildings(world, o.Path, o.paints);
   return buildings ? drawRoofedBuildings(ctx, buildings, { viewport: o.viewport, mpp: o.mpp, dpr: o.dpr, palette: o.palette, night: o.night, appearance: { style: 'cartographic', diagnostic: 'none', ambience: o.night ? 'night' : 'day', ...o.roofAppearance } }) : 0;
 }
 

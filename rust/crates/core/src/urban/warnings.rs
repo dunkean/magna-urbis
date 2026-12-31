@@ -561,8 +561,11 @@ pub(crate) fn activity_approach_thinned(key: &str, before: usize, after: usize) 
 }
 
 pub(crate) fn settlements_unreachable(count: usize) -> String {
+    if count == 1 {
+        return "1 settlement is unreachable by road".to_owned();
+    }
     log_warning_detail(format_args!("{count} settlements cannot be reached by road."));
-    format!("{count} settlements unreachable — no road access")
+    format!("{count} settlements are unreachable by road")
 }
 
 pub(crate) fn wet_road_sections(count: usize) -> String {

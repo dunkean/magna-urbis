@@ -1,5 +1,6 @@
 /** Display catalog for authored Rust/bridge diagnostics. Keep protocol keys and slot values intact. */
 export const engineRuntimeEntries: readonly (readonly [string, string])[] = [
+  ["1 localité n’est desservie par aucune route", "1 settlement is unreachable by road"],
   ["Dimensions de parcelle, richesse ou graine invalides.","Invalid lot dimensions, wealth or seed."],
   ["Culture de bâtiment inconnue.","Unknown building culture."],
   ["Type de bâtiment inconnu.","Unknown building type."],
@@ -962,7 +963,7 @@ export const engineRuntimeTemplates: readonly (readonly [string, string])[] = [
   ["{count} sites d’activité non desservis — limite de {limit}", "{count} activity sites unserved — limit {limit}"],
   ["Pas d’accès à {key} — hors de la carte", "No path to {key} — outside the map"],
   ["Accès à {key} {after}/{before} points — tracé simplifié", "{key} approach {after}/{before} points — route simplified"],
-  ["{count} lieux inaccessibles — aucun accès routier", "{count} settlements unreachable — no road access"],
+  ["{count} localités ne sont desservies par aucune route", "{count} settlements are unreachable by road"],
   ["Tronçons routiers retirés : {count} — eau libre", "Road sections removed: {count} — open water"],
   ["Tronçons routiers retirés : {count} — aucune destination", "Road sections removed: {count} — no destination"],
   ["Sorties de carte : {obtained}/{total} — contraintes du site", "Map exits: {obtained}/{total} — site constraints"],

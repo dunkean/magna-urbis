@@ -65,7 +65,7 @@ export const FOOTPRINT_EDGE_PX = 0.4;
  * base under them). Party walls: every body keeps a dark edge, so adjoining houses of a row stay distinct. */
 export function buildingBody(f: BuildingFrame, b: CityBuilding, roofed: boolean): { fill: string; stroke: string; strokeAlpha: number; widthPx: number } {
   const parchment = !!cityPaletteLook(f.palette).engravedPlan,
-    footprints = cityPaletteLook(f.palette).footprints,
+    footprints = b.paint?.roof || b.paint?.cover ? undefined : cityPaletteLook(f.palette).footprints,
     tint = planBuildingColors(b, f.footprint ? 'terrain' : f.palette);
   const fill =
     f.view === 'roles'
@@ -290,7 +290,7 @@ function footprintRole(f: RoofFrame, item: CityBuilding): string | undefined {
  * on the face's own slope, so a tilted roof keeps the tone it has from above. Snow stays the volume's own. */
 export function volumeRoofPaint(f: RoofFrame, item: CityBuilding, pan: VolumePan): { color: string; gain: number; family: number } {
   const flat = Math.abs(pan.normal[2]) > 0.995 * (Math.hypot(pan.normal[0], pan.normal[1], pan.normal[2]) || 1);
-  const role = footprintRole(f, item);
+  const role = item.paint?.roof || item.paint?.cover ? undefined : footprintRole(f, item);
   if (role) {
     const color = planShade(role, 0.6 * roofLight(pan.normal, f.sun));
     return { color: f.night ? nightRoof(color, true) : color, gain: 0, family: 0 };
@@ -308,7 +308,7 @@ export function volumeRoofPaint(f: RoofFrame, item: CityBuilding, pan: VolumePan
 }
 /** The wall colour of that volume as the top view tints it (the wall base under the pans). */
 export const volumeWallColor = (f: RoofFrame, item: CityBuilding, pan: Omit<VolumePan, 'normal'>): string => {
-  const role = footprintRole(f, item);
+  const role = item.paint?.wallColor || item.paint?.wall ? undefined : footprintRole(f, item);
   pan = paintedMassing(item.paint, pan);
   return role ? mix(role, '#fffaf0', 0.55) : tintedWall(planBuildingColors(item, f.palette, pan.cover, pan.wall, pan.tone).wall, pan.tint, f.palette, pan.wall);
 };

@@ -4,7 +4,7 @@
  * Reads: world, scene, palette, the path cache, patterns.
  */
 import { CITY_LOD_LIMITS } from '../city/levels';
-import { drawFarmLots, drawFarmRoofs } from '../farmRoofs';
+import { drawFarmLots, drawFarmRoofs, drawFarmSwatches } from '../farmRoofs';
 import { FARM_ENCLOSURES, FARM_PLATFORM_EARTH, isFarmEnclosureKind } from '../farms';
 import { drawRuralDetails } from '../ruralDetails';
 import { SHEET_TREES_BEGIN, SHEET_TREES_END } from '../gpu/contract';
@@ -79,12 +79,14 @@ export function paintFarmsteads(c: CartographyContext, f: VectorFrame): void {
       }
     }
     sheet?.mark(SHEET_TREES_END);
+    const paints = roofs ? c.deps.farmPaints?.() : undefined;
     if (roofs && natural && px(1) <= CITY_LOD_LIMITS[1]) {
       // The roof and wall painter of the towns, at the scales where a town shows its buildings (cast shadow, pan
       // light, grain by cover and culture, weathering, snow); paths of the class this renderer records.
-      timedRec('farm-roofs', () => drawFarmRoofs(ctx, c.world, { viewport: pathRect, mpp: px(1), dpr, palette: 'terrain', night: roadStyle.night, Path: P, roofAppearance: c.deps.buildingRoofs?.() }));
+      timedRec('farm-roofs', () => drawFarmRoofs(ctx, c.world, { viewport: pathRect, mpp: px(1), dpr, palette: 'terrain', night: roadStyle.night, Path: P, roofAppearance: c.deps.buildingRoofs?.(), paints }));
     } else if (roofs) {
       fillPolys('farm-buildings', c.ink('farmRoof'));
+      if (paints?.size) drawFarmSwatches(ctx, c.world, paints, pathRect, P);
       // Further out a natural ground keeps the plain roof tint without ink, like the few pixels of a town roof.
       if (!natural && !c.activeLight) {
         strokePolys('farm-buildings', c.ink('farmInk'), lw(0.5, 0.6));

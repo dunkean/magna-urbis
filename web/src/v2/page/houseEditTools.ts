@@ -9,7 +9,8 @@ import type { UrbanBuilding, World } from '../../gen/types';
 import { registerMessages, setHTML, translate } from '../i18n';
 import { getDistanceUnit, unitFactor } from '../units';
 import { applyBuildingEdits, buildingOrigin, generatedTownUrban, houseBodies, isBuildingEdit, previewBuildingPlacement, sameSourceBuilding, sourceBuildingOf, townUrban, type BuildingEdit } from '../edits';
-import { composeTransforms, suggestPlacement, transformBuilding, type BuildingTransform } from '../buildingPlacement';
+import { bodyTransform, checkPlacement, composeTransforms, suggestNearby, transformBuilding, type BuildingTransform } from '../buildingPlacement';
+import { houseFrame, shownAxis } from '../houseShape';
 import { buildingVolumeId } from './worldPicking';
 import { esc } from './dom';
 import { editHistoryOf } from './editHistory';
@@ -72,7 +73,7 @@ export type HouseEditTarget = NonNullable<ReturnType<typeof houseEditTarget>>;
 /** The retained edit that places this house: its copy, or its one transform. */
 export function houseTransformEdit(state: PageState, target: HouseEditTarget): BuildingEdit | undefined {
   const edits = state.mods.filter(isBuildingEdit);
-  return target.copyId ? edits.find(m => m.op === 'copy' && m.copyId === target.copyId) : edits.find(m => m.op === 'transform' && sameSourceBuilding(m, target.edit));
+  return edits.find(m => (target.copyId ? m.op === 'copy' && m.copyId === target.copyId : m.op === 'transform') && sameSourceBuilding(m, target.edit));
 }
 /** The modifications with the house (or the copy) moved, turned or resized by `next` from where it stands. Successive
  * moves fold into one edit: undo still restores each step from the history. */
@@ -100,7 +101,7 @@ export function houseParts(state: PageState, hit: Hit): { index: number; buildin
 export function houseIndexOf(world: World, target: HouseEditTarget): number | undefined {
   const index = (townUrban(world, target.edit.settlement)?.buildings ?? []).findIndex(b => {
     const o = buildingOrigin(b);
-    return target.copyId ? o?.copyId === target.copyId : !o?.copyId && o?.signature === target.edit.signature && (o.sourceIndex === target.edit.index || !!o.reinstated);
+    return target.copyId ? o?.copyId === target.copyId && o.signature === target.edit.signature : !o?.copyId && o?.signature === target.edit.signature && (o.sourceIndex === target.edit.index || !!o.reinstated);
   });
   return index >= 0 ? index : undefined;
 }
@@ -132,7 +133,7 @@ export function confirmParcelScope(state: PageState, settlement: string, parcelI
  * the previous modifications and map, so a failed edit leaves no half-applied state. Resolves to the shown world,
  * or undefined when there is no map.
  */
-export async function commitHouseEdit(state: PageState, actions: Pick<PageActions, 'touchRecipe'>, next: unknown[], label = 'Building edit'): Promise<World | undefined> {
+export async function commitHouseEdit(state: PageState, actions: Pick<PageActions, 'touchRecipe'>, next: unknown[], label = 'Edit a building'): Promise<World | undefined> {
   const run = async (): Promise<World | undefined> => {
     const pristine = state.pristine;
     if (!pristine) return;
@@ -159,21 +160,59 @@ export async function commitHouseEdit(state: PageState, actions: Pick<PageAction
   return history ? history.edit(label, run) : run();
 }
 
-/** The retained edit of a new copy of the house, moved by `by` from where it stands. Copies start from the generated footprint. */
-function copyEditOf(state: PageState, target: HouseEditTarget, by: BuildingTransform): BuildingEdit {
-  const { settlement, index, nativeId, signature } = target.edit,
-    copyId = `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-  return { type: 'building', op: 'copy', settlement, index, nativeId, signature, patch: { ...(target.copyId && houseTransformEdit(state, target)?.patch) }, transform: composeTransforms(houseTransformEdit(state, target)?.transform, by), copyId, keep: { ...target.source } };
+/** One frame and one placement check for the handles, numerical fields and pointer copy. */
+export function housePlacement(state: PageState, hit: Hit) {
+  const world = state.world,
+    layer = world && townUrban(world, hit.settlement);
+  if (!world || !layer || layer.buildings[hit.index] !== hit.building) return;
+  const parts = houseParts(state, hit);
+  if (!parts.length || parts[0].index !== hit.index) return;
+  const target = parts[0].target,
+    held = parts.map(part => houseTransformEdit(state, part.target)),
+    previous = held[0]?.transform,
+    axis = shownAxis(target.source.poly, previous),
+    turned = previous?.angle ?? 0,
+    frame = houseFrame(
+      parts.map(part => part.building),
+      axis + turned,
+    ),
+    bodies = parts.map(part => part.index),
+    present = parts.map(part => previewBuildingPlacement(world, hit.settlement, part.index, part.building, undefined, bodies)!);
+  const split = (by: BuildingTransform) => parts.map(({ target, building }) => ({ target, next: parts.length > 1 ? bodyTransform(by, previous, frame, building.poly) : by }));
+  const preview = (by: BuildingTransform, copy = false) => {
+    const moved = split(by).map(({ target, next }, i) => transformBuilding(target.source, composeTransforms(held[i]?.transform, next))),
+      collisions = new Set<number>();
+    let insideLot: boolean | undefined;
+    for (const [i, body] of moved.entries()) {
+      // Existing overlaps and overhangs are allowed to stay. A duplicate has no lot of its own.
+      const before = present[i],
+        lot = copy || target.copyId || before.insideLot === false ? undefined : before.parcel,
+        report = checkPlacement(layer, body, copy ? [] : bodies, lot);
+      for (const other of report.collisions) if (copy || !before.collisions.includes(other)) collisions.add(other);
+      if (report.insideLot !== undefined && insideLot !== false) insideLot = report.insideLot;
+    }
+    return { moved, collisions: [...collisions], insideLot, ok: !collisions.size && insideLot !== false };
+  };
+  const duplicate = (by: BuildingTransform): BuildingEdit[] => {
+    const copyId = `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+      volume = target.copyId && buildingVolumeId(hit.building),
+      paletteSource = volume && state.settings?.palettes?.towns[hit.settlement]?.buildings?.[volume] ? volume : held[0]?.paletteSource;
+    return split(by).map(({ target, next }, i) => {
+      const { settlement, index, nativeId, signature } = target.edit;
+      return { type: 'building', op: 'copy', settlement, index, nativeId, signature, patch: { ...(target.copyId && held[i]?.patch) }, transform: composeTransforms(held[i]?.transform, next), copyId, ...(paletteSource && { paletteSource }), keep: { ...target.source } };
+    });
+  };
+  return { parts, target, previous, axis, turned, frame, split, preview, duplicate };
 }
 const copyIndexOf = (world: World, { settlement, copyId }: BuildingEdit): number => (townUrban(world, settlement)?.buildings ?? []).findIndex(b => buildingOrigin(b)?.copyId === copyId);
 /** Adds a copy of the house, moved by `by`, and opens it. Any free ground does: the lot of the original does not hold it. */
 export async function duplicateHouse(state: PageState, actions: PageActions, hit: Hit, by: BuildingTransform): Promise<void> {
-  const target = houseEditTarget(state, hit);
-  if (!target) return;
-  const edit = copyEditOf(state, target, by);
+  const placement = housePlacement(state, hit);
+  if (!placement || !placement.preview(by, true).ok) return;
+  const edits = placement.duplicate(by);
   try {
-    const world = await commitHouseEdit(state, actions, [...state.mods, edit], 'Duplicate a house'),
-      index = world ? copyIndexOf(world, edit) : -1;
+    const world = await commitHouseEdit(state, actions, [...state.mods, ...edits], 'Duplicate a house'),
+      index = world ? copyIndexOf(world, edits[0]) : -1;
     if (index >= 0) actions.showBuilding({ settlement: hit.settlement, index, building: townUrban(world!, hit.settlement)!.buildings[index] });
   } catch (error) {
     actions.toast(`${t('The house edit could not be applied; the previous state is kept.')} ${String(error)}`, true);
@@ -181,12 +220,12 @@ export async function duplicateHouse(state: PageState, actions: PageActions, hit
 }
 
 export function mountHouseEditTools(host: HTMLElement, state: PageState, actions: PageActions, hit: Hit): void {
-  const target = houseEditTarget(state, hit);
-  if (!target || !state.world) return;
+  const placement = housePlacement(state, hit);
+  if (!placement) return;
+  const { parts, target } = placement;
   const unit = getDistanceUnit(),
     factor = unitFactor(unit);
   const own = (m: unknown): m is BuildingEdit => isBuildingEdit(m) && sameSourceBuilding(m, target.edit);
-  const copyEdit = target.copyId ? state.mods.filter(isBuildingEdit).find(m => m.op === 'copy' && m.copyId === target.copyId) : undefined;
   const isProtected = state.mods.some(m => own(m) && m.op === 'protect');
   const deleted = state.mods.filter(isBuildingEdit).filter(m => m.settlement === hit.settlement && m.op === 'delete');
   const native = !!(hit.building as Native).nativeRequestId || !!(target.source as Native).nativeRequestId;
@@ -205,17 +244,18 @@ export function mountHouseEditTools(host: HTMLElement, state: PageState, actions
   let suggestion: BuildingTransform | undefined;
 
   /** The candidate footprint and its check; `copy` keeps the original in place (a new building). */
-  function preview(copy: boolean) {
-    const world = state.world!;
-    const candidate = transformBuilding(hit.building, wanted());
-    const report = previewBuildingPlacement(world, hit.settlement, copy ? undefined : hit.index, candidate, hit.building);
-    state.selectionOutline.set([candidate.poly, ...(candidate.courtyards ?? [])], undefined, buildingVolumeId(hit.building));
-    if (!report) return { candidate, report };
-    const parts = [report.collisions.length ? t('Overlaps {n} building(s).', report.collisions.length) : '', report.insideLot === false ? t('The house would leave its lot.') : ''].filter(Boolean);
-    status.textContent = report.ok ? t(report.insideLot === undefined ? 'Placement is free. This town has no lot for this house.' : 'Placement is free and inside the lot.') : parts.join(' ');
+  const preview = (copy: boolean) => {
+    const report = placement.preview(wanted(), copy);
+    state.selectionOutline.set(
+      report.moved.flatMap(body => [body.poly, ...(body.courtyards ?? [])]),
+      undefined,
+      buildingVolumeId(hit.building),
+    );
+    const warnings = [report.collisions.length ? t('Overlaps {n} building(s).', report.collisions.length) : '', report.insideLot === false ? t('The house would leave its lot.') : ''].filter(Boolean);
+    status.textContent = report.ok ? t(report.insideLot === undefined ? 'Placement is free. This town has no lot for this house.' : 'Placement is free and inside the lot.') : warnings.join(' ');
     status.classList.toggle('warning', !report.ok);
-    return { candidate, report };
-  }
+    return report;
+  };
   for (const name of ['dx', 'dy', 'angle']) field(name).oninput = () => preview(false);
   preview(false);
 
@@ -227,7 +267,7 @@ export function mountHouseEditTools(host: HTMLElement, state: PageState, actions
       actions.toast(t('Wait for the current generation to finish.'), true);
       return;
     }
-    void commitHouseEdit(state, actions, next).then(
+    void commitHouseEdit(state, actions, next, message).then(
       world => {
         if (!world) return;
         actions.toast(message, false, action);
@@ -240,30 +280,28 @@ export function mountHouseEditTools(host: HTMLElement, state: PageState, actions
     );
   }
   const findSource = (world: World) => houseIndexOf(world, target);
-  const refuse = (report: NonNullable<ReturnType<typeof preview>['report']>, copy: boolean) => {
-    const layer = townUrban(state.world!, hit.settlement)!;
-    suggestion = suggestPlacement(layer, hit.building, wanted(), copy ? [] : [hit.index], report.parcel);
+  const refuse = (copy: boolean) => {
+    suggestion = suggestNearby(wanted(), by => placement.preview(by, copy).ok);
     suggestButton.hidden = !suggestion;
     suggestButton.dataset.copy = copy ? '1' : '';
     actions.toast(`${t('Refused: the old house stays in place.')} ${suggestion ? '' : t('No free placement nearby.')}`.trim(), true);
   };
 
-  const move = (copy: boolean, suggested = false): void => {
+  const move = (copy: boolean): void => {
     const transform = wanted();
-    const { report } = preview(copy);
-    if (report && !report.ok && !suggested) return refuse(report, copy);
+    if (!preview(copy).ok) return refuse(copy);
     if (copy) {
-      const edit = copyEditOf(state, target, transform);
-      commit([...state.mods, edit], t('House duplicated.'), world => copyIndexOf(world, edit));
+      const edits = placement.duplicate(transform);
+      commit([...state.mods, ...edits], t('House duplicated.'), world => copyIndexOf(world, edits[0]));
       return;
     }
-    commit(withHouseTransform(state, target, transform), t('House moved.'), findSource);
+    commit(withBodyTransforms(state, placement.split(transform)), t('House moved.'), findSource);
   };
   section.querySelector<HTMLButtonElement>('[data-house-op="move"]')!.onclick = () => move(false);
   section.querySelector<HTMLButtonElement>('[data-house-op="copy"]')!.onclick = () => {
     // Without a requested offset, the copy is offered beside the original (its width east), then checked like a move.
     if (!Number(field('dx').value) && !Number(field('dy').value)) {
-      const xs = hit.building.poly.map(p => p.x);
+      const xs = parts.flatMap(part => part.building.poly.map(p => p.x));
       field('dx').value = String((Math.max(...xs) - Math.min(...xs) + 1) / factor);
     }
     move(true);
@@ -273,15 +311,15 @@ export function mountHouseEditTools(host: HTMLElement, state: PageState, actions
     field('dx').value = String(suggestion.dx / factor);
     field('dy').value = String(suggestion.dy / factor);
     field('angle').value = String(suggestion.angle);
-    move(suggestButton.dataset.copy === '1', true);
+    move(suggestButton.dataset.copy === '1');
   };
   section.querySelector<HTMLButtonElement>('[data-house-op="delete"]')!.onclick = () => {
-    if (copyEdit)
+    if (target.copyId)
       return commit(
-        state.mods.filter(m => m !== copyEdit),
+        state.mods.filter(m => !(isBuildingEdit(m) && m.copyId === target.copyId && m.settlement === hit.settlement)),
         t('Copy removed.'),
       );
-    const gone = houseParts(state, hit).map(({ target }): BuildingEdit => ({ type: 'building', op: 'delete', ...target.edit, patch: {}, keep: { ...target.source } })),
+    const gone = parts.map(({ target }): BuildingEdit => ({ type: 'building', op: 'delete', ...target.edit, patch: {}, keep: { ...target.source } })),
       taken = new Set<unknown>(gone);
     commit([...state.mods.filter(m => !(isBuildingEdit(m) && m.op === 'delete' && gone.some(edit => sameSourceBuilding(m, edit)))), ...gone], t('House deleted.'), undefined, {
       label: t('Restore'),
@@ -298,7 +336,7 @@ export function mountHouseEditTools(host: HTMLElement, state: PageState, actions
     restore.onclick = () => {
       // The original: every retained edit of this house goes; its copies stay (they are separate buildings).
       commit(
-        state.mods.filter(m => !(own(m) && m.op !== 'copy')),
+        state.mods.filter(m => !(isBuildingEdit(m) && m.op !== 'copy' && parts.some(part => sameSourceBuilding(m, part.target.edit)))),
         t('House restored.'),
         findSource,
       );

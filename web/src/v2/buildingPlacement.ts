@@ -4,6 +4,7 @@
  */
 import type { Polygon, UrbanBuilding, UrbanLayer, Vec2 } from '../gen/types';
 import { pointInRing } from '../gen/geo/poly';
+import { buildingCandidates } from './buildingPicker';
 
 /** A move of one footprint: translation in metres, rotation in degrees about the footprint centroid. */
 export interface BuildingTransform {
@@ -277,15 +278,16 @@ export function checkPlacement(layer: Pick<UrbanLayer, 'buildings' | 'parcels'>,
   const skip = new Set(ignore),
     collisions: number[] = [];
   const cb = box(candidate.poly);
-  layer.buildings.forEach((other, i) => {
-    if (skip.has(i) || other.poly.length < 3 || !boxesMeet(cb, box(other.poly), 1e-6)) return;
-    if (!footprintsOverlap(candidate.poly, other.poly)) return;
+  for (const i of buildingCandidates(layer.buildings, { x: cb.x0, y: cb.y0 }, { x: cb.x1, y: cb.y1 })) {
+    const other = layer.buildings[i];
+    if (skip.has(i) || other.poly.length < 3 || !boxesMeet(cb, box(other.poly), 1e-6)) continue;
+    if (!footprintsOverlap(candidate.poly, other.poly)) continue;
     // A building standing in the candidate's courtyard (or the reverse) does not collide.
     const c = insidePoint(other.poly);
-    if (candidate.courtyards?.some(hole => ringInside(other.poly, hole))) return;
-    if (other.courtyards?.some(hole => ringInside(candidate.poly, hole)) && !pointInRing(candidate.poly, c)) return;
+    if (candidate.courtyards?.some(hole => ringInside(other.poly, hole))) continue;
+    if (other.courtyards?.some(hole => ringInside(candidate.poly, hole)) && !pointInRing(candidate.poly, c)) continue;
     collisions.push(i);
-  });
+  }
   const parcel = lot !== undefined && layer.parcels?.[lot] ? lot : undefined;
   const insideLot = parcel === undefined ? undefined : ringInside(candidate.poly, layer.parcels[parcel].poly);
   return { collisions, parcel, insideLot, ok: !collisions.length && insideLot !== false };
@@ -296,9 +298,13 @@ export function checkPlacement(layer: Pick<UrbanLayer, 'buildings' | 'parcels'>,
  * `reach`. Deterministic; undefined when nothing fits (the caller keeps the old building).
  */
 export function suggestPlacement(layer: Pick<UrbanLayer, 'buildings' | 'parcels'>, source: UrbanBuilding, wanted: BuildingTransform, ignore: readonly number[], lot?: number, step = 0.5, reach = 12): BuildingTransform | undefined {
+  return suggestNearby(wanted, t => checkPlacement(layer, transformBuilding(source, t), ignore, lot).ok, step, reach);
+}
+
+export function suggestNearby(wanted: BuildingTransform, accepts: (t: BuildingTransform) => boolean, step = 0.5, reach = 12): BuildingTransform | undefined {
   const tryAt = (dx: number, dy: number) => {
     const t = { ...wanted, dx: wanted.dx + dx, dy: wanted.dy + dy };
-    return checkPlacement(layer, transformBuilding(source, t), ignore, lot).ok ? t : undefined;
+    return accepts(t) ? t : undefined;
   };
   const exact = tryAt(0, 0);
   if (exact) return exact;

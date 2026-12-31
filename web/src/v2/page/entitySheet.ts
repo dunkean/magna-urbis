@@ -33,6 +33,8 @@ import { $ } from './dom';
 import { areaId, mountAreaUse, selectionOfEntity, shapeToolsOf } from './shapeTools';
 import { editFortification } from './wallEditor';
 import { mountFarmEdit } from './farmEdit';
+import { mountPaletteSection } from './paletteSection';
+import { sitePaletteTarget } from '../buildingPalettes';
 import { waterReviewSection } from './waterReviewPanel';
 import '../entitySheet.css';
 
@@ -216,6 +218,7 @@ export function createEntitySheet(state: PageState, actions: PageActions) {
     tolerance = 0;
   /** The building in 3D, storey by storey. */
   const house = new HouseShow();
+  let palette: ReturnType<typeof mountPaletteSection> | undefined;
   window.addEventListener(HOUSE_PREVIEW_EVENT, () => {
     if (chain[0]?.hit && !sheet?.hidden && !document.body.classList.contains('beta-ui')) house.show(insideOf(state, chain[0]), state.settings.interiors);
   });
@@ -249,6 +252,8 @@ export function createEntitySheet(state: PageState, actions: PageActions) {
   }
   function close(): void {
     if (!chain.length) return;
+    palette?.dispose();
+    palette = undefined;
     chain = [];
     host().hidden = true;
     house.show(undefined);
@@ -299,6 +304,8 @@ export function createEntitySheet(state: PageState, actions: PageActions) {
     else if (entity.kind === 'quarter' || entity.kind === 'block' || entity.kind === 'parcel') actions.rerollSubdivision(entity.kind, entity.point, entity.town);
   }
   function render(): void {
+    palette?.dispose();
+    palette = undefined;
     const [entity, ...parents] = chain,
       root = host();
     root.hidden = !entity;
@@ -373,6 +380,7 @@ export function createEntitySheet(state: PageState, actions: PageActions) {
     house.show(document.body.classList.contains('beta-ui') ? undefined : insideOf(state, entity), state.settings.interiors);
     root.append(house.element, list, bar);
     if (entity.kind === 'farm' && !state.busy) mountFarmEdit(root, state, actions, entity.index);
+    if ((entity.kind === 'farm' || entity.kind === 'isolated') && !document.body.classList.contains('beta-ui')) palette = mountPaletteSection(root, state, actions, sitePaletteTarget(state.world, entity.kind, entity.index));
     if ((entity.kind === 'quarter' || entity.kind === 'block') && entity.town) {
       const id = areaId(state, entity.town, entity.kind, entity.index);
       if (id) mountAreaUse(root, state, { town: entity.town, kind: entity.kind, id, index: entity.index });

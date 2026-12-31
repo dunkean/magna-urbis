@@ -199,7 +199,7 @@ export function mountHouseGroupTools(host: HTMLElement, state: PageState, action
     }
     const history = editHistoryOf(state);
     try {
-      const world = await (history ? history.edit('Building edit', run) : run());
+      const world = await (history ? history.edit(done, run) : run());
       if (!world) return;
       actions.toast(done);
       reopen(world);

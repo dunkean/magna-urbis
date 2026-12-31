@@ -6,7 +6,7 @@
  * `mountAreaUse(host, …)` puts the choice of what a quarter or a block becomes in any card.
  */
 import type { PageActions, PageState } from './contract';
-import type { UrbanBuilding, Vec2, World } from '../../gen/types';
+import type { Vec2, World } from '../../gen/types';
 import type { Layout, Shape } from '../../../../rust/bridge/urban';
 import type { V2Settings } from '../contracts';
 import type { Entity, TownHit } from '../entityPick';
@@ -17,9 +17,9 @@ import { quarterEditKey } from '../../../../rust/bridge/urbanQuarterEdits';
 import { registerMessages, translate } from '../i18n';
 import { createShapeHandles, type HandleActions, type HandleDrag, type HandleShape, type ShapeHandles } from '../shapeHandles';
 import { followBoundary, heldInside, SHARED_GAP } from '../shapeBoundary';
-import { houseFrame, limitedTransform, pulledHouse, shownAxis } from '../houseShape';
-import { bodyTransform, composeTransforms, isIdentityTransform, ringCentroid, transformRing, transformBuilding, type BuildingTransform } from '../buildingPlacement';
-import { previewBuildingPlacement, townUrban } from '../edits';
+import { limitedTransform, pulledHouse } from '../houseShape';
+import { composeTransforms, isIdentityTransform, ringCentroid, transformRing, type BuildingTransform } from '../buildingPlacement';
+import { townUrban } from '../edits';
 import { controlledContour, editableContours, settingsForContourEdits, type ContourEdit, type ContourKind, type ContourTarget } from '../contourEdits';
 import { contourProblem } from '../contourGeometry';
 import { canDrawCurtain, editableWalls, insertVertex, moveVertex, removeVertex, wallShapeRefusal, wallShapeTarget, type WallShape, type WallShapeTarget } from '../wallShape';
@@ -30,7 +30,7 @@ import { overrideEntries } from '../subdivisionGroup';
 import { editFeedback, type EditScope } from '../editFeedback';
 import { registerTexts } from '../editTexts';
 import { nativeCityRecords } from '../nativeProducts';
-import { commitHouseEdit, houseEditTarget, houseIndexOf, houseParts, houseTransformEdit, withBodyTransforms, type HouseEditTarget } from './houseEditTools';
+import { commitHouseEdit, houseIndexOf, housePlacement, withBodyTransforms, type HouseEditTarget } from './houseEditTools';
 import { commitWallShape } from './wallEditor';
 import { outlineResult, runTownEdit } from './mapEditing';
 import { editHistoryOf } from './editHistory';
@@ -84,9 +84,7 @@ const TEXTS = [
 ];
 // A text another module already translates keeps its translation.
 registerTexts(TEXTS);
-registerMessages({
-  'Adjust the house, then apply its position.': { en: 'Adjust the house, then apply its position.', fr: 'Ajustez le bâtiment puis validez sa position.' },
-});
+registerMessages({ 'Adjust the house, then apply its position.': { en: 'Adjust the house, then apply its position.', fr: 'Ajustez le bâtiment puis validez sa position.' } });
 
 export type ShapeSelection = { kind: 'building'; hit: TownHit } | { kind: ContourKind; town: string; id: string } | { kind: 'wall'; town: string; key: string };
 
@@ -188,7 +186,8 @@ export function mountShapeTools(state: PageState, actions: PageActions): ShapeTo
     run(): Promise<void>;
   }
   const waiting = new Map<string, Waiting>();
-  const waitingKey = (selection: ShapeSelection | undefined): string => (!selection ? '' : selection.kind === 'building' ? `outline:building:${selection.hit.settlement}:${selection.hit.index}` : `outline:${selection.kind}:${selection.town}:${'id' in selection ? selection.id : selection.key}`);
+  const waitingKey = (selection: ShapeSelection | undefined): string =>
+    !selection ? '' : selection.kind === 'building' ? `outline:building:${selection.hit.settlement}:${selection.hit.index}` : `outline:${selection.kind}:${selection.town}:${'id' in selection ? selection.id : selection.key}`;
   function heldOutline(selection: ShapeSelection, from: string): Waiting | undefined {
     const key = waitingKey(selection),
       held = waiting.get(key);
@@ -257,39 +256,22 @@ export function mountShapeTools(state: PageState, actions: PageActions): ShapeTo
 
   // ---------------------------------------------------------------------------------------------- house
   function showHouse(hit: TownHit): void {
-    const target = houseEditTarget(state, hit);
-    if (!target || !state.world) return hide();
+    const placement = housePlacement(state, hit);
+    if (!placement || !state.world) return hide();
     const selection = { kind: 'building', hit } as const,
       world = state.world,
-      now = () => state.world === world ? 'current' : undefined,
+      now = () => (state.world === world ? 'current' : undefined),
       draft = heldOutline(selection, 'current'),
-      previous = houseTransformEdit(state, target)?.transform,
-      axis = shownAxis(target.source.poly, previous),
-      turned = previous?.angle ?? 0;
-    // Generated houses can already touch a wing or stand over their lot line: only what the edit adds is refused.
-    const parts = houseParts(state, hit),
-      frame = houseFrame(
-        parts.map(part => part.building),
-        axis + turned,
-      ),
+      { target, previous, axis, turned, frame, split } = placement,
       shown = draft?.points ?? frame,
-      rotation = turned + (draft?.pose?.angle ?? 0),
-      bodies = parts.map(part => part.index),
-      placed = (body: UrbanBuilding, index: number) => previewBuildingPlacement(state.world!, hit.settlement, index, body, undefined, bodies),
-      present = parts.map(part => placed(part.building, part.index)),
-      ownPart = (next: BuildingTransform, body: UrbanBuilding) => (parts.length > 1 ? bodyTransform(next, previous, frame, body.poly) : next);
+      rotation = turned + (draft?.pose?.angle ?? 0);
     const candidate = (drag: HandleDrag) => {
       const delta = pulledHouse(shown, drag.points, drag.part, axis, rotation),
         next = composeTransforms(draft?.pose, delta),
         bounded = limitedTransform(previous, next);
       if (next.stretch && bounded.stretch) next.stretch = { ...next.stretch, along: bounded.stretch.along / (previous?.stretch?.along ?? 1), across: bounded.stretch.across / (previous?.stretch?.across ?? 1) };
-      const moved = parts.map(part => transformBuilding(part.target.source, composeTransforms(houseTransformEdit(state, part.target)?.transform, ownPart(next, part.building)))),
-        reports = moved.map((body, i) => placed(body, parts[i].index)),
-        refusal = reports.some((report, i) => report?.collisions.some(other => !present[i]?.collisions.includes(other)))
-          ? 'The house would stand on another building.'
-          : reports.some((report, i) => report?.insideLot === false && present[i]?.insideLot !== false)
-            ? 'The house would leave its lot.'
-            : undefined;
+      const { moved, collisions, insideLot } = placement.preview(next),
+        refusal = collisions.length ? 'The house would stand on another building.' : insideLot === false ? 'The house would leave its lot.' : undefined;
       return { next, refusal, rings: moved.map(body => body.poly) };
     };
     show(
@@ -305,10 +287,7 @@ export function mountShapeTools(state: PageState, actions: PageActions): ShapeTo
           // Retain even an intermediate overlap: turning the house may clear it.
           const pose = next.stretch ? { ...next, stretch: { ...next.stretch, axis: axis + turned } } : next;
           const points = transformRing(frame, pose, ringCentroid(frame));
-          wait(selection, 'building', {
-            from: 'current', now, points, pose: next, blocked: !!refusal,
-            reason: refusal ?? 'Adjust the house, then apply its position.', action: 'Apply',
-          }, () => commitHouse(target, hit, next, drag.part, held => parts.map(part => ({ target: part.target, next: ownPart(held, part.building) }))));
+          wait(selection, 'building', { from: 'current', now, points, pose: next, blocked: !!refusal, reason: refusal ?? 'Adjust the house, then apply its position.', action: 'Apply' }, () => commitHouse(target, hit, next, drag.part, split));
           handles.preview(rings, !!refusal);
         },
       },
@@ -360,10 +339,13 @@ export function mountShapeTools(state: PageState, actions: PageActions): ShapeTo
     const limit = block === undefined ? undefined : target.layout.blocks[block]?.shape.outer;
     const fitted = (points: readonly Vec2[]): readonly Vec2[] => (limit ? heldInside(points, limit) : points);
     const valid = (points: readonly Vec2[], neighbours: ReturnType<typeof followers>) =>
-      !wrong(points) && (!lots || (signedArea(points) * signedArea(outline) > 0 && neighbours.every(({ ring, target }) => {
-        const adjacent = { outer: ring, holes: target.shape.holes };
-        return signedArea(ring) * signedArea(target.shape.outer) > 0 && polygonArea(adjacent) >= 4 && !contourProblem(adjacent);
-      })));
+      !wrong(points) &&
+      (!lots ||
+        (signedArea(points) * signedArea(outline) > 0 &&
+          neighbours.every(({ ring, target }) => {
+            const adjacent = { outer: ring, holes: target.shape.holes };
+            return signedArea(ring) * signedArea(target.shape.outer) > 0 && polygonArea(adjacent) >= 4 && !contourProblem(adjacent);
+          })));
     /** Stop before shrinking a neighbour to a line or turning it inside out. */
     let good: readonly Vec2[] | undefined;
     show(

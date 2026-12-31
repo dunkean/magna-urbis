@@ -2,6 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { RUNTIME_MESSAGE_COUNT, runtimeDiagnosticLabel, translateRuntimeMessage as message } from '../src/v2/runtimeMessages';
 
 describe('V2 bilingual runtime messages', () => {
+  it('uses the settlement count in the road access warning, including messages from the local service', () => {
+    expect(message('1 settlements unreachable — no road access')).toBe('1 settlement is unreachable by road');
+    expect(message('1 settlement is unreachable by road', 'fr')).toBe('1 localité n’est desservie par aucune route');
+    expect(message('2 settlements are unreachable by road', 'fr')).toBe('2 localités ne sont desservies par aucune route');
+  });
   it('defaults to English and translates real generation/loading messages in both directions', () => {
     expect(message('Recherche du relief et de l’hydrologie conservés…')).toBe('Looking for retained terrain and hydrology…');
     expect(message('Loading the native Rust urban engine…', 'fr')).toBe('Chargement du moteur urbain Rust natif…');

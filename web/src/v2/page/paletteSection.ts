@@ -11,7 +11,7 @@ import { townUrban } from '../edits';
 import { nativeCityRecords } from '../nativeProducts';
 import { buildingTint } from '../../render/buildingPalette';
 import { hex6 } from '../../render/city3d/materials';
-import type { UrbanBuilding } from '../../gen/types';
+import { buildingVolumeId } from './worldPicking';
 import {
   assignPalette,
   assignedPalette,
@@ -96,7 +96,7 @@ export function paletteTarget(state: PageState, town: string, kind: PaletteKind,
     level = LEVEL_OF[kind];
   if (!layout) return undefined;
   if (level === 'town') return { town, level };
-  const id = kind === 'quarter' ? quarterPaletteId(layout, index) : kind === 'block' ? blockPaletteId(layout, index) : kind === 'parcel' ? urban?.parcels[index]?.nativeId : (urban?.buildings[index] as (UrbanBuilding & { nativeId?: string }) | undefined)?.nativeId;
+  const id = kind === 'quarter' ? quarterPaletteId(layout, index) : kind === 'block' ? blockPaletteId(layout, index) : kind === 'parcel' ? urban?.parcels[index]?.nativeId : urban?.buildings[index] && buildingVolumeId(urban.buildings[index]);
   return id === undefined ? undefined : { town, level, id };
 }
 
@@ -237,7 +237,7 @@ export function mountPaletteSection(host: HTMLElement, state: PageState, actions
         list.append(...palettes.map(palette => new Option(nameOf(palette), palette.id)));
         return list;
       };
-    if (target!.level !== 'town') picker.append(new Option(withName('As around it: {name}', inherited ? nameOf(inherited) : translate('Colours of the culture')), ''), new Option(translate('Colours of the culture'), CULTURE_COLOURS));
+    if (target!.level !== 'town' && target!.level !== 'sites') picker.append(new Option(withName('As around it: {name}', inherited ? nameOf(inherited) : translate('Colours of the culture')), ''), new Option(translate('Colours of the culture'), CULTURE_COLOURS));
     else picker.append(new Option(translate('Colours of the culture'), ''));
     if (settings?.library.length) picker.append(group('My palettes', settings.library));
     picker.append(group('Ready-made palettes', PRESET_PALETTES));

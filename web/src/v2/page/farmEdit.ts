@@ -14,6 +14,7 @@ import { byHand } from '../cityCode';
 import { checkStandalonePlacement, standaloneBuildingsOf, standaloneIdOf } from '../standaloneBuildings';
 import { nearestOnPolyline } from '../networkEdits';
 import { farmNameEntry } from '../entityFacts';
+import { assignPalette, farmPaletteId } from '../buildingPalettes';
 import { mountBuildingRoadChoice, nearestRoad, wayToRoad } from './buildingRoad';
 import { editHistoryOf } from './editHistory';
 import { checkMessage, deleteStandalone, startStandalonePlacement } from './standalonePlacement';
@@ -70,9 +71,14 @@ async function apply(state: PageState, actions: PageActions, label: string, inde
       ys = around.map(p => p.y);
     if (!landEditsMissing(world, list)) notePatch(world.landuse!, after.landuse!, { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) });
     state.settings.landEdits = [...(before ?? []).filter(other => other.on !== edit.on), ...next];
+    const palettes = state.settings.palettes,
+      id = farmPaletteId(farm),
+      removed = !to && palettes?.sites?.[id];
+    if (removed) state.settings.palettes = assignPalette(palettes, { level: 'sites', id });
     try {
       await actions.applyDirectMapEdit(byHand(after));
     } catch (error) {
+      if (removed) state.settings.palettes = palettes;
       if (before) state.settings.landEdits = before;
       else delete state.settings.landEdits;
       throw error;

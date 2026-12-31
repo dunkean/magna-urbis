@@ -6,7 +6,7 @@
  */
 import type { UrbanBuilding, Vec2, World } from '../../gen/types';
 import { inscribed } from '../../gen/geo/poly';
-import { buildingAt, townUrban } from '../edits';
+import { buildingAt, buildingOrigin, townUrban } from '../edits';
 import type { PageState } from './contract';
 
 type TownBuilding = { settlement: string; index: number; building: UrbanBuilding };
@@ -24,13 +24,13 @@ export interface MapPoint {
 
 /** The id of the volume that stands for a town building in the tilted view: the native building's (`nativeId`).
  * Buildings of the other engines have no volume. */
-export const buildingVolumeId = (building: UrbanBuilding): string | undefined => (building as NativeBuilding).nativeId;
+export const buildingVolumeId = (building: UrbanBuilding): string | undefined => (building as NativeBuilding).nativeId ?? buildingOrigin(building)?.copyVolume;
 
 // A native building can have several projected roof polygons. A pick
 // identifies a single polygon, but the outline belongs to the whole house.
 export function buildingRings(world: World | null | undefined, hit: TownBuilding) {
   const id = buildingVolumeId(hit.building);
-  const pieces = world && id && townUrban(world,hit.settlement)?.buildings.filter(b => buildingVolumeId(b) === id);
+  const pieces = world && id && townUrban(world, hit.settlement)?.buildings.filter(b => buildingVolumeId(b) === id);
   return (pieces && pieces.length ? pieces : [hit.building]).flatMap(b => [b.poly, ...(b.courtyards ?? [])]);
 }
 

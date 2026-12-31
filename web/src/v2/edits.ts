@@ -2,7 +2,7 @@ import type { World, UrbanBuilding, UrbanLayer, Settlement, Vec2 } from '../gen/
 import { pointInRing } from '../gen/geo/poly';
 import { buildingCandidates } from './buildingPicker';
 import { bodyTransform, checkPlacement, footprintsOverlap, ringCentroid, transformBuilding, validateTransform, type BuildingTransform } from './buildingPlacement';
-import { emptyNativeSceneEdits, setNativeSceneEdits, type NativeSceneEdits } from './nativeSceneEdits';
+import { copyBuildingId, emptyNativeSceneEdits, setNativeSceneEdits, type NativeSceneEdits } from './nativeSceneEdits';
 
 const nativeIdOf = (b: UrbanBuilding | undefined): string | undefined => (b as (UrbanBuilding & { nativeId?: string }) | undefined)?.nativeId;
 
@@ -26,7 +26,10 @@ export interface BuildingEdit {
   signature: string;
   patch: Partial<UrbanBuilding>;
   transform?: BuildingTransform;
+  /** Shared by all bodies of one duplicate. The source signature distinguishes the individual bodies. */
   copyId?: string;
+  /** A painted copy's volume id for swatch inheritance only. Geometry always comes from the native source or keep. */
+  paletteSource?: string;
   keep?: UrbanBuilding;
 }
 /** Where a displayed building comes from: its source index in the generated layer, or the copy edit that made it. */
@@ -35,6 +38,7 @@ export interface BuildingOrigin {
   sourceIndex: number;
   signature: string;
   copyId?: string;
+  copyVolume?: string;
   reinstated?: boolean;
   /** The house a copy was made from, once no run draws it any more. */
   kept?: UrbanBuilding;
@@ -135,12 +139,13 @@ export function followRebuiltHouses(mods: unknown[], before: World, after: World
   });
   return changed ? next : mods;
 }
-/** The bodies of the house shown at `index` (a hall and its wings share one id): their indices, that one first. A copy is one body. */
+/** The bodies of the house shown at `index` (a hall and its wings share one id): their indices, that one first. */
 export function houseBodies(world: World, settlement: string, index: number): number[] {
   const buildings = townUrban(world, settlement)?.buildings ?? [],
-    id = (buildings[index] as (UrbanBuilding & { nativeId?: string }) | undefined)?.nativeId;
-  if (!id || origins.get(buildings[index])?.copyId) return [index];
-  return [index, ...buildings.flatMap((b, i) => (i !== index && (b as UrbanBuilding & { nativeId?: string }).nativeId === id && !origins.get(b)?.copyId ? [i] : []))];
+    id = nativeIdOf(buildings[index]),
+    copy = origins.get(buildings[index])?.copyId;
+  if (!id && !copy) return [index];
+  return [index, ...buildings.flatMap((b, i) => (i !== index && (copy ? origins.get(b)?.copyId === copy : nativeIdOf(b) === id) ? [i] : []))];
 }
 export function townUrban(w: World, key: string): UrbanLayer | undefined {
   const place = w.settlements?.find(s => s.key === key);
@@ -312,7 +317,15 @@ export function applyBuildingEdits(source: World, edits: unknown[]): { world: Wo
         const copy = transformBuilding({ ...building, ...own, poly: placed.poly, courtyards: placed.courtyards, orientation: placed.orientation }, t);
         // Its model is remembered, for the day the original goes.
         if (id && !kept) town.native.protectedIds.add(id);
-        town.native.copies.push({ nativeId: id, copyId: edit.copyId, move: { t, pivot: ringCentroid(placed.poly) }, shown: copy, ...(kept && { alone: true }), ...(Object.keys(own).length && { patch: { before: placed, after: { ...placed, ...own } } }) });
+        town.native.copies.push({
+          nativeId: id,
+          copyId: edit.copyId,
+          ...(typeof edit.paletteSource === 'string' && { paletteSource: edit.paletteSource }),
+          move: { t, pivot: ringCentroid(placed.poly), body: edit.index, outline: placed.poly },
+          shown: copy,
+          ...(kept && { alone: true }),
+          ...(Object.keys(own).length && { patch: { before: placed, after: { ...placed, ...own } } }),
+        });
         if (!placed.courtyards) delete copy.courtyards;
         if (placed.orientation === undefined) delete copy.orientation;
         // A copy is not the engine's house: it carries no native identity that a regeneration could target.
@@ -320,7 +333,7 @@ export function applyBuildingEdits(source: World, edits: unknown[]): { world: Wo
         delete plain.nativeId;
         delete plain.nativeRequestId;
         editProducts.add(copy);
-        town.extra.push({ building: copy, origin: { settlement: edit.settlement, sourceIndex: edit.index, signature: edit.signature, copyId: edit.copyId, ...(kept && { kept }) } });
+        town.extra.push({ building: copy, origin: { settlement: edit.settlement, sourceIndex: edit.index, signature: edit.signature, copyId: edit.copyId, copyVolume: copyBuildingId(id ?? 'house', edit.copyId), ...(kept && { kept }) } });
         town.geometry = true;
       } else {
         const patch = validateBuildingPatch(edit.patch);

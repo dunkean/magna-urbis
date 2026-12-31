@@ -32,7 +32,7 @@ export interface NativeSceneEdits {
   removed: Map<string, Polygon[]>;
   /** Copies: the source native building moved by `move`, with a new id; `shown` is the 2D copy (stand-in source). `alone`:
    * no run draws the source as it was copied any more. `patch`: storeys, height or roof of the copy alone. */
-  copies: { nativeId?: string; copyId: string; move: NativeMove; shown: UrbanBuilding; alone?: boolean; patch?: { before: UrbanBuilding; after: UrbanBuilding } }[];
+  copies: { nativeId?: string; copyId: string; paletteSource?: string; move: NativeMove; shown: UrbanBuilding; alone?: boolean; patch?: { before: UrbanBuilding; after: UrbanBuilding } }[];
   /** Protected houses a regeneration removed or reshaped, reinstated in 2D: `shown` is their final 2D building. */
   reinstated: { nativeId?: string; key: string; shown: UrbanBuilding }[];
   /** Ids of protected houses still generated: their native model is remembered to reinstate it after a regeneration. */
@@ -170,8 +170,7 @@ function sameOutline(a: readonly Vec2[], b: readonly Vec2[]): boolean {
   if (a === b) return true;
   if (a.length !== b.length || a.length < 3) return false;
   const near = (p: Vec2, q: Vec2) => Math.abs(p.x - q.x) < 1e-4 && Math.abs(p.y - q.y) < 1e-4;
-  return b.some((p, start) => near(a[0], p) && [1, -1].some(step =>
-    a.every((q, i) => near(q, b[(start + step * i + b.length) % b.length]))));
+  return b.some((p, start) => near(a[0], p) && [1, -1].some(step => a.every((q, i) => near(q, b[(start + step * i + b.length) % b.length]))));
 }
 
 export function withoutPieces(building: PlacedBuilding, rings: readonly Polygon[]): PlacedBuilding | undefined {
@@ -185,15 +184,10 @@ export function withoutPieces(building: PlacedBuilding, rings: readonly Polygon[
     if (!outer?.length) return true;
     if (footprint.some(piece => sameOutline(piece.outer, outer))) return true;
     const c = ringCentroid(outer);
-    return !building.footprint.some((piece, i) => drop[i] && (sameOutline(piece.outer, outer) ||
-      (pointInRing(piece.outer, c) && !piece.holes.some(hole => pointInRing(hole, c)))));
+    return !building.footprint.some((piece, i) => drop[i] && (sameOutline(piece.outer, outer) || (pointInRing(piece.outer, c) && !piece.holes.some(hole => pointInRing(hole, c)))));
   };
   const roofs = building.roof_footprint;
-  const kept = {
-    ...building, footprint,
-    roof_footprint: roofs.length === drop.length ? roofs.filter(keep) : roofs.filter(piece => survives(piece.outer)),
-    volumes: building.volumes.filter(volume => survives(volume.footprint[0]?.outer)),
-  };
+  const kept = { ...building, footprint, roof_footprint: roofs.length === drop.length ? roofs.filter(keep) : roofs.filter(piece => survives(piece.outer)), volumes: building.volumes.filter(volume => survives(volume.footprint[0]?.outer)) };
   const massing = massingOf(building);
   return massing ? withMassing(kept, massing.filter(keep)) : kept;
 }
@@ -202,14 +196,18 @@ export function withoutPieces(building: PlacedBuilding, rings: readonly Polygon[
 const movesWhole = (building: PlacedBuilding): boolean => (massingOf(building)?.length ?? 0) < 2 || !!building.volumes.length;
 /** The transform applied to the native building. The map edits one footprint piece at a time: with city volumes of
  * several pieces, only the piece standing at the pivot follows; a retained plan is one body. */
-function moveNative(building: PlacedBuilding, { t, pivot, outline }: NativeMove): PlacedBuilding {
+function moveNative(building: PlacedBuilding, { t, pivot, outline }: NativeMove, original: PlacedBuilding): PlacedBuilding {
   const massing = massingOf(building);
   if (!massing || movesWhole(building)) return transformPlacedBuilding(building, t, pivot);
-  const exact = outline ? building.footprint.findIndex(piece => sameOutline(piece.outer, outline)) : -1;
-  const at = exact >= 0 ? exact : building.footprint.findIndex(piece => {
-    const c = ringCentroid(piece.outer);
-    return Math.hypot(c.x - pivot.x, c.y - pivot.y) < 0.05;
-  });
+  // A turn can put one wing on the old outline of another. Match the unmoved pieces first.
+  const exact = outline ? original.footprint.findIndex(piece => sameOutline(piece.outer, outline)) : -1;
+  const at =
+    exact >= 0
+      ? exact
+      : building.footprint.findIndex(piece => {
+          const c = ringCentroid(piece.outer);
+          return Math.hypot(c.x - pivot.x, c.y - pivot.y) < 0.05;
+        });
   if (at < 0) return transformPlacedBuilding(building, t, pivot);
   const roofs = building.roof_footprint.length === building.footprint.length ? building.roof_footprint : building.footprint,
     put = <T>(list: readonly T[], item: T): T[] => list.map((other, i) => (i === at ? item : other)),
@@ -266,15 +264,12 @@ export function standInPlacedBuilding(shown: UrbanBuilding, id: string, template
   const source = template && massingOf(template)?.[0];
   const floors = shown.storeys ?? source?.floors ?? 1;
   const height = shown.height ?? (source ? source.eave_m + source.rise_m : floors * 3);
-  const roof = shown.roof ? massingRoof(shown.roof) : source?.roof ?? 'flat';
-  return withMassing(out, [{
-    ...plainRoof(shown.poly, shown.orientation ?? 0, height, roof, 35, shown.courtyards),
-    floors, wall: source?.wall ?? 'stone', cover: source?.cover ?? 'tile', tone: source?.tone, tint: source?.tint,
-  }]);
+  const roof = shown.roof ? massingRoof(shown.roof) : (source?.roof ?? 'flat');
+  return withMassing(out, [{ ...plainRoof(shown.poly, shown.orientation ?? 0, height, roof, 35, shown.courtyards), floors, wall: source?.wall ?? 'stone', cover: source?.cover ?? 'tile', tone: source?.tone, tint: source?.tint }]);
 }
 
 /** A model of one piece takes the moves of one body: the others were given the same. */
-const moveAll = (building: PlacedBuilding, moves: readonly NativeMove[] = []): PlacedBuilding => (movesWhole(building) ? moves.filter(move => move.body === moves[0].body) : moves).reduce(moveNative, building);
+const moveAll = (building: PlacedBuilding, moves: readonly NativeMove[] = []): PlacedBuilding => (movesWhole(building) ? moves.filter(move => move.body === moves[0].body) : moves).reduce((current, move) => moveNative(current, move, building), building);
 export const copyBuildingId = (sourceId: string, copyId: string): string => `${sourceId}~copy~${copyId}`;
 
 /** The native scene of town `town` with its building edits. Unchanged buildings are the scene's own objects. */
@@ -302,10 +297,41 @@ export function applyNativeSceneEdits(scene: PlacementBatch, edits: NativeSceneE
     // The remembered native model follows the later moves; a stand-in already stands where the 2D house is.
     buildings.push(model ? moveAll(model, edits.moves.get(model.id)) : standInPlacedBuilding(r.shown, r.nativeId ?? r.key, (r.nativeId && byId.get(r.nativeId)) || template));
   }
-  for (const copy of edits.copies) {
-    const source = copy.nativeId ? ((copy.alone ? undefined : byId.get(copy.nativeId)) ?? protectedModels.get(`${town}|${copy.nativeId}`)) : undefined;
-    const id = copyBuildingId(copy.nativeId ?? 'house', copy.copyId);
-    buildings.push(source ? transformPlacedBuilding(patchNative(source, copy.patch ? [copy.patch] : edits.patched.get(source.id)), copy.move.t, copy.move.pivot, id) : standInPlacedBuilding(copy.shown, id, template));
+  // The map stores one edit per footprint. A hall and its wings still make just one native model.
+  const copies = new Map<string, NativeSceneEdits['copies']>();
+  for (const part of edits.copies) {
+    const id = copyBuildingId(part.nativeId ?? 'house', part.copyId);
+    const parts = copies.get(id) ?? [];
+    parts.push(part);
+    copies.set(id, parts);
+  }
+  for (const [id, parts] of copies) {
+    const copy = parts[0];
+    const source = copy.nativeId ? ((parts.some(part => part.alone) ? undefined : byId.get(copy.nativeId)) ?? protectedModels.get(`${town}|${copy.nativeId}`)) : undefined;
+    if (source) {
+      const patches = parts.flatMap(part => (part.patch ? [part.patch] : []));
+      const patched = patchNative(source, patches.length ? [...patches, ...(edits.patched.get(source.id) ?? [])] : edits.patched.get(source.id));
+      buildings.push(
+        parts.length === 1
+          ? transformPlacedBuilding(patched, copy.move.t, copy.move.pivot, id)
+          : {
+              ...moveAll(
+                patched,
+                parts.map(part => part.move),
+              ),
+              id,
+            },
+      );
+    } else {
+      const models = parts.map(part => standInPlacedBuilding(part.shown, id, template));
+      const footprint = models.flatMap(model => model.footprint);
+      buildings.push(
+        withMassing(
+          { ...models[0], footprint, roof_footprint: footprint },
+          models.flatMap(model => massingOf(model)!),
+        ),
+      );
+    }
   }
   return { ...scene, buildings };
 }

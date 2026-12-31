@@ -3,6 +3,7 @@
  * renderer interface the pages call, and the per-frame statistics. Re-exported by render/canvas.ts.
  */
 import type { CityScene } from '../city/model/contract';
+import type { BuildingPaints } from '../city/model/paint';
 import type { TextSettings } from '../textLayer';
 import type { VegetationStyle } from '../canopy';
 import type { BrushImages } from '../brushes';
@@ -41,6 +42,7 @@ export interface CanvasRendererDeps {
   volumeBuildings?(): boolean;
   /** The roof look for farm and placeholder houses painted on the map. */
   buildingRoofs?(): Pick<UrbanBuildingAppearance, 'roof' | 'smoothRoofs'>;
+  farmPaints?(): BuildingPaints | undefined;
   /** Footprints of isolated houses and farms (native scenes): woods are cleared around them like around a farmstead. */
   buildingClearings?(): readonly Polygon[];
   /** Full-quality ownership when a light scene also retains flat polygons for the live shader. */

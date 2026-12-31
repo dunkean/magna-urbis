@@ -21,6 +21,7 @@ import { buildingOccupationShapes } from '../../ui/forestOccupation';
 import { nativeCitiesOf } from '../nativeProducts';
 import { drawnNativeCities } from '../nativeSceneEdits';
 import { activityScene } from '../activitySites';
+import { farmPaints } from '../buildingPalettes';
 import { climatePalette } from '../../render/biomes';
 import type { Palette } from '../../render/styles';
 import { displayBiomeName } from '../displayBiome';
@@ -206,8 +207,9 @@ export class CartographyProducts implements Cartography {
     this.renderer?.dispose();
     this.map.stats.cartographyUpdate = 'rebuilt';
     const map = this.map;
+    const farms = () => (!map.volumeBuildings && map.world ? farmPaints(map.world, map.settings?.palettes) : undefined);
     const semanticLook = (): string =>
-      `${this.drawingKey}|${this.semantic?.key ?? ''}|w${this.parts.water.waterAboveLand() ? JSON.stringify([this.map.resolved!.keys.water, this.parts.water.regime, this.parts.water.revision]) : ''}|v${this.map.volumeBuildings ? 1 : 0}${this.map.volumeBuildings ? '' : `|roof:${this.map.resolved?.composition.buildings.roof ?? r.composition.buildings.roof}`}`;
+      `${this.drawingKey}|${this.semantic?.key ?? ''}|w${this.parts.water.waterAboveLand() ? JSON.stringify([this.map.resolved!.keys.water, this.parts.water.regime, this.parts.water.revision]) : ''}|v${this.map.volumeBuildings ? 1 : 0}${this.map.volumeBuildings ? '' : `|roof:${this.map.resolved?.composition.buildings.roof ?? r.composition.buildings.roof}|${farms()?.key ?? ''}`}`;
     this.renderer = createLiveCartography(this.overlay, shown, mapStyle, {
       ...countryside,
       ...look,
@@ -220,6 +222,7 @@ export class CartographyProducts implements Cartography {
       },
       buildingClearings: () => buildingOccupationShapes({ buildings: clearingBuildings(this.map.world!) } as never)?.map(shape => shape.outer) ?? [],
       volumeBuildings: () => this.map.volumeBuildings,
+      farmPaints: () => farms()?.paints,
       transparentBackground: true,
       groundCaverns: () => this.parts.ground.ownsMaterialCaverns,
       scene: built,
