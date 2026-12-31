@@ -35,8 +35,8 @@ pub(super) fn finish(at: &Attempt<'_, '_>, layout: &mut Layout) -> Result<(), St
     fortification::trace_gates("kinds.finish", layout);
     early::offer(at, layout);
     laps.lap("early.offer");
-    if layout.structure.as_ref().is_some_and(|s| s.mechanism != "legacy") {
-        trim::finish(town.seed, layout, physical);
+    if town.frontage != trim::Frontage::Paths {
+        town.frontage.finish(town.seed, layout, physical);
     }
     laps.lap("trim.finish");
     fortification::trace_gates("trim.finish", layout);

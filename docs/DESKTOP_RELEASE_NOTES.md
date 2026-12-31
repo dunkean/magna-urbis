@@ -1,5 +1,6 @@
 ## Alpha 0.3.33
 
+- Streets left without a frontage after riverbank cuts become paths, including in Khmer towns.
 - Keep hand-drawn roads and their junctions on the map where you drew them.
 - Changing the display biome refreshes forest density and tree symbols on the existing map.
 - By default, sea ice appears year-round in the Arctic and only around midwinter in Nordic and Alpine climates.

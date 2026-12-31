@@ -775,18 +775,38 @@ pub(super) fn after_revision(layout: &mut Layout, trimmed: &Trimmed) {
     return_corridors(layout, &ways);
 }
 
-/// Bridge/stilt finishing can change the last allocation after the main trim.
-pub(super) fn finish(seed: &str, layout: &mut Layout, surface: Surface<'_>) { finish_with(seed, layout, surface, None) }
+/// Pruning changes the graph and must precede bridge selection. On wet ground
+/// the ordinary pass only narrows empty streets to paths. Wait for the final
+/// bank cuts: the occupied part of a street may be on the other side of a cut.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Frontage {
+    Doors,
+    Dry,
+    Paths,
+}
+
+impl Frontage {
+    pub(super) fn for_town(config: &LayoutConfig, surface: Surface<'_>) -> Self {
+        if config.street_frontage { Self::Doors }
+        else if surface.water.iter().any(|&w| w != 0) { Self::Paths }
+        else { Self::Dry }
+    }
+
+    pub(super) fn finish(self, seed: &str, layout: &mut Layout, surface: Surface<'_>) {
+        if layout.structure.as_ref().is_some_and(|s| s.mechanism != "legacy") {
+            finish_with(seed, layout, surface, self, None);
+        }
+    }
+}
 
 /// `villageBridgeBudget`, after the bridge stage: the door-based pass again, now
 /// with the decks settled, and the bank ramps within 80 m of a crossing must
 /// earn their place too (dead-end and doubled ramps go). A crossing keeps its
 /// last link to the land; the ramps of the imported roads (`roads`) stay.
-pub(super) fn bridgeheads(seed: &str, layout: &mut Layout, surface: Surface<'_>, roads: &[Street]) { finish_with(seed, layout, surface, Some(roads)); }
+pub(super) fn bridgeheads(seed: &str, layout: &mut Layout, surface: Surface<'_>, roads: &[Street]) { finish_with(seed, layout, surface, Frontage::Doors, Some(roads)); }
 
-fn finish_with(seed: &str, layout: &mut Layout, surface: Surface<'_>, roads: Option<&[Street]>) {
+fn finish_with(seed: &str, layout: &mut Layout, surface: Surface<'_>, frontage: Frontage, roads: Option<&[Street]>) {
     let bridgeheads = roads.is_some();
-    let dry = !surface.water.iter().any(|&w|w != 0);
     if layout.programme.as_ref().is_none_or(|p| super::roles::is_isolated(&p.context.intent)) { return; }
     let mut laps = super::profile::Lap::new(if bridgeheads { "tail.trim.bridgeheads" } else { "tail.trim.finish" });
     for pass in 0..super::generation_limits::REFINEMENT_PASSES {
@@ -800,7 +820,7 @@ fn finish_with(seed: &str, layout: &mut Layout, surface: Surface<'_>, roads: Opt
         let prepared = super::building_sites::BuildingSiteIndex::prepare(layouts,parts,&[0]);
         laps.lap("site_index");
         let Ok(index) = prepared else { break };
-        if bridgeheads || layout.config.as_ref().is_some_and(|c| c.street_frontage) {
+        if frontage == Frontage::Doors {
             // Every lot that would show a silhouette (or an explicit market or
             // common) protects its own frontage: all of them, in parallel, so
             // the result does not depend on the order streets are scanned in.
@@ -871,7 +891,7 @@ fn finish_with(seed: &str, layout: &mut Layout, surface: Surface<'_>, roads: Opt
                 || urban(p,layout,&walls) && p.access.as_ref().is_some_and(|a|a.kind == "attached")
                     && p.parent_ids.iter().any(|id|active(id.as_str()))
         });
-        if dry {
+        if frontage == Frontage::Dry {
             // Refinement may exhaust its budget with newly exposed empty ends.
             // Ordinary land uses the occupied lot outlines, as the main trim
             // does; door-only pruning would change its frontage/cadastre policy.

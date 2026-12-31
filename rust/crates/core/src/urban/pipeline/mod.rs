@@ -39,7 +39,7 @@ use std::collections::BTreeMap;
 use super::geography::StiltGround;
 use super::kinds::{self, Kind};
 use super::overrides::WallOverride;
-use super::{LayoutConfig, Layout, ParcelConfig, Site, Street, Surface, edits, fortification, geography, neighbours};
+use super::{LayoutConfig, Layout, ParcelConfig, Site, Street, Surface, edits, fortification, geography, neighbours, trim};
 
 /// One settlement as the pipeline plans it, fixed for every stage and every
 /// rung of the ladders.
@@ -67,6 +67,8 @@ pub(super) struct Town<'a> {
     pub block_terrain: super::programme::BlockTerrain<'a>,
     /// The physical terrain.
     pub physical: Surface<'a>,
+    /// The occupied-frontage policy shared by all attempts and their baselines.
+    pub frontage: trim::Frontage,
     /// The drawn shoreline and growth work shared by the slope survey,
     /// quarter edits and retries. Other stages keep the planning surface.
     pub footprint_growth: super::footprint::TownGrowth<'a>,
@@ -198,6 +200,7 @@ fn with_town(
         surface: planning,
         block_terrain: super::programme::BlockTerrain::new(planning),
         physical: surface,
+        frontage: trim::Frontage::for_town(&effective, surface),
         footprint_growth: super::footprint::TownGrowth::new(planning).kept(ground.map(|g| (g, stilt.is_some()))),
         quarter_retry: super::quarters::RetryMemo::default(),
         finished_retry: plan::FinishedRetry::default(),

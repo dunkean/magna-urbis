@@ -6,7 +6,7 @@ use super::plan::{Formal, formal};
 use crate::urban::kinds::Kind;
 use crate::urban::network;
 use crate::urban::profile::Lap;
-use crate::urban::{LayoutConfig, Layout, edits, fortification, harbour_furniture, shanty};
+use crate::urban::{LayoutConfig, Layout, edits, fortification, harbour_furniture, shanty, trim};
 
 /// A formal plan at `config`, completed: one rung of the later ladders.
 pub(super) fn lay(town: &Town<'_>, config: &LayoutConfig) -> Result<Layout, String> {
@@ -40,6 +40,11 @@ pub(super) fn complete(town: &Town<'_>, mut layout: Layout, baseline: Option<Lay
     // No quarter stays cut off by a wall: its streets are joined to the network before the gates settle.
     fortification::derive_wall_works(&mut layout, town.roads, town.surface, fortification::Stage::Final);
     laps.lap("derive_wall_works.final");
+    // Both plans must be classified before the edit baseline records shared streets.
+    if town.frontage == trim::Frontage::Paths {
+        town.frontage.finish(town.seed, &mut layout, town.physical);
+        laps.lap("trim.paths");
+    }
     // The wall and water rule on the finished town (`URBAN_PROFILE`): only a gate interrupts a
     // curtain and none stands in water. Every line should read "gaps 0 (0 m), wet curtain 0 m".
     if std::env::var("URBAN_PROFILE").is_ok() {
@@ -60,6 +65,9 @@ pub(super) fn complete(town: &Town<'_>, mut layout: Layout, baseline: Option<Lay
         network::uncross_decks(&mut baseline, town.physical, config);
         harbour_furniture::furnish(&town.key_seed, &mut baseline, population, config, town.physical, town.roads);
         fortification::derive_wall_works(&mut baseline, town.roads, town.surface, fortification::Stage::Final);
+        if town.frontage == trim::Frontage::Paths {
+            town.frontage.finish(town.seed, &mut baseline, town.physical);
+        }
         edits::quarter_baseline::retain(&mut layout, baseline);
     }
     layout
