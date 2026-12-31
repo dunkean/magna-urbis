@@ -124,7 +124,7 @@ const singleInfo = () => {
  * fall back to the single-thread package on any failure (e.g. a browser that
  * cannot reserve the 4 GiB shared memory).
  */
-export function loadCoreWasm(): Promise<CoreWasm> {
+export function loadCoreWasm(precompiled?: Promise<WebAssembly.Module | undefined>): Promise<CoreWasm> {
   if (singleRecovery) return singleRecovery.then(() => singleInstance);
   return (loading ??= (async () => {
     const files = threadsPackage();
@@ -133,7 +133,7 @@ export function loadCoreWasm(): Promise<CoreWasm> {
       try {
         const [mod, url] = await Promise.all([files.js() as Promise<ThreadsWasm>, files.wasm()]);
         // Compiled once (streaming, code-cached); rayon workers receive this module, they never recompile it.
-        await initWith(mod.default, await compileWasm(url));
+        await initWith(mod.default, (await precompiled) ?? (await compileWasm(url)));
         await deadline(mod.initThreadPool!(expected.threads), THREAD_POOL_START_MS, `rayon pool of ${expected.threads} workers did not start within ${THREAD_POOL_START_MS / 1000} s`);
         setWasmThreadsInfo(expected);
         threadsModule = mod;

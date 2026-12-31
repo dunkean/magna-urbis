@@ -14,8 +14,11 @@ d’entrée, de sortie et de confluence. Les plaines reçoivent un microrelief p
 avec de faibles ondulations et buttes, qui s’atténue près du littoral mesuré. Une même graine avec
 les mêmes options reproduit le même résultat.
 
-Le premier affichage utilise les formes du plan généré, mises en cache lorsque le stockage du
-navigateur est disponible. Les îlots de réserve restent libres dans l’aperçu léger.
+Le terrain apparaît en premier. Dès que le moteur a découpé les quartiers, il envoie les rues et
+les contours des îlots sans attendre les contrôles d’accès, de capacité et de fortification.
+Ce premier tracé peut évoluer si le moteur reprend un quartier ou ajuste une enceinte.
+Seul le résultat terminé est mis en cache lorsque le stockage du navigateur est disponible.
+Les îlots de réserve restent libres dans l’aperçu terminé.
 La réouverture, le zoom et le déplacement réutilisent ces formes sans
 relancer la génération ni demander une carte détaillée. À partir de 20 000 habitants, l’aperçu montre
 les premiers îlots ; le studio reprend les bâtiments sur ces mêmes îlots. La résolution physique,
@@ -89,10 +92,35 @@ un rôle de garnison à un quartier de ville.
 
 ## Exécution et validation
 
-Une iframe FMG ordinaire utilise le WASM monothread. Le mode multithread exige un hôte isolé
-en origine croisée qui délègue `cross-origin-isolated` à l’iframe et un déploiement qui fournit les
-en-têtes nécessaires. Le workflow d’aperçu statique Cloudflare vérifie les hôtes isolés et ordinaires.
+Sur Chromium de bureau à partir de la version 137, le premier affichage peut recharger une fois
+l’iframe pour activer le WASM multithread avec `Document-Isolation-Policy`. Un hôte déjà isolé
+peut aussi déléguer `cross-origin-isolated` à l’iframe. Sans isolation, le WASM monothread
+transmet lui aussi les premières rues pendant le calcul.
 [Publication web et hébergement](WEB_PUBLICATION_FR.md)
+
+Pour éviter le coût du démarrage à chaque sélection, conserver la même iframe. On peut
+l’ouvrir avec `embed.html?preview=1` dès l’ouverture de l’éditeur de bourgs, sans données de
+ville. La sélection fixe ensuite uniquement le fragment `#burg=…` de son URL. Garder la même
+langue et les mêmes paramètres de recherche pour éviter une nouvelle navigation.
+
+```js
+const preview = new URL('https://magna-urbis.org/embed.html?preview=1');
+iframe.src = preview.href;
+function showBurg(data) {
+  preview.hash = new URLSearchParams({ burg: JSON.stringify(data) }).toString();
+  iframe.src = preview.href;
+}
+```
+
+L’iframe compile le moteur multithread complet pendant le téléchargement et le partage avec
+les workers. Pour comparer avec le découpage précédent, `engine=split` demande les deux fichiers
+lorsqu’ils existent. Avec ce découpage, plusieurs workers peuvent attendre le second fichier.
+
+Sur ordinateur, dans une iframe isolée avec au moins huit processeurs logiques, l’ouverture
+à vide prépare aussi le calcul du terrain, des routes et des rues à partir d’un petit exemple
+interne. Aucun dessin de cet exemple n’est affiché ni mis en cache. Une sélection immédiate
+interrompt cette préparation. Un lien contenant déjà un bourg lance directement son calcul.
+Les workers s’arrêtent après deux minutes d’inactivité.
 
 Pour une mesure native interne, `profile=local` utilise le moteur V2 existant, uniquement sur
 la boucle locale. `threads=off` force le monothread dans un contrôle navigateur.
@@ -107,5 +135,31 @@ Le contrôle sert le bundle construit sous un sous-chemin et une iframe passive 
 origine. Il vérifie le premier affichage du plan léger, l’absence de commandes, le cache, le
 redimensionnement, l’arrêt des workers, les entrées invalides, le lien standard vers le studio
 et les quatre versions du journal. Les rapports et captures vont dans `web/out/city-embed/`.
-`MAGNA_TEST_GPU=0` sélectionne le rendu logiciel ; les contrôles matériels utilisent uniquement
-la RTX 4090 via le pilote navigateur partagé.
+`MAGNA_TEST_GPU=0` sélectionne le rendu logiciel. Le pilote partagé vérifie la RTX 3090 ou 4090.
+Le champ `hostToTownMs` mesure le délai depuis l’affectation du lien par l’hôte jusqu’au premier
+plan affiché, rechargement éventuel compris. `firstStep` identifie le dessin réellement présenté.
+`completeMs` part de la navigation du dernier document ou du changement de bourg. Le fond de
+terrain seul ne compte jamais comme un aperçu de ville.
+
+## Mesures du 31 décembre 2026
+
+Mesure locale du premier plan de rues dans une iframe 440 × 320, sur Chrome avec une RTX 3090.
+Les fichiers de production sont servis en gzip sur la boucle locale. Le chronomètre part du
+changement d’URL par la page hôte. Il inclut le rechargement éventuel pour l’isolation.
+Le temps de transfert sur Internet s’ajoute selon la connexion. Le moteur multithread complet
+représente environ 7,8 Mo compressés sur cette version.
+
+Pour 2 500 habitants avec enceinte, graine `12340007`, les médianes de trois profils neufs
+sont les suivantes. Le bourg suivant a la graine `12340008`. La réouverture reprend le premier.
+
+| Action | Version web 0.3.33 | Aperçu optimisé |
+| --- | ---: | ---: |
+| Ouvrir directement la première ville | 4,13 s | 2,91 s |
+| Sélectionner une autre ville dans la même iframe | 1,42 s | 1,06 s |
+| Revenir à la première ville en cache | 67 ms | 67 ms |
+
+En ouvrant l’iframe vide 2,8 s avant la sélection, la première ville apparaît en 1,70 s
+après sélection (1,66 à 1,70 s). Cette préparation prend du temps et ne réduit pas le délai
+d’un lien ouvert directement. Sur un village de 300 habitants, un essai donne 1,10 s avec
+préparation et 2,13 s en ouverture directe. Le seuil de 2 s reste à atteindre à froid.
+Ces chiffres concernent le premier tracé. Les maisons arrivent ensuite.

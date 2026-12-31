@@ -176,6 +176,31 @@ pub(super) fn generate_once(
         plan.as_ref(), capacity_morph, site, cfg, m, surface, roads, radius, nucleus_radius,
         angle, &rng, &lap,
     )?;
+    // At iframe scale the street strokes cover the strip that carve_blocks will
+    // subtract. Show the real subdivision now, before the access and capacity passes.
+    if !streets.is_empty() && pieces.iter().any(|row| !row.is_empty()) {
+        crate::urban::pipeline::early::draft(&site.key, || Layout {
+            key: site.key.clone(),
+            culture: site.culture.clone(),
+            center,
+            streets: streets.clone(),
+            enclosures: enclosures.clone(),
+            quarters: quarters.clone(),
+            blocks: pieces.iter().enumerate().flat_map(|(quarter, row)| {
+                let q = &quarters[quarter];
+                row.iter().map(move |piece| crate::urban::Block {
+                    shape: piece.shape.clone(),
+                    quarter,
+                    kind: piece.kind.clone(),
+                    zone: q.zone.clone(),
+                    phase: Some(q.phase),
+                    axis: Point { x: 1.0, y: 0.0 },
+                })
+            }).collect(),
+            config: None, programme: None, structure: None, claim: Default::default(),
+            warnings: vec![], phases: vec![], archetype: archetype.clone(),
+        });
+    }
     let (path_camp, freed) = finish_streets(
         &mut streets, &quarters, &enclosures, structure.as_ref(), &mut warnings,
         open_edge, site, cfg, m, surface, roads, radius, nucleus_radius, &rng, &lap,

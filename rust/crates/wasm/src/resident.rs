@@ -282,14 +282,14 @@ impl SettlementTerrain {
         let inner = &self.inner;
         let run = || inner.urban_quarters(seed, &sites, &cfg, &roads);
         let output = match early {
-            Some(early) => pooled::run_with_messages(
+            Some(early) => pooled::run_with_preview(
                 // A receiver that throws loses its preview, never the town.
-                |json: String| drop(early.send(&JsValue::UNDEFINED, &json)),
+                move |json: String| drop(early.send(&JsValue::UNDEFINED, &json)),
                 |plan| {
                     magna_urbis_core::urban::with_early_plan(
                         move |layout| {
                             if let Ok(json) = serde_json::to_string(&[layout]) {
-                                let _ = plan.send(json);
+                                plan(json);
                             }
                         },
                         run,

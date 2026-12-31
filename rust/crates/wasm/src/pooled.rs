@@ -29,22 +29,25 @@ pub(crate) fn run<R: Send>(f: impl FnOnce() -> R + Send) -> R {
     f()
 }
 
-/// `run`, for a job that sends messages before its end: `receive` handles them on the calling thread,
-/// the only one that may call its JavaScript functions.
-pub(crate) fn run_with_messages<M: Send + 'static, R: Send>(mut receive: impl FnMut(M), f: impl FnOnce(std::sync::mpsc::Sender<M>) -> R + Send) -> R {
-    let (sender, messages) = std::sync::mpsc::channel();
+/// Deliver a single preview on the calling thread, the only one allowed to call JS.
+/// A serial worker can call back directly. Draining a channel after f returns would
+/// keep the first drawing behind the entire layout computation.
+pub(crate) fn run_with_preview<M: Send + 'static, R: Send>(
+    receive: impl FnOnce(M) + 'static,
+    f: impl FnOnce(Box<dyn FnOnce(M)>) -> R + Send,
+) -> R {
     #[cfg(feature = "threads")]
     if waiting::allowed() && rayon::current_num_threads() > 1 {
+        let (sender, messages) = std::sync::mpsc::channel();
         let mut result = None;
         rayon::in_place_scope(|scope| {
             let result = &mut result;
-            scope.spawn(move |_| *result = Some(f(sender)));
-            // Ends when the job drops its sender, by returning or by a panic, which the scope passes on.
-            messages.iter().for_each(&mut receive);
+            scope.spawn(move |_| *result = Some(f(Box::new(move |m| drop(sender.send(m))))));
+            if let Ok(message) = messages.recv() {
+                receive(message);
+            }
         });
         return result.expect("the scope waits for its job");
     }
-    let result = f(sender);
-    messages.iter().for_each(&mut receive);
-    result
+    f(Box::new(receive))
 }

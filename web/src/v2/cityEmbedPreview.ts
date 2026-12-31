@@ -1,11 +1,11 @@
 /** Fast biome-ground / Painted plan preview; the host owns the surrounding controls. The town appears as it is made: its land,
  * its streets, blocks and walls, then its buildings. A new `#burg=` in the same frame shows the next town with the engine
  * already loaded; a frame opened without a burg loads that engine in advance. */
-import CityWorker from './cityEmbed.worker?worker';
+import { compiled, engine, disposeEngine, local, threaded, split, prepareEmptyFrame, cancelPreparation } from './cityEmbedEngine';
 import { cityEmbedName, cityEmbedSource, cityEmbedView, clampCityEmbedView } from './cityEmbedFrame';
 import { compactPreviewKey, readCompactPreview, saveCompactPreview } from './cityEmbedCache';
 import { embedLocale, loadEmbedLocale, cityEmbedText, cityEmbedProgress, localizeCityEmbed } from './cityEmbedMessages';
-import type { CityPreviewRequest, CityPreviewResponse, CityPreviewResult, CityPreviewWarmUp } from './cityPreviewMap';
+import type { CityPreviewRequest, CityPreviewResponse, CityPreviewResult } from './cityPreviewMap';
 import type { CompactEmbedMap } from './cityEmbedCompact';
 import type { Rect4, View } from '../render/view';
 import { panBy, zoomAt } from '../render/view';
@@ -27,36 +27,25 @@ const url = new URL(location.href),
   /** Parsed and compiled while the engine works. */
   painter = import('./cityEmbedCompact'),
   language = embedLocale(url.searchParams.get('lang') ?? '', ...navigator.languages);
-const local = url.searchParams.get('profile') === 'local' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
-const threaded = !local && crossOriginIsolated && typeof SharedArrayBuffer === 'function' && url.searchParams.get('threads') !== 'off';
-let worker: Worker | undefined;
-const engine = () => {
-  if (worker) return worker;
-  worker = new CityWorker({ name: 'magna-city-compact profile=' + (local ? 'local' : 'web') + ' threads=' + (threaded ? 'auto' : 'off') + ' engine=preview' });
-  if (!local) worker.postMessage({ warm: true } satisfies CityPreviewWarmUp);
-  return worker;
-};
 /** The engine's module comes together with the worker's script, which asks for it only once parsed and then reads this download. */
 async function fetchEngine() {
-  const { body } = await fetch((threaded && (await threadsPackage(true)?.wasm())) || wasmUrl, ENGINE_REQUEST);
+  const { body } = await fetch((threaded && (await threadsPackage(split)?.wasm())) || wasmUrl, ENGINE_REQUEST);
   await body?.pipeTo(new WritableStream());
 }
 let rest: Promise<void> | undefined;
 /** The engine works: what it seldom needs comes meanwhile, or the thread that needs it would wait for the network. */
 const fetchRest = () =>
   (rest ??= (async () => {
-    const address = threaded && (await previewEngineRest());
+    const address = split && threaded && (await previewEngineRest());
     if (address) await (await fetch(address, { ...ENGINE_REQUEST, priority: 'low' })).body?.pipeTo(new WritableStream());
   })().catch(() => undefined));
 // The head of the built page has asked for it already when the frame is isolated (previewHead in vite.v2.config.ts).
-if (!local && !(globalThis as { magnaEngineAsked?: boolean }).magnaEngineAsked) void fetchEngine().catch(() => undefined);
-engine();
-await loadEmbedLocale(language);
+if (!local && !compiled) void fetchEngine().catch(() => undefined);
 root.lang = language;
-localizeCityEmbed(document.body, language);
 status.hidden = false;
 const text = (value: string) => cityEmbedText(value, language);
 host.setAttribute('aria-label', text('City preview'));
+void loadEmbedLocale(language).then(() => localizeCityEmbed(document.body, language)).catch(() => undefined);
 const progress = (value: string) => {
   label.textContent = text(value);
 };
@@ -149,6 +138,7 @@ const ready = () => {
     root.dataset.previewMode = 'compact';
     root.dataset.quality = 'light';
     root.dataset.trees = 'omitted';
+    root.dataset.firstStep = root.dataset.step;
     root.dataset.readyMs = String(Math.round(performance.now() - startedAt));
     status.hidden = true;
   }
@@ -172,8 +162,7 @@ const KEEP_ENGINE_MS = 120_000;
 let idle: ReturnType<typeof setTimeout> | undefined;
 function stopWorker() {
   clearTimeout(idle);
-  worker?.terminate();
-  worker = undefined;
+  disposeEngine();
   working = false;
 }
 
@@ -197,6 +186,8 @@ async function show(preview: CityPreviewResult, current: number) {
     root.dataset.wasmThreads = String(preview.wasm.threads);
   }
   root.dataset.buildings = String(preview.town.buildings);
+  root.dataset.step = preview.step;
+  root.dataset.streets = String(preview.town.streets);
   root.dataset.timing = JSON.stringify(preview.timing ?? {});
   root.dataset.landMs ??= String(Math.round(performance.now() - startedAt));
   town = preview.step !== 'land';
@@ -219,12 +210,16 @@ async function start() {
   if (!link.hash && !['name', 'seed', 'population', 'size'].some(key => link.searchParams.has(key))) {
     // Nothing to show yet: the host opens the frame in advance, then sets its `#burg=`.
     status.hidden = true;
-    engine();
+    if (current === 1) {
+      prepareEmptyFrame();
+      idle = setTimeout(stopWorker, KEEP_ENGINE_MS);
+    }
     return;
   }
+  cancelPreparation();
   const source = cityEmbedSource(link);
   document.title = cityEmbedName(source) || text('City preview');
-  for (const name of ['landMs', 'readyMs', 'completeMs', 'detail', 'previewCacheSaved']) delete root.dataset[name];
+  for (const name of ['landMs', 'readyMs', 'completeMs', 'detail', 'previewCacheSaved', 'step', 'firstStep', 'streets']) delete root.dataset[name];
   root.dataset.state = 'loading';
   town = complete = navigated = false;
   stale = true;

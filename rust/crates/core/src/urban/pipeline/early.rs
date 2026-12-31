@@ -1,7 +1,6 @@
 //! The plan offered while its town is still being finished (`urban::with_early_plan`): the city preview
 //! draws the streets, blocks and walls some seconds before the layout is returned. The receiver only
-//! reads the plan, so the layout is the same with or without it; without one, `finish` pays one
-//! thread-local check.
+//! reads the plan. No preview geometry is built without a receiver.
 use std::cell::RefCell;
 
 use super::ladders::{HOUSED_BELOW, housable_share};
@@ -14,7 +13,7 @@ thread_local! {
     static RECEIVER: RefCell<Option<Receiver>> = const { RefCell::new(None) };
 }
 
-/// Runs `lay_out`; the first settled plan it reaches on this thread goes to `receiver`, at most once.
+/// Runs `lay_out`; the first drawing on this thread goes to `receiver`, at most once.
 pub(in crate::urban) fn with_receiver<R>(receiver: impl FnOnce(&Layout) + 'static, lay_out: impl FnOnce() -> R) -> R {
     struct Clear;
     impl Drop for Clear {
@@ -27,7 +26,14 @@ pub(in crate::urban) fn with_receiver<R>(receiver: impl FnOnce(&Layout) + 'stati
     lay_out()
 }
 
-/// Offers `layout`, planned but not yet trimmed, when the ladders will keep this attempt.
+/// Take before drawing so later capacity attempts never redraw the preview.
+pub(in crate::urban) fn draft(key: &str, draw: impl FnOnce() -> Layout) {
+    if key == "main" && let Some(receiver) = RECEIVER.take() {
+        receiver(&draw());
+    }
+}
+
+/// Other layouts may still offer their settled plan.
 pub(super) fn offer(at: &Attempt<'_, '_>, layout: &Layout) {
     if RECEIVER.with_borrow(Option::is_none) || !settled(at, layout) {
         return;
@@ -55,6 +61,38 @@ mod tests {
     use std::{cell::RefCell, rc::Rc};
 
     use crate::urban::{Layout, LayoutConfig, Point, Site, Street, Surface, pipeline, probe_cache};
+
+    #[test]
+    fn only_the_first_main_drawing_is_built_and_only_with_a_receiver() {
+        let draw = || -> Layout { panic!("unexpected preview work") };
+        super::draft("main", draw);
+        super::with_receiver(|_| panic!("wrong town"), || super::draft("farm", draw));
+        super::draft("main", draw);
+    }
+
+    #[test]
+    fn villages_also_show_streets_before_programme_allocation() {
+        let n = 128;
+        let (height, water) = (vec![10.0; n * n], vec![0; n * n]);
+        let surface = Surface { geometry: None, width: 1500.0, n, height: &height, water: &water, interpolation: Default::default() };
+        let site = Site {
+            key: "main".into(), name: "Village".into(), population: 300, culture: "european-organic".into(),
+            center: Point { x: 750.0, y: 750.0 }, radius: 150.0, neighbours: vec![],
+        };
+        let received = Rc::new(std::cell::Cell::new(false));
+        let seen = received.clone();
+        let generate = || {
+            let _probes = probe_cache::Scope::open();
+            pipeline::lay_out("early", &site, std::slice::from_ref(&site), &LayoutConfig::default(), surface, &[], None).unwrap()
+        };
+        let plan = super::with_receiver(move |draft| {
+            assert!(!draft.streets.is_empty() && !draft.blocks.is_empty());
+            assert!(draft.programme.is_none());
+            seen.set(true);
+        }, generate);
+        assert!(received.get());
+        assert_eq!(serde_json::to_string(&plan).unwrap(), serde_json::to_string(&generate()).unwrap());
+    }
 
     /// The early plan holds the town's streets, blocks and wall, comes once, and leaves the layout unchanged.
     #[test]

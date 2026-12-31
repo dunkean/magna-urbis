@@ -1,3 +1,7 @@
+## Alpha 0.3.35
+
+- See the first streets and blocks in Fantasy Map Generator while Magna Urbis finishes the town plan and places buildings.
+
 ## Alpha 0.3.34
 
 - The desktop app now includes the changes listed under Alpha 0.3.33, including smaller project files, faster 3D loading and improved town editing.

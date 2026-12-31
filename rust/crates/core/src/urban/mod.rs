@@ -122,9 +122,9 @@ pub fn planned_land(culture: &str, population: u32) -> Option<f64> {
     footprint::planned_land(culture, population)
 }
 
-/// Runs `run` (one call of `generate_quarters`) and hands `receiver` the town's plan as soon as its streets,
-/// blocks and walls are settled, some stages before the finished layout, which is the same as without a
-/// receiver. No call when the plan may still change much: an edited, stilt or mountain town, a village.
+/// Offers one drawing during a call of `generate_quarters`. The main town can show its
+/// first street cuts before capacity retries, wall fitting and allocation. This is
+/// drawing geometry only. Only the return value of `run` is a usable final plan.
 pub fn with_early_plan<R>(receiver: impl FnOnce(&Layout) + 'static, run: impl FnOnce() -> R) -> R {
     pipeline::early::with_receiver(receiver, run)
 }

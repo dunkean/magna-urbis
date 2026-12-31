@@ -209,7 +209,13 @@ fn lay_quarters(at: &Attempt<'_, '_>, config: &LayoutConfig, site: &Site) -> Res
         .then(|| kinds::lay_out(&town.key_seed, site, config, at.kind, &at.morph, town.surface, town.roads))
         .flatten();
     match small {
-        Some(layout) => Ok(layout.into()),
+        Some(layout) => {
+            // Special settlements have their own plan instead of a quarter cut.
+            if !layout.blocks.is_empty() && !layout.streets.is_empty() {
+                super::early::draft(&site.key, || layout.clone());
+            }
+            Ok(layout.into())
+        }
         None => {
             let ground = crate::urban::footprint::GrowthGround::Town(&town.footprint_growth);
             let retry = std::ptr::eq(site, town.site).then_some(&town.quarter_retry);

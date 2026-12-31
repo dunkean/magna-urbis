@@ -21,12 +21,12 @@ it('waits for cached plans whose storage read takes longer than one animation fr
   await expect(result).resolves.toBe(cached);
 });
 
-it('does not block a cold generation indefinitely when storage stalls', async () => {
+it('starts cold generation within 300 ms when storage stalls', async () => {
   vi.useFakeTimers();
   vi.stubGlobal('window', globalThis);
   vi.mocked(readUrbanCache).mockImplementation(() => new Promise(() => {}));
   const result = readCompactPreview('city');
-  await vi.advanceTimersByTimeAsync(1500);
+  await vi.advanceTimersByTimeAsync(300);
   await expect(result).resolves.toBeUndefined();
 });
 

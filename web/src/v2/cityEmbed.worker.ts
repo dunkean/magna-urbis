@@ -65,8 +65,33 @@ function settledBounds(plan: Rect4 | undefined, full: Rect4): Rect4 {
 const buildingsOf = (cities: ReturnType<typeof nativeCitiesOf>): number => cities.reduce((sum, city) => sum + (city.scene?.buildings.length ?? 0), 0);
 scope.onmessage = async ({ data }: MessageEvent<CityPreviewRequest | CityPreviewWarmUp>) => {
   if ('warm' in data) {
+    if (data.prime) {
+      // Trigger lazy compilation of terrain, roads and the first street cuts.
+      // No rendering, buildings, storage, native services or result messages.
+      const port = data.prime;
+      try {
+        await loadCoreWasm();
+        if (wasmThreadsInfo().mode !== 'threads') return;
+        const hints = cityEmbedHints(JSON.stringify({ format: 'fmg-burg-v1', i: 0, name: 'Warmup', population: 90, mfcgSeed: '80256182', river: false, coast: null, culture: { base: 'English', type: 'Generic' } }));
+        const settings = cityEmbedSettings(hints, false);
+        const terrain = await generateTerrain(settings, undefined, noTerrainCache, undefined, undefined, { prepareDisplay: false, includeLandCover: false });
+        const region = await planRegion(terrain, settings, undefined, 'none');
+        await generateTowns(region, settings, undefined, undefined, 'layout', false, false);
+      } catch {
+        // Preparation is optional. Only the actual request reports errors.
+      } finally {
+        port.postMessage(null);
+        port.close();
+      }
+      return;
+    }
     // The modules of the later stages load while the engine compiles.
-    void Promise.all([loadCoreWasm(), import('./platform'), import('./region'), import('./rustUrban'), import('./urbanEditScope'), import('./urbanEditMerge'), import('./cityEmbedRoofs')]).catch(() => undefined);
+    const port = data.compile;
+    const compiled = port && new Promise<WebAssembly.Module | undefined>(resolve => {
+      port.onmessage = ({ data }) => resolve(data);
+      port.onmessageerror = () => resolve(undefined);
+    });
+    void Promise.all([loadCoreWasm(compiled), import('./platform'), import('./region'), import('./rustUrban'), import('./urbanEditScope'), import('./urbanEditMerge'), import('./cityEmbedRoofs')]).catch(() => undefined);
     return;
   }
   const send = (message: CityPreviewResponse, transfer: Transferable[] = []) => scope.postMessage(message, transfer);

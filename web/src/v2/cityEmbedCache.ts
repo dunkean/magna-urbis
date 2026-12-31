@@ -28,7 +28,7 @@ export async function readCompactPreview(key: string): Promise<CityPreviewResult
     return await Promise.race([
       readUrbanCache<CityPreviewResult>(key),
       new Promise<undefined>(resolve => {
-        timeout = window.setTimeout(resolve, 1500);
+        timeout = window.setTimeout(resolve, 300);
       }),
     ]);
   } finally {

@@ -1,19 +1,26 @@
 /** Qualify the built lightweight plan preview in a standard cross-origin sandbox. */
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { readFile, mkdir, writeFile } from 'node:fs/promises';
+import { readFile, readdir, mkdir, writeFile } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { capturePage, captureProfile, launchV2Chrome } from './v2_browser_driver.mjs';
 
 const web = fileURLToPath(new URL('..', import.meta.url)),
-  output = resolve(web, 'dist-v2'),
+  output = resolve(web, process.env.MAGNA_EMBED_DIST ?? 'dist-v2'),
   artifacts = resolve(web, 'out/city-embed');
 const prefix = '/magna-urbis/v2/';
 const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2' };
 const compressed = new Map(),
   served = [];
+// The public site serves precompressed assets. Compress the large downloads
+// before starting the timer, not synchronously inside a measured request.
+for (const name of await readdir(resolve(output, 'assets'))) {
+  if (!name.endsWith('.wasm') && !/^(?:cityEmbed|embed-).*\.js$/.test(name)) continue;
+  const path = resolve(output, 'assets', name);
+  compressed.set(path, gzipSync(await readFile(path)));
+}
 const assets = createServer(async (request, response) => {
   try {
     const url = new URL(request.url, 'http://localhost');
@@ -42,7 +49,7 @@ const parent = createServer((request, response) => {
   studio.searchParams.delete('preview');
   response.writeHead(200, { 'Content-Type': 'text/html' });
   response.end(
-    '<!doctype html><style>body{margin:0}iframe{width:440px;height:320px;border:0}</style><iframe title="City preview" sandbox="allow-scripts allow-same-origin"></iframe><a id="studio" target="_blank">Open city</a><script>document.querySelector("iframe").src=' +
+    '<!doctype html><style>body{margin:0}iframe{width:440px;height:320px;border:0}</style><iframe title="City preview" sandbox="allow-scripts allow-same-origin"></iframe><a id="studio" target="_blank">Open city</a><script>window.hostStart=performance.timeOrigin+performance.now();document.querySelector("iframe").src=' +
       JSON.stringify(src).replaceAll('<', '\\u003c') +
       ';document.querySelector("a").href=' +
       JSON.stringify(studio.href).replaceAll('<', '\\u003c') +
@@ -82,6 +89,10 @@ try {
   const read = frame => frame.evaluate(() => ({ ...document.documentElement.dataset, buttons: document.querySelectorAll('button').length, links: document.querySelectorAll('a').length, label: document.getElementById('progress-label')?.textContent }));
   let frame = await open(preview.href);
   const first = await read(frame);
+  // Frame performance.now() alone omits the first navigation and isolation reload.
+  const hostStart = await page.evaluate(() => window.hostStart);
+  const firstPaint = await frame.evaluate(() => performance.timeOrigin + Number(document.documentElement.dataset.readyMs));
+  result.hostToTownMs = Math.round(firstPaint - hostStart);
   assert.equal(first.state, 'ready', JSON.stringify(first));
   assert.equal(first.detailStyle, 'painted-map');
   assert.equal(first.previewMode, 'compact');
@@ -94,6 +105,10 @@ try {
   assert.equal(first.links, 0);
   // A visitor's first frame reloads once to get the threads (src/v2/embedIsolation.ts).
   const web = process.env.MAGNA_EMBED_TEST_PROFILE !== 'local';
+  if (web) {
+    assert.ok(timing['step-draft'] < timing['step-plan'], 'The village sends a street draft before finishing its plan');
+    assert.ok(Number(first.streets) > 0);
+  }
   assert.equal(await frame.evaluate(() => crossOriginIsolated), web);
   assert.equal(first.wasmMode, web ? 'threads' : undefined);
   await page.locator('iframe').screenshot({ path: resolve(artifacts, 'preview.png') });
@@ -152,6 +167,30 @@ try {
   assert.ok(newestChangelog.includes(firstChange.slice(2).replaceAll('`', '')), 'The built changelog shows the newest change');
   result.changelog = versions;
   await studio.close();
+  if (web) {
+    // The host may select its first burg as soon as the empty frame starts,
+    // or leave time for the optional computation. Neither may leak a drawing.
+    for (const delay of [100, 3000]) {
+      const idle = new URL(preview);
+      idle.hash = '';
+      await page.goto(framed(idle.href), { waitUntil: 'domcontentloaded' });
+      frame = await (await page.waitForSelector('iframe')).contentFrame();
+      await frame.waitForFunction(() => document.getElementById('map')?.style.touchAction === 'none');
+      await page.waitForTimeout(delay);
+      assert.equal((await read(frame)).step, undefined, 'Empty frames show no town');
+      const selected = { ...burg, name: 'Selected town', population: 2500, i: delay };
+      idle.hash = new URLSearchParams({ burg: JSON.stringify(selected) }).toString();
+      await page.locator('iframe').evaluate((element, url) => (element.src = url), idle.href);
+      await frame.waitForFunction(() => ['ready', 'error'].includes(document.documentElement.dataset.state));
+      const shown = await read(frame);
+      assert.equal(shown.state, 'ready', JSON.stringify(shown));
+      assert.equal(shown.previewCache, 'miss');
+      assert.equal(shown.firstStep, 'draft');
+      assert.ok(Number(shown.streets) > 0);
+      assert.equal(await frame.title(), selected.name);
+      result.cases.push({ case: 'first selection after opening an empty iframe', delay, readyMs: Number(shown.readyMs), streets: Number(shown.streets) });
+    }
+  }
   const bad = new URL(preview);
   bad.hash = 'burg=%7Bbad';
   frame = await open(bad.href);

@@ -18,7 +18,9 @@ it('direct-small and isolated lists match the real native consumers; fallback is
   const services = JSON.parse(readFileSync(new URL('../../rust/crates/core/src/urban/services.json', import.meta.url), 'utf8'));
   expect([...ISOLATED_INTENTS].sort()).toEqual(Object.keys(services.isolated).sort());
   const native = readFileSync(new URL('../../rust/crates/core/src/urban/pipeline/plan.rs', import.meta.url), 'utf8');
-  expect(native).toMatch(/match small\s*\{\s*Some\(layout\)\s*=>\s*Ok\(layout.into\(\)\),\s*None\s*=>\s*\{[^}]*quarters::generate/);
+  const direct = native.match(/match small\s*\{\s*Some\(layout\)\s*=>\s*\{([\s\S]*?)\}\s*None\s*=>\s*\{[^}]*quarters::generate/);
+  expect(direct?.[1]).toContain('early::draft(&site.key, || layout.clone())');
+  expect(direct?.[1].trim()).toMatch(/Ok\(layout\.into\(\)\)$/);
   expect(native).toContain('at.kind.small() && own_plan && config.footprint.mechanism != "legacy"');
 });
 it('explicit kinds take priority over an isolated intent, while nucleated-village is correctly a quarter grammar', () => {

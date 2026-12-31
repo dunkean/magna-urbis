@@ -35,6 +35,8 @@ export type CityPreviewStep = 'land' | 'draft' | 'plan' | 'complete';
 /** Only starts the engine, before any burg is known. */
 export interface CityPreviewWarmUp {
   warm: true;
+  compile?: MessagePort;
+  prime?: MessagePort;
 }
 export interface CityPreviewMap {
   size: number;

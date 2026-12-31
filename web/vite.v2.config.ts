@@ -153,12 +153,12 @@ function previewHead(): Plugin {
       handler(_html, { filename, bundle: files }) {
         if (!filename.endsWith('embed.html') || !files) return;
         const made = Object.values(files),
-          // In two files when that package was built (rust/scripts/previewEngine.mjs), else the whole engine.
+          // Compile once for the whole pool. The split package still supports
+          // engine=split comparisons but can fault synchronously on each thread.
           addressIn = (folder: string) => made.find(file => file.type === 'chunk' && file.moduleIds.some(id => normalizePath(id).includes(`/${folder}/magna_urbis_wasm_bg.wasm`))),
-          split = addressIn('wasm-threads-preview'),
-          address = split ?? addressIn('wasm-threads'),
+          address = addressIn('wasm-threads'),
           text = (file: (typeof made)[number]) => (file.type === 'chunk' ? file.code : String(file.source)),
-          loaders = made.filter(file => /magna_urbis_wasm-[\w-]+\.js$/.test(file.fileName) && text(file).includes('magna_urbis_wasm_deferred') === !!split).map(file => file.fileName.split('/').pop()!),
+          loaders = made.filter(file => /magna_urbis_wasm-[\w-]+\.js$/.test(file.fileName) && !text(file).includes('magna_urbis_wasm_deferred')).map(file => file.fileName.split('/').pop()!),
           engine = address?.type === 'chunk' && /magna_urbis_wasm_bg-[\w-]+\.wasm/.exec(address.code)?.[0],
           helper = made.find(file => /workerHelpers-[\w-]+\.js$/.test(file.fileName) && loaders.some(name => text(file).includes(name))),
           glue = helper && loaders.find(name => text(helper).includes(name));
@@ -167,7 +167,13 @@ function previewHead(): Plugin {
         return [
           {
             tag: 'script',
-            children: `if (window.crossOriginIsolated && parent !== window && !/[?&](threads=off|profile=local)\\b/.test(location.search)) { magnaEngineAsked = true; for (const name of ${JSON.stringify([engine, ...small])}) fetch('./assets/' + name, { cache: 'force-cache' }).then(answer => answer.body.pipeTo(new WritableStream())).catch(() => {}); }`,
+            children: `if (window.crossOriginIsolated && parent !== window && !/[?&](threads=off|profile=local|engine=split)\\b/.test(location.search)) {
+              const asset = name => fetch('./assets/' + name, { cache: 'force-cache' });
+              if (WebAssembly.compileStreaming) {
+                window.magnaPreviewModule = WebAssembly.compileStreaming(asset('${engine}')).catch(() => undefined);
+              }
+              for (const name of ${JSON.stringify(small)}) asset(name).then(answer => answer.body.pipeTo(new WritableStream())).catch(() => {});
+            }`,
           },
         ];
       },

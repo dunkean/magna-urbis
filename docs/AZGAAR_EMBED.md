@@ -2,10 +2,9 @@
 
 `embed.html?preview=1` displays a lightweight atlas plan over biome-colored ground. Line widths follow the size the town
 takes in a small frame, so walls and main streets stay readable there (`cityEmbedCompact.ts`, `planWidths`).
-The plan appears as it is made, always at its final place: the land with its water and regional roads, then the walls, streets
-and blocks, then the buildings (`data-state="ready"` once the streets are drawn, `data-detail="ready"` when all is).
-Towns from 1,000 inhabitants show their streets, blocks and walls before the engine has finished them (`urban::with_early_plan`):
-that draft leaves the town unchanged, and the finished plan replaces it in place.
+The frame shows land, water and regional roads first. The first street and block drawing sets `data-state="ready"`.
+Villages can also show this draft. The engine may still adjust a district or wall as it checks access and capacity.
+The completed map sets `data-detail="ready"`. Only this final geometry is cached.
 It stops there, without textured terrain, trees, fields, orchards or detailed roof materials.
 Wheel zoom and drag panning work inside the map.
 There are no buttons, options, floating overlays or host messages. The host uses its standard preview behavior
@@ -131,10 +130,14 @@ more `load` event, on a visitor's very first town only. The host page needs no h
 phones and browsers that block third-party storage keep the single thread. The assets-only Cloudflare preview workflow checks both isolated and ordinary hosts.
 [Web publication and hosting](WEB_PUBLICATION.md)
 
-The threaded engine of the preview comes in two files (`rust/pkg/wasm-threads-preview`, made by `rust/scripts/previewEngine.mjs`
-after each build of the threads package). The first holds the functions that a set of reference towns run
-(`web/scripts/preview_engine`); the frame asks for the second once the land is drawn, and a call that needs it loads it. The
-single-thread engine and the studio keep the whole package.
+The frame compiles the full threaded WASM module as it downloads and shares it with the worker pool.
+For comparison, `engine=split` requests the older two-file package when available. It can block several
+workers as each loads the second file on its first call to a deferred function.
+
+On an isolated desktop with at least eight logical CPUs, an empty frame can also prepare the terrain,
+regional roads and street layout code using a small internal example. It draws and caches nothing.
+Selecting a burg interrupts unfinished preparation. A frame opened with a burg goes straight to the
+requested town. Idle workers stop after two minutes.
 
 For internal native profiling, the loopback-only `profile=local` parameter uses the existing
 local V2 engine. `threads=off` explicitly selects single-thread WASM for browser checks.
@@ -149,4 +152,6 @@ The check serves the built bundle under a subpath and a passive sandboxed iframe
 origin. It checks automatic lightweight rendering, absence of controls, cache reuse, resize,
 worker shutdown, invalid input, the standard studio link and the four changelog versions.
 Reports and captures are written to `web/out/city-embed/`. `MAGNA_TEST_GPU=0` selects software
-rendering; hardware checks use only the RTX 4090 through the shared browser driver.
+rendering. The shared driver checks for an RTX 3090 or 4090.
+`hostToTownMs` runs from the host setting the frame URL to its first visible town, including any isolation reload.
+`firstStep` identifies that drawing. Land alone does not count. `completeMs` starts with the last document or burg change.
