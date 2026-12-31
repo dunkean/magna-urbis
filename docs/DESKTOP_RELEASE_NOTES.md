@@ -1,5 +1,7 @@
 ## Alpha 0.3.33
 
+- Share the exact map size, river settings, road choices, town lists, manual sites and sprawl. Pasting a full code in the seed field opens the import dialog.
+- Start fresh without inheriting the last map’s generation settings. Reset also clears hidden terrain overrides, and copying a code warns when generation is pending.
 - Open large towns in 3D with less initial memory. Roofs and façades gain detail as you approach, with hillside doors and foundations kept at their original heights.
 - Save matching street plans and unchanged cadastral records once while retaining reassigned lots and redrawn streets.
 - Save smaller binary projects by sharing unchanged plot outlines, building footprints and programmes. Custom façades, materials and edited lots stay with the map.

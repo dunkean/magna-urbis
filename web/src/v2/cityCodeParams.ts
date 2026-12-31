@@ -42,7 +42,7 @@ const optionFields: ParameterField[] = [
   optionChoice('suburbs', ['auto', 'none', 'some', 'many']),
   optionChoice('shantytowns', ['auto', 'none', 'some', 'many']),
   { path: 'seaLevel', label: 'seaLevel', type: 'number', min: -1, max: 1 },
-  { path: 'sprawl', label: 'sprawl', type: 'number', min: 0.25, max: 4 },
+  { path: 'sprawl', label: 'sprawl', type: 'number', min: 0.5, max: 2, step: 0.1 },
 ];
 const deleted: ParameterField = { path: 'deleted', label: 'deleted', type: 'boolean' };
 /** What the inspector sets on one quarter or block as parameters. House models and drawn subdivisions have edit records. */

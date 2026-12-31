@@ -1,5 +1,5 @@
 import { deflateSync, inflateSync } from 'fflate';
-import { ROAD_CLASSES, type ExitCounts, type LandRoads } from '../../../rust/bridge/settlements';
+import { ROAD_CLASSES, type ExitCounts, type LandRoads, type SettlementSpec } from '../../../rust/bridge/settlements';
 import type { MapPin, V2Settings } from './contracts';
 import { isLabelTypography } from '../render/labelStyles';
 import { setMapDimensions } from './mapDimensions';
@@ -8,9 +8,20 @@ import { MAX_REGIONAL_EXITS, REGIONAL_EXIT_CLASSES } from './regionalExits';
 import { defaultProgrammeContext, MAX_ROLE_COUNT, type ProgrammeContext } from '../../../rust/bridge/urbanConfig';
 
 type PinDisplay = Pick<MapPin, 'showText' | 'typography'>;
+type SiteOptions = Partial<Pick<V2Settings['options'], 'center' | 'siteType' | 'sitePrefs' | 'roads' | 'population'>>;
 
 interface Extras {
   dimensions?: [number, number];
+  count?: number;
+  sites?: [string, SiteOptions][];
+  main?: Partial<SettlementSpec>;
+  list?: SettlementSpec[];
+  custom?: SettlementSpec[];
+  resolution?: number;
+  erosion?: number;
+  /** Off-grid numeric controls, addressed only by registered parameter ID. */
+  exact?: [string, number, number][];
+  variations?: Record<string, string | number>;
   names?: Pick<NonNullable<V2Settings['naming']>, 'title' | 'places' | 'labels' | 'features' | 'variations' | 'rpgLabels' | 'rpgPins' | 'labelTypography' | 'populationMarkers'>;
   places?: [string, string][];
   pins?: [number, string][];
@@ -23,7 +34,7 @@ interface Extras {
   buildingCounts?: Pick<ProgrammeContext, 'counts' | 'countMode'>;
 }
 
-export function cityCodeExtras(settings: V2Settings, namedPlaces: NonNullable<Extras['places']>): Extras | undefined {
+export function cityCodeExtras(settings: V2Settings, namedPlaces: NonNullable<Extras['places']>, base: V2Settings): Extras | undefined {
   const { title, places, labels, features, variations, rpgLabels, rpgPins, labelTypography, populationMarkers } = settings.naming ?? {};
   const editedLabels = Object.entries(labels ?? {}).filter(([id, edit]) => edit.text !== undefined || edit.style || edit.description || edit.activity || (id.startsWith('free:') && edit.anchor));
   const names: Extras['names'] = {};
@@ -40,6 +51,27 @@ export function cityCodeExtras(settings: V2Settings, namedPlaces: NonNullable<Ex
   const extras: Extras = {};
   const size = settings.options.mapDimensions;
   if (size) extras.dimensions = [size.width, size.height];
+  else if (settings.extent !== 'auto' && settings.extent !== base.extent) extras.dimensions = [settings.extent, settings.extent];
+  if (settings.settlementCount !== base.settlementCount) extras.count = settings.settlementCount;
+  if (settings.terrain?.resolution === undefined && settings.runtime?.resolution !== undefined) extras.resolution = settings.runtime.resolution;
+  if (settings.terrain?.erosion === undefined && settings.runtime?.erosion !== undefined) extras.erosion = settings.runtime.erosion;
+  const placement = settings.region?.placement;
+  if (placement?.list) extras.list = placement.list;
+  if (placement?.main) {
+    const { key, name, population, culture, sitePrefs } = placement.main;
+    const emptyPrefs = sitePrefs && !Object.keys(sitePrefs).length ? sitePrefs : undefined;
+    if ([key, name, population, culture, emptyPrefs].some(v => v !== undefined)) extras.main = { key, name, population, culture, sitePrefs: emptyPrefs };
+  }
+  const site = (key: string, options: SiteOptions, defaults: SiteOptions) => {
+    const delta: SiteOptions = {};
+    for (const field of ['center', 'siteType', 'sitePrefs', 'roads', 'population'] as const) {
+      if (field === 'population' && key) continue; // Local populations already have an integer action.
+      if (options[field] !== undefined && options[field] !== defaults[field]) Object.assign(delta, { [field]: options[field] });
+    }
+    if (Object.keys(delta).length) (extras.sites ??= []).push([key, delta]);
+  };
+  site('', settings.options, base.options);
+  for (const key of Object.keys(settings.local).sort()) site(key, settings.local[key], {});
   const programme = settings.urban?.layout?.programme;
   if (programme?.counts && Object.keys(programme.counts).length) extras.buildingCounts = { counts: programme.counts, ...(programme.countMode ? { countMode: programme.countMode } : {}) };
   if (programme?.minHousingOccupancy !== undefined || programme?.portPopulation !== undefined || programme?.quarterInfillVariation !== undefined) {
@@ -56,10 +88,10 @@ export function cityCodeExtras(settings: V2Settings, namedPlaces: NonNullable<Ex
   const { routes, towns, exits, fromDisabled } = settings.roadOverrides ?? {};
   if (Object.keys(routes ?? {}).length || Object.values(towns ?? {}).some(edits => edits.length) || Object.keys(exits ?? {}).length || fromDisabled) {
     extras.roads = settings.roadOverrides;
-    const roads = settings.region?.roads;
-    if (roads === null) extras.exits = null;
-    else if (roads?.exits && Object.keys(roads.exits).length) extras.exits = roads.exits;
   }
+  const roads = settings.region?.roads;
+  if (roads === null) extras.exits = null;
+  else if (roads?.exits && Object.keys(roads.exits).length) extras.exits = roads.exits;
   if (settings.region?.roads?.land) {
     extras.land = settings.region.roads.land;
     if (settings.region.roads.exits) extras.exits = settings.region.roads.exits;
@@ -69,6 +101,19 @@ export function cityCodeExtras(settings: V2Settings, namedPlaces: NonNullable<Ex
 
 export function applyCityCodeExtras(settings: V2Settings, extras: Extras): void {
   if (extras.dimensions) setMapDimensions(settings, ...extras.dimensions);
+  if (extras.count !== undefined) settings.settlementCount = extras.count;
+  if (extras.resolution !== undefined) settings.runtime!.resolution = extras.resolution;
+  if (extras.erosion !== undefined) settings.runtime!.erosion = extras.erosion;
+  if (extras.list || extras.main) {
+    const placement = ((settings.region ??= {}).placement ??= {});
+    if (extras.list) placement.list = extras.list;
+    if (extras.main) placement.main = { ...placement.main, ...extras.main } as SettlementSpec;
+  }
+  if (extras.custom) (settings.region ??= {}).customPlaces = extras.custom;
+  for (const [key, options] of extras.sites ?? []) {
+    if (key) settings.local[key] = { ...settings.local[key], ...options };
+    else Object.assign(settings.options, options);
+  }
   if (extras.housing) {
     settings.urban ??= {};
     settings.urban.layout = { ...settings.urban.layout, programme: { ...defaultProgrammeContext(), ...settings.urban.layout?.programme, ...extras.housing } };
@@ -130,6 +175,12 @@ const nullable = (v: unknown, check: (value: unknown) => boolean) => v === null 
 const list = (v: unknown, check: (value: unknown) => boolean) => Array.isArray(v) && v.every(check);
 const dict = (v: unknown, check: (value: unknown) => boolean) => record(v) && Object.entries(v).every(([key, value]) => key !== '__proto__' && check(value));
 const point = (v: unknown) => record(v) && finite(v.x) && finite(v.y);
+const siteKey = (key: unknown) => typeof key === 'string' && /^[\w:-]{0,80}$/.test(key) && !Object.hasOwn(Object.prototype, key);
+const siteOptions = (v: unknown) =>
+  record(v) &&
+  Object.keys(v).every(k => ['center', 'siteType', 'sitePrefs', 'roads', 'population'].includes(k)) &&
+  optional(v.center, point) &&
+  optional(v.sitePrefs, prefs => record(prefs) && Object.entries(prefs).every(([k, n]) => (k === 'weights' ? dict(n, finite) : k === 'waterSide' || k === 'hillSide' ? typeof n === 'string' && /^[NESW]$/.test(n) : finite(n))));
 const path = (v: unknown) => list(v, point);
 const roadClass = (v: unknown) => (ROAD_CLASSES as readonly unknown[]).includes(v);
 const pair = (v: unknown, a: (value: unknown) => boolean, b: (value: unknown) => boolean) => Array.isArray(v) && v.length === 2 && a(v[0]) && b(v[1]);
@@ -172,6 +223,19 @@ export function readExtras(code: string): Extras {
   if (
     !record(value) ||
     !optional(value.dimensions, v => pair(v, side, side)) ||
+    !optional(value.count, natural) ||
+    !optional(value.resolution, finite) ||
+    !optional(value.erosion, finite) ||
+    !optional(value.sites, v => list(v, p => pair(p, siteKey, siteOptions))) ||
+    !optional(value.exact, v => list(v, p => Array.isArray(p) && p.length === 3 && siteKey(p[0]) && natural(p[1]) && finite(p[2]))) ||
+    !optional(
+      value.variations,
+      v => record(v) && Object.keys(v).length <= 2000 && Object.entries(v).every(([key, n]) => key.length <= 160 && !['__proto__', 'constructor', 'prototype'].includes(key) && (typeof n === 'string' ? n.length <= 4096 : natural(n) && n <= 0xffffffff)),
+    ) ||
+    // validateSettings validates the complete assembled region, including every spec and position.
+    !optional(value.list, Array.isArray) ||
+    !optional(value.main, record) ||
+    !optional(value.custom, Array.isArray) ||
     !optional(value.names, record) ||
     !optional(value.places, v => list(v, p => pair(p, string, string))) ||
     !optional(value.pins, v => list(v, p => pair(p, natural, string))) ||

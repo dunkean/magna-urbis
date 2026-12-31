@@ -7,6 +7,7 @@ import type { Relief } from '../gen/options';
 import { UNDERDARK_CULTURES } from './underdarkCultures';
 import { automaticCulture } from './environmentCultures';
 import { defaultSettings } from './settings';
+import { resetSettings } from './settingsReset';
 import { CODE_BASE, CODE_DIGITS } from './cityCodeFormat';
 import type { ClimateZone } from '../../../rust/bridge/terrainClimate';
 import { isCompactProcedural } from '../../../rust/bridge/terrainGenerationRecipe';
@@ -138,13 +139,16 @@ export function startupPlan(
   const age = options.now !== undefined && saved?.savedAt !== undefined ? options.now - saved.savedAt : Infinity;
   const resume = options.handheld === true && saved?.view !== undefined && age >= 0 && age < RESUME_WINDOW_MS;
   if ((options.restore ?? resume) && saved) return { mode: 'restore', saved };
-  const settings = randomInitialSettings(saved?.settings ?? current, options.random);
-  // The tracing paper, the notes, the pins and the title go with their map, among the recent ones.
-  if (saved?.world) {
-    delete settings.tracing;
-    delete settings.pins;
-    delete settings.naming?.rpgPins;
-    delete settings.naming?.title;
+  // Fresh sessions inherit device and display preferences only. A map's controls belong to its autosave.
+  const previous = saved?.settings ?? current;
+  const clean = resetSettings(previous);
+  clean.appearance = structuredClone(previous.appearance);
+  // Keep notes from an unfinished draft which has never been drawn.
+  if (saved && !saved.world && !saved.view) {
+    clean.tracing = structuredClone(previous.tracing);
+    clean.pins = structuredClone(previous.pins);
+    if (previous.naming) clean.naming = { title: previous.naming.title, rpgPins: structuredClone(previous.naming.rpgPins) };
   }
+  const settings = randomInitialSettings(clean, options.random);
   return { mode: 'fresh', settings };
 }

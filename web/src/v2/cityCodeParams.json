@@ -7,7 +7,7 @@
  "options.port",
  "options.suburbs",
  "options.seaLevel",
- "options.sprawl",
+ "options.sprawlLegacy",
  "terrain.climate",
  "appearance.biome",
  "terrain.islandMode",
@@ -339,5 +339,6 @@
  "region.farmlandShare",
  "region.farmingIntensity",
  "urban.layout.castleSeat",
- "urban.layout.plannedEdge"
+ "urban.layout.plannedEdge",
+ "options.sprawl"
 ]

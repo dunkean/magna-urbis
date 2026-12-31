@@ -24,14 +24,14 @@ export function differences(a: unknown, b: unknown, path = ''): string[] {
 }
 
 /** Where the places go and how large they are follows these; the towns are built from the result. */
-const PLACE_OPTIONS = /^options\.(population|culture)$/;
-const LAND_OPTIONS = /^options\.(biome|relief|seed|extent|coast)/;
+const PLACE_OPTIONS = /^(options|local\.[^.]+)\.(population|culture|center|sitePrefs|siteType|roads)\b/;
+const LAND_OPTIONS = /^(options\.(biome|relief|seed|extent|coast|mapDimensions)|runtime\.(resolution|erosion|source)|generation)\b/;
 /** The family whose redraw takes a changed setting into account; the look and the names show at once. */
 export function familyOf(path: string): SettingsFamily | undefined {
   // Written by the Town forms with their first value.
   if (path === 'urban.backend') return undefined;
   if (/^(terrain|decor)\b/.test(path) || LAND_OPTIONS.test(path) || path === 'extent') return 'land';
-  if (/^region\b/.test(path) || PLACE_OPTIONS.test(path)) return 'places';
+  if (/^region\b/.test(path) || path === 'settlementCount' || PLACE_OPTIONS.test(path)) return 'places';
   if (/^(urban|local|options)\b/.test(path)) return 'town';
   return undefined;
 }
@@ -62,7 +62,7 @@ const rootsOf = (towns: readonly string[]): ((s: V2Settings) => unknown)[] => [
 /** The size of the map has one control; a map that is no square keeps its two sides apart. */
 const valuesOf = (path: string): string[] => (path === 'extent' ? [path, 'options.mapDimensions'] : [path]);
 /** True when the recipe holds another value than a new page does for the control of `path`. */
-export const isChanged = (path: string, now: V2Settings, base: V2Settings, towns: readonly string[] = []): boolean => valuesOf(path).some(value => rootsOf(towns).some(root => !same(readSettingPath(root(now), value) ?? undefined, readSettingPath(root(base), value) ?? undefined)));
+export const isChanged = (path: string, now: V2Settings, base: V2Settings, towns: readonly string[] = []): boolean => valuesOf(path).some(value => rootsOf(towns).some(root => !same(readSettingPath(root(now), value), readSettingPath(root(base), value))));
 /** Puts back what a new page has for the control of `path`: its value, or automatic. */
 export function resetSetting(path: string, now: V2Settings, base: V2Settings, towns: readonly string[] = []): void {
   for (const value of valuesOf(path))

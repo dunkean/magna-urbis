@@ -47,7 +47,7 @@ import { effectiveTerrainSettings } from './terrainSettings';
 import { validateSettings } from './project';
 import { standaloneBuildingsOf } from './standaloneBuildings';
 import { adaptedExtent, defaultSettings } from './settings';
-import { readGenerationSeed, writeGenerationSeed } from '../../../rust/bridge/generationSeed';
+import { writeGenerationSeed } from '../../../rust/bridge/generationSeed';
 import { applyExternalCity, parseExternalCity } from './externalCity';
 import { fmgBurgSettings } from './externalCity/fmgBurgSettings';
 import { payloadOptions } from './cityEmbedOptions';
@@ -56,7 +56,7 @@ import { codeParameters, CULTURES, listedParameterKeys, type CodeParameter } fro
 import { CODE_BASE, CODE_DIGITS, POPULATION_WIDTH, levelPopulation, populationLevel, digit, digitValue, intWidth, isCodeDigit, levelValue, parameterLevels, readInt, readParamId, valueLevel, valueWidth, writeInt, writeParamId } from './cityCodeFormat';
 import { CLIMATE_ZONES, type ClimateZone } from '../../../rust/bridge/terrainClimate';
 import { BLOCK_POSITION_KEY, blockPositionKey } from '../../../rust/bridge/urbanBlockEdits';
-import { URBAN_SEED_STAGES } from './urbanSeeds';
+import { portableGenerationSeed, URBAN_SEED_STAGES } from './urbanSeeds';
 import { POPULATION_CLASSES } from './regionalPopulation';
 import { SITE_ARCHETYPES } from '../gen/options';
 import type { SettlementSpec } from '../../../rust/bridge/settlements';
@@ -131,6 +131,11 @@ export interface CodeModel {
 // ---------------------------------------------------------------- grammar
 
 function parameter(id: number): CodeParameter {
+  // The original single digit used a different scale. Never reinterpret it as a new slider position.
+  if (id === legacySprawl) {
+    const current = codeParameters().byKey.get('options.sprawl')!;
+    return { ...current, id, field: { ...current.field, min: 0.25, max: 4, step: 'any' } };
+  }
   const found = codeParameters().byId[id];
   if (!found) throw new Error(INVALID_CODE);
   return found;
@@ -139,6 +144,7 @@ const domain = (field: ParameterField): number => (field.type === 'boolean' ? 2 
 // Earlier cities may include the retired two-choice field. Consume its digit
 // without applying it or reusing its index in new codes.
 const retiredHouseMode = listedParameterKeys().indexOf('urban.layout.houseComplexity');
+const legacySprawl = listedParameterKeys().indexOf('options.sprawlLegacy');
 const paramWidth = (id: number) => valueWidth(id === retiredHouseMode ? 2 : domain(parameter(id).field));
 const writeParams = (params: readonly [number, number][]): string => params.map(([id, level]) => writeParamId(id) + writeInt(level, paramWidth(id))).join('');
 /** Region size in metres for a header size digit. */
@@ -314,20 +320,18 @@ const indexOrThrow = (list: readonly unknown[], value: unknown, what: string): n
   if (index < 0) throw new Error(`Unknown ${what}: ${String(value)}`);
   return index;
 };
-function nearestSize(extent: 'auto' | number): number {
+function sizeHeader(extent: 'auto' | number): number {
   if (extent === 'auto') return SIZE_TABLE.indexOf('auto');
-  let best = 0;
-  SIZE_TABLE.forEach((size, i) => {
-    if (size !== 'auto' && Math.abs(size * 1000 - extent) < Math.abs((SIZE_TABLE[best] as number) * 1000 - extent)) best = i;
-  });
-  return best;
+  // The header determines coordinate width even when the exact sides travel in extras.
+  const sides = SIZE_TABLE.filter((size): size is number => size !== 'auto' && size * 1000 >= extent);
+  return SIZE_TABLE.indexOf(Math.min(...sides));
 }
 /** The levels of a field are those of its control: both ways go through the control's units (`toInput`, `fromInput`). */
 function fieldLevel(field: ParameterField, value: unknown): number | undefined {
   if (field.type === 'boolean') return typeof value === 'boolean' ? Number(value) : undefined;
   const shown = field.toInput ? field.toInput(value) : value;
   if (field.type === 'select') {
-    const index = field.options!.findIndex(option => option.value === shown);
+    const index = field.options!.findIndex(option => option.value === shown || (typeof shown === 'number' && option.value === String(shown)));
     return index < 0 ? undefined : index;
   }
   return typeof shown === 'number' && Number.isFinite(shown) ? valueLevel(field, shown) : undefined;
@@ -345,14 +349,16 @@ function fieldValue(field: ParameterField, level: number): unknown {
 }
 type Roots<T> = Partial<Record<CodeParameter['scope'], T>>;
 /** The parameters of the given roots that differ from the base. */
-function readParams(roots: Roots<unknown>, base: Roots<unknown> = {}): [number, number][] {
+function readParams(roots: Roots<unknown>, base: Roots<unknown> = {}, exact?: (id: number, value: number) => void): [number, number][] {
   const out: [number, number][] = [];
   for (const parameter of codeParameters().byId) {
     if (!parameter || roots[parameter.scope] === undefined) continue;
     const value = readSettingPath(roots[parameter.scope], parameter.path);
     if (value === undefined || value === null || JSON.stringify(value) === JSON.stringify(readSettingPath(base[parameter.scope] ?? {}, parameter.path))) continue;
     const level = fieldLevel(parameter.field, value);
-    if (level !== undefined) out.push([parameter.id, level]);
+    if (level === undefined) continue;
+    if (exact && parameter.field.type === 'number' && typeof value === 'number' && fieldValue(parameter.field, level) !== value) exact(parameter.id, value);
+    else out.push([parameter.id, level]);
   }
   return out;
 }
@@ -365,7 +371,8 @@ function applyParams(roots: Roots<() => object>, params: readonly [number, numbe
     const found = parameter(id),
       root = roots[found.scope];
     if (!root) throw new Error(INVALID_CODE);
-    writeSettingPath(root(), found.path, fieldValue(found.field, level));
+    const value = fieldValue(found.field, level);
+    writeSettingPath(root(), found.path, id === legacySprawl ? Math.max(0.5, Math.min(2, Number(value))) : value);
   }
 }
 
@@ -388,7 +395,7 @@ function headerOf(settings: V2Settings, base: V2Settings): number[] {
     offset(indexOrThrow(RELIEFS, settings.terrain?.relief ?? settings.options.relief, 'relief'), RELIEFS.indexOf(base.options.relief)),
     Math.floor(coastOffset / CODE_BASE),
     coastOffset % CODE_BASE,
-    settings.options.mapDimensions ? SIZE_TABLE.findIndex(size => size !== 'auto' && size * 1000 >= adaptedExtent(settings)) : nearestSize(settings.extent),
+    sizeHeader(settings.extent),
     indexOrThrow(RENDERERS, settings.runtime?.source ?? 'procedural', 'renderer'),
   ];
 }
@@ -439,12 +446,13 @@ const QUARTER_KEY = /^\d+(?:\/\d+)?$/;
 const BLOCK_KEY = /^block:(?:[0-9a-f]{16}|\d+\.\d+)(?:\/\d+)?$/;
 
 export function cityCodeModel(settings: V2Settings, blockAddress?: BlockAddress): CodeModel {
-  const seed = readGenerationSeed(settings.options.seed);
+  const seed = portableGenerationSeed(settings);
   if (!SEED_PATTERN.test(seed.base)) throw new Error('The root seed must be 6 characters of the code alphabet.');
   const header = headerOf(settings, codeBaseline()),
     base = headerSettings(seed.base, header);
   const model: CodeModel = { seed: seed.base, header, params: [], edits: [], pins: [], ...(reliefNotInCode(settings) ? { reliefMissing: true } : {}) };
-  model.params = readParams({ settings, options: settings.options, urban: { ...settings.urban, local: undefined, buildings: undefined } }, { settings: base, options: base.options, urban: base.urban ?? {} });
+  const exact: [string, number, number][] = [];
+  model.params = readParams({ settings, options: settings.options, urban: { ...settings.urban, local: undefined, buildings: undefined } }, { settings: base, options: base.options, urban: base.urban ?? {} }, (id, value) => exact.push(['', id, value]));
 
   // Region: demography and stage rerolls.
   const region: CodeAction[] = [];
@@ -454,8 +462,13 @@ export function cityCodeModel(settings: V2Settings, blockAddress?: BlockAddress)
     else if (typeof value === 'number' && Number.isFinite(value)) region.push({ kind: 'demography', field: index, n: Math.max(0, Math.round(MILLI.has(field) ? value * 1000 : value)) });
   });
   const stages = new Map<number, Map<number, number>>();
-  for (const [key, value] of Object.entries(seed.variations)) {
-    if (typeof value !== 'number' || value <= 0) continue; // A typed seed text is not shareable: the code stores iterations only.
+  const variations: Record<string, string | number> = {};
+  for (const [key, value] of Object.entries(seed.variations).sort(([a], [b]) => a.localeCompare(b))) {
+    if (typeof value === 'string') {
+      if (value !== seed.base) variations[key] = value;
+      continue;
+    }
+    if (value <= 0) continue;
     const step = GLOBAL_STEPS.indexOf(key);
     if (step >= 0) {
       region.push({ kind: 'stage', stage: step, n: value });
@@ -465,6 +478,7 @@ export function cityCodeModel(settings: V2Settings, blockAddress?: BlockAddress)
       n = match ? settlementNumber(match[1]) : undefined,
       stage = match ? STAGES.indexOf(match[2] as never) : -1;
     if (n !== undefined && stage >= 0) (stages.get(n) ?? stages.set(n, new Map()).get(n)!).set(stage, value);
+    else variations[key] = value;
   }
   const stageOrder = (a: CodeAction) => (a.kind === 'stage' ? a.stage : -1);
   region.sort((a, b) => stageOrder(a) - stageOrder(b));
@@ -483,12 +497,21 @@ export function cityCodeModel(settings: V2Settings, blockAddress?: BlockAddress)
   // Settlements, then their quarters.
   const numbers = new Set<number>([...stages.keys(), ...buildings.keys()]);
   const keyOf = new Map<number, string>();
-  const extentMetres = adaptedExtent({ ...settings, extent: headerExtent(header) }),
+  const extentMetres = adaptedExtent(settings),
     maxCoordinate = Math.min(extentMetres - 1, Math.pow(CODE_BASE, pinWidth(headerExtent(header))) - 1);
   const coordinate = (v: number) => Math.min(maxCoordinate, Math.max(0, Math.round(v)));
   const places = new Map<number, CodeAction>();
   const namedPlaces: [string, string][] = [];
-  for (const place of settings.region?.customPlaces ?? []) {
+  // Keep the compact action when every place can be reconstructed in order without rounding.
+  const custom = settings.region?.customPlaces ?? [];
+  let last = -1;
+  const exactPlaces = custom.some(place => {
+    const n = settlementNumber(place.key);
+    if (n === undefined || n <= last || settlementKey(n) !== place.key || !place.position) return true;
+    last = n;
+    return coordinate(place.position.x) !== place.position.x || coordinate(place.position.y) !== place.position.y || levelPopulation(populationLevel(place.population)) !== place.population || Object.keys(place.sitePrefs ?? {}).length > 0;
+  });
+  for (const place of exactPlaces ? [] : custom) {
     const n = settlementNumber(place.key);
     if (n === undefined || !place.position) continue;
     places.set(n, { kind: 'place', x: coordinate(place.position.x), y: coordinate(place.position.y), population: populationLevel(place.population), culture: indexOrThrow(CULTURES, place.culture, 'culture'), site: Math.max(0, SITES.indexOf((place.siteType ?? 'auto') as never)) });
@@ -513,7 +536,7 @@ export function cityCodeModel(settings: V2Settings, blockAddress?: BlockAddress)
     if (common > 0) actions.push({ kind: 'reroll', n: common });
     for (const [stage, value] of [...own].sort((a, b) => a[0] - b[0])) if (value - (stage < URBAN_SEED_STAGES.length ? common : 0) > 0) actions.push({ kind: 'stage', stage, n: value - (stage < URBAN_SEED_STAGES.length ? common : 0) });
     if (local.population !== undefined) actions.push({ kind: 'population', n: Math.max(0, Math.round(local.population)) });
-    const params = readParams({ options: local, urban: { ...urban, local: undefined } });
+    const params = readParams({ options: local, urban: { ...urban, local: undefined } }, {}, (id, value) => exact.push([key, id, value]));
     if (params.length) actions.push({ kind: 'params', params });
     const programme = urban.layout?.programme as { counts?: unknown; countMode?: string } | undefined,
       counts = Object.entries(normalizeProgrammeCounts(programme?.counts)).filter(([role]) => COUNT_ROLES.includes(role));
@@ -571,8 +594,11 @@ export function cityCodeModel(settings: V2Settings, blockAddress?: BlockAddress)
   // A code is for everyone: the game master's part stays in the project file.
   const shared = sharedSettings(settings);
   model.pins = (shared.pins ?? []).map(pin => [coordinate(pin.x), coordinate(pin.y)]);
-  const extras = cityCodeExtras(shared, namedPlaces);
-  if (extras) model.extras = extras;
+  const extras = cityCodeExtras(shared, namedPlaces, base) ?? {};
+  if (exact.length) extras.exact = exact;
+  if (Object.keys(variations).length) extras.variations = variations;
+  if (exactPlaces) extras.custom = custom;
+  if (Object.keys(extras).length) model.extras = extras;
   return model;
 }
 /** The short code of a recipe. Snapshot-only edits stay in the project file. */
@@ -643,9 +669,21 @@ export function settingsFromModel(model: CodeModel): V2Settings {
       } else throw new Error(INVALID_CODE);
     }
   }
-  settings.options.seed = writeGenerationSeed({ base: model.seed, variations });
+  const allVariations = { ...variations, ...model.extras?.variations };
+  if (Object.keys(allVariations).length > 2000) throw new Error(INVALID_CODE);
+  settings.options.seed = writeGenerationSeed({ base: model.seed, variations: allVariations });
   if (model.pins.length) settings.pins = model.pins.map(([x, y]) => ({ x, y }));
   if (model.extras) applyCityCodeExtras(settings, model.extras);
+  for (const [key, id, value] of model.extras?.exact ?? []) {
+    const { field, path, scope } = parameter(id);
+    if (field.type !== 'number' || id === legacySprawl) throw new Error(INVALID_CODE);
+    const shown = field.toInput ? field.toInput(value) : value;
+    if (typeof shown !== 'number' || !Number.isFinite(shown) || shown < field.min! || shown > field.max!) throw new Error(INVALID_CODE);
+    if (scope === 'settings' && !key) writeSettingPath(settings, path, value);
+    else if (scope === 'options') writeSettingPath(key ? (settings.local[key] ??= {}) : settings.options, path, value);
+    else if (scope === 'urban') writeSettingPath(key ? ((urbanRoot().local ??= {})[key] ??= {}) : urbanRoot(), path, value);
+    else throw new Error(INVALID_CODE);
+  }
   validateSettings(settings);
   return settings;
 }
@@ -659,6 +697,12 @@ export interface DecodedCityCode {
   reliefMissing?: boolean;
 }
 const CODE_SHAPE = new RegExp(`^${DIGIT_CLASS}{${SEED_LENGTH}}${DIGIT_CLASS}{0,6}\\*?(?:-${DIGIT_CLASS}+)?(?:_[0-9a-zKHPBQDWX.~]+)*(?:!${DIGIT_CLASS}+)?(?::[A-Za-z0-9_-]+)?$`);
+/** A bare six-character seed is intentionally ambiguous. Leave that one in the seed field. */
+export function isSharedRecipe(text: string): boolean {
+  const first = text.trim().split(/\r?\n/, 1)[0];
+  const code = cityCodeFromInput(first);
+  return CODE_SHAPE.test(code) && (code.length > SEED_LENGTH || first.includes('#city='));
+}
 /** Pin lines of the debug text: `#<n> x=<m> y=<m> <text>`. */
 const PIN_LINE = /^#(\d+)\s+x=(-?\d+)\s+y=(-?\d+)(?:\s+(.*))?$/;
 /** Plain text for a bug report: the code, the build and page, then one line per pin with its text. */

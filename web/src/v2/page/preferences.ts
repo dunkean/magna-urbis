@@ -116,6 +116,9 @@ export function mountPreferences(state: PageState, actions: PageActions): void {
       state.settings = resetSettings(state.settings);
       state.mods = [];
       markAllStagesStale(state.world, state.pristine, state.previewBase?.world, state.previewBase?.pristine);
+      state.client.invalidateRetained();
+      state.pendingRegionPosition = undefined;
+      state.pendingSettlement = undefined;
       state.chain.clearResults();
       state.selectedCities.clear();
       state.cityScope = 'all';

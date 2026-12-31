@@ -320,6 +320,7 @@ export function createPlacesActions(state: PageState, actions: PageActions) {
     actions.syncLocalFacts();
     actions.refreshEntitySheet();
     state.historyDock?.sync();
+    state.cityCodeSharing?.worldUpdated();
     syncFirstDisplay();
     void waitForFirstDisplay();
   }

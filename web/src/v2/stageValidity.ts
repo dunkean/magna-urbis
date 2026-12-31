@@ -39,7 +39,7 @@ export function settlementStageValidityKeys(settings: V2Settings, terrainKey?: s
   return new Map([
     ['settle-sites', sites],
     ['settle-hierarchy', sites],
-    ['settle-roads', stableKey([sites, stepSeed(o.seed, 'settle-roads'), o.roads, settings.region?.roads, settings.local.main?.roads])],
+    ['settle-roads', stableKey([sites, stepSeed(o.seed, 'settle-roads'), o.roads, settings.region?.roads === null ? 'disabled' : settings.region?.roads, settings.local.main?.roads])],
   ]);
 }
 

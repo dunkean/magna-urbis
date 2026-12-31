@@ -21,6 +21,7 @@ interface CityCodeBindings {
   load(recipe: DecodedCityCode, source?: 'Azgaar FMG'): Promise<void>;
   loadPreview(source: string, link: URLSearchParams): Promise<void>;
   busy(): boolean;
+  pending(): boolean;
   toast?(message: string): void;
 }
 const BUILD = `${import.meta.env.VITE_BUILD_COMMIT ?? 'local'} ${import.meta.env.VITE_BUILD_DATE ?? 'dev'}`;
@@ -45,6 +46,8 @@ const text = {
   noCode: copy('No code for this recipe.', 'Pas de code pour cette recette.'),
   copied: copy('Copied.', 'Copié.'),
   broken: copy('Edited map: code no longer valid', 'Carte retouchée : code invalide'),
+  pending: copy('Generation pending', 'Génération en attente'),
+  pendingCopy: copy('This code uses the current settings. Finish generating to see the map it describes.', 'Ce code utilise les réglages actuels. Terminez la génération pour voir la carte correspondante.'),
   handDrawn: copy(
     'The relief of this map was drawn by hand: the code does not hold it. To share the same land, send the saved project.',
     'Le relief de cette carte a été retouché à la main : le code ne le contient pas. Pour partager le même terrain, envoyez le projet enregistré.',
@@ -65,7 +68,7 @@ copy(SHARE_CODE_TOO_LARGE, 'Ces modifications sont trop volumineuses pour un cod
 copy('The root seed must be 6 characters of the code alphabet.', 'La graine racine doit compter 6 caractères de l’alphabet du code.');
 copy(UNRECOGNISED_INPUT, 'Non reconnu : collez un code ou un lien Magna Urbis, un lien watabou, ou utilisez la fenêtre Azgaar FMG pour importer un bourg.');
 
-export function mountCityCodeSharing(bindings: CityCodeBindings): { restoreFromLocation(): Promise<void> } {
+export function mountCityCodeSharing(bindings: CityCodeBindings) {
   const find = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
   insertHTML(
     find('import-open'),
@@ -121,8 +124,9 @@ export function mountCityCodeSharing(bindings: CityCodeBindings): { restoreFromL
   script.value = FMG_EXPORT_SCRIPT;
   const refreshRegionUpdate = mountFmgMapDialog(find('fmg-map-import'), { busy: bindings.busy, load: settings => bindings.load({ settings, mods: [] }, 'Azgaar FMG'), continuation: bindings.extendRegion });
 
-  function openCode() {
+  function openCode(value?: string) {
     setText(codeError, '');
+    if (value !== undefined) codeInput.value = value;
     codeDialog.showModal();
     codeInput.focus();
   }
@@ -182,6 +186,14 @@ export function mountCityCodeSharing(bindings: CityCodeBindings): { restoreFromL
   const chip = find('city-code-current');
   const state = find('city-code-state');
   let shown = '';
+  let pending = false;
+  const showState = () => {
+    const broken = mapNotInCode(bindings.getSettings(), bindings.getWorld(), bindings.getMods());
+    chip.parentElement!.classList.toggle('broken', broken);
+    setText(state, broken ? text.broken : pending ? text.pending : '');
+    state.title = translate(broken ? text.broken : text.pendingCopy);
+    state.hidden = !broken && !pending;
+  };
   const refreshChip = () => {
     let next = '',
       problem = '';
@@ -190,10 +202,8 @@ export function mountCityCodeSharing(bindings: CityCodeBindings): { restoreFromL
     } catch (e) {
       problem = e instanceof Error ? e.message : String(e);
     }
-    const broken = mapNotInCode(bindings.getSettings(), bindings.getWorld(), bindings.getMods());
-    chip.parentElement!.classList.toggle('broken', broken);
-    setText(state, broken ? text.broken : '');
-    state.hidden = !broken;
+    if (!bindings.getWorld()) pending = false;
+    showState();
     if (next === shown && !problem) return;
     shown = next;
     chip.textContent = !next ? '—' : next.length > 18 ? `${next.slice(0, 17)}…` : next;
@@ -220,9 +230,11 @@ export function mountCityCodeSharing(bindings: CityCodeBindings): { restoreFromL
   };
   const openCopy = (value: string, label: string) => {
     if (bindings.busy() || !value) return;
+    pending = bindings.pending();
+    showState();
     setText(find('city-code-copy-title'), label);
     setText(copyButton, label);
-    setText(copyStatus, value.split('\n')[0].includes('*') ? text.handDrawn : '');
+    copyStatus.textContent = [pending ? translate(text.pendingCopy) : '', value.split('\n')[0].includes('*') ? translate(text.handDrawn) : ''].filter(Boolean).join(' ');
     copyInput.value = value;
     copyDialog.showModal();
   };
@@ -231,6 +243,15 @@ export function mountCityCodeSharing(bindings: CityCodeBindings): { restoreFromL
     if (!bindings.busy() && shown) openCopy(cityDebugText(bindings.getSettings(), BUILD, bindings.blockAddress), text.copyDebug);
   };
   return {
+    openCode,
+    worldUpdated() {
+      if (pending) pending = bindings.pending();
+      showState();
+    },
+    setPending(value: boolean) {
+      pending = value;
+      showState();
+    },
     async restoreFromLocation() {
       const link = new URLSearchParams(location.hash.slice(1));
       const shared = link.get('city');

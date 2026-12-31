@@ -18,6 +18,7 @@ import { isBinaryProject, MAX_BINARY_PROJECT_BYTES, openProjectPayload } from '.
 import { resolveAutoBackend } from '../runtimeChoices';
 import { restoreMapNames } from '../mapNaming';
 import { mountCityCodeSharing } from '../cityCodeSharing';
+import { firstPendingGeneration } from '../fullGeneration';
 import { nativeCityRecords } from '../nativeProducts';
 import { continueFmgRegion, FMG_REGION_UPDATE_FAILED } from '../fmg/fmgRegionContinuation';
 import { blockAddress } from '../../../../rust/bridge/urbanBlockEdits';
@@ -48,6 +49,11 @@ export function createProjectsActions(state: PageState, actions: PageActions) {
     state.chain.clearResults();
     state.previewBase = undefined;
     state.selectedCities.clear();
+    state.cityScope = 'all';
+    state.selectedTown = 'main';
+    actions.closeInspector();
+    state.pendingRegionPosition = undefined;
+    state.pendingSettlement = undefined;
     state.settings = resolveAutoBackend(project.settings);
     state.mods = project.mods;
     state.pristine = project.world ? restoreMapNames(project.world, state.settings, getLanguage()) : undefined;
@@ -168,6 +174,7 @@ export function mountProjectFiles(state: PageState, actions: PageActions): void 
   };
 
   state.cityCodeSharing = mountCityCodeSharing({
+    pending: () => !!state.world && !!firstPendingGeneration(state.settings, state.pristine ?? state.world, actions.cityTargets()),
     getSettings: () => state.settings,
     getWorld: () => state.world,
     getMods: () => state.mods,

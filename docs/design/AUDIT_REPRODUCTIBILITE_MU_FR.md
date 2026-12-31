@@ -1,6 +1,16 @@
 # MU — Reproductibilité et persistance des réglages
 
-Audit du 31 décembre 2026. Les observations portent sur la V2. Les correctifs proposés en fin de document restent à implémenter.
+Audit du 31 décembre 2026. Les observations ci-dessous décrivent la V2 avant correction.
+
+## Correctifs locaux du 31 décembre
+
+Les nouveaux codes gardent la taille exacte, les valeurs hydrologiques, les routes désactivées et les demandes de sorties, les listes, les centres, les populations, les préférences de site et les graines d'étape. Le code court reste utilisé pour les paramètres représentables. Un complément facultatif conserve les données que les crans des contrôles ne permettent pas de représenter. Les anciens codes restent lisibles. Une donnée absente de l'ancien code ne peut pas être reconstituée.
+
+Sur les deux interfaces, saisir un code complet dans le champ de graine ouvre le dialogue d'import. Il faut confirmer le chargement. Six caractères seuls restent une graine. Pour ouvrir une recette de six caractères avec les valeurs par défaut, utiliser l'action d'ouverture de code. Le dialogue de copie signale les générations en attente.
+
+Le démarrage sans restauration reprend les préférences d'affichage, de moteur et de modèles. Il conserve les notes d'un brouillon jamais affiché. La réinitialisation efface aussi les anciennes surcharges de résolution et d'érosion. Le dé change la graine en gardant les réglages régionaux explicites. La restauration volontaire et l'ouverture d'un projet reprennent leur recette.
+
+Les tests de régression sont dans [recipeReproduction.test.ts](../../web/tests/v2/recipeReproduction.test.ts). Les contrôles effectués après correction sont conservés séparément dans `web/out/repro-fix/` hors Git. Les différences historiques relevées ci-dessous servent de cas de test.
 
 ## Ce que reproduit le code fourni
 
@@ -70,7 +80,7 @@ Contrôle avec les fonctions d'autosauvegarde et de démarrage, stockage local s
 | Utiliser Autre terre dans la bêta | Le bouton déclenche un changement de graine et conserve la configuration de départ. |
 | Réinitialiser les paramètres | Le bouton donne `magnas` en procédural et `magnas000001` en neuronal. [settingsReset.ts](../../web/src/v2/settingsReset.ts) conserve aussi des champs de calcul du bloc `runtime`. Une résolution de 256 et une érosion de 1,5 insérées dans un projet valide survivent et restent effectives. |
 
-## Couverture et suite proposée
+## Couverture initiale et plan de correction
 
 Les 241 tests ciblés existants sont passés dans 29 fichiers. Le balayage complémentaire de 330 clés couvre 6 092 cas dont 2 394 locaux. Sur 58 004 contrôles internes des niveaux numériques, aucune incohérence. Le balayage détecte huit pertes hydrologiques et 24 entrées rejetées, dont des axes de coordonnées isolés et des espacements incompatibles avec la taille choisie. Ces rejets ne constituent pas tous des défauts de l'interface. La stabilité du réencodage après lecture réussie ne garantit pas la conservation de la valeur initiale.
 

@@ -88,6 +88,7 @@ export function createStageChainActions(state: PageState, actions: PageActions) 
 
   function fullGenerationStatus(): string {
     const first = firstPendingGeneration(state.settings, state.previewBase?.pristine ?? state.previewBase?.world ?? state.pristine ?? state.world, actions.cityTargets());
+    state.cityCodeSharing?.setPending(!!state.world && !!first);
     return first ? `Will run from ${first.family === 'region' ? 'Relief' : first.family === 'settlements' ? 'Settlements' : 'Cities'}` : 'Settings changed · ready to generate';
   }
 

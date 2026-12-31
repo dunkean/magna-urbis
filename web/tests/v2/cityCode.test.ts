@@ -191,12 +191,12 @@ describe('short city code', () => {
   });
   it('encodes custom places as settlement edits', () => {
     const settings = codeBaseline();
-    settings.region = { customPlaces: [{ key: 'place-3', name: '', population: 1200, culture: CULTURES[7], siteType: 'harbor', sitePrefs: {}, position: { x: 2500, y: 4100 } }] };
+    settings.region = { customPlaces: [{ key: 'place-3', name: '', population: 1196, culture: CULTURES[7], siteType: 'harbor', sitePrefs: {}, position: { x: 2500, y: 4100 } }] };
     const code = encodeCityCode(settings);
     expect(code).toMatch(new RegExp(`^magnas_${writeInt(settlementNumber('place-3')!)}~[0-9a-z]{11}$`));
     const place = decodeCityCode(code).settings.region!.customPlaces![0];
     expect([place.key, place.position, place.culture, place.siteType]).toEqual(['place-3', { x: 2500, y: 4100 }, CULTURES[7], 'harbor']);
-    expect(Math.abs(place.population - 1200) / 1200).toBeLessThan(0.02);
+    expect(place.population).toBe(1196);
     same(code);
   });
   it('encodes per-town building counts and their mode', () => {

@@ -27,7 +27,7 @@ export function resetSettings(current: V2Settings): V2Settings {
   applySceneClock(next, DEFAULT_SCENE);
   next.generation = current.generation;
   if (current.runtime) {
-    const { engineBuilds: _run, ...runtime } = current.runtime;
+    const { engineBuilds: _run, resolution: _resolution, erosion: _erosion, ...runtime } = current.runtime;
     next.runtime = structuredClone(runtime);
   }
   if (current.urban?.backend) next.urban = { backend: current.urban.backend };

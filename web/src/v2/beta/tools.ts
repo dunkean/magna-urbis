@@ -671,7 +671,7 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
         revive(state.settings);
         await replaceMap(state, run);
       },
-      random = square('dice', 'Another land', () => {
+      random = square('dice', 'New seed', () => {
         void renewed(() => {
           press('#random-seed');
           return RUN.land.run(actions);

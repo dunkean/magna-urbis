@@ -16,8 +16,8 @@ export function urbanSeed(settings: V2Settings, key: string, stage?: UrbanSeedSt
   return stage ? stepSeed(settings.options.seed, `city/${key}/${stage}`, stepSeed(settings.options.seed, `city/*/${stage}`, local?.seeds?.[stage] ?? global?.seeds?.[stage] ?? base)) : base;
 }
 
-/** Older projects kept city choices in sparse UI records. Move those choices into the portable general seed. */
-export function migrateUrbanSeeds(settings: V2Settings): void {
+/** Include older projects' sparse urban choices without mutating a recipe while sharing it. */
+export function portableGenerationSeed(settings: V2Settings) {
   const parsed = readGenerationSeed(settings.options.seed);
   const globalDefault = settings.urban?.seed;
   const keep = (key: string, seed: string | undefined) => {
@@ -28,13 +28,18 @@ export function migrateUrbanSeeds(settings: V2Settings): void {
   for (const [key, controls] of Object.entries(settings.urban?.local ?? {})) {
     keep(`city/${key}/default`, controls.seed);
     for (const [stage, seed] of Object.entries(controls.seeds ?? {})) keep(`city/${key}/${stage}`, seed);
+  }
+  if (globalDefault === undefined) for (const [key, options] of Object.entries(settings.local)) keep(`city/${key}/default`, options.seed);
+  return parsed;
+}
+
+export function migrateUrbanSeeds(settings: V2Settings): void {
+  const parsed = portableGenerationSeed(settings);
+  for (const controls of Object.values(settings.urban?.local ?? {})) {
     delete controls.seed;
     delete controls.seeds;
   }
-  for (const [key, options] of Object.entries(settings.local)) {
-    if (globalDefault === undefined) keep(`city/${key}/default`, options.seed);
-    delete options.seed;
-  }
+  for (const options of Object.values(settings.local)) delete options.seed;
   if (settings.urban) {
     delete settings.urban.seed;
     delete settings.urban.seeds;
