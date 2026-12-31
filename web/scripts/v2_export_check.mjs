@@ -8,6 +8,7 @@ import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { parseArgs, promisify } from 'node:util';
 import { gunzipSync, unzipSync } from 'fflate';
 import { chromium } from 'playwright';
+import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 
 const { values } = parseArgs({
   options: {
@@ -92,20 +93,23 @@ async function checkInApp(format, file, bytes) {
   }
   if (format === 'unity') {
     const payload = Buffer.from(gunzipSync(bytes));
-    assert(payload.includes(Buffer.from('map.obj')) && payload.includes(Buffer.from('map.mtl')), 'Missing Unity mesh assets.');
+    for (const entry of ['/map.obj', '/map.mtl', 'mtllib map.mtl', 'newmtl ', '\nf ']) {
+      assert(payload.includes(Buffer.from(entry)), 'Missing Unity mesh or material content: ' + entry);
+    }
+    if (payload.includes(Buffer.from('map_Kd terrain.png'))) assert(payload.includes(Buffer.from('/terrain.png')), 'Missing Unity terrain texture.');
     let unity = process.env.MAGNA_UNITY;
     // Windows app execution aliases can be launched even when stat reports a missing file.
     const license = await tool(unityCli, ['license', '--no-banner', '--format', 'json']).catch(error => {
       if (error.code !== 'ENOENT') throw error;
     });
     if (license) {
-      if (!JSON.parse(license.stdout).data.items.length) return { status: 'skipped', reason: 'No active Unity license' };
+      if (!JSON.parse(license.stdout).data.items.length) return { archive: 'verified', status: 'manual', reason: 'No active Unity license' };
       if (!unity) {
         const { stdout } = await tool(unityCli, ['editors', '-i', '--no-banner', '--format', 'json']);
         unity = JSON.parse(stdout).data.items.find(editor => existsSync(editor.location))?.location;
       }
     }
-    if (!unity || !existsSync(unity)) return { status: 'skipped', reason: 'Unity Editor unavailable' };
+    if (!unity || !existsSync(unity)) return { archive: 'verified', status: 'manual', reason: 'Unity Editor unavailable' };
     const project = join(out, 'unity-project');
     await tool(unity, ['-batchmode', '-nographics', '-quit', '-createProject', project, '-logFile', join(out, 'unity-create.log')]);
     await tool(unity, ['-batchmode', '-nographics', '-quit', '-projectPath', project, '-importPackage', file, '-logFile', join(out, 'unity-import.log')]);
@@ -168,7 +172,9 @@ bpy.ops.wm.save_as_mainfile(filepath=${JSON.stringify(scene)})
   return { app: 'Blender', objects: Number(counts[1]), faces: Number(counts[2]) };
 }
 
-const browser = values.cdp ? await chromium.connectOverCDP(values.cdp) : await chromium.launch({ channel: process.env.MAGNA_BROWSER_CHANNEL ?? 'chrome', headless: !values.visible, args: ['--enable-unsafe-webgpu'] });
+// Use the coordinated capture profile when a card is explicitly selected.
+const context = !values.cdp && process.env.MAGNA_CAPTURE_GPU ? await launchV2Chrome({ backend: 'default', freshProfile: true, headless: !values.visible, viewport: { width: 1280, height: 900 }, acceptDownloads: true }) : undefined;
+const browser = context ? context.browser() : values.cdp ? await chromium.connectOverCDP(values.cdp) : await chromium.launch({ channel: process.env.MAGNA_BROWSER_CHANNEL ?? 'chrome', headless: !values.visible, args: ['--enable-unsafe-webgpu'] });
 const report = {};
 try {
   const pages = browser
@@ -179,7 +185,8 @@ try {
       return current.origin === url.origin && current.pathname === url.pathname;
     });
   if (values.cdp) assert.equal(pages.length, 1, 'Open exactly one Magna Urbis tab at --url in the debugging session.');
-  const page = values.cdp ? pages[0] : await browser.newPage({ viewport: { width: 1280, height: 900 }, acceptDownloads: true });
+  const page = values.cdp ? pages[0] : context ? await capturePage(context) : await browser.newPage({ viewport: { width: 1280, height: 900 }, acceptDownloads: true });
+  page.on('pageerror', error => console.error(error.message));
   if (!values.cdp) {
     url.searchParams.set('empty', '');
     await page.goto(url.href, { waitUntil: 'domcontentloaded' });
@@ -203,7 +210,13 @@ try {
   }
 
   const save = async (format, button) => {
-    const [download] = await Promise.all([page.waitForEvent('download', { timeout: 120000 }), button.click()]);
+    const [download] = await Promise.all([page.waitForEvent('download', { timeout: 180000 }), button.click()]).catch(async error => {
+      const note = await page
+        .locator('#export-note')
+        .textContent({ timeout: 2000 })
+        .catch(() => null);
+      throw new Error([note, error.message].filter(Boolean).join(' — '));
+    });
     const suffix = { obj: 'obj.zip', godot: 'godot.zip', unity: 'unitypackage', capture: 'view.png' }[format] ?? format;
     const path = join(out, `map.${suffix}`);
     await download.saveAs(path);
@@ -247,29 +260,49 @@ try {
       if (format === 'svg') await page.locator('#export-style').selectOption('atlas');
       await page.locator('#export-format').selectOption(format);
       await page.locator('#export-resolution').selectOption('1600');
-      await page.locator('#export-crop').check();
+      const framing = page.locator('.bt-plate-framing');
       if (format === 'dd2vtt') await page.locator('#export-vtt-building-walls').check();
-      await page.locator('#export-go').click();
-      const crop = page.locator('dialog.export-crop');
-      await crop.waitFor({ state: 'visible', timeout: 90000 });
-      const box = await crop.locator('.export-crop-overlay').boundingBox();
-      assert(box);
-      const half = format === 'dd2vtt' ? Math.min(0.32, 100 / Number(await crop.locator('[data-field="width"]').inputValue())) : 0.32;
-      const y = format === 'dd2vtt' ? 0.5 : 0.6;
-      await page.mouse.move(box.x + box.width * (0.5 - half), box.y + box.height * (y - half));
-      await page.mouse.down();
-      await page.mouse.move(box.x + box.width * (0.5 + half), box.y + box.height * (y + half), { steps: 8 });
-      await page.mouse.up();
-      const measurement = await crop.locator('[data-size="pixels"]').textContent();
-      assert(measurement?.includes('×'));
-      const file = await save(format, crop.locator('[data-action="export"]'));
+      let measurement, file;
+      if (await framing.isVisible()) {
+        // V2 frames the map before the download. The old checkbox is hidden and
+        // pressing Export already downloads, so listen before that first click.
+        const chips = framing.locator('.bt-plate-chips').first().locator('button');
+        const sheet = chips.nth(1); // Free for images and meshes, 30 x 20 for tables.
+        await sheet.click();
+        await page.locator('.bt-plate-frame:not(.whole)').waitFor({ state: 'visible' });
+        assert.equal(await sheet.getAttribute('aria-pressed'), 'true');
+        measurement = await framing.locator('p.hint').first().innerText();
+        assert(measurement.includes('×'), 'Missing frame dimensions');
+        file = await save(format, page.locator('#export-go'));
+      } else {
+        await page.locator('#export-crop').check();
+        await page.locator('#export-go').click();
+        const crop = page.locator('dialog.export-crop');
+        await crop.waitFor({ state: 'visible', timeout: 90000 });
+        const box = await crop.locator('.export-crop-overlay').boundingBox();
+        assert(box);
+        const half = format === 'dd2vtt' ? Math.min(0.32, 100 / Number(await crop.locator('[data-field="width"]').inputValue())) : 0.32;
+        const y = format === 'dd2vtt' ? 0.5 : 0.6;
+        await page.mouse.move(box.x + box.width * (0.5 - half), box.y + box.height * (y - half));
+        await page.mouse.down();
+        await page.mouse.move(box.x + box.width * (0.5 + half), box.y + box.height * (y + half), { steps: 8 });
+        await page.mouse.up();
+        measurement = await crop.locator('[data-size="pixels"]').textContent();
+        assert(measurement?.includes('×'));
+        file = await save(format, crop.locator('[data-action="export"]'));
+      }
       await page.locator('#export-dialog').waitFor({ state: 'hidden' });
-      const result = await checkInApp(format, file, await readFile(file));
+      const bytes = await readFile(file);
+      const result = await checkInApp(format, file, bytes);
       if (format === 'png') {
-        const [width, height] = measurement.split('×').map(side => Number(side.replace(/\D/g, '')));
+        const [width, height] = measurement
+          .split('·')
+          .at(-1)
+          .split('×')
+          .map(side => Number(side.replace(/\D/g, '')));
         assert.deepEqual(result.pixels, [width, height]);
       }
-      report[format] = { file, measurement, ...result };
+      report[format] = { file, measurement, bytes: bytes.length, ...result };
       console.log(format, report[format].status ?? 'ok');
     } catch (error) {
       report[format] = { status: 'failed', reason: error.message };
@@ -280,7 +313,8 @@ try {
   }
 } finally {
   await writeFile(join(out, 'report.json'), JSON.stringify(report, null, 2));
-  await browser.close();
+  if (context) await context.close();
+  else await browser.close();
 }
 console.log(join(out, 'report.json'));
 if (Object.values(report).some(check => check.status === 'failed')) process.exitCode = 1;
