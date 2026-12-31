@@ -479,6 +479,37 @@ describe('house yards', () => {
     );
     expect(plain.yards.some(y => y.shape.outer.some(q => q.y > 49))).toBe(true);
   });
+  it('keeps Asian courtyard walls below the house fronts and honours an explicit wall height', () => {
+    for (const culture of ['chinese', 'korean', 'japanese-jokamachi', 'vietnamese-citadel', 'bagan', 'newar', 'tibetan-monastery', 'indian-temple', 'dravidian-temple', 'rajput-fort', 'indus-planned', 'south-asian-metropolis']) {
+      const { scene, houses } = fixture(culture),
+        { enclosures } = buildYardEnclosures(scene, houses),
+        profile = cultureEnclosure(culture);
+      expect(profile.material).toBe('wall');
+      expect(profile.wallHeight).toBeGreaterThanOrEqual(1.4);
+      expect(profile.wallHeight).toBeLessThanOrEqual(1.8);
+      expect(enclosures.length, culture).toBeGreaterThan(0);
+      expect(
+        enclosures.every(e => e.height === profile.wallHeight && e.material === 'wall'),
+        culture,
+      ).toBe(true);
+    }
+    expect(cultureEnclosure('medina').wallHeight).toBe(2.2);
+    const top = (height: number) => {
+      const wall = {
+        path: [
+          { x: 0, y: 0 },
+          { x: 12, y: 0 },
+        ],
+        material: 'wall' as const,
+        side: 'front' as const,
+        culture: 'chinese',
+        height,
+      };
+      return Math.max(...city3dLotEnclosures([wall])[0].volumes[0].roof_mesh.vertices.map(v => v.z));
+    };
+    expect(top(cultureEnclosure('chinese').wallHeight)).toBeCloseTo(1.55 + 0.065);
+    expect(top(2.35)).toBeCloseTo(2.35 + 0.065);
+  });
   it('culture data decides who fences: waterborne, elven and camp cultures have no yards', () => {
     for (const c of ['stilt-town', 'merfolk-tidal', 'lizardfolk-swamp', 'venetian-lagoon', 'pnw-plank-village', 'elven', 'nomad-camp']) {
       expect(cultureEnclosure(c).plot).toBe(0);

@@ -118,7 +118,14 @@ function frontage(building: PlacedBuilding, v: OverviewVolume, seed: number, dwe
     // Never move a surround away from its door to make a wide porch fit. Try a narrower
     // porch or another real entrance; rounded dwellings may span adjoining recessed facets.
     const span = round ? Math.min(...radii) * 1.52 : e.end ? e.len - 0.1 : door ? 2 * Math.min(station, e.len - station) - 0.02 : e.len - 0.14;
-    const width = e.end ? span : Math.min((building.culture?.culture === 'giant-hold' ? 10.1 : 6.4) + (seed % 7) * 0.13, span);
+    let width = e.end ? span : Math.min((building.culture?.culture === 'giant-hold' ? 10.1 : 6.4) + (seed % 7) * 0.13, span);
+    // On a shared wall the next entrance must stay accessible across the full depth of the porch.
+    if (door && !e.end && doors.length > 1)
+      for (const other of doors) {
+        if (other === door || other.top <= door.bottom || !e.onEdge(other)) continue;
+        const distance = Math.abs((other.x - door.x) * e.ux + (other.y - door.y) * e.uy);
+        width = Math.min(width, 2 * distance - other.width - 0.12);
+      }
     const minWidth = door ? Math.max(1.2, door.width + 0.11) : 1.45;
     if (width < minWidth) continue;
     const shelterRoof = building.culture?.culture === 'inuit-camp' || building.culture?.culture === 'native-plains';

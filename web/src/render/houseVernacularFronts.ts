@@ -128,12 +128,79 @@ function landing(g: HouseFront, w: number, d: number, surface = wood, outer = 0.
   return z;
 }
 
+type FrontWindow = NonNullable<HouseFront['windows']>[number];
+
+/** Unobstructed rectangle on the measured facade, including a margin for the reveals. */
+function clear(g: HouseFront, left: number, right: number, low: number, high: number, except?: FrontWindow): boolean {
+  const jamb = (g.doorWidth ?? 1) / 2 + 0.05;
+  if (left < jamb && right > -jamb && low < (g.doorHeight ?? 1.95) + 0.05) return false;
+  return !g.windows?.some(o => o !== except && left < o.x + o.width / 2 + 0.05 && right > o.x - o.width / 2 - 0.05 && low < o.top + 0.05 && high > o.bottom - 0.05);
+}
+
+/** A narrow measured entrance may have room only for an awning above the lintels. */
+function awning(g: HouseFront, w: number, cover: string, trim: string): void {
+  const d = Math.min(0.82, g.depth * 0.9),
+    head = g.doorHeight ?? 1.95,
+    top = Math.min(g.height - 0.04, head + 0.65);
+  if (!clear(g, -w, w, top - 0.25, top)) return;
+  shed(g, w, d, top, top - 0.17, cover, trim);
+  for (const x of [-w * 0.82, w * 0.82]) if (clear(g, x - 0.06, x + 0.06, top - 0.64, top)) g.beam([x, 0.05, top - 0.58], [x, d * 0.8, top - 0.19], 0.095, trim);
+}
+
+/** A tiled gallery spans a row of upper lights. Keep the beam and rail in the masonry below the sills. */
+function gallery(g: HouseFront): boolean {
+  const upper = g.windows?.filter(o => o.bottom > (g.doorHeight ?? 1.95) + 1.05 && Math.abs(o.x) + o.width / 2 + 0.34 < g.width / 2);
+  if (!upper?.length || g.floor || g.depth < 1.12) return false;
+  const sill = Math.min(...upper.map(o => o.bottom)),
+    row = upper.filter(o => o.bottom < sill + 0.25);
+  if (row.length < 2) return false;
+  const left = Math.min(...row.map(o => o.x - o.width / 2)) - 0.18,
+    right = Math.max(...row.map(o => o.x + o.width / 2)) + 0.18,
+    head = Math.max(...row.map(o => o.top)),
+    deck = sill - 0.8,
+    d = Math.min(1.48, g.depth);
+  if (head + 0.54 > g.height || !clear(g, left - 0.15, right + 0.15, head + 0.08, head + 0.52) || !clear(g, left - 0.13, right + 0.13, deck - 0.18, sill - 0.08)) return false;
+  for (const x of [left, right]) if (!clear(g, x - 0.12, x + 0.12, 0, head + 0.2)) return false;
+  const y = d - 0.26;
+  g.box(left - 0.12, right + 0.12, 0, d - 0.1, deck - 0.12, deck, wood);
+  g.box(left - 0.13, right + 0.13, y - 0.09, y + 0.09, deck - 0.18, deck - 0.12, darkWood);
+  for (const x of [left, right]) {
+    g.post(x, y, 0, 0.18, 0.12, stone, 6);
+    g.post(x, y, 0.18, head + 0.18, 0.078, red, 6);
+  }
+  g.box(left, right, y - 0.045, y + 0.045, sill - 0.16, sill - 0.08, red);
+  const bays = Math.ceil((right - left) / 0.55);
+  for (let i = 1; i < bays; i++) {
+    const x = left + ((right - left) * i) / bays;
+    g.box(x - 0.03, x + 0.03, y - 0.03, y + 0.03, deck, sill - 0.16, red);
+  }
+  g.box(left - 0.12, right + 0.12, y - 0.08, y + 0.08, head + 0.08, head + 0.24, darkWood);
+  pan(
+    g,
+    [
+      [left - 0.15, 0, head + 0.52],
+      [right + 0.15, 0, head + 0.52],
+      [right + 0.15, d, head + 0.24],
+      [left - 0.15, d, head + 0.24],
+    ],
+    0.075,
+    indigoTile,
+    darkWood,
+  );
+  return true;
+}
+
 function chinese(g: HouseFront): void {
+  if (gallery(g)) return;
   const w = halfSpan(g, 2.35),
     d = Math.min(g.depth, 1.35),
     h = high(g, 2.85);
   // Shallow sweep at the eave, changing to a steeper tile pitch against the wall.
   const variant = g.seed % 3;
+  if (g.doorHeight || g.windows?.length) {
+    const support = w * (variant === 1 ? 0.85 : variant === 2 ? 0.82 : 0.67);
+    if (!clear(g, -w, w, h * 0.78 - 0.095, h) || [-support, support].some(x => !clear(g, x - 0.15, x + 0.15, 0, h))) return awning(g, w, indigoTile, red);
+  }
   if (variant) {
     const r = Math.min(0.1, w * 0.055);
     if (variant === 1) {
@@ -324,10 +391,57 @@ function himalayan(g: HouseFront): void {
   for (const f of [-0.81, -0.42, 0, 0.42, 0.81]) g.box((f - 0.03) * w, (f + 0.03) * w, 0, d * 0.79, h * 0.845, h * 0.9, darkWood);
 }
 
+/** Widen a carved timber bay around one actual upper window. Only the returns have latticework. */
+function projectingWindow(g: HouseFront): boolean {
+  const d = Math.min(g.depth, 0.88);
+  for (const o of [...(g.windows ?? [])].sort((a, b) => Math.abs(a.x) - Math.abs(b.x))) {
+    const left = o.x - o.width / 2 - 0.17,
+      right = o.x + o.width / 2 + 0.17,
+      sill = o.bottom - 0.08,
+      head = o.top + 0.08;
+    if (left - 0.17 < -g.width / 2 || right + 0.17 > g.width / 2 || head + 0.38 > g.height || sill < 2.45 || !clear(g, left - 0.17, right + 0.17, sill - 0.7, head + 0.38, o)) continue;
+    const y = d * 0.84;
+    pan(
+      g,
+      [
+        [left, 0, sill],
+        [right, 0, sill],
+        [right + 0.1, y, sill],
+        [left - 0.1, y, sill],
+      ],
+      0.13,
+      cedar,
+      darkWood,
+    );
+    for (const x of [left, right]) {
+      g.beam([x, 0.05, sill - 0.64], [x, y - 0.08, sill - 0.09], 0.11, darkWood);
+      g.box(x - 0.07, x + 0.07, y - 0.12, y, sill, head, darkWood);
+      for (let i = 1; i <= 3; i++) g.box(x - 0.035, x + 0.035, 0, y - 0.12, sill + ((head - sill) * i) / 4 - 0.025, sill + ((head - sill) * i) / 4 + 0.025, cedar);
+    }
+    g.box(left - 0.1, right + 0.1, 0, y, head, head + 0.1, wood);
+    pan(
+      g,
+      [
+        [left - 0.15, 0, head + 0.36],
+        [right + 0.15, 0, head + 0.36],
+        [right + 0.15, d, head + 0.14],
+        [left - 0.15, d, head + 0.14],
+      ],
+      0.08,
+      g.cover,
+      darkWood,
+    );
+    return true;
+  }
+  return false;
+}
+
 function newar(g: HouseFront): void {
+  if (projectingWindow(g)) return;
   const w = halfSpan(g, 1.9),
     d = Math.min(g.depth, 0.9),
     h = high(g, 3.65);
+  if (g.doorHeight || g.windows?.length) return awning(g, w, g.cover, darkWood);
   // Cantilevered timber window, widening out from a narrow, bracketed sill.
   const variant = g.seed % 3;
   if (variant) {
@@ -384,10 +498,48 @@ function newar(g: HouseFront): void {
   shed(g, w, d, h, h * 0.9, g.cover, darkWood);
 }
 
+/** Open veranda, with two low stone benches and a crossbeam above the measured ground-floor lights. */
+function veranda(g: HouseFront): boolean {
+  const doorHeight = g.doorHeight;
+  if (!doorHeight || g.floor || g.width < 3.8 || g.depth < 1.15) return false;
+  const w = halfSpan(g, 3.1),
+    d = Math.min(g.depth, 2.05),
+    edge = w - 0.21,
+    aisle = (g.doorWidth ?? 1) / 2 + 0.19,
+    windows = (g.windows ?? []).filter(o => Math.abs(o.x) < w + o.width / 2 && o.bottom < doorHeight),
+    head = Math.max(doorHeight, ...windows.map(o => o.top)),
+    top = Math.min(head + 0.92, g.height - 0.08);
+  if (edge < aisle + 0.46 || top < head + 0.66 || !clear(g, -w, w, head + 0.09, top)) return false;
+  for (const x of [-edge, edge]) if (!clear(g, x - 0.13, x + 0.13, 0, top)) return false;
+  for (const [l, r] of [
+    [-edge, -aisle],
+    [aisle, edge],
+  ])
+    if (!clear(g, l, r, 0, 0.4)) return false;
+  const y = d * 0.76;
+  for (const [l, r] of [
+    [-edge, -aisle],
+    [aisle, edge],
+  ]) {
+    g.box(l, r, 0, y + 0.12, 0, 0.13, basalt);
+    g.box(l + 0.08, r - 0.08, 0.08, 0.45, 0.13, 0.33, stone);
+    g.box(l, r, 0, 0.51, 0.33, 0.4, cedar);
+  }
+  for (const x of [-edge, edge]) {
+    g.box(x - 0.13, x + 0.13, y - 0.13, y + 0.13, 0, 0.28, basalt);
+    g.box(x - 0.07, x + 0.07, y - 0.07, y + 0.07, 0.28, head + 0.12, wood);
+  }
+  g.box(-w, w, y - 0.09, y + 0.09, head + 0.09, head + 0.32, darkWood);
+  hip(g, w, d, top, head + 0.35, g.cover, wood);
+  return true;
+}
+
 function javanese(g: HouseFront): void {
+  if (veranda(g)) return;
   const w = halfSpan(g, 3),
     d = Math.min(g.depth, 1.7),
     h = high(g, 2.9);
+  if (!g.floor && (g.doorHeight || g.windows?.length)) return awning(g, w, g.cover, wood);
   // The emper is open on three sides. Hip ends wrap the two flanking timber posts.
   const shoulder = w * 0.73,
     ridge = h * 0.99,

@@ -124,6 +124,53 @@ describe('regional dwelling frontages', () => {
       }
     }
   });
+  it('fits a Chinese gallery, Newar window projection and Javanese veranda to the same measured openings', () => {
+    const [a, b] = footprint[0].outer,
+      source = new RoofBuilder(),
+      openings = [[3.45, 4.55, 0, 2.1]];
+    facadeDoor(source, a, b, 1, 3.45, 4.55, 0, 2.1, 0.04, LIT_WINDOW);
+    for (const x of [1.85, 5.15])
+      for (const [bottom, top] of [
+        [0.95, 2.05],
+        [3.8, 5.16],
+      ]) {
+        facadeQuad(source, a, b, 1, x, x + 1, bottom, top, 0.04, OPENING);
+        openings.push([x, x + 1, bottom, top]);
+      }
+    const v = { ...volume, wall_height_m: 6.5, roof_mesh: source.mesh() },
+      unchanged = JSON.stringify(v.roof_mesh);
+    const fitted = (culture: string) => {
+      const { frame, mesh } = detailedHouseFront({ ...house(culture), volumes: [v] })!;
+      expect(frame.windows).toHaveLength(4);
+      expect(mesh.faces.reduce((sum, f) => sum + f.vertices.length - 2, 0)).toBeLessThan(440);
+      // Even in a straight-on view no ornament projects across the glazing or the doorway.
+      const blocked = mesh.faces.some(face => {
+        const xs = face.vertices.map(i => mesh.vertices[i].x),
+          zs = face.vertices.map(i => mesh.vertices[i].z);
+        return openings.some(([l, r, low, high]) => Math.max(...xs) > l && Math.min(...xs) < r && Math.max(...zs) > low && Math.min(...zs) < high);
+      });
+      expect(blocked, culture).toBe(false);
+      return mesh.vertices;
+    };
+    const gallery = fitted('chinese'),
+      bay = fitted('newar'),
+      veranda = fitted('javanese-courts');
+    expect(Math.max(...gallery.map(p => p.z))).toBeGreaterThan(5.5);
+    expect(Math.min(...gallery.map(p => p.z))).toBe(0);
+    expect(Math.min(...bay.map(p => p.z))).toBeGreaterThan(2.9);
+    expect(Math.min(...bay.map(p => p.y))).toBeCloseTo(-0.88);
+    expect(Math.max(...veranda.map(p => p.z))).toBeLessThan(3.2);
+    expect(Math.min(...veranda.map(p => p.y))).toBeCloseTo(-2.05);
+    expect(JSON.stringify(v.roof_mesh)).toBe(unchanged);
+  });
+  it('leaves the neighbouring doorway open on a short frontage', () => {
+    const [a, b] = footprint[0].outer,
+      source = new RoofBuilder();
+    for (const x of [3.45, 5.25]) facadeDoor(source, a, b, 1, x, x + 1.1, 0, 2.1, 0.04, LIT_WINDOW);
+    const front = detailedHouseFront({ ...house('javanese-courts'), volumes: [{ ...volume, roof_mesh: source.mesh() }] })!;
+    expect(front.frame.x).toBeCloseTo(4);
+    expect(Math.max(...front.mesh.vertices.map(v => v.x))).toBeLessThan(5.25);
+  });
   it('keeps native low-eaved snow and hide shelters eligible for their fitted entrance', () => {
     for (const culture of ['inuit-camp', 'native-plains']) {
       const b = house(culture);
