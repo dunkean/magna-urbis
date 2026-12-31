@@ -79,6 +79,25 @@ describe('shared render customization', () => {
     expect(supportsRenderColor('river', 'render-v2')).toBe(false);
     expect(supportsRenderColor('contour', 'render-v2')).toBe(true);
   });
+  it('thins a tropical canopy on the same relief when switching to desert and restores it on reset', async () => {
+    const settings = defaultSettings();
+    settings.terrain = { climate: 'tropical' };
+    settings.appearance = { style: 'atlas', composition: presetComposition('satellite') };
+    const height = new Float32Array(64).fill(100);
+    const world = { seed: '42', options: { biome: 'tropical' }, mapSize: 1024, terrain: { height: { w: 8, h: 8, cell: 128, data: height }, water: new Uint8Array(64) } } as World;
+    const read = () => v2DisplayForest(world, settings, resolveSettingsAppearance(settings, world, 'view2d'));
+    const tropical = (await read())!;
+    Object.assign(world.terrain, { v2ForestField: tropical });
+    settings.appearance.biome = 'desert';
+    const desert = (await read())!;
+    const cover = (rgba: Uint8Array) => rgba.reduce((sum, value, i) => sum + (i % 4 === 0 ? value : 0), 0);
+    expect(cover(desert.rgba)).toBeLessThan(cover(tropical.rgba));
+    expect(read()).toBe(desert);
+    delete settings.appearance.biome;
+    expect(read()).toBe(tropical);
+    expect(world.terrain.height.data).toBe(height);
+    expect(settings.terrain.climate).toBe('tropical');
+  });
   it('repaints satellite canopy over retained heights and caches it without changing terrain or generation settings', async () => {
     const settings = defaultSettings();
     settings.terrain = { forest: { enabled: true, density: 1, clearings: 0.45 } };

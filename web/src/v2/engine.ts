@@ -8,6 +8,7 @@ import { COMPACT_VERSION } from '../../../rust/bridge/terrainPhasor';
 import { CLIMATE_ZONE_BASE, CLIMATE_ZONE_VALUES } from '../../../rust/bridge/terrainClimate';
 import { Rng } from '../gen/core/rng';
 import { urbanSeed } from './urbanSeeds';
+import { localRoadEdits } from './roadMap';
 import { cultureOnMap } from './environmentCultures';
 import { readGenerationSeed, seedRoot, seedSubset, stepSeed, writeGenerationSeed } from '../../../rust/bridge/generationSeed';
 import { optionsForMainSettlement, sizeForPop, SETTLEMENT_OVERRIDE_KEYS, type Options, type SettlementOverrides } from '../gen/options';
@@ -730,7 +731,7 @@ async function buildTown(
       townBridges[key] = result.bridges;
     }
   }
-  const editedStreets = settings.roadOverrides?.towns?.[key];
+  const editedStreets = localRoadEdits(world, settings.roadOverrides)?.towns?.[key];
   if (backend === 'typescript' && settlement.urban && editedStreets?.length) {
     settlement.urban = (await import('./urbanRoadEditing')).replayClassicTownStreets(world, key, settlement.urban, editedStreets);
     if (settlement.main) world.urban = settlement.urban;
@@ -830,7 +831,8 @@ async function finishTowns(world: World, settings: V2Settings, onProgress?: Prog
     );
     world.landuse = rural.layer;
   }
-  if (settings.roadOverrides?.routes) (await import('./roadOverrides')).replayRuralRoads(world, settings.roadOverrides.routes);
+  const routes = localRoadEdits(world, settings.roadOverrides)?.routes;
+  if (routes) (await import('./roadOverrides')).replayRuralRoads(world, routes);
   if (settings.landEdits?.length) {
     const { landEditsOf, withLandEdits } = await import('./landEdits');
     world.landuse = withLandEdits(world, landEditsOf(settings, world)).landuse;

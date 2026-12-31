@@ -4,8 +4,46 @@ import { compositionFields, writeCompositionField } from '../src/ui/compositionC
 import { defaultSettings } from '../src/v2/settings';
 import { parseProject, serializeProject } from '../src/v2/project';
 import { resolveStyle } from '../src/render/style/resolve';
+import { seasonPaint } from '../src/render/seasonPalette';
+import { mapWeather } from '../src/v2/display/mapWeather';
+import { materialWorldInputs } from '../src/v2/display/materialInputs';
+import { displayTerrainSettings } from '../src/v2/displayBiome';
+import type { World } from '../src/gen/types';
 
 describe('sea ice display calendar', () => {
+  it('keeps the default pack in the Arctic and confines Nordic and Alpine ice to midwinter', () => {
+    for (const zone of ['temperate', 'continental', 'steppe', 'wetland', 'desert', 'savanna', 'tropical', 'mediterranean'] as const) {
+      expect(calendarSeason(zone).seaIce).toEqual([0, 0, 0, 0]);
+    }
+    for (const zone of ['alpine', 'nordic'] as const) {
+      const ice = (date: number) => seasonPaint(date, zone).seaIce;
+      expect(ice(0)).toBeGreaterThan(0);
+      expect(ice(1 / 24)).toBeCloseTo(ice(0) / 2);
+      expect(ice(23 / 24)).toBeCloseTo(ice(1 / 24));
+      for (const date of [0.1, 0.25, 0.5, 0.75, 0.9]) expect(ice(date)).toBe(0);
+    }
+    expect(seasonPaint(0.5, 'arctic').seaIce).toBeGreaterThan(0);
+    expect(seasonPaint(0.5, 'temperate', { seaIceSummer: 0.2 }).seaIce).toBe(0.2);
+  });
+
+  it('shares the displayed climate across the GPU, palette and flat map, independently of lake ice', () => {
+    const settings = defaultSettings();
+    const world = { options: { biome: 'temperate' }, mapSize: 4000 } as World;
+    for (const zone of ['continental', 'alpine', 'arctic'] as const) {
+      settings.appearance!.biome = zone;
+      const terrain = displayTerrainSettings(settings, world.mapSize);
+      for (const date of [0, 1 / 24, 0.125, 0.5]) {
+        settings.appearance!.composition!.effects.season = date;
+        const r = resolveStyle(settings.appearance, { mapStyle: 'parchment' }, { nativeCities: true }, 'view2d');
+        const { water } = materialWorldInputs(terrain, r, '42', true).world;
+        const flat = mapWeather(world, settings, date);
+        expect(water.seaIce).toBe(seasonPaint(date, zone).seaIce);
+        expect(flat.seaIce).toBe(water.seaIce);
+        if (zone === 'continental' && date === 0) expect(flat.freshIce).toBeGreaterThan(0);
+      }
+    }
+  });
+
   it('maps the four season centres and applies zone defaults or explicit overrides', () => {
     for (let index = 0; index < 4; index++) expect(seasonWeights(index / 4)).toEqual([0, 1, 2, 3].map(i => Number(i === index)));
     expect(calendarSeason('arctic').seaIce).toEqual(ZONE_SEASONS.arctic.seaIce);

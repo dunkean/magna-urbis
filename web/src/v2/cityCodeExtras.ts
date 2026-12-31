@@ -205,7 +205,12 @@ const streetEdit = (v: unknown) => record(v) && string(v.id) && string(v.layout)
 const report = (v: unknown) => record(v) && roadClass(v.requested) && nullable(v.class, roadClass) && nullable(v.gateway, string) && nullable(v.point, point) && nullable(v.reason, string) && optional(v.connected, boolean);
 const exitEdit = (v: unknown) => record(v) && boolean(v.present) && report(v.report);
 const roadEdits = (v: unknown) =>
-  record(v) && optional(v.routes, routes => dict(routes, pieces => list(pieces, roadPiece))) && optional(v.towns, towns => dict(towns, edits => list(edits, streetEdit))) && optional(v.exits, exits => dict(exits, exitEdit)) && optional(v.fromDisabled, boolean);
+  record(v) &&
+  optional(v.on, string) &&
+  optional(v.routes, routes => dict(routes, pieces => list(pieces, roadPiece))) &&
+  optional(v.towns, towns => dict(towns, edits => list(edits, streetEdit))) &&
+  optional(v.exits, exits => dict(exits, exitEdit)) &&
+  optional(v.fromDisabled, boolean);
 const exitCounts = (v: unknown) => record(v) && Object.entries(v).every(([key, count]) => (REGIONAL_EXIT_CLASSES as readonly string[]).includes(key) && natural(count) && count <= MAX_REGIONAL_EXITS);
 
 export function readExtras(code: string): Extras {

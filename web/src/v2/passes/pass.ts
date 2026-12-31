@@ -31,7 +31,7 @@ export const PASSES: Readonly<Record<PassName, PassSpec>> = {
   },
   frame: { inputs: ['ground style', 'relief and frame visibility', 'layers.decor'], owns: ['frame vector SVG'], invalidation: 'frame ink and visibility' },
   cartography: {
-    inputs: ['keys.cartography', 'revisions.roads|landuse|settlements|names|terrain', 'layers.roads|landuse|city|labels|decor'],
+    inputs: ['keys.cartography', 'display climate and forest settings for canopy and brushes', 'revisions.roads|landuse|settlements|names|terrain', 'layers.roads|landuse|city|labels|decor'],
     owns: ['CanvasRenderer (Path2D caches)', 'export overlay raster'],
     invalidation: 'palette, roads, land use, painted, vegetation, world products',
   },
@@ -70,12 +70,14 @@ export function passKeys(i: PassInput): Record<PassName, string> {
   const { r, revisions: v, layers: l } = i,
     k = r.keys;
   const cartLayers = j(l.roads, l.landuse, l.city, l.streets, l.labels, l.decor, l.background, l.terrain, l.water, l.decor);
+  // The vector overlay caches tree marks by tile. Refresh its field along with the ground when repainting a retained map.
+  const woods = r.vegetation.symbols === 'canopy' || r.cartography.painted ? [i.forestEffective, k.forest] : null;
   return {
     terrainLook: j(i.material, k.terrainLook, k.forest, l.landuse === false, v.terrain, v.hydrology, v.roads, v.landuse, i.townGround ?? j(v.cities, v.settlements), i.activities, i.forestEffective),
     // The date moves the water only through its drawn regime (dry beds, ice): a date that keeps it redraws no water.
     water: j(k.water, v.terrain, v.hydrology, l.water, i.materialWater, rel(i), isResourceDiagnostic(r.diagnostic) ? v.settlements : null, drawnWaterKey({ zone: i.climateZone, season: r.ground.season, calendar: r.ground.calendar }), i.effective, i.moats ?? ''),
     frame: !rel(i) && r.ground.layers.frame && l.decor !== false ? j(r.ground.style, v.terrain) : '',
-    cartography: j(k.cartography, !!i.material, r.quality, v.roads, v.landuse, v.settlements, v.names, v.terrain, i.worldSig, cartLayers),
+    cartography: j(k.cartography, !!i.material, r.quality, v.roads, v.landuse, v.settlements, v.names, v.terrain, i.worldSig, i.climateZone, woods, cartLayers),
     overlays: j(k.overlays, k.roads, l.labels, l.decor),
     semantic: j(k.semantic, l.landuse),
     city: i.activities || Object.keys(v.cities).length ? j(v.cities, v.terrain, i.cityPreview, i.activities, i.handEdits) : '',

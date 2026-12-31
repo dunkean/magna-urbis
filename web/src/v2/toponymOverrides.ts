@@ -9,6 +9,13 @@ import type { LabelEdit } from './mapLabels';
  * Stable name-entry ids and settlement keys let project files and share codes restore the authored names.
  */
 export const TOPONYM_MAX_LENGTH = 200;
+
+/** Export only the literal names set by the user. Styling, pins and generated variants stay in the project. */
+export function manualNames({ naming }: Pick<V2Settings, 'naming'>) {
+  const places = Object.fromEntries(Object.entries(naming?.places ?? {}).filter(([, name]) => name.trim()));
+  const labels = Object.fromEntries(Object.entries(naming?.labels ?? {}).flatMap(([id, edit]) => (edit.text?.trim() ? [[id, { text: edit.text }]] : [])));
+  return { format: 'magna-urbis-v2-names', version: 1, places, labels };
+}
 export type ToponymVisibility = 'auto' | 'show' | 'hide';
 /** Label kinds whose name is attached to a native city object without a generated name entry. */
 const OBJECT_KINDS = new Set(['quarter', 'parcel', 'building']);

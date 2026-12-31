@@ -1,5 +1,9 @@
 ## Alpha 0.3.33
 
+- Keep hand-drawn roads and their junctions on the map where you drew them.
+- Changing the display biome refreshes forest density and tree symbols on the existing map.
+- By default, sea ice appears year-round in the Arctic and only around midwinter in Nordic and Alpine climates.
+- Export only the names you typed with Names · JSON.
 - Share the exact map size, river settings, road choices, town lists, manual sites and sprawl. Pasting a full code in the seed field opens the import dialog.
 - Start fresh without inheriting the last map’s generation settings. Reset also clears hidden terrain overrides, and copying a code warns when generation is pending.
 - Open large towns in 3D with less initial memory. Roofs and façades gain detail as you approach, with hillside doors and foundations kept at their original heights.

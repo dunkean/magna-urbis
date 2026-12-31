@@ -2,7 +2,7 @@
  *
  * The material styles read the same calendar in their shaders (`ZONE_SEASONS`). Held as display state, like the forest tone:
  * the palette is resolved in many places and every one of them must agree. */
-import { calendarSeason, seasonWeights, type SeasonCalendar } from '../../../rust/bridge/terrainRenderV2Zones';
+import { calendarSeason, seaIceAt, seasonWeights, type SeasonCalendar } from '../../../rust/bridge/terrainRenderV2Zones';
 import { CLIMATE_ZONE_VALUES, type ClimateValues, type ClimateZone } from '../../../rust/bridge/terrainClimate';
 import { AUTUMN_CROWN_MEAN } from '../../../rust/bridge/terrainForestSeason';
 import { ColorSlot } from './gpu/contract';
@@ -294,7 +294,7 @@ export function seasonPaint(value: number, climateZone: ClimateZone, edits?: Sea
     year = calendarSeason(climateZone, edits),
     blend = (row: readonly number[]): number => row.reduce((sum, v, i) => sum + v * w[i], 0),
     herb = ochreHerb([0, 1, 2].map(i => blend(year.herb.map(c => c[i])) / year.herb[2][i]));
-  return { herb, leaf: blend(year.leaf), evergreen: year.leaf[0], snow: blend(year.snow), spring: w[1], autumn: w[3], seaIce: blend(year.seaIce), winter: w[0] };
+  return { herb, leaf: blend(year.leaf), evergreen: year.leaf[0], snow: blend(year.snow), spring: w[1], autumn: w[3], seaIce: seaIceAt(climateZone, year.seaIce, w), winter: w[0] };
 }
 
 /** Cartographic water follows the same calendar as land; shore ice is strongest at the coastal end. */

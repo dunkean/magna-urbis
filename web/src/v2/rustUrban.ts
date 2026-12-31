@@ -20,6 +20,7 @@ import { differenceS } from '../gen/geo/bool';
 import { ribbon } from '../gen/geo/offset';
 import { pointInRing } from '../gen/geo/poly';
 import { streetSeedConfig, urbanSeed } from './urbanSeeds';
+import { localRoadEdits } from './roadMap';
 import { engineIdentityOf } from './runtimeChoices';
 import type { CityGroundRaster } from '../render/cityGround';
 import { siteVisualScene, type CityPlacementRequest } from '../ui/urbanSilhouettes';
@@ -779,7 +780,7 @@ export async function generateRustTown(
           ...(growthSource ? { growthSource } : {}),
           layouts: retainedLayouts ?? [],
           importedLayout,
-          streetEdits: previous?.streetEdits ?? settings.roadOverrides?.towns?.[key],
+          streetEdits: previous?.streetEdits ?? localRoadEdits(world, settings.roadOverrides)?.towns?.[key],
           buildingIds: [],
           warnings: [],
         };

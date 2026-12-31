@@ -4,7 +4,7 @@ import { retainedCaveField } from '../../../../rust/bridge/terrainCave';
 import type { ForestField, ForestOccupation } from '../../../../rust/bridge/terrainForest';
 import { shoreRingFor } from '../../../../rust/bridge/terrainForestBeach';
 import { hydrologySegments } from '../../../../rust/bridge/hydrologyRender';
-import { calendarSeason, seasonWeights } from '../../../../rust/bridge/terrainRenderV2Zones';
+import { calendarSeason, seaIceAt, seasonWeights } from '../../../../rust/bridge/terrainRenderV2Zones';
 import type { World } from '../../gen/types';
 import type { ResolvedAppearance } from '../../render/appearanceRecipe';
 import { prepareMaterialRecipe } from '../../render/style/resolve';
@@ -138,7 +138,7 @@ export function materialWorldInputs(effective: TerrainSettings, r: ResolvedAppea
     climate: { temperature: climate.temperature, rainfall: climate.precipitation, zone },
     cave: underdarkCavernOf(r.composition.recipe),
     heightRange,
-    water: { coldOffset: -year.cool, thaw: year.thaw ? blend(year.thaw) : 0, seaIce: zone && blend(year.seaIce), lakeDrawdown: drawn.drop, lakeIce: drawn.ice, riverMouths: false, proceduralLakeShore, fresh: freshWater(season), reach: freshWaterReach(zone), bed: waterBed(zone) },
+    water: { coldOffset: -year.cool, thaw: year.thaw ? blend(year.thaw) : 0, seaIce: seaIceAt(zone, year.seaIce, weights), lakeDrawdown: drawn.drop, lakeIce: drawn.ice, riverMouths: false, proceduralLakeShore, fresh: freshWater(season), reach: freshWaterReach(zone), bed: waterBed(zone) },
   } as const satisfies Extract<MaterialWorldInputs, { kind: 'physical' }>;
   return { world, season };
 }

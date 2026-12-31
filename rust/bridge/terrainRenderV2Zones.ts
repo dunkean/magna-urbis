@@ -70,7 +70,7 @@ export const ZONE_SEASONS: Readonly<Record<ClimateZone, ZoneSeason>> = {
       [1.08, 0.94, 0.74],
     ],
     leaf: [0, 0.55, 1, 0.8],
-    seaIce: [0.55, 0.1, 0, 0],
+    seaIce: NO_ICE,
     wet: STEADY,
     snow: [0.85, 0.05, 0, 0.05],
     rain: 0.25,
@@ -86,7 +86,7 @@ export const ZONE_SEASONS: Readonly<Record<ClimateZone, ZoneSeason>> = {
       [1.08, 0.94, 0.76],
     ],
     leaf: [0, 0.4, 1, 0.75],
-    seaIce: [0.75, 0.3, 0, 0.05],
+    seaIce: [0.75, 0, 0, 0],
     wet: STEADY,
     snow: [1, 0.25, 0, 0.1],
     rain: 0,
@@ -102,7 +102,7 @@ export const ZONE_SEASONS: Readonly<Record<ClimateZone, ZoneSeason>> = {
       [1.07, 0.95, 0.78],
     ],
     leaf: [0, 0.4, 1, 0.75],
-    seaIce: NO_ICE,
+    seaIce: [0.55, 0, 0, 0],
     wet: STEADY,
     snow: [1, 0.35, 0, 0.2],
     rain: 0.15,
@@ -133,7 +133,7 @@ export const ZONE_SEASONS: Readonly<Record<ClimateZone, ZoneSeason>> = {
       [1.04, 0.94, 0.8],
     ],
     leaf: [0, 0.6, 1, 0.7],
-    seaIce: [0.3, 0, 0, 0],
+    seaIce: NO_ICE,
     wet: STEADY,
     snow: [0.6, 0, 0, 0.05],
     rain: 0.3,
@@ -193,7 +193,7 @@ export const ZONE_SEASONS: Readonly<Record<ClimateZone, ZoneSeason>> = {
       [1.08, 0.95, 0.74],
     ],
     leaf: [0, 0.62, 1, 0.85],
-    seaIce: [0.1, 0, 0, 0],
+    seaIce: NO_ICE,
     wet: [0.9, 1.35, 0.75, 1],
     snow: [0.3, 0, 0, 0],
     rain: 0,
@@ -284,4 +284,13 @@ export function seasonWeights(season: number): Year<number> {
   w[i] = 1 - f;
   w[(i + 1) % 4] = f;
   return w as unknown as Year<number>;
+}
+
+/** Fade Nordic and Alpine sea ice over the month either side of midwinter. The normal winter weight spans
+ * six months. Keep the Arctic cycle and explicit spring, summer and autumn settings on the usual calendar. */
+export function seaIceAt(zone: ClimateZone | undefined, ice: Year<number>, weights: Year<number>): number {
+  const [winter, spring, summer, autumn] = weights;
+  const t = Math.max(0, 3 * winter - 2);
+  const peak = zone === 'nordic' || zone === 'alpine' ? t * t * (3 - 2 * t) : winter;
+  return ice[0] * peak + ice[1] * spring + ice[2] * summer + ice[3] * autumn;
 }

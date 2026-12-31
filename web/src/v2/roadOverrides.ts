@@ -4,6 +4,7 @@ import { replaceRoadPieces, roadClassOf, roadSource, samePath } from './networkE
 import { refreshRoadExitConnections, roadExitReports, roadOutput, withRoadExitReports } from './roadEditing';
 import type { UrbanStreetEdit } from './urbanRoadEditing';
 import type { RustTownSnapshot } from './rustUrban';
+import { localRoadEdits, roadMap } from './roadMap';
 
 export interface RoadPiece {
   path: Polyline;
@@ -14,6 +15,8 @@ export interface RoadPiece {
   sites?: [string | null, string | null];
 }
 export interface RoadOverrides {
+  /** Map on which the network was edited by hand. Imported road guides can be used without a map stamp. */
+  on?: string;
   /** Source road before the editor split it at junctions. An empty list removes it. */
   routes?: Record<string, RoadPiece[]>;
   towns?: Record<string, UrbanStreetEdit[]>;
@@ -38,13 +41,12 @@ export function withRoadSources(world: World): World {
 }
 
 export const townRoadSource = (key: string): string => `draw:town-${key}`;
-const mapOf = (world: Pick<World, 'seed' | 'mapSize'>): string => `${world.seed}:${Math.round(world.mapSize)}`;
 /** The recipe with the roads of the place `key` as `world` has them; without them when it has none. */
 export function recordTownRoads(previous: RoadOverrides | undefined, world: World, key: string): RoadOverrides | undefined {
-  const bare = withoutTownRoads(previous, [key]),
+  const bare = withoutTownRoads(localRoadEdits(world, previous), [key]),
     pieces = groups(world).get(townRoadSource(key));
   if (!pieces?.length) return bare;
-  return { ...bare, routes: { ...bare?.routes, [townRoadSource(key)]: pieces }, places: { ...bare?.places, [key]: mapOf(world) } };
+  return { ...bare, routes: { ...bare?.routes, [townRoadSource(key)]: pieces }, places: { ...bare?.places, [key]: roadMap(world) } };
 }
 export function withoutTownRoads(previous: RoadOverrides | undefined, keys: readonly string[]): RoadOverrides | undefined {
   if (!previous?.places || !keys.some(key => previous.places![key] !== undefined)) return previous;
@@ -59,13 +61,14 @@ export function withoutTownRoads(previous: RoadOverrides | undefined, keys: read
   else delete next.routes;
   if (Object.keys(places).length) next.places = places;
   else delete next.places;
-  return Object.keys(next).length ? next : undefined;
+  return Object.keys(next).some(key => key !== 'on') ? next : undefined;
 }
 /** The edits that hold on this map: a place whose roads were laid on another one is linked by the router again. */
 export function roadOverridesOn(world: Pick<World, 'seed' | 'mapSize'>, edits: RoadOverrides | undefined): RoadOverrides | undefined {
+  edits = localRoadEdits(world, edits);
   return withoutTownRoads(
     edits,
-    Object.entries(edits?.places ?? {}).flatMap(([key, on]) => (on === mapOf(world) ? [] : [key])),
+    Object.entries(edits?.places ?? {}).flatMap(([key, on]) => (on === roadMap(world) ? [] : [key])),
   );
 }
 
@@ -94,6 +97,7 @@ const exitKey = (e: ExitReport): string => JSON.stringify([e.requested, e.class,
 
 /** A road transaction replaces just the edited sources. The settings and undo records share immutable geometry. */
 export function recordRoadOverrides(previous: RoadOverrides | undefined, before: World, next: World, wasDisabled = false): RoadOverrides | undefined {
+  previous = roadOverridesOn(before, previous);
   const routes = { ...previous?.routes },
     a = groups(before),
     b = groups(next);
@@ -126,7 +130,7 @@ export function recordRoadOverrides(previous: RoadOverrides | undefined, before:
     result.exits = exits;
     if (previous?.fromDisabled || wasDisabled) result.fromDisabled = true;
   }
-  return Object.keys(result).length ? result : undefined;
+  return Object.keys(result).length ? { ...result, on: roadMap(before) } : undefined;
 }
 
 function applyRoutes(world: World, routes: Record<string, RoadPiece[]>): World {
@@ -141,6 +145,7 @@ function applyRoutes(world: World, routes: Record<string, RoadPiece[]>): World {
 
 /** Apply the recipe to a freshly routed graph, before generation consumes its roads. */
 export function replayRegionalRoads(world: World, edits?: RoadOverrides): World {
+  edits = roadOverridesOn(world, edits);
   if (!edits?.routes && !edits?.exits) return world;
   const routes = edits.routes ?? {};
   let next = applyRoutes(world, routes);
@@ -170,6 +175,7 @@ export function replayRuralRoads(world: World, saved: NonNullable<RoadOverrides[
 /** New regional roads replaced the graph of `source`: the farm lanes that an edit had moved into it come back. The
  * edited ones are already there (`replayRegionalRoads`). */
 export function keepRuralLanes(source: World, world: World, edits?: RoadOverrides): World {
+  edits = localRoadEdits(world, edits);
   const pieces = [...groups(source)].filter(([key]) => key.startsWith('rural:') && !Object.hasOwn(edits?.routes ?? {}, key)).flatMap(([key, parts]) => parts.map(part => ({ ...part, source: key })));
   return replaceRoadPieces(world, [], pieces);
 }

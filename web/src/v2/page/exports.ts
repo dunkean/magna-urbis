@@ -7,6 +7,7 @@ import type { PageActions, PageState } from './contract';
 import { setText, bindTree, translate, registerMessages, numberLocale, insertHTML } from '../i18n';
 import { mapPresentation } from '../mapPresentation';
 import { mapRect } from '../mapDimensions';
+import { manualNames } from '../toponymOverrides';
 import { cityPaletteLook } from '../../render/style/cityPalette';
 import { ruralSemanticLegend } from '../../render/semanticLayer';
 import { withRuralDetails } from '../../render/ruralDetails';
@@ -510,8 +511,7 @@ export function mountExports(state: PageState, actions: PageActions): void {
         give(file, `${name}.${format}.json`);
         if (file.size > MAX_JSON_PROJECT_BYTES) success = 'JSON project downloaded, but it is too large to be opened here again (256 MiB maximum). Use Save map to keep this map.';
       } else if (format === 'names') {
-        const naming = state.settings.naming ?? {};
-        give(new Blob([JSON.stringify({ format: 'magna-urbis-v2-names', version: 1, places: naming.places ?? {}, labels: naming.labels ?? {} }, null, 2)], { type: 'application/json' }), `${name}.names.json`);
+        give(new Blob([JSON.stringify(manualNames(state.settings), null, 2)], { type: 'application/json' }), `${name}.names.json`);
       } else if (format === 'seed') {
         give(new Blob([JSON.stringify({ format: 'magna-urbis-v2-seed', version: 1, seed: state.settings.options.seed })], { type: 'application/json' }), `${name}.seed.json`);
       } else if (format === 'heightmap') {

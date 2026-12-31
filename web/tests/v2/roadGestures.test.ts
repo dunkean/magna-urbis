@@ -5,7 +5,7 @@ import { addRoadEntries, commitRoutedRoads, connectedRoadControls, cutRoadContro
 import { editableRoadGeometry, roadGeometry } from '../../src/v2/roadControlModel';
 import { editableUrbanRoads, syncUrbanRoadEdits } from '../../src/v2/urbanRoadEditing';
 import { addRoad, deleteRoad } from '../../src/v2/networkEdits';
-import { recordRoadOverrides, replayRegionalRoads, withRoadSources } from '../../src/v2/roadOverrides';
+import { recordRoadOverrides, replayRegionalRoads, roadOverridesOn, withRoadSources } from '../../src/v2/roadOverrides';
 import { parseProject, serializeProject } from '../../src/v2/project';
 import { defaultSettings } from '../../src/v2/settings';
 
@@ -29,6 +29,24 @@ function fixture(): World {
   } as unknown as World);
 }
 describe('road point, segment and line gestures', () => {
+  it('keeps a drawn road, its T junction and its boundary entry on the edited map through save and rerouting', () => {
+    const map = withRoadSources(fixture()),
+      drawn = addRoad(map, [p(200, 200), p(200, 0)], { editorSource: 'draw:A', cls: 'local', snap: 1 }),
+      next = addRoadEntries(drawn.world, drawn.road!, [1]),
+      settings = defaultSettings();
+    settings.roadOverrides = recordRoadOverrides(undefined, map, next);
+    const saved = parseProject(serializeProject(settings)).settings.roadOverrides;
+    expect(replayRegionalRoads(map, saved).roads?.some(r => r.editorSource === 'draw:A')).toBe(true);
+    expect(roadOverridesOn({ ...map, mapSize: 2000 }, saved)).toBeUndefined();
+    const other = { ...map, seed: 'another' };
+    expect(roadOverridesOn(other, saved)).toBeUndefined();
+    expect(replayRegionalRoads(other, saved)).toBe(other);
+    const b = addRoad(other, [p(550, 550), p(600, 700)], { editorSource: 'draw:B', cls: 'track', snap: 1 }),
+      edited = recordRoadOverrides(saved, other, b.world);
+    expect(Object.keys(edited!.routes!)).toEqual(['draw:B']);
+    expect(edited!.exits).toBeUndefined();
+    expect(replayRegionalRoads(map, edited)).toBe(map);
+  });
   it('adds one road at a sampled T without repeating the junction on either side', () => {
     const w = fixture(),
       controls = [p(200, 200), p(210, 300), p(230, 350)];

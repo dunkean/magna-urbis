@@ -104,6 +104,18 @@ describe('render passes', () => {
     expect(before.terrainLook).not.toBe(after.terrainLook);
     expect(before.city).toBe(after.city);
   });
+  it('updates painted woods and the ground together when a retained map becomes a desert', () => {
+    const r = resolveStyle({ ...v2, painted: true, vegetation: 'canopy' }, base, { nativeCities: true }, 'view2d');
+    expect(r.cartography.painted || r.vegetation.symbols === 'canopy').toBe(true);
+    const keys = (climateZone: 'temperate' | 'desert', density: number) =>
+      passKeys({ r, revisions, layers: {}, effective: climateZone, climateZone, forestEffective: JSON.stringify([{ density }, climateZone]), worldSig: 'same world' });
+    const before = keys('temperate', 1),
+      desert = keys('desert', 1);
+    expect(desert.cartography).not.toBe(before.cartography);
+    expect(desert.terrainLook).not.toBe(before.terrainLook);
+    expect(desert.cartography).not.toBe(keys('desert', 0.5).cartography);
+    expect(desert.city).toBe(before.city);
+  });
   it('refreshes the ground and water after geometry changes within the same terrain', async () => {
     expect(await reruns(v2, v2, { ...revisions, hydrology: 90 })).toEqual(['terrainLook', 'water']);
   });

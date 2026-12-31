@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { defaultSettings } from '../src/v2/settings';
+import { manualNames } from '../src/v2/toponymOverrides';
 import { parseProject, serializeProject } from '../src/v2/project';
 import { encodeCityCode, decodeCityCode } from '../src/v2/cityCode';
 import { applyLabelEdits, labelCandidates } from '../src/v2/mapLabels';
@@ -15,6 +16,17 @@ const base = () => {
 };
 const town = { id: 'settlement:east', town: 'east' },
   river = { id: 'river:abc', kind: 'river' };
+
+it('exports typed names without the other edits attached to labels', () => {
+  const settings = base();
+  settings.naming = { labels: { 'river:abc': { hidden: true }, 'building:1': { description: 'Castle' } } };
+  renameToponym(settings, town, 'East');
+  renameToponym(settings, river, 'Ouse');
+  expect(manualNames(settings)).toEqual({ format: 'magna-urbis-v2-names', version: 1, places: { east: 'East' }, labels: { 'river:abc': { text: 'Ouse' } } });
+  resetToponymName(settings, river);
+  expect(manualNames(settings).labels).toEqual({});
+  expect(settings.naming.labels?.['river:abc']?.hidden).toBe(true);
+});
 
 describe('V2 toponym overrides', () => {
   it('renames, refuses empty text, resets to the generated name and toggles visibility', () => {

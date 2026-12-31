@@ -1,6 +1,8 @@
 import { getLanguage, translate } from '../i18n';
 import { editableRuralRoads } from '../ruralRoadEditing';
 import { editableUrbanRoads } from '../urbanRoadEditing';
+import { roadOverridesOn } from '../roadOverrides';
+import { roadMap } from '../roadMap';
 /**
  * The road of a building placed by hand: a small choice after placing it (road, path or nothing), the last answer
  * offered first. The road is an ordinary drawn road of the map (`draw:<building>`): it can be edited like the others,
@@ -89,7 +91,7 @@ export function withoutBuildingRoad(settings: V2Settings, world: World, id: stri
     const { [source]: _gone, ...routes } = settings.roadOverrides.routes,
       { routes: _routes, ...rest } = settings.roadOverrides;
     const next = Object.keys(routes).length ? { ...rest, routes } : rest;
-    if (Object.keys(next).length) settings.roadOverrides = next;
+    if (Object.keys(next).some(key => key !== 'on')) settings.roadOverrides = next;
     else delete settings.roadOverrides;
   }
   return own.length ? deleteRoads(world, own) : world;
@@ -112,7 +114,10 @@ export async function withBuildingRoad(state: PageState, actions: PageActions, w
   const source = sourceOf(building.id),
     { world: next } = addRoad(bare, path, { snap: Math.min(5, Math.hypot(path[0].x-path.at(-1)!.x, path[0].y-path.at(-1)!.y)*.35), cls, editorSource: source }),
     pieces = (next.roads ?? []).flatMap((road, i) => (road.editorSource === source ? [{ path: road.path, width: road.width, cls: roadClassOf(next, i) }] : []));
-  if (pieces.length) state.settings.roadOverrides = { ...state.settings.roadOverrides, routes: { ...state.settings.roadOverrides?.routes, [source]: pieces } };
+  if (pieces.length) {
+    const previous = roadOverridesOn(world, state.settings.roadOverrides);
+    state.settings.roadOverrides = { ...previous, on: roadMap(world), routes: { ...previous?.routes, [source]: pieces } };
+  }
   return next;
 }
 
