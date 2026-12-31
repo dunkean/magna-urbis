@@ -1,5 +1,6 @@
 ## Alpha 0.3.33
 
+- Redraw the old and new sites of relocated buildings separately and refresh waterfront works after town edits.
 - Set roof and wall palettes on farms, isolated buildings and copies. Assigned colours take priority over colours by use.
 - Duplicate, move and turn a building with all its wings together. Placement checks every wing.
 - Road access warnings now distinguish a single settlement. Undo identifies the building action.

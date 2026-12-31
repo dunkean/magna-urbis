@@ -337,10 +337,17 @@ function townChanges(a: RustTownSnapshot | undefined, b: RustTownSnapshot | unde
       if (old && gone.has(old)) {
         gone.delete(old);
         if (sameLook(old, item)) continue;
-        const box = union(buildingBox(old), buildingBox(item));
-        pushBox(box, out);
+        // A quarter reroll can reuse a site id on the far side of the district.
+        // Invalidate both footprints. Nothing moved across the ground in between.
+        const from = buildingBox(old),
+          to = buildingBox(item);
+        pushBox(from, out);
+        pushBox(to, out);
         // Same occupation surfaces: a roof, storey, material or variant change. Volumes redraw, the ground keeps.
-        if (!sameOccupation(old, item)) pushBox(box, occupation);
+        if (!sameOccupation(old, item)) {
+          pushBox(from, occupation);
+          pushBox(to, occupation);
+        }
         continue;
       }
       const box = buildingBox(item);
@@ -354,7 +361,7 @@ function townChanges(a: RustTownSnapshot | undefined, b: RustTownSnapshot | unde
     }
   }
   if (a?.layouts !== b?.layouts) {
-    const layouts = (town: RustTownSnapshot | undefined): unknown[] => (town?.layouts ?? []).flatMap(layout => [...layout.streets, ...layout.blocks.map(block => block.shape), ...(layout.enclosures ?? [])]);
+    const layouts = (town: RustTownSnapshot | undefined): unknown[] => (town?.layouts ?? []).flatMap(layout => [...layout.streets, ...layout.blocks.map(block => block.shape), ...(layout.enclosures ?? []), ...(layout.structure?.quays ?? [])]);
     const start = out.length;
     changedGeometry(layouts(a), layouts(b), value => value, out);
     // Streets clear the woods and enclosures cut clearings: every layout change is an occupation change.
@@ -473,7 +480,8 @@ export const meetsRects = (box: EditRect, rects: readonly EditRect[]): boolean =
 function mergeRects(boxes: readonly EditRect[]): EditRect[] {
   const out: EditRect[] = [];
   for (const box of boxes) {
-    let next = box, first = out.length;
+    let next = box,
+      first = out.length;
     for (let i = 0; i < out.length;) {
       if (!rectsOverlap(next, out[i])) {
         i++;

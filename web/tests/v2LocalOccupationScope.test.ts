@@ -59,6 +59,29 @@ it('scopes a changed footprint to its old and new surfaces on the ground', () =>
   expect(localOccupationRegions(world, removed)!.length).toBe(1);
 });
 
+it('keeps the ground between distant old and new quarter sites untouched', () => {
+  const world = fixture();
+  const moved = edited(world, 5, house('main-5', 840));
+  const { rects, occupation } = editedTownScopes(world, moved, 'main');
+  for (const boxes of [rects, occupation]) {
+    expect(boxes).toHaveLength(2);
+    expect(boxes!.some(r => r.x0 <= 120 && r.x1 >= 132)).toBe(true);
+    expect(boxes!.some(r => r.x0 <= 840 && r.x1 >= 852)).toBe(true);
+    expect(boxes!.some(r => r.x0 <= 480 && r.x1 >= 480)).toBe(false);
+  }
+});
+
+it('refreshes just the new waterfront after a harbour assignment', () => {
+  const world = fixture();
+  const next = structuredClone(world);
+  const layout = nativeCityRecords(next)!.main.layouts[0];
+  layout.structure = { quays: [{ kind: 'jetty', parcelId: 'pier', shape: { outer: ring(100, 800), holes: [] }, material: 'timber', deck_z_m: 2 }] } as typeof layout.structure;
+  const { rects } = editedTownScopes(world, { ...next, terrain: world.terrain, roads: world.roads, landuse: world.landuse }, 'main');
+  expect(rects).toHaveLength(1);
+  expect(rects![0].y0).toBeGreaterThan(700);
+  expect(rects![0].y1).toBeGreaterThanOrEqual(812);
+});
+
 it('carries both scopes across the worker boundary', () => {
   const world = fixture();
   const variant = edited(world, 3, house('main-3', 80, 'flat'));
