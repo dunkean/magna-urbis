@@ -12,6 +12,7 @@ Dated design specifications and engine plans. They preserve intent and proposed 
 
 ## Engine
 
+- [Reproducibility, share codes and settings across sessions (FR)](AUDIT_REPRODUCTIBILITE_MU_FR.md).
 - [Streaming town geometry, hillside foundations and project size (FR)](RENDU_PROCEDURAL_MU_FR.md).
 - [Binary projects, building data and regional size estimates (FR)](SAUVEGARDE_URBAINE_FR.md).
 - [Building plans, dungeons and linked maps — feasibility study (FR)](PLANS_DONJONS_SOUS_CARTES_FR.md).
