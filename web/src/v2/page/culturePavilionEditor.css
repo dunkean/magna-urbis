@@ -1,0 +1,46 @@
+.culture-pavilion-grid {
+  position: relative;
+  width: min(100%, 290px);
+  margin: 8px auto;
+  aspect-ratio: 1;
+  background: #182527;
+  border: 1px solid #87978b;
+  border-radius: 6px;
+}
+.culture-pavilion-grid svg {
+  width: 100%;
+  fill: #d7af5f48;
+  stroke: #f0c68a;
+  stroke-width: 0.075;
+}
+.culture-pavilion-grid.invalid svg {
+  fill: #e4645840;
+  stroke: #f48478;
+}
+.culture-pavilion-grid button {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 10%;
+  height: 10%;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+}
+.culture-pavilion-grid button::before {
+  content: '';
+  display: block;
+  width: 16%;
+  aspect-ratio: 1;
+  margin: auto;
+  background: #8caaa2;
+  border-radius: 50%;
+}
+.culture-pavilion-grid button:is(:hover, :focus-visible, [aria-pressed='true'])::before {
+  width: 42%;
+  background: #ffda92;
+}
+.culture-pavilion input:invalid {
+  border-color: #f48478;
+}

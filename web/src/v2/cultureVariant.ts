@@ -5,9 +5,10 @@ import { assignPalette, assignedPalette, CULTURE_COLOURS, PRESET_PALETTES } from
 import type { V2Settings, V2UrbanControls, V2UrbanSettings } from './contracts';
 import { urbanCultureChoices } from './urbanControlSchema';
 import { urbanEffectiveValues } from './urbanControls';
+import { validPavilion, type CulturePavilion } from './culturePavilion';
 
 export const VARIANT_FACETS = ['streets', 'plots', 'houses', 'monuments'] as const;
-export type CultureVariant = { base: string; palette?: string; surface?: RoadPavement } & Partial<Record<(typeof VARIANT_FACETS)[number], string>>;
+export type CultureVariant = { base: string; palette?: string; surface?: RoadPavement; pavilion?: CulturePavilion } & Partial<Record<(typeof VARIANT_FACETS)[number], string>>;
 const cultures = new Set(urbanCultureChoices().map(c => c.value));
 const sources = new Set<string>(['base', ...VARIANT_FACETS]);
 const palettes = new Set([CULTURE_COLOURS, ...PRESET_PALETTES.map(p => p.id)]);
@@ -22,6 +23,7 @@ export function readCultureVariant(text: string): CultureVariant | undefined {
   }
   if (!value || typeof value !== 'object' || Array.isArray(value) || !Object.hasOwn(value, 'base')) return;
   for (const [key, id] of Object.entries(value)) {
+    if (key === 'pavilion' && validPavilion(id)) continue;
     if (typeof id !== 'string') return;
     if (key === 'surface' && (id === 'earth' || id === 'asphalt')) continue;
     if (key === 'palette' ? !palettes.has(id) : !sources.has(key) || !cultures.has(id)) return;
@@ -35,6 +37,7 @@ export function townCultureVariant(settings: V2Settings, key: string, fallback: 
   const layout = local?.layout;
   const recipe: CultureVariant = { base: layout?.culture || fallback };
   if (local?.streetSurface) recipe.surface = local.streetSurface;
+  if (local?.pavilion) recipe.pavilion = structuredClone(local.pavilion);
   for (const facet of VARIANT_FACETS) {
     const styles = layout?.styleSheet?.[facet]?.city?.styles;
     if (styles?.length === 1 && styles[0].culture !== recipe.base) recipe[facet] = styles[0].culture;
@@ -47,6 +50,7 @@ export function townCultureVariant(settings: V2Settings, key: string, fallback: 
 /** Apply only to the inspector's private draft. A variant replaces whole-town sources,
  * keeping local overrides and edits to individual houses, lots and neighbourhoods. */
 export function stageCultureVariant(settings: V2Settings, key: string, variant: CultureVariant): void {
+  if (variant.pavilion !== undefined && !validPavilion(variant.pavilion)) throw new Error('Invalid roof pavilion.');
   // Capture inherited house rules before a local layout culture stops inheriting them.
   const previous = urbanEffectiveValues(settings, { kind: 'settlement', key }) as V2UrbanControls;
   const sheet: StyleSheet = previous.layout?.styleSheet ?? {};
@@ -59,6 +63,8 @@ export function stageCultureVariant(settings: V2Settings, key: string, variant: 
   const town: NonNullable<V2UrbanSettings['local']>[string] = (urban.local[key] ??= {});
   if (variant.surface) town.streetSurface = variant.surface;
   else delete town.streetSurface;
+  if (variant.pavilion) town.pavilion = structuredClone(variant.pavilion);
+  else delete town.pavilion;
   town.layout = { ...town.layout, culture: variant.base, styleSheet: sheet };
   // resolveRustUrbanControls otherwise pins every building to layout.culture. An empty
   // architecture profile lets the native site generator read the houses and monuments facets.

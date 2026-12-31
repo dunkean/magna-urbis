@@ -1,4 +1,5 @@
 import { siteVisualScene } from '../ui/urbanSilhouettes';
+import { validPavilion } from './culturePavilion';
 import { validateLandEdits } from './landEdits';
 import type { Options, World } from '../gen/types';
 import { BIOME_NAMES } from '../gen/biomes';
@@ -236,6 +237,7 @@ export function validateSettings(value: unknown): asserts value is V2Settings {
         validateStageSeeds(local.seeds);
         checkEnum(local.through, stages, 'étape urbaine locale');
         checkEnum(local.streetSurface, ['earth', 'asphalt'], 'sol des rues');
+        if (local.pavilion !== undefined && !validPavilion(local.pavilion)) throw new Error('Pavillon de toiture invalide.');
         delete local.architecture;
         if (local.growth !== undefined && !validTownGrowth(local.growth)) throw new Error(GROWTH_POPULATION_ERROR);
       }

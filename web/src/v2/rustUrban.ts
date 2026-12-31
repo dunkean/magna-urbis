@@ -1,4 +1,5 @@
 import { withStreetSurface } from '../render/roadPavement';
+import { applyCulturePavilion } from './culturePavilion';
 import { cityNamedSite } from '../render/cityGeneration';
 import { defaultCityLayoutConfig as defaultLayoutConfig } from '../render/cityGeneration';
 import polygonClipping from 'polygon-clipping';
@@ -750,7 +751,10 @@ export async function generateRustTown(
   const { quarters: _quarterEdits, ...planEdits } = planLayout.overrides ?? {};
   const otherPlanEdits = Object.fromEntries(Object.entries(planEdits).filter(([, entries]) => entries && Object.keys(entries).length));
   const editPlan = { ...planLayout, overrides: Object.keys(otherPlanEdits).length ? otherPlanEdits : undefined };
-  const restOf = (build: string, saved?: PlanSituation) => fingerprint([compositionOf(editPlan, build, saved), streetSeed, parcelSeed, programmeSeed, buildingSeed, { ...config.parcels, overrides: undefined }, config.houses, target]);
+  // Keep the new volume out of the native site request. Changing or removing it
+  // rebuilds the silhouettes from their original sites without redrawing the plan.
+  const housesOnMap = local?.pavilion ? { ...config.houses, pavilion: local.pavilion } : config.houses;
+  const restOf = (build: string, saved?: PlanSituation) => fingerprint([compositionOf(editPlan, build, saved), streetSeed, parcelSeed, programmeSeed, buildingSeed, { ...config.parcels, overrides: undefined }, housesOnMap, target]);
   const previousEditState = previous?.editState;
   let compositionKey = compositionOf(planLayout, activeBuild),
     editRest = restOf(activeBuild);
@@ -861,7 +865,7 @@ export async function generateRustTown(
   const programmeKeyOf = (parcels: string | undefined): string => (programmeSeed === seed ? parcels! : fingerprint([parcels, programmeSeed]));
   const programmeKey = history?.uses.length ? fingerprint([programmeKeyOf(parcelKey), history.uses]) : programmeKeyOf(parcelKey);
   const siteBaseKey = fingerprint([programmeKey, buildingSeed]);
-  const houseSettingsKey = fingerprint([config.houses, houseSeed]);
+  const houseSettingsKey = fingerprint([housesOnMap, houseSeed]);
   const buildingEdits = Object.fromEntries(
     Object.entries(settings.urban?.buildings ?? {})
       .filter(([id]) => id.startsWith(`${key}/`))
@@ -1125,11 +1129,14 @@ export async function generateRustTown(
     const namedHouse = (site: { id: string; parcel_id: string }): boolean => !previousEditState || !standing('buildings', site.id) || !standing('parcels', site.parcel_id);
     const quarterHouseEdits = Object.values(resolved.layout.overrides?.quarters ?? {}).some(edit => edit.houseConfig);
     const blockHouseEdits = Object.values(resolved.parcels.overrides?.blocks ?? {}).some(edit => edit.houseConfig);
+    const keepRoof = local?.pavilion ? new Set(growth?.protectedBuildings ?? []) : undefined;
     for (const request of sites) {
       const own = settings.urban?.buildings?.[`${key}/${request.id}`] ?? settings.urban?.buildings?.[request.id];
+      if (keepRoof && (own || settings.workshopBuildings?.[`${key}/${request.id}`])) keepRoof.add(request.id);
       if (!own && !blockHouseEdits && !quarterHouseEdits && !resolved.parcels.overrides?.parcels?.[request.parcel_id]?.houseConfig) continue;
       const patch = scopedHouseEdit(resolved.layout, resolved.parcels, quarterHouseEdits ? siteQuarter(snapshot.layouts, request) : undefined, request.parcel_id, own, blockHouseEdits ? siteBlock(snapshot.layouts, request) : undefined);
       const shape = { overrides: patch.overrides };
+      if (keepRoof && isMassingEdit(shape)) keepRoof.add(request.id);
       if (isMassingEdit(shape) && !massingEditApplied(request.programme, shape)) {
         // A fresh load has no previous edit state. A roof inherited from the
         // saved recipe may now conflict with a courtyard in the rebuilt town.
@@ -1138,13 +1145,14 @@ export async function generateRustTown(
         unkept.add(request.id);
       }
     }
-    const buildingKey = fingerprint([requestKey, config.houses]);
+    const buildingKey = fingerprint([requestKey, housesOnMap]);
     if (!snapshot.scene || snapshot.buildingKey !== buildingKey) {
       report('urban-buildings', 'Rust · city volumes…', 4);
       const reuseScene = (previous?.requestKey === requestKey || styleOnlyChange || !!scopedEdit) && snapshot.scene && previous?.houseSettingsKey === houseSettingsKey;
       // A retained scene takes the volumes of its reset lots only: only their sites are projected.
       const resetParcels = reuseScene ? new Set(sites.filter(site => changedStyles.has(site.id)).map(site => site.parcel_id)) : undefined;
-      const sourceScene = siteVisualScene(resetParcels ? sites.filter(site => resetParcels.has(site.parcel_id)) : sites);
+      const silhouettes = siteVisualScene(resetParcels ? sites.filter(site => resetParcels.has(site.parcel_id)) : sites);
+      const sourceScene = local?.pavilion && keepRoof ? applyCulturePavilion(silhouettes, local.pavilion, b => keepRoof.has(b.id)) : silhouettes;
       if (styleOnlyChange)
         requireHouseEditSuccess(
           sourceScene,
@@ -1231,6 +1239,7 @@ export async function generateRustTown(
       ...snapshot.layouts.flatMap(layout => layout.warnings.map(warning => nameNeighbourWarning(warning, townName))),
       ...(stageIndex >= 1 ? (snapshot.partitions?.flatMap(partition => partition.warnings) ?? []) : []),
       ...(stageIndex >= 3 ? (snapshot.scene?.refusals.map(refusal => `${refusal.code}: ${refusal.message}`) ?? []) : []),
+      ...(stageIndex >= 3 && local?.pavilion && !snapshot.scene?.buildings.some(b => b.diagnostics?.includes('culture:pavilion')) ? ['No compatible house roof could support the pavilion.'] : []),
       ...(scopeNote && townChanged ? [`Local edit: the plan changed outside the edited element (${scopeNote.slice('whole town kept: '.length)}); the whole regenerated town is shown.`] : []),
     ]),
   ];

@@ -1,5 +1,6 @@
 ## Alpha 0.3.33
 
+- Draw a rooftop pavilion in the culture editor, adjust the wall and roof heights and share the outline with the town recipe. Individual house edits take priority.
 - Battlemap painting and PNG export run in the background where supported. Other browsers draw in small batches.
 - Flat illustrations crop the paper outside the map. Undo stays clear of the side panel on phones in landscape.
 - Rebuilding a wall reports automatic gate additions as an update. Lost gates and changes to explicit gate choices still raise warnings.

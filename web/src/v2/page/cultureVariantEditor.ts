@@ -4,6 +4,8 @@ import { readCultureVariant, VARIANT_FACETS, type CultureVariant } from '../cult
 import { bindTree, registerMessages, setText } from '../i18n';
 import { STYLE_FACET_TEXT } from '../styleMixEditor';
 import { urbanCultureChoices } from '../urbanControlSchema';
+import { validPavilion } from '../culturePavilion';
+import { culturePavilionEditor } from './culturePavilionEditor';
 
 const messages = {
   'Derive a culture': 'Dériver une culture',
@@ -19,7 +21,7 @@ const messages = {
   'Keep the current palette': 'Conserver la palette actuelle',
   'Use cultural colours': 'Utiliser les couleurs culturelles',
   'Copy or paste a variant (JSON)': 'Copier ou coller une variante (JSON)',
-  'Check the JSON, culture names and palette ID.': 'Vérifiez le JSON et les identifiants des cultures et de la palette.',
+  'Check the JSON, cultures, palette and pavilion.': 'Vérifiez le JSON, les cultures, la palette et le pavillon.',
   'Local rules and explicit house choices take priority. Rebuilding the streets can move lots.': 'Les règles locales et les choix explicites de maisons restent prioritaires. Reconstruire les rues peut déplacer les parcelles.',
   'Add to pending changes': 'Mettre en attente',
 };
@@ -70,6 +72,7 @@ export function cultureVariantEditor(current: HTMLSelectElement, initial: () => 
     palette.append(new Option('Keep the current palette', ''), new Option('Use cultural colours', CULTURE_COLOURS));
     for (const item of PRESET_PALETTES) palette.append(new Option(item.name, item.id));
     field('Roof and wall palette', palette);
+    const pavilion = culturePavilionEditor(root, () => update());
     const source = document.createElement('details');
     const summary = document.createElement('summary');
     setText(summary, 'Copy or paste a variant (JSON)');
@@ -80,7 +83,7 @@ export function cultureVariantEditor(current: HTMLSelectElement, initial: () => 
     source.append(summary, json);
     const error = document.createElement('small');
     error.setAttribute('role', 'alert');
-    setText(error, 'Check the JSON, culture names and palette ID.');
+    setText(error, 'Check the JSON, cultures, palette and pavilion.');
     const hint = document.createElement('p');
     hint.className = 'hint';
     setText(hint, 'Local rules and explicit house choices take priority. Rebuilding the streets can move lots.');
@@ -89,10 +92,11 @@ export function cultureVariantEditor(current: HTMLSelectElement, initial: () => 
     use.className = 'small';
     setText(use, 'Add to pending changes');
     root.append(source, error, hint, use);
-    const show = (variant: CultureVariant | undefined) => {
+    const show = (variant: CultureVariant | undefined, fromForm = false) => {
       error.hidden = !!variant;
       use.disabled = !variant;
       if (!variant) return;
+      if (!fromForm) pavilion.set(variant.pavilion);
       base.value = variant.base;
       palette.value = variant.palette ?? '';
       for (const { key, input } of facets) input.value = variant[key] ?? '';
@@ -105,8 +109,10 @@ export function cultureVariantEditor(current: HTMLSelectElement, initial: () => 
       for (const { key, input } of facets) if (input.value) variant[key] = input.value;
       if (material.value === 'earth' || material.value === 'asphalt') variant.surface = material.value;
       if (palette.value) variant.palette = palette.value;
+      const design = pavilion.read();
+      if (design) variant.pavilion = design;
       json.value = JSON.stringify(variant, null, 2);
-      show(variant);
+      show(!design || validPavilion(design) ? variant : undefined, true);
     };
     root.querySelectorAll('select').forEach(select => (select.onchange = update));
     json.oninput = () => show(readCultureVariant(json.value));
