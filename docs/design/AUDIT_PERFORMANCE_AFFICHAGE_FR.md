@@ -166,3 +166,20 @@ Depuis `web`, lancer `node scripts/v2_large_merge.mjs --web --single-thread --an
 Même demande mais deux résultats différents. La version CPU compte 125 quartiers, 19 288 bâtiments urbains et 6 isolés. La version WebGPU en compte 111, 18 217 et 35. L’hydrologie vectorielle, la région et les villes restent sur CPU. Les quartiers dominent dans les deux cas. Un seul essai, incluant la préparation du moteur, ne permet pas de classer les deux méthodes.
 
 La fusion mesurée est celle des empreintes pour le rendu de la végétation, grille de 1 536 de côté. Le premier passage sur les seuls bâtiments isolés (76,45 puis 57,90 ms) est exclu. La fusion principale porte sur 19 294 puis 18 252 formes. Le délai inclut la collecte, l’emballage, le travail déporté et le retour. Le chronomètre intérieur mesure `render_occupation_merge`. Ces durées sont imbriquées. L’assemblage incrémental d’une scène déjà bâtie (`town.houseDeltaMerge`) ne s’exécute pas lors d’une création complète.
+
+### Orbite et couleurs de Lowbands sur 14 km
+
+Carte neuronale `dwes75203cb1-000z3q0z4pv_o01na8o40`, graine `dwes75`. Le 31 décembre 2026, Chrome 159 identifie la RTX 3090 (2204), ANGLE D3D11 et WebGPU D3D12 sans adaptateur de secours. Relief neuronal `wasm-webgpu`, échantillonnage `gpu-f32`, ville de 14 000 bâtiments en Rust WASM sur un fil. Détail Ultra demandé et présenté, fenêtre 1 800 × 1 080. Aucun repos artificiel entre les images, arrêt de sécurité au-dessus de 36 % de ventilation.
+
+Pour reproduire, depuis `web` sur un serveur V2 local avec les modèles neuronaux disponibles, exécuter `node scripts/v2_neural_orbit.mjs --url http://127.0.0.1:5369 --angle=d3d11`, sans `MAGNA_PAGE_REST`. Les images et le relevé JSON sont dans `out/neural-orbit`. La recette ouvre juillet (saison 0,5). Le couvert est vert foncé en vue régionale et près de la ville à 0,32 px/m. Les houppiers se distinguent à 0,64 px/m. Le gris du premier essai correspondait à janvier, obtenu en passant un mois entier (6) à un réglage exprimé en fraction d’année. Le parcours des styles emploie désormais 0,5 pour juillet.
+
+Caméra centrée sur la ville, inclinaison 0,82 rad, orientation 0,4 rad. Six crans de 120 unités espacés de 120 ms, deux secondes de pause, six crans en sens inverse, deux secondes de pause. Deux passages sans rechargement. Les intervalles entre rappels d’animation couvrent le mouvement et les 50 ms suivantes. Les dessins complets du compositeur sont comptés séparément jusqu’à la première image à l’échelle finale puis jusqu’au dernier relevé de la pause.
+
+| Passage | Mouvement en px/m | Intervalle médian / p95 (ms) | Dessins pendant le mouvement | Dessins pendant la pause |
+| --- | --- | ---: | ---: | ---: |
+| 1 | 1,55 → 4,56 | 16,68 / 83,35 | 46 en 1 346 ms | 22 |
+| 1 | 4,56 → 1,55 | 16,66 / 16,73 | 61 en 1 058 ms | 18 |
+| 2 | 1,55 → 4,56 | 16,67 / 33,27 | 63 en 1 140 ms | 14 |
+| 2 | 4,56 → 1,55 | 16,67 / 16,73 | 57 en 998 ms | 14 |
+
+Le premier rapprochement est le moins fluide. Les deux pauses totalisent 40 dessins au premier passage et 28 au second. Le matériau est prêt après chaque pause. Les deux retours indiquent encore du travail de couche (`buildings`, ainsi que `open`, `banks`, `cave` et `text` au premier retour). Le compteur brut inclut les couches masquées. Il ne prouve pas qu’un élément manque à l’écran. Ce relevé unique ne donne ni la cadence physique du moniteur ni une comparaison entre cartes graphiques.
