@@ -9,6 +9,7 @@
  *   town and an unpaved one. Tracks and paths stay earth everywhere.
  * With no paved culture on the map every function answers 'earth' without any work, so nothing changes. */
 import { cultureEra } from '../gen/options';
+import { contributorCultureBase } from '../gen/contributorCultures';
 import type { Layout, Point } from '../../../rust/bridge/urban';
 import type { StyleMix, StyleSheet } from '../../../rust/bridge/urbanConfig';
 
@@ -19,8 +20,11 @@ const ERA_PAVEMENT: Readonly<Record<string, RoadPavement>> = { modern: 'asphalt'
 /** Surface by culture id, until every culture carries an era. The only place to list a paved culture. */
 const CULTURE_PAVEMENT: Readonly<Record<string, RoadPavement>> = { 'american-grid': 'asphalt' };
 
-/** Surface of the roads a culture builds. */
-const culturePavement = (culture: string | undefined, era?: string): RoadPavement => ERA_PAVEMENT[era ?? cultureEra(culture) ?? ''] || (culture && CULTURE_PAVEMENT[culture]) || 'earth';
+/** Shared with the variant editor. A contributor can override its base's road surface. */
+export function culturePavement(culture: string | undefined, era?: string): RoadPavement {
+  const base = culture && contributorCultureBase(culture);
+  return (culture && CULTURE_PAVEMENT[culture]) || ERA_PAVEMENT[era ?? cultureEra(culture) ?? ''] || (base && CULTURE_PAVEMENT[base]) || 'earth';
+}
 
 /** A settlement as the regional roads see it. */
 interface PavementSite {

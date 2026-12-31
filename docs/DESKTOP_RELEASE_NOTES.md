@@ -1,5 +1,6 @@
 ## Alpha 0.3.33
 
+- Derive a town’s culture from existing street, lot, house and landmark styles, preview the street surface and reuse the recipe as JSON.
 - See galleries, projecting bays and verandas suited to local architecture, with lower courtyard walls in several Asian towns.
 - Harbour lots can gain a quay and jetty where the bank and channel leave room for both.
 - Set density, fortifications, building proportions and special building counts before placing a new town. Other towns keep their settings.

@@ -34,6 +34,8 @@ import { townOutline } from '../entityPick';
 import { mountTownHistoryFields, mountTownMetadataPanel } from './townGrowthPanel';
 import { mountTimelineButton } from './townTimeline';
 import { mountPaletteSection, paletteTarget } from './paletteSection';
+import { stageCultureVariant, stageVariantPalette, townCultureVariant } from '../cultureVariant';
+import { cultureVariantEditor } from './cultureVariantEditor';
 import { townBuildingCount, clearTownGrowth, GROWTH_ENGINE_ERROR, GROWTH_STREET_SEED_ERROR, setTownGrowth, townGrowthEditIssue } from '../townGrowth';
 
 registerMessages({
@@ -67,13 +69,13 @@ export function createTownInspector(state: PageState, actions: PageActions) {
    * the building edits). Discard, or leaving the town, keeps the project as it was. A project replaced meanwhile (a run,
    * an undo, another file) starts a new draft. `dropEdits`: a field that redraws the plan drops the town's building edits
    * when the run starts. */
-  let draft: { key: string; base: V2Settings; settings: V2Settings; dropEdits: boolean } | undefined;
+  let draft: { key: string; base: V2Settings; settings: V2Settings; dropEdits: boolean; palette?: (next: V2Settings) => void } | undefined;
   function townDraft(key: string): NonNullable<typeof draft> {
     if (draft?.key !== key || draft.base !== state.settings) draft = { key, base: state.settings, settings: structuredClone(state.settings), dropEdits: false };
     return draft;
   }
   const townEntries = (settings: V2Settings, key: string): string => JSON.stringify([settings.local[key] ?? null, settings.urban?.local?.[key] ?? null]);
-  const livePending = (key: string): boolean => draft?.key === key && draft.base === state.settings && townEntries(draft.settings, key) !== townEntries(state.settings, key);
+  const livePending = (key: string): boolean => draft?.key === key && draft.base === state.settings && (!!draft.palette || townEntries(draft.settings, key) !== townEntries(state.settings, key));
   /** The project with the draft's entries of town `key` (a copy: neither shares them). */
   function withDraft(key: string): V2Settings {
     const next = structuredClone(state.settings),
@@ -85,6 +87,7 @@ export function createTownInspector(state: PageState, actions: PageActions) {
     else delete next.local[key];
     if (urban) ((next.urban ??= { backend: state.settings.runtime?.backend ?? 'rust' }).local ??= {})[key] = structuredClone(urban);
     else if (next.urban?.local) delete next.urban.local[key];
+    draft?.palette?.(next);
     return next;
   }
   /** Runs the town on `next` as one transaction; the town's building edits go first when a plan field changed. */
@@ -239,7 +242,10 @@ export function createTownInspector(state: PageState, actions: PageActions) {
         resetUrbanChildren(settings, { kind: 'settlement', key }, name === 'culture' || name === 'population' ? 'layout.culture' : 'layout.tissue');
         edit.dropEdits = true;
         settings.local[key] = next;
-        if (name === 'culture' && (settings.urban?.backend ?? settings.runtime?.backend) !== 'typescript') writeUrbanControl(settings, { kind: 'settlement', key }, 'layout.culture', input.value || undefined);
+        if (name === 'culture' && (settings.urban?.backend ?? settings.runtime?.backend) !== 'typescript') {
+          edit.palette = undefined;
+          writeUrbanControl(settings, { kind: 'settlement', key }, 'layout.culture', input.value || undefined);
+        }
         state.inspectorForms.forEach(form => form.sync());
         syncPending();
       };
@@ -366,6 +372,24 @@ export function createTownInspector(state: PageState, actions: PageActions) {
     syncPending();
     const backend = state.settings.urban?.backend ?? state.settings.runtime?.backend ?? 'typescript';
     if (backend !== 'typescript') {
+      const currentCulture = $<HTMLSelectElement>('#local-culture');
+      $('#local-culture-help').after(
+        cultureVariantEditor(
+          currentCulture,
+          () => townCultureVariant(townDraft(key).settings, key, currentCulture.value),
+          variant => {
+            if (state.busy) return;
+            const edit = townDraft(key);
+            stageCultureVariant(edit.settings, key, variant);
+            edit.palette = stageVariantPalette(state.settings, key, variant.palette);
+            currentCulture.value = variant.base;
+            $<HTMLTextAreaElement>('#local-json').value = JSON.stringify(edit.settings.local[key], null, 2);
+            $<HTMLTextAreaElement>('#local-rust-json').value = JSON.stringify(edit.settings.urban?.local?.[key], null, 2);
+            state.inspectorForms.forEach(form => form.sync());
+            syncPending();
+          },
+        ),
+      );
       insertHTML(
         rebuildActions,
         'afterend',
