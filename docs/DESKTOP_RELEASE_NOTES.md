@@ -1,3 +1,9 @@
+## Alpha 0.3.34
+
+- The desktop app now includes the changes listed under Alpha 0.3.33, including smaller project files, faster 3D loading and improved town editing.
+
+The experimental Apple Silicon DMG is signed ad hoc and distributed without Apple notarization. Native neural GPU inference has not been verified on a physical Mac for this version.
+
 ## Alpha 0.3.33
 
 - Undoing a new town plan now restores both the town and its regional roads in one step.

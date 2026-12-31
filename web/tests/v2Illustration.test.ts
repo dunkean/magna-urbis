@@ -23,14 +23,15 @@ describe('V2 illustration capture', () => {
     const beforeCapture2d = vi.fn();
     mountV2Illustration({ host: {} as Element, getWorld: () => world, getSettings: defaultSettings, getViewport: () => ({ element, view }), beforeCapture2d, exportPng: vi.fn() });
     await expect(mocked.capture!()).rejects.toThrow();
-    world = { seed: 'world-seed', stats: {}, settlements: [] } as unknown as World;
+    world = { seed: 'world-seed', mapSize: 1000, options: defaultSettings().options, stats: {}, settlements: [] } as unknown as World;
     const result = await mocked.capture!();
-    expect(mocked.viewport).toHaveBeenCalledWith(element, { width: 800 });
+    // At 2 px/m the first 100 pixels above the map are paper.
+    expect(mocked.viewport).toHaveBeenCalledWith(element, { left: 0, top: 100, width: 800, height: 500 });
     expect(beforeCapture2d).toHaveBeenCalledOnce();
     expect(beforeCapture2d.mock.invocationCallOrder[0]).toBeLessThan(mocked.viewport.mock.invocationCallOrder.at(-1)!);
     expect(result.image.size).toBe(2);
     expect(result.context.sourceId).toBe('world-seed');
     expect(result.context.projection).toBe('orthographic');
-    expect(result.context.camera).toEqual(view);
+    expect(result.context.camera).toEqual({ ...view, cy: 125 });
   });
 });
