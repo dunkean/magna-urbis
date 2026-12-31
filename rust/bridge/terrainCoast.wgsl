@@ -98,7 +98,7 @@ fn coastalHeight(xy:vec2<f32>, terrainHeight:f32)->f32 {
       +character.z*fbm(uv/character.w,2u,7u,0.56,footprint/character.w)
       +fine.x*fbm(uv/fine.y,2u,5u,0.55,footprint/fine.y);
   }
-  let mainland=distance;
+  let mainlandDistance=distance;
   var cachedPhase=-1.0;var detail=0.0;
   let land=fieldBase+(fieldN*fieldN+3u)/4u;
   for(var i=0u;i<u32(config.y);i++){
@@ -135,7 +135,7 @@ fn coastalHeight(xy:vec2<f32>, terrainHeight:f32)->f32 {
     cachedPhase=-1.0;
     // Entry 0 is the mainland, then each landmass.
     for(var i=select(0u,1u,mask==255u);i<=u32(config.y);i++){
-      var d=mainland;var slope=0.0;var isle=0.0;
+      var d=mainlandDistance;var slope=0.0;var isle=0.0;
       if(i==0u){slope=coastSeaSlope(0.2,1.0,height,frame)*spread;}
       else{
         let at=land+(i-1u)*3u;let shape=coast[at+1u];let s=shape.z;

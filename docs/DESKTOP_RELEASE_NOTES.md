@@ -1,5 +1,6 @@
 ## Alpha 0.3.33
 
+- Fix a coastal terrain shader error that prevented procedural maps from generating with WebGPU.
 - After a local building edit, reshape the ground only around the affected lots and keep unchanged foundations.
 - Draw a rooftop pavilion in the culture editor, adjust the wall and roof heights and share the outline with the town recipe. Individual house edits take priority.
 - Battlemap painting and PNG export run in the background where supported. Other browsers draw in small batches.
