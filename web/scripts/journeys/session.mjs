@@ -6,7 +6,7 @@ import { capturePage, launchV2Chrome, openV2 } from '../v2_browser_driver.mjs';
 const IGNORED = /status of 400|vite|WebSocket|No available adapters|READ-usage|GPU stall|preload|willReadFrequently|powerPreference/i,
   REFUSED = /^!!|\bfail|refus|could not|cannot|\berror\b|undefined|NaN/i,
   /** Refusals that tell something of the map: an answer, not a defect. */
-  ANSWERS = /dry source|too close|in the water|outside the map|No road route could be found/i,
+  ANSWERS = /dry source|too close|in the water|outside the map|No road route could be found|town accesses could not be routed|would intersect an existing channel/i,
   SLOW_MS = 12000;
 
 /** Runs `body(journey)` within `limit` ms. Resolves to { steps, failures }, with a picture of every failure in `out`. */

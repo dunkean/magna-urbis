@@ -603,6 +603,9 @@ export const tool =
           await page.locator(`[data-beta-tool="${id}"]`).click({ timeout: 2500 });
           await wait(300);
         }
+        // The card of a name takes the place of the list.
+        const list = page.getByRole('button', { name: 'Select another name', exact: true });
+        if (id === 'name' && (await list.isVisible())) await list.click({ timeout: 2500 });
         await idle();
       },
       press = async name => {
