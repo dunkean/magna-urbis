@@ -237,6 +237,19 @@ pub(super) fn capacity_epochs_surveyed(
     (capacity_epochs(site, cfg, morph, area, &cells), terrain_survey(site, cfg, morph, &cells, step, surface))
 }
 
+/// The offset depends on the population budget. Guess a level site for the
+/// access pressure only. A different surveyed pressure will miss the cache.
+pub(in crate::urban) fn prepare_capacity(site: &Site, cfg: &LayoutConfig, morph: &Morph) {
+    let (area, _) = budget(site, cfg, morph, site.radius);
+    let epochs = capacity_epochs(site, cfg, morph, area, &[]);
+    // One job per epoch leaves the other workers available for terrain.
+    crate::urban::par::map(&epochs, |_, epoch| {
+        for t in [0.0, 0.5, 1.0] {
+            capacity::probe(&site.culture, "", epoch, t, cfg, site.population);
+        }
+    });
+}
+
 fn capacity_epochs(site: &Site, cfg: &LayoutConfig, morph: &Morph, area: f64, cells: &[(f64, f64, Point)]) -> Vec<capacity::Epoch> {
     let culture = if cfg.culture == "site" {
         &site.culture

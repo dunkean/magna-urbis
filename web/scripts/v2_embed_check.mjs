@@ -58,7 +58,22 @@ const parent = createServer((request, response) => {
 });
 await new Promise(resolve => parent.listen(0, '127.0.0.1', resolve));
 const host = `http://127.0.0.1:${parent.address().port}/`;
-const burg = { format: 'fmg-burg-v1', i: 7, name: 'Built Plain', population: 300, mfcgSeed: '12340007', river: false, elevation: 100, culture: { base: 'English', type: 'Generic' } };
+const village = { format: 'fmg-burg-v1', i: 7, name: 'Built Plain', population: 300, mfcgSeed: '12340007', river: false, elevation: 100, culture: { base: 'English', type: 'Generic' } };
+// Choose the benchmark before opening Chrome so the first town has a cold
+// profile, including the isolation reload, WASM fetch and worker startup.
+const burg = process.argv.includes('--town') ? { ...village, name: 'Brackenford', population: 2500, walls: true } : village;
+function previewStages(shown, expectCapacity) {
+  const stages = JSON.parse(shown.timing);
+  const capacityMs = stages['capacity-submitted'];
+  if (shown.wasmMode === 'threads' && Number(shown.wasmThreads) >= 6) {
+    if (expectCapacity) assert.ok(capacityMs < stages['step-land'], 'Submit capacity probes before starting the street layout');
+    else assert.equal(capacityMs, undefined, 'Skip speculative capacity work on villages');
+  }
+  return {
+    capacitySubmittedMs: capacityMs, terrainMs: stages.terrain, regionMs: stages.region,
+    streetsMs: stages['step-draft'] - stages['step-land'], layoutMs: stages.layout,
+  };
+}
 const preview = new URL(base + 'embed.html');
 preview.search = '?preview=1&lang=fr';
 if (process.env.MAGNA_EMBED_TEST_PROFILE === 'local') preview.searchParams.set('profile', 'local');
@@ -106,8 +121,9 @@ try {
   // A visitor's first frame reloads once to get the threads (src/v2/embedIsolation.ts).
   const web = process.env.MAGNA_EMBED_TEST_PROFILE !== 'local';
   if (web) {
-    assert.ok(timing['step-draft'] < timing['step-plan'], 'The village sends a street draft before finishing its plan');
+    assert.ok(timing['step-draft'] < timing['step-plan'], 'The burg sends a street draft before finishing its plan');
     assert.ok(Number(first.streets) > 0);
+    result.cold = { population: burg.population, ...previewStages(first, burg !== village) };
   }
   assert.equal(await frame.evaluate(() => crossOriginIsolated), web);
   assert.equal(first.wasmMode, web ? 'threads' : undefined);
@@ -178,7 +194,7 @@ try {
       await frame.waitForFunction(() => document.getElementById('map')?.style.touchAction === 'none');
       await page.waitForTimeout(delay);
       assert.equal((await read(frame)).step, undefined, 'Empty frames show no town');
-      const selected = { ...burg, name: 'Selected town', population: 2500, i: delay };
+      const selected = { ...village, name: 'Selected town', population: 2500, i: delay };
       idle.hash = new URLSearchParams({ burg: JSON.stringify(selected) }).toString();
       await page.locator('iframe').evaluate((element, url) => (element.src = url), idle.href);
       await frame.waitForFunction(() => ['ready', 'error'].includes(document.documentElement.dataset.state));
@@ -188,7 +204,10 @@ try {
       assert.equal(shown.firstStep, 'draft');
       assert.ok(Number(shown.streets) > 0);
       assert.equal(await frame.title(), selected.name);
-      result.cases.push({ case: 'first selection after opening an empty iframe', delay, readyMs: Number(shown.readyMs), streets: Number(shown.streets) });
+      result.cases.push({
+        case: 'first selection after opening an empty iframe', delay, readyMs: Number(shown.readyMs), streets: Number(shown.streets),
+        ...previewStages(shown, true),
+      });
     }
   }
   const bad = new URL(preview);

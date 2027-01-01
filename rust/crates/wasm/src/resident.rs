@@ -259,6 +259,22 @@ extern "C" {
     fn send(this: &EarlyPlan, receiver: &JsValue, layouts: &str) -> Result<(), JsValue>;
 }
 
+/// Schedule at most one optional task from the compact iframe. No JS or
+/// terrain references cross threads, and a failed prediction is a cache miss.
+#[cfg(feature = "threads")]
+#[wasm_bindgen]
+pub fn prepare_preview_capacity(population: u32, config: &str) {
+    if rayon::current_num_threads() < 6 {
+        return;
+    }
+    let Ok(cfg) = serde_json::from_str(config) else { return };
+    rayon::spawn(move || {
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            magna_urbis_core::urban::prepare_preview_capacity(population, &cfg);
+        }));
+    });
+}
+
 #[wasm_bindgen]
 impl SettlementTerrain {
     /// Quarters as `urban_quarters`, retained under `resident_layouts_id()`.

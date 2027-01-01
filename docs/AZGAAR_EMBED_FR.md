@@ -122,6 +122,12 @@ interne. Aucun dessin de cet exemple n’est affiché ni mis en cache. Une séle
 interrompt cette préparation. Un lien contenant déjà un bourg lance directement son calcul.
 Les workers s’arrêtent après deux minutes d’inactivité.
 
+Pour un aperçu compact à partir de 1 000 habitants, avec au moins six threads WASM,
+le moteur peut estimer la capacité de logement des quartiers pendant le calcul du terrain.
+Il simule des quartiers de référence à plusieurs densités. Le relevé du site reste obligatoire.
+Si le relief change la clé de calcul d’un quartier de référence, le moteur refait la simulation
+correspondante. Les liens de croissance et les reprises de plan conservent leur parcours habituel.
+
 Pour une mesure native interne, `profile=local` utilise le moteur V2 existant, uniquement sur
 la boucle locale. `threads=off` force le monothread dans un contrôle navigateur.
 
@@ -129,6 +135,7 @@ la boucle locale. `threads=off` force le monothread dans un contrôle navigateur
 cd web
 npm run build:v2
 node scripts/v2_embed_check.mjs
+node scripts/v2_embed_check.mjs --town
 ```
 
 Le contrôle sert le bundle construit sous un sous-chemin et une iframe passive sur une seconde
@@ -140,6 +147,42 @@ Le champ `hostToTownMs` mesure le délai depuis l’affectation du lien par l’
 plan affiché, rechargement éventuel compris. `firstStep` identifie le dessin réellement présenté.
 `completeMs` part de la navigation du dernier document ou du changement de bourg. Le fond de
 terrain seul ne compte jamais comme un aperçu de ville.
+
+Par défaut, le premier bourg compte 300 habitants. Avec `--town`, le contrôle ouvre directement
+Brackenford, 2 500 habitants avec enceinte, dans un profil Chrome neuf. Dans le rapport,
+`cold.streetsMs` mesure la phase urbaine entre le fond régional et le premier tracé.
+`cold.layoutMs` comprend cette phase et la suite du calcul du plan. Ces temps se recouvrent.
+`cold.capacitySubmittedMs` indique le moment où le worker lance les simulations, en millisecondes
+depuis le début du traitement de la demande.
+
+## Mesures du 1er janvier 2027
+
+Même ville fortifiée et même protocole local que ci-dessous. Les deux versions ont été
+alternées sur la machine au repos, trois profils Chrome neufs par version, huit threads WASM.
+La version précédente a été remesurée pour tenir compte de la charge de la machine.
+
+| Médiane | Avant (`947379e3e`) | Préparation en parallèle |
+| --- | ---: | ---: |
+| Ouverture directe jusqu’aux premières rues | 2,55 s | 2,49 s |
+| Terrain, avec l’attente du moteur | 721 ms | 998 ms |
+| Placement et réseau régional | 270 ms | 285 ms |
+| Du fond régional au premier tracé | 980 ms | 617 ms |
+| Calcul du plan urbain, premier tracé inclus | 2,23 s | 1,81 s |
+
+L’ouverture directe prend entre 2,43 et 2,53 s avec la préparation. Le seuil de 2 s
+reste à atteindre. Les simulations de capacité commencent plus tôt, ce qui allonge la phase
+terrain. Le gain net médian est de 62 ms. La géométrie finale, les couches, le cadrage
+et le nombre de bâtiments (573) sont identiques dans les six essais.
+
+En fournissant deux routes dans le réseau FMG, sur six profils par version, la médiane
+du premier tracé passe de 2,43 à 2,46 s. Le calcul du plan passe de 1,90 à 1,62 s.
+La dispersion entre essais dépasse l’écart de 25 ms sur le premier tracé. Aucun gain
+à l’ouverture n’est établi sur ce cas. Le plan final conserve les mêmes coordonnées
+et 564 bâtiments.
+
+Sur deux autres profils avec l’iframe ouverte à vide 2,8 s en avance, les premières rues
+apparaissent en 1,52 et 1,67 s après sélection. Le bourg suivant prend 982 et 986 ms.
+Le retour à la première ville en cache prend 53 ms dans les deux cas.
 
 ## Mesures du 31 décembre 2026
 

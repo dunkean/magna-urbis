@@ -1,6 +1,7 @@
 ## Alpha 0.3.35
 
 - See the first streets and blocks in Fantasy Map Generator while Magna Urbis finishes the town plan and places buildings.
+- In Fantasy Map Generator, larger towns can start sizing their districts while the terrain loads.
 
 ## Alpha 0.3.34
 

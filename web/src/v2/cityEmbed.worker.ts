@@ -63,6 +63,20 @@ function settledBounds(plan: Rect4 | undefined, full: Rect4): Rect4 {
   return full.minX >= plan.minX - slack && full.minY >= plan.minY - slack && full.maxX <= plan.maxX + slack && full.maxY <= plan.maxY + slack ? plan : full;
 }
 const buildingsOf = (cities: ReturnType<typeof nativeCitiesOf>): number => cities.reduce((sum, city) => sum + (city.scene?.buildings.length ?? 0), 0);
+// A burg already supplies the population, culture and layout controls. Use the
+// idle pool lanes during terrain and road generation for its reference blocks.
+// The real placement may change the inputs. Rust only reuses exact probe hits.
+async function prepareCapacity(settings: V2Settings, submitted: () => void) {
+  const [wasm, { resolveRustUrbanControls }] = await Promise.all([loadCoreWasm(), import('./rustUrban')]);
+  const { mode, threads } = wasmThreadsInfo();
+  if (mode !== 'threads' || threads < 6) return;
+  const { layout } = resolveRustUrbanControls(settings, 'main', settings.options);
+  const pool = wasm as typeof wasm & { prepare_preview_capacity?: (population: number, config: string) => void };
+  if (!pool.prepare_preview_capacity) return;
+  pool.prepare_preview_capacity(settings.options.population, JSON.stringify(layout));
+  submitted();
+}
+
 scope.onmessage = async ({ data }: MessageEvent<CityPreviewRequest | CityPreviewWarmUp>) => {
   if ('warm' in data) {
     if (data.prime) {
@@ -199,6 +213,8 @@ scope.onmessage = async ({ data }: MessageEvent<CityPreviewRequest | CityPreview
       const roofs = painted && buildingsOf(cities) ? await timed('roofs', async () => (await import('./cityEmbedRoofs')).planRoofColors(cities, hints.culture, snow)) : undefined;
       post(world, cities, step, roofs, roofed);
     };
+    if (quick && !base && !local && !hints.growth && self.crossOriginIsolated && settings.options.population >= 1000)
+      void prepareCapacity(settings, () => spent('capacity-submitted', began)).catch(() => undefined);
     const retained = base && unpackWorldPartitions(unpackWorldLanduse(base.world));
     let region =
       retained ??

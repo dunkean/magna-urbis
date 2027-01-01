@@ -139,6 +139,11 @@ regional roads and street layout code using a small internal example. It draws a
 Selecting a burg interrupts unfinished preparation. A frame opened with a burg goes straight to the
 requested town. Idle workers stop after two minutes.
 
+For compact previews of at least 1,000 residents with six or more WASM threads, the engine can
+start estimating housing capacity while it generates terrain. It simulates reference districts
+at several densities. The site survey still runs and any changed probe key triggers a fresh
+calculation. This preparation skips growth links and previews that reuse a retained plan.
+
 For internal native profiling, the loopback-only `profile=local` parameter uses the existing
 local V2 engine. `threads=off` explicitly selects single-thread WASM for browser checks.
 
@@ -146,6 +151,7 @@ local V2 engine. `threads=off` explicitly selects single-thread WASM for browser
 cd web
 npm run build:v2
 node scripts/v2_embed_check.mjs
+node scripts/v2_embed_check.mjs --town
 ```
 
 The check serves the built bundle under a subpath and a passive sandboxed iframe on a second
@@ -155,3 +161,9 @@ Reports and captures are written to `web/out/city-embed/`. `MAGNA_TEST_GPU=0` se
 rendering. The shared driver checks for an RTX 3090 or 4090.
 `hostToTownMs` runs from the host setting the frame URL to its first visible town, including any isolation reload.
 `firstStep` identifies that drawing. Land alone does not count. `completeMs` starts with the last document or burg change.
+
+The default first village has 300 residents. Use `--town` for a fresh Chrome profile opening
+Brackenford with walls and 2,500 residents. The report's `cold.streetsMs` measures work from
+the regional map to the first street draft. `cold.layoutMs` includes that work and the rest of
+the layout stage. `cold.capacitySubmittedMs` records when the worker submitted the reference
+districts for simulation, measured from the start of request processing.

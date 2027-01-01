@@ -405,6 +405,7 @@ pub(in crate::urban) struct Yield {
 }
 const PROBE_SEED: &str = "capacity-probe";
 
+#[cfg_attr(test, derive(Clone))]
 #[derive(Debug, PartialEq, Eq, Hash)]
 struct ProbeKey {
     culture: String,
@@ -836,6 +837,27 @@ pub(in crate::urban) fn households(culture: &str, population: u32, programme: &s
 #[cfg(test)]
 mod camp_capacity_tests {
     use super::*;
+    #[test]
+    fn preview_warms_the_reference_quarters_without_assuming_the_survey_is_flat() {
+        let cfg = LayoutConfig {
+            culture: "european-organic".into(),
+            fortification: "wall".into(),
+            density: 1.0 / 1.35,
+            ..LayoutConfig::default()
+        };
+        let population = 2_513;
+        crate::urban::prepare_preview_capacity(population, &cfg);
+        let prepared = cache().lock().unwrap_or_else(|e| e.into_inner());
+        let keys: Vec<_> = prepared.iter().filter(|(k, _)| k.population == population && k.culture == cfg.culture).collect();
+        assert_eq!(keys.len(), 3 * cfg.footprint.epochs);
+        for (key, value) in keys {
+            assert!(value.get().is_some());
+            let mut other = (*key).clone();
+            other.pressure = (f64::from_bits(key.pressure) * 0.5).to_bits();
+            assert!(!prepared.contains_key(&other));
+        }
+    }
+
     #[test]
     fn probe_ignores_the_retouches_of_the_town_quarters() {
         let epoch = Epoch {

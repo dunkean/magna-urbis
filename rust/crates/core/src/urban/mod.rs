@@ -122,6 +122,32 @@ pub fn planned_land(culture: &str, population: u32) -> Option<f64> {
     footprint::planned_land(culture, population)
 }
 
+/// Start the town's reference-quarter probes while the city iframe computes its
+/// terrain. These only populate the normal yield cache. The actual site still
+/// has to be surveyed and every probe goes through the full key comparison.
+pub fn prepare_preview_capacity(population: u32, config: &LayoutConfig) {
+    if population == 0 || config.culture == "site" || config.footprint.mechanism == "legacy"
+        || config.footprint.epochs > 4 || !footprint::capacity::enabled(config)
+    {
+        return;
+    }
+    let site = Site {
+        key: "main".into(), name: String::new(), population,
+        culture: config.culture.clone(), center: Point { x: 0.0, y: 0.0 },
+        radius: crate::settlements::extent_radius(population), neighbours: Vec::new(),
+    };
+    let (mut cfg, kind) = kinds::effective(&site, config, &[]);
+    if kind.small() || !footprint::capacity::enabled(&cfg) {
+        return;
+    }
+    cfg.allow_stairs = profiles::stairs_allowed(&cfg, &site.culture);
+    let zone = if cfg.zone == "auto" { "core" } else { &cfg.zone };
+    let Ok(morph) = resolve(&site.culture, &cfg.preset, &cfg.recipe, zone, cfg.density, &cfg.params, "quarters") else {
+        return;
+    };
+    footprint::prepare_capacity(&site, &cfg, &with_tissue(morph, &cfg.tissue));
+}
+
 /// Offers one drawing during a call of `generate_quarters`. The main town can show its
 /// first street cuts before capacity retries, wall fitting and allocation. This is
 /// drawing geometry only. Only the return value of `run` is a usable final plan.

@@ -22,6 +22,7 @@ pub(super) use generate::generate;
 pub(super) use generate::generate_on;
 pub(super) use geometry::union;
 pub(super) use site::orientation;
+pub(super) use survey::prepare_capacity;
 pub(super) use survey::{SlopeStart, slope_relax_ahead};
 
 use crate::urban::{Shape, Street, Surface, UrbanStructure, geography, probe_cache};
