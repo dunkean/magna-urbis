@@ -19,7 +19,7 @@ class FakeWorker {
 vi.mock('../../src/v2/cityEmbed.worker?worker', () => ({ default: FakeWorker }));
 vi.mock('../../../rust/pkg/wasm/magna_urbis_wasm_bg.wasm?url&inline', () => ({ default: 'engine.wasm' }));
 const failures = vi.hoisted(() => ({ threads: 0 }));
-vi.mock('../../../rust/bridge/wasmThreads', () => ({ previewEngineRest: async () => undefined, publishWasmThreads: () => {}, threadsPackage: () => undefined, wasmWorkerFailed: () => failures.threads++, wasmWorkerOptions: (name: string) => ({ name }) }));
+vi.mock('../../../rust/bridge/wasmThreads', () => ({ publishWasmThreads: () => {}, threadsPackage: () => undefined, wasmWorkerFailed: () => failures.threads++, wasmWorkerOptions: (name: string) => ({ name }) }));
 
 const load = async (crossOriginIsolated = false) => {
   vi.stubGlobal('location', { href: 'https://mu.test/embed.html' });

@@ -6,7 +6,7 @@
  */
 import CityWorker from './cityEmbed.worker?worker';
 import type { CityPreviewRequest, CityPreviewResponse, CityPreviewWarmUp } from './cityPreviewMap';
-import { previewEngineRest, publishWasmThreads, threadsPackage, wasmWorkerFailed, wasmWorkerOptions } from '../../../rust/bridge/wasmThreads';
+import { publishWasmThreads, threadsPackage, wasmWorkerFailed, wasmWorkerOptions } from '../../../rust/bridge/wasmThreads';
 import { ENGINE_REQUEST } from '../../../rust/bridge/terrainProgress';
 import wasmUrl from '../../../rust/pkg/wasm/magna_urbis_wasm_bg.wasm?url&inline';
 
@@ -20,8 +20,6 @@ const REHEARSAL = JSON.stringify({ format: 'fmg-burg-v1', i: 0, name: 'Rehearsal
 const url = new URL(location.href);
 export const local = url.searchParams.get('profile') === 'local' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
 const isolated = !local && crossOriginIsolated && typeof SharedArrayBuffer === 'function' && url.searchParams.get('threads') !== 'off';
-/** The engine in two files, to compare (rust/scripts/previewEngine.mjs). */
-const split = url.searchParams.get('engine') === 'split';
 /** An isolated page compiles the engine from its head (previewHead in vite.v2.config.ts); each worker receives the module. */
 const compiled = isolated ? (window as Window & { magnaPreviewModule?: Promise<WebAssembly.Module | undefined> }).magnaPreviewModule : undefined;
 
@@ -39,24 +37,16 @@ let worker: Worker | undefined,
   /** The engine's threads stopped it once: it goes on without them. */
   threads = isolated,
   asked = false,
-  restAsked = false,
   idle: ReturnType<typeof setTimeout> | undefined,
   /** An abandoned stage is cut short then. */
   late: ReturnType<typeof setTimeout> | undefined;
 
-const read = async (address: string, request = ENGINE_REQUEST) => void (await (await fetch(address, request)).body?.pipeTo(new WritableStream()));
 /** The engine's file comes together with the worker's script, which asks for it only once parsed and then reads this download. */
 async function download() {
   if (asked || local || compiled) return;
   asked = true;
-  await read((threads && (await threadsPackage(split)?.wasm())) || wasmUrl);
-}
-/** The second file comes while the town is made, or the thread that needs it would wait for the network. */
-async function downloadRest() {
-  if (restAsked || !split || !threads) return;
-  restAsked = true;
-  const address = await previewEngineRest();
-  if (address) await read(address, { ...ENGINE_REQUEST, priority: 'low' });
+  const { body } = await fetch((threads && (await threadsPackage()?.wasm())) || wasmUrl, ENGINE_REQUEST);
+  await body?.pipeTo(new WritableStream());
 }
 
 function rest() {
@@ -68,7 +58,7 @@ function rest() {
 export function engine(): Worker {
   if (worker) return worker;
   void download().catch(ignore);
-  const name = 'magna-city-compact profile=' + (local ? 'local' : 'web') + (split ? ' engine=preview' : ''),
+  const name = 'magna-city-compact profile=' + (local ? 'local' : 'web'),
     started = (worker = new CityWorker(threads ? wasmWorkerOptions(name) : { name: name + ' threads=off' }));
   started.onerror = started.onmessageerror = () => worker === started && stopped();
   if (threads && compiled) {
@@ -106,7 +96,6 @@ export function makeTown(source: string, listen: Town['listen'], failed: Town['f
     const drawing = data.type === 'city-preview';
     if (drawing) {
       publishWasmThreads(data.wasm);
-      void downloadRest().catch(ignore);
     }
     if (data.type === 'error' || (drawing && data.step === 'complete')) {
       port1.close();

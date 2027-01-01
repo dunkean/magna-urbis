@@ -113,8 +113,7 @@ function showBurg(data) {
 ```
 
 L’iframe compile le moteur multithread complet pendant le téléchargement et le partage avec
-les workers. Pour comparer avec le découpage précédent, `engine=split` demande les deux fichiers
-lorsqu’ils existent. Avec ce découpage, plusieurs workers peuvent attendre le second fichier.
+les workers.
 
 Sur ordinateur, dans une iframe isolée avec au moins huit processeurs logiques, l’ouverture
 à vide prépare aussi le calcul du terrain, des routes et des rues à partir d’un petit exemple

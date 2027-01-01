@@ -6,7 +6,7 @@
  *   node scripts/v2_embed_profile.mjs --site=dist-v2 --mbps=40 --runs=3
  *
  * `--site` is a published address or a built folder. Both are served from this computer's memory through a connection of `--mbps`
- * (0: no limit) and `--latency` ms per request, so that two versions compare. `--query=engine=split` adds to the frame's address.
+ * (0: no limit) and `--latency` ms per request, so that two versions compare. `--query=threads=off` adds to the frame's address.
  * `land`, `town` and `complete` count from the moment the host sets the address. `blank` is the time without any picture after that
  * moment. `longTasks` are the page's own (over 50 ms). The median of the runs is printed; every run goes to out/city-embed/performance-<host>[-<query>].json.
  */

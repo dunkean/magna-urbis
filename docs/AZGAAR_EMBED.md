@@ -134,8 +134,6 @@ phones and browsers that block third-party storage keep the single thread. The a
 [Web publication and hosting](WEB_PUBLICATION.md)
 
 The frame compiles the full threaded WASM module as it downloads and shares it with the worker pool.
-For comparison, `engine=split` requests the older two-file package when available. It can block several
-workers as each loads the second file on its first call to a deferred function.
 
 On an isolated desktop with at least eight logical CPUs, an empty frame also makes a small internal hamlet,
 so that every stage has run once. It draws and caches nothing. Selecting a burg abandons it at the end of its

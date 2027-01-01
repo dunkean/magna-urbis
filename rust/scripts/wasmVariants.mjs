@@ -1,6 +1,5 @@
 // Browser builds of the WASM crates:
 //   pkg/wasm, pkg/interiors  single thread
-//   pkg/wasm-threads-preview  the same in two files, for the town preview (previewEngine.mjs)
 //   pkg/wasm-threads      shared memory + wasm-bindgen-rayon pool (`threads` feature), thread-caching
 //                         allocator, panic=unwind with wasm exception handling. Needs nightly flags:
 //                         RUSTC_BOOTSTRAP=1 on the pinned stable toolchain and `-Z build-std` (rust-src).
@@ -171,8 +170,6 @@ export async function buildWasmVariant(name, { crate = 'wasm', dev = false } = {
   }
   if (!dev && process.env.MAGNA_WASM_KEEP_NAMES !== '1') writeFileSync(wasm, stripWasmNames(readFileSync(wasm)));
   const after = statSync(wasm).size;
-  // Cut from the package this build replaces.
-  if (name === 'threads') rmSync(join(rustDir, 'pkg/wasm-threads-preview'), { recursive: true, force: true });
   cpSync(nextDir, outDir, { recursive: true, force: true });
   rmSync(nextDir, { recursive: true, force: true });
   console.log(`${out[name]} (${profile}): ${(before / 1048576).toFixed(1)} MiB${after !== before ? ` -> ${(after / 1048576).toFixed(1)} MiB` : ''} in ${((performance.now() - started) / 1000).toFixed(0)} s`);

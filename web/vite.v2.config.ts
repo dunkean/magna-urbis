@@ -119,7 +119,7 @@ function devWasmUrl(): Plugin {
 
 /** Inline WASM outside Vite's root otherwise remains cached after prepare:v2. */
 function wasmReload(): Plugin {
-  const directories = ['wasm', 'wasm-threads', 'wasm-threads-preview', 'houses', 'interiors'].map(name => normalizePath(resolve(root, `rust/pkg/${name}`)) + '/');
+  const directories = ['wasm', 'wasm-threads', 'houses', 'interiors'].map(name => normalizePath(resolve(root, `rust/pkg/${name}`)) + '/');
   let timer: ReturnType<typeof setTimeout> | undefined;
   return {
     name: 'v2-wasm-reload',
@@ -155,29 +155,23 @@ function previewHead(): Plugin {
         const made = Object.values(files),
           name = (file: (typeof made)[number]) => file.fileName.split('/').pop()!,
           text = (file: (typeof made)[number]) => (file.type === 'chunk' ? file.code : String(file.source));
-        // The script of the engine's threads names its glue, and the glue its engine: each compiled module goes to the glue it belongs to.
-        const engines = made
+        // The script of the engine's threads names its glue, and the glue its engine.
+        const found = made
           .filter(file => /^workerHelpers-[\w-]+\.js$/.test(name(file)))
           .flatMap(helper => {
             const glue = made.find(file => /^magna_urbis_wasm-[\w-]+\.js$/.test(name(file)) && text(helper).includes(name(file))),
-              code = glue ? text(glue) : '',
-              engine = /magna_urbis_wasm_bg-[\w-]+\.wasm/.exec(code)?.[0];
-            return glue && engine ? [{ split: code.includes('magna_urbis_wasm_deferred'), engine, small: [name(helper), name(glue)] }] : [];
-          });
-        const whole = engines.find(({ split }) => !split),
-          // `engine=split` compares the engine in two files (rust/scripts/previewEngine.mjs). Without that package it takes the whole one, as the worker does.
-          split = engines.find(({ split }) => split) ?? whole;
-        if (!whole || !split) return console.warn('The preview does not find its engine: it asks for it later.');
-        const ask = ({ engine, small }: typeof whole) => JSON.stringify({ engine, small });
+              engine = glue && /magna_urbis_wasm_bg-[\w-]+\.wasm/.exec(text(glue))?.[0];
+            return glue && engine ? [{ engine, small: [name(helper), name(glue)] }] : [];
+          })[0];
+        if (!found) return console.warn('The preview does not find its engine: it asks for it later.');
         return [
           {
             tag: 'script',
             children: `if (window.crossOriginIsolated && parent !== window && !/[?&](threads=off|profile=local)\\b/.test(location.search)) {
-              const { engine, small } = new URLSearchParams(location.search).get('engine') === 'split' ? ${ask(split)} : ${ask(whole)};
               const asset = name => fetch('./assets/' + name, { cache: 'force-cache' });
               // Compiled once for the whole pool.
-              if (WebAssembly.compileStreaming) window.magnaPreviewModule = WebAssembly.compileStreaming(asset(engine)).catch(() => undefined);
-              for (const name of small) asset(name).then(answer => answer.body.pipeTo(new WritableStream())).catch(() => {});
+              if (WebAssembly.compileStreaming) window.magnaPreviewModule = WebAssembly.compileStreaming(asset('${found.engine}')).catch(() => undefined);
+              for (const name of ${JSON.stringify(found.small)}) asset(name).then(answer => answer.body.pipeTo(new WritableStream())).catch(() => {});
             }`,
           },
         ];
