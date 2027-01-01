@@ -169,7 +169,7 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     /** The brush an undo took out of the hand, given back once the map is there. */
     resume: 'relief' | 'water' | 'land' | undefined,
     /** The tool whose drawing was just finished: it stays in hand for the next one. */
-    retake: 'road' | 'wall' | undefined,
+    retake: 'road' | 'wall' | 'name' | undefined,
     /** The shortcuts of the trays are shown. */
     unfolded = false,
     refresh: (() => void)[] = [],
@@ -1154,13 +1154,13 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
       resume = current === 'ground' ? 'relief' : current === 'water' ? 'water' : 'land';
       return;
     }
-    // An undo, or roads made again: the run closes the drawing, and the tool is taken again after it.
-    if (token === 'busy' && (current === 'road' || current === 'wall') && editHistoryOf(state)?.pending()) {
+    // An undo, or roads made again: the run closes the drawing or the names, and the tool is taken again after it.
+    if (token === 'busy' && (current === 'name' || ((current === 'road' || current === 'wall') && editHistoryOf(state)?.pending()))) {
       retake = current;
       return;
     }
     // An undo or the end of an edit: the tool stays in hand.
-    if (token === 'busy' && (current === 'land' || current === 'name')) return;
+    if (token === 'busy' && current === 'land') return;
     if ((current === 'road' || current === 'water' || current === 'name' || current === 'wall') && (token === 'paths' || token.startsWith('network:') || token === 'walls' || token === 'labels'))
       // Once the page's panel shows the tool taken.
       return queueMicrotask(() => refresh.forEach(run => run()));

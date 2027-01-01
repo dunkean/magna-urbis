@@ -16,6 +16,7 @@
 - Changing the map style during a shore or lake stroke no longer reverts to the previous look.
 - Switching between Extra and Ultra keeps the town on screen while the new detail level loads. Ultra shadows need less work when you turn or pan.
 - Redrawing a town wall no longer shows an error when its automatic gates move along with it.
+- Undoing a change to a name keeps the list of names open in the Name tool.
 - Cliff relief comes back after the graphics card refuses memory.
 - House entrances with little room above the door have varied awnings again.
 - Town houses opened in the workshop can be applied back to the map even when the walls of two floors almost line up.
