@@ -25,7 +25,8 @@ const OPENINGS_DROP_M = 0.3;
 
 /** Same roof faces and ordering for immediate and streamed buildings. */
 function roofShell(roof: RoofBuilder, v: ResolvedVolume, i: number, j: number, base: number, wallId: string, crown: string): void {
-  const centre = ringCentre(v.shape.outer), over = v.detail?.overhang_m ?? 0;
+  const centre = ringCentre(v.shape.outer),
+    over = v.detail?.overhang_m ?? 0;
   for (const face of volumeRoof(v, i, j)) {
     const points = face.points.map(p => ({ ...p, z: p.z + base }));
     // Lofting a gable also emits its triangular end walls. A
@@ -59,9 +60,17 @@ function roofShell(roof: RoofBuilder, v: ResolvedVolume, i: number, j: number, b
  * the correct relief is still installed. Flat walls can resolve openings later. */
 class HouseRecipe implements HouseRoof {
   private readonly openings?: ReturnType<typeof hillsideOpenings>;
-  constructor(private readonly v: ResolvedVolume, private readonly i: number, private readonly j: number,
-    private readonly base: number, private readonly id: string, private readonly cellar: boolean,
-    private readonly wall: string, private readonly crown: string, heightAt?: City3dHeight) {
+  constructor(
+    private readonly v: ResolvedVolume,
+    private readonly i: number,
+    private readonly j: number,
+    private readonly base: number,
+    private readonly id: string,
+    private readonly cellar: boolean,
+    private readonly wall: string,
+    private readonly crown: string,
+    heightAt?: City3dHeight,
+  ) {
     if (heightAt) this.openings = hillsideOpenings(v, base, id, heightAt, cellar);
   }
   build(): RoofMesh {
@@ -124,16 +133,14 @@ export function silhouetteBuilding(building: PlacedBuilding, heightAt?: City3dHe
   const native = readMassing(programme, footprint, building.id);
   // Partially decayed lots can deliberately mix a covered frontage with
   // ruins. A role-only silhouette has no such per-volume information.
-  const massing: MassingPiece[] | undefined = native ?? (programme?.role?.endsWith('.ruin') || building.historicalCondition==='ruined' ?
-    footprint.map(() => ({ floors: 1, eave_m: m.floors * CITY3D_LEVEL_M, rise_m: 0, roof: 'flat' as const,
-      ridges: [], cover: 'ruin', wall: 'stone' })) : undefined);
+  const massing: MassingPiece[] | undefined =
+    native ?? (programme?.role?.endsWith('.ruin') || building.historicalCondition === 'ruined' ? footprint.map(() => ({ floors: 1, eave_m: m.floors * CITY3D_LEVEL_M, rise_m: 0, roof: 'flat' as const, ridges: [], cover: 'ruin', wall: 'stone' })) : undefined);
   if (massing) {
     // City massing (cityMassing.ts): one volume per preview piece, its own height and roof. Each body is seated on the
     // ground under it (a barn downhill of its house stands on its own ground, not lifted to the house floor); on a stilt
     // site every piece stays above the water under it.
     const pieces = footprint.map((shape, i) => pieceVolumes(shape, massing[i], deferRoofs));
-    if (culture === 'necropolis') for (const piece of pieces) for (const volume of piece)
-      volume.detail = { ...volume.detail, openings: 'none' };
+    if (culture === 'necropolis') for (const piece of pieces) for (const volume of piece) volume.detail = { ...volume.detail, openings: 'none' };
     const seats = silhouetteSeats(building, ground, waterAt);
     // The building's ground is its highest seat: the terrain cut under the footprint never digs
     // below a floor, and a piece seated lower names its own ground (SeatedVolume).
@@ -154,15 +161,13 @@ export function silhouetteBuilding(building: PlacedBuilding, heightAt?: City3dHe
           roof = new RoofBuilder();
         const materials = paletteSlots(plain, culture, v.wall, v.cover, v.tone, role + (v.wall === 'stone' ? ' monument' : ''), v.tint),
           wallId = materials.coating;
-        const deferred = deferRoofs && !compound && !piece.yardFrame && !v.tree && !v.detail?.form && !v.detail?.stilts_m &&
-          !v.detail?.features?.length && v.cover !== 'ruin' && v.rise_m > 0.05 && PLANAR_ROOFS.has(v.roof);
+        const deferred = deferRoofs && !compound && !piece.yardFrame && !v.tree && !v.detail?.form && !v.detail?.stilts_m && !v.detail?.features?.length && v.cover !== 'ruin' && v.rise_m > 0.05 && PLANAR_ROOFS.has(v.roof);
         if (!deferred) v = withVolumeFaces(v);
         if (v.cover === 'ruin') {
           // Keep the source plan for seats, collision and editing. The same
           // iterator builds the breached masonry for drawing and picking.
           const id = `${building.id}:city3d:${i}:${j}`;
-          const volume: OverviewVolume = baseVolume(id, [v.shape], ground, v.eave_m, 0, materials,
-            roof.mesh(), 'RF-FLAT', { ...foundation, footprint: [] });
+          const volume: OverviewVolume = baseVolume(id, [v.shape], ground, v.eave_m, 0, materials, roof.mesh(), 'RF-FLAT', { ...foundation, footprint: [] });
           volume.envelope = 'open';
           volume.ruin = { seed: programme?.ruinSeed ?? id, mound: v.rise_m > 0, bottom: foundation.z_min_m };
           if (ground < site) (volume as SeatedVolume).ground_m = ground;
