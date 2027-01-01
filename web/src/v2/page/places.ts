@@ -1,4 +1,3 @@
-import { ultraTown } from '../../render/ultraPilot';
 /**
  * The Places panel: the list of settlements and isolated buildings, the city selection that targets runs, population
  * and warning texts, local facts cards, and `updateWorld`, which resyncs every control after the displayed world changes.
@@ -206,7 +205,6 @@ export function createPlacesActions(state: PageState, actions: PageActions) {
 
   /** `keepInspector`: a background place arrived; the user's open inspector stays as it is. */
   function updateWorld(keepInspector = false): void {
-    if (ultraTown && new URLSearchParams(location.search).get('villeUltra') === '1') void import('./ultraTour').then(({ mountUltraTour }) => mountUltraTour(state, actions));
     const world = state.world;
     $('#preview-close').hidden = !state.previewBase || !world?.stats['v2.previewStage'];
     $('#map-attribution').hidden = !world?.stats['osm.attribution'];

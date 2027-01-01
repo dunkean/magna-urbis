@@ -67,7 +67,7 @@ const PARTIAL_BLOCKS = 96;
 export const TREE_STRIDE = 12;
 
 export interface TreeInputs {
-  /** Retain the procedural crown ID in emission order for the terrain hand-off. */
+  /** Told the procedural id and the cell of every root, in emission order: a probe for the tests. */
   emittedId?(id: number, cell: number): void;
   field: ForestField;
   occupation?: ForestOccupation;

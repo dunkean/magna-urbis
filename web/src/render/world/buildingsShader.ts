@@ -654,7 +654,9 @@ void main(){
     light=normalize(roofSunDirection());
     eye=grainPosition+toCamera;
     reliefNormal=N;
-    modernStudio=uEffects.w>.5 && (tradition==2. || cls==16. || cls==30. || cls==31.);
+    // Apart from the flag, as in closeSurface.
+    bool panel=cls==16. || cls==30. || cls==31.;
+    modernStudio=uEffects.w>.5 && (tradition==2. || panel);
     vec3 surface=closeSurface(base,houseLayer,N,grainPosition,houseUv,int(cls+.5),fp);
     if(uEffects.y<.5){reliefNormal=N;cavity=1.;}
     float incidence=dot(light,N),bump=dot(light,reliefNormal);

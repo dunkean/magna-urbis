@@ -140,12 +140,10 @@ export function stripWasmNames(wasm) {
   return Buffer.concat(sections);
 }
 
-export async function buildWasmVariant(name, { crate = 'wasm', dev = false, workshop = false } = {}) {
+export async function buildWasmVariant(name, { crate = 'wasm', dev = false } = {}) {
   const variant = VARIANTS[name];
   const { pkg, out } = CRATES[crate];
-  if (workshop && (crate !== 'interiors-wasm' || name !== 'single')) throw Error('Workshop requires the single-thread interiors crate');
-  const destination = workshop ? 'pkg/workshop' : out[name];
-  const outDir = join(rustDir, destination);
+  const outDir = join(rustDir, out[name]);
   // Built aside, put in place at the end: a page served from this checkout keeps its engine during the build.
   const built = `target/pkg-next/${pkg}-${name}`;
   const nextDir = join(rustDir, built);
@@ -155,7 +153,7 @@ export async function buildWasmVariant(name, { crate = 'wasm', dev = false, work
   rmSync(nextDir, { recursive: true, force: true });
   const started = performance.now();
   await run(executable('wasm-pack'), ['build', `crates/${crate}`, '--target', 'web', '--out-dir', join('../..', built),
-    '--profile', profile, '--no-opt', ...(workshop ? ['--', '--features', 'pilot'] : variant.cargo)], {
+    '--profile', profile, '--no-opt', ...variant.cargo], {
     CARGO_BUILD_JOBS: process.env.CARGO_BUILD_JOBS ?? '-2',
     ...variant.env,
     CARGO_TARGET_DIR: targetDir,
@@ -177,7 +175,7 @@ export async function buildWasmVariant(name, { crate = 'wasm', dev = false, work
   if (name === 'threads') rmSync(join(rustDir, 'pkg/wasm-threads-preview'), { recursive: true, force: true });
   cpSync(nextDir, outDir, { recursive: true, force: true });
   rmSync(nextDir, { recursive: true, force: true });
-  console.log(`${destination} (${profile}): ${(before / 1048576).toFixed(1)} MiB${after !== before ? ` -> ${(after / 1048576).toFixed(1)} MiB` : ''} in ${((performance.now() - started) / 1000).toFixed(0)} s`);
+  console.log(`${out[name]} (${profile}): ${(before / 1048576).toFixed(1)} MiB${after !== before ? ` -> ${(after / 1048576).toFixed(1)} MiB` : ''} in ${((performance.now() - started) / 1000).toFixed(0)} s`);
 }
 
 /** Both browser variants. A failing threads build leaves the single package usable (auto falls back). */

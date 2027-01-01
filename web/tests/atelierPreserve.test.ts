@@ -120,7 +120,7 @@ describe('Atelier keeps the accepted layout', () => {
     next.levels[0].parts[0].holes = [circle({ x: 9, y: 3.5 }, 1.4, 24).outer];
     const notes = prepareLayouts(d, next);
     const s = (await propose(next)).plan.storeys[0];
-    expect(notes.join(' ')).toContain('mobilier');
+    expect(notes.join(' ')).toContain('furniture');
     expect(s.furniture).toEqual([d.levels[0].layout!.furniture![0]]);
     expect(next.levels[0].looseWalls).toHaveLength(2);
     expect(fits(s, footprint(next.levels[0]).land)).toBe(true);

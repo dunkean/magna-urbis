@@ -1,3 +1,4 @@
+import { t } from './catalogue';
 import { stableYard } from './stables';
 import utilityForms from '../../../../rust/crates/core/src/urban/forms/roles_monuments_b.json';
 import { millSite } from './millSites';
@@ -313,7 +314,7 @@ export async function townDesign(d: Design, width: number, depth: number, varian
   const [minW, minD] = stable ? [4, 4] : roomy && variant === compound ? [32, 36] : minimumLot(form ?? role);
   const bound = (x: number, min: number) => (Number.isFinite(x) ? Math.min(200, Math.max(min, x)) : min);
   const lot = { width: bound(width, minW), depth: bound(depth, minD), wealth: Number.isFinite(wealth) ? Math.max(0, Math.min(1, wealth)) : 0.55 };
-  if (lot.width !== width || lot.depth !== depth) notes.push('Parcelle ajustée à ' + lot.width + ' × ' + lot.depth + ' m pour cette forme.');
+  if (lot.width !== width || lot.depth !== depth) notes.push(t(`Parcelle ajustée à ${lot.width} × ${lot.depth} m pour cette forme.`, `Plot adjusted to ${lot.width} × ${lot.depth} m for this form.`));
   width = lot.width;
   depth = lot.depth;
   const result = (levels: Level[], entrance = { x: 0, y: depth / 2 }, composed = false): Design => {
@@ -349,7 +350,7 @@ export async function townDesign(d: Design, width: number, depth: number, varian
   if (form && (variant === 'mu.city' || nativeHome)) {
     const { urbanFreePlot } = await import('../../../../rust/bridge/urbanFreePlot');
     const building = await urbanFreePlot({ role: form, culture, width, depth, wealth: lot.wealth, seed: String(seed) });
-    if (form !== role) notes.push('Forme MU adaptée de « ' + form + ' ».');
+    if (form !== role) notes.push(t(`Forme MU adaptée de « ${form} ».`, `MU form adapted from “${form}”.`));
     const parts = building.parts.map(b => {
       const v = b.massing.volumes?.find(v => !v.minor && (v.form === 'tree' || v.form === 'mushroom'));
       if (!v) return b;
@@ -421,7 +422,7 @@ export async function townDesign(d: Design, width: number, depth: number, varian
         const { levels, entrance } = complexForm(compound, width, depth, rng, lot.wealth, catalogue ? culture : undefined);
         return result(levels, entrance);
       }
-    } else if (variant === compound) notes.push('Parcelle trop petite pour cet ensemble (32 × 36 m minimum). Forme compacte retenue.');
+    } else if (variant === compound) notes.push(t('Parcelle trop petite pour cet ensemble (32 × 36 m minimum). Forme compacte retenue.', 'Plot too small for this group (32 × 36 m minimum). Compact form used.'));
   }
   if (variant === 'lot.long') width = Math.max(minW, width * 0.68);
   if (variant === 'lot.wide') depth = Math.max(minD, depth * 0.65);
@@ -495,7 +496,7 @@ export async function townDesign(d: Design, width: number, depth: number, varian
     if (form) {
       const { urbanFreePlot } = await import('../../../../rust/bridge/urbanFreePlot');
       const building = await urbanFreePlot({ role: form, culture, width, depth, wealth: lot.wealth, seed: key, ...(smallHome.test(role) && { overrides: { floors: 1 } }) });
-      if (form !== role) notes.push('Forme MU adaptée de « ' + form + ' ».');
+      if (form !== role) notes.push(t(`Forme MU adaptée de « ${form} ».`, `MU form adapted from “${form}”.`));
       if (customTower) {
         const source = building.parts.find(p => programme(p.label) === 'tower') ?? building.parts[0];
         const levels = tower(width, depth, round, rng, source);
@@ -518,7 +519,7 @@ export async function townDesign(d: Design, width: number, depth: number, varian
         home.pitch = role === 'ger' ? 22 : 42;
         return result([level([home], 2.4)]);
       }
-      if (building.floors > 32 && !site) notes.push('Hauteur limitée aux 32 niveaux de l’atelier.');
+      if (building.floors > 32 && !site) notes.push(t('Hauteur limitée aux 32 niveaux de l’atelier.', 'Height limited to the workshop’s 32 levels.'));
       if (form === 'worship.parish' && role.includes('chapel')) {
         // Country chapel: keep the MU nave and sanctuary, omit the parish tower.
         const parts = building.parts.filter(p => ['nave', 'choir'].includes(programme(p.label) ?? ''));
@@ -539,7 +540,7 @@ export async function townDesign(d: Design, width: number, depth: number, varian
           );
           if (!shells.length) throw Error('Empty site');
           ground.parts = shells.map(s => ({ ...part(s), roof: 'none' }));
-          notes.push('Emprise du site conservée, gradins réunis.');
+          notes.push(t('Emprise du site conservée, gradins réunis.', 'Site footprint kept, terraces merged.'));
           return result([ground]);
         }
       }
@@ -550,14 +551,14 @@ export async function townDesign(d: Design, width: number, depth: number, varian
       return result(levels);
     }
   } catch {
-    notes.push(site ? 'Emprise du site simplifiée sur cette parcelle.' : 'Forme urbaine indisponible sur cette parcelle.');
+    notes.push(site ? t('Emprise du site simplifiée sur cette parcelle.', 'Site footprint simplified on this plot.') : t('Forme urbaine indisponible sur cette parcelle.', 'Town form unavailable on this plot.'));
   }
   if (site) return open();
   if (family === 'fort' && form !== 'defence.keep') {
-    notes.push('Plan du château européen adapté.');
+    notes.push(t('Plan du château européen adapté.', 'European castle plan adapted.'));
     return castle();
   }
-  notes.push('Emprise simplifiée pour cette fonction.');
+  notes.push(t('Emprise simplifiée pour cette fonction.', 'Footprint simplified for this use.'));
   if (family === 'watch' || customTower || family === 'fort') {
     const levels = tower(width, depth, round, rng);
     if (family === 'fort') levels.forEach(l => (l.parts[0].program = 'keep'));

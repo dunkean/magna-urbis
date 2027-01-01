@@ -137,14 +137,22 @@ function clear(g: HouseFront, left: number, right: number, low: number, high: nu
   return !g.windows?.some(o => o !== except && left < o.x + o.width / 2 + 0.05 && right > o.x - o.width / 2 - 0.05 && low < o.top + 0.05 && high > o.bottom - 0.05);
 }
 
-/** A narrow measured entrance may have room only for an awning above the lintels. */
+/** A narrow measured entrance may have room only for an awning above the lintels: a lean-to or a hipped canopy across the
+ * front, or a gabled hood over the door alone. The roof stays in the band above the lights, the brackets beside them. */
 function awning(g: HouseFront, w: number, cover: string, trim: string): void {
-  const d = Math.min(0.82, g.depth * 0.9),
+  // The callers already spend the low values of the seed on their full porches.
+  const variant = Math.floor(g.seed / 3) % 3,
+    half = variant === 2 ? Math.min(w, (g.doorWidth ?? 1) / 2 + 0.55) : w,
+    d = Math.min(0.82, g.depth * 0.9),
     head = g.doorHeight ?? 1.95,
     top = Math.min(g.height - 0.04, head + 0.65);
-  if (!clear(g, -w, w, top - 0.25, top)) return;
-  shed(g, w, d, top, top - 0.17, cover, trim);
-  for (const x of [-w * 0.82, w * 0.82]) if (clear(g, x - 0.06, x + 0.06, top - 0.64, top)) g.beam([x, 0.05, top - 0.58], [x, d * 0.8, top - 0.19], 0.095, trim);
+  if (!clear(g, -half, half, top - 0.25, top)) return;
+  const raised = Math.min(g.height - 0.04, top + 0.3),
+    ridge = clear(g, -half, half, top, raised) ? raised : top;
+  if (variant === 0) shed(g, half, d, top, top - 0.17, cover, trim);
+  else if (variant === 1) hip(g, half, d, ridge, top - 0.16, cover, trim);
+  else gable(g, half, d, ridge, top - 0.15, cover, trim);
+  for (const x of [-half * 0.82, half * 0.82]) if (clear(g, x - 0.06, x + 0.06, top - 0.64, top)) g.beam([x, 0.05, top - 0.58], [x, d * 0.8, top - 0.19], 0.095, trim);
 }
 
 /** A tiled gallery spans a row of upper lights. Keep the beam and rail in the masonry below the sills. */

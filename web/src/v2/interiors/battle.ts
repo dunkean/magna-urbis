@@ -10,6 +10,7 @@ import { rect4, WALKED, type BattleLine, type BattleObjects } from '../vttScene'
 import { hasRoof, loneBuildings, placedHouse, type House } from './card';
 import { OUTER_WALL, type InteriorPlan, type Point } from './contract';
 import { paintStorey } from './draw';
+import { housePlan } from './housePlan';
 import { widened } from './model';
 import { interiorPlan } from './plans';
 import { RAMPART } from './ramparts';
@@ -31,7 +32,7 @@ export async function openHouses(world: World, rect: ExportRect, draws: Readonly
   progress(0, houses.length);
   const plans = await Promise.all(
     houses.map(house =>
-      interiorPlan(house.card, draws[house.card.id] ?? 0)
+      housePlan(house, () => interiorPlan(house.card, draws[house.card.id] ?? 0))
         .catch(() => undefined)
         .finally(() => progress(++done, houses.length)),
     ),

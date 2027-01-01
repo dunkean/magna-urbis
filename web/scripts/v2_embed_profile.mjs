@@ -1,247 +1,206 @@
-/** Manual profiling CLI for the served embed. Records generation timings in disposable contexts without instrumenting production sources. */
-import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
+/**
+ * Times the Azgaar preview as its host sees it, in fresh Chrome profiles: a first visit, the next burg in the same frame, a return
+ * to a burg already drawn, a burg chosen while another is made, a new frame, and a frame opened empty beforehand.
+ *
+ *   node scripts/v2_embed_profile.mjs --site=https://magna-urbis.org/ --mbps=40 --runs=3
+ *   node scripts/v2_embed_profile.mjs --site=dist-v2 --mbps=40 --runs=3
+ *
+ * `--site` is a published address or a built folder. Both are served from this computer's memory through a connection of `--mbps`
+ * (0: no limit) and `--latency` ms per request, so that two versions compare. `--query=engine=split` adds to the frame's address.
+ * `land`, `town` and `complete` count from the moment the host sets the address. `blank` is the time without any picture after that
+ * moment. `longTasks` are the page's own (over 50 ms). The median of the runs is printed; every run goes to out/city-embed/performance-<host>[-<query>].json.
+ */
 import { createServer } from 'node:http';
-import { mkdir, writeFile } from 'node:fs/promises';
-import assert from 'node:assert/strict';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { request as httpRequest } from 'node:https';
+import { extname, join } from 'node:path';
+import { gzipSync } from 'node:zlib';
+import { capturePage, captureProfile, launchV2Chrome } from './v2_browser_driver.mjs';
 
-const endpoint = process.env.MAGNA_EMBED_CHECK_URL ?? 'http://127.0.0.1:5187/embed.html';
-const origin = new URL(endpoint).origin;
-const host = createServer((req, res) => {
-  const query = new URL(req.url, 'http://localhost').searchParams;
-  res.writeHead(200, { 'Content-Type': 'text/html' });
-  res.end(`<!doctype html><style>body{margin:0}iframe{border:0;width:640px;height:440px}</style><iframe sandbox="allow-scripts allow-same-origin" allow="cross-origin-isolated"></iframe><script>document.querySelector('iframe').src=${JSON.stringify(query.get('src'))}</script>`);
+const option = (name, fallback) => process.argv.find(value => value.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback,
+  site = option('site', 'dist-v2'),
+  mbps = Number(option('mbps', 40)),
+  latency = Number(option('latency', 20)),
+  query = option('query', ''),
+  runs = Number(option('runs', 3)),
+  population = Number(option('population', 2500));
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.json': 'application/json', '.webp': 'image/webp' };
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+const answers = new Map();
+async function readSite(path) {
+  if (!/^https:/.test(site)) {
+    const body = await readFile(join(site, path)).catch(() => undefined);
+    return body ? { status: 200, headers: { 'Content-Type': TYPES[extname(path)] ?? 'application/octet-stream', 'Content-Encoding': 'gzip', 'Cache-Control': 'max-age=600' }, body: gzipSync(body) } : { status: 404, headers: {}, body: Buffer.alloc(0) };
+  }
+  return new Promise((resolve, reject) => {
+    httpRequest(new URL(path, site), { headers: { 'Accept-Encoding': 'gzip' } }, answer => {
+      const parts = [];
+      answer.on('data', part => parts.push(part));
+      answer.on('error', reject);
+      answer.on('end', () => {
+        const headers = {};
+        for (const name of ['content-type', 'content-encoding', 'cache-control']) if (answer.headers[name]) headers[name] = answer.headers[name];
+        resolve({ status: answer.statusCode, headers, body: Buffer.concat(parts) });
+      });
+    })
+      .on('error', reject)
+      .end();
+  });
+}
+/** When the shared connection is free again. */
+let free = 0,
+  sent = 0;
+const PART = 16384;
+const relay = createServer(async (request, response) => {
+  const path = new URL(request.url, 'http://localhost').pathname.slice(1);
+  if (!answers.has(path)) answers.set(path, readSite(path));
+  try {
+    const { status, headers, body } = await answers.get(path);
+    await wait(latency);
+    response.writeHead(status, { ...headers, 'Content-Length': body.length });
+    sent += body.length;
+    for (let at = 0; at < body.length; at += PART) {
+      const part = body.subarray(at, at + PART);
+      if (mbps > 0) {
+        // A timer of Windows lasts 15 ms or more: what it took too long is caught up.
+        free = Math.max(free, performance.now() - 50) + (part.length * 8) / (mbps * 1000);
+        if (free - performance.now() > 2) await wait(free - performance.now());
+      }
+      response.write(part);
+    }
+    response.end();
+  } catch {
+    response.destroy();
+  }
+});
+await new Promise(resolve => relay.listen(0, '127.0.0.1', resolve));
+const endpoint = `http://127.0.0.1:${relay.address().port}/embed.html`;
+const host = createServer((_request, response) => {
+  response.writeHead(200, { 'Content-Type': 'text/html' });
+  response.end('<!doctype html><style>body{margin:0}iframe{border:0;width:440px;height:320px}</style><iframe sandbox="allow-scripts allow-same-origin"></iframe>');
 });
 await new Promise(resolve => host.listen(0, '127.0.0.1', resolve));
-const parent = `http://127.0.0.1:${host.address().port}/`;
 
-// Runs before the actual engine module in the worker. Calls retain their inputs/outputs and memory.
-function instrumentWorker() {
-  const calls = new Map(),
-    json = { parse: { ms: 0, calls: 0, chars: 0 }, stringify: { ms: 0, calls: 0, chars: 0 } };
-  const instances = [],
-    start = performance.now();
-  const wrapInstance = instance => {
-    const exports = { ...instance.exports };
-    for (const [name, fn] of Object.entries(exports))
-      if (typeof fn === 'function' && /urban|terrain|settlement|biome|landuse|forest|hydro/.test(name)) {
-        exports[name] = (...args) => {
-          const t = performance.now();
-          try {
-            return fn(...args);
-          } finally {
-            const entry = calls.get(name) ?? { name, ms: 0, calls: 0 };
-            entry.ms += performance.now() - t;
-            entry.calls++;
-            calls.set(name, entry);
-          }
-        };
-      }
-    // wasm-bindgen also checks instanceof Instance when given a compiled Module.
-    return Object.defineProperty(Object.create(WebAssembly.Instance.prototype), 'exports', { value: exports });
+/** In the frame: when a picture is on screen, when the town is, and the page's long tasks. */
+function watchFrame() {
+  if (window.parent === window) return;
+  const seen = (window.__embedTimes = { pictures: [], longTasks: [] });
+  new PerformanceObserver(list => seen.longTasks.push(...list.getEntries().map(entry => ({ at: performance.timeOrigin + entry.startTime, ms: entry.duration })))).observe({ type: 'longtask', buffered: true });
+  let last;
+  const look = () => {
+    const { step, state, detail } = document.documentElement?.dataset ?? {},
+      picture = [...document.querySelectorAll('#map > div')].some(element => !element.hidden && element.querySelector('canvas')),
+      now = JSON.stringify([picture, step, state, detail]);
+    if (now !== last) seen.pictures.push({ at: performance.timeOrigin + performance.now(), picture, step, state, detail });
+    last = now;
+    requestAnimationFrame(look);
   };
-  for (const method of ['instantiate', 'instantiateStreaming']) {
-    const original = WebAssembly[method].bind(WebAssembly);
-    WebAssembly[method] = async (...args) => {
-      const t = performance.now(),
-        result = await original(...args);
-      instances.push({ method, ms: performance.now() - t });
-      return result instanceof WebAssembly.Instance ? wrapInstance(result) : { ...result, instance: wrapInstance(result.instance) };
-    };
-  }
-  for (const method of ['parse', 'stringify']) {
-    const original = JSON[method];
-    JSON[method] = (...args) => {
-      const t = performance.now();
-      let result;
-      try {
-        return (result = original(...args));
-      } finally {
-        const entry = json[method];
-        entry.ms += performance.now() - t;
-        entry.calls++;
-        entry.chars += (method === 'parse' ? args[0] : result)?.length ?? 0;
-      }
-    };
-  }
-  const post = self.postMessage.bind(self);
-  self.postMessage = (data, ...rest) => {
-    const absoluteMs = performance.timeOrigin + performance.now();
-    if (data.type === 'progress') data = { ...data, __at: absoluteMs };
-    if (data.type === 'city-preview' || data.type === 'error')
-      data = {
-        ...data,
-        __at: absoluteMs,
-        __profile: {
-          workerMs: performance.now() - start,
-          instances,
-          json,
-          calls: [...calls.values()].sort((a, b) => b.ms - a.ms),
-          resources: performance.getEntriesByType('resource').map(r => ({ name: r.name, ms: r.duration, transferBytes: r.transferSize, bytes: r.encodedBodySize })),
-        },
-      };
-    return post(data, ...rest);
-  };
+  requestAnimationFrame(look);
 }
 
-const common = { preview: '1', demo: '1', coast: '0', river: '0', walls: '1' };
-const cases = [
-  { name: 'Brackenford', params: { ...common, name: 'Brackenford', population: '2500', seed: '12340007', cultureBase: 'English' } },
-  {
-    name: 'Longxi',
-    params: {
-      ...common,
-      name: 'Longxi',
-      population: '3050',
-      seed: '1288490188',
-      cultureBase: 'Chinese',
-      cultureType: 'River',
-      biome: 'Temperate deciduous forest',
-      temperature: '18',
-      precipitation: '1400',
-      elevation: '80',
-      sea: '.5',
-      river: '1',
-      port: '0',
-      citadel: '1',
-      capital: '0',
-      temple: '1',
-      plaza: '1',
-      shantytown: '1',
-      hub: '1',
-      farms: '1',
-    },
-  },
-  {
-    name: 'Karak Ordu',
-    params: {
-      ...common,
-      name: 'Karak Ordu',
-      population: '1250',
-      seed: '3521165402',
-      cultureBase: 'Mongolian',
-      cultureType: 'Nomadic',
-      biome: 'Grassland',
-      temperature: '8',
-      precipitation: '350',
-      elevation: '900',
-      sea: '1',
-      port: '0',
-      walls: '0',
-      citadel: '0',
-      capital: '0',
-      temple: '1',
-      plaza: '0',
-      shantytown: '0',
-      hub: '1',
-      farms: '0',
-    },
-  },
-];
-let context;
-const report = { date: new Date().toISOString(), endpoint, runs: [] };
-try {
-  async function session(test, mode = 'off') {
-    context = await launchV2Chrome({ backend: 'default', viewport: { width: 700, height: 500 } });
-    await context.addInitScript(
-      ({ workerCode, mode }) => {
-        window.__embedProfile = { stages: [] };
-        new MutationObserver(() => {
-          if (document.documentElement?.dataset.state === 'ready' && !window.__embedProfile.readyAt) window.__embedProfile.readyAt = performance.timeOrigin + performance.now();
-        }).observe(document, { subtree: true, attributes: true, attributeFilter: ['data-state'] });
-        const NativeWorker = window.Worker;
-        window.Worker = class extends NativeWorker {
-          constructor(source, options) {
-            const profile = window.__embedProfile;
-            profile.workerAt = performance.timeOrigin + performance.now();
-            const bootstrap = URL.createObjectURL(
-              new Blob(
-                [
-                  `const queued=[];const hold=e=>{e.stopImmediatePropagation();queued.push(e);};self.addEventListener('message',hold);(${workerCode})();await import(${JSON.stringify(new URL(source, document.baseURI).href)});self.removeEventListener('message',hold);for(const e of queued)self.dispatchEvent(new MessageEvent('message',{data:e.data,ports:e.ports}));`,
-                ],
-                { type: 'text/javascript' },
-              ),
-            );
-            super(bootstrap, { ...options, type: 'module', name: options.name.replace(/threads=\w+/, `threads=${mode}`) });
-            this.addEventListener('message', ({ data }) => {
-              if (data.type === 'progress') profile.stages.push({ at: data.__at, ...data.progress });
-              if (data.__profile) Object.assign(profile, { worker: data.__profile, resultAt: data.__at });
-              if (data.type === 'city-preview') Object.assign(profile, { runtime: data.runtime, buildings: data.town.buildings });
-            });
-          }
-        };
-      },
-      { workerCode: instrumentWorker.toString(), mode },
-    );
-    const page = await capturePage(context);
-    const errors = [];
-    page.on('pageerror', error => errors.push(error.message));
-    const source = new URL(endpoint);
-    source.search = new URLSearchParams(test.params).toString();
-    const target = new URL(parent);
-    target.searchParams.set('src', source.href);
-    async function run(condition) {
-      await page.goto(target.href, { waitUntil: 'domcontentloaded' });
-      const frame = page.frames().find(frame => frame.url().startsWith(origin));
-      // The frame can still be about:blank when the parent navigation resolves.
-      await page.frameLocator('iframe').locator('html[data-state="ready"],html[data-state="error"]').waitFor({ timeout: 180000 });
-      const loaded = frame ?? page.frames().find(frame => frame.url().startsWith(origin));
-      assert.equal(await loaded.locator('html').getAttribute('data-state'), 'ready', await loaded.locator('#status').textContent());
-      const data = await loaded.evaluate(() => ({
-        ...window.__embedProfile,
-        navigationAt: performance.timeOrigin,
-        cached: document.documentElement.dataset.previewCache === 'hit',
-        isolated: crossOriginIsolated,
-        hardwareConcurrency: navigator.hardwareConcurrency,
-        resources: performance.getEntriesByType('resource').map(r => ({ name: r.name, ms: r.duration, transferBytes: r.transferSize, bytes: r.encodedBodySize })),
-      }));
-      const at = stage => data.stages?.find(p => p.stage === stage)?.at;
-      const elapsed = (a, b) => (a && b ? Math.round(b - a) : 0);
-      const townEnd = at('urban-complete'),
-        resultAt = data.resultAt;
-      const breakdown = {
-        startup: elapsed(data.navigationAt, at('terrain-cache')),
-        terrain: elapsed(at('terrain-cache'), at('sites')),
-        region: elapsed(at('sites'), at('network')),
-        layout: elapsed(at('urban-layout'), at('urban-parcels')),
-        parcels: elapsed(at('urban-parcels'), at('urban-programme')),
-        programme: elapsed(at('urban-programme'), at('urban-building-sites')),
-        buildingSites: elapsed(at('urban-building-sites'), at('urban-buildings')),
-        massing: elapsed(at('urban-buildings'), townEnd),
-        packMap: elapsed(townEnd, resultAt),
-        receiveAndRender: elapsed(resultAt, data.readyAt),
+const burg = (seed, name) => '#' + new URLSearchParams({ burg: JSON.stringify({ format: 'fmg-burg-v1', i: seed % 1000, name, population, mfcgSeed: String(seed), walls: true, river: false, elevation: 100, culture: { base: 'English', type: 'Generic' } }) });
+const address = hash => endpoint + '?preview=1&lang=en' + (query && '&' + query) + hash;
+const report = { date: new Date().toISOString(), site, query, mbps, latency, population, runs: [] };
+let browser;
+
+/** `only`: the first visit alone, which fills the relay. */
+async function run(only = false) {
+  browser = await launchV2Chrome({ backend: 'default', freshProfile: true, viewport: { width: 700, height: 500 } });
+  report.gpu ??= captureProfile(browser);
+  const page = await capturePage(browser),
+    errors = [],
+    result = { errors };
+  page.on('pageerror', error => errors.push(error.message));
+  await browser.addInitScript(watchFrame);
+  const openHost = () => page.goto(`http://127.0.0.1:${host.address().port}/`);
+  /** Sets the frame's address: the time at which the host did. */
+  const show = hash =>
+    page.locator('iframe').evaluate((element, url) => {
+      element.src = url;
+      return performance.timeOrigin + performance.now();
+    }, address(hash));
+  const inFrame = () => page.frames().find(frame => frame.url().startsWith(new URL(endpoint).origin));
+  const measure = async (name, hash) => {
+    sent = 0;
+    const from = await show(hash);
+    await page.frameLocator('iframe').locator(`html[data-detail="ready"],html[data-state="error"]`).waitFor({ state: 'attached', timeout: 90000 });
+    // The former burg's attributes may still be there when the address changes.
+    await inFrame().waitForFunction(from => performance.timeOrigin + performance.now() > from + 30 && ['ready', 'error'].includes(document.documentElement.dataset.detail ?? document.documentElement.dataset.state), from, { timeout: 90000 });
+    await wait(100);
+    const { times, data, resources } = await inFrame().evaluate(() => ({
+      times: window.__embedTimes,
+      data: { ...document.documentElement.dataset },
+      resources: performance.getEntriesByType('resource').map(entry => ({ name: entry.name.split('/').pop(), from: Math.round(entry.startTime), to: Math.round(entry.responseEnd), bytes: entry.transferSize })),
+    }));
+    const after = times.pictures.filter(({ at }) => at >= from),
+      first = test => {
+        const found = after.find(test);
+        return found && Math.round(found.at - from);
       };
-      const item = { city: test.name, mode, condition, totalMs: elapsed(data.navigationAt, data.readyAt), breakdown, ...data };
-      if (!data.cached) assert.ok(data.worker?.calls.length, 'WASM export instrumentation must have run.');
-      report.runs.push(item);
-      console.log(JSON.stringify({ city: test.name, mode, condition, totalMs: item.totalMs, cached: data.cached, breakdown, runtime: data.runtime, buildings: data.buildings, wasmCalls: data.worker?.calls.slice(0, 4) }));
-      return loaded;
-    }
-    const first = await run('cold');
-    // Delete only this disposable browser context's generated products, while keeping its HTTP cache warm.
-    await first.evaluate(async () => {
-      const databases = await indexedDB.databases();
-      await Promise.all(
-        databases.map(
-          db =>
-            new Promise((resolve, reject) => {
-              const request = indexedDB.deleteDatabase(db.name);
-              request.onsuccess = resolve;
-              request.onerror = () => reject(request.error);
-              request.onblocked = () => reject(new Error(`Generated-product database still open: ${db.name}`));
-            }),
-        ),
-      );
-    });
-    await run('http-warm-products-empty');
-    await run('http-and-products-warm');
-    assert.deepEqual(errors, []);
-    await context.close();
+    const hidden = after.findIndex(({ picture }) => !picture),
+      drawn = hidden < 0 ? -1 : after.findIndex(({ picture }, i) => i > hidden && picture);
+    const longTasks = times.longTasks.filter(({ at }) => at >= from);
+    result[name] = {
+      cache: data.previewCache,
+      threads: Number(data.wasmThreads),
+      blank: hidden < 0 ? 0 : drawn < 0 ? undefined : Math.round(after[drawn].at - after[hidden].at),
+      land: first(({ picture }) => picture),
+      // A cached town is swapped within one frame: the page's own count then.
+      town: first(({ picture, state }) => picture && state === 'ready') ?? Number(data.readyMs),
+      complete: first(({ picture, detail }) => picture && detail === 'ready') ?? Number(data.completeMs),
+      longTaskMs: Math.round(longTasks.reduce((sum, { ms }) => sum + ms, 0)),
+      longestTaskMs: Math.round(Math.max(0, ...longTasks.map(({ ms }) => ms))),
+      megabytes: Math.round(sent / 1e4) / 100,
+      state: data.state,
+      timing: JSON.parse(data.timing ?? '{}'),
+      ...(name === 'firstVisit' && { resources }),
+    };
+  };
+  await openHost();
+  await measure('firstVisit', burg(12340007, 'Brackenford'));
+  if (only) {
+    await browser.close();
+    browser = undefined;
+    return;
   }
-  for (const test of cases) await session(test);
-  if (process.argv.includes('--pool')) await session(cases[0], 'pool');
+  await measure('nextBurg', burg(12340008, 'Aldermoor'));
+  await measure('back', burg(12340007, 'Brackenford'));
+  await show(burg(12340009, 'Passed by'));
+  await wait(700);
+  await measure('whileWorking', burg(12340010, 'Chosen'));
+  await openHost();
+  await measure('newFrame', burg(12340011, 'Harrowgate'));
+  for (const [name, ms, seed] of [
+    ['emptyFrame300', 300, 12340012],
+    ['emptyFrame3000', 3000, 12340013],
+  ]) {
+    await openHost();
+    await show('');
+    await wait(ms);
+    await measure(name, burg(seed, name));
+  }
+  await browser.close();
+  browser = undefined;
+  return result;
+}
+
+const median = values => values.filter(Number.isFinite).sort((a, b) => a - b)[Math.floor(values.filter(Number.isFinite).length / 2)];
+try {
+  await run(true);
+  for (let i = 0; i < runs; i++) {
+    const result = await run();
+    report.runs.push(result);
+    if (result.errors.length) console.warn(result.errors);
+  }
+  const cases = Object.keys(report.runs[0]).filter(name => name !== 'errors');
+  console.table(Object.fromEntries(cases.map(name => [name, Object.fromEntries(['blank', 'land', 'town', 'complete', 'longTaskMs', 'longestTaskMs', 'megabytes'].map(key => [key, median(report.runs.map(result => result[name][key]))]))])));
 } finally {
   await mkdir('out/city-embed', { recursive: true });
-  await writeFile('out/city-embed/performance.json', JSON.stringify(report, null, 2));
-  await context?.close();
-  await new Promise(resolve => host.close(resolve));
+  await writeFile(`out/city-embed/performance-${[new URL(site, 'http://built/').host, query.replace(/\W+/g, '-')].filter(Boolean).join('-')}.json`, JSON.stringify(report, null, 2));
+  await browser?.close();
+  for (const server of [host, relay]) {
+    server.closeAllConnections();
+    server.close();
+  }
 }

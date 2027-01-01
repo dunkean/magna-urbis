@@ -1,11 +1,11 @@
-// Run from web with node scripts/atelier_pilot_catalogue.mjs --lodging.
+// Run from web with node scripts/atelier_plan_catalogue.mjs --lodging.
 // The frozen envelopes deliberately bypass the volume generator. A new
 // exterior must never mask a regression in the old access failures.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { strict as assert } from 'node:assert';
 
 export async function auditLodging(load, urban, solver, dir) {
-  const { pilotDesign, walkEdited } = await load('pilot');
+  const { drawPlans, walkEdited } = await load('planDraw');
   const { accessGraph } = await load('accessGraph');
   const { validateDesign } = await load('geometry');
   const { townDesign } = await load('massing');
@@ -19,7 +19,7 @@ export async function auditLodging(load, urban, solver, dir) {
     const row = { source, role, culture, seed };
     rows.push(row);
     try {
-      const d = await pilotDesign('catalogue', seed, 'pilot', input, seed, async () => solver);
+      const d = await drawPlans(seed, input, solver);
       const storeys = d.levels.map(l => l.fixed ?? l.layout);
       const graph = accessGraph(storeys);
       assert(graph.every(nodes => nodes.every(n => n.reachable)));

@@ -1,4 +1,5 @@
 import { plotKey, reserveEditor, targetKey, transferKey } from '../atelier/editorTab';
+import { answerWorkshop } from '../atelier/mapLink';
 import type { Point, Shape } from '../atelier/types';
 import type { StandaloneBuilding } from '../standaloneBuildings';
 import type { InteriorCard, InteriorPlan } from './contract';
@@ -53,24 +54,10 @@ export async function editWorkshopCopy(title: string, input: WorkshopCopy | { ca
             channel.close();
             window.clearInterval(timer);
           };
-          let busy = false;
-          channel.onmessage = async ({ data }) => {
-            const text = typeof data === 'string' ? data : data?.source;
-            if (closed || busy || typeof text !== 'string') return;
-            busy = true;
-            try {
-              await apply(text, data?.shift);
-              if (!closed) channel.postMessage({ ok: true });
-            } catch (e) {
-              if (!closed) channel.postMessage({ error: e instanceof Error ? e.message : String(e) });
-            } finally {
-              busy = false;
-            }
-          };
+          answerWorkshop(channel, apply, () => closed);
         }
         const url = new URL(location.pathname, location.href);
         url.searchParams.set('atelier', '1');
-        if (import.meta.env.VITE_ATELIER_PILOT === '1') url.searchParams.set('plans', '1');
         if (new URLSearchParams(location.search).get('test') === '1') url.searchParams.set('test', '1');
         url.searchParams.set('lang', document.documentElement.lang);
         if (!editor.load(url, values, dispose)) dispose?.();

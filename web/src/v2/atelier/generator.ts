@@ -3,16 +3,16 @@ import { visibleRoles, workshopEssentials } from './roleGroups';
 import { volumePicker } from './compareVolumes';
 import { nextExterior } from './exteriorDraw';
 import { readDesign } from './document';
-import { collection, copyKey, instantiate, localModels, removeModel } from './modelLibrary';
+import { collection, copyKey, deleteCopy, instantiate, localModels, unlistModel } from './modelLibrary';
 import { cultureRoles } from '../urbanEditOptions';
 import { button, el, number, row, select } from './controls';
 import { t, uses, cultures, fr, workshopLabels as labels } from './catalogue';
-import { catalogueExterior, prepareCatalogue } from './catalogueDraw';
+import { prepareCatalogue } from './catalogueDraw';
+import { catalogueExterior } from './catalogueExterior';
 import { cityRole, variantsFor, recommendedLot } from './variants';
 import type { Design, Shape } from './types';
 import { bbox } from '../../gen/core/geom';
 import { fitOrigin } from './plotLimit';
-import { createCompositionDialog } from './createDialog';
 
 const favourites = ['defence.castle.european', 'defence.fort', 'worship.cathedral', 'worship.parish', 'worship.monastery', 'worship.mosque.friday', 'worship.temple.major', 'elite.palace', 'civic.amphitheatre', 'dwelling.courtyard', 'commerce.inn', 'defence.tower'];
 const titleOf = (role: string) => labels[role] ?? uses[role] ?? role;
@@ -48,11 +48,15 @@ function footprint(d: Design) {
   return svg;
 }
 
-export function createGenerator(doc: () => Design, load: (build: (signal: AbortSignal) => Promise<Design>, replaceEdited?: boolean) => Promise<boolean>, apply: (role: string, culture: string, wealth: number) => void, pilot = false, unified = false, plot?: Shape) {
-  const bar = el('div', 'generator'),
-    toggle = button(t('Générateur', 'Generator'), () => bar.classList.toggle('expanded'));
-  toggle.className = 'generator-toggle';
-  if (unified) bar.classList.add('expanded', 'building-draw');
+interface GeneratorEvents {
+  load(build: (signal: AbortSignal) => Promise<Design>): Promise<boolean>;
+  apply(role: string, culture: string, wealth: number): void;
+  /** The copies of this browser changed. */
+  copies(): void;
+}
+
+export function createGenerator(doc: () => Design, { load, apply, copies }: GeneratorEvents, plot?: Shape) {
+  const bar = el('div', 'generator building-draw');
   let manualSeed = false;
   let role = '',
     culture = '',
@@ -85,47 +89,44 @@ export function createGenerator(doc: () => Design, load: (build: (signal: AbortS
       }
     }
   });
-  const styleField = select<string>(unified ? t('Culture', 'Culture') : t('Architecture', 'Architecture'), cultures, doc().culture, v => {
+  const styleField = select<string>(t('Culture', 'Culture'), cultures, doc().culture, v => {
     culture = v;
     pick(role);
   });
   const preset = select<string>(t('Variante', 'Variant'), {}, 'auto', setVariant);
-  const generate = button(unified ? t('Nouveau bâtiment', 'New building') : t('Générer le bâtiment', 'Generate building'), () => void commit());
+  const generate = button(t('Nouveau bâtiment', 'New building'), () => void commit());
   generate.className = 'primary build-model';
-  if (unified) generate.title = t('Remplacer les volumes, les toits et les pièces. Ctrl+Z pour annuler.', 'Replace volumes, roofs and rooms. Undo with Ctrl+Z.');
+  generate.title = t('Remplacer les volumes, les toits et les pièces. Ctrl+Z pour annuler.', 'Replace volumes, roofs and rooms. Undo with Ctrl+Z.');
   const applyButton = button(
-    unified ? t('Appliquer aux volumes actuels', 'Apply to current volumes') : t('Garder les volumes', 'Keep volumes'),
+    t('Appliquer aux volumes actuels', 'Apply to current volumes'),
     () => {
       apply(role, culture, wealth);
-      if (!unified) bar.classList.remove('expanded');
       refresh();
     },
     false,
     t('Appliquer la fonction et le style au dessin actuel. Les pièces protégées restent en place.', 'Apply use and style to the current footprint. Locked rooms stay in place.'),
   );
-  if (unified) applyButton.className = 'apply-current';
+  applyButton.className = 'apply-current';
   const browse = button(t('Modèles', 'Models'), openBrowser);
   browse.className = 'browse';
   const hint = el('div', 'draft-message');
-  const conflict = el('div', 'warning');
-  conflict.setAttribute('role', 'status');
-  bar.append(browse, roleField, styleField, preset, settings, applyButton, generate, hint, conflict);
-  const picker = unified ? volumePicker() : undefined;
+  bar.append(browse, roleField, styleField, preset, settings, applyButton, generate, hint);
+  const picker = volumePicker();
   const compare = button(
     t('5 silhouettes', '5 shapes'),
     () => {
       settings.open = false;
       const form = variant === 'mu.city' ? cityRole(role, culture) : undefined;
       const source = form ? (form === role ? t(' · Parcelle MU', ' · MU plot') : ' · MU ≈ ' + titleOf(form)) : '';
-      picker?.open({ title: titleOf(role) + source + ' · ' + (cultures[culture] ?? culture) + ' · ' + width + ' × ' + depth + ' m', build: n => build(role, variant, n), choose: candidate => load(() => Promise.resolve(candidate), unified) });
+      picker.open({ title: titleOf(role) + source + ' · ' + (cultures[culture] ?? culture) + ' · ' + width + ' × ' + depth + ' m', build: n => build(role, variant, n), choose: candidate => load(() => Promise.resolve(candidate)) });
     },
     false,
     t('Comparer cinq bâtiments avant de choisir', 'Compare five buildings before choosing'),
   );
   compare.className = 'compare-volumes';
-  if (picker) bar.insertBefore(compare, generate);
+  bar.insertBefore(compare, generate);
   function describeLot() {
-    summary.textContent = width + ' × ' + depth + ' m' + (pilot ? t(' · Richesse ', ' · Wealth ') + Math.round(100 * wealth) + ' %' : '');
+    summary.textContent = width + ' × ' + depth + ' m' + t(' · Richesse ', ' · Wealth ') + Math.round(100 * wealth) + ' %';
   }
   function lotSize() {
     if (autoLot) [width, depth] = recommendedLot(role, culture, variant);
@@ -148,7 +149,7 @@ export function createGenerator(doc: () => Design, load: (build: (signal: AbortS
         describeLot();
         refresh();
       }),
-      number(unified ? t('Graine du prochain bâtiment', 'Next building seed') : t('Graine suivante', 'Next seed'), seed, 1, 4294967295, 1, n => {
+      number(t('Graine du prochain bâtiment', 'Next building seed'), seed, 1, 4294967295, 1, n => {
         seed = Math.floor(n);
         manualSeed = true;
       }),
@@ -161,7 +162,7 @@ export function createGenerator(doc: () => Design, load: (build: (signal: AbortS
   function setVariant(id: string) {
     const options = variantsFor(role, culture);
     const models = localModels(localStorage, culture).filter(m => m.role === role);
-    if (pilot && models.length) options.push({ id: 'collection', fr: 'Collection · tirage', en: 'Collection · draw' }, { id: 'mixed', fr: 'Procédural + collection', en: 'Procedural + collection' });
+    if (models.length) options.push({ id: 'collection', fr: 'Collection · tirage', en: 'Collection · draw' }, { id: 'mixed', fr: 'Procédural + collection', en: 'Procedural + collection' });
     for (const m of models) options.push({ id: m.id, fr: 'Mes modèles · ' + m.name, en: 'My models · ' + m.name });
     variant = options.some(v => v.id === id) ? id : 'auto';
     const node = preset.querySelector('select')!;
@@ -206,12 +207,11 @@ export function createGenerator(doc: () => Design, load: (build: (signal: AbortS
     node.value = role;
   }
   function sync() {
-    conflict.replaceChildren();
     const d = doc();
     role = d.role;
     culture = d.culture;
     manualSeed = false;
-    const last = unified ? (d.massingSeed ?? d.seed) : d.seed;
+    const last = d.massingSeed ?? d.seed;
     seed = last >= 4294967295 ? 1 : last + 1;
     autoLot = !d.lot?.manual;
     if (d.lot) ({ width, depth, wealth } = d.lot);
@@ -228,23 +228,20 @@ export function createGenerator(doc: () => Design, load: (build: (signal: AbortS
   }
   function refresh(disabled = locked) {
     locked = disabled;
-    const pending = role !== doc().role || culture !== doc().culture || (pilot && wealth !== (doc().lot?.wealth ?? 0.55));
+    const pending = role !== doc().role || culture !== doc().culture || wealth !== (doc().lot?.wealth ?? 0.55);
     applyButton.hidden = !pending;
     bar.classList.toggle('pending', pending);
     hint.textContent = pending ? t('En cours · ', 'Editing · ') + titleOf(doc().role) + ' / ' + (cultures[doc().culture] ?? doc().culture) : '';
     for (const node of Array.from(bar.querySelectorAll('button, select, input'))) (node as HTMLButtonElement).disabled = disabled;
-    if (unified) {
-      compare.hidden = variant.startsWith(copyKey) || variant === 'collection';
-      const rooms = bar.querySelector<HTMLButtonElement>('.draw-rooms');
-      if (rooms) rooms.disabled = disabled || pending || !doc().levels.some(l => l.parts.length);
-      generate.textContent = variant.startsWith(copyKey) ? t('Charger le modèle', 'Load model') : t('Nouveau bâtiment', 'New building');
-    }
-    composition.refresh(disabled);
+    compare.hidden = variant.startsWith(copyKey) || variant === 'collection';
+    const rooms = bar.querySelector<HTMLButtonElement>('.draw-rooms');
+    if (rooms) rooms.disabled = disabled || pending || !doc().levels.some(l => l.parts.length);
+    generate.textContent = variant.startsWith(copyKey) ? t('Charger le modèle', 'Load model') : t('Nouveau bâtiment', 'New building');
   }
   async function build(id = role, kind = variant, draw = seed) {
     if (kind.startsWith(copyKey)) return instantiate(localStorage, kind, id, culture, draw);
     const [w, h] = autoLot || id !== role ? recommendedLot(id, culture, kind) : [width, depth];
-    const pool = pilot && (kind === 'collection' || kind === 'mixed');
+    const pool = kind === 'collection' || kind === 'mixed';
     if (pool) {
       const model = collection(localStorage, culture)(id, { width: w, depth: h, wealth }, draw, kind === 'mixed');
       if (model) return model;
@@ -256,7 +253,7 @@ export function createGenerator(doc: () => Design, load: (build: (signal: AbortS
     delete input.basements;
     delete input.city;
     delete input.condition;
-    const generate = () => catalogueExterior(input, pool ? 'auto' : kind, pilot, titleOf);
+    const generate = () => catalogueExterior(input, pool ? 'auto' : kind, true, titleOf);
     let result: Design | undefined;
     if (plot) {
       const box = bbox(plot.outer);
@@ -279,7 +276,7 @@ export function createGenerator(doc: () => Design, load: (build: (signal: AbortS
   async function drawBuilding(signal: AbortSignal) {
     const before = doc();
     const sameSettings = before.role === role && before.culture === culture && (before.variant ?? 'auto') === variant && (!before.lot || (before.lot.width === width && before.lot.depth === depth && before.lot.wealth === wealth));
-    if (!unified || manualSeed || variant.startsWith(copyKey) || variant === 'mixed' || variant === 'collection') return build();
+    if (manualSeed || variant.startsWith(copyKey) || variant === 'mixed' || variant === 'collection') return build();
     const different = await nextExterior(sameSettings ? before : undefined, seed, n => build(role, variant, n), prepareCatalogue, signal);
     if (different) return different;
     throw Error(t('Même silhouette sur huit essais. Changez de variante ou de taille de parcelle.', 'Same silhouette after eight tries. Change the variant or lot size.'));
@@ -289,10 +286,7 @@ export function createGenerator(doc: () => Design, load: (build: (signal: AbortS
     settings.open = false;
     dialog.classList.add('loading');
     try {
-      if (await load(signal => (preview ? Promise.resolve(preview) : drawBuilding(signal)), unified)) {
-        if (dialog.open) dialog.close();
-        if (!unified) bar.classList.remove('expanded');
-      }
+      if ((await load(signal => (preview ? Promise.resolve(preview) : drawBuilding(signal)))) && dialog.open) dialog.close();
     } finally {
       dialog.classList.remove('loading');
     }
@@ -328,7 +322,7 @@ export function createGenerator(doc: () => Design, load: (build: (signal: AbortS
     menu('@');
     void show('@');
   });
-  side.append(search, featured, ...(pilot ? [studies] : []), mine, list);
+  side.append(search, featured, studies, mine, list);
   body.append(name, description, resultMessage, variants);
   dialog.append(top, side, body);
   dialog.onclose = () => {
@@ -363,7 +357,7 @@ export function createGenerator(doc: () => Design, load: (build: (signal: AbortS
     const ticket = ++revision;
     body.scrollTop = 0;
     resultMessage.textContent = '';
-    if (pilot && id === '#') {
+    if (id === '#') {
       name.textContent = studies.textContent;
       description.textContent = t('Esquisses éditables. Utilisez Bibliothèque pour intégrer une copie aux tirages de votre culture.', 'Editable sketches. Use Library to add a copy to your culture’s draws.');
       variants.replaceChildren();
@@ -419,8 +413,15 @@ export function createGenerator(doc: () => Design, load: (build: (signal: AbortS
             b.append(el('small', '', choice.scope === 'all' ? t('Toutes cultures', 'Every culture') : (cultures[culture] ?? culture)));
             card.append(
               button(t('Retirer des modèles', 'Unlist model'), () => {
-                removeModel(localStorage, choice.custom!);
+                unlistModel(localStorage, choice.custom!);
                 setVariant(variant);
+                void show(id);
+              }),
+              button(t('Supprimer', 'Delete'), () => {
+                if (!confirm(t('Supprimer définitivement cette copie ?', 'Delete this copy for good?'))) return;
+                deleteCopy(localStorage, choice.custom!);
+                setVariant(variant);
+                copies();
                 void show(id);
               }),
             );
@@ -455,53 +456,26 @@ export function createGenerator(doc: () => Design, load: (build: (signal: AbortS
     search.focus();
     void show('');
   }
-  const composition = createCompositionDialog(
-    () => ({ role, culture, variant, width, depth, wealth, seed, autoLot, setting: doc().setting ?? 'realistic' }),
-    doc,
-    async design => {
-      const accepted = await load(() => Promise.resolve(design));
-      if (accepted && !unified) bar.classList.remove('expanded');
-      return accepted;
-    },
-    titleOf,
-    choices,
-    favourites,
-  );
   sync();
   return {
     bar,
-    dialog: composition.dialog,
     models: dialog,
-    picker: picker?.dialog,
-    open: composition.open,
+    picker: picker.dialog,
     get active() {
-      return composition.dialog.open || dialog.open || !!picker?.dialog.open;
+      return dialog.open || picker.dialog.open;
     },
-    toggle,
     sync,
     refresh,
     build,
+    draw: drawBuilding,
     relist: () => setVariant(variant),
     error: (message: string) => {
-      if (picker?.dialog.open) {
+      if (picker.dialog.open) {
         picker.message.textContent = message;
         return;
       }
-      if (composition.dialog.open) return composition.error(message);
       resultMessage.textContent = message;
       body.scrollTop = 0;
-    },
-    conflict(message: string, replace: () => Promise<boolean>) {
-      const target = picker?.dialog.open ? picker.message : composition.dialog.open ? (composition.dialog.querySelector<HTMLElement>('.create-error') ?? conflict) : dialog.open ? resultMessage : conflict;
-      const abandon = button(t('Remplacer par ce candidat', 'Replace with this candidate'), async () => {
-        abandon.disabled = true;
-        if (await replace()) {
-          if (picker?.dialog.open) picker.dialog.close();
-          if (composition.dialog.open) composition.dialog.close();
-          if (dialog.open) dialog.close();
-        } else abandon.disabled = false;
-      });
-      target.replaceChildren(el('span', '', message), abandon);
     },
   };
 }

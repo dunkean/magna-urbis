@@ -31,7 +31,7 @@ import type { Building3dVisual } from '../urbanBuildingGeometry';
 import { CoverGrainTexture } from './buildingsGrain';
 import { COVER_GRAIN_MAX_MPP } from '../buildingMaterials';
 import { HouseSurfaceTexture, houseSurfaceCount } from '../houseSurfaceTexture';
-import { HouseDepth, houseDepthGain } from './houseSun';
+import { HouseDepth, houseDepthGain, houseSunProjection, inSunMap } from './houseSun';
 import { CRAFTED_BLOCK_MARGIN } from '../craftedMassingBounds';
 import { BuildingBlockCache, type BuildingLevel as Level, type BuildingSlot as Slot } from './buildingsCache';
 import { drawPanels } from './buildingsPanels';
@@ -151,7 +151,8 @@ const UNIFORMS = [
   'uSelected',
 ] as const;
 
-type Program = { program: WebGLProgram; u: Record<(typeof UNIFORMS)[number], WebGLUniformLocation | null> };
+/** One variant of the building program: the plain one, or the close inspection of Ultra. */
+type Program = { program: WebGLProgram; inspection: boolean; warmed: boolean; u: Record<(typeof UNIFORMS)[number], WebGLUniformLocation | null> };
 /** The meshes of one detail tier of a town, their colour slots and the
  * look tables made for them. */
 interface MeshSet {
@@ -344,17 +345,19 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
     }
     return true;
   };
-  /** A 1 x 1 target the program is drawn into once, with nothing visible, so the driver's first draw of it (ANGLE builds
-   * its executable there) happens in a work slice, not in a frame. */
-  let warmed = false;
   let visibleCount = 0,
     tick = 0,
     dirty = true;
+  /** The variant the frames draw with. */
   let program: Program | undefined;
+  /** The variant the look asks for. Until it is linked and warmed, `program` goes on drawing the town. */
   let inspection = false;
+  /** The other variant: on its way to replace `program`, or kept for the next Extra / Ultra switch. */
+  let alternate: Program | undefined;
   let sunMap: HouseDepth | undefined, cameraMap: HouseDepth | undefined;
-  // Retain the other linked variant for the next Extra / Ultra switch.
-  let alternate: { program: Program; warmed: boolean } | undefined;
+  const sunMatrix = new Float32Array(16),
+    /** What the sun map depends on, listed again each frame (HouseDepth.render). */
+    sunInputs: unknown[] = [];
   /** The program the driver is linking (startVolumeProgram), from the first work slice on. */
   let linking: WebGLProgram | undefined;
   let linkStarted = 0;
@@ -381,7 +384,8 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
     maskData = new Uint8Array(0),
     maskSlots: BuildingColorSlots | undefined,
     maskCount = 0,
-    maskRows = 0;
+    maskRows = 0,
+    maskRevision = 0;
   const maskReused = new Set<number>();
   const markOf = (index: number): number => {
     const id = slots.list[index]?.building.id;
@@ -422,6 +426,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
     }
     gl.bindTexture(gl.TEXTURE_2D, null);
     gl.activeTexture(gl.TEXTURE0);
+    maskRevision++;
     maskSlots = slots;
     maskCount = count;
     maskRows = rows;
@@ -470,10 +475,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
       inspection = inspect;
       if (linking) gl.deleteProgram(linking);
       linking = undefined;
-      const back = alternate;
-      alternate = program ? { program, warmed } : undefined;
-      program = back?.program;
-      warmed = back?.warmed ?? false;
+      if (alternate?.warmed) swapPrograms();
       if (!inspect) {
         sunMap?.dispose();
         cameraMap?.dispose();
@@ -576,32 +578,40 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
     return pending;
   };
 
-  /** The program once the driver has linked it: started in the first work slice, whatever the view (the map shows,
-   * nothing tilts yet), polled in the next ones; false while it links. */
+  const swapPrograms = (): void => {
+    [program, alternate] = [alternate, program];
+  };
+  /** The linked variant the look asks for. */
+  const wanted = (): Program | undefined => (program?.inspection === inspection ? program : alternate?.inspection === inspection ? alternate : undefined);
+  /** That variant once the driver has linked it: started in the first work slice, whatever the view (the map shows,
+   * nothing tilts yet), polled in the next ones; undefined while it links. */
   const prepareProgram = (submittedByWork?: () => void): void => {
-    if (program || linking) return;
+    if (wanted() || linking) return;
     linkStarted = performance.now();
     linking = startVolumeProgram(gl, WORLD_BUILDING_VS, inspection ? WORLD_HOUSE_FS : WORLD_BUILDING_FS, submittedByWork);
   };
-  const link = (): boolean => {
-    if (program) return true;
+  const link = (): Program | undefined => {
+    const ready = wanted();
+    if (ready) return ready;
     prepareProgram(noteSubmission);
     const handle = linking!;
-    if (!volumeProgramLinked(gl, handle, 'World buildings')) return false;
-    program = { program: handle, u: uniformsOf(gl, handle, UNIFORMS) };
+    if (!volumeProgramLinked(gl, handle, 'World buildings')) return undefined;
+    const made: Program = { program: handle, inspection, warmed: false, u: uniformsOf(gl, handle, UNIFORMS) };
+    if (program) alternate = made;
+    else program = made;
     // Samplers default to unit zero. Separate the array and 2D textures before even the warm-up draw.
     gl.useProgram(handle);
-    gl.uniform1i(program.u.uCoverGrain, 0);
-    gl.uniform1i(program.u.uHouseSurface, 1);
-    gl.uniform1i(program.u.uLook, 2);
-    gl.uniform1i(program.u.uSelection, 3);
+    gl.uniform1i(made.u.uCoverGrain, 0);
+    gl.uniform1i(made.u.uHouseSurface, 1);
+    gl.uniform1i(made.u.uLook, 2);
+    gl.uniform1i(made.u.uSelection, 3);
     if (inspection) {
-      gl.uniform1i(program.u.uSunDepth, 2);
-      gl.uniform1i(program.u.cameraDepth, 2);
+      gl.uniform1i(made.u.uSunDepth, 2);
+      gl.uniform1i(made.u.cameraDepth, 2);
     }
     linking = undefined;
     if (traceStyle) performance.measure('v2work:building-program-link', { start: linkStarted });
-    return true;
+    return made;
   };
 
   /** The built level of the block nearest to `level`, a coarser one before a finer one; -1: it has none. */
@@ -888,8 +898,9 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
     }
     stats.standIns = standIns;
   };
-  /** Draws the program once into a 1 x 1 target, with nothing on it (three equal vertices). */
-  const warm = (): void => {
+  /** Draws a program once into a 1 x 1 target, with nothing on it (three equal vertices), so the driver's first draw of
+   * it (ANGLE builds its executable there) happens in a work slice, not in a frame. */
+  const warm = (made: Program): void => {
     const started = performance.now();
     const target = gl.createFramebuffer(),
       color = gl.createRenderbuffer(),
@@ -897,7 +908,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
       vao = gl.createVertexArray(),
       buffer = gl.createBuffer();
     try {
-      if (!target || !color || !depth || !vao || !buffer || !program) throw new Error('Could not allocate the building warm-up target.');
+      if (!target || !color || !depth || !vao || !buffer) throw new Error('Could not allocate the building warm-up target.');
       gl.bindRenderbuffer(gl.RENDERBUFFER, color);
       submitted = true;
       gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA8, 1, 1);
@@ -921,7 +932,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
         gl.enableVertexAttribArray(location);
         gl.vertexAttribPointer(location, size, gl.FLOAT, false, stride, offset);
       }
-      gl.useProgram(program.program);
+      gl.useProgram(made.program);
       volumeDepth(gl);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D_ARRAY, grain.texture ?? null);
@@ -940,7 +951,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
         gl.deleteBuffer(buffer);
       }
     }
-    warmed = true;
+    made.warmed = true;
     if (traceStyle) performance.measure('v2work:building-program-warm', { start: started });
   };
 
@@ -1125,13 +1136,17 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
       }
       // The link runs in the driver's threads while the town is grouped and meshed; polled once per slice.
       const linked = link();
-      if (linked && !warmed && (topView || cache.slots.length)) {
+      if (linked && !linked.warmed && (topView || cache.slots.length)) {
         try {
-          warm();
+          warm(linked);
         } catch (error) {
           presented = false;
           drawFailure = volumeFailure(gl, 'buildings', error, 'warm');
           return slice(started, false);
+        }
+        if (linked !== program) {
+          swapPrograms();
+          options.invalidate();
         }
         return slice(started, true);
       }
@@ -1179,7 +1194,11 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
         });
       const filling = switching || colour(deadline) || (!more && repaint(deadline));
       trimDormant();
-      if (inspection) houseSurfaces?.enableRoofRelief();
+      // One layer a slice: the heights of a whole atlas would hold the page for a long frame.
+      if (inspection && houseSurfaces?.upgradeRelief(noteSubmission)) {
+        options.invalidate();
+        return slice(started, true);
+      }
       if (showsCraftedHouses(appearance) && (houseSurfaces?.ready ?? 0) < houseSurfaceCount()) {
         houseSurfaces ??= new HouseSurfaceTexture(gl, inspection);
         const before = houseSurfaces.ready;
@@ -1210,15 +1229,15 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
         visibleCount = 0;
         if (!drawn) cache.requested(visible, 0, tick);
         else {
-          const painted = !!program && warmed && !!lookTable.shown?.texture;
+          const painted = !!program?.warmed && !!lookTable.shown?.texture;
           selectFrame(frame, keepFar, painted);
           // The replaced scene's picture stays until the new one draws its blocks.
           if (held && painted && !grouping && !adopting && lookTable.current && (!missingDraw || heldCovered())) releaseHeld();
-          const h = program && warmed ? held : undefined,
+          const h = program?.warmed ? held : undefined,
             total = h ? h.total : drawTotal,
             pictured = h ? h.table : lookTable.shown;
           if (h) missingDraw = true;
-          if (total && program && pictured?.texture) {
+          if (total && program?.warmed && pictured?.texture) {
             const u = program.u,
               [tx, ty, tz] = camera.target,
               rise = camera.rise,
@@ -1295,7 +1314,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
               gl.bindTexture(gl.TEXTURE_2D_ARRAY, grain.texture ?? null);
               // A shadow pass draws only the triangles that may cast one (BuildingLevel.shadow): the shader moves every
               // other vertex out of view there, so the picture is the same.
-              const drawBlocks = (shadows = false, sunlight = false): void => {
+              const drawBlocks = (shadows = false, within?: (block: BuildingBlock) => boolean): void => {
                 let block: Slot | undefined;
                 const slots = h ? h.slots : drawSlot,
                   levels = h ? h.levels : drawLevel,
@@ -1305,10 +1324,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
                 let shared = 0;
                 for (let i = 0; i < total; i++) {
                   const slot = slots[i];
-                  if (sunlight) {
-                    const b = slot.block;
-                    if (b.yard || b.minX > tx + 96 || b.maxX < tx - 96 || b.minY > ty + 96 || b.maxY < ty - 96) continue;
-                  }
+                  if (within && !within(slot.block)) continue;
                   if (slot !== block) {
                     block = slot;
                     const b = slot.block;
@@ -1358,7 +1374,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
               };
               // The far view and Extra only use the usual ground shadows. At street
               // scale the visible houses can also shade one another and their own walls.
-              if (inspection) {
+              if (program.inspection) {
                 const fx = visualEffects(appearance?.roof);
                 gl.uniform4f(u.uEffects, +fx.light, +fx.bump, +fx.patina, +fx.culture);
                 const gain = houseDepthGain(camera.stand);
@@ -1367,25 +1383,42 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
                 gl.uniform1i(u.cameraDepth, 2);
                 gl.uniform2f(u.depthRange, 0, 1);
                 gl.uniform2f(u.uScreenSize, frame.width, frame.height);
-                if (gain > 0 && (fx.ao || fx.shadows) && !flat && !night && !cave && !h && frame.view.scale >= 7 && (roofSun?.strength ?? 1) > 0) {
+                if (inspection && gain > 0 && (fx.ao || fx.shadows) && !flat && !night && !cave && !h && frame.view.scale >= 7 && (roofSun?.strength ?? 1) > 0) {
                   if (fx.shadows) sunMap ??= new HouseDepth(gl);
                   if (fx.ao) cameraMap ??= new HouseDepth(gl, true);
                   const direction = roofSun?.direction ?? [-0.7, -0.36, 0.62];
-                  const depthPass = (projection: Float32Array) => {
+                  const near = (b: BuildingBlock): boolean => !b.yard && b.minX <= tx + 96 && b.maxX >= tx - 96 && b.minY <= ty + 96 && b.maxY >= ty - 96;
+                  const depthPass = (projection: Float32Array, within: (block: BuildingBlock) => boolean): void => {
                     gl.uniformMatrix4fv(u.uProjection, false, projection);
                     gl.uniform3f(u.uHouseShadow, 0, 0, -1);
-                    drawBlocks(false, true);
+                    drawBlocks(false, within);
                   };
-                  const ready = fx.shadows && sunMap?.render(frame, direction, depthPass);
-                  const ambient = fx.ao && cameraMap?.render(frame, direction, depthPass);
+                  let ready = false;
+                  if (fx.shadows && sunMap && direction[2] > 0.05) {
+                    houseSunProjection(direction, sunMatrix);
+                    const scale = displayTerrain?.unscaled ? displayTerrain.exaggeration : 1;
+                    const lit = (b: BuildingBlock): boolean => {
+                      if (!near(b)) return false;
+                      const low = blockLow(b, scale) * rise - tz,
+                        // Under a lens the houses stand at their full height on a flatter ground.
+                        high = blockHigh(b, scale) * rise + (b.high - b.low) * (camera.stand - rise) - tz,
+                        margin = CRAFTED_BLOCK_MARGIN;
+                      return inSunMap(sunMatrix, b.minX - tx - margin, b.minY - ty - margin, low - margin, b.maxX - tx + margin, b.maxY - ty + margin, high + margin);
+                    };
+                    sunInputs.length = 0;
+                    sunInputs.push(tx, ty, tz, rise, camera.stand, scale, direction[0], direction[1], direction[2], pictured, pictured.revision, marked ? maskRevision : -1);
+                    for (let i = 0; i < total; i++) if (lit(drawSlot[i].block)) sunInputs.push(drawLevel[i], drawFirst[i], drawCount[i], drawShare[i]);
+                    ready = sunMap.render(frame, () => depthPass(sunMatrix, lit), sunInputs);
+                  }
+                  const ambient = fx.ao && cameraMap?.render(frame, () => depthPass(camera.targetViewProjection, near));
                   if (ambient) {
                     gl.uniform1i(u.cameraDepth, 5);
                     gl.uniform2f(u.depthRange, camera.near, camera.far);
                   }
                   gl.uniform3f(u.uHouseShadow, 0, 0, 0);
                   gl.uniformMatrix4fv(u.uProjection, false, camera.targetViewProjection);
-                  if (ready && sunMap) {
-                    gl.uniformMatrix4fv(u.uSunClip, false, sunMap.matrix);
+                  if (ready) {
+                    gl.uniformMatrix4fv(u.uSunClip, false, sunMatrix);
                     gl.uniform1i(u.uSunDepth, 4);
                   }
                   gl.uniform2f(u.uDepthGain, ready ? gain : 0, ambient ? gain : 0);
@@ -1435,7 +1468,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
               }
               gl.activeTexture(gl.TEXTURE2);
               gl.bindTexture(gl.TEXTURE_2D, null);
-              if (inspection) {
+              if (program.inspection) {
                 gl.activeTexture(gl.TEXTURE5);
                 gl.bindTexture(gl.TEXTURE_2D, null);
                 gl.activeTexture(gl.TEXTURE4);
@@ -1452,7 +1485,12 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
         if (drawn && scene?.grove && !grove?.draw(scene.grove, frame, displayTerrain?.exaggeration ?? heights?.exaggeration ?? 1, night, stats, flat ? undefined : options.cave?.(), groveInk(look?.frame.palette, appearance?.edges, appearance?.diagnostic, frame.dpr)))
           missingDraw = true;
         const previousPresentation = presented;
-        presented = !drawn || (!grouping && !missingDraw && (!scene || !!program) && (!drawTotal || (lookTable.current && (!needsGrain(frame) || grainFilled) && (!showsCraftedHouses(appearance) || (houseSurfaces?.ready ?? 0) >= houseSurfaceCount()))));
+        presented =
+          !drawn ||
+          (!grouping &&
+            !missingDraw &&
+            (!scene || !!program) &&
+            (!drawTotal || (program?.inspection === inspection && lookTable.current && (!needsGrain(frame) || grainFilled) && (!showsCraftedHouses(appearance) || ((houseSurfaces?.ready ?? 0) >= houseSurfaceCount() && !(inspection && houseSurfaces?.reliefPending))))));
         if (traceStyle && presented && !previousPresentation && scene) performance.mark('v2work:buildings-presented', { detail: { draws: drawTotal, tilted: camera.tilted } });
         presentedScene = scene;
         stats.bytes = cache.bytes + (grove?.bytes ?? 0);
@@ -1506,7 +1544,6 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
       sunMap = cameraMap = undefined;
       program = linking = undefined;
       clearSelection();
-      warmed = false;
       grain.lost();
       houseSurfaces?.lost();
       grainFilled = false;
@@ -1526,7 +1563,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
       lookTable.reset();
       dropDormant();
       clearSelection();
-      if (alternate) gl.deleteProgram(alternate.program.program);
+      if (alternate) gl.deleteProgram(alternate.program);
       alternate = undefined;
       sunMap?.dispose();
       cameraMap?.dispose();

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { example, part } from '../src/v2/atelier/document';
 import { exposedIds, roofLevel, setProfile } from '../src/v2/atelier/roofTarget';
-import { collection, copyKey, instantiate, localModels, removeModel, saveModel } from '../src/v2/atelier/modelLibrary';
+import { collection, copyKey, instantiate, localModels, deleteCopy, savedCopies, saveModel, unlistModel } from '../src/v2/atelier/modelLibrary';
 function memory(): Storage {
   const m = new Map<string, string>();
   return {
@@ -58,9 +58,13 @@ describe('Workshop profiles and personal models', () => {
     expect(copy.levels).toEqual(d.levels);
     copy.levels.pop();
     expect(() => instantiate(storage, id, 'worship.parish', d.culture, 4)).toThrow();
-    removeModel(storage, d.name);
+    unlistModel(storage, d.name);
     expect(localModels(storage, d.culture)).toEqual([]);
     expect(JSON.parse(storage.getItem(id)!)).toEqual(d);
+    expect(savedCopies(storage)).toEqual([d.name]);
+    saveModel(storage, d, 'all');
+    deleteCopy(storage, d.name);
+    expect(storage.length).toBe(0);
   });
 });
 

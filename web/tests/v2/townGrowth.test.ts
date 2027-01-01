@@ -81,8 +81,8 @@ describe('settlement history', () => {
 
   it('refuses unmatched house edits and verifies protected identities', () => {
     const mods: unknown[] = [protect(), move()];
-    expect(townGrowthEditIssue(world(), mods, 'town-1')).toBe(GROWTH_HOUSE_EDITS_ERROR);
-    expect(townGrowthEditIssue(world(), [protect()], 'town-1')).toBeUndefined();
+    expect(townGrowthEditIssue(mods, 'town-1')).toBe(GROWTH_HOUSE_EDITS_ERROR);
+    expect(townGrowthEditIssue([protect()], 'town-1')).toBeUndefined();
     expect(shownTownProtections(world(), [protect()], 'town-1')).toEqual(new Set([protect().signature]));
     expect(shownTownProtections(world(1000, [square(50, 50)]), [protect()], 'town-1')).toEqual(new Set());
   });

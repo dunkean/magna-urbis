@@ -12,11 +12,11 @@ export function detached(p: Shape, land: Shape[]) {
 }
 export function singleAnnex(level: Level, p: Part) {
   const plan = level.fixed ?? level.layout;
-  if (!plan?.pilotAccess || p.holes.length) return;
+  if (!plan?.checkedAccess || p.holes.length) return;
   const room = plan.rooms.find(r => matches(p, shape(r.outline)));
   if (!room) return;
   const index = plan.rooms.indexOf(room);
-  if (!plan.doors.some(d => d.rooms[0] === index && d.rooms[1] === null && d.pilotCourt && !d.front)) return;
+  if (!plan.doors.some(d => d.rooms[0] === index && d.rooms[1] === null && d.courtDoor && !d.front)) return;
   return room;
 }
 export function annexKind(level: Level, land: Shape[], outline: Part['outer'], indoorOnly = false): AnnexUse | undefined {

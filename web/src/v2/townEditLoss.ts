@@ -2,6 +2,7 @@
 import type { Vec2, World } from '../gen/types';
 import { polygonArea } from '../gen/core/geom';
 import type { V2Settings } from './contracts';
+import { editedHouseLots, moveHouseRecords } from './houseRecords';
 import { nativeCityRecords } from './nativeProducts';
 import { pointInRing } from './zoneLayers';
 
@@ -18,11 +19,7 @@ export function lostLotEdits(settings: V2Settings, before: World | undefined, af
     if (city === old?.[key] || city.compositionKey === old?.[key]?.compositionKey) continue;
     const lots = settings.urban?.local?.[key]?.parcels?.overrides?.parcels ?? {},
       edited = new Set(Object.entries(lots).flatMap(([id, edit]) => (edit.deleted || edit.parts ? [] : [id])));
-    for (const [id, edit] of Object.entries(settings.urban?.buildings ?? {})) {
-      if (!id.startsWith(key + '/') || !Object.keys(edit).length) continue;
-      const lot = id.slice(key.length + 1).replace(/\/[^/]*$/, '');
-      if (!lots[lot]) edited.add(lot);
-    }
+    for (const lot of editedHouseLots(settings, key)) if (!lots[lot]) edited.add(lot);
     if (!edited.size) continue;
     const now = lotsOf(city);
     if (!now.size) continue;
@@ -42,15 +39,10 @@ const SAME_LOT = 0.5;
 export function carryLotEdits(settings: V2Settings, before: World | undefined, after: World, town: string): V2Settings | undefined {
   const old = nativeCityRecords(before)?.[town],
     city = nativeCityRecords(after)?.[town],
-    lots = settings.urban?.local?.[town]?.parcels?.overrides?.parcels ?? {},
-    houses = settings.urban?.buildings ?? {};
+    lots = settings.urban?.local?.[town]?.parcels?.overrides?.parcels ?? {};
   if (!old || !city || old === city) return;
   const now = lotsOf(city),
-    lotOf = (house: string): string => house.slice(town.length + 1).replace(/\/[^/]*$/, ''),
-    edited = new Set([
-      ...Object.entries(lots).flatMap(([id, edit]) => (Object.keys(edit).length && !edit.shape && !edit.parts && !edit.deleted ? [id] : [])),
-      ...Object.entries(houses).flatMap(([id, edit]) => (id.startsWith(town + '/') && Object.keys(edit).length ? [lotOf(id)] : [])),
-    ]),
+    edited = new Set([...Object.entries(lots).flatMap(([id, edit]) => (Object.keys(edit).length && !edit.shape && !edit.parts && !edit.deleted ? [id] : [])), ...editedHouseLots(settings, town)]),
     lost = new Set([...edited].filter(id => !now.has(id)));
   if (!lost.size || !now.size) return;
   const parcels = (city.partitions ?? []).flatMap(partition => partition.parcels),
@@ -69,17 +61,12 @@ export function carryLotEdits(settings: V2Settings, before: World | undefined, a
   }
   if (!moves.size) return;
   const next = structuredClone(settings);
-  const nextLots = next.urban!.local?.[town]?.parcels?.overrides?.parcels;
+  const nextLots = next.urban?.local?.[town]?.parcels?.overrides?.parcels;
   for (const [from, to] of moves) {
-    if (nextLots?.[from]) {
-      nextLots[to] = nextLots[from];
-      delete nextLots[from];
-    }
-    for (const id of Object.keys(next.urban!.buildings ?? {})) {
-      if (!id.startsWith(town + '/') || lotOf(id) !== from) continue;
-      next.urban!.buildings![`${town}/${to}${id.slice(town.length + 1 + from.length)}`] = next.urban!.buildings![id];
-      delete next.urban!.buildings![id];
-    }
+    if (!nextLots?.[from]) continue;
+    nextLots[to] = nextLots[from];
+    delete nextLots[from];
   }
+  moveHouseRecords(next, town, moves);
   return next;
 }

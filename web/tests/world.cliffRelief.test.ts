@@ -46,6 +46,27 @@ describe('cliff normal maps by effective scene detail', () => {
     expect(gl.uniform1i).toHaveBeenLastCalledWith(null, 0);
   });
 
+  it('asks again after a delay for a texture the memory had no room for', async () => {
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(1000);
+    try {
+      const relief = new CliffRelief();
+      setBuildingDetailPreference('v2');
+      await new Promise<void>(resolve => relief.prepare(gl, resolve, 'full'));
+      vi.mocked(createTexture).mockReturnValueOnce({ ok: false, reason: 'over-budget' } as never);
+      const slice = () => relief.prepare(gl, vi.fn(), 'full');
+      slice();
+      slice();
+      expect(createTexture).toHaveBeenCalledOnce();
+      expect(relief.bind(gl, null, 'full')).toBe(false);
+      clock.mockReturnValue(4000);
+      slice();
+      expect(relief.bind(gl, null, 'full')).toBe(true);
+      expect(decode).toHaveBeenCalledTimes(2);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it('ignores a pending decode when a work slice switches to Low, then reloads on High', async () => {
     const relief = new CliffRelief();
     const invalidate = vi.fn();

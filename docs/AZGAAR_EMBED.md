@@ -31,6 +31,9 @@ The engine takes seconds to load the first time. Two habits of the host avoid it
 
 - Keep one iframe and only change its fragment: `frame.src = 'https://magna-urbis.org/embed.html?preview=1#burg=…'`. The page is not
   reloaded, and the next town starts on the engine and shaders already loaded. It stays ready for two minutes after a town.
+  A burg may be chosen while another is being made: the former stops at the end of its current stage and the engine stays loaded.
+  Only a stage that still runs 1.5 seconds later is cut short, and the engine then starts again. A burg made recently comes from
+  the browser's storage and replaces the drawing at once.
 - Open the frame early on `embed.html?preview=1`, without a burg: it loads the engine and waits for the first fragment.
 
 A new iframe for each town works too, and starts the engine again. Desktop Chrome and Edge from 137 run the engine on several
@@ -134,15 +137,17 @@ The frame compiles the full threaded WASM module as it downloads and shares it w
 For comparison, `engine=split` requests the older two-file package when available. It can block several
 workers as each loads the second file on its first call to a deferred function.
 
-On an isolated desktop with at least eight logical CPUs, an empty frame can also prepare the terrain,
-regional roads and street layout code using a small internal example. It draws and caches nothing.
-Selecting a burg interrupts unfinished preparation. A frame opened with a burg goes straight to the
-requested town. Idle workers stop after two minutes.
+On an isolated desktop with at least eight logical CPUs, an empty frame also makes a small internal hamlet,
+so that every stage has run once. It draws and caches nothing. Selecting a burg abandons it at the end of its
+stage. A frame opened with a burg goes straight to the requested town. Idle workers stop after two minutes.
+
+A worker that dies is started once more without threads, for the same burg. Without WebGL, or when its
+context breaks or stays lost for three seconds, the frame draws the simplified Canvas 2D plan.
 
 For compact previews of at least 1,000 residents with six or more WASM threads, the engine can
 start estimating housing capacity while it generates terrain. It simulates reference districts
 at several densities. The site survey still runs and any changed probe key triggers a fresh
-calculation. This preparation skips growth links and previews that reuse a retained plan.
+calculation. This preparation skips growth links.
 
 For internal native profiling, the loopback-only `profile=local` parameter uses the existing
 local V2 engine. `threads=off` explicitly selects single-thread WASM for browser checks.
@@ -152,6 +157,7 @@ cd web
 npm run build:v2
 node scripts/v2_embed_check.mjs
 node scripts/v2_embed_check.mjs --town
+node scripts/v2_embed_profile.mjs --site=dist-v2 --mbps=40 --runs=3
 ```
 
 The check serves the built bundle under a subpath and a passive sandboxed iframe on a second
@@ -167,3 +173,8 @@ Brackenford with walls and 2,500 residents. The report's `cold.streetsMs` measur
 the regional map to the first street draft. `cold.layoutMs` includes that work and the rest of
 the layout stage. `cold.capacitySubmittedMs` records when the worker submitted the reference
 districts for simulation, measured from the start of request processing.
+
+`v2_embed_profile.mjs` times what a person waits for: a first visit, the next burg, a burg already seen, a burg chosen while
+another is made, a new frame, and frames opened in advance. `--site` takes a built folder or a published address, whose files
+pass through a relay with the chosen speed (`--mbps`, `--latency`). It writes `web/out/city-embed/performance-<host>[-<query>].json`.
+`v2_embed_cpu_profile.mjs` samples the worker during the street layout.

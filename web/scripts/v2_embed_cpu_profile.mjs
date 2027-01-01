@@ -40,7 +40,7 @@ try {
   void started.catch(() => {});
   let attaching = false;
   const attach = async ({ targetInfo }) => {
-    if (attaching || targetInfo.type !== 'worker' || !targetInfo.url.includes('/engine.worker-')) return;
+    if (attaching || targetInfo.type !== 'worker' || !targetInfo.url.includes('/cityEmbed.worker-')) return;
     attaching = true;
     try {
       const { sessionId } = await root.send('Target.attachToTarget', { targetId: targetInfo.targetId, flatten: false });
@@ -60,14 +60,18 @@ try {
     window.__cpuStages = [];
     const Original = window.Worker;
     window.Worker = class extends Original {
-      constructor(...args) {
-        super(...args);
-        this.addEventListener('message', ({ data }) => {
-          if (data.type === 'progress') window.__cpuStages.push({ at: performance.timeOrigin + performance.now(), ...data.progress });
-        });
-      }
       // Keep the worker available for Profiler.stop after its result; context.close releases it.
       terminate() {}
+    };
+    // Each town answers through its own port.
+    const Channel = window.MessageChannel;
+    window.MessageChannel = class extends Channel {
+      constructor() {
+        super();
+        this.port1.addEventListener('message', ({ data }) => {
+          if (data?.type === 'progress') window.__cpuStages.push({ at: performance.timeOrigin + performance.now(), ...data.progress });
+        });
+      }
     };
   });
   const page = await capturePage(context);
@@ -75,7 +79,7 @@ try {
     void context.close();
   }, 90000);
   await page.goto(`http://127.0.0.1:${host.address().port}/`, { waitUntil: 'domcontentloaded' });
-  await page.frameLocator('iframe').locator('html[data-state="ready"],html[data-state="error"]').waitFor({ timeout: 75000 });
+  await page.frameLocator('iframe').locator('html[data-detail="ready"],html[data-state="error"]').waitFor({ timeout: 75000 });
   const sessionId = await Promise.race([started, new Promise((_, reject) => setTimeout(() => reject(new Error('Profiler did not attach')), 10000))]);
   const { profile } = await command(sessionId, 'Profiler.stop');
   const frame = page.frames().find(frame => frame.url().startsWith(new URL(endpoint).origin));

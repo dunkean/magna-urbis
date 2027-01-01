@@ -19,69 +19,72 @@ vi.mock('../../src/v2/engine', () => ({
 }));
 vi.mock('../../../rust/bridge/urban', () => ({ receiveEarlyPlan: (receiver?: typeof earlyPlan) => (earlyPlan = receiver) }));
 vi.mock('../../src/v2/nativeProducts', () => ({ nativeCitiesOf: () => [{ layouts: [{ blocks: [], quarters: [], streets: [] }], scene: { buildings: nativeBuildings } }], nativeCityRecords: () => ({}) }));
-vi.mock('../../src/v2/cityEmbedCache', () => ({ readCityLayout: async (key: string) => (key === 'cached' ? (calls.push('layout-cache'), world()) : undefined), readCityWorld: async () => undefined, saveCityLayout: async () => true }));
+vi.mock('../../../rust/bridge/wasmRuntime', async importOriginal => ({ ...(await importOriginal<object>()), loadCoreWasm: async () => ({}) }));
 
 describe('city iframe worker', () => {
   beforeEach(() => {
     calls.length = 0;
     nativeBuildings = [];
   });
-  it('adds land use to the detailed view and studio while keeping the plan lightweight', async () => {
-    const posted: { type: string; world?: World }[] = [];
+  /** Sends a request as the page does; its answers come to `posted`. */
+  const open = async () => {
+    const posted: { type: string; step?: string; world?: World; settings?: (typeof surroundingSettings)[number] }[] = [];
     (globalThis as { self?: unknown }).self ??= globalThis;
-    (globalThis as { postMessage?: unknown }).postMessage = (message: { type: string; world?: World }) => posted.push(message);
+    (globalThis as { postMessage?: unknown }).postMessage = (message: (typeof posted)[number]) => posted.push(message);
     await import('../../src/v2/cityEmbed.worker');
-    const run = (data: object) => (globalThis as unknown as { onmessage: (event: { data: object }) => Promise<void> }).onmessage({ data });
-    const hints = { name: 'Harbour', seed: 'mfcg-42', population: 2500 };
-    await run({ hints, local: false, mode: 'compact', layoutKey: 'cached', studio: {} });
-    expect(calls).toEqual(['layout-cache', 'surroundings']);
+    const run = (data: object, ports: object[] = []) => (globalThis as unknown as { onmessage: (event: object) => Promise<void> }).onmessage({ data, ports });
+    return { posted, run };
+  };
+  const hints = { name: 'Harbour', seed: 'mfcg-42', population: 2500 };
+  const steps = (messages: { type: string; step?: string }[]) => messages.filter(message => message.type === 'city-preview').map(message => message.step);
+
+  it('adds land use to the studio while keeping the plan lightweight', async () => {
+    const { posted, run } = await open();
+    await run({ hints, local: false, studio: {} });
+    expect(calls).toEqual(['terrain:eroded', 'region', 'towns:buildings:false', 'surroundings']);
     expect(posted.at(-1)).toMatchObject({ type: 'studio-city', world: { landuse: { areas: [] } } });
     // The studio's countryside keeps its forest; the town's own terrain controls stay those of the iframe.
     expect(surroundingSettings.at(-1)?.terrain?.forest?.enabled).not.toBe(false);
-    // Resolution inherits the studio's physical default, rather than a reduced iframe grid.
+    expect(posted.at(-1)?.settings?.terrain?.forest?.enabled).not.toBe(false);
+    // Resolution and countryside budget inherit the studio's defaults, rather than a reduced iframe grid.
     expect(surroundingSettings.at(-1)?.terrain?.resolution).toBeUndefined();
-    expect((posted.at(-1) as { settings?: (typeof surroundingSettings)[number] }).settings?.terrain?.forest?.enabled).not.toBe(false);
-    // The default preview uses the full import extent and its ordinary countryside budget.
     expect(surroundingSettings.at(-1)?.region?.farmlandShare).toBeUndefined();
-    expect((posted.at(-1) as { settings?: (typeof surroundingSettings)[number] }).settings?.region?.farmlandShare).toBeUndefined();
+    // A large town: blocks, then buildings, as in the iframe.
     calls.length = 0;
-    await run({ hints: { ...hints, population: 30_000 }, local: false, mode: 'compact', layoutKey: 'cached', studio: {} });
-    expect(calls).toEqual(['layout-cache', 'towns:buildings:false', 'surroundings']);
-    expect(posted.at(-1)).toMatchObject({ type: 'studio-city', settings: { urban: { through: 'buildings' } } });
-    calls.length = 0;
-    await run({ hints: { ...hints, population: 30_000 }, local: false, mode: 'compact' });
-    expect(calls).toEqual(['terrain:eroded', 'region', 'towns:layout:false']);
-    expect(posted.at(-2)).toMatchObject({ type: 'city-preview', mode: 'compact' });
-    calls.length = 0;
-    await run({ hints: { ...hints, population: 30_000 }, local: false, mode: 'detailed', layoutKey: 'missing', studio: {} });
+    await run({ hints: { ...hints, population: 30_000 }, local: false, studio: {} });
     expect(calls).toEqual(['terrain:eroded', 'region', 'towns:layout:false', 'towns:buildings:false', 'surroundings']);
-    calls.length = 0;
-    await run({ hints, local: false, mode: 'detailed', layoutKey: 'cached' });
-    // The detailed view adds the surroundings to the retained town.
-    expect(calls).toEqual(['layout-cache', 'surroundings']);
-    expect(posted.at(-1)).toMatchObject({ type: 'city-preview', mode: 'detailed', world: { landuse: { areas: [] } } });
-    // The iframe sizes the fields as the studio does.
-    expect(surroundingSettings.at(-1)?.region?.farmlandShare).toBeUndefined();
-    calls.length = 0;
-    await run({ hints, local: false, mode: 'compact' });
-    expect(calls).toEqual(['terrain:eroded', 'region', 'towns:buildings:false']);
-    expect(posted.at(-2)).toMatchObject({ type: 'city-preview', mode: 'compact' });
+    expect(posted.at(-1)).toMatchObject({ type: 'studio-city', settings: { urban: { through: 'buildings' } } });
     // The erosion experiment: an eroded terrain under the kept town, before the land use.
     calls.length = 0;
-    await run({ hints, local: false, mode: 'compact', layoutKey: 'cached', studio: { erosion: true } });
-    expect(calls).toEqual(['layout-cache', 'terrain:eroded', 'surroundings']);
+    await run({ hints, local: false, studio: { erosion: true } });
+    expect(calls).toEqual(['terrain:eroded', 'region', 'towns:buildings:false', 'terrain:eroded', 'surroundings']);
     expect(posted.at(-1)).toMatchObject({ type: 'studio-city', world: { terrain: { eroded: true }, settlements: [], stats: { 'v2.terrainKey': 'eroded' } } });
-    expect((posted.at(-1) as { settings?: { terrain?: { erosion?: number; resolution?: number } } }).settings?.terrain?.resolution).toBeUndefined();
-    expect((posted.at(-1) as { settings?: { terrain?: { erosion?: number } } }).settings?.terrain?.erosion).toBeUndefined();
-    calls.length = 0;
-    posted.length = 0;
     // The iframe draws the land, then the streets and blocks (first the engine's early plan), then the buildings resumed on them.
-    await run({ hints, local: false, mode: 'compact', quick: true });
+    calls.length = posted.length = 0;
+    await run({ hints, local: false, quick: true });
     expect(calls).toEqual(['terrain:eroded', 'region', 'towns:layout:false', 'towns:buildings:false']);
-    expect(posted.filter(message => message.type === 'city-preview').map(message => (message as { step?: string }).step)).toEqual(['land', 'land', 'draft', 'plan', 'complete']);
+    expect(steps(posted)).toEqual(['land', 'land', 'draft', 'plan', 'complete']);
     expect(earlyPlan).toBeUndefined();
-    expect(posted.at(-1)).toMatchObject({ type: 'city-preview', mode: 'compact', map: { ground: { zone: expect.any(String) } } });
-    expect(posted.some(message => message.type === 'layout-ready' || message.type === 'studio-city')).toBe(false);
+    expect(posted.at(-1)).toMatchObject({ type: 'city-preview', map: { ground: { zone: expect.any(String) } } });
+    expect(posted.some(message => message.type === 'studio-city')).toBe(false);
+  });
+  it('abandons a town at the end of its stage when another is asked for, and answers each through its port', async () => {
+    const { posted, run } = await open();
+    const first: typeof posted = [],
+      second: typeof posted = [];
+    const port = (messages: typeof posted) => [{ postMessage: (message: (typeof posted)[number]) => messages.push(message) }];
+    await Promise.all([run({ hints, local: false, quick: true }, port(first)), run({ hints: { ...hints, seed: 'mfcg-43' }, local: false, quick: true }, port(second))]);
+    expect(steps(first)).toEqual([]);
+    expect(steps(second)).toEqual(['land', 'land', 'draft', 'plan', 'complete']);
+    expect(calls).toEqual(['terrain:eroded', 'region', 'towns:layout:false', 'towns:buildings:false']);
+    // Asked for while the land of the first is drawn: its roads and its town are never made.
+    calls.length = second.length = 0;
+    let next: Promise<void> | undefined;
+    const interrupted = [{ postMessage: (message: (typeof posted)[number]) => void (message.type === 'city-preview' && (next ??= run({ hints, local: false, quick: true }, port(second)))) }];
+    await run({ hints, local: false, quick: true }, interrupted);
+    await next;
+    expect(calls).toEqual(['terrain:eroded', 'region', 'terrain:eroded', 'region', 'towns:layout:false', 'towns:buildings:false']);
+    expect(steps(second).at(-1)).toBe('complete');
   });
   it('includes the existing MU material colours in the first lightweight plan without detailed generation', async () => {
     const shape = {
@@ -100,12 +103,12 @@ describe('city iframe worker', () => {
     (globalThis as { self?: unknown }).self ??= globalThis;
     (globalThis as { postMessage?: unknown }).postMessage = (message: (typeof posted)[number]) => posted.push(message);
     await import('../../src/v2/cityEmbed.worker');
-    await (globalThis as unknown as { onmessage: (event: { data: object }) => Promise<void> }).onmessage({ data: { hints: { seed: 'roof-test', population: 700 }, local: false, mode: 'compact', quick: true } });
-    const plans = posted.filter((message): message is import('../../src/v2/cityPreviewMap').CityPreviewResult => message.type === 'city-preview' && message.mode === 'compact');
+    await (globalThis as unknown as { onmessage: (event: object) => Promise<void> }).onmessage({ data: { hints: { seed: 'roof-test', population: 700 }, local: false, quick: true } });
+    const plans = posted.filter((message): message is import('../../src/v2/cityPreviewMap').CityPreviewResult => message.type === 'city-preview');
     expect(plans.map(plan => plan.step)).toEqual(['land', 'land', 'draft', 'plan', 'complete']);
     const roofs = (await import('../../src/v2/cityEmbedRoofs')).planRoofColors([{ layouts: [], scene: { buildings: nativeBuildings } }] as never, '', plans[4].map.ground.snow);
     expect(plans[4].map.geometry.layers).toEqual(['building#' + roofs.get('slate-house')!.slice(1)]);
     expect(calls).toEqual(['terrain:eroded', 'region', 'towns:layout:false', 'towns:buildings:false']);
-    expect(posted.some(message => message.type === 'layout-ready' || message.type === 'studio-city')).toBe(false);
+    expect(posted.some(message => message.type === 'studio-city')).toBe(false);
   });
 });

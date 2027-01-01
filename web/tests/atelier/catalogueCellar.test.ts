@@ -4,7 +4,7 @@ import { catalogueCellar } from '../../src/v2/atelier/catalogueCellar';
 import { prepareCatalogue } from '../../src/v2/atelier/catalogueDraw';
 import { example, level, part, readDesign } from '../../src/v2/atelier/document';
 import { rectangle, validateDesign } from '../../src/v2/atelier/geometry';
-import * as pilot from '../../src/v2/atelier/pilot';
+import * as planDraw from '../../src/v2/atelier/planDraw';
 import type { Design, PlanStorey } from '../../src/v2/atelier/types';
 import { interiorPlan } from '../../src/v2/interiors/plans';
 
@@ -19,7 +19,7 @@ const hall = (front: boolean): PlanStorey => ({
   windows: [],
   hearths: [],
   stairs: [flight],
-  pilotAccess: true,
+  checkedAccess: true,
 });
 function building(): Design {
   const levels = [true, false].map(front => ({ ...level([part(base)]), layout: hall(front) }));
@@ -29,19 +29,17 @@ function envelope(d: Design) {
   return { ...d, levels: d.levels.map(({ layout, ...l }) => l) };
 }
 beforeEach(() => {
-  vi.stubEnv('VITE_ATELIER_PILOT', '1');
   vi.mocked(interiorPlan).mockImplementation(async () => ({ recipe: 'store', storeys: [{ ...hall(false), stairs: [] }], attic: false, fallback: 0, faults: [] }));
 });
 afterEach(() => {
   vi.restoreAllMocks();
-  vi.unstubAllEnvs();
 });
 
 it('extends the accepted shaft into a functional cellar and keeps both inhabited floors on reopen', async () => {
   const surface = building();
   const snapshot = structuredClone(surface);
-  const draw = vi.spyOn(pilot, 'pilotDesign').mockResolvedValue(surface);
-  const walk = vi.spyOn(pilot, 'checkPilotWalk').mockResolvedValue([]);
+  const draw = vi.spyOn(planDraw, 'drawPlans').mockResolvedValue(surface);
+  const walk = vi.spyOn(planDraw, 'walkEdited').mockReturnValue([]);
   const result = await prepareCatalogue(envelope(surface));
   expect(result.basements).toBe(1);
   expect(result.levels.slice(1)).toEqual(snapshot.levels);
@@ -54,8 +52,8 @@ it('extends the accepted shaft into a functional cellar and keeps both inhabited
 
 it('keeps the original building if the native walk fails and never descends from a bedroom', async () => {
   const surface = building();
-  vi.spyOn(pilot, 'pilotDesign').mockResolvedValue(surface);
-  const walk = vi.spyOn(pilot, 'checkPilotWalk').mockResolvedValue([[0, 0]]);
+  vi.spyOn(planDraw, 'drawPlans').mockResolvedValue(surface);
+  const walk = vi.spyOn(planDraw, 'walkEdited').mockReturnValue([[0, 0]]);
   expect(await prepareCatalogue(envelope(surface))).toEqual(surface);
   expect(walk).toHaveBeenCalledOnce();
   surface.levels[0].layout!.rooms[0].kind = 'chamber';
@@ -66,13 +64,13 @@ it('uses the original house solver on a new interior seed and retains the excava
   const surface = building();
   const cellar = catalogueCellar(surface)!;
   const previous = validateDesign({ ...surface, role: 'dwelling.house', basements: 1, levels: [{ ...cellar, layout: hall(false) }, ...surface.levels] });
-  const wasm = { default: async () => {}, pilot_plan_json: vi.fn(() => JSON.stringify({ storeys: [hall(true), hall(false)] })), pilot_extension_json: vi.fn(), pilot_reroll_json: vi.fn(), pilot_walk_json: vi.fn(() => '[]') };
-  const next = await pilot.pilotDesign('catalogue', 22, 'pilot', previous, 22, async () => wasm);
+  const wasm = { street_plan_json: vi.fn(() => JSON.stringify({ storeys: [hall(true), hall(false)] })), walk_plan_json: vi.fn(() => '[]') };
+  const next = await planDraw.drawPlans(22, previous, wasm);
   expect(next).toMatchObject({ basements: 1, massingSeed: 631, seed: 22 });
   expect(next.levels.map(l => [l.id, l.parts])).toEqual(previous.levels.map(l => [l.id, l.parts]));
   expect(next.levels.every(l => l.layout?.stairs.length === 1)).toBe(true);
-  expect(wasm.pilot_plan_json).toHaveBeenCalledOnce();
-  expect(wasm.pilot_walk_json).toHaveBeenCalledOnce();
+  expect(wasm.street_plan_json).toHaveBeenCalledOnce();
+  expect(wasm.walk_plan_json).toHaveBeenCalledOnce();
 });
 
 it('uses the main range only and respects ground conditions, manual decisions and protected plans', () => {

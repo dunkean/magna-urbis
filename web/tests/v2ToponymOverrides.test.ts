@@ -63,7 +63,7 @@ describe('V2 toponym overrides', () => {
     const code = encodeCityCode(settings),
       shared = decodeCityCode(code).settings;
     expect(shared.naming?.places).toEqual({ east: 'Le Gué' });
-    expect(shared.naming?.labels).toEqual({ [river.id]: { text: 'Blackwater', mode: 'label' }, 'free:note': { kind: 'free', text: 'Camp', anchor: { x: 1, y: 2 } } });
+    expect(shared.naming?.labels).toEqual({ [river.id]: { text: 'Blackwater', mode: 'label' }, 'hill:x': { hidden: true }, 'free:note': { kind: 'free', text: 'Camp', anchor: { x: 1, y: 2 } } });
     expect(settings.naming?.places).toEqual({ east: 'Le Gué' });
   });
 

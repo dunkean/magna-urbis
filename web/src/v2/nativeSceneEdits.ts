@@ -148,6 +148,9 @@ export function transformPlacedBuilding(building: PlacedBuilding, t: BuildingTra
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value)) {
       if (OPAQUE_KEYS.has(k)) out[k] = v;
+      // A drawing of the workshop keeps its scale: a stretched building has a plan of its own shape again.
+      else if (k.startsWith('workshop') && t.stretch) continue;
+      else if (k === 'workshopFrame') out[k] = { ...(walk(v) as object), angle: (v as { angle: number }).angle + t.angle };
       else if (k === 'orientation_deg' && typeof v === 'number') out[k] = v + t.angle;
       else out[k] = walk(v, k);
     }

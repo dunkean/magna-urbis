@@ -15,6 +15,7 @@ import { familyOf, isSite, mainUse } from '../interiors/families';
 import { houseModel, rgb, stairRun, STRIDE, type HouseConstruction, type HouseModel } from '../interiors/model';
 import { HouseView } from '../interiors/view';
 import { roofSurfaces } from './roofLayer';
+import { tintRoom } from './roomTint';
 import { elvenTrees } from './elvenTrees';
 import { isSpire } from './arcane';
 import { basementDepth } from './basement';
@@ -231,27 +232,65 @@ export function atelierModel(d: Design, plan: InteriorPlan, cut: number, selecte
   return { ...walls, ...trees, ...(extra && { exposure: exposure(d) }), pitch, data, count: data.length / STRIDE, floor: (high + low) / 2 - 0.6, bounds: [low, high] };
 }
 
+/** `available`: false while the graphics context is lost, true once the view is back. */
 export function createScene(
   canvas: HTMLCanvasElement,
   drawn: (project: (p: Point, height: number) => [number, number]) => void = () => {},
+  available: (ready: boolean) => void = () => {},
 ): { update(d: Design, plan: InteriorPlan, cut: number, selectedRoom?: number, mapView?: boolean, ultra?: boolean, quality?: RoofMode): void; destroy(): void; reset(): void; pick(at: Point, roofOnly: boolean): Hit | undefined } {
-  let matrix: Float32Array | undefined, design: Design, model: HouseModel, ranges: RoofRange[];
-  const view = new HouseView(
-    canvas,
-    (project, camera) => {
-      matrix = camera;
-      const depth = basementDepth(design);
-      drawn((point, height) => project(point, height - depth));
-    },
-    () => {},
-  );
+  let matrix: Float32Array | undefined, design: Design, model: HouseModel | undefined, ranges: RoofRange[];
+  let view: HouseView | undefined, lastUltra: boolean | undefined, orbit: HouseView['orbit'] | undefined;
+  const open = () =>
+    new HouseView(
+      canvas,
+      (project, camera) => {
+        matrix = camera;
+        const depth = basementDepth(design);
+        drawn((point, height) => project(point, height - depth));
+      },
+      lost,
+    );
+  // Accept the restoration, and keep the model and the camera for the new view.
+  function lost(event?: Event) {
+    event?.preventDefault();
+    orbit = view && { ...view.orbit };
+    view?.dispose();
+    view = matrix = undefined;
+    available(false);
+  }
+  const restored = () => {
+    view = open();
+    if (model) view.show(model, true, lastUltra);
+    Object.assign(view.orbit, orbit);
+    available(true);
+  };
+  view = open();
+  canvas.addEventListener('webglcontextrestored', restored);
   if (!canvas.hasAttribute('tabindex')) canvas.tabIndex = 0;
   let fresh = true,
-    lastCut = -1;
+    lastCut = -1,
+    built: unknown[] | undefined,
+    litRoom: number | undefined,
+    unlight: (() => void) | undefined;
+  /** Returns whether the displayed vertices changed. */
+  function light(d: Design, plan: InteriorPlan, cut: number, room?: number) {
+    if (room === litRoom) return false;
+    unlight?.();
+    litRoom = room;
+    const outline = room === undefined || cut < 0 || d.condition === 'ruin' ? undefined : plan.storeys[cut]?.rooms[room]?.outline;
+    unlight = outline && model && tintRoom(model, outline, d.levels.slice(0, cut).reduce((sum, l) => sum + l.height, 0.15) - basementDepth(d));
+    return true;
+  }
   return {
     update(d, plan, cut, selectedRoom, mapView, ultra, quality) {
+      // Building the mesh takes up to a quarter of a second. A selection only tints a floor.
+      const inputs = [d, plan, cut, mapView, ultra, quality];
+      if (model && built?.every((value, i) => value === inputs[i])) {
+        if (light(d, plan, cut, selectedRoom)) view?.show(model, false, ultra);
+        return;
+      }
       const next: RoofRange[] = [];
-      model = atelierModel(d, plan, cut, selectedRoom, next, mapView, ultra, quality);
+      model = atelierModel(d, plan, cut, undefined, next, mapView, ultra, quality);
       if (indoorSanitation(d.culture)) model.studio = 'modern';
       else if (d.culture === 'medina' || d.culture === 'maghreb') model.studio = 'medina';
       ranges = next;
@@ -259,16 +298,28 @@ export function createScene(
       lastCut = cut;
       design = d;
       matrix = undefined;
-      view.show(model, reframe, ultra);
-      // Picking must reach the roof or wall behind any overhanging leaves.
-      const end = ranges.at(-1)?.end;
-      if (end && end < model.data.length) model = { ...model, data: model.data.subarray(0, end), count: end / STRIDE };
+      litRoom = unlight = undefined;
+      light(d, plan, cut, selectedRoom);
+      lastUltra = ultra;
+      if (reframe) orbit = undefined;
+      view?.show(model, reframe, ultra);
+      built = inputs;
       fresh = false;
     },
     pick(at, roofOnly) {
-      if (matrix && canvas.clientWidth && canvas.clientHeight) return pickVolume(design, model, ranges, matrix, (2 * at.x) / canvas.clientWidth - 1, 1 - (2 * at.y) / canvas.clientHeight, roofOnly);
+      if (!matrix || !model || !canvas.clientWidth || !canvas.clientHeight) return;
+      // Picking must reach the roof or wall behind any overhanging leaves.
+      const end = ranges.at(-1)?.end;
+      const solid = end && end < model.data.length ? { ...model, data: model.data.subarray(0, end), count: end / STRIDE } : model;
+      return pickVolume(design, solid, ranges, matrix, (2 * at.x) / canvas.clientWidth - 1, 1 - (2 * at.y) / canvas.clientHeight, roofOnly);
     },
-    destroy: () => view.dispose(),
-    reset: () => view.reset(),
+    destroy() {
+      canvas.removeEventListener('webglcontextrestored', restored);
+      view?.dispose();
+    },
+    reset() {
+      orbit = undefined;
+      view?.reset();
+    },
   };
 }

@@ -400,7 +400,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
   const hiddenPage = (): boolean => document.hidden === true;
   /** Inside a frame or a work slice: a frame request raised now comes from a live layer (LiveCompositor.busy). */
   let busy = 0;
-  /** Frames presented; the same and the page's frames at rest, for the in-flight rule above. */
+  /** Frames presented; the same and the page's frames at rest, for the rule on slices in flight (preparationFences.ts). */
   let presented = 0,
     ticks = 0;
   let workFailure: GpuStageError | undefined,
@@ -415,8 +415,8 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     for (const name of LIVE_LAYER_ORDER) stats.pending[name] = false;
     options.invalidate();
   };
-  /** The view is still and waits for its picture: no gesture nor animation is at stake between two slices. */
   const pacing = preparationFences(gl, failWork);
+  /** The view is still and waits for its picture: no gesture nor animation is at stake between two slices. */
   const awaited = (): boolean => frameValid && !frame.moving && options.visiblePending();
   const admitWork = (): 'ready' | 'pending' | 'unavailable' => {
     if (workFailure || lost || disposed || gl.isContextLost()) return 'unavailable';

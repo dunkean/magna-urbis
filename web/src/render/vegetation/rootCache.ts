@@ -25,7 +25,6 @@ import type { TreeYards } from '../world/paintedTrees3d';
 export interface RootBlock {
   data: Float32Array;
   count: number;
-  ids: Uint32Array;
   samples: TreeSamples;
 }
 export type RootFamilyId = 'physical' | 'painted' | 'paper';
@@ -74,12 +73,10 @@ export function* rootBlockSteps(inputs: TreeInputs, bx: number, by: number, yard
     minY = by * TREE_VOLUME_BLOCK;
   const water = sampleLog(),
     height = sampleLog(),
-    slope = sampleLog(),
-    emitted: number[] = [];
+    slope = sampleLog();
   const slopeAt = inputs.slope;
   const observed: TreeInputs = {
     ...inputs,
-    emittedId: (_id, cell) => emitted.push(cell),
     water: (x, y) => {
       const value = inputs.water(x, y);
       water.push(x, y, value);
@@ -116,18 +113,15 @@ export function* rootBlockSteps(inputs: TreeInputs, bx: number, by: number, yard
     order[i] = ((trees[at + 7] < 0 ? 2 ** 32 : 0) + rank) * PLACES + i;
   }
   order.sort();
-  const data = new Float32Array(count * TREE_STRIDE),
-    ids = new Uint32Array(count);
+  const data = new Float32Array(count * TREE_STRIDE);
   for (let to = 0; to < count; to++) {
-    const place = order[to] % PLACES,
-      from = place * TREE_STRIDE,
+    const from = (order[to] % PLACES) * TREE_STRIDE,
       at = to * TREE_STRIDE;
     for (let k = 0; k < TREE_STRIDE; k++) data[at + k] = trees[from + k];
-    ids[to] = emitted[place];
   }
   const samples = { water: water.take(), height: height.take(), slope: slopeAt && slope.take() };
   spareLogs.push(water, height, slope);
-  return { data, count, ids, samples };
+  return { data, count, samples };
 }
 
 export class TreeRootCache {
@@ -169,7 +163,7 @@ export class TreeRootCache {
     this.stats.built++;
     const blocks = this.familyOf(inputs, content),
       key = by * 65536 + bx,
-      entry: Entry = { ...block, content: content.rootKey(bx, by), bytes: block.data.byteLength + block.ids.byteLength + sampleBytes(block.samples) };
+      entry: Entry = { ...block, content: content.rootKey(bx, by), bytes: block.data.byteLength + sampleBytes(block.samples) };
     this.drop(blocks, key);
     blocks.set(key, entry);
     this.bytes += entry.bytes;

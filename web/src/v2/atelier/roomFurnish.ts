@@ -1,17 +1,12 @@
 /** Manual placement checks stay local. Automatic contents come exclusively from MU. */
-import init, { furnish_rooms_json } from '../../../../rust/pkg/interiors/magna_urbis_interiors_wasm.js';
-import wasmUrl from '../../../../rust/pkg/interiors/magna_urbis_interiors_wasm_bg.wasm?url&inline';
-import { compileWasm } from '../../../../rust/bridge/wasmRuntime';
+import { t } from './catalogue';
 import { add, bbox, norm, perp, polygonArea, polygonCentroid, polygonContains, scale, sub } from '../../gen/core/geom';
 import { Rng } from '../../gen/core/rng';
 import { isSimple, segSegT } from '../../gen/geo/poly';
 import { ARCH, OUTER_WALL, PARTITION, type FittingKind, type PlanFitting, type PlanStorey, type Point, type RoomUse } from '../interiors/contract';
 import { FITTINGS } from '../interiors/furniture';
 import { alongWall, wallsOf } from '../interiors/walls';
-
-// The standalone editor loads the same module as the map's worker. Initialise
-// once so a room edit and its undo snapshot remain one synchronous operation.
-await init({ module_or_path: await compileWasm(wasmUrl) });
+import { planner } from './planner';
 
 // Keep the editor's precise function on the plan. Only MU's input and the
 // manual "remove one" control need the corresponding furnishing recipe.
@@ -195,16 +190,16 @@ export function furnishRooms(s: PlanStorey, rooms: number[], seed: number, role:
   const keep = (s.furniture ?? []).filter(f => f.pinned || !rooms.some(i => inRoom(s, i, f)));
   const nativeRooms = s.rooms.map(r => (r.purpose && Object.hasOwn(refinements, r.purpose) ? { ...r, purpose: nativePurpose(r.purpose) } : r));
   const input = JSON.stringify({ storey: { ...s, rooms: nativeRooms, furniture: keep }, rooms, seed: String(seed), role, recipe });
-  const result = JSON.parse(furnish_rooms_json(input)) as PlanFitting[];
+  const result = JSON.parse(planner.furnish_rooms_json(input)) as PlanFitting[];
   const available = 1024 - keep.length;
   s.furniture = keep.concat(result.slice(0, Math.max(0, available)));
-  return result.length > available ? ['Limite de 1 024 meubles atteinte sur ce niveau.'] : [];
+  return result.length > available ? [t('limite de 1 024 meubles atteinte.', 'limit of 1,024 pieces of furniture reached.')] : [];
 }
 
 export function furnishRoom(s: PlanStorey, index: number, seed: number): string[] {
   const room = s.rooms[index];
   if (!room || room.outline.length < 3) return ['Pièce introuvable.'];
   const warnings = furnishRooms(s, [index], seed, '', 'house');
-  if (['chamber', 'dormitory', 'servants', 'cell'].includes(room.kind) && !s.furniture?.some(f => f.kind === 'bed' && inRoom(s, index, f))) warnings.push('Pas de place pour un lit.');
+  if (['chamber', 'dormitory', 'servants', 'cell'].includes(room.kind) && !s.furniture?.some(f => f.kind === 'bed' && inRoom(s, index, f))) warnings.push(t('pas de place pour un lit.', 'no room for a bed.'));
   return warnings;
 }

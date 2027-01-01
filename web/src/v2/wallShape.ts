@@ -20,6 +20,8 @@ export interface WallGateDraft {
   id?: number;
   at: XY;
   kind: WallGateKind;
+  /** Placed or changed by hand. The others follow the curtain. */
+  chosen?: true;
 }
 export interface WallShape {
   ring: XY[];
@@ -122,11 +124,11 @@ export function removeVertex(shape: WallShape, index: number): WallShape | undef
 
 /** Moves a gate to the curtain point nearest to `p`. */
 export function moveGate(shape: WallShape, index: number, p: XY): WallShape {
-  return { ...shape, gates: shape.gates.map((gate, i) => (i === index ? { ...gate, at: nearestOnRing(shape.ring, p).point } : gate)) };
+  return { ...shape, gates: shape.gates.map((gate, i) => (i === index ? { ...gate, at: nearestOnRing(shape.ring, p).point, chosen: true } : gate)) };
 }
 
 export function addGate(shape: WallShape, p: XY, kind: WallGateKind = 'gate'): { shape: WallShape; index: number } {
-  return { shape: { ...shape, gates: [...shape.gates, { at: nearestOnRing(shape.ring, p).point, kind }] }, index: shape.gates.length };
+  return { shape: { ...shape, gates: [...shape.gates, { at: nearestOnRing(shape.ring, p).point, kind, chosen: true }] }, index: shape.gates.length };
 }
 
 export function removeGate(shape: WallShape, index: number): WallShape {
@@ -134,7 +136,7 @@ export function removeGate(shape: WallShape, index: number): WallShape {
 }
 
 export function toggleGateKind(shape: WallShape, index: number): WallShape {
-  return { ...shape, gates: shape.gates.map((gate, i) => (i === index ? { ...gate, kind: gate.kind === 'postern' ? 'gate' : 'postern' } : gate)) };
+  return { ...shape, gates: shape.gates.map((gate, i) => (i === index ? { ...gate, kind: gate.kind === 'postern' ? 'gate' : 'postern', chosen: true } : gate)) };
 }
 
 const EPSILON = 1e-6;

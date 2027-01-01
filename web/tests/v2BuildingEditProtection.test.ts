@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyBuildingEdits, buildingOrigin, buildingSignature, generatedTownUrban, layerHasBakedEdits, retainProtectedBuildingEdits, sourceBuildingOf, type BuildingEdit } from '../src/v2/edits';
+import { applyBuildingEdits, buildingOrigin, buildingSignature, generatedTownUrban, retainProtectedBuildingEdits, separateBuildingEdits, sourceBuildingOf, type BuildingEdit } from '../src/v2/edits';
 import type { UrbanBuilding, World } from '../src/gen/types';
 
 const square = (x: number, y: number, s = 10) => [
@@ -74,17 +74,28 @@ describe('building edits never apply twice', () => {
     expect(undone.map(b => b.poly[0].y).sort((p, q) => p - q)).toEqual([-15, 0, 0]);
   });
 
-  it('keeps a rebuilt layer that already shows its edits as it is', () => {
+  it('tells the generated map from the edited one after a direct map edit, so that a saved project opens the same', () => {
     const generated = pristine(),
       mods = editsOf(generated);
     const shown = applyBuildingEdits(generated, mods).world;
-    const rebuilt = { ...shown, urban: { ...shown.urban!, buildings: shown.urban!.buildings.slice() } } as World;
-    expect(layerHasBakedEdits(rebuilt.urban)).toBe(true);
-    const again = applyBuildingEdits(rebuilt, mods);
-    expect(again.skipped).toBe(0);
-    expect(again.world.urban!.buildings).toHaveLength(3);
-    expect(again.world.urban!.buildings.filter(b => b.poly[0].y === 15)).toHaveLength(1);
-    // A freshly generated town is not baked.
-    expect(layerHasBakedEdits(pristine().urban)).toBe(false);
+    const ys = (w: World) => w.urban!.buildings.map(b => b.poly[0].y).sort((p, q) => p - q);
+    // The town kept as it is, then with other streets: a copy of its layer.
+    const streets = [{ path: [] }] as unknown as NonNullable<World['urban']>['streets'];
+    for (const direct of [
+      { ...shown, stats: {} },
+      { ...shown, urban: { ...shown.urban!, streets } },
+    ] as World[]) {
+      const { pristine: kept, world } = separateBuildingEdits(direct, mods);
+      expect(kept.urban!.buildings).toBe(generated.urban!.buildings);
+      expect(ys(world)).toEqual([-15, 0, 15]);
+      // The file loses every link between the two layers.
+      const reopened = applyBuildingEdits(structuredClone(kept), mods);
+      expect(reopened.skipped).toBe(0);
+      expect(ys(reopened.world)).toEqual([-15, 0, 15]);
+    }
+    expect(separateBuildingEdits({ ...shown, urban: { ...shown.urban!, streets } } as World, mods).world.urban!.streets).toBe(streets);
+    // The same map again keeps its identity: an undo of the road editor recognises it.
+    expect(separateBuildingEdits(shown, mods).world).toBe(shown);
+    expect(separateBuildingEdits(generated, [])).toEqual({ pristine: generated, world: generated });
   });
 });

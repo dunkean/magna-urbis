@@ -85,7 +85,7 @@ describe('Atelier room furnishings', () => {
     const s = storey('chamber');
     s.rooms[0].outline = rect(0, 0, 1.2, 1.2);
     s.rooms[0].area = 0.36;
-    expect(furnishRoom(s, 0, 1).join(' ')).toContain('lit');
+    expect(furnishRoom(s, 0, 1).join(' ')).toContain('bed');
     expect(s.furniture ?? []).toHaveLength(0);
     s.rooms[0].outline = rect(0, 0, 300, 200);
     s.rooms[0].area = 59000;

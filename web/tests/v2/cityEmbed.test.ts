@@ -6,18 +6,18 @@ import { effectiveTerrainSettings } from '../../src/v2/terrainSettings';
 import { applyExternalCity } from '../../src/v2/externalCity/apply';
 import { defaultSettings } from '../../src/v2/settings';
 import { describe, expect, it } from 'vitest';
-import { cityEmbedClampCamera, cityEmbedHints, cityEmbedEditorUrl, cityEmbedMinZoom, cityEmbedSource, cityEmbedView, clampCityEmbedView } from '../../src/v2/cityEmbedInput';
+import { cityEmbedHints, cityEmbedEditorUrl, cityEmbedSource, cityEmbedView, clampCityEmbedView } from '../../src/v2/cityEmbedInput';
 import type { World } from '../../src/gen/types';
 import { viewRect, worldToScreen } from '../../src/render/view';
 import { decodeCityCode } from '../../src/v2/cityCode';
 import { cityEmbedPopulationUrl, randomCityEmbedUrl } from '../../src/v2/cityEmbedDemo';
-import { cityEmbedSummary, cityEmbedText, cityEmbedProgress, embedLocale, loadEmbedLocale } from '../../src/v2/cityEmbedMessages';
+import { cityEmbedText, cityEmbedProgress, embedLocale, loadEmbedLocale } from '../../src/v2/cityEmbedMessages';
 import { cityEmbedShowsStreet } from '../../src/v2/cityEmbedStreets';
 import { embedStyle } from '../../src/render/style';
 import { minimalFeatures } from '../../src/v2/minimalFeatures';
 import { landHeightRange, planRelief } from '../../src/v2/cityEmbedRelief';
 import { planInk, planPaper } from '../../src/v2/cityEmbedCompact';
-import { embedCultureChoices, embedOptions, payloadBurg, payloadOptions, resolveEmbedOptions, withPayloadOptions } from '../../src/v2/cityEmbedOptions';
+import { embedOptions, payloadOptions, resolveEmbedOptions, withPayloadOptions } from '../../src/v2/cityEmbedOptions';
 
 const read = (url: URL) => cityEmbedHints(cityEmbedSource(url));
 
@@ -107,7 +107,6 @@ describe('city iframe contract', () => {
     const url = new URL('https://example.org/sub/embed.html?preview=1&name=Harbour&population=2500&lang=fr');
     expect(new URL(cityEmbedEditorUrl(url)).searchParams.get('lang')).toBe('fr');
     expect(randomCityEmbedUrl(url, () => 0.3).searchParams.get('lang')).toBe('fr');
-    expect(cityEmbedSummary(read(url), 'Imported culture')).toContain('Imported culture');
   });
 
   it('applies a population change to the effective source without changing the burg seed', () => {
@@ -270,7 +269,6 @@ describe('city iframe contract', () => {
     expect(JSON.parse(withPayloadOptions(forced, {}))).toEqual(data);
     expect(embedOptions({ culture: 'dwarven', size: 'normal', landuse: false })).toEqual({ culture: 'dwarven', size: 'normal' });
     expect(embedOptions({ size: 'large', landuse: true })).toEqual({ size: 'large' });
-    expect(payloadBurg(source)).toBe(7);
     expect(resolveEmbedOptions(forced, automatic.seed, null)).toEqual({ culture: 'hanseatic', size: 'wide' });
     expect(resolveEmbedOptions(forced, automatic.seed, '{"culture":"dwarven","landuse":true}')).toEqual({ culture: 'dwarven' });
     expect(resolveEmbedOptions(forced, automatic.seed, '{}')).toEqual({});
@@ -279,12 +277,7 @@ describe('city iframe contract', () => {
     expect(extent('normal')).toBeLessThan(extent());
     expect(extent()).toBe(extent('wide'));
     expect(extent('wide')).toBeLessThan(extent('large'));
-    const { fantasy, historical, modern } = embedCultureChoices(id => (id === 'american-grid' ? 'modern' : undefined));
-    expect(fantasy).toEqual(expect.arrayContaining(['dwarven', 'drow-enclave']));
-    expect(fantasy).not.toContain('elven');
     expect(embedOptions({ culture: 'elven' })).toEqual({});
-    expect(historical).toContain('hanseatic');
-    expect(modern).toEqual(['american-grid']);
   });
   it('puts each plan building in its roof colour layer when a colour is given', () => {
     const building = {
@@ -344,7 +337,7 @@ describe('city iframe contract', () => {
     expect(data[8 * side + 3]).toBeGreaterThan(128);
     expect(data[8 * side + 12]).toBeLessThan(128);
   });
-  it('crops the relief to the town and its fringe, and stops zooming out near the generated map', () => {
+  it('crops the relief to the town and its fringe', () => {
     const hints = read(new URL('https://example.org/embed.html?preview=1&seed=42'));
     const extents = [500, 2500, 12_000, 50_000].map(population => cityEmbedSettings({ ...hints, population }, false, 'compact', { size: 'normal' }).extent);
     expect(extents).toEqual([1000, 1200, 2400, 4600]);
@@ -369,16 +362,6 @@ describe('city iframe contract', () => {
     expect(settings.region?.placement?.list?.[0].position).toEqual({ x: 600, y: 600 });
     const route = Object.values(settings.roadOverrides?.routes ?? {})[0]?.[0].path ?? [];
     expect(Math.max(...route.map(p => p.x))).toBeCloseTo(1200);
-    const bounds = { minX: 300, minY: 300, maxX: 900, maxY: 900 };
-    const min = cityEmbedMinZoom(bounds, 400, 300, 1200);
-    expect(min).toBeLessThan(1);
-    expect(400 / (cityEmbedView(bounds, 400, 300).scale * min)).toBeCloseTo(1200);
-    expect(cityEmbedMinZoom({ minX: 100, minY: 100, maxX: 1100, maxY: 1100 }, 400, 300, 1200)).toBe(1);
-    // Panning stops at the map edge, at any zoom; the overview itself is never moved.
-    const base = cityEmbedView(bounds, 400, 300);
-    const far = cityEmbedClampCamera({ cx: 0, cy: -1e6, scale: 2 }, bounds, 400, 300, 1200);
-    expect(base.cy + far.cy / base.scale - 300 / (2 * base.scale * 2)).toBeCloseTo(0);
-    expect(cityEmbedClampCamera({ cx: 0, cy: 0, scale: 1 }, { minX: -50, minY: 300, maxX: 550, maxY: 900 }, 400, 300, 1200)).toEqual({ cx: 0, cy: 0, scale: 1 });
   });
 
   it('keeps compact coastal overviews and navigation inside the generated map at every frame aspect', () => {

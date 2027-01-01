@@ -88,4 +88,53 @@ describe('approaching a town in a tilted view', () => {
       layer.dispose();
     }
   });
+
+  it('keeps the town on screen while the Ultra program links, then reuses its sun map until the view target moves', () => {
+    const { gl, heights, scene } = town(4);
+    let roof: 'crafted' | 'ultra' = 'crafted',
+      linked = true;
+    const appearances = { crafted: { style: 'cartographic', diagnostic: 'none', roof: 'crafted' }, ultra: { style: 'cartographic', diagnostic: 'none', roof: 'ultra' } } as const;
+    const layer = createWorldBuildingsLayer(gl, { scene: () => scene, terrain: () => heights, appearance: () => appearances[roof], invalidate() {} });
+    vi.mocked(gl.getExtension).mockReturnValue({});
+    vi.mocked(gl.checkFramebufferStatus).mockReturnValue(gl.FRAMEBUFFER_COMPLETE);
+    vi.mocked(gl.getProgramParameter).mockImplementation(() => linked);
+    const draw = (cx: number) => {
+      const view = { cx, cy: 300, scale: 12, pitch: 0.6 },
+        camera = createFrameCamera();
+      frameCamera(camera, view, 1600, 900, 1600, 900, 1, heights);
+      const frame = { gl, view, camera, width: 1600, height: 900, cssW: 1600, cssH: 900, dpr: 1, now: 0, moving: false, quality: 'full' } as unknown as LiveFrame;
+      vi.mocked(gl.useProgram).mockClear();
+      vi.mocked(gl.polygonOffset).mockClear();
+      layer.draw(frame);
+      return { frame, program: vi.mocked(gl.useProgram).mock.calls[0]?.[0], sunPasses: vi.mocked(gl.polygonOffset).mock.calls.filter(([factor]) => factor === 1.2).length };
+    };
+    const settle = () => {
+      for (let i = 0; i < 30; i++) layer.work!(Infinity, draw(300).frame);
+    };
+    settle();
+    const extra = draw(300);
+    expect(layer.stats!().triangles).toBeGreaterThan(0);
+
+    roof = 'ultra';
+    linked = false;
+    settle();
+    const waiting = draw(300);
+    expect(layer.stats!().triangles).toBeGreaterThan(0);
+    expect(waiting.program).toBe(extra.program);
+    expect(layer.presented()).toBe(false);
+
+    linked = true;
+    settle();
+    const ultra = draw(300);
+    expect(layer.stats!().triangles).toBeGreaterThan(0);
+    expect(ultra.program).not.toBe(extra.program);
+    expect(ultra.sunPasses).toBe(0);
+    expect(draw(310).sunPasses).toBe(1);
+    expect(draw(310).sunPasses).toBe(0);
+
+    roof = 'crafted';
+    layer.work!(Infinity, ultra.frame);
+    expect(draw(310).program).toBe(extra.program);
+    layer.dispose();
+  });
 });

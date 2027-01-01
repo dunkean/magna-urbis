@@ -1,5 +1,29 @@
 ## Alpha 0.3.35
 
+- Buildings edited by hand or drawn in the workshop keep their changes after a road, wall or relief edit, after another building is drawn again, and when you save and open the map.
+- When a drawing from the workshop no longer fits its lot, the page says so instead of dropping it silently. Drawing such a building again from its card asks first.
+- Rooms follow a building that you turn or move. 3D Walk and battlemaps use the floor plan drawn in the workshop.
+- Town houses come from a single generator again, so a town looks the same in every view. Landmarks, hospitals and stables keep their detailed workshop models.
+- Floor plans of houses drawn in the workshop keep one hall, a kitchen where it was planned and real rooms upstairs. Bedrooms on an outside wall almost always get a window.
+- Visitors no longer cross private rooms to reach the yard of a courtyard home. Russian churches can have domes.
+- The workshop warns before unsaved changes are lost, keeps them after a reload and says when the map is too busy to take a drawing.
+- Choosing rooms, tools or labels in the workshop is faster. The 3D view stays visible while you rename a building or change its finishes and roofs, and recovers after a graphics interruption.
+- In the workshop, Ctrl+Z works from lists, Ctrl+S saves from any field, and saved copies can be deleted.
+- Building sheets open as a simple gallery.
+- Share codes now keep every town setting, including street surfaces, roof pavilions, growth, housing and port sizes, mixed styles, chosen floor plans, palettes, name origins and hidden labels. Copy a new code if an older one with building counts or housing settings no longer opens.
+- The page says when a code alone cannot rebuild a map that contains workshop buildings.
+- Advanced settings chosen for a new town stay in place while the map finishes drawing in the background.
+- Changing the map style during a shore or lake stroke no longer reverts to the previous look.
+- Switching between Extra and Ultra keeps the town on screen while the new detail level loads. Ultra shadows need less work when you turn or pan.
+- Redrawing a town wall no longer shows an error when its automatic gates move along with it.
+- Cliff relief comes back after the graphics card refuses memory.
+- House entrances with little room above the door have varied awnings again.
+- Town houses opened in the workshop can be applied back to the map even when the walls of two floors almost line up.
+- Warnings and remarks of the workshop about a floor plan appear in English instead of French outside the French version.
+- In Fantasy Map Generator, choosing another burg while a town is being made no longer restarts the engine.
+- In Fantasy Map Generator, a town seen before replaces the current one without a blank or a flash.
+- The Fantasy Map Generator preview tries again without threads when its engine stops, and shows a simple plan when the graphics card is lost.
+- Culture variants, roof pavilions, population spread and pending-generation messages are translated into ten more languages.
 - See the first streets and blocks in Fantasy Map Generator while Magna Urbis finishes the town plan and places buildings.
 - In Fantasy Map Generator, larger towns can start sizing their districts while the terrain loads.
 

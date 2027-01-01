@@ -4,19 +4,19 @@ import { polygonContains } from '../../gen/core/geom';
 import { inscribed } from '../../gen/geo/poly';
 import { alongWall, wallsOf } from '../interiors/walls';
 import { accessGraph, circulationRoom, type AccessNode } from './accessGraph';
-import { sleeping } from './pilotRoles';
+import { sleeping } from './roomRoles';
 import { redraw } from './edit';
 import { roomSides, splitOutline } from './editGeometry';
 import { area, valid } from './geometry';
-import { outdoorAreas } from './pilotCourt';
-import { doorCandidates } from './pilotThreshold';
+import { outdoorAreas } from './courts';
+import { doorCandidates } from './thresholds';
 import { clip, shape } from './planFootprint';
 import type { AnnexUse, PlanStorey, Point } from './types';
 
 export function sanitation(s: PlanStorey, landings?: Point[], indoorOnly = false): PlanStorey | undefined {
   if (s.rooms.some(r => r.kind === 'privy') || s.rooms.length >= 127) return;
   // Service ranges entered from the open yard are valid hosts too.
-  const routes: PlanStorey = landings ? s : { ...s, doors: s.doors.map(d => (d.rooms[1] === null && !d.front ? { ...d, pilotCourt: true } : d)) };
+  const routes: PlanStorey = landings ? s : { ...s, doors: s.doors.map(d => (d.rooms[1] === null && !d.front ? { ...d, courtDoor: true } : d)) };
   const nodes = accessGraph([routes], 0, { landings })[0];
   const bare = { ...s, windows: [] };
   const boundaries = wallsOf(bare);
@@ -74,7 +74,7 @@ export function sanitation(s: PlanStorey, landings?: Point[], indoorOnly = false
         if (!sides.includes(index) || (!wall.outer && !sides.includes(hall))) continue;
         const door = doorCandidates(trial, wall, undefined, walls)[0];
         if (!door || (wall.outer && outside?.(door, trial) !== 0)) continue;
-        if (wall.outer) door.pilotCourt = true;
+        if (wall.outer) door.courtDoor = true;
         trial.doors.push(door);
         return trial;
       }
@@ -103,7 +103,7 @@ function enterByLobby(s: PlanStorey) {
       if (!wall.outer || roomSides(s.rooms, wall)[0] !== j) continue;
       const next = doorCandidates(trial, wall, undefined, walls).find(d => outdoors(d) === 0);
       if (!next) continue;
-      s.doors[k] = { ...next, pilotCourt: true };
+      s.doors[k] = { ...next, courtDoor: true };
       changed = true;
       break;
     }
@@ -144,7 +144,7 @@ function stableEntrance(s: PlanStorey, required: boolean) {
 }
 
 export function reserveLodgingServices(s: PlanStorey, yard: AnnexUse[], animals: boolean, required: boolean, indoorOnly = false) {
-  if (s.rooms.length < 3 || s.furniture?.length || !s.pilotAccess) return false;
+  if (s.rooms.length < 3 || s.furniture?.length || !s.checkedAccess) return false;
   const moved = enterByLobby(s);
   const partition = yard.includes('privy') ? undefined : sanitation(s, undefined, indoorOnly);
   if (partition) Object.assign(s, partition);
@@ -223,7 +223,7 @@ export async function sleepingService(storeys: PlanStorey[], ground: number, sav
   const stores = storeys.slice(ground).reduce((sum, s) => sum + s.rooms.filter(r => r.kind === 'store').length, 0);
   const floors = storeys
     .map((s, i) => ({ s, i, occupied: s.rooms.some(sleeping) }))
-    .filter(({ s, i }) => (i === ground || (upperSanitation && i > ground)) && !saved[i] && s.pilotAccess && !s.furniture?.length)
+    .filter(({ s, i }) => (i === ground || (upperSanitation && i > ground)) && !saved[i] && s.checkedAccess && !s.furniture?.length)
     .sort((a, b) => Number(b.occupied) - Number(a.occupied));
   for (const { s, i } of floors) {
     // Prefer a small spare service bay with a door off a shared route.

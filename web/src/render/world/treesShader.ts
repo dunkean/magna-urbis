@@ -1,6 +1,5 @@
 /** Indexed tree silhouettes. All three levels read the same instances, palette and seasonal colours. */
 import fruitCrown from '../ground/modules/fruitCrown.glsl?raw';
-import { PAPER_WASH_GLSL } from '../live/materialLight';
 import { SNOW_LUT, TREE_DECIDUOUS, TREE_FRUIT, TREE_LARCH, TREE_NEEDLE, TREE_PALM, TREE_SCRUB, TREE_PROFILE_GLSL } from '../terrain3dTrees';
 import { TREE_FADE_VS } from './treesFade';
 import { TREE_CROWN_FS } from './treeCrown';
@@ -105,7 +104,6 @@ uniform float uFocal; // CSS pixels of a metre at a metre
 uniform vec3 uFacing; // screen-right direction on the ground (xy), vertical component toward the eye (z)
 uniform vec3 uTreeUp;
 uniform vec3 uTrunk;
-uniform vec4 uPaper; // painted satellite's paper (rgb) and whether it applies (a)
 uniform vec3 eye;
 uniform vec3 treeLight;
 uniform float treeStrength;
@@ -134,7 +132,6 @@ flat out float sheetOpacity;
 
 ${TREE_PROFILE_GLSL}
 ${TREE_FADE_VS}
-${PAPER_WASH_GLSL}
 // One outline for the fir at its three mesh budgets: the far card's two slopes follow these rings.
 const float WORLD_NEEDLE_R[6]=float[6](1.,.64,.82,.42,.5,0.);
 // Larch gold, broadleaf autumn hues, fruit trees through the year and leaf fall, as the instances once baked them.
@@ -216,7 +213,7 @@ void main(){
   bool trunk;
   // The ten-sided raycast proxy repeats its lower rim three times and
   // its upper rim twice. Reuse three of those rings for the close bole.
-  bool sculpt=uExtraFoliage&&uModelledCrown&&uSegments==10&&!palm&&uPaper.a==0.&&nearby>0.;
+  bool sculpt=uExtraFoliage&&uModelledCrown&&uSegments==10&&!palm&&nearby>0.;
   float barkTone=1.;
   // The tufts of a fruit tree leave its crown open below: its stem goes on up to their middle.
   float collar=(int(treeColor.w+.5)&${TREE_FRUIT})!=0?mix(bottom,h,.5):palm?mix(bottom,h,.39):bottom;
@@ -384,9 +381,8 @@ void main(){
     tint=mix(tint,floorTone,share*(uSegments<0?mix(WOOD_GAPS.y,1.,lying):falls?WOOD_GAPS.x*uSeasonColour.y+WOOD_GAPS.w*bareness:WOOD_GAPS.z*bareness));
     if(uSegments>=0)tint=mix(tint,mix(uWoodOpen.rgb,lyingSnow,lying),share*uWoodOpen.a);
   }
-  bool paper=uPaper.a>0.;
-  // Vary leaf pigments at the root, without tinting snow, autumn leaves, paper or the painted distance.
-  if(!paper&&!trunk&&uSegments>=0){
+  // Vary leaf pigments at the root, without tinting snow, autumn leaves or the painted distance.
+  if(!trunk&&uSegments>=0){
     float green=smoothstep(.005,.075,tint.g-max(tint.r,tint.b));
     float warm=fract(treeShape.w*5.17);
     vec3 hue=needle?mix(vec3(1.05,.95,.94),vec3(1.26,1.02,.79),warm):
@@ -395,25 +391,16 @@ void main(){
     float luma=dot(tint,vec3(.25,.65,.1));
     tint=mix(tint,mix(tint*hue,vec3(luma),.15),green*(1.-.84*share));
   }
-  // Diffuse skylight on satellite foliage matches the lifted dark colours of the
-  // terrain material. Paper foliage takes the wash of its ground instead.
+  // Diffuse skylight on satellite foliage matches the lifted dark colours of the terrain material.
   vec3 sky=vec3(.77,.85,.88);
-  if(!trunk&&!paper)tint=mix(tint,sky,.065);
+  if(!trunk)tint=mix(tint,sky,.065);
   // The painted firs show their dark boughs through the snow, a standing one from above mostly its load.
   float load=lying*((flags&${TREE_NEEDLE})!=0?uFruitSnow.z*(1.-.25*share):uFruitSnow.w);
   float snow=solidCrown?min(load/.45,.95):uSegments<0?load*u:trunk?0.:min(load/.45*mix(.45,1.35,u),.95);
   bool firMesh=spire&&!trunk&&uSegments>0&&!solidCrown;
   vec2 light=firMesh?vec2(.82,.52):vec2(.9,.4);
   float lit=mix(1.,(light.x+light.y*max(dot(normal,treeLight),0.))/(light.x+light.y*max(treeLight.z,0.)),treeStrength);
-  // Painted satellite: the seasoned, snowed Satellite colour through the ground's paper wash, as the 2D crown it replaces
-  // (materialLight.ts paperMaterial over crownShade.glsl): the same olive by lightness, autumn hue and warm snow. Crowns are
-  // canopy; bare limbs are washed by their colour alone, as the ground's thin bareCrown limbs are; the stem keeps its bark.
-  // The snowy part of a crown keeps half of its relief shading, as a wash does.
   vec3 albedo=mix(tint,vec3(.84,.88,.90),snow);
-  if(paper&&(!trunk||uSegments<0)){
-    albedo=paperWash(albedo,0.,uSegments<0?0.:1.,uPaper.rgb);
-    lit=mix(lit,1.,.5*snow);
-  }
   colour=solidCrown?albedo:albedo*lit*(firMesh?1.:mix(.84,1.,u));
   if(uNight==1)colour*=vec3(.149,.196,.31);
   colour*=mix(1.,woodTone((eye-crownCentre)/max(metres,.001)),share);
@@ -452,7 +439,6 @@ uniform highp ivec4 uCrownCounts; // broadleaf groups, fir whorls, fronds, secon
 uniform highp ivec3 uProfileCounts; // orchard groups, fir faces, broadleaf plane pairs
 uniform bool uExtraFoliage;
 uniform bool uModelledCrown;
-uniform vec4 uPaper;
 out vec4 color;
 float grainHash(vec2 p){
   vec3 q=fract(vec3(p.xyx)*.1031);
@@ -518,7 +504,7 @@ float walkFoliage(vec3 local,float distance2,float mapLight,bool fir){
   vec3 p=mat3(2.,2.,-1., -1.,2.,2., 2.,-1.,2.)*local/3.;
   vec3 seed=vec3(1.,-.7,.43)*crownRotation.z;
   float bough=crownNoise(1.45*p+seed);
-  bool rich=uModelledCrown&&uPaper.a==0.&&crownAxes.w>=0.;
+  bool rich=uModelledCrown&&crownAxes.w>=0.;
   float shade=(rich?.68:.42)*bough*(1.-smoothstep(.2,.52,fp));
   if(fp<.15){
     float spray=crownNoise(4.7*p.zxy+seed.yzx+1.35*bough);
@@ -566,7 +552,7 @@ float barkLight(vec3 local,float seed){
   float split=1.-smoothstep(.01,.13,abs(ridge+.1));
   float tone=.55*ridge+.26*knot+.42*(.22-split);
   if(fp<.32)tone+=.45*(1.-smoothstep(.10,.32,fp))*grainNoise(3.1*fibres+local.z);
-  if(uExtraFoliage&&uModelledCrown&&crownAxes.w== -2.&&uPaper.a==0.){
+  if(uExtraFoliage&&uModelledCrown&&crownAxes.w== -2.){
     // Narrow incisions break along the longer creases. The lip on
     // either side catches the light before the groove goes subpixel.
     float edge=abs(ridge+.09+.21*knot);
@@ -689,13 +675,13 @@ void main(){
     float lit=mix(1.,(.82+.52*max(dot(normal,treeLight),0.))/(.82+.52*max(treeLight.z,0.)),treeStrength);
     if(grouped&&finish.z>.5){
       base=uTrunk*(uNight==1?vec3(.149,.196,.31):vec3(1.))*lit*.87;
-      if(uExtraFoliage&&uPaper.a==0.&&crownModel.x>40.){
+      if(uExtraFoliage&&crownModel.x>40.){
         float wood=barkLight(surface*crownAxes.xyz,crownRotation.z);
         base*=mix(1.,1.16*wood,smoothstep(40.,115.,crownModel.x));
       }
     }else{
       base=crownAlbedo.rgb*lit;
-      if(palm&&uPaper.a==0.)base*=mix(vec3(1.28,1.04,.81),vec3(1.),smoothstep(0.,.36,finish.x));
+      if(palm)base*=mix(vec3(1.28,1.04,.81),vec3(1.),smoothstep(0.,.36,finish.x));
       if(simple)base*=.94+.10*surface.z+.06*surface.y;
       else if(!palm)base*=crownLight(p,surface*crownAxes.xyz,t*t*dot(ray,ray),fir);
       if(grouped){
@@ -708,7 +694,7 @@ void main(){
         float top=smoothstep(-.78,.76,surface.z);
         float shade=.86+.23*top+.09*max(dot(normal,treeLight),0.)-.19*sheltered;
         base*=mix(1.,finish.y*mix(1.,shade,clamp(treeStrength,0.,1.)),resolved);
-        if(uPaper.a==0.&&uNight==0){
+        if(uNight==0){
           float sunlit=top*(.35+.65*max(dot(normal,treeLight),0.));
           base*=mix(vec3(1.),mix(vec3(.93,.95,1.02),vec3(1.105,1.055,.92),sunlit),resolved*treeStrength);
         }
@@ -723,7 +709,7 @@ void main(){
       float ring=grain.z*4.2+.38*dot(grain.xy,crownRotation.xy)+.21*sin(grain.z*4.+crownRotation.z);
       float scar=fract(ring);
       relief=mix(1.,.31*relief+.67+.16*scar-.30*smoothstep(.71,.98,scar),1.-smoothstep(.10,.52,fwidth(ring)));
-    }else if(uExtraFoliage&&uModelledCrown&&uPaper.a==0.&&crownAxes.z>0.){
+    }else if(uExtraFoliage&&uModelledCrown&&crownAxes.z>0.){
       // Surface gradient of the bark in metres. Use the actual bent
       // mesh as the tangent frame so fissures turn with each buttress.
       vec3 dx=dFdx(ray),dy=dFdy(ray);

@@ -122,7 +122,7 @@ describe('Atelier procedural interiors', () => {
     expect(plan.storeys[0]).toEqual(before.levels[0].fixed);
     expect(plan.storeys[0]).not.toBe(fixed);
     expect(plan.storeys[1].stairs).toEqual([]);
-    expect(warnings.join(' ')).toContain('corrigé');
+    expect(warnings.join(' ')).toContain('edited plan');
     fixed.stairs = [flight];
     expect((await propose(d)).plan.storeys[1].stairs).toEqual([flight]);
   });
@@ -185,23 +185,28 @@ describe('Atelier procedural interiors', () => {
     shell.wall = 0.3;
     worker.mockResolvedValue({ ...result(shell), fallback: 1 });
     const { plan, warnings } = await propose(design(level(base)));
-    expect(warnings.join(' ')).toContain('simplifié');
+    expect(warnings.join(' ')).toContain('simplified');
     expect(plan.storeys[0].doors.some(d => d.front)).toBe(true);
     expect(plan.storeys[0].doors.some(d => d.rooms[1] !== null)).toBe(true);
     expect(plan.storeys[0].furniture?.length).toBeGreaterThan(0);
     covered(plan.storeys[0], [base]);
   });
 
-  it('rejects a solver bridge over a void, handles a missing worker and preserves empty levels', async () => {
+  it('rejects a solver bridge over a void, divides a floor the solver gave up on and preserves empty levels', async () => {
     const court = { ...base, holes: [box(4, 3, 4, 3).outer] };
-    worker.mockResolvedValueOnce(result(make())).mockRejectedValue(new Error('worker'));
+    worker.mockResolvedValueOnce(result(make())).mockResolvedValue({ ...result(), fallback: 2 });
     const d = design(level(court), level(), level(base));
     const { plan, warnings } = await propose(d);
     covered(plan.storeys[0], [court]);
     expect(plan.storeys[1].rooms).toEqual([]);
     covered(plan.storeys[2], [base]);
     expect(plan.storeys[2].rooms.length).toBeGreaterThan(1);
-    expect(warnings.join(' ')).toContain('simplifié');
-    expect(warnings.join(' ')).toContain('escalier');
+    expect(warnings.join(' ')).toContain('simplified');
+    expect(warnings.join(' ')).toContain('for a stair');
+  });
+
+  it('reports a failed planner instead of accepting another building', async () => {
+    worker.mockRejectedValue(new Error('The floor plan module could not be loaded.'));
+    await expect(propose(design(level(base)))).rejects.toThrow('could not be loaded');
   });
 });

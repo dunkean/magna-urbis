@@ -1,8 +1,10 @@
 /** Keep the MU openings wherever possible. A detached upper storey has no street
  * door. A simplified plan still needs a way through every shared wall on its route. */
+import { t } from './catalogue';
+import { levelNote } from './levelNotes';
 import { bbox, dist, dot, polygonContains, sub } from '../../gen/core/geom';
 import { segSegT } from '../../gen/geo/poly';
-import { outdoorAreas } from './pilotCourt';
+import { outdoorAreas } from './courts';
 import { openSeam } from './accessGraph';
 import { alongWall, stretches, wallsOf, type Wall } from '../interiors/walls';
 import type { PlanDoor, PlanWindow } from '../interiors/contract';
@@ -10,7 +12,8 @@ import { isDoor, items, nearestWall, openingAt, withoutOpenings } from './editGe
 import { has } from './geometry';
 import { connectPassages, isPassage } from './planCirculation';
 import { near, sameFlight } from './planStairs';
-import { doorCandidates } from './pilotThreshold';
+import { sleeping } from './roomRoles';
+import { doorCandidates } from './thresholds';
 import windowLimits from '../../../../rust/crates/interiors/src/window-limits.json';
 import type { Level, Part, PlanStorey, Point, WindowMode } from './types';
 
@@ -103,7 +106,7 @@ function wardDoors(s: PlanStorey) {
       const area = outdoors(d);
       if (area > 0) {
         links.add(d.rooms[0] + '/' + area);
-        d.pilotCourt = true;
+        d.courtDoor = true;
       }
     }
   for (const wall of wallsOf(s)
@@ -116,7 +119,7 @@ function wardDoors(s: PlanStorey) {
     for (const ratio of [0.5, 0.3, 0.7]) {
       const at = alongWall(wall, ratio * wall.length);
       if (Math.min(ratio, 1 - ratio) * wall.length < width / 2 + 0.24 || !clear(s, at, width / 2 + 0.3)) continue;
-      const door: PlanDoor = { at, along: wall.along, width, rooms: [index, null], front: false, pilotCourt: true };
+      const door: PlanDoor = { at, along: wall.along, width, rooms: [index, null], front: false, courtDoor: true };
       const area = outdoors(door),
         key = index + '/' + area;
       if (area <= 0 || links.has(key)) continue;
@@ -175,7 +178,7 @@ export function connect(s: PlanStorey, ground: boolean, preserve: boolean, inter
       .map(v => alongWall(w, v))
       .filter(p => clear(s, p, 0.9));
     const at = positions.find(p => !s.furniture?.some(item => near(item.outline, p, 0.9))) ?? (preserve ? undefined : positions.find(p => !s.furniture?.some(item => item.pinned && near(item.outline, p, 0.9))));
-    if (!at && import.meta.env.VITE_ATELIER_PILOT === '1' && s.pilotAccess && !ground && !preserve && s.stairs.length) {
+    if (!at && s.checkedAccess && !ground && !preserve && s.stairs.length) {
       // The centre of a narrow bay may face the stair. Fit the full
       // threshold beside it before giving up on an added floor.
       const door = doorCandidates(s, w, undefined, walls)[0];
@@ -324,6 +327,46 @@ export function limitNewWindows(s: PlanStorey, level: Level, firstRoom: number, 
   trimWindows(s, automatic);
 }
 
+// A wall a few centimetres from another wing gives no light.
+const OPEN_AIR = 0.7;
+
+/** Light the living rooms and bedrooms still blind once every use is final.
+ * One window each, on the longest free stretch of an automatic facade. A floor
+ * drawn without any window (a tent, a vault) stays so. */
+export function lightRooms(s: PlanStorey, level: Level, firstRoom: number, widest = 0.9) {
+  if (s.wall === 0 || !s.windows.length) return;
+  const lit = new Set(s.windows.map(w => w.room));
+  const dark = new Set(s.rooms.flatMap((r, i) => (i >= firstRoom && !lit.has(i) && (sleeping(r) || ['hall', 'parlour', 'kitchen'].includes(r.kind)) ? [i] : [])));
+  if (!dark.size) return;
+  const ranges = blockRanges(level.parts);
+  const faces = wallsOf(s)
+    .filter(w => w.outer && dark.has(roomBy(s, w)))
+    .flatMap(wall => {
+      const automatic = ranges(wall).filter(r => (r.part.windows ?? level.windows) === 'auto');
+      return stretches(wall, () => true).flatMap(([a, b]) => automatic.map(r => ({ wall, room: roomBy(s, wall), from: Math.max(a, r.from), to: Math.min(b, r.to) })));
+    })
+    .sort((a, b) => b.to - b.from - (a.to - a.from));
+  // A full window in the middle of a wall first, then a narrow one beside
+  // whatever takes up the facade.
+  for (const [size, jamb, margin] of [
+    [0.9, 0.4, 0.9],
+    [0.5, 0.25, 0.4],
+  ])
+    for (const { wall, room, from, to } of faces) {
+      const width = Math.min(widest, size, sleeping(s.rooms[room]) ? 0.7 : 0.9);
+      const play = to - from - width - 2 * jamb;
+      if (play < 0) continue;
+      for (const shift of [0, -0.25, 0.25, -0.5, 0.5]) {
+        if (!dark.has(room) || s.windows.length >= 1024) break;
+        const along = (from + to) / 2 + shift * play;
+        const at = alongWall(wall, along);
+        if (roomAt(s, alongWall(wall, along, -OPEN_AIR)) >= 0 || !clear(s, at, margin)) continue;
+        s.windows.push({ room, at, along: wall.along, width });
+        dark.delete(room);
+      }
+    }
+}
+
 /** Only stairs shared with the floor toward the street are entrances. A
  * detached staircase up to a tower cannot serve as the way into that wing. */
 export function incoming(storeys: Pick<PlanStorey, 'stairs'>[], index: number, ground: number) {
@@ -342,10 +385,10 @@ export function openings(s: PlanStorey, level: Level, i: number, toward: Point, 
     if (gate) for (const d of s.doors) d.front = false;
     entrance(s, toward, explicit, preserve);
     if (!preserve && (gate || simplified)) throughGate(s);
-    if (!preserve && s.pilotAccess && gate && level.parts.some(p => p.program === 'keep')) wardDoors(s);
+    if (!preserve && s.checkedAccess && gate && level.parts.some(p => p.program === 'keep')) wardDoors(s);
   }
-  if (!connect(s, !i, preserve, false, landings) && (!i || s.stairs.length)) warnings.push(`Niveau ${i} — une partie du plan reste sans accès intérieur.`);
-  if (!i && !s.doors.some(d => d.front)) warnings.push('Niveau 0 — aucune entrée principale dégagée.');
+  if (!connect(s, !i, preserve, false, landings) && (!i || s.stairs.length)) warnings.push(levelNote(i, t('une partie du plan reste sans accès intérieur.', 'part of the plan has no indoor access.')));
+  if (!i && !s.doors.some(d => d.front)) warnings.push(levelNote(0, t('aucune entrée principale dégagée.', 'no clear main entrance.')));
   finishWindows(s, level, i, simplified);
 }
 
@@ -402,8 +445,8 @@ export function rehang(s: PlanStorey): void {
   for (const o of old) {
     const found = nearestWall(walls, o.at, w => (isDoor(o) ? o.rooms[1] === null || !w.outer : w.outer) && Math.abs(dot(o.along, w.along)) > 0.98, 0.08);
     // A clipped jamb can otherwise survive a split and the renderer will
-    // silently shorten its opening. Let the pilot re-site that door.
-    const tolerance = import.meta.env.VITE_ATELIER_PILOT === '1' && s.pilotAccess && isDoor(o) ? 1e-6 : 0.02;
+    // silently shorten its opening. Let the planner re-site that door.
+    const tolerance = s.checkedAccess && isDoor(o) ? 1e-6 : 0.02;
     if (!found || Math.min(found.along, found.wall.length - found.along) < o.width / 2 - tolerance) continue;
     const placed = openingAt(o, s.rooms, found.wall, found.along);
     if (!placed) continue;

@@ -7,7 +7,7 @@ import { area, has, LEVEL_LIMIT, validateDesign } from './geometry';
 import { habitat } from './habitat';
 import { copyKey } from './modelLibrary';
 import { fits } from './planFootprint';
-import { cellarOrigin } from './pilotRoles';
+import { cellarOrigin } from './roomRoles';
 import { propose } from './propose';
 import type { Design, InteriorPlan, Level } from './types';
 

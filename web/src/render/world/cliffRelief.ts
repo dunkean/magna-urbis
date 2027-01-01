@@ -8,6 +8,8 @@ import { checkWorldUpload, releaseWorldTexture, type WorldTexture } from './worl
 // Spare unit between the road squeeze field (5) and the sun horizon (7).
 const UNIT = 6;
 const SIDE = 1024;
+/** A refused texture is asked again after this delay: other layers may have left their memory since. */
+const RETRY_MS = 2000;
 
 /** Optional detail. Decode outside the render loop, upload in a work slice and
  * never block the native ground if a file or the GPU budget is unavailable. */
@@ -15,19 +17,21 @@ export class CliffRelief {
   private maps?: HTMLImageElement[];
   private loaded = false;
   private texture?: WorldTexture;
-  private attempted = false;
+  /** Loaded into the texture, or unusable: nothing is left to prepare. */
+  private settled = false;
+  private retryAt = 0;
 
   // A draw can precede the next work slice. Retire a previous level's maps
   // at either entry point, including images still waiting for decode.
   private enabled(gl: WebGL2RenderingContext, quality: ResolvedDisplayQuality): boolean {
     if (buildingDetailFor(quality) !== 'minimal') return true;
-    if (this.maps || this.attempted) this.reset(gl, false);
+    if (this.maps || this.settled) this.reset(gl, false);
     return false;
   }
 
   prepare(gl: WebGL2RenderingContext, invalidate: () => void, quality: ResolvedDisplayQuality): void {
     if (!this.enabled(gl, quality)) return;
-    if (this.attempted || typeof Image === 'undefined') return;
+    if (this.settled || typeof Image === 'undefined') return;
     if (!this.maps) {
       const maps = (this.maps = [marble, sediment].map(url => {
         const image = new Image();
@@ -40,20 +44,24 @@ export class CliffRelief {
           this.loaded = true;
           invalidate();
         },
-        () => {
-          if (this.maps === maps) {
-            this.attempted = true;
-            this.maps = undefined;
-          }
+        error => {
+          if (this.maps !== maps) return;
+          this.settled = true;
+          this.maps = undefined;
+          console.warn('Cliff relief unavailable', error);
         },
       );
       return;
     }
-    if (!this.loaded) return;
-    this.attempted = true;
+    if (!this.loaded || performance.now() < this.retryAt) return;
+    this.retryAt = performance.now() + RETRY_MS;
     const maps = this.maps;
-    this.maps = undefined;
-    if (maps.some(m => m.naturalWidth !== SIDE || m.naturalHeight !== SIDE)) return;
+    if (maps.some(m => m.naturalWidth !== SIDE || m.naturalHeight !== SIDE)) {
+      this.settled = true;
+      this.maps = undefined;
+      console.warn('Cliff relief unavailable: unexpected map size');
+      return;
+    }
     const made = createTexture(gl, { owner: 'world:cliffs', priority: 'optional', format: 'RGBA8', width: SIDE, height: SIDE, layers: maps.length, levels: fullMipLevels(SIDE, SIDE), filter: 'mipmap' });
     if (!made.ok) return;
     const target = gl.TEXTURE_2D_ARRAY;
@@ -66,8 +74,11 @@ export class CliffRelief {
         gl.generateMipmap(target);
       });
       this.texture = made;
-    } catch {
+      this.settled = true;
+      this.maps = undefined;
+    } catch (error) {
       releaseWorldTexture(gl, made);
+      console.warn('Cliff relief upload refused', error);
     } finally {
       gl.bindTexture(target, null);
     }
@@ -89,6 +100,7 @@ export class CliffRelief {
   reset(gl: WebGL2RenderingContext, lost: boolean): void {
     if (this.texture) releaseWorldTexture(gl, this.texture, lost);
     this.texture = this.maps = undefined;
-    this.attempted = this.loaded = false;
+    this.settled = this.loaded = false;
+    this.retryAt = 0;
   }
 }

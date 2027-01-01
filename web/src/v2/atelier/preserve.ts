@@ -1,5 +1,7 @@
 /** Reconcile the accepted floor plan with one editor gesture. Only land which
  * has no rooms yet needs to go back to MU. */
+import { t } from './catalogue';
+import { levelNote } from './levelNotes';
 import { add, bbox, dist, lerp, sub } from '../../gen/core/geom';
 import { distToRing, inscribed, perimeter, segSegT } from '../../gen/geo/poly';
 import { localStorey } from './document';
@@ -7,7 +9,7 @@ import { recalculate, withoutOpenings } from './editGeometry';
 import { area, combine, has, valid } from './geometry';
 import { clip, contained, fits, footprint, ranges, shape, size } from './planFootprint';
 import { entrance, incoming, openings, rehang, reviseWindows } from './planOpenings';
-import { repairCut } from './pilotInterfaces';
+import { repairCut } from './joinAccess';
 import { link, sameFlight } from './planStairs';
 import type { Design, Level, PlanStorey, Point, Shape } from './types';
 
@@ -142,7 +144,7 @@ export function extension(plan: PlanStorey, missing: Shape[]): Shape[] {
     if (piece.holes.length || (area(piece) > 4 && inscribed(piece.outer, [], 0.1, 1).r > 0.85)) return true;
     // A small infill over two different courtyard doors can still fit
     // a vestibule. Giving it all to the longest wall seals its neighbour.
-    if (import.meta.env.VITE_ATELIER_PILOT === '1' && plan.pilotAccess && area(piece) >= 2.5) {
+    if (plan.checkedAccess && area(piece) >= 2.5) {
       const covered = plan.doors.filter(d => d.rooms[1] === null && distToRing(piece.outer, d.at) < 0.02);
       if (new Set(covered.map(d => d.rooms[0])).size >= 2 && inscribed(piece.outer, [], 0.05, 1).r >= 0.62) return true;
     }
@@ -184,13 +186,13 @@ export function joinExtension(s: PlanStorey, wing?: PlanStorey): void {
 export function losses(before: PlanStorey, after: PlanStorey, i: number, warnings: string[]): void {
   const objects = (s: PlanStorey) => [...(s.furniture ?? []), ...s.hearths].map(item => JSON.stringify(item.outline));
   const kept = new Set(objects(after));
-  if (objects(before).some(outline => !kept.has(outline))) warnings.push(`Niveau ${i} — mobilier ou foyer retiré faute de place.`);
-  if (before.rooms.length > after.rooms.length) warnings.push(`Niveau ${i} — des pièces ont été supprimées par la découpe.`);
-  if (before.stairs.length > after.stairs.length) warnings.push(`Niveau ${i} — escalier retiré après modification du niveau.`);
-  if (import.meta.env.VITE_ATELIER_PILOT === '1' && before.pilotAccess) {
-    if (before.windows.length > after.windows.length) warnings.push(`Niveau ${i} — fenêtres retirées sur la façade modifiée.`);
-    if (before.doors.length > after.doors.length) warnings.push(`Niveau ${i} — portes supprimées avec leur mur.`);
-  } else if (before.windows.length > after.windows.length || before.doors.length > after.doors.length) warnings.push(`Niveau ${i} — certaines ouvertures n’ont plus de mur compatible.`);
+  if (objects(before).some(outline => !kept.has(outline))) warnings.push(levelNote(i, t('mobilier ou foyer retiré faute de place.', 'furniture or a hearth was removed for lack of space.')));
+  if (before.rooms.length > after.rooms.length) warnings.push(levelNote(i, t('des pièces ont été supprimées par la découpe.', 'the cut removed rooms.')));
+  if (before.stairs.length > after.stairs.length) warnings.push(levelNote(i, t('escalier retiré après modification du niveau.', 'a stair was removed after the floor changed.')));
+  if (before.checkedAccess) {
+    if (before.windows.length > after.windows.length) warnings.push(levelNote(i, t('fenêtres retirées sur la façade modifiée.', 'windows were removed from the edited facade.')));
+    if (before.doors.length > after.doors.length) warnings.push(levelNote(i, t('portes supprimées avec leur mur.', 'doors were removed with their wall.')));
+  } else if (before.windows.length > after.windows.length || before.doors.length > after.doors.length) warnings.push(levelNote(i, t('certaines ouvertures n’ont plus de mur compatible.', 'some openings no longer have a suitable wall.')));
 }
 
 /** Called on a validated draft, before committing to the journal. Nothing
@@ -224,7 +226,7 @@ export function prepareLayouts(before: Design, next: Design, cuts?: Map<number, 
     const groundChanged = index === undefined || (index === (before.basements ?? 0)) !== (floor === 0);
     const entryChanged = floor === 0 && !same(before.entrance, next.entrance);
     if (edited) {
-      const moved = movePlan(old, level, plan, next, floor === 0) ?? (import.meta.env.VITE_ATELIER_PILOT === '1' && plan.pilotAccess ? growRectangle(old, level, plan) : undefined);
+      const moved = movePlan(old, level, plan, next, floor === 0) ?? (plan.checkedAccess ? growRectangle(old, level, plan) : undefined);
       if (moved) {
         plan = moved;
         changed.add(i);
@@ -238,7 +240,7 @@ export function prepareLayouts(before: Design, next: Design, cuts?: Map<number, 
         const accepted = old.extend ? combine(prior, old.extend, 'difference') : prior;
         // A diagonal overlay can meet the old wall between two grid
         // points. Keep that exact intersection for the room seam.
-        const addedLand = import.meta.env.VITE_ATELIER_PILOT === '1' && plan.pilotAccess ? clip(land, accepted, 'difference').filter(p => area(p) > 1e-8) : combine(land, accepted, 'difference');
+        const addedLand = plan.checkedAccess ? clip(land, accepted, 'difference').filter(p => area(p) > 1e-8) : combine(land, accepted, 'difference');
         const added = addedLand.length > 0;
         // A copied wing may already have a complete copied layout. Rehang its openings
         // as for any geometry change, but never ask MU to plan the same floor twice.
@@ -252,15 +254,15 @@ export function prepareLayouts(before: Design, next: Design, cuts?: Map<number, 
           if (cut) {
             sources = crop(plan, land);
             cutWalls(level, land);
-            if (plan.pilotAccess && land.length) cuts?.set(i, { removed, sources });
+            if (plan.checkedAccess && land.length) cuts?.set(i, { removed, sources });
           }
           if (additions.length) level.extend = additions;
           else delete level.extend;
           if (!level.extend && land.length) {
-            if (import.meta.env.VITE_ATELIER_PILOT === '1' && plan.pilotAccess && sources) {
+            if (plan.checkedAccess && sources) {
               const floors = next.levels.map((l, k) => (k === i ? plan! : (saved(l) ?? { stairs: [] })));
               const missing = repairCut(plan, was, sources, level, floor, floor ? incoming(floors, i, ground) : []);
-              if (missing) warnings.push(`Niveau ${floor} — la découpe interrompt un accès.`);
+              if (missing) warnings.push(levelNote(floor, t('la découpe interrompt un accès.', 'the cut blocks an access.')));
             } else openings(plan, level, floor, next.entrance ?? approach!, !!next.entrance, false, warnings);
           }
           losses(was, plan, floor, warnings);
@@ -298,7 +300,7 @@ export function prepareLayouts(before: Design, next: Design, cuts?: Map<number, 
     if (!stale) return;
     const stairs = s.stairs;
     s.stairs = stairs.filter(f => adjacent.some(l => l?.parts.length && (!saved(l) || !previous.has(l.id) || saved(l)!.stairs.some(t => sameFlight(f, t)))));
-    if (s.stairs.length < stairs.length) warnings.push(`Niveau ${i - ground} — escalier sans palier retiré.`);
+    if (s.stairs.length < stairs.length) warnings.push(levelNote(i - ground, t('escalier sans palier retiré.', 'a stair without a landing was removed.')));
   });
   // A cut or deletion can bring two already-designed floors together. New
   // floors and pending additions get their links after the worker finishes.

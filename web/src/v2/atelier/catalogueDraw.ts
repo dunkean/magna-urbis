@@ -1,21 +1,7 @@
-import { necropolisCondition } from '../townRuin';
 import type { Design } from './types';
 import { validateDesign } from './geometry';
-import { townDesign } from './massing';
 import { propose } from './propose';
 import { catalogueCellar, connectCellar } from './catalogueCellar';
-
-export { pilotDraftKey } from './editorTab';
-
-// Shared by a typed seed in the editor and every cell of a review sheet.
-export async function catalogueExterior(input: Design, variant: string, pilot: boolean, title: (role: string) => string) {
-  const { width, depth, wealth } = input.lot!;
-  const result = await townDesign(input, width, depth, variant, wealth, { catalogue: pilot, varyOpenSite: pilot });
-  const condition = necropolisCondition(input.culture, input.role, String(input.seed + 1));
-  if (condition && !result.condition) result.condition = condition;
-  if (pilot) result.massingSeed = input.seed + 1;
-  return validateDesign({ ...result, name: title(result.role) + ' · ' + result.seed, lot: result.lot ?? input.lot });
-}
 
 // A rejected plan can still be inspected and corrected on an explicit
 // open. Keep this out of automatic draws and never replace a saved plan.
@@ -35,7 +21,7 @@ export async function prepareCatalogue(d: Design) {
   // Preserve hand-authored layouts and locks verbatim. Only a deliberate
   // interior reroll clears editable rooms from a saved collection model.
   if (d.levels.every(l => l.fixed || l.layout || !l.parts.length)) return validateDesign(d);
-  const { pilotDesign, checkPilotWalk } = await import('./pilot');
+  const [{ drawPlans, walkEdited }, { planner }] = await Promise.all([import('./planDraw'), import('./planner')]);
   if (d.levels.some(l => l.layout || l.fixed)) {
     const { plan } = await propose(d, true, true);
     d.levels.forEach((l, i) => {
@@ -43,12 +29,12 @@ export async function prepareCatalogue(d: Design) {
     });
     return validateDesign(d);
   }
-  const surface = await pilotDesign('catalogue', d.seed, 'pilot', d);
+  const surface = await drawPlans(d.seed, d);
   // An excavation is optional. A full vertex budget or an unusable landing
   // must never reject a valid building or replace it with a different draw.
   try {
     const cellar = catalogueCellar(surface);
-    if (cellar) return (await connectCellar(surface, cellar, checkPilotWalk)) ?? surface;
+    if (cellar) return (await connectCellar(surface, cellar, async (plan, levels) => walkEdited(plan, planner, levels))) ?? surface;
   } catch (error) {
     if (!(error instanceof Error && /too many .*vertices/.test(error.message))) throw error;
   }

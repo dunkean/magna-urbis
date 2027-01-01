@@ -52,7 +52,7 @@ describe('atelier documents', () => {
   });
   it('lets the last import supersede earlier candidates without cancelling the visible plan', async () => {
     const journal = new Journal({ design: example(true), level: 0 });
-    const result = { warnings: [], plan: {} as InteriorPlan };
+    const result = { warnings: [], reduced: [], plan: {} as InteriorPlan };
     const plan = journal.compute(async () => result);
     const first = journal.beginReplacement();
     const last = journal.beginReplacement();
@@ -84,7 +84,7 @@ describe('atelier documents', () => {
     const pending = history.compute(() => new Promise(resolve => (finish = resolve)));
     history.commit({ design: example(true, true), level: 0 });
     history.travel(true);
-    finish({ warnings: [], plan: {} as InteriorPlan });
+    finish({ warnings: [], reduced: [], plan: {} as InteriorPlan });
     expect(await pending).toBeUndefined();
     expect(history.now.design).toBe(doc);
     expect(history.redoable).toBe(true);

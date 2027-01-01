@@ -2,8 +2,10 @@
  * circulation and openings. The allocator operates on a private plan copy.
  * The catalogue key stays the MU family, with a few role-specific programmes.
  * A purpose refines, but never replaces, a MU room kind. */
+import { t } from './catalogue';
+import { levelNote } from './levelNotes';
 import { dist, polygonCentroid, polygonContains } from '../../gen/core/geom';
-import { openWorkshop, unsuitableNeighbours } from './pilotRoles';
+import { openWorkshop, unsuitableNeighbours } from './roomRoles';
 import type { Habitat } from './habitat';
 import { Rng } from '../../gen/core/rng';
 import type { FittingKind, InteriorPlan, PlanRoom, PlanStorey, RoomUse } from '../interiors/contract';
@@ -398,10 +400,17 @@ const names: Partial<Record<Use, string>> = {
   brewhouse: 'brasserie',
 };
 
+/** What a building of this role could not hold, apart from the remarks left by
+ * the furniture of its rooms. */
+export interface ProgrammeNotes {
+  reduced: string[];
+  fittings: string[];
+}
+
 /** Saved rooms occupy the first N slots in each storey, including when
  * joinExtension appends a wing. Count those rooms, never change them.
  * Complexity after inventory is O(rooms × functions), independent of lot size. */
-export function allocateProgramme(
+export function assignProgramme(
   role: string,
   storeys: PlanStorey[],
   seed: number,
@@ -412,10 +421,12 @@ export function allocateProgramme(
   context?: Habitat,
   yard: Use[] = [],
   upperSanitation = context?.upperSanitation ?? false,
-): string[] {
+): ProgrammeNotes {
   const family = familyOf(role);
   const p = profile(role, family, variant);
-  if (!p) return [];
+  const reduced: string[] = [],
+    fittings: string[] = [];
+  if (!p) return { reduced, fittings };
   const rng = new Rng('programme/' + role + '/' + seed);
   const graph = accessGraph(storeys);
   const upperHousing = graph.slice(1).some(nodes => nodes.some(n => !circulationRoom(n.room) && n.room.area >= 10));
@@ -512,7 +523,6 @@ export function allocateProgramme(
   if (yard.includes('stable')) ceilings.stable = 1;
   const pending = new Set<Space>();
   const changed = new Set<Space>();
-  const warnings: string[] = [];
   const church = family === 'church' || family === 'monastery';
   // A single-room chapel has no separate choir. A chancel may also span
   // several open polygons, only one of which owns the principal altar.
@@ -629,8 +639,8 @@ export function allocateProgramme(
   }
   if (family === 'house' && spaces.length >= 3) priorities.push('kitchen');
   if (context) {
-    if (family === 'lodging' || family === 'inn' || family === 'tavern' || (family === 'office' && slots >= 4) || (['house', 'farm', 'barracks', 'hospital', 'school'].includes(family) && slots >= 5)) priorities.push('privy');
-    if ((family === 'house' || family === 'lodging' || family === 'inn') && slots >= 5) {
+    if (family === 'lodging' || family === 'inn' || family === 'tavern' || (family === 'office' && slots >= 4) || (['farm', 'barracks', 'hospital', 'school'].includes(family) && slots >= 5)) priorities.push('privy');
+    if ((family === 'lodging' || family === 'inn') && slots >= 5) {
       if (context.communal) additions.push('dormitory');
       else if (context.wealth >= 0.72) additions.push(context.court ? 'bath' : 'study');
       else if (context.row) additions.push('store');
@@ -650,11 +660,11 @@ export function allocateProgramme(
     return !!best;
   }
   for (const use of priorities) {
-    if (!reserve(use) && family !== 'house' && !(family === 'church' && !spaces.some(x => x.annex && !circulation.has(x.room.kind)))) missing.push(names[use] ?? use);
+    if (!reserve(use) && family !== 'house' && !(family === 'church' && !spaces.some(x => x.annex && !circulation.has(x.room.kind)))) missing.push(t(names[use] ?? use, use));
   }
   for (const use of additions) reserve(use, true);
   if (context && family === 'inn' && !count('buttery')) reserve('buttery', true);
-  if (missing.length) warnings.unshift('Programme réduit, pièces disponibles trop petites ou insuffisantes pour ' + missing.join(', ') + '.');
+  if (missing.length) reduced.push(t('Programme réduit, pièces disponibles trop petites ou insuffisantes pour ', 'Reduced programme, rooms too small or too few for ') + missing.join(', ') + '.');
 
   // Count useful enclosed rooms, not passages or scraps of floor. Give
   // specialities only spare capacity after every required function has fitted.
@@ -705,7 +715,7 @@ export function allocateProgramme(
   }
   // A desk count, missing optional bench or a change of label never
   // invalidates a native set. Refit only changed uses and empty rooms.
-  if (context) return warnings;
+  if (context) return { reduced, fittings };
   const redraw = storeys.map((): number[] => []);
   for (const x of spaces) {
     if (x.saved || continuations.has(x) || circulation.has(x.room.kind)) continue;
@@ -713,7 +723,13 @@ export function allocateProgramme(
   }
   for (const [floor, rooms] of redraw.entries()) {
     const notes = furnishRooms(storeys[floor], rooms, seed + floor + (levelSeeds[floor] ?? 0), role, family);
-    for (const note of notes) warnings.push('Niveau ' + floor + ' — ' + note);
+    for (const note of notes) fittings.push(levelNote(floor, note));
   }
-  return warnings;
+  return { reduced, fittings };
+}
+
+/** Redistribute the uses of an open building and list every remark. */
+export function allocateProgramme(...request: Parameters<typeof assignProgramme>): string[] {
+  const { reduced, fittings } = assignProgramme(...request);
+  return [...reduced, ...fittings];
 }

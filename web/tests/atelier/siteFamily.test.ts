@@ -58,7 +58,7 @@ describe('Seeded workshop sites', () => {
         stairs: [],
         windows: [],
         hearths: [],
-        pilotAccess: true,
+        checkedAccess: true,
         doors: [
           { ...edge, front: true, rooms: [0, null] },
           { ...edge, front: false, rooms: [0, 1] },

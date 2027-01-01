@@ -11,6 +11,7 @@ import { houseGround, type OpenHouseMesh, type OpenHousesLayer } from '../../ren
 import { WALK_RADIUS, type Terrain3dCollisions } from '../../render/world/terrain3dCollisions';
 import type { MapState } from '../display/mapState';
 import { hasRoof, placedHouse } from './card';
+import { housePlan } from './housePlan';
 import { interiorPlan } from './plans';
 import { walkFloor, type WalkFloor } from './walkFloor';
 
@@ -37,7 +38,7 @@ export function walkHouses(index: Terrain3dCollisions, map: Pick<MapState, 'worl
     const at = b.footprint[0].outer[0];
     const house = placedHouse(b, index.neighbours(at.x, at.y, 60).filter(building));
     if (!house || house.card.bodies.some(p => p.floors > 8)) return;
-    const plan = await interiorPlan(house.card, c.draw, false);
+    const plan = await housePlan(house, () => interiorPlan(house.card, c.draw, false));
     if (near !== c || !valid()) return;
     const front = plan.storeys[0]?.doors.find(d => d.front);
     if (!front || Math.hypot(front.at.x - house.card.entrance.x, front.at.y - house.card.entrance.y) > 0.25) return;

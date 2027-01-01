@@ -337,7 +337,7 @@ function opening(parts: Part[], index: number) {
 }
 
 function blankFloor(): PlanStorey {
-  return { pilotAccess: true, rooms: [], doors: [], windows: [], stairs: [], hearths: [] };
+  return { checkedAccess: true, rooms: [], doors: [], windows: [], stairs: [], hearths: [] };
 }
 
 /** Route through the common hall, keeping private and working rooms as

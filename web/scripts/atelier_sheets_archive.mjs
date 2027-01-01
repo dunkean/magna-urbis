@@ -2,7 +2,7 @@
 import { mkdir, writeFile, readFile } from 'node:fs/promises';
 import { launchV2Chrome, capturePage, captureProfile } from './v2_browser_driver.mjs';
 import assert from 'node:assert/strict';
-const dir = 'out/atelier/pilot-v4/sheets13/';
+const dir = 'out/atelier/sheets13/';
 await mkdir(dir, { recursive: true });
 const base = process.env.V2_BASE ?? 'http://127.0.0.1:5303';
 const browser = await launchV2Chrome({ profileWorker: 'atelier-sheets', backend: 'default', freshProfile: true, viewport: { width: 1540, height: 1040 } });
@@ -14,7 +14,7 @@ try {
     console.error(e.stack);
     process.exitCode = 1;
   });
-  await page.goto(base + '/v2.html?atelier=1&plans=1&lang=fr&test=1&planches=1&bake=1');
+  await page.goto(base + '/v2.html?atelier=1&lang=fr&test=1&planches=1&bake=1');
   await page.waitForFunction(() => window.workshopSheets);
   const meta = await page.evaluate(() => {
     const { roles, labels, cultures, seeds } = window.workshopSheets;

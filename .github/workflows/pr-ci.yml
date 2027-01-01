@@ -8,6 +8,8 @@ on:
   merge_group:
     types: [checks_requested]
   workflow_dispatch:
+  # A desktop release runs these same checks on its tag before it publishes.
+  workflow_call:
 
 permissions:
   contents: read
@@ -53,9 +55,6 @@ jobs:
       - name: Install web dependencies
         working-directory: web
         run: npm ci
-      - name: Check formatting
-        working-directory: web
-        run: npm run format:check
       - name: Install pinned wasm-pack
         working-directory: rust
         run: cargo install wasm-pack --version 0.13.1 --locked
@@ -130,6 +129,10 @@ jobs:
       - name: Install web dependencies
         working-directory: web
         run: npm ci
+      # Here, not in the web job: a formatting slip must not hide the types, the tests and the build.
+      - name: Check formatting
+        working-directory: web
+        run: npm run format:check
       - name: Check desktop version alignment
         run: node web/scripts/v2_version.mjs --check
       - name: Test manifests and public download checksums

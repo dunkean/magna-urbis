@@ -1,4 +1,3 @@
-import { ultraTown } from '../../render/ultraPilot';
 /**
  * Runs: `generate` (one action of the chain, then the world swap and the inspector it kept), and the background
  * queue that builds the small places while the user does not touch the map. The queue is mounted by main.ts after
@@ -43,6 +42,16 @@ interface HistoryChange {
   source?: FmgRegionSource;
 }
 
+/** How many buildings drawn by hand the run had to leave out, that the map showed before it. */
+function newlyUnfit(before: World | undefined, unfit: ReadonlySet<string>): number {
+  const towns = nativeCityRecords(before);
+  return [...unfit].filter(key => {
+    const town = key.slice(0, key.indexOf('/')),
+      shown = towns?.[town]?.scene?.buildings.find(b => b.id === key.slice(town.length + 1)) as { programme?: { workshop?: unknown } } | undefined;
+    return !before || shown?.programme?.workshop;
+  }).length;
+}
+
 /** Cascaded neighbors can be evaluated against the new claims. Refuse an update
  * that would change a built origin or redraw a neighbor outside the new census. */
 function checkFmgOrigins(before: World | undefined, after: World, recipes: ReadonlyMap<string, TownGrowth>): void {
@@ -79,7 +88,7 @@ function checkHistoricalEdits(before: World | undefined, previous: World | undef
     const prior = old?.[key];
     if (!plan.growthSource || plan.compositionKey === prior?.compositionKey) continue;
     if (local && plan.growthSource.digest === prior?.growthSource?.digest && plan.layouts[0]?.programme?.population === prior?.layouts[0]?.programme?.population) continue;
-    const issue = townGrowthEditIssue(before, mods, key);
+    const issue = townGrowthEditIssue(mods, key);
     if (issue) throw new Error(issue);
     const edits = townBuildingEdits(mods, key);
     if (!edits.length) continue;
@@ -201,39 +210,54 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
         if (settings === state.settings) settings = structuredClone(settings);
         settings.urban!.local![town].growth = { ...control.growth, protectedBuildings };
       }
-      const workshop = ultraTown && !history && !terrainStage && (action === 'town' || action === 'towns' || action === 'all') ? await import('../atelier/townPilot') : undefined;
+      const workshop = !terrainStage && (action === 'town' || action === 'towns' || action === 'all') ? await import('../atelier/townWorkshop') : undefined;
+      const unfit = new Set<string>();
       const single = workshop && base && key && typeof local === 'object' ? (local.prepared && local.base === base ? { world: local.prepared, settings } : await workshop.rollBuilding(base, settings, key, local.reroll, () => !state.cancelled)) : undefined;
       if (single) {
         settings = single.settings;
         state.settings = settings;
         state.client.invalidateRetained();
       }
-      const engineBase = !single && workshop && base ? workshop.allocation(base) : base;
-      let result = single?.world ?? (await state.client.run(action, settings, engineBase, key, townStage, terrainStage, keys, cityOutput, undefined, false, undefined, localEdit, trace));
+      const native = async (from: World | undefined): Promise<World> => {
+        const drawn = await state.client.run(action, settings, from, key, townStage, terrainStage, keys, cityOutput, undefined, false, undefined, localEdit, trace);
+        if (history?.source) checkFmgOrigins(from, drawn, history.recipes);
+        return drawn;
+      };
+      const draw = (from: World | undefined, run: typeof native): Promise<World> =>
+        workshop
+          ? workshop.runTowns(
+              from,
+              settings,
+              key ? [key] : keys,
+              run,
+              () => !state.cancelled,
+              id => unfit.add(id),
+            )
+          : run(from);
+      let result = single?.world ?? (await draw(base, native));
       // A wall, a street or a quarter cuts lots again: what was made by hand on them follows its ground, in a second short run.
       const carried = !single && localEdit && !state.cancelled ? carryLotEdits(settings, base, result, key) : undefined;
       if (carried) {
-        const kept = await state.client.run(action, carried, result, key, townStage, undefined, undefined, undefined, undefined, false, undefined, true).catch(error => {
+        const own = settings;
+        settings = carried;
+        unfit.clear();
+        const kept = await draw(result, from => state.client.run(action, carried, from, key, townStage, undefined, undefined, undefined, undefined, false, undefined, true)).catch(error => {
           actions.log(`Earlier edits could not follow their lots: ${error instanceof Error ? error.message : String(error)}`);
           return undefined;
         });
-        if (kept && !state.cancelled) {
+        if (!kept || state.cancelled) settings = own;
+        else {
           result = kept;
-          settings = carried;
           state.settings = carried;
           actions.touchRecipe();
           revision = state.projectRevision;
         }
-      }
-      if (workshop && !single && !state.cancelled) {
-        result = await workshop.seedTown(result, () => !state.cancelled, settings, base ? workshop.townDraw(base)?.roll : undefined);
       }
       trace?.phase('engineEnd');
       if (state.cancelled) return false;
       // A moved house stays where it was put when its lot builds it again.
       const mods = localEdit && state.pristine ? followRebuiltHouses(state.mods, state.pristine, result) : state.mods;
       checkHistoricalEdits(state.world, base, result, mods, localEdit);
-      if (history?.source) checkFmgOrigins(base, result, history.recipes);
       trace?.world(base, result);
       if (terrainStage && terrainStage !== 'cover-climate') {
         if (!state.world?.stats['v2.previewStage']) state.previewBase = { world: state.world, pristine: state.pristine };
@@ -278,7 +302,8 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
       if (lost) actions.toast(translate('Edits made by hand that the new plan has no lot for: {count}').replace('{count}', String(lost)));
       // A house changed by hand earlier, on a lot this edit has reshaped: the edit went on without it.
       const told = new Set(key && nativeCityRecords(base)?.[key]?.unkeptEdits),
-        unkept = key && action === 'town' ? nativeCityRecords(result)?.[key]?.unkeptEdits?.filter(id => !told.has(id)).length : undefined;
+        engineUnkept = key && action === 'town' ? (nativeCityRecords(result)?.[key]?.unkeptEdits?.filter(id => !told.has(id)).length ?? 0) : 0,
+        unkept = engineUnkept + newlyUnfit(base, unfit);
       if (unkept) actions.toast(translate('Changes that do not fit their lot, left aside: {count}').replace('{count}', String(unkept)));
       reportProtectedConflicts(actions, edited.conflicts);
       const shownWorld = state.world,
@@ -432,7 +457,14 @@ export function mountBackgroundPlaces(state: PageState, actions: PageActions): v
     },
     // One bounded batch uses the existing parallel targeted-city path; silent progress.
     build: async (base, keys) => {
-      const result = await state.client.run('towns', state.settings, base, undefined, undefined, undefined, [...keys], undefined, () => undefined, true);
+      const { runTowns } = await import('../atelier/townWorkshop');
+      const result = await runTowns(
+        base,
+        state.settings,
+        keys,
+        from => state.client.run('towns', state.settings, from, undefined, undefined, undefined, [...keys], undefined, () => undefined, true),
+        () => true,
+      );
       checkHistoricalEdits(state.world, base, result, state.mods, false);
       return result;
     },

@@ -41,4 +41,18 @@ describe('procedural domestic porches', () => {
       expect(signatures.size, culture).toBeGreaterThanOrEqual(3);
     }
   });
+  it('keeps every awning variant clear of the measured door and window', () => {
+    const openings = [{ x: 0, width: bay.doorWidth, bottom: 0, top: bay.doorHeight }, ...bay.windows];
+    for (const culture of ['chinese', 'newar', 'javanese-courts'])
+      for (let seed = 0; seed < 9; seed++) {
+        const mesh = buildHouseFront(frame, { ...bay, seed }, cultureHouseFronts[culture]);
+        expect(mesh.faces.length, culture).toBeGreaterThan(0);
+        const blocked = mesh.faces.some(face => {
+          const xs = face.vertices.map(i => mesh.vertices[i].x),
+            zs = face.vertices.map(i => mesh.vertices[i].z);
+          return openings.some(o => Math.max(...xs) > o.x - o.width / 2 && Math.min(...xs) < o.x + o.width / 2 && Math.max(...zs) > o.bottom && Math.min(...zs) < o.top);
+        });
+        expect(blocked, `${culture} ${seed}`).toBe(false);
+      }
+  });
 });

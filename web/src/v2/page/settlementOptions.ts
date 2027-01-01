@@ -10,12 +10,14 @@ const TITLE = 'New town settings';
 const HELP = 'These settings apply when you build this town. Other towns keep their own settings.';
 registerMessages({ [TITLE]: { en: TITLE, fr: 'Réglages de la nouvelle ville' }, [HELP]: { en: HELP, fr: 'Ces réglages s’appliqueront à la construction de cette ville. Les autres villes conserveront leurs réglages.' }, 'Advanced ✓': { en: 'Advanced ✓', fr: 'Avancé ✓' } });
 
-// Keep edits through a tray rebuild, never carry them to the next map or town.
-const pending = new WeakMap<World, V2UrbanControls>();
+/** The choices waiting for the next town. A name, a road or a village built behind replaces the map object, not its relief
+ * nor its towns: the choices last until a town is added, or another map. */
+let pending: { map: string; controls: V2UrbanControls } | undefined;
+const mapOf = (world: World): string => [world.seed, world.mapSize, ...(world.settlements ?? []).map(place => place.key)].join('|');
 const KEY = 'new-town';
 
 export function settlementOptions(state: PageState, choice: () => { population: number; culture: string }) {
-  const current = () => state.world && pending.get(state.world);
+  const current = () => (state.world && pending?.map === mapOf(state.world) ? pending.controls : undefined);
   const button = () => {
     const open = document.createElement('button');
     open.type = 'button';
@@ -26,8 +28,8 @@ export function settlementOptions(state: PageState, choice: () => { population: 
     const sync = () => setText(open, current() ? 'Advanced ✓' : 'Advanced');
     sync();
     open.onclick = async () => {
-      const world = state.world;
-      if (!world || state.busy) return;
+      if (!state.world || state.busy) return;
+      const map = mapOf(state.world);
       const place = choice();
       // Only the local product is writable. Avoid copying terrain, other towns and authored buildings.
       const controls: V2UrbanControls = structuredClone(current() ?? {});
@@ -65,9 +67,8 @@ export function settlementOptions(state: PageState, choice: () => { population: 
             return false;
           },
         });
-        if (state.world !== world || answer.value === 'cancel') return;
-        if (answer.value === 'reset') pending.delete(world);
-        else if (answer.value === 'apply') pending.set(world, draft.urban!.local![KEY]);
+        if (!state.world || mapOf(state.world) !== map || answer.value === 'cancel') return;
+        pending = answer.value === 'apply' ? { map, controls: draft.urban!.local![KEY] } : undefined;
         sync();
       } finally {
         buildings.dispose();

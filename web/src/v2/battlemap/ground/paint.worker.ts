@@ -14,7 +14,7 @@ self.onmessage = async ({ data: job }: MessageEvent<PaintJob>) => {
     }
     grid(ctx, scale, job);
     self.postMessage(await canvas.convertToBlob({ type: 'image/png' }));
-  } catch {
-    self.postMessage(null);
+  } catch (error) {
+    self.postMessage(error instanceof Error ? error : new Error(String(error)));
   }
 };

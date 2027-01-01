@@ -28,6 +28,18 @@ export function houseSunProjection(direction: readonly number[], out = new Float
   return out;
 }
 
+/** A box (metres from the camera target) reaches the sun map of `m`. All the triangles of one that does not are clipped. */
+export function inSunMap(m: Float32Array, minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number): boolean {
+  for (let row = 0; row < 3; row++) {
+    const a = m[row],
+      b = m[row + 4],
+      c = m[row + 8],
+      reach = (Math.abs(a) * (maxX - minX) + Math.abs(b) * (maxY - minY) + Math.abs(c) * (maxZ - minZ)) / 2;
+    if (Math.abs((a * (minX + maxX) + b * (minY + maxY) + c * (minZ + maxZ)) / 2) > 1 + reach) return false;
+  }
+  return true;
+}
+
 export class HouseDepth {
   private width = 0;
   private height = 0;
@@ -35,7 +47,8 @@ export class HouseDepth {
   private target?: WebGLFramebuffer;
   private charge?: Allocation;
   private unavailable = false;
-  readonly matrix = new Float32Array(16);
+  /** What the map was drawn from (render). */
+  private drawn?: unknown[];
 
   constructor(
     private readonly gl: WebGL2RenderingContext,
@@ -43,9 +56,18 @@ export class HouseDepth {
   ) {}
 
   // Units 4 and 5 belong to this layer. Never sample the attached target.
-  render(frame: LiveFrame, direction: readonly number[], draw: (projection: Float32Array) => void): boolean {
-    if (this.unavailable || (!this.camera && direction[2] <= 0.05)) return false;
+  /** `inputs`: everything the pass reads. While they are those of the sun map held, it is bound as it is. */
+  render(frame: LiveFrame, draw: () => void, inputs?: readonly unknown[]): boolean {
+    if (this.unavailable) return false;
     const gl = this.gl;
+    const drawn = this.drawn;
+    if (this.depth && inputs && drawn?.length === inputs.length && inputs.every((input, i) => input === drawn[i])) {
+      gl.activeTexture(gl.TEXTURE4);
+      gl.bindTexture(gl.TEXTURE_2D, this.depth);
+      gl.activeTexture(gl.TEXTURE0);
+      return true;
+    }
+    this.drawn = undefined;
     const ratio = Math.min(1, 1536 / Math.max(frame.width, frame.height));
     const width = this.camera ? Math.max(1, Math.round(frame.width * ratio)) : SIZE;
     const height = this.camera ? Math.max(1, Math.round(frame.height * ratio)) : SIZE;
@@ -74,7 +96,8 @@ export class HouseDepth {
       gl.viewport(0, 0, width, height);
       gl.clear(gl.DEPTH_BUFFER_BIT);
       if (!this.camera) gl.polygonOffset(1.2, 2);
-      draw(this.camera ? frame.camera.targetViewProjection : houseSunProjection(direction, this.matrix));
+      draw();
+      this.drawn = inputs?.slice();
     } finally {
       gl.polygonOffset(-1, -2);
       gl.bindFramebuffer(gl.FRAMEBUFFER, frame.target);
@@ -93,6 +116,6 @@ export class HouseDepth {
     this.charge?.release();
     if (this.target) this.gl.deleteFramebuffer(this.target);
     if (this.depth) this.gl.deleteTexture(this.depth);
-    this.target = this.depth = this.charge = undefined;
+    this.target = this.depth = this.charge = this.drawn = undefined;
   }
 }

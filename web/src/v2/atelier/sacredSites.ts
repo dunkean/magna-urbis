@@ -221,7 +221,7 @@ export function sacredSite(role: string, culture: string, width: number, depth: 
   const great = cathedral || role === 'worship.mosque.friday' || role === 'worship.temple.major';
   const east = /chinese|korean|japanese/.test(culture) || /confucian|city-god|shinto|buddhist/.test(role);
   const south = culture === 'indian-temple' || role === 'hindu_temple';
-  const orthodox = /byzantine|orthodox|kievan/.test(culture);
+  const orthodox = /byzantine|russian/.test(culture);
   const domed = orthodox || family === 'mosque' || (h.dry && family === 'temple');
   const north = h.row || h.communal || role === 'worship.hof';
   const rng = new Rng('sacred/' + culture + '/' + role + '/' + seed);

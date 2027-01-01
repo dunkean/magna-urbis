@@ -10,7 +10,10 @@ const textures: NonNullable<GroundModule['textures']> = ({ configuration, recipe
   if (!configuration.forestPlans || recipe.forest?.crowns === false || !source.forest) return plain;
   return loadForestPlans().then<GroundTextureData[], GroundTextureData[]>(
     data => [{ name: 'uForestPlans', width: data.width, height: data.height, format: 'rgba8', filter: 'mipmap', levels: FOREST_PLANS.levels, data }],
-    () => plain,
+    error => {
+      console.warn('Forest plan atlas unavailable, the ground keeps its analytic crowns', error);
+      return plain;
+    },
   );
 };
 

@@ -1,101 +1,130 @@
-import type { Point } from '../atelier/types';
+/** Opens a building of the map in the workshop, and puts the drawing that comes back on the map. */
+import type { PlacedBuilding } from '../../../../rust/bridge/urbanArchitecture';
+import type { FreePlotRequest } from '../../../../rust/bridge/urbanFreePlot';
+import type { Design, Point } from '../atelier/types';
 import type { Entity } from '../entityPick';
-import type { PageActions, PageState } from '../page/contract';
+import { houseKey, withWorkshop } from '../houseRecords';
 import { getLanguage } from '../i18n';
 import { nativeCityRecords } from '../nativeProducts';
+import type { PageActions, PageState } from '../page/contract';
+import { checkStandalonePlacement, standaloneBuildingsOf, type StandaloneBuilding } from '../standaloneBuildings';
+import { placedAt, placedHouse, shownScene, type House } from './card';
 import { insideOf, selectedStandalone } from './open';
-import { editWorkshopCopy } from './workshop';
 import { planForDisplay } from './plans';
-import { placedAt, shownScene } from './card';
-import { checkStandalonePlacement, standaloneBuildingsOf } from '../standaloneBuildings';
+import { editWorkshopCopy } from './workshop';
 
-export function editOnMap(state: PageState, actions: PageActions, entity: Entity, title: string) {
+type Copy = NonNullable<House['atelier']>;
+/** A document and its origin on the map, turned by `angle` degrees. */
+interface Opened {
+  copy: Copy;
+  origin: Point;
+  angle: number;
+}
+interface Drawn {
+  role?: string;
+  atelierSeed?: number;
+  atelierVariant?: string;
+  atelierCenter?: Point;
+  atelierLot?: NonNullable<Design['lot']>;
+  /** The choices of its house, lot, block and quarter it was drawn with. */
+  atelierOverrides?: FreePlotRequest['overrides'];
+}
+const say = (fr: string, en: string): string => (getLanguage() === 'fr' ? fr : en);
+const mapChanged = (): Error => Error(say('La carte a changé. Rouvrez ce bâtiment depuis la carte.', 'Map changed. Reopen this building from the map.'));
+
+/** The plan and the walls of a building of the engine, as a document of the workshop. */
+async function fromMap(state: PageState, house: House, title: string, home?: PlacedBuilding): Promise<Opened> {
+  const { fromPlan } = await import('../atelier/document');
+  const { card } = house,
+    design = fromPlan(card, await planForDisplay(card, state.settings.interiors?.[card.id] ?? 0), title),
+    origin = card.bodies[0].outline[0];
+  if (home)
+    try {
+      const [{ fromPlaced }, { inheritFinishes }] = await Promise.all([import('../atelier/importBuilding'), import('../atelier/volumes')]);
+      inheritFinishes(design, fromPlaced(title, home, design.role, design.culture, undefined, origin));
+    } catch (error) {
+      // Walls that cannot be read must not make valid rooms uneditable.
+      console.warn('Using the plan with cultural finishes', error);
+    }
+  return { copy: { name: title, source: JSON.stringify(design) }, origin, angle: 0 };
+}
+/** The document of a building the workshop drew, by hand or not; undefined for a building of the engine. */
+async function fromWorkshop(house: House, title: string, home: PlacedBuilding): Promise<Opened | undefined> {
+  const [{ readDesign }, { offset, projectionOffset }] = await Promise.all([import('../atelier/document'), import('../atelier/plotLimit')]);
+  const drawn = (home as { programme?: Drawn }).programme;
+  let copy = house.atelier,
+    center = house.frame?.center,
+    angle = house.frame?.angle ?? 0;
+  if (!copy) {
+    if (!drawn?.atelierLot || !drawn.atelierSeed || !drawn.role || !drawn.atelierCenter) return;
+    const { drawExterior } = await import('../atelier/lotFit');
+    const design = await drawExterior(drawn.role, home.culture.culture, drawn.atelierSeed - 1, drawn.atelierLot, drawn.atelierVariant ?? 'auto', { overrides: drawn.atelierOverrides });
+    copy = { name: title, source: JSON.stringify(design) };
+    center = drawn.atelierCenter;
+    angle = home.transform.orientation_deg;
+  }
+  if (!center) return;
+  // The map centres a drawing on its outline; the workshop keeps its origin.
+  const { x, y } = projectionOffset(readDesign(copy.source));
+  return { copy, origin: offset(center, { x: -x, y: -y }, angle), angle };
+}
+
+export function editOnMap(state: PageState, actions: PageActions, entity: Entity, title: string): void {
   let world = state.world;
-  const fr = getLanguage() === 'fr';
-  const house = insideOf(state, entity)?.house;
-  if (!world || !house) {
-    actions.toast(fr ? 'Ce bâtiment n’a pas de plan éditable.' : 'No editable floor plan.', true);
+  const shown = insideOf(state, entity)?.house;
+  if (!world || !shown) {
+    actions.toast(say('Ce bâtiment n’a pas de plan éditable.', 'No editable floor plan.'), true);
     return;
   }
-  const { card } = house;
-  const alone = selectedStandalone(state, entity);
-  const town = entity.hit?.settlement;
-  const scene = town ? shownScene(world, town) : undefined;
-  const home = entity.hit ? placedAt(scene, entity.hit.building) : undefined;
-  const data = (home as { programme?: { atelierSeed?: number; atelierCenter?: Point; atelierVariant?: string; atelierLot?: { width: number; depth: number; wealth: number }; role?: string } })?.programme;
-  const id = town + '/' + home?.id;
-  const saved = state.settings.workshopBuildings?.[id];
-  const city = town && home ? nativeCityRecords(world)?.[town] : undefined;
-  const parcel = city?.partitions?.flatMap(p => p.parcels).find(p => p.id === home?.parcel_id);
-  let angle = saved?.angle ?? 0;
-  let origin: Point | undefined;
-  async function source() {
-    const { fromPlan, readDesign } = await import('../atelier/document');
-    const { offset, localPlot, midpoint, projectionOffset, zero } = await import('../atelier/plotLimit');
-    let copy = house!.atelier;
-    if (!copy && home && data?.atelierLot && data.atelierSeed && data.role) {
-      const { drawExterior } = await import('../atelier/townPilot');
-      const design = await drawExterior(data.role, home.culture.culture, data.atelierSeed - 1, data.atelierLot, data.atelierVariant ?? 'auto', {
-        overrides: state.settings.urban?.buildings?.[town + '/' + (entity.hit?.building as { nativeRequestId?: string })?.nativeRequestId]?.overrides,
-      });
-      angle = home.transform.orientation_deg;
-      copy = { name: title, source: JSON.stringify(design) };
-    }
-    if (!copy) {
-      const plan = await planForDisplay(card, state.settings.interiors?.[card.id] ?? 0);
-      const design = fromPlan(card, plan, title);
-      origin = card.bodies[0].outline[0];
-      if (home) {
-        try {
-          const [{ fromPlaced }, { inheritFinishes }] = await Promise.all([import('../atelier/importBuilding'), import('../atelier/volumes')]);
-          const shell = fromPlaced(title, home, design.role, design.culture, undefined, origin);
-          inheritFinishes(design, shell);
-        } catch (error) {
-          // A legacy or damaged shell must not make its valid rooms uneditable.
-          console.warn('Using the plan with cultural finishes', error);
-        }
-      }
-      copy = { name: title, source: JSON.stringify(design) };
-    }
-    if (!home || !parcel || !scene || alone) return copy;
-    if (!origin) {
-      // Older saves did not store the centre. Recover the oriented box,
-      // not the axis-aligned centre of a rotated L-shaped building.
-      const center = saved?.center ?? data?.atelierCenter ?? offset(zero, midpoint(home.footprint.flatMap(p => p.outer.map(q => offset(zero, q, -angle)))), angle);
-      const delta = projectionOffset(readDesign(copy.source));
-      origin = offset(center, { x: -delta.x, y: -delta.y }, angle);
-    }
-    const { editingPlot } = await import('../atelier/sharedPlot');
-    const plot = editingPlot(parcel.shape, home, scene.buildings);
-    return { ...copy, plot: localPlot(plot, origin, angle) };
-  }
-  const apply = async (text: string, shift: Point = { x: 0, y: 0 }) => {
-    const changed = () => Error(fr ? 'La carte a changé. Rouvrez ce bâtiment depuis la carte.' : 'Map changed. Reopen this building from the map.');
-    if (alone) {
+  const free = selectedStandalone(state, entity);
+  if (free) {
+    const apply = async (text: string): Promise<void> => {
       const [{ readPlacement }, { saveStandalone, checkMessage }] = await Promise.all([import('../atelier/placement'), import('../page/standalonePlacement')]);
-      if (!world || state.world !== world || state.busy) throw changed();
-      const next = { ...readPlacement(text, alone.center), id: alone.id, angle: alone.angle, road: alone.road };
+      if (!world || state.world !== world || state.busy) throw mapChanged();
+      const next: StandaloneBuilding = { ...readPlacement(text, free.center), id: free.id, angle: free.angle, road: free.road };
       const check = checkStandalonePlacement(world, standaloneBuildingsOf(state.settings), next, next.id);
       if (!check.ok) throw Error(checkMessage(check));
-      if (!(await saveStandalone(state, actions, next))) throw changed();
-    } else if (town && home && origin) {
-      const { readDesign } = await import('../atelier/document');
-      const { offset, projectionOffset } = await import('../atelier/plotLimit');
-      const center = offset(origin, offset(shift, projectionOffset(readDesign(text))), angle);
-      const { changeWorkshopBuilding } = await import('../atelier/townPilot');
-      if (!world || state.world !== world || state.busy) throw changed();
-      const edit = { source: text, center, angle, parcel: home.parcel_id };
-      const next = changeWorkshopBuilding(world, town, home.id, edit);
-      const old = state.settings.workshopBuildings;
-      state.settings.workshopBuildings = { ...old, [id]: edit };
-      try {
-        await actions.applyDirectMapEdit(next, 'Building changed');
-      } catch (e) {
-        state.settings.workshopBuildings = old;
-        throw e;
-      }
+      if (!(await saveStandalone(state, actions, next))) throw mapChanged();
+      world = state.world;
+    };
+    void editWorkshopCopy(title, shown.atelier ?? fromMap(state, shown, title).then(({ copy }) => copy), actions.toast, apply);
+    return;
+  }
+  // The building where it was generated, not where it was moved by hand: its moves are applied after its drawing.
+  const town = entity.hit?.settlement,
+    visible = town && entity.hit ? placedAt(shownScene(world, town), entity.hit.building) : undefined,
+    city = town ? nativeCityRecords(world)?.[town] : undefined,
+    home = visible && city?.scene?.buildings.find(b => b.id === visible.id),
+    parcel = home && city?.partitions?.flatMap(p => p.parcels).find(p => p.id === home.parcel_id);
+  if (!town || !home || !parcel) {
+    void editWorkshopCopy(title, shown.atelier ?? fromMap(state, shown, title, visible).then(({ copy }) => copy), actions.toast);
+    return;
+  }
+  const house = placedHouse(home, city!.scene!.buildings) ?? shown,
+    key = houseKey(town, home.id);
+  let placed: Opened | undefined;
+  const open = async (): Promise<Copy & { plot: ReturnType<typeof import('../atelier/plotLimit').localPlot> }> => {
+    const [{ localPlot }, { editingPlot }] = await Promise.all([import('../atelier/plotLimit'), import('../atelier/sharedPlot')]);
+    placed = (await fromWorkshop(house, title, home)) ?? (await fromMap(state, house, title, home));
+    return { ...placed.copy, plot: localPlot(editingPlot(parcel.shape, home, shownScene(world!, town)!.buildings), placed.origin, placed.angle) };
+  };
+  const apply = async (text: string, shift: Point = { x: 0, y: 0 }): Promise<void> => {
+    const [{ readDesign }, { offset, projectionOffset }, { changeWorkshopBuilding, followWorkshopChange }] = await Promise.all([import('../atelier/document'), import('../atelier/plotLimit'), import('../atelier/workshopEdit')]);
+    if (!world || !placed || state.world !== world || state.busy) throw mapChanged();
+    const center = offset(placed.origin, offset(shift, projectionOffset(readDesign(text))), placed.angle),
+      edit = { source: text, center, angle: placed.angle, parcel: home.parcel_id },
+      next = changeWorkshopBuilding(world, town, home.id, edit),
+      { settings, mods } = state;
+    state.settings = withWorkshop(settings, key, edit);
+    state.mods = followWorkshopChange(mods, world, next, town, home.id);
+    try {
+      await actions.applyDirectMapEdit(next, 'Building changed');
+    } catch (error) {
+      state.settings = settings;
+      state.mods = mods;
+      throw error;
     }
     world = state.world;
   };
-  void editWorkshopCopy(title, source(), (m, e) => actions.toast(m, e), alone || parcel ? apply : undefined);
+  void editWorkshopCopy(title, open(), actions.toast, apply);
 }

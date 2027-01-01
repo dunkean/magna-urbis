@@ -22,23 +22,24 @@ export interface BattleLook {
 /** Above this many metres a pixel, a blade of grass is noise. */
 export const BATTLE_PIXEL = 0.06;
 
-/** Only the cropped scene crosses threads. A blocked worker or unsupported canvas uses the sliced painter. */
+/** Only the cropped scene crosses threads. A blocked or failed worker leaves the job to the sliced painter. */
 async function background(job: PaintJob): Promise<Blob | undefined> {
   if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined') return;
   let worker: Worker | undefined, timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const active = (worker = new Worker(new URL('./paint.worker.ts', import.meta.url), { type: 'module', name: 'magna-battle-paint' }));
-    return await new Promise<Blob | undefined>(resolve => {
-      timer = setTimeout(() => resolve(undefined), 120000);
-      active.onmessage = event => resolve(event.data instanceof Blob && event.data.size ? event.data : undefined);
+    return await new Promise<Blob>((resolve, reject) => {
+      timer = setTimeout(() => reject(new Error('No picture after two minutes')), 120000);
+      active.onmessage = ({ data }: MessageEvent<Blob | Error>) => (data instanceof Blob && data.size ? resolve(data) : reject(data instanceof Error ? data : new Error('Empty picture')));
       active.onerror = event => {
         event.preventDefault();
-        resolve(undefined);
+        reject(new Error(event.message || 'The worker did not start'));
       };
-      active.onmessageerror = () => resolve(undefined);
+      active.onmessageerror = () => reject(new Error('Unreadable answer'));
       active.postMessage(job);
     });
-  } catch {
+  } catch (error) {
+    console.warn('Battle ground worker failed, painting on the page', error);
     return;
   } finally {
     clearTimeout(timer);

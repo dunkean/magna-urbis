@@ -1,7 +1,7 @@
 import type { World } from '../gen/types';
 import { endpoints } from './townTimeline';
 import type { TownGrowth, V2Settings } from './contracts';
-import { buildingOrigin, buildingSignature, isBuildingEdit, layerHasBakedEdits, retainProtectedBuildingEdits, townUrban, type BuildingEdit } from './edits';
+import { buildingOrigin, buildingSignature, isBuildingEdit, retainProtectedBuildingEdits, townUrban, type BuildingEdit } from './edits';
 
 export const TOWN_POPULATION_LIMIT = 5_000_000;
 const DESCRIPTION_LIMIT = 4000;
@@ -64,7 +64,6 @@ export const GROWTH_ENGINE_ERROR = 'Settlement history requires an urban Rust en
 export const GROWTH_STREET_SEED_ERROR = 'Settlement history requires a shared seed for composition and streets.';
 export const GROWTH_INDEXED_EDITS_ERROR = 'The historical plan cannot safely match this settlement’s existing subdivision, street or house edits.';
 export const GROWTH_IMPORTED_ERROR = 'Settlement history is unavailable for imported or directly replaced layouts.';
-export const GROWTH_BAKED_ERROR = 'This settlement contains direct map edits that cannot be carried into its historical plan.';
 export const GROWTH_HOUSE_EDITS_ERROR = 'Protect this settlement’s edited houses before generating its historical plan.';
 export const GROWTH_PROTECTION_ERROR = 'The historical plan cannot retain a protected house or its edits.';
 
@@ -115,8 +114,7 @@ export function clearTownGrowth(settings: V2Settings, key: string): void {
 
 export const townBuildingEdits = (mods: readonly unknown[], key: string): BuildingEdit[] => mods.filter((edit): edit is BuildingEdit => isBuildingEdit(edit) && edit.settlement === key);
 
-export function townGrowthEditIssue(world: World | undefined, mods: readonly unknown[], key: string): string | undefined {
-  if (world && layerHasBakedEdits(townUrban(world, key))) return GROWTH_BAKED_ERROR;
+export function townGrowthEditIssue(mods: readonly unknown[], key: string): string | undefined {
   if (retainProtectedBuildingEdits(townBuildingEdits(mods, key), () => true).dropped) return GROWTH_HOUSE_EDITS_ERROR;
 }
 

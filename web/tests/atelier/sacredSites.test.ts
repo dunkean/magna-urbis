@@ -80,4 +80,11 @@ describe('Sacred catalogue sites', () => {
       expect(sacredSite(role, 'medina', 30, 40, 0.55, 1)).toBeUndefined();
     }
   });
+
+  it('crowns a Russian church with the domes of its Orthodox neighbours', () => {
+    const domes = (culture: string) => sheetSeeds.some(seed => sacredSite('worship.parish', culture, 24, 40, 0.55, seed)!.levels.some(l => l.parts.some(p => p.roof === 'dome')));
+    expect(domes('byzantine-greek')).toBe(true);
+    expect(domes('russian-kremlin')).toBe(true);
+    expect(domes('hanseatic')).toBe(false);
+  });
 });

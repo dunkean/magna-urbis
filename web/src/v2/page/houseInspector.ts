@@ -4,7 +4,6 @@ import { editOnMap } from '../interiors/editOnMap';
  * form, parcel content and regeneration. Opened from a map click, the 3D view and the runs that kept a selected house.
  */
 import type { PageActions, PageState } from './contract';
-import { ultraTown } from '../../render/ultraPilot';
 import { getLanguage, setHTML, insertHTML, translate, nameHTML, registerMessages } from '../i18n';
 import { getDistanceUnit, unitFactor } from '../units';
 import { featureDisplayName } from '../mapPresentation';
@@ -12,6 +11,8 @@ import { organizeInspector } from '../advancedPanel';
 import { houseAnchor } from '../townEvents';
 import { historyAt, withEvent } from '../townTimeline';
 import { nativeBuildingNameId } from '../nativeNames';
+import { confirmAction } from '../actionDialog';
+import { houseKey, withHouseEdit, withWorkshop, withoutWorkshop } from '../houseRecords';
 import { nativeCityRecords } from '../nativeProducts';
 import type { UrbanBuilding } from '../../gen/types';
 import { validateSettings } from '../project';
@@ -21,7 +22,7 @@ import { compatibleBuildingTypes, floorsForHeight, polygonArea } from '../urbanE
 import { editableMassingBodies, massingRoofs, siteQuarter, siteBlock } from '../../../../rust/bridge/urbanHouseEdits';
 import type { PlacementRequest, PlacedBuilding } from '../../../../rust/bridge/urbanArchitecture';
 import { buildingAt, townUrban, buildingSignature, validateBuildingPatch, isBuildingEdit, sameSourceBuilding, type BuildingEdit } from '../edits';
-import { cancelHouseRoll, dropHousePreview, followHouse, housePreview, stageHouseRoll, HOUSE_PREVIEW_EVENT, withHouseEdit, type HousePreview } from './housePreview';
+import { cancelHouseRoll, dropHousePreview, followHouse, housePreview, stageHouseRoll, HOUSE_PREVIEW_EVENT, type HousePreview } from './housePreview';
 import { commitHouseEdit, confirmParcelScope, houseEditTarget, mountHouseEditTools, parcelEditScope } from './houseEditTools';
 import { mountHouseGroupTools } from './houseGroupTools';
 import { mountUrbanControls, writeUrbanControl, type UrbanControlScope } from '../urbanControls';
@@ -36,6 +37,10 @@ import { mountCultureScopeActions } from '../cultureScopeActions';
 import { mountPaletteSection, paletteTarget } from './paletteSection';
 import type { CultureEditScope } from '../cultureScopeEdit';
 
+registerMessages({
+  'Replace the workshop drawing?': { en: 'Replace the workshop drawing?', fr: 'Remplacer le dessin de l’atelier ?' },
+  'This building was drawn in the workshop. Generating it again replaces that drawing.': { en: 'This building was drawn in the workshop. Generating it again replaces that drawing.', fr: 'Ce bâtiment a été dessiné dans l’atelier. Le générer à nouveau remplace ce dessin.' },
+});
 registerMessages({ 'Sets the storeys that reach this height. Regenerate building applies it.': { en: 'Sets the storeys that reach this height. Regenerate building applies it.', fr: 'Règle le nombre d’étages qui atteint cette hauteur. Régénérer le bâtiment l’applique.' } });
 
 registerTexts(['Building properties', 'Architectural metadata is exported; its appearance depends on the renderer.']);
@@ -142,12 +147,10 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
           });
         };
       }
-      const discardWorkshop = (settings: typeof state.settings) => {
-        const id = (b as UrbanBuilding & { nativeId?: string }).nativeId;
-        if (!id || !settings.workshopBuildings?.[hit.settlement + '/' + id]) return;
-        const { [hit.settlement + '/' + id]: _replaced, ...remaining } = settings.workshopBuildings;
-        settings.workshopBuildings = remaining;
-      };
+      const workshopKey = houseKey(hit.settlement, (b as UrbanBuilding & { nativeId?: string }).nativeId ?? requestId);
+      /** The building drawn again takes the place of its drawing of the workshop: not without a word. */
+      const leaveWorkshop = async (): Promise<boolean> =>
+        !state.settings.workshopBuildings?.[workshopKey] || confirmAction('This building was drawn in the workshop. Generating it again replaces that drawing.', { id: 'replace-workshop-dialog', title: 'Replace the workshop drawing?', confirmLabel: 'Replace', danger: true });
       const scopedId = `${hit.settlement}/${requestId}`;
       insertHTML(
         $('#building-inspector'),
@@ -160,12 +163,8 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
           return;
         }
         const previous = state.settings;
-        const next = withHouseEdit(previous, scopedId, value);
-        if (variation) {
-          discardWorkshop(next);
-          const id = (b as UrbanBuilding & { nativeId?: string }).nativeId;
-          if (variation.workshop && id) next.workshopBuildings = { ...next.workshopBuildings, [hit.settlement + '/' + id]: variation.workshop };
-        }
+        let next = withoutWorkshop(withHouseEdit(previous, scopedId, value), workshopKey);
+        if (variation?.workshop) next = withWorkshop(next, workshopKey, variation.workshop);
         validateSettings(next);
         if (variation) dropHousePreview();
         state.settings = next;
@@ -176,7 +175,7 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
           const id = (building as UrbanBuilding & { nativeId?: string }).nativeId,
             native = nativeCityRecords(source ?? undefined)?.[hit.settlement]?.scene?.buildings.find(item => item.id === id) as { volumes?: { roof_system?: string }[]; programme?: { massing?: { roof?: string; floors?: number }[] } } | undefined;
           return JSON.stringify([
-            ultraTown ? (native as PlacedBuilding | undefined)?.footprint : undefined,
+            (native as PlacedBuilding | undefined)?.footprint,
             buildingSignature(building),
             building.roof,
             building.storeys,
@@ -189,24 +188,15 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
         };
         const before = identity(b);
         const id = (b as UrbanBuilding & { nativeId?: string }).nativeId;
-        const local = variation && ultraTown && id ? { reroll: id, base: variation.base, prepared: variation.prepared } : true;
+        const local = variation && id ? { reroll: id, base: variation.base, prepared: variation.prepared } : true;
         void actions.generate('town', hit.settlement, 'buildings', undefined, undefined, undefined, false, local).then(done => {
-          // A refused draw must not discard the saved workshop document.
-          if (!done && variation && state.settings === next) {
+          // A refused run must not discard the saved workshop document.
+          if (!done && state.settings === next) {
             state.settings = previous;
             actions.touchRecipe();
           }
           if (!done || !state.world) return;
           const after = townUrban(state.world, hit.settlement)?.buildings.find(building => (building as UrbanBuilding & { nativeRequestId?: string }).nativeRequestId === requestId);
-          if (after && variation && ultraTown) {
-            const id = (after as UrbanBuilding & { nativeId?: string }).nativeId;
-            const placed = nativeCityRecords(state.world)?.[hit.settlement]?.scene?.buildings.find(item => item.id === id);
-            const seed = (placed as { programme?: { atelierSeed?: number } } | undefined)?.programme?.atelierSeed;
-            if (seed === undefined) {
-              actions.toast(getLanguage() === 'fr' ? 'Aucune variante de l’atelier ne tient sur cette parcelle. Modèle de ville conservé.' : 'No workshop variant fits this plot. Using the city model.');
-              return;
-            }
-          }
           if (after && identity(after) === before) actions.toast('The building is already like this: nothing changed.');
         });
       };
@@ -386,19 +376,19 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
         try {
           const preview = housePreview(state, hit);
           const edit = state.settings.urban?.buildings?.[scopedId] ?? {};
-          if (!preview?.roll) apply(edit);
+          if (!preview?.roll) void leaveWorkshop().then(yes => yes && apply(edit));
           else if (!preview.waiting && preview.scene && !preview.refusal) apply({ ...edit, seed: preview.roll.seed }, preview.roll);
         } catch (e) {
           actions.toast(String(e), true);
         }
       };
       $('#house-native-reset').title = translate('Remove local overrides and regenerate using the parent settings.');
-      $('#house-native-reset').onclick = () => {
+      $('#house-native-reset').onclick = async () => {
         try {
-          if (state.busy) return;
+          if (state.busy || !(await leaveWorkshop()) || state.busy) return;
           const buildings = { ...state.settings.urban?.buildings };
           delete buildings[scopedId];
-          discardWorkshop(state.settings);
+          state.settings = withoutWorkshop(state.settings, workshopKey);
           if (parcelId) {
             const edit = state.settings.urban?.local?.[hit.settlement]?.parcels?.overrides?.parcels?.[parcelId];
             if (edit) {

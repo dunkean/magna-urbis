@@ -136,7 +136,7 @@ describe('Atelier cellars', () => {
     const { plan, warnings } = await propose(d);
     expect(plan.storeys[1]).toEqual(street);
     expect(plan.storeys[0].stairs).toHaveLength(0);
-    expect(warnings.join(' ')).toContain('escalier');
+    expect(warnings.join(' ')).toContain('for a stair');
   });
 
   it('continues a gallery stair down two floors and fits archives behind internal doors', async () => {
@@ -174,11 +174,11 @@ describe('Atelier cellars', () => {
     d.levels.push(upper);
     const { plan, warnings } = await propose(d);
     expect(plan.storeys[1]).toEqual(locked);
-    expect(warnings.join(' ')).toContain('corrigé');
+    expect(warnings.join(' ')).toContain('edited plan');
     d.levels[0].layout = plan.storeys[0];
     const reopened = await propose(readDesign(JSON.stringify(d)));
-    expect(reopened.warnings.join(' ')).toContain('sans accès');
-    expect(reopened.warnings.join(' ')).toContain('sans appui');
+    expect(reopened.warnings.join(' ')).toContain('without access');
+    expect(reopened.warnings.join(' ')).toContain('no support');
   });
 
   it('leaves the closed mesh and roof height unchanged, with the right roof index and a negative cutaway elevation', async () => {

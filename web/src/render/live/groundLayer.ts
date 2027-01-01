@@ -142,7 +142,7 @@ export function createLiveGroundLayer(
   options: LiveGroundOptions,
 ): LiveLayer & {
   covers(tilted: boolean): boolean;
-  eraseTownCanopy(viewport: Rect4, town: Rect4, width: number, height: number): void;
+  eraseTownCanopy(viewport: Rect4, width: number, height: number): void;
   overlaysUnderCanopy(frame: LiveFrame): boolean;
   eraseOverlayCanopy(frame: LiveFrame): void;
   yieldTopView(requiredBytes?: number): void;
@@ -1593,7 +1593,7 @@ export function createLiveGroundLayer(
   }
 
   /** The town uses the exact atlas addresses already painted under it, including fine zoom-out stand-ins. */
-  function eraseTownCanopy(viewport: Rect4, _town: Rect4, width: number, height: number): void {
+  function eraseTownCanopy(viewport: Rect4, width: number, height: number): void {
     const frame = topFrame;
     if (!frame || frame.width !== width || frame.height !== height) return;
     const [sx, sy, tx, ty] = frame.worldToPixel;
@@ -2504,6 +2504,7 @@ export function createLiveGroundLayer(
     contextLost(): void {
       // Its programs, textures and queries died with the context; the context's ledger forgot their charges.
       baker = undefined;
+      copyFrame = null;
       state = undefined;
       pages.forget();
       miniature.forget();

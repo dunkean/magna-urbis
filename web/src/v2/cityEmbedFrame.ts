@@ -59,29 +59,6 @@ export function cityEmbedEditorUrl(url: URL, source = cityEmbedSource(url)): str
   return editor.href;
 }
 
-/** Zooming out stops once the generated map fills the frame; never above the overview. */
-export function cityEmbedMinZoom(bounds: Rect4, width: number, height: number, mapSize: number): number {
-  return Math.min(1, Math.max(width, height) / (mapSize * cityEmbedView(bounds, width, height).scale));
-}
-
-/** Keep the navigation camera (an offset from the overview, in overview pixels) over the generated map. The overview
- * itself stays reachable when the town's frame reaches past a map edge. */
-export function cityEmbedClampCamera(camera: View, bounds: Rect4, width: number, height: number, mapSize: number): View {
-  const base = cityEmbedView(bounds, width, height),
-    scale = base.scale * camera.scale;
-  const axis = (offset: number, center: number, px: number): number => {
-    const half = px / (2 * scale),
-      reach = px / (2 * base.scale),
-      low = Math.min(0, center - reach) + half,
-      high = Math.max(mapSize, center + reach) - half;
-    const c = center + offset / base.scale;
-    return ((low <= high ? Math.max(low, Math.min(high, c)) : (low + high) / 2) - center) * base.scale;
-  };
-  const cx = axis(camera.cx, base.cx, width),
-    cy = axis(camera.cy, base.cy, height);
-  return Math.abs(cx - camera.cx) < 1e-6 && Math.abs(cy - camera.cy) < 1e-6 ? camera : { ...camera, cx, cy };
-}
-
 /** Use the dry town's bounds. Water and external approaches can extend beyond the frame. */
 export function cityEmbedView({ minX, minY, maxX, maxY }: Rect4, width: number, height: number, mapSize?: number): View {
   // The town bounds already include breathing room. A second inset wastes space on long villages.
@@ -103,5 +80,5 @@ export function clampCityEmbedView(view: View, width: number, height: number, ma
 export function cityEmbedName(source: string): string | undefined {
   const { name, mfcg } = JSON.parse(source) as { name?: unknown; mfcg?: unknown };
   if (typeof name === 'string' && name.trim()) return name.trim();
-  return (typeof mfcg === 'string' && URL.canParse(mfcg) && new URL(mfcg).searchParams.get('name')) || undefined;
+  return (typeof mfcg === 'string' && new URLSearchParams(mfcg.split(/[?#]/)[1]).get('name')) || undefined;
 }

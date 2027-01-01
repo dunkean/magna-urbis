@@ -17,7 +17,6 @@ export const TREE_SIZE_M = 15;
 export interface TreeBlock {
   data: Float32Array;
   count: number;
-  ids?: Uint32Array;
   samples: TreeSamples;
 }
 
@@ -28,8 +27,7 @@ export function* treeBlockSteps(inputs: TreeInputs, bx: number, by: number, buil
     minY = by * TREES_BLOCK;
   const roots = made ?? (yield* treeRoots.blockSteps(inputs, content, bx, by, yards));
   // The footprint filter keeps the roots' stable order.
-  const data = new Float32Array(roots.data.length),
-    ids = new Uint32Array(roots.count);
+  const data = new Float32Array(roots.data.length);
   let count = 0;
   for (let i = 0; i < roots.count; i++) {
     const at = i * TREE_STRIDE;
@@ -38,19 +36,14 @@ export function* treeBlockSteps(inputs: TreeInputs, bx: number, by: number, buil
     data.set(roots.data.subarray(at, at + TREE_STRIDE), to);
     data[to] -= minX;
     data[to + 1] -= minY;
-    ids[count++] = roots.ids[i];
+    count++;
   }
-  return { data: count === roots.count ? data : data.slice(0, count * TREE_STRIDE), count, ids: count === roots.count ? ids : ids.slice(0, count), samples: roots.samples };
+  return { data: count === roots.count ? data : data.slice(0, count * TREE_STRIDE), count, samples: roots.samples };
 }
 
 /** Cumulative shares upgraded from the impostor to a solid crown, then to the close mesh. */
 export const treeSolidShare = (pixels: number): number => smoothstep(18, 38, pixels);
 export const treeCloseShare = (pixels: number): number => smoothstep(64, 112, pixels);
-/** At a distance the ground's stand pigment can carry the forest without subpixel trees. */
-export const treeDrawShare = (pixels: number): number => Math.min(1, (pixels / 5) ** 2) * smoothstep(1, 2, pixels);
-export function treeDrawCount(count: number, pixels: number): number {
-  return Math.round(count * treeDrawShare(pixels));
-}
 
 /** Cheap publication stamp. TreeContent and the block's callback samples decide whether its contents changed. */
 export function treeInputsKey(inputs: Omit<TreeInputs, 'height'>): string {

@@ -62,6 +62,7 @@ Use `--web` for the WASM engine on a local URL. Add `--single-thread` to disable
 | `zoom` | Build a town of 900 on a 20 km map. Compare the eight ground, forest and road frames on the way in with the same frames after a two-second pause on the way out |
 | `card:<level>` | Use the controls of a house, lot, block, quarter, town, wall, street, road, river, field and ground. The grid must change exactly one quarter. One undo must reverse both the town plan and the roads |
 | `tool:<id>`, `tool3d:<id>` | Every control of a tool with a gesture on the map, flat, then in 3D for the brushes |
+| `workshop` | Add a floor to a house in the workshop and apply it. The drawing stays in the settings and on the map after undo and redo, the edit of another house, and a save opened again. The code of the map is marked as not enough |
 | `square` | Change a square outside programme reservations to housing, check for a building inside the old perimeter, then undo |
 | `chain:<seed>` | Use seeded actions, check the selected entity in both views and wait for the workshop to load before returning to the map. After undoing the initial town build, redo it and compare the restored map |
 

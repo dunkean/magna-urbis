@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { auditRoutes } from '../../src/v2/atelier/accessGraph';
 import { academicLayout } from '../../src/v2/atelier/academicLayout';
 import { example, level, part } from '../../src/v2/atelier/document';
@@ -17,10 +17,8 @@ import * as plans from '../../src/v2/interiors/plans';
 const box = (x: number, y: number, right: number, bottom: number) => rectangle({ x, y }, { x: right, y: bottom });
 
 describe('Working space and shared sanitation in the catalogue', () => {
-  beforeEach(() => vi.stubEnv('VITE_ATELIER_PILOT', '1'));
   afterEach(() => {
     vi.restoreAllMocks();
-    vi.unstubAllEnvs();
   });
 
   it.each(['craft.smithy', 'craft.weaver', 'civic.great-forge'])('gives production the largest usable bay in %s', async role => {
@@ -53,7 +51,7 @@ describe('Working space and shared sanitation in the catalogue', () => {
       stairs: [],
       windows: [],
       hearths: [],
-      pilotAccess: true,
+      checkedAccess: true,
     };
     allocateProgramme('craft.smithy', [floor], 631, [], [], undefined, 'realistic', habitat('dwarven', 0.6), ['workshop']);
     expect(floor.rooms[1].kind).toBe('workshop');
@@ -92,7 +90,7 @@ describe('Working space and shared sanitation in the catalogue', () => {
         { rooms: [1, 2], at: { x: 13, y: 2.5 }, along: { x: 0, y: 1 }, width: 1, front: false },
         { rooms: [1, 3], at: { x: 13, y: 7.5 }, along: { x: 0, y: 1 }, width: 1, front: false },
       ],
-      pilotAccess: true,
+      checkedAccess: true,
       stairs: [],
       windows: [],
       hearths: [],

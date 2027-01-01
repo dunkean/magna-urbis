@@ -29,6 +29,8 @@ export class BuildingLookTable {
   /** Slots filled, and those on the GPU. */
   filled = 0;
   private uploaded = 0;
+  /** Counts the uploads: the same number, the same colours and hidden faces on the GPU. */
+  revision = 0;
   private rows = 0;
   private readonly reused = new Set<number>();
   private readonly dirtyRows = new Set<number>();
@@ -170,6 +172,7 @@ export class BuildingLookTable {
   upload(gl: WebGL2RenderingContext, noteSubmission?: () => void): void {
     const rows = this.data.length / 4 / this.width;
     if (!rows || (this.texture && this.rows === rows && this.uploaded === this.filled && !this.dirtyRows.size)) return;
+    this.revision++;
     gl.activeTexture(gl.TEXTURE2);
     if (!this.texture || this.rows !== rows) {
       if (!this.texture) {

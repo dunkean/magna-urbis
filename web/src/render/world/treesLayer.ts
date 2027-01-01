@@ -101,7 +101,6 @@ const UNIFORMS = [
   'uTreeUp',
   'uFocal',
   'uTrunk',
-  'uPaper',
   'eye',
   'treeLight',
   'treeStrength',
@@ -315,7 +314,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
   const volume = new ViewVolume();
   const forest = new ForestAtlas();
   let tipsProgram: WebGLProgram | undefined;
-  const forestWanted = (frame: LiveFrame) => frame.quality === 'full' && (options.treeModel ? options.treeModel() === 'billboard' : options.detail?.() === 'crafted') && !options.palette?.().paper;
+  const forestWanted = (frame: LiveFrame) => frame.quality === 'full' && (options.treeModel ? options.treeModel() === 'billboard' : options.detail?.() === 'crafted');
   const coverage = new TreeCoverage(),
     standUp = new TreeRise(),
     shadows = new TreeShadows(gl);
@@ -407,7 +406,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
   const always = (): boolean => !!options.locked?.() && !!source && !source.painted;
   // Near Satellite plans use the same roots and horizontal projections as the orbit.
   // Printed maps retain their own stamps. Only the V2 compositor exposes a model selector.
-  const projectedPlan = (trees = source): boolean => !!options.treeModel && !!trees && !trees.painted && !options.palette?.().paper;
+  const projectedPlan = (trees = source): boolean => !!options.treeModel && !!trees && !trees.painted;
   // Satellite billboards already supply their overhead images to the ground
   // and town passes. Switching to a posed camera on zoom alone replaces both
   // tile pyramids and starts a second forest (including its 600 ms rise).
@@ -1721,7 +1720,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
                   canopy,
                   individual,
                   Math.max(0, shadowTriangles),
-                  options.detail?.() === 'crafted' && !options.palette?.().paper,
+                  options.detail?.() === 'crafted',
                   !!forest.side && forestWanted(frame),
                 );
               gl.useProgram(program.program);
@@ -1754,10 +1753,8 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
               gl.uniform4i(u.uCrownCounts, BROAD_TUFTS.length, FIR_WHORLS.length, 19, 5);
               gl.uniform3i(u.uProfileCounts, 5, 8, 6);
               gl.uniform1i(u.uModelledCrown, tierName === 'v2' ? 1 : 0);
-              const palette = options.palette?.() ?? SATELLITE_TREES,
-                paper = palette.paper;
-              gl.uniform3f(u.uTrunk, palette.trunk[0], palette.trunk[1], palette.trunk[2]);
-              gl.uniform4f(u.uPaper, paper?.[0] ?? 0, paper?.[1] ?? 0, paper?.[2] ?? 0, paper ? 1 : 0);
+              const { trunk } = options.palette?.() ?? SATELLITE_TREES;
+              gl.uniform3f(u.uTrunk, trunk[0], trunk[1], trunk[2]);
               gl.uniform3f(u.uTreeUp, camera.up[0], camera.up[1], camera.up[2]);
               gl.uniform3f(u.uFacing, camera.right[0], camera.right[1], -camera.forward[2]);
               const season = seasonOf(source!),

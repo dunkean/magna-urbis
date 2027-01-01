@@ -1,4 +1,3 @@
-import { ultraTown } from '../../render/ultraPilot';
 /**
  * Opening a project: the import dialog (project, recipe or composition, heightmap), the expert recipe dialog, city
  * codes and links, and `loadProject`, which replaces the page's project (also used by the autosave restore).
@@ -211,8 +210,7 @@ export function mountProjectFiles(state: PageState, actions: PageActions): void 
       await openLinkedTown(state, actions, source, () => {
         $<HTMLButtonElement>('#cancel-job').disabled = true;
         const project = openCityPreview(source, link, actions.updateProgress);
-        if (!ultraTown) return project;
-        return project.then(async p => ({ ...p, world: await (await import('../atelier/townPilot')).seedTown(p.world, () => !state.cancelled, p.settings) }));
+        return project.then(async p => ({ ...p, world: await (await import('../atelier/townWorkshop')).drawTowns(p.world, p.settings, () => !state.cancelled) }));
       });
       actions.log('Import: Azgaar FMG');
     },

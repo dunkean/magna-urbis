@@ -49,7 +49,8 @@ export const MEADOW_TUFT_GLSL = `
         if(grain){
           // Thin basal leaves around a bowed panicle. Two shorter culms
           // have their bend at the shoulder of their grain clusters.
-          bool culm=centre||id==3.||id==6.;
+          bool culm=id==3.||id==6.;
+          if(centre)culm=true;
           if(culm){
             float s=centre?t:t==0.?0.:t==1.?1.:.79;
             float load=variant*smoothstep(.72,1.,s);

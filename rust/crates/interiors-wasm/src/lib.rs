@@ -3,38 +3,25 @@
 use magna_urbis_interiors::{Card, furnish_rooms, plan};
 use wasm_bindgen::prelude::*;
 
-/// Built in the separate workshop package. Not needed by the map's floor-plan worker.
-#[cfg(feature = "pilot")]
+/// The bare plan of a street house or shop, for the workshop.
 #[wasm_bindgen]
-pub fn pilot_plan_json(card: &str, seed: &str) -> Result<String, String> {
+pub fn street_plan_json(card: &str, seed: &str) -> Result<String, String> {
     let card: Card = serde_json::from_str(card).map_err(|e| e.to_string())?;
-    let plan = magna_urbis_interiors::pilot::plan(&card, seed)?;
+    let plan = magna_urbis_interiors::street::plan(&card, seed)?;
     serde_json::to_string(&plan).map_err(|e| e.to_string())
 }
 
-#[cfg(feature = "pilot")]
+/// The rooms nobody can walk to, as [storey, room], after an edit in the workshop.
 #[wasm_bindgen]
-pub fn pilot_walk_json(storeys: &str, ground: usize, partitions: Option<Vec<f64>>) -> Result<String, String> {
+pub fn walk_plan_json(
+    storeys: &str,
+    ground: usize,
+    partitions: Option<Vec<f64>>,
+) -> Result<String, String> {
     let floors = serde_json::from_str(storeys).map_err(|e| e.to_string())?;
-    let issues = magna_urbis_interiors::pilot::check_edit(floors, ground, &partitions.unwrap_or_default())?;
+    let issues =
+        magna_urbis_interiors::street::check_edit(floors, ground, &partitions.unwrap_or_default())?;
     serde_json::to_string(&issues).map_err(|e| e.to_string())
-}
-
-#[cfg(feature = "pilot")]
-#[wasm_bindgen]
-pub fn pilot_reroll_json(card: &str, seed: &str, core_seed: &str, fixed: &str) -> Result<String, String> {
-    let card: Card = serde_json::from_str(card).map_err(|e| e.to_string())?;
-    let floors = serde_json::from_str(fixed).map_err(|e| e.to_string())?;
-    let plan = magna_urbis_interiors::pilot::reroll(&card, seed, core_seed, floors)?;
-    serde_json::to_string(&plan).map_err(|e| e.to_string())
-}
-
-#[cfg(feature = "pilot")]
-#[wasm_bindgen]
-pub fn pilot_extension_json(card: &str, seed: &str, core: &str, floor: i32, top: bool) -> Result<String, String> {
-    let card: Card = serde_json::from_str(card).map_err(|e| e.to_string())?;
-    let storey = magna_urbis_interiors::pilot::extension(&card, seed, core, floor, top)?;
-    serde_json::to_string(&storey).map_err(|e| e.to_string())
 }
 
 #[wasm_bindgen]

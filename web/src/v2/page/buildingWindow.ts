@@ -3,7 +3,6 @@ import { editOnMap } from '../interiors/editOnMap';
  * The building window: one building at a time, generated (culture, building type, seed) or
  * inspected (the building selected on the map), with its name and key data, a slowly turning 3D view and its plan.
  */
-import { ultraTown } from '../../render/ultraPilot';
 import type { PageActions, PageState } from './contract';
 import type { Point, Polygon } from '../../../../rust/bridge/housesContract';
 import type { ArchitectureFunction, ArchitectureProgramme, PlacementBatch } from '../../../../rust/bridge/urbanArchitecture';
@@ -789,55 +788,21 @@ function openWindow(state: PageState, actions: PageActions, placing: boolean, cl
       lot = rectangle(lotWidth, lotDepth);
     cultures.hidden = q<HTMLElement>('[for="building-window-culture"]').hidden = kind === CASTLE;
     q<HTMLElement>('.building-window-form').hidden = kind === CASTLE;
-    if (kind === CASTLE && (!ultraTown || Math.min(lotWidth, lotDepth) < CASTLE_MIN)) {
+    if (kind === CASTLE && Math.min(lotWidth, lotDepth) < CASTLE_MIN) {
       generation = undefined;
-      if (Math.min(lotWidth, lotDepth) < CASTLE_MIN) {
-        generated = { note: translate('Castle lots must measure at least 36 m on each side.') };
-      } else {
-        const size: [number, number] = [lotWidth, lotDepth];
-        const castle: StandaloneBuilding = { id: 'standalone-preview', center: { x: LOT_CENTRE, y: LOT_CENTRE }, angle: 0, lot: size, role: CASTLE, culture: 'medieval', ruin: false, seed: seed.value, ...castlePlan(size, seed.value) };
-        generated = {
-          made: castle,
-          get title() {
-            return translate('European castle');
-          },
-          ...standalonePreview(castle, 'collective'),
-        };
-      }
+      generated = { note: translate('Castle lots must measure at least 36 m on each side.') };
       render();
       return;
     }
     generated = { note: translate('Generating the building…'), plan: { footprint: [], parcel: lot } };
     render();
     try {
-      if (ultraTown) {
-        const [{ drawExterior }, { projectCity }, { hash }] = await Promise.all([import('../atelier/townPilot'), import('../atelier/projection'), import('../../render/city3d/massing')]);
-        const d = await drawExterior(kind, chosen, hash(key) % 999999, { width: lotWidth, depth: lotDepth, wealth: edit.wealth ?? defaults.wealth }, 'auto', { overrides: edit.overrides });
-        if (call.signal.aborted) return;
-        const made = projectCity(d, { x: LOT_CENTRE, y: LOT_CENTRE }, JSON.stringify(d));
-        const fn = buildingTypeOf(chosen, kind).function;
-        generated = { made, ...standalonePreview(made, Object.hasOwn(FUNCTION_NAMES, fn) ? (fn as ArchitectureFunction) : 'collective'), rows: { role: kind }, title: roleLabel(kind) };
-        generation = undefined;
-        if (mode === 'generate') render();
-        return;
-      }
-      const { urbanFreePlot } = await loadEditScript(() => import('../../../../rust/bridge/urbanFreePlot'));
+      const [{ drawExterior }, { projectCity }, { hash }] = await Promise.all([import('../atelier/lotFit'), import('../atelier/projection'), import('../../render/city3d/massing')]);
+      const d = await drawExterior(kind, chosen, hash(key) % 999999, { width: lotWidth, depth: lotDepth, wealth: edit.wealth ?? defaults.wealth }, 'auto', { overrides: edit.overrides });
       if (call.signal.aborted) return;
-      const result = await urbanFreePlot({ role: kind, culture: chosen, width: lotWidth, depth: lotDepth, seed: key, wealth: edit.wealth ?? defaults.wealth, overrides: edit.overrides }, runtime());
-      if (call.signal.aborted) return;
-      const entrance = { x: 0, y: lotDepth / 2 };
-      const made = validateStandaloneBuilding({ id: 'standalone-preview', center: { x: LOT_CENTRE, y: LOT_CENTRE }, angle: 0, culture: chosen, role: kind, lot: [lotWidth, lotDepth], seed: key, ruin: false, entrance, ...standaloneVolume(result) });
-      const { scene, plan } = standalonePreview(made, result.function);
-      generated = {
-        get title() {
-          return roleLabel(kind);
-        },
-        scene,
-        made,
-        rows: { role: kind },
-        pack: result.pack,
-        plan,
-      };
+      const made = projectCity(d, { x: LOT_CENTRE, y: LOT_CENTRE }, JSON.stringify(d));
+      const fn = buildingTypeOf(chosen, kind).function;
+      generated = { made, ...standalonePreview(made, Object.hasOwn(FUNCTION_NAMES, fn) ? (fn as ArchitectureFunction) : 'collective'), rows: { role: kind }, title: roleLabel(kind) };
     } catch (error) {
       if (call.signal.aborted) return;
       generated = { title: roleLabel(kind), note: translate('No building on this lot: {reason}').replace('{reason}', translate(String(error instanceof Error ? error.message : error))), plan: { footprint: [], parcel: lot } };

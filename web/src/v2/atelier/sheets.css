@@ -48,7 +48,6 @@ body:has(.mu-sheets) {
   font-size: clamp(16px, 1.3vw, 23px);
 }
 .mu-sheets .statistics {
-  margin-left: auto;
   color: var(--muted);
 }
 .mu-sheets header {
@@ -397,6 +396,7 @@ body:has(.mu-sheets) {
   min-width: 0;
 }
 .mu-sheets .catalogue-tabs {
+  margin-right: auto;
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;

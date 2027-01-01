@@ -69,10 +69,7 @@ function previewStages(shown, expectCapacity) {
     if (expectCapacity) assert.ok(capacityMs < stages['step-land'], 'Submit capacity probes before starting the street layout');
     else assert.equal(capacityMs, undefined, 'Skip speculative capacity work on villages');
   }
-  return {
-    capacitySubmittedMs: capacityMs, terrainMs: stages.terrain, regionMs: stages.region,
-    streetsMs: stages['step-draft'] - stages['step-land'], layoutMs: stages.layout,
-  };
+  return { capacitySubmittedMs: capacityMs, terrainMs: stages.terrain, regionMs: stages.region, streetsMs: stages['step-draft'] - stages['step-land'], layoutMs: stages.layout };
 }
 const preview = new URL(base + 'embed.html');
 preview.search = '?preview=1&lang=fr';
@@ -204,10 +201,7 @@ try {
       assert.equal(shown.firstStep, 'draft');
       assert.ok(Number(shown.streets) > 0);
       assert.equal(await frame.title(), selected.name);
-      result.cases.push({
-        case: 'first selection after opening an empty iframe', delay, readyMs: Number(shown.readyMs), streets: Number(shown.streets),
-        ...previewStages(shown, true),
-      });
+      result.cases.push({ case: 'first selection after opening an empty iframe', delay, readyMs: Number(shown.readyMs), streets: Number(shown.streets), ...previewStages(shown, true) });
     }
   }
   const bad = new URL(preview);

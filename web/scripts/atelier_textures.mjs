@@ -1,4 +1,4 @@
-// Run via atelier_pilot_catalogue.mjs --textures (add --roles for the whole catalogue). Check the actual metric
+// Run via atelier_plan_catalogue.mjs --textures (add --roles for the whole catalogue). Check the actual metric
 // coordinates consumed by the viewer, including rotated and curved roofs.
 import { writeFileSync } from 'node:fs';
 
@@ -43,7 +43,7 @@ function check(data) {
 
 export async function auditTextures(load, dir) {
   const { cultures, uses } = await load('catalogue');
-  const { catalogueExterior } = await load('catalogueDraw');
+  const { catalogueExterior } = await load('catalogueExterior');
   const { recommendedLot } = await load('variants');
   const { example } = await load('document');
   const { propose } = await load('propose');

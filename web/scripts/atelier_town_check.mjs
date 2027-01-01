@@ -119,4 +119,4 @@ if (before) {
     }
   }
 }
-writeFileSync('out/atelier/pilot-v4/town-check.json', JSON.stringify(rows, null, 2));
+writeFileSync('out/atelier/town-check.json', JSON.stringify(rows, null, 2));

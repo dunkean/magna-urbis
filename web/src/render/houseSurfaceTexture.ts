@@ -132,6 +132,9 @@ export class HouseSurfaceTexture {
   /** The context ledger's charge of the whole array, as required storage of the detailed houses. */
   private charge?: Allocation;
   private capacity = 0;
+  /** The layers below `plain` were uploaded without their height; those below `upgraded` have had it since. */
+  private plain = 0;
+  private upgraded = 0;
   constructor(
     private readonly gl: WebGL2RenderingContext,
     private relief = false,
@@ -177,19 +180,32 @@ export class HouseSurfaceTexture {
     this.upload(this.ready);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
     this.ready++;
+    if (!this.relief) this.plain = this.ready;
     return this.ready >= tiles.length;
   }
 
-  /** Upgrade only layers already present when switching from Extra. New
+  /** Upgrade the next layer already present when switching from Extra, if one is left. New
    * layers receive their height before the first and only upload. */
-  enableRoofRelief(): void {
-    if (this.relief) return;
+  upgradeRelief(noteSubmission?: () => void): boolean {
     this.relief = true;
-    if (!this.texture) return;
-    const gl = this.gl;
-    gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.texture);
-    for (let i = 0; i < this.ready; i++) if (addRelief(tiles[i])) this.upload(i);
-    gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
+    while (this.upgraded < this.plain) {
+      const index = this.upgraded++;
+      if (!addRelief(tiles[index])) continue;
+      const gl = this.gl;
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.texture!);
+      noteSubmission?.();
+      this.upload(index);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
+      return true;
+    }
+    return false;
+  }
+  get reliefPending(): boolean {
+    return this.upgraded < this.plain;
+  }
+  /** All the layers at once, for a picture drawn in the same call. */
+  enableRoofRelief(): void {
+    while (this.upgradeRelief());
   }
 
   /** After a loss the ledger has already forgotten the charge: its release is then a no-op. */
@@ -197,7 +213,7 @@ export class HouseSurfaceTexture {
     this.charge?.release();
     this.charge = undefined;
     this.texture = undefined;
-    this.ready = this.capacity = 0;
+    this.ready = this.capacity = this.plain = this.upgraded = 0;
   }
   dispose(): void {
     releaseHouseSurfacePixels(this);

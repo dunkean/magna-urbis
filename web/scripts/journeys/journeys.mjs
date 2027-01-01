@@ -366,7 +366,7 @@ const PLACES = {
   ],
   Ground: [1, (world, town) => ({ x: (town.core ?? town.center).x > world.mapSize / 2 ? 400 : world.mapSize - 400, y: world.mapSize / 2 })],
 };
-function houseNearCentre(world, town, urban) {
+export function houseNearCentre(world, town, urban) {
   const from = town.core ?? town.center;
   return urban.buildings
     .filter(house => (house.role ?? house.kind) === 'domestic')
@@ -471,7 +471,7 @@ export const card = level => async journey => {
   }
 };
 /** Uses one control as a person would, and says how. */
-async function use(control, { tag, type, name }) {
+export async function use(control, { tag, type, name }) {
   await control.scrollIntoViewIfNeeded({ timeout: 2000 });
   if (tag === 'SELECT') {
     const value = await control.evaluate(list => {

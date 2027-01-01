@@ -342,7 +342,7 @@ function readFixed(value: unknown, path: string, reserve: (count: number, path: 
     const second = door.rooms[1] === null ? null : index(door.rooms[1], `${at}.rooms[1]`, rooms.length - 1);
     if (first === second) invalid(`${at}.rooms`, 'a door must connect distinct rooms');
     if (typeof door.front !== 'boolean') invalid(`${at}.front`, 'expected a boolean');
-    return { ...readOpening(door, at), rooms: [first, second], front: door.front, ...(import.meta.env.VITE_ATELIER_PILOT === '1' && door.pilotCourt === true && second === null ? { pilotCourt: true as const } : {}) };
+    return { ...readOpening(door, at), rooms: [first, second], front: door.front, ...(door.courtDoor === true && second === null ? { courtDoor: true as const } : {}) };
   });
   const windows = list(storey.windows, `${path}.windows`, 1024, (entry, at) => {
     const window = record(entry, at);
@@ -364,7 +364,7 @@ function readFixed(value: unknown, path: string, reserve: (count: number, path: 
     windows,
     stairs,
     hearths,
-    ...(import.meta.env.VITE_ATELIER_PILOT === '1' && storey.pilotAccess === true ? { pilotAccess: true as const } : {}),
+    ...(storey.checkedAccess === true ? { checkedAccess: true as const } : {}),
     ...(storey.furniture === undefined ? {} : { furniture: list(storey.furniture, `${path}.furniture`, 1024, fitting) }),
     ...(storey.grounds === undefined ? {} : { grounds: list(storey.grounds, `${path}.grounds`, 1024, fitting) }),
     ...(storey.wall === undefined ? {} : { wall: number(storey.wall, `${path}.wall`, 0, 15) }),

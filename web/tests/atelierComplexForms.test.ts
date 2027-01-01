@@ -79,7 +79,7 @@ describe('large Atelier plots', () => {
     const compact = await townDesign(school, 18, 19, 'campus.dormitories');
     expect(compact.lot).toMatchObject({ width: 18, depth: 19 });
     expect(compact.levels[0].parts).toHaveLength(1);
-    expect(compact.generationNote).toContain('Parcelle trop petite');
+    expect(compact.generationNote).toContain('Plot too small');
     const draws = new Set<boolean>();
     for (let seed = 1; seed <= 32; seed++) draws.add((await townDesign({ ...school, seed }, 52, 64)).levels[0].parts.length > 1);
     expect(draws.size).toBe(2);

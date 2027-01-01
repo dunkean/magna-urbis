@@ -8,6 +8,13 @@ float cavity=1., reliefDepth=.016, gloss=.03, roofRelief=0.;
 export const CLOSE_MATERIAL_GLSL = `${WEAR_NOISE_GLSL}
 vec3 closeSurface(vec3 paint,float layer,vec3 n,vec3 vp,vec3 chart,int cls,float fp){
   vec3 originalPaint=paint;
+  // Each family of classes has its own statement. A condition mixing a flag with several class
+  // tests crashes the NVIDIA Vulkan driver (see forestCrown in ground/modules/crowns.glsl).
+  bool straw=cls==7 || cls==8;
+  bool thatch=straw || cls==9;
+  bool earth=cls==24 || cls==14;
+  bool lime=cls==19 || cls==15;
+  bool metal=cls==16 || cls==31;
   if(premium){
     if(cls>0 && cls<=13 && cls!=6 && n.y>.09){
       roofRelief=cls>=7 && cls<=10 ? .58 : 1.;
@@ -20,11 +27,10 @@ vec3 closeSurface(vec3 paint,float layer,vec3 n,vec3 vp,vec3 chart,int cls,float
       }
     }
     bool hard=cls==19 || cls==22 || cls==23 || cls==24 || cls==27 || cls==29 || cls==30;
-    bool metal=cls==16 || cls==31;
-    reliefDepth=metal?.006:hard?.032:cls==7 || cls==8?.038:cls<19?.024:.014;
+    reliefDepth=metal?.006:hard?.032:straw?.038:cls<19?.024:.014;
     gloss=metal?.23:hard?.037:cls<19?.074:.045;
   }
-  if(premium && (cls==7 || cls==8 || cls==9)){
+  if(premium && thatch){
     // Coherent straw bundles flow downhill even on long, uninterrupted pans.
     float clump=wearNoise(chart.xy*vec2(3.2,.39)+1.4);
     chart.x+=.053*(clump-.5);
@@ -32,10 +38,9 @@ vec3 closeSurface(vec3 paint,float layer,vec3 n,vec3 vp,vec3 chart,int cls,float
     paint*=mix(vec3(.71,.66,.59),vec3(1.02,.96,.85),clump);
     gloss=.012;
   }
-  if(premium && (cls==24 || cls==14 || cls==19 || cls==15)){
+  if(premium && (earth || lime)){
     // Broad efflorescence and rain wash must not repeat every three
     // metres. Anchor the patina to the building, even across a UV seam.
-    bool earth=cls==24 || cls==14;
     vec2 pos=abs(n.y)>.68 ? vp.xz : vec2(vp.x*n.z-vp.z*n.x,-vp.y);
     float field=wearNoise(pos*.74+.28*wearNoise(pos*2.7));
     float wash=wearNoise(pos*vec2(6.7,.85)+.32*field);
@@ -47,19 +52,21 @@ vec3 closeSurface(vec3 paint,float layer,vec3 n,vec3 vp,vec3 chart,int cls,float
     gloss=earth?.007:.018;
   }
   vec3 skin=craftedSurface(paint,layer,n,vp,chart,float(cls),fp);
-  if(premium && medina && (cls==24 || cls==14)){
+  if(premium && medina && earth){
     skin=mix(paint,skin,.69);
     reliefNormal=normalize(mix(n,reliefNormal,.70));
   }
-  if(premium && modernStudio && (cls==30 || cls==16 || cls==31)){
+  bool panel=metal || cls==30;
+  if(premium && modernStudio && panel){
     reliefNormal=normalize(mix(n,reliefNormal,.39));
     skin=mix(paint,skin,.83);
   }
   if(premium && cls>0 && cls<31 && fp<.042){
     // Grain smaller than an atlas texel, filtered in metres. Avoid
     // embossing the pigment of every wall as though it were cut stone.
-    bool mineral=cls==24 || cls==14 || cls==19 || cls==15 || cls==22 || cls==23 || cls==29 || cls==30;
-    bool fibre=cls==7 || cls==8 || cls==9 || cls==11;
+    bool stone=cls==22 || cls==23 || cls==29 || cls==30;
+    bool mineral=earth || lime || stone;
+    bool fibre=thatch || cls==11;
     vec2 frequency=fibre ? vec2(155.,6.) : vec2(104.,104.);
     vec2 q=chart.xy*frequency;
     vec2 footprint=fwidth(q);
@@ -68,7 +75,7 @@ vec3 closeSurface(vec3 paint,float layer,vec3 n,vec3 vp,vec3 chart,int cls,float
     float grit=wearNoise(q*.39+3.1)-.5;
     float strength=mineral?.168:fibre?.215:.073;
     float detail=pores*keep+.54*grit*(1.-smoothstep(.013,.042,fp));
-    if(medina && (cls==24 || cls==14)) detail*=.35;
+    if(medina && earth) detail*=.35;
     if(modernStudio)detail*=.32;
     skin*=1.+strength*detail;
     vec3 gx=cross(dFdy(vp),n),gy=cross(n,dFdx(vp));

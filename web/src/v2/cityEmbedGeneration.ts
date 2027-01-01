@@ -6,7 +6,7 @@ import { defaultSettings } from './settings';
 import { presetComposition } from '../render/composition';
 import type { V2Settings } from './contracts';
 import type { Vec2, World } from '../gen/types';
-import { cityEmbedStartsWithBlocks, type CityPreviewMode } from './cityPreviewMap';
+import { cityEmbedStartsWithBlocks } from './cityPreviewMap';
 import { polygonArea } from '../gen/core/geom';
 import type { EmbedOptions } from './cityEmbedOptions';
 import { fmgBurgSettings } from './externalCity/fmgBurgSettings';
@@ -38,8 +38,9 @@ export function compactTownBounds(features: Iterable<MinimalFeature>): Rect4 | u
   return { minX: minX - marginX, minY: minY - marginY, maxX: maxX + marginX, maxY: maxY + marginY };
 }
 
-/** `options.size` widens the map around the town (cityEmbedOptions.ts EMBED_SIZE_CROP). */
-export function cityEmbedSettings(hints: ExternalCityHints, local: boolean, mode: CityPreviewMode = 'compact', options?: EmbedOptions): V2Settings {
+/** `compact`: the iframe's first run, blocks only from 20,000 inhabitants. `detailed`: always the buildings.
+ * `options.size` widens the map around the town (cityEmbedOptions.ts EMBED_SIZE_CROP). */
+export function cityEmbedSettings(hints: ExternalCityHints, local: boolean, mode: 'compact' | 'detailed' = 'compact', options?: EmbedOptions): V2Settings {
   // Physical settings and seeds are shared with script imports. The frame only chooses rendering and generation depth.
   const settings = hints.source === 'azgaar-burg' ? fmgBurgSettings(hints, options) : applyExternalCity(hints, defaultSettings());
   const backend = local ? 'native' : 'rust';

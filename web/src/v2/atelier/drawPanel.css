@@ -1,0 +1,278 @@
+main.atelier.workshop {
+  grid-template-areas: 'head head' 'generator generator' 'deck deck' 'draw draw' 'tools tools' 'views panel' 'floors panel' 'help panel';
+  grid-template-rows: 58px auto 49px auto auto minmax(0, 1fr) 55px 28px;
+}
+
+.atelier.workshop .generator.building-draw {
+  align-items: end;
+  display: flex;
+  gap: 9px;
+  position: relative;
+  top: auto;
+  padding: 8px 15px 10px;
+}
+.atelier.workshop .generator > label {
+  flex: 1 1 160px;
+}
+.atelier.workshop .generator > label:first-of-type {
+  flex-grow: 1.4;
+}
+.atelier.workshop .generator.pending .draw-rooms,
+.atelier.workshop .draft-message,
+.atelier.workshop .plans-draw:has(.plans-draw-status:empty) {
+  display: none;
+}
+.atelier.workshop .plans-draw-status {
+  padding: 0;
+}
+.atelier.workshop .generator .build-model {
+  background: var(--gold);
+  color: var(--ink);
+}
+.atelier.workshop .generator .build-model:hover {
+  filter: brightness(1.12);
+}
+.atelier.workshop .generator :is(.build-model, .draw-rooms, .apply-current) {
+  font-weight: 600;
+  min-height: 34px;
+}
+.atelier.workshop .generator .build-model {
+  order: 1;
+}
+.atelier.workshop .generator :is(.draw-rooms, .apply-current) {
+  order: 2;
+}
+.atelier.workshop .layout-seed {
+  position: relative;
+  font-size: 13px;
+  flex: none;
+}
+.atelier.workshop .layout-seed summary {
+  cursor: pointer;
+  padding: 6px;
+  color: var(--quiet);
+}
+.atelier.workshop .layout-seed-fields {
+  position: absolute;
+  z-index: 4;
+  top: calc(100% + 6px);
+  right: 0;
+  display: grid;
+  padding: 14px;
+  gap: 10px;
+  background: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+}
+.atelier.workshop .layout-seed-fields input {
+  display: block;
+  margin-top: 5px;
+  width: 160px;
+}
+@media (max-width: 1150px) {
+  .atelier.workshop .generator.building-draw {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 5px;
+    padding: 6px 9px;
+  }
+  .atelier.workshop .generator.building-draw > label {
+    grid-area: auto;
+    grid-row: 1;
+  }
+  .atelier.workshop .generator.building-draw .lot {
+    grid-area: 2/1;
+  }
+  .atelier.workshop .generator.building-draw .lot-fields {
+    left: 0;
+    right: auto;
+  }
+  .atelier.workshop .generator .lot summary {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .atelier.workshop .generator.building-draw .browse {
+    grid-area: 3/1;
+  }
+  .atelier.workshop .generator.building-draw :is(.build-model, .draw-rooms, .apply-current) {
+    grid-row: 2;
+    grid-column: auto;
+  }
+}
+@media (min-width: 671px) and (max-width: 1150px) {
+  .atelier.workshop .generator.building-draw {
+    grid-template-columns: auto repeat(3, minmax(0, 1fr));
+  }
+  .atelier.workshop .generator.building-draw .browse {
+    grid-area: 1/1;
+  }
+  .atelier.workshop .generator.building-draw .lot {
+    grid-area: 2/1/3/3;
+  }
+}
+@media (max-width: 670px) {
+  main.atelier.workshop {
+    grid-template-areas: 'head' 'generator' 'deck' 'draw' 'tools' 'views' 'floors' 'panel' 'help';
+    grid-template-rows: auto auto 36px auto auto minmax(110px, 1fr) 46px minmax(115px, 25dvh) 25px;
+  }
+  .atelier.workshop .generator.building-draw .lot {
+    grid-area: 3/2/4/4;
+  }
+  .atelier.workshop .generator.building-draw .lot-fields {
+    left: auto;
+    right: 0;
+  }
+  .atelier.workshop .generator.building-draw .build-model {
+    grid-column: 1/3;
+  }
+  .atelier.workshop .generator.building-draw button {
+    padding: 3px;
+    white-space: normal;
+    font-size: 12px;
+  }
+  .atelier.workshop .deck {
+    overflow: visible;
+    justify-content: space-between;
+  }
+  .atelier.workshop .layout-seed-fields {
+    right: auto;
+    left: 0;
+  }
+  .atelier.workshop .plans-draw {
+    padding: 5px 7px;
+  }
+}
+.atelier .plans-draw {
+  grid-area: draw;
+  min-width: 0;
+  padding: 8px 16px;
+  background: #1c1e19;
+  border-bottom: 1px solid var(--line);
+}
+.atelier .plans-draw-status {
+  color: var(--quiet);
+}
+.atelier .plans-draw-status:not(:empty) {
+  padding-top: 5px;
+  overflow-wrap: anywhere;
+}
+.atelier .access-note {
+  border-inline-start: 3px solid #6ab8a3;
+  padding: 8px 11px;
+  color: var(--paper);
+  background: #24352e;
+  margin: 10px 0;
+  font-size: 13px;
+}
+.atelier .access-note strong {
+  color: #a3dfc5;
+}
+.atelier .access-note p {
+  margin: 4px 0;
+  line-height: 1.45;
+}
+.atelier .access-note button {
+  margin-top: 5px;
+}
+.atelier .access-note.access-blocked {
+  border-color: #e48c65;
+  background: #3a2920;
+}
+.atelier .access-note.access-blocked strong {
+  color: #ffc696;
+}
+.atelier .threshold-key {
+  color: #a3dfc5;
+}
+.atelier .access-note .row {
+  flex-wrap: wrap;
+}
+@media (max-width: 940px) {
+  .atelier.workshop .view-tabs [data-view='both'],
+  .atelier.workshop[data-view='both'] .model {
+    display: block;
+  }
+}
+.atelier .models.volume-picker[open] {
+  width: min(1440px, 96vw);
+  height: fit-content;
+  max-height: 90dvh;
+  overflow: auto;
+  display: block;
+  padding: 0 16px 16px;
+}
+.atelier .volume-picker .row {
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 14px 0;
+}
+.atelier .volume-picker .row h2 {
+  margin-right: auto;
+}
+.atelier .volume-picker .row button {
+  margin: 0;
+}
+.atelier .volume-picker .volume-scratch {
+  position: fixed;
+  left: -600px;
+  top: 0;
+  width: 492px;
+  height: 300px;
+  pointer-events: none;
+}
+.atelier .volume-picker .candidates {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+}
+.atelier .volume-picker .candidates button {
+  padding: 0 0 10px;
+  overflow: hidden;
+  height: auto;
+  display: grid;
+  gap: 6px;
+  justify-items: center;
+}
+.atelier .volume-picker .candidates canvas {
+  width: 100%;
+  aspect-ratio: 41/25;
+  height: auto;
+}
+.atelier .volume-picker .candidates button.draft-choice small {
+  color: var(--gold);
+}
+.atelier .volume-picker .candidates strong {
+  color: var(--gold);
+}
+.atelier .volume-picker .candidates small {
+  color: var(--quiet);
+}
+.atelier .volume-picker .candidates button:enabled:is(:hover, :focus-visible) {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 1px var(--gold);
+}
+@media (max-width: 1150px) {
+  .atelier.workshop .generator.building-draw .compare-volumes {
+    grid-row: 3;
+    grid-column: 2;
+  }
+  .atelier .volume-picker .candidates {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (min-width: 671px) and (max-width: 1150px) {
+  .atelier.workshop .generator.building-draw .lot {
+    grid-area: 2/1;
+  }
+  .atelier.workshop .generator.building-draw .compare-volumes {
+    grid-area: 2/2;
+  }
+}
+@media (max-width: 670px) {
+  .atelier.workshop .generator.building-draw .compare-volumes {
+    grid-area: 4/1/5/4;
+  }
+  .atelier .volume-picker .candidates {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

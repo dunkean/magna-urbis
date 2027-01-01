@@ -2,9 +2,9 @@
  * destination without being a valid shortcut to another part of the building. */
 import { dist, dot, norm, perp, polygonContains, sub } from '../../gen/core/geom';
 import type { InteriorPlan, PlanDoor, PlanRoom, PlanStorey, Point } from '../interiors/contract';
-import { outdoorAreas, type Outdoor } from './pilotCourt';
+import { outdoorAreas, type Outdoor } from './courts';
 import { sameFlight } from './planStairs';
-import { openWorkshop, serviceCellar, sleeping, unsuitableNeighbours } from './pilotRoles';
+import { openWorkshop, serviceCellar, sleeping, unsuitableNeighbours } from './roomRoles';
 
 export function circulationRoom(room: PlanRoom): boolean {
   return ['passage', 'landing', 'gallery', 'gateway', 'porch', 'court'].includes(room.kind);
@@ -63,8 +63,8 @@ export function accessGraph(storeys: PlanStorey[], ground = 0, local?: { outdoor
   const viaCourt = new Map<AccessNode, Set<AccessNode>[]>();
   for (const [level, s] of storeys.entries()) {
     const nodes = floors[level];
-    const pilot = import.meta.env.VITE_ATELIER_PILOT === '1' && s.pilotAccess;
-    if (pilot)
+    const checked = s.checkedAccess;
+    if (checked)
       for (const node of nodes) {
         node.shared = ['hall', 'shop'].includes(node.room.kind) || openWorkshop(node.room);
         node.single = nodes.length === 1;
@@ -77,24 +77,24 @@ export function accessGraph(storeys: PlanStorey[], ground = 0, local?: { outdoor
           physical.add(start);
         }
       }
-    const outdoors = pilot && level === ground && (local?.outdoor ?? (s.doors.some(d => d.pilotCourt) && outdoorAreas(s)));
+    const outdoors = checked && level === ground && (local?.outdoor ?? (s.doors.some(d => d.courtDoor) && outdoorAreas(s)));
     for (const door of s.doors) {
       const {
         rooms: [a, b],
         front,
-        pilotCourt,
+        courtDoor,
       } = door;
       if (b !== null) {
         join(nodes[a], nodes[b]);
-        if (pilot && unsuitableNeighbours(nodes[a].room, nodes[b].room)) nodes[a].incompatible = nodes[b].incompatible = true;
+        if (checked && unsuitableNeighbours(nodes[a].room, nodes[b].room)) nodes[a].incompatible = nodes[b].incompatible = true;
       } else if (level === ground) {
         const area = outdoors ? outdoors(door) : 0;
-        if (pilot && area >= 0 && (front || pilotCourt || area > 0)) {
+        if (checked && area >= 0 && (front || courtDoor || area > 0)) {
           (nodes[a].exits ??= new Map()).set(area, door);
         }
         if (area === 0) {
           physical.add(nodes[a]);
-          if (front || (pilot && pilotCourt)) {
+          if (front || (checked && courtDoor)) {
             roots.push(nodes[a]);
             if (front || !nodes[a].entry) nodes[a].entry = door;
           }
@@ -172,7 +172,14 @@ export function servicePair(room: PlanRoom, host: PlanRoom) {
   if (room.kind === 'buttery') return host.kind === 'kitchen';
   if (room.kind === 'parlour' && room.purpose === 'study') return ['chamber', 'host', 'parlour'].includes(host.kind);
   if (room.kind === 'closet') return ['chamber', 'parlour', 'host', 'kitchen'].includes(host.kind);
-  return room.kind === 'store' && ['workshop', 'kitchen', 'stable'].includes(host.kind);
+  return room.kind === 'store' && ['workshop', 'kitchen', 'stable', 'buttery'].includes(host.kind);
+}
+
+/** The workplace a service room hangs off. A larder may stand behind the pantry
+ * of a kitchen, no further. */
+export function serviceHost(n: AccessNode): AccessNode | undefined {
+  const hosts = (room: AccessNode) => [...room.edges].filter(h => servicePair(room.room, h.room));
+  return hosts(n).find(h => Number.isFinite(h.depth) || (h.room.kind === 'buttery' && hosts(h).some(k => Number.isFinite(k.depth))));
 }
 
 /** A service annex may hang off its own workplace, never link two corridors. */
@@ -180,7 +187,7 @@ export function accessIssues(nodes: AccessNode[]) {
   const disconnected = nodes.filter(n => circulationRoom(n.room) && !Number.isFinite(n.depth));
   const indirect = nodes.filter(n => {
     if (Number.isFinite(n.depth) || circulationRoom(n.room)) return false;
-    if (import.meta.env.VITE_ATELIER_PILOT === '1' && n.shared !== undefined) return ![...n.edges].some(p => Number.isFinite(p.depth) && servicePair(n.room, p.room));
+    if (n.shared !== undefined) return !serviceHost(n);
     const support = ['store', 'buttery', 'closet', 'privy'].includes(n.room.kind);
     return !support || ![...n.edges].some(p => Number.isFinite(p.depth) && ['kitchen', 'workshop', 'parlour', 'hall', 'chamber'].includes(p.room.kind));
   });
@@ -197,7 +204,7 @@ export function auditRoutes(plan: InteriorPlan, ground: number) {
   // for inspection only, never propagate the public BFS through a workplace.
   for (const n of nodes) {
     if (n.shared === undefined || review.has(n) || Number.isFinite(n.depth)) continue;
-    n.parent = [...n.edges].find(p => Number.isFinite(p.depth) && servicePair(n.room, p.room));
+    n.parent = serviceHost(n);
   }
   return { floors, nodes, review };
 }

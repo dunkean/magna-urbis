@@ -10,8 +10,8 @@ import { area, valid } from './geometry';
 import { indoorCubicle, sanitation } from './lodgingServices';
 import { clip, shape } from './planFootprint';
 import { incoming } from './planOpenings';
-import { doorCandidates } from './pilotThreshold';
-import { openWorkshop } from './pilotRoles';
+import { doorCandidates } from './thresholds';
+import { openWorkshop } from './roomRoles';
 import type { PlanStorey } from './types';
 
 // A hall with multiple thresholds must still serve every tower. Cut bays

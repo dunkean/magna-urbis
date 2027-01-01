@@ -1,4 +1,6 @@
-import { reserveEditor } from './editorTab';
+/** Gallery of every building use on five fixed seeds. A click opens the building in the workshop.
+ * Verdicts, comments and archives are added on test pages only (`?test=1`). */
+import { draftKey, reserveEditor } from './editorTab';
 import { familyOf, isSite } from '../interiors/families';
 import { siteInput, isolatedModel, isolatedNames, isolatedSiteDesign, hasBank } from './isolatedSites';
 import type { CityPlacementRequest } from '../../ui/urbanSilhouettes';
@@ -6,12 +8,12 @@ import { SiteQueue } from './siteQueue';
 import './sheets.css';
 import { fr, t, uses as roleNames, workshopLabels, cultures } from './catalogue';
 import { el, button, field } from './controls';
-import { saveFile } from '../battlemap/dom';
 import { cultureRoles } from '../urbanEditOptions';
 import { painter, sheetDesign } from './sheetPreview';
 import { recommendedLot } from './variants';
-import { prepareCatalogue, inspectEnvelope, pilotDraftKey } from './catalogueDraw';
-import { round, sheetSeeds, cellKey, sheetRoles, reviewStore, type Decision, type Verdict } from './sheetReview';
+import { prepareCatalogue, inspectEnvelope } from './catalogueDraw';
+import { sheetSeeds, cellKey, sheetRoles } from './sheetReview';
+import { createVerdicts } from './sheetVerdicts';
 import type { Design } from './types';
 
 const url = new URL(location.href),
@@ -20,8 +22,9 @@ const root = el('main', 'mu-sheets'),
   controls = el('header'),
   line = el('nav'),
   grid = el('div', 'review-grid');
+const reviewing = params.get('test') === '1';
 const isolated = params.get('isolated') === '1';
-const lodging = !isolated && params.get('lodging') === '1';
+const lodging = reviewing && !isolated && params.get('lodging') === '1';
 const title = lodging ? t('Auberges et relais', 'Inns and lodgings') : isolated ? t('Sites isolés de MU', 'MU isolated sites') : t('Planches de bâtiments', 'Building sheets');
 document.title = title + ' · Magna Urbis';
 document.documentElement.lang = fr ? 'fr' : 'en';
@@ -74,15 +77,11 @@ const ordered =
       ].filter(r => Object.hasOwn(uses, r));
 const culture = menu(cultures, params.get('culture') || 'european-organic');
 const wealth = menu(Object.fromEntries(Array.from({ length: 21 }, (_, i) => [String(i * 5), i * 5 + ' %'])), params.get('wealth') || '55');
+const error = el('div', 'sheet-error');
+const fault = (e: unknown) => (error.textContent = String(e));
+const verdicts = reviewing ? createVerdicts({ roles: ordered, sheet: lodging ? 'lodging/' : isolated ? 'isolated/' : '', culture: () => culture.value, wealth: () => Number(wealth.value), fault }) : undefined;
 const scope = menu(
-  {
-    all: t('Toutes les fonctions', 'All uses'),
-    ...(!lodging && !isolated && { buildings: t('Bâtiments seuls', 'Buildings only'), grounds: t('Terrains et installations', 'Grounds and installations') }),
-    local: t('Usages locaux', 'Local uses'),
-    removed: t('Lignes retirées', 'Removed rows'),
-    todo: t('À vérifier', 'Pending'),
-    fix: t('À corriger', 'To fix'),
-  },
+  { all: t('Toutes les fonctions', 'All uses'), ...(!lodging && !isolated && { buildings: t('Bâtiments seuls', 'Buildings only'), grounds: t('Terrains et installations', 'Grounds and installations') }), local: t('Usages locaux', 'Local uses'), ...verdicts?.scopes },
   params.get('scope') || 'all',
 );
 const query = el('input');
@@ -90,53 +89,7 @@ query.type = 'search';
 query.value = params.get('q') ?? '';
 query.placeholder = t('Fonction ou identifiant…', 'Use or ID…');
 const view = menu({ outside: t('Extérieurs', 'Exteriors'), cut: t('Coupe du RDC', 'Ground cutaway') }, params.get('view') ?? 'outside');
-const stats = el('span', 'statistics'),
-  info = el('span', 'summary'),
-  error = el('div', 'sheet-error');
-const db = reviewStore();
-const fault = (e: unknown) => (error.textContent = String(e));
-// A hidden use is a reversible review filter across all wealth settings
-// for this culture. It never removes the generator, comments or decisions.
-const removed = new Set<string>();
-const hiddenKey = (c: string) => 'mu-workshop-hidden/' + (lodging ? 'lodging/' : isolated ? 'isolated/' : '') + c;
-function hiddenUses(c: string): string[] {
-  try {
-    const value = JSON.parse(localStorage.getItem(hiddenKey(c)) ?? '[]');
-    return Array.isArray(value) ? value.filter(r => ordered.includes(r)) : [];
-  } catch {
-    return [];
-  }
-}
-const dump = button(t('Exporter les avis', 'Export reviews'), async () => {
-  try {
-    const reviews = await db.read();
-    saveFile(
-      new Blob(
-        [
-          JSON.stringify(
-            {
-              round,
-              seeds: sheetSeeds,
-              reviews,
-              removed: Object.fromEntries(
-                Object.keys(cultures)
-                  .map(c => [c, hiddenUses(c)])
-                  .filter(([, v]) => v.length),
-              ),
-            },
-            null,
-            2,
-          ),
-        ],
-        { type: 'application/json' },
-      ),
-      'magna-urbis-' + round + '.json',
-    );
-  } catch (e) {
-    fault(e);
-  }
-});
-dump.title = t('Tous les avis enregistrés dans ce navigateur, toutes cultures et richesses confondues', 'All reviews in this browser across all cultures and wealth settings');
+const info = el('span', 'summary');
 const jump = menu({ '': t('Aller à une fonction…', 'Jump to use…') }, '');
 jump.className = 'jump';
 jump.setAttribute('aria-label', jump.options[0].text);
@@ -155,21 +108,27 @@ const switchSheet = (sites: boolean) =>
     },
     !lodging && sites === isolated,
   );
-const compareLodging = button(lodging ? t('Tous les bâtiments', 'All buildings') : t('Comparer les auberges', 'Compare inns'), () => {
-  for (const key of ['role', 'scope', 'view', 'q', 'isolated']) params.delete(key);
-  if (lodging) params.delete('lodging');
-  else params.set('lodging', '1');
-  location.assign(url);
-});
 const tabs = el('div', 'catalogue-tabs');
 const urban = switchSheet(false),
   rural = switchSheet(true);
 urban.setAttribute('aria-pressed', String(!lodging && !isolated));
 rural.setAttribute('aria-pressed', String(isolated));
 tabs.append(urban, rural);
-if (!lodging) tabs.append(compareLodging);
-else tabs.append(el('h1', '', title));
-heading.append(el('strong', '', 'Magna Urbis'), tabs, stats, print, dump);
+if (reviewing)
+  tabs.append(
+    button(lodging ? t('Tous les bâtiments', 'All buildings') : t('Comparer les auberges', 'Compare inns'), () => {
+      for (const key of ['role', 'scope', 'view', 'q', 'isolated']) params.delete(key);
+      if (lodging) params.delete('lodging');
+      else params.set('lodging', '1');
+      location.assign(url);
+    }),
+  );
+if (lodging) tabs.append(el('h1', '', title));
+heading.append(el('strong', '', 'Magna Urbis'), tabs, print);
+if (verdicts) {
+  print.before(verdicts.stats);
+  heading.append(verdicts.dump);
+}
 controls.append(field(t('Culture', 'Culture'), culture), field(t('Richesse', 'Wealth'), wealth), field(t('Afficher', 'Show'), scope), field(t('Rechercher', 'Search'), query), field(t('Vue', 'View'), view));
 const neighbours = el('div', 'culture-cycle');
 function step(by: number) {
@@ -229,19 +188,12 @@ async function edit(input: Design | (() => Promise<Design>)) {
     const design = typeof input === 'function' ? await input() : await prepareCatalogue(input).catch(error => inspectEnvelope(input, error));
     if (!editor.current()) return;
     const target = new URL(location.href);
-    for (const key of ['planches', 'isolated', 'lodging', 'role', 'culture', 'wealth', 'page', 'scope', 'view', 'q', 'compare', 'size']) target.searchParams.delete(key);
-    editor.load(target, { [pilotDraftKey]: JSON.stringify({ design, pilot: { engine: 'pilot', id: 'catalogue', draw: design.seed } }) });
+    for (const key of ['planches', 'isolated', 'lodging', 'role', 'culture', 'wealth', 'page', 'scope', 'view', 'q', 'size']) target.searchParams.delete(key);
+    editor.load(target, { [draftKey]: JSON.stringify({ design }) });
   } catch (e) {
     editor.fail();
     throw e;
   }
-}
-const values = new Map<string, Decision>();
-function count() {
-  const entries = [...values.values()].filter(e => !removed.has(e.role)),
-    ok = entries.filter(d => d.status === 'ok').length,
-    fix = entries.filter(d => d.status === 'fix').length;
-  stats.textContent = ok + ' ' + t('validés', 'approved') + ' · ' + fix + ' ' + t('à corriger', 'to fix') + ' · ' + ((ordered.length - removed.size) * sheetSeeds.length - ok - fix) + ' ' + t('à vérifier', 'pending');
 }
 const cache = new Map<string, Design>();
 let version = 0,
@@ -280,23 +232,9 @@ function addRow(grid: HTMLElement, role: string, revision: number) {
   const label = el('aside'),
     name = el('h2', '', uses[role]);
   label.dataset.index = grid.dataset.index;
-  const approve: (() => void)[] = [];
-  const approveRow = button(t('Valider la ligne', 'Approve row'), () => approve.forEach(f => f()));
-  approveRow.disabled = true;
-  approveRow.title = t('Valider les cases sans avis. Conserver les refus.', 'Approve pending cells. Keep rejected cases.');
   const source = pair ? (pair.variant === 'mu.city' ? t('MU · parcelle libre', 'MU · free plot') : t('Atelier · automatique', 'Workshop · automatic')) : role;
-  label.append(name, el('small', '', source), el('span', '', isolated ? (hasBank(role) ? t('Rive et route', 'River and road') : t('Route', 'Road')) : width + ' × ' + depth + ' m'), approveRow);
-  const restore = scope.value === 'removed';
-  const toggle = button(restore ? t('Rétablir la ligne', 'Restore row') : t('Retirer la ligne', 'Remove row'), () => {
-    const next = new Set(hiddenUses(c));
-    if (restore) next.delete(role);
-    else next.add(role);
-    try {
-      localStorage.setItem(hiddenKey(c), JSON.stringify([...next]));
-    } catch (e) {
-      fault(e);
-      return;
-    }
+  label.append(name, el('small', '', source), el('span', '', isolated ? (hasBank(role) ? t('Rive et route', 'River and road') : t('Route', 'Road')) : width + ' × ' + depth + ' m'));
+  const review = verdicts?.row(label, role, scope.value === 'removed', () => {
     const anchor = (grid.nextElementSibling ?? grid.previousElementSibling) as HTMLElement | null;
     const top = grid.parentElement!.scrollTop;
     params.delete('role');
@@ -306,20 +244,13 @@ function addRow(grid: HTMLElement, role: string, revision: number) {
       jump.value = anchor?.dataset.role ?? '';
     });
   });
-  toggle.className = 'remove-use';
-  label.append(toggle);
   grid.append(label);
-  let done = 0;
   for (const seed of sheetSeeds) {
-    const key = cellKey(role, seed),
-      entry = values.get(key);
-    let status: Verdict = entry?.status ?? 'todo',
-      design: Design | undefined,
-      site: CityPlacementRequest[] | undefined;
+    const key = cellKey(role, seed);
+    let design: Design | undefined, site: CityPlacementRequest[] | undefined;
     const tile = el('article'),
       canvas = el('canvas'),
       foot = el('footer'),
-      note = el('input'),
       warning = el('div', 'message');
     const open = button(
       '',
@@ -370,38 +301,13 @@ function addRow(grid: HTMLElement, role: string, revision: number) {
     open.setAttribute('aria-label', open.title);
     open.disabled = true;
     open.append(canvas, el('span', 'loading', t('Calcul…', 'Drawing…')));
-    const yes = button('✓', () => save(status === 'ok' ? 'todo' : 'ok'), false, t('Valider', 'Approve'));
-    const no = button('×', () => save(status === 'fix' ? 'todo' : 'fix'), false, t('À corriger', 'Needs work'));
-    yes.disabled = no.disabled = true;
-    note.disabled = true;
-    note.type = 'text';
-    note.maxLength = 500;
-    note.placeholder = t('Commentaire…', 'Comment…');
-    note.value = entry?.comment ?? '';
-    note.oninput = () => save(status);
     const detail = el('span');
-    foot.append(detail, yes, no);
+    foot.append(detail);
     tile.dataset.seed = String(seed);
     tile.dataset.role = role;
-    tile.append(open, warning, foot, note);
+    tile.append(open, warning, foot);
     grid.append(tile);
-    function mark() {
-      yes.setAttribute('aria-pressed', String(status === 'ok'));
-      no.setAttribute('aria-pressed', String(status === 'fix'));
-      tile.dataset.status = status;
-    }
-    function save(s: Verdict) {
-      status = s;
-      const decision = { culture: c, wealth: w, role, seed, status, comment: note.value, warning: warning.textContent || undefined, at: new Date().toISOString() };
-      values.set(key, decision);
-      mark();
-      count();
-      void db.save(decision).catch(fault);
-    }
-    mark();
-    approve.push(() => {
-      if (!yes.disabled && status === 'todo') save('ok');
-    });
+    const verdict = review?.tile(tile, foot, warning, seed);
     jobs.push({
       host: tile,
       async render() {
@@ -413,7 +319,8 @@ function addRow(grid: HTMLElement, role: string, revision: number) {
             const model = isolatedModel(requests);
             site = requests;
             paint(model, canvas);
-            open.disabled = yes.disabled = false;
+            open.disabled = false;
+            verdict?.drawn();
             detail.textContent = requests.reduce((n, r) => n + (r.preview?.length ?? 0), 0) + t(' corps', ' parts');
             return;
           }
@@ -443,7 +350,8 @@ function addRow(grid: HTMLElement, role: string, revision: number) {
           if (!tile.isConnected) return;
           paint(design, canvas, cut);
           if (revision !== version) return;
-          open.disabled = yes.disabled = false;
+          open.disabled = false;
+          verdict?.drawn();
           if (cut && design.generationNote) warning.textContent = design.generationNote;
           const rooms = design.levels.reduce((n, l) => n + ((l.layout ?? l.fixed)?.rooms.length ?? 0), 0);
           detail.textContent = design.levels.length + t(' niv.', ' fl.') + ' · ' + (cut ? rooms + t(' pièces', ' rooms') : design.levels[0].parts.length + t(' corps', ' parts'));
@@ -453,8 +361,7 @@ function addRow(grid: HTMLElement, role: string, revision: number) {
           tile.classList.add('failed');
         } finally {
           open.querySelector('.loading')?.remove();
-          no.disabled = note.disabled = false;
-          if (++done === sheetSeeds.length) approveRow.disabled = false;
+          verdict?.finished();
         }
       },
     });
@@ -497,19 +404,11 @@ async function refresh(keep = false) {
   print.disabled = true;
   const c = culture.value,
     w = Number(wealth.value);
-  const entries = await db.read(c, w).catch(e => {
-    if (revision === version) fault(e);
-    return [];
-  });
+  await verdicts?.load(() => revision !== version);
   if (revision !== version) return;
-  removed.clear();
-  for (const id of hiddenUses(c)) removed.add(id);
-  const option = scope.querySelector<HTMLOptionElement>('option[value=removed]')!;
-  option.text = t('Lignes retirées', 'Removed rows') + ' (' + removed.size + ')';
-  values.clear();
-  for (const entry of entries) if (Object.hasOwn(uses, entry.role)) values.set(cellKey(entry.role, entry.seed), entry);
-  count();
-  const roles = sheetRoles(ordered, uses, new Set(cultureRoles(c)), query.value, scope.value, values, removed).filter(r => (scope.value === 'grounds' ? isSite(familyOf(r)) : scope.value !== 'buildings' || !isSite(familyOf(r))));
+  const option = scope.querySelector<HTMLOptionElement>('option[value=removed]');
+  if (option && verdicts) option.text = verdicts.scopes.removed + ' (' + verdicts.removed.size + ')';
+  const roles = sheetRoles(ordered, uses, new Set(cultureRoles(c)), query.value, scope.value, verdicts?.values ?? new Map(), verdicts?.removed).filter(r => (scope.value === 'grounds' ? isSite(familyOf(r)) : scope.value !== 'buildings' || !isSite(familyOf(r))));
   info.textContent = lodging
     ? t('Même parcelle, culture, richesse et graine pour chaque paire. Cliquer pour ouvrir le plan.', 'Same lot, culture, wealth and seed in each pair. Click to open the plan.')
     : isolated
@@ -580,6 +479,6 @@ window.addEventListener('pagehide', event => {
   paint.dispose();
   cache.clear();
 });
-if (params.get('test') === '1' && params.get('bake') === '1') {
+if (reviewing && params.get('bake') === '1') {
   void import('./sheetArchive').then(m => m.installArchive(ordered, uses, paint));
 } else void refresh();

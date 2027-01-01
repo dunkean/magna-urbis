@@ -1,7 +1,7 @@
 import { cells, insidePlot } from './plotLimit';
 import { BOOL_GRID } from '../../gen/geo/bool';
 import { locate } from '../../gen/geo/split';
-import { heart, named, paintStorey, type StoreyLook } from '../interiors/draw';
+import { heart, named, paintStorey } from '../interiors/draw';
 import { circulationRoom, displayRoutes, type AccessNode } from './accessGraph';
 import { boardEditHints, type BoardMark } from './boardEditHints';
 import { roomLabel } from './roomLabels';
@@ -103,7 +103,7 @@ function activePlan(state: BoardState | undefined): { plan: InteriorPlan; index:
   if (fixed) return { plan: { storeys: [fixed], recipe: 'house', attic: false, fallback: 0, faults: [], culture: state.design.culture }, index: 0 };
 }
 
-export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents, look: Pick<StoreyLook, 'bedroomDoorSwing'> = {}): Board {
+export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents): Board {
   const context = canvas.getContext('2d');
   if (!context) throw new Error('The drafting board needs a 2D canvas');
   const ctx: CanvasRenderingContext2D = context;
@@ -315,7 +315,7 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents, look
     ctx.translate(width / 2 - centre.x * scale, height / 2 - centre.y * scale);
     ctx.scale(scale, scale);
     const detailed = scale >= 12 && useTextures;
-    paintStorey(ctx, renderPlan.plan, renderPlan.index, { ...look, floors: detailed || import.meta.env.VITE_ATELIER_PILOT === '1', repeatFloors: !detailed });
+    paintStorey(ctx, renderPlan.plan, renderPlan.index, { bedroomDoorSwing: true, floors: true, repeatFloors: !detailed });
     ctx.restore();
   }
 
@@ -569,21 +569,21 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents, look
     if (room) outline(shapeOf(room.outline), TEAL, 2.75, '#16776f33');
     if (renderPlan && access.length) {
       const s = renderPlan.plan.storeys[renderPlan.index];
-      const pilot = import.meta.env.VITE_ATELIER_PILOT === '1' && s.pilotAccess;
+      const checked = s.checkedAccess;
       const route = new Set<AccessNode>(state?.journey?.rooms);
       if (!state?.journey) for (let n = access[state?.selectedRoom ?? -1]; n; n = n.parent!) route.add(n);
       for (const n of access) {
-        if (pilot && review.has(n)) {
+        if (checked && review.has(n)) {
           outline(shapeOf(n.room.outline), INVALID, 2.5, '#d9543778', [5, 3]);
           continue;
         }
-        if (pilot && route.has(n)) {
+        if (checked && route.has(n)) {
           outline(shapeOf(n.room.outline), TEAL, 2.5, '#00857588');
           continue;
         }
-        if (!circulationRoom(n.room) && !(pilot && n.shared)) continue;
+        if (!circulationRoom(n.room) && !(checked && n.shared)) continue;
         const connected = Number.isFinite(n.depth);
-        outline(shapeOf(n.room.outline), connected ? TEAL : INVALID, 1, connected ? (route.has(n) ? '#008575a6' : pilot && route.size ? '#1f9f8720' : '#1f9f8760') : '#e5533994');
+        outline(shapeOf(n.room.outline), connected ? TEAL : INVALID, 1, connected ? (route.has(n) ? '#008575a6' : checked && route.size ? '#1f9f8720' : '#1f9f8760') : '#e5533994');
       }
       for (const d of s.doors) {
         if (d.front) {
@@ -591,11 +591,11 @@ export function createBoard(canvas: HTMLCanvasElement, events: BoardEvents, look
           continue;
         }
         const [a, b] = d.rooms;
-        if (!pilot && (b === null || ![a, b].some(i => circulationRoom(access[i].room)))) continue;
-        if (b === null && !d.pilotCourt && !state?.journey?.doors.has(d)) continue;
+        if (!checked && (b === null || ![a, b].some(i => circulationRoom(access[i].room)))) continue;
+        if (b === null && !d.courtDoor && !state?.journey?.doors.has(d)) continue;
         const p = screen(d.at);
         const focus = state?.journey ? state.journey.doors.has(d) : route.has(access[a]) && (b === null ? access[a].entry === d : route.has(access[b]));
-        const clear = pilot ? !review.has(access[a]) && (b === null || !review.has(access[b])) : b !== null && Number.isFinite(access[a].depth) && Number.isFinite(access[b].depth);
+        const clear = checked ? !review.has(access[a]) && (b === null || !review.has(access[b])) : b !== null && Number.isFinite(access[a].depth) && Number.isFinite(access[b].depth);
         ctx.beginPath();
         ctx.arc(p.x, p.y, focus ? 5 : 3, 0, 2 * Math.PI);
         ctx.fillStyle = focus ? '#ffbc42' : clear ? TEAL : INVALID;

@@ -34,9 +34,10 @@
  *            | "W" id record                      wall override keyed by its enclosure id
  *                                                 records and ids: cityCodeRecords.ts
  *   pins     = (x y)+                             integer world metres, fixed width = digits of the region size
- *   extras   = mode base64url                     optional names, pin texts and exact road overrides (cityCodeExtras.ts)
+ *   extras   = mode base64url                     optional names, pin texts, exact road overrides (cityCodeExtras.ts) and every
+ *                                                 setting the sections above do not give back (cityCodeRemainder.ts)
  *
- * What the code leaves out is listed in NOT_IN_CODE (cityCodeRecords.ts): use the project export for it.
+ * What the code leaves out is listed in NOT_IN_CODE (cityCodeRemainder.ts): use the project export for it.
  * The debug text (cityDebugText) adds a build line and one `#n x=… y=… text` line per pin. */
 import defaults from './cityCodeDefaults.json';
 import { climateZoneBiome } from '../gen/biomes';
@@ -45,7 +46,6 @@ import type { V2Settings } from './contracts';
 import { automaticCulture } from './environmentCultures';
 import { effectiveTerrainSettings } from './terrainSettings';
 import { validateSettings } from './project';
-import { standaloneBuildingsOf } from './standaloneBuildings';
 import { adaptedExtent, defaultSettings } from './settings';
 import { writeGenerationSeed } from '../../../rust/bridge/generationSeed';
 import { applyExternalCity, parseExternalCity } from './externalCity';
@@ -64,7 +64,8 @@ import { COUNTABLE } from './programmeCounts';
 import { normalizeProgrammeCounts, type BlockOverride, type ParcelOverride, type QuarterOverride, type WallOverride } from '../../../rust/bridge/urbanConfig';
 import { codedRecord, readId, readRecord, writeId, writeRecord } from './cityCodeRecords';
 import { sharedPins, sharedSettings } from './gameNotes';
-import { applyCityCodeExtras, cityCodeExtras, readExtras, writeExtras } from './cityCodeExtras';
+import { applyCityCodeExtras, cityCodeExtras, readExtras, validProgramme, writeExtras } from './cityCodeExtras';
+import { applyRemainder, codeRemainder, holdsAny, NOT_IN_CODE } from './cityCodeRemainder';
 import type { HouseEditConfig } from '../../../rust/bridge/urbanHouseEdits';
 
 /** Thrown for text that is neither a city code nor a known external city; localised in cityCodeSharing. */
@@ -432,11 +433,10 @@ function headerSettings(seed: string, header: readonly number[]): V2Settings {
   return settings;
 }
 /** An imported or hand-drawn relief or coast: the code says it misses ("*"), the heightmap or project export goes with it. */
-export const reliefNotInCode = (settings: V2Settings): boolean =>
-  !!(settings.options.importedHeight || settings.decor || settings.terrain?.sketch || settings.terrain?.zones || settings.terrain?.modification || settings.terrain?.harbourApron || settings.terrain?.coastTrace || settings.terrain?.importedRiver);
-/** The project holds changes its code cannot give back: a relief drawn or imported, strokes or rivers on the map itself, or
- * houses moved, copied, deleted, protected or placed alone. Road and street edits travel in the code (cityCodeExtras.ts). */
-export const mapNotInCode = (settings: V2Settings, world: World | undefined, mods: readonly unknown[]): boolean => reliefNotInCode(settings) || !!world?.stats[HAND_EDITED] || mods.length > 0 || (settings.landEdits?.length ?? 0) > 0 || standaloneBuildingsOf(settings).length > 0;
+const reliefNotInCode = (settings: V2Settings): boolean => holdsAny(settings, NOT_IN_CODE.relief);
+/** The project holds changes its code cannot give back: a relief drawn or imported, strokes or rivers on the map itself,
+ * land shapes, houses moved, copied, deleted, protected or placed alone, or workshop buildings. */
+export const mapNotInCode = (settings: V2Settings, world: World | undefined, mods: readonly unknown[]): boolean => !!world?.stats[HAND_EDITED] || mods.length > 0 || Object.values(NOT_IN_CODE).some(entry => 'changesMap' in entry && holdsAny(settings, entry));
 const HAND_EDITED = 'v2.handEdited';
 /** Marks a map changed by a stroke or a river edit; a newly generated terrain starts without the mark. */
 export const byHand = (world: World): World => ({ ...world, stats: { ...world.stats, [HAND_EDITED]: 1 } });
@@ -445,7 +445,25 @@ const SPLIT_KEY = /^(.*)\/(\d+)$/;
 const QUARTER_KEY = /^\d+(?:\/\d+)?$/;
 const BLOCK_KEY = /^block:(?:[0-9a-f]{16}|\d+\.\d+)(?:\/\d+)?$/;
 
-export function cityCodeModel(settings: V2Settings, blockAddress?: BlockAddress): CodeModel {
+/** The recipe with its block edits named by position in the plan, as a code names them. */
+function withBlockPositions(settings: V2Settings, blockAddress: BlockAddress): V2Settings {
+  const local = { ...settings.urban?.local };
+  for (const [key, controls] of Object.entries(local)) {
+    const blocks = controls.parcels?.overrides?.blocks;
+    if (!blocks) continue;
+    const positioned = Object.entries(blocks).map(([saved, override]) => {
+      const [, source, part] = SPLIT_KEY.exec(saved) ?? [saved, saved],
+        address = BLOCK_POSITION_KEY.test(source) ? undefined : blockAddress(key, source);
+      return [address ? blockPositionKey(...address) + (part ? `/${part}` : '') : saved, override];
+    });
+    local[key] = { ...controls, parcels: { ...controls.parcels, overrides: { ...controls.parcels!.overrides, blocks: Object.fromEntries(positioned) } } };
+  }
+  return { ...settings, urban: { ...settings.urban, local } };
+}
+
+/** The short code of a recipe. Snapshot-only edits stay in the project file. */
+export function encodeCityCode(settings: V2Settings, blockAddress?: BlockAddress): string {
+  if (blockAddress && settings.urban?.local) settings = withBlockPositions(settings, blockAddress);
   const seed = portableGenerationSeed(settings);
   if (!SEED_PATTERN.test(seed.base)) throw new Error('The root seed must be 6 characters of the code alphabet.');
   const header = headerOf(settings, codeBaseline()),
@@ -575,15 +593,13 @@ export function cityCodeModel(settings: V2Settings, blockAddress?: BlockAddress)
     const blocks = Object.entries(urban.parcels?.overrides?.blocks ?? {}).flatMap(([saved, override]) => {
       const split = SPLIT_KEY.exec(saved),
         source = split?.[1] ?? saved,
-        position = BLOCK_POSITION_KEY.exec(source),
-        address = position ? ([Number(position[1]), Number(position[2])] as const) : blockAddress?.(key, source);
+        position = BLOCK_POSITION_KEY.exec(source);
       if (split || structural(override)) {
-        const id = address ? blockPositionKey(...address) + (split ? `/${split[2]}` : '') : saved;
         const record = codedRecord(override);
-        if (record && BLOCK_KEY.test(id)) byId.push({ kind: 'block', id, record });
+        if (record && BLOCK_KEY.test(saved)) byId.push({ kind: 'block', id: saved, record });
         return [];
       }
-      return address ? [{ address, override }] : [];
+      return position ? [{ address: [Number(position[1]), Number(position[2])] as const, override }] : [];
     });
     blocks.sort((a, b) => a.address[0] - b.address[0] || a.address[1] - b.address[1]);
     for (const { address, override } of blocks) subdivision([n, ...address], 'block', override);
@@ -598,14 +614,20 @@ export function cityCodeModel(settings: V2Settings, blockAddress?: BlockAddress)
   if (exact.length) extras.exact = exact;
   if (Object.keys(variations).length) extras.variations = variations;
   if (exactPlaces) extras.custom = custom;
-  if (Object.keys(extras).length) model.extras = extras;
-  return model;
+  // What the sections above say, as a reader of the code gets it; the rest of the recipe follows by path.
+  const code = formatCode(model),
+    rest = codeRemainder(shared, recipeOf({ ...parseCode(code), extras }));
+  if (rest.length) extras.rest = rest;
+  return Object.keys(extras).length ? `${code}:${writeExtras(extras)}` : code;
 }
-/** The short code of a recipe. Snapshot-only edits stay in the project file. */
-export function encodeCityCode(settings: V2Settings, blockAddress?: BlockAddress): string {
-  return formatCode(cityCodeModel(settings, blockAddress));
+function settingsFromModel(model: CodeModel): V2Settings {
+  const settings = recipeOf(model);
+  for (const controls of [settings.urban, ...Object.values(settings.urban?.local ?? {})]) if (controls?.layout?.programme !== undefined && !validProgramme(controls.layout.programme)) throw new Error(INVALID_CODE);
+  validateSettings(settings);
+  return settings;
 }
-export function settingsFromModel(model: CodeModel): V2Settings {
+/** The recipe a code describes, not yet checked. */
+function recipeOf(model: CodeModel): V2Settings {
   const settings = headerSettings(model.seed, model.header);
   // No engine choice in the recipe: the town follows the opening page's engine (`runtime.backend`), as the shared
   // town did. A `backend` written here would pin every town of a code with edits to the browser engine.
@@ -684,7 +706,7 @@ export function settingsFromModel(model: CodeModel): V2Settings {
     else if (scope === 'urban') writeSettingPath(key ? ((urbanRoot().local ??= {})[key] ??= {}) : urbanRoot(), path, value);
     else throw new Error(INVALID_CODE);
   }
-  validateSettings(settings);
+  if (model.extras?.rest) applyRemainder(settings, model.extras.rest);
   return settings;
 }
 

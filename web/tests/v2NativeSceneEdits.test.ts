@@ -228,4 +228,15 @@ describe('storeys, height and roof changed by hand', () => {
   it('makes a flat roof at the same height', () => {
     expect(patchedPiece(piece, house.poly, house, { ...house, roof: 'flat' })).toMatchObject({ roof: 'flat', rise_m: 0, eave_m: 11, ridges: [] });
   });
+
+  it('turns the rooms drawn in the workshop with their building, and drops them from a stretched one', () => {
+    const home = { id: 'a', footprint: [], volumes: [], roof_footprint: [], programme: { workshop: { name: 'a', source: '{}' }, workshopFrame: { center: { x: 10, y: 0 }, angle: 30 } } } as unknown as Parameters<typeof transformPlacedBuilding>[0];
+    const programme = (t: Parameters<typeof transformPlacedBuilding>[1]) => (transformPlacedBuilding(home, t, { x: 0, y: 0 }) as unknown as { programme: { workshop?: object; workshopFrame?: { center: { x: number; y: number }; angle: number } } }).programme;
+    const { workshop, workshopFrame } = programme({ dx: 1, dy: 0, angle: 90 });
+    expect(workshop).toEqual({ name: 'a', source: '{}' });
+    expect(workshopFrame!.angle).toBe(120);
+    expect(workshopFrame!.center.x).toBeCloseTo(1);
+    expect(workshopFrame!.center.y).toBeCloseTo(10);
+    expect(programme({ dx: 0, dy: 0, angle: 0, stretch: { along: 1.5, across: 1, axis: 0 } })).toEqual({});
+  });
 });

@@ -433,7 +433,7 @@ export interface LiveCityEnv {
   water?(): Float32Array | undefined;
   invalidate(): void;
   selectedBuilding?(): string | undefined;
-  eraseCanopy?(viewport: Rect4, town: Rect4, width: number, height: number): void;
+  eraseCanopy?(viewport: Rect4, width: number, height: number): void;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

@@ -76,6 +76,8 @@ export interface Design {
 export interface Proposal {
   plan: InteriorPlan;
   warnings: string[];
+  /** The warnings about functions the building could not hold, kept with the design. */
+  reduced: string[];
   walk?: [number, number][];
 }
 export type Operation = 'union' | 'intersection' | 'difference';

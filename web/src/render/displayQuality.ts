@@ -1,4 +1,3 @@
-import { ultraTown } from './ultraPilot';
 /**
  * Live recipe quality and URL override. Captures always stay full.
  * Light is a flat cartographic display, at every zoom: palette + hillshade instead of procedural ground/crowns,
@@ -43,7 +42,7 @@ const stored = read(DISPLAY_QUALITY_STORAGE_KEY),
 let override = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('quality');
 if (override !== 'full' && override !== 'light') override = null;
 let preference: DisplayQuality = valid(stored) ? stored : 'auto';
-let detail: RoofMode = ultraTown && new URLSearchParams(location.search).get('villeUltra') === '1' ? 'ultra' : ROOF_MODES.includes(storedDetail as RoofMode) ? (storedDetail as RoofMode) : DEFAULT_ROOF_MODE;
+let detail: RoofMode = ROOF_MODES.includes(storedDetail as RoofMode) ? (storedDetail as RoofMode) : DEFAULT_ROOF_MODE;
 let treeModel: TreeModel | 'auto' = storedTreeModel === 'blob' || storedTreeModel === 'billboard' ? storedTreeModel : 'auto';
 const LIVE_PIXEL_RATIO_CAP = 1.5;
 let policy: ResolvedDisplayQuality | undefined,

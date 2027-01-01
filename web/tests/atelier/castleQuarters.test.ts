@@ -1,4 +1,4 @@
-import { beforeEach, afterEach, vi, expect, it } from 'vitest';
+import { expect, it } from 'vitest';
 import { example } from '../../src/v2/atelier/document';
 import { stronghold } from '../../src/v2/atelier/stronghold';
 import { accessGraph, accessIssues } from '../../src/v2/atelier/accessGraph';
@@ -7,9 +7,6 @@ import { facadeDetails } from '../../src/v2/atelier/facadeDetails';
 import { projectCity } from '../../src/v2/atelier/projection';
 import { standaloneFarmstead } from '../../src/v2/standaloneBuildings';
 import { sheetSeeds } from '../../src/v2/atelier/sheetReview';
-
-beforeEach(() => vi.stubEnv('VITE_ATELIER_PILOT', '1'));
-afterEach(() => vi.unstubAllEnvs());
 
 const role = 'defence.castle.european',
   culture = 'european-organic';

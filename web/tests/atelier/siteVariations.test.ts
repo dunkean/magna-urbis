@@ -3,6 +3,7 @@ import { bbox } from '../../src/gen/core/geom';
 import { pointInRing } from '../../src/gen/geo/poly';
 import { example, level, part } from '../../src/v2/atelier/document';
 import { combine, polygon, validateDesign } from '../../src/v2/atelier/geometry';
+import { townDesign } from '../../src/v2/atelier/massing';
 import { sheetSeeds } from '../../src/v2/atelier/sheetReview';
 import { siteFamily, yardServices } from '../../src/v2/atelier/siteFamily';
 
@@ -79,5 +80,17 @@ describe('Workshop site variations', () => {
     const annexes = base.parts.filter(p => p.annexUse);
     expect(annexes.length).toBeGreaterThan(0);
     for (const p of annexes) expect(p.outer.every(q => pointInRing(court.outer, q))).toBe(true);
+  });
+
+  it('draws different open sites on the same parcel without inheriting basement levels', async () => {
+    const source = example(true);
+    const d = { ...source, role: 'sacred_grove', basements: 1, levels: [level(), ...source.levels], setting: 'fantasy' as const };
+    const first = await townDesign(d, 24, 22, 'site.round', 0.6, { varyOpenSite: true });
+    const second = await townDesign({ ...d, seed: d.seed + 1 }, 24, 22, 'site.round', 0.6, { varyOpenSite: true });
+    expect(first.lot).toEqual(second.lot);
+    expect(first.setting).toBe('fantasy');
+    expect(first.basements).toBeUndefined();
+    expect(first.levels).toHaveLength(1);
+    expect(first.levels[0].parts[0].outer).not.toEqual(second.levels[0].parts[0].outer);
   });
 });

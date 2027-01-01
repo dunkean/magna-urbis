@@ -36,7 +36,7 @@ describe('physical crown profiles', () => {
   });
 
   it('resolves secondary sprays only in Extra, within the original tuft at every zoom', () => {
-    expect(TREE_CROWN_FS).toContain('uExtraFoliage&&uPaper.a==0.?smoothstep(24.,94.,crownModel.x):0.');
+    expect(TREE_CROWN_FS).toContain('uExtraFoliage?smoothstep(24.,94.,crownModel.x):0.');
     expect(TREE_CROWN_FS).toContain('hub+axis*(tuft.w*detail*l)');
     expect(TREE_CROWN_FS).toContain('tuft.w*(1.-detail*l)');
     for (const [, , , radius] of BROAD_TUFTS) {

@@ -173,7 +173,7 @@ export class ComposedView {
       boardwalks: () => (this.shows('buildings') ? this.buildings?.boardwalkCoverage : undefined),
       dugMoats: () => this.volumes.moatsDug(),
       selectedBuilding: () => this.highlighted,
-      eraseCanopy: (viewport, town, width, height) => this.groundLayer?.eraseTownCanopy(viewport, town, width, height),
+      eraseCanopy: (viewport, width, height) => this.groundLayer?.eraseTownCanopy(viewport, width, height),
       invalidate: map.compose,
     };
     this.volumes = new WorldVolumes(

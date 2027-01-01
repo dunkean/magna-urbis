@@ -47,12 +47,6 @@ export function withPayloadOptions(source: string, options: EmbedOptions): strin
   else delete data.magnaUrbis;
   return JSON.stringify(data);
 }
-/** FMG's burg id in the payload. */
-export const payloadBurg = (source: string): number | string | undefined => {
-  const id = payload(source)?.i;
-  return typeof id === 'number' || typeof id === 'string' ? id : undefined;
-};
-
 const storageKey = (seed: string) => 'magna-urbis:burg-options:' + seed;
 export function storedOptions(seed: string): EmbedOptions | undefined {
   try {
@@ -82,31 +76,4 @@ export function resolveEmbedOptions(source: string, seed: string, chosen: string
     }
   }
   return payloadOptions(source) ?? storedOptions(seed) ?? {};
-}
-
-/** The cultures a burg may take: fantasy (the Underdark ones included), then medieval and ancient, then modern and
- * futuristic (`era` of each id). */
-export function embedCultureChoices(era: (id: string) => string | undefined): { fantasy: string[]; historical: string[]; modern: string[] } {
-  const underground = new Set(UNDERDARK_CULTURES);
-  const groups = { fantasy: [] as string[], historical: [] as string[], modern: [] as string[] };
-  for (const id of known) (FANTASY_CULTURES.has(id) || underground.has(id) ? groups.fantasy : era(id) ? groups.modern : groups.historical).push(id);
-  return groups;
-}
-const viewKey = (seed: string) => 'magna-urbis:burg-view:' + seed;
-/** The view a burg's preview was last left in: its next opening shows it again. */
-export type EmbedView = 'plan' | 'detail';
-export function storedView(seed: string): EmbedView | undefined {
-  try {
-    const value = localStorage.getItem(viewKey(seed));
-    return value === 'plan' || value === 'detail' ? value : undefined;
-  } catch {
-    return undefined;
-  }
-}
-export function storeView(seed: string, view: EmbedView): void {
-  try {
-    localStorage.setItem(viewKey(seed), view);
-  } catch {
-    /* The frame's hash still carries it. */
-  }
 }

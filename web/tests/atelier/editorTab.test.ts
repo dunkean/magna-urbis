@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { reserveEditor, transferKey, plotKey, targetKey } from '../../src/v2/atelier/editorTab';
+import { reserveEditor, trackEditor, transferKey, plotKey, targetKey } from '../../src/v2/atelier/editorTab';
 
 it('reuses one tab, cancels stale loads, protects edits and disconnects the previous building', () => {
   const items = new Map<string, string>();
@@ -24,6 +24,21 @@ it('reuses one tab, cancels stale loads, protects edits and disconnects the prev
     expect(release).toHaveBeenCalledOnce();
     expect(open).toHaveBeenCalledOnce();
     expect(Object.fromEntries(items)).toEqual({ [transferKey]: 'tower' });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('asks before leaving unsaved work only', () => {
+  const page = new EventTarget();
+  vi.stubGlobal('window', page);
+  try {
+    let status: 'clean' | 'edited' = 'clean';
+    trackEditor(() => status);
+    const leave = () => page.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+    expect(leave()).toBe(true);
+    status = 'edited';
+    expect(leave()).toBe(false);
   } finally {
     vi.unstubAllGlobals();
   }

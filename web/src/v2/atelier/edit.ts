@@ -1,5 +1,5 @@
 import { canPlace, inRoom } from './roomFurnish';
-import { manualThreshold } from './pilotThreshold';
+import { manualThreshold } from './thresholds';
 import { convexHull, distToSeg } from '../../gen/geo/poly';
 import type { FittingKind, PlanDoor, PlanFitting, PlanRoom, PlanWindow } from '../interiors/contract';
 import { alongWall, insideRing, wallsOf, type Wall } from '../interiors/walls';
@@ -64,7 +64,7 @@ const removeOpening = (storey: PlanStorey, item: Opening): PlanStorey => (isDoor
 function placeOpening(storey: PlanStorey, item: Opening, wallAt: Point, requireOuter: boolean | undefined, refuse: Refuse): PlanStorey {
   const width = item.width;
   if (!Number.isFinite(width) || width < 0.25) refuse('Set an opening width of at least 0.25 m.', 'Indiquez une largeur d’ouverture d’au moins 0,25 m.');
-  const guided = import.meta.env.VITE_ATELIER_PILOT === '1' && storey.pilotAccess && isDoor(item);
+  const guided = storey.checkedAccess && isDoor(item);
   const walls = guided ? wallsOf(storey) : withoutOpenings(storey);
   const hint = guided ? manualThreshold(storey, walls, wallAt, width, WALL_PICK, requireOuter === false) : undefined;
   if (guided && !hint) refuse('Choose a wall between rooms or on the facade.', 'Visez un mur entre pièces ou une façade.');
@@ -83,14 +83,14 @@ function placeOpening(storey: PlanStorey, item: Opening, wallAt: Point, requireO
   const placed = openingAt(item, storey.rooms, wall, offset);
   if (!placed) refuse('The adjacent rooms could not be found.', 'Les pièces adjacentes sont introuvables.');
   if (isDoor(placed)) {
-    if (import.meta.env.VITE_ATELIER_PILOT === '1' && storey.pilotAccess && wall.outer && (placed.pilotCourt || storey.doors.some(d => d.pilotCourt) || storey.doors.some(d => d.front))) {
+    if (storey.checkedAccess && wall.outer && (placed.courtDoor || storey.doors.some(d => d.courtDoor) || storey.doors.some(d => d.front))) {
       // Re-evaluate the *new* face of a moved door. A backyard service
       // exit is not a public route just because it used to face the court.
       const envelope = convexHull(storey.rooms.flatMap(r => r.outline));
       const owner = placed.rooms[0];
       const separate = storey.rooms.length > 1 && !walls.some(w => !w.outer && !w.loose && roomSides(storey.rooms, w).includes(owner));
-      if (separate || ((placed.pilotCourt || storey.doors.some(d => d.pilotCourt)) && insideRing(envelope, alongWall(wall, offset, -0.36)))) placed.pilotCourt = true;
-      else delete placed.pilotCourt;
+      if (separate || ((placed.courtDoor || storey.doors.some(d => d.courtDoor)) && insideRing(envelope, alongWall(wall, offset, -0.36)))) placed.courtDoor = true;
+      else delete placed.courtDoor;
     }
     return { ...storey, doors: [...storey.doors, placed] };
   }

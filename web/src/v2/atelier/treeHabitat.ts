@@ -160,7 +160,7 @@ export function treeStoreys(d: Design, arcane = false): PlanStorey[] | undefined
     if (Math.abs(minX + maxX) > 0.01 || Math.abs(minY + maxY) > 0.01 || !has(core, { x: 0, y: 0 })) return;
     radius = Math.min(radius, maxX, maxY);
     if (!floor && dist(d.entrance, { x: 0, y: maxY }) > 0.01) return;
-    const s: PlanStorey = { pilotAccess: true, rooms: [], doors: [], windows: [], stairs: [], hearths: [] };
+    const s: PlanStorey = { checkedAccess: true, rooms: [], doors: [], windows: [], stairs: [], hearths: [] };
     const room = (p: Part, kind: PlanStorey['rooms'][number]['kind']) => {
       s.rooms.push({ kind, outline: structuredClone(p.outer), area: area(p), body: s.rooms.length });
     };

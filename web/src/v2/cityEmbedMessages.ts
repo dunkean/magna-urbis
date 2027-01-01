@@ -129,19 +129,3 @@ export function localizeCityEmbed(root: HTMLElement, language: string): void {
     }
   }
 }
-
-/** Labels are translated independently; imported culture names and compass directions remain user data. */
-export function cityEmbedSummary(hints: ExternalCityHints, cultureBase: string | null, language = 'en'): string {
-  const translate = (text: string) => cityEmbedText(text, language);
-  const population = (hints.population ?? 2500).toLocaleString(language);
-  const populationText = loaded.get(language)?.['{{- population}} people'];
-  return [
-    cultureBase ?? hints.culture?.replaceAll('-', ' '),
-    populationText ? populationText.replace('{{- population}}', population) : `${population} ${translate('people')}`,
-    (hints.coast ?? 'none') !== 'none' ? `${translate('Coast')} ${hints.coast}` : translate('Inland'),
-    hints.river && hints.river !== 'none' ? translate('River') : '',
-    hints.walls ? translate('Walls') : '',
-  ]
-    .filter(Boolean)
-    .join(' · ');
-}

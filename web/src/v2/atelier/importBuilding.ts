@@ -28,7 +28,6 @@ import type { Design, InteriorPlan, IsolatedSite, Point, Shape } from './types';
 
 interface BuildingImport {
   name: string;
-  atelierPilot?: unknown;
   load: () => Design;
 }
 type Body = FreePlotBuilding['parts'][number];
@@ -248,16 +247,14 @@ export async function importBuildings(file: File): Promise<BuildingImport[]> {
   const text = await file.text();
   if (/\.mub\.json$/i.test(file.name)) {
     const design = readDesign(text);
-    const meta = import.meta.env.VITE_ATELIER_PILOT === '1' ? JSON.parse(text).atelierPilot : undefined;
-    return [{ name: design.name, ...(meta && { atelierPilot: meta }), load: () => structuredClone(design) }];
+    return [{ name: design.name, load: () => structuredClone(design) }];
   }
   const value: unknown = JSON.parse(text);
   if (!record(value)) throw invalid();
   if (value.format === 'magna-urbis-v2') return projectImports(parsedProject(reviveProject(value)));
   if (value.version === 1 && Array.isArray(value.levels)) {
     const design = readDesign(text);
-    const meta = import.meta.env.VITE_ATELIER_PILOT === '1' ? value.atelierPilot : undefined;
-    return [{ name: design.name, ...(meta ? { atelierPilot: meta } : {}), load: () => structuredClone(design) }];
+    return [{ name: design.name, load: () => structuredClone(design) }];
   }
   if (record(value.card) && record(value.plan)) {
     const name = typeof value.name === 'string' && value.name.trim() ? value.name.trim() : file.name.replace(/\.json$/i, '');

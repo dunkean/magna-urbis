@@ -126,7 +126,7 @@ float firCrown(vec3 p,vec3 v,float eyeAt,out vec3 face,out vec3 finish){
   face=vec3(0.);finish=vec3(0.);
   float phase=crownRotation.z;
   float fine=smoothstep(6.,38.,crownModel.x);
-  float sprays=uExtraFoliage&&uPaper.a==0.?smoothstep(20.,95.,crownModel.x):0.;
+  float sprays=uExtraFoliage?smoothstep(20.,95.,crownModel.x):0.;
   float side=p.x*v.y-p.y*v.x;
   vec2 tilt=vec2(.085,.062);
   for(int i=0;i<uCrownCounts.y;i++){
@@ -225,7 +225,7 @@ float treeGroups(vec3 p,vec3 v,float eyeAt,bool parasol,
   if(side*side>1.082*axis2)return at;
   vec3 seed=fract(crownRotation.z*vec3(.417,.715,.239));
   float resolved=smoothstep(5.,26.,crownModel.x);
-  float detail=uExtraFoliage&&uPaper.a==0.?smoothstep(24.,94.,crownModel.x):0.;
+  float detail=uExtraFoliage?smoothstep(24.,94.,crownModel.x):0.;
   float vigour=(seed.x-.5)*.12+.05*(1.-resolved);
   vec3 fork=vec3(0.,0.,-1.);
   // Keep the outer bound uniform. Statically expanding every spray of

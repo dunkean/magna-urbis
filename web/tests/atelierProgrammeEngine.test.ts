@@ -5,7 +5,7 @@ import { propose } from '../src/v2/atelier/propose';
 import type { Design, Part } from '../src/v2/atelier/types';
 import type { PlanStorey } from '../src/v2/interiors/contract';
 
-vi.mock('../src/v2/interiors/plans', () => ({ interiorPlan: vi.fn().mockRejectedValue(new Error('offline')) }));
+vi.mock('../src/v2/interiors/plans', () => ({ interiorPlan: vi.fn().mockResolvedValue({ storeys: [], attic: false, fallback: 2, faults: [], recipe: 'church' }) }));
 
 const box = (x: number) => rectangle({ x, y: 0 }, { x: x + 7, y: 6 });
 const floor = (count: number): PlanStorey => ({ rooms: Array.from({ length: count }, (_, i) => ({ kind: 'cell', outline: box(7 * i).outer, body: i, area: 36 })), stairs: [], windows: [], doors: [], hearths: [] });
@@ -75,7 +75,7 @@ describe('Atelier building-wide programme', () => {
     s.rooms[2].area = 1;
     const warnings = allocateProgramme('civic.academy', [s], 3, [], []);
     expect(uses([s])).toEqual(['classroom', 'passage', 'cell']);
-    expect(warnings.join(' ')).toMatch(/dortoir.*cuisine.*réfectoire.*bibliothèque/);
+    expect(warnings.join(' ')).toMatch(/dormitory.*kitchen.*refectory.*library/);
   });
 
   it('retains a complete classroom grid while furnishing the empty dormitory', () => {

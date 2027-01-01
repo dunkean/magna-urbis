@@ -51,15 +51,35 @@ export interface BuildingEditConflict {
   reinstated: boolean;
 }
 const origins = new WeakMap<UrbanBuilding, BuildingOrigin>();
-/** Buildings made by an edit (moved, patched, copied): never part of a generated layer. */
-const editProducts = new WeakSet<UrbanBuilding>();
-/** Edited town layer -> the generated layer it was made from. A direct map edit stores the edited world as its new
- * pristine: edits then apply to the generated layer again, never on top of their own result. */
+/** Edited town layer -> the generated layer it was made from, and the same by its list of buildings: a copy of the
+ * layer with other streets or names keeps that list. */
 const pristineLayers = new WeakMap<UrbanLayer, UrbanLayer>();
-/** True when this town layer already carries applied building edits that cannot be traced back to its generated
- * layer (a direct map edit rebuilt the layer object): reapplying the edits would move or copy twice. */
-export function layerHasBakedEdits(layer: UrbanLayer | undefined): boolean {
-  return !!layer && !pristineLayers.has(layer) && layer.buildings.some(b => editProducts.has(b));
+const pristineOfBuildings = new WeakMap<UrbanBuilding[], UrbanLayer>();
+/** The layer without the building edits it shows; itself when it shows none. */
+function generatedLayer(layer: UrbanLayer): UrbanLayer {
+  const known = pristineLayers.get(layer);
+  if (known) return known;
+  const source = pristineOfBuildings.get(layer.buildings);
+  return source ? { ...layer, buildings: source.buildings, masses: source.masses } : layer;
+}
+/**
+ * A map edited as it is shown (a road, a relief, a town drawn again) told apart into the generated map, without any
+ * building edit, and the map to show. Only the generated one may be saved or given to a run: the edits are applied to
+ * it again, and twice on a map that already shows them. Towns that still show theirs keep their layer.
+ */
+export function separateBuildingEdits(shown: World, edits: unknown[]): { pristine: World; world: World } {
+  const generated = (layer: UrbanLayer | undefined) => layer && generatedLayer(layer);
+  const urban = generated(shown.urban),
+    settlements = shown.settlements?.map(place => {
+      const own = place.urban === shown.urban ? urban : generated(place.urban);
+      return own === place.urban ? place : { ...place, urban: own };
+    });
+  const clean = urban === shown.urban && !settlements?.some((place, i) => place !== shown.settlements![i]);
+  const toShow = edits.filter(edit => {
+    const layer = isBuildingEdit(edit) && townUrban(shown, edit.settlement);
+    return layer && !pristineLayers.has(layer);
+  });
+  return { pristine: clean ? shown : { ...shown, urban, settlements }, world: toShow.length ? applyBuildingEdits(shown, toShow).world : shown };
 }
 /**
  * The modifications kept when a parent stage of the `affected` edits is regenerated (town reroll, local setting,
@@ -151,10 +171,10 @@ export function townUrban(w: World, key: string): UrbanLayer | undefined {
   const place = w.settlements?.find(s => s.key === key);
   return key === 'main' || place?.main ? (w.urban ?? place?.urban) : place?.urban;
 }
-/** The generated layer of a town, through an edited layer that a direct map edit kept as pristine. */
+/** The generated layer of a town, also from a map that shows its edits. */
 export function generatedTownUrban(w: World, key: string): UrbanLayer | undefined {
   const layer = townUrban(w, key);
-  return layer && (pristineLayers.get(layer) ?? layer);
+  return layer && generatedLayer(layer);
 }
 export function buildingAt(w: World, p: Vec2): { settlement: string; index: number; building: UrbanBuilding } | null {
   const main = w.settlements?.find(s => s.main);
@@ -187,8 +207,6 @@ export function applyBuildingEdits(source: World, edits: unknown[]): { world: Wo
     /** Generated geometry of reinstated buildings, by working index. */
     pristineAt: Map<number, UrbanBuilding>;
     geometry: boolean;
-    /** The given layer already shows its edits (see `layerHasBakedEdits`): they are kept as they are, not reapplied. */
-    baked: boolean;
     /** The same edits for the native 3D scene (nativeSceneEdits.ts). */
     native: NativeSceneEdits;
     /** Working indices of patched footprints and reinstated houses, whose final 2D shape the native scene takes. */
@@ -200,15 +218,10 @@ export function applyBuildingEdits(source: World, edits: unknown[]): { world: Wo
     if (towns.has(key)) return towns.get(key);
     const given = townUrban(source, key);
     if (!given) return;
-    if (layerHasBakedEdits(given)) {
-      const town: Town = { original: given, layer: given, removed: new Set(), extra: [], reinstated: new Map(), pristineAt: new Map(), geometry: false, baked: true, native: emptyNativeSceneEdits(), reshapedAt: new Set(), reinstatedAt: new Map() };
-      towns.set(key, town);
-      return town;
-    }
-    // An edited layer kept by a direct map edit: the edits start again from its generated layer.
-    const original = pristineLayers.get(given) ?? given;
+    // The edits always start again from the generated layer, never on top of their own result.
+    const original = generatedLayer(given);
     const layer = { ...original, buildings: original.buildings.slice() };
-    const town: Town = { original, layer, removed: new Set(), extra: [], reinstated: new Map(), pristineAt: new Map(), geometry: false, baked: false, native: emptyNativeSceneEdits(), reshapedAt: new Set(), reinstatedAt: new Map() };
+    const town: Town = { original, layer, removed: new Set(), extra: [], reinstated: new Map(), pristineAt: new Map(), geometry: false, native: emptyNativeSceneEdits(), reshapedAt: new Set(), reinstatedAt: new Map() };
     towns.set(key, town);
     const main = key === 'main' || source.settlements?.some(s => s.key === key && s.main);
     if (main) world.urban = layer;
@@ -238,10 +251,6 @@ export function applyBuildingEdits(source: World, edits: unknown[]): { world: Wo
       skipped++;
       continue;
     }
-    if (town.baked) {
-      applied++;
-      continue;
-    }
     const found = locate(town, edit);
     if (found >= 0) {
       // Still generated: its native model is remembered, to stand again in 3D if a regeneration loses it.
@@ -268,7 +277,6 @@ export function applyBuildingEdits(source: World, edits: unknown[]): { world: Wo
     }
     town.reinstated.set(sourceKey(edit), at);
     town.reinstatedAt.set(at, { nativeId: edit.nativeId ?? nativeIdOf(edit.keep), key: `protected:${edit.settlement}:${sourceKey(edit)}` });
-    // Not an edit product: it equals a generated house, which an engine run may share with its base map.
     town.pristineAt.set(at, keep);
     origins.set(keep, { settlement: edit.settlement, sourceIndex: edit.index, signature: edit.signature, reinstated: true });
     town.geometry = true;
@@ -278,10 +286,6 @@ export function applyBuildingEdits(source: World, edits: unknown[]): { world: Wo
   for (const edit of valid) {
     if (edit.op === 'protect') continue;
     const town = writableTown(edit.settlement);
-    if (town?.baked) {
-      applied++;
-      continue;
-    }
     const index = town ? locate(town, edit) : -1;
     // A copy stands by itself: it stays when the house it was made from is drawn otherwise.
     const kept = edit.op === 'copy' && index < 0 ? edit.keep : undefined;
@@ -297,7 +301,6 @@ export function applyBuildingEdits(source: World, edits: unknown[]): { world: Wo
       } else if (edit.op === 'transform') {
         const t = validateTransform(edit.transform);
         town.layer.buildings[index] = transformBuilding(building, t);
-        editProducts.add(town.layer.buildings[index]);
         town.geometry = true;
         // The native model turns about the same centre as the 2D footprint, edit after edit.
         const id = nativeIdOf(building) ?? edit.nativeId;
@@ -332,13 +335,11 @@ export function applyBuildingEdits(source: World, edits: unknown[]): { world: Wo
         const plain = copy as UrbanBuilding & { nativeId?: string; nativeRequestId?: string };
         delete plain.nativeId;
         delete plain.nativeRequestId;
-        editProducts.add(copy);
         town.extra.push({ building: copy, origin: { settlement: edit.settlement, sourceIndex: edit.index, signature: edit.signature, copyId: edit.copyId, copyVolume: copyBuildingId(id ?? 'house', edit.copyId), ...(kept && { kept }) } });
         town.geometry = true;
       } else {
         const patch = validateBuildingPatch(edit.patch);
         town.layer.buildings[index] = { ...building, ...patch };
-        editProducts.add(town.layer.buildings[index]);
         if (patch.poly) {
           town.geometry = true;
           town.reshapedAt.add(index);
@@ -354,7 +355,6 @@ export function applyBuildingEdits(source: World, edits: unknown[]): { world: Wo
     }
   }
   for (const [key, town] of towns) {
-    if (town.baked) continue;
     const native = town.native;
     for (const i of town.removed) {
       // The generated ring of the piece: the native footprint it matches has not moved.
@@ -384,6 +384,7 @@ export function applyBuildingEdits(source: World, edits: unknown[]): { world: Wo
     }
     town.layer.buildings = kept;
     pristineLayers.set(town.layer, town.original);
+    pristineOfBuildings.set(town.layer.buildings, town.original);
     if (town.geometry) town.layer.masses = kept.map(b => ({ outer: b.poly, holes: b.courtyards ?? [] }));
   }
   return { world, applied, skipped, conflicts };

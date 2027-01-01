@@ -6,16 +6,12 @@
   color: var(--paper);
   font-weight: normal;
 }
-#app .atelier aside input:is([type='number'], [type='text']),
-#app .atelier .atelier-create input:not([type='checkbox']) {
+#app .atelier aside input:is([type='number'], [type='text']) {
   background: #161712;
   color: var(--paper);
   border-color: var(--line);
   box-shadow: none;
   color-scheme: dark;
-}
-.atelier .atelier-create > header {
-  background: var(--create-paper);
 }
 .atelier .quick-site {
   grid-column: 1/-1;
@@ -93,17 +89,6 @@ main.atelier {
 .atelier > header option {
   background: var(--ink);
 }
-.atelier > header button.compose {
-  padding-inline: 15px;
-  font-weight: 650;
-  color: #342b1d;
-  background: var(--gold);
-}
-.atelier > header .compose:before {
-  content: '+';
-  margin-right: 6px;
-  font-size: 16px;
-}
 .atelier > header .to-map {
   color: #ffe2ae;
   border-color: #ac996c;
@@ -111,9 +96,6 @@ main.atelier {
 }
 .atelier > header .to-map:after {
   content: ' ↗';
-}
-.atelier .generator:not(.expanded) {
-  display: none;
 }
 .atelier .generator {
   background: var(--slate);
@@ -138,13 +120,6 @@ main.atelier {
   color: var(--quiet);
   font-size: 13px;
   margin-right: auto;
-}
-.atelier .deck .generator-toggle {
-  display: block;
-}
-.atelier .deck .generator-toggle[aria-expanded='true'] {
-  border-color: var(--gold);
-  color: var(--gold);
 }
 .atelier .view-tabs {
   display: flex;
@@ -409,9 +384,6 @@ main.atelier {
     font-size: 15px;
     margin-left: 0;
   }
-  .atelier > header button.compose {
-    padding-inline: 7px;
-  }
   .atelier :is(header, .deck, .floors, .tools) {
     gap: 4px;
     padding-inline: 7px;
@@ -443,7 +415,7 @@ main.atelier {
     grid-template-rows: auto 40px auto minmax(110px, 1fr) 46px minmax(115px, 29dvh) 25px;
     grid-template-areas: 'head' 'deck' 'tools' 'views' 'floors' 'panel' 'help';
   }
-  .atelier .generator.expanded {
+  .atelier .generator.building-draw {
     top: 124px;
   }
   .atelier > header {
@@ -455,9 +427,6 @@ main.atelier {
   .atelier > header .name {
     order: -1;
     min-width: 80px;
-  }
-  .atelier > header .compose {
-    order: -2;
   }
   .atelier > header .library {
     flex: 1;
@@ -476,9 +445,6 @@ main.atelier {
   }
   .atelier .identity {
     display: none;
-  }
-  .atelier .deck .generator-toggle {
-    margin-left: auto;
   }
   .atelier .view-tabs button {
     padding-inline: 7px;

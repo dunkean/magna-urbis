@@ -8,19 +8,19 @@ try {
   p.setDefaultTimeout(16000);
   console.log(captureProfile(b).renderer);
   const base = process.env.V2_BASE ?? 'http://127.0.0.1:5303';
-  await p.goto(base + '/v2.html?atelier=1&plans=1&test=1&lang=fr&planches=1&isolated=1&culture=european-organic');
+  await p.goto(base + '/v2.html?atelier=1&test=1&lang=fr&planches=1&isolated=1&culture=european-organic');
   await p.locator('.picture:enabled').nth(14).waitFor({ timeout: 45000 });
   assert.equal(await p.locator('.sheet-row').count(), 93);
-  await p.screenshot({ path: 'out/atelier/pilot-v4/sheet15-isolated.png' });
+  await p.screenshot({ path: 'out/atelier/sheet15-isolated.png' });
   await p.locator('.picture:enabled').first().click();
   await p.locator('.site-zoom').waitFor();
   await p.keyboard.press('Escape');
   await p.locator('.jump').selectOption('windmill_site');
   await p.locator('[data-role=windmill_site] .picture:enabled').nth(4).waitFor();
-  await p.screenshot({ path: 'out/atelier/pilot-v4/sheet15-mills.png' });
-  await p.goto(base + '/v2.html?atelier=1&plans=1&test=1&lang=fr&planches=1&culture=medina&role=rural.windmill&q=rural.windmill');
+  await p.screenshot({ path: 'out/atelier/sheet15-mills.png' });
+  await p.goto(base + '/v2.html?atelier=1&test=1&lang=fr&planches=1&culture=medina&role=rural.windmill&q=rural.windmill');
   await p.locator('.picture:enabled').nth(4).waitFor();
-  await p.screenshot({ path: 'out/atelier/pilot-v4/sheet14-windmill.png' });
+  await p.screenshot({ path: 'out/atelier/sheet14-windmill.png' });
   const popup = p.waitForEvent('popup');
   await p.locator('.picture').first().click();
   const q = await popup;
@@ -29,7 +29,7 @@ try {
   q.on('pageerror', e => errors.push(String(e)));
   await q.waitForFunction(() => window.__v2Test?.atelier);
   await settleV2(q);
-  const shot = async n => q.screenshot({ path: 'out/atelier/pilot-v4/editor14-' + n + '.png' });
+  const shot = async n => q.screenshot({ path: 'out/atelier/editor14-' + n + '.png' });
   const read = async () => {
     await settleV2(q);
     return (await q.evaluate(() => window.__v2Test.atelier())).design;

@@ -168,7 +168,7 @@ export function ruralFloors(d: Design): PlanStorey[] | undefined {
   for (const [i, l] of levels.entries()) {
     if (l.layout || l.fixed || l.extend || l.looseWalls?.length || l.parts.some(p => p.holes.length || p.annexUse)) return;
     if (i && (l.parts.length !== 1 || l.parts[0].outer.length !== core.outer.length || l.parts[0].outer.some((p, j) => dist(core.outer[j], p) > 0.001))) return;
-    const s: PlanStorey = { pilotAccess: true, rooms: [], doors: [], windows: [], stairs: [], hearths: [] };
+    const s: PlanStorey = { checkedAccess: true, rooms: [], doors: [], windows: [], stairs: [], hearths: [] };
     const top = i === levels.length - 1;
     const destination = water || mill ? 'workshop' : watch ? 'tower' : role === 'silo' ? 'store' : 'loft';
     const through = !i && !cistern && l.parts.some((p, j) => j > 0 && p.program !== 'porch');

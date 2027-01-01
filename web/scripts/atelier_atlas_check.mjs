@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict';
 import { launchV2Chrome, capturePage, captureProfile } from './v2_browser_driver.mjs';
 const b = await launchV2Chrome({ profileWorker: 'atelier-sheets', backend: 'default', freshProfile: true, viewport: { width: 1540, height: 990 } });
-const base = (process.env.V2_BASE ?? 'http://127.0.0.1:5305') + '/v2.html?atelier=1&plans=1&test=1&lang=fr&planches=1';
-const dir = 'out/atelier/pilot-v4/';
+const base = (process.env.V2_BASE ?? 'http://127.0.0.1:5305') + '/v2.html?atelier=1&test=1&lang=fr&planches=1';
+const dir = 'out/atelier/';
 const probe = process.argv.includes('--probe');
 let p;
 try {

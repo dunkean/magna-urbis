@@ -98,7 +98,7 @@ export function highRiseFloors(d: Design): PlanStorey[] | undefined {
   for (const [i, l] of d.levels.entries()) {
     if (l.parts.length !== 1 || l.parts[0].holes.length || l.extend || l.looseWalls?.length || l.authored) return;
     const p = l.parts[0];
-    const s: PlanStorey = { rooms: [], doors: [], windows: [], hearths: [], stairs: [], pilotAccess: true };
+    const s: PlanStorey = { rooms: [], doors: [], windows: [], hearths: [], stairs: [], checkedAccess: true };
     const band = (x: number, y: number, x2: number, y2: number, kind: PlanStorey['rooms'][number]['kind'], purpose?: string) => {
       const wc = rectangle({ x: 2.2, y: -1.15 }, { x: 5.2, y: 1.15 });
       const bay = rectangle({ x, y }, { x: x2, y: y2 });

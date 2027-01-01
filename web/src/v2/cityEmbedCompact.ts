@@ -83,38 +83,78 @@ export interface CompactEmbedMap {
   presented(): boolean;
   dispose(): void;
 }
-/** One canvas and one set of shaders for every step of a plan, and for every burg the frame shows. */
+/** A lost graphics context that has not come back by then does not count any more. */
+const LOST_MS = 3000;
+/** One canvas for every step of a plan, and for every burg the frame shows: WebGL, or the simplified Canvas 2D plan when it is
+ * refused, breaks or stays lost. */
 export async function compactEmbedMap(invalidate: () => void): Promise<CompactEmbedMap> {
-  let size = 1;
-  const element = document.createElement('div');
+  const element = document.createElement('div'),
+    frame = document.createElement('div');
   element.style.cssText = 'position:absolute;inset:0;pointer-events:none;overflow:hidden';
-  const frame = document.createElement('div');
   frame.style.cssText = 'position:absolute;inset:0;z-index:1';
-  const setFrame = (paper: string) => (frame.style.boxShadow = `inset 0 0 0 1px #33404a,inset 0 0 0 4px ${mixHex(paper, '#fffdf4', 0.6)},inset 0 0 0 5px #33404a99`);
   element.append(frame);
+  const setFrame = (paper: string) => (frame.style.boxShadow = `inset 0 0 0 1px #33404a,inset 0 0 0 4px ${mixHex(paper, '#fffdf4', 0.6)},inset 0 0 0 5px #33404a99`);
+  let shown: CityPreviewMap | undefined,
+    disposed = false;
+  const simplify = async () => {
+    const simple = await canvasSurface(element);
+    surface.dispose();
+    if (disposed) return;
+    surface = simple;
+    if (shown) surface.show(shown);
+    invalidate();
+  };
+  let surface: PlanSurface = webglSurface(element, invalidate, () => void simplify()) ?? (await canvasSurface(element));
+  return {
+    element,
+    show(map) {
+      shown = map;
+      setFrame(planInk(map.ground).paper);
+      surface.show(map);
+    },
+    drawLive: (view, w, h, dpr) => surface.drawLive(view, w, h, dpr),
+    presented: () => surface.presented(),
+    dispose() {
+      disposed = true;
+      surface.dispose();
+    },
+  };
+}
+type PlanSurface = Omit<CompactEmbedMap, 'element'>;
+
+async function canvasSurface(element: HTMLElement): Promise<PlanSurface> {
+  const fallback = new (await import('./display/minimalFallback')).MinimalFallback(element);
+  return {
+    show(map) {
+      const ink = planInk(map.ground);
+      fallback.setWeather(map.ground, { paper: ink.paper, sea: ink.sea, water: ink.water, roof: ink.roof, contour: ink.contour, plan: { ...ink, width: planWidths(map.bounds) } });
+      fallback.setMap(map.size, planFeatures(map));
+      fallback.setGroundWash(biomeWash(map.ground, ink.paper, map.seed));
+    },
+    drawLive: (view, w, h, dpr) => fallback.draw(view, w, h, dpr),
+    presented: () => true,
+    dispose: () => fallback.leave(),
+  };
+}
+
+/** `broken` is called once, when this surface can show nothing any more. */
+function webglSurface(element: HTMLElement, invalidate: () => void, broken: () => void): PlanSurface | undefined {
+  let size = 1;
   const live = createLiveCompositor({ invalidate, quality: () => 'light', relief: () => undefined, mapSize: () => size, restPending: () => false, visiblePending: () => false });
-  if (!live) {
-    const fallback = new (await import('./display/minimalFallback')).MinimalFallback(element);
-    return {
-      element,
-      show(map) {
-        const ink = planInk(map.ground);
-        setFrame(ink.paper);
-        fallback.setWeather(map.ground, { paper: ink.paper, sea: ink.sea, water: ink.water, roof: ink.roof, contour: ink.contour, plan: { ...ink, width: planWidths(map.bounds) } });
-        fallback.setMap(map.size, planFeatures(map));
-        fallback.setGroundWash(biomeWash(map.ground, ink.paper, map.seed));
-      },
-      drawLive: (view, w, h, dpr) => fallback.draw(view, w, h, dpr),
-      presented: () => true,
-      dispose: () => fallback.leave(),
-    };
+  const raster = live && createLiveRasterizer(live.gl);
+  if (!live || !raster) {
+    live?.dispose();
+    return undefined;
   }
-  const raster = createLiveRasterizer(live.gl);
-  if (!raster) {
-    live.dispose();
-    throw new Error('Unable to prepare the city preview layer.');
-  }
-  let next: DisplayList | undefined,
+  let over = false;
+  const give = () => {
+    if (!over) broken();
+    over = true;
+  };
+  live.canvas.addEventListener('webglcontextlost', () => setTimeout(() => live.active() || give(), LOST_MS));
+  /** The drawing to prepare; `held` is the one on the graphics card. */
+  let next: { list: DisplayList; size: number; paper: string } | undefined,
+    held: typeof next,
     beforeWork = 0;
   const post: [number, number, number, number, number, number] = [1, 0, 0, 1, 0, 0],
     scissor = [0, 0, 0, 0] as [number, number, number, number];
@@ -129,8 +169,11 @@ export async function compactEmbedMap(invalidate: () => void): Promise<CompactEm
       beforeWork = vectorSubmission(live.gl);
       if (!raster.warm()) return true;
       if (!next) return false;
-      raster.prepare(next);
-      parts[0] = { list: next, post, scissor };
+      raster.prepare(next.list);
+      parts[0] = { list: next.list, post, scissor };
+      size = next.size;
+      live.setPaper(next.paper);
+      held = next;
       next = undefined;
       invalidate();
       return false;
@@ -147,26 +190,32 @@ export async function compactEmbedMap(invalidate: () => void): Promise<CompactEm
     },
     contextLost() {
       raster.dropContext();
-      next ??= parts[0]?.list;
+      // The same drawing is prepared again once the context is back.
+      next ??= held;
       parts.length = 0;
     },
-    dispose: () => raster.dispose(),
+    /** The compositor drops a layer that failed, and would show bare paper from then on. */
+    dispose() {
+      raster.dispose();
+      give();
+    },
   });
   element.append(live.canvas);
   return {
-    element,
     show(map) {
-      size = map.size;
-      const { paper } = planInk(map.ground);
-      setFrame(paper);
-      live.setPaper(paper);
-      next = drawPlan(map);
+      next = { list: drawPlan(map), size: map.size, paper: planInk(map.ground).paper };
       live.invalidateLayer('overlay');
       invalidate();
     },
-    drawLive: (view, w, h, dpr) => void live.draw(view, w, h, Math.min(dpr, 1.5), false),
+    drawLive(view, w, h, dpr) {
+      live.draw(view, w, h, Math.min(dpr, 1.5), false);
+      if (live.failure('overlay')) give();
+    },
     presented: () => parts.length > 0 && !next && !live.layerPending('overlay'),
-    dispose: () => live.dispose(),
+    dispose() {
+      over = true;
+      live.dispose();
+    },
   };
 }
 

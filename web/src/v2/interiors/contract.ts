@@ -118,8 +118,8 @@ export interface PlanRoom {
 export interface PlanDoor {
   /** Open passage, with no door leaf even in an enclosed interior. */
   arch?: true;
-  /** Local pilot only, an opening onto the shared walkable courtyard. */
-  pilotCourt?: true;
+  /** An opening onto the shared walkable courtyard. */
+  courtDoor?: true;
   at: Point;
   along: Point;
   width: number;
@@ -135,7 +135,7 @@ export interface PlanWindow {
 }
 export interface PlanStorey {
   /** The bare-plan experiment permits transit through a hall or shop. */
-  pilotAccess?: true;
+  checkedAccess?: true;
   rooms: PlanRoom[];
   doors: PlanDoor[];
   windows: PlanWindow[];

@@ -55,8 +55,12 @@ describe('house texture array', () => {
     }
     const base = city.uploads[0].rgba;
     expect(city.uploads[1].rgba[3]).toBe(new Uint8ClampedArray([(base[3] + base[7] + base[1027] + base[1031]) / 4])[0]);
+    // One layer a call. The brick wall has no height of its own.
+    expect(normal.upgradeRelief()).toBe(true);
+    expect(extra.uploads).toHaveLength(27 + 9);
+    expect(normal.reliefPending).toBe(true);
     normal.enableRoofRelief();
-    normal.enableRoofRelief();
+    expect(normal.reliefPending).toBe(false);
     expect(extra.uploads).toHaveLength(27 + 18);
     expect(extra.uploads[27].rgba[3]).toBe(base[3]);
     normal.dispose();

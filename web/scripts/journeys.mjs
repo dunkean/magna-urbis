@@ -4,6 +4,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { runJourney } from './journeys/session.mjs';
 import { CARDS, TOOLS, card, chain, culture, first, landscape, large, redrawWall, square, tool, zoom } from './journeys/journeys.mjs';
+import { workshop } from './journeys/workshop.mjs';
 
 const option = (name, fallback) => {
   const at = process.argv.indexOf('--' + name);
@@ -19,6 +20,7 @@ const url = option('url', 'http://127.0.0.1:5180'),
     redrawWall: { body: redrawWall, town: false, limit: 240000 },
     culture: { body: culture, town: false },
     square: { body: square },
+    workshop: { body: workshop, limit: 240000 },
     ...Object.fromEntries(CARDS.map(level => [`card:${level}`, { body: card(level) }])),
     ...Object.fromEntries(TOOLS.map(id => [`tool:${id}`, { body: tool(id) }])),
     ...Object.fromEntries(['water', 'ground', 'land'].map(id => [`tool3d:${id}`, { body: tool(id, 0.8) }])),

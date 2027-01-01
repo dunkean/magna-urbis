@@ -94,7 +94,7 @@ export function openingAt(opening: Opening, rooms: PlanRoom[], wall: Wall, along
   if (isDoor(opening)) {
     const sides: PlanDoor['rooms'] = b < 0 ? [a, null] : opening.rooms[0] === b ? [b, a] : [a, b];
     const door = { ...opening, at, along: axis, rooms: sides, front: wall.outer && opening.front };
-    if (!wall.outer) delete door.pilotCourt;
+    if (!wall.outer) delete door.courtDoor;
     return door;
   }
   return { ...opening, at, along: axis, room: a };
@@ -114,7 +114,7 @@ export function recalculate(storey: PlanStorey, walls: readonly Wall[]): PlanRoo
     const gross = Math.abs(polygonArea(ring));
     // Four wall strips overlap at their corners. In a tiny detached
     // building, subtracting them twice can erase most of the usable area.
-    if (storey.pilotAccess && external[i] && ring.length === 4) {
+    if (storey.checkedAccess && external[i] && ring.length === 4) {
       const w = span(ring[0], ring[1]),
         h = span(ring[1], ring[2]);
       if (Math.abs(gross - w * h) < 1e-6 && Math.abs(external[i] - 2 * (w + h)) < 1e-6 && Math.abs(w - span(ring[2], ring[3])) < 1e-6 && Math.abs(h - span(ring[3], ring[0])) < 1e-6) {

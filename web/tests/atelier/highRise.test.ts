@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { highRise, highRiseFloors, towers } from '../../src/v2/atelier/highRise';
 import { sheetSeeds } from '../../src/v2/atelier/sheetReview';
 import { validateDesign } from '../../src/v2/atelier/geometry';
@@ -9,8 +9,6 @@ function building(seed: number, variant = 'auto', culture = 'cyberpunk') {
   return validateDesign({ version: 1, role: 'commerce.skyscraper', culture, variant, name: 'Tower', seed, ...highRise(variant, culture, 34, 40, 0.55, seed) });
 }
 describe('Office towers', () => {
-  beforeEach(() => vi.stubEnv('VITE_ATELIER_PILOT', '1'));
-  afterEach(() => vi.unstubAllEnvs());
   it('uses the five profiles across the same sheet and exposes every one as a preset', () => {
     const options = variantsFor('commerce.skyscraper', 'cyberpunk').map(x => x.id);
     for (const key of Object.keys(towers)) expect(options).toContain(key);

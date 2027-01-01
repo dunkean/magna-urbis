@@ -17,13 +17,6 @@ import { readSettingPath, writeSettingPath } from './parameterForm';
 import { scalarLeaves } from './urbanControlSchema';
 import { GEOMETRY_KEYS, WALL_GEOMETRY_KEYS, readGeometry, writeGeometry } from './cityCodeGeometry';
 
-/** What the short code deliberately leaves out, in one place. The project file (.muproj) carries all of it. */
-export const NOT_IN_CODE = {
-  relief: 'Imported and drawn relief rasters and coasts require their terrain inputs. The * marker flags them.',
-  rivers: 'River edits live in the world snapshot. The recipe has no hydrology overrides to replay.',
-  seeds: 'Stage seed text is outside the iteration-based seed format.',
-} as const;
-
 /** Record keys; an ID is the index. The most edited first (one-digit IDs); `houseConfig.*` is a lot's house model. */
 const HOUSE_KEYS = [
   'recipe',

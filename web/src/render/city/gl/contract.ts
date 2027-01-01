@@ -74,7 +74,7 @@ export interface CityGlDrawOptions {
    * style's cast shadows (city/houseShadows.ts `cast`), the drawn bodies shifted south-east in black. */
   houseShadows?: 'none' | ((viewport: Box) => void) | Readonly<{ opacity: number; lengthScale: number }>;
   /** Clear plan ink where the resident ground material draws crowns. */
-  eraseCanopy?(viewport: Box, town: Box, width: number, height: number): void;
+  eraseCanopy?(viewport: Box, width: number, height: number): void;
   /** Readable gardens (render/readableGardens.ts): their paths and beds from near, where the gardens layer is on. */
   readableGardens?: boolean;
   /** Live look (render/city/live/townLayer.ts): the GL stand-in of the looks only Canvas 2D paints exactly (natural roads and

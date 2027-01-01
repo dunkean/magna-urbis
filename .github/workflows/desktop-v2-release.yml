@@ -21,6 +21,11 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  checks:
+    name: Checks of the tagged commit
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/pr-ci.yml
+
   build:
     strategy:
       fail-fast: false
@@ -74,7 +79,6 @@ jobs:
           path: |
             rust/pkg/wasm
             rust/pkg/interiors
-            rust/pkg/workshop
             rust/pkg/neural-web
             rust/target/release/magna-urbis-local
             rust/target/release/magna-urbis-neural
@@ -105,7 +109,6 @@ jobs:
           path: |
             rust/pkg/wasm
             rust/pkg/interiors
-            rust/pkg/workshop
             rust/pkg/neural-web
             rust/target/release/magna-urbis-local
             rust/target/release/magna-urbis-neural
@@ -184,7 +187,7 @@ jobs:
 
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/desktop-v')
-    needs: build
+    needs: [checks, build]
     runs-on: ubuntu-22.04
     permissions:
       contents: write

@@ -1,17 +1,14 @@
 /** Fast biome-ground / Painted plan preview; the host owns the surrounding controls. The town appears as it is made: its land,
  * its streets, blocks and walls, then its buildings. A new `#burg=` in the same frame shows the next town with the engine
- * already loaded; a frame opened without a burg loads that engine in advance. */
-import { compiled, engine, disposeEngine, local, threaded, split, prepareEmptyFrame, cancelPreparation } from './cityEmbedEngine';
+ * already loaded (cityEmbedEngine.ts); a frame opened without a burg loads that engine in advance. */
+import { disposeEngine, leaveTown, local, makeTown, rehearse } from './cityEmbedEngine';
 import { cityEmbedName, cityEmbedSource, cityEmbedView, clampCityEmbedView } from './cityEmbedFrame';
 import { compactPreviewKey, readCompactPreview, saveCompactPreview } from './cityEmbedCache';
 import { embedLocale, loadEmbedLocale, cityEmbedText, cityEmbedProgress, localizeCityEmbed } from './cityEmbedMessages';
-import type { CityPreviewRequest, CityPreviewResponse, CityPreviewResult } from './cityPreviewMap';
+import type { CityPreviewResponse, CityPreviewResult } from './cityPreviewMap';
 import type { CompactEmbedMap } from './cityEmbedCompact';
 import type { Rect4, View } from '../render/view';
 import { panBy, zoomAt } from '../render/view';
-import { previewEngineRest, threadsPackage } from '../../../rust/bridge/wasmThreads';
-import { ENGINE_REQUEST } from '../../../rust/bridge/terrainProgress';
-import wasmUrl from '../../../rust/pkg/wasm/magna_urbis_wasm_bg.wasm?url&inline';
 
 const root = document.documentElement,
   host = document.getElementById('map')!,
@@ -27,40 +24,24 @@ const url = new URL(location.href),
   /** Parsed and compiled while the engine works. */
   painter = import('./cityEmbedCompact'),
   language = embedLocale(url.searchParams.get('lang') ?? '', ...navigator.languages);
-/** The engine's module comes together with the worker's script, which asks for it only once parsed and then reads this download. */
-async function fetchEngine() {
-  const { body } = await fetch((threaded && (await threadsPackage(split)?.wasm())) || wasmUrl, ENGINE_REQUEST);
-  await body?.pipeTo(new WritableStream());
-}
-let rest: Promise<void> | undefined;
-/** The engine works: what it seldom needs comes meanwhile, or the thread that needs it would wait for the network. */
-const fetchRest = () =>
-  (rest ??= (async () => {
-    const address = split && threaded && (await previewEngineRest());
-    if (address) await (await fetch(address, { ...ENGINE_REQUEST, priority: 'low' })).body?.pipeTo(new WritableStream());
-  })().catch(() => undefined));
-// The head of the built page has asked for it already when the frame is isolated (previewHead in vite.v2.config.ts).
-if (!local && !compiled) void fetchEngine().catch(() => undefined);
 root.lang = language;
 status.hidden = false;
 const text = (value: string) => cityEmbedText(value, language);
 host.setAttribute('aria-label', text('City preview'));
-void loadEmbedLocale(language).then(() => localizeCityEmbed(document.body, language)).catch(() => undefined);
+void loadEmbedLocale(language)
+  .then(() => localizeCityEmbed(document.body, language))
+  .catch(() => undefined);
 const progress = (value: string) => {
   label.textContent = text(value);
 };
 bar.removeAttribute('value');
-/** The worker computes a town: a new one cannot wait for it. */
-let working = false,
-  disposed = false,
+let disposed = false,
   drawFrame = 0,
-  /** The burg on screen; a later one makes the pending answers of the others void. */
+  /** The burg of the frame's address; a later one makes the pending answers of the others void. */
   request = 0;
 let renderer: CompactEmbedMap | undefined,
   /** The town itself is drawn, not only its land. */
   town = false,
-  /** What the canvas holds is another burg: hidden until this one is drawn. */
-  stale = true,
   complete = false,
   bounds: Rect4 | undefined,
   mapSize = 0;
@@ -74,14 +55,15 @@ const constrain = (view: View, width: number, height: number): View => {
 const draw = () => {
   if (!renderer || !bounds || disposed) return;
   const { width, height } = host.getBoundingClientRect();
-  if (width && height) {
-    camera = navigated && camera ? constrain(camera, width, height) : cityEmbedView(bounds, width, height, mapSize);
-    renderer.drawLive(camera, width, height, devicePixelRatio || 1);
-    root.dataset.view = JSON.stringify(camera);
-    if (!renderer.presented()) return;
-    if (stale) renderer.element.hidden = stale = false;
-    if (town) ready();
-  }
+  if (!width || !height) return;
+  // The canvas prepares a drawing after it has painted a frame. Until then it holds the former one, perhaps another burg's: that one keeps its camera.
+  const prepared = renderer.presented();
+  if (prepared || !camera) camera = navigated && camera ? constrain(camera, width, height) : cityEmbedView(bounds, width, height, mapSize);
+  renderer.drawLive(camera, width, height, devicePixelRatio || 1);
+  if (!prepared) return;
+  root.dataset.view = JSON.stringify(camera);
+  renderer.element.hidden = false;
+  if (town) ready();
 };
 const schedule = () => {
   if (!drawFrame && !disposed)
@@ -147,34 +129,43 @@ const ready = () => {
     root.dataset.completeMs = String(Math.round(performance.now() - startedAt));
   }
 };
+/** Nothing of a former burg stays on screen. */
+const clear = () => {
+  bounds = camera = undefined;
+  navigated = false;
+  if (renderer) renderer.element.hidden = true;
+};
+const waiting = () => {
+  status.hidden = bar.hidden = false;
+  progress('Generating city…');
+};
 const fail = (error: unknown) => {
   if (disposed) return;
-  stopWorker();
+  leaveTown();
+  // Streets already drawn stay, with the message at their foot.
+  if (!town) clear();
   root.dataset.state = 'error';
   bar.hidden = true;
   status.hidden = false;
+  status.classList.toggle('working', town);
   progress(error instanceof Error ? error.message : String(error));
   console.error(error);
 };
 
-/** Another burg often follows; after that the engine gives its memory back. */
-const KEEP_ENGINE_MS = 120_000;
-let idle: ReturnType<typeof setTimeout> | undefined;
-function stopWorker() {
-  clearTimeout(idle);
-  disposeEngine();
-  working = false;
-}
-
 let made: Promise<CompactEmbedMap> | undefined;
-/** Asked as soon as the engine starts: its shaders are ready before the first drawing. */
+/** Asked as soon as the frame opens: its shaders are ready before the first drawing. */
 const canvas = () =>
-  (made ??= painter.then(async ({ compactEmbedMap }) => {
-    const map = await compactEmbedMap(schedule);
-    map.element.hidden = true;
-    host.append(map.element);
-    return map;
-  }));
+  (made ??= painter
+    .then(async ({ compactEmbedMap }) => {
+      const map = await compactEmbedMap(schedule);
+      map.element.hidden = true;
+      host.append(map.element);
+      return map;
+    })
+    .catch(error => {
+      made = undefined;
+      throw error;
+    }));
 
 async function show(preview: CityPreviewResult, current: number) {
   renderer = await canvas();
@@ -201,75 +192,66 @@ async function show(preview: CityPreviewResult, current: number) {
 }
 
 let startedAt = 0;
-async function start() {
-  const current = ++request;
-  if (working) stopWorker();
+async function start(current: number) {
   // The first town counts from the navigation, the next ones from their own link.
   startedAt = current === 1 ? 0 : performance.now();
+  for (const name of ['landMs', 'readyMs', 'completeMs', 'detail', 'previewCache', 'previewCacheSaved', 'step', 'firstStep', 'streets']) delete root.dataset[name];
+  root.dataset.state = 'loading';
+  town = complete = false;
+  status.classList.remove('working');
   const link = new URL(location.href);
   if (!link.hash && !['name', 'seed', 'population', 'size'].some(key => link.searchParams.has(key))) {
     // Nothing to show yet: the host opens the frame in advance, then sets its `#burg=`.
+    leaveTown();
+    clear();
     status.hidden = true;
-    if (current === 1) {
-      prepareEmptyFrame();
-      idle = setTimeout(stopWorker, KEEP_ENGINE_MS);
-    }
+    if (current === 1) rehearse();
     return;
   }
-  cancelPreparation();
   const source = cityEmbedSource(link);
   document.title = cityEmbedName(source) || text('City preview');
-  for (const name of ['landMs', 'readyMs', 'completeMs', 'detail', 'previewCacheSaved', 'step', 'firstStep', 'streets']) delete root.dataset[name];
-  root.dataset.state = 'loading';
-  town = complete = navigated = false;
-  stale = true;
-  bounds = undefined;
-  if (renderer) renderer.element.hidden = true;
-  status.classList.remove('working');
-  bar.hidden = false;
-  status.hidden = false;
-  progress('Generating city…');
+  // A town on screen stays until the cache has answered: one already drawn replaces it without a blank.
+  if (!status.hidden) clear();
+  if (!bounds) waiting();
   const key = await compactPreviewKey(source, local).catch(() => undefined);
   const cached = key ? await readCompactPreview(key).catch(() => undefined) : undefined;
   if (disposed || current !== request) return;
   root.dataset.previewCache = cached ? 'geometry' : 'miss';
   if (cached) {
-    clearTimeout(idle);
-    idle = setTimeout(stopWorker, KEEP_ENGINE_MS);
+    leaveTown();
+    navigated = false;
     return show(cached, current);
   }
-  void canvas().catch(() => undefined);
-  const active = engine();
-  working = true;
-  clearTimeout(idle);
-  active.onerror = active.onmessageerror = () => current === request && fail(new Error('The city generator stopped.'));
+  clear();
+  waiting();
   // Each step waits for the previous one: `show` may still be loading the painter.
   let shown = Promise.resolve();
-  active.onmessage = ({ data }: MessageEvent<CityPreviewResponse>) => {
+  const listen = (data: CityPreviewResponse) => {
     if (disposed || current !== request) return;
     if (data.type === 'error') fail(new Error(data.error));
     else if (data.type === 'progress') label.textContent = cityEmbedProgress(data.progress.stage, language);
-    else if (data.type === 'city-preview' && data.mode === 'compact') {
-      void fetchRest();
+    else if (data.type === 'city-preview') {
       shown = shown.then(() => show(data, current));
       shown.catch(error => current === request && fail(error));
-      if (data.step !== 'complete') return;
-      working = false;
-      idle = setTimeout(stopWorker, KEEP_ENGINE_MS);
-      if (key)
+      if (data.step === 'complete' && key)
         void saveCompactPreview(key, data).then(saved => {
           if (current === request) root.dataset.previewCacheSaved = String(saved);
         });
     }
   };
-  active.postMessage({ source, local, mode: 'compact', quick: true } satisfies CityPreviewRequest);
+  makeTown(source, listen, error => current === request && fail(error));
 }
-void start().catch(fail);
-window.addEventListener('hashchange', () => void start().catch(fail));
+const open = () => {
+  const current = ++request;
+  start(current).catch(error => current === request && fail(error));
+};
+void canvas().catch(() => undefined);
+open();
+window.addEventListener('hashchange', open);
 window.addEventListener('pagehide', event => {
   if (event.persisted) return;
   disposed = true;
-  stopWorker();
+  disposeEngine();
   renderer?.dispose();
   resize.disconnect();
   cancelAnimationFrame(drawFrame);

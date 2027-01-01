@@ -58,7 +58,8 @@ export async function applyWallOverride(state: PageState, actions: PageActions, 
 export async function commitWallShape(state: PageState, actions: PageActions, target: WallShapeTarget, draft: WallShape): Promise<boolean> {
   const { town, key } = target;
   const before = nativeCityRecords(state.world)?.[town]?.layouts[0]?.enclosures ?? [];
-  const next = wallShapeOverride(wallOverride(state.settings, town, key), target.source, draft);
+  const current = wallOverride(state.settings, town, key),
+    next = wallShapeOverride(current, target.source, draft);
   if (!next) return false;
   if (!(await applyWallOverride(state, actions, town, key, next))) return false;
   const after = nativeCityRecords(state.world)?.[town]?.layouts[0];
@@ -70,9 +71,10 @@ export async function commitWallShape(state: PageState, actions: PageActions, ta
     const issues = wallResultIssues(target.source, wallShapePreview(target.source, draft), wall, after?.streets ?? []);
     if (issues.adaptedPath) warnings.push('The engine could not keep the requested outline on this site.');
     if (issues.adaptedGates) {
-      // Changing only the curtain leaves automatic entrances up to the street plan.
+      // Changing only the curtain carries its gates along and leaves automatic entrances up to the street plan.
       // Report lost gates and changes to a drawn set or an explicit count as warnings.
-      automaticGates = !next.gates && next.gateCount === undefined && landGates(wall).length >= target.source.gates.length;
+      const carried = !current.gates && draft.gates.length >= target.source.gates.length && !draft.gates.some(gate => gate.chosen);
+      automaticGates = carried && next.gateCount === undefined && landGates(wall).length >= target.source.gates.length;
       if (!automaticGates) warnings.push('The engine adjusted the requested gate set.');
     }
     if (issues.approaches) warnings.push('A changed passage lacks a street approach on one or both sides.');

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { createCameraPose, poseCamera } from '../../src/render/world/camera';
-import { houseSunProjection, houseDepthGain, HOUSE_PLAN_LIFT } from '../../src/render/world/houseSun';
+import { houseSunProjection, houseDepthGain, inSunMap, HOUSE_PLAN_LIFT } from '../../src/render/world/houseSun';
 import { meshKey } from '../../src/render/world/buildingsBlocks';
 
 import { WORLD_BUILDING_FS, WORLD_BUILDING_VS, WORLD_HOUSE_FS } from '../../src/render/world/buildingsShader';
@@ -54,4 +54,19 @@ it('projects a ray towards the sun to one texel with decreasing depth', () => {
     expect(delta(1)).toBeCloseTo(0, 7);
     expect(delta(2)).toBeLessThan(0);
   }
+});
+
+it('keeps in the sun pass every box with a point on the sun map, and drops those far beside it', () => {
+  const m = houseSunProjection([-0.7, -0.36, 0.3]);
+  const shows = (x: number, y: number, z: number) => [0, 1, 2].every(row => Math.abs(m[row] * x + m[row + 4] * y + m[row + 8] * z) <= 1);
+  let dropped = 0;
+  for (let x = -120; x < 120; x += 12)
+    for (let y = -120; y < 120; y += 12) {
+      let seen = false;
+      for (let i = 0; i <= 12; i++) for (let j = 0; j <= 12; j++) for (let k = 0; k <= 15; k++) seen ||= shows(x + i, y + j, k);
+      const kept = inSunMap(m, x, y, 0, x + 12, y + 12, 15);
+      if (seen) expect(kept).toBe(true);
+      if (!kept) dropped++;
+    }
+  expect(dropped).toBeGreaterThan(100);
 });

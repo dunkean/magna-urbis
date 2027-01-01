@@ -1,5 +1,5 @@
 import type { StandaloneSettings } from '../standaloneBuildings';
-import { workshopPlan } from './workshop';
+import { housePlan } from './housePlan';
 /**
  * "Roofs off" on the map in use: the buildings of a view near enough to read a room show their rooms in place of their
  * roof, in 2D and in 3D, storey by storey, in the towns and outside them, over the whole view or as far from its middle as
@@ -220,9 +220,7 @@ export function mountLiveRoofs(state: PageState, actions: PageActions): LiveRoof
         const { building, at } = job.one,
           beside = around.filter(other => Math.abs(other.at.x - at.x) < BESIDE && Math.abs(other.at.y - at.y) < BESIDE).map(other => other.building),
           house = placedHouse(building, beside),
-          frame = (building as { programme?: { workshopFrame?: { center: { x: number; y: number }; angle: number } } }).programme?.workshopFrame,
-          workshop = house?.atelier && frame ? await import('../atelier/placement').then(async m => m.planAt(await workshopPlan(house.atelier!), frame.center, frame.angle)).catch(() => undefined) : undefined,
-          plan = house?.atelier && frame ? workshop : house && (await planForDisplay(house.card, job.draw));
+          plan = house && (await housePlan(house, () => planForDisplay(house.card, job.draw)).catch(() => undefined));
         // The plans already known come all at once: the page is not held while their houses are built.
         if (performance.now() - spent > SLICE_MS) {
           await new Promise(resolve => setTimeout(resolve));
@@ -239,7 +237,7 @@ export function mountLiveRoofs(state: PageState, actions: PageActions): LiveRoof
         if (!house || !plan || plan.storeys[0].wall === 0) job.kept.set(job.key, null);
         else {
           const level = Math.min(storey, plan.storeys.length - 1),
-            model = workshop?.cutaway(level, job.bare) ?? houseModel(house, plan, level, rgb(facadeOf(building)), true, job.bare),
+            model = plan.cutaway?.(level, job.bare) ?? houseModel(house, plan, level, rgb(facadeOf(building)), true, job.bare),
             mesh: OpenHouseMesh = {
               id: building.id,
               parts: (building as { programme?: { workshopParts?: string[] } }).programme?.workshopParts,

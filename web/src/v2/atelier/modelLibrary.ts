@@ -40,8 +40,20 @@ export function localModels(storage: Storage, culture: string) {
   }
   return result.sort((a, b) => a.name.localeCompare(b.name));
 }
-export function removeModel(storage: Storage, name: string) {
+/** The copies of this browser, offered as models or not. */
+export function savedCopies(storage: Storage) {
+  return Array.from({ length: storage.length }, (_, i) => storage.key(i)!)
+    .filter(key => key.startsWith(copyKey))
+    .map(key => key.slice(copyKey.length))
+    .sort((a, b) => a.localeCompare(b));
+}
+/** Keep the copy and take it out of the draws. */
+export function unlistModel(storage: Storage, name: string) {
   storage.removeItem(scopeKey + name);
+}
+export function deleteCopy(storage: Storage, name: string) {
+  unlistModel(storage, name);
+  storage.removeItem(copyKey + name);
 }
 export function instantiate(storage: Storage, id: string, role: string, culture: string, seed: number) {
   if (!id.startsWith(copyKey) || !localModels(storage, culture).some(m => m.id === id && m.role === role)) throw Error('Model unavailable');

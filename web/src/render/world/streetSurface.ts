@@ -16,11 +16,13 @@ vec3 streetSurface(vec3 rgb,vec3 paint,int c,vec3 N,vec3 p,float fp,bool crafted
   float fine=grainKeep(.065,fp);
   float fleck=fine*grainNoise(q*16.+3.7);
   float patchTone=grainNoise(q*1.35+float(c));
-  vec2 along=c==21||c==12?vec2(1.7,18.):vec2(14.,1.4);
+  bool plank=c==21||c==12;
+  vec2 along=plank?vec2(1.7,18.):vec2(14.,1.4);
   float streak=grainNoise(q*along+patchTone*.31)*grainKeep(.085,fp);
   // A crafted timber swatch already carries grain along each plank
   // (or across the wall on log cabins). A second fixed axis makes plaid.
-  float streakGain=crafted && (c==21 || c==12) ? .012 : fibre ? .105 : .029;
+  float streakGain=fibre ? .105 : .029;
+  if(crafted && plank)streakGain=.012;
   vec3 tone=vec3(1.+.037*patchTone+.045*fleck+streakGain*streak);
   float recess=clamp(dot(paint-rgb,vec3(.3,.59,.11))*11.,0.,1.);
 

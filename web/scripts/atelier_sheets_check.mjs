@@ -3,7 +3,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { launchV2Chrome, capturePage, captureProfile, settleV2 } from './v2_browser_driver.mjs';
 
 const base = process.env.V2_BASE ?? 'http://127.0.0.1:5303';
-const dir = 'out/atelier/pilot-v4/';
+const dir = 'out/atelier/';
 await mkdir(dir, { recursive: true });
 const browser = await launchV2Chrome({ profileWorker: 'atelier-sheets', backend: 'default', freshProfile: true, viewport: { width: 1540, height: 1040 } });
 try {
@@ -15,7 +15,7 @@ try {
     console.error(e.stack);
   });
   page.setDefaultTimeout(15000);
-  const target = base + '/v2.html?atelier=1&plans=1&lang=fr&test=1&planches=1';
+  const target = base + '/v2.html?atelier=1&lang=fr&test=1&planches=1';
   const picture = page.locator('.picture');
   const menus = page.locator('header select');
   async function loaded(role) {

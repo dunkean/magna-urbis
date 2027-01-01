@@ -4,7 +4,7 @@ import { TREE_MESHES, WORLD_TREE_FS, WORLD_TREE_VS } from '../src/render/world/t
 describe('Satellite Maximal trunk', () => {
   it('reserves the five sections for the near physical mesh only', () => {
     expect(TREE_MESHES.map(mesh => mesh.indices.length / 3)).toEqual([130, 36, 6]);
-    expect(WORLD_TREE_VS).toContain('uExtraFoliage&&uModelledCrown&&uSegments==10&&!palm&&uPaper.a==0.');
+    expect(WORLD_TREE_VS).toContain('uExtraFoliage&&uModelledCrown&&uSegments==10&&!palm');
     expect(WORLD_TREE_VS).toContain('trunk=id<0||(sculpt&&id<=2)');
     expect(WORLD_TREE_FS).toContain('uExtraFoliage&&uModelledCrown&&crownAxes.w== -2.');
   });

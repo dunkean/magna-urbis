@@ -13,19 +13,14 @@ export type { FmgRoadInk } from './fmgRoadInk';
 
 export const cityEmbedStartsWithBlocks = (population = 2500): boolean => population >= 20_000;
 
-/** `compact`: the first run (blocks only from 20,000 inhabitants). `detailed`: the buildings resumed on those blocks. */
-export type CityPreviewMode = 'compact' | 'detailed';
 export interface CityPreviewRequest {
   hints?: ExternalCityHints;
   /** The iframe's burg, read by the worker instead of `hints` and `options`: the page then loads no import table. */
   source?: string;
   local: boolean;
-  mode: CityPreviewMode;
   /** The iframe: the plan drawn as it is made (`step`), without countryside or retained-world packing. */
   quick?: boolean;
-  base?: { world: World; compact: boolean };
-  layoutKey?: string;
-  /** Open the editable world in a top-level tab, with its land use. Replay the iframe's stages if its storage is partitioned. */
+  /** The app: the iframe's town made again as an editable world, with its land use. */
   studio?: { erosion?: boolean };
   /** The burg's preview options (the culture is already in `hints`). */
   options?: EmbedOptions;
@@ -36,7 +31,6 @@ export type CityPreviewStep = 'land' | 'draft' | 'plan' | 'complete';
 export interface CityPreviewWarmUp {
   warm: true;
   compile?: MessagePort;
-  prime?: MessagePort;
 }
 export interface CityPreviewMap {
   size: number;
@@ -63,20 +57,15 @@ export interface CityPlanGround {
 }
 export interface CityPreviewResult {
   type: 'city-preview';
-  mode: 'compact';
   step: CityPreviewStep;
   runtime: 'native' | 'wasm';
   wasm?: WasmThreadsInfo;
   town: { buildings: number; layouts: number; streets: number };
   map: CityPreviewMap;
-  /** The same plan again with its culture's roof colours (sent after the first one). */
-  roofed?: true;
   /** Milliseconds per worker stage (`stage-<engine progress stage>` for the engine's own). */
   timing?: Record<string, number>;
 }
-export type DetailedCityResult = Omit<CityPreviewResult, 'mode' | 'map' | 'step'> & { mode: 'detailed'; world: World; settings: V2Settings; bounds: Rect4 };
-export type CityDetailStyle = 'minimal' | 'painted-map';
-export type CityPreviewResponse = { type: 'progress'; progress: V2Progress } | CityPreviewResult | DetailedCityResult | { type: 'layout-ready'; world?: World } | { type: 'studio-city'; world: World; settings: V2Settings } | { type: 'error'; error: string };
+export type CityPreviewResponse = { type: 'progress'; progress: V2Progress } | CityPreviewResult | { type: 'studio-city'; world: World; settings: V2Settings } | { type: 'error'; error: string };
 
 interface PackedFeatures {
   layers: string[];

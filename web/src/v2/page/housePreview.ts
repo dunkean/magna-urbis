@@ -3,10 +3,10 @@
  * current settings and the map keeps its own. The run that applies them takes the same result (engine.worker.ts).
  */
 import { rerollSeed } from '../../../../rust/bridge/generationSeed';
-import { ultraTown } from '../../render/ultraPilot';
 import type { PlacementBatch } from '../../../../rust/bridge/urbanArchitecture';
 import type { World } from '../../gen/types';
 import type { V2Settings } from '../contracts';
+import { houseKey, withHouseEdit, withoutWorkshop, type WorkshopEdit } from '../houseRecords';
 import { nativeCityRecords } from '../nativeProducts';
 import { withHandEdits } from '../nativeSceneEdits';
 import { validateSettings } from '../project';
@@ -22,7 +22,7 @@ export interface HousePreview {
   scene?: PlacementBatch;
   /** Why the lot cannot take it. */
   refusal?: string;
-  roll?: { seed: string; base: World; prepared?: World; workshop?: NonNullable<V2Settings['workshopBuildings']>[string] };
+  roll?: { seed: string; base: World; prepared?: World; workshop?: WorkshopEdit };
 }
 export const HOUSE_PREVIEW_EVENT = 'v2-house-preview';
 /** Several changes in a row ask once. */
@@ -32,9 +32,6 @@ const MOST_BUILDINGS = 12000;
 
 /** The map a run starts from. */
 export const runBase = (state: PageState): World | undefined => state.previewBase?.pristine ?? state.previewBase?.world ?? state.pristine ?? state.world ?? undefined;
-/** The settings with the own edit of a house: those of the run that applies it. */
-export const withHouseEdit = (settings: V2Settings, house: string, value: unknown): V2Settings =>
-  ({ ...settings, urban: { ...settings.urban, backend: settings.urban?.backend ?? settings.runtime?.backend ?? ('rust' as const), buildings: { ...settings.urban?.buildings, [house]: value } } }) as V2Settings;
 
 const houseId = (hit: TownHit): string => `${hit.settlement}/${(hit.building as NativeBuilding).nativeRequestId}`;
 const ownEdits = ({ urban }: V2Settings, hit: TownHit): string =>
@@ -109,15 +106,12 @@ async function compute(state: PageState): Promise<void> {
   const building = hit.building as NativeBuilding;
   try {
     const edit = state.settings.urban?.buildings?.[asked.house] ?? {};
-    const settings = withHouseEdit(state.settings, asked.house, asked.roll ? { ...edit, seed: asked.roll.seed } : edit);
-    const key = hit.settlement + '/' + building.nativeId;
-    if (asked.roll && settings.workshopBuildings?.[key]) {
-      settings.workshopBuildings = { ...settings.workshopBuildings };
-      delete settings.workshopBuildings[key];
-    }
+    const key = houseKey(hit.settlement, building.nativeId!);
+    // The building is drawn again: its drawing of the workshop would hide the change.
+    const settings = withoutWorkshop(withHouseEdit(state.settings, asked.house, asked.roll ? { ...edit, seed: asked.roll.seed } : edit), key);
     validateSettings(settings);
-    const workshop = ultraTown ? await import('../atelier/townPilot') : undefined;
-    const single = asked.roll && workshop && building.nativeId ? await workshop.rollBuilding(base, settings, hit.settlement, building.nativeId, () => current === asked, asked.scene?.buildings[0]) : undefined;
+    const [workshop, { engineWorld }] = await Promise.all([import('../atelier/townWorkshop'), import('../atelier/townScene')]);
+    const single = asked.roll && building.nativeId ? await workshop.rollBuilding(base, settings, hit.settlement, building.nativeId, () => current === asked, asked.scene?.buildings[0]) : undefined;
     if (current !== asked) return;
     let lot: PlacementBatch;
     if (single && asked.roll) {
@@ -125,8 +119,8 @@ async function compute(state: PageState): Promise<void> {
       lot = { ...scene, buildings: scene.buildings.filter(b => b.id === building.nativeId) };
       asked.roll = { base, seed: single.settings.urban?.buildings?.[asked.house]?.seed ?? asked.roll.seed, prepared: single.world, workshop: single.settings.workshopBuildings?.[key] };
     } else {
-      const native = await state.client.previewHouse(workshop ? workshop.allocation(base) : base, settings, hit.settlement, building.nativeParcelId!);
-      lot = workshop ? await workshop.previewLot(base, settings, hit.settlement, native) : native;
+      const native = await state.client.previewHouse(engineWorld(base, [hit.settlement]), settings, hit.settlement, building.nativeParcelId!);
+      lot = await workshop.previewLot(base, settings, hit.settlement, native);
     }
     if (current === asked) {
       const scene = state.world ? withHandEdits(state.world, hit.settlement, lot) : lot,

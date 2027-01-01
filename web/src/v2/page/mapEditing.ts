@@ -10,7 +10,7 @@ import type { PageActions, PageState } from './contract';
 import { getLanguage, numberLocale, registerMessages, translate } from '../i18n';
 import { settlementDisplayName } from '../mapPresentation';
 import type { World } from '../../gen/types';
-import { applyBuildingEdits } from '../edits';
+import { applyBuildingEdits, separateBuildingEdits } from '../edits';
 import { mountMapLabelEditor } from '../mapLabelEditor';
 import { mountNetworkEditor } from '../networkEditor';
 import { askTownMoveRoads, mountTownMoveEditor } from '../townMoveEditor';
@@ -93,17 +93,17 @@ export function createMapEditingActions(state: PageState, actions: PageActions) 
     state.labelBaseline = undefined;
     state.previewBase = undefined;
     if (next.terrain !== state.world?.terrain) next.stats = { ...next.stats, 'v2.waterEditRevision': Math.max(Number(next.stats['v2.waterEditRevision'] ?? 0), Number(state.world?.stats['v2.waterEditRevision'] ?? 0) + 1) };
-    // `next` already shows the building edits, and they stay recorded: a later town run regenerates the pristine town
-    // and reapplies them (clearing them here lost every building edit at the next city reroll).
-    state.pristine = next;
-    state.world = next;
+    // The building edits stay recorded: a later run draws the town again without them, then applies them.
+    const { pristine, world } = separateBuildingEdits(next, state.mods);
+    state.pristine = pristine;
+    state.world = world;
     state.smallPlaceRecipe = undefined;
     state.client.invalidateRetained();
     try {
-      await state.client.show(next, true);
+      await state.client.show(world, true);
     } catch (error) {
       // Only roll back while nothing newer replaced the snapshot meanwhile.
-      if (state.world === next) {
+      if (state.world === world) {
         Object.assign(state, previous);
         state.client.invalidateRetained();
         if (previous.world) await state.client.show(previous.world, true).catch(actions.reportAppearanceError);
@@ -150,10 +150,19 @@ async function prepareRoadEdit(state: PageState, actions: PageActions, before: W
   const work = rebuild.length && access.length ? startEditProgress(state, 'Roads', 'Rebuild affected blocks', 2) : undefined;
   actions.setBusy(true, true);
   try {
+    const { runTowns } = await import('../atelier/townWorkshop');
+    const run = (from: World, towns: string[], how: 'rebuild' | 'access'): Promise<World> =>
+      runTowns(
+        separateBuildingEdits(from, []).pristine,
+        state.settings,
+        towns,
+        base => state.client.run('towns', state.settings, base, undefined, undefined, undefined, towns, undefined, actions.updateProgress, false, how),
+        () => true,
+      );
     let updated = withRoadEditChanges(before, { ...next, stats: { ...next.stats, 'v2.roadRebuiltBlocks': 0, 'v2.roadAccessUnreachable': '' } }, keys);
-    if (rebuild.length) updated = await state.client.run('towns', state.settings, updated, undefined, undefined, undefined, rebuild, undefined, actions.updateProgress, false, 'rebuild');
+    if (rebuild.length) updated = await run(updated, rebuild, 'rebuild');
     work?.next('Update accesses only');
-    if (access.length) updated = await state.client.run('towns', state.settings, updated, undefined, undefined, undefined, access, undefined, actions.updateProgress, false, 'access');
+    if (access.length) updated = await run(updated, access, 'access');
     work?.complete();
     if (updated.stats['v2.roadAccessUnreachable']) actions.toast('Some town accesses could not be routed. Try another waypoint or rebuild the affected town.', true);
     const blocks = Number(updated.stats['v2.roadRebuiltBlocks'] ?? 0);
@@ -178,7 +187,16 @@ export async function runTownEdit(state: PageState, actions: PageActions, edit: 
   trace?.phase('accepted');
   let updated: World,
     settings = edit.settings;
-  const run = (base: World): Promise<World> => state.client.run('town', settings, base, edit.town, undefined, undefined, undefined, undefined, actions.updateProgress, false, undefined, true, trace);
+  const run = async (base: World): Promise<World> => {
+    const { runTowns } = await import('../atelier/townWorkshop');
+    return runTowns(
+      base,
+      settings,
+      [edit.town],
+      from => state.client.run('town', settings, from, edit.town, undefined, undefined, undefined, undefined, actions.updateProgress, false, undefined, true, trace),
+      () => true,
+    );
+  };
   try {
     await state.smallPlaces?.stop();
     trace?.phase('queueStopped');
@@ -227,20 +245,27 @@ const OUTLINE_KEPT = 'Outline kept — site constraints';
  * engine's warning when it refused or changed the outline. */
 async function applyContourEdit(state: PageState, actions: PageActions, edit: ContourEdit): Promise<string | undefined> {
   if (!state.world) throw new Error('Create the terrain first.');
-  const before = state.world,
+  const before = state.pristine ?? state.world,
     next = settingsForContourEdit(state.settings, edit);
   validateSettings(next);
   // An outline the control leaves unchanged only updates the recipe: nothing to rebuild.
   if (edit.shape && controlledContour(edit.target.shape, edit.shape) === edit.shape) {
     state.settings = next;
-    await actions.applyDirectMapEdit({ ...before });
+    await actions.applyDirectMapEdit({ ...state.world });
     return;
   }
   await state.smallPlaces?.stop();
   actions.setBusy(true, true);
   let updated: World;
   try {
-    updated = await state.client.run('town', next, before, edit.target.town, undefined, undefined, undefined, undefined, actions.updateProgress, false, undefined, true);
+    const { runTowns } = await import('../atelier/townWorkshop');
+    updated = await runTowns(
+      before,
+      next,
+      [edit.target.town],
+      from => state.client.run('town', next, from, edit.target.town, undefined, undefined, undefined, undefined, actions.updateProgress, false, undefined, true),
+      () => true,
+    );
   } finally {
     actions.setBusy(false);
   }

@@ -19,8 +19,7 @@ mod solve;
 mod sites;
 mod families;
 
-#[cfg(feature = "pilot")]
-pub mod pilot;
+pub mod street;
 
 pub use check::Fault;
 pub use geometry::Point;

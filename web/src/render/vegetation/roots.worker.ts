@@ -7,5 +7,5 @@ ctx.onmessage = ({ data }: MessageEvent<RootMessage>) => {
   const reply = jobs.handle(data);
   if (!reply) return;
   const block = reply.block;
-  ctx.postMessage(reply, block ? [block.data.buffer, block.ids.buffer, block.samples.water.buffer, block.samples.height.buffer, ...(block.samples.slope ? [block.samples.slope.buffer] : [])] : []);
+  ctx.postMessage(reply, block ? [block.data.buffer, block.samples.water.buffer, block.samples.height.buffer, ...(block.samples.slope ? [block.samples.slope.buffer] : [])] : []);
 };

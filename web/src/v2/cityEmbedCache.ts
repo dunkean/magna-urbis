@@ -1,7 +1,6 @@
-import { cacheValueBytes, devUrbanBuild, digestValue, readUrbanCache, writeUrbanCache, tryWriteUrbanCache } from '../../../rust/bridge/urbanResultCache';
-import type { Rect4, View } from '../render/view';
-import type { World } from '../gen/types';
-import type { CityDetailStyle, CityPreviewMode, DetailedCityResult, CityPreviewResult, FmgRoadInk } from './cityPreviewMap';
+/** The finished plans this browser keeps (urbanResultCache.ts: 300 MiB at most, the least recently opened leave first). */
+import { cacheValueBytes, devUrbanBuild, digestValue, readUrbanCache, tryWriteUrbanCache } from '../../../rust/bridge/urbanResultCache';
+import type { CityPreviewResult } from './cityPreviewMap';
 
 const build = import.meta.env.VITE_BUILD_COMMIT + ':' + import.meta.env.VITE_BUILD_DATE;
 /** Version the generation recipe and the cached preview geometry. */
@@ -38,28 +37,4 @@ export async function readCompactPreview(key: string): Promise<CityPreviewResult
 
 export function saveCompactPreview(key: string, view: CityPreviewResult): Promise<boolean> {
   return tryWriteUrbanCache(key, view, cacheValueBytes(view));
-}
-export const readCityLayout = (key: string) => readUrbanCache<World>(key + ':layout');
-export const saveCityLayout = (key: string, world: World) => tryWriteUrbanCache(key + ':layout', world);
-
-/** The last detailed overview, with its style. `tier` names the world it was drawn from (the compact layout or the resumed buildings). */
-export interface SavedCityView {
-  image: Blob;
-  tier: CityPreviewMode;
-  style: CityDetailStyle;
-  bounds: Rect4;
-  size: number;
-  fmgRoads?: FmgRoadInk;
-  view: View;
-  width: number;
-  height: number;
-}
-
-export const readCityView = (key: string) => readUrbanCache<SavedCityView>(key + ':overview');
-export const readCityWorld = (key: string) => readUrbanCache<DetailedCityResult>(key + ':detailed');
-export const saveCityWorld = (key: string, data: DetailedCityResult) => writeUrbanCache(key + ':detailed', data);
-
-export async function saveCityView(key: string, value: SavedCityView): Promise<boolean> {
-  const ink = value.fmgRoads;
-  return tryWriteUrbanCache(key + ':overview', value, value.image.size + (ink ? 2 * (ink.roads.length + ink.trails.length) : 0) + 512);
 }

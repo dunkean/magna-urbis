@@ -124,7 +124,8 @@ export function projectCity(d: Design, center: Point, source?: string): Standalo
         const b = bbox(shape.outer);
         return b.minX < bounds.maxX && b.maxX > bounds.minX && b.minY < bounds.maxY && b.maxY > bounds.minY;
       });
-      for (const shape of above.length ? clip([part], above, 'difference') : [part]) {
+      // Floors whose walls almost coincide leave slivers a hair wide: no wall nor roof stands on them.
+      for (const shape of above.length ? clip([part], above, 'difference').filter(shape => size([shape]) > 0.01) : [part]) {
         if (rings.length >= 64 || shape.outer.length > 512 || shape.holes.some(h => h.length > 512)) throw Error(t('La carte accepte 64 volumes et 512 sommets par contour.', 'The map supports 64 volumes and 512 vertices per ring.'));
         drawn.push(shape);
         const outer = shape.outer.map(local),

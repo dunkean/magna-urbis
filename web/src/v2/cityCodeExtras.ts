@@ -5,7 +5,8 @@ import { isLabelTypography } from '../render/labelStyles';
 import { setMapDimensions } from './mapDimensions';
 import type { RoadOverrides } from './roadOverrides';
 import { MAX_REGIONAL_EXITS, REGIONAL_EXIT_CLASSES } from './regionalExits';
-import { defaultProgrammeContext, MAX_ROLE_COUNT, type ProgrammeContext } from '../../../rust/bridge/urbanConfig';
+import { isRemainder, type RemainderEntry } from './cityCodeRemainder';
+import { MAX_ROLE_COUNT, type ProgrammeContext } from '../../../rust/bridge/urbanConfig';
 
 type PinDisplay = Pick<MapPin, 'showText' | 'typography'>;
 type SiteOptions = Partial<Pick<V2Settings['options'], 'center' | 'siteType' | 'sitePrefs' | 'roads' | 'population'>>;
@@ -30,17 +31,37 @@ interface Extras {
   exits?: Partial<ExitCounts> | null;
   /** Roads made before the places. */
   land?: LandRoads;
-  housing?: Pick<ProgrammeContext, 'minHousingOccupancy' | 'portPopulation' | 'quarterInfillVariation'>;
-  buildingCounts?: Pick<ProgrammeContext, 'counts' | 'countMode'>;
+  /** Every other setting (cityCodeRemainder.ts), applied last. */
+  rest?: RemainderEntry[];
 }
+
+const SECTIONS: Record<keyof Extras, true> = {
+  dimensions: true,
+  count: true,
+  sites: true,
+  main: true,
+  list: true,
+  custom: true,
+  resolution: true,
+  erosion: true,
+  exact: true,
+  variations: true,
+  names: true,
+  places: true,
+  pins: true,
+  pinLabels: true,
+  roads: true,
+  exits: true,
+  land: true,
+  rest: true,
+};
 
 export function cityCodeExtras(settings: V2Settings, namedPlaces: NonNullable<Extras['places']>, base: V2Settings): Extras | undefined {
   const { title, places, labels, features, variations, rpgLabels, rpgPins, labelTypography, populationMarkers } = settings.naming ?? {};
-  const editedLabels = Object.entries(labels ?? {}).filter(([id, edit]) => edit.text !== undefined || edit.style || edit.description || edit.activity || (id.startsWith('free:') && edit.anchor));
   const names: Extras['names'] = {};
   if (title !== undefined) names.title = title;
   if (Object.keys(places ?? {}).length) names.places = places;
-  if (editedLabels.length) names.labels = Object.fromEntries(editedLabels);
+  if (Object.keys(labels ?? {}).length) names.labels = labels;
   if (Object.keys(features ?? {}).length) names.features = features;
   if (Object.keys(variations ?? {}).length) names.variations = variations;
   if (rpgLabels) names.rpgLabels = rpgLabels;
@@ -72,12 +93,6 @@ export function cityCodeExtras(settings: V2Settings, namedPlaces: NonNullable<Ex
   };
   site('', settings.options, base.options);
   for (const key of Object.keys(settings.local).sort()) site(key, settings.local[key], {});
-  const programme = settings.urban?.layout?.programme;
-  if (programme?.counts && Object.keys(programme.counts).length) extras.buildingCounts = { counts: programme.counts, ...(programme.countMode ? { countMode: programme.countMode } : {}) };
-  if (programme?.minHousingOccupancy !== undefined || programme?.portPopulation !== undefined || programme?.quarterInfillVariation !== undefined) {
-    const { minHousingOccupancy, portPopulation, quarterInfillVariation } = programme;
-    extras.housing = { minHousingOccupancy, portPopulation, quarterInfillVariation };
-  }
   if (Object.keys(names).length) extras.names = names;
   if (namedPlaces.length) extras.places = namedPlaces;
   const pins = (settings.pins ?? []).flatMap((pin, i) => (pin.text !== undefined ? [[i, pin.text] as [number, string]] : []));
@@ -113,14 +128,6 @@ export function applyCityCodeExtras(settings: V2Settings, extras: Extras): void 
   for (const [key, options] of extras.sites ?? []) {
     if (key) settings.local[key] = { ...settings.local[key], ...options };
     else Object.assign(settings.options, options);
-  }
-  if (extras.housing) {
-    settings.urban ??= {};
-    settings.urban.layout = { ...settings.urban.layout, programme: { ...defaultProgrammeContext(), ...settings.urban.layout?.programme, ...extras.housing } };
-  }
-  if (extras.buildingCounts) {
-    settings.urban ??= {};
-    settings.urban.layout = { ...settings.urban.layout, programme: { ...defaultProgrammeContext(), ...settings.urban.layout?.programme, ...extras.buildingCounts } };
   }
   if (extras.names) settings.naming = { ...settings.naming, ...extras.names };
   for (const [key, name] of extras.places ?? []) {
@@ -212,6 +219,14 @@ const roadEdits = (v: unknown) =>
   optional(v.exits, exits => dict(exits, exitEdit)) &&
   optional(v.fromDisabled, boolean);
 const exitCounts = (v: unknown) => record(v) && Object.entries(v).every(([key, count]) => (REGIONAL_EXIT_CLASSES as readonly string[]).includes(key) && natural(count) && count <= MAX_REGIONAL_EXITS);
+/** The building requests of the region and of each town, which validateSettings does not read. */
+export const validProgramme = (v: unknown): v is Partial<ProgrammeContext> =>
+  record(v) &&
+  optional(v.countMode, mode => mode === 'force' || mode === 'suggest') &&
+  optional(v.counts, counts => record(counts) && Object.entries(counts).every(([role, count]) => /^[a-z]+(\.[a-z0-9-]+)+$/.test(role) && natural(count) && count <= MAX_ROLE_COUNT)) &&
+  optional(v.minHousingOccupancy, n => finite(n) && Number(n) >= 0 && Number(n) <= 20) &&
+  optional(v.portPopulation, n => natural(n) && n <= 5e6) &&
+  optional(v.quarterInfillVariation, n => finite(n) && Number(n) >= 0 && Number(n) <= 0.25);
 
 export function readExtras(code: string): Extras {
   const mode = code[0];
@@ -227,6 +242,7 @@ export function readExtras(code: string): Extras {
   const side = (n: unknown) => natural(n) && Number(n) >= 500 && Number(n) <= 200000;
   if (
     !record(value) ||
+    !Object.keys(value).every(key => Object.hasOwn(SECTIONS, key)) ||
     !optional(value.dimensions, v => pair(v, side, side)) ||
     !optional(value.count, natural) ||
     !optional(value.resolution, finite) ||
@@ -248,23 +264,7 @@ export function readExtras(code: string): Extras {
     !optional(value.roads, roadEdits) ||
     !optional(value.exits, v => nullable(v, exitCounts)) ||
     !optional(value.land, v => record(v) && string(v.culture) && exitCounts(v.exits)) ||
-    !optional(
-      value.buildingCounts,
-      v =>
-        record(v) &&
-        Object.keys(v).every(k => ['counts', 'countMode'].includes(k)) &&
-        optional(v.countMode, mode => mode === 'force' || mode === 'suggest') &&
-        optional(v.counts, counts => record(counts) && Object.entries(counts).every(([role, count]) => /^[a-z]+(\.[a-z0-9-]+)+$/.test(role) && natural(count) && Number(count) <= MAX_ROLE_COUNT)),
-    ) ||
-    !optional(
-      value.housing,
-      v =>
-        record(v) &&
-        Object.keys(v).every(k => ['minHousingOccupancy', 'portPopulation', 'quarterInfillVariation'].includes(k)) &&
-        optional(v.minHousingOccupancy, n => finite(n) && Number(n) >= 0 && Number(n) <= 20) &&
-        optional(v.portPopulation, n => natural(n) && Number(n) <= 5e6) &&
-        optional(v.quarterInfillVariation, n => finite(n) && Number(n) >= 0 && Number(n) <= 0.25),
-    )
+    !optional(value.rest, isRemainder)
   )
     throw new Error('Invalid share code payload');
   return value as Extras;

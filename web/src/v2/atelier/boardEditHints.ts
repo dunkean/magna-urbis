@@ -2,7 +2,7 @@ import { distToSeg } from '../../gen/geo/poly';
 import { PARTITION, type PlanFitting } from '../interiors/contract';
 import { alongWall, insideRing, wallsOf, type Wall } from '../interiors/walls';
 import { editPlan, pickPlanItem, WALL_PICK, type Picked } from './edit';
-import { manualThreshold } from './pilotThreshold';
+import { manualThreshold } from './thresholds';
 import { delta, dot, isDoor, nearestWall, roomAt, roomSides, shapeOf, step, withoutOpenings, type Opening } from './editGeometry';
 import type { EditOptions, EditTool } from './tools';
 import type { InteriorPlan, PlanStorey, Point, Shape } from './types';
@@ -59,7 +59,7 @@ export function boardEditHints(plan: InteriorPlan, level: number) {
     if (tool === 'door' || tool === 'window') {
       const cellar = level < (plan.ground ?? 0);
       if (tool === 'window' && cellar) return;
-      if (import.meta.env.VITE_ATELIER_PILOT === '1' && storey.pilotAccess && tool === 'door') {
+      if (storey.checkedAccess && tool === 'door') {
         const hint = manualThreshold(storey, (thresholds ??= wallsOf(storey)), at, width, WALL_PICK, cellar);
         if (!hint) return;
         const { at: p, along } = hint.candidate ?? hint.anchor;

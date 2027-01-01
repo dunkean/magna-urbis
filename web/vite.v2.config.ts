@@ -153,26 +153,31 @@ function previewHead(): Plugin {
       handler(_html, { filename, bundle: files }) {
         if (!filename.endsWith('embed.html') || !files) return;
         const made = Object.values(files),
-          // Compile once for the whole pool. The split package still supports
-          // engine=split comparisons but can fault synchronously on each thread.
-          addressIn = (folder: string) => made.find(file => file.type === 'chunk' && file.moduleIds.some(id => normalizePath(id).includes(`/${folder}/magna_urbis_wasm_bg.wasm`))),
-          address = addressIn('wasm-threads'),
-          text = (file: (typeof made)[number]) => (file.type === 'chunk' ? file.code : String(file.source)),
-          loaders = made.filter(file => /magna_urbis_wasm-[\w-]+\.js$/.test(file.fileName) && !text(file).includes('magna_urbis_wasm_deferred')).map(file => file.fileName.split('/').pop()!),
-          engine = address?.type === 'chunk' && /magna_urbis_wasm_bg-[\w-]+\.wasm/.exec(address.code)?.[0],
-          helper = made.find(file => /workerHelpers-[\w-]+\.js$/.test(file.fileName) && loaders.some(name => text(file).includes(name))),
-          glue = helper && loaders.find(name => text(helper).includes(name));
-        if (!engine || !helper || !glue) return console.warn('The preview does not find its engine: it asks for it later.');
-        const small = [helper.fileName.split('/').pop(), glue];
+          name = (file: (typeof made)[number]) => file.fileName.split('/').pop()!,
+          text = (file: (typeof made)[number]) => (file.type === 'chunk' ? file.code : String(file.source));
+        // The script of the engine's threads names its glue, and the glue its engine: each compiled module goes to the glue it belongs to.
+        const engines = made
+          .filter(file => /^workerHelpers-[\w-]+\.js$/.test(name(file)))
+          .flatMap(helper => {
+            const glue = made.find(file => /^magna_urbis_wasm-[\w-]+\.js$/.test(name(file)) && text(helper).includes(name(file))),
+              code = glue ? text(glue) : '',
+              engine = /magna_urbis_wasm_bg-[\w-]+\.wasm/.exec(code)?.[0];
+            return glue && engine ? [{ split: code.includes('magna_urbis_wasm_deferred'), engine, small: [name(helper), name(glue)] }] : [];
+          });
+        const whole = engines.find(({ split }) => !split),
+          // `engine=split` compares the engine in two files (rust/scripts/previewEngine.mjs). Without that package it takes the whole one, as the worker does.
+          split = engines.find(({ split }) => split) ?? whole;
+        if (!whole || !split) return console.warn('The preview does not find its engine: it asks for it later.');
+        const ask = ({ engine, small }: typeof whole) => JSON.stringify({ engine, small });
         return [
           {
             tag: 'script',
-            children: `if (window.crossOriginIsolated && parent !== window && !/[?&](threads=off|profile=local|engine=split)\\b/.test(location.search)) {
+            children: `if (window.crossOriginIsolated && parent !== window && !/[?&](threads=off|profile=local)\\b/.test(location.search)) {
+              const { engine, small } = new URLSearchParams(location.search).get('engine') === 'split' ? ${ask(split)} : ${ask(whole)};
               const asset = name => fetch('./assets/' + name, { cache: 'force-cache' });
-              if (WebAssembly.compileStreaming) {
-                window.magnaPreviewModule = WebAssembly.compileStreaming(asset('${engine}')).catch(() => undefined);
-              }
-              for (const name of ${JSON.stringify(small)}) asset(name).then(answer => answer.body.pipeTo(new WritableStream())).catch(() => {});
+              // Compiled once for the whole pool.
+              if (WebAssembly.compileStreaming) window.magnaPreviewModule = WebAssembly.compileStreaming(asset(engine)).catch(() => undefined);
+              for (const name of small) asset(name).then(answer => answer.body.pipeTo(new WritableStream())).catch(() => {});
             }`,
           },
         ];
@@ -207,7 +212,6 @@ function v2Resources(): Plugin {
     next();
   };
   const sources = [
-    { prefix: '/pilot/', directory: resolve(root, 'rust/pkg/workshop') },
     { prefix: '/scientific/', directory: resolve(root, 'docs/scientific') },
     { prefix: '/neural/', directory: resolve(root, 'rust/pkg/neural-web') },
   ];
@@ -260,9 +264,6 @@ function v2Resources(): Plugin {
       // Desktop's explicit entry also supports direct links and development parity.
       if (existsSync(resolve(output, 'index.html'))) await cp(resolve(output, 'index.html'), resolve(output, 'v2.html'));
       await mkdir(output, { recursive: true });
-      for (const file of ['magna_urbis_interiors_wasm.js', 'magna_urbis_interiors_wasm_bg.wasm']) {
-        if (!existsSync(resolve(root, 'rust/pkg/workshop', file))) throw Error('Missing workshop WASM. Run npm run prepare:v2.');
-      }
       // Never ship local model caches or Python environments.
       for (const source of sources)
         if (existsSync(source.directory))
@@ -286,7 +287,7 @@ try {
 }
 
 export default defineConfig({
-  define: { 'import.meta.env.VITE_ATELIER_PILOT': JSON.stringify('1'), 'import.meta.env.VITE_BUILD_DATE': JSON.stringify(buildDate), 'import.meta.env.VITE_BUILD_COMMIT': JSON.stringify(buildCommit) },
+  define: { 'import.meta.env.VITE_BUILD_DATE': JSON.stringify(buildDate), 'import.meta.env.VITE_BUILD_COMMIT': JSON.stringify(buildCommit) },
   root: resolve(web, 'src/ui'),
   appType: 'mpa',
   base: './',

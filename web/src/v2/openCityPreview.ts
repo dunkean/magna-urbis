@@ -1,5 +1,4 @@
 import CityWorker from './cityEmbed.worker?worker';
-import { compactPreviewKey } from './cityEmbedCache';
 import { cityEmbedHints } from './cityEmbedInput';
 import { payloadOptions } from './cityEmbedOptions';
 import { presetComposition } from '../render/composition';
@@ -18,14 +17,12 @@ export function openPreviewQuality(link: URLSearchParams): void {
 
 /** Accept only the bounded FMG payload and view options the iframe publishes. */
 export async function openCityPreview(source: string, link: URLSearchParams, progress?: ProgressCallback): Promise<{ settings: V2Settings; world: World; mods: [] }> {
-  const mode = link.get('previewMode');
-  if (!['compact', 'detailed'].includes(mode ?? '') || source.length > 65536) throw new Error('Invalid city preview link.');
+  if (link.get('previewMode') !== 'compact' || source.length > 65536) throw new Error('Invalid city preview link.');
   const hints = cityEmbedHints(source),
     local = link.get('previewLocal') === '1' && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
   const threaded = !local && link.get('previewThreads') === '1';
   const style = link.get('previewStyle');
   const options = payloadOptions(source) ?? {};
-  const layoutKey = await compactPreviewKey(source, local).catch(() => undefined);
   const worker = new CityWorker({ name: `magna-city-studio profile=${local ? 'local' : 'web'} threads=${threaded ? 'auto' : 'off'}` });
   try {
     return await new Promise((resolve, reject) => {
@@ -49,7 +46,7 @@ export async function openCityPreview(source: string, link: URLSearchParams, pro
           }
         }
       };
-      worker.postMessage({ hints, local, mode: mode as CityPreviewRequest['mode'], layoutKey, options, studio: { erosion: link.get('previewErosion') === '1' } } satisfies CityPreviewRequest);
+      worker.postMessage({ hints, local, options, studio: { erosion: link.get('previewErosion') === '1' } } satisfies CityPreviewRequest);
     });
   } finally {
     worker.terminate();

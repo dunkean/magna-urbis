@@ -450,9 +450,6 @@ body:has(.atelier) {
 .atelier .generator.pending > label select {
   border-color: #b89a64;
 }
-.atelier .generator-toggle {
-  display: none;
-}
 .atelier .scope {
   display: flex;
   justify-content: space-between;
@@ -658,9 +655,6 @@ body:has(.atelier) {
   }
 }
 @media (max-width: 670px) {
-  .atelier .generator-toggle {
-    display: block;
-  }
   .atelier .generator {
     display: none;
     position: absolute;
@@ -670,22 +664,22 @@ body:has(.atelier) {
     padding: 10px;
     box-shadow: 0 12px 15px #16191355;
   }
-  .atelier .generator.expanded {
+  .atelier .generator.building-draw {
     display: grid;
     grid-template-columns: 1fr 1fr;
   }
-  .atelier .generator.expanded > label,
-  .atelier .generator.expanded .lot {
+  .atelier .generator.building-draw > label,
+  .atelier .generator.building-draw .lot {
     grid-column: auto;
     grid-row: auto;
   }
-  .atelier .generator.expanded .browse {
+  .atelier .generator.building-draw .browse {
     order: 1;
   }
-  .atelier .generator.expanded .build-model {
+  .atelier .generator.building-draw .build-model {
     order: 2;
   }
-  .atelier .generator.expanded .lot-fields {
+  .atelier .generator.building-draw .lot-fields {
     left: auto;
     right: 0;
   }

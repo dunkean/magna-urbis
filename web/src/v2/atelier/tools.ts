@@ -19,7 +19,7 @@ export interface BoardState {
   snap: number;
   labels: boolean;
   access?: boolean;
-  journey?: import('./pilotReview').Journey;
+  journey?: import('./joinReview').Journey;
   blockedAddition?: Shape[];
   freeThreshold?: InteriorPlan['storeys'][number]['doors'][number];
   doorWidth?: number;

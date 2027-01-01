@@ -14,7 +14,8 @@ const design = (role: string, ...levels: Level[]): Design => ({ version: 1, name
 const shell = (p: Part): PlanStorey => ({ rooms: [{ kind: 'hall', area: area(p), body: 0, outline: p.outer }], doors: [], windows: [], stairs: [], hearths: [] });
 
 beforeEach(() => {
-  worker.mockReset().mockRejectedValue(new Error('worker unavailable'));
+  // A planner that found nothing, as opposed to one that failed.
+  worker.mockReset().mockResolvedValue({ storeys: [], attic: false, fallback: 2, faults: [], recipe: 'house' });
 });
 
 describe('Atelier building programmes', () => {
@@ -50,7 +51,7 @@ describe('Atelier building programmes', () => {
     d.entrance = { x: -6, y: 5 };
     const { plan, warnings } = await propose(d);
     const [ground, upper] = plan.storeys;
-    expect(warnings.join(' ')).toContain('simplifié');
+    expect(warnings.join(' ')).toContain('simplified');
     expect(ground.rooms.map(r => r.kind)).toEqual(['hall', 'choir', 'tower']);
     expect(ground.rooms[0].zone).toEqual(ground.rooms[1].zone);
     expect(ground.furniture?.map(f => f.kind)).toContain('altar');
@@ -74,7 +75,7 @@ describe('Atelier building programmes', () => {
     d.levels[0].layout = s;
     const { plan, warnings } = await propose(d);
     expect(plan.storeys[0]).toEqual(s);
-    expect(warnings.join(' ')).toContain('escalier');
+    expect(warnings.join(' ')).toContain('for a stair');
   });
 
   it('fills only an omitted wing and preserves the worker’s equipment', async () => {

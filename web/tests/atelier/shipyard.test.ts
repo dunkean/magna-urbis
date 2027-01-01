@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { city3dFarmBuildings, city3dFarmSources } from '../../src/render/city3d/display';
 import { eachBuildingTriangle } from '../../src/render/urbanBuildingGeometry';
 import { standaloneFarmstead } from '../../src/v2/standaloneBuildings';
-import { catalogueExterior } from '../../src/v2/atelier/catalogueDraw';
+import { catalogueExterior } from '../../src/v2/atelier/catalogueExterior';
 import { example } from '../../src/v2/atelier/document';
 import { projectCity } from '../../src/v2/atelier/projection';
 import { atelierModel } from '../../src/v2/atelier/scene';

@@ -5,7 +5,6 @@ import { onLanguageChange, registerMessages, setText, translate } from '../i18n'
 import { activitySitesOf } from '../activitySites';
 import {
   computedTownActivities,
-  GROWTH_BAKED_ERROR,
   GROWTH_ENGINE_ERROR,
   GROWTH_HOUSE_EDITS_ERROR,
   GROWTH_IMPORTED_ERROR,
@@ -30,7 +29,6 @@ registerMessages({
   [GROWTH_STREET_SEED_ERROR]: { en: GROWTH_STREET_SEED_ERROR, fr: 'L’historique du lieu requiert la même graine pour la composition et les rues.' },
   [GROWTH_INDEXED_EDITS_ERROR]: { en: GROWTH_INDEXED_EDITS_ERROR, fr: 'Le plan historique ne peut pas rattacher les retouches de secteurs, de rues ou de maisons de ce lieu.' },
   [GROWTH_IMPORTED_ERROR]: { en: GROWTH_IMPORTED_ERROR, fr: 'L’historique du lieu est indisponible pour les plans importés ou remplacés directement.' },
-  [GROWTH_BAKED_ERROR]: { en: GROWTH_BAKED_ERROR, fr: 'Ce lieu contient des retouches directes qui ne peuvent pas être conservées dans son plan historique.' },
   [GROWTH_HOUSE_EDITS_ERROR]: { en: GROWTH_HOUSE_EDITS_ERROR, fr: 'Protégez les maisons retouchées de ce lieu avant de générer son plan historique.' },
   [GROWTH_PROTECTION_ERROR]: { en: GROWTH_PROTECTION_ERROR, fr: 'Le plan historique ne peut pas conserver une maison protégée ou ses retouches.' },
 });

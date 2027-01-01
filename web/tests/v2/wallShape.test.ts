@@ -66,9 +66,9 @@ describe('wall shape tool model', () => {
     expect(removeVertex(inserted.shape, 2)!.ring).toEqual(shape.ring);
     expect(removeVertex({ ...shape, ring: shape.ring.slice(0, 3) }, 0)).toBeUndefined();
     // Gates snap to the curtain.
-    expect(moveGate(shape, 0, { x: 30, y: -8 }).gates[0]).toEqual({ id: 50, at: { x: 30, y: 0 }, kind: 'gate' });
+    expect(moveGate(shape, 0, { x: 30, y: -8 }).gates[0]).toEqual({ id: 50, at: { x: 30, y: 0 }, kind: 'gate', chosen: true });
     const added = addGate(shape, { x: 104, y: 70 });
-    expect(added.shape.gates[added.index]).toEqual({ at: { x: 100, y: 70 }, kind: 'gate' });
+    expect(added.shape.gates[added.index]).toEqual({ at: { x: 100, y: 70 }, kind: 'gate', chosen: true });
     expect(removeGate(shape, 0).gates).toEqual([shape.gates[1]]);
     expect(toggleGateKind(shape, 1).gates[1].kind).toBe('gate');
     expect(gatesChanged(shape.gates, [...shape.gates].reverse())).toBe(false);

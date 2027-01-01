@@ -1,9 +1,9 @@
-// Run on a local workshop pilot with one live capture at a time.
+// Run on a local workshop with one live capture at a time.
 import assert from 'node:assert/strict';
 import { launchV2Chrome, capturePage, settleV2, captureProfile } from './v2_browser_driver.mjs';
 const b = await launchV2Chrome({ profileWorker: 'atelier-lodging', backend: 'default', freshProfile: true, viewport: { width: 1540, height: 990 } });
-const base = (process.env.V2_BASE ?? 'http://127.0.0.1:5304') + '/v2.html?atelier=1&plans=1&test=1&lang=fr&planches=1';
-const dir = 'out/atelier/pilot-v4/';
+const base = (process.env.V2_BASE ?? 'http://127.0.0.1:5304') + '/v2.html?atelier=1&test=1&lang=fr&planches=1';
+const dir = 'out/atelier/';
 try {
   let p = await capturePage(b);
   const errors = [];

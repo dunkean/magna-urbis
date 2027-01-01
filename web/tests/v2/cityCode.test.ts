@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { COUNT_ROLES, CULTURES, cityCodeUrl, cityDebugText, codeBaseline, decodeCityCode, encodeCityCode, formatCode, nextRootSeed, parseCode, rootSeedFromText, settlementKey, settlementNumber } from '../../src/v2/cityCode';
 import { candidateParameters, codeParameters, listedParameterKeys } from '../../src/v2/cityCodeParams';
 import { FREE_LEVELS, levelStep, levelValue, parameterLevels, readParamId, snapParameter, valueLevel, writeInt, writeParamId } from '../../src/v2/cityCodeFormat';
-import { NOT_IN_CODE } from '../../src/v2/cityCodeRecords';
 import { readSettingPath, writeSettingPath } from '../../src/v2/parameterForm';
 import { rerollSeed, stepSeed } from '../../../rust/bridge/generationSeed';
 import { rerollSettlement } from '../../src/v2/urbanSeeds';
@@ -411,7 +410,6 @@ describe('short city code', () => {
     expect(() => decodeCityCode('magnas_')).toThrow();
     expect(() => decodeCityCode('magnas!123')).toThrow();
     expect(() => decodeCityCode('magnas:zekw')).toThrow('Incomplete or corrupt code.');
-    expect(Object.keys(NOT_IN_CODE)).toEqual(['relief', 'rivers', 'seeds']);
     expect(rootSeedFromText('Lions Out')).toBe('110ns0');
     expect(rootSeedFromText('ab')).toMatch(/^ab[0-9a-hjkmnp-tv-z]{4}$/);
   });

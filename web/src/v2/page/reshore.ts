@@ -110,7 +110,9 @@ async function applyStroke(state: PageState, actions: PageActions, before: World
   }
   // One stroke, one undo step: the roads and towns made again after it belong to it.
   await editHistoryOf(state)!.edit('Land and water', async () => {
-    state.settings = settings;
+    // The look may have changed during the work: only what the stroke writes is replaced.
+    const { terrain, naming, roadOverrides } = settings;
+    state.settings = { ...state.settings, terrain, naming, roadOverrides };
     await actions.applyDirectMapEdit(byHand(wet));
     for (const town of kept.towns) {
       work.next(settlementDisplayName(state.world!, town, state.settings) ?? town, true);

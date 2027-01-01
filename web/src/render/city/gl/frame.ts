@@ -587,7 +587,7 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
   frame.drawCalls += wallGl.draw('works', wallDraw); // walls hook: outworks, towers, gatehouses, lean-tos
   if (wallsTiming) vectorDrawTiming.end?.();
   drawWaterways();
-  if (target) o.eraseCanopy?.(v, extent, W, H);
+  if (target) o.eraseCanopy?.(v, W, H);
   const showMarks = d.buildings && !footprint && o.diagnostic === 'none' && lod !== 'far' && (!(o.hideOverviewRoofs ?? o.live?.farTown) || farTownBuildingsShown(mpp));
   const drawBuildingMarks = (first: number, count: number, maxRank: number, tint?: string): void => {
     if (!buildingMarks || count <= 0) return;

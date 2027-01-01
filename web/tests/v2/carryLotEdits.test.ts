@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import type { World } from '../../src/gen/types';
 import type { V2Settings } from '../../src/v2/contracts';
-import { carryLotEdits } from '../../src/v2/townEditLoss';
+import { carryLotEdits, lostLotEdits } from '../../src/v2/townEditLoss';
 
 const square = (x: number, size = 10) => ({
   outer: [
@@ -27,4 +27,13 @@ it('leaves them alone when the lot is still there, gone, or very different', () 
   expect(carryLotEdits(settings, before, world({ a: square(3), s: square(40) }), 'main')).toBeUndefined();
   expect(carryLotEdits(settings, before, world({ b: square(20), s: square(40) }), 'main')).toBeUndefined();
   expect(carryLotEdits(settings, before, world({ a2: square(-20, 50), s: square(40) }), 'main')).toBeUndefined();
+});
+
+it('carries a building drawn in the workshop and the draw of its rooms, and counts the drawing as lost without a lot', () => {
+  const drawing = { source: '{}', center: { x: 5, y: 5 }, angle: 0, parcel: 'a' };
+  const drawn = { workshopBuildings: { 'main/a/building': drawing, 'other/a/building': drawing }, interiors: { 'a/building': 2 } } as unknown as V2Settings;
+  const next = carryLotEdits(drawn, before, world({ a2: square(1), b: square(20), s: square(40) }), 'main')!;
+  expect(next.workshopBuildings).toEqual({ 'main/a2/building': { ...drawing, parcel: 'a2' }, 'other/a/building': drawing });
+  expect(next.interiors).toEqual({ 'a2/building': 2 });
+  expect(lostLotEdits(drawn, before, world({ b: square(20) }))).toBe(1);
 });

@@ -308,13 +308,7 @@ export function createTownInspector(state: PageState, actions: PageActions) {
           if (!growth) return;
           const changes = shownGrowth !== growth;
           const issue =
-            (next.urban?.backend ?? next.runtime?.backend ?? 'typescript') === 'typescript'
-              ? GROWTH_ENGINE_ERROR
-              : urbanSeed(next, key, 'composition') !== urbanSeed(next, key, 'streets')
-                ? GROWTH_STREET_SEED_ERROR
-                : changes
-                  ? townGrowthEditIssue(state.world, state.mods, key)
-                  : undefined;
+            (next.urban?.backend ?? next.runtime?.backend ?? 'typescript') === 'typescript' ? GROWTH_ENGINE_ERROR : urbanSeed(next, key, 'composition') !== urbanSeed(next, key, 'streets') ? GROWTH_STREET_SEED_ERROR : changes ? townGrowthEditIssue(state.mods, key) : undefined;
           if (issue) {
             actions.toast(translate(issue), true);
             return;
