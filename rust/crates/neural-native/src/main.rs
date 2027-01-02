@@ -35,6 +35,7 @@ fn run() -> Result<(), String> {
                 let networks = pollster::block_on(neural_runtime::load_networks(
                     read("coarse.safetensors")?, read("base.nf4")?, read("decoder.safetensors")?,
                 ))?;
+                pollster::block_on(networks.warm())?;
                 Ok((Networks(networks), MODEL_PROFILE.into()))
             }, false)
         }

@@ -39,6 +39,11 @@ fn pixel_norm(x: Tensor<4>, eps: f32) -> Tensor<4> {
 }
 
 impl Student {
+    /// Side of the largest decoder window: this reference build keeps the trained one.
+    pub fn window_limit(&self) -> i64 {
+        crate::plan::DECODER_SIZE
+    }
+
     pub fn load(
         gpu: &Gpu,
         bundle: &Bundle,

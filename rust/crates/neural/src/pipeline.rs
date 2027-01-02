@@ -6,9 +6,7 @@
 use crate::edm::{Edm, EdmConfig, up};
 use crate::gpu::{Gpu, f16, read};
 use crate::noise::NoiseTiles;
-use crate::plan::{
-    BASE_SIZE, BASE_STRIDE, COARSE_SIZE, COARSE_STRIDE, DECODER_SIZE, DECODER_STRIDE, LATENT, Plan,
-};
+use crate::plan::{BASE_SIZE, BASE_STRIDE, COARSE_SIZE, COARSE_STRIDE, DECODER_SIZE, LATENT, Plan};
 use crate::reconstruct::{Grid, elevation, resample};
 use crate::sketch::Sketch;
 use crate::student::Student;
@@ -284,12 +282,14 @@ impl Networks {
                 "Neural output resolution must be between 16 and the native 30 m grid".into(),
             );
         }
-        let origin = request.origin.unwrap_or(crate::plan::REGIONAL_ORIGIN);
-        let plan = if regional {
-            Plan::regional(request.extent_m)?
-        } else {
+        let plan = if let Some(origin) = request.origin {
             Plan::new(origin, size, request.exact)
+        } else {
+            let mut plan = Plan::regional(request.extent_m)?;
+            plan.fit_decoder(self.decoder.window_limit());
+            plan
         };
+        let origin = plan.origin;
         let mut timings = Timings::default();
 
         let started = clock.now_ms();
@@ -609,20 +609,26 @@ impl Networks {
     ) -> Result<Field, String> {
         let tiles: Vec<(i64, i64)> = plan
             .decoder
-            .tiles()
-            .flat_map(|i| plan.decoder.tiles().map(move |j| (i, j)))
+            .iter()
+            .flat_map(|&y| plan.decoder.iter().map(move |&x| (y, x)))
             .collect();
-        let s = DECODER_SIZE as usize;
+        let s = plan.decoder_size as usize;
         let l = s / LATENT as usize;
         let weight = weight_window(s);
         let mut field = Field::new(1, plan.residual.start, plan.residual.len());
         let mut noise_tiles = NoiseTiles::default();
-        for batch in tiles.chunks(request.decoder_batch.max(1)) {
+        // The noise grid stays the one of the reference for every window size.
+        let grid = DECODER_SIZE as usize;
+        let batch = if s > grid {
+            1
+        } else {
+            request.decoder_batch.max(1)
+        };
+        for batch in tiles.chunks(batch) {
             let n = batch.len();
             let mut noise = Vec::with_capacity(n * s * s);
             let mut latent = Vec::with_capacity(n * 4 * l * l);
-            for &(i, j) in batch {
-                let (y, x) = (i * DECODER_STRIDE, j * DECODER_STRIDE);
+            for &(y, x) in batch {
                 noise.extend(noise_tiles.patch(
                     request.seed.wrapping_add(5819),
                     y,
@@ -630,8 +636,8 @@ impl Networks {
                     s,
                     s,
                     1,
-                    s,
-                    s,
+                    grid,
+                    grid,
                 ));
                 for c in 0..4 {
                     latent.extend(latents.normalized(c, y / LATENT, x / LATENT, l));
@@ -646,14 +652,8 @@ impl Networks {
                 1,
             );
             let values = read(self.decoder.forward(input)).await?;
-            for (k, &(i, j)) in batch.iter().enumerate() {
-                field.add(
-                    &values[k * s * s..(k + 1) * s * s],
-                    i * DECODER_STRIDE,
-                    j * DECODER_STRIDE,
-                    s,
-                    &weight,
-                );
+            for (k, &(y, x)) in batch.iter().enumerate() {
+                field.add(&values[k * s * s..(k + 1) * s * s], y, x, s, &weight);
             }
         }
         Ok(field)

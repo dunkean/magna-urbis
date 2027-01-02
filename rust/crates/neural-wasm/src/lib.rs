@@ -265,12 +265,13 @@ impl NeuralRelief {
         decoder: Vec<u8>,
     ) -> Result<NeuralRelief, JsValue> {
         console_error_panic_hook::set_once();
+        let networks = neural_runtime::load_networks(coarse, base, decoder)
+            .await
+            .map_err(error)?;
+        // The page loads stored weights ahead of the first map: compile the shaders then too.
+        networks.warm().await.map_err(error)?;
         Ok(Self {
-            networks: Rc::new(
-                neural_runtime::load_networks(coarse, base, decoder)
-                    .await
-                    .map_err(error)?,
-            ),
+            networks: Rc::new(networks),
         })
     }
     pub async fn generate_json(

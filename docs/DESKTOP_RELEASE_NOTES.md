@@ -11,6 +11,7 @@
 - Choosing rooms, tools or labels in the workshop is faster. The 3D view stays visible while you rename a building or change its finishes and roofs, and recovers after a graphics interruption.
 - In the workshop, Ctrl+Z works from lists, Ctrl+S saves from any field, and saved copies can be deleted.
 - Building sheets open as a simple gallery.
+- Neural reliefs come about three times faster in the browser and in the app: a 40 km map takes under 2 seconds instead of 6 on an RTX 3090. The same seed now gives another neural relief than before. Nothing has to be downloaded again.
 - Share codes now keep every town setting, including street surfaces, roof pavilions, growth, housing and port sizes, mixed styles, chosen floor plans, palettes, name origins and hidden labels. Copy a new code if an older one with building counts or housing settings no longer opens.
 - The page says when a code alone cannot rebuild a map that contains workshop buildings.
 - Advanced settings chosen for a new town stay in place while the map finishes drawing in the background.

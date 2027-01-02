@@ -22,6 +22,10 @@ assert.equal(sampled.resolution, 3334);
 assert.equal(sampled.size, 64);
 assert.equal(sampled.origin, 4784);
 
+const usual = conditioning({ extent: 40000, sampleSpacing: 30, resolution: 1334 });
+assert.equal(usual.origin, 4968);
+assert.equal(usual.size, 64);
+
 const finite = conditioning({ extent: 40000, sampleSpacing: 40000 / 1024, resolution: 1024, baseModel: 'residual8k' });
 assert.equal(finite.extent, 40000);
 assert.equal(finite.origin, 6304);

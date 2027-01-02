@@ -94,7 +94,8 @@ def generate(body):
     if not 0 <= seed < 2**64:
         raise ValueError('Invalid seed')
     origin, start, size = int(condition['origin']), int(condition['start']), int(condition['size'])
-    expected_origin = 6304 if selected['baseModel'] == 'residual8k' else 4784
+    # Plan::regional in rust/crates/neural/src/plan.rs
+    expected_origin = 6304 if selected['baseModel'] == 'residual8k' else 4968 if native_n <= 6504 else 4784
     if origin != expected_origin or not 64 <= size <= 256 or not -256 <= start <= 256:
         raise ValueError('Invalid regional conditioning bounds')
     fields = np.asarray(condition['fields'], dtype=np.float32)

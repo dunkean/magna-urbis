@@ -14,9 +14,13 @@ export async function updateNeuralManifest(output, { conditioningOnly = false } 
   }
   const manifest = JSON.parse(contents);
   if (!conditioningOnly) manifest.upstreamRuntimeSha256 = manifest.runtimeSha256;
-  manifest.runtimeSha256 = createHash('sha256')
-    .update(await readFile(join(output, 'magna_urbis_neural_wasm_bg.wasm')))
-    .digest('hex');
+  const digest = async file =>
+    createHash('sha256')
+      .update(await readFile(join(output, file)))
+      .digest('hex');
+  manifest.runtimeSha256 = await digest('magna_urbis_neural_wasm_bg.wasm');
+  // The page refuses a script that differs from the recorded one.
+  if (manifest.runtimeJsSha256) manifest.runtimeJsSha256 = await digest('magna_urbis_neural_wasm.js');
   await writeFile(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
   return true;
 }
