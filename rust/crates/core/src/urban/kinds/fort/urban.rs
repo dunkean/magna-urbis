@@ -5,16 +5,10 @@ use super::{
     unit,
 };
 use crate::rng::Rng;
-use crate::urban::{Shape, kinds::precinct, programme, types::GarrisonSite};
+use crate::urban::{Shape, fortification::castle_role, kinds::precinct, programme, types::GarrisonSite};
 
 pub(in crate::urban) const ROLE: &str = "fortified-garrison";
 const PURPOSE: &str = "urban-garrison";
-const CASTLES: [&str; 4] = [
-    "defence.castle",
-    "defence.keep",
-    "defence.kasbah",
-    "defence.fortress",
-];
 
 /// A quarter the user set to `fortified-garrison` gets its fort in any
 /// settlement, or a `garrison_no_site` warning; `automatic` lets a town draw
@@ -48,9 +42,7 @@ pub(in crate::urban) fn finish(layout: &mut Layout, seed: &str, surface: Surface
         .enumerate()
         .filter_map(|(ri, reservation)| {
             let demand = pr.demands.iter().find(|d| d.id == reservation.demand_id)?;
-            CASTLES
-                .contains(&demand.role.as_str())
-                .then_some((reservation.block, ri))
+            castle_role(&demand.role).then_some((reservation.block, ri))
         })
         .collect();
     if !requested.is_empty() {
@@ -192,7 +184,7 @@ fn keep(layout: &mut Layout, site: &GarrisonSite, surface: Surface<'_>) -> bool 
         return false;
     };
     let Some(pr) = &layout.programme else { return false };
-    let castle = |r: &programme::Reservation| pr.demands.iter().find(|d| d.id == r.demand_id).filter(|d| CASTLES.contains(&d.role.as_str()));
+    let castle = |r: &programme::Reservation| pr.demands.iter().find(|d| d.id == r.demand_id).filter(|d| castle_role(&d.role));
     let reservation = pr.reservations.iter().position(|r| r.block == block && castle(r).is_some());
     let role = reservation.and_then(|i| castle(&pr.reservations[i])).map_or("defence.fort", |d| d.role.as_str()).to_owned();
     let land = reservation.map_or(&layout.blocks[block].shape, |i| &pr.reservations[i].shape).clone();

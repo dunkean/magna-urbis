@@ -25,10 +25,13 @@
 use super::{Layout, Morph};
 
 pub(super) mod dress;
+pub(super) mod house_plans;
+pub(super) mod house_types;
 pub(super) mod kit;
 pub(super) mod plan;
 pub(super) mod roles;
 pub(super) mod roof;
+pub(super) mod shapes;
 pub(super) mod sheet;
 
 /// Morph key carrying `backBuildings` (0..1) to the occupation stage.

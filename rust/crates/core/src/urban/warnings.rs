@@ -229,13 +229,6 @@ pub(crate) fn housing_neighbours(housed: f64, target: f64, names: &str) -> Strin
     format!("Households {housed:.0}/{target:.0} — land claimed by {names}")
 }
 
-pub(crate) fn parcel_coverage(block: usize, residual: f64, overlap: f64) -> String {
-    log_warning_detail(format_args!(
-        "Block {block} has {residual:.3} m² of residual parcel coverage and {overlap:.3} m² of overlap."
-    ));
-    format!("Block {block} — {residual:.3} m² gap, {overlap:.3} m² overlap")
-}
-
 pub(crate) fn parcel_area_residual(block: usize, area: f64) -> String {
     log_warning_detail(format_args!("Block {block}: cadastral area residual {area:.3} m²."));
     format!("Block {block} — {area:.3} m² cadastral residual")
@@ -685,11 +678,6 @@ pub(crate) fn lot_left_garden(id: &str) -> String {
         "Lot {id} was left as a garden because there was no neighbouring lot to merge it into."
     ));
     format!("Lot edit {id} — garden, no neighbour to merge")
-}
-
-pub(crate) fn lot_no_admissible_use(id: &str) -> String {
-    log_warning_detail(format_args!("Lot {id} has no admissible use for a new draw."));
-    format!("Lot edit {id} — no eligible use")
 }
 
 pub(crate) fn block_edit_ignored(block: usize, reason: &str) -> String {

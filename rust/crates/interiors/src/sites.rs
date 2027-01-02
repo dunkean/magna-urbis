@@ -439,5 +439,5 @@ pub fn plan(card: &Card, recipe: &'static str, open: bool) -> Plan {
     if open {
         floor.doors.retain(|d| d.front);
     }
-    Plan { storeys: vec![floor], recipe, attic: false, skew: Skew::Axis, fallback: if open { 0 } else { 1 }, score: 0., faults: vec![] }
+    Plan { storeys: vec![floor], recipe, attic: 0, skew: Skew::Axis, fallback: if open { 0 } else { 1 }, score: 0., faults: vec![] }
 }

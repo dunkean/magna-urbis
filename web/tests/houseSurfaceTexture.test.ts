@@ -108,4 +108,26 @@ describe('house texture array', () => {
     atlas.dispose();
     expect(ledger.used()).toBe(0);
   });
+
+  it('loads the drawings in view alone, over blanks that leave the other faces plain', async () => {
+    const { HouseSurfaceTexture, houseSurfaceLayer, drawingSet, addDrawing } = await import('../src/render/houseSurfaceTexture');
+    const materials = 'ashlar coral earth brick wood joinery wattle bamboo hide trunk steel glass'.split(' '),
+      layers = materials.map(material => houseSurfaceLayer('wall', '', material));
+    const { gl, uploads } = context(),
+      atlas = new HouseSurfaceTexture(gl),
+      wanted = drawingSet();
+    addDrawing(wanted, layers[11]);
+    expect(atlas.has(wanted)).toBe(false);
+    // Eleven blanks take two slices.
+    expect(atlas.step(undefined, wanted)).toBe(false);
+    expect(atlas.step(undefined, wanted)).toBe(true);
+    expect([atlas.has(wanted), atlas.count, atlas.ready]).toEqual([true, 1, 12]);
+    expect([...uploads[0].rgba.slice(0, 4)]).toEqual([209, 209, 209, 255]);
+    addDrawing(wanted, layers[2]);
+    expect(atlas.step(undefined, wanted)).toBe(true);
+    expect(uploads.at(-1)!.layer).toBe(layers[2] - 1);
+    while (!atlas.step());
+    expect(atlas.count).toBe(12);
+    atlas.dispose();
+  });
 });

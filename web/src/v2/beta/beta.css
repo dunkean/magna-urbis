@@ -127,6 +127,10 @@ body.beta-ui #app .progress-card {
   top: 100px;
   bottom: auto;
 }
+/* An edit is told in the small pane (shell.ts `updating`). */
+body.beta-ui #app[data-work='edit'] .progress-card {
+  display: none;
+}
 /* Above the tools. */
 body.beta-ui #app > .toast {
   bottom: calc(var(--bt-dock, 90px) + 38px);
@@ -246,7 +250,7 @@ body.beta-ui .bt-root button {
   color: inherit;
   border-radius: 2px;
 }
-body.beta-ui .bt-root :is(.bt-title, .bt-search, .bt-top, .bt-view, .bt-menu, .bt-dock, .bt-settings, .bt-card > header, .bt-side) > button,
+body.beta-ui .bt-root :is(.bt-title, .bt-search, .bt-top, .bt-view, .bt-menu, .bt-dock, .bt-settings, .bt-card > header, .bt-side) > button:where(:not(.bt-grip)),
 body.beta-ui .bt-root :is(.bt-name, .bt-code, .bt-tool, .bt-tab, .bt-sq, .bt-menu button, .bt-results button, .bt-index button, .bt-path button) {
   background: none;
   border: 0;
@@ -317,13 +321,6 @@ body.beta-ui .bt-root :is(.bt-quiet, .bt-chips button) {
   background: var(--bt-paper2);
   border-top: 1px solid var(--bt-line2);
   padding: 11px 22px 16px;
-}
-.bt-advanced-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 14px;
-  margin-bottom: 8px;
 }
 .bt-chips {
   display: flex;
@@ -512,6 +509,10 @@ body.beta-ui .bt-root .bt-menu button {
   transform: translateX(-50%);
   max-width: calc(100vw - 48px);
 }
+/* One width for every tray: the tools stay where they are from one to the next. */
+.bt-dock:has(> .bt-tray:not([hidden])) {
+  width: min(980px, 100vw - 48px);
+}
 .bt-tools {
   display: flex;
   justify-content: center;
@@ -562,13 +563,15 @@ body.beta-ui .bt-root .bt-index button[aria-current='true'] {
 .bt-tray .bt-legend {
   margin-bottom: 7px;
 }
-/* The tray of a tool in hand: one or two rows, the shortcuts folded behind "more". */
+/* The tray of a tool in hand: its first line, a note, and its other entries (tools.ts `options`), folded when they are many.
+   Words of 14 px, captions of 13 px, small ones of 12.5 px; rows of 36 px, pictures of 48 px. */
 .bt-tray[data-tray]:not([hidden]) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 14px;
-  padding: 7px 12px;
+  gap: 8px 14px;
+  padding: 10px 14px;
+  font-size: 14px;
 }
 .bt-tray[data-tray] > :is(section, .bt-tray-parts, .bt-sliders, .bt-line-up, p) {
   margin: 0;
@@ -577,26 +580,130 @@ body.beta-ui .bt-root .bt-index button[aria-current='true'] {
 .bt-tray[data-tray] > :is(.bt-sliders, .bt-line-up, .bt-tray-parts) {
   flex: 1 1 260px;
 }
-.bt-tray[data-tray] > .bt-advanced {
-  display: flex;
+.bt-tray[data-tray] > .bt-note {
+  order: 3;
   flex: 1 0 100%;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 12px;
-  margin: 0 -12px -7px;
-  padding: 7px 12px 9px;
+  font-size: 13px;
+  line-height: 1.3;
 }
-.bt-tray[data-tray] > .bt-advanced[hidden] {
+/* Few entries: the note leaves them the end of its line. */
+.bt-tray[data-tray]:not(:has(> .bt-more)) > .bt-note {
+  flex: 1 1 240px;
+}
+.bt-tray[data-tray] > .bt-more {
+  order: 1;
+}
+.bt-tray[data-tray] > .bt-options {
+  order: 4;
+  flex: 1 0 100%;
+}
+.bt-tray[data-tray] > .bt-at-once {
+  order: 4;
+  flex: 0 1 auto;
+}
+.bt-tray[data-tray] > .bt-first {
+  order: 0;
+}
+.bt-tray[data-tray] > .bt-at-once:not(.bt-first) {
+  margin-inline-start: auto;
+}
+.bt-tray[data-tray] > .bt-more ~ .bt-options {
+  padding-top: 8px;
+  border-top: 1px solid var(--bt-line2);
+}
+
+/* The other entries of a tool, in a tray or in a side panel. */
+.bt-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  align-items: start;
+  gap: 8px 20px;
+}
+.bt-options[hidden] {
   display: none;
 }
-body.beta-ui .bt-root .bt-tray .bt-advanced .bt-chips button {
-  min-height: 32px;
-  padding-block: 2px;
-  font-size: 13.5px;
+.bt-options.bt-at-once,
+.bt-at-once {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
-.bt-tray .bt-advanced .bt-art {
+.bt-group {
+  min-width: 0;
+}
+body.beta-ui .bt-root .bt-group > h3 {
+  margin: 0 0 2px;
+  padding: 0 8px;
+  color: var(--bt-ink2);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.bt-wide {
+  grid-column: span 2;
+}
+.bt-wide > div {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 20px;
+}
+body.beta-ui .bt-root .bt-entry {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px 8px;
+  width: 100%;
+  min-height: 36px;
+  padding: 4px 8px;
+  border: 0;
+  background: none;
+  font-size: 14px;
+  line-height: 1.2;
+  text-align: start;
+}
+body.beta-ui .bt-root .bt-at-once > .bt-entry {
+  width: auto;
+  border: 1px solid var(--bt-line2);
+}
+body.beta-ui .bt-root .bt-entry:hover:not(:disabled) {
+  background: var(--bt-paper2);
+}
+.bt-slot {
+  display: grid;
+  place-items: center;
   width: 22px;
   height: 22px;
+}
+.bt-slot > * {
+  width: 22px;
+  height: 22px;
+  margin: 0;
+}
+.bt-slot > .bt-line {
+  width: 19px;
+  height: 19px;
+}
+.bt-entry > .bt-line {
+  width: 14px;
+  height: 14px;
+  color: var(--bt-ink2);
+}
+[dir='rtl'] .bt-root :is(.bt-entry > .bt-line, .bt-back > .bt-line) {
+  transform: scaleX(-1);
+}
+/* A run: a button of its own, with its consequence under its name. */
+body.beta-ui .bt-root .bt-entry.bt-runs {
+  border: 1px solid var(--bt-line2);
+  background: var(--bt-paper);
+}
+.bt-runs > small {
+  grid-column: 2 / -1;
+  color: var(--bt-ink2);
+  font-size: 12.5px;
+}
+/* Back to the first line, when the entries take the whole sheet of a phone. */
+body.beta-ui .bt-root .bt-back {
+  display: none;
 }
 body.beta-ui .bt-root .bt-tray[data-tray] .bt-pic {
   width: auto;
@@ -624,8 +731,8 @@ body.beta-ui .bt-root .bt-tray[data-tray] .bt-pic {
   flex: 1 1 90px;
   grid-template-columns: 1fr auto;
   gap: 0 8px;
-  min-height: 0;
-  font-size: 13.5px;
+  min-height: 36px;
+  font-size: 13px;
 }
 .bt-tray[data-tray] .bt-slider input {
   grid-row: 2;
@@ -640,16 +747,24 @@ body.beta-ui .bt-root .bt-tray[data-tray] .bt-pic {
 .bt-line-up > .bt-status {
   min-width: 110px;
 }
+/* Too long for one line: the choices first, then what is done with them, both from the left edge. */
+.bt-tray[data-tray='town'] > .bt-line-up {
+  display: contents;
+}
 body.beta-ui .bt-root .bt-tray[data-tray='town'] .bt-segments button {
   white-space: normal;
 }
 body.beta-ui .bt-root .bt-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   margin-inline-start: auto;
-  min-height: 34px;
-  padding: 2px 8px;
+  min-height: 36px;
+  padding: 2px 10px;
   border: 1px solid var(--bt-line2);
   background: none;
-  font-size: 13px;
+  font-size: 14px;
+  white-space: nowrap;
 }
 .bt-more .bt-line {
   width: 15px;
@@ -663,14 +778,9 @@ body.beta-ui .bt-root .bt-more {
   order: 2;
   flex: 1 0 100%;
 }
-.bt-tray[data-tray='land'] > .bt-advanced {
-  order: 3;
-}
-.bt-tray[data-tray='land'] > .bt-more {
-  order: 1;
-}
 .bt-tray[data-tray='land'] .bt-pics {
-  justify-content: space-between;
+  justify-content: flex-start;
+  gap: 6px;
 }
 .bt-tray:is([data-land='pick'], [data-land='held']) > .bt-sliders,
 .bt-tray[data-land='held'] .land-shape-card > .hint[role='status'],
@@ -685,16 +795,6 @@ body.beta-ui .bt-root .bt-more {
 /* With nothing in hand the shape's own row is only its hint and "Draw a shape". */
 .bt-tray .land-shape-card {
   gap: 4px 10px;
-}
-.bt-pair {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 14px;
-  margin-top: 8px;
-}
-.bt-pair input {
-  width: 100%;
-  min-width: 0;
 }
 .bt-pics {
   display: flex;
@@ -999,9 +1099,25 @@ body.beta-ui [data-beta-hover] path:last-child {
   overflow: auto;
   scrollbar-width: thin;
 }
-/* The progress of the map says it already. */
-body:has(#progress-card:not([hidden])) .bt-feedback[data-state='updating'] {
+/* The progress of a new map says it already. */
+#app:not([data-work='edit']):has(#progress-card:not([hidden])) .bt-feedback[data-state='updating'] {
   display: none;
+}
+/* Most edits end at once: the way out comes with a long one. */
+.bt-stop {
+  animation: bt-late 2.5s;
+}
+@keyframes bt-late {
+  from,
+  to {
+    width: 0;
+    min-width: 0;
+    margin-inline-start: -12px;
+    padding-inline: 0;
+    border-width: 0;
+    overflow: hidden;
+    visibility: hidden;
+  }
 }
 .bt-feedback-handle {
   display: flex;
@@ -1161,6 +1277,30 @@ body.beta-ui .bt-root .area-use-grid button[aria-pressed='true'] {
   border-top-color: var(--bt-blue);
   border-radius: 50%;
   animation: bt-turn 0.9s linear infinite;
+}
+.bt-look > .bt-turning {
+  display: none;
+}
+.bt-look.bt-loading {
+  position: relative;
+}
+.bt-look.bt-loading > .bt-turning {
+  position: absolute;
+  inset-inline-start: 12px;
+  top: 50%;
+  display: block;
+  width: 26px;
+  height: 26px;
+  margin-top: -13px;
+  animation:
+    bt-turn 0.9s linear infinite,
+    bt-wait 0.3s;
+}
+@keyframes bt-wait {
+  from,
+  to {
+    visibility: hidden;
+  }
 }
 @keyframes bt-turn {
   to {
@@ -1397,10 +1537,12 @@ body.beta-ui .bt-root .bt-whole {
   min-height: 42px;
   border: 1px solid var(--bt-line2);
 }
-.bt-generation .bt-advanced {
+.bt-side.bt-generation .bt-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 8px 0 0;
   padding: 0;
   border: 0;
-  background: none;
 }
 @media (max-width: 720px) {
   .bt-side.bt-generation {
@@ -1742,9 +1884,10 @@ body.beta-ui .bt-root .bt-side .bt-session .v2-road-session:not([hidden]) {
 .bt-side-more {
   order: 1;
 }
-.bt-side-more .bt-advanced {
-  margin-top: 10px;
-  padding: 10px 0 0;
+.bt-side-more .bt-options {
+  margin: 4px 14px 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--bt-line2);
 }
 /* Undo and redo of the lines being drawn: two arrows. */
 body.beta-ui .bt-root .bt-side [data-role='network-history'] {
@@ -1791,7 +1934,11 @@ body.beta-ui .bt-root :is(#editor-dock, #inspector, #entity-sheet, #places-panel
   box-shadow: none;
   backdrop-filter: none;
 }
-body.beta-ui .bt-root #editor-dock > header,
+/* The page hides its list while a stage of the land is in hand: here it was asked for. */
+body.beta-ui .bt-root .bt-side #places-panel[hidden] {
+  display: block !important;
+}
+body.beta-ui .bt-root :is(#editor-dock, #places-panel) > header,
 body.beta-ui .bt-root :is(.entity-sheet-close, .entity-sheet-parents, .selection-parents, #inspector > .close, #inspector .breadcrumbs, #back-to-city, #places-collapse) {
   display: none;
 }
@@ -2571,7 +2718,68 @@ body.beta-ui .bt-root .city-display-options button[aria-pressed='true'] {
     margin: 0;
   }
   .bt-tray {
-    max-height: 38vh;
+    max-height: 45vh;
+  }
+  .bt-dock:has(> .bt-tray:not([hidden])) {
+    width: auto;
+  }
+  .bt-tray[data-tray]:not([hidden]) {
+    padding: 8px 12px 10px;
+  }
+  /* On the line of "More options", or of the entries when the screen is flat. */
+  .bt-tray[data-tray] > .bt-note,
+  .bt-tray[data-tray]:not(:has(> .bt-more)) > .bt-note {
+    order: 3;
+    flex: 1 1 0;
+    min-width: 110px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .bt-tray[data-tray] > .bt-more {
+    order: 3;
+  }
+  .bt-tray[data-tray] > .bt-whole-note {
+    white-space: normal;
+  }
+  body.beta-ui .bt-root .bt-tray.bt-opened .bt-runs {
+    grid-column: 1 / -1;
+  }
+  .bt-tray[data-tray] > .bt-at-once:not(.bt-first) {
+    margin-inline-start: 0;
+  }
+  /* The unfolded entries take the sheet; their heading leads back to the first line. */
+  .bt-tray.bt-opened > :not(.bt-options) {
+    display: none !important;
+  }
+  .bt-tray.bt-opened > .bt-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 10px;
+    padding: 0;
+    border: 0;
+  }
+  .bt-tray.bt-opened :is(.bt-group, .bt-group > div) {
+    display: contents;
+  }
+  .bt-tray.bt-opened .bt-group > h3 {
+    grid-column: 1 / -1;
+    margin-top: 6px;
+  }
+  body.beta-ui .bt-root .bt-tray.bt-opened .bt-entry {
+    min-height: 44px;
+  }
+  body.beta-ui .bt-root .bt-tray.bt-opened .bt-back {
+    display: flex;
+    grid-column: 1 / -1;
+    align-items: center;
+    gap: 8px;
+    min-height: 40px;
+    padding: 0 4px;
+    border: 0;
+    border-bottom: 1px solid var(--bt-line2);
+    background: none;
+    font-size: 15px;
+    font-weight: 600;
   }
   body.beta-ui .bt-root .bt-grip {
     display: flex;
@@ -2626,7 +2834,6 @@ body.beta-ui .bt-root .city-display-options button[aria-pressed='true'] {
   body.beta-lowered .bt-card-lead {
     padding: 10px 50px 8px 14px;
   }
-  .bt-tray > section,
   .bt-advanced,
   .bt-sliders {
     padding-inline: 16px;
@@ -2635,7 +2842,6 @@ body.beta-ui .bt-root .city-display-options button[aria-pressed='true'] {
     flex-wrap: nowrap;
     overflow-x: auto;
     scrollbar-width: none;
-    margin-inline-end: -16px;
   }
   .bt-pics .bt-pic {
     flex: 0 0 96px;
@@ -2783,6 +2989,38 @@ body.beta-ui .bt-root .city-display-options button[aria-pressed='true'] {
   }
   .bt-tray {
     max-height: 34vh;
+  }
+  .bt-tray .bt-pics .bt-pic {
+    flex-basis: 78px;
+  }
+  .bt-tray[data-tray] > .bt-sliders {
+    flex: 1 1 110px;
+  }
+  /* The unfolded entries stand beside the map, as the panel of a tool does. */
+  .bt-dock:has(> .bt-tray.bt-opened:not([hidden])) > .bt-grip {
+    display: none !important;
+  }
+  .bt-tray.bt-opened[data-tray]:not([hidden]) {
+    padding: 0;
+    border: 0;
+  }
+  .bt-tray.bt-opened > .bt-options {
+    position: fixed;
+    z-index: 35;
+    inset: 6px 6px 62px auto;
+    align-content: start;
+    grid-template-columns: minmax(0, 1fr);
+    width: var(--bt-panel-width);
+    padding: 6px 10px 10px;
+    overflow: auto;
+    background: var(--bt-paper);
+    box-shadow: var(--bt-shade);
+  }
+  body.beta-ui .bt-root .bt-tray.bt-opened .bt-entry {
+    min-height: 40px;
+  }
+  .bt-root:has(.bt-tray.bt-opened:not([hidden])) > .bt-view {
+    right: calc(var(--bt-panel-width) + 12px);
   }
   body.beta-ui #app .progress-card {
     right: auto;

@@ -3,6 +3,7 @@ import { fungalRoofMesh, hasFungalCrown } from './craftedRoofMesh';
 import { ruralSiteDetails } from './ruralSiteDetail';
 import { siteCrown } from './siteCrown';
 import { detailedHouseFront } from './houseFronts';
+import { houseRelief } from './houseTypeFront';
 import { craftedIndianMassing } from './craftedIndianMassing';
 import { craftedRoofRoom } from './craftedRoofRoom';
 
@@ -37,9 +38,10 @@ export function includeCraftedMassing(building: PlacedBuilding, bounds: Bounds):
       }
     for (const [v, work] of ruralSiteDetails(building) ?? []) if (v === work.volume) for (const p of work.mesh.vertices) point(p.x, p.y, p.z);
     for (const p of siteCrown(building)?.mesh.vertices ?? []) point(p.x, p.y, p.z);
-    for (const p of detailedHouseFront(building)?.mesh.vertices ?? []) point(p.x, p.y, p.z);
+    const relief = houseRelief(building);
+    for (const p of (relief ? relief.near : detailedHouseFront(building)?.mesh)?.vertices ?? []) point(p.x, p.y, p.z);
     for (const p of craftedRoofRoom(building)?.mesh.vertices ?? []) point(p.x, p.y, p.z);
-    for (const volume of building.volumes)
+    for (const volume of relief ? [] : building.volumes)
       craftedIndianMassing(building, volume, face => {
         for (const p of face.points) point(...p);
       });

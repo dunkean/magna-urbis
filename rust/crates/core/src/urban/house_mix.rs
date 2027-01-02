@@ -20,7 +20,7 @@ pub(super) fn ordinary_home(culture: &str, arch: &serde_json::Value, seed: &str)
                 share > 0.0 && Rng::new(seed).fork("tree-share").float() >= share
             })
         && !super::massing::tower_house(culture, arch)
-        && !matches!(typology, "longhouse" | "maloca" | "plank-house" | "ger" | "yurt" | "tipi" | "tepee")
+        && super::forms::shapes::ground(typology).is_none()
         && !matches!(arch["material"].as_str().unwrap_or(""), "hide" | "felt" | "fabric")
 }
 

@@ -55,6 +55,7 @@ import { RURAL_DETAIL_OPTIONS, type RuralRenderOptions } from '../render/ruralDe
 //                                                     // the three planes of the first `dump` tiles (base64 RGBA8)
 //
 //   __v2Test.pick(sx, sy)                             // what a click at that CSS pixel of #map takes: { ground, volume?, at, entities }
+//   __v2Test.shownBuildings(town)                     // the buildings of a town as the map shows them, every edit applied
 //   __v2Test.shapes()                                 // the handles of the selection (page/shapeTools.ts): select, drop, setUse
 //
 // Wall shape tool (wallShapeEditor.ts), on the 2D map:
@@ -87,6 +88,7 @@ import type { World } from '../gen/types';
 import type { UrbanSeedStage, V2Settings, V2UrbanControls } from './contracts';
 import type { RustTownSnapshot } from './rustUrban';
 import type { FrameState } from './display/readiness';
+import { shownScene } from './interiors/card';
 import type { CapturedRequest } from './requestCapture';
 import type { BlockAddress } from './cityCode';
 import { displayRecord } from '../render/displayReport';
@@ -695,6 +697,7 @@ export function mountV2TestHook(bindings: V2TestBindings): void {
     },
     wallShapeCancel: () => bindings.wallShape?.stop(),
     shapes: () => bindings.shapes?.(),
+    shownBuildings: (town: string) => shownScene(bindings.getWorld()!, town)?.buildings,
     wallShapeMoveVertex(index: number, point: { x: number; y: number }): void {
       if (!bindings.wallShape?.moveVertex(index, point)) throw new Error(`No vertex ${index} in the open wall session`);
     },

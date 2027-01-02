@@ -158,4 +158,8 @@ fn main() {
 fn main_window<'a>(app: &'a tauri::AppHandle, url: &str) -> WebviewWindowBuilder<'a, tauri::Wry, tauri::AppHandle> {
     WebviewWindowBuilder::new(app, "main", WebviewUrl::App(url.into()))
         .title(APP_TITLE).inner_size(1440.0, 960.0).min_inner_size(800.0, 600.0)
+        .on_new_window(|url, _| {
+            updates::open_link(&url);
+            tauri::webview::NewWindowResponse::Deny
+        })
 }

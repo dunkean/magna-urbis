@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { buildNearTrees, buildNearTreesSteps, seasonedTree, treeSeasonUniforms, TREE_SCRUB, TREE_STRIDE, type TreeInputs } from '../src/render/terrain3dTrees';
+import { buildNearTrees, buildNearTreesSteps, seasonedTree, speciesOf, treeSeasonUniforms, TREE_SCRUB, TREE_STRIDE, type TreeInputs } from '../src/render/terrain3dTrees';
+import { isAcacia, TREE_SPECIES, type Flora } from '../src/render/vegetation/species';
 import { CLIMATE_ZONES, CLIMATE_ZONE_VALUES, type ClimateZone } from '../../rust/bridge/terrainClimate';
 import { FOREST_BIOMES, forestGiant, forestSocial, type ForestSocial } from '../../rust/bridge/terrainForestStature';
 import { forestHash } from '../../rust/bridge/terrainForest';
@@ -85,23 +86,23 @@ it('keeps the painted gallery roots as low 3D shrubs where canopy stature is zer
   }
 });
 
-it('keeps low savanna river plants leafy and lets mature acacias stand above them', () => {
+it('keeps low savanna river plants leafy and lets mature trees stand above them', () => {
   const inputs = stand(0, fieldByte(4), 0, 'savanna');
   const bank = new Uint8Array(inputs.field.rgba.length);
   for (let i = 0; i < bank.length; i += 4) bank.set([128, 128, 48, 180], i);
   inputs.field.bank = bank;
   const trees = buildNearTrees(inputs, { ...view, area: { minX: 0, minY: 0, maxX: 192, maxY: 192 } });
   let shrubs = 0,
-    acacias = 0;
+    mature = 0;
   for (let i = 0; i < trees.length; i += TREE_STRIDE) {
     if (trees[i + 11] & TREE_SCRUB) {
       expect(trees[i + 6]).toBe(0);
       expect(trees[i + 5]).toBeGreaterThan(trees[i + 4] * 0.9);
       shrubs++;
-    } else if (trees[i + 6] === 2) acacias++;
+    } else mature++;
   }
   expect(shrubs).toBeGreaterThan(0);
-  expect(acacias).toBeGreaterThan(0);
+  expect(mature).toBeGreaterThan(0);
 });
 
 it.each(['alpine', 'continental', 'steppe'] as const)('loads %s crowns with the snow at their elevation', zone => {
@@ -220,7 +221,10 @@ describe('near trees: biomes and giants', () => {
     expect(forms('temperate').every(f => f === 0 || f === 1)).toBe(true);
     expect(quantile(ratios('temperate'), 0.5)).toBeGreaterThan(0.55);
     expect(forms('tropical').every(f => f === 0)).toBe(true);
-    expect(forms('savanna').filter(f => f === 2).length / forms('savanna').length).toBeGreaterThan(0.8);
+    // The table of the savanna says which trees are thorns: seven in ten of a low stand.
+    const savanna = built.get('savanna')!;
+    expect(forms('savanna').filter(f => f === 2).length / forms('savanna').length).toBeGreaterThan(0.6);
+    expect(column(savanna, 6).every((f, i) => (f === 2) === isAcacia(speciesOf(column(savanna, 11)[i])))).toBe(true);
     const med = buildNearTrees(stand(235, fieldByte(11.5), 200, 'mediterranean'), view);
     const medForms = column(med, 6);
     expect(medForms).toContain(3);
@@ -285,4 +289,19 @@ describe('near trees: biomes and giants', () => {
     expect(hits / 40000).toBeGreaterThan(0.4 * FOREST_BIOMES[0].giant);
     expect(hits / 40000).toBeLessThan(2.5 * FOREST_BIOMES[0].giant);
   });
+});
+
+it('scatters cacti over the open ground of the dry Americas, with bare ground between them', () => {
+  const area = { minX: 0, minY: 0, maxX: 576, maxY: 576 },
+    plants = (flora?: Flora) => {
+      const inputs = { ...stand(0, fieldByte(3), 0, 'desert'), flora };
+      inputs.climate = { temperature: 26, precipitation: 90 };
+      return column(buildNearTrees(inputs, { ...view, area }), 11).map(flags => TREE_SPECIES[speciesOf(flags)]);
+    },
+    found = plants('cactus'),
+    hectare = found.length / 33.2;
+  expect(plants()).toHaveLength(0);
+  expect(hectare).toBeGreaterThan(8);
+  expect(hectare).toBeLessThan(120);
+  expect(found.filter(name => name === 'saguaro' || name === 'pricklyPear').length).toBeGreaterThan(0.6 * found.length);
 });

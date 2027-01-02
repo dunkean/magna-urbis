@@ -1,7 +1,7 @@
 //! Town-wide parcel inputs and the effective morphology of each block.
 
 use super::{pressure, tidy};
-use super::admission::{compact_fallback, with_min_frontage};
+use super::admission::{compact_fallback, with_smallest_lot};
 use super::wall_lots::wall_faces;
 use crate::rng::Rng;
 use crate::urban::{Block, BlockOverride, CapacityPlan, GrowthPhase, Layout, Morph, ParcelConfig, Point};
@@ -116,6 +116,8 @@ pub(super) struct Preparation<'a> {
     edited_morphs: BTreeMap<(usize, u64, String, bool), Morph>,
     block_morphs: BTreeMap<String, Morph>,
     zone_blends: Vec<Option<crate::urban::zone_blend::Blend>>,
+    /// Asked by the blocks of a camp (`settlement`).
+    settlement: std::sync::OnceLock<u64>,
 }
 
 pub(super) struct PreparedBlock<'a> {
@@ -347,14 +349,19 @@ impl<'a> Preparation<'a> {
         let road_pressures: Vec<f64> = road_pressures.iter().enumerate().map(|(bi, &p)| planned_edge.get(bi).map_or(p, |&share| crate::urban::composition::planned_edge_pressure(p, share))).collect();
         Ok(Self {
             layout, cfg, culture, plan, fallback_morph: morph, road_pressures, planned_edge, quarter_infill,
-            phase_morphs, borrowed_morphs, edited_morphs, block_morphs, zone_blends,
+            phase_morphs, borrowed_morphs, edited_morphs, block_morphs, zone_blends, settlement: Default::default(),
         })
+    }
+
+    /// The number of the whole settlement, which every block of a camp reads.
+    pub(super) fn settlement(&self) -> u64 {
+        *self.settlement.get_or_init(|| super::cadastre::settlement(self.layout))
     }
 
     pub(super) fn block(&self, bi: usize, block: &'a Block) -> PreparedBlock<'a> {
         let Self {
             layout, cfg, culture, plan, fallback_morph, road_pressures, planned_edge, quarter_infill, phase_morphs,
-            borrowed_morphs, edited_morphs, block_morphs, zone_blends,
+            borrowed_morphs, edited_morphs, block_morphs, zone_blends, ..
         } = self;
         let (layout, cfg, culture, plan) = (*layout, *cfg, *culture, *plan);
         let edits = layout.config.as_ref().map(|c| &c.overrides.quarters);
@@ -494,15 +501,15 @@ impl<'a> Preparation<'a> {
             &route_op,
             "domestic",
         );
-        // The culture's declared smallest street front (`minFrontage`) floors
-        // both tiers, chosen from the native recipes as before.
-        let min_front = local_morph.number("minFrontage");
+        // The culture's declared smallest lot serves both tiers, chosen from
+        // the native recipes as before.
+        let smallest = ["minFrontage", "minDepth"].map(|key| local_morph.number(key));
         let fallback = route
             .as_ref()
             .and_then(|c| compact_fallback(&c.architecture_pack, period, &c.admissibility))
-            .map(|a| with_min_frontage(a, min_front));
+            .map(|a| with_smallest_lot(a, smallest));
         let pack = route.as_ref().map(|c| c.architecture_pack.clone());
-        let admission = route.map(|c| with_min_frontage(c.admissibility, min_front));
+        let admission = route.map(|c| with_smallest_lot(c.admissibility, smallest));
         if operator == "culture" && cfg.preset == "culture" && cfg.params.get("plotOp").is_none() {
             crate::urban::composition::gate_morph(layout, bi, &mut local_morph);
             if let Some(&share) = planned_edge.get(bi) {

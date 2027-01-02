@@ -1,13 +1,7 @@
-import { CULTURE_LABELS, cultureEra } from '../gen/options';
-import { contributorCultureBase } from '../gen/contributorCultures';
 import { registerMessages, setText, translate } from './i18n';
 import { handheldDevice } from '../../../rust/bridge/deviceClass';
-import { FANTASY_CULTURES } from './fantasyCultures';
+import { CULTURE_GROUPS, cultureGroup } from './cultureGroups';
 import './cultureBrowser.css';
-
-export const CULTURE_GROUPS = ['Medieval cultures', 'Ancient cultures', 'Fantasy cultures', 'Modern cultures', 'Futuristic cultures'] as const;
-
-const ancientCultures = new Set(['barbarian', 'celtic-oppidum', 'egyptian-planned', 'indus-planned', 'levantine-tell', 'maya', 'mesopotamian', 'nubian-fortified', 'roman-core']);
 
 registerMessages({
   'Choose a culture': { en: 'Choose a culture', fr: 'Choisir une culture' },
@@ -16,16 +10,6 @@ registerMessages({
   'Follow the environment': { en: 'Follow the environment', fr: 'Suivre le milieu naturel' },
   ...Object.fromEntries(CULTURE_GROUPS.map((en, i) => [en, { en, fr: ['Cultures médiévales', 'Cultures antiques', 'Cultures fantastiques', 'Cultures modernes', 'Cultures futuristes'][i] }])),
 });
-const cultures = new Set(CULTURE_LABELS.map(([id]) => id));
-export function cultureGroup(id: string): (typeof CULTURE_GROUPS)[number] | undefined {
-  if (!cultures.has(id)) return undefined;
-  const era = cultureEra(id);
-  if (era) return era === 'modern' ? 'Modern cultures' : 'Futuristic cultures';
-  const base = contributorCultureBase(id);
-  if (FANTASY_CULTURES.has(base)) return 'Fantasy cultures';
-  if (ancientCultures.has(base)) return 'Ancient cultures';
-  return 'Medieval cultures';
-}
 
 /** Read the live options, including inheritance and environment restrictions. The original
  * select owns values, disabled state and change handlers in every form, including new inspectors. */
@@ -114,7 +98,7 @@ export function installCultureBrowser(root: HTMLElement, followEnvironment?: { s
   }
   const eligible = (target: EventTarget | null): target is HTMLSelectElement => {
     if (!(target instanceof HTMLSelectElement) || target.disabled || target.size > 1) return false;
-    const count = Array.from(target.options).filter(o => cultures.has(o.value)).length;
+    const count = Array.from(target.options).filter(o => cultureGroup(o.value)).length;
     return count > 5 || (count > 0 && (target.dataset.option === 'culture' || target.id === 'local-culture' || /(^|\.)(culture|mixCulture|buildingCulture)$/i.test(target.dataset.settingPath ?? '')));
   };
   // A tap is a click: opening on the emulated mousedown would let the native picker open as well.

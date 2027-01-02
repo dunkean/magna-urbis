@@ -121,6 +121,8 @@ fn preview_site(
         if check_only {
             return Ok(None);
         }
+        let allocation = served(allocation, &building_culture);
+        let allocation = allocation.as_ref();
         // Funerary land replaces any preview (`funerary::apply`, last step of `request_one`).
         let programme = programme_facts(allocation, parcel, layout, &layout_index.districts);
         let role = programme.role;
@@ -180,7 +182,9 @@ fn preview_site(
             court_lot: false,
             court_kept: None,
             ward: super::super::fortification::seat_ward(layout, pr, allocation, parcel.block),
+            house: None,
         };
+        occupancy.house = super::super::parcels::house_of(parcel, &occupancy, building_culture, programme.district_role);
         // The choices below only decide which form the lot shows. One that
         // shows a building whatever its form needs none of them.
         if super::super::parcels::surely_built(parcel, &occupancy) {

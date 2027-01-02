@@ -112,19 +112,13 @@ impl FragmentBuffer {
         let width = (s.b.x - s.a.x) as u64;
         let height = (s.b.y - s.a.y).unsigned_abs() as u64;
 
-        let log = (width * height).ilog2();
-        let p = 63 - log;
-        let k = (height << p) / width;
-
         let mut w = (self.layout.pos(i0 + 1) - s.a.x) as u64;
         let dw = 1 << self.layout.power;
 
         for i in i0..i1 {
-            let h_min = (w * k) >> p;
-            let mut h_max = h_min;
-            while h_max * width < height * w {
-                h_max += 1;
-            }
+            // Patched (PATCH.md): the exact height at the column border, rounded down and up.
+            let h_min = height * w / width;
+            let h_max = (height * w).div_ceil(width);
 
             let max_x = x0 + (w as i32);
 
@@ -1330,6 +1324,41 @@ mod tests {
                 }
 
                 buffer.clear();
+            }
+        }
+    }
+
+    /// Patched (PATCH.md): pieces of long segments hug the line, and short ones keep their upper bound.
+    #[test]
+    fn test_border_heights() {
+        let long = 1 << 29;
+        for (b, power) in [
+            (IntPoint::new(37, 23), 2),
+            (IntPoint::new(23, 37), 1),
+            (IntPoint::new(long, long - 1), 23),
+            (IntPoint::new(long, 3), 23),
+            (IntPoint::new(long - 5, long), 22),
+        ] {
+            for sign in [1, -1] {
+                let segment = XSegment {
+                    a: IntPoint::new(0, 0),
+                    b: IntPoint::new(b.x, sign * b.y),
+                };
+                let layout = GridLayout { min_x: 0, max_x: b.x, power };
+                let mut buffer = FragmentBuffer::new(layout);
+                buffer.init_fragment_buffer([segment].into_iter());
+                buffer.add_segment(0, segment);
+
+                let (width, height) = (b.x as i64, b.y as i64);
+                for fragment in buffer.groups.iter().flatten() {
+                    let r = &fragment.rect;
+                    let (low, high) = if sign > 0 { (r.min_y, r.max_y) } else { (-r.max_y, -r.min_y) };
+                    let (left, right) = (height * r.min_x as i64, height * r.max_x as i64);
+                    // Rounded down at the left border, up at the right one.
+                    assert!(low as i64 * width <= left && left < (low as i64 + 1) * width);
+                    assert!(high as i64 * width >= right && right > (high as i64 - 1) * width);
+                }
+                assert!(buffer.groups.iter().flatten().count() > 8);
             }
         }
     }

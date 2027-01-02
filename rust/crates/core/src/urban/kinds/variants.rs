@@ -1,4 +1,5 @@
 use super::{LayoutConfig, precinct};
+use crate::urban::functions;
 
 pub(in crate::urban) fn is_variant(form: &str) -> bool {
     matches!(
@@ -17,6 +18,9 @@ pub(in crate::urban) fn is_variant(form: &str) -> bool {
 
 pub(super) fn configure(original: &LayoutConfig, population: u32) -> Option<LayoutConfig> {
     let variant = original.settlement_form.as_str();
+    // The place of power of a castle village is the one its people builds: a castle, a kasbah, a hill fort; no second one beside it.
+    let hold = functions::equivalent("defence.castle", &original.culture);
+    let castles: Vec<(&str, u32)> = functions::built_for("hold").filter(|role| *role != hold).map(|role| (role, 0)).chain([(hold, 1)]).collect();
     let roles: &[(&str, u32)] = match variant {
         "garrison-fort" | "caravanserai" => {
             let mut cfg = original.clone();
@@ -40,12 +44,8 @@ pub(super) fn configure(original: &LayoutConfig, population: u32) -> Option<Layo
             cfg.programme.counts.clear();
             return Some(cfg);
         }
-        "castle-village" => &[
-            ("defence.castle", 1),
-            ("defence.keep", 0),
-            ("defence.kasbah", 0),
-        ],
-        "monastic-village" => &[(precinct::ABBEY, 1), ("worship.cathedral", 0)],
+        "castle-village" => &castles,
+        "monastic-village" => &[(precinct::ABBEY, 1), (functions::equivalent("worship.cathedral", &original.culture), 0)],
         "caravan-village" => &[(precinct::KHAN, 1)],
         "caravan-hamlet" => &[(precinct::INN, 1)],
         "mill-hamlet" => &[("craft.mill", 1)],

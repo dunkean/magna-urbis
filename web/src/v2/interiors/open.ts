@@ -6,7 +6,7 @@ import { city3dPlanOptions } from '../../render/cityDrawOptions';
 import type { Building3dScene } from '../../render/urbanBuildingGeometry';
 import { city3dScene } from '../../render/city3d/scene';
 import { readMassing } from '../../render/cityMassing';
-import { buildingTint } from '../../render/buildingPalette';
+import { facadeOf } from './facade';
 import { resolveSettingsAppearance } from '../appearance';
 import type { Entity } from '../entityPick';
 import { cityVolumePreview, refreshedBuildingPick } from '../page/buildingWindow';
@@ -32,20 +32,6 @@ export function buildingAppearance(state: PageState): UrbanBuildingAppearance {
   } catch {
     return { style: 'cartographic', diagnostic: 'none' };
   }
-}
-
-/** The colour of the walls of a building, as the map paints them. */
-export function facadeOf(building: PlacedBuilding | undefined, culture = building?.culture.culture ?? ''): string {
-  const [piece] = (building && readMassing((building as { programme?: unknown }).programme, building.footprint, building.id)) ?? [];
-  if (piece?.tint) return piece.tint;
-  const { wall } = buildingTint(culture, piece?.wall ?? 'plaster', piece?.cover ?? 'tile', piece?.tone ?? 0.5, building && roleOf(building));
-  return `#${wall
-    .map(c =>
-      Math.round(255 * Math.max(0, Math.min(1, c)))
-        .toString(16)
-        .padStart(2, '0'),
-    )
-    .join('')}`;
 }
 
 /** A building as it is shown opened, or whole under its roof. */

@@ -5,6 +5,8 @@ import enclosures from '../../../rust/crates/core/src/urban/enclosures.json';
 /** Culture yard profile: who fences (`plot`, 0 = no yards), with what, and how the yards are drawn (cityLotEnclosures.ts). */
 export interface CultureEnclosure {
   plot: number;
+  /** The same share for the lots outside the town. */
+  country: number;
   material: 'wall' | 'hedge' | 'fence';
   fenceStyle?: 'plank' | 'wattle';
   front: number;

@@ -411,6 +411,10 @@ pub(super) fn grow(
             circuit,
         )?;
     }
+    // The gradient reaches over the grown town, not the land first drawn.
+    if let Some(s) = layout.structure.as_mut() {
+        s.metrics.block_area = 0.0;
+    }
     access::summarize(&mut layout, &cfg);
     programme::prepare_retained(&mut layout, site.population, &cfg.programme, surface, false, &Default::default())?;
     keep_reservations(&mut layout, &prior);

@@ -108,6 +108,7 @@ struct Crown {
   vec4 phases;
   uint formDraw;
   bool scrub;
+  int species; // vegetation/species.ts TREE_SPECIES
 };
 
 struct Hit {
@@ -116,13 +117,14 @@ struct Hit {
   bool has;
   Crown crown;
   float top;
+  float rank; // the order of overlapping crowns
   float relative;
   vec2 slope;
   vec2 projection; // baked leaf/bark shade and leaf share, zero for analytic and brushed crowns
 };
 
 bool isLarch(Crown c) {
-  return c.needle && uClimateYear.y > 0.0 && draw(c.id * 0x85ebca6bu, 16) < uClimateYear.y;
+  return c.species == 0 && uClimateYear.y > 0.0 && draw(c.id * 0x85ebca6bu, 16) < uClimateYear.y;
 }
 
 vec3 snowed(vec3 crown, float load) {

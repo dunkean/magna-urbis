@@ -75,21 +75,23 @@ function checkedRing(ring: unknown): Vec2[] {
 
 const farmRoof: Record<MassingPiece['roof'], RoofKind> = { gable: 'gable', hip: 'hip', shed: 'gable', pyramid: 'pyramidal', cone: 'conical', dome: 'dome', barrel: 'barrel', ring: 'hip', tent: 'conical', flat: 'flat' };
 function checkedPieces(value: unknown, count: number): StandaloneBuilding['pieces'] {
-  const invalid = () => new Error('Invalid standalone building volumes.');
+  const invalid = (where = '') => new Error(`Invalid standalone building volumes${where && ` (${where})`}.`);
   if (!Array.isArray(value) || value.length !== count) throw invalid();
   // Bound the whole building, including optional roof data, before copying.
   let remaining = 120000;
-  function bound(data: unknown, depth = 0): void {
-    if (--remaining < 0 || depth > 9) throw invalid();
+  // The plan of a home with a shape of its own lists its bodies and their openings, and its seed is any whole number.
+  function bound(data: unknown, depth = 0, limit = 1000, where = ''): void {
+    if (data === undefined) return;
+    if (--remaining < 0 || depth > 14) throw invalid(where);
     if (Array.isArray(data)) {
-      if (data.length > 3 * MAX_VERTICES) throw invalid();
-      for (const child of data) bound(child, depth + 1);
+      if (data.length > 3 * MAX_VERTICES) throw invalid(where);
+      for (const child of data) bound(child, depth + 1, limit, where);
     } else if (isRecord(data)) {
       for (const [key, child] of Object.entries(data)) {
-        if (key.length > 48) throw invalid();
-        bound(child, depth + 1);
+        if (key.length > 48) throw invalid(where);
+        bound(child, depth + 1, key === 'seed' ? Number.MAX_SAFE_INTEGER : limit, `${where}.${key}`);
       }
-    } else if (typeof data === 'string' ? data.length > 1024 : data !== null && typeof data !== 'boolean' && !finite(data, 1000)) throw invalid();
+    } else if (typeof data === 'string' ? data.length > 1024 : data !== null && typeof data !== 'boolean' && !finite(data, limit)) throw invalid(`${where} ${String(data).slice(0, 40)}`);
   }
   const tuple = (p: unknown, n: number) => Array.isArray(p) && p.length === n && p.every(x => finite(x, MAX_REACH));
   const face = (f: unknown) => Array.isArray(f) && f.length >= 9 && f.length % 3 === 0 && f.every((x, i) => finite(x, i % 3 === 2 ? 1000 : MAX_REACH));

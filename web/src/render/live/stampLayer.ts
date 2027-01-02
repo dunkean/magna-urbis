@@ -258,10 +258,15 @@ export function createStampLayer(gl: WebGL2RenderingContext, invalidate: () => v
       signal.throwIfAborted();
       const packed = packAtlas(fantasyLibraries[kind === 'ink' ? 'fantasy-ink' : 'fantasy-color']);
       const { cells, sheets } = packed;
-      for (const [url, frames] of sheets) {
+      const load = async (url: string): Promise<Blob> => {
         const response = await fetch(url, { signal });
         if (!response.ok) throw new Error(`Stamp sheet rejected with HTTP ${response.status}`);
-        const sheet = await createImageBitmap(await response.blob());
+        return response.blob();
+      };
+      // Downloaded together, decoded one by one: a decoded sheet is many times its file.
+      const files = await Promise.all([...sheets].map(async ([url, frames]) => ({ file: await load(url), frames })));
+      for (const { file, frames } of files) {
+        const sheet = await createImageBitmap(file);
         try {
           for (const frame of frames) {
             signal.throwIfAborted();

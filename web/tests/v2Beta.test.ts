@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { differences, familyOf, freshFor, isChanged, pendingChanges, resetSetting } from '../src/v2/beta/changes';
+import { differences, familyOf, freshFor, isChanged, isWaiting, pendingChanges, resetSetting } from '../src/v2/beta/changes';
 import { wantedInterface } from '../src/v2/beta/choice';
 import { lightColour, lightDeclarations, lightSelector, readColour } from '../src/v2/beta/lightSheet';
 import { presetComposition } from '../src/render/composition';
@@ -80,6 +80,8 @@ describe('new interface: changed settings', () => {
     expect(waiting.land).toEqual(['options.seed']);
     expect(waiting.places).toEqual(['region.villages']);
     expect(waiting.town).toEqual([]);
+    expect(isWaiting('villages', waiting.places)).toBe(true);
+    expect(isWaiting('hamlets', waiting.places)).toBe(false);
     expect(familyOf('appearance.textured')).toBeUndefined();
     expect(familyOf('urban.backend')).toBeUndefined();
     expect(differences({ a: {} }, {})).toEqual([]);

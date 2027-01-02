@@ -604,7 +604,7 @@ describe('resident map drape', () => {
   it('restores volume draw state when a grove draw throws', () => {
     const { gl, state, enabled } = drapeGl();
     const layer = new WorldGroveLayer(gl);
-    const grove: GroveInstances = { light: true, blocks: [{ origin: [0, 0], bounds: [-1, -1, -1, 1, 1, 1], trunks: new Float32Array(12), lobes: new Float32Array(0) }] };
+    const grove: GroveInstances = { light: true, blocks: [{ origin: [0, 0], bounds: [-1, -1, -1, 1, 1, 1], trunks: new Float32Array(12) }] };
     const { frame } = requests(center, 1600, 1000, 1, 'full');
     frame.camera.target.fill(0);
     frame.camera.targetViewProjection.fill(0);

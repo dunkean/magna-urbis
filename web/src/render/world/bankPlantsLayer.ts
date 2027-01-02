@@ -5,6 +5,8 @@
  * smaller on screen, each sinking into the ground before it goes. A frame sets uniforms and issues draws only.
  */
 import type { LiveFrame, LiveLayerStats } from '../live/contract';
+import type { Allocation } from '../gpu/allocation';
+import { gpuContext } from '../gpu/context';
 import { treeLimits, type TreeInputs } from '../terrain3dTrees';
 import type { Building3dScene } from '../urbanBuildingGeometry';
 import { BANK_BLOCK, BANK_SIZE_M, BANK_STRIDE, bankBlockSteps, bankDrawShare, bankFullShare, type BankBlock } from './bankPlants';
@@ -226,6 +228,7 @@ interface Slot {
   buffer?: WebGLBuffer;
   count: number;
   bytes: number;
+  charge?: Allocation;
   used: number;
   /** Ground heights of its plants (m, before exaggeration). */
   low: number;
@@ -269,6 +272,7 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
   const drop = (slot: Slot): void => {
     if (slot.buffer) gl.deleteBuffer(slot.buffer);
     if (slot.vao) gl.deleteVertexArray(slot.vao);
+    slot.charge?.release();
     bytes -= slot.bytes;
   };
   /** Another map, look, town or ground: the blocks are made again, the old ones showing until then. */
@@ -335,6 +339,7 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
       slot.vao = gl.createVertexArray()!;
       slot.buffer = gl.createBuffer()!;
       slot.bytes = block.data.byteLength;
+      slot.charge = gpuContext(gl).ledger.charge({ owner: 'banks:blocks', bytes: slot.bytes, priority: 'required' });
       gl.bindVertexArray(slot.vao);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, program!.indices);
       gl.bindBuffer(gl.ARRAY_BUFFER, program!.vertices);
@@ -669,6 +674,7 @@ export function createWorldBankPlantsLayer(gl: WebGL2RenderingContext, options: 
     contextLost() {
       drawFailure = undefined;
       // Every handle is dead: forget them without deleting.
+      for (const slot of slots.values()) slot.charge?.release();
       slots.clear();
       warm.clear();
       building = undefined;

@@ -40,7 +40,6 @@ import { cultureVariantEditor } from './cultureVariantEditor';
 import { townBuildingCount, clearTownGrowth, GROWTH_ENGINE_ERROR, GROWTH_STREET_SEED_ERROR, setTownGrowth, townGrowthEditIssue } from '../townGrowth';
 
 registerMessages({
-  'Changes pending. Regenerate to apply them to this settlement.': { en: 'Changes pending. Regenerate to apply them to this settlement.', fr: 'Modifications en attente. Régénérer les applique à ce lieu.' },
   'Local Rust settings kept as pending changes. Choose the stage to rebuild.': { en: 'Local Rust settings kept as pending changes. Choose the stage to rebuild.', fr: 'Paramètres Rust locaux gardés en attente. Choisissez l’étape à reconstruire.' },
   'Local recipe kept as pending changes. Regenerate this settlement to apply it.': { en: 'Local recipe kept as pending changes. Regenerate this settlement to apply it.', fr: 'Recette locale gardée en attente. Régénérez ce lieu pour l’appliquer.' },
 });
@@ -331,10 +330,10 @@ export function createTownInspector(state: PageState, actions: PageActions) {
     reroll.id = 'reroll-town';
     reroll.type = 'button';
     reroll.className = 'settlement-reroll';
-    registerMessages({ 'Rebuild this settlement differently': { en: 'Rebuild this settlement differently', fr: 'Reconstruire ce lieu autrement' }, 'Reroll the whole city': { en: 'Reroll the whole city', fr: 'Relancer toute la ville' } });
+    registerMessages({ 'Rebuild this settlement differently': { en: 'Rebuild this settlement differently', fr: 'Reconstruire ce lieu autrement' }, 'New plan for this town': { en: 'New plan for this town', fr: 'Nouveau plan pour cette ville' } });
     // The whole-city reroll: every stage of this town drawn again, named on the button.
     const rerollText = document.createElement('span');
-    setText(rerollText, 'Reroll the whole city');
+    setText(rerollText, 'New plan for this town');
     reroll.innerHTML = '<i class="art art-dice" aria-hidden="true"></i>';
     reroll.append(rerollText);
     reroll.title = translate('Rebuild this settlement differently');
@@ -343,13 +342,13 @@ export function createTownInspector(state: PageState, actions: PageActions) {
     $('#build-town').before(rebuildActions);
     rebuildActions.append($('#build-town'), reroll);
     $('#build-town').classList.add('small');
-    $('#build-town').textContent = '↻ ' + translate('Regenerate area');
+    $('#build-town').textContent = '↻ ' + translate('Redraw this town');
     reroll.onclick = () => void rerollTown(key);
     const pending = document.createElement('p'),
       pendingText = document.createElement('span');
     pending.className = 'hint warning';
     pending.dataset.townPending = '';
-    setText(pendingText, 'Changes pending. Regenerate to apply them to this settlement.');
+    setText(pendingText, 'These choices wait for a redraw.');
     const discard = document.createElement('button');
     discard.type = 'button';
     discard.className = 'quiet small';

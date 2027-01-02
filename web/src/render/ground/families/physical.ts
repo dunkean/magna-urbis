@@ -66,7 +66,7 @@ export function physicalPasses({ crownStyle, crownShadeStyle, finish, look }: Ph
     { name: 'land-stand', kind: 'tile', modules: ['landStand'], main: landStandPass, outputs: STAND, reads: [...names(LAND), ...names(PAINT)], skip: noStands },
     // The crown search in two halves for FXC: the alive crowns once per candidate cell of the tile (rooting included), then
     // per pixel those crowns built and blended where the pixel's stand shows crowns.
-    { name: 'land-crown-cells', kind: 'tile', modules: ['crownCells'], main: crownCellsPass, outputs: words('crownCell', 1), reads: ['stand0'], skip: noCrowns },
+    { name: 'land-crown-cells', kind: 'tile', modules: ['crownCells', 'crownChoice'], main: crownCellsPass, outputs: words('crownCell', 1), reads: ['stand0'], skip: noCrowns },
     { name: 'land-crowns', kind: 'tile', modules: [crownStyle, 'crownHit', 'crownPack'], main: crownsPass, outputs: CROWN, reads: ['crownCell0', 'stand0'], skip: noCrowns },
     { name: 'land-crown-shade', kind: 'tile', modules: [crownShadeStyle, 'crownShade'], main: crownShadePass, outputs: SHADE, reads: [...names(LAND), ...names(CROWN)], skip: noCrowns },
     ...(finish

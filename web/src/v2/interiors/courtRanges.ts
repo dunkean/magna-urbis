@@ -24,7 +24,7 @@ export function clip(a: Shape[], b: Shape[], op: 'intersection' | 'difference' |
     // At an oblique room boundary a computed intersection can differ from
     // the slab edge by a few ulps. Retry just that failed sweep on a shared
     // micrometre lattice. Do not snap the plan or discard stairwell holes.
-    if (!(error instanceof Error && error.message.startsWith('Unable to complete output ring'))) throw error;
+    if (!(error instanceof Error && /^Unable to (complete output ring|find segment)/.test(error.message))) throw error;
     const scale = 1e6;
     const grid = (g: Geom): Geom => g.map(poly => poly.map(ring => ring.map(([x, y]) => [Math.round(x * scale), Math.round(y * scale)])));
     result = operation(grid(left), grid(right)).map(poly => poly.map(ring => ring.map(([x, y]) => [x / scale, y / scale])));

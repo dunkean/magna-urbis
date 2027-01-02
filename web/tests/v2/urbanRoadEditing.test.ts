@@ -3,7 +3,7 @@ import type { World } from '../../src/gen/types';
 import type { Layout, Partition, Street } from '../../../rust/bridge/urban';
 import type { RustTownSnapshot } from '../../src/v2/rustUrban';
 import { editableUrbanRoads, syncUrbanRoadEdits, replayUrbanRoadEdits, withRoadEditChanges, roadEditChanges } from '../../src/v2/urbanRoadEditing';
-import { roadAt, deleteRoad, setRoadPath } from '../../src/v2/networkEdits';
+import { addRoads, roadAt, deleteRoad, setRoadPath } from '../../src/v2/networkEdits';
 import { roadAffectedTowns } from '../../src/v2/roadTownAccess';
 import { rebuildRoadBlocks } from '../../src/v2/urbanRoadRebuild';
 import { roadBlockScope } from '../../src/v2/urbanRoadBlocks';
@@ -102,6 +102,73 @@ describe('editable urban streets', () => {
     w.roads = [old];
     const next = { ...w, roads: [{ ...old, path: [p(0, 10), p(500, 10), p(900, 200)] }] };
     expect(roadEditChanges(w, next).old.every(path => path.every(q => q.x >= 500))).toBe(true);
+  });
+});
+
+describe('cost of one road edit', () => {
+  /** The town of the fixture and `count` pairs of crossing lanes around it. */
+  const crowded = (count: number): World => {
+    const world = fixture(),
+      lane = (path: { x: number; y: number }[]) => ({ path, width: 3, kind: 'track' as const });
+    const lanes = Array.from({ length: count }, (_, i) => {
+      const x = 20 + (i % 50) * 19,
+        y = 520 + Math.floor(i / 50) * 19;
+      return [lane([p(x, y), p(x + 7, y + 3), p(x + 14, y)]), lane([p(x + 4, y - 4), p(x + 4, y + 8)])];
+    }).flat();
+    return { ...world, roads: [...world.roads!, ...lanes], debug: { ...world.debug, v2RustRegion: undefined } };
+  };
+  /** The same world, counting each time the line of a road is read. */
+  const counted = (world: World, reads: { n: number }): World => ({ ...world, roads: world.roads!.map(({ path, ...road }) => Object.defineProperty({ ...road } as typeof road & { path: typeof path }, 'path', { enumerable: true, get: () => (reads.n++, path) })) });
+  it('looks at each road a few times, never at every pair', () => {
+    const before = editableUrbanRoads(crowded(1000)),
+      index = before.roads!.findIndex(r => !r.urban && r.path[0].y > 600),
+      next = setRoadPath(
+        before,
+        index,
+        before.roads![index].path.map(q => p(q.x + 0.5, q.y + 2)),
+      ).world,
+      reads = { n: 0 },
+      a = counted(before, reads),
+      b = counted(next, reads),
+      most = 40 * before.roads!.length;
+    expect(before.roads!.length).toBeGreaterThan(3000);
+    expect(roadEditChanges(a, b).old).toHaveLength(1);
+    expect(reads.n).toBeLessThan(most);
+    reads.n = 0;
+    roadAffectedTowns(a, b);
+    expect(reads.n).toBeLessThan(most);
+    reads.n = 0;
+    roadAt(b, p(300, 700), 5);
+    roadAt(b, p(301, 701), 5);
+    // Two pointer moves read the roads of the cells around them, not the whole map.
+    expect(reads.n).toBeLessThan(before.roads!.length / 2);
+  });
+  it('adds many lanes without going through the whole network for each', () => {
+    const before = crowded(1000),
+      reads = { n: 0 },
+      lanes = Array.from({ length: 300 }, (_, i) => ({ path: [p(30 + (i % 50) * 19, 530 + Math.floor(i / 50) * 19), p(30 + (i % 50) * 19, 541 + Math.floor(i / 50) * 19)], options: { snap: 1 } }));
+    const added = addRoads(counted(before, reads), lanes);
+    expect(new Set(added.roads).size).toBe(300);
+    // Going through them all reads each road several times per lane.
+    expect(reads.n).toBeLessThan((before.roads!.length * lanes.length) / 2);
+  });
+  it('splits again only the lines around the edit', () => {
+    const before = editableUrbanRoads(crowded(200)),
+      index = before.roads!.findIndex(r => !r.urban && r.path[0].y > 560),
+      path = before.roads![index].path,
+      next = syncUrbanRoadEdits(
+        setRoadPath(
+          before,
+          index,
+          path.map(q => p(q.x + 0.5, q.y + 2)),
+        ).world,
+        before,
+      );
+    const old = new Set(before.roads!.map(r => r.path)),
+      made = next.roads!.filter(r => !old.has(r.path));
+    expect(made.length).toBeGreaterThan(0);
+    expect(made.length).toBeLessThan(12);
+    expect(made.every(r => Math.hypot(r.path[0].x - path[0].x, r.path[0].y - path[0].y) < 60)).toBe(true);
   });
 });
 

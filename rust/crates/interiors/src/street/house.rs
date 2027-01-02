@@ -568,7 +568,7 @@ pub(super) fn generate(card: &Card, seed: &str) -> Result<Plan, String> {
     Ok(Plan {
         storeys,
         recipe: recipe.name,
-        attic: false,
+        attic: 0,
         skew: Skew::Axis,
         fallback: 0,
         score: 0.,
@@ -588,10 +588,14 @@ pub(super) mod tests {
             role: role.into(),
             entrance: at(w / 2., -1.),
             neighbours: vec![],
+            front: None,
+            outside: None,
             bodies: vec![Body {
                 outline: vec![at(0., 0.), at(w, 0.), at(w, d), at(0., d)],
                 floors,
                 eave: None,
+                upper: vec![],
+                single: false,
             }],
         }
     }
@@ -611,7 +615,7 @@ pub(super) mod tests {
             for seed in 0..96 {
                 let plan = street::plan(&card, &seed.to_string()).unwrap();
                 assert_eq!(plan.storeys.len(), levels as usize);
-                assert!(!plan.attic && plan.fallback == 0);
+                assert!(plan.attic == 0 && plan.fallback == 0);
                 assert_eq!(
                     plan.recipe,
                     if role == "commerce.shop" {

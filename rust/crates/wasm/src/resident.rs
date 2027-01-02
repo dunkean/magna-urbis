@@ -1,8 +1,7 @@
 //! Urban products resident in one WASM instance, addressed by ids: stages pass
 //! handles instead of re-sending JSON geometry (layouts ≈1.5 MB, partitions
-//! ≈4 MB for a 10k town). Each product is retained after the decimal round trip
-//! the JSON boundary applies (and the native server applies, `urban_session.rs`),
-//! so a resident stage sees exactly the numbers an uploaded one would.
+//! ≈4 MB for a 10k town). Each product is retained as generated, as in the native
+//! service (`urban_session.rs`): the next stage reads the same values, bit for bit.
 //! JSON still leaves Rust once per stage, for the UI that edits and inspects plans.
 //! The `_pack` twins and pack reads return partitions as a `magna-city-parcels`
 //! pack (`urban::parcel_pack`, the same bytes the native engine replies with);
@@ -90,76 +89,8 @@ fn pack_reply(
     parcel_pack::pack(partitions, groups, &envelope).map_err(js_err)
 }
 
-/// The JSON boundary's decimal normalisation, in Rust: serialise once (that text
-/// is also what JS receives) and retain the reparsed values.
-fn normalised<T: serde::Serialize + serde::de::DeserializeOwned>(
-    values: &T,
-) -> Result<(String, T), JsValue> {
-    let json = serde_json::to_string(values).map_err(js_err)?;
-    let parsed = serde_json::from_str(&js_numbers(&json)).map_err(js_err)?;
-    Ok((json, parsed))
-}
-
-/// The JS round trip (`JSON.stringify(JSON.parse(text))`) also turns `-0.0`
-/// into `0`: apply it to number tokens (never inside strings) so resident
-/// products equal the ones a JS caller used to re-send.
-pub(crate) fn js_numbers(json: &str) -> std::borrow::Cow<'_, str> {
-    let bytes = json.as_bytes();
-    let (mut in_string, mut escaped, mut out, mut copied) = (false, false, None::<String>, 0);
-    let mut i = 0;
-    while i < bytes.len() {
-        let b = bytes[i];
-        if in_string {
-            if escaped {
-                escaped = false;
-            } else if b == b'\\' {
-                escaped = true;
-            } else if b == b'"' {
-                in_string = false;
-            }
-        } else if b == b'"' {
-            in_string = true;
-        } else if b == b'-'
-            && bytes[i..].starts_with(b"-0.0")
-            && !bytes
-                .get(i + 4)
-                .is_some_and(|c| c.is_ascii_digit() || *c == b'e' || *c == b'E')
-        {
-            let out = out.get_or_insert_with(|| String::with_capacity(json.len()));
-            out.push_str(&json[copied..i]);
-            out.push_str("0.0");
-            copied = i + 4;
-            i += 4;
-            continue;
-        }
-        i += 1;
-    }
-    match out {
-        None => std::borrow::Cow::Borrowed(json),
-        Some(mut out) => {
-            out.push_str(&json[copied..]);
-            std::borrow::Cow::Owned(out)
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::js_numbers;
-
-    #[test]
-    fn negative_zero_tokens_follow_the_js_round_trip_outside_strings() {
-        let text = r#"{"a":-0.0,"b":[-0.0],"c":-0.05,"d":"x -0.0, \"-0.0\"","e":-0.0e1}"#;
-        assert_eq!(
-            js_numbers(text),
-            r#"{"a":0.0,"b":[0.0],"c":-0.05,"d":"x -0.0, \"-0.0\"","e":-0.0e1}"#
-        );
-        assert!(matches!(
-            js_numbers(r#"{"a":1.0}"#),
-            std::borrow::Cow::Borrowed(_)
-        ));
-    }
-
     /// The pool's binary image carries exactly the products the JSON text did.
     /// Uses a saved city (`MAGNA_URBAN_FIXTURE`: layouts.json, partitions.json).
     #[test]
@@ -240,12 +171,9 @@ impl SettlementTerrain {
         pooled::run(|| magna_urbis_core::urban::programme::reallocate(&layouts, &partitions))
             .map_err(|e| JsValue::from_str(&e))
     }
-    /// Normalise `output` (`normalised()`, the values every later stage reads),
-    /// retain it and return the pack of the retained partitions.
+    /// Retain `output` and return its pack.
     fn retain_and_pack(&mut self, output: Vec<Partition>) -> Result<Vec<u8>, JsValue> {
-        let (_, partitions) = normalised(&output)?;
-        drop(output);
-        let id = self.resident.set_partitions(partitions);
+        let id = self.resident.set_partitions(output);
         let partitions = self.resident.partitions(id)?;
         pack_reply(&partitions, None, id)
     }
@@ -315,8 +243,8 @@ impl SettlementTerrain {
             None => pooled::run(run),
         }
         .map_err(|e| JsValue::from_str(&e))?;
-        let (json, layouts) = normalised(&output)?;
-        self.resident.set_layouts(layouts);
+        let json = serde_json::to_string(&output).map_err(js_err)?;
+        self.resident.set_layouts(output);
         Ok(json)
     }
     /// Quarters of several independent towns in one call, each job exactly the
@@ -353,14 +281,14 @@ impl SettlementTerrain {
     /// text). Returns their id; partitions are dropped.
     pub fn retain_layouts_json(&mut self, layouts: &str) -> Result<u32, JsValue> {
         self.resident.clear();
-        let layouts = serde_json::from_str::<Vec<Layout>>(&js_numbers(layouts)).map_err(js_err)?;
+        let layouts = serde_json::from_str::<Vec<Layout>>(layouts).map_err(js_err)?;
         Ok(self.resident.set_layouts(layouts))
     }
     /// Retain partitions given as JSON next to the current resident layouts.
     pub fn retain_partitions_json(&mut self, partitions: &str) -> Result<u32, JsValue> {
         self.resident.partitions = None;
         let partitions =
-            serde_json::from_str::<Vec<Partition>>(&js_numbers(partitions)).map_err(js_err)?;
+            serde_json::from_str::<Vec<Partition>>(partitions).map_err(js_err)?;
         Ok(self.resident.set_partitions(partitions))
     }
     pub fn resident_layouts_id(&self) -> u32 {
@@ -393,13 +321,12 @@ impl SettlementTerrain {
         if !full {
             return serde_json::to_string(&output).map_err(js_err);
         }
-        let (json, partitions) = normalised(&output)?;
-        self.resident.set_partitions(partitions);
+        let json = serde_json::to_string(&output).map_err(js_err)?;
+        self.resident.set_partitions(output);
         Ok(json)
     }
     /// `urban_parcels_resident` returning a full pack instead of the JSON text.
-    /// The full range is normalised, retained and packed from the retained
-    /// values (`partitionsId` in the header); a slice is packed as computed,
+    /// The full range is retained and packed (`partitionsId` in the header); a slice is packed as computed,
     /// not retained (`partitionsId` 0).
     pub fn urban_parcels_resident_pack(
         &mut self,
@@ -422,8 +349,8 @@ impl SettlementTerrain {
         partitions_id: u32,
     ) -> Result<String, JsValue> {
         let result = self.resident_programme(layouts_id, partitions_id)?;
-        let (json, partitions) = normalised(&result)?;
-        self.resident.set_partitions(partitions);
+        let json = serde_json::to_string(&result).map_err(js_err)?;
+        self.resident.set_partitions(result);
         Ok(json)
     }
     /// `urban_programme_resident` returning a full pack of the retained

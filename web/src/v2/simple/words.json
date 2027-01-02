@@ -532,19 +532,6 @@
   "ko": "마을 수정",
   "pl": "Edytuj miasto"
  },
- "Rebuild": {
-  "fr": "Reconstruire",
-  "es": "Reconstruir",
-  "pt": "Reconstruir",
-  "zh": "重建",
-  "ar": "إعادة البناء",
-  "ru": "Перестроить",
-  "ja": "再建",
-  "de": "Neu bauen",
-  "it": "Ricostruisci",
-  "ko": "재건",
-  "pl": "Przebuduj"
- },
  "Open its card": {
   "fr": "Ouvrir sa fiche",
   "es": "Abrir su ficha",
@@ -635,19 +622,6 @@
   "it": "Importa un luogo reale",
   "ko": "실제 장소 가져오기",
   "pl": "Importuj prawdziwe miejsce"
- },
- "Azgaar map": {
-  "fr": "Carte Azgaar",
-  "es": "Mapa de Azgaar",
-  "pt": "Mapa do Azgaar",
-  "zh": "Azgaar 地图",
-  "ar": "خريطة Azgaar",
-  "ru": "Карта Azgaar",
-  "ja": "Azgaarの地図",
-  "de": "Azgaar-Karte",
-  "it": "Mappa di Azgaar",
-  "ko": "Azgaar 지도",
-  "pl": "Mapa Azgaar"
  },
  "Battlemaps": {
   "fr": "Battlemaps",
@@ -1676,19 +1650,6 @@
   "ko": "추가 도구",
   "pl": "Więcej narzędzi"
  },
- "New houses": {
-  "fr": "Nouvelles maisons",
-  "es": "Casas nuevas",
-  "pt": "Novas casas",
-  "zh": "新建房屋",
-  "ar": "منازل جديدة",
-  "ru": "Новые дома",
-  "ja": "家屋を建て替え",
-  "de": "Neue Häuser",
-  "it": "Nuove case",
-  "ko": "새 집 짓기",
-  "pl": "Nowe domy"
- },
  "Import": {
   "fr": "Importer",
   "es": "Importar",
@@ -1962,19 +1923,6 @@
   "ko": "교체",
   "pl": "Zastępuje"
  },
- "Reroll the whole city": {
-  "fr": "Relancer toute la ville",
-  "es": "Regenerar toda la ciudad",
-  "pt": "Sortear a cidade inteira",
-  "zh": "重新随机整座城市",
-  "ar": "إعادة سحب المدينة كلها",
-  "ru": "Перебросить весь город",
-  "ja": "都市全体を振り直す",
-  "de": "Ganze Stadt neu würfeln",
-  "it": "Ritira tutta la città",
-  "ko": "도시 전체 다시 뽑기",
-  "pl": "Wylosuj całe miasto"
- },
  "Reroute or delete a river": {
   "fr": "Détourner ou supprimer une rivière",
   "es": "Desviar o eliminar un río",
@@ -2208,19 +2156,6 @@
   "it": "Aggiornata",
   "ko": "최신 상태",
   "pl": "Aktualne"
- },
- "Update": {
-  "fr": "Mettre à jour",
-  "es": "Actualizar",
-  "pt": "Atualizar",
-  "zh": "更新",
-  "ar": "تحديث",
-  "ru": "Обновить",
-  "ja": "更新",
-  "de": "Aktualisieren",
-  "it": "Aggiorna",
-  "ko": "업데이트",
-  "pl": "Aktualizuj"
  },
  "Updating the block…": {
   "fr": "Mise à jour de l’îlot…",
@@ -3977,19 +3912,6 @@
   "ko": "일러스트 전투 지도",
   "pl": "Ilustrowane mapy bitewne"
  },
- "Another plan": {
-  "fr": "Un autre plan",
-  "es": "Otro plano",
-  "pt": "Outra planta",
-  "zh": "换一个布局",
-  "ar": "مخطط آخر",
-  "ru": "Другой план",
-  "ja": "別の町割り",
-  "de": "Anderer Plan",
-  "it": "Un’altra pianta",
-  "ko": "다른 배치",
-  "pl": "Inny plan"
- },
  "New streets, lots and houses for this town, drawn by chance. Undo brings this one back.": {
   "fr": "Nouvelles rues, parcelles et maisons pour cette ville, tirées au hasard. Annuler ramène celle-ci.",
   "es": "Nuevas calles, parcelas y casas para esta ciudad, al azar. Deshacer recupera la actual.",
@@ -4158,19 +4080,6 @@
   "it": "Colori scuri",
   "ko": "어두운 색상",
   "pl": "Ciemne kolory"
- },
- "Generate": {
-  "fr": "Générer",
-  "es": "Generar",
-  "pt": "Gerar",
-  "zh": "生成",
-  "ar": "توليد",
-  "ru": "Создать",
-  "ja": "生成",
-  "de": "Erzeugen",
-  "it": "Genera",
-  "ko": "생성",
-  "pl": "Generuj"
  },
  "Generate the relief": {
   "fr": "Générer le relief",
@@ -4678,5 +4587,187 @@
   "it": "Tutto su questa città",
   "ko": "이 도시의 모든 것",
   "pl": "Wszystko o tym mieście"
+ },
+ "Other houses": {
+  "fr": "Autres maisons",
+  "es": "Otras casas",
+  "pt": "Outras casas",
+  "zh": "换一批房屋",
+  "ar": "منازل أخرى",
+  "ru": "Другие дома",
+  "ja": "別の家々",
+  "de": "Andere Häuser",
+  "it": "Altre case",
+  "ko": "다른 집들",
+  "pl": "Inne domy"
+ },
+ "Import an Azgaar map": {
+  "fr": "Importer une carte Azgaar",
+  "es": "Importar un mapa de Azgaar",
+  "pt": "Importar um mapa Azgaar",
+  "zh": "导入 Azgaar 地图",
+  "ar": "استيراد خريطة Azgaar",
+  "ru": "Импортировать карту Azgaar",
+  "ja": "Azgaar の地図を読み込む",
+  "de": "Azgaar-Karte importieren",
+  "it": "Importa una mappa di Azgaar",
+  "ko": "Azgaar 지도 가져오기",
+  "pl": "Importuj mapę Azgaar"
+ },
+ "Draw and edit": {
+  "fr": "Dessiner et modifier",
+  "es": "Dibujar y editar",
+  "pt": "Desenhar e editar",
+  "zh": "绘制与编辑",
+  "ar": "الرسم والتعديل",
+  "ru": "Рисование и правка",
+  "ja": "描く・編集する",
+  "de": "Zeichnen und bearbeiten",
+  "it": "Disegna e modifica",
+  "ko": "그리기와 편집",
+  "pl": "Rysowanie i edycja"
+ },
+ "Open or import": {
+  "fr": "Ouvrir ou importer",
+  "es": "Abrir o importar",
+  "pt": "Abrir ou importar",
+  "zh": "打开或导入",
+  "ar": "فتح أو استيراد",
+  "ru": "Открыть или импортировать",
+  "ja": "開く・読み込む",
+  "de": "Öffnen oder importieren",
+  "it": "Apri o importa",
+  "ko": "열기 또는 가져오기",
+  "pl": "Otwórz lub importuj"
+ },
+ "Actions": {
+  "fr": "Actions",
+  "es": "Acciones",
+  "pt": "Ações",
+  "zh": "操作",
+  "ar": "إجراءات",
+  "ru": "Действия",
+  "ja": "操作",
+  "de": "Aktionen",
+  "it": "Azioni",
+  "ko": "작업",
+  "pl": "Działania"
+ },
+ "More options": {
+  "fr": "Plus d’options",
+  "es": "Más opciones",
+  "pt": "Mais opções",
+  "zh": "更多选项",
+  "ar": "خيارات أخرى",
+  "ru": "Ещё параметры",
+  "ja": "その他のオプション",
+  "de": "Weitere Optionen",
+  "it": "Altre opzioni",
+  "ko": "추가 옵션",
+  "pl": "Więcej opcji"
+ },
+ "Choose another picture": {
+  "fr": "Choisir une autre image",
+  "es": "Elegir otra imagen",
+  "pt": "Escolher outra imagem",
+  "zh": "选择另一张图片",
+  "ar": "اختيار صورة أخرى",
+  "ru": "Выбрать другое изображение",
+  "ja": "別の画像を選ぶ",
+  "de": "Anderes Bild wählen",
+  "it": "Scegli un’altra immagine",
+  "ko": "다른 그림 선택",
+  "pl": "Wybierz inny obraz"
+ },
+ "Build the chosen towns": {
+  "fr": "Construire les villes choisies",
+  "es": "Construir las ciudades elegidas",
+  "pt": "Construir as cidades escolhidas",
+  "zh": "建造所选城镇",
+  "ar": "بناء المدن المختارة",
+  "ru": "Построить выбранные города",
+  "ja": "選んだ町を建てる",
+  "de": "Gewählte Städte bauen",
+  "it": "Costruisci le città scelte",
+  "ko": "선택한 도시 짓기",
+  "pl": "Zbuduj wybrane miasta"
+ },
+ "Build every town": {
+  "fr": "Construire toutes les villes",
+  "es": "Construir todas las ciudades",
+  "pt": "Construir todas as cidades",
+  "zh": "建造所有城镇",
+  "ar": "بناء كل المدن",
+  "ru": "Построить все города",
+  "ja": "すべての町を建てる",
+  "de": "Alle Städte bauen",
+  "it": "Costruisci tutte le città",
+  "ko": "모든 도시 짓기",
+  "pl": "Zbuduj wszystkie miasta"
+ },
+ "Rebuilds all of them. Choose some in Places.": {
+  "fr": "Les reconstruit toutes. Choisissez-en dans Lieux.",
+  "es": "Las reconstruye todas. Elija algunas en Lugares.",
+  "pt": "Reconstrói todas. Escolha algumas em Lugares.",
+  "zh": "将全部重建。可在“地点”中选择。",
+  "ar": "يعيد بناءها كلها. اختر بعضها من «الأماكن».",
+  "ru": "Перестраивает все. Выберите нужные в разделе «Места».",
+  "ja": "すべて建て直します。「場所」で選べます。",
+  "de": "Baut alle neu. Unter „Orte“ lassen sich einzelne wählen.",
+  "it": "Le ricostruisce tutte. Sceglierne alcune in Luoghi.",
+  "ko": "모두 다시 짓습니다. ‘장소’에서 고를 수 있습니다.",
+  "pl": "Przebudowuje wszystkie. Wybierz niektóre w „Miejscach”."
+ },
+ "No town is chosen. Choose some in Places.": {
+  "fr": "Aucune ville choisie. Choisissez-en dans Lieux.",
+  "es": "No hay ninguna ciudad elegida. Elija algunas en Lugares.",
+  "pt": "Nenhuma cidade escolhida. Escolha algumas em Lugares.",
+  "zh": "尚未选择城镇。请在“地点”中选择。",
+  "ar": "لم تُختر أي مدينة. اختر بعضها من «الأماكن».",
+  "ru": "Города не выбраны. Выберите их в разделе «Места».",
+  "ja": "町が選ばれていません。「場所」で選んでください。",
+  "de": "Keine Stadt gewählt. Wählen Sie welche unter „Orte“.",
+  "it": "Nessuna città scelta. Sceglierne alcune in Luoghi.",
+  "ko": "선택한 도시가 없습니다. ‘장소’에서 고르세요.",
+  "pl": "Nie wybrano miasta. Wybierz je w „Miejscach”."
+ },
+ "Build 1 chosen town": {
+  "fr": "Construire la ville choisie",
+  "es": "Construir la ciudad elegida",
+  "pt": "Construir a cidade escolhida",
+  "zh": "建造所选的 1 座城镇",
+  "ar": "بناء المدينة المختارة",
+  "ru": "Построить выбранный город",
+  "ja": "選んだ町を 1 つ建てる",
+  "de": "1 gewählte Stadt bauen",
+  "it": "Costruisci la città scelta",
+  "ko": "선택한 도시 1곳 짓기",
+  "pl": "Zbuduj wybrane miasto"
+ },
+ "Build {n} chosen towns": {
+  "fr": "Construire {n} villes choisies",
+  "es": "Construir {n} ciudades elegidas",
+  "pt": "Construir {n} cidades escolhidas",
+  "zh": "建造所选的 {n} 座城镇",
+  "ar": "بناء المدن المختارة ({n})",
+  "ru": "Построить выбранные города ({n})",
+  "ja": "選んだ町を {n} つ建てる",
+  "de": "{n} gewählte Städte bauen",
+  "it": "Costruisci {n} città scelte",
+  "ko": "선택한 도시 {n}곳 짓기",
+  "pl": "Zbuduj wybrane miasta ({n})"
+ },
+ "Rebuilds the chosen towns.": {
+  "fr": "Reconstruit les villes choisies.",
+  "es": "Reconstruye las ciudades elegidas.",
+  "pt": "Reconstrói as cidades escolhidas.",
+  "zh": "将重建所选城镇。",
+  "ar": "يعيد بناء المدن المختارة.",
+  "ru": "Перестраивает выбранные города.",
+  "ja": "選んだ町を建て直します。",
+  "de": "Baut die gewählten Städte neu.",
+  "it": "Ricostruisce le città scelte.",
+  "ko": "선택한 도시를 다시 짓습니다.",
+  "pl": "Przebudowuje wybrane miasta."
  }
 }

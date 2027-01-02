@@ -368,7 +368,9 @@ impl Site<'_> {
                 let way = self.weighty_way();
                 // The dome before the niche is a part of the hall, however tall.
                 let g = way.span(self.parts.iter().map(|p| &p.ring));
-                let minarets: Vec<usize> = towers.iter().copied().filter(|&t| { let c = centre(&self.parts[t].ring); way.a(c) < (g[0] + g[1]) / 2.0 || (way.b(c) - (g[2] + g[3]) / 2.0).abs() > 1.5 }).collect();
+                // So are the bays that stand lower than it, a small dome in each corner.
+                let bay = |t: usize| self.parts[t].eave < main.eave && !self.parts[t].is_round();
+                let minarets: Vec<usize> = towers.iter().copied().filter(|&t| !bay(t)).filter(|&t| { let c = centre(&self.parts[t].ring); way.a(c) < (g[0] + g[1]) / 2.0 || (way.b(c) - (g[2] + g[3]) / 2.0).abs() > 1.5 }).collect();
                 done = self.mosque(w, &minarets, way);
                 toward = way.at(g[0] - 3.0, (g[2] + g[3]) / 2.0);
             }
@@ -1599,7 +1601,7 @@ fn finish(card: &Card, w: Work, name: &'static str, wall: f64, toward: Point) ->
         }
         if c.kinds.len() < 2 || c.stairs && !flights.iter().any(|f| f.0 == i) { 1 } else { c.kinds.len() }
     };
-    let fixed = Fixed { flights: flights.iter().map(|f| f.1.clone()).collect(), hearths: vec![], yard: at((all[0] + all[2]) / 2.0, (all[1] + all[3]) / 2.0), wall };
+    let fixed = Fixed { flights: flights.iter().map(|f| f.1.clone()).collect(), hearths: vec![], yard: at((all[0] + all[2]) / 2.0, (all[1] + all[3]) / 2.0), wall, given: card.outside.as_ref().map(|o| o.doors(&rings)).filter(|g| !g.is_empty()), holes: vec![] };
     let total = (0..w.cells.len()).map(height).max().unwrap_or(0);
     let mut storeys: Vec<Storey> = vec![];
     for s in 0..total {
@@ -1673,7 +1675,7 @@ fn finish(card: &Card, w: Work, name: &'static str, wall: f64, toward: Point) ->
             windows.iter_mut().for_each(|x| x.width = x.width.min(0.4));
         }
         let alone = |z: usize| spaces.iter().filter(|x| x.zone == z).count() < 2;
-        storeys.push(Storey {
+        storeys.push(Storey { low: vec![],
             rooms: spaces.iter().map(|x| Room { kind: x.kind, body: x.body, outline: x.ring.clone(), area: x.area, zone: if alone(x.zone) { None } else { Some(x.zone) } }).collect(),
             windows,
             stairs: stairs.into_iter().map(|f| Stair { outline: f.outline, foot: f.foot, head: f.head }).collect(),
@@ -1684,5 +1686,5 @@ fn finish(card: &Card, w: Work, name: &'static str, wall: f64, toward: Point) ->
             wall: Some(wall),
         });
     }
-    Plan { storeys, recipe: name, attic: false, skew: Skew::Axis, fallback: 1, score: 0.0, faults: vec![] }
+    Plan { storeys, recipe: name, attic: 0, skew: Skew::Axis, fallback: 1, score: 0.0, faults: vec![] }
 }

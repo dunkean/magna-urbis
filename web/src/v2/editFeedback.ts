@@ -12,8 +12,8 @@ export interface PendingUpdate {
   reason: string;
   /** What the run replaces, for the "Replaces / Keeps" line, when known. */
   replaces?: { buildings?: number; lots?: number; roads?: number };
-  /** What its button says, as a registered English text; without it: "Update". */
-  action?: string;
+  /** What its button says, as a registered English text: "Redraw this town". */
+  action: string;
   blocked?: boolean;
   /** Settles the announcement once it is done; after a refusal it still waits. */
   run(): Promise<void>;

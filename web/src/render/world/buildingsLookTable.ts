@@ -4,7 +4,8 @@
  * so another style, season or ambience fills another table on the CPU (slotLooks, a few microseconds a slot) and keeps
  * every mesh. A table grows with the slots of the levels built since, uploaded by rows: no upload per frame.
  */
-import { slotLooks, LOOK_TABLE_WIDTH, type BuildingColorSlots, type BuildingPaint, type ColorSlot } from './buildingsMesh';
+import { slotLooks, LOOK_TABLE_WIDTH, type BuildingPaint } from './buildingsMesh';
+import type { BuildingColorSlots, ColorSlot } from './buildingsSlots';
 import { cityPaletteLook } from '../style/cityPalette';
 
 const sameMaterials = (a: BuildingPaint['materials'], b: BuildingPaint['materials']): boolean => a === b || (a.length === b.length && a.every((material, i) => material === b[i]));
@@ -32,7 +33,10 @@ export class BuildingLookTable {
   /** Counts the uploads: the same number, the same colours and hidden faces on the GPU. */
   revision = 0;
   private rows = 0;
-  private readonly reused = new Set<number>();
+  /** Slots to paint again: as they come, then in order from `next` on, those of a building together. */
+  private reused: number[] = [];
+  private sorted = new Uint32Array(0);
+  private next = 0;
   private readonly dirtyRows = new Set<number>();
   /** The next slot to paint again (repaint). */
   private repainted = Infinity;
@@ -55,7 +59,7 @@ export class BuildingLookTable {
   }
 
   invalidate(index: number): void {
-    if (index < this.filled) this.reused.add(index);
+    if (index < this.filled) this.reused.push(index);
   }
 
   private sourceOf(building: ColorSlot['building']): unknown {
@@ -86,12 +90,19 @@ export class BuildingLookTable {
       grown.set(this.data);
       this.data = grown;
     }
-    let repainted = 0;
-    for (const index of this.reused) {
-      this.paintSlots(slots, index, index + 1);
-      this.reused.delete(index);
-      this.dirtyRows.add(Math.floor(index / LOOK_TABLE_WIDTH));
-      if (++repainted % FILL_CHUNK === 0 && performance.now() >= deadline) return false;
+    while (this.next < this.sorted.length || this.reused.length) {
+      if (this.next === this.sorted.length) {
+        this.sorted = Uint32Array.from(this.reused).sort();
+        this.reused = [];
+        this.next = 0;
+      }
+      const from = this.sorted[this.next++],
+        last = Math.min(count, from + FILL_CHUNK);
+      let to = from + 1;
+      while (to < last && this.sorted[this.next] <= to) if (this.sorted[this.next++] === to) to++;
+      this.paintSlots(slots, from, to);
+      for (let row = Math.floor(from / LOOK_TABLE_WIDTH); row * LOOK_TABLE_WIDTH < to; row++) this.dirtyRows.add(row);
+      if (performance.now() >= deadline) return false;
     }
     while (this.filled < count) {
       const to = Math.min(count, this.filled + FILL_CHUNK);

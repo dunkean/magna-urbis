@@ -1,7 +1,7 @@
 import manifest from './assets/fantasy/families/runtime/manifest.json';
 import { createBrushLibrary, FAMILY_NAMES, type Atlas, type BrushFamily, type FantasyStyle } from '../../../rust/bridge/fantasyPainting';
 // Assets belong to the page; workers receive terrain, never an embedded sprite library.
-const urls = import.meta.glob('./assets/fantasy/families/runtime/*.webp', { eager: true, query: '?inline', import: 'default' }) as Record<string, string>;
+const urls = import.meta.glob('./assets/fantasy/families/runtime/*.webp', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
 const families = {} as Record<BrushFamily, Atlas>;
 for (const family of FAMILY_NAMES) {
   const meta = manifest[family];

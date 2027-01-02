@@ -117,6 +117,30 @@ impl<V: Clone> Memo<V> {
     }
 }
 
+/// Large inputs that many keys share (the settlement of every block of a camp): each is kept once and named by a number.
+/// Equal bytes have the same number while they are kept, and no number serves twice, so a key stays exact.
+pub(crate) struct Interned(Mutex<(u64, std::collections::VecDeque<(u64, Vec<u8>)>)>);
+impl Interned {
+    /// A few camps of one request, each with its plan and its edit baseline.
+    const KEPT: usize = 12;
+    pub(crate) const fn new() -> Self {
+        Self(Mutex::new((0, std::collections::VecDeque::new())))
+    }
+    pub(crate) fn number(&self, input: Key) -> u64 {
+        let mut kept = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((number, _)) = kept.1.iter().find(|(_, bytes)| *bytes == input.0) {
+            return *number;
+        }
+        kept.0 += 1;
+        let number = kept.0;
+        if kept.1.len() == Self::KEPT {
+            kept.1.pop_front();
+        }
+        kept.1.push_back((number, input.0));
+        number
+    }
+}
+
 /// Exact, unambiguous byte encoding of memo inputs.
 #[derive(PartialEq, Eq, Hash, Clone)]
 pub(crate) struct Key(Vec<u8>);
@@ -234,6 +258,30 @@ mod tests {
             let edited = cut(&layouts, true);
             assert!(super::HITS.load(Ordering::SeqCst) > hits, "{culture}: no cut was kept for {blocks} blocks");
             assert!(edited == cut(&layouts, false), "{culture}: the kept cuts changed the output");
+        }
+    }
+
+    /// A camp is cut as one figure over the whole settlement: the same settlement takes its cut again, another does not.
+    #[test]
+    fn the_cut_of_a_camp_is_kept_for_the_same_settlement_only() {
+        for (culture, population) in [("kraal", 800), ("mongol-ordu", 800)] {
+            let memo = town(culture, population, true);
+            assert!(memo == town(culture, population, false), "{culture}: the kept cuts changed the output");
+            let (mut layouts, _): (Vec<super::super::Layout>, serde_json::Value) = serde_json::from_str(&memo).unwrap();
+            let cut = |layouts: &[super::super::Layout], memo: bool| {
+                super::FORCED_OFF.store(!memo, Ordering::SeqCst);
+                let parts = generate_parcels("memo", layouts, &ParcelConfig::default());
+                super::FORCED_OFF.store(false, Ordering::SeqCst);
+                serde_json::to_string(&parts.unwrap()).unwrap()
+            };
+            let first = cut(&layouts, true);
+            let hits = super::HITS.load(Ordering::SeqCst);
+            assert!(first == cut(&layouts, true), "{culture}: the second cut differs");
+            assert!(super::HITS.load(Ordering::SeqCst) > hits, "{culture}: the cut was not kept");
+            for s in &mut layouts[0].streets {
+                s.widths.iter_mut().for_each(|w| *w += 1.0);
+            }
+            assert!(cut(&layouts, true) == cut(&layouts, false), "{culture}: an edited settlement took an old cut");
         }
     }
 }

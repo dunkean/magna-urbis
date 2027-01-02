@@ -3,12 +3,13 @@
  * painted. Every view reads its houses through the painted items (v2/nativeCityMap.ts), and their colours through
  * `paintedTint`; the geometry, the plan links and the snow of a roof stay those of the building.
  */
-import { buildingTint, type BuildingTint, type PaletteRgb } from '../../buildingPalette';
+import { buildingPaintHash, buildingTint, type BuildingTint, type PaletteRgb } from '../../buildingPalette';
 import { COVER_GRAINS, roofGrain } from '../../buildingMaterials';
+import type { WearSetting } from '../../houseWear';
 import type { CityBuilding, CityBuildings, CityRoofs } from './contract';
 
 /** A colour is "#rrggbb"; a material alone takes its own natural colour. */
-export interface BuildingPaint {
+export interface BuildingPaint extends WearSetting {
   cover?: string;
   roof?: string;
   wall?: string;
@@ -16,6 +17,18 @@ export interface BuildingPaint {
 }
 /** By building id. */
 export type BuildingPaints = ReadonlyMap<string, BuildingPaint>;
+const ages = new WeakMap<BuildingPaints, string>();
+/** The chosen ages alone: they change what hangs on the houses, and so their meshes. */
+export function wearKey(paints: BuildingPaints | undefined): string {
+  if (!paints) return '';
+  let key = ages.get(paints);
+  if (key === undefined) {
+    let hash = 0;
+    for (const [id, { wear, ownWear, strain }] of paints) if (wear || strain) hash = Math.imul(hash ^ buildingPaintHash(`${id}${wear}${ownWear}${strain}`), 16777619) >>> 0;
+    ages.set(paints, (key = hash ? hash.toString(36) : ''));
+  }
+  return key;
+}
 
 /** The broken tops of a ruin and the caps of a mushroom are no roof covering. */
 const paintedCover = (paint: BuildingPaint | undefined, cover: string): string => (paint?.cover && cover !== 'ruin' && cover !== 'fungal' ? paint.cover : cover);

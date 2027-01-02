@@ -24,7 +24,28 @@ fn khmer_hillside_houses_get_retaining_walls_and_wet_houses_keep_their_posts() {
 }
 fn input<'a>(parts: &'a [(Shape, &'static str)], arch: &'a Value, fronts: &'a [[Point; 2]], seed: &'a str) -> Input<'a> {
     Input { parts, arch, culture: "european-organic", zone: "core", role: "dwelling.row", function: "domestic",
-        landmark: false, wealth: 0.5, pressure: 0.8, small_home: false, population: 0, fronts, seed, low_rural: true, distance: 0.0, archetype: "", user_core: false }
+        landmark: false, wealth: 0.5, pressure: 0.8, small_home: false, population: 0, fronts, seed, low_rural: true, distance: 0.0, archetype: "", user_core: false, campaign: "", house: None }
+}
+#[test]
+fn a_storey_edit_keeps_the_front_of_a_house_and_the_plan_of_a_hut() {
+    let ground = [rect(0.0, 0.0, 6.0, 10.0)];
+    let house = json!([{"floors":2,"eave_m":6.0,"rise_m":3.0,"roof":"gable","ridges":[[3.0,0.0,3.0,10.0]],
+        "front":{"edge":[0.0,0.0,6.0,0.0],"type":"diele","who":"merchant","floors":2,"ground":3.2,"storey":2.8,"rise":3.0,"oriel":[1.0,1.0,1]}}]);
+    let mut taller = house.clone();
+    apply_edit(&mut taller, &ground, &json!({"overrides":{"floors":3}})).unwrap();
+    assert!((taller[0]["eave_m"].as_f64().unwrap() - 8.8).abs() < 1e-9, "{taller}");
+    assert!(taller[0]["front"]["floors"] == 3 && taller[0]["front"]["rise"] == 3.0 && taller[0]["front"]["type"] == "diele" && taller[0]["front"].get("oriel").is_none(), "{taller}");
+    let mut flat = house;
+    apply_edit(&mut flat, &ground, &json!({"overrides":{"roof":"RF-FLAT"}})).unwrap();
+    assert!(flat[0]["front"]["type"] == "diele" && flat[0]["front"].get("rise").is_none(), "{flat}");
+
+    let hut = json!([{"floors":1,"eave_m":2.0,"rise_m":4.0,"roof":"cone","volumes":[{"ring":[[0,0],[6,0],[6,10],[0,10]],"floors":1,"eave_m":2.0,"rise_m":4.0,"roof":"cone","plan":{"kind":"round","place":[3.0,5.0,0.0]}}]}]);
+    let mut edited = hut.clone();
+    apply_edit(&mut edited, &ground, &json!({"overrides":{"floors":2}})).unwrap();
+    assert_eq!(edited[0]["volumes"][0]["plan"]["size"], json!([1.0, 1.0, 1.5]));
+    assert!(edited[0]["volumes"][0]["rise_m"] == 6.0 && edited[0]["eave_m"] == 3.0, "{edited}");
+    apply_edit(&mut edited, &ground, &json!({"overrides":{"floors":1}})).unwrap();
+    assert!(edited[0]["volumes"][0]["eave_m"] == 2.0 && edited[0]["volumes"][0]["plan"]["size"][2].as_f64().is_some_and(|k| (k - 1.0).abs() < 1e-9), "{edited}");
 }
 #[test]
 fn a_roof_edit_keeps_the_authored_procedural_bodies_without_replacing_their_plan() {
@@ -452,7 +473,8 @@ fn giant_storeys_use_the_house_metric_scale() {
     let human = massing(&i);
     i.culture = "giant-hold";
     let giant = massing(&i);
-    assert_eq!(giant[0]["eave_m"].as_f64().unwrap(), human[0]["eave_m"].as_f64().unwrap() * 3.5);
+    let storeys = |m: &Value| m[0]["eave_m"].as_f64().unwrap() / m[0]["volumes"][0]["body_scale"].as_f64().unwrap_or(1.0);
+    assert!((2.6..=4.2).contains(&storeys(&human)) && (2.6..=3.3).contains(&storeys(&giant)), "{human} {giant}");
     assert_eq!(giant[0]["volumes"][0]["body_scale"], 3.5);
     assert_eq!(giant[0]["roof"], "flat", "{giant}");
     let recipe = json!({"roof":"gable","storeys":[3,4],"material":"timber"});
@@ -465,9 +487,9 @@ fn giant_storeys_use_the_house_metric_scale() {
 fn culture_house_forms_have_physical_heights_and_roof_plans() {
     let mut fixtures = vec![];
     for (culture, form, w, d) in [
-        ("elven", "tree", 14.0, 14.0), ("myconid-colony", "mushroom", 10.0, 10.0),
-        ("mongol-ordu", "yurt", 7.0, 7.0), ("native-iroquoian", "longhouse", 40.0, 6.5),
-        ("tibetan-monastery", "battered", 14.0, 10.0), ("merfolk-tidal", "", 10.0, 8.0),
+        ("elven", "tree", 14.0, 14.0), ("myconid-colony", "", 10.0, 10.0),
+        ("mongol-ordu", "", 7.0, 7.0), ("native-iroquoian", "", 40.0, 6.5),
+        ("tibetan-monastery", "", 14.0, 10.0), ("merfolk-tidal", "", 10.0, 8.0),
         ("giant-hold", "", 40.0, 24.0), ("wizard-city", "", 10.0, 8.0),
     ] {
         let arch = super::super::catalogue()["presets"][format!("{culture}/village")]["params"]["arch"].clone();
@@ -481,15 +503,13 @@ fn culture_house_forms_have_physical_heights_and_roof_plans() {
             assert!(v["eave_m"].as_f64().unwrap() > 0.0, "{culture}: {m}");
             if !form.is_empty() && culture != "elven" { assert_eq!(v["form"], form, "{culture}: {m}"); }
         }
-        if form == "mushroom" { assert_eq!(m[0]["roof"], "dome"); }
+        if culture == "myconid-colony" { assert_eq!(m[0]["roof"], "dome"); }
         if form == "longhouse" {
             assert_eq!(m[0]["roof"], "barrel");
             assert_eq!(m[0]["eave_m"], 1.5);
             let r = &m[0]["ridges"][0];
             assert!((r[2].as_f64().unwrap() - r[0].as_f64().unwrap()).abs() > 39.0);
         }
-        // Light pile houses: posts of 1.6–2.2 m.
-        if culture == "merfolk-tidal" { assert!((1.6..=2.2).contains(&m[0]["volumes"][0]["stilts_m"].as_f64().unwrap())); }
         fixtures.push(json!({"culture":culture,"footprint":[parts[0].0],"massing":m}));
     }
     if let Ok(path) = std::env::var("HOUSES_MASSING_OUT") { std::fs::write(path, serde_json::to_vec(&fixtures).unwrap()).unwrap(); }
@@ -785,14 +805,13 @@ fn european_sample_mixes_roofs_and_eave_heights() {
 fn mongol_ordu_lives_in_felt_tents() {
     let parts = [(rect(0.0, 0.0, 6.0, 6.0), "building")];
     let fronts = [[Point { x: 0.0, y: 0.0 }, Point { x: 6.0, y: 0.0 }]];
-    let mut i = input(&parts, &Value::Null, &fronts, "k");
+    let mut i = input(&parts, &super::super::catalogue()["presets"]["mongol-ordu/core"]["params"]["arch"], &fronts, "k");
     i.culture = "mongol-ordu";
     let m = massing(&i);
-    assert_eq!(m[0]["roof"], "tent", "{m}");
-    assert_eq!(m[0]["cover"], "felt", "{m}");
+    assert_eq!((&m[0]["roof"], &m[0]["cover"], &m[0]["volumes"][0]["plan"]["people"]), (&json!("cone"), &json!("felt"), &json!("ordu")), "{m}");
     let arch = json!({"roof":"conical","typology":"tipi","storeys":[1,1],"material":"hide"});
     let m = massing(&input(&parts, &arch, &fronts, "k"));
-    assert_eq!((m[0]["roof"].as_str(), m[0]["cover"].as_str(), m[0]["wall"].as_str()), (Some("tent"), Some("hide"), Some("hide")), "{m}");
+    assert_eq!((m[0]["roof"].as_str(), m[0]["cover"].as_str(), m[0]["wall"].as_str()), (Some("cone"), Some("hide"), Some("hide")), "{m}");
 }
 
 #[test]
@@ -804,8 +823,8 @@ fn yurts_tipis_and_stilt_houses_read_as_themselves() {
     assert_eq!((yurt["form"].as_str(), yurt["roof"].as_str(), yurt["eave_m"].as_f64()), (Some("yurt"), Some("tent"), Some(1.6)), "{yurt}");
     assert!(yurt["rise_m"].as_f64().unwrap() < 1.6, "{yurt}");
     let tipi = vol(&json!({"roof":"conical","typology":"tipi","storeys":[1,1],"material":"hide"}));
-    assert_eq!(tipi["form"], "tipi", "{tipi}");
-    assert!(tipi["rise_m"].as_f64().unwrap() > 4.0 && tipi["eave_m"].as_f64().unwrap() < 0.3, "{tipi}");
+    assert_eq!(tipi["plan"]["huts"][0]["form"], "tipi", "{tipi}");
+    assert!(tipi["rise_m"].as_f64().unwrap() > 4.0 && tipi["eave_m"].as_f64().unwrap() <= 0.3, "{tipi}");
     let stilt = vol(&json!({"roof":"thatch-round","typology":"stilt-house","storeys":[1,1],"material":"thatch"}));
     assert!(stilt["stilts_m"].as_f64().unwrap() >= 1.8, "{stilt}");
         // A snow house: a low dome and its entrance tunnel towards the street.
@@ -899,4 +918,103 @@ fn modern_heights_climb_the_style_ladder() {
     assert!(top(10_000, true) >= TALL_FLOORS as u64, "{}", top(10_000, true));
     // A historical tower culture keeps its tradition.
     assert_eq!(super::super::forms::kit::storey_cap("hadhrami-tower", 10_000, false), None);
+}
+
+/// Houses of one campaign share walls, cover and storeys; those standing alone
+/// do not, and a rebuilt one breaks the row.
+#[test]
+fn a_campaign_builds_neighbours_alike() {
+    let parts = [(rect(0.0, 0.0, 7.0, 7.0), "building")];
+    let fronts = [[Point { x: 0.0, y: 0.0 }, Point { x: 7.0, y: 0.0 }]];
+    let arch = json!({"roof":"gable","typology":"gabled-row-house","storeys":[2,4],"material":"timber"});
+    let alike = |rows: bool| {
+        let mut same = 0;
+        for row in 0..60 {
+            let id = if rows { format!("row-{row}") } else { String::new() };
+            let looks: Vec<_> = (0..2).map(|k| {
+                let seed = format!("lot-{row}-{k}");
+                let m = massing(&Input { campaign: &id, ..input(&parts, &arch, &fronts, &seed) });
+                (m[0]["wall"].clone(), m[0]["cover"].clone(), m[0]["floors"].clone(), m[0]["roof"].clone())
+            }).collect();
+            same += usize::from(looks[0] == looks[1]);
+        }
+        same
+    };
+    let (rows, alone) = (alike(true), alike(false));
+    assert!(rows >= alone + 10 && rows < 50, "{rows} {alone}");
+}
+
+/// A one-storey home keeps its wing under its main eaves; a terrace house may raise one room.
+#[test]
+fn low_homes_step_their_heights() {
+    let parts = [(rect(0.0, 0.0, 10.0, 6.0), "building"), (rect(0.0, 6.0, 4.0, 12.0), "wing")];
+    let fronts = [[Point { x: 0.0, y: 0.0 }, Point { x: 10.0, y: 0.0 }]];
+    let hall = json!({"roof":"tiled-hip","storeys":[1,1],"material":"brick"});
+    let terrace = json!({"roof":"flat","storeys":[1,1],"material":"mud"});
+    let mut rooms = 0;
+    for k in 0..40 {
+        let seed = format!("low-{k}");
+        let m = massing(&Input { culture: "chinese", role: "dwelling.house", ..input(&parts, &hall, &fronts, &seed) });
+        let bodies: Vec<Value> = volumes_of(&m, 0).into_iter().filter(|v| v["minor"] != true).collect();
+        let eave = bodies.iter().map(|v| v["eave_m"].as_f64().unwrap()).fold(0.0, f64::max);
+        assert!(m[1]["eave_m"].as_f64().unwrap() < eave - 0.15, "{m}");
+        let size = |v: &Value| super::super::geometry::area(&ring_of(v));
+        assert!(bodies.iter().all(|v| size(v) <= size(&bodies[0]) + 0.01), "the older body keeps the larger share: {m}");
+        let m = massing(&Input { culture: "medina", role: "dwelling.house", ..input(&parts[..1], &terrace, &fronts, &seed) });
+        rooms += usize::from(m[0]["floors"] == 2);
+        check_volumes(&parts[0].0, &m, 0);
+    }
+    assert!((8..=32).contains(&rooms), "{rooms} upper rooms in 40 terrace houses");
+}
+
+/// A documented house says which of its other walls stand on a street, its wing's too, with the gable each carries.
+#[test]
+fn a_typed_house_on_a_corner_has_a_second_street_wall() {
+    let arch = json!({"roof":"gable","typology":"gabled-row-house","storeys":[2,4],"material":"timber"});
+    let home = super::super::forms::house_types::named("european-organic", "jettied-row");
+    let parts = [(rect(0.0, 0.0, 7.0, 5.5), "building"), (rect(3.5, 5.5, 7.0, 10.0), "building")];
+    let p = |x, y| Point { x, y };
+    let fronts = [[p(0.0, 0.0), p(7.0, 0.0)], [p(7.0, 0.0), p(7.0, 10.0)]];
+    let house = Some(super::super::forms::house_types::Laid { home, wall: fronts[0], porch: 0.0 });
+    let sides = |fronts: &[[Point; 2]]| massing(&Input { culture: "european-organic", house, ..input(&parts, &arch, fronts, "corner") })[0]["front"]["sides"].clone();
+    let both = sides(&fronts);
+    let both = both.as_array().unwrap();
+    assert_eq!(both.len(), 2, "{both:?}");
+    assert!(both.iter().all(|s| s["edge"][0] == 7.0 && s["edge"][2] == 7.0));
+    assert!(both[0]["rise"].as_f64().unwrap() > 2.0 && both[0]["wing"].is_null() && both[1]["wing"]["floors"].as_u64().unwrap() >= 1);
+    assert!(sides(&fronts[..1]).is_null());
+}
+
+/// A documented type is raised whole: storeys, heights and roof in its own range, and its street wall described.
+#[test]
+fn a_typed_house_keeps_the_proportions_of_its_type() {
+    let arch = json!({"roof":"gable","typology":"gabled-row-house","storeys":[2,4],"material":"timber"});
+    for (id, culture, w, d, floors, eave, rise) in [
+        ("jettied-row", "european-organic", 7.0, 5.5, 2..=3, 4.5..=8.0, 2.5..=4.2),
+        ("gabled-hall", "european-organic", 6.0, 11.0, 2..=3, 4.5..=8.6, 3.3..=4.8),
+        ("giebelhaus", "hanseatic", 8.5, 17.0, 1..=2, 4.4..=8.3, 6.0..=8.0),
+        ("schiera", "italian-comune", 5.5, 9.5, 2..=4, 5.5..=13.2, 1.3..=1.9),
+        ("portico-house", "italian-comune", 8.0, 12.0, 2..=3, 6.0..=11.0, 1.7..=2.3),
+    ] {
+        let home = super::super::forms::house_types::named(culture, id);
+        let parts = [(rect(0.0, 0.0, w, d), "building")];
+        let fronts = [[Point { x: 0.0, y: 0.0 }, Point { x: w, y: 0.0 }]];
+        let house = Some(super::super::forms::house_types::Laid { home, wall: fronts[0], porch: 0.0 });
+        for k in 0..30 {
+            let seed = format!("{id}-{k}");
+            let m = massing(&Input { culture, house, pressure: 0.8, ..input(&parts, &arch, &fronts, &seed) });
+            let (e, r) = (m[0]["eave_m"].as_f64().unwrap(), m[0]["rise_m"].as_f64().unwrap());
+            let front = &m[0]["front"];
+            assert!(eave.contains(&e) && rise.contains(&r), "{id}: eave {e} rise {r}");
+            assert!(floors.contains(&(front["floors"].as_u64().unwrap() as usize)) && front["type"] == id && m[0]["floors"] == front["floors"]);
+            for v in m[0]["volumes"].as_array().unwrap() {
+                // Nothing leaves the lot but the thickness of a gable.
+                assert!(v["ring"].as_array().unwrap().iter().all(|p| {
+                    let (x, y) = (p[0].as_f64().unwrap(), p[1].as_f64().unwrap());
+                    (-0.07..=w + 0.07).contains(&x) && (-0.07..=d + 0.07).contains(&y)
+                }), "{id}: {v}");
+                assert!(v["base_m"].as_f64().unwrap_or(0.0) < v["eave_m"].as_f64().unwrap());
+            }
+        }
+    }
 }

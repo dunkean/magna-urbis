@@ -1,15 +1,12 @@
-// Run from web with node scripts/atelier_plan_catalogue.mjs --performance [native-scene.json].
+// Run from web with node scripts/atelier_plan_catalogue.mjs --performance.
 // Timed regions exclude input copying and structural checks. Use the same binary and corpus for both runs.
-import { readFileSync } from 'node:fs';
 import { strict as assert } from 'node:assert';
 
-export async function auditPerformance(server, load, solver, file) {
+export async function auditPerformance(load, solver) {
   const { catalogueExterior } = await load('catalogueExterior');
   const { recommendedLot } = await load('variants');
   const { drawPlans } = await load('planDraw');
   const { example } = await load('document');
-  const { drawTown } = await load('townWorkshop');
-  const { silhouetteScene } = await server.ssrLoadModule('/src/ui/urbanSilhouettes.ts');
   const series = new Map();
   async function measure(name, run) {
     const start = performance.now();
@@ -37,29 +34,6 @@ export async function auditPerformance(server, load, solver, file) {
         }
       });
       if (d) assert.equal(d.levels.length, shell.levels.length);
-    }
-  }
-  if (file) {
-    const fixture = JSON.parse(readFileSync(file, 'utf8'));
-    for (let i = -1; i < 5; i++) {
-      const city = structuredClone(fixture),
-        scene = silhouetteScene(city.sites);
-      const settings = { options: { seed: 'urban-native-review-v1' }, urban: { local: {}, buildings: {} } };
-      const run = name => measure(i >= 0 && name, () => drawTown(scene, city, { settings, town: 'main' }, () => true));
-      const first = await run('city/initial');
-      const target = first.buildings.find(b => b.programme?.atelierSeed != null && b.programme.role === 'civic.townhall') ?? first.buildings.find(b => b.programme?.atelierSeed != null);
-      assert(target);
-      const seeds = new Set([target.programme.atelierSeed]);
-      for (let j = 0; j < 4; j++) {
-        settings.urban.buildings['main/' + target.id] = { seed: 'variation-' + j };
-        const next = await run('city/edit');
-        assert.equal(next.buildings.length, scene.buildings.length);
-        const changed = next.buildings.find(b => b.id === target.id);
-        if (changed?.programme?.atelierSeed != null) seeds.add(changed.programme.atelierSeed);
-        for (const [k, b] of next.buildings.entries()) if (b.id !== target.id) assert.deepEqual(b.footprint, first.buildings[k].footprint);
-      }
-      assert(seeds.size > 1, 'No actual reroll on the target plot');
-      if (!i) console.log('city buildings', scene.buildings.length, 'workshop', first.buildings.filter(b => b.programme?.atelierSeed != null).length);
     }
   }
   for (const [name, values] of series) {

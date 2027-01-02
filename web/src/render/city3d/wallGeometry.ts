@@ -20,53 +20,115 @@ import { baseVolume } from './volume';
 const WALL_STEP = 8;
 export const WALL_CHUNK = 80;
 
-export type WallShape = { outer: Point[]; holes: Point[][] };
+/** `along`: the place of each outer corner along a longer wall (m), so that the courses run on past this piece. */
+export type WallShape = { outer: Point[]; holes: Point[][]; along?: number[] };
+/** Drawing metres per metre along and down a face of a material (boundaryWalls.ts wallChart); undefined: no courses. */
+export type WallCharts = (material: string) => readonly [number, number] | undefined;
 
 type Z = (p: Point) => number;
 
 /** Edges no longer than `step` (so a draped top follows the relief). */
-function densify(ring: readonly Point[], step: number): Point[] {
-  const out: Point[] = [];
+function densify(ring: readonly Point[], step: number, along?: readonly number[]): { points: Point[]; along: number[] } {
+  const out: Point[] = [],
+    place: number[] = [];
+  let run = 0;
   for (let i = 0; i < ring.length; i++) {
     const a = ring[i],
       b = ring[(i + 1) % ring.length],
       k = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / step));
-    for (let j = 0; j < k; j++) out.push({ x: a.x + ((b.x - a.x) * j) / k, y: a.y + ((b.y - a.y) * j) / k });
+    const from = along?.[i] ?? run,
+      to = along ? along[(i + 1) % ring.length] : run + Math.hypot(b.x - a.x, b.y - a.y);
+    for (let j = 0; j < k; j++) {
+      out.push({ x: a.x + ((b.x - a.x) * j) / k, y: a.y + ((b.y - a.y) * j) / k });
+      place.push(from + ((to - from) * j) / k);
+    }
+    run = to;
   }
-  return out;
+  return { points: out, along: place };
 }
 
+/** Metres along a wall and down it. */
+export type Place = readonly [number, number];
 export class WallMesh {
   readonly roof = new RoofBuilder();
   readonly footprint: Surface = [];
   readonly walkSolids: BuildingWalkSolid[] = [];
   bottom = Infinity;
   top = -Infinity;
-  private face(points: Vertex3[], material: string): void {
+  constructor(private readonly charts?: WallCharts) {}
+  private face(points: Vertex3[], material: string, chart?: number[], facing?: 'up'): void {
     for (const p of points) {
       this.bottom = Math.min(this.bottom, p.z);
       this.top = Math.max(this.top, p.z);
     }
-    this.roof.face(points, material);
+    if (chart) this.roof.charted(points, material, chart, facing);
+    else this.roof.face(points, material);
+  }
+  /** A level face with its courses along the first side of its piece. */
+  private cap(points: Vertex3[], material: string, [o, d]: readonly [Point, Point]): void {
+    const k = this.charts?.(material);
+    this.face(points, material, k && points.flatMap(p => [((p.x - o.x) * d.x + (p.y - o.y) * d.y) * k[0], ((p.y - o.y) * d.x - (p.x - o.x) * d.y) * k[1]]), 'up');
+  }
+  /** The sloping foot of a face: from `rise` above the ground at `line` out to `depth` at the ground. `out` is the outward
+   * offset and `along` the place of each point; `height` is that of the wall. */
+  foot(line: readonly Point[], out: readonly Point[], along: readonly number[], depth: number, rise: number, height: number, ground: Z, material: string, ends = false): void {
+    const k = this.charts?.(material) ?? [1, 1],
+      below = 0.5,
+      reach = depth * (1 + below / rise),
+      long = Math.hypot(rise + below, reach);
+    const rows = line.map((p, i) => {
+      const base = ground(p),
+        q = { x: p.x + out[i].x * reach, y: p.y + out[i].y * reach };
+      return { low: { ...q, z: base - below }, high: { ...p, z: base + rise }, in: { ...p, z: base - below }, u: along[i] * k[0] };
+    });
+    const v0 = (height - rise) * k[1],
+      v1 = v0 + long * k[1];
+    for (let i = 1; i < rows.length; i++) {
+      const a = rows[i - 1],
+        b = rows[i];
+      if (Math.hypot(a.high.x - b.high.x, a.high.y - b.high.y) < 1e-3) continue;
+      const right = (b.high.x - a.high.x) * out[i].y - (b.high.y - a.high.y) * out[i].x < 0;
+      const [s, t] = right ? [a, b] : [b, a];
+      this.face([s.low, t.low, t.high, s.high], material, [s.u, v1, t.u, v1, t.u, v0, s.u, v0]);
+    }
+    if (ends) for (const r of [rows[0], rows[rows.length - 1]]) this.face([r.in, r.low, r.high], material, [0, v1, reach * k[0], v1, 0, v0]);
   }
   /** Prism between two draped levels; `cap` closes the top, `under` the bottom (lintels, spans). */
   prism(shape: WallShape, zb: Z, zt: Z, side: string, cap: string | undefined, under = false): void {
-    const rings = [shape.outer, ...shape.holes].filter(r => r.length >= 3).map(r => densify(r, WALL_STEP));
+    const walls = [shape.outer, ...shape.holes].filter(r => r.length >= 3).map((r, i) => densify(r, WALL_STEP, i ? undefined : shape.along)),
+      rings = walls.map(w => w.points);
     if (!rings.length || Math.abs(ringArea(rings[0])) < 0.05) return;
-    for (const ring of rings)
+    const chart = this.charts?.(side);
+    for (const [r, { points: ring, along }] of walls.entries()) {
+      const turned = ringArea(ring) > 0 === r > 0;
       for (let i = 0; i < ring.length; i++) {
         const a = ring[i],
-          b = ring[(i + 1) % ring.length];
-        this.face(
-          [
-            { ...a, z: zb(a) },
-            { ...b, z: zb(b) },
-            { ...b, z: zt(b) },
-            { ...a, z: zt(a) },
-          ],
-          side,
-        );
+          b = ring[(i + 1) % ring.length],
+          [a0, a1, b0, b1] = [zb(a), zt(a), zb(b), zt(b)];
+        let place: number[] | undefined;
+        if (chart) {
+          // The courses are counted down from the top of the wall, which follows the ground. Across the thickness of a
+          // strip its two long sides have the same place: an end counts its own length.
+          const length = Math.hypot(b.x - a.x, b.y - a.y),
+            next = along[(i + 1) % ring.length],
+            u = along[i] * chart[0],
+            w = (Math.abs(Math.abs(next - along[i]) - length) < 0.3 * length ? next : along[i] + length) * chart[0];
+          place = [u, (a1 - a0) * chart[1], w, (b1 - b0) * chart[1], w, 0, u, 0];
+        }
+        const quad = [
+          { ...a, z: a0 },
+          { ...b, z: b0 },
+          { ...b, z: b1 },
+          { ...a, z: a1 },
+        ];
+        if (turned && place) this.face([quad[1], quad[0], quad[3], quad[2]], side, [place[2], place[3], place[0], place[1], place[6], place[7], place[4], place[5]]);
+        else this.face(quad, side, place);
       }
+    }
+    const o = rings[0][0],
+      n = rings[0][1],
+      l = Math.hypot(n.x - o.x, n.y - o.y) || 1,
+      axis = [o, { x: (n.x - o.x) / l, y: (n.y - o.y) / l }] as const;
     const flat = { outer: rings[0], holes: rings.slice(1) };
     let low = Infinity,
       high = -Infinity;
@@ -78,20 +140,25 @@ export class WallMesh {
     this.walkSolids.push({ footprint: [flat], z_min_m: low, z_max_m: high });
     if (cap)
       for (const t of surfaceTriangles([flat]))
-        this.face(
+        this.cap(
           t.map(p => ({ ...p, z: zt(p) })),
           cap,
+          axis,
         );
-    if (under) for (const t of surfaceTriangles([flat])) this.face(t.map(p => ({ ...p, z: zb(p) })).reverse(), side);
+    if (under) for (const t of surfaceTriangles([flat])) this.cap(t.map(p => ({ ...p, z: zb(p) })).reverse(), side, axis);
     this.footprint.push(flat);
   }
   cone(ring: readonly Point[], z: number, rise: number, material: string): void {
     const c = centroid(ring),
       apex = { ...c, z: z + rise };
+    let u = 0;
     for (let i = 0; i < ring.length; i++) {
       const a = ring[i],
         b = ring[(i + 1) % ring.length];
-      this.face([{ ...a, z }, { ...b, z }, apex], material);
+      const wide = Math.hypot(b.x - a.x, b.y - a.y),
+        slant = Math.hypot((a.x + b.x) / 2 - c.x, (a.y + b.y) / 2 - c.y, rise);
+      this.face([{ ...a, z }, { ...b, z }, apex], material, [u, slant, u + wide, slant, u + wide / 2, 0], 'up');
+      u += wide;
     }
   }
   pitched(shape: WallShape, eave: number, rise: number, material: string): void {
@@ -106,8 +173,10 @@ export class WallMesh {
     return !this.roof.faces.length;
   }
   /** One raw face (moat sheets, see city3dMoat.ts). */
-  add(points: Vertex3[], material: string): void {
-    this.face(points, material);
+  /** A face turned up. `place`: where each point lies on its masonry, metres along it and down it. */
+  add(points: Vertex3[], material: string, place?: readonly Place[]): void {
+    const k = place && this.charts?.(material);
+    this.face(points, material, k && place.flatMap(([u, v]) => [u * k[0], v * k[1]]), 'up');
   }
 }
 
@@ -206,7 +275,7 @@ export class Curtain {
     return best;
   }
   /** Stations from s0 to s1 (s1 may pass the start): every vertex, at most `step` apart. */
-  stations(s0: number, s1: number, step: number): { p: Point; o: Point }[] {
+  stations(s0: number, s1: number, step: number): { p: Point; o: Point; s: number }[] {
     const marks = [s0];
     for (let lap = 0; lap < 2; lap++)
       for (let i = 0; i < this.pts.length; i++) {
@@ -221,13 +290,14 @@ export class Curtain {
       for (let j = 0; j < k; j++) out.push(marks[i - 1] + ((marks[i] - marks[i - 1]) * j) / k);
     }
     out.push(s1);
-    return out.map(s => this.at(s));
+    return out.map(s => ({ ...this.at(s), s }));
   }
   /** Strip between the outward offsets a < b over [s0, s1]. */
   strip(s0: number, s1: number, a: number, b: number, step = WALL_STEP): WallShape {
     const st = this.stations(s0, s1, step),
       off = (x: { p: Point; o: Point }, d: number): Point => ({ x: x.p.x + x.o.x * d, y: x.p.y + x.o.y * d });
-    return { outer: [...st.map(x => off(x, a)), ...st.reverse().map(x => off(x, b))], holes: [] };
+    const along = [...st, ...st.slice().reverse()].map(x => x.s);
+    return { outer: [...st.map(x => off(x, a)), ...st.reverse().map(x => off(x, b))], holes: [], along };
   }
 }
 

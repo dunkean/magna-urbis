@@ -19,3 +19,19 @@ it('projects floors that almost coincide without a sliver, so that an unchanged 
   expect(Math.min(...footprint.map(area))).toBeGreaterThan(0.01);
   expect(insidePlot(footprint, plot)).toBe(true);
 });
+
+// A Khmer house against the limit of its lot: a storey more was refused, its walls written in centimetres stood 3 mm outside.
+it('lets a house stand on the limit of its lot after the rounding of the workshop, and no further', () => {
+  const plot = { outer: ring([-0.298168, 4.420134], [-1.257453, 4.122482], [2.971769, -9.705499], [8.197935, -8.107101], [8.617051, -1.599029], [8.885642, 7.248531]), holes: [] },
+    house = (x: number) => [{ outer: ring([x, 0], [x + 2.97, -9.71], [x + 3.79, -9.45], [x + 4.29, -1.26], [x + 1.93, 0.6]), holes: [] }];
+  expect(insidePlot(house(0), plot)).toBe(true);
+  expect(insidePlot(house(-0.03), plot)).toBe(false);
+});
+
+// The latrine of an inn or a hospital had the eaves of its ground floor, and read as a chimney standing on the lawn.
+it('keeps the buildings of a yard low beside a high ground floor', () => {
+  const body = (x: number, size: number) => part({ outer: ring([x, 0], [x + size, 0], [x + size, size], [x, size]), holes: [] }),
+    design = { version: 1, name: 'Hospital', role: 'civic.hospital', culture: 'italian-comune', seed: 1, levels: [{ ...level([body(0, 10), { ...body(14, 2), annexUse: 'privy' }, { ...body(20, 6), annexUse: 'stable' }]), height: 4.4 }] } as Design;
+  const eaves = projectCity(design, projectionOffset(design)).pieces!.map(p => p.massing.eave_m);
+  expect(eaves.sort((a, b) => a! - b!)).toEqual([2.2, 3, 4.4]);
+});

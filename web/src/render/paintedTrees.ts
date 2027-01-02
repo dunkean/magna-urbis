@@ -1,13 +1,14 @@
 /** Painted map town trees: which brush of the painted tree atlas (assets/painted-trees/runtime) a town tree takes, and
  * its tint. The Rust ground kernel samples the same atlas for the woods, orchards and hedges outside the towns.
  *
- * A family grows where the manifest says: the map's biome first, then the town culture, the tree's placement and land
- * use. Bare winter crowns stand in for the deciduous families as the leaves fall; the flowering garden trees only
+ * A family grows where the manifest says: the map's climate and the tree's place first, then what the town culture prefers
+ * among those. Bare winter crowns stand in for the deciduous families as the leaves fall; the flowering garden trees only
  * come out in spring. */
 import atlas from './assets/painted-trees/runtime/atlas.json';
 import { winterLeaf, AUTUMN_LEAF, SPRING_LEAF } from './cityGrove';
-import { mapCrownSeason, mapGroundSnow, mapSeasonKey } from './seasonPalette';
-import { VEGETATION_BRUSH_SCALE, vegetationPick } from './ground/modules/vegetationMix';
+import { mapCrownSeason, mapGroundSnow, mapSeasonKey, mapClimateZone } from './seasonPalette';
+import { VEGETATION_BRUSH_SCALE, vegetationMarks, vegetationPick } from './ground/modules/vegetationMix';
+import { VEGETATION_FAMILIES } from './ground/modules/vegetationAtlas';
 import { climateZoneOf, type ClimateZone } from '../../../rust/bridge/terrainClimate';
 import { forestHash } from '../../../rust/bridge/terrainForest';
 
@@ -62,7 +63,8 @@ const FAMILIES: readonly Family[] = Object.entries(atlas.families).map(([name, f
 }));
 const family = (name: string): Family => FAMILIES.find(f => f.name === name)!;
 const BARE = family('bare-winter'),
-  FLOWERING = family('flowering-garden');
+  FLOWERING = family('flowering-garden'),
+  FRUIT = family('fruit-orchard');
 /** Families a town never plants on its own: the seasonal stand-in and the hedgerows of the ground. */
 const UNPLANTED = new Set([BARE, family('hedge-clump')]);
 export const TREE_ATLAS = { columns: atlas.columns, rows: Math.ceil(atlas.brushes / atlas.columns), cell: 64 } as const;
@@ -73,23 +75,40 @@ function mix(seed: number, salt: number): number {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
-/** The families of the best fit: culture over placement over land use, and a tree over a shrub. */
-const tiers = new Map<string, readonly Family[]>();
-function candidates(biome: string, culture: string, site: TreeSite, spring: boolean): readonly Family[] {
-  const key = `${biome}|${culture}|${site}|${spring ? 1 : 0}`;
-  const held = tiers.get(key);
+/** Families that only grow in some climates, closer than the biomes of the manifest say: fir in the cold, olive and umbrella pine in the south. */
+const COLD: ReadonlySet<string> = new Set(['forest', 'tundra', 'nordic', 'alpine', 'arctic']),
+  SOUTH: ReadonlySet<string> = new Set(['desert', 'steppe', 'mediterranean']),
+  CLIMATES: Readonly<Record<string, ReadonlySet<string>>> = { spruce: COLD, olive: SOUTH, 'umbrella-pine': new Set(['mediterranean']), baobab: new Set(['savanna', 'tropical']), bamboo: new Set(['tropical']) },
+  /** Hardy families a town brings to other climates when they belong to its culture. */
+  BROUGHT: ReadonlySet<string> = new Set(['bamboo']);
+/** What a garden holds, as parts of its trees: a choice by eye, not a count (1 for the families left out). */
+const GARDEN_PARTS: Readonly<Record<string, number>> = { 'fruit-orchard': 6, olive: 4, 'date-palm': 3, 'narrow-cypress-poplar': 2, 'coconut-palm': 2, 'shrub-bush': 1.5 },
+  /** The same for squares and parks: broad crowns first. */
+  TREE_PARTS: Readonly<Record<string, number>> = { 'broadleaf-large': 4, 'broadleaf-medium': 3, 'umbrella-pine': 4, 'jungle-broadleaf': 4, willow: 0.5, 'flowering-garden': 0.5 };
+/** How much more often a town plants a tree of its own culture, among those that suit the climate and the place. */
+const OWN_TREES = 4;
+
+type Share = readonly [family: Family, upTo: number];
+const shares = new Map<string, readonly Share[]>();
+/** The families of a place and their shares: first what lives in this climate and suits this place, then the culture's preference among them. */
+export function townFamilies(biome: string, culture: string, site: TreeSite, zone = mapClimateZone()): readonly Share[] {
+  const key = `${biome}|${zone ?? ''}|${culture}|${site}`;
+  const held = shares.get(key);
   if (held) return held;
-  const { placements, landUse } = SITES[site];
-  const planted = FAMILIES.filter(f => !UNPLANTED.has(f) && f.placements.length && (spring || f !== FLOWERING));
-  const local = planted.filter(f => f.biomes.has(biome));
-  let best = -1,
-    list: Family[] = [];
-  for (const f of local.length ? local : planted) {
-    const score = (f.cultures.has(culture) ? 8 : 0) + (placements.some(p => f.placements.includes(p)) ? 4 : 0) + (landUse && f.landUses.has(landUse) ? 2 : 0) + (f.tree ? 3 : 0);
-    if (score > best) [best, list] = [score, []];
-    if (score === best) list.push(f);
+  const { placements, landUse } = SITES[site],
+    garden = landUse === 'garden',
+    grows = (f: Family) => f.biomes.has(biome) && (!CLIMATES[f.name] || (BROUGHT.has(f.name) && f.cultures.has(culture)) || CLIMATES[f.name].has(biome) || (!!zone && CLIMATES[f.name].has(zone))),
+    planted = FAMILIES.filter(f => !UNPLANTED.has(f) && f.placements.length && grows(f)),
+    suited = planted.filter(f => placements.some(p => f.placements.includes(p)) && (garden ? ['garden', 'orchard', 'commons'].some(use => f.landUses.has(use)) : f.tree)),
+    list: Share[] = [];
+  let sum = 0;
+  for (const f of suited.length ? suited : planted) {
+    // A garden keeps a few trees of the commons.
+    const part = garden ? (GARDEN_PARTS[f.name] ?? 1) * (f.landUses.has('garden') ? 1 : 0.3) : (TREE_PARTS[f.name] ?? 1) * (landUse && !f.landUses.has(landUse) ? 0.3 : 1);
+    list.push([f, (sum += part * (f.cultures.has(culture) ? OWN_TREES : 1))]);
   }
-  tiers.set(key, list);
+  for (const share of list) (share as [Family, number])[1] /= sum;
+  shares.set(key, list);
   return list;
 }
 
@@ -121,6 +140,8 @@ export interface TreeBrush {
    * northwest light, which a small turn and this mirror keep. */
   turn: number;
   mirror: boolean;
+  /** The number of its drawn crown (vegetation/drawnCrown.ts). */
+  seed?: number;
 }
 const TOWN_ZONES: Readonly<Record<string, ClimateZone>> = { forest: 'nordic', desert: 'desert', tropical: 'tropical', steppe: 'steppe', tundra: 'arctic' };
 
@@ -136,7 +157,19 @@ export function inkedTownTreeBrush(tree: { seed: number; site: TreeSite }, biome
   const pick = inkedTownSpecimen(tree, biome, value);
   const bare = pick.sheds && pick.draw / 256 >= season.leaf;
   const tint = pick.sheds && !bare ? seasonalTint(pick.tint, season) : pick.tint;
-  return { brush: bare ? pick.bare : pick.index, half: 0.5 / VEGETATION_BRUSH_SCALE, tint, snow: season.snow, turn: pick.turn, mirror: pick.mirror };
+  return { brush: bare ? pick.bare : pick.index, half: 0.5 / VEGETATION_BRUSH_SCALE, tint, snow: season.snow, turn: pick.turn, mirror: pick.mirror, seed: pick.draw };
+}
+
+/** The mark of a town tree on a drawn sheet: the specimen, its crown's number and the tone of its wash (0..1). */
+export function paperTownSpecimen(tree: { seed: number }, zone: ClimateZone) {
+  const hash = forestHash(tree.seed | 0, 17, 0, 0x5eed) >>> 0,
+    family = VEGETATION_FAMILIES[vegetationMarks(zone)[0]];
+  return { brush: family.first + (hash % family.count), seed: (hash >>> 8) & 255, tone: hash >>> 24 };
+}
+export function paperTownMark(tree: { seed: number }, biome: string | undefined, season: TreeSeason): TreeBrush {
+  const { brush, seed, tone } = paperTownSpecimen(tree, climateZoneOf(biome) ?? TOWN_ZONES[biome ?? ''] ?? 'temperate');
+  // paperMarks.glsl paperMark: how far the wash goes to the ink.
+  return { brush, half: 0.5 / VEGETATION_BRUSH_SCALE, tint: [0.06 + (0.32 * tone) / 256, 0, 0], snow: season.snow, turn: 0, mirror: false, seed };
 }
 
 function seasonalTint(tint: Readonly<Rgb>, season: TreeSeason): Rgb {
@@ -147,8 +180,10 @@ function seasonalTint(tint: Readonly<Rgb>, season: TreeSeason): Rgb {
 
 /** The family of a town tree; `flowering`: with the garden trees that come out in spring. */
 export const townTreeFamily = (tree: { seed: number; culture: string; site: TreeSite }, biome: string | undefined, flowering = false): Readonly<Family> => {
-  const list = candidates(biome ?? 'temperate', tree.culture, tree.site, flowering);
-  return list[Math.floor(mix(tree.seed, 1) * list.length)] ?? FAMILIES[0];
+  const draw = mix(tree.seed, 1),
+    found = townFamilies(biome ?? 'temperate', tree.culture, tree.site).find(([, upTo]) => draw < upTo)?.[0] ?? FAMILIES[0];
+  // A flowering cherry is a green fruit tree out of its season.
+  return found === FLOWERING && !flowering ? FRUIT : found;
 };
 
 /** The brush and tint of a town tree. `value`: the palette's display-space value. */

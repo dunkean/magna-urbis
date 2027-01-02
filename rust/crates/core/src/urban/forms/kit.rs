@@ -37,6 +37,32 @@ pub(in crate::urban) struct HouseKit {
     pub overhang: f64,
     /// Chimney stack material.
     pub stack: String,
+    /// Share of the street stretches whose houses were put up together (`massing::history`).
+    pub together: f64,
+    /// Chance that a body grew later: a lower end, or an upper room on a terrace.
+    pub addition: f64,
+    /// Covers some homes take instead of the town's own.
+    pub covers: Vec<CoverWay>,
+}
+
+/// A roof cover some homes take instead of the town's `over`, by the means of
+/// the household and up to `storeys`; `share` is its chance among them.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::urban) struct CoverWay {
+    pub over: String,
+    pub cover: String,
+    pub share: f64,
+    #[serde(default = "any_wealth")]
+    pub wealth: [f64; 2],
+    #[serde(default = "any_storeys")]
+    pub storeys: u32,
+}
+fn any_wealth() -> [f64; 2] {
+    [0.0, 1.0]
+}
+fn any_storeys() -> u32 {
+    u32::MAX
 }
 impl Default for HouseKit {
     fn default() -> Self {
@@ -52,6 +78,9 @@ impl Default for HouseKit {
             roofs: HashMap::new(),
             overhang: 0.3,
             stack: "stone".into(),
+            together: 0.45,
+            addition: 0.0,
+            covers: vec![],
         }
     }
 }
@@ -131,6 +160,8 @@ pub(in crate::urban) struct CultureTraits {
     pub massive_storey: bool,
     /// Homes stand on posts whatever their form (light bodies over water or marsh).
     pub piles: bool,
+    /// School of halls its ranges are built in (`massing::halls`): `china` | `korea` | `japan` | `vietnam`; empty: none.
+    pub halls: String,
     /// How homes take a sloping lot; None: by their build (`massing::hillside`).
     pub hillside: Option<HillsideTraits>,
     /// Facade openness 0..1 of every wall (0: by climate and wall).
@@ -402,10 +433,10 @@ mod tests {
             assert_eq!(t.form, if culture == "native-plains" { "tipi" } else { "" }, "{culture}");
         }
         // Metric scale and exterior form of the homes.
-        let forms: [(&str, f64, &str); 8] = [
+        let forms: [(&str, f64, &str); 7] = [
             ("giant-hold", 3.5, ""), ("elven", 1.0, "tree"), ("myconid-colony", 1.0, "mushroom"),
             ("native-iroquoian", 1.0, "longhouse"), ("mongol-ordu", 1.0, "yurt"), ("tibetan-monastery", 1.0, "battered"),
-            ("wizard-city", 1.0, "mage"), ("merfolk-tidal", 1.0, "stilt"),
+            ("wizard-city", 1.0, "mage"),
         ];
         // The cultures that carry each other trait.
         let sets: [(&str, &[&str], fn(&CultureTraits) -> bool); 11] = [

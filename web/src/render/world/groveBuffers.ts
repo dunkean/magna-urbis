@@ -1,3 +1,5 @@
+import type { Allocation } from '../gpu/allocation';
+import { gpuContext } from '../gpu/context';
 import { GROVE_STRIDE, GROVE_TEMPLATE_STRIDE, groveTemplate, type GroveBlock, type GroveInstances, type GroveTemplate } from '../city3d/groveInstances';
 
 interface GroveBatch {
@@ -10,10 +12,10 @@ interface GroveBatch {
 export interface GroveDrawBlock {
   block: GroveBlock;
   trunks: GroveBatch;
-  lobes?: GroveBatch;
+  charge?: Allocation;
 }
 
-/** One pair of template meshes and the instance buffers of the town. The trees of its last content are drawn until those
+/** The trunks' template mesh and the instance buffers of the town. The trees of its last content are drawn until those
  * of the new one are all uploaded. */
 export class GroveBuffers {
   blocks: GroveDrawBlock[] = [];
@@ -47,8 +49,7 @@ export class GroveBuffers {
     const src = this.source;
     if (!src || !this.pending) return;
     const gl = this.gl,
-      trunk = groveTemplate(true, src.light),
-      lobe = groveTemplate(false, src.light);
+      trunk = groveTemplate(src.light);
     gl.bindVertexArray(null);
     const buffer = (data: Float32Array | Uint16Array, target: GLenum = gl.ARRAY_BUFFER): WebGLBuffer => {
       const handle = gl.createBuffer()!;
@@ -58,12 +59,8 @@ export class GroveBuffers {
       this.bytes += data.byteLength;
       return handle;
     };
-    for (const geometry of [trunk, lobe])
-      if (!this.templates.has(geometry)) {
-        this.templates.set(geometry, { vertices: buffer(geometry.vertices), indices: buffer(geometry.indices, gl.ELEMENT_ARRAY_BUFFER) });
-      }
-    const trunkMesh = this.templates.get(trunk)!,
-      lobeMesh = this.templates.get(lobe)!;
+    let trunkMesh = this.templates.get(trunk);
+    if (!trunkMesh) this.templates.set(trunk, (trunkMesh = { vertices: buffer(trunk.vertices), indices: buffer(trunk.indices, gl.ELEMENT_ARRAY_BUFFER) }));
     const batch = (template: { vertices: WebGLBuffer; indices: WebGLBuffer }, geometry: GroveTemplate, transforms: Float32Array): GroveBatch => {
       const vao = gl.createVertexArray()!;
       gl.bindVertexArray(vao);
@@ -84,7 +81,8 @@ export class GroveBuffers {
     };
     do {
       const block = src.blocks[this.coming.length];
-      this.coming.push({ block, trunks: batch(trunkMesh, trunk, block.trunks), lobes: block.lobes.length ? batch(lobeMesh, lobe, block.lobes) : undefined });
+      const charge = gpuContext(gl).ledger.charge({ owner: 'grove:blocks', bytes: block.trunks.byteLength, priority: 'required' });
+      this.coming.push({ block, trunks: batch(trunkMesh, trunk, block.trunks), charge });
     } while (this.coming.length < src.blocks.length && performance.now() < deadline);
     if (this.coming.length === src.blocks.length) {
       this.release(this.blocks);
@@ -101,32 +99,22 @@ export class GroveBuffers {
     const gl = this.gl;
     gl.bindVertexArray(entry.trunks.vao);
     gl.drawElementsInstanced(gl.TRIANGLES, entry.trunks.indices, gl.UNSIGNED_SHORT, 0, entry.trunks.count);
-    let triangles = (entry.trunks.indices * entry.trunks.count) / 3;
-    const lobes = entry.lobes;
-    if (lobes) {
-      gl.bindVertexArray(lobes.vao);
-      gl.drawElementsInstanced(gl.TRIANGLES, lobes.indices, gl.UNSIGNED_SHORT, 0, lobes.count);
-      triangles += (lobes.indices * lobes.count) / 3;
-    }
-    return triangles;
+    return (entry.trunks.indices * entry.trunks.count) / 3;
   }
 
   private release(blocks: readonly GroveDrawBlock[]): void {
     const gl = this.gl;
-    for (const { block, trunks, lobes } of blocks) {
+    for (const { block, trunks, charge } of blocks) {
+      charge?.release();
       gl.deleteVertexArray(trunks.vao);
       gl.deleteBuffer(trunks.buffer);
       this.bytes -= block.trunks.byteLength;
-      if (lobes) {
-        gl.deleteVertexArray(lobes.vao);
-        gl.deleteBuffer(lobes.buffer);
-        this.bytes -= block.lobes.byteLength;
-      }
     }
   }
 
   drop(lost = false): void {
     if (!lost) this.set(undefined);
+    else for (const { charge } of [...this.blocks, ...this.coming]) charge?.release();
     this.blocks = [];
     this.coming = [];
     this.source = undefined;

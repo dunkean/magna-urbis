@@ -145,7 +145,7 @@ export const ground = mapGround(
     paperMountains: mountains,
     shadedLandBackdrop: true,
     paperCanopy: true,
-    mapDrawing: { engravedVegetation: true },
+    mapDrawing: { engravedVegetation: true, drawnCrowns: 'parchment' },
     // Dry beds in a slate grey ink over pale gravel: the brown of the old surveys read as one more path.
     riverInk: { intermittent: '#5f7a7d', dry: '#5e6e74', bed: '#d2d6d4', ice: '#e4e0d6', iceLine: '#8e9792' },
   },

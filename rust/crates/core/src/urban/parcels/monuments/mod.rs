@@ -21,14 +21,27 @@ mod american;
 mod asian;
 mod civic;
 mod classical;
+mod contemporary;
 mod fantasy;
+mod holds;
 mod islamic;
 mod lodging;
 mod medieval;
 mod metropolis;
 mod modern;
+mod palaces;
+mod plates;
+mod plates_modern;
+mod plates_table;
 mod rural;
+mod seats;
+mod stores;
+mod temples;
 mod utility;
+mod wards;
+
+#[cfg(test)]
+mod own_forms_tests;
 
 /// What a form reads besides its site.
 pub(super) struct Brief<'a> {
@@ -71,12 +84,20 @@ pub(super) fn build(x: &mut Site, o: &Occupancy, family: &'static str, rng: &mut
         wealth: o.wealth,
         landmark: o.landmark,
     };
-    let families: [fn(&mut Site, &Brief, &mut Rng) -> bool; 12] = [
+    let families: [fn(&mut Site, &Brief, &mut Rng) -> bool; 20] = [
+        palaces::build,
+        holds::build,
+        wards::build,
+        seats::build,
+        plates::build,
+        contemporary::build,
+        stores::build,
         modern::build,
         metropolis::build,
         rural::build,
         classical::build,
         islamic::build,
+        temples::build,
         asian::build,
         american::build,
         african::build,
@@ -85,6 +106,19 @@ pub(super) fn build(x: &mut Site, o: &Occupancy, family: &'static str, rng: &mut
         civic::build,
         utility::build,
     ];
+    // Two lots of one size do not hold two buildings of one size: each leaves some of its ground, drawn from its seed.
+    let whole = (x.s0, x.s1, x.ta, x.t1);
+    let mut own = Rng::new(o.seed).fork("ground");
+    let (across, deep, side) = (own.range(0.0, 0.2), own.range(0.0, 0.22), own.range(0.0, 1.0));
+    if x.width() > 12.0 {
+        let spare = across * (x.width() - 12.0);
+        x.s0 += spare * side;
+        x.s1 -= spare * (1.0 - side);
+    }
+    // Slips run down to the water at the back of their lot.
+    if x.depth() > 14.0 && !crate::urban::functions::serves(q.role, "build-ships") {
+        x.t1 -= deep * (x.depth() - 14.0);
+    }
     for family in families {
         let (kept, mut draw) = (x.out.len(), rng.clone());
         if family(x, &q, &mut draw) && x.out.len() > kept {
@@ -93,5 +127,6 @@ pub(super) fn build(x: &mut Site, o: &Occupancy, family: &'static str, rng: &mut
         }
         x.out.truncate(kept);
     }
+    (x.s0, x.s1, x.ta, x.t1) = whole;
     false
 }

@@ -1,4 +1,5 @@
 import type { GroundBakeContext, GroundModule } from '../module';
+import { standTable } from '../../vegetation/species';
 import { FOREST_BIOMES, forestBiomeRow } from '../../../../../rust/bridge/terrainForestStature';
 import glsl from './climate.glsl?raw';
 
@@ -349,7 +350,7 @@ export const climate: GroundModule = {
       uClimateSeed: [seed & 0xffff, seed >>> 16],
       uClimateArt: s.art.flat(),
       uClimateCrown: [biome.broad, biome.needle, biome.young, biome.suppressed],
-      uClimateGiant: [biome.giant, biome.giantWiden],
+      uClimateGiant: [biome.giant, biome.giantWiden, standTable(Math.max(0, s.zone), ctx.configuration?.flora)],
     };
   },
 };

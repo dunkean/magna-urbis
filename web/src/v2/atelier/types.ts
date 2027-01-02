@@ -54,7 +54,8 @@ export interface Level {
 }
 export interface Design {
   version: 1;
-  city?: { shell: string; building: import('../standaloneBuildings').StandaloneBuilding };
+  /** The building as the map has it. `openings`: the doors and windows its rooms came with (`openingsOf`). `attic`: its top storey is the room under its roof. */
+  city?: { shell: string; building: import('../standaloneBuildings').StandaloneBuilding; openings?: string; attic?: true };
   isolated?: IsolatedSite;
   name: string;
   role: string;

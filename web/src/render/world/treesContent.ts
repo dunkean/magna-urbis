@@ -2,6 +2,7 @@
  * geometry is indexed once per input. Water/height callbacks are checked at the actual queries recorded by the
  * builder, including rejected water candidates, so callback identity never invalidates an unchanged stand. */
 import type { TreeInputs } from '../terrain3dTrees';
+import { mapFlora } from '../vegetation/species';
 import type { ForestCorridor } from '../forestRoom';
 import type { TreeBuildings } from './treesBuildings';
 import type { TreeYards } from './paintedTrees3d';
@@ -113,7 +114,7 @@ export class TreeContent {
   ) {
     this.geometry = geometryOf(inputs);
     // The season enters only through the draw uniforms (treeSeasonUniforms); of the calendar only the larch share places trees.
-    this.look = JSON.stringify([inputs.seed, inputs.renderV2, inputs.zone, inputs.climateZone, inputs.calendar?.larch, inputs.climate, inputs.field.bankDensity, inputs.field.clearingProfile, inputs.paperMap, inputs.painted?.key]);
+    this.look = JSON.stringify([inputs.seed, inputs.renderV2, inputs.zone, mapFlora(), inputs.climateZone, inputs.calendar?.larch, inputs.climate, inputs.field.bankDensity, inputs.field.clearingProfile, inputs.paperMap, inputs.painted?.key]);
   }
   /** The block's content with the town footprints its trees keep off (the tree layer's slots). */
   key(bx: number, by: number): string {

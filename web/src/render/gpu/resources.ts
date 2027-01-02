@@ -6,7 +6,7 @@
  * `counting`: set by the live rasterizer while a frame replays; everything created or uploaded then is counted in
  * `late` (it should have been made by `warm` or `prepare`, in the layer's `work`).
  */
-import { GpuRasterError, opaqueContourPlates, type FillRule, SPRITE_STRIDE, type ImageSource, type Mat, type PathGeometry, type RecordedPath, type SpriteOp, type StrokeOp } from './contract';
+import { GpuRasterError, drawnLevels, opaqueContourPlates, type FillRule, SPRITE_STRIDE, type ImageSource, type Mat, type PathGeometry, type RecordedPath, type SpriteOp, type StrokeOp } from './contract';
 import { fillMesh, ruleBit, strokeSegments, type SolidRule, type StrokeGeometry } from './tessellate';
 import { tolerance } from './transforms';
 import { GEOMETRY_BATCH_BYTES, type MeshBatch, type PackedMeshes, type StrokeRange } from './meshPacking';
@@ -474,6 +474,7 @@ export class GpuResources {
           if (coverage && width * height * 2 > CONTOUR_UPLOAD_BYTES) uploadContour(gl, source as HTMLCanvasElement, width, height, Math.floor(Math.log2(Math.max(width, height))) + 1);
           else gl.texImage2D(gl.TEXTURE_2D, 0, coverage ? gl.RG8 : gl.RGBA, coverage ? gl.RG : gl.RGBA, gl.UNSIGNED_BYTE, source as TexImageSource);
           gl.generateMipmap(gl.TEXTURE_2D);
+          drawnLevels.get(source)?.forEach((level, k) => gl.texImage2D(gl.TEXTURE_2D, k + 1, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, level as TexImageSource));
           if (gl.isContextLost()) throw new GpuRasterError('Context lost during vector texture preparation', true);
         } catch (error) {
           gl.deleteTexture(texture);

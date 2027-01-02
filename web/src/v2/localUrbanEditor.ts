@@ -32,11 +32,11 @@ export function mountSubdivisionActions(host: HTMLElement, opts: { kind: Kind; f
   dice.onclick = () => apply(rerolledArea(get()));
   host.append(dice);
   if (!opts.rerollBuildings) return;
-  // New houses on the same plan: the buildings of the area take new seeds; its streets, blocks and lots stay.
+  // Other houses on the same plan: the buildings of the area take new seeds; its streets, blocks and lots stay.
   const houses = document.createElement('button');
   houses.type = 'button';
   houses.className = 'small subdivision-reroll-houses';
-  houses.textContent = label(french, 'New houses', 'Nouvelles maisons');
+  houses.textContent = label(french, 'Other houses', 'Autres maisons');
   houses.title = label(french, 'New random houses on the same plan', 'Nouvelles maisons aléatoires sur le même plan');
   houses.onclick = opts.rerollBuildings;
   host.append(houses);

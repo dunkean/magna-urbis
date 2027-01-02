@@ -27,6 +27,8 @@ const rows: readonly (readonly [string, string, string, string, string, string, 
 
   ["Manual ↗", "Manual ↗", "Manual ↗", "使用手册 ↗", "دليل الاستخدام ↗", "Руководство ↗", "マニュアル ↗"],
   ["How it works? ↗", "¿Cómo funciona? ↗", "Como funciona? ↗", "工作原理? ↗", "كيف يعمل؟ ↗", "Как это работает? ↗", "仕組みは? ↗"],
+  ["Building gallery ↗", "Galería de edificios ↗", "Galeria de edifícios ↗", "建筑画廊 ↗", "معرض المباني ↗", "Галерея зданий ↗", "建物ギャラリー ↗"],
+  ["Building gallery", "Galería de edificios", "Galeria de edifícios", "建筑画廊", "معرض المباني", "Галерея зданий", "建物ギャラリー"],
   ["Slope town: smaller plots and taller houses within the culture's limits were tried before extending onto the slopes.", "Ciudad en pendiente: antes de extenderse por las laderas se probaron parcelas más pequeñas y casas más altas dentro de los límites de la cultura.", "Cidade em encosta: antes de se estender pelas encostas, tentaram-se lotes menores e casas mais altas dentro dos limites da cultura.", "坡地城镇:在向山坡扩展之前,已先在文化允许的范围内尝试了更小的地块和更高的房屋。", "مدينة منحدرات: قبل التمدد إلى المنحدرات جُرّبت قطع أصغر ومنازل أعلى ضمن حدود الثقافة.", "Город на склоне: перед расширением на склоны были опробованы более мелкие участки и более высокие дома в пределах возможностей культуры.", "斜面の町: 斜面へ広げる前に、文化の制限内でより小さな区画とより高い家が試されました。"],
   ["Slope town: contour terraces with stepped foundations extend housing onto the flanks the town had left aside.", "Ciudad en pendiente: terrazas de nivel con cimientos escalonados extienden las viviendas hacia los flancos que la ciudad había dejado de lado.", "Cidade em encosta: terraços em curva de nível com fundações escalonadas estendem as moradias para os flancos que a cidade havia deixado de lado.", "坡地城镇:沿等高线的台地与阶梯式地基把住宅扩展到城镇原先未使用的山坡。", "مدينة منحدرات: مدرجات كنتورية بأساسات متدرجة توسّع السكن إلى الجوانب التي تركتها المدينة جانبًا.", "Город на склоне: террасы по горизонталям со ступенчатыми фундаментами продолжают застройку на склонах, которые город оставил без внимания.", "斜面の町: 等高線に沿った段状の基礎を持つテラスが、町が手つかずにしていた斜面へ住宅を広げます。"],
   ["Slope town: terraced plots line both sides of the existing roads on the flanks.", "Ciudad en pendiente: parcelas en terraza bordean ambos lados de los caminos existentes en los flancos.", "Cidade em encosta: lotes em terraço margeiam os dois lados das estradas existentes nos flancos.", "坡地城镇:梯田式地块沿山坡上现有道路的两侧排列。", "مدينة منحدرات: قطع مدرّجة تصطف على جانبي الطرق القائمة في المنحدرات.", "Город на склоне: террасированные участки тянутся по обе стороны существующих дорог на склонах.", "斜面の町: 斜面にある既存の道路の両側に段状の区画が並びます。"],
@@ -128,6 +130,9 @@ const rows: readonly (readonly [string, string, string, string, string, string, 
   ["Merfolk", "Pueblo del mar", "Povo do mar", "人鱼族", "شعب البحر", "Морской народ", "マーフォーク"],
   ["Wasteland", "Tierras baldías", "Terra devastada", "废土", "الأراضي القاحلة", "Пустошь", "荒廃地"],
   ["Futuristic", "Futurista", "Futurista", "未来主义", "مستقبلي", "Футуристический", "未来風"],
+  ["Style of the trees", "Estilo de los árboles", "Estilo das árvores", "树木风格", "نمط الأشجار", "Стиль деревьев", "樹木のスタイル"],
+  ["Trees: realistic", "Árboles: realistas", "Árvores: realistas", "树木：写实", "الأشجار: واقعية", "Деревья: реалистичные", "樹木：写実的"],
+  ["Trees: stylised", "Árboles: estilizados", "Árvores: estilizadas", "树木：风格化", "الأشجار: مبسطة فنيًا", "Деревья: стилизованные", "樹木：様式化"],
 ];
 
 /** Settlement style labels: key = `${prefix} · ${english}`, prefixes localised below. Row = [prefix, en, es, pt, zh, ar, ru, ja]. */
@@ -988,6 +993,11 @@ const rows2: readonly (readonly [string, string, string, string, string, string,
     "Теперь это русло стекает в удалённую реку. Держите промежуточные точки ближе к текущему руслу.",
     "この流路は削除された川に流れ込むようになりました。経由点を現在の河床に近づけてください。"],
   ["Only a drawn river can be reshaped point by point.", "Solo un río dibujado puede remodelarse punto por punto.", "Só um rio desenhado pode ser remodelado ponto a ponto.", "只有绘制的河流才能逐点调整形状。", "يمكن إعادة تشكيل النهر المرسوم فقط نقطةً بنقطة.", "Изменять форму по точкам можно только у нарисованной реки.", "点ごとに形を変えられるのは描いた川だけです。"],
+  ["High-quality lighting (3D view)", "Iluminación de alta calidad (vista 3D)", "Iluminação de alta qualidade (vista 3D)", "高质量光照（3D 视图）", "إضاءة عالية الجودة (عرض ثلاثي الأبعاد)", "Высококачественное освещение (3D-вид)", "高品質ライティング（3D表示）"],
+  ["These options are heavy for a phone.", "Estas opciones son pesadas para un teléfono.", "Estas opções são pesadas para um telefone.", "这些选项对手机来说负担较重。", "هذه الخيارات ثقيلة على الهاتف.", "Эти параметры тяжелы для телефона.", "これらのオプションはスマートフォンには負荷が高めです。"],
+  ["High-quality lighting does not work on this device. It has been switched off.", "La iluminación de alta calidad no funciona en este dispositivo. Se ha desactivado.", "A iluminação de alta qualidade não funciona neste dispositivo. Foi desativada.", "此设备不支持高质量光照，已将其关闭。", "الإضاءة عالية الجودة لا تعمل على هذا الجهاز. تم إيقافها.", "Высококачественное освещение не работает на этом устройстве. Оно отключено.", "この端末では高品質ライティングが動作しないため、オフにしました。"],
+  ["Bright sun on houses", "Pleno sol sobre las casas", "Sol pleno sobre as casas", "房屋上的明亮阳光", "شمس ساطعة على المنازل", "Яркое солнце на домах", "家々に明るい日差し"],
+  ["Brighter walls and roofs, at every distance, and less haze over the far streets.", "Muros y tejados más luminosos, a cualquier distancia, y menos bruma sobre las calles lejanas.", "Paredes e telhados mais luminosos, a qualquer distância, e menos bruma sobre as ruas distantes.", "无论远近，墙面和屋顶都更明亮，远处街道的雾气更少。", "جدران وأسقف أكثر إشراقًا على كل المسافات، وضباب أقل فوق الشوارع البعيدة.", "Более светлые стены и крыши на любом расстоянии и меньше дымки над дальними улицами.", "どの距離でも壁と屋根が明るくなり、遠くの通りのかすみが減ります。"],
 ];
 
 const LANGUAGE_ORDER = ["es", "pt", "zh", "ar", "ru", "ja"] as const;

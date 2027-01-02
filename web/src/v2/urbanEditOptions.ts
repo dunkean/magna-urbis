@@ -1,7 +1,6 @@
 import servicesJson from '../../../rust/crates/core/src/urban/services.json';
 import { urbanRoleChoices } from './urbanRoleNames';
 import { translate } from './i18n';
-import type { ParameterChoice } from '../ui/parameterForm';
 import { netPolygonArea, type Vec2 } from '../gen/core/geom';
 import { contributorCultureBase } from '../gen/contributorCultures';
 import { engineRuntimeTemplates } from './engineRuntimeMessages';
@@ -10,18 +9,8 @@ type Service = { role: string; function: string; area: number[]; requires?: stri
 const services = servicesJson as unknown as { cultures: Record<string, string>; families: Record<string, Service[]>; cultureServices: Record<string, Service[]>; rural: Service[]; harbour: Service[]; isolated: Record<string, { role: string; function: string }> };
 /** Storeys a forced use may stack on its lot: the catalogue areas are useful floor areas, not land. */
 export const USEFUL_FLOORS = 3;
-export interface UrbanEditContext {
-  culture: string;
-  area?: number;
-  navigableAccess?: boolean;
-  /** The lot's current use (the engine already placed it there): always offered, never shown disabled. */
-  current?: string;
-  /** Used when `culture` is not a declared culture (e.g. the 'site' sentinel). */
-  fallbackCulture?: string;
-}
-export const CULTURE_GROUP = 'This culture',
-  OTHER_GROUP = 'Other cultures',
-  LARGE_NOTE = 'large for this lot';
+/** Whether the catalogue has buildings for it: the 'site' sentinel has none. */
+export const isCatalogueCulture = (culture: string): boolean => !!(services.cultures[culture] || services.cultureServices[culture]);
 /** Smallest useful floor area each role declares anywhere (cultures, rural, harbour). */
 const minimumArea = new Map<string, number>();
 for (const entry of [...Object.values(services.families).flat(), ...Object.values(services.cultureServices).flat(), ...services.rural, ...services.harbour]) {
@@ -58,33 +47,6 @@ export function buildingTypeOf(culture: string, role: string): { function: strin
     area = own?.area[0] ?? minimumArea.get(role);
   const fallback = role.startsWith('dwelling.shop') ? 'mixed' : role.startsWith('dwelling') ? 'domestic' : role.startsWith('open.') ? 'common' : role.startsWith('craft.') ? 'workshop' : role.startsWith('storage.') ? 'warehouse' : 'collective';
   return { function: own?.function ?? catalogueFunction.get(role) ?? fallback, ...(Number.isFinite(area) ? { area } : {}) };
-}
-/** Every building type, chosen freely: housing and a garden first, then the types declared for the lot's
- * culture, then those of other cultures; each group lists the types that fit first. A type larger than the
- * lot stays selectable and carries a note; the native programme accepts any role as a forced lot use and
- * reports a lot it cannot build (see `forcedUseRefusal`). */
-export function compatibleBuildingTypes(context: UrbanEditContext): ParameterChoice[] {
-  const all = urbanRoleChoices();
-  const culture = services.cultures[context.culture] || services.cultureServices[context.culture] ? context.culture : (context.fallbackCulture ?? context.culture);
-  const own = cultureServices(culture, context.navigableAccess);
-  const declared = new Set(own.map(entry => entry.role));
-  // The culture's own declaration sizes its types; other types use their smallest declaration.
-  const ownArea = new Map<string, number>();
-  for (const entry of own) if (Number.isFinite(entry.area[0])) ownArea.set(entry.role, Math.min(ownArea.get(entry.role) ?? Infinity, entry.area[0]));
-  const area = Number.isFinite(context.area) ? context.area! : undefined;
-  const large = (role: string): boolean => {
-    if (area === undefined) return false;
-    // A service's area is its useful floor area: a lot carries it on up to USEFUL_FLOORS storeys.
-    return area * USEFUL_FLOORS < (ownArea.get(role) ?? minimumArea.get(role) ?? 0);
-  };
-  const first = ['dwelling', 'open.garden'];
-  const rest = all.filter(choice => !first.includes(choice.value)).map(choice => ({ ...choice, large: large(choice.value), own: declared.has(choice.value) }));
-  const group = (own: boolean, name: string): ParameterChoice[] =>
-    rest
-      .filter(choice => choice.own === own)
-      .sort((a, b) => Number(a.large) - Number(b.large))
-      .map(({ value, label, large }) => ({ value, label, group: name, ...(large ? { note: LARGE_NOTE } : {}) }));
-  return [...all.filter(choice => first.includes(choice.value)), ...group(true, CULTURE_GROUP), ...group(false, OTHER_GROUP)];
 }
 /** The native outcome of a forced use: a lot left open for its size, slope or a missing model, worded for the person. */
 export function forcedUseRefusal(cause: string | undefined, role: string): string | undefined {

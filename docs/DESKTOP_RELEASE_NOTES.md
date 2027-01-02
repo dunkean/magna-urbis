@@ -3,8 +3,9 @@
 - Buildings edited by hand or drawn in the workshop keep their changes after a road, wall or relief edit, after another building is drawn again, and when you save and open the map.
 - When a drawing from the workshop no longer fits its lot, the page says so instead of dropping it silently. Drawing such a building again from its card asks first.
 - Rooms follow a building that you turn or move. 3D Walk and battlemaps use the floor plan drawn in the workshop.
-- Town houses come from a single generator again, so a town looks the same in every view. Landmarks, hospitals and stables keep their detailed workshop models.
+- Towns are drawn by a single generator again, so a town looks the same in every view. The workshop now draws only the buildings you design or change yourself.
 - Floor plans of houses drawn in the workshop keep one hall, a kitchen where it was planned and real rooms upstairs. Bedrooms on an outside wall almost always get a window.
+- The workshop no longer refuses a house that stands exactly on the limit of its lot.
 - Visitors no longer cross private rooms to reach the yard of a courtyard home. Russian churches can have domes.
 - The workshop warns before unsaved changes are lost, keeps them after a reload and says when the map is too busy to take a drawing.
 - Choosing rooms, tools or labels in the workshop is faster. The 3D view stays visible while you rename a building or change its finishes and roofs, and recovers after a graphics interruption.
@@ -17,9 +18,80 @@
 - Switching between Extra and Ultra keeps the town on screen while the new detail level loads. Ultra shadows need less work when you turn or pan.
 - Redrawing a town wall no longer shows an error when its automatic gates move along with it.
 - Undoing a change to a name keeps the list of names open in the Name tool.
+- European, Italian and Hanseatic town houses follow real documented types: jettied timber rows and gabled halls, arcaded and terraced Italian houses, stepped brick gables with their great hall. Each keeps its own plan, storeys, roof and materials, and its trade shows on the street: shops, stalls, hoists, workshops, drying cloth.
+- Neighbours built together share walls and roofs, others were rebuilt or extended, and poor and wealthy homes differ in roofs, chimneys and dormers.
+- Floor plans of these houses open where the front does: same door, shop, windows, passage to the yard, arcade and chimneys.
+- The list of building types is simpler, on the map and in the building gallery: homes, what every culture has (seat of government, baths, place of worship...), trades and specialities, each under the name its culture gives it.
+- Many small faults of buildings are gone: upper storeys cut in half, roofs, ladders and carts hanging in the air, windows behind another wing and raised granaries without supports.
+- Every opened building now matches its outside: same walls, number of storeys, doors and windows, including round huts, tents, burrows, houses on stilts and towers. Inner walls keep clear of the windows.
+- Small round huts have a door again, and the way through a town house comes out in its back wall.
+- Smithies, customs houses and other buildings with annexes no longer hide their only door behind one; raised granaries and small domed houses have a door. Porticoes and arcades stay open on floor plans, with the door that stands behind them.
+- Floor plans cover the same ground as the building, for every culture: elven houses in their trees, the shade under mushroom caps, the earth around a burrow, terraces, steps, ovens and tanks. Halls on posts are drawn with their posts instead of thick walls.
+- Round market stalls stand on posts again instead of floating roofs, mushroom markets keep their stalk, and the fish market of the wizard city has walls.
+- Seen close in the 3D views, houses now show their real parts at the default High detail: jetties, door leaves, window frames, shutters, stalls, arches and chimney heads.
+- Extra now shows more than High when you come close to houses: deeper windows with thick sills and lintels, door frames and hoods, rafter ends or gutters under the eaves, ridge and edge tiles one by one, and relief in brick, stone, boards and tiles that carries much further.
+- The windows of large buildings now reach their upper floors, and openings no longer overlap the cart ways beside them.
+- Courtyard houses have galleries on posts round their court, with arches in the better ones; porches can have several storeys.
+- Wings and barns standing lower than their house on a slope keep their shape: strips of tiles and rafters no longer float above the roof.
+- On skewed lots, side walls no longer cover their own windows and timbers in Extra and Ultra, and hoist beams always hang from a wall.
+- Shops have glazed fronts and hanging signs, and timber houses stand on posts and braces over their covered walk instead of stone arches.
+- Modern houses and apartment buildings have balconies with iron, glass, masonry or stone rails, and garages where they belong.
+- In Satellite painted, tilted views show the real colours of tiles, brick and limewash instead of a sepia wash.
+- House walls are cleaner: fewer cracks, no vertical streaks, and damp feet on some houses only.
+- Houses show their age in the 3D views, from newly built to derelict: render falls off the brick, laths or earth behind it, brick joints hollow, boards turn grey, steel rusts, tiles are replaced, slip and go missing, thatch sinks and is mended. It follows the means of each household, its quarter and the state of the town; **House wear**, beside the roof and wall colours, sets it for a town, a quarter, a block, a lot or one house. The Low detail shows the overall tone of that age, without the marks.
+- Town streets are paved in the manner of each people: small cobbles with a gutter, large Roman slabs, Chinese flagstones along the middle, cut stone in Venice, beaten earth where nobody paved; the main road is paved where it crosses the town.
+- Town crossroads are one continuous surface: kerbs, footways and gutters turn the corners instead of running across, paving reaches the street it meets, and earth lanes wear into its edge.
+- Doors above a falling street have their steps, carriage gates are boarded, and shop signs show a trade.
+- Italian arcades run on along whole main streets, and rows of small houses stand along wide fronts, on main streets as well as in lanes.
+- Almost every ordinary home now follows a documented type of its culture, on odd lots too: a wide front holds two or three houses side by side, or one beside its yard.
+- Modern houses have plain or panelled doors instead of plank ones, no board shutters, and real windows on their rear walls.
+- Houses keep to the fittings of their own culture: chimneys only where they existed, smoke vents or roof holes elsewhere, and lattices, grilles, paper windows, carved frames, shade slabs and door benches instead of European shutters and stone frames.
+- Houses have windows on every free wall, fewer and plainer at the sides and the back, with a yard door; only a wall against a neighbour is blind.
+- In a town, a house no longer has windows against the wall of its neighbour; a taller house opens over the lower roof beside it.
+- After an edit, houses beside a building you added, moved or removed open or close their windows at once, and their roof lines stay in place.
+- Close views of houses at High, Extra and Ultra load only the wall and roof drawings they show, instead of all those of the map.
+- Modern shops have glazed fronts with a name board and sometimes a blind, modern blocks stand on concrete piers, and their upper floors rest on slabs instead of wooden brackets.
+- Roman houses lose their dormers, Russian log houses have board roofs, and Indian houses no longer get a tiled porch.
+- Mansions, court houses, compounds and farms are now houses of their own culture, such as the Italian palazzo round its court, the riad, the konak or the haveli, instead of plain blocks.
+- On wider lots some houses stand beside their yard: a wall with a gate closes the rest of the front.
+- Corner houses show a real front on both streets, with the same windows and floors, and a corner shop opens on both.
+- Almost every other culture now has its own documented house types, from Ottoman konaks, Hadhrami towers and Newar houses to African compounds, East Asian courtyard homes and modern districts.
+- Houses can stand round a court, in a yard with several smaller buildings, on posts, or behind a front garden where their tradition builds them so.
+- Lots in medina, ksar, Mesopotamian, Javanese, Inca and several other towns have the sizes of documented lots.
+- Large arenas and amphitheatres can be placed on a free plot.
+- Redrawing a house now changes the whole house, its front, roof, yard and rooms, and keeps its use, its trade and its household. Its neighbours stay as they are.
+- Garden walls and town walls are built like the houses of their culture: brick, rubble, dressed stone, rammed earth or plaster with courses at their true size, tiled, sloped, slab or rounded tops, finished ends and gate piers. On a slope they go down by steps or follow the ground without waves. Brick towns have brick town walls, and stone and brick ones stand on a sloping foot.
+- Moats are faced with the brick or stone of their town wall, at the same size.
+- No garden wall stands in front of a house that opens on the street, yard doors look like doors, and town halls no longer carry the wide porch of a house.
+- The space under steep roofs is a real level in floor plans: a chamber, a store or a lumber room, with its stairs.
+- Satellite trees are now distinct species with their own shape, bark and green: oak, beech, ash, alder, birch, willow, holm oak, lime, poplar, weeping willow, cedar, Scots, Aleppo and umbrella pine, cypress and olive, beside the firs; in warm lands flat-topped thorn trees, baobabs, date and coconut palms. They show separate crowns and real leaves, and their own boughs up close.
+- Woods follow the climate and the ground: each region has its own species, alders and willows stand by water, conifers gather in stands, and hedges and wood edges have their own trees.
+- Dry maps with American peoples grow saguaros and prickly pears; African ones and Rajasthan have candelabra euphorbias.
+- A new choice, Trees: realistic or stylised, sets the look of the trees at any detail level.
+- In Parchment, Painted map and Engraved, trees are now simple volumes in the ink or paint of the map. The flat map and the tilted view draw the same tree, and they stand up from the first degrees of tilt instead of popping up halfway.
+- Trees of the flat map stay sharp when you zoom in, in every style, and neighbouring crowns no longer cut each other along straight lines.
+- Fences, hedges and yard walls follow each culture: none in elven towns, very few among halflings, some around Khmer or dwarven homes, many where people really enclosed their land.
+- Orchards in Satellite and Painted map are made of the same realistic trees as the woods, from above and in tilted views; fruit trees turn brown in autumn and stand bare in winter.
+- Olive groves and palm gardens no longer show rows of round dots that match no tree.
+- Firs under snow show their boughs on the flat map instead of plain white discs.
+- In the stylised look, saguaros, candelabra trees, prickly pears and thorn trees have a shape of their own, and broadleaves keep their groups of leaves, at every detail level.
+- The great trees of elven towns are real leafy trees in every style, from above and in tilted views, instead of smooth green shapes.
+- Houses with a shape of their own keep the colour of their roof at every detail level and distance. Most Khmer homes are under thatch; only those of dignitaries have tiles.
+- Peoples who built no chimneys and had no glass no longer get either: smoke leaves their houses by the roof or the door, and boards close their windows.
+- The stone footings of houses on a slope show their courses instead of stretched streaks.
+- Weeping willows hang to the ground, palms have separate pointed fronds, olive trees are silver green, and larches have the same gold from above as in tilted views.
+- Gardens grow fruit trees and trees of their climate instead of firs, and most squares keep only a few trees or none.
+- Tilting the map stands the trees up by themselves on machines that can draw them; the 3D trees switch still turns them off.
+- Trees of the painted map no longer stop along a straight line where two of them overlap.
+- Trees in Parchment and Engraving keep one drawn picture at every distance in the tilted views, with clean edges up close and hatching in the shade of the engraved ones.
 - Cliff relief comes back after the graphics card refuses memory.
 - House entrances with little room above the door have varied awnings again.
 - Town houses opened in the workshop can be applied back to the map even when the walls of two floors almost line up.
+- A house opened in the workshop looks as it does on the map, with its real front, roof and Ultra details.
+- Houses with a shape of their own, such as huts, burrows, tree houses, houses on stilts and East Asian halls, can be moved, turned, resized and raised on the map and in the workshop, and stay what they are. Houses with a documented street front keep it.
+- A house that the town built slightly over the edge of its lot can be changed in the workshop and applied back to the map.
+- Adding a storey to a tree house or a tall hall adds an ordinary storey instead of doubling its height.
+- The steps of houses on stilts reach the ground on a slope.
 - Warnings and remarks of the workshop about a floor plan appear in English instead of French outside the French version.
 - In Fantasy Map Generator, choosing another burg while a town is being made no longer restarts the engine.
 - In Fantasy Map Generator, a town seen before replaces the current one without a blank or a flash.
@@ -27,6 +99,30 @@
 - Culture variants, roof pavilions, population spread and pending-generation messages are translated into ten more languages.
 - See the first streets and blocks in Fantasy Map Generator while Magna Urbis finishes the town plan and places buildings.
 - In Fantasy Map Generator, larger towns can start sizing their districts while the terrain loads.
+- Narrow row houses now use the entrance wall for doors and windows.
+- Editing roads on large maps is much faster: finishing an edit no longer freezes the page for many seconds, and the road tool opens quickly on maps with many farm lanes.
+- Building gallery, in the menu of both interfaces: choose a type of building, or what it is for, and see five of them for every culture, with plans, roofs off and a large view. It opens in its own tab on the web and over the map, offline, in the desktop app.
+- Parisian apartment houses have slate mansard roofs with tall dormers and balconies on chosen floors only, and come with oriels, on narrow lots or as older suburban houses.
+- Art Deco towers step back towards the top, and smaller apartment houses of the 1930s stand between them.
+- Japanese castle towns, Korean towns and West African towns have more kinds of houses, such as fireproof storehouse shops, gable-front machiya and arcaded market shops.
+- Medina, Persian and Newar villages have their own rural houses, smaller Polish market houses carry their chimney near the ridge, and roofs of Vietnamese citadel houses are red clay instead of blue.
+- Blocks of modern, Soviet and high-rise districts no longer fall back to a plain house on shallow lots.
+- Ultra now differs from Extra on foot: timbers stand out of the wall, and old streets have cellar hatches, water butts, beam irons on brick and grass at the foot of the walls.
+- Hotels, great places of worship, shipyards, fire stations, market houses, prisons and clock towers now have a plan of their own in each culture, and several per culture: grand hotels, motels, terraced hotels by the sea, arsenals, boathouses, domed or concrete churches.
+- Aztec and Maya pyramids have their stair and their shrines, and the temples of North India and Bagan differ from one town to the next.
+- In a town with its own fort, streets left without homes become country paths instead of staying empty town streets.
+- Tools: options are grouped in named columns under "More options", and each tool remembers whether they were open.
+- Phones: the options of a tool open in their own sheet, with larger rows.
+- Undo, redo and a refused edit no longer change the style, the season or the light of the map.
+- Every edit shows at once that the map is updating, and a long one can be cancelled.
+- Clearer names: New map, Redraw this town, Another house, Level of detail.
+- The line under the title of the map opens the settings that wait for a redraw.
+- The unsaved choices of a town are kept when you change tools, and the button that builds towns says how many it will rebuild.
+- Style, season and light are saved automatically. Effect choices return to their defaults once.
+- Settings tabs and effects work with the keyboard, and the export, startup, effect and style texts are translated in every language.
+- Fixed: the list of places could open empty, groups of settings could jump back to the main choices, and Enter on a button could also build a town.
+- Timber-framed houses keep the same limewash, posts and stone footing from afar, up close and at Medium detail.
+- Houses near the camera are prepared on several processor cores. At Extra and Ultra detail, a town of 12,000 people seen from afar is ready three to four times sooner, and turning or flying close to the houses stays smooth while they appear.
 
 ## Alpha 0.3.34
 

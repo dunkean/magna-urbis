@@ -18,7 +18,8 @@ import type { UrbanBuilding } from '../../gen/types';
 import { validateSettings } from '../project';
 import { houseControlDefaults, urbanField } from '../urbanControlSchema';
 import { mountParameterForm } from '../parameterForm';
-import { compatibleBuildingTypes, floorsForHeight, polygonArea } from '../urbanEditOptions';
+import { compatibleBuildingTypes } from '../buildingChoices';
+import { floorsForHeight, polygonArea } from '../urbanEditOptions';
 import { editableMassingBodies, massingRoofs, siteQuarter, siteBlock } from '../../../../rust/bridge/urbanHouseEdits';
 import type { PlacementRequest, PlacedBuilding } from '../../../../rust/bridge/urbanArchitecture';
 import { buildingAt, townUrban, buildingSignature, validateBuildingPatch, isBuildingEdit, sameSourceBuilding, type BuildingEdit } from '../edits';
@@ -30,7 +31,6 @@ import { resetSubdivisionChildren } from '../subdivisionEdits';
 import { $, esc, options } from './dom';
 import { registerTexts } from '../editTexts';
 import { shapeToolsOf } from './shapeTools';
-import { besideWater } from '../areaUse';
 import { buildingRings, buildingVolumeId } from './worldPicking';
 import { pickBuilding, PICKED_EVENT } from './buildingWindow';
 import { mountCultureScopeActions } from '../cultureScopeActions';
@@ -41,7 +41,8 @@ registerMessages({
   'Replace the workshop drawing?': { en: 'Replace the workshop drawing?', fr: 'Remplacer le dessin de l’atelier ?' },
   'This building was drawn in the workshop. Generating it again replaces that drawing.': { en: 'This building was drawn in the workshop. Generating it again replaces that drawing.', fr: 'Ce bâtiment a été dessiné dans l’atelier. Le générer à nouveau remplace ce dessin.' },
 });
-registerMessages({ 'Sets the storeys that reach this height. Regenerate building applies it.': { en: 'Sets the storeys that reach this height. Regenerate building applies it.', fr: 'Règle le nombre d’étages qui atteint cette hauteur. Régénérer le bâtiment l’applique.' } });
+const HEIGHT_HELP = 'Sets the storeys that reach this height. It shows once the building is redrawn.';
+registerMessages({ [HEIGHT_HELP]: { en: HEIGHT_HELP, fr: 'Règle le nombre d’étages qui atteint cette hauteur. Le résultat se voit quand le bâtiment est redessiné.' } });
 
 registerTexts(['Building properties', 'Architectural metadata is exported; its appearance depends on the renderer.']);
 
@@ -59,12 +60,6 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
     if (!cancel || !apply) return;
     cancel.hidden = !preview?.roll;
     apply.disabled = !!preview?.roll && (preview.waiting || !preview.scene || !!preview.refusal);
-    const label = apply.querySelector('span')!;
-    const text = preview?.roll ? 'Apply' : 'Regenerate building';
-    if (label.dataset.i18n !== text) {
-      label.dataset.i18n = text;
-      label.textContent = translate(text);
-    }
   }
   window.addEventListener(HOUSE_PREVIEW_EVENT, syncRoll);
   window.addEventListener('v2-recipe-change', () => followHouse(state));
@@ -155,7 +150,7 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
       insertHTML(
         $('#building-inspector'),
         'beforeend',
-        `<div class="edit-building"><div class="v2-edit-actions"><button id="house-native-apply" class="small selection-rebuild">↻ <span data-i18n="Regenerate building">${translate('Regenerate building')}</span></button><button id="house-roll-cancel" class="quiet small" hidden data-i18n="Cancel">${translate('Cancel')}</button><button id="house-native-reset" class="quiet small selection-reset" data-i18n="Use parent settings">${translate('Use parent settings')}</button><button id="house-reroll" class="settlement-reroll subdivision-reroll" aria-label="${translate('Reroll house')}"><i class="art art-dice" aria-hidden="true"></i></button></div><div id="house-native-controls" data-request-id="${esc(requestId)}"></div></div>`,
+        `<div class="edit-building"><div class="v2-edit-actions"><button id="house-native-apply" class="small selection-rebuild">↻ <span data-i18n="Redraw this building">${translate('Redraw this building')}</span></button><button id="house-roll-cancel" class="quiet small" hidden data-i18n="Cancel">${translate('Cancel')}</button><button id="house-native-reset" class="quiet small selection-reset" data-i18n="Use parent settings">${translate('Use parent settings')}</button><button id="house-reroll" class="settlement-reroll subdivision-reroll" aria-label="${translate('Another house')}"><i class="art art-dice" aria-hidden="true"></i></button></div><div id="house-native-controls" data-request-id="${esc(requestId)}"></div></div>`,
       );
       const apply = (value: unknown, variation?: HousePreview['roll']) => {
         if (state.busy) {
@@ -232,7 +227,6 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
                 city?.partitions?.[0]?.parcels.find(parcel => parcel.id === parcelId)?.envelope ??
                   city?.partitions?.[0]?.parcels.find(parcel => parcel.id === parcelId)?.shape ?? { outer: townUrban(state.world!, hit.settlement)?.parcels.find(parcel => parcel.nativeId === parcelId)?.poly ?? b.poly },
               ),
-              navigableAccess: city?.layouts[0]?.config?.programme.navigableAccess || besideWater(state.world, [b.poly]),
             }),
           setValue: (_path, value) => {
             // The parcel content belongs to the lot, not to this house: retained edits of its houses would be lost.
@@ -317,7 +311,7 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
         height.min = String(0.5 / factor);
         height.step = 'any';
         height.value = String((floors ? floors * storey : (b.height ?? 3)) / factor);
-        height.title = translate('Sets the storeys that reach this height. Regenerate building applies it.');
+        height.title = translate(HEIGHT_HELP);
         height.onchange = () => {
           if (!(Number(height.value) > 0)) return;
           writeUrbanControl(state.settings, scope, 'overrides.floors', floorsForHeight(Number(height.value) * factor, b));
@@ -362,7 +356,7 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
           });
       syncRoll();
       $('#house-roll-cancel').onclick = () => cancelHouseRoll(state);
-      $('#house-reroll').title = translate('Reroll house');
+      $('#house-reroll').title = translate('Another house');
       $('#house-reroll').onclick = () => {
         try {
           const current = state.settings.urban?.buildings?.[scopedId] ?? {};

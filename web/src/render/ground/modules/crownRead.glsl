@@ -20,5 +20,6 @@ Hit forestHit(vec2 world, float fp) {
   h.crown.edge = ef.x;
   h.crown.needle = (flags & 2) != 0;
   h.crown.riparian = (flags & 4) != 0;
+  h.crown.species = flags >> 3;
   return h;
 }

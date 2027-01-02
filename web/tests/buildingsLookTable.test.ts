@@ -3,7 +3,8 @@ import type { PlacedBuilding, PlacementBatch } from '../../rust/bridge/urbanArch
 import { city3dBuildings } from '../src/render/city3d/display';
 import type { UrbanBuildingAppearance } from '../src/render/urbanBuildingStyle';
 import { BlockGrouping, blockPart, meshKey, worldPaint, worldSeat } from '../src/render/world/buildingsBlocks';
-import { BuildingColorSlots, LOOK_TABLE_WIDTH, slotLooks } from '../src/render/world/buildingsMesh';
+import { LOOK_TABLE_WIDTH, slotLooks } from '../src/render/world/buildingsMesh';
+import { BuildingColorSlots } from '../src/render/world/buildingsSlots';
 import { roofFrame } from '../src/render/city/buildingLook';
 import { buildCityBuildings } from '../src/render/city/model/buildings';
 import { massingSlots, paletteSlots } from '../src/render/city3d/materials';
@@ -58,7 +59,7 @@ describe('look tables of the tilted town', () => {
     const slots = new BuildingColorSlots(),
       before = worldPaint(scene, plain, grouping.altitudes, undefined, slots),
       after = worldPaint(scene, custom, grouping.altitudes, undefined, slots);
-    blockPart(block, 0, before, seat, 0, block.buildings.length);
+    blockPart(block, 1, before, seat, 0, block.buildings.length);
     const table = new BuildingLookTable('town', before),
       fresh = new BuildingLookTable('town', after);
     expect(table.fill(slots, Infinity) && fresh.fill(slots, Infinity)).toBe(true);
@@ -82,7 +83,7 @@ describe('look tables of the tilted town', () => {
       frame = roofFrame({ palette: 'cadastre', buildings: { items } } as unknown as Parameters<typeof roofFrame>[0]),
       look = (item: (typeof items)[number]) => ({ frame, item: (id: string) => (id === item.id ? item : undefined) });
     const before = worldPaint(scene, plain, grouping.altitudes, look(items[0]), slots);
-    blockPart(block, 0, before, seat, 0, block.buildings.length);
+    blockPart(block, 1, before, seat, 0, block.buildings.length);
     const table = new BuildingLookTable('town', before);
     table.fill(slots, Infinity);
     const shown = table.data.slice();
@@ -110,10 +111,10 @@ describe('look tables of the tilted town', () => {
     const slots = new BuildingColorSlots(),
       one = worldPaint(scene, plain, grouping.altitudes, undefined, slots),
       two = worldPaint(scene, custom, grouping.altitudes, undefined, slots);
-    const mesh = blockPart(block, 0, one, seat, 0, block.buildings.length),
+    const mesh = blockPart(block, 1, one, seat, 0, block.buildings.length),
       count = slots.length;
     expect(count).toBeGreaterThan(0);
-    expect(blockPart(block, 0, two, seat, 0, block.buildings.length)).toEqual(mesh);
+    expect(blockPart(block, 1, two, seat, 0, block.buildings.length)).toEqual(mesh);
     expect(slots.length).toBe(count);
     // Each look fills its own table from the same slots: the custom roof colour is in the second one only.
     const a = new BuildingLookTable('plain', one),
@@ -132,8 +133,8 @@ describe('look tables of the tilted town', () => {
       a = worldPaint(scene, summer, grouping.altitudes, undefined, slots),
       b = worldPaint(scene, winter, grouping.altitudes, painted, slots);
     expect(meshKey(summer)).toBe(meshKey(winter));
-    const baked = blockPart(block, 0, a, seat, 0, 1);
-    expect(new Uint32Array(blockPart(block, 0, b, seat, 0, 1).buffer)).toEqual(new Uint32Array(baked.buffer));
+    const baked = blockPart(block, 1, a, seat, 0, 1);
+    expect(new Uint32Array(blockPart(block, 1, b, seat, 0, 1).buffer)).toEqual(new Uint32Array(baked.buffer));
     const table = new BuildingLookTable('painted', b);
     expect(table.fill(slots, Infinity)).toBe(true);
     expect(table.data[LOOK_TABLE_WIDTH * 4 + 2]).toBeGreaterThan(0);
@@ -163,18 +164,18 @@ describe('look tables of the tilted town', () => {
     const { scene, grouping, block, seat, plain } = fixture();
     const slots = new BuildingColorSlots(),
       paint = worldPaint(scene, plain, grouping.altitudes, undefined, slots);
-    slots.hold(block.buildings, 2);
-    const mesh = blockPart(block, 2, paint, seat, 0, 1),
+    slots.hold(block.buildings, 3);
+    const mesh = blockPart(block, 3, paint, seat, 0, 1),
       count = slots.length;
     expect(count).toBeGreaterThan(0);
     expect(slots.list.every(slot => slot?.building.id === scene.buildings[0].id)).toBe(true);
-    expect(blockPart(block, 2, paint, seat, 0, 1)).toEqual(mesh);
+    expect(blockPart(block, 3, paint, seat, 0, 1)).toEqual(mesh);
     expect(slots.length).toBe(count);
     // An edit builds the block again before the old mesh goes: its slots stay for the new one.
-    slots.hold(block.buildings, 2);
-    slots.release(block.buildings, 2);
+    slots.hold(block.buildings, 3);
+    slots.release(block.buildings, 3);
     expect(slots.list.every(slot => slot !== undefined)).toBe(true);
-    slots.release(block.buildings, 2);
+    slots.release(block.buildings, 3);
     expect(slots.list.every(slot => slot === undefined)).toBe(true);
   });
 
@@ -231,7 +232,7 @@ describe('look tables of the tilted town', () => {
     const drain = () => {
       while (layer.work!(Infinity, undefined)) {}
     };
-    const levels = () => new Map((setup.mock.contexts.at(-1) as BuildingBlockCache).slots.map(slot => [slot.block.buildings[0].id, slot.levels[2]?.vao]));
+    const levels = () => new Map((setup.mock.contexts.at(-1) as BuildingBlockCache).slots.map(slot => [slot.block.buildings[0].id, slot.levels.at(-1)?.vao]));
     try {
       drain();
       const before = levels();
@@ -253,6 +254,16 @@ describe('look tables of the tilted town', () => {
       expect(after.get('kept')).toBe(before.get('kept'));
       expect(after.get('edited')).not.toBe(before.get('removed'));
       expect(after.get(bridge.id)).not.toBe(before.get(bridge.id));
+      // House after house rebuilt in the same place: the table of colours does not grow.
+      const colours = () => (setup.mock.contexts.at(-1) as BuildingBlockCache).slots.flatMap(slot => slot.levels).find(level => level?.slots)!.slots!;
+      const rebuild = (n: number) => {
+        scene = { buildings: [kept, house('edited', 351 + (n % 2)), bridge] };
+        drain();
+        return colours().length;
+      };
+      rebuild(0);
+      const held = rebuild(1);
+      for (let n = 2; n < 12; n++) expect(rebuild(n)).toBeLessThanOrEqual(held);
       composing = true;
       scene = undefined;
       drain();
@@ -272,14 +283,14 @@ describe('look tables of the tilted town', () => {
     const { scene, grouping, block, seat, plain } = fixture();
     const slots = new BuildingColorSlots(),
       paint = worldPaint(scene, plain, grouping.altitudes, undefined, slots);
-    blockPart(block, 0, paint, seat, 0, block.buildings.length);
+    blockPart(block, 1, paint, seat, 0, block.buildings.length);
     const table = new BuildingLookTable('plain', paint);
     table.fill(slots, Infinity);
     const count = slots.length,
       old = slots.list[0]!,
       kept = { ...old.building, id: 'kept' };
     const keptIndex = slots.slot(kept, old, old.raw, old.aperture, old.share, old.project);
-    slots.release(block.buildings, 0);
+    slots.release(block.buildings, 1);
     const replacement = { ...old.building },
       index = slots.slot(replacement, old, '#25ed60', old.aperture, old.share, old.project);
     expect(index).toBeLessThan(count);

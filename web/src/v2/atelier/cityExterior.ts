@@ -1,4 +1,4 @@
-import type { RoofMode } from '../../render/roofMode';
+import { craftedMode, type RoofMode } from '../../render/roofMode';
 import { buildingBox } from '../../render/world/buildingsBlocks';
 import { clip } from './planFootprint';
 import { area } from './geometry';
@@ -20,7 +20,7 @@ import type { RoofRange } from './pickVolume';
 import { familyOf, isSite } from '../interiors/families';
 import { isSpire } from './arcane';
 import { projectCity } from './projection';
-import { keptCity, keptIsolatedScene } from './citySource';
+import { keptCity, keptIsolatedScene, ownFront } from './citySource';
 import type { Design } from './types';
 
 export function exposure(d?: Design) {
@@ -58,10 +58,11 @@ export function detailedExterior(d: Design): boolean {
 // world's standalone pass. The workshop owns the ground disc and camera.
 export function cityExterior(d: Design, base: HouseModel, ranges?: RoofRange[], plan?: InteriorPlan, ultra = false, cut = -1, quality: RoofMode = 'crafted'): HouseModel {
   const damaged = d.condition === 'neglected' || d.condition === 'ruin';
-  const measured = !damaged && quality === 'crafted' && plan?.storeys.length === d.levels.length && plan.storeys.some(s => s.wall !== 0 && s.rooms.some(r => r.area > 0)) ? plan : undefined;
   const site = damaged ? undefined : keptIsolatedScene(d);
-  if (site) return mapExterior(city3dScene(site).buildings, base, d, ranges, measured, ultra, quality);
-  const city = (damaged ? undefined : keptCity(d)) ?? projectCity(d, base.centre);
+  const city = site ? undefined : ((damaged ? undefined : keptCity(d)) ?? projectCity(d, base.centre));
+  const own = !damaged && !!city && ownFront(city, d, plan);
+  const measured = !damaged && !own && quality === 'crafted' && plan?.storeys.length === d.levels.length && plan.storeys.some(s => s.wall !== 0 && s.rooms.some(r => r.area > 0)) ? plan : undefined;
+  if (!city) return mapExterior(city3dScene(site!).buildings, base, d, ranges, measured, ultra, quality);
   // A massing piece with sub-volumes reads the opening policy of each volume.
   // Never write a preview policy back into the imported city model.
   const source = measured ? { ...city, pieces: city.pieces?.map(p => ({ ...p, massing: { ...p.massing, openings: 'none' as const, volumes: p.massing.volumes?.map(v => ({ ...v, openings: 'none' as const })) } })) } : city;
@@ -76,7 +77,7 @@ export function cityExterior(d: Design, base: HouseModel, ranges?: RoofRange[], 
           if (v.ruin) v.ruin = { ...v.ruin, bottom: -0.06, cut: limit };
         }
   }
-  const model = mapExterior(buildings, base, d, ranges, measured, ultra, quality);
+  const model = mapExterior(buildings, base, d, ranges, measured, ultra, own && ultra ? 'ultra' : quality);
   if (cut >= 0) model.pitch = 1.06;
   return model;
 }
@@ -101,8 +102,8 @@ export function mapExterior(input: readonly Building3dVisual[], base: HouseModel
     onFace(face, c, cls, layer, project) {
       ridges?.face(face, c, cls);
       const [nx, ny, nz] = face.normal;
-      const glass = ultra && !face.entrance && /^city3d:wall:(opening|lit)(@|$)/.test(face.material ?? '') && face.points.every(p => p[2] > (face.ground?.[0] ?? 0) + 0.3);
-      const grain = quality !== 'crafted' && cls > 0 && cls < 32;
+      const glass = ultra && !face.entrance && /^city3d:wall:(opening|lit)(@|$)/.test(face.material ?? '') && face.points.every(p => p[2] > (face.seat ?? 0) + 0.3);
+      const grain = !craftedMode(quality) && cls > 0 && cls < 32;
       const pattern = grain ? 18 : glass ? 16 : project ? -layer - (project.underEave ? 0.25 : 0) - (cls > 0 && cls < 32 ? cls / 256 : 0) : 0;
       const red = c[0] ** 2.2,
         green = c[1] ** 2.2,

@@ -535,7 +535,7 @@ export class UrbanBuildingPass {
       gl.uniform3f(u.offset, x - frame.cameraX, -frame.targetHeight, y - frame.cameraY);
       gl.uniform2f(u.sectorOrigin, x, y);
       stats.triangles += this.grove!.draw(entry);
-      stats.drawCalls += entry.lobes ? 2 : 1;
+      stats.drawCalls++;
     }
     gl.bindVertexArray(null);
     return false;

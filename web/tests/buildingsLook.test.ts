@@ -143,6 +143,6 @@ describe('building look regression', () => {
       for (const values of pass.values) for (let i = 0; i < values.length; i += 10) expect(values[i + 8]).toBe(-1);
       pass.dispose();
     }
-    expect(yardMeshTint(yardStyle('wall', 'ottoman').color)).toBe(yardStyle('wall', 'ottoman').color.slice(1));
+    expect(yardMeshTint(yardStyle({ material: 'wall', culture: 'ottoman' }).color)).toBe(yardStyle({ material: 'wall', culture: 'ottoman' }).color.slice(1));
   });
 });

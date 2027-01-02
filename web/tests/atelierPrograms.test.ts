@@ -86,7 +86,7 @@ describe('Atelier building programmes', () => {
     native.furniture = [{ kind: 'bed', outline: rectangle({ x: 2, y: 2 }, { x: 3, y: 4 }).outer }];
     worker.mockResolvedValue({ storeys: [native], attic: false, fallback: 1, faults: [], recipe: 'hospital' });
     const { plan, warnings } = await propose(d);
-    expect(warnings.join(' ')).toContain('ailes');
+    expect(warnings.join(' ')).toContain('wings');
     expect(plan.storeys[0].furniture).toContainEqual(native.furniture[0]);
     expect(plan.storeys[0].doors.some(o => o.rooms[1] !== null)).toBe(true);
     expect(fits(plan.storeys[0], footprint(d.levels[0]).land)).toBe(true);

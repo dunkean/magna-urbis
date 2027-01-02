@@ -185,8 +185,8 @@ float paperGround(vec2 world, float fp, out vec3 albedo, out vec3 normal, out fl
     // Deep winter woods were the wash's full dark green over a white sheet. Without snow the wash is unchanged.
     if (paperWooded(o, fp)) {
       vec3 washed = paperWash(albedo, o, fp);
-      // Where the marks are not painted flat (under modelled trees, past their footprint) the floor takes their mean.
-      float share = uPaperSymbols == 3 ? 1.0 : uPaperSymbols == 1 ? 1.0 - paperMarkVisibility(fp) : uPaperSymbols == 2 ? 1.0 - paperScallopVisibility(fp) : 0.0;
+      // Past the footprint of its marks the floor takes their mean, and no sooner under the standing trees.
+      float share = 1.0 - (uPaperSymbols % 2 == 1 ? paperMarkVisibility(fp) : paperScallopVisibility(fp));
       if (share > 0.0) washed = uPaperEngraving_stipple > 0.0 ? paperStipple(washed, world, fp, o.woods, share) : paperWoodMean(washed, o.woods, share);
       albedo = snow > 0.0 ? paperMix(washed, albedo, 0.6 * snow) : washed;
     }

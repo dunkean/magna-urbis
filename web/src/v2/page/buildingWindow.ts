@@ -8,7 +8,6 @@ import type { Point, Polygon } from '../../../../rust/bridge/housesContract';
 import type { ArchitectureFunction, ArchitectureProgramme, PlacementBatch } from '../../../../rust/bridge/urbanArchitecture';
 import type { ExecutionRuntime } from '../../ui/executionProfile';
 import type { FreePlotRequest } from '../../../../rust/bridge/urbanFreePlot';
-import { Rng } from '../../gen/core/rng';
 import { mountParameterForm, readSettingPath, writeSettingPath } from '../parameterForm';
 import { loadEditScript } from '../newBuild';
 import { insertHTML, numberLocale, onLanguageChange, registerMessages, translate } from '../i18n';
@@ -21,7 +20,9 @@ import { siteVisualScene } from '../../ui/urbanSilhouettes';
 import { buildingSignature, sameBody, townUrban } from '../edits';
 import { buildingParcel, entityFacts } from '../entityFacts';
 import type { Entity, TownHit } from '../entityPick';
-import { buildingTypeOf, compatibleBuildingTypes } from '../urbanEditOptions';
+import { buildingDefaults } from '../buildingDefaults';
+import { compatibleBuildingTypes } from '../buildingChoices';
+import { buildingTypeOf } from '../urbanEditOptions';
 import { localFields, catalogueChoiceLabel } from '../urbanControls';
 import { urbanCultureChoices, urbanField } from '../urbanControlSchema';
 import { urbanCultureLabel } from '../urbanLabelNames';
@@ -158,16 +159,8 @@ export function refreshedBuildingPick(world: NonNullable<PageState['world']>, hi
   if (index >= 0) return { settlement: hit.settlement, index, building: buildings[index] };
 }
 
-/** A lot that holds the type's declared useful area on two storeys, never under 10 x 16 m. */
-function lotOf(culture: string, role: string): [number, number] {
-  if (role === CASTLE) return [52, 64];
-  if (role === 'dwelling.farm') return [32, 40];
-  if (role.startsWith('dwelling')) return [12, 18];
-  const side = Math.sqrt(((buildingTypeOf(culture, role).area ?? 600) / 2) * 1.6);
-  return [Math.max(10, Math.round(side)), Math.max(16, Math.round(side * 1.3))];
-}
 const INSPECTED_SKIP = new Set(['Culture', 'Building type', 'Floors', 'Height', 'Footprint', 'Architecture pack', 'Function']);
-const roleLabel = (role: string): string => (role === CASTLE ? translate('European castle') : translate(urbanRoleChoices().find(choice => choice.value === role)?.label ?? role));
+const roleLabel = (role: string): string => (role === CASTLE ? translate('European castle') : translate(urbanRoleChoices().find(choice => choice.value === role)?.label ?? (role === 'dwelling' ? 'Housing' : role)));
 const rectangle = (width: number, depth: number, center = { x: LOT_CENTRE, y: LOT_CENTRE }): Polygon => {
   const x0 = center.x - width / 2,
     x1 = center.x + width / 2,
@@ -183,12 +176,6 @@ const rectangle = (width: number, depth: number, center = { x: LOT_CENTRE, y: LO
     holes: [],
   };
 };
-
-export function buildingDefaults(culture: string, role: string, seed: string) {
-  const rng = new Rng(seed).fork('lot');
-  const [width, depth] = lotOf(culture, role);
-  return { width: Math.min(200, Math.round(width * rng.range(0.85, 1.35))), depth: Math.min(200, Math.round(depth * rng.range(0.9, 1.3))), wealth: rng.range(0.2, 0.9) };
-}
 
 // Pick a noticeably different automatic lot before asking the engine for a single new building.
 function freshSeed(culture: string, role: string, previous: string): string {

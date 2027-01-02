@@ -64,7 +64,7 @@ pub(super) use lot_envelopes::{
 };
 #[cfg(test)]
 pub(super) use pressure::occupation_pressures;
-pub(super) use pressure::pressures_and_contacts;
+pub(super) use pressure::{block_land, pressures_and_contacts};
 
 /// Monument family of an architecture pack (`landmark::family`).
 pub(super) fn monument_family(pack: &str) -> &'static str {
@@ -72,7 +72,7 @@ pub(super) fn monument_family(pack: &str) -> &'static str {
 }
 pub(super) use occupation::{
     Kind as OccupationKind, Occupancy, empty_reason as occupation_empty_reason, kind as occupation_kind,
-    preview_parts as occupation_preview, preview_parts_resolved as occupation_preview_resolved, surely_built,
+    preview_parts as occupation_preview, preview_parts_resolved as occupation_preview_resolved, preview_house as occupation_house, house_of, surely_built,
 };
 #[cfg(test)]
 pub(super) use occupation::prayer_space as occupation_prayer_space;
@@ -85,10 +85,8 @@ pub(super) fn generate(
 ) -> Result<Partition, String> {
     generate_cut(seed, layout, cfg, morph, true)
 }
-/// `generate` without the coverage accounts of the cut blocks (`Coverage`):
-/// the same lots and the same warnings but the residual-coverage one, and
-/// diagnostics without covered, residual and overlap areas. For probes that
-/// read only the lots and their allocation.
+/// `generate` for a probe: the same cut, not kept for the next run of the town
+/// (`PublishedCuts`).
 pub(super) fn generate_probe(
     seed: &str,
     layout: &Layout,
@@ -102,7 +100,7 @@ fn generate_cut(
     layout: &Layout,
     cfg: &ParcelConfig,
     morph: &Morph,
-    covered: bool,
+    published: bool,
 ) -> Result<Partition, String> {
     let mut result = Partition {
         config: Some(cfg.clone()),
@@ -123,9 +121,9 @@ fn generate_cut(
     let preparation = Preparation::new(layout, cfg, morph, pressures, &root)?;
     laps.lap("prepare");
     // Each block forks from its geometric identity. Merge the cuts in block order.
-    let published = covered.then(|| cadastre::PublishedCuts::open(layout)).flatten();
+    let published = published.then(|| cadastre::PublishedCuts::open(layout)).flatten();
     let blocks = super::par::map(&layout.blocks, |bi, block| {
-        cut_block(seed, &preparation, &network.fronts[bi], &root, bi, block, covered, published.as_ref())
+        cut_block(seed, &preparation, &network.fronts[bi], &root, bi, block, published.as_ref())
     });
     if let Some(published) = published {
         published.close();
@@ -138,9 +136,6 @@ fn generate_cut(
     for cut in blocks {
         result.parcels.extend(cut.parcels);
         result.warnings.extend(cut.warnings);
-        diagnostics.covered_area += cut.diagnostics.covered_area;
-        diagnostics.residual_area += cut.diagnostics.residual_area;
-        diagnostics.overlap_area += cut.diagnostics.overlap_area;
         diagnostics.unserved_area += cut.diagnostics.unserved_area;
     }
     laps.lap("merge");
@@ -148,6 +143,19 @@ fn generate_cut(
     laps.lap("lean-to");
     result.diagnostics = Some(diagnostics);
     Ok(result)
+}
+
+/// Block land the lots leave, exceed or cover twice (m²).
+#[cfg(test)]
+pub(super) fn partition_gap(layout: &Layout, partition: &Partition) -> f64 {
+    use super::geometry::{area, intersection, union};
+    layout.blocks.iter().enumerate().map(|(bi, block)| {
+        let lots: Vec<_> = partition.parcels.iter().filter(|p| p.block == bi).map(|p| p.shape.clone()).collect();
+        let merged = union(&lots);
+        let total: f64 = merged.iter().map(area).sum();
+        let inside: f64 = merged.iter().flat_map(|s| intersection(&block.shape, s)).map(|s| area(&s)).sum();
+        (area(&block.shape) - inside).max(0.0) + (total - inside).max(0.0) + (lots.iter().map(area).sum::<f64>() - total).max(0.0)
+    }).sum()
 }
 
 pub(super) fn clear_probe_cache() {

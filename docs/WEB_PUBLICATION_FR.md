@@ -65,6 +65,11 @@ worktree de publication (`rust/scripts/wasmVariants.mjs`). Les paquets
 Pour la V2, le contrôle navigateur
 `test:v2:static` doit passer avant la publication ; Microsoft Edge est utilisé
 par défaut, ou le canal Playwright indiqué par `MAGNA_BROWSER_CHANNEL`.
+Le même build publie la galerie des bâtiments, `buildings.html`, avec le même
+moteur : aucune étape de plus. Ses chemins sont relatifs, elle marche donc à la
+racine comme sous `/next/` et `/test/`. Sa barre de chargement connaît la taille
+du moteur au moment du build (`web/scripts/gallery_start_plugin.ts`), et
+`test:v2:static` vérifie qu'elle dessine sa première rangée.
 Les services Python/CUDA et leurs modèles restent des composants locaux
 facultatifs, distincts de l'hébergement statique.
 La publication V2 inclut également le runtime neuronal JS/WASM et le manifeste

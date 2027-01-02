@@ -76,6 +76,8 @@ export function digestValue(value: unknown): Promise<string> {
 export async function urbanCacheKey(request: Record<string, unknown>, context: { engine: string; terrain?: string; retainedLayouts?: string }): Promise<string> {
   const input: Record<string, unknown> = {};
   for (const [name, value] of Object.entries(request)) if (!IGNORED.has(name) && name !== 'layoutsId' && value !== undefined) input[name] = value;
+  // The engine never reads the name of a town: a renamed one keeps its plan.
+  if (Array.isArray(input.sites)) input.sites = input.sites.map(({ name: _name, ...site }: Record<string, unknown>) => site);
   return digestValue({ v: URBAN_CACHE_VERSION, engine: context.engine, served: await devUrbanBuild(), terrain: context.terrain ?? null, layouts: context.retainedLayouts ?? null, input });
 }
 

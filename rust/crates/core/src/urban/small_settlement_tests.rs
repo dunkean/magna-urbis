@@ -293,6 +293,7 @@ fn survey_fill() {
 #[test]
 fn serviced_quarters_fill_from_the_core_with_a_bounded_population() {
     let cases: std::collections::BTreeSet<_> = FILL_CASES.iter().copied().chain(TRIM_CULTURES.map(|c|(c,500))).collect();
+    let mut bare_ends = Vec::new();
     for (culture, population) in cases {
         let layout = village_layout(culture, population);
         let layouts = std::slice::from_ref(&layout);
@@ -354,10 +355,11 @@ fn serviced_quarters_fill_from_the_core_with_a_bounded_population() {
                 if !serves && std::env::var("FILL_DUMP").is_ok() {
                     std::fs::write(std::env::temp_dir().join(format!("magna-fill-{culture}-{population}.json")),serde_json::to_vec(&serde_json::json!({"layout":layout,"parts":parts,"built":ids,"street":si,"end":end})).unwrap()).unwrap();
                 }
-                assert!(serves,"{culture} {population}: {} dead end at {:.1},{:.1} serves no building lot",s.role,end.x,end.y);
+                if !serves { bare_ends.push(format!("{culture} {population}: {} dead end at {:.1},{:.1}",s.role,end.x,end.y)); }
             }
         }
     }
+    assert!(bare_ends.is_empty(), "These ends serve no building lot:\n{}", bare_ends.join("\n"));
 }
 
 #[test]
@@ -552,11 +554,11 @@ fn plank_house_count_follows_population_at_its_declared_metric_size() {
         if homes.len() <= previous { failures.push(format!("{population}: {} homes after {previous}",homes.len())); }
         if population == 500 && homes.len() < 15 { failures.push(format!("500 inhabitants: {} homes",homes.len())); }
         if housed < wanted*0.9 { failures.push(format!("{population}: {housed}/{wanted} households")); }
-        // Two extended households (16 persons) under one 139 m² roof: catalogue `campHouseholds`.
+        // Two extended households (16 persons) under one roof: catalogue `campHouseholds`.
         assert!(pr.allocations.iter().filter(|a|a.unit == "domesticUnits").all(|a|a.households <= 2.));
         for r in &homes {
             let shapes: Vec<Shape> = serde_json::from_value(r["preview"].clone()).unwrap();
-            assert!(shapes.iter().all(|s| g::area(s) <= 9.144*15.24+0.1), "oversized plank house");
+            assert!(shapes.iter().all(|s| g::area(s) <= 16.6*14.5+0.1), "a plank house over the largest measured at Kung: {:?}", shapes.iter().map(g::area).collect::<Vec<_>>());
         }
         previous = homes.len();
     }

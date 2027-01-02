@@ -1,6 +1,7 @@
 //! Housing occupancy profiles and population-driven housing shares.
 
 use super::*;
+use crate::urban::forms::shapes;
 
 /// One occupancy entry of the service catalogue, read once: the profile when
 /// it deserialises, and the provenance and calibration texts it declares.
@@ -113,10 +114,9 @@ pub fn tower_home_share(population: u32) -> f64 {
 pub fn settlement_occupancy(culture: &str, population: u32) -> Occupancy {
     let mut profile = occupancy(culture);
     if population >= 5000 { return profile; }
-    // A communal longhouse, or a family's tent or camp hut (tipi, ger, beehive
-    // hut, igloo, orc hut), and any camp: the dwelling count is its typology's.
+    // A communal longhouse, a family's tent or hut, an orcish hall, and any camp: the dwelling count is its typology's.
     let preset = &super::super::catalogue()["presets"][format!("{culture}/village")]["params"];
-    if matches!(preset["arch"]["typology"].as_str(), Some("longhouse" | "maloca" | "plank-house" | "tipi" | "ger" | "beehive-hut" | "igloo" | "orc-hut"))
+    if preset["arch"]["typology"].as_str().is_some_and(|t| t == "war-hall" || shapes::HUTS.contains(&t) || shapes::CLAN_HALLS.contains(&t))
         || preset["campLayout"].as_str().is_some_and(|s| !s.is_empty()) {
         return profile;
     }

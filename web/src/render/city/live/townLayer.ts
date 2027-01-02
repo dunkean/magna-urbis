@@ -193,7 +193,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
   let yards: { towns: LiveCityTowns; scale: number; groves: readonly CityCanopy[] } | undefined, yardJob: { towns: LiveCityTowns; scale: number; steps: Generator<void, readonly CityCanopy[]> } | undefined;
   const yardsOf = (l: Look): readonly CityCanopy[] | undefined => (yards?.towns === towns && yards.scale === l.trees?.yardScale ? yards.groves : undefined);
   const treeValue = (l: Look): number => l.trees?.value ?? cityPaletteLook(l.treePalette).buildingValue ?? 1;
-  const treeBiome = (l: Look): string | undefined => (l.treeArt === 'inked' ? env.treeZone?.() : undefined) ?? towns.biome();
+  const treeBiome = (l: Look): string | undefined => (l.treeArt === 'inked' || l.treeArt === 'paper' ? env.treeZone?.() : undefined) ?? towns.biome();
   const treesReady = (l: Look): boolean => !l.trees || stamps.ready(yardsOf(l), treeBiome(l), treeValue(l), l.treeArt);
   /** Share the authored cover and snow tiles across every building page. */
   const grainTiles = new CoverGrainTexture(gl, true);
@@ -523,7 +523,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
     const farLinked = !l.farTown || far.linked;
     if (!farLinked) far.link(parallelLink);
     if (l.canopy && (parallelLink || farLinked)) canopy.link(parallelLink);
-    if (l.trees && (parallelLink || canopy.linked)) stamps.link(parallelLink);
+    if (l.trees && (parallelLink || canopy.linked)) stamps.link(parallelLink, l.treeArt);
     return (l.farTown && !far.linked) || (l.canopy && !canopy.linked) || (!!l.trees && !stamps.linked);
   }
   /** The town and any canopy drawn above it, from retained data. Warm-up draws every eligible pass. */
@@ -1087,7 +1087,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
               unprepare();
             }
           }
-          if (!tilted && l.canopy && canopy.set(towns.canopies())) {
+          if (!tilted && l.canopy && canopy.set(towns.canopies(), !l.trees)) {
             submitted = true;
             stats.gpuBytes = bytes();
             warmedLods.clear();

@@ -12,6 +12,8 @@ export interface FreePlotRequest {
   depth: number;
   seed: string;
   wealth: number;
+  /** The part of town it stands in, a street of the town when absent: such a lot takes a house of its culture's documented types. */
+  zone?: 'core' | 'middle' | 'edge' | 'faubourg' | 'village';
   overrides?: Partial<Pick<HouseOverrides, 'roof' | 'floors' | 'roof_pitch_deg' | 'infill' | 'cladding'>>;
 }
 

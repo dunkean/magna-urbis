@@ -3,6 +3,7 @@ import type { Surface } from '../../../rust/bridge/housesContract';
 import type { CompactBuildingVisual, BuildingViewport } from './urbanBuildingLod';
 import type { CityScene } from './city/model/contract';
 import { cultureEra } from '../gen/options';
+import { houseKey } from './buildingPalette';
 
 /** Underdark roof: the culture's own colour under the cave light (no sky; lanterns light walls from the side), darker
  * than the walls and a little cooled. */
@@ -117,7 +118,7 @@ function courtLight(ring: readonly { x: number; y: number }[], h: number, emit: 
 export function nightHouseLights(b: NightHouse, emit: LightSink): void {
   const ring = b.footprint[0]?.outer;
   if (!ring?.length || b.function === 'open_space') return;
-  const h = hash(b.id);
+  const h = hash(houseKey(b));
   if (h % 100 <= (b.function === 'mixed' || b.function === 'collective' ? 88 : 72)) {
     const a = ring[h % ring.length],
       z = ring[((h % ring.length) + 1) % ring.length],

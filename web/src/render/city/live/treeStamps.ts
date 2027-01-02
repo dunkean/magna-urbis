@@ -5,7 +5,7 @@
  * their crown artwork in the top view (canopyDiscs.ts) and stand as volumes in the tilted view.
  */
 import { SHADE, type CanopyTree, type CityCanopy } from '../../cityGrove';
-import { TREE_ATLAS, inkedTownTreeBrush, townTreeBrush, treeSeason } from '../../paintedTrees';
+import { TREE_ATLAS, inkedTownTreeBrush, paperTownMark, townTreeBrush, treeSeason } from '../../paintedTrees';
 import { VEGETATION_CROWN_COLUMNS, VEGETATION_CROWN_ROWS, inkedTownCrownTexture } from '../../ground/modules/vegetationAtlas';
 import type { CityPaletteLook } from '../../style/cityPalette';
 import type { LiveLayerStats } from '../../live/contract';
@@ -13,17 +13,23 @@ import { deletePending, finishProgram, programLinked, startProgram, type Pending
 import type { Allocation } from '../../gpu/allocation';
 import { createTexture } from '../../gpu/targets';
 import { TOWN_PLANS, satelliteTownTreeBrush } from './townTreePlan';
+import { TREE_SPECIES } from '../../vegetation/species';
 import { loadForestPlans } from '../../world/forestPlans';
 import type { HouseShadowMode } from '../houseShadows';
+import { DRAWN_CROWN_ALONE, crownShape } from '../../vegetation/drawnCrown';
+import { VEGETATION_BRUSH_SCALE } from '../../ground/modules/vegetationMix';
 
 type TownTrees = NonNullable<CityPaletteLook['townTrees']>;
-/** Floats per stamp: centre, half side, shadow height; display colour, snow; brush, turn cosine and sine, mirror. */
+/** Floats per stamp: centre, half side, shadow height; display colour (on paper: its tone), snow; brush, turn cosine and sine, mirror + twice the crown's number. */
 const STRIDE = 12;
 /** Mip levels of the atlas: a brush keeps a clear margin to its neighbours down to 8 px cells. */
 const LAST_MIP = 3;
+/** A crown of the Satellite plan rests in a close shade, as the crowns of the woods do on the flat map: in crown radii. The long shadow comes with the tilt (world/treeShadows.ts). */
+const PLAN_SHADOW = 0.45;
 const PLAN_LAST_MIP = TOWN_PLANS.levels - 1;
 
-const VS = `#version 300 es
+const VS = (drawn: boolean) => `#version 300 es
+${drawn ? DRAWN_CROWN_ALONE : ''}
 layout(location = 0) in vec4 aStamp;
 layout(location = 1) in vec4 aTint;
 layout(location = 2) in vec4 aCell;
@@ -32,7 +38,11 @@ uniform vec2 uShade, uGrid;
 uniform int uShadow, uArt;
 out vec2 vUv;
 out float vLight;
+flat out ivec2 vCrown;
+// Towards the sun, in the frame of the picture.
+flat out vec2 vSun;
 flat out vec4 vTint;
+flat out float vRadius;
 flat out vec2 vCell;
 void main() {
   vec2 corner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1));
@@ -42,32 +52,46 @@ void main() {
   float facing = dot(offset, uShade) / max(.001, length(uShade));
   // Match treeShadows' swept crown along the sun ray. The apex travels farther than the lower branches.
   if (uShadow == 1) p += uShade * aStamp.w * (uArt == 2 ? .64 + .37 * facing : 1.);
+  ${
+    drawn
+      ? `vCrown = ivec2(drawnShape(int(aCell.x)), int(aCell.w * .5));
+  if (vCrown.x >= 0) p = aStamp.xy + (c * 1.12 + (uShadow == 1 ? drawnShadow(uArt == 1 ? 0 : uArt - 2).xy : vec2(0.))) * aStamp.z * ${2 * VEGETATION_BRUSH_SCALE};`
+      : 'vCrown = ivec2(-1);'
+  }
   gl_Position = vec4((uM * vec3(p, 1.)).xy, 0., 1.);
   // The models use the same local axes as the horizontal sheet in forestSheets.
-  vUv = uArt == 2 ? vec2(corner.x, 1. - corner.y) : aCell.w > .5 ? corner.yx : corner;
+  vUv = vCrown.x >= 0 ? c * 1.12 : uArt == 2 ? vec2(corner.x, 1. - corner.y) : mod(aCell.w, 2.) > .5 ? corner.yx : corner;
   vLight = 1.035 - .28 * facing;
+  vec2 sun = -uShade / max(.001, length(uShade));
+  vSun = vec2(dot(sun, aCell.yz), dot(sun, vec2(-aCell.z, aCell.y)));
   vTint = aTint;
+  vRadius = aStamp.z * ${2 * VEGETATION_BRUSH_SCALE};
   vCell = vec2(mod(aCell.x, uGrid.x), floor(aCell.x / uGrid.x));
 }`;
 // Shade times the tint, snow on the lit clumps, the ink over both; premultiplied. The shadow is the crown's coverage.
 // The level is the nearest larger one for the crown's size on screen, sampled bilinearly: trilinear filtering blurred
 // a 12–20 px crown into a soft spot. What that level averages away comes back as contrast: the coverage edge is
 // sharpened, the ink and the shade are steepened by the level.
-const FS = `#version 300 es
+const FS = (drawn: boolean) => `#version 300 es
 precision highp float;
 // uShadow is shared with the vertex stage, whose ints are highp: D3D11 refuses to link differing precisions.
 precision highp int;
 uniform sampler2D uAtlas;
 uniform vec2 uGrid;
-uniform vec3 uInk;
+uniform vec3 uInk, uFill, uSheet;
 uniform float uInkWeight, uShadowAlpha, uDim;
 uniform int uShadow, uArt;
 in vec2 vUv;
 in float vLight;
+flat in ivec2 vCrown;
+flat in vec2 vSun;
 flat in vec4 vTint;
+flat in float vRadius;
 flat in vec2 vCell;
 out vec4 outColor;
+${drawn ? DRAWN_CROWN_ALONE : ''}
 void main() {
+${drawn ? DRAWN_MAIN : ''}
   float side = uArt == 2 ? ${TOWN_PLANS.cell}. : ${TREE_ATLAS.cell}.;
   vec2 texels = vUv * side;
   float level = clamp(floor(log2(max(length(dFdx(texels)), length(dFdy(texels))))), 0., uArt == 2 ? ${PLAN_LAST_MIP}. : ${LAST_MIP}.);
@@ -83,9 +107,16 @@ void main() {
     // Same bark and foliage decoder as sheetLight. Sky exposure is baked, the key light stays opposite the shadow.
     vec3 raw = t.rgb / t.a;
     float leaf = smoothstep(-.012, .045, raw.g - raw.r);
+    float light = vLight;
+    // The grown species tell how their foliage faces (forestLooks.ts lookFacing): the same light as on the standing tree.
+    if (leaf > .5 && vCell.y * uGrid.x + vCell.x > .5 && vCell.y * uGrid.x + vCell.x < ${TREE_SPECIES.length}. - .5) {
+      vec2 f = (raw.rb / max(.02, raw.g) - vec2(.45, .50)) / vec2(.35, .45);
+      f /= max(1., length(f));
+      light = 1.16 + .55 * dot(f, vSun);
+    }
     vec3 crown = mix(raw, vTint.rgb * clamp(2.04 * raw.g - .08, .22, 1.79), leaf);
     crown = mix(crown, vec3(.945, .953, .937), vTint.a * smoothstep(.18, .64, raw.g));
-    outColor = vec4(crown * vLight * uDim * a, a);
+    outColor = vec4(crown * light * uDim * a, a);
     return;
   }
   float shade = uArt == 1 ? t.r / max(t.a, 1e-3) : clamp(.6 + (t.r - .6) * (1.3 + .25 * level), 0., 1.);
@@ -94,6 +125,22 @@ void main() {
   c = mix(c, uArt == 1 ? uInk * .5 : uInk, min(1., uArt == 1 ? 1.3 * ink : ink * uInkWeight * (1. + .6 * level)));
   outColor = vec4(c * uDim * a, a);
 }`;
+
+/** The woods' own crowns (vegetation/drawnCrown.glsl), on the Painted map (uArt 1) and on the sheets (3 Parchment, 4 engraved). */
+const DRAWN_MAIN = `  if (vCrown.x >= 0) {
+    int medium = uArt == 1 ? 0 : uArt - 2;
+    float pixel = max(length(dFdx(vUv)), length(dFdy(vUv)));
+    DrawnHit hit = drawnAbove(vCrown.x, vCrown.y, vUv, pixel);
+    if (hit.cover <= 0.) discard;
+    if (uShadow == 1) {
+      outColor = vec4(uInk, 1.) * hit.cover * drawnShadow(medium).z * uShadowAlpha;
+      return;
+    }
+    vec3 leaf = drawnWash(medium, medium > 0 ? mix(uFill, uInk, vTint.r) : vTint.rgb, uInk);
+    vec3 crown = drawnPaint(hit, medium, vCrown.y, drawnForm(vCrown.x).y, leaf, uInk, uSheet, vec4(.945, .953, .937, vTint.a), DRAWN_SUN, pixel, vRadius);
+    outColor = vec4(crown * uDim * hit.cover, hit.cover);
+    return;
+  }`;
 
 /** The atlas image, decoded once for every context: straight shade, ink and coverage, no colour conversion. */
 let atlasImage: Promise<ImageBitmap> | undefined;
@@ -109,11 +156,15 @@ const hexRgb = (hex: string): [number, number, number] => {
   return [((v >> 16) & 255) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255];
 };
 const byHeight = (a: CanopyTree, b: CanopyTree): number => a.h + a.r * 0.6 - (b.h + b.r * 0.6);
-export type TownTreeAtlas = 'painted' | 'inked' | 'satellite';
+export type TownTreeAtlas = 'painted' | 'inked' | 'satellite' | 'paper';
+/** The looks whose town trees are the crowns of their woods: a program of their own. */
+const drawnArt = (art: TownTreeAtlas): boolean => art === 'inked' || art === 'paper';
 
 export class TreeStamps {
-  private program?: Program;
-  private pending?: PendingProgram;
+  private readonly programs: [pictures?: Program, drawn?: Program] = [];
+  private readonly pending: [PendingProgram?, PendingProgram?] = [];
+  /** The program of the look drawn last. */
+  private wants = 0;
   private readonly atlases = new Map<TownTreeAtlas, { texture: WebGLTexture; charge: Allocation }>();
   /** The decoded picture of each atlas, once loaded. */
   private readonly images = new Map<TownTreeAtlas, ImageBitmap | Awaited<ReturnType<typeof inkedTownCrownTexture>>>();
@@ -129,7 +180,7 @@ export class TreeStamps {
     private readonly invalidate: () => void,
   ) {}
   get linked(): boolean {
-    return !!this.program;
+    return !!this.programs[this.wants];
   }
   get bytes(): number {
     let bytes = this.count * STRIDE * 4;
@@ -137,13 +188,13 @@ export class TreeStamps {
     return bytes;
   }
   /** Issues the program's link, or finishes it once linked (`parallel`: polled; else at once). */
-  link(parallel: boolean): void {
-    if (this.program) return;
-    this.pending ??= startProgram(this.gl, VS, FS);
-    if (programLinked(this.gl, this.pending, parallel)) {
-      const pending = this.pending;
-      this.pending = undefined;
-      this.program = finishProgram(this.gl, pending);
+  link(parallel: boolean, art: TownTreeAtlas = 'painted'): void {
+    const k = (this.wants = Number(drawnArt(art)));
+    if (this.programs[k]) return;
+    const pending = (this.pending[k] ??= startProgram(this.gl, VS(!!k), FS(!!k)));
+    if (programLinked(this.gl, pending, parallel)) {
+      this.pending[k] = undefined;
+      this.programs[k] = finishProgram(this.gl, pending);
     }
   }
   /** The tree season of each town, as a key: the stamps are built again when it changes. */
@@ -180,9 +231,10 @@ export class TreeStamps {
       if (!season) seasons.set(altitude, (season = treeSeason(altitude)));
       // The modelled trees near the camera (TreeYards.modelled) keep one kind all year: no flowering stand-in here.
       const plan = art === 'satellite' ? satelliteTownTreeBrush(t, biome, season) : undefined;
-      const b = plan ?? (art === 'inked' ? inkedTownTreeBrush(t, biome, season, value) : townTreeBrush(t, biome, season, value, false));
-      const height = plan ? plan.heightPerRadius * t.r : t.h + t.r * 0.6;
-      data.set([t.x, t.y, b.half * t.r, height, ...b.tint, b.snow, b.brush, Math.cos(b.turn), Math.sin(b.turn), b.mirror ? 1 : 0], i * STRIDE);
+      const b = plan ?? (art === 'paper' ? paperTownMark(t, biome, season) : art === 'inked' ? inkedTownTreeBrush(t, biome, season, value) : townTreeBrush(t, biome, season, value, false));
+      const own = drawnArt(art) && crownShape(b.brush) >= 0;
+      const height = plan ? PLAN_SHADOW * t.r : t.h + t.r * 0.6;
+      data.set([t.x, t.y, own ? t.r * (0.5 / VEGETATION_BRUSH_SCALE) : b.half * t.r, height, ...b.tint, b.snow, b.brush, Math.cos(b.turn), Math.sin(b.turn), (b.mirror ? 1 : 0) + 2 * (b.seed ?? 0)], i * STRIDE);
     });
     if (!this.vao) {
       this.vao = gl.createVertexArray()!;
@@ -205,6 +257,7 @@ export class TreeStamps {
   }
   /** True once the atlas is on the GPU; starts its load on the first call. */
   private uploadAtlas(art: TownTreeAtlas): boolean {
+    if (art === 'paper') art = 'inked';
     if (this.atlases.has(art)) return true;
     const source = this.images.get(art);
     if (!source) {
@@ -253,15 +306,16 @@ export class TreeStamps {
   draw(worldToClip: Float32Array, look: TownTrees, night: boolean, stats?: LiveLayerStats, art: TownTreeAtlas = 'painted', shadows?: HouseShadowMode): void {
     art = this.available(art);
     const gl = this.gl,
-      p = this.program,
+      p = this.programs[Number(drawnArt(art))],
       n = this.count;
-    const atlas = this.atlases.get(art);
+    const atlas = this.atlases.get(art === 'paper' ? 'inked' : art);
     if (!p || !atlas || this.built?.art !== art || !this.vao || !n) return;
     const sun = art === 'satellite' && shadows?.kind === 'solar' ? shadows.light : undefined;
     const cast = art !== 'satellite' || !!sun;
     const reach = sun ? Math.min(1.95, sun.lengthPerMetre) : 0;
-    const ink = sun?.tint ?? hexRgb(look.ink);
-    const inked = art === 'inked';
+    const sheet = art === 'paper' ? look.sheet : undefined;
+    const ink = sun?.tint ?? hexRgb(sheet?.ink ?? look.ink);
+    const inked = drawnArt(art);
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.STENCIL_TEST);
     gl.enable(gl.BLEND);
@@ -273,10 +327,14 @@ export class TreeStamps {
     else gl.uniform2f(p.u.uShade, SHADE.x * look.shadowLength, SHADE.y * look.shadowLength);
     const grid = art === 'satellite' ? TOWN_PLANS : TREE_ATLAS;
     gl.uniform2f(p.u.uGrid, inked ? VEGETATION_CROWN_COLUMNS : grid.columns, inked ? VEGETATION_CROWN_ROWS : grid.rows);
-    gl.uniform1i(p.u.uArt, art === 'satellite' ? 2 : Number(inked));
+    gl.uniform1i(p.u.uArt, art === 'satellite' ? 2 : sheet ? (sheet.engraved ? 4 : 3) : Number(inked));
+    if (sheet) {
+      gl.uniform3f(p.u.uFill, ...hexRgb(sheet.fill));
+      gl.uniform3f(p.u.uSheet, ...hexRgb(sheet.paper));
+    }
     gl.uniform3f(p.u.uInk, ink[0], ink[1], ink[2]);
     gl.uniform1f(p.u.uInkWeight, look.inkWeight);
-    gl.uniform1f(p.u.uShadowAlpha, sun ? Math.min(look.shadowAlpha, sun.tint[3]) : look.shadowAlpha * (night ? 0.5 : 1));
+    gl.uniform1f(p.u.uShadowAlpha, sun ? Math.min(look.shadowAlpha, sun.tint[3]) : (inked ? 1 : look.shadowAlpha) * (night ? 0.5 : 1));
     gl.uniform1f(p.u.uDim, night ? 0.43 : 1);
     gl.uniform1i(p.u.uAtlas, 0);
     gl.activeTexture(gl.TEXTURE0);
@@ -304,11 +362,14 @@ export class TreeStamps {
       }
       if (this.vao) gl.deleteVertexArray(this.vao);
       if (this.buffer) gl.deleteBuffer(this.buffer);
-      if (this.program) gl.deleteProgram(this.program.program);
-      if (this.pending) deletePending(gl, this.pending);
+      for (const k of [0, 1]) {
+        if (this.programs[k]) gl.deleteProgram(this.programs[k]!.program);
+        if (this.pending[k]) deletePending(gl, this.pending[k]!);
+      }
     }
     this.atlases.clear();
-    this.vao = this.buffer = this.program = this.pending = this.built = undefined;
+    this.programs.length = this.pending.length = 0;
+    this.vao = this.buffer = this.built = undefined;
     this.count = 0;
   }
 }

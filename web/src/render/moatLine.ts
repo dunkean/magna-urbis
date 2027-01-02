@@ -20,6 +20,14 @@ type Shape = { outer: Point[]; holes: Point[][] };
 /** Shortest scarp run of the 3D terrain cut (m): the ground is sampled on grids of 2 m and more, so a steeper lip would
  * stair-step. The revetment faces give the crisp wall at close range. */
 export const TERRAIN_MIN_SCARP = 2.5;
+/** Run of a facing from its lip to the bed (m): longer than the diagonal of a cell of that ground (2.83 m). With the ground behind
+ * it dug nearly upright (`FACED_GROUND_SCARP`), no cell across the lip comes through the masonry. */
+export const FACING_RUN = 3;
+export const FACED_GROUND_SCARP = 0.8;
+/** The form the ground is dug in, and its shortest scarp: a faced ditch leaves its batter to the facing. */
+export const groundForm = (form: MoatForm): [MoatForm, number] => (form.revetment === 'earth' ? [form, TERRAIN_MIN_SCARP] : [{ ...form, scarp: 0 }, FACED_GROUND_SCARP]);
+/** The shortest scarp one sees: the facing's, or the ground's. */
+export const shownScarp = (form: MoatForm): number => (form.revetment === 'earth' ? TERRAIN_MIN_SCARP : FACING_RUN);
 /** Half window (stations) of the low-pass of the offset between the engine's heights and a renderer's ground. */
 const FRAME_HALF_WINDOW = 2;
 /** The bed stays this far under the lower lip, the water this far under the lowest lip of its reach (m). */

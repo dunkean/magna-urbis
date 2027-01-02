@@ -14,11 +14,14 @@ import { hex6 } from '../../render/city3d/materials';
 import { buildingVolumeId } from './worldPicking';
 import {
   assignPalette,
+  assignWear,
   assignedPalette,
+  assignedWear,
   blockPaletteId,
   CULTURE_COLOURS,
   findPalette,
   inheritedPalette,
+  inheritedWear,
   PALETTE_NAME_LENGTH,
   PRESET_PALETTES,
   quarterPaletteId,
@@ -31,6 +34,8 @@ import {
   type PaletteSwatch,
   type PaletteTarget,
 } from '../buildingPalettes';
+import { isHouseWear, WEAR_DEGREES, type HouseWearChoice } from '../../render/houseWear';
+import { WEAR_TEXT } from './wearTexts';
 import '../paletteSection.css';
 
 registerMessages(Object.fromEntries(Object.entries(french).map(([en, fr]) => [en, { en, fr }])));
@@ -132,7 +137,7 @@ export function mountPaletteSection(host: HTMLElement, state: PageState, actions
     open = false;
 
   /** One undo step, and the houses concerned painted again: no run of the town. */
-  function change(next: (settings: PaletteSettings | undefined) => PaletteSettings): void {
+  function change(next: (settings: PaletteSettings | undefined) => PaletteSettings, name = 'House colours'): void {
     if (state.busy) {
       actions.toast('Wait for the current operation to finish.');
       drawn = null;
@@ -141,7 +146,7 @@ export function mountPaletteSection(host: HTMLElement, state: PageState, actions
     const apply = (): void => {
       state.settings.palettes = next(state.settings.palettes);
     };
-    if (history) history.note('House colours', apply);
+    if (history) history.note(name, apply);
     else {
       apply();
       actions.touchRecipe();
@@ -222,6 +227,18 @@ export function mountPaletteSection(host: HTMLElement, state: PageState, actions
     }
     return details;
   }
+  function wear(settings: PaletteSettings | undefined): HTMLElement {
+    const list = named(element('select'), WEAR_TEXT.title),
+      alone = target!.level === 'town' || target!.level === 'sites',
+      name = (choice: HouseWearChoice): string => translate(WEAR_TEXT[choice]);
+    list.title = translate(WEAR_TEXT.help);
+    // A town has nothing around it to follow.
+    if (!alone) list.append(new Option(withName(WEAR_TEXT.around, name(inheritedWear(state.world, settings, target!))), ''));
+    list.append(...(['auto', ...WEAR_DEGREES] as const).map(choice => new Option(name(choice), choice)));
+    list.value = assignedWear(settings, target!) ?? (alone ? 'auto' : '');
+    list.onchange = () => change(current => assignWear(current, target!, isHouseWear(list.value) && !(alone && list.value === 'auto') ? list.value : undefined), WEAR_TEXT.title);
+    return list;
+  }
   function draw(): void {
     const settings = state.settings.palettes;
     if (drawn === settings) return;
@@ -253,7 +270,7 @@ export function mountPaletteSection(host: HTMLElement, state: PageState, actions
         chips.append(chip);
       }
     chips.hidden = !chips.childElementCount;
-    root.replaceChildren(element('h4', '', 'Roof and wall colours'), picker, chips, editor(shown));
+    root.replaceChildren(element('h4', '', 'Roof and wall colours'), picker, chips, editor(shown), element('h4', '', WEAR_TEXT.title), wear(settings));
   }
   draw();
   const off = [

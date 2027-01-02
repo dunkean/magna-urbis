@@ -14,7 +14,6 @@ import { cancelStandalonePlacement } from '../page/standalonePlacement';
 import { stickySelection } from '../editingTools';
 import { modelledTrees, showModelledTrees } from '../page/worldTrees';
 import { mapNotInCode } from '../cityCode';
-import { machineDecision } from '../machineTier';
 import { numberLocale, onLanguageChange, translate } from '../i18n';
 import { CULTURE_LABELS } from '../../gen/options';
 import { isTilted } from '../../render/world/camera';
@@ -373,7 +372,7 @@ export function mountSimpleInterface(state: PageState, actions: PageActions): vo
       doing('Tracing paper', () => askTracing('pick')),
       action('Open a code', '#city-code-import'),
       action('Import a real place', '#osm-open'),
-      action('Azgaar map', '#city-code-open'),
+      action('Import an Azgaar map', '#city-code-open'),
       action('Trace coastline', '#terrain-coast-trace'),
     ],
     [
@@ -393,6 +392,7 @@ export function mountSimpleInterface(state: PageState, actions: PageActions): vo
       action('Reset every setting', '#settings-reset'),
       action('Copy for debugging', '#city-code-chip-debug'),
       action('Recent changes', '#changelog-open'),
+      action('Building gallery', '#building-gallery-open'),
       action('Links', '#project-links-open'),
       action('Download app', '#desktop-download'),
       beta,
@@ -418,7 +418,7 @@ export function mountSimpleInterface(state: PageState, actions: PageActions): vo
     steps,
     make('span', 'simple-gap'),
     languages,
-    action('Open', '#import-open', 'simple-quiet'),
+    action('Open a map', '#import-open', 'simple-quiet'),
     action('Save', '#save-map', 'simple-quiet'),
     action('Export', '#export-open', 'simple-gold'),
     more,
@@ -927,8 +927,6 @@ export function mountSimpleInterface(state: PageState, actions: PageActions): vo
     const three = !!state.world && isTilted(state.client.viewer.getView());
     flat.setAttribute('aria-pressed', String(!three));
     tilted.setAttribute('aria-pressed', String(three));
-    // Modelled trees from the first tilt where the machine carries them; the switch beside 3D keeps the user's choice.
-    if (three && !state.busy && state.settings.appearance?.city?.trees3d === undefined && machineDecision().tier === 'capable' && worldTreesAvailable(state.world!, state.settings)) showModelledTrees(state, actions, true);
     trees.hidden = !three || !worldTreesAvailable(state.world!, state.settings);
     trees.setAttribute('aria-pressed', String(modelledTrees(state)));
     roofs.textContent = translate(INSIDE.roofs);

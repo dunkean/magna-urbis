@@ -229,32 +229,48 @@ function withoutRetiredSpans(path: Point[], retired: readonly RegionalBridge[]):
   }
   return pieces;
 }
-const shownNetworks = new WeakMap<object, { roads?: readonly RegionalRoad[]; bridges?: readonly RegionalBridge[]; layouts: readonly Layout[]; out: { roads?: RegionalRoad[]; bridges?: RegionalBridge[] } }>();
+interface ShownNetwork {
+  roads?: readonly RegionalRoad[];
+  bridges?: readonly RegionalBridge[];
+  layouts: readonly Layout[];
+  /** What is left of the roads, each piece with the index of its road. */
+  pieces?: { road: number; path: Point[] }[];
+  decks?: RegionalBridge[];
+  /** The same answer to the same list, for the caches of the map. */
+  answers: WeakMap<object, { roads?: RegionalRoad[]; bridges?: RegionalBridge[] }>;
+}
+/** By the line of the first road: the editor and the map each hold their own list of the same roads. */
+const shownNetworks = new WeakMap<object, ShownNetwork>();
+const sameLines = (a: readonly RegionalRoad[] | undefined, b: readonly RegionalRoad[] | undefined): boolean => a === b || (!!a && !!b && a.length === b.length && a.every((r, i) => r.path === b[i].path && r.width === b[i].width));
+const sameTowns = (a: readonly Layout[], b: readonly Layout[]): boolean => a.length === b.length && a.every((l, i) => l === b[i] || b.includes(l));
 /** The regional roads and decks a 2D map draws around native towns, owned exactly as the 3D ground and decks are
  * (city3d `outsideUrbanStreets`, `cityBridgeStreets`): a regional road is drawn outside the towns' road ownership only,
  * where the town draws its own approaches bending onto its decks, and a regional deck that a town crossing replaces
  * is not drawn. No regional road ends on a curtain away from its gates or at the landing of a deck retired there: it
- * goes back to its last junction (urbanNetwork `backToJunctions`). Town bridge records with a `kind` stay. Memoized per network and layouts, never per frame. */
+ * goes back to its last junction (urbanNetwork `backToJunctions`). Town bridge records with a `kind` stay. Cut once per network and layouts, never per frame. */
 export function cityRegionalNetwork<R extends RegionalRoad, B extends RegionalBridge>(roads: readonly R[] | undefined, bridges: readonly B[] | undefined, layouts: readonly Layout[]): { roads?: R[]; bridges?: B[] } {
   if (!layouts.length) return { roads: roads as R[] | undefined, bridges: bridges as B[] | undefined };
-  const key = (roads ?? bridges) as object | undefined;
-  if (!key) return {};
-  const memo = shownNetworks.get(key);
-  if (memo && memo.roads === roads && memo.bridges === bridges && memo.layouts.length === layouts.length && memo.layouts.every((l, i) => l === layouts[i])) return memo.out as { roads?: R[]; bridges?: B[] };
+  const key = roads?.[0]?.path ?? bridges;
+  if (!key) return { roads: roads as R[] | undefined };
+  let net = shownNetworks.get(key);
+  if (!net || net.bridges !== bridges || !sameLines(net.roads, roads) || !sameTowns(net.layouts, layouts)) shownNetworks.set(key, (net = cutNetwork(roads, bridges, layouts)));
+  const list = roads ?? key;
+  let answer = net.answers.get(list);
+  if (!answer) net.answers.set(list, (answer = { roads: roads && net.pieces?.map(({ road, path }) => ({ ...roads[road], path })), bridges: net.decks }));
+  return answer as { roads?: R[]; bridges?: B[] };
+}
+function cutNetwork(roads: readonly RegionalRoad[] | undefined, bridges: readonly RegionalBridge[] | undefined, layouts: readonly Layout[]): ShownNetwork {
   const retired = (bridges ?? []).filter(b => typeof (b as { kind?: unknown }).kind !== 'string' && urbanReplacesCrossing({ path: [b.a, b.b], widths: [b.width, b.width], rank: 0, role: 'bridge' }, layouts));
   // A deck retired at a wall took the road that led only to it: its pieces go back to their junctions.
   const landings = retired.filter(b => wallLanding({ path: [b.a, b.b] }, layouts)).flatMap(b => [b.a, b.b]);
-  const shown =
+  const pieces =
     roads &&
     outsideUrbanStreets(
       roads.flatMap((r, i) => withoutRetiredSpans(r.path, retired).map(path => ({ path, widths: path.map(() => r.width), rank: i, role: 'regional' }))),
       layouts as Layout[],
       landings,
-    ).map(s => ({ ...roads[s.rank], path: s.path }));
-  const decks = bridges?.filter(b => !retired.includes(b));
-  const out = { roads: shown, bridges: decks };
-  shownNetworks.set(key, { roads, bridges, layouts: layouts.slice(), out });
-  return out;
+    ).map(s => ({ road: s.rank, path: s.path }));
+  return { roads, bridges, layouts: layouts.slice(), pieces, decks: bridges?.filter(b => !retired.includes(b)), answers: new WeakMap() };
 }
 
 /** Probe budget of one crossing (clearance tracing over its window plus bank bisections) and bank precision (m). */

@@ -42,6 +42,16 @@ pub(super) fn drawn_culture(architecture_culture: Option<&str>, seed: &str, layo
     super::super::forms::sheet::houses(layout, seed, &parcel.id, parcel.block, role.starts_with("dwelling.farm")).map(|c| (c.to_owned(), true))
 }
 
+/// The lot's use as `culture` serves it: drawn in another culture than the town's, a yamen becomes a town hall.
+pub(super) fn served<'a>(allocation: &'a super::super::programme::Allocation, culture: &str) -> std::borrow::Cow<'a, super::super::programme::Allocation> {
+    let role = if allocation.culture == culture { allocation.role.as_str() } else { super::super::functions::equivalent(&allocation.role, culture) };
+    if role == allocation.role { return std::borrow::Cow::Borrowed(allocation); }
+    let mut other = allocation.clone();
+    other.label = super::super::roles::label(role, culture);
+    other.role = role.to_owned();
+    std::borrow::Cow::Owned(other)
+}
+
 /// Every procedural site, including civic water buildings and shanties, keeps
 /// its footprint when a scope changes only the roof or storeys.
 pub(super) fn apply_massing_overrides(request: &mut Value, layout: &Layout, partition: &Partition,

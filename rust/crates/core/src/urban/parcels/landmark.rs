@@ -14,6 +14,7 @@ use super::contacts::Front;
 use super::occupation::{Frame, Occupancy, circle, clip_parts, inscribed_by, inset};
 use super::cut_geometry::{Plane, clip, distance, ring_area, add, dot, length, normal, scale, sub, unit};
 use crate::rng::Rng;
+use crate::urban::forms::shapes;
 use crate::urban::{Point, Shape};
 
 pub(super) type Part = (Vec<Point>, Option<Vec<Point>>, &'static str);
@@ -78,6 +79,15 @@ impl Site<'_> {
     pub(super) fn small(&mut self, s0: f64, s1: f64, t0: f64, t1: f64, label: &'static str) -> bool {
         let r = clip(self.b, &self.f.rect(s0, s1, t0, t1));
         let ok = r.len() >= 3 && ring_area(&r).abs() >= 1.0;
+        if ok {
+            self.out.push((r, None, label));
+        }
+        ok
+    }
+    /// A post, a mast or a standing stone: kept whole or not at all.
+    pub(super) fn post(&mut self, s0: f64, s1: f64, t0: f64, t1: f64, label: &'static str) -> bool {
+        let r = clip(self.b, &self.f.rect(s0, s1, t0, t1));
+        let ok = r.len() == 4 && ring_area(&r).abs() > 0.9 * (s1 - s0) * (t1 - t0);
         if ok {
             self.out.push((r, None, label));
         }
@@ -174,7 +184,7 @@ pub(super) fn family(pack: &str) -> &'static str {
         _ if pack.starts_with("EUR-EAST") => "orthodox",
         _ if pack.starts_with("AF-MAG") || pack.starts_with("AF-NILE") => "maghreb",
         _ if pack.starts_with("AS-MIDE") => "persian",
-        _ if pack.starts_with("AS-CHI") || pack.starts_with("AS-KOR") => "chinese",
+        _ if pack.starts_with("AS-CHI") || pack.starts_with("AS-KOR") || pack == "AS-SEA-B04" => "chinese",
         _ if pack.starts_with("AS-JAP") => "japanese",
         _ if pack.starts_with("AS-IND") || pack.starts_with("AS-SEA") => "indic",
         _ if pack.starts_with("MED-ANT") => "antique",
@@ -216,6 +226,17 @@ pub(super) fn massing(
         if role == "worship.cathedral" && w.min(d) >= 28.0 {
             x.s0+=4.0;x.s1-=4.0;x.ta+=5.0;x.t1-=4.0;
         }
+    }
+    // A people with a house of its own raises its public buildings as greater ones of the same hands.
+    if let Some(ground) = o.morph.value["id"].as_str().and_then(|id| super::super::activities::town_typology(id.split('/').next()?)).and_then(|own| shapes::public(own, role)).and_then(shapes::ground) {
+        let fore = ground.garden[0].max(0.02 * d).min(0.25 * d);
+        let (across, deep) = (w.min(ground.long[1]), (d - fore).min(ground.deep[1]));
+        // Two lots of one size do not hold two houses of one size.
+        let (across, deep) = ((rng.range(0.78, 1.0) * across).max(ground.long[0].min(across)), (rng.range(0.78, 1.0) * deep).max(ground.deep[0].min(deep)));
+        if across >= ground.long[0] && deep >= ground.deep[0] && x.bar(m, across, ta + fore, ta + fore + deep, "building") && matches!(x.out.as_slice(), [(ring, None, _)] if ring.len() == 4 && ring_area(ring).abs() > 0.995 * across * deep) {
+            return Some(x.out);
+        }
+        x.out.clear();
     }
     // The forms of `monuments` come first: a role one of its families builds
     // never reaches the older forms below.
@@ -262,20 +283,28 @@ pub(super) fn massing(
         || (style == "american" && role.starts_with("worship.temple"))
     {
         // Stepped pyramid: concentric terraces and the shrine on top.
-        let side = (0.7 * short).clamp(12.0, 60.0);
-        let (c, t) = (m, ta + d * 0.55);
+        // Broader than deep or the reverse, its steps steep or wide; two shrines share the top of some Mexica ones.
+        let side = (rng.range(0.6, 0.8) * short).clamp(12.0, 60.0);
+        let long = if d > 1.1 * w { rng.range(0.95, 1.2) } else { 1.0 };
+        let (c, t) = (m, ta + d * rng.range(0.52, 0.6));
         let steps = 3;
+        let share = rng.range(0.17, 0.27);
         for k in 0..steps {
-            let o2 = side * 0.5 * (1.0 - k as f64 / (steps as f64 + 1.0));
-            let i2 = side * 0.5 * (1.0 - (k + 1) as f64 / (steps as f64 + 1.0));
+            let o2 = side * 0.5 * (1.0 - k as f64 * share);
+            let i2 = side * 0.5 * (1.0 - (k + 1) as f64 * share);
             x.ring(
-                [c - o2, c + o2, t - o2, t + o2],
-                [c - i2, c + i2, t - i2, t + i2],
+                [c - o2, c + o2, t - long * o2, t + long * o2],
+                [c - i2, c + i2, t - long * i2, t + long * i2],
                 "terrace",
             );
         }
-        let top = side * 0.5 / (steps as f64 + 1.0);
-        x.rect(c - top, c + top, t - top, t + top, "shrine");
+        let top = side * 0.5 * (1.0 - steps as f64 * share);
+        if style == "american" && top >= 3.0 && rng.chance(0.45) {
+            x.rect(c - top, c, t - long * top, t + long * top, "shrine");
+            x.rect(c, c + top, t - long * top, t + long * top, "shrine");
+        } else {
+            x.rect(c - top, c + top, t - long * top, t + long * top, "shrine");
+        }
     } else if role.starts_with("worship.") && !matches!(role, "worship.wayside")
         || is("civic.drum-tower")
     {
@@ -293,8 +322,15 @@ pub(super) fn massing(
     {
         castle(&mut x, role, style, o.seed)?;
     } else if is("defence.tower") || is("worship.wayside") {
-        let s = (0.45 * short).clamp(4.0, 12.0);
-        x.bar(m, s, ta + (d - s) * 0.5, ta + (d + s) * 0.5, "tower");
+        let s = (rng.range(0.3, 0.5) * short).clamp(4.0, 12.0);
+        // Free on its ground, or with the guard's room at its foot.
+        let guard = is("defence.tower") && w >= s + 6.0 && rng.chance(0.55);
+        let at = ta + (d - s) * if guard { 0.1 } else { rng.range(0.1, 0.5) };
+        x.bar(m, s, at, at + s, "tower");
+        if guard {
+            let (p, q) = if rng.chance(0.5) { (m + 0.5 * s, (m + 0.5 * s + 7.0).min(s1)) } else { ((m - 0.5 * s - 7.0).max(s0), m - 0.5 * s) };
+            x.rect(p, q, at, at + (0.9 * s).clamp(3.5, 6.5), "annex");
+        }
     } else if is("civic.townhall") || is("civic.council-house") || is("civic.guildhall") {
         // Hall on the street; a town hall raises a belfry in its middle.
         let depth = (0.45 * d).clamp(9.0, 18.0);
@@ -322,6 +358,8 @@ pub(super) fn massing(
                 "wing",
             );
         }
+    } else if o.house.is_some() {
+        return None;
     } else if is("civic.bathhouse") || is("civic.hammam") || is("civic.thermae") {
         // Cold, warm and hot rooms in a row, the furnace behind.
         let bw = (0.6 * w).clamp(8.0, if is("civic.thermae") { 50.0 } else { 18.0 });
@@ -650,7 +688,7 @@ mod wall_options_tests {
         let mut morph=super::super::super::resolve("medina","culture","auto","core",1.0,&serde_json::json!({}),"parcels").unwrap();
         let preview=|morph:&Morph| {
             let o=Occupancy {morph,zone:"core",function:"collective",role:"defence.kasbah",landmark:true,
-                party_walls:false,wealth:0.9,seed:"kasbah",pack:"AF-MAG",court_lot:false,court_kept:None,ward:None};
+                party_walls:false,wealth:0.9,seed:"kasbah",pack:"AF-MAG",court_lot:false,court_kept:None,ward:None, house: None};
             massing(&o,&b,f,(0.0,60.0,0.0,80.0),&mut Rng::new("kasbah")).unwrap()
         };
         let before=preview(&morph);
@@ -995,7 +1033,7 @@ mod castle_tests {
         let f = Frame { u: Point { x: 1.0, y: 0.0 }, n: Point { x: 0.0, y: 1.0 }, t0: 0.0 };
         let morph: Morph = super::super::super::resolve("medina", "culture", "auto", "core", 1.0, &serde_json::json!({}), "parcels").unwrap();
         let o = Occupancy { morph: &morph, zone: "core", function: "collective", role, landmark: true,
-            party_walls: false, wealth: 0.9, seed, pack: "EUR-WEST", court_lot: false, court_kept: None, ward: None };
+            party_walls: false, wealth: 0.9, seed, pack: "EUR-WEST", court_lot: false, court_kept: None, ward: None, house: None };
         massing(&o, &b, f, (0.0, w, 0.0, d), &mut Rng::new(seed)).unwrap()
     }
 

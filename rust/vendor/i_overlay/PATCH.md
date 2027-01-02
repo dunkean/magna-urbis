@@ -16,5 +16,8 @@ see it.
 2. `src/core/extract.rs`, `src/core/extract_ogc.rs`: a contour walk stops once it has taken more steps than the graph has
    links. Unwinding builds (native, threaded WASM) panic, which the callers already catch before retrying on a coarser grid;
    aborting builds (single-thread WASM) drop the contour. Upstream 9.5.0 has no such bound.
+3. `src/split/grid_layout.rs`: above 16 000 segments, a segment that spans several columns is boxed column by column. The height
+   at each border came from a rounded slope, then was counted up one by one to the true value: for a segment as long as the
+   drawing, tens of millions of steps, and boxes far taller than their piece. Both bounds are now computed directly.
 
 Upgrading to 9.x would remove the first change, but it moves vertices everywhere and changes the API.

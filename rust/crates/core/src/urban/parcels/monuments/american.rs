@@ -6,13 +6,15 @@ use super::utility::{edges, holed, laid};
 use super::{Brief, Site};
 use crate::rng::Rng;
 
-pub(super) fn build(x: &mut Site, q: &Brief, _rng: &mut Rng) -> bool {
+pub(super) fn build(x: &mut Site, q: &Brief, rng: &mut Rng) -> bool {
     let native = q.culture.starts_with("native-") || q.culture == "mississippian";
     if !(q.family == "american" || native || matches!(q.culture, "aztec" | "maya" | "inca")) {
         return false;
     }
     laid(x, |x| {
-        if q.is("civic.ballcourt") {
+        if matches!(q.culture, "aztec" | "maya") && q.any(&["worship.pyramid-precinct", "worship.temple", "worship.huaca"]) {
+            pyramid(x, q, rng)
+        } else if q.is("civic.ballcourt") {
             ballcourt(x)
         } else if q.is("civic.kallanka") {
             kallanka(x)
@@ -28,6 +30,55 @@ pub(super) fn build(x: &mut Site, q: &Brief, _rng: &mut Rng) -> bool {
             false
         }
     })
+}
+
+/// A temple on its pyramid: terraces one in the other, a stair up the front that stands out from them, the shrine on top, or two side
+/// by side for the two gods of a Mexica town. `pyr-1`, `pyr-2`… are each a terrace higher; the stair's pitch is its rule's.
+fn pyramid(x: &mut Site, q: &Brief, rng: &mut Rng) -> bool {
+    const TIER: [&str; 7] = ["pyr-1", "pyr-2", "pyr-3", "pyr-4", "pyr-5", "pyr-6", "pyr-7"];
+    const SHRINE: [&str; 6] = ["pyr-shrine-2", "pyr-shrine-3", "pyr-shrine-4", "pyr-shrine-5", "pyr-shrine-6", "pyr-shrine-7"];
+    let (a, b, c, e) = edges(x);
+    let (w, d, m) = (b - a, e - c, x.mid());
+    let maya = q.culture == "maya";
+    let (tier, slope) = if maya { (3.2, 54.0_f64) } else { (2.6, 45.0_f64) };
+    let twin = !maya && w >= 20.0 && rng.chance(0.5);
+    let (tw, td) = (if twin { rng.range(10.0, 12.5) } else { rng.range(6.0, 9.0) }, rng.range(5.0, 7.0));
+    let set = rng.range(1.2, if maya { 1.6 } else { 2.0 });
+    let run = |n: usize| tier * n as f64 / slope.to_radians().tan();
+    let long = |n: usize| run(n) + set + td + n as f64 * set;
+    let most = if q.is("worship.pyramid-precinct") || q.landmark { 7 - rng.int(0, 1) as usize } else { 3 };
+    let Some(n) = (2..=most).rev().find(|&n| tw + 2.0 * n as f64 * set <= w && long(n) <= d) else { return false };
+    let t0 = c + rng.range(0.5, 1.0) * (d - long(n));
+    // The top: its front edge lies one terrace behind the head of the stair.
+    let (head, top) = (t0 + run(n), t0 + run(n) + set);
+    let half = 0.5 * tw * rng.range(0.56, 0.8);
+    for k in 0..n {
+        let (o, i) = ((n - k) as f64 * set, (n - k - 1) as f64 * set);
+        let (l, r, f, z) = (m - 0.5 * tw - o, m + 0.5 * tw + o, top - o, top + td + o);
+        if k + 1 == n {
+            x.ring([l, r, f, z], [m - 0.5 * tw, m + 0.5 * tw, top, top + td], TIER[k]);
+            continue;
+        }
+        let (il, ir, jf, jz) = (m - 0.5 * tw - i, m + 0.5 * tw + i, top - i, top + td + i);
+        x.rect(l, m - half, f, jf, TIER[k]);
+        x.rect(m + half, r, f, jf, TIER[k]);
+        x.rect(l, il, jf, jz, TIER[k]);
+        x.rect(ir, r, jf, jz, TIER[k]);
+        x.rect(l, r, jz, z, TIER[k]);
+    }
+    x.bar(m, 2.0 * half, t0, head, "pyr-stair");
+    let shrine = SHRINE[n - 2];
+    if twin {
+        x.rect(m - 0.5 * tw, m - 0.6, top, top + td, shrine);
+        x.rect(m + 0.6, m + 0.5 * tw, top, top + td, shrine);
+        x.rect(m - 0.6, m + 0.6, top, top + td, TIER[n - 1]);
+    } else {
+        x.bar(m, tw, top, top + td, shrine);
+    }
+    if t0 - c >= 5.0 {
+        x.bar(m, 3.0, t0 - 4.0, t0 - 1.4, "pyr-altar");
+    }
+    true
 }
 
 /// Ballcourt, an I in plan: a playing alley between two banks (a low bench

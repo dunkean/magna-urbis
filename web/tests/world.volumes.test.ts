@@ -199,7 +199,7 @@ describe('world buildings', () => {
       block = grouped(scene, heights)[0],
       seat = worldSeat(heights, heights.exaggeration),
       appearance = { style: 'cartographic', diagnostic: 'none', colors: { building: '#002040' } } as const;
-    const data = (roof: RoofMode, edges = false) => blockPart(block, blockLevel(block, 30, roof === 'minimal'), worldPaint(scene, { ...appearance, roof, edges }, new TownAltitudes()), seat, 0, 1);
+    const data = (roof: RoofMode, edges = false) => blockPart(block, roof === 'crafted' ? blockLevel(block, 300, 'crafted') : blockLevel(block, 30, roof === 'minimal'), worldPaint(scene, { ...appearance, roof, edges }, new TownAltitudes()), seat, 0, 1);
     const v1 = data('v2', true),
       v2 = data('v2'),
       crafted = data('crafted'),
@@ -250,7 +250,7 @@ describe('world buildings', () => {
     }
     expect(sloped(minimal)).toEqual([]);
     expect(minimal.length).toBeLessThan(v2.length);
-    expect(blockLevel(block, 30, 'overview')).toBe(1);
+    expect(blockLevel(block, 30, 'overview')).toBe(3);
     const textured = (roof: RoofMode, edges = false) => buildingBatches(scene.buildings, block.origin, { appearance: { ...appearance, roof, edges, textured: true }, roofInk: edges, materials: [], snowAltitudes: new TownAltitudes() }, false);
     const pbr = textured('v2', true),
       plain = textured('v2');
@@ -369,10 +369,13 @@ describe('world buildings', () => {
     expect(draw(0.5)).toBeGreaterThan(ribbon);
     expect(draw(0.0001)).toBe(ribbon);
     const [yard] = grouped(scene, heights);
+    expect(yardBlockLevel(yard, 3.4, 2)).toBe(2);
     expect(yardBlockLevel(yard, 3.4, 1)).toBe(1);
-    expect(yardBlockLevel(yard, 3.4, 0)).toBe(0);
+    expect(yardBlockLevel(yard, 6, 2, 0.9)).toBe(2);
     expect(yardBlockLevel(yard, 6, 1, 0.9)).toBe(1);
-    expect(yardBlockLevel(yard, 6, 0, 0.9)).toBe(0);
+    // Every pale next to the camera, for the looks that draw it.
+    expect([12, 9].map(px => yardBlockLevel(yard, px, 1, Infinity, 1, true))).toEqual([0, 1]);
+    expect(yardBlockLevel(yard, 9, 0, Infinity, 1, true)).toBe(0);
     // The depth setting keeps them as it keeps the houses.
     expect(yardBlockLevel(yard, 0.1)).toBe(yard.levels);
     expect(yardBlockLevel(yard, 0.1, 0, Infinity, 2)).toBeLessThan(yard.levels);
@@ -402,7 +405,7 @@ describe('world buildings', () => {
       scene = town(1, heights),
       [block] = grouped(scene, heights),
       paint = worldPaint(scene, { style: 'cartographic', diagnostic: 'none' }, new TownAltitudes()),
-      data = blockPart(block, 2, paint, worldSeat(heights, heights.exaggeration), 0, 1);
+      data = blockPart(block, 3, paint, worldSeat(heights, heights.exaggeration), 0, 1);
     let low = 0;
     for (let i = 1; i < data.length; i += BUILDING_STRIDE) low = Math.min(low, data[i]);
     expect(low).toBeLessThan(-1.5);
@@ -435,13 +438,13 @@ describe('world buildings', () => {
     expect(scene.buildings.length).toBe(40);
     expect(blocks.reduce((n, b) => n + b.buildings.length, 0)).toBe(40);
     // Placed at the map's corner, the houses still go to the blocks of their footprints.
-    expect(blocks.every(block => block.origin[0] >= BUILDING_BLOCK && block.origin[1] >= BUILDING_BLOCK)).toBe(true);
-    for (const block of blocks) expect(block.origin[0] % BUILDING_BLOCK).toBe(0);
+    expect(blocks.every(block => block.origin[0] >= block.side && block.origin[1] >= block.side)).toBe(true);
+    for (const block of blocks) expect(block.origin[0] % block.side).toBe(0);
     const seat = worldSeat(heights, heights.exaggeration),
       paint = worldPaint(scene, { style: 'cartographic', diagnostic: 'none' }, new TownAltitudes()),
       block = blocks[0],
       house = block.buildings[0],
-      data = blockPart(block, 0, paint, seat, 0, 1);
+      data = blockPart(block, 1, paint, seat, 0, 1);
     expect(data.length).toBeGreaterThan(0);
     // The centre of the footprint: the drawn terrain there, within the slope across a 10 m house.
     const xs = house.footprint[0].outer.map(p => p.x),
@@ -473,8 +476,11 @@ describe('world buildings', () => {
 
   it('draws a building detailed from 10 px, as an overview from 6, as a box from 3, not under', () => {
     const block = grouped(town(4, relief(4000)), relief(4000))[0];
-    expect([40, 10, 8, 6, 5, 3, 2].map(px => blockLevel(block, px))).toEqual([0, 0, 1, 1, 2, 2, 3]);
-    expect(blockLevel(block, 40, true)).toBe(2);
+    expect([40, 10, 8, 6, 5, 3, 2].map(px => blockLevel(block, px))).toEqual([2, 2, 3, 3, 4, 4, 5]);
+    expect(blockLevel(block, 40, true)).toBe(4);
+    // Next to the camera, and only in a look that asks for it, houses are Extra's.
+    expect([200, 40].map(px => blockLevel(block, px, 'nearest'))).toEqual([1, 2]);
+    expect(blockLevel(block, 200)).toBe(2);
     // Grouped cell by cell: the cells cover the buildings in order.
     expect(block.cells[block.cells.length - 1]).toBe(block.buildings.length);
   });
@@ -656,8 +662,8 @@ describe('world buildings by distance', () => {
     expect(clampViewDepth(NaN)).toBe(VIEW_DEPTH_DEFAULT);
     expect(clampViewDepth(100)).toBe(VIEW_DEPTH_MAX);
     expect(blockLevel(block, 2)).toBe(block.levels);
-    expect(blockLevel(block, 2, false, 2)).toBe(2);
-    expect(blockLevel(block, 0.001, false, VIEW_DEPTH_MAX)).toBe(2);
+    expect(blockLevel(block, 2, false, 2)).toBe(4);
+    expect(blockLevel(block, 0.001, false, VIEW_DEPTH_MAX)).toBe(4);
     const haze = Math.max(2 * view.camera.distance, 100);
     expect(hazeDistance(view.camera)).toBe(haze);
     const original = settle(layer, view);
@@ -819,9 +825,9 @@ describe('building level cache', () => {
     cache.setBlocks(grouped(scene, heights));
     const [visible, offscreen] = cache.slots;
     visible.seen = 1;
-    visible.need = 1;
+    visible.need = 4;
     cache.work(Infinity, 1, paint, seat, vi.fn(), false);
-    expect(visible.levels[0]).toBeDefined();
+    expect(visible.levels[2]).toBeDefined();
     budget = cache.bytes;
     cache.work(Infinity, 1, paint, seat, vi.fn());
     expect(offscreen.levels.some(Boolean)).toBe(false);
@@ -840,11 +846,11 @@ describe('building level cache', () => {
     cache.setBlocks(grouped(scene, heights));
     const [visible, offscreen] = cache.slots;
     visible.seen = 1;
-    visible.need = 1;
+    visible.need = 4;
     const built = vi.fn();
     expect(cache.work(Infinity, 1, paint, seat, built, false)).toBe(false);
     expect(built).toHaveBeenCalledOnce();
-    expect(visible.levels[0]).toBeDefined();
+    expect(visible.levels[2]).toBeDefined();
     expect(offscreen.levels.some(Boolean)).toBe(false);
     cache.work(Infinity, 1, paint, seat, built);
     expect(offscreen.levels.at(-1)).toBeDefined();
@@ -927,12 +933,12 @@ describe('building level cache', () => {
     const [visible, ...around] = cache.slots;
     expect(around.length).toBeGreaterThan(8);
     visible.seen = 1;
-    visible.need = 1;
+    visible.need = 4;
     cache.requested([visible], 1, 1);
     expect(cache.work(Infinity, 1, paint, seat, () => {})).toBe(false);
     const made = vi.mocked(gl.createVertexArray).mock.results.map(result => result.value),
       order = (slot: (typeof cache.slots)[number], level: number) => made.indexOf(slot.levels.at(level)!.vao);
-    const detail = order(visible, 0),
+    const detail = order(visible, 2),
       boxesFirst = around.filter(slot => order(slot, -1) < detail).length;
     // The boxes of the block in view first, a few of its neighbours', its detail, then the rest of the neighbourhood.
     expect(order(visible, -1)).toBeLessThan(detail);
@@ -1061,12 +1067,12 @@ describe('building level cache', () => {
     expect(vi.mocked(gl.bufferSubData).mock.calls.length).toBe(uploads);
     // A visible request still builds after spilling; its draw tick protects the resulting level.
     const slot = cache.slots[0];
-    slot.need = 1;
+    slot.need = 4;
     slot.seen = 2;
     const built = vi.fn();
     expect(cache.work(Infinity, 2, paint, seat, built)).toBe(false);
     expect(built).toHaveBeenCalledOnce();
-    expect(slot.levels[0]).toBeDefined();
+    expect(slot.levels[2]).toBeDefined();
     const deletes = vi.mocked(gl.deleteBuffer).mock.calls.length;
     cache.contextLost();
     expect(cache.bytes).toBe(0);

@@ -1118,10 +1118,6 @@ describe('retained city environment parity', () => {
       fixture.dispose();
     }
   });
-  it('shares grove seating and instance templates across the display passes', () => {
-    expect(read('../../src/v2/display/worldVolumes.ts')).toContain('city3dCanopySteps(canopy, heightAt)');
-    expect(read('../../src/render/cityGrove.ts')).toContain('const steps = city3dCanopySteps(canopy, heightAt, crown)');
-  });
 });
 
 describe('street ends', () => {

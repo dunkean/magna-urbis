@@ -1,5 +1,6 @@
 /** The material revision of the GPU ground and the illustration stamp plan for the retained V2 scene. */
 import type { World } from '../../gen/types';
+import { mapFlora } from '../../render/vegetation/species';
 import type { ResolvedAppearance } from '../../render/appearanceRecipe';
 import type { V2Settings } from '../contracts';
 import { setRoadCanopy } from '../../render/roadStyle';
@@ -64,7 +65,7 @@ export class GroundProducts implements Ground {
     const water = this.map.exportLayers.water !== false && r.ground.layers.water && r.composition.networks.water.visible;
     const woods = this.map.exportLayers.landuse !== false;
     const look = r.composition.recipe.ground.look;
-    const forestPlans = woods && (look === 'satellite' || look === 'satellite-2') && getTreeModelPreference() === 'billboard';
+    const forestPlans = woods && (look === 'satellite' || look === 'satellite-2') && getTreeModelPreference() === 'realistic';
     const held = this.materialLook;
     if (held?.appearance === r && held.terrain === terrain && held.world === world && held.settings === settings && held.water === water && held.woods === woods && held.forestPlans === forestPlans) return held.configuration;
     const effective = displayTerrainSettings(settings, world.mapSize);
@@ -84,6 +85,7 @@ export class GroundProducts implements Ground {
       effective.climateZone,
       coldDesertPlots,
       forestPlans,
+      mapFlora(),
       climateOf(effective),
       effective.hydrology?.riverMode,
       terrainWaterRevision(terrain, world.terrain),
@@ -92,7 +94,7 @@ export class GroundProducts implements Ground {
       moats,
     ]);
     const material = held?.terrain === terrain && held.world.seed === world.seed && held.key === key ? held.configuration : materialConfiguration(terrain, effective, r, world, cities, water, moats);
-    const prepared = (coldDesertPlots || forestPlans) && material ? { ...material, coldDesertPlots, forestPlans } : material;
+    const prepared = material ? { ...material, coldDesertPlots, forestPlans, flora: mapFlora() } : material;
     const configuration = !woods && prepared?.recipe.kind === 'paper' && prepared.recipe.paper.symbols ? { ...prepared, recipe: { ...prepared.recipe, paper: { ...prepared.recipe.paper, symbols: undefined } } } : prepared;
     this.materialLook = { appearance: r, terrain, world, settings, water, woods, forestPlans, key, configuration };
     return configuration;

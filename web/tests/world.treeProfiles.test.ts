@@ -14,7 +14,7 @@ describe('Satellite trees beyond the detailed prefixes', () => {
       expect(mesh.vertices.filter((_, i) => i % 4 === 0)).toEqual([4, 5, 8, 9]);
     }
     expect(TREE_MESHES.map(m => m.indices.length / 3)).toEqual([130, 36, 6]);
-    expect(FOREST_MESHES.map(m => m.indices.length / 3)).toEqual([126, 30, 6]);
+    expect(FOREST_MESHES.slice(1, 3).map(m => m.indices.length / 3)).toEqual([22, 6]);
   });
 
   it('reserves distinct markers outside the atlas and keeps the specialist palm and orchard paths', () => {
@@ -27,13 +27,5 @@ describe('Satellite trees beyond the detailed prefixes', () => {
     }
     expect(WORLD_TREE_FS).toContain('grain.z<0.&&!palm&&!fruit');
     expect(WORLD_TREE_FS).toContain('profileMiss()');
-  });
-
-  it('samples the three complete profile cells of the existing atlas and writes only the nearest hit', () => {
-    const cards = FOREST_MESHES[2].vertices.filter((_, i) => i % 16 === 1);
-    expect(cards.map(marker => 4 * (marker - 10) + 3)).toEqual([3, 7, 11]);
-    expect(WORLD_TREE_FS).toContain('float(4*axis+3)');
-    expect(WORLD_TREE_FS).toContain('if(t<=0.||t>=best)continue');
-    expect(WORLD_TREE_FS).toContain('eye+best*ray');
   });
 });

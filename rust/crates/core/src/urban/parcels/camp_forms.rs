@@ -1064,7 +1064,7 @@ mod tests {
                 "campPath":2.5,"campGap":50.0,"campCentre":0.3,"campHead":"back","campCentreUse":"byre","campUnitMax":40}),
         };
         let t0 = std::time::Instant::now();
-        let lots = super::super::lots(&shape, 0, Point { x: 1.0, y: 0.0 }, &mut fronts, &morph, &l);
+        let lots = super::super::lots(&shape, 0, Point { x: 1.0, y: 0.0 }, &mut fronts, &morph, &l, crate::urban::parcels::cadastre::settlement(&l));
         let ms = t0.elapsed().as_millis();
         let total: f64 = lots.iter().map(|p| area(&p.shape)).sum();
         assert!((total - area(&shape)).abs() < 1e-3 * area(&shape), "{total} vs {}", area(&shape));

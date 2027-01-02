@@ -185,7 +185,7 @@ const GRAIN_FADE = 0.45,
  * read as ribs running down the slope. */
 const RIBBED_TILES = new Set(['roman-core', 'byzantine-greek', 'venetian-lagoon', 'italian-comune', 'al-andalus', 'bastide', 'ottoman', 'medina', 'levantine-tell', 'persian', 'indian-temple', 'dravidian-temple', 'rajput-fort', 'khmer', 'swahili-stone-town']);
 /** East Asian glazed tiles: the same ribs, regular, with an even tone. */
-const GLAZED_TILES = new Set(['chinese', 'korean', 'japanese-jokamachi', 'vietnamese-citadel']);
+const GLAZED_TILES = new Set(['chinese', 'korean', 'japanese-jokamachi']);
 /** Cultures whose stone roofs, flat terraces included, are laid in dark carved slab courses (drow obsidian) rather
  * than a paved terrace: the roof keeps a visible directional texture in 2D and 3D. */
 const SLAB_ROOFS = new Set(['drow-enclave']);

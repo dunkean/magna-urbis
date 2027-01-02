@@ -23,7 +23,7 @@ use std::sync::OnceLock;
 
 /// Every document: stable key, built-in text. A `static`: a `const` table is copied, megabytes of text included,
 /// into every codegen unit that reads it.
-const COUNT: usize = 26;
+const COUNT: usize = 29;
 static DOCUMENTS: [(&str, &str); COUNT] = [
     ("catalogue", include_str!("urban/catalogue.json")),
     ("services", include_str!("urban/services.json")),
@@ -33,9 +33,12 @@ static DOCUMENTS: [(&str, &str); COUNT] = [
     ("styles", include_str!("urban/forms/styles.json")),
     ("styles_modern", include_str!("urban/forms/styles_modern.json")),
     ("dresses", include_str!("urban/forms/dresses.json")),
+    ("house_types", include_str!("urban/forms/house_types.json")),
     ("roles_core", include_str!("urban/forms/roles_core.json")),
     ("roles_monuments_a", include_str!("urban/forms/roles_monuments_a.json")),
     ("roles_monuments_b", include_str!("urban/forms/roles_monuments_b.json")),
+    ("roles_seats", include_str!("urban/forms/roles_seats.json")),
+    ("roles_public", include_str!("urban/forms/roles_public.json")),
     ("roles_rural", include_str!("urban/forms/roles_rural.json")),
     ("roles_modern", include_str!("urban/forms/roles_modern.json")),
     ("fortifications", include_str!("urban/fortifications.json")),

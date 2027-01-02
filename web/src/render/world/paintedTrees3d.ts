@@ -2,6 +2,7 @@ import { canopyPigments } from '../ground/modules/painted/paintedCanopy';
 import { forestHash } from '../../../../rust/bridge/terrainForest';
 import { season } from '../ground/modules/climate';
 import { townTreeFamily, treeSeason } from '../paintedTrees';
+import { townSpecies } from '../vegetation/species';
 import type { MaterialRecipe } from '../style/spec';
 import type { YardTree } from '../terrain3dTrees';
 import { TREE_VOLUME_BLOCK } from '../../../../rust/bridge/treeOwnership';
@@ -29,14 +30,32 @@ export class TreeYards {
         else this.cells.set(key, [tree]);
       }
   }
+  private carried?: TreeYards;
+  /** The crowns of homes alone, for the styles that draw no town trees: a home keeps its crown in all of them. */
+  get homes(): TreeYards {
+    return (this.carried ??= new TreeYards(
+      this.groves.map(grove => ({ ...grove, trees: grove.trees.filter(tree => tree.crownOnly) })),
+      this.biome,
+    ));
+  }
   in(bx: number, by: number): readonly CanopyTree[] {
     return this.cells.get(by * 65536 + bx) ?? [];
   }
   /** The trees of the block as the modelled looks plant them (terrain3dTrees.ts), of the kind their flat stamp shows. */
   modelled(bx: number, by: number): YardTree[] {
     return this.in(bx, by).map(tree => {
-      const { tree: trunk, conifer, palm, deciduous } = townTreeFamily(tree, this.biome);
-      return { x: tree.x, y: tree.y, radius: tree.r, tint: (forestHash(tree.seed | 0, 17, 0, 0x5eed) >>> 24) / 256, kind: conifer ? 'conifer' : palm ? 'palm' : trunk ? 'broadleaf' : 'shrub', deciduous };
+      const { name, tree: trunk, conifer, palm, deciduous } = townTreeFamily(tree, this.biome),
+        tint = (forestHash(tree.seed | 0, 17, 0, 0x5eed) >>> 24) / 256;
+      return {
+        x: tree.x,
+        y: tree.y,
+        radius: tree.r,
+        tint,
+        species: townSpecies(name, conifer, palm, Math.fround(Math.fround(tint * 6.2831853) * Math.fround(3.77)) % 1, tree.culture),
+        kind: conifer ? 'conifer' : palm ? 'palm' : trunk ? 'broadleaf' : 'shrub',
+        deciduous,
+        ...(tree.crownOnly && { base: tree.h }),
+      };
     });
   }
   /** What a block's content key needs of its trees. */
@@ -76,11 +95,9 @@ export interface PaintedTreePalette {
   snowColor: Float32Array;
   /** Parchment's sheet colour, used to wash the foliage pigments. */
   sheet: Float32Array;
-  /** The soft spot at the foot of the billboards (paintedTreesShader.ts uShadow): ink rgb and strength (0: none). */
+  /** The ink of the crowns' shadows (paintedTreesShader.ts uShadow) and a factor on the style's strength (0: none). */
   shadow: Float32Array;
 }
-/** Strength of the spot at a billboard's foot, at its centre. */
-const FOOT_SHADOW = 0.3;
 /** Ground height (m) the crown snow table spans; higher trees take its last entry. */
 export const SNOW_TOP = 4500;
 const snowTable = (at: (metres: number) => number): Float32Array => Float32Array.from({ length: 16 }, (_, i) => Math.min(1, Math.max(0, at((i / 15) * SNOW_TOP))));
@@ -105,7 +122,7 @@ export function paintedTreePalette(paint: Paint, painted: Extract<MaterialRecipe
     snow: snowTable(z => 0.75 * snowAt(z) * year.crownSnow),
     snowColor: Float32Array.from(PAINT_SNOW),
     sheet: new Float32Array(3),
-    shadow: Float32Array.of(...paint.crownInk, FOOT_SHADOW),
+    shadow: Float32Array.of(...paint.crownInk, 1),
   };
 }
 
@@ -126,6 +143,6 @@ export function paperTreePalette(fill: readonly number[], ink: readonly number[]
     snow: snowTable(() => 0.65 * symbols.snow),
     snowColor: Float32Array.from(rgb('snow')),
     sheet: Float32Array.from(sheet.color),
-    shadow: Float32Array.of(...ink, FOOT_SHADOW),
+    shadow: Float32Array.of(...ink, 1),
   };
 }

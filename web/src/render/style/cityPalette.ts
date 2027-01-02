@@ -73,7 +73,15 @@ export interface CityPaletteLook {
   /** Town trees drawn as painted brushes (render/paintedTrees.ts, render/city/live/treeStamps.ts): yard crowns grow
    * `yardScale` times larger; the brush ink is laid `inkWeight` times heavier in `ink`, over a cast shadow of `shadowAlpha`
    * reaching `shadowLength` metres per metre of tree height. `value`: display value of the brush tints (default: the buildings'). */
-  townTrees?: Readonly<{ yardScale: number; value?: number; ink: string; inkWeight: number; shadowAlpha: number; shadowLength: number }>;
+  townTrees?: Readonly<{
+    yardScale: number;
+    value?: number;
+    ink: string;
+    inkWeight: number;
+    shadowAlpha: number;
+    shadowLength: number;
+    /** The colours of the woods' marks, for the trees of a drawn sheet. */ sheet?: Readonly<{ fill: string; ink: string; paper: string; engraved: boolean }>;
+  }>;
   snowBreakup?: number;
   /** Sunlit roof snow (0..1 rgb) when the style's ground snow is not Satellite's: the same softened white as its land snow
    * (cityBuildingPalette.ts roofSnowGrade). */

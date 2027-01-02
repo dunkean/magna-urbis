@@ -1,7 +1,8 @@
 import { cityPaletteLook } from '../render/style/cityPalette';
 import type { V2Settings } from './contracts';
 import type { World } from '../gen/types';
-import { CULTURE_GROUPS, cultureGroup, installCultureBrowser } from './cultureBrowser';
+import { installCultureBrowser } from './cultureBrowser';
+import { CULTURE_GROUPS, cultureGroup } from './cultureGroups';
 import { advancedPanel } from './advancedPanel';
 import { advancedPanelShown, mountRenderPassControls } from './renderPassControls';
 import { mountSectionIndex } from './sectionIndex';

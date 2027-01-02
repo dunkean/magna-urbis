@@ -2,7 +2,7 @@ import type { PlacedBuilding } from '../../../../rust/bridge/urbanArchitecture';
 import { getLanguage } from '../i18n';
 import { HouseFitError } from '../urbanEditOptions';
 import { clip, size } from './planFootprint';
-import { offset, projectionOffset, type Plot } from './plotLimit';
+import { hairline, offset, projectionOffset, type Plot } from './plotLimit';
 import type { Design, Point, Shape } from './types';
 
 // A cellar can extend beyond the walls shown on the map. Retain its
@@ -19,11 +19,13 @@ function occupied(b: PlacedBuilding): Shape[] {
   return below?.length ? b.footprint.concat(below) : b.footprint;
 }
 
+/** The land a building may take: its lot without the other buildings of the lot, and the ground it stands on already, were it a little outside. */
 export function editingPlot(shape: Shape, home: PlacedBuilding, buildings: readonly PlacedBuilding[]): Plot {
   const peers = buildings.filter(b => b.parcel_id === home.parcel_id && b.id !== home.id);
-  if (!peers.length) return shape;
-  const land = clip([shape], peers.flatMap(occupied), 'difference');
-  const current = occupied(home);
+  const current = occupied(home),
+    lot = hairline(clip(current, [shape], 'difference')) ? [shape] : clip([shape], current, 'union');
+  if (!peers.length && lot.length === 1) return lot[0];
+  const land = peers.length ? clip(lot, peers.flatMap(occupied), 'difference') : lot;
   const ranked = land.map(cell => ({ cell, overlap: size(clip([cell], current, 'intersection')) })).sort((a, b) => b.overlap - a.overlap || size([b.cell]) - size([a.cell]));
   if (!ranked.length) throw new HouseFitError(getLanguage() === 'fr' ? 'Toute la parcelle est occupée.' : 'The entire plot is occupied.');
   // A wall across the lot can separate the house from its own outbuilding.
@@ -46,7 +48,7 @@ export function checkSharedEdits(siblings: PlacedBuilding[], changes: Map<Placed
       if (!proposed) continue;
       const others = siblings.filter(peer => peer.id !== b.id).flatMap(peer => occupied(changes.get(peer) ?? peer));
       try {
-        if (others.length && size(clip(occupied(proposed), others, 'intersection')) > 1e-8) rejected.push(b);
+        if (others.length && !hairline(clip(occupied(proposed), others, 'intersection'))) rejected.push(b);
       } catch {
         rejected.push(b);
       }

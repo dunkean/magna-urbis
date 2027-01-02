@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { visualEffects, updateEffects, fittingsKey } from '../../src/render/visualEffects';
+import { visualEffects, updateEffects, fittingsKey, onEffectsChange } from '../../src/render/visualEffects';
 import { houseFittings } from '../../src/render/world/houseFittings';
 import { funeraryPlan } from '../../src/v2/interiors/funerary';
 import { floorOf } from '../../src/v2/interiors/floors';
@@ -22,6 +22,19 @@ describe('workshop and map profiles', () => {
     updateEffects('ultra', { lamps: false });
     expect(fittingsKey(visualEffects('ultra'))).not.toBe(fittingsKey(full));
     expect(visualEffects('crafted').flowers).toBe(false);
+  });
+  it('keeps only what differs from the level, and says what the map has to draw again', () => {
+    const heard: unknown[] = [];
+    onEffectsChange(change => heard.push(change));
+    updateEffects('ultra', { courts: false });
+    updateEffects('ultra', { patina: false });
+    updateEffects('ultra', { courts: true });
+    expect(heard).toEqual([
+      { resize: false, ground: true },
+      { resize: false, ground: false },
+      { resize: false, ground: true },
+    ]);
+    expect(visualEffects('ultra')).toMatchObject({ courts: true, patina: false });
   });
   it('retains open passages, not domestic props, on every necropolis floor', () => {
     const floor = { doors: [{ width: 0.9 }], windows: [{}], hearths: [{}], furniture: [{}] };

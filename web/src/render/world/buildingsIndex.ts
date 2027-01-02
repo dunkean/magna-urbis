@@ -48,10 +48,26 @@ export function indexBuildingPart(data: Float32Array, base: number): BuildingPar
   return { data, indices, base, unique, low, high };
 }
 
+/** A part made on its own takes its place in a level, after `base` vertices. */
+export function placeBuildingPart(part: BuildingPart, base: number): void {
+  if (!base) return;
+  const from = part.indices,
+    to = base + part.unique <= 65535 ? new Uint16Array(from.length) : new Uint32Array(from.length);
+  for (let i = 0; i < from.length; i++) to[i] = from[i] - part.base + base;
+  part.indices = to;
+  part.base = base;
+}
+
 /** A level for which indices cost more than they save keeps its original drawArrays representation. Restore a part
- * in place: a vertex's compact index never exceeds its original position, so later writes cannot corrupt a source. */
+ * in place: a vertex's compact index never exceeds its original position, so later writes cannot corrupt a source. A part
+ * from another thread comes with its unique vertices alone. */
 export function expandBuildingPart(part: BuildingPart): Float32Array {
   if (part.unique !== part.indices.length) {
+    if (part.data.length < part.indices.length * BUILDING_STRIDE) {
+      const whole = new Float32Array(part.indices.length * BUILDING_STRIDE);
+      whole.set(part.data.subarray(0, part.unique * BUILDING_STRIDE));
+      part.data = whole;
+    }
     const bits = new Uint32Array(part.data.buffer, part.data.byteOffset, part.data.length);
     for (let i = part.indices.length - 1; i >= 0; i--) {
       const index = part.indices[i] - part.base;

@@ -34,7 +34,7 @@ if (!mode) {
     const { combineV2NativeScenes, v2NativeCities } = await load('v2/urban3d.ts');
     const { city3dBuildingsSteps } = await load('render/city3d/display.ts');
     const { BLOCK_CELLS, BlockGrouping, blockPart, worldPaint, worldSeat } = await load('render/world/buildingsBlocks.ts');
-    const { BuildingColorSlots } = await load('render/world/buildingsMesh.ts');
+    const { BuildingColorSlots } = await load('render/world/buildingsSlots.ts');
     const { TerrainHeights } = await load('render/world/heights.ts');
     const { FacadePanels, PANEL_STRIDE } = await load('render/world/buildingsPanels.ts');
     const heap = () => {
@@ -66,8 +66,9 @@ if (!mode) {
     const paint = worldPaint(town, { style: 'cartographic', diagnostic: 'none', roof: 'v2' }, group.altitudes, undefined, slots);
     const blocks = group.blocks.filter(b => b.key.endsWith('/building')).sort((a, b) => b.buildings.length - a.buildings.length);
     assert.ok(blocks.length);
-    const views = [2, 1, 0, 0].map(level => {
-      const limit = [650, 2600, Infinity][level];
+    const views = [4, 3, 2, 2].map(level => {
+      // Every town block as boxes, then fewer as the mesh gets finer.
+      const limit = [650, 2600, Infinity][level - 2];
       const hash = createHash('sha256');
       const begin = performance.now();
       let count = 0,
@@ -75,7 +76,7 @@ if (!mode) {
         panels = 0;
       for (const block of blocks) {
         if (count >= limit) break;
-        const batch = level === 0 ? new FacadePanels(BLOCK_CELLS ** 2) : undefined;
+        const batch = level === 2 ? new FacadePanels(BLOCK_CELLS ** 2) : undefined;
         slots.hold(block.buildings, level);
         for (let i = 0; i < block.buildings.length; i += 8) {
           const part = blockPart(block, level, paint, seat, i, Math.min(block.buildings.length, i + 8), streamed ? batch : undefined);

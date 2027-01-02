@@ -3,6 +3,7 @@ use super::super::{
     Layout, LayoutConfig, ParcelConfig, ParcelOverride, Partition, Point, QuarterOverride, Shape,
     Site, Street, Surface, generate_parcels, generate_quarters, geometry as g,
 };
+use super::super::parcels::partition_gap;
 use std::collections::BTreeSet;
 
 /// A flat dry 2 km site crossed by two regional roads: a 2 500 inhabitant town.
@@ -682,11 +683,7 @@ fn lot_reshape_keeps_the_partition_and_gives_the_remainder_to_a_neighbour() {
         others(&edited),
         "other blocks byte-identical"
     );
-    let d = edited.diagnostics.as_ref().unwrap();
-    assert!(
-        d.overlap_area < 0.05
-            && d.residual_area < base.diagnostics.as_ref().unwrap().residual_area + 0.05
-    );
+    assert!(partition_gap(&layout, &edited) < partition_gap(&layout, &base) + 0.05);
 }
 
 /// A deleted lot merges into its neighbour (area kept, id in parentIds), or
@@ -748,62 +745,57 @@ fn lot_delete_merges_into_a_neighbour_or_stays_a_garden() {
     );
 }
 
-/// A lot salt draws an admissible use by hash of id and salt, reproducibly,
-/// and reseeds the house only; a shape-only edit forces no use.
+/// A house drawn again keeps its use, its trade and its household, leaves its neighbours alone, and is another house; the same
+/// seed gives the same house to the byte.
 #[test]
-fn lot_salt_draws_an_admissible_use_deterministically() {
-    let layout = town(&LayoutConfig::default());
-    let base = lots(&layout, &ParcelConfig::default());
-    let role = |p: &Partition, id: &str| {
-        p.programme
-            .as_ref()
-            .unwrap()
-            .allocations
-            .iter()
-            .find(|x| x.parcel_id == id)
-            .map(|x| x.role.clone())
+fn a_house_drawn_again_changes_alone_and_keeps_its_household() {
+    let layout = town(&LayoutConfig { culture: "italian-comune".into(), ..Default::default() });
+    let plain = ParcelConfig { culture: "italian-comune".into(), ..Default::default() };
+    let sites = |cfg: &ParcelConfig| {
+        let (heights, water, levels) = ([20.0; 4], [0; 4], [0.0; 4]);
+        let surface = Surface { geometry: None, width: 2000.0, n: 2, height: &heights, water: &water, interpolation: Default::default() };
+        let partition = lots(&layout, cfg);
+        crate::urban::building_sites::requests("edits", std::slice::from_ref(&layout), std::slice::from_ref(&partition), surface, &levels, None).unwrap()
     };
-    let (b, _, _) = adjacent_lots(&base);
-    let ids: Vec<String> = block_lots(&base, b)
-        .iter()
-        .filter(|x| x.use_kind == "plot")
-        .map(|x| x.id.clone())
-        .collect();
-    let mut changed = 0;
-    for id in &ids {
-        let salted = |s: u32| {
-            lots(
-                &layout,
-                &with_lot(
-                    id,
-                    ParcelOverride {
-                        salt: Some(s),
-                        ..Default::default()
-                    },
-                ),
-            )
-        };
-        let (one, again) = (salted(1), salted(1));
-        assert_eq!(json(&one), json(&again), "the draw is deterministic");
-        let drawn = role(&one, id);
-        assert!(drawn.is_some(), "a salted lot is allocated");
-        let pr = one.programme.as_ref().unwrap();
-        assert!(
-            !pr.warnings.iter().any(|w| w.contains(id.as_str())),
-            "{:?}",
-            pr.warnings
-        );
-        changed += usize::from(drawn != role(&base, id));
-        assert_eq!(
-            super::building_seed("s", id, &one),
-            format!("s/{id}#s1"),
-            "salt reseeds the house"
-        );
-        if changed > 0 {
-            break;
+    let front = |s: &serde_json::Value| s["programme"]["massing"][0]["front"].clone();
+    let base = sites(&plain);
+    let homes: Vec<usize> = (0..base.len()).filter(|&i| front(&base[i])["type"].is_string()).step_by(5).take(12).collect();
+    assert!(homes.len() > 3, "the town has typed homes");
+    let (mut fronts, mut types) = (0, 0);
+    for &i in &homes {
+        let id = base[i]["parcel_id"].as_str().unwrap();
+        for salt in 1..4 {
+            let mut cfg = plain.clone();
+            cfg.overrides.parcels.insert(id.into(), ParcelOverride { salt: Some(salt), ..Default::default() });
+            let drawn = sites(&cfg);
+            if salt == 1 { assert_eq!(json(&drawn), json(&sites(&cfg)), "the same seed gives the same house"); }
+            assert_eq!(drawn.len(), base.len());
+            for (k, (a, b)) in base.iter().zip(&drawn).enumerate() {
+                if k != i { assert_eq!(json(&a["programme"]["massing"]), json(&b["programme"]["massing"]), "the neighbours stand as they were"); }
+            }
+            let (old, new) = (&base[i], &drawn[i]);
+            assert_eq!(old["programme"]["role"], new["programme"]["role"]);
+            assert_eq!(old["function"], new["function"]);
+            assert_eq!(new["programme"]["drawn"], format!("#s{salt}"));
+            assert_eq!(front(old)["who"], front(new)["who"], "the household stays");
+            // A house of another type may have no room for a shop on the street, unless the use asks for one.
+            if front(old)["type"] == front(new)["type"] { assert_eq!(front(old)["shop"], front(new)["shop"], "and keeps its trade on the street"); }
+            fronts += usize::from(json(&front(old)) != json(&front(new)));
+            types += usize::from(front(old)["type"] != front(new)["type"]);
         }
     }
-    assert!(changed > 0, "a salt changes at least one role of the block");
+    assert!(fronts == 3 * homes.len(), "every new draw is another front ({fronts})");
+    assert!(types > 0, "where several types suit the lot, it is sometimes another type");
+}
+
+/// A shape-only edit, or a new draw of the house, forces no use.
+#[test]
+fn a_shape_edit_forces_no_use() {
+    let layout = town(&LayoutConfig::default());
+    let base = lots(&layout, &ParcelConfig::default());
+    let role = |p: &Partition, id: &str| p.programme.as_ref().unwrap().allocations.iter().find(|x| x.parcel_id == id).map(|x| x.role.clone());
+    let (b, _, _) = adjacent_lots(&base);
+    let ids: Vec<String> = block_lots(&base, b).iter().filter(|x| x.use_kind == "plot").map(|x| x.id.clone()).collect();
     // Shape-only edits force nothing: the allocation equals the plain one.
     let id = &ids[0];
     let own = base
@@ -823,7 +815,7 @@ fn lot_salt_draws_an_admissible_use_deterministically() {
             },
         ),
     );
-    assert!(super::sets_use(&ParcelOverride {
+    assert!(!super::sets_use(&ParcelOverride {
         salt: Some(1),
         ..Default::default()
     }));

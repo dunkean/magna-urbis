@@ -110,9 +110,16 @@ const LINES = {
   layers: 'M12 3l9 5-9 5-9-5zM3 12.500l9 5 9-5M3 17l9 5 9-5',
   pencil: 'M4 20l1-5L16 4l4 4L9 19zM14 6l4 4',
   trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5',
+  left: 'M15 6l-6 6 6 6',
+  folder: 'M3 19V5h6l2 3h10v11z',
+  lock: 'M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3',
+  book: 'M12 6c-3-2-6-2-9-1v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1zM12 6v14',
+  map: 'M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14',
+  grid: 'M4 4h16v16H4zM4 9.300h16M4 14.700h16M9.300 4v16M14.700 4v16',
   help: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.500 9.500a2.500 2.500 0 1 1 3.500 2.300c-.700.300-1 .800-1 1.700M12 17h.01',
 } as const;
 export type LineIcon = keyof typeof LINES;
+export const isLine = (icon: string): icon is LineIcon => Object.hasOwn(LINES, icon);
 const NS = 'http://www.w3.org/2000/svg';
 export function line(icon: LineIcon): SVGSVGElement {
   const svg = document.createElementNS(NS, 'svg'),

@@ -97,7 +97,7 @@ it('retains the map until the first stand, then removes the flat forest under th
   }
 });
 
-it.each(['blob', 'billboard'] as const)('uses the %s plan at every zoom and respects the standing tree override and triangle budget', mode => {
+it.each(['stylised', 'realistic'] as const)('uses the %s plan at every zoom and respects the standing tree override and triangle budget', mode => {
   const gl = mockGl(),
     terrain = new TerrainHeights(new Float32Array(16).fill(20), 4, 4000, 0, 1),
     inputs = { field: { x: 0, y: 0, width: 4000, n: 1, rgba: new Uint8Array([235, 110, 80, 255]), key: 'forest' }, seed: 5, climate: { temperature: 10, precipitation: 900 }, renderV2: 1, zone: 0, season: 0.45, water: () => 0 };
@@ -125,19 +125,19 @@ it.each(['blob', 'billboard'] as const)('uses the %s plan at every zoom and resp
   };
   try {
     expect(layer.standInPlan(2000)).toBe(false);
-    expect(layer.standInPlan(250)).toBe(mode === 'blob');
-    const plan = pose(0, 0, mode === 'blob');
+    expect(layer.standInPlan(250)).toBe(mode === 'stylised');
+    const plan = pose(0, 0, mode === 'stylised');
     locked = true;
     expect(layer.standInPlan(250)).toBe(true);
     const lockedPlan = pose(0, 1000);
-    if (mode === 'blob') expect(lockedPlan.instances).toBe(plan.instances);
+    if (mode === 'stylised') expect(lockedPlan.instances).toBe(plan.instances);
     locked = false;
-    expect(layer.standInPlan(250)).toBe(mode === 'blob');
+    expect(layer.standInPlan(250)).toBe(mode === 'stylised');
     expect(pose(0.01, 2000).crownsAway).toBe(1);
     const dense = pose(0.3, 3000);
     expect(dense.profileTrees).toBeGreaterThan(0);
     expect(dense.instances).toBeGreaterThan(31250);
-    if (mode === 'billboard') {
+    if (mode === 'realistic') {
       expect(layer.standInPlan(100)).toBe(false);
       pose(0, 4000, false);
     }

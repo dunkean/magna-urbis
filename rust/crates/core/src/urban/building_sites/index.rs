@@ -373,6 +373,8 @@ impl BuildingSiteIndex {
             ),
         };
         let building_culture = building_culture.as_str();
+        let allocation = served(allocation, building_culture);
+        let allocation = allocation.as_ref();
         // Lots admitted by the pack's compact house (courtyard cultures)
         // request that recipe, never the court house they cannot hold.
         if !super::super::culture::functional_role_resolved(building_culture,&culture.architecture_pack,&allocation.role,&allocation.function)
@@ -627,7 +629,7 @@ impl BuildingSiteIndex {
         // layout and the court is the composition asked.
         let court_lot =
             collective_home && fits.iter().any(|p| court_layout(p)) && court_kept != Some(false);
-        let occupancy = tissue
+        let mut occupancy = tissue
             .as_ref()
             .map(|(zone, morph)| super::super::parcels::Occupancy {
                 morph,
@@ -642,13 +644,15 @@ impl BuildingSiteIndex {
                 court_lot,
                 court_kept,
                 ward: super::super::fortification::seat_ward(layout, pr, allocation, parcel.block),
+                house: None,
             });
+        if let Some(o) = &mut occupancy {
+            o.house = super::super::parcels::house_of(parcel, o, building_culture, programme["district_role"].as_str().unwrap_or(""));
+        }
         // One occupation choice (role + tissue, then the lot's geometry) feeds
         // both the preview and the wished composition: the realized form when
         // the preview builds, else the wished one.
-        let (mut parts, realized) = occupancy.as_ref().map_or((Vec::new(), None), |o| {
-            super::super::parcels::occupation_preview(parcel, o)
-        });
+        let (mut parts, realized, mut house) = occupancy.as_ref().map_or((Vec::new(), None, None), |o| super::super::parcels::occupation_house(parcel, o, None));
         let arch = tissue.as_ref().map_or(&Value::Null, |(_, morph)| &morph.value["arch"]);
         let home_area = if domestic && !parts.is_empty() && tissue.as_ref().is_some_and(|(zone,_)| zone != "core")
             && !programme["landmark"].as_bool().unwrap_or(false)
@@ -689,6 +693,8 @@ impl BuildingSiteIndex {
             if pr.population == 0 || size >= 1.0 || built <= 150.0 { home_area }
             else { home_area.min((0.45 + 0.55 * size).max(150.0 / built)) }
         } else { home_area };
+        // A documented type already has the size of its own houses.
+        let home_area = if house.is_some() { 1.0 } else { home_area };
         super::super::house_mix::scale_home(&mut parts, parcel, home_area);
         let kind = realized.or_else(|| occupancy.as_ref().map(super::super::parcels::occupation_kind));
         // Programme → architecture preferences (contract agreed with Codex,
@@ -704,12 +710,18 @@ impl BuildingSiteIndex {
         let composition = functional.map_or_else(
             || match composition_of(&role, kind) {
                 "row" | "detached" if compound_tissue => "compound",
+                // A documented house names the form of its walls; its court shows in its plan.
+                "row" | "detached" if house.as_ref().is_some_and(|h| h.home.has_court()) && court_kept != Some(false) => "courtyard",
                 c => c,
             },
             |p| p.composition.as_str(),
         );
         let mut programme = programme;
         programme["party_walls"] = json!(culture.admissibility.party_walls);
+        // What its seed adds to its id once it is drawn again: the page draws the details of the house from both.
+        if let Some((_, drawn)) = site_seed.split_once(&parcel.id).filter(|(_, drawn)| !drawn.is_empty()) {
+            programme["drawn"] = json!(drawn);
+        }
         // A lot its form could not build says why (too small, no rectangle, court only…).
         if parts.is_empty()
             && let Some(o) = &occupancy
@@ -752,10 +764,10 @@ impl BuildingSiteIndex {
         if preview_topology_enabled() && matches!(composition,"row"|"detached") && parts.iter().any(|(s,_)|!s.holes.is_empty())
             && let Some(o)=&occupancy {
             let form=if composition=="row" {super::super::parcels::OccupationKind::Row} else {super::super::parcels::OccupationKind::Detached};
-            parts=super::super::parcels::occupation_preview_resolved(parcel,o,Some(form)).0;
+            (parts,_,house)=super::super::parcels::occupation_house(parcel,o,Some(form));
             super::super::house_mix::scale_home(&mut parts,parcel,home_area);
         }
-        if domestic && super::super::house_mix::ordinary_home(building_culture, arch, &site_seed) {
+        if domestic && house.is_none() && super::super::house_mix::ordinary_home(building_culture, arch, &site_seed) {
             let levels = if home_area < 1.0 { 1 } else { wish.map_or(floors, |range| range[0]) };
             if let Some(area) = super::super::house_mix::limit_oversized_home(&mut parts, parcel, allocation, levels) {
                 requested_body_area = area;
@@ -785,9 +797,9 @@ impl BuildingSiteIndex {
         };
         // A home whose ground drops more than its culture's way of building
         // takes is turned along the contour or made shallower (hillside.rs),
-        // before its farmstead is laid around it.
+        // before its farmstead is laid around it. A documented house stays on its street, on a footing.
         let hill = super::super::massing::hillside(building_culture, arch, wet);
-        if domestic && !parts.is_empty() && !programme["landmark"].as_bool().unwrap_or(false) {
+        if domestic && house.is_none() && !parts.is_empty() && !programme["landmark"].as_bool().unwrap_or(false) {
             let ways: Vec<[super::super::Point; 2]> = accesses
                 .iter()
                 .filter_map(|a| Some([point(&a["segment"][0])?, point(&a["segment"][1])?]))
@@ -1062,8 +1074,12 @@ impl BuildingSiteIndex {
         if !archetype.is_empty() {
             programme["archetype"] = json!(archetype);
         }
+        // The lots of a block that front one stretch of street may have been built together.
+        let campaign = super::super::massing::campaign(parcel.id.rsplit_once('/').map_or("", |(block, _)| block), &fronts);
         let massing = super::super::massing::massing(&super::super::massing::Input {
             archetype,
+            campaign: &campaign,
+            house,
             zone: tissue.as_ref().map_or("", |(zone, _)| zone.as_str()),
             landmark: programme["landmark"].as_bool().unwrap_or(false),
             pressure: parcel.pressure,
@@ -1088,6 +1104,13 @@ impl BuildingSiteIndex {
             if let Some(entries) = programme["massing"].as_array_mut() {
                 for (entry, (shape, _)) in entries.iter_mut().zip(&parts) {
                     let (low, high) = hillside::ground_span(surface, &shape.outer);
+                    // The street falls away from the floor of a documented house: its doors need their steps.
+                    if let Some(edge) = entry["front"]["edge"].as_array().and_then(|e| e.iter().map(Value::as_f64).collect::<Option<Vec<_>>>()) {
+                        let falls = [(edge[0], edge[1]), (edge[2], edge[3])].map(|(x, y)| high - surface.height_at(Point { x, y }));
+                        if falls.iter().any(|f| *f > 0.12) {
+                            entry["front"]["falls"] = json!(falls.map(|f| (f.max(0.0) * 100.0).round() / 100.0));
+                        }
+                    }
                     if !entry.is_object() || high - low < super::super::massing::FOOTING_MIN_DROP_M {
                         continue;
                     }

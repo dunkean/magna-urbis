@@ -94,6 +94,10 @@ pub struct Fixed {
     pub yard: Point,
     /// Thickness (m) of the outer walls, when it is more than usual.
     pub wall: f64,
+    /// The doors of the ground floor one sees from outside, when they are known: no other opens in an outer wall.
+    pub given: Option<Vec<crate::outside::Given>>,
+    /// Middle, way and width of everything that opens in those walls: no hearth stands there.
+    pub holes: Vec<(Point, Point, f64)>,
 }
 
 impl Fixed {
@@ -103,6 +107,11 @@ impl Fixed {
         let zone = quad(step(step(p, along, -width / 2.0), across, -0.75), along, across, width, 1.5);
         !self.flights.iter().map(|f| &f.outline).chain(&self.hearths).any(|o| overlap(&zone, o, 0.03))
     }
+}
+
+/// A free place for a door of this width between two rooms.
+pub fn spot(b: &Border, width: f64, fixed: &Fixed, taken: &[(Point, f64)]) -> Option<Point> {
+    place(b, width, fixed, taken, |_, t| (t - 0.7).abs()).map(|p| p.0)
 }
 
 /// The best place for an opening on a border: the nearest to `wish` that is clear.
@@ -281,6 +290,9 @@ pub fn tree(spaces: &[Space], borders: &[Border], fixed: &Fixed, front: Option<(
 }
 
 fn outside(borders: &[Border], i: usize, fixed: &Fixed, taken: &[(Point, f64)], width: f64) -> Option<(Point, Point)> {
+    if let Some(given) = &fixed.given {
+        return given.iter().filter(|g| !taken.iter().any(|t| dist(t.0, g.0) < 0.5)).find(|g| borders.iter().any(|b| b.a == i && b.b.is_none() && to_segment(g.0, b.p, b.q) < 0.05)).map(|g| (g.0, g.1));
+    }
     borders.iter().filter(|b| b.a == i && b.b.is_none() && b.free).filter_map(|b| {
         let (d, y) = (dir(b.p, b.q), fixed.yard);
         place(b, width, fixed, taken, |p, t| (t - 1.2).abs() + if d.y * (y.x - p.x) - d.x * (y.y - p.y) > 0.0 { 0.0 } else { 50.0 })
@@ -296,7 +308,7 @@ fn outside(borders: &[Border], i: usize, fixed: &Fixed, taken: &[(Point, f64)], 
 /// Ways round: a yard door for the passage and the kitchen, a second and a third exit for the hall.
 fn extra(spaces: &[Space], borders: &[Border], fixed: &Fixed, doors: &mut Vec<Door>, taken: &mut Vec<(Point, f64)>) {
     let find = |kind: Use| (0..spaces.len()).filter(move |&i| spaces[i].kind == kind);
-    for i in find(Use::Passage).chain(find(Use::Kitchen)) {
+    for i in find(Use::Passage).chain(find(Use::Kitchen)).filter(|_| fixed.given.is_none()) {
         // One door of a room on the outside: not beside the front door.
         if doors.iter().any(|d| d.rooms == (i, None)) && spaces[i].kind != Use::Passage {
             continue;
@@ -370,6 +382,7 @@ pub fn hearth(cell: usize, spaces: &[Space], above: &[Space], borders: &[Border]
             if !ring.iter().all(|&c| contains(&spaces[cell].ring, lerp(c, middle, 0.05)))
                 || fixed.flights.iter().any(|f| overlap(&f.outline, &ring, 0.0) || reach(f))
                 || fixed.hearths.iter().any(|h| overlap(h, &ring, 0.0))
+                || fixed.holes.iter().any(|&(m, way, w)| dist(m, middle) < w / 2.0 + 1.6 && overlap(&ring, &quad(step(step(m, way, -w / 2.0), at(-way.y, way.x), -0.9), way, at(-way.y, way.x), w, 1.8), 0.03))
                 || front.is_some_and(|(at, w)| dist(at, middle) < w / 2.0 + wide / 2.0 + 0.5)
                 || above.iter().any(|s| s.part != Part::Room && overlap_any(&s.ring, &ring))
                 || above.iter().any(|s| edges(&s.ring).any(|(a, b)| crosses(a, b, &ring)))
@@ -390,6 +403,16 @@ pub fn hearth(cell: usize, spaces: &[Space], above: &[Space], borders: &[Border]
         }
     }
     best.map(|b| b.1)
+}
+
+/// A hearth under a stack of the roof: whole in one room, clear of the stairs, the front door and every wall above.
+pub fn stands(ring: &[Point], spaces: &[Space], above: &[Space], fixed: &Fixed, front: Option<(Point, f64)>) -> bool {
+    let middle = lerp(ring[0], ring[2], 0.5);
+    spaces.iter().any(|s| s.part == Part::Room && ring.iter().all(|&c| contains(&s.ring, lerp(c, middle, 0.05))))
+        && !fixed.flights.iter().any(|f| overlap(&f.outline, ring, 0.0) || [f.foot, f.head].iter().any(|&e| dist(e, middle) < CLEAR + 0.6))
+        && !fixed.hearths.iter().any(|h| overlap(h, ring, 0.0))
+        && !front.is_some_and(|(at, w)| dist(at, middle) < w / 2.0 + 0.9)
+        && !above.iter().any(|s| s.part != Part::Room && overlap_any(&s.ring, ring) || edges(&s.ring).any(|(a, b)| crosses(a, b, ring)))
 }
 
 fn overlap_any(cell: &[Point], ring: &[Point]) -> bool {

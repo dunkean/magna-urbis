@@ -99,6 +99,15 @@ pub(super) fn trace_gates(stage: &str, layout: &mut crate::urban::Layout) {
     if std::env::var("URBAN_PROFILE").is_err() {
         return;
     }
+    // A street that turns back on its own line: no stage may leave one.
+    for (i, s) in layout.streets.iter().enumerate() {
+        for w in s.path.windows(3) {
+            let (u, v) = ((w[1].x - w[0].x, w[1].y - w[0].y), (w[2].x - w[1].x, w[2].y - w[1].y));
+            if u.0 * v.0 + u.1 * v.1 < -0.999 * u.0.hypot(u.1) * v.0.hypot(v.1) {
+                eprintln!("  fold[{stage}] {} {} street {i} {} at ({:.1},{:.1}), back {:.2} m", layout.key, layout.culture, s.role, w[1].x, w[1].y, v.0.hypot(v.1));
+            }
+        }
+    }
     for e in layout.enclosures.iter().filter(|e| !e.style.is_empty()) {
         // `!`: no street crosses the curtain within 2 m of the gate point any more.
         let crossings = crate::urban::composition::gates(&e.path, &layout.streets);

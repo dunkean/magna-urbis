@@ -1,7 +1,6 @@
 import type { World, Polyline } from '../gen/types';
-import { addRoad, roadSource, samePath } from './networkEdits';
+import { addRoads, roadSource } from './networkEdits';
 import { withRoadSources } from './roadOverrides';
-import type { RoadOutput } from '../../../rust/bridge/settlements';
 
 const cached = new WeakMap<World, World>();
 /** Rural lanes and farm accesses are real editable tracks, with the same junction graph as regional roads.
@@ -19,27 +18,13 @@ export function editableRuralRoads(source: World): World {
     cached.set(source, source);
     return source;
   }
-  let world: World = { ...source, landuse: { ...landuse!, farmsteads: landuse!.farmsteads.map(f => ({ ...f })), ways: landuse!.ways?.filter(path => !long(path)) ?? [] } };
-  const integrate = (path: Polyline, width: number) => {
-    const existing = world.roads?.findIndex(r => samePath(r.path, path) || samePath(r.path, [...path].reverse())) ?? -1;
-    if (existing >= 0) return existing;
-    const result = addRoad(world, path, { editorSource: roadSource(path, 'rural'), cls: 'track', width, snap: Math.max(1, Math.min(6, source.terrain.height.cell * 0.05)) });
-    world = result.world;
-    return result.road!;
-  };
-  for (const drive of drives) {
-    const gate = source.landuse!.farmsteads[drive.index].gate ?? drive.path.at(-1)!;
-    const index = integrate(drive.path, 2);
-    world = { ...world, landuse: { ...world.landuse!, farmsteads: world.landuse!.farmsteads.map((farm, i) => (i === drive.index ? { ...farm, gate: { ...gate }, drive: [] } : farm)) } };
-    const output = (world.debug?.v2RustRegion as { roads?: RoadOutput } | undefined)?.roads,
-      segment = output?.segments[index];
-    if (output && segment) {
-      const end = Math.hypot(segment.path[0].x - gate.x, segment.path[0].y - gate.y) < Math.hypot(segment.path.at(-1)!.x - gate.x, segment.path.at(-1)!.y - gate.y) ? segment.a : segment.b;
-      const roads = { ...output, junctions: output.junctions.map((j, i) => (i === end ? { ...j, site: `farmstead:${drive.index}` } : j)) };
-      world = { ...world, debug: { ...world.debug, v2RustRegion: { ...(world.debug!.v2RustRegion as object), roads } } };
-    }
-  }
-  for (const path of ways) integrate(path, 2.6);
+  const snap = Math.max(1, Math.min(6, source.terrain.height.cell * 0.05)),
+    gates = new Map(drives.map(({ path, index }) => [index, landuse!.farmsteads[index].gate ?? path.at(-1)!])),
+    line = (path: Polyline, width: number) => ({ path, options: { editorSource: roadSource(path, 'rural'), cls: 'track' as const, width, snap } });
+  const world = addRoads({ ...source, landuse: { ...landuse!, farmsteads: landuse!.farmsteads.map((farm, i) => (gates.has(i) ? { ...farm, gate: { ...gates.get(i)! }, drive: [] } : { ...farm })), ways: landuse!.ways?.filter(path => !long(path)) ?? [] } }, [
+    ...drives.map(({ path, index }) => ({ ...line(path, 2), site: { key: `farmstead:${index}`, at: gates.get(index)! } })),
+    ...ways.map(path => line(path, 2.6)),
+  ]).world;
   cached.set(source, world);
   cached.set(world, world);
   return world;

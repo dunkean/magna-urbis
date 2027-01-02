@@ -4,9 +4,11 @@
  */
 import type { ArchitectureVolume, PlacedBuilding } from '../../../../rust/bridge/urbanArchitecture';
 import { surfaceTriangles, MINOR_VOLUME_ROLE, type OverviewVolume, type SeatedVolume } from '../urbanBuildingGeometry';
+import { battlements, openHall, openKind } from './openHall';
 import { pieceTerrace, pieceVolumes, withVolumeFaces, readMassing, scaledRing, shedWalls, stiltDeck, stiltSupports, volumeRoof, type MassingPiece, type ResolvedVolume } from '../cityMassing';
 import { lightCrowns } from '../cityTrees';
 import { City3dHeight } from './types';
+import { houseKey } from '../buildingPalette';
 import { surfaceArea, ringCentre, RoofBuilder, flatRoof, orientedBox, ringArea, ridgeRoof, insetRoof } from './roofGeometry';
 import { massingSlots, WALLS, COVERS, paletteSlots, TREE_CROWNS, slots, WALL_ID, COVER_ID } from './materials';
 import { silhouetteMassing, Programme, hash, CITY3D_LEVEL_M } from './massing';
@@ -16,7 +18,9 @@ import { baseVolume } from './volume';
 import { type HouseRoof, lazyRoof, packRoof } from './packedRoof';
 import type { RoofMesh } from './types';
 import { featureBox, overhang, shedFrame, standingFeatures } from './features';
-import { hillsideOpenings, volumeDetails } from './volumeDetails';
+import { glazed } from '../houseTypes';
+import { onStones, setBeside } from './besideVolumes';
+import { hillsideOpenings, volumeDetails, streetDoor, type StreetDoor } from './volumeDetails';
 
 const PLANAR_ROOFS = new Set(['gable', 'hip', 'pyramid', 'shed', 'ring']);
 
@@ -70,8 +74,9 @@ class HouseRecipe implements HouseRoof {
     private readonly wall: string,
     private readonly crown: string,
     heightAt?: City3dHeight,
+    private readonly street?: StreetDoor,
   ) {
-    if (heightAt) this.openings = hillsideOpenings(v, base, id, heightAt, cellar);
+    if (heightAt) this.openings = hillsideOpenings(v, base, id, heightAt, cellar, street);
   }
   build(): RoofMesh {
     const roof = new RoofBuilder();
@@ -84,7 +89,7 @@ class HouseRecipe implements HouseRoof {
     for (const point of shell.vertices) roof.vertices.push(point);
     for (const face of shell.faces) roof.faces.push(face);
     if (this.openings) this.openings.append(roof);
-    else volumeDetails(roof, this.v, this.base, this.wall, this.id, undefined, this.cellar);
+    else volumeDetails(roof, this.v, this.base, this.wall, this.id, undefined, this.cellar, this.street);
     return roof.mesh();
   }
 }
@@ -139,8 +144,14 @@ export function silhouetteBuilding(building: PlacedBuilding, heightAt?: City3dHe
     // City massing (cityMassing.ts): one volume per preview piece, its own height and roof. Each body is seated on the
     // ground under it (a barn downhill of its house stands on its own ground, not lifted to the house floor); on a stilt
     // site every piece stays above the water under it.
-    const pieces = footprint.map((shape, i) => pieceVolumes(shape, massing[i], deferRoofs));
+    const pieces = footprint.map((shape, i) => pieceVolumes(shape, massing[i], deferRoofs).filter(v => !v.ofPlan));
+    setBeside(pieces.flat());
     if (culture === 'necropolis') for (const piece of pieces) for (const volume of piece) volume.detail = { ...volume.detail, openings: 'none' };
+    else if (/^(dwelling|commerce|craft|farm|storage)/.test(role) && !glazed(culture)) for (const piece of pieces) for (const volume of piece) volume.detail = { ...volume.detail, boarded: true };
+    const door =
+      building.recipe_id === 'silhouette' && building.variant_id !== 'edited' && !compound && !building.resolved && !building.historicalCondition && !building.volumes?.length && !building.structural_features?.length && !building.courtyards?.length
+        ? streetDoor(pieces, building.entrance)
+        : undefined;
     const seats = silhouetteSeats(building, ground, waterAt);
     // The building's ground is its highest seat: the terrain cut under the footprint never digs
     // below a floor, and a piece seated lower names its own ground (SeatedVolume).
@@ -161,7 +172,10 @@ export function silhouetteBuilding(building: PlacedBuilding, heightAt?: City3dHe
           roof = new RoofBuilder();
         const materials = paletteSlots(plain, culture, v.wall, v.cover, v.tone, role + (v.wall === 'stone' ? ' monument' : ''), v.tint),
           wallId = materials.coating;
-        const deferred = deferRoofs && !compound && !piece.yardFrame && !v.tree && !v.detail?.form && !v.detail?.stilts_m && !v.detail?.features?.length && v.cover !== 'ruin' && v.rise_m > 0.05 && PLANAR_ROOFS.has(v.roof);
+        const street = door?.piece === i && door.volume === j ? door : undefined;
+        // A mushroom stands on its stalk.
+        const hall = v.detail?.form === 'mushroom' ? undefined : openKind(v);
+        const deferred = deferRoofs && !hall && v.detail?.trim !== 'battlement' && !compound && !piece.yardFrame && !v.tree && !v.detail?.form && !v.detail?.stilts_m && !v.detail?.features?.length && v.cover !== 'ruin' && v.rise_m > 0.05 && PLANAR_ROOFS.has(v.roof);
         if (!deferred) v = withVolumeFaces(v);
         if (v.cover === 'ruin') {
           // Keep the source plan for seats, collision and editing. The same
@@ -170,6 +184,13 @@ export function silhouetteBuilding(building: PlacedBuilding, heightAt?: City3dHe
           const volume: OverviewVolume = baseVolume(id, [v.shape], ground, v.eave_m, 0, materials, roof.mesh(), 'RF-FLAT', { ...foundation, footprint: [] });
           volume.envelope = 'open';
           volume.ruin = { seed: programme?.ruinSeed ?? id, mound: v.rise_m > 0, bottom: foundation.z_min_m };
+          if (ground < site) (volume as SeatedVolume).ground_m = ground;
+          return volume;
+        }
+        if (v.plan) {
+          const volume: OverviewVolume = baseVolume(`${building.id}:city3d:${i}:${j}`, [v.shape], ground, v.eave_m, v.rise_m, materials, roof.mesh(), 'RF-DOME', { ...foundation, footprint: [v.shape] });
+          volume.envelope = 'open';
+          volume.shapePlan = v.plan;
           if (ground < site) (volume as SeatedVolume).ground_m = ground;
           return volume;
         }
@@ -200,12 +221,12 @@ export function silhouetteBuilding(building: PlacedBuilding, heightAt?: City3dHe
         const over = v.detail?.overhang_m ?? 0,
           lift = v.detail?.stilts_m ?? 0;
         const body = wallId;
+        // A post stands on its own ground (the downhill posts of a hillside house are the longer ones), never on the floor's seat; so do the steps up to the deck.
+        const footAt = (x: number, y: number): number => {
+          const h = heightAt?.(x, y);
+          return Number.isFinite(h) ? Math.min(ground, h!) - CITY3D_POST_SINK_M : ground;
+        };
         if (lift > 0) {
-          // A post stands on its own ground (the downhill posts of a hillside house are the longer ones), never on the floor's seat.
-          const footAt = (x: number, y: number): number => {
-            const h = heightAt?.(x, y);
-            return Number.isFinite(h) ? Math.min(ground, h!) - CITY3D_POST_SINK_M : ground;
-          };
           stiltPosts(roof, stiltDeck(v.shape.outer), ground, lift, wallId, materials.roof_frame, footAt);
           for (const p of stiltSupports(v.shape.outer)) {
             const foot = footAt(p.x, p.y);
@@ -248,7 +269,14 @@ export function silhouetteBuilding(building: PlacedBuilding, heightAt?: City3dHe
             );
           }
           volumeDetails(roof, v, base, body, `${building.id}:${i}:${j}`);
-        } else if (!deferred) volumeDetails(roof, v, base, body, `${building.id}:${i}:${j}`, lift > 0 ? undefined : openingGround, !terrace);
+        } else if (hall) openHall(roof, v, base + raisedBy, base + v.eave_m, body);
+        else if (!deferred) volumeDetails(roof, v, base, body, `${building.id}:${i}:${j}`, lift > 0 ? undefined : openingGround, !terrace, street, lift > 0 ? footAt : undefined);
+        if (v.detail?.trim === 'battlement' && v.roof === 'flat') battlements(roof, v.shape.outer, base + v.eave_m, body);
+        // A granary stands on stones, out of reach of the damp and of the rats.
+        if (onStones(v)) {
+          flatRoof(roof, [v.shape], base + raisedBy, wallId);
+          for (const p of scaledRing(v.shape.outer, 0.72).filter((_, k, all) => all.length < 7 || k % 2 === 0)) featureBox(roof, p.x, p.y, 0.5, 0.5, base + raisedBy + 0.1 - foundation.z_min_m, 0.4, foundation.z_min_m, 'city3d:wall:stone@857f73');
+        }
         const standing = roof.faces.length;
         standingFeatures(roof, v, base);
         const system = v.roof === 'flat' ? 'RF-FLAT' : v.roof === 'hip' || v.roof === 'pyramid' || v.roof === 'tent' ? 'RF-HIP' : 'RF-GABLE';
@@ -261,7 +289,7 @@ export function silhouetteBuilding(building: PlacedBuilding, heightAt?: City3dHe
           v.eave_m - raisedBy,
           Math.max(0, v.rise_m),
           materials,
-          deferred ? new HouseRecipe(v, i, j, base, `${building.id}:${i}:${j}`, !terrace, wallId, crown, openingGround) : roof.mesh(),
+          deferred ? new HouseRecipe(v, i, j, base, `${building.id}:${i}:${j}`, !terrace, wallId, crown, openingGround, street) : roof.mesh(),
           system,
           { ...foundation, footprint: raisedBy || terrace ? [] : [bodyShape], z_max_m: lift > 0 ? foundation.z_min_m : ground },
           [{ index: 0, footprint: [bodyShape], z_m: z0, height_m: v.eave_m + base - z0 }],
@@ -273,11 +301,11 @@ export function silhouetteBuilding(building: PlacedBuilding, heightAt?: City3dHe
         volume.displayRoofForm = v.roof;
         if (form === 'mushroom') volume.fruiting = true;
         if (ground < site) (volume as SeatedVolume).ground_m = ground;
-        if (yard || form === 'battered') volume.envelope = 'open';
+        if (yard || hall || form === 'battered') volume.envelope = 'open';
         // Keep the main pans and gables without the small details added to the roof and facade.
         if (yard || (!organic && form !== 'battered' && v.rise_m > 0.05 && PLANAR_ROOFS.has(v.roof) && roofEnd > roofStart)) volume.overview_roof_faces = [roofStart, roofEnd];
         // Sails and wheels stay on the overview body of the volume (urbanBuildingGeometry.ts).
-        if (yard) volume.overview_faces = [roofEnd, roof.faces.length];
+        if (yard || hall) volume.overview_faces = [roofEnd, roof.faces.length];
         else if (roof.faces.length > standing) volume.overview_faces = [standing, roof.faces.length];
         // The overview LOD drops small decorative volumes (urbanBuildingGeometry.ts).
         if (v.minor) volume.role = MINOR_VOLUME_ROLE;
@@ -298,7 +326,7 @@ export function silhouetteBuilding(building: PlacedBuilding, heightAt?: City3dHe
   }
   const { seat: floor, low } = wholeSeat(building, m.floors * CITY3D_LEVEL_M, ground);
   const plain = slots(m.wall, m.roof),
-    materials = paletteSlots(plain, culture, WALL_ID[m.wall].split(':')[1], COVER_ID[m.roof].split(':')[1], hash(building.id) / 0xffffffff, role);
+    materials = paletteSlots(plain, culture, WALL_ID[m.wall].split(':')[1], COVER_ID[m.roof].split(':')[1], hash(houseKey(building)) / 0xffffffff, role);
   const wall = m.floors * CITY3D_LEVEL_M,
     eave = floor + wall,
     roof = new RoofBuilder();

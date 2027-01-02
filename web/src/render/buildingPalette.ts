@@ -13,6 +13,9 @@ export interface BuildingTint {
   roof: PaletteRgb;
 }
 
+/** What the details of a building are drawn from: its id, and what the engine adds to its seed once its house is drawn again. */
+export const houseKey = (building: { id: string; programme?: unknown }): string => building.id + ((building.programme as { drawn?: string } | null | undefined)?.drawn ?? '');
+
 export function buildingPaintHash(id: string): number {
   let hash = 2166136261;
   for (let i = 0; i < id.length; i++) hash = Math.imul(hash ^ id.charCodeAt(i), 16777619);
@@ -96,7 +99,8 @@ const LOCAL: Record<string, Partial<Record<'wall' | 'roof' | 'stone' | 'accent',
   'flemish-cloth-town': { wall: 'ae7963', roof: '8b6054' },
   'indus-planned': { wall: 'b68e72', roof: 'b59b7c' },
   newar: { wall: 'ad7861', roof: 'a17057' },
-  'russian-kremlin': { wall: 'd1c9b3', roof: '779080' },
+  'vietnamese-citadel': { roof: '93604c' },
+  'russian-kremlin': { wall: 'd1c9b3', roof: '87796a' },
   'native-plains': { wall: 'c5b69a', roof: 'b9a789' },
   'inuit-camp': { wall: 'd5d9d3', roof: 'c5cfc9' },
   'siberian-camp': { wall: 'a08b71', roof: '97846e' },

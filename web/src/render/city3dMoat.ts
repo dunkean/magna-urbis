@@ -1,6 +1,7 @@
 import type { Enclosure, MoatCrossing, MoatRun, MoatSpec as MoatLine } from '../../../rust/bridge/urban';
 import type { Point, Vertex3 } from '../../../rust/bridge/housesContract';
-import { TERRAIN_MIN_SCARP, nextStation, pathDistance, quadCount, quadReaches, reachFill, reachStations, reachStrip, reachWater, runArc, runEndTaper, stationDepth, stationWidth, wettedSpan, type RunFrame } from './moatLine';
+import type { Place } from './city3d/wallGeometry';
+import { FACING_RUN, nextStation, pathDistance, quadCount, quadReaches, reachFill, reachStations, reachStrip, reachWater, runArc, runEndTaper, shownScarp, stationDepth, stationWidth, wettedSpan, type RunFrame } from './moatLine';
 import { moatForm, moatScarp, moatSpec, moatState, moatWaterColour, type MoatForm, type MoatSpec, type MoatState } from './moatModel';
 
 /** Moats (fortification ditches) in the 3D view, from the stations of their runs (moatLine.ts). The ground itself is dug: the
@@ -17,19 +18,25 @@ export const MOAT_WATER_MATERIAL = 'city3d:water:moat:';
 export const MOAT_DECK_THICKNESS = 0.7;
 export type MoatWaterPaint = (fill: import('./moatModel').MoatFill) => string;
 type Shape = { outer: Point[]; holes: Point[][] };
-type Face = (points: Vertex3[], material: string) => void;
+type Face = (points: Vertex3[], material: string, place?: readonly Place[]) => void;
 type Prism = (shape: Shape, bottom: (p: Point) => number, top: (p: Point) => number, side: string, cap: string | undefined, under?: boolean) => void;
 
 const lerpPoint = (a: Point, b: Point, t: number): Point => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
 const area2 = (r: readonly Point[]): number => r.reduce((s, p, i) => s + p.x * r[(i + 1) % r.length].y - r[(i + 1) % r.length].x * p.y, 0);
 /** A quad as two triangles facing up (counter-clockwise from above, like the engine's footprints); slivers are dropped. */
-function up(face: Face, q: readonly Vertex3[], material: string): void {
+function up(face: Face, q: readonly Vertex3[], material: string, place?: readonly Place[]): void {
   for (const t of [
-    [q[0], q[1], q[2]],
-    [q[0], q[2], q[3]],
+    [0, 1, 2],
+    [0, 2, 3],
   ]) {
-    const a = area2(t);
-    if (Math.abs(a) > 1e-6) face(a > 0 ? t : t.reverse(), material);
+    const a = area2(t.map(i => q[i]));
+    if (a < 0) t.reverse();
+    if (Math.abs(a) > 1e-6)
+      face(
+        t.map(i => q[i]),
+        material,
+        place && t.map(i => place[i]),
+      );
   }
 }
 /** A band along a -> b: `o0..o1` across (left positive), from `t0` before a to `t1` beyond b; counter-clockwise. */
@@ -69,7 +76,7 @@ export function moatWater(run: MoatRun, frame: RunFrame, form: MoatForm, depth: 
     const material = typeof waterColor === 'function' ? waterColor(fill) : `city3d:water@${moatWaterColour(fill, waterColor, engraved).slice(1)}`,
       spans = new Map<number, [number, number] | undefined>(),
       span = (k: number): [number, number] | undefined => {
-        if (!spans.has(k)) spans.set(k, wettedSpan(form, frame, run, k, z, TERRAIN_MIN_SCARP));
+        if (!spans.has(k)) spans.set(k, wettedSpan(form, frame, run, k, z, shownScarp(form)));
         return spans.get(k);
       },
       at = (k: number, u: number): Vertex3 => ({ ...lerpPoint(run.inner[k], run.outer[k], u), z });
@@ -95,26 +102,31 @@ const COPING_WIDTH = 0.4,
 const FACING_SINK = 0.6;
 
 /** The revetment of a faced ditch: along both lips of the run, a battered face from the lip down under the bed, with a
- * coping flush with the bank. The terrain cut is sampled on a grid of metres, so its scarp is a ramp at least
- * TERRAIN_MIN_SCARP long; this face stands just in front of it, its foot where the ramp meets the bed, and gives the ditch
- * its wall. At an open end on a slope the facing shortens with the cut (moatLine.ts `runEndTaper`) and stops where the
+ * coping flush with the bank. The terrain cut is sampled on a grid of metres; this face stands in front of it over
+ * FACING_RUN (moatLine.ts) and gives the ditch its wall. At an open end on a slope the facing shortens with the cut (moatLine.ts `runEndTaper`) and stops where the
  * ditch does. `crossings`: those of this run; a causeway fills the ditch, so its corridor is not faced. Earth forms have none. */
 export function moatRevetment(run: MoatRun, frame: RunFrame, form: MoatForm, crossings: readonly MoatCrossing[], face: Face, material: string, coping: string): void {
   if (form.revetment === 'earth') return;
   const filled = crossings.filter(c => c.kind === 'causeway' && c.path.length >= 2),
     arc = runArc(run),
     taper = (j: number): number => runEndTaper(run, arc, arc[j], stationWidth(run, j));
+  // The courses run along each lip, and are counted from its coping.
+  const along = [0, 0];
   for (let k = 0; k < quadCount(run); k++) {
     const k1 = nextStation(run, k),
       f0 = taper(k),
       f1 = taper(k1);
-    if (f0 < 0.01 && f1 < 0.01) continue;
     for (const outer of [false, true]) {
       const lip = (j: number): Point => (outer ? run.outer[j] : run.inner[j]),
         ground = (j: number): number => (outer ? frame.outer[j] : frame.inner[j]),
         a = lip(k),
-        b = lip(k1);
-      if (Math.hypot(b.x - a.x, b.y - a.y) < 0.2 || filled.some(c => pathDistance(lerpPoint(a, b, 0.5), c.path) < c.half_width_m + 0.5)) continue;
+        b = lip(k1),
+        long = Math.hypot(b.x - a.x, b.y - a.y),
+        s0 = along[Number(outer)],
+        s1 = s0 + long;
+      along[Number(outer)] = s1;
+      if (f0 < 0.01 && f1 < 0.01) continue;
+      if (long < 0.2 || filled.some(c => pathDistance(lerpPoint(a, b, 0.5), c.path) < c.half_width_m + 0.5)) continue;
       // `off` metres from the lip of station j towards the other lip (negative: onto the bank).
       const at = (j: number, off: number, z: number): Vertex3 => {
           const p = lip(j),
@@ -124,13 +136,23 @@ export function moatRevetment(run: MoatRun, frame: RunFrame, form: MoatForm, cro
         },
         foot = (j: number): number => {
           const w = stationWidth(run, j);
-          return Math.min(0.45 * w, Math.max(TERRAIN_MIN_SCARP, moatScarp(form, ground(j) - frame.bed[j], w)));
+          return Math.min(0.45 * w, Math.max(FACING_RUN, moatScarp(form, ground(j) - frame.bed[j], w)));
         };
       const top = (j: number): number => ground(j) + COPING_RISE,
         // The full face reaches FACING_SINK under the bed; the taper of the cut shortens it towards a sloping end.
         bottom = (j: number, f: number): number => top(j) - f * (top(j) - (frame.bed[j] - FACING_SINK));
-      up(face, [at(k, -COPING_WIDTH, top(k)), at(k1, -COPING_WIDTH, top(k1)), at(k1, 0, top(k1)), at(k, 0, top(k))], coping);
-      up(face, [at(k, 0, top(k)), at(k1, 0, top(k1)), at(k1, foot(k1), bottom(k1, f1)), at(k, foot(k), bottom(k, f0))], material);
+      up(face, [at(k, -COPING_WIDTH, top(k)), at(k1, -COPING_WIDTH, top(k1)), at(k1, 0, top(k1)), at(k, 0, top(k))], coping, [
+        [s0, 0],
+        [s1, 0],
+        [s1, COPING_WIDTH],
+        [s0, COPING_WIDTH],
+      ]);
+      up(face, [at(k, 0, top(k)), at(k1, 0, top(k1)), at(k1, foot(k1), bottom(k1, f1)), at(k, foot(k), bottom(k, f0))], material, [
+        [s0, 0],
+        [s1, 0],
+        [s1, Math.hypot(foot(k1), top(k1) - bottom(k1, f1))],
+        [s0, Math.hypot(foot(k), top(k) - bottom(k, f0))],
+      ]);
     }
   }
 }

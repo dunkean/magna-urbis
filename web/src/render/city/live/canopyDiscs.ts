@@ -5,10 +5,12 @@
  * per pass in a frame). Which discs a crown is and which passes paint them are the look's (render/city/canopyLook.ts).
  */
 import { InstanceRanges } from './instanceRanges';
+import type { Allocation } from '../../gpu/allocation';
+import { createTexture } from '../../gpu/targets';
 import type { LiveFrame, LiveLayerStats } from '../../live/contract';
 import { INKS, townCrownSpriteIndex, townCrownSpriteKey, townCrownSprites, type CityCanopy } from '../../cityGrove';
 import { cityPaletteLook } from '../../style/cityPalette';
-import { canopyDiscs, canopyPasses, type CanopyDiscSet } from '../canopyLook';
+import { canopyDiscs, canopyPasses, canopyTrees, type CanopyDiscSet } from '../canopyLook';
 import { deletePending, finishProgram, programLinked, startProgram, type PendingProgram, type Program } from '../gl/programs';
 
 // One instance (x, y, r) per crown or lobe, grown by uGrow metres (stroke rims), antialiased over uPad metres (a
@@ -96,11 +98,12 @@ export class CanopyDiscs {
   private walkPending?: PendingProgram;
   private walks?: InstanceRanges;
   private sprites?: InstanceRanges;
-  private atlas?: { texture?: WebGLTexture; key: string };
+  private atlas?: { texture?: WebGLTexture; charge?: Allocation; key: string };
   private altitude = 0;
   private sets?: Record<CanopyDiscSet, InstanceRanges>;
   /** The canopies the discs were built from (identity per town). */
   private source: readonly CityCanopy[] | undefined;
+  private homes = true;
   private size = 0;
   constructor(private readonly gl: WebGL2RenderingContext) {}
   get linked(): boolean {
@@ -136,38 +139,46 @@ export class CanopyDiscs {
     const gl = this.gl;
     const key = townCrownSpriteKey(this.altitude, night);
     const sprites = townCrownSprites(this.altitude, night)?.lobes.flat();
-    if (!sprites?.length) {
-      if (this.atlas?.texture) gl.deleteTexture(this.atlas.texture);
-      this.atlas = { key };
-      return;
-    }
-    if (this.atlas?.texture) gl.deleteTexture(this.atlas.texture);
-    const texture = gl.createTexture()!,
-      side = sprites[0].width;
-    this.atlas = { texture, key };
-    gl.bindTexture(gl.TEXTURE_2D_ARRAY, texture);
-    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1 + Math.floor(Math.log2(side)), gl.RGBA8, side, side, sprites.length);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    this.dropAtlas(true);
+    this.atlas = { key };
+    if (!sprites?.length) return;
+    const side = sprites[0].width,
+      made = createTexture(gl, { owner: 'town:crowns', priority: 'required', format: 'RGBA8', width: side, height: side, layers: sprites.length, levels: 1 + Math.floor(Math.log2(side)), filter: 'mipmap' });
+    // Without its pictures the grove keeps its discs.
+    if (!made.ok) return;
+    this.atlas = { texture: made.handle, charge: made.allocation, key };
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, made.handle);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
     for (const [layer, sprite] of sprites.entries()) gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, layer, side, side, 1, gl.RGBA, gl.UNSIGNED_BYTE, sprite);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
   }
-  /** Uploads the discs when the towns' canopies changed; true when it did. */
-  set(list: readonly CityCanopy[]): boolean {
-    if (this.source === list) return false;
+  private dropAtlas(deleteHandles: boolean): void {
+    if (deleteHandles && this.atlas?.texture) this.gl.deleteTexture(this.atlas.texture);
+    this.atlas?.charge?.release();
+    this.atlas = undefined;
+  }
+  /** Uploads the discs when the towns' canopies changed; true when it did. `homes`: the style draws no town trees, which
+   * otherwise carry the crowns of the homes. */
+  set(list: readonly CityCanopy[], homes: boolean): boolean {
+    if (this.source === list && this.homes === homes) return false;
     const old = new Set(this.source),
-      next = new Set(list);
+      next = new Set(list),
+      // Every disc is made again, also when no town is left to have any.
+      again = this.homes !== homes && !!this.source;
+    if (again) {
+      for (const c of old) for (const set of Object.values(this.sets ?? {})) set.replace(c, []);
+      for (const c of old) this.walks?.replace(c, []);
+      old.clear();
+    }
     this.source = list;
-    if (old.size === next.size && [...next].every(c => old.has(c))) return false;
+    this.homes = homes;
+    if (!again && old.size === next.size && [...next].every(c => old.has(c))) return false;
     if (this.sets) for (const c of old) if (!next.has(c)) for (const set of Object.values(this.sets)) set.replace(c, []);
     for (const c of next)
       if (!old.has(c) && (c.trees.length || c.dwellings.length)) {
-        const discs = canopyDiscs([c]);
+        const discs = canopyDiscs([c], homes);
         const sets = (this.sets ??= {} as Record<CanopyDiscSet, InstanceRanges>);
         for (const name of Object.keys(discs) as CanopyDiscSet[]) (sets[name] ??= new InstanceRanges(this.gl, 3)).replace(c, discs[name]);
       }
@@ -182,7 +193,7 @@ export class CanopyDiscs {
           );
       walks.flush();
     }
-    const trees = list.flatMap(c => [...c.dwellings, ...c.trees]).sort((a, b) => a.h + a.r * 0.6 - b.h - b.r * 0.6);
+    const trees = list.flatMap(c => canopyTrees(c, homes)).sort((a, b) => a.h + a.r * 0.6 - b.h - b.r * 0.6);
     this.altitude = list.find(c => c.altitude)?.altitude ?? 0;
     if (this.sprites || trees.length) {
       const sprites = (this.sprites ??= new InstanceRanges(this.gl, 4));
@@ -286,12 +297,12 @@ export class CanopyDiscs {
       this.deleteSets();
       this.walks?.dispose();
       this.sprites?.dispose();
-      if (this.atlas?.texture) this.gl.deleteTexture(this.atlas.texture);
       for (const p of [this.program, this.walkProgram]) if (p) this.gl.deleteProgram(p.program);
       for (const p of [this.pending, this.walkPending]) if (p) deletePending(this.gl, p);
     }
+    this.dropAtlas(deleteHandles);
     this.sets = this.source = this.program = this.pending = undefined;
-    this.walks = this.sprites = this.walkProgram = this.walkPending = this.atlas = undefined;
+    this.walks = this.sprites = this.walkProgram = this.walkPending = undefined;
     this.size = 0;
   }
 }

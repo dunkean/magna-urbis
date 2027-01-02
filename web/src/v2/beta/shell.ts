@@ -149,8 +149,8 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
   name.append(nameText, line('down'));
   name.id = 'beta-menu-open';
   code.append(codeText);
-  // What a code cannot give back goes in a file.
-  code.onclick = () => press(code.dataset.state === 'broken' ? '#save-map' : '#city-code-chip-copy');
+  // What waits is shown beside its redraw; what a code cannot give back goes in a file.
+  code.onclick = () => (settings.waiting() ? settings.openWaiting() : press(code.dataset.state === 'broken' ? '#save-map' : '#city-code-chip-copy'));
   heading.append(name, code);
   const other = button('Full interface', () => chooseInterface('full'), 'bt-other');
   other.id = 'beta-leave';
@@ -186,10 +186,10 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
   const mapActions = [
     item('New map', () => tools.choose('new')),
     item('Start from an empty page', () => press('#autosave-new')),
-    item('Open', () => press('#import-open')),
+    item('Open a map', () => press('#import-open')),
     item('Open a code', () => press('#city-code-import')),
     item('Import a real place', () => press('#osm-open')),
-    item('Azgaar map', () => press('#city-code-open')),
+    item('Import an Azgaar map', () => press('#city-code-open')),
     item('Crop map', () => press('#extent-open')),
   ];
   menu.append(
@@ -207,6 +207,7 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
       item('Settings and engines', () => press('#hardware-open')),
       item('Reset every setting', () => press('#settings-reset')),
       item('Recent changes', () => press('#changelog-open')),
+      item('Building gallery', () => press('#building-gallery-open')),
       item('Links', () => press('#project-links-open')),
       item('Download app', () => press('#desktop-download')),
     ),
@@ -251,7 +252,8 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
     for (const thing of named(wanted, 8)) row(thing.label, [words(thing.kind), thing.town].filter(Boolean).join(' · '), thing.go);
     for (const action of Array.from(menu.querySelectorAll('button'))) if (!action.disabled && fold(action.textContent ?? '').includes(wanted)) row(action.textContent!, words('Action'), () => action.click());
     const noted = [...tracing.find(wanted), ...notes.find(wanted)];
-    rows.push(...noted, ...[...tools.entries(), ...lookEntries()].filter(({ label }) => fold(label).includes(wanted) && !noted.some(each => each.label === label)));
+    // An action of the menu is often an entry of a tool too: once is enough.
+    rows.push(...noted, ...[...tools.entries(), ...lookEntries()].filter(({ label }) => fold(label).includes(wanted) && !rows.some(each => each.label === label) && !noted.some(each => each.label === label)));
     // One setting stands in several places: two of them are enough here, the panel's own search has them all.
     const shown = new Map<string, number>();
     for (const found of settings.find(typed, 24)) {
@@ -360,7 +362,14 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
   // Two fingers do it on a phone (beta.css).
   const zoom = [square('plus', 'Zoom in', () => press('#zoom-in')), square('minus', 'Zoom out', () => press('#zoom-out'))];
   for (const item of zoom) item.classList.add('bt-zoom');
-  lookButton.append(lookText);
+  // The picture of the map is being drawn again: a turning ring on the picture of the style, once it lasts (beta.css).
+  lookButton.append(lookText, make('i', 'bt-turning'));
+  const drawing = query('#render-status');
+  if (drawing)
+    new MutationObserver(() => {
+      lookButton.classList.toggle('bt-loading', !drawing.hidden);
+      lookButton.setAttribute('aria-busy', String(!drawing.hidden));
+    }).observe(drawing, { attributes: true, attributeFilter: ['hidden'] });
   view.append(
     lookButton,
     layers,
@@ -441,7 +450,27 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
     land: 'Updating the land…',
     water: 'Updating the water…',
   };
-  let settled = 0;
+  let settled = 0,
+    /** An edit that says nothing of itself is under way: an undo, a town redrawn from its card. */
+    silent = false;
+  /** Its way out, in the place of the large card, which an edit does not show here (beta.css). */
+  const stop = button('Cancel', () => press('#cancel-job'), 'bt-quiet bt-stop');
+  const updating = (text: string): void => {
+    clearTimeout(settled);
+    status.dataset.state = 'updating';
+    status.replaceChildren(make('i', 'bt-turning'), make('span', '', text), stop);
+    status.hidden = false;
+  };
+  function syncWork(): void {
+    const now = state.busy && query('#app')!.dataset.work === 'edit';
+    if (now === silent) return;
+    silent = now;
+    const told = editFeedback.status();
+    if (told.state === 'updating') return;
+    if (now) updating('Updating the map…');
+    else if (told.state === 'pending') showStatus(told);
+    else status.hidden = true;
+  }
   function showStatus(now: EditStatus): void {
     clearTimeout(settled);
     status.dataset.state = now.state;
@@ -452,11 +481,8 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
       settled = window.setTimeout(() => (status.hidden = true), 2500);
       return;
     }
+    if (now.state === 'updating') return updating(UPDATING[now.scope]);
     status.hidden = false;
-    if (now.state === 'updating') {
-      status.replaceChildren(make('i', 'bt-turning'), make('span', '', UPDATING[now.scope]));
-      return;
-    }
     status.replaceChildren(statusHandle, ...now.updates.map(waitingLine));
     parkStatus();
     card.sync();
@@ -469,7 +495,7 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
       run = button('', () => void settle(update), 'bt-redraw'),
       parts = [replaces?.buildings && words('{n} buildings', { n: replaces.buildings }), replaces?.lots && words('{n} lots', { n: replaces.lots }), replaces?.roads && words('{n} roads', { n: replaces.roads })].filter(Boolean);
     setPlain(reason, translate(update.reason));
-    setPlain(run, translate(update.action ?? words('Update')));
+    setPlain(run, translate(update.action));
     run.disabled = !!update.blocked;
     item.append(reason);
     if (parts.length) {
@@ -553,6 +579,7 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
       // On a phone the panel covers the map; beside it, the next step waits there. A map opened or brought back has none.
       if (first && (tools.current() !== 'new' || compact.matches || !running)) tools.choose('select');
     }
+    syncWork();
     // On a phone the map is watched while it is made; with nothing made, its settings come back.
     if (ran !== state.busy) {
       ran = state.busy;

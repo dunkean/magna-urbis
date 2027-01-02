@@ -30,19 +30,22 @@ export function mountPageStartup(): void {
   registerMessages({ 'Modifier villes, quartiers et bâtiments': { en: 'Edit towns, districts & buildings', fr: 'Modifier villes, quartiers et bâtiments' } });
 
   registerMessages({
-    'Changes pending. Regenerate to apply them to this area and its descendants.': { en: 'Changes pending. Regenerate to apply them to this area and its descendants.', fr: 'Modifications en attente. Régénérer les applique à cette zone et à ses descendants.' },
-    'Regenerate keeps the seed. The dice creates a new random layout and descendants.': { en: 'Regenerate keeps the seed. The dice creates a new random layout and descendants.', fr: 'Régénérer conserve la graine. Le dé crée un nouveau plan aléatoire et ses descendants.' },
+    'These choices wait for a redraw.': { en: 'These choices wait for a redraw.', fr: 'Ces choix attendent d’être redessinés.' },
+    'A redraw keeps the seed. The dice draws another plan and other buildings.': { en: 'A redraw keeps the seed. The dice draws another plan and other buildings.', fr: 'Redessiner conserve la graine. Le dé tire un autre plan et d’autres bâtiments.' },
     Block: { en: 'Block', fr: 'Îlot' },
-    'Regenerate area': { en: 'Regenerate area', fr: 'Régénérer la zone' },
-    'Regenerate building': { en: 'Regenerate building', fr: 'Régénérer le bâtiment' },
+    'Redraw this town': { en: 'Redraw this town', fr: 'Redessiner cette ville' },
+    'Redraw this quarter': { en: 'Redraw this quarter', fr: 'Redessiner ce quartier' },
+    'Redraw this block': { en: 'Redraw this block', fr: 'Redessiner cet îlot' },
+    'Redraw this lot': { en: 'Redraw this lot', fr: 'Redessiner ce lot' },
+    'Redraw this building': { en: 'Redraw this building', fr: 'Redessiner ce bâtiment' },
     'Use parent settings': { en: 'Use parent settings', fr: 'Réglages du parent' },
     'Remove local overrides and regenerate using the parent settings.': { en: 'Remove local overrides and regenerate using the parent settings.', fr: 'Retirer les réglages locaux et régénérer avec ceux du parent.' },
-    'Regenerate this area and its descendants. Display settings stay unchanged.': { en: 'Regenerate this area and its descendants. Display settings stay unchanged.', fr: 'Régénère cette zone et ses descendants. Le mode de rendu est conservé.' },
+    'Redraws this area and everything in it. Display settings stay unchanged.': { en: 'Redraws this area and everything in it. Display settings stay unchanged.', fr: 'Redessine cette zone et tout ce qu’elle contient. Le mode de rendu est conservé.' },
     'Local editing requires the Rust engine.': { en: 'Local editing requires the Rust engine.', fr: 'L’édition locale nécessite le moteur Rust.' },
     House: { en: 'House', fr: 'Maison' },
     'Always show this name': { en: 'Always show this name', fr: 'Toujours afficher ce nom' },
     'Back to city': { en: 'Back to city', fr: 'Retour à la ville' },
-    'Reroll house': { en: 'Reroll house', fr: 'Nouvelle variation' },
+    'Another house': { en: 'Another house', fr: 'Une autre maison' },
     'Apply selection': { en: 'Apply selection', fr: 'Appliquer à la sélection' },
     'Choose a style, roof or storeys, then apply.': { en: 'Choose a style, roof or storeys, then apply.', fr: 'Choisissez un style, un toit ou des étages, puis appliquez.' },
     'The edit failed to preserve the existing footprint. Choose a different roof or number of storeys.': {

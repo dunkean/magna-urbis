@@ -9,6 +9,7 @@ import type { GroundBakeContext, GroundModule, GroundTextureData, MaterialRecipe
 import { groundBiomeTints, ochreHerb, season } from '../climate';
 import { vegetationFloraTexture, vegetationMix, vegetationZone } from '../vegetationMix';
 import { loadPaintedAtlas } from './paintedAtlas';
+import { FIR_PLAN, VEGETATION_CROWN_ROWS } from '../vegetationAtlas';
 import brushGlsl from './paintedBrush.glsl?raw';
 import commonGlsl from './paintedCommon.glsl?raw';
 import composeGlsl from './paintedCompose.glsl?raw';
@@ -19,6 +20,7 @@ import groundPass from './paintedGround.pass.glsl?raw';
 import orchardGlsl from './paintedOrchard.glsl?raw';
 import treesGlsl from './paintedTrees.glsl?raw';
 import treesPass from './paintedTrees.pass.glsl?raw';
+import { DRAWN_CROWN_GLSL } from '../../../vegetation/drawnCrown';
 import { PAINTED_PIGMENT, PAINTED_ROCK, PAINTED_STAMPS, PAINTED_STROKES, PAINTED_WASH } from './painted.params';
 
 export type PaintedMapRecipe = Extract<MaterialRecipe, { kind: 'paintedMap' }>;
@@ -129,7 +131,7 @@ export const paintedGround: GroundModule<PaintedPhysicalRecipe> = {
 };
 export const paintedTrees: GroundModule<PaintedPhysicalRecipe> = {
   name: 'paintedTrees',
-  glsl: PAINTED_STAMPS.declarations + brushGlsl + treesGlsl,
+  glsl: PAINTED_STAMPS.declarations + `const int PAINT_ROWS = ${VEGETATION_CROWN_ROWS}, PAINT_FIR_CELL = ${FIR_PLAN.cell};\nconst float PAINT_FIR_LIGHT = ${FIR_PLAN.light};\n` + DRAWN_CROWN_GLSL + brushGlsl + treesGlsl,
   // forestCommon: draw and beachAt, for the woods roots' beach and cliff draw (paintWoodsRooted).
   requires: ['paintedCommon', 'landUse', 'stand', 'forestCommon', 'relief', 'rivers', 'waterSite'],
   inputs: ['forest'],

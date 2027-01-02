@@ -113,6 +113,11 @@
     <priority>0.8</priority>
   </url>
   <url>
+    <loc>https://magna-urbis.org/buildings.html</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
     <loc>https://magna-urbis.org/scientific/index.html</loc>
     <changefreq>monthly</changefreq>
     <priority>0.5</priority>

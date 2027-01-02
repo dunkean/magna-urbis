@@ -3,7 +3,7 @@
  * Reads/writes: Reads resolved dimensions/positions; appends faces to the supplied RoofBuilder.
  */
 import type { Point, Vertex3 } from '../../../../rust/bridge/housesContract';
-import { type ResolvedVolume } from '../cityMassing';
+import { DECK_M, type ResolvedVolume } from '../cityMassing';
 import { orientedBox, RoofBuilder } from './roofGeometry';
 
 /** Open frames for boat sheds. The two short ends must stay clear for
@@ -97,6 +97,40 @@ export function facadeDoor(...args: Parameters<typeof facadeQuad>): void {
   if (roof.faces.length > before) roof.faces[before].entrance = true;
 }
 
+/** Steps from the deck of a house on stilts down to the ground, before the door at `middle` metres along the wall from `a`.
+ * On a slope (`groundAt`) they go on to the ground at their own foot. */
+export function deckSteps(roof: RoofBuilder, a: Point, b: Point, outward: number, middle: number, width: number, deck: number, seat: number, material: string, groundAt?: (x: number, y: number) => number): void {
+  const l = Math.hypot(b.x - a.x, b.y - a.y) || 1,
+    ux = (b.x - a.x) / l,
+    uy = (b.y - a.y) / l,
+    at = (along: number, away: number, z: number): Vertex3 => ({ x: a.x + ux * along + uy * outward * away, y: a.y + uy * along - ux * outward * away, z }),
+    rise = 0.28,
+    run = 0.17;
+  let ground = seat;
+  // A longer flight ends further out, where the ground may be lower again.
+  for (let k = 0; groundAt && k < 4; k++) {
+    const foot = at(middle, DECK_M + ((deck - ground) / rise) * run, 0);
+    ground = Math.max(seat - 4, Math.min(ground, groundAt(foot.x, foot.y)));
+  }
+  const count = Math.ceil((deck - ground + 0.3) / rise),
+    far = DECK_M + count * run;
+  for (let i = 1; i <= count; i++) {
+    const c = at(middle, DECK_M + (i - 0.5) * run, 0);
+    featureBox(roof, c.x, c.y, width, run + 0.05, 0.07, Math.atan2(uy, ux), deck - i * rise, material);
+  }
+  for (const side of [-1, 1]) {
+    const inner = middle + (side * width) / 2,
+      outer = inner + side * 0.09,
+      // Under the edge of the deck at the top, in the ground at the foot.
+      rail = (along: number): Vertex3[] => [at(along, DECK_M - 0.05, deck - 0.3), at(along, far, deck - count * rise - 0.22), at(along, far, deck - count * rise + 0.1), at(along, DECK_M - 0.05, deck)],
+      [p, q] = [rail(inner), rail(outer)];
+    roof.face(p, material);
+    roof.face([...q].reverse(), material);
+    roof.face([p[3], p[2], q[2], q[3]], material);
+    roof.face([p[0], q[0], q[1], p[1]], material);
+  }
+}
+
 /** Box on the roof: four walls and a flat top, turned by `angle`, standing at `z`. */
 export function featureBox(roof: RoofBuilder, x: number, y: number, w: number, d: number, h: number, angle: number, z: number, material: string): void {
   const ca = Math.cos(angle),
@@ -127,8 +161,8 @@ export function featureSails(roof: RoofBuilder, x: number, y: number, len: numbe
     fy = Math.sin(angle),
     tx = -fy,
     ty = fx,
-    nx = fx * 0.06,
-    ny = fy * 0.06;
+    nx = fx * 0.02,
+    ny = fy * 0.02;
   const at = (s: number, u: number, k: number): Vertex3 => ({ x: x + tx * s + nx * k, y: y + ty * s + ny * k, z: z + u });
   const both = (pts: Vertex3[], material: string): void => {
     roof.face(pts, material);

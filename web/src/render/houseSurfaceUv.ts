@@ -137,12 +137,13 @@ export function houseSurfaceMapper(building: Building3dVisual): (face: BuildingT
   return (face, material, aperture) => {
     const f = frames.get(face.materials) ?? fallback;
     const [nx, ny, nz] = face.normal,
-      h = Math.hypot(nx, ny);
+      h = Math.sqrt(nx * nx + ny * ny);
     if (aperture && h > 0.01) {
       // Start the joinery at the opening's own jamb and lintel. Both triangles of each facade quad contain them.
       const u = (p: BuildingVector) => (-(p[0] - f.cx) * ny + (p[1] - f.cy) * nx) / h;
-      const jamb = Math.min(...face.points.map(u)),
-        lintel = Math.max(...face.points.map(p => p[2]));
+      const [a, b, c] = face.points,
+        jamb = Math.min(u(a), u(b), u(c)),
+        lintel = Math.max(a[2], b[2], c[2]);
       return p => [u(p) - jamb, lintel - p[2]];
     }
     const organic = material.startsWith('city3d:tree:crown') || material.startsWith('city3d:cover:fungal');

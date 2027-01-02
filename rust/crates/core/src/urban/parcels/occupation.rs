@@ -13,6 +13,7 @@
 use super::contacts::{Front, parcel_fronts, runs};
 use super::cut_geometry::{Plane, add, clip, distance, dot, length, normal, ring_area, scale, sub, unit};
 use crate::rng::Rng;
+use crate::urban::forms::{house_types::{Fit, Home, Laid}, shapes};
 use crate::urban::{Morph, Parcel, Point, Shape};
 use std::borrow::Cow;
 use crate::urban::geometry::{area, difference, intersection};
@@ -66,9 +67,15 @@ pub(in super::super) struct Occupancy<'a> {
     /// (`fortification::seat_ward`): its castle fills the block, gate towards
     /// this point.
     pub ward: Option<Point>,
+    /// The documented house the lot took (`house_of`), None: a home of its culture's kit.
+    pub house: Option<crate::urban::forms::house_types::Home>,
 }
 
 pub(in super::super) fn kind(o: &Occupancy) -> Kind {
+    // A documented house is laid by its own plan, whatever the tissue around it.
+    if o.house.is_some() {
+        return Kind::Row;
+    }
     let m = o.morph;
     let op = m.text("buildingOp");
     let plot = m.text("plotOp");
@@ -84,13 +91,8 @@ pub(in super::super) fn kind(o: &Occupancy) -> Kind {
     // A camp builds every lot in its own way: the byre, the granary and the
     // council lodge are huts, tents or long houses like the dwellings.
     if !m.text("campLayout").is_empty() {
-        match typology {
-            "roundhouse" | "ger" | "tipi" | "beehive-hut" | "orc-hut" | "igloo" => {
-                return Kind::Round;
-            }
-            "longhouse" | "maloca" | "plank-house" => return Kind::Long,
-            _ => {}
-        }
+        if shapes::HUTS.contains(&typology) { return Kind::Round; }
+        if shapes::CLAN_HALLS.contains(&typology) { return Kind::Long; }
     }
     // A farm is a house, a barn and a yard wherever it stands.
     if o.role.starts_with("dwelling.farm") {
@@ -99,7 +101,7 @@ pub(in super::super) fn kind(o: &Occupancy) -> Kind {
     // Programme roles first: inns and cloisters wrap a yard, a town or guild
     // hall keeps the street wall of its square, an elite house gets a court.
     match o.role {
-        r if r.starts_with("commerce.inn") || r == "worship.monastery" => return Kind::Court,
+        r if r.starts_with("commerce.inn") || r == "worship.monastery" || r != "commerce.hotel" && super::super::functions::serves(r, "lodge") => return Kind::Court,
         r if r.starts_with("civic.townhall") || r.starts_with("civic.guild") => return Kind::Row,
         // A basilica or a pillared hall is a roofed hall, never a court house.
         r if r.starts_with("civic.basilica") || r.starts_with("civic.hall") => return Kind::Hall,
@@ -121,23 +123,13 @@ pub(in super::super) fn kind(o: &Occupancy) -> Kind {
     if o.function == "warehouse" {
         return Kind::Warehouse;
     }
-    if matches!(
-        typology,
-        "roundhouse"
-            | "ger"
-            | "tipi"
-            | "beehive-hut"
-            | "orc-hut"
-            | "smial"
-            | "tree-house"
-            | "igloo"
-    ) {
+    if typology == "roundhouse" || shapes::HUTS.contains(&typology) {
         return Kind::Round;
     }
     if matches!(
         typology,
-        "longhouse" | "byre-house" | "stone-hall" | "duergar-hall" | "maloca" | "plank-house"
-    ) || matches!(op, "hall" | "duergarHall")
+        "longhouse" | "byre-house" | "bowed-longhouse"
+    ) || shapes::CLAN_HALLS.contains(&typology) || matches!(op, "hall" | "duergarHall")
     {
         return Kind::Long;
     }
@@ -167,13 +159,10 @@ pub(in super::super) fn kind(o: &Occupancy) -> Kind {
     Kind::Row
 }
 
-/// Labels of a mosque's covered prayer space (the part its lot must hold): the
-/// plain hall and the halls, bays and domed chambers of the cultural forms.
+/// A mosque's covered prayer space (the part its lot must hold): the plain hall, and the halls, bays and domed
+/// chambers of the cultural forms, by their own rule (`forms/roles_*.json`, `prayer`).
 pub(in crate::urban) fn prayer_space(label: &str) -> bool {
-    matches!(
-        label,
-        "prayer-hall" | "prayer-bay" | "prayer-nave" | "mihrab-dome" | "dome-chamber" | "shabestan" | "dome-hall" | "half-dome" | "mud-hall"
-    )
+    label == "prayer-hall" || crate::urban::forms::roles::rule(label, &[]).is_some_and(|r| r.prayer)
 }
 
 /// Residential form of an ordinary dwelling role inside a court or compound
@@ -252,18 +241,25 @@ pub(in super::super) fn preview_parts(
     p: &Parcel,
     o: &Occupancy,
 ) -> (Vec<(Shape, &'static str)>, Option<Kind>) {
-    preview_parts_resolved(p,o,None)
+    let (parts, form, _) = preview_house(p, o, None);
+    (parts, form)
 }
 
 /// Regenerate with the final programme form; never fill or erase preview holes.
 pub(in super::super) fn preview_parts_resolved(p:&Parcel,o:&Occupancy,resolved:Option<Kind>)
     -> (Vec<(Shape,&'static str)>,Option<Kind>) {
-    let (mut parts, mut form) = preview_form(p, o, resolved);
+    let (parts, form, _) = preview_house(p, o, resolved);
+    (parts, form)
+}
+
+/// The same, with the documented house the lot laid.
+pub(in super::super) fn preview_house(p: &Parcel, o: &Occupancy, resolved: Option<Kind>) -> (Vec<(Shape, &'static str)>, Option<Kind>, Option<Laid>) {
+    let (mut parts, mut form, mut laid) = preview_form(p, o, resolved);
     let mosque = o.role.starts_with("worship.mosque") || o.role.starts_with("worship.masjid");
     if kind(o) != Kind::Open && (parts.is_empty() || mosque && !parts.iter().any(|(_,label)| prayer_space(label))) {
         let fallback = admitted_body(p, o, mosque);
         if !fallback.is_empty() {
-            parts = fallback;
+            (parts, laid) = (fallback, None);
             form = match kind(o) {
                 Kind::Court | Kind::Insula | Kind::Pavilions | Kind::Hanok | Kind::Yashiki => Kind::Row,
                 k => k,
@@ -278,7 +274,7 @@ pub(in super::super) fn preview_parts_resolved(p:&Parcel,o:&Occupancy,resolved:O
     // An empty building reads its settlement's decay (ruins.rs).
     let parts = super::ruins::decayed(p, o, parts);
     let form = (!parts.is_empty()).then_some(form);
-    (parts, form)
+    (parts, form, laid)
 }
 
 /// Whether the lot is known to preview a building without composing it: its
@@ -430,22 +426,32 @@ fn round_samples(bounds: (f64, f64, f64, f64), step: f64) -> Vec<Point> {
 /// step reads explicit inputs and returns its pieces; each draws from its own
 /// stream forked from the lot's seed by a stable label, so adding, removing or
 /// reordering a form never shifts another's draws.
-fn preview_form(p: &Parcel, o: &Occupancy, resolved: Option<Kind>) -> (Vec<(Shape, &'static str)>, Kind) {
+fn preview_form(p: &Parcel, o: &Occupancy, resolved: Option<Kind>) -> (Vec<(Shape, &'static str)>, Kind, Option<Laid>) {
     let lot = match Site::new(p, o, resolved) {
         Ok(lot) => lot,
-        Err(kind) => return (vec![], kind),
+        Err(kind) => return (vec![], kind, None),
     };
     if let Some(done) = landmark(&lot, o) {
-        return (done, lot.kind);
+        return (done, lot.kind, None);
     }
     let Some(d) = Domain::new(&lot, o) else {
-        return (vec![], lot.kind);
+        return (vec![], lot.kind, None);
     };
+    // A people with homes of its own shape gives them their ground, and nothing else behind.
+    if o.house.is_none() && lot.kind != Kind::Farm && let Some(home) = shaped::ground(&lot, &d, o) {
+        return (finish(&lot.shape, ruined(o, home, &lot.seed), lot.wing), lot.wish, None);
+    }
     // The form reported to the programme: the wished one unless the lot
     // forces a fallback (a court or compound that does not fit).
+    let house = matches!(lot.kind, Kind::Row | Kind::Detached).then_some(o.house).flatten().and_then(|h| typed::lay(&lot, &d, &h).map(|r| (h, r)));
+    if let Some((home, range)) = &house && let Some(all) = typed::composed(&lot, home, range) {
+        let built = ruined(o, all, &lot.seed).into_iter().map(|(mut r, hole, label)| { if ring_area(&r) < 0.0 { r.reverse(); } (Shape { outer: r, holes: hole.into_iter().collect() }, label) }).collect();
+        return (built, lot.wish, Some(typed::laid(*home, range, &lot.seed)));
+    }
     let (pieces, form) = match lot.kind {
         Kind::Open => (vec![], lot.wish),
-        Kind::Row => (row(&lot, &d, o, lot.depth, o.function == "workshop"), lot.wish),
+        Kind::Row | Kind::Detached if house.is_some() => (row(&lot, &d, o, house.as_ref().map_or(lot.depth, |(h, _)| typed::range(h.t, &lot.seed)), false, house.as_ref()), lot.wish),
+        Kind::Row => (row(&lot, &d, o, lot.depth, o.function == "workshop", None), lot.wish),
         Kind::Warehouse => (warehouse(&lot, &d), lot.wish),
         Kind::Detached | Kind::Farm | Kind::Long => (home(&lot, &d, o), lot.wish),
         Kind::Round => (round(&lot, &d), lot.wish),
@@ -469,10 +475,15 @@ fn preview_form(p: &Parcel, o: &Occupancy, resolved: Option<Kind>) -> (Vec<(Shap
     } else {
         squared_bodies(pieces, &[main, lf], wing, attached)
     };
-    let pieces = back_filled(&lot, &d, o, form, pieces);
+    // The yard beside a house stays open.
+    let pieces = if house.as_ref().is_some_and(|(h, _)| h.t.yard.is_some() || h.fit == Fit::Wide) { pieces } else { back_filled(&lot, &d, o, form, pieces) };
     let built = finish(&lot.shape, ruined(o, pieces, &lot.seed), wing);
+    let (built, laid) = match house {
+        Some((home, range)) => (typed::kept(range.clone(), built, &lot.shape, wing), Some(typed::laid(home, &range, &lot.seed))),
+        None => (built, None),
+    };
     if !built.is_empty() || kind == Kind::Round {
-        return (built, form);
+        return (built, form, laid);
     }
     // Invariant (« un lot attribué porte un bâtiment »): where no square body,
     // legible range or court fits, an odd-shaped lot still builds its
@@ -497,7 +508,7 @@ fn preview_form(p: &Parcel, o: &Occupancy, resolved: Option<Kind>) -> (Vec<(Shap
         Kind::Court | Kind::Insula | Kind::Pavilions | Kind::Hanok | Kind::Yashiki => Kind::Row,
         f => f,
     };
-    (finish(&lot.shape, ruined(o, parts, &lot.seed), wing), form)
+    (finish(&lot.shape, ruined(o, parts, &lot.seed), wing), form, None)
 }
 
 /// The lot as every form reads it, decided once and never mutated: its shape,
@@ -586,21 +597,7 @@ impl Site {
             .into_iter()
             .filter(|f| length(sub(f.b, f.a)) > 0.3)
             .collect();
-        let mut street_runs: Vec<Vec<Front>> = runs(&fronts)
-            .into_iter()
-            .filter(|r| length(sub(r.last().unwrap().b, r[0].a)) >= 2.0)
-            .collect();
-        // Invariant (« le grand côté, pas le petit »): the house fronts its
-        // lot's long side. A run under `LONG_SIDE` of the longest one is a short
-        // end of the lot, whatever its street's rank: it never sets the main
-        // frame (review series 2 P10 42, P19 24; series 3 P04 longhouses). The
-        // cadastral order (`runs`) is kept among the long sides.
-        {
-            const LONG_SIDE: f64 = 0.6;
-            let span = |r: &Vec<Front>| r.iter().map(|f| length(sub(f.b, f.a))).sum::<f64>();
-            let longest = street_runs.iter().map(span).fold(0.0, f64::max);
-            street_runs.sort_by_key(|r| span(r) < LONG_SIDE * longest);
-        }
+        let street_runs = front_runs(&fronts);
         let mut frames: Vec<Frame> = street_runs.iter().map(|r| frame_of(r, &shape)).collect();
         if frames.is_empty() {
             let u = unit(p.axis);
@@ -676,6 +673,8 @@ impl Site {
         } else {
             b
         };
+        // No setback takes the whole lot of a documented house (`typed::lay`).
+        let b = if (b.len() < 3 || ring_area(&b) < 4.0) && o.house.is_some() { ring.clone() } else { b };
         if b.len() < 3 || ring_area(&b) < 4.0 {
             return Err(kind);
         }
@@ -845,11 +844,32 @@ fn landmark(lot: &Site, o: &Occupancy) -> Option<Vec<(Shape, &'static str)>> {
     (!done.is_empty() && (!mosque || done.iter().any(|(_, label)| prayer_space(label)))).then_some(done)
 }
 
+/// The street fronts of a lot, the one its house stands on first.
+///
+/// Invariant (« le grand côté, pas le petit »): the house fronts its
+/// lot's long side. A run under `LONG_SIDE` of the longest one is a short
+/// end of the lot, whatever its street's rank: it never sets the main
+/// frame (review series 2 P10 42, P19 24; series 3 P04 longhouses). The
+/// cadastral order (`runs`) is kept among the long sides.
+fn front_runs(fronts: &[Front]) -> Vec<Vec<Front>> {
+    const LONG_SIDE: f64 = 0.6;
+    // A contact of a few centimetres is a corner of the drawing, not the end of a front.
+    let long: Vec<Front> = fronts.iter().filter(|f| length(sub(f.b, f.a)) > 0.3).cloned().collect();
+    let mut out: Vec<Vec<Front>> = runs(&long)
+        .into_iter()
+        .filter(|r| length(sub(r.last().unwrap().b, r[0].a)) >= 2.0)
+        .collect();
+    let span = |r: &Vec<Front>| r.iter().map(|f| length(sub(f.b, f.a))).sum::<f64>();
+    let longest = out.iter().map(span).fold(0.0, f64::max);
+    out.sort_by_key(|r| span(r) < LONG_SIDE * longest);
+    out
+}
+
 /// A row's street range along its frontage, then the back of its lot (wings,
 /// back house, back-lot workshop), or one piece around a closed back court;
 /// also the fallback of courts and compounds the lot cannot hold. `depth` is
 /// the street range's depth.
-fn row(lot: &Site, d: &Domain, o: &Occupancy, depth: f64, workshop: bool) -> Vec<Piece> {
+fn row(lot: &Site, d: &Domain, o: &Occupancy, depth: f64, workshop: bool, house: Option<&(Home, Vec<Point>)>) -> Vec<Piece> {
     let mut rng = lot.seed.fork("form-row");
     let mut lay = lot.lay(d);
     let (main, lf, second, second_i, street_runs) = (lot.main, d.lf, lot.second, lot.second_i, &lot.street_runs);
@@ -864,7 +884,8 @@ fn row(lot: &Site, d: &Domain, o: &Occupancy, depth: f64, workshop: bool) -> Vec
     // light court, wherever every wing keeps the culture's width and the
     // court is at least 3 m wide and 12 m². One piece with its court as a
     // hole.
-    if !matches!(lot.resolved, Some(Kind::Row | Kind::Detached))
+    if house.is_none()
+        && !matches!(lot.resolved, Some(Kind::Row | Kind::Detached))
         && second.is_none()
         && (court_wish || (coverage >= 0.6 && (zone == "core" || pressure >= 0.6) && rng.chance(0.35 + 0.3 * coverage.min(1.0))))
     {
@@ -923,7 +944,8 @@ fn row(lot: &Site, d: &Domain, o: &Occupancy, depth: f64, workshop: bool) -> Vec
         .and_then(|run| square_backed(lay.b, run, &main, &lf, to, wing, lay.fronts).or_else(|| front_range(lay.b, run, main.n, to, wing, lay.fronts)));
     let mut rear_from = front_end;
     let mut range_i = None;
-    let mut covered = match range.or_else(|| lay.band(ta, front_end)) {
+    let (house, typed_range) = house.map(|(h, r)| (*h, r.clone())).unzip();
+    let mut covered = match typed_range.or(range).or_else(|| lay.band(ta, front_end)) {
         Some(part) => {
             let a = ring_area(&part).abs();
             rear_from = part.iter().map(|&q| main.t(q)).fold(front_end, f64::max);
@@ -988,7 +1010,7 @@ fn row(lot: &Site, d: &Domain, o: &Occupancy, depth: f64, workshop: bool) -> Vec
             let rear_l = range_i.map_or(f64::INFINITY, |i| lay.pieces[i].0.iter().map(|&q| lf.t(q)).fold(f64::NEG_INFINITY, f64::max));
             let left = lot.seed.fork("occupation-through").chance(0.5);
             let w = (0.45 * width).max(wing).min((width - 4.0).max(wing));
-            let l = (start > rear_from + 1e-6 && start - rear_from < 4.0)
+            let l = (house.is_none() && start > rear_from + 1e-6 && start - rear_from < 4.0)
                 .then(|| side_wing(lay.b, &lf, lay.fronts, left, w, rear_l, lt1 + 1.0, wing))
                 .flatten()
                 .zip(range_i)
@@ -1144,7 +1166,13 @@ fn row(lot: &Site, d: &Domain, o: &Occupancy, depth: f64, workshop: bool) -> Vec
         lay.pieces.push((part, None, "building"));
         Some(end)
     };
-    if covered < target - 1.0 && avail > rear_min + wing {
+    if let Some(h) = house {
+        if let Some(part) = typed::wing(h.t, o, &lay, &main, left, width, rear_from, t1 - rear_min) {
+            covered += ring_area(&part).abs();
+            rear_from = part.iter().map(|&q| main.t(q)).fold(rear_from, f64::max);
+            lay.pieces.push((part, None, "building"));
+        }
+    } else if covered < target - 1.0 && avail > rear_min + wing {
         let w = (width * vary.range(0.35, 0.7)).clamp(wing, (width * 0.7).max(wing));
         // A dense lot's wing is as wide as its target needs, and the
         // whole width where the strip beside it would hold no yard
@@ -1181,7 +1209,7 @@ fn row(lot: &Site, d: &Domain, o: &Occupancy, depth: f64, workshop: bool) -> Vec
         // no strip between them (« maison adossée au rempart »).
         let dd = rng.range(4.0, 7.0).max(wing).min(tail - 1.5);
         lay.body(s0, s1, t1 - dd, t1, anchor);
-    } else if tail >= 9.0 && (workshop || covered < target - 10.0 || rng.chance(0.35)) {
+    } else if tail >= 9.0 && (workshop || house.is_none() && covered < target - 10.0 || rng.chance(house.and_then(|h| h.who.yard).unwrap_or(0.35))) {
         // Back-lot workshop, stable or store at the end of a long tail,
         // against a party wall.
         // In proportion to the garden it closes (P22 12, 16: « trop petit »).
@@ -1739,7 +1767,7 @@ fn court(lot: &Site, d: &Domain, o: &Occupancy) -> (Vec<Piece>, Kind) {
         // Documented fallback: the street body (an insula's deep
         // block-front range), never a court thinner than its wings.
         let deep = if insula { (lot.build_depth[1] * (1.0 + 0.2 * lot.pressure)).max(lot.depth) } else { lot.depth };
-        return (row(lot, d, o, deep, false), Kind::Row);
+        return (row(lot, d, o, deep, false, None), Kind::Row);
     };
     // An insula court on a lot that holds no native court recipe is the
     // light court (cortile) of a row building, as the dense rows' back
@@ -1811,7 +1839,7 @@ fn hall(lot: &Site, d: &Domain, o: &Occupancy) -> Vec<Piece> {
 fn pavilions(lot: &Site, d: &Domain, o: &Occupancy) -> (Vec<Piece>, Kind) {
     let (s0, tf, t1, width, plot_depth) = (d.s0, lot.tf, d.t1, d.width, d.plot_depth);
     if width < 12.0 || plot_depth < 16.0 {
-        return (row(lot, d, o, lot.depth, false), Kind::Row);
+        return (row(lot, d, o, lot.depth, false, None), Kind::Row);
     }
     let mut rng = lot.seed.fork("form-pavilions");
     let mut lay = lot.lay(d);
@@ -1930,6 +1958,10 @@ fn back_filled(lot: &Site, d: &Domain, o: &Occupancy, form: Kind, pieces: Vec<Pi
 }
 
 mod finalize;
-use finalize::{ruined, finish, dedup};
+use finalize::{ruined, finish};
+pub(in crate::urban) use finalize::dedup;
+mod shaped;
+mod typed;
+pub(in super::super) use typed::house_of;
 #[cfg(test)]
 mod tests;

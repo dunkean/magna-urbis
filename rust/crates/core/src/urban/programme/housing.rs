@@ -79,7 +79,7 @@ pub(super) fn assign(
                             (
                                 ((c[0] + c[1]) * 0.5).clamp(0.2, 0.95),
                                 [s[0].as_f64().unwrap_or(1.0), s[1].as_f64().unwrap_or(1.0)],
-                                (matches!(typology, "longhouse" | "maloca" | "plank-house"), COLLECTIVE_TYPOLOGIES.contains(&typology),
+                                (crate::urban::forms::shapes::CLAN_HALLS.contains(&typology), COLLECTIVE_TYPOLOGIES.contains(&typology),
                                     { let [w, l] = m.pair("campHouse"); if w > 0.0 && l > 0.0 { w * l } else { 0.0 } }),
                                 camps::households_per_house(&m),
                                 crate::urban::zone_blend::storeys_of(&m.value["arch"]),
@@ -618,11 +618,12 @@ pub(super) fn spread_households(caps: &[f64], pressure: &[f64], free: &[bool], w
 /// slabs): their plots keep the floor-area capacity in villages
 /// and small towns, as longhouses do.
 pub(super) const COLLECTIVE_TYPOLOGIES: &[&str] = &[
-    "apartment-block", "apartment-building", "apartment-palace", "apartment-slab", "chawl",
-    "green-block", "grown-tower", "housing-slab", "megatower", "mixed-use-block", "panel-block",
-    "perimeter-block", "pilotis-slab", "self-built-block", "setback-block", "stalinka",
-    "stone-apartment", "tenement", "tenement-row", "terrace-block",
-    "terraced-green-block", "timber-block", "tower-block", "worker-block",
+    "apartment-block", "apartment-building", "apartment-palace", "apartment-slab", "broken-block",
+    "chawl", "deck-slab", "megatower", "ministry", "mixed-use-block", "module-heap", "motel",
+    "panel-block", "perimeter-block", "pilotis-slab", "self-built-block", "setback-block",
+    "stacked-units", "stalinka", "bubble-hill", "stone-apartment", "tenement", "tenement-row",
+    "terrace-mountain", "timber-block", "timber-terraces", "tower-block", "walled-city",
+    "works-city",
 ];
 /// Households a plot can hold. A village home holds one household; a town
 /// house one, or two to three when it is a large house (from 2,000 to 4,000

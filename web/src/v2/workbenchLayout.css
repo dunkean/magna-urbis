@@ -97,6 +97,29 @@
 #project-links-dialog {
   width: 320px;
 }
+#building-gallery-dialog {
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+}
+#building-gallery-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+#building-gallery-dialog > .dialog-head {
+  flex: none;
+  margin: 0;
+  padding: 6px 14px;
+}
+#building-gallery-dialog > iframe {
+  flex: 1;
+  width: 100%;
+  border: 0;
+}
 .project-links {
   display: grid;
   gap: 4px;

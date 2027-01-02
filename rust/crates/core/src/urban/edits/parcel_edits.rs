@@ -82,27 +82,9 @@ fn requalify(p: &mut Parcel, layout: &Layout, index: &FrontageIndex, tag: &str) 
         p.provenance.push(tag.into());
     }
 }
-/// (covered, residual, overlap, unserved) of one block's lots, as in the cut.
-fn block_metrics(block: &Shape, lots: &[&Parcel]) -> [f64; 4] {
-    let shapes: Vec<Shape> = lots.iter().map(|p| p.shape.clone()).collect();
-    let merged = g::union(&shapes);
-    let actual: f64 = shapes.iter().map(g::area).sum();
-    let union_area: f64 = merged.iter().map(g::area).sum();
-    let coverage: f64 = merged
-        .iter()
-        .flat_map(|m| g::intersection(block, m))
-        .map(|s| g::area(&s))
-        .sum();
-    let expected = g::area(block);
-    [
-        coverage,
-        (expected - coverage).max(0.0) + (union_area - coverage).max(0.0),
-        (actual - union_area).max(0.0),
-        lots.iter()
-            .filter(|p| p.access.as_ref().is_some_and(|a| a.kind == "unserved"))
-            .map(|p| g::area(&p.shape))
-            .sum(),
-    ]
+/// Land of a block's lots no street serves (m²), as in the cut.
+fn unserved_area<'a>(lots: impl Iterator<Item = &'a Parcel>, block: usize) -> f64 {
+    lots.filter(|p| p.block == block && !lot_served(p)).map(|p| g::area(&p.shape)).sum()
 }
 
 /// Smallest remainder kept as its own garden lot; a smaller piece that no
@@ -202,18 +184,11 @@ pub(in super::super) fn apply_parcel_edits(layout: &Layout, partition: &mut Part
     // Output order: a remainder lot follows the lot it came from.
     let mut order: Vec<(usize, usize)> = (0..lots.len()).map(|i| (i, 0)).collect();
     let mut warnings = vec![];
-    let mut before: BTreeMap<usize, [f64; 4]> = BTreeMap::new();
+    let mut before: BTreeMap<usize, f64> = BTreeMap::new();
     let mut protected: BTreeSet<String> = BTreeSet::new();
     let find = |lots: &[Option<Parcel>], id: &str| {
         lots.iter()
             .position(|p| p.as_ref().is_some_and(|p| p.id == id))
-    };
-    let metrics = |lots: &[Option<Parcel>], block: usize| {
-        let all: Vec<&Parcel> = lots.iter().flatten().filter(|p| p.block == block).collect();
-        layout
-            .blocks
-            .get(block)
-            .map_or([0.0; 4], |b| block_metrics(&b.shape, &all))
     };
     for (id, o) in edits.iter().filter(|(_, o)| o.parts.is_some()) {
         let Some(ai) = find(&lots, id) else {
@@ -225,7 +200,7 @@ pub(in super::super) fn apply_parcel_edits(layout: &Layout, partition: &mut Part
         match split_lot(&source.shape, o.parts.as_ref().unwrap()) {
             Err(why) => warnings.push(warnings::lot_split_ignored(id, why)),
             Ok(pieces) => {
-                before.entry(bi).or_insert_with(|| metrics(&lots, bi));
+                before.entry(bi).or_insert_with(|| unserved_area(lots.iter().flatten(), bi));
                 let source = lots[ai].as_ref().unwrap().clone();
                 let (slot, rank) = order[ai];
                 let mut pieces = pieces.into_iter();
@@ -392,7 +367,7 @@ pub(in super::super) fn apply_parcel_edits(layout: &Layout, partition: &mut Part
         for gone in absorbed {
             warnings.push(warnings::lot_absorbed(id, &gone));
         }
-        before.entry(bi).or_insert_with(|| metrics(&lots, bi));
+        before.entry(bi).or_insert_with(|| unserved_area(lots.iter().flatten(), bi));
         lots = trial;
         let (slot, rank) = order[ai];
         for (k, rest) in fresh.into_iter().enumerate() {
@@ -411,7 +386,7 @@ pub(in super::super) fn apply_parcel_edits(layout: &Layout, partition: &mut Part
             warnings.push(warnings::public_lot_kept(id));
             continue;
         }
-        before.entry(bi).or_insert_with(|| metrics(&lots, bi));
+        before.entry(bi).or_insert_with(|| unserved_area(lots.iter().flatten(), bi));
         if o.deleted.as_deref() == Some("merge") {
             // Plots first, then gardens; within each, `give`'s ranking: the
             // first neighbour forming one polygon with the lot absorbs it.
@@ -455,74 +430,20 @@ pub(in super::super) fn apply_parcel_edits(layout: &Layout, partition: &mut Part
     partition.parcels = slots.into_iter().map(|(_, p)| p).collect();
     if let Some(d) = partition.diagnostics.as_mut() {
         for (bi, old) in before {
-            let all: Vec<&Parcel> = partition.parcels.iter().filter(|p| p.block == bi).collect();
-            let new = layout
-                .blocks
-                .get(bi)
-                .map_or([0.0; 4], |b| block_metrics(&b.shape, &all));
-            d.covered_area += new[0] - old[0];
-            d.residual_area = (d.residual_area + new[1] - old[1]).max(0.0);
-            d.overlap_area = (d.overlap_area + new[2] - old[2]).max(0.0);
-            d.unserved_area = (d.unserved_area + new[3] - old[3]).max(0.0);
+            d.unserved_area = (d.unserved_area + unserved_area(partition.parcels.iter(), bi) - old).max(0.0);
         }
     }
     partition.warnings.extend(warnings);
 }
 
 /// Gate of the programme's band 0: only an edit carrying a use (role,
-/// function, households) or a salt forces the lot; a shape-only or deletion
-/// edit forces nothing.
+/// function, households) forces the lot; a new draw of its house (salt), a
+/// shape-only or a deletion edit forces nothing.
 pub(in super::super) fn sets_use(ov: &ParcelOverride) -> bool {
     ov.deleted.is_none()
         && (ov.role.is_some()
             || ov.function.is_some()
-            || ov.households.is_some()
-            || ov.salt.is_some_and(|s| s > 0))
-}
-/// A salt without a role draws one admissible use, by a hash of the lot id
-/// and the salt, among the distinct (role, function) of the town's ordinary
-/// demands; a role or function wins and the salt then only reseeds the house.
-pub(in super::super) fn forced_use<'a>(
-    ov: &'a ParcelOverride,
-    id: &str,
-    demands: &[Demand],
-    mut eligible: impl FnMut(usize) -> bool,
-) -> Result<Cow<'a, ParcelOverride>, String> {
-    let Some(salt) = ov
-        .salt
-        .filter(|&s| s > 0 && ov.role.is_none() && ov.function.is_none())
-    else {
-        return Ok(Cow::Borrowed(ov));
-    };
-    let mut options: Vec<(String, String)> = demands
-        .iter()
-        .enumerate()
-        .filter(|(_, d)| {
-            // Ordinary uses only: houses, shops, workshops, stores; never an
-            // institution or a landmark.
-            !d.landmark
-                && !d.role.is_empty()
-                && matches!(
-                    d.function.as_str(),
-                    "domestic" | "mixed" | "workshop" | "warehouse"
-                )
-        })
-        .filter(|(di, _)| eligible(*di))
-        .map(|(_, d)| (d.role.clone(), d.function.clone()))
-        .collect();
-    options.sort();
-    options.dedup();
-    if options.is_empty() {
-        return Err(warnings::lot_no_admissible_use(id));
-    }
-    let (role, function) =
-        options[(fnv(&format!("{id}#{salt}")) % options.len() as u64) as usize].clone();
-    Ok(Cow::Owned(ParcelOverride {
-        role: Some(role),
-        function: Some(function),
-        households: ov.households,
-        ..Default::default()
-    }))
+            || ov.households.is_some())
 }
 /// House seed of a lot: a lot salt reseeds it; the building id never changes.
 pub(in super::super) fn building_seed(seed: &str, id: &str, partition: &Partition) -> String {
@@ -535,5 +456,12 @@ pub(in super::super) fn building_seed(seed: &str, id: &str, partition: &Partitio
     {
         Some(s) => format!("{seed}/{id}#s{s}"),
         None => format!("{seed}/{id}"),
+    }
+}
+/// The seed of the household of a house: the same whenever the house is drawn again.
+pub(in super::super) fn household_seed(site_seed: &str) -> Cow<'_, str> {
+    match site_seed.rsplit_once("#s") {
+        Some((lot, rest)) if rest.starts_with(|c: char| c.is_ascii_digit()) => Cow::Owned(format!("{lot}{}", rest.trim_start_matches(|c: char| c.is_ascii_digit()))),
+        _ => Cow::Borrowed(site_seed),
     }
 }

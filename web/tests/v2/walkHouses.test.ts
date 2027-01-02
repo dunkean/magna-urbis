@@ -68,7 +68,17 @@ function setup() {
       { x: 100 - 0.04, y: 104.5, z: 2 },
     ],
   };
-  const b = { id: 'home', recipe_id: 'silhouette', ground_z_m: 0, function: 'house', entrance: house.card.entrance, footprint, volumes: [{ footprint, levels: [{ footprint, z_m: 0, height_m: 6 }], roof_mesh }] } as unknown as PlacedBuilding;
+  const b = {
+    id: 'home',
+    recipe_id: 'silhouette',
+    culture: { culture: 'european-organic' },
+    ground_z_m: 0,
+    function: 'house',
+    entrance: house.card.entrance,
+    footprint,
+    roof_footprint: footprint,
+    volumes: [{ footprint, levels: [{ footprint, z_m: 0, height_m: 6 }], roof_mesh }],
+  } as unknown as PlacedBuilding;
   const terrain = { heightAt: () => 0, low: 0, high: 0, width: 1000 },
     index = new Terrain3dCollisions({ buildings: [b] }, terrain);
   const map = { townContent: 1, world: {} as World },

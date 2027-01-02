@@ -1,7 +1,6 @@
 /**
- * The workshop in the towns. The engine draws every house; the workshop draws the monuments and public buildings that
- * have a model of their own (a church, a fort, a hospital, a stable), and the buildings changed by hand. Every run of
- * the engine on a town goes through `runTowns`, so that an edit of a road or a wall keeps them too.
+ * The workshop in the towns. The engine draws every building; the workshop draws the ones somebody designed or changed by
+ * hand. Every run of the engine on a town goes through `runTowns`, so that an edit of a road or a wall keeps them too.
  */
 import { rerollSeed } from '../../../../rust/bridge/generationSeed';
 import type { Parcel } from '../../../../rust/bridge/urban';
@@ -13,18 +12,16 @@ import { hash } from '../../render/city3d/massing';
 import type { V2Settings } from '../contracts';
 import { houseKey, withHouseEdit, withWorkshop } from '../houseRecords';
 import { getLanguage } from '../i18n';
-import { familyOf } from '../interiors/families';
 import { nativeCityRecords } from '../nativeProducts';
 import { withHandEdits } from '../nativeSceneEdits';
 import type { RustTownSnapshot } from '../rustUrban';
 import { HouseFitError } from '../urbanEditOptions';
 import { parcelEditPending } from '../urbanEditMerge';
 import { urbanSeed } from '../urbanSeeds';
-import { uses } from './catalogue';
-import { fitLot, visualUse, type Fitted, type Source } from './lotFit';
+import { fitLot, type Fitted, type Source } from './lotFit';
 import type { Plot } from './plotLimit';
 import { checkSharedEdits, editingPlot } from './sharedPlot';
-import { drawnByWorkshop, engineScene, engineWorld, keepSource, withTownScene } from './townScene';
+import { engineScene, engineWorld, keepSource, withTownScene } from './townScene';
 import { projectWorkshopEdit } from './workshopEdit';
 
 interface Recipe {
@@ -32,15 +29,8 @@ interface Recipe {
   town: string;
 }
 type Current = () => boolean;
-/** Buildings tried in a town, so that a metropolis does not hold the run. */
-const MOST = 144;
 /** The draws of one building before its lot keeps the one of the engine. */
 const TRIES = 4;
-const SLICE_MS = 12;
-
-/** The buildings the workshop draws by itself. The houses are those of the engine: one kind of house in a town. */
-const isMonument = (b: Source): boolean => !!b.programme?.landmark || ['hospital', 'stable'].includes(familyOf(b.programme?.role ?? ''));
-const isShown = (b: Source): boolean => !!b.programme?.role && !!uses[b.programme.role] && b.recipe_id === 'silhouette' && !!visualUse(b) && !b.historicalCondition && !b.programme.state && !drawnByWorkshop(b);
 
 /** Scope membership belongs to the immutable source geometry, independently of the chosen material or seed. */
 function membership(locate: typeof siteQuarter) {
@@ -97,46 +87,18 @@ async function drawLot(b: Source, parcel: Parcel, edit: HouseEditConfig | undefi
   }
 }
 
-const drawn = new WeakMap<PlacedBuilding, { parcel: Parcel; asked: string; fitted?: Fitted }>();
-
-/** A scene of the engine with its monuments and the buildings changed by hand. `report` names those whose lot no longer
- * takes their drawing. */
-export async function drawTown(source: PlacementBatch, city: RustTownSnapshot, recipe: Recipe, current: Current, report?: (building: string) => void): Promise<PlacementBatch> {
-  const { edits, salt } = choices(city, recipe),
-    lots = new Map((city.partitions ?? []).flatMap(part => part.parcels.flatMap(p => (p.id ? [[p.id, p] as const] : [])))),
+/** A scene of the engine with the buildings changed by hand. `report` names those whose lot no longer takes their drawing. */
+export function drawTown(source: PlacementBatch, city: RustTownSnapshot, recipe: Recipe, report?: (building: string) => void): PlacementBatch {
+  const changed = source.buildings.filter(b => recipe.settings.workshopBuildings?.[houseKey(recipe.town, b.id)]);
+  if (!changed.length) return source;
+  const lots = new Map((city.partitions ?? []).flatMap(part => part.parcels.flatMap(p => (p.id ? [[p.id, p] as const] : [])))),
     onLot = new Map<string, PlacedBuilding[]>();
   for (const b of source.buildings) onLot.set(b.parcel_id, [...(onLot.get(b.parcel_id) ?? []), b]);
   const replacements = new Map<PlacedBuilding, PlacedBuilding>();
-  const monuments = (source.buildings as Source[])
-    .filter(b => isShown(b) && isMonument(b) && lots.has(b.parcel_id) && onLot.get(b.parcel_id)!.length === 1)
-    .sort((a, b) => b.useful_area_m2 - a.useful_area_m2 || (a.id < b.id ? -1 : 1))
-    .filter((b, i) => i < MOST || edits.has(b.parcel_id));
-  let last = performance.now();
-  const ready = async (): Promise<boolean> => {
-    if (performance.now() - last > SLICE_MS) {
-      await new Promise(resolve => setTimeout(resolve, 0));
-      last = performance.now();
-    }
-    return current();
-  };
-  for (const b of monuments) {
-    const parcel = lots.get(b.parcel_id)!,
-      edit = edits.get(b.parcel_id),
-      asked = JSON.stringify([salt, edit]);
-    let held = drawn.get(b);
-    if (held?.parcel !== parcel || held.asked !== asked) {
-      held = { parcel, asked, fitted: await drawLot(b, parcel, edit, salt, ready) };
-      if (!current()) return source;
-      drawn.set(b, held);
-    }
-    if (held.fitted) replacements.set(b, held.fitted.building);
-  }
-  if (!current()) return source;
   const shared = new Set<string>();
-  for (const b of source.buildings) {
-    const edit = recipe.settings.workshopBuildings?.[houseKey(recipe.town, b.id)],
+  for (const b of changed) {
+    const edit = recipe.settings.workshopBuildings![houseKey(recipe.town, b.id)],
       parcel = lots.get(b.parcel_id);
-    if (!edit) continue;
     try {
       if (!parcel || edit.parcel !== b.parcel_id) throw new HouseFitError('Another lot.');
       replacements.set(b, projectWorkshopEdit(b, parcel, edit));
@@ -158,7 +120,7 @@ export async function drawTown(source: PlacementBatch, city: RustTownSnapshot, r
   return scene;
 }
 
-/** The towns of `world` with their monuments and hand drawings. `before`: the map the run started from, whose towns left
+/** The towns of `world` with their hand drawings. `before`: the map the run started from, whose towns left
  * alone are already drawn. */
 export async function drawTowns(world: World, settings: V2Settings, current: Current, before?: World, report?: (building: string) => void): Promise<World> {
   if (world.stats['v2.cityOutput'] && !['city-buildings', 'city-houses'].includes(String(world.stats['v2.cityOutput']))) return world;
@@ -167,7 +129,7 @@ export async function drawTowns(world: World, settings: V2Settings, current: Cur
   for (const [key, town] of Object.entries(nativeCityRecords(world) ?? {})) {
     if (!current()) return world;
     if (!town.scene?.buildings.length || !town.partitions || !town.layouts?.length || (before && town.scene === old?.[key]?.scene)) continue;
-    const scene = await drawTown(engineScene(town)!, town, { settings, town: key }, current, report && (id => report(houseKey(key, id))));
+    const scene = drawTown(engineScene(town)!, town, { settings, town: key }, report && (id => report(houseKey(key, id))));
     out = withTownScene(out, key, scene);
   }
   return current() ? out : world;
@@ -193,8 +155,8 @@ function outlineSignature(building: PlacedBuilding) {
     .join('|');
 }
 
-/** The die of the inspector for a building the workshop draws: a monument, or one of several buildings on a lot, which
- * the engine cannot draw alone. Undefined for the others: the engine draws their lot again. */
+/** The die of the inspector for one of several buildings on a lot, which the engine cannot draw alone. Undefined for the
+ * others: the engine draws their lot again. */
 export async function rollBuilding(world: World, settings: V2Settings, townKey: string, id: string, current: Current, preview?: PlacedBuilding): Promise<{ world: World; settings: V2Settings } | undefined> {
   const town = nativeCityRecords(world)?.[townKey],
     scene = town?.scene,
@@ -209,19 +171,17 @@ export async function rollBuilding(world: World, settings: V2Settings, townKey: 
   if (selected?.role && selected.role !== 'auto' && selected.role !== home.programme?.role) return;
   const parcel = town.partitions?.flatMap(p => p.parcels).find(p => p.id === home.parcel_id);
   if (!parcel) return;
-  const shape = editingPlot(parcel.shape, before, withHandEdits(world, townKey, scene).buildings),
-    shared = !!(shape as Plot).neighbours;
-  if (!shared && (!isMonument(home) || drawnByWorkshop(home))) return;
+  const shape = editingPlot(parcel.shape, before, withHandEdits(world, townKey, scene).buildings);
+  if (!(shape as Plot).neighbours) return;
   const requests = town.sites?.filter(s => s.parcel_id === home.parcel_id),
     site = requests?.find(s => s.id === id) ?? requests?.[0];
-  if (!shared && !site) return;
-  const request = { ...(site ?? { surface: before.footprint, parcel_id: home.parcel_id }), ...(shared && { id }) } as NonNullable<RustTownSnapshot['sites']>[number],
+  const request = { ...(site ?? { surface: before.footprint, parcel_id: home.parcel_id }), id } as NonNullable<RustTownSnapshot['sites']>[number],
     key = houseKey(townKey, request.id),
     own = settings.urban?.buildings?.[key];
   if (!own?.seed || (own.culture && own.culture !== home.culture.culture)) return;
   const { edits, salt } = choices({ ...town, sites: [request] }, { settings, town: townKey }),
     edit = edits.get(home.parcel_id);
-  const lot = shared ? { ...parcel, shape } : parcel,
+  const lot = { ...parcel, shape },
     footprint = outlineSignature(before),
     last = preview && outlineSignature(preview);
   // The accepted seed draws the same building again. Another arrangement first, then another outline, never a tint alone.
@@ -241,23 +201,18 @@ export async function rollBuilding(world: World, settings: V2Settings, townKey: 
   if (!chosen) {
     const french = getLanguage() === 'fr';
     if (home.programme?.role === 'defence.kasbah') throw new HouseFitError(french ? 'Aucun autre plan de kasbah ne tient ici. Relancez le dé pour essayer un autre plan.' : 'No other kasbah plan fits here. Roll again to try another plan.');
-    if (shared) throw new HouseFitError(french ? 'Aucune variante ne tient dans la sous-parcelle disponible. Le bâtiment est conservé.' : 'No variant fits the available sublot. The building was kept.');
-    return;
+    throw new HouseFitError(french ? 'Aucune variante ne tient dans la sous-parcelle disponible. Le bâtiment est conservé.' : 'No variant fits the available sublot. The building was kept.');
   }
   const { building, center, angle } = chosen.fitted;
   const after = { ...scene, buildings: scene.buildings.map(b => (b === before ? building : b)) };
   keepSource(after, source);
-  let next = withHouseEdit(settings, key, { ...own, seed: chosen.seed });
-  if (shared) {
-    const document = (building as { programme?: { workshop?: { source: string } } }).programme?.workshop;
-    if (!document) throw Error('Missing shared plot design');
-    next = withWorkshop(next, key, { source: document.source, center, angle, parcel: home.parcel_id });
-  }
-  return { world: withTownScene(world, townKey, after), settings: next };
+  const document = (building as { programme?: { workshop?: { source: string } } }).programme?.workshop;
+  if (!document) throw Error('Missing shared plot design');
+  return { world: withTownScene(world, townKey, after), settings: withWorkshop(withHouseEdit(settings, key, { ...own, seed: chosen.seed }), key, { source: document.source, center, angle, parcel: home.parcel_id }) };
 }
 
 /** A lot drawn by the engine before it is on the map, with the buildings of the workshop. */
 export async function previewLot(base: World, settings: V2Settings, town: string, lot: PlacementBatch): Promise<PlacementBatch> {
   const snapshot = nativeCityRecords(base)?.[town];
-  return snapshot ? drawTown(lot, snapshot, { settings, town }, () => true) : lot;
+  return snapshot ? drawTown(lot, snapshot, { settings, town }) : lot;
 }

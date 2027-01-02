@@ -10,7 +10,7 @@ const WORKERS = Math.max(2, Math.min(6, Math.floor((globalThis.navigator?.hardwa
   KEPT = 3000;
 /** Cultures living in round tents of felt or skins: a door and a smoke hole, no window. A long house among them keeps its own. */
 const TENTS = new Set(['mongol-ordu', 'nomad-camp', 'native-plains', 'siberian-camp', 'inuit-camp']);
-const isTent = ({ culture = '', bodies }: InteriorCard): boolean => TENTS.has(culture) && bodies.length === 1 && bodies[0].outline.length > 6;
+export const isTent = ({ culture = '', bodies }: InteriorCard): boolean => TENTS.has(culture) && bodies.length === 1 && bodies[0].outline.length > 6;
 interface Hand {
   worker: Worker;
   waiting: number;
@@ -60,6 +60,19 @@ function hire(): Hand {
   hands.push(hand);
   return hand;
 }
+/** The windows at the heights they have outside, and the sides of a hall without walls. */
+function glazed(plan: InteriorPlan, { outside }: InteriorCard): InteriorPlan {
+  plan.storeys.forEach((storey, floor) => {
+    const seen = outside!.openings.filter(o => o.floor === floor && o.kind === 'window');
+    for (const w of storey.windows) {
+      const own = seen.find(o => Math.hypot((o.a.x + o.b.x) / 2 - w.at.x, (o.a.y + o.b.y) / 2 - w.at.y) < 0.75);
+      if (own) Object.assign(w, { sill: own.sill, head: own.head });
+    }
+    const bays = outside!.openings.filter(o => o.floor === floor && o.kind === 'open');
+    for (const door of storey.doors) if (bays.some(o => Math.hypot((o.a.x + o.b.x) / 2 - door.at.x, (o.a.y + o.b.y) / 2 - door.at.y) < 0.3)) door.open = true;
+  });
+  return plan;
+}
 /** `draw`: 0 for the plan of the building, 1 and more for others of the same building. */
 export function interiorPlan(card: InteriorCard, draw = 0, keep = true): Promise<InteriorPlan> {
   const { culture, facadeWidth, ...asked } = card,
@@ -72,7 +85,7 @@ export function interiorPlan(card: InteriorCard, draw = 0, keep = true): Promise
     const free = hands.find(hand => !hand.waiting) ?? (hands.length < WORKERS ? hire() : [...hands].sort((a, b) => a.waiting - b.waiting)[0]),
       job = ++last;
     free.waiting++;
-    jobs.set(job, { resolve: plan => resolve(funeraryPlan({ ...fitFront(plan, card), culture, ...(isTent(card) && { storeys: plan.storeys.map(storey => ({ ...storey, windows: [] })) }) })), reject, hand: free });
+    jobs.set(job, { resolve: plan => resolve(funeraryPlan({ ...(card.outside ? glazed(plan, card) : fitFront(plan, card)), culture, ...(!card.outside && isTent(card) && { storeys: plan.storeys.map(storey => ({ ...storey, windows: [] })) }) })), reject, hand: free });
     free.worker.postMessage({ job, card: text, seed: String(draw) });
   });
   if (!keep) return plan;

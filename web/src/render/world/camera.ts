@@ -237,6 +237,7 @@ export function createFrameCamera(): WritableFrameCamera {
     forward: pose.forward,
     focal: 1,
     distance: 1,
+    hazeReach: 1,
     near: 0,
     far: 1,
   };

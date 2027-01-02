@@ -35,7 +35,6 @@ const entries: readonly (readonly [string, string])[] = [
   ["Votre carte graphique n’a pas pu conserver la vue satellite ; passage à la carte parchemin.", "Your graphics card could not keep the satellite view; switched to the parchment map."],
   ["Fermer l’aperçu", "Close preview"],
   ["Heightmap chargée. Créez le relief pour l’utiliser.", "Heightmap loaded. Create the relief to use it."],
-  ["Nouvelle variation", "Reroll house"],
   ["Retour à la ville", "Back to city"],
   ["Style des maisons de cette parcelle", "House style for this parcel"],
   ["Position enregistrée. Relancez les implantations.", "Position saved. Run placement to apply it."],

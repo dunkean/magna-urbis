@@ -462,14 +462,11 @@ const MAINLAND_SHARE: f64 = 0.5;
 /// The static layers of a placement, measured once: land masses, and the slope-weighted
 /// cost-distances to usable water and from the regional entries.
 struct LandMasses {
-    total: f64,
     largest: usize,
     mainland: bool,
     /// From the regional entries (dry map-edge cells) over land and crossable rivers; infinite on
     /// land no road can reach (an island). All zero in the Underdark (its own cave rules).
     access: Vec<f32>,
-    /// Some dry land is reachable from the entries.
-    reachable: bool,
     /// To the sea or a lake shore, and to a navigable river bank (river width 4.5 m and more).
     sea: Vec<f32>,
     river: Vec<f32>,
@@ -497,8 +494,7 @@ impl LandMasses {
         let mut costs = crate::urban::par::map(&sources[..wanted], |_, source| cost_distance(f, source, open)).into_iter();
         let (sea, river) = (costs.next().unwrap(), costs.next().unwrap());
         let access = costs.next().unwrap_or_else(|| vec![0.0; n * n]);
-        let reachable = (0..n * n).any(|i| f.r.water[i] == 0 && access[i].is_finite());
-        Self { total, largest, mainland, access, reachable, sea, river }
+        Self { largest, mainland, access, sea, river }
     }
     /// The main place (request `index` 0) always stands on the largest land mass. With a
     /// mainland, a town of 1,000 or more stands on it or on land reachable from the regional
@@ -1553,11 +1549,16 @@ mod tests {
         Fields::new(Raster { width: 6400.0, n, height: &height, water: &water, water_level: &level, river_width: &rivers, river_ids: &ids })
     }
 
+    /// Some dry land is reachable from the regional entries.
+    fn reachable(f: &Fields, land: &LandMasses) -> bool {
+        (0..land.access.len()).any(|i| f.r.water[i] == 0 && land.access[i].is_finite())
+    }
+
     #[test]
     fn the_main_town_and_the_towns_stand_on_the_mainland_not_a_small_island() {
         let f = coast_and_islands(true, &[(53.0, 32.0, 5.0)]);
         let land = LandMasses::of(&f);
-        assert!(land.mainland && land.reachable);
+        assert!(land.mainland && reachable(&f, &land));
         let mut list = vec![SettlementSpec { key: "main".into(), population: 5000, site_type: "harbor".into(), ..Default::default() }];
         list.extend((0..2).map(|k| SettlementSpec { key: format!("town-{k}"), population: 2000, ..Default::default() }));
         list.push(SettlementSpec { key: "fishers".into(), population: 60, ..Default::default() });
@@ -1593,7 +1594,7 @@ mod tests {
     fn an_archipelago_keeps_its_main_town_on_the_largest_island() {
         let f = coast_and_islands(false, &[(16.0, 16.0, 7.0), (46.0, 18.0, 9.0), (18.0, 46.0, 7.0), (46.0, 46.0, 6.0)]);
         let land = LandMasses::of(&f);
-        assert!(!land.reachable);
+        assert!(!reachable(&f, &land));
         let largest = 18 * f.r.n + 46;
         assert_eq!(f.land_part[largest] as usize, land.largest);
         let main = SettlementSpec { key: "main".into(), population: 2000, ..Default::default() };
@@ -1618,7 +1619,7 @@ mod tests {
     fn an_archipelago_admits_towns_on_every_island() {
         let f = archipelago_with_an_edge_island();
         let land = LandMasses::of(&f);
-        assert!(!land.mainland && land.reachable);
+        assert!(!land.mainland && reachable(&f, &land));
         let town = SettlementSpec { population: 2000, ..Default::default() };
         let small_island = 20 * f.r.n + 54;
         assert!(land.access[small_island].is_infinite() && f.land_part[small_island] as usize != land.largest);
@@ -1701,7 +1702,7 @@ mod tests {
             if !separated {
                 let land = LandMasses::of(&f);
                 assert!(land.mainland && a as usize == land.largest);
-                assert!(f.land_area[land.largest] / land.total > 0.8);
+                assert!(f.land_area[land.largest] / f.land_area.iter().sum::<f64>() > 0.8);
             }
         }
     }

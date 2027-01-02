@@ -5,6 +5,7 @@
 import type { PlacedBuilding } from '../../../../rust/bridge/urbanArchitecture';
 import type { MaterialPattern } from '../../../../rust/bridge/housesContract';
 import { roleFamily } from '../city/planLook';
+import { houseKey } from '../buildingPalette';
 
 /** City programme carried by silhouettes (urbanSilhouettes.ts), read defensively. */
 export interface Programme {
@@ -55,7 +56,7 @@ export function silhouetteMassing(building: PlacedBuilding, area: number): Massi
     if (/tenement/.test(role)) m.floors = 4;
     else if (/mansion|townhouse|palace/.test(role)) m.floors = 3;
     else if (/farm|platform|compound/.test(role)) m.floors = 1;
-    if ((hash(building.id) & 3) === 0) m.floors += 1;
+    if ((hash(houseKey(building)) & 3) === 0) m.floors += 1;
     const wealth = programme?.wealth;
     if (wealth !== undefined && wealth < 0.3) {
       m.floors = Math.max(1, m.floors - 1);

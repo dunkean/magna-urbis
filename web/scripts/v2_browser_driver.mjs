@@ -94,7 +94,8 @@ export async function launchV2Chrome({
   const hardware = backend !== 'swiftshader';
   if (webgpu && !hardware) throw new Error('WebGPU captures require a hardware GPU');
   if (profileWorker !== undefined && !/^[a-z0-9][a-z0-9_-]{0,47}$/.test(profileWorker)) throw new Error('Invalid capture profile worker name');
-  if (process.platform === 'win32' && !pinned) {
+  // MAGNA_CAPTURE_CORES=all: a speed measure has the whole machine, as a reader of the page does.
+  if (process.platform === 'win32' && !pinned && process.env.MAGNA_CAPTURE_CORES !== 'all') {
     execFileSync('powershell.exe', ['-NoProfile', '-Command', `$p = Get-Process -Id ${process.pid}; $mask = $p.ProcessorAffinity.ToInt64() -band 0xFFFE00; if ($mask) { $p.ProcessorAffinity = [IntPtr]$mask }`], { windowsHide: true });
     pinned = true;
   }

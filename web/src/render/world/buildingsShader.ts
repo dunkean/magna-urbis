@@ -17,18 +17,23 @@ import { CLOSE_MATERIAL_GLSL, CLOSE_MATERIAL_STATE } from '../closeSurface';
  */
 import { MOONLIGHT_GLSL } from '../materialLook';
 import { ROOF_PLANE_LIGHT_GLSL } from '../roofPlaneLight';
+import { PLAIN_WEAR } from '../houseWear';
+import { WALL_WEAR_GLSL } from './wallWear';
+import { HOUSE_WEAR_GLSL, WEAR_DECODE_GLSL } from './houseWearShader';
 import { COVER_GRAIN_GLSL } from '../buildingMaterials';
-import { HOUSE_SURFACE_GLSL } from '../houseSurfaceTexture';
+import { HOUSE_SURFACE_GLSL, HOUSE_TILE_LAYERS } from '../houseSurfaceTexture';
 import { LEAF_SHARE } from '../houseFrontPaint';
 import { HOUSE_PLAN_LIFT } from './houseSun';
+import { BURIED_SHARE } from './buildingsMesh';
 import { STREET_SURFACE_GLSL } from './streetSurface';
+import { STUDIO_TONE_GLSL } from '../studioTone';
 
 // Walls darken towards their foot (cheap ambient occlusion over the first 2.4 m); roofs and ground-less
 // works (city walls, bridges: facadePosition.y = -10000) are left as they are.
 export const BUILDING_NIGHT_GLSL = `
 float baseOcclusion(vec3 normal,vec3 p){
   if(abs(normalize(normal).y)>.5||p.y<-1000.)return 1.;
-  return mix(.72,1.,smoothstep(0.,2.4,p.y));
+  return mix(.88,1.,smoothstep(0.,1.1,p.y));
 }
 uniform int uNight;
 ${MOONLIGHT_GLSL}
@@ -347,6 +352,7 @@ out vec3 houseUv;
 out vec3 roofEdge;
 flat out int roofSeams;
 out vec3 toCamera;
+flat out vec2 houseAge;${WEAR_DECODE_GLSL}
 void main(){
   vec3 position=vertex.xyz,normal=normalOrEnds.xyz,albedo=paintOrHeights.xyz;
   float seat=seatOrUv.x;
@@ -376,6 +382,8 @@ void main(){
   ivec2 address=ivec2(slot&1023,slot>>10);
   vec4 ink=texelFetch(uLook,address,0);
   if(ink.a<0.){gl_Position=vec4(2.,2.,2.,1.);return;}
+  houseAge=takeWear(ink.a);
+  if(uTop)houseAge.x=-1.;
   // 16384 over the code: the look leaves this face's edges bare (buildingsMesh.ts BARE_EDGES).
   bool bare=ink.a>=16384.;
   if(bare)ink.a-=16384.;
@@ -455,6 +463,7 @@ void main(){
     materialClass=0.;
   }
   grainPosition=place;facadePosition=place;
+  if(position.y<0.&&position.y>-.03)grainPosition.y/=${BURIED_SHARE};
   vec3 world=vec3(uBlock.xy+place.xz,seat*uRise+place.y*uStand+uBlock.z);
   vDistance=length(world-uEye);
   toCamera=(uEye-world).xzy;
@@ -470,8 +479,9 @@ void main(){
 
 // Fallback for distant houses and low incidence. All distances in metres
 // except joinery, which already carries its own normalised aperture chart.
-const NEAR_LIGHT_GLSL = `
+const nearLight = (studio: boolean): string => `
 float daylightGain(){
+  ${studio ? 'if(uStudio.x>0.)return 1.;' : ''}
   return uRoofSun.w>0. ? clamp(uRoofSun.w-1.,0.,1.) : 1.;
 }
 vec3 nearDaylight(vec3 face,vec3 detail,float incidence,float fp){
@@ -509,7 +519,8 @@ float openingShade(vec2 q,vec3 face,float fp,float weight){
 
 // The shared fragment also links against a vertex stage without the
 // inspection camera. Only the building layer can request the close variant.
-const buildingFragment = (inspection: boolean): string => `#version 300 es
+// `studio`: with the optional studio lighting (studioLight.ts), whose strength is uStudio.x.
+const buildingFragment = (inspection: boolean, studio = false): string => `#version 300 es
 precision highp float;
 precision highp int;
 in vec3 n; in vec3 base; in vec3 facadePosition; in vec3 grainPosition; flat in float materialClass; flat in float townGain; in float vDistance;
@@ -520,12 +531,15 @@ flat in float planGrainFade;
 in vec3 roofEdge; flat in int roofSeams;
 uniform float uRoofInkDpr; uniform vec4 uRoofInk; uniform vec3 uRoofInkWidth;
 uniform vec3 uHouseShadow;
+flat in vec2 houseAge;
 // Haze distance (m) and share; haze colour.
 uniform vec2 uAir;
 uniform vec3 uHaze;
 out vec4 color;
 ${BUILDING_NIGHT_GLSL}
 ${BUILDING_GRAIN_GLSL}
+${WALL_WEAR_GLSL}
+${HOUSE_WEAR_GLSL}
 ${OPENING_GLSL}
 ${ROOF_SNOW_GLSL}
 ${COVER_GRAIN_GLSL}
@@ -569,7 +583,7 @@ ${CLOSE_MATERIAL_STATE}
 }
 ${HOUSE_SURFACE_GLSL}
 ${STREET_SURFACE_GLSL}
-${inspection ? CLOSE_MATERIAL_GLSL + CLOSE_LIGHT_GLSL + NEAR_LIGHT_GLSL : ''}
+${inspection ? CLOSE_MATERIAL_GLSL + CLOSE_LIGHT_GLSL + (studio ? STUDIO_TONE_GLSL + 'uniform vec4 uStudio;' : '') + nearLight(studio) : ''}
 ${ROOF_INK_GLSL}
 // One leaf in a jittered cell. The two sides of the midrib face different ways.
 // Block-local coordinates stay fixed on a hedge when the eye turns.
@@ -628,6 +642,10 @@ void main(){
   bool lit=materialClass>31.5;float cls=lit?0.:materialClass;
   bool front=houseLayer<.5&&extra.z>63.5&&extra.x<.5;
   vec3 rgb;
+  // The crafted drawing of a face, once its layer is loaded. Before that, and in the details without drawings, the plain
+  // grain takes the same chart: its courses lie where the drawing's do.
+  bool drawn=houseLayer>.5&&mod(houseLayer-1.,${HOUSE_TILE_LAYERS}.)<uHouseSurfaceReady;
+  vec2 chartStep=abs(dFdx(houseUv.xy))+abs(dFdy(houseUv.xy));
   ${
     inspection
       ? `
@@ -639,14 +657,29 @@ void main(){
   }`
       : ''
   }
+  ${
+    studio
+      ? `vec3 studioLight=vec3(1.),studioGleam=vec3(0.);
+  bool studioModern=false;
+  if(uStudio.x>0.){
+    // Every face takes the sun and the sky; a close material below brings its own relief and gloss.
+    float fashion=mod(finishProfile,4.);
+    if(houseLayer>.5&&fashion==2.)studioModern=true;
+    if(cls>29.5)studioModern=true;
+    if(cls==16.)studioModern=true;
+    vec3 none;
+    lightAmounts(N,vec3(0.,1.,0.),roofSunDirection(),dot(N,roofSunDirection()),litSun,ambient,0.,1.,false,studioModern,0.,studioLight,none);
+  }`
+      : ''
+  }
   if(planGrainFade< -1.5&&fp<.14)rgb=hedgeFoliage(base,grainPosition,N,fp);
   else ${
     inspection
       ? `
   // Keep the map's own daylight, weather, shadows and fog. Stop paying for
   // inspection below the point where individual courses cease to resolve.
-  if(!uTop && houseLayer>.5 && fp<.115 && vDistance<185. && uCave.x<.5){
-    float weight=(1.-smoothstep(.062,.115,fp))*(1.-smoothstep(105.,185.,vDistance));
+  if(!uTop && drawn && fp<.16 && vDistance<290. && uCave.x<.5){
+    float weight=(1.-smoothstep(.08,.16,fp))*(1.-smoothstep(160.,290.,vDistance));
     premium=true; ultra=uEffects.y>.5 && weight>.5;
     float tradition=mod(finishProfile,4.);
     medina=uEffects.w>.5 && tradition==1.;
@@ -662,7 +695,7 @@ void main(){
     float incidence=dot(light,N),bump=dot(light,reliefNormal);
     float relief=clamp(1.+.45*(bump-incidence),.6,1.35);
     vec3 rich=pow(max(surface,vec3(0.)),vec3(1./2.2))*cavity*relief;
-    if(uNight==0 && uEffects.x>.5){
+    if(uNight==0 && uEffects.x>.5${studio ? ' && uStudio.x<=0.' : ''}){
       rich*=nearDaylight(N,reliefNormal,incidence,fp);
       // The map keeps its sun angle, sky strength and haze. The BRDF,
       // material cavities, reflected light and highlights match HouseView.
@@ -670,7 +703,19 @@ void main(){
       vec3 inspected=inspectionLight(surface,reliefNormal,normalize(toCamera),light,litSun,max(0.,bump),ambient,vec2(0.),cls==16.,grainPosition);
       rich=mix(rich,pow(inspected,vec3(1./2.2)),daylightGain());
     }
-    rgb=rich;
+${
+  studio
+    ? `    if(uStudio.x>0.){
+      // Pigment alone here: light and tone curve come once, at the end.
+      vec3 near,shine;
+      lightAmounts(reliefNormal,normalize(toCamera),light,bump,litSun,ambient,gloss,cavity,cls==16.,modernStudio,.09*wearNoise(grainPosition.xy*4.),near,shine);
+      studioLight=mix(studioLight,near,weight);
+      studioGleam=shine*weight;
+      rich=pow(max(surface,vec3(0.)),vec3(1./2.2));
+    }
+`
+    : ''
+}    rgb=rich;
     if(weight<1.){
       ultra=false; premium=false;
       rgb=mix(craftedSurface(base,houseLayer,N,grainPosition,houseUv,cls,fp),rich,weight);
@@ -678,10 +723,11 @@ void main(){
   }else`
       : ''
   }
-  if(houseLayer>.5)rgb=craftedSurface(base,houseLayer,N,grainPosition,houseUv,cls,fp);
+  if(drawn)rgb=craftedSurface(base,houseLayer,N,grainPosition,houseUv,cls,fp);
+  else if(houseLayer>.5&&cls>.5&&townGain<=0.)rgb=materialGrain(base,cls,vec3(0.,0.,1.),vec3(-(cls==21.?houseUv.yx:houseUv.xy),0.),length(chartStep));
   else if(townGain>0.&&cls>.5&&cls<18.5)rgb=coverGrainMarks(base,cls,N,grainPosition,townGain,flatCoverDirection);
   else rgb=materialGrain(base,cls,N,grainPosition,fp);
-  if(planGrainFade> -1.5 && houseLayer<.5 && !front && fp<.14 && cls>.5 && cls<30.5) rgb=streetSurface(rgb,base,int(cls+.5),N,grainPosition,fp,false,townGain,flatCoverDirection);
+  if(planGrainFade> -1.5 && !drawn && !front && fp<.14 && cls>.5 && cls<30.5) rgb=streetSurface(rgb,base,int(cls+.5),N,grainPosition,fp,false,townGain,flatCoverDirection);
   // In a straight-down view the close swatch replaces the pan colour
   // without the sky fill of the inspection pass. Keep the pigment and
   // soften deep joints before snow and ink. Fade out as the map tilts.
@@ -691,12 +737,16 @@ void main(){
     rgb+=resolved*(fill+.48*max(base-rgb,vec3(0.)));
   }
   rgb=mix(rgb,base,planGrainFade<0.?smoothstep(.035,.14,fp):planGrainFade);
+  // A drawn style keeps its walls clean, and Low its walls plain.
+  if(townGain<=0.&&planGrainFade>=0.&&!front&&houseAge.y<${PLAIN_WEAR - 0.5}&&uJoineryInk.a<.5&&uCave.x<.5)rgb=wallWear(rgb,cls,N,grainPosition,facadePosition.y,fp);
+  // Its age, where the style does not draw in ink; lying flat, the map keeps its plain roofs.
+  if(houseAge.x>=0.&&uJoineryInk.a<.5&&fp<2.5)rgb=mix(rgb,houseWeathering(rgb,base,cls,N,grainPosition,houseUv.z<0.?100.:houseUv.z,fp,houseAge),uAir.y*(1.-smoothstep(1.2,2.5,fp)));
   if(front){vec4 opening=openingFront(base,houseUv.xy,extra.z-64.);rgb=mix(opening.rgb,mix(uJoineryInk.rgb,uJoineryPaper,min(1.,1.15*dot(opening.rgb,vec3(.3,.59,.11)))),uJoineryInk.a);lit=lit&&opening.a>.5;}
   ${
     inspection
       ? `
-  if(!uTop && uEffects.x>.5 && front && uNight==0 && uCave.x<.5 && fp<.115 && vDistance<185.){
-    float closeWeight=(1.-smoothstep(.062,.115,fp))*(1.-smoothstep(105.,185.,vDistance));
+  if(!uTop && uEffects.x>.5 && front && uNight==0 && uCave.x<.5 && fp<.16 && vDistance<290.){
+    float closeWeight=(1.-smoothstep(.08,.16,fp))*(1.-smoothstep(160.,290.,vDistance));
     rgb*=openingShade(houseUv.xy,N,fp,closeWeight);
   }`
       : ''
@@ -707,7 +757,7 @@ void main(){
     vec4 snow=roofSnow(extra.x,N,grainPosition,fp);
     rgb=mix(rgb,townGain>0.&&uNight!=0?moonlight(snow.rgb):snow.rgb,snow.a);
   }
-  // The town look already includes slope light and ambience on faces it paints.
+${studio ? '  vec3 pigment=rgb;\n' : ''}  // The town look already includes slope light and ambience on faces it paints.
   if(townGain<=0.&&uCave.x>.5){
     // Underdark: no sky. The town's lanterns light the walls (warm, dimmed by the darkness), roofs get their side
     // light only, and the lit openings glow while they are resolved.
@@ -724,7 +774,13 @@ void main(){
       ? `
   // Joinery and trim have no surface layer but still receive contact light.
   float shade=.39*(1.-litSun)*daylightGain()*smoothstep(.02,.35,dot(N,roofSunDirection()));
-  rgb*=mix((1.-shade)*mix(.48,1.,ambient),1.,studio);`
+  rgb*=mix((1.-shade)*mix(.48,1.,ambient),1.,studio);
+  ${
+    studio
+      ? `// The studio light over the finished pigment, then its tone curve: nowhere else. A face the town look painted has its light already.
+  if(uStudio.x>0.&&townGain<=0.)rgb=studioDisplay(pow(max(pigment,vec3(0.)),vec3(2.2))*studioLight*pow(baseOcclusion(n,facadePosition),2.2)+studioGleam,studioModern);`
+      : ''
+  }`
       : ''
   }
   if(uRoofInkDpr>0.){
@@ -742,3 +798,5 @@ void main(){
 // Keep the ordinary fragment for shared layers and non-pilot builds.
 export const WORLD_BUILDING_FS = buildingFragment(false);
 export const WORLD_HOUSE_FS = buildingFragment(true);
+/** The close variant with the optional studio lighting. */
+export const WORLD_STUDIO_FS = buildingFragment(true, true);

@@ -277,6 +277,15 @@ export interface VolumePan {
   tint?: string;
   normal: readonly [number, number, number];
 }
+/** A house in volume is built of its own materials: the painted satellite ground washes the drawn plan in sepia, not the
+ * tiles, brick and limewash of a house one stands before. */
+const inMaterials = new WeakMap<RoofFrame, RoofFrame>();
+function materialFrame(f: RoofFrame): RoofFrame {
+  if (!f.painted) return f;
+  let own = inMaterials.get(f);
+  if (!own) inMaterials.set(f, (own = { ...f, palette: 'terrain', natural: true, painted: false }));
+  return own;
+}
 const onePan = { shapes: [], owner: new Uint32Array(1), light: new Float32Array(1), cover: [''], wall: [''], tone: new Float32Array(1), dir: new Float32Array(1), flat: new Uint8Array(1), tint: [undefined as string | undefined], shadows: [] } satisfies CityRoofs;
 /** The role colour the flat plan gives a house, for a style whose footprints are coloured by role and whose houses stand
  * up in the tilted view. Undefined: the volume takes its materials. */
@@ -289,6 +298,7 @@ function footprintRole(f: RoofFrame, item: CityBuilding): string | undefined {
  * contrast, night), its grain gain and grain family (1 + COVER_GRAINS index, 0: none). The light is the 2D plan's sun
  * on the face's own slope, so a tilted roof keeps the tone it has from above. Snow stays the volume's own. */
 export function volumeRoofPaint(f: RoofFrame, item: CityBuilding, pan: VolumePan): { color: string; gain: number; family: number } {
+  f = materialFrame(f);
   const flat = Math.abs(pan.normal[2]) > 0.995 * (Math.hypot(pan.normal[0], pan.normal[1], pan.normal[2]) || 1);
   const role = item.paint?.roof || item.paint?.cover ? undefined : footprintRole(f, item);
   if (role) {
@@ -308,6 +318,7 @@ export function volumeRoofPaint(f: RoofFrame, item: CityBuilding, pan: VolumePan
 }
 /** The wall colour of that volume as the top view tints it (the wall base under the pans). */
 export const volumeWallColor = (f: RoofFrame, item: CityBuilding, pan: Omit<VolumePan, 'normal'>): string => {
+  f = materialFrame(f);
   const role = item.paint?.wallColor || item.paint?.wall ? undefined : footprintRole(f, item);
   pan = paintedMassing(item.paint, pan);
   return role ? mix(role, '#fffaf0', 0.55) : tintedWall(planBuildingColors(item, f.palette, pan.cover, pan.wall, pan.tone).wall, pan.tint, f.palette, pan.wall);

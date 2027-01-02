@@ -12,6 +12,7 @@ import { liveStats, noteLiveUnit, pushSample } from './liveStats';
 import { createRasterQuad, uploadFurniture, type RasterQuad } from './rasterQuad';
 import { RestDissolve } from './restDissolve';
 import { SOFTWARE_GL } from '../softwareGl';
+import { frameStudio, STUDIO_HAZE_REACH } from '../studioLight';
 import type { View } from '../view';
 import { createFrameCamera, frameCamera, isTilted, topViewMapping } from '../world/camera';
 import type { DrapeFrame, DrapeSource, WorldRelief } from '../world/contract';
@@ -280,6 +281,8 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     frame.drape = frame.camera.tilted ? drape.tiles : undefined;
     frame.materialLight = layers.ground?.materialLight?.();
     frame.sceneSun = frame.materialLight ?? layers.city?.sceneSun?.();
+    frame.studio = frameStudio(frame.camera.tilted, options.quality(), frame.materialLight);
+    frame.camera.hazeReach = frame.studio?.studioSun ? STUDIO_HAZE_REACH : 1;
     frame.target = null;
     frame.now = now;
     frame.moving = moving;

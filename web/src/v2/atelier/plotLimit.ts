@@ -4,7 +4,7 @@ import type { Design, Point, Shape } from './types';
 import { bbox } from '../../gen/core/geom';
 import { poleOf } from '../../gen/names/pole';
 import { area } from './geometry';
-import { keptCity } from './citySource';
+import { keptCity, withoutAttic } from './citySource';
 
 export { plotKey } from './editorTab';
 export const zero = { x: 0, y: 0 };
@@ -36,7 +36,9 @@ export function midpoint(points: Point[]) {
 // survey origin fixed instead, so moving one wing never moves its neighbours.
 export function projectionOffset(d: Design) {
   if (keptCity(d)) return zero;
-  const points = d.levels.slice(d.basements ?? 0).flatMap(l => l.parts.flatMap(p => p.outer));
+  const points = withoutAttic(d)
+    .levels.slice(d.basements ?? 0)
+    .flatMap(l => l.parts.flatMap(p => p.outer));
   return points.length ? midpoint(points) : zero;
 }
 
@@ -58,6 +60,16 @@ export function fitOrigin(d: Design, plot: Plot): Point | undefined {
   return test(midpoint(plot.outer)) ?? test(poleOf(plot.outer, plot.holes).p);
 }
 
+/** How far a corner moves when the workshop writes it in whole centimetres (m), half their diagonal, and the millimetres of the towns. */
+const ROUNDED = 0.008;
+/** Whether what `parts` have outside or over others is thinner than that everywhere. The towns stand their rows on the limits of the lots, and a
+ * wall comes back from the workshop on the other side of one: nobody has drawn that. */
+export const hairline = (over: readonly Shape[]): boolean =>
+  over.every(({ outer, holes }) => {
+    const round = outer.reduce((sum, p, i) => sum + Math.hypot(p.x - outer[(i + 1) % outer.length].x, p.y - outer[(i + 1) % outer.length].y), 0);
+    return size([{ outer, holes }]) < 1e-8 + (ROUNDED * round) / 2;
+  });
+
 export function insidePlot(parts: Shape[], plot: Plot) {
   if (!parts.length || parts.some(p => p.outer.length < 3 || !(area(p) > 0.01))) return false;
   // A segment joining two interior points stays inside a convex lot.
@@ -74,14 +86,11 @@ export function insidePlot(parts: Shape[], plot: Plot) {
       for (const part of parts)
         for (const p of part.outer) {
           const cross = dx * (p.y - a.y) - dy * (p.x - a.x);
-          if (cross < -1e-8) return false;
           if (!(cross > 1e-8)) contact = true;
         }
     }
     if (!contact) return true;
   }
   const target = cells(plot);
-  // A rotated wall transformed to local coordinates and back can leave
-  // a microscopic sliver. Keep the tolerance far below a square millimetre.
-  return parts.every(part => size(clip([part], target, 'difference')) < 1e-8);
+  return parts.every(part => hairline(clip([part], target, 'difference')));
 }

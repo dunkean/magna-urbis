@@ -4,9 +4,9 @@ import { readMassing } from './cityMassing';
 import { yardStyle } from './yardStyle';
 
 export const FARM_ENCLOSURES = {
-  wall: { ...yardStyle('wall'), height: 1.55, cover: 'stone', wall: 'stone' },
-  hedge: { ...yardStyle('hedge'), height: 1.25, cover: 'turf', wall: 'earth' },
-  fence: { ...yardStyle('fence'), height: 1.1, cover: 'shingle', wall: 'wood' },
+  wall: { ...yardStyle({ material: 'wall' }), height: 1.55, cover: 'stone', wall: 'stone' },
+  hedge: { ...yardStyle({ material: 'hedge' }), height: 1.25, cover: 'turf', wall: 'earth' },
+  fence: { ...yardStyle({ material: 'fence' }), height: 1.1, cover: 'shingle', wall: 'wood' },
   bank: { color: '#78644a', width: 1.2, height: 0.55, minPx: 1, alpha: 0.9, cover: 'turf', wall: 'earth' },
 } as const;
 export type FarmEnclosureKind = keyof typeof FARM_ENCLOSURES;

@@ -24,7 +24,7 @@ export interface Wall {
 }
 const NEAR = 0.06;
 /** An arch has no leaf: nothing to open or to shut. */
-export const isArch = (door: PlanDoor): boolean => !!door.arch || door.width > ARCH;
+export const isArch = (door: PlanDoor): boolean => !!door.arch || !!door.open || door.width > ARCH;
 
 export function wallsOf(storey: PlanStorey): Wall[] {
   if (storey.wall === 0) return [];

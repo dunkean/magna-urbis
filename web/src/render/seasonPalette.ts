@@ -243,6 +243,8 @@ export function landSnowRagged(gx: number, gy: number): number {
   }
   return sum;
 }
+/** The climate zone of the map. */
+export const mapClimateZone = (): ClimateZone | undefined => zone;
 /** The climate zone of the map and its calendar, for what grows on it (treeSpecies.ts). */
 export const mapZone = (): { zone: ClimateZone | undefined; larch: number } => ({ zone, larch: zone ? calendarSeason(zone, calendar).larch : 0 });
 /** Crown state of the map season, for the town crowns painted over natural grounds (cityGrove.ts): leaf fullness,

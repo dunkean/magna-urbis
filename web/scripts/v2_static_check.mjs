@@ -109,9 +109,14 @@ try {
     const response = await fetch(resource);
     assert(response.ok, `Missing production documentation asset: ${resource}`);
   }
+  // The gallery of buildings draws its first row with the engine of the same build.
+  const gallery = await capturePage(context);
+  await gallery.goto(`${base}buildings.html`);
+  await gallery.waitForFunction(() => window.__gallery?.firstRow !== undefined, null, { timeout: 90000 });
+  await gallery.close();
   await page.screenshot({ path: `${web}/out/v2-production.png`, fullPage: true });
   await science.screenshot({ path: `${web}/out/v2-science-production.png`, fullPage: true });
-  result.checks = { pageSubpath: true, standaloneWorkers: true, topographyGenerated: true, rustWasmCpuGenerated: true, wasmThreads: wasm.threads, scienceLoaded: true, scienceResources: resources.length, imagesLoaded: true };
+  result.checks = { pageSubpath: true, standaloneWorkers: true, topographyGenerated: true, rustWasmCpuGenerated: true, wasmThreads: wasm.threads, scienceLoaded: true, scienceResources: resources.length, imagesLoaded: true, galleryDrawn: true };
   assert.deepEqual(result.errors, []);
   assert.deepEqual(result.missing, []);
   result.ok = true;

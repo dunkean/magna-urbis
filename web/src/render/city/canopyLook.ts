@@ -4,18 +4,19 @@
  *
  * The disc inks share the crown geometry and palette with the recorded plan marks.
  */
-import { INKS, SHADE, type CityCanopy } from '../cityGrove';
+import { INKS, SHADE, type CanopyTree, type CityCanopy } from '../cityGrove';
 import { cityPaletteLook } from '../style/cityPalette';
 
 export type CanopyDiscSet = 'shade' | 'crowns' | 'rim' | 'dark' | 'mid' | 'light';
 /** Metres per pixel beyond which a crown is one disc instead of its lobes. */
 const CANOPY_WHOLE_CROWNS_MPP = 2.5;
+export const canopyTrees = (c: CityCanopy, homes: boolean): CanopyTree[] => [...c.dwellings, ...c.trees].filter(t => homes || !t.crownOnly);
 /** The discs (x, y, r triplets) of the canopies: cast shade (south-east by height), whole crowns, and per lobe the
- * stroked rim, the dark body, the mid tone and the lit top. */
-export function canopyDiscs(canopies: readonly CityCanopy[]): Record<CanopyDiscSet, number[]> {
+ * stroked rim, the dark body, the mid tone and the lit top. Without `homes`, the crowns drawn as town trees are left out. */
+export function canopyDiscs(canopies: readonly CityCanopy[], homes = true): Record<CanopyDiscSet, number[]> {
   const out: Record<CanopyDiscSet, number[]> = { shade: [], crowns: [], rim: [], dark: [], mid: [], light: [] };
   for (const c of canopies)
-    for (const t of [...c.dwellings, ...c.trees]) {
+    for (const t of canopyTrees(c, homes)) {
       const k = (t.h + t.r * 0.6) * 0.35;
       out.shade.push(t.x + SHADE.x * k, t.y + SHADE.y * k, t.r * 0.95);
       out.crowns.push(t.x, t.y, t.r);

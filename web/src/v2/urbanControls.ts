@@ -36,7 +36,7 @@ import type { StyleFacet, StyleMix } from '../../../rust/bridge/urbanConfig';
 import { mergeHouseEdits, type HouseEditConfig } from '../../../rust/bridge/urbanHouseEdits';
 import { culturalChoice } from '../../../rust/bridge/culturalChoices';
 import { resetUrbanChildren, urbanParentControls } from './generationEdits';
-import { compatibleBuildingTypes } from './urbanEditOptions';
+import { compatibleBuildingTypes } from './buildingChoices';
 import { housePackLabel, houseMaterialLabel } from './houseCatalogueNames';
 
 export type UrbanControlScope =
@@ -602,7 +602,6 @@ export function mountUrbanControls(root: HTMLElement, getSettings: () => V2Setti
               fallbackCulture: getSettings().options.culture,
               current: readSettingPath(inherited(), 'role') as string | undefined,
               area: Number(effective(scope.kind === 'block' && effective('operator') === 'wholeBlock' ? 'blockArea' : 'area')),
-              navigableAccess: effective('navigableAccess') === true,
             })
           : undefined,
       disabled: () => !!parts?.disabled?.(),

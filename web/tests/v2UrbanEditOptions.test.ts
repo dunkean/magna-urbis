@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { compatibleBuildingTypes, forcedUseRefusal, polygonArea, garrisonWarning, floorsForHeight, GARRISON_FORT_ROLE, CULTURE_GROUP, OTHER_GROUP, LARGE_NOTE } from '../src/v2/urbanEditOptions';
+import { compatibleBuildingTypes, LARGE_NOTE } from '../src/v2/buildingChoices';
+import { forcedUseRefusal, polygonArea, garrisonWarning, floorsForHeight, GARRISON_FORT_ROLE } from '../src/v2/urbanEditOptions';
 import '../src/v2/urbanControls';
 import { urbanField } from '../src/v2/urbanControlSchema';
 import { translate } from '../src/v2/i18n';
@@ -7,24 +8,24 @@ import { translate } from '../src/v2/i18n';
 const choices = (culture: string, area?: number) => compatibleBuildingTypes({ culture, area });
 const find = (culture: string, area: number | undefined, role: string) => choices(culture, area).find(choice => choice.value === role);
 describe('contextual urban editor choices', () => {
-  it('offers every building type: housing and a garden first, then this culture, then the others', () => {
-    const list = choices('european-organic', 150);
+  it('offers the homes, what every culture has, the trades and the specialities, under the names of the culture', () => {
+    const list = choices('chinese', 6000),
+      groups = [...new Set(list.map(choice => choice.group))];
     expect(list.slice(0, 2).map(choice => choice.value)).toEqual(['dwelling', 'open.garden']);
+    expect(groups).toEqual([undefined, 'Housing', 'Shared by every culture', 'Trades', 'Specialities', 'Other places']);
     expect(new Set(list.map(choice => choice.value)).size).toBe(list.length);
-    expect(find('european-organic', 150, 'worship.parish')?.group).toBe(CULTURE_GROUP);
-    expect(find('european-organic', 150, 'civic.arena')?.group).toBe(OTHER_GROUP);
-    expect(find('elven', 6000, 'civic.arena')?.group).toBe(CULTURE_GROUP);
-    const groups = list.slice(2).map(choice => choice.group);
-    expect(groups.indexOf(OTHER_GROUP)).toBeGreaterThan(groups.lastIndexOf(CULTURE_GROUP));
+    expect(find('chinese', 6000, 'civic.yamen')).toMatchObject({ label: 'Yamen (magistrate’s seat) — seat of government', group: 'Shared by every culture' });
+    expect(find('chinese', 6000, 'craft.smithy')).toMatchObject({ label: 'Smithy', group: 'Trades' });
+    // The engine gives a culture its own building of the same use: no other is offered, but the one that stands there.
+    expect(find('chinese', 6000, 'civic.townhall')).toBeUndefined();
+    expect(compatibleBuildingTypes({ culture: 'chinese', current: 'civic.townhall' }).some(choice => choice.value === 'civic.townhall')).toBe(true);
   });
   it('marks a type larger than the lot without hiding it, fitting types first', () => {
     expect(find('elven', 500, 'civic.arena')?.note).toBe(LARGE_NOTE);
     expect(find('elven', 6000, 'civic.arena')?.note).toBeUndefined();
-    expect(find('european-organic', 6000, 'civic.arena')).toBeDefined();
     expect(find('roman-core', 9000, 'civic.amphitheatre')?.note).toBeUndefined();
-    expect(find('wizard-city', 500, 'civic.wizard-tower')?.note).toBeUndefined();
-    const own = choices('elven', 500).filter(choice => choice.group === CULTURE_GROUP);
-    expect(own.findIndex(choice => choice.note)).toBe(own.length - own.filter(choice => choice.note).length);
+    const shared = choices('elven', 500).filter(choice => choice.group === 'Shared by every culture');
+    expect(shared.findIndex(choice => choice.note)).toBe(shared.length - shared.filter(choice => choice.note).length);
     expect(choices('elven').every(choice => !choice.note)).toBe(true);
   });
   it('subtracts reserved holes from the usable area', () => {

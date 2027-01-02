@@ -1,14 +1,21 @@
 import type { World } from '../../gen/types';
 import type { V2Settings, V2UrbanControls } from '../contracts';
 import { chooseAction } from '../actionDialog';
-import { registerMessages, setText } from '../i18n';
+import { registerMessages, translate } from '../i18n';
 import { mountProgrammeCounts } from '../programmeCounts';
 import { mountUrbanControls } from '../urbanControls';
 import type { PageState } from './contract';
 
+const OPTIONS = 'Options of this town';
+const CHANGED = 'Options of this town: changed';
 const TITLE = 'New town settings';
 const HELP = 'These settings apply when you build this town. Other towns keep their own settings.';
-registerMessages({ [TITLE]: { en: TITLE, fr: 'Réglages de la nouvelle ville' }, [HELP]: { en: HELP, fr: 'Ces réglages s’appliqueront à la construction de cette ville. Les autres villes conserveront leurs réglages.' }, 'Advanced ✓': { en: 'Advanced ✓', fr: 'Avancé ✓' } });
+registerMessages({
+  [TITLE]: { en: TITLE, fr: 'Réglages de la nouvelle ville' },
+  [HELP]: { en: HELP, fr: 'Ces réglages s’appliqueront à la construction de cette ville. Les autres villes conserveront leurs réglages.' },
+  [OPTIONS]: { en: OPTIONS, fr: 'Options de cette ville' },
+  [CHANGED]: { en: CHANGED, fr: 'Options de cette ville : modifiées' },
+});
 
 /** The choices waiting for the next town. A name, a road or a village built behind replaces the map object, not its relief
  * nor its towns: the choices last until a town is added, or another map. */
@@ -25,7 +32,16 @@ export function settlementOptions(state: PageState, choice: () => { population: 
     open.dataset.placementOptions = '';
     open.setAttribute('aria-haspopup', 'dialog');
     open.hidden = (state.settings.urban?.backend ?? state.settings.runtime?.backend) === 'typescript';
-    const sync = () => setText(open, current() ? 'Advanced ✓' : 'Advanced');
+    open.dataset.i18n = OPTIONS;
+    open.textContent = translate(OPTIONS);
+    // A dot says that some are chosen (beta.css, simple/shell.css).
+    const sync = () => {
+      const changed = !!current();
+      open.toggleAttribute('data-changed', changed);
+      if (changed) open.dataset.i18nTitle = CHANGED;
+      else delete open.dataset.i18nTitle;
+      open.title = changed ? translate(CHANGED) : '';
+    };
     sync();
     open.onclick = async () => {
       if (!state.world || state.busy) return;

@@ -46,6 +46,7 @@ pub(in crate::urban) fn parts(role: &str, culture: &str, centre: Point, u: Point
         court_lot: false,
         court_kept: None,
         ward: None,
+        house: None,
     };
     let mut rng = Rng::new(seed).fork("standalone");
     let laid = super::landmark::massing(&o, &rect, frame, (s0, s1, ta, t1), &mut rng)?;
@@ -67,26 +68,41 @@ pub(in crate::urban) fn parts(role: &str, culture: &str, centre: Point, u: Point
         });
         let piece = Shape { outer, holes: hole.into_iter().collect() };
         if !valid(&piece, label) {
+            #[cfg(test)]
+            REFUSED.with(|r| r.borrow_mut().push(format!("{label} too slight, {:.1} m2", area(&piece))));
             continue;
         }
-        let overlaps = out.iter().any(|(other, _)| intersection(other, &piece).iter().map(area).sum::<f64>() > 0.05);
-        if !overlaps {
+        let over = out.iter().find(|(other, _)| intersection(other, &piece).iter().map(area).sum::<f64>() > 0.05).map(|(_, other)| *other);
+        if over.is_none() {
             out.push((piece, label));
+        }
+        #[cfg(test)]
+        if let Some(other) = over {
+            REFUSED.with(|r| r.borrow_mut().push(format!("{label} over {other}")));
         }
     }
     (!out.is_empty()).then_some(out)
 }
+
+/// The parts the forms lay there that the lot refuses, and why.
+#[cfg(test)]
+pub(super) fn refused(role: &str, culture: &str, width: f64, depth: f64, seed: &str) -> Vec<String> {
+    REFUSED.with(|r| r.borrow_mut().clear());
+    parts(role, culture, Point { x: 0.0, y: 0.0 }, Point { x: 1.0, y: 0.0 }, Point { x: 0.0, y: -1.0 }, width, depth, 0.7, seed);
+    REFUSED.with(|r| r.take())
+}
+#[cfg(test)]
+thread_local! { static REFUSED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) }; }
 
 /// A part a lot would keep (`occupation::finish`): a simple ring of at least
 /// 4 m² (a home's light parts their own minimum), no needle corner, at least
 /// as thick as its structural minimum.
 fn valid(s: &Shape, label: &str) -> bool {
     use super::super::forms::plan;
-    let light = plan::is_house_part(label) && label != "building" && plan::min_side(label) < 1.5;
+    let light = plan::slender(label);
     let minimum = match label {
         "building" | "range" => RANGE_M - 1e-6,
-        _ if light => plan::min_side(label) - 1e-6,
-        _ => 1.5,
+        _ => light.map_or(1.5, |least| least - 1e-6),
     };
     // Walls and wheels are thin by nature; any other part keeps every corner at 20 degrees or more.
     let blunt = matches!(label, "wall" | "wheel")
@@ -98,7 +114,7 @@ fn valid(s: &Shape, label: &str) -> bool {
             lp < 1.0 || lq < 1.0 || dot(p, q) / (lp * lq) <= 20.0_f64.to_radians().cos()
         });
     s.outer.len() >= 3
-        && area(s) >= if light { minimum * minimum } else { 4.0 }
+        && area(s) >= if light.is_some() { minimum * minimum } else { 4.0 }
         && blunt
         && super::super::geometry::simple(s)
         && thickness(&s.outer, s.holes.first().map(|h| h.as_slice())) >= minimum
@@ -129,10 +145,10 @@ mod tests {
         let (u, n) = (Point { x: 0.6, y: 0.8 }, Point { x: -0.8, y: 0.6 });
         let centre = Point { x: 500.0, y: 400.0 };
         for (role, culture, w, d, label) in [
-            ("worship.parish", "european-organic", 12.0, 26.0, "nave"),
+            ("worship.parish", "european-organic", 12.0, 26.0, "ward-nave"),
             ("worship.monastery", "european-organic", 34.0, 38.0, "abbey-range"),
             ("commerce.inn", "european-organic", 30.0, 34.0, "stable-range"),
-            ("worship.masjid", "medina", 16.0, 14.0, "prayer-hall"),
+            ("worship.masjid", "medina", 16.0, 14.0, "ward-hall"),
         ] {
             let parts = parts(role, culture, centre, u, n, w, d, 0.5, "standalone-test").unwrap_or_else(|| panic!("{role}: no form"));
             assert!(parts.len() >= 2 && parts.iter().any(|p| p.1 == label), "{role}: {:?}", parts.iter().map(|p| p.1).collect::<Vec<_>>());

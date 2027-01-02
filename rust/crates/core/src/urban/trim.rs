@@ -730,6 +730,7 @@ pub(super) fn run(seed: &str, layout: &mut Layout, config: &LayoutConfig, origin
     // clipped frontage keeps changing instead of requiring convergence.
     for pass in 0..super::generation_limits::REFINEMENT_PASSES {
         let before: f64 = layout.streets.iter().filter(|s| frontage_road(&s.role)).flat_map(|s| s.path.windows(2)).map(|w| (w[1].x-w[0].x).hypot(w[1].y-w[0].y)).sum();
+        let land = if profiled() { super::parcels::block_land(layout) } else { 0.0 };
         let found = unbuilt(seed, layout, config, original, population, terrain);
         laps.lap("unbuilt");
         let Some((empty, reserved, commons, occupied, built)) = found else { break };
@@ -756,7 +757,8 @@ pub(super) fn run(seed: &str, layout: &mut Layout, config: &LayoutConfig, origin
         laps.lap("prune");
         released += count;
         let after: f64 = layout.streets.iter().filter(|s| frontage_road(&s.role)).flat_map(|s| s.path.windows(2)).map(|w| (w[1].x-w[0].x).hypot(w[1].y-w[0].y)).sum();
-        if profiled() { eprintln!("  tail.trim.run.pass: n={} released={count} of {ordinary} blocks, frontage {before:.0} -> {after:.0} m", pass + 1); }
+        if profiled() { eprintln!("  tail.trim.run.pass: n={} released={count} of {ordinary} blocks, frontage {before:.0} -> {after:.0} m, block land {land:.1} -> {:.1} m²", pass + 1, super::parcels::block_land(layout)); }
+        // A street gone moves the lots beside it, and the next pass takes the stubs it leaves bare. Unchanged blocks keep their cut.
         if count == 0 && after >= before - 1e-6 { break; }
     }
     if released > 0 {

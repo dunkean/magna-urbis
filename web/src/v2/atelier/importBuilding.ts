@@ -64,7 +64,8 @@ function importMassing(name: string, role: string, culture: string, seed: string
   // a standalone placement. Preserve their editable levels in that case.
   try {
     return rememberCity(design, native);
-  } catch {
+  } catch (error) {
+    console.warn('Using levels without the map model', error);
     design.generationNote = t('Volumes importés sans le modèle de carte.', 'Imported levels without the map model.');
     return design;
   }
@@ -160,7 +161,8 @@ export function fromPlaced(name: string, building: PlacedBuilding, role: string,
   const bodies: Body[] = [];
   if (templates) {
     for (const [i, shape] of building.footprint.entries()) {
-      const massing = transformMassing({ ...templates[i], ridges: templates[i].ridges ?? [] }, { dx: -origin.x, dy: -origin.y, angle: 0 }, (x, y) => [x - origin.x, y - origin.y]);
+      // Its footings belong to the ground it stands on.
+      const massing = transformMassing({ ...templates[i], footing: undefined, ridges: templates[i].ridges ?? [] }, { dx: -origin.x, dy: -origin.y, angle: 0 }, (x, y) => [x - origin.x, y - origin.y]);
       bodies.push({ label: isolated?.bodies[i].form ?? role, shape: local(shape), massing });
     }
   } else {

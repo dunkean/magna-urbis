@@ -66,11 +66,31 @@ The occupation fits the home's body in its lot; the grammar composes around it, 
 
 A **kit** (`styles.json`, `kits.<id>.house`) holds the plan weights, how much room and wealth favour the larger plans, the chances of the extras, of chimneys and dormers, the roof kinds of a home, the eaves and the chimney material. A culture gets its kit from `cultures.<id>.kit`, else from the first `derive` rule its building traits match (roof kind, wall, cover, pitch), else from `default`. Code never tests a culture's name.
 
+The kit also says what time does to its homes (`massing/history.rs`): `together` (share of the street stretches put up as one campaign, whose houses share walls, roof, cover and storeys; one in six is rebuilt since), `addition` (chance that a body grew: a lower end, or an upper room on a terrace) and `covers` (roof covers some homes take instead of the town's, by wealth and storeys).
+
+Ordinary town lots of a culture with documented house types (`forms/house_types.json`, sources and state in [HOUSE_TYPES.md](HOUSE_TYPES.md)) take one of them whole. `occupation/typed.rs` chooses it once per lot, from the frontage, depth, wealth and quarter, with its occupant, and lays its street range and rear wing. `massing/typed.rs` raises it: storeys, jetties or walk, roof, gable, stacks, and the short `front` record the page draws the street wall from (`web/src/render/houseTypes.ts`, `houseTypeFront.ts`). Other lots keep the vocabulary below.
+
 Where the plan grammar applies: detached homes (village and hamlet cottages, town lots without party walls, every farmhouse) in any culture, whatever its kit. Dense party-wall rows keep their street range and back wings, and the forms that already are a composition of their own (courtyard houses, pavilion compounds, hanok, yashiki) keep them; `complex` still gives all of these composed roofs, chimneys and dormers where their roof is pitched (a single-storey thatched home included). Huts, tents, burrows, tree and mushroom houses (round forms) and long halls stay single masses. A culture whose roof is not the shared one can name role groups (`roleGroups`) that raise the wings its own way (`thatch-wings`: hipped wings beside a round thatched roof).
+
+## Homes with a shape of their own (`forms/shapes/`)
+
+A home that is no box under a roof (a hut, a burrow, a house on stilts, a tree house, an East Asian hall, a cyclopean hall, a pod) is planned whole by one module of `forms/shapes/`, on the ground its lot gives. Its main volume carries a short `plan` record; the page builds its solid from that record (`web/src/render/shapes/planRecord.ts` lists the records, `plan.ts` picks the builder). The record is enough for every detail level and for the floor plan, so a shape has one description and no second drawing.
+
+## What a building is for (`functions.json`, `functions.rs`)
+
+Every public building belongs to one function: `govern`, `worship`, `bathe`, `lodge`, `store`... A function is
+
+- **shared**: each culture serves it with a building of its own (town hall, yamen, kallanka);
+- a **trade**: the same workshop everywhere, raised in the manner of the people;
+- **special**: some cultures have it, the others use the nearest thing (`near`).
+
+`functions::equivalent(role, culture)` gives the building that serves in a culture where another people would raise `role`. Changing the culture of a town, a lot or a building goes through it. A rule of the generator that concerns what a building does asks `functions::serves`, never one culture's name for it. The lists of the interface are grouped the same way.
 
 ## Singular and utility buildings (`parcels/monuments/`)
 
-A form lays labelled parts on its site with the `Site` mini-language of `parcels/landmark.rs`: `rect`, `bar`, `disk`, `apse`, `small`, `poly`, `ellipse`, `wedges` (ring of seating), `ring`, `court`. `monuments::build` asks each family in turn: `modern`, `metropolis` and `rural` first (they answer only their own roles; `modern` and `metropolis` only for the cultures whose traits state an `era`), then the cultural ones (`classical`, `islamic`, `asian`, `american`, `african`, `fantasy`, `medieval`), then the shared `civic` and `utility` forms. A family that declines leaves the site and the random stream untouched, and the older forms of `landmark.rs` then apply.
+A form lays labelled parts on its site with the `Site` mini-language of `parcels/landmark.rs`: `rect`, `bar`, `disk`, `apse`, `small`, `poly`, `ellipse`, `wedges` (ring of seating), `ring`, `court`. `monuments::build` asks each family in turn, in the order of its `families` list: the buildings a people has on its own plan first (`palaces`, `holds`, `wards`, `seats`, `plates`), then the modern ones, the stores and the countryside, then the cultural families, then the shared `civic` and `utility` forms. A family that declines leaves the site and the random stream untouched, and the older forms of `landmark.rs` then apply.
+
+**Plates** (`plates_table.rs` and, for the last two centuries and the shipyards, `plates_modern.rs`; composed by `plates.rs`) are the shortest way to give a people its own building: one line per building, such as a yard wall, a ring of cells and a fire in the middle. Sizes up to 1 are shares of the free ground, above it metres; posts and stones are always metres. Several lines for a people and a purpose are as many kinds, and the seed takes one. `own_forms_tests.rs` lays every plate on several lots and refuses parts that overlap or are too slight.
 
 Which roles exist, for which cultures and how many is the programme's business: `services.json` (families, `cultureServices`, `harbour`, counts) and `roles.rs`. The layout option `singularDensity` scales how many a place gets.
 
@@ -201,6 +221,12 @@ An old core of one culture inside extensions of another, the homes of one people
 ## Height by population (modern styles)
 
 A modern, futuristic or alien style names a height ladder (`traits.heightLadder` in `forms/styles_modern.json`, steps in `ladders.<id>` as `[population, storeys]`). The ladder caps the storeys of the style's ordinary buildings by the settlement's population, in the display massing and in the programme's household capacity alike: with `metropolis`, a place of 10 000 builds two to four storeys, towers come from about 50 000 (12 storeys) and the tallest in the hundreds of thousands; `midrise` stays at six to ten storeys. A capped tissue keeps its low end at 60 % of the cap, so a tower tissue becomes low blocks, not stumps. A quarter the user sets as city core (quarter edit `zone: "core"`) takes the ladder's top step whatever the population. The tall singular buildings (`housing.tower`, `housing.slab`, office blocks, skyscrapers, megastructures, arcologies, tv towers) come by population through their `minPop` in `services.json`; below it, an entry with a `townPop` (the culture's verticality) still gives one landmark building at `townPop` and one more each time the population triples, at most three, so a cyberpunk town of a few thousand keeps a tower or two. Below city size the housing towers and slabs hold together only 10 % of the households (`roles::tower_home_share`): most of a tower is offices, shops and landmark, and the town lives in its ordinary homes. A new style states its ladder (an existing one or its own); a style without one keeps its tissue's storey range.
+
+## Changing a building by hand
+
+- **On the map.** Moving, turning and resizing transform the piece with its `front` and `plan` records (`transformMassing`). A storey more keeps them too (`massing/edits.rs`, `plainMassing.ts patchedPiece`): a documented front gets one storey more, a shape is raised as a whole. Another roof turns a shape into ordinary volumes.
+- **In the workshop.** The document keeps the model it came with (`Design.city`, `atelier/citySource.ts`) and shows it as the map does until its volumes or its openings change. After a change, `ownShape.ts` and `streetFront.ts` give the rebuilt building its shape and its street front back while the outline still matches; drawn otherwise, or under another roof, it takes the volumes of the workshop.
+- The journeys `own:<culture>` (`web/scripts/journeys/ownHouses.mjs`) move, resize and raise one such house with real gestures, on the map and through the workshop.
 
 ## Display contract
 

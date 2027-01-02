@@ -13,7 +13,7 @@ import { defaultSettings } from '../settings';
 import { numberLocale } from '../i18n';
 import { readSettingPath, writeSettingPath } from '../parameterForm';
 import { firstPendingGeneration, placementPending } from '../fullGeneration';
-import { countChanges, freshFor, isChanged, pendingChanges, resetSetting, type SettingsFamily } from './changes';
+import { countChanges, freshFor, isChanged, isWaiting, pendingChanges, resetSetting, type SettingsFamily } from './changes';
 import { button, make, painted, query, setPlain, setText, square, words } from './dom';
 import { caption, fieldsOf, plain, said } from './fields';
 import type { Loan } from './loan';
@@ -68,6 +68,8 @@ export interface Found {
 export interface SettingsPanel {
   element: HTMLElement;
   open(family?: SettingsFamily, group?: string): void;
+  /** On what waits for a redraw, beside the button that draws it. */
+  openWaiting(): void;
   close(): void;
   isOpen(): boolean;
   sync(): void;
@@ -98,6 +100,18 @@ export function mountSettings(state: PageState, actions: PageActions, loan: Loan
     foot = make('footer', 'bt-settings-foot bt-advanced');
   movable(element, tabs);
   tabs.setAttribute('role', 'tablist');
+  body.id = 'beta-settings-body';
+  body.setAttribute('role', 'tabpanel');
+  tabs.onkeydown = event => {
+    const from = parts.findIndex(({ def }) => def.id === family),
+      way = document.documentElement.dir === 'rtl' ? -1 : 1,
+      to = ({ ArrowLeft: from - way, ArrowRight: from + way, Home: 0, End: parts.length - 1 } as Record<string, number>)[event.key];
+    if (to === undefined) return;
+    event.preventDefault();
+    const next = parts[(to + parts.length) % parts.length];
+    open(next.def.id);
+    next.tab.focus();
+  };
   find.type = 'search';
   const choice = make('div', 'bt-segments');
   onlyChanged.append(changedCount);
@@ -123,6 +137,7 @@ export function mountSettings(state: PageState, actions: PageActions, loan: Loan
     const tab = make('button', 'bt-tab'),
       count = make('small');
     tab.setAttribute('role', 'tab');
+    tab.setAttribute('aria-controls', body.id);
     tab.append(painted(def.icon), make('span', 'bt-serif', def.label), count);
     tab.onclick = () => open(def.id);
     tabs.append(tab);
@@ -132,7 +147,7 @@ export function mountSettings(state: PageState, actions: PageActions, loan: Loan
   const part = (id: SettingsFamily) => parts.find(entry => entry.def.id === id)!;
   const lookHome = make('div', 'bt-look-main');
   body.append(lookHome);
-  const look = mountLook(loan, lookHome);
+  const look = mountLook(loan, lookHome, section => open('look', keyOf(section)));
 
   function lend(): void {
     if (lent) return;
@@ -153,7 +168,7 @@ export function mountSettings(state: PageState, actions: PageActions, loan: Loan
     for (const { home, panel } of parts) {
       home?.classList.remove('bt-on');
       panel?.classList.remove('bt-on', 'bt-groups');
-      for (const element of [home, panel]) element?.querySelectorAll('.bt-off, .bt-miss, .bt-changed').forEach(each => each.classList.remove('bt-off', 'bt-miss', 'bt-changed'));
+      for (const element of [home, panel]) element?.querySelectorAll('.bt-off, .bt-miss, .bt-changed, .bt-held').forEach(each => each.classList.remove('bt-off', 'bt-miss', 'bt-changed', 'bt-held'));
       home?.parentElement?.querySelectorAll('.bt-default').forEach(each => each.remove());
       panel?.querySelectorAll('.bt-default').forEach(each => each.remove());
     }
@@ -174,7 +189,13 @@ export function mountSettings(state: PageState, actions: PageActions, loan: Loan
     const own = heading && Array.from(heading.childNodes).find(node => node.textContent?.trim() && !(node instanceof HTMLElement && node.matches('.stage-actions, .relief-theme-enabled, button')));
     return own?.textContent?.trim() || heading?.textContent?.trim() || '';
   };
-  const keyOf = (section: HTMLElement): string => section.id || section.dataset.stage || section.className;
+  /** Without the marks this panel puts on it: they come and go. */
+  const keyOf = (section: HTMLElement): string =>
+    section.id ||
+    section.dataset.stage ||
+    Array.from(section.classList)
+      .filter(name => !name.startsWith('bt-'))
+      .join(' ');
 
   /** The list of groups, with the number of settings of each and a mark where something is changed. */
   function drawIndex(): void {
@@ -213,14 +234,18 @@ export function mountSettings(state: PageState, actions: PageActions, loan: Loan
     let marks = 0;
     const base = freshFor(state.settings, fresh),
       shown = { ...state.settings, appearance: { ...state.settings.appearance!, composition: settingsComposition(state.settings) } };
-    const towns = family !== 'town' ? [] : (state.world?.settlements ?? []).map(place => place.key).filter(key => state.cityScope === 'all' || state.selectedCities.has(key));
+    const waits = family === 'look' || !drawnSettings ? [] : pendingChanges(state.settings, drawnSettings)[family],
+      towns = family !== 'town' ? [] : (state.world?.settlements ?? []).map(place => place.key).filter(key => state.cityScope === 'all' || state.selectedCities.has(key));
     for (const field of allFields(part(family))) {
       const path = field.dataset.fieldPath ?? (field.querySelector<HTMLElement>('[data-option]')?.dataset.option ? `options.${field.querySelector<HTMLElement>('[data-option]')!.dataset.option}` : field.dataset.demographicField),
         input = field.querySelector<HTMLInputElement | HTMLSelectElement>('[data-setting-path], [data-option], input, select');
       if (!path || !input) continue;
-      const is = isChanged(path, shown, base, towns);
+      const is = isChanged(path, shown, base, towns),
+        // Put back to its default, a setting the map was drawn with still waits.
+        waiting = isWaiting(path, waits);
       field.classList.toggle('bt-changed', is);
-      if (is) marks++;
+      field.classList.toggle('bt-held', waiting);
+      if (is || waiting) marks++;
       const back = field.querySelector<HTMLButtonElement>(':scope > .bt-default');
       if (is && !back) {
         const reset = square('undo', 'Back to the default', () => {
@@ -250,11 +275,12 @@ export function mountSettings(state: PageState, actions: PageActions, loan: Loan
       panel?.classList.toggle('bt-on', shown);
       // Its cards fill when the panel opens, as in the page's own window.
       if (opened) panel?.dispatchEvent(new Event('toggle'));
-      tab.setAttribute('aria-selected', String(def.id === family));
+      tab.setAttribute('aria-selected', String(here));
+      tab.tabIndex = here ? 0 : -1;
     }
     element.dataset.family = family;
     element.classList.toggle('bt-filtering', filtering);
-    const matches = (field: HTMLElement): boolean => (!wanted || said(`${caption(field)} ${field.dataset.fieldPath ?? ''}`, wanted)) && (!onlyWhatChanged || field.classList.contains('bt-changed'));
+    const matches = (field: HTMLElement): boolean => (!wanted || said(`${caption(field)} ${field.dataset.fieldPath ?? ''}`, wanted)) && (!onlyWhatChanged || field.matches('.bt-changed, .bt-held'));
     let hits = 0;
     const mains = mainOf(entry);
     for (const block of [...mains, ...sections]) {
@@ -367,6 +393,16 @@ export function mountSettings(state: PageState, actions: PageActions, loan: Loan
     changed();
   }
   const findHint = make('span');
+  function openWaiting(): void {
+    const first = (['land', 'places', 'town'] as const).find(each => waitingIn(each));
+    find.value = '';
+    onlyWhatChanged = true;
+    open(first);
+    // What waits may have no row of its own.
+    if (!none.hidden) filter(false);
+    body.scrollTop = 0;
+    run.focus({ preventScroll: true });
+  }
   function close(): void {
     element.hidden = true;
     changed();
@@ -393,6 +429,7 @@ export function mountSettings(state: PageState, actions: PageActions, loan: Loan
   return {
     element,
     open,
+    openWaiting,
     close,
     sync,
     lend,

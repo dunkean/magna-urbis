@@ -15,7 +15,7 @@ import { projectCity } from './projection';
 import type { Design, Point } from './types';
 import { projectWorkshopEdit } from './workshopEdit';
 
-export type Source = PlacedBuilding & { programme?: { role?: string; atelierSeed?: number; wealth?: number; landmark?: boolean; state?: string } };
+export type Source = PlacedBuilding & { programme?: { role?: string; atelierSeed?: number; wealth?: number; landmark?: boolean; state?: string; massing?: unknown } };
 export interface Fitted {
   building: PlacedBuilding;
   center: Point;

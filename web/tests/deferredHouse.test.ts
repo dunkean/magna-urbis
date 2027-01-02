@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { city3dScene } from '../src/render/city3d/scene';
 import { overviewRoof } from '../src/render/city3d/packedRoof';
 import { BlockGrouping, blockPart, worldPaint, worldSeat } from '../src/render/world/buildingsBlocks';
-import { BuildingColorSlots } from '../src/render/world/buildingsMesh';
+import { BuildingColorSlots } from '../src/render/world/buildingsSlots';
 import { FacadePanels, PANEL_STRIDE } from '../src/render/world/buildingsPanels';
 import { batch, relief, sources } from './helpers/worldBuildings';
 

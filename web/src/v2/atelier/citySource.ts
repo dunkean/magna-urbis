@@ -1,7 +1,7 @@
 import type { FreePlotBuilding } from '../../../../rust/bridge/urbanFreePlot';
 import type { PlacementBatch, PlacedBuilding } from '../../../../rust/bridge/urbanArchitecture';
 import { standaloneVolume, validateStandaloneBuilding, type StandaloneBuilding } from '../standaloneBuildings';
-import type { Design } from './types';
+import type { Design, InteriorPlan, Point } from './types';
 
 // A level is an editable approximation of a city volume. It cannot encode
 // tree_seed, body_scale, stilt decks, mesh panels or secondary roof features.
@@ -15,6 +15,43 @@ function shell(d: Design) {
 
 export function keptCity(d: Design) {
   return d.city && d.city.shell === shell(d) ? d.city.building : undefined;
+}
+
+/** Whether the map draws the building with the street front of its type, or from a plan of its own. */
+const ownHome = (b: StandaloneBuilding): boolean => !!b.pieces?.some(({ massing }) => ('front' in massing && massing.front) || massing.volumes?.some(v => v.plan));
+
+type KeptPart = [outer: Point[], holes: Point[][], ...roof: unknown[]];
+/** The storeys of the building as it came to the workshop, its map model in the same metres; nothing once it has another use or another culture. */
+export function cameFrom(d: Design): { height: number; parts: KeptPart[] }[] | undefined {
+  if (!d.city || d.city.building.culture !== d.culture || d.city.building.role !== d.role) return undefined;
+  const levels = (JSON.parse(d.city.shell)[2] as [number, unknown, unknown, unknown, KeptPart[]][]).map(([height, , , , parts]) => ({ height, parts }));
+  return d.city.attic && levels.length > 1 ? levels.slice(0, -1) : levels;
+}
+
+/** The rooms under the roof are no storey of the silhouette. A document with fewer storeys than it came with has lost them already. */
+export function withoutAttic(d: Design): Design {
+  if (!d.city?.attic) return d;
+  const came = (JSON.parse(d.city.shell)[2] as unknown[]).length,
+    now = d.levels.length - (d.basements ?? 0);
+  return came > 1 && now >= came ? { ...d, levels: d.levels.slice(0, -1) } : d;
+}
+
+/** The doors and windows of the outside walls by storey, from the ground up, to the nearest 5 cm. */
+const openingsOf = (plan: InteriorPlan): string[] => {
+  const at = (p: Point) => `${Math.round(p.x * 20)},${Math.round(p.y * 20)}`;
+  return plan.storeys.slice(plan.ground ?? 0).map(s => [...s.doors.filter(door => door.rooms.includes(null)), ...s.windows].map(o => at(o.at)).join(' '));
+};
+
+/** The first plan of a map building: what its rooms say of its front is what the map shows. */
+export function firstOpenings(d: Design, plan: InteriorPlan): void {
+  if (d.city && d.city.openings === undefined) d.city.openings = openingsOf(plan).join('/');
+}
+
+/** Whether `city`, the building the map will have, shows the front or the shape of its own home: nobody moved the openings of the storeys it came with. */
+export function ownFront(city: StandaloneBuilding, d: Design, plan: InteriorPlan | undefined): boolean {
+  if (!ownHome(city)) return false;
+  const now = plan && openingsOf(plan);
+  return !now || !d.city?.openings || d.city.openings.split('/').every((storey, i) => now[i] === undefined || now[i] === storey);
 }
 
 /** Rebuild the same silhouette input in workshop metres, including the compound
@@ -59,12 +96,20 @@ export function keptIsolatedScene(d: Design): PlacementBatch | undefined {
   return { schema_version: '1', generator_version: 'silhouette', buildings: [source], refusals: [], open_spaces: [] };
 }
 
+/** The map model a document came with. A change of the outside drops it, except for a home with a front or a shape of its own, rebuilt from it
+ * at its new size; another use or another culture always does. */
 export function readCity(d: Design, value: unknown): Design {
-  if (!value || typeof value !== 'object' || !('shell' in value) || !('building' in value) || typeof value.shell !== 'string' || value.shell.length > 8_000_000 || (!d.isolated && value.shell !== shell(d))) return d;
+  if (!value || typeof value !== 'object' || !('shell' in value) || !('building' in value) || typeof value.shell !== 'string' || value.shell.length > 8_000_000) return d;
   const building = validateStandaloneBuilding(value.building);
-  if (!building.pieces || building.atelier || building.ruin || building.culture !== d.culture || building.role !== d.role || building.angle || building.center.x || building.center.y || (d.isolated && building.pieces.length !== d.isolated.bodies.length))
-    throw Error('Invalid MU exterior');
-  return { ...d, city: { shell: value.shell, building } };
+  if (building.culture !== d.culture || building.role !== d.role || (!d.isolated && !ownHome(building) && value.shell !== shell(d))) return d;
+  if (!building.pieces || building.atelier || building.ruin || building.angle || building.center.x || building.center.y || (d.isolated && building.pieces.length !== d.isolated.bodies.length)) throw Error('Invalid MU exterior');
+  const openings = 'openings' in value && typeof value.openings === 'string' && value.openings.length < 200_000 ? value.openings : undefined;
+  return { ...d, city: { shell: value.shell, building, ...(openings !== undefined && { openings }), ...('attic' in value && value.attic === true && { attic: true as const }) } };
+}
+
+/** The plan of a map building keeps the model the map has of it, `native` being the same building read from its volumes. */
+export function keepMapModel(plan: Design, native: Design, attic: boolean): Design {
+  return native.city ? readCity(plan, { shell: shell(plan), building: native.city.building, ...(attic && { attic }) }) : plan;
 }
 
 export function rememberCity(d: Design, source: FreePlotBuilding) {

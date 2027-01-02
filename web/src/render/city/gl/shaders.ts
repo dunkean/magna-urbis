@@ -1,5 +1,6 @@
 import { FORECOURT_GLSL, GRAIN_HASH_GLSL, WEAR_NOISE_GLSL } from '../../forecourt';
 import { COVER_GRAINS } from '../../buildingMaterials';
+import { STREET_PAVING_GLSL } from './streetPavingGlsl';
 
 /**
  * GLSL of the GPU town: fills and outlines of the plan and building meshes (per-feature colour tables, parchment
@@ -187,12 +188,12 @@ flat out vec2 vMat;
 #endif
 out vec2 vRoadWorld;
 out vec4 vColor; out vec2 vLocal; out float vAlong;
-flat out float vLen; flat out vec2 vHalf; flat out uint vMeta;
+flat out float vLen; flat out vec2 vHalf; flat out uint vMeta, vEnds;
 flat out vec2 vDash;
 ${TABLE_TEXEL}
 void main() {
   uint meta = aIds.y;
-  if (uTownStreet >= 3 && (meta & 8192u) != 0u) meta = (meta & 1048575u) | (uint(uBedLayers[int(meta >> 20u)]) << 20u);
+  if (uTownStreet >= 3 && (meta & 8192u) != 0u) meta = (meta & 4279238655u) | (uint(uBedLayers[int((meta >> 20u) & 15u)]) << 20u);
   int f = int(aIds.x), rank = int(meta & 15u);
   vColor = uOverride.a > 0.0 ? uOverride : texelFetch(uColors, tableTexel(uColors, f), 0);
   vDash = (meta & 131072u) != 0u ? uFeatureDash * uMpp : vec2(0.0);
@@ -215,7 +216,7 @@ void main() {
       vec2 edge = vRoadWorld - vec2(aShape.z, aEndWidth);
       vRoadWorld += edge * (edgeWidth / max(length(edge), 1e-4));
     }
-    vLocal = vec2(0.0); vLen = vAlong = 0.0; vHalf = vec2(0.0); vMeta = meta;
+    vLocal = vec2(0.0); vLen = vAlong = 0.0; vHalf = vec2(0.0); vMeta = meta; vEnds = 0u;
 #if VARIANT == 3
     // The street's own material in world metres, so that a junction's corner pieces carry the texture of its streets.
     vMat = vec2(texelFetch(uMats, tableTexel(uMats, f), 0).r * 255.0 - 1.0, 0.0);
@@ -269,6 +270,7 @@ void main() {
   // scales a widened stroke still owns its join, because the bevel is in physical metres.
   bool bevel = natural && (meta & 4096u) != 0u && uStreetDetail == 1 && uPass == 1 && floorWidth <= min(aShape.x, endWidth)
     && (!regional || uTownStreet == 4 || max(aShape.x, endWidth) <= (rank <= 1 ? uRegional.z : uRegional.w));
+  vEnds = meta & 96u;
   if (bevel) meta |= 96u;
   float pad = hw + uDevPx;
   float s0 = (meta & 32u) != 0u ? -uDevPx : -pad, s1 = (meta & 64u) != 0u ? len + uDevPx : len + pad;
@@ -286,7 +288,7 @@ export const STROKE_FS = `#version 300 es
 precision highp float;
 precision highp int;
 in vec4 vColor; in vec2 vLocal; in float vAlong;
-flat in float vLen; flat in vec2 vHalf; flat in uint vMeta;
+flat in float vLen; flat in vec2 vHalf; flat in uint vMeta, vEnds;
 flat in vec2 vDash;
 in vec2 vRoadWorld;
 #if VARIANT == 3
@@ -301,6 +303,7 @@ uniform int uPass, uBridgeDeck, uRoadFeather, uTownStreet, uStreetDetail;
 // Casing and fill occupy disjoint depth bands. A negative mode selects depth, a positive mode paints the winners.
 uniform vec2 uUnion;
 uniform float uTreads;
+uniform vec4 uRankAlpha;
 uniform vec3 uRailInk;
 uniform highp sampler2DArray uRoadBeds;
 uniform vec3 uRoadOriginInvSize;
@@ -311,6 +314,7 @@ float vnoise(vec2 p) {
   vec2 i = floor(p), f = fract(p), u = f * f * (3. - 2. * f);
   return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y);
 }
+${STREET_PAVING_GLSL}
 void main() {
   float s = vLocal.x, t = abs(vLocal.y), d;
   vec3 color = vColor.rgb;
@@ -330,7 +334,21 @@ void main() {
     // carriageway (including a minor one), but above their partially covered edges.
     float distanceInPixels = d / uDevPx;
     float group = joined ? 1.0 : distanceInPixels > -0.5 ? 2.0 : 0.0;
-    float slot = float(rank) + 16.0 * group + ((vMeta & 16u) != 0u ? 0.0 : 48.0);
+    float order = float(rank);
+    if (natural && uStreetDetail == 1 && uPass == 1 && uRankAlpha.y >= 1.0) {
+      // Up close a crossroads is one surface: a point belongs to the street whose edge or end is farthest, whatever the ranks,
+      // so that kerbs, footways and gutters turn its corners instead of running across it. Paving lies over earth, and the
+      // earth of a side street bites into its edge.
+      uint laid = vMeta >> 24u, bond = laid & 15u;
+      bool stone = paved || bond != 0u;
+      float inside = d;
+      if ((vEnds & 32u) != 0u) inside = max(inside, -s);
+      if ((vEnds & 64u) != 0u) inside = max(inside, s - vLen);
+      float bite = !joined && bond != 0u && (laid >> 4u) != 3u ? min(0.3 * hw, 0.1 + 0.7 * vnoise(vRoadWorld * 0.7) + 0.14 * vnoise(vRoadWorld * 5.0)) : 0.0;
+      order = !stone ? 2.0 : inside > -bite ? 3.0 : 1.0;
+      distanceInPixels = inside / uDevPx;
+    }
+    float slot = order + 16.0 * group + ((vMeta & 16u) != 0u ? 0.0 : 48.0);
     gl_FragDepth = uUnion.x + (slot + clamp(0.5 + distanceInPixels / 1024.0, 0.0, 0.999)) / 192.0;
   }
   float a = clamp(0.5 - d / uDevPx, 0.0, 1.0);
@@ -354,10 +372,13 @@ void main() {
   float snow = 0.0;
   if (natural && uPass == 1 && uRoadOriginInvSize.z > 0.0) {
     bool track = (vMeta & 16384u) != 0u;
-    float layer = float(vMeta >> 20u);
+    float layer = float((vMeta >> 20u) & 15u);
     vec4 bed = texture(uRoadBeds, vec3((vRoadWorld + uRoadOriginInvSize.xy) * uRoadOriginInvSize.z, layer));
     if ((uRoadCustom & (track ? 2 : 1)) == 0) color = bed.rgb;
     snow = bed.a;
+    // A junction is laid in the stone of its street; it has no side to run a gutter along.
+    uint laid = vMeta >> 24u;
+    if (laid != 0u) color = streetPaving(color, vColor.rgb, joined ? laid & 15u : laid, joined ? vRoadWorld.x : vAlong, joined ? vRoadWorld.y : vLocal.y, joined ? 1e3 : hw, vRoadWorld, snow);
   }
   // The mipmapped paper grain filters both scales of pigment as the street recedes.
   if (uPass == 1 && uStreetGrain > 0.0) color *= 1.0 + uStreetGrain * (texture(uPaperGrain, vRoadWorld / 40.0).r - 0.5);
@@ -404,7 +425,7 @@ void main() {
       color = mix(color, vec3(0.439, 0.365, 0.271), uTreads * tread * (1.0 - smoothstep(0.90, 0.98, t / hw)));
     }
     if (natural && paved && uStreetDetail == 1) {
-      float walk = (vMeta & 524288u) == 0u && rank <= 2u && hw >= 4.5 ? clamp(0.32 * hw, 1.4, 3.0) : 0.0;
+      float walk = (vMeta & 524288u) == 0u && rank <= 2u && hw >= 4.5 && (vMeta >> 28u) != 3u ? clamp(0.32 * hw, 1.4, 3.0) : 0.0;
       if (walk > 0.0) {
         float kerb = abs(hw - t - walk);
         vec3 sidewalk = mix(color, vec3(0.68, 0.65, 0.58), 0.74);
@@ -414,7 +435,7 @@ void main() {
         color = mix(color, sidewalk, readable * smoothstep(-uDevPx, uDevPx, t + walk - hw));
         color *= 1.0 - readable * 0.27 * (1.0 - smoothstep(0.03, 0.15 + uDevPx, kerb));
       }
-      if (rank <= 1u && 2.0 * (hw - walk) >= 7.0 && snow < 0.6)
+      if (rank <= 1u && 2.0 * (hw - walk) >= 7.0 && snow < 0.6 && (vMeta >> 24u) == 0u)
         color = mix(color, vec3(0.85, 0.81, 0.68), 0.65 * (1.0 - smoothstep(0.05, 0.09 + uDevPx, t)) * step(3.0, mod(vAlong, 6.0)));
     }
     if (snow > 0.0 && hw > 2.0 * uMpp) {

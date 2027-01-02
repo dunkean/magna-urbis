@@ -52,6 +52,7 @@ import type { DrapeSource, DrapeTiles, FrameCamera, WorldRelief } from '../world
 import type { TerrainHeights } from '../world/heights';
 import type { WorldCave } from '../world/cave';
 import type { RoofSun } from '../roofPlaneLight';
+import type { StudioLight } from '../studioLight';
 import type { MaterialLight } from './materialLight';
 import type { AnyGroundBakeContext } from '../ground/module';
 import type { GroundFamily } from '../ground/assemble';
@@ -91,6 +92,8 @@ export interface LiveFrame {
   /** Scene daylight supplied by the material ground. */
   readonly materialLight?: MaterialLight;
   readonly sceneSun?: RoofSun;
+  /** The studio lighting the user switched on, where this frame can show it. */
+  readonly studio?: StudioLight;
   /** Framebuffer the layer draws into: null (the canvas), an isolated group, or the shared scene. */
   readonly target: WebGLFramebuffer | null;
   /** `performance.now()` of the frame. */

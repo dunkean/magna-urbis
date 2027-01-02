@@ -33,11 +33,20 @@ fn lift_faces(v: &mut Value, dz: f64) {
     }
 }
 
-fn set_floors(v: &mut Value, floors: u64) -> Result<(f64, f64), String> {
+/// Above this (m), the height of a "storey" is that of a hall or of what the home stands on.
+const HALL_M: f64 = 9.0;
+const STOREY_M: f64 = 3.2;
+
+fn set_floors(v: &mut Value, floors: u64, storey: Option<f64>) -> Result<(f64, f64), String> {
     let base = v["base_m"].as_f64().unwrap_or(0.0);
     let eave = v["eave_m"].as_f64().ok_or("Missing native eave height")?;
     let old = v["floors"].as_u64().unwrap_or(1).max(1);
-    let new_eave = round2(base + (eave - base) * floors as f64 / old as f64);
+    // What is higher than any storey (the trunk under a tree house, a nave) is not built twice: an ordinary storey goes on it.
+    let storey = storey.or(((eave - base) / old as f64 > HALL_M && floors > old).then_some(STOREY_M));
+    let new_eave = round2(match storey {
+        Some(h) => base + (eave - base + h * (floors as f64 - old as f64)).max(0.8 * h),
+        None => base + (eave - base) * floors as f64 / old as f64,
+    });
     v["eave_m"] = json!(new_eave);
     v["floors"] = json!(floors);
     let dz = new_eave - eave;
@@ -45,11 +54,11 @@ fn set_floors(v: &mut Value, floors: u64) -> Result<(f64, f64), String> {
     Ok((eave, dz))
 }
 
-fn edit_piece_floors(volumes: &mut [Value], rings: &[Vec<Point>], floors: u64) -> Result<Vec<f64>, String> {
+fn edit_piece_floors(volumes: &mut [Value], rings: &[Vec<Point>], floors: u64, storey: Option<f64>) -> Result<Vec<f64>, String> {
     let mut supports = vec![];
     let mut deltas = vec![0.0; volumes.len()];
     for (i, v) in volumes.iter_mut().enumerate().filter(|(_, v)| !fixed_detail(v)) {
-        let (eave, dz) = set_floors(v, floors)?;
+        let (eave, dz) = set_floors(v, floors, storey)?;
         deltas[i] = dz;
         supports.push((i, eave, eave + v["rise_m"].as_f64().unwrap_or(0.0), dz));
     }
@@ -68,6 +77,41 @@ fn edit_piece_floors(volumes: &mut [Value], rings: &[Vec<Point>], floors: u64) -
     }
     Ok(deltas)
 }
+
+/// A home drawn from its plan, `k` times as high: every part of it on the map, and the plan itself.
+fn raise_shape(v: &mut Value, k: f64, floors: u64) {
+    for key in ["base_m", "eave_m", "rise_m"] {
+        if let Some(h) = v[key].as_f64() { v[key] = json!(round2(h * k)); }
+    }
+    for key in ["pans", "pan_snow_sources", "gables"] {
+        for face in v.get_mut(key).and_then(Value::as_array_mut).into_iter().flatten().filter_map(Value::as_array_mut) {
+            for z in face.iter_mut().skip(2).step_by(3) {
+                if let Some(h) = z.as_f64() { *z = json!(round2(h * k)); }
+            }
+        }
+    }
+    if !fixed_detail(v) { v["floors"] = json!(floors); }
+    if !v["plan"].is_object() { return; }
+    if v["plan"]["kind"] == "bank" {
+        if let Some(h) = v["plan"]["height"].as_f64() { v["plan"]["height"] = json!(round2(h * k)); }
+        return;
+    }
+    let size = |i: usize| v["plan"]["size"][i].as_f64().unwrap_or(1.0);
+    v["plan"]["size"] = json!([size(0), size(1), size(2) * k]);
+}
+
+/// The street wall of a documented house (`typed.rs`) after an edit: its storeys, and nothing of a roof it lost.
+fn edit_front(piece: &mut Value, floors: Option<u64>, edit_roofs: bool) {
+    let Some(front) = piece.get_mut("front").and_then(Value::as_object_mut) else { return };
+    if let Some(floors) = floors && front.get("floors").and_then(Value::as_u64) != Some(floors) {
+        front.insert("floors".into(), json!(floors));
+        for key in ["insets", "oriel", "galleries"] { front.remove(key); }
+    }
+    if edit_roofs { for key in ["rise", "attic", "brisis", "cross"] { front.remove(key); } }
+}
+
+/// How high a storey of this piece is, where its front says it.
+fn storey_of(piece: &Value) -> Option<f64> { piece["front"]["storey"].as_f64().filter(|h| *h > 1.0) }
 
 struct EditedRoof {
     kind: String,
@@ -297,12 +341,24 @@ pub(in crate::urban) fn apply_edit(massing: &mut Value, shapes: &[Shape], patch:
     } else { None };
     let mut roofs = vec![];
     for (i, (piece, shape)) in pieces.iter_mut().zip(shapes).enumerate() {
+        let storey = storey_of(piece);
+        edit_front(piece, floors, edit_roofs);
+        // More storeys in a hut or a tent make it taller, half as much as they would a house.
+        if let Some(floors) = floors && !edit_roofs && let Some(volumes) = piece.get_mut("volumes").and_then(Value::as_array_mut) && volumes.iter().any(|v| v["plan"].is_object()) {
+            let old = volumes.iter().filter(|v| !fixed_detail(v)).filter_map(|v| v["floors"].as_u64()).max().unwrap_or(1).max(1);
+            let k = (1.0 + floors as f64) / (1.0 + old as f64);
+            for v in volumes { raise_shape(v, k, floors); }
+            raise_shape(piece, k, floors);
+            continue;
+        }
         if edit_roofs { prepare_volumes(piece, shape)?; }
         if let Some(volumes) = piece.get_mut("volumes").and_then(Value::as_array_mut) {
+            // Another roof or more storeys: no longer the solid of its plan.
+            if edit_roofs || floors.is_some() { for v in volumes.iter_mut().filter_map(Value::as_object_mut) { v.remove("plan"); } }
             let rings: Vec<Vec<Point>> = volumes.iter().map(native_ring).collect::<Result<_, _>>()?;
             let largest = (0..rings.len()).filter(|&j| main == Some(i) && !fixed_detail(&volumes[j]))
                 .max_by(|&a, &b| ring_area(&rings[a]).total_cmp(&ring_area(&rings[b])));
-            let deltas = floors.map(|f| edit_piece_floors(volumes, &rings, f)).transpose()?;
+            let deltas = floors.map(|f| edit_piece_floors(volumes, &rings, f, storey)).transpose()?;
             if edit_roofs || deltas.is_some() {
                 for (j, (v, ring)) in volumes.iter_mut().zip(rings).enumerate() {
                     let roof = if edit_roofs { edit_roof(v, &ring, None, largest == Some(j), controls)? }
@@ -311,7 +367,7 @@ pub(in crate::urban) fn apply_edit(massing: &mut Value, shapes: &[Shape], patch:
                 }
             }
         } else {
-            let dz = floors.filter(|_| !fixed_detail(piece)).map(|f| set_floors(piece, f)).transpose()?.map(|(_, dz)| dz);
+            let dz = floors.filter(|_| !fixed_detail(piece)).map(|f| set_floors(piece, f, storey)).transpose()?.map(|(_, dz)| dz);
             if edit_roofs {
                 let court = (!shape.holes.is_empty()).then_some(shape);
                 let roof = edit_roof(piece, &shape.outer, court, main == Some(i), controls)?;

@@ -99,7 +99,7 @@ const sample = (): any[] => [
       { pressure: 0, id: 'a/p2', parentIds: [], provenance: [], family: '', reason: '', contacts: [], shape: { outer: [pt(5, 5), pt(6, 5), pt(6, 6)], holes: [] }, block: 1, use: 'garden', front: null, axis: pt(1, 0), rank: 0 },
     ],
     warnings: ['w'],
-    diagnostics: { coveredArea: 536896.4433658267, residualArea: 0.02, overlapArea: 0, unservedArea: 2263.29 },
+    diagnostics: { unservedArea: 2263.29 },
     enclosure: { plot: 0.55, field: 0, material: 'hedge', fieldMaterial: 'hedge', front: 0, side: 0.6, back: 1 },
   },
   {

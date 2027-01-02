@@ -17,6 +17,8 @@ import scallops from './paperScallops.glsl?raw';
 import scallopsPass from './paperScallops.pass.glsl?raw';
 import woods from './paperWoods.glsl?raw';
 import treeWash from './paperTreeWash.glsl?raw';
+import crown from './paperCrown.glsl?raw';
+import { DRAWN_CROWN_GLSL, crownShape } from '../../../vegetation/drawnCrown';
 import { PAPER_ENGRAVING, PAPER_MARKS, PAPER_ROCK, PAPER_SCALLOPS } from './paper.params';
 import { PAPER_BRUSH_FAMILIES, PAPER_BRUSH_ROWS, paperBrushTextures } from './paperBrushes';
 import { vegetationMarks } from '../vegetationMix';
@@ -33,14 +35,14 @@ export const PAPER_SCALLOP_FOOTPRINT = 4;
 
 const f = Math.fround;
 
-/** 0 no symbols, 1 plain marks, 2 scalloped, 3 the wood wash without marks (the crown-free tile under the modelled trees,
- * GroundBakeContext.modelledTrees). Without an occupation raster Rust's ForestField::occupation answers woods -1000, so
+/** 0 no symbols, 1 plain marks, 2 scalloped, 3 and 4 the same without their marks (the crown-free tile under the standing trees,
+ * GroundBakeContext.modelledTrees: the floor between them is the flat map's). Without an occupation raster Rust's ForestField::occupation answers woods -1000, so
  * neither wash nor marks ever paint. */
-export function paperSymbolMode(context: Context): 0 | 1 | 2 | 3 {
+export function paperSymbolMode(context: Context): 0 | 1 | 2 | 3 | 4 {
   const symbols = context.recipe.paper.symbols;
   if (!symbols || !context.source.occupation) return 0;
-  if (context.modelledTrees) return 3;
-  return symbols.drawing === 'scalloped' ? 2 : 1;
+  const drawing = symbols.drawing === 'scalloped' ? 2 : 1;
+  return context.modelledTrees ? (drawing === 2 ? 4 : 3) : drawing;
 }
 
 // source.rs height_range: min and max of the f32 height grid.
@@ -129,6 +131,9 @@ export const paperWoods: GroundModule<PaperRecipeJson> = {
   },
 };
 
+/** The crowns of both wood drawings, the ones the tilted view stands. */
+export const paperCrown: GroundModule<PaperRecipeJson> = { name: 'paperCrown', glsl: DRAWN_CROWN_GLSL + crown, requires: ['paperWoods'], inputs: [], uniforms: () => ({}) };
+
 export const paperGround: GroundModule<PaperRecipeJson> = {
   name: 'paperGround',
   glsl: PAPER_ENGRAVING.declarations + ground,
@@ -177,7 +182,7 @@ const markFamilies = (recipe: PaperRecipeJson): number[] => vegetationMarks(reci
 export const paperMarks: GroundModule<PaperRecipeJson> = {
   name: 'paperMarks',
   glsl: PAPER_MARKS.declarations + marks,
-  requires: ['paperWoods'],
+  requires: ['paperCrown'],
   inputs: [],
   uniforms: ({ recipe }) => ({ uPaperPatchCdf: PATCH_CDF, uPaperBrushFamily: markFamilies(recipe), uPaperBrushRows: PAPER_BRUSH_ROWS, ...PAPER_MARKS.uniforms(recipe.params) }),
   textures: paperBrushTextures,
@@ -198,42 +203,11 @@ export function scallopSalt(seed: number): number {
   return Number((BigInt(h) * 0x7fffffffn) >> 32n) >>> 0;
 }
 
-const VARIANTS = 24,
-  SAMPLES = 72,
-  SILHOUETTE_WIDTH = SAMPLES + 2;
-let silhouetteTable: GroundTextureData | undefined;
-
 /** Shared with the upright trees of the engraving (world/engravedTrees.ts). */
 export const scallopNeedleRadius = (variant: number): number => Math.fround(4.7 * (0.92 + 0.16 * fieldHash(variant, 307, 1)));
 export function scallopSpeciesSample(x: number, y: number, offset: number): number {
   const n = Math.sin(x * 127.1 + y * 311.7 + offset) * 43758.5453;
   return Math.fround(n - Math.floor(n));
-}
-
-// Crown silhouettes and needle radii: row species * 24 + variant;
-// columns 0..71 radii, 72 stretch, 73 needle radius.
-function silhouettes(): GroundTextureData {
-  if (silhouetteTable) return silhouetteTable;
-  const TAU = 2 * Math.PI;
-  const data = new Float32Array(SILHOUETTE_WIDTH * 2 * VARIANTS);
-  for (let species = 0; species < 2; species++)
-    for (let variant = 0; variant < VARIANTS; variant++) {
-      const h = (salt: number) => fieldHash(variant, species === 0 ? 101 : 307, salt);
-      const [phase, phase2, bumps, stretch] = species === 0 ? [h(4) * TAU, h(7) * TAU, 7 + Math.floor(h(6) * 4), 1 + 0.12 * h(5)] : [h(3) * TAU, h(5) * TAU, 9 + Math.floor(h(2) * 4), 1 + 0.1 * h(6)];
-      const row = (species * VARIANTS + variant) * SILHOUETTE_WIDTH;
-      for (let k = 0; k < SAMPLES; k++) {
-        const angle = (k * TAU) / SAMPLES;
-        const tuft = h(40 + Math.floor((k * bumps) / SAMPLES));
-        const scallop = Math.abs(Math.sin(angle * bumps * 0.5 + phase));
-        data[row + k] =
-          species === 0
-            ? (0.8 + 0.1 * Math.sin(angle * 2 + phase2) + 0.06 * Math.sin(angle * 3 + phase) + 0.05 * tuft) * (0.8 + 0.2 * scallop ** 0.4)
-            : (0.86 + 0.07 * Math.sin(angle * 2 + phase2) + 0.04 * Math.sin(angle * 3 + phase) + 0.04 * tuft) * (0.93 + 0.07 * scallop ** 0.6);
-      }
-      data[row + SAMPLES] = stretch;
-      data[row + SAMPLES + 1] = scallopNeedleRadius(variant);
-    }
-  return (silhouetteTable = { name: 'uPaperSilhouettes', width: SILHOUETTE_WIDTH, height: 2 * VARIANTS, format: 'r32f', data, filter: 'nearest' });
 }
 
 interface SpeciesLattice {
@@ -269,13 +243,19 @@ function speciesLattice(raster: MaterialRaster<Uint8Array> | undefined): Species
   return lattice;
 }
 
+// The zone's broadleaf and needle crowns; a wood of palms keeps the round one.
+const scallopShapes = (recipe: PaperRecipeJson): number[] =>
+  vegetationMarks(recipe.paper.symbols?.zone ?? 'temperate')
+    .slice(0, 2)
+    .map(name => Math.max(0, crownShape(PAPER_BRUSH_FAMILIES[name].first)));
+
 export const paperScallops: GroundModule<PaperRecipeJson> = {
   name: 'paperScallops',
   glsl: PAPER_SCALLOPS.declarations + scallops,
-  requires: ['paperWoods'],
+  requires: ['paperCrown'],
   inputs: [],
-  uniforms: ({ recipe, source }) => ({ uPaperScallopSalt: scallopSalt(recipe.paper.seed), uPaperSpeciesOrigin: speciesLattice(source.occupation).origin, ...PAPER_SCALLOPS.uniforms(recipe.params) }),
-  textures: ({ source }) => [silhouettes(), ...speciesLattice(source.occupation).textures],
+  uniforms: ({ recipe, source }) => ({ uPaperScallopSalt: scallopSalt(recipe.paper.seed), uPaperSpeciesOrigin: speciesLattice(source.occupation).origin, uPaperScallopShapes: scallopShapes(recipe), ...PAPER_SCALLOPS.uniforms(recipe.params) }),
+  textures: ({ source }) => speciesLattice(source.occupation).textures,
 };
 
 export const paperFinish: GroundModule<PaperRecipeJson> = {

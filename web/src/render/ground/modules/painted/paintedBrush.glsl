@@ -50,14 +50,13 @@ int paintLevel(Brush brush, float radius, float fp) {
 }
 
 // Atlas::sample: (straight shade, ink, 0, coverage) of a brush at crown-local coordinates, bilinear within its cell. Levels are stacked
-// with `rows` brush rows each (the texture's height over 4 * (1 + 2 + 4 + 8 + 16) px), so the atlas layout is the texture's.
-vec4 paintAtlas(int level, Brush brush, vec2 local) {
+// with PAINT_ROWS brush rows each; `whole`: a fir at full size, stored under them (vegetationAtlas.ts withFirs).
+vec4 paintAtlas(int level, Brush brush, vec2 local, bool whole) {
   vec2 turned = vec2(local.x * brush.turn.x + local.y * brush.turn.y, local.y * brush.turn.x - local.x * brush.turn.y);
   vec2 uv = 0.5 + (brush.mirror ? turned.yx : turned) * brush.scale;
   if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0)))) return vec4(0.0);
-  int cell = 4 << level;
-  int rows = textureSize(uPaintedAtlas, 0).y / 124;
-  ivec2 origin = ivec2(brush.index % 16 * cell, brush.index / 16 * cell + rows * 4 * ((1 << level) - 1));
+  int cell = whole ? PAINT_FIR_CELL : 4 << level;
+  ivec2 origin = whole ? ivec2((brush.index & 1) * cell, PAINT_ROWS * 124) : ivec2(brush.index % 16 * cell, brush.index / 16 * cell + PAINT_ROWS * 4 * ((1 << level) - 1));
   vec2 g = uv * float(cell) - 0.5, g0 = floor(g), t = g - g0;
   ivec2 a = origin + clamp(ivec2(g0), 0, cell - 1), b = origin + clamp(ivec2(g0) + 1, 0, cell - 1);
   vec4 p = texelFetch(uPaintedAtlas, a, 0), q = texelFetch(uPaintedAtlas, ivec2(b.x, a.y), 0), r = texelFetch(uPaintedAtlas, ivec2(a.x, b.y), 0), s = texelFetch(uPaintedAtlas, b, 0);
@@ -67,13 +66,26 @@ vec4 paintAtlas(int level, Brush brush, vec2 local) {
   return texel;
 }
 
+// One crown from above, laid as it is (leaf ready, cover in w): the painted volume of a leafy tree, the picture of a fir, or the brush.
+// `part` 0: only the shadow's cover.
+vec4 paintCrown(int part, Brush brush, int seed, vec2 p, vec3 leaf, vec4 snow, float radius, float fp) {
+  int shape = brush.index >= 4 && brush.index < 8 ? -1 : drawnShape(brush.index);
+  if (shape >= 0) {
+    float pixel = fp / radius;
+    DrawnHit hit = drawnAbove(shape, seed, p, pixel);
+    if (part == 0 || hit.cover <= 0.0) return vec4(hit.cover);
+    return vec4(drawnPaint(hit, 0, seed, drawnForm(shape).y, drawnWash(0, leaf, leaf), uPaintCrownInk, leaf, snow, DRAWN_SUN, pixel, radius), hit.cover);
+  }
+  bool fir = brush.index >= 4 && brush.index < 8;
+  if (fir) brush.scale = 0.475; // the picture fills its cell but for a thin border
+  int level = paintLevel(brush, radius, fp);
+  vec4 t = paintAtlas(part == 0 ? max(level - 1, 0) : level, brush, p, fir && part == 1 && level == 4);
+  float ink = min(1.3 * t.y, t.w) / max(t.w, 1.0 / 255.0);
+  if (fir) leaf = drawnWash(0, leaf, leaf) * PAINT_FIR_LIGHT;
+  return vec4(prmix(prmix(leaf, snow.rgb, snow.a) * t.x, uPaintCrownInk * 0.5, ink), t.w);
+}
+
 // The same four brush factors as the raised trees in paintedTrees3d.
 vec3 paintLeafColor(Brush brush, int color, float foliage) {
   return prmix(brush.tint * uPaintCrownTints[color], uPaintWood, (1.0 - foliage) * 0.32);
-}
-
-// Painter::crown: the tinted shade by coverage, then the ink (INK_WEIGHT 1.3; brushes drawn in black, the palette ink at half).
-vec3 paintLay(vec3 color, vec3 leaf, vec4 texel, float opacity) {
-  vec3 painted = prmix(color, leaf * texel.x, texel.w * opacity);
-  return prmix(painted, uPaintCrownInk * 0.5, min(1.3 * texel.y, texel.w) * opacity);
 }

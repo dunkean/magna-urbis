@@ -99,6 +99,14 @@ export function houseWallStyle(culture: string, material: string): Finish {
   return regional.get(culture)?.[base] ?? base;
 }
 
+/** Height in metres of one course or lift of the drawing of a wall, in its three-metre tile; undefined: no courses. */
+export function drawnCourse(culture: string, material: string): number | undefined {
+  const style = houseWallStyle(culture, material);
+  const rows = style === 'earth' ? 8 : style === 'cyclopean' ? 5 : /^(brick|handBrick|rubble|coursedStone|sandstone|ashlar|slate|coral)$/.test(style) ? masonryRows(style) : 0;
+  return rows ? 3 / rows : undefined;
+}
+const masonryRows = (style: Finish): number => (style === 'brick' || style === 'handBrick' ? 36 : style === 'slate' ? 18 : style === 'rubble' || style === 'coral' ? 11 : style === 'ashlar' || style === 'coursedStone' ? 9 : 8);
+
 type Noise = (u: number, v: number, across: number, down: number, salt?: number) => number;
 function fields(seed: number) {
   let state = (seed + 1) >>> 0;
@@ -141,7 +149,7 @@ function masonry(style: Finish, f: Fields): Sample {
   const coursed = style === 'coursedStone';
   const cut = style === 'ashlar' || coursed;
   const rough = style === 'rubble' || style === 'slate' || style === 'coral';
-  const rows = fired ? 36 : style === 'slate' ? 18 : rough ? 11 : cut ? 9 : 8;
+  const rows = masonryRows(style);
   const cols = fired ? 13 : rough ? 6 : cut ? 5 : 4;
   const split = style === 'handBrick';
   return (u, v, p) => {

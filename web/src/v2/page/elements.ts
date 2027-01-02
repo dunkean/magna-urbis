@@ -120,6 +120,7 @@ export function mountPageShell(localEdition: boolean): void {
   <nav class="project-links" aria-labelledby="project-links-title">
     <a href="https://github.com/dunkean/magna-urbis/blob/main/docs/MANUAL.md" target="_blank" rel="noopener noreferrer">Manual ↗</a>
     <a href="./scientific/index.html" target="_blank" rel="noopener">How it works? ↗</a>
+    <a id="building-gallery-open" href="./buildings.html" target="_blank" rel="noopener">Building gallery ↗</a>
     <a href="https://v1.magna-urbis.org/" target="_blank" rel="noopener">V1 ↗</a>
     <a href="https://github.com/dunkean/magna-urbis" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
     <a href="https://github.com/dunkean/magna-urbis/discussions" target="_blank" rel="noopener noreferrer">Discussions ↗</a>

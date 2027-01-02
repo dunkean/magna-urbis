@@ -147,7 +147,7 @@ function select(plan: InteriorPlan, index: number, map: Footprint, i: number, to
     if (fault && typeof fault === 'object' && 'storey' in fault) return fault.storey === source ? [{ ...fault, storey: i }] : [];
     return i ? [] : [fault];
   });
-  return { storey, recipe: plan.recipe, fallback: plan.fallback, faults, simplified: partial ? 'aménagement simplifié des seules ailes absentes du plan MU.' : undefined };
+  return { storey, recipe: plan.recipe, fallback: plan.fallback, faults, simplified: partial ? t('aménagement simplifié des seules ailes absentes du plan MU.', 'simplified rooms in the wings missing from the MU plan.') : undefined };
 }
 
 /** Recheck access after loading and manual edits as well as generation.

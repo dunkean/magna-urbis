@@ -1,4 +1,5 @@
 import type { GroundModule } from '../module';
+import { PLAN_TINT_GLSL } from '../../vegetation/species';
 import glsl from './crownShade.glsl?raw';
 import pass from './landCrownShade.pass.glsl?raw';
 
@@ -6,4 +7,10 @@ import pass from './landCrownShade.pass.glsl?raw';
 export const crownShadePass = pass;
 
 // forest.rs resolved-crown shading.
-export const crownShade: GroundModule = { name: 'crownShade', glsl, requires: ['noise', 'climate', 'relief', 'landUse', 'stand', 'regional', 'forestCommon', 'land', 'crownRead', 'pack', 'landRead', 'shadePack'], inputs: ['forest', 'bank', 'occupation'], uniforms: () => ({}) };
+export const crownShade: GroundModule = {
+  name: 'crownShade',
+  glsl: PLAN_TINT_GLSL + glsl,
+  requires: ['noise', 'climate', 'relief', 'landUse', 'stand', 'regional', 'forestCommon', 'land', 'crownRead', 'pack', 'landRead', 'shadePack'],
+  inputs: ['forest', 'bank', 'occupation'],
+  uniforms: () => ({}),
+};

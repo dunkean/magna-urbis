@@ -1,0 +1,1055 @@
+{
+  "roles": {
+    "seat-corner": { "eave": {"m": [9, 11]}, "roof": "culture", "wall": "culture", "cover": "culture", "floors": 3, "openings": "tall" },
+    "seat-wall": { "eave": {"m": [2.6, 3.2]}, "roof": "flat", "wall": "culture", "cover": "culture", "floors": 1, "openings": "none" },
+    "seat-kiosk": { "eave": {"m": [3.8, 4.6]}, "roof": "pyramid", "strict": true, "wall": "culture", "cover": "culture", "floors": 1, "openings": "posts", "pitch": 30, "overhang": 0.9 },
+    "hold-wall": { "eave": {"m": [6.2, 7.8]}, "roof": "flat", "wall": "stone", "cover": "stone", "floors": 1, "openings": "none", "crown": "battlement" },
+    "hold-tower": { "eave": {"m": [9, 11.5]}, "roof": "flat", "wall": "stone", "cover": "stone", "floors": 2, "openings": "none", "crown": "battlement" },
+    "hold-keep": { "eave": {"width": 1.7}, "roof": "flat", "wall": "stone", "cover": "stone", "floors": 4, "openings": "tall", "crown": "battlement" },
+    "hold-gate": { "eave": {"m": [8, 9.4]}, "roof": "flat", "wall": "stone", "cover": "stone", "floors": 1, "openings": "arches", "crown": "battlement" },
+    "hold-rooms": { "eave": {"m": [4, 6.4]}, "roof": "culture", "wall": "culture", "cover": "culture", "floors": 2, "openings": "tall" },
+    "hold-hall": { "eave": {"m": [7, 8.4]}, "roof": "culture", "wall": "culture", "cover": "culture", "floors": 2, "openings": "tall" },
+    "hold-white": { "eave": {"m": [3.2, 3.8]}, "roof": "flat", "wall": "plaster", "cover": "tile", "floors": 1, "openings": "none" },
+    "hold-base": { "eave": {"m": [3.2, 4.6]}, "roof": "flat", "wall": "stone", "cover": "stone", "floors": 1, "openings": "none" },
+    "hold-step-low": { "eave": {"m": [3.2, 3.8]}, "roof": "flat", "wall": "stone", "cover": "stone", "floors": 1, "openings": "none" },
+    "hold-step-mid": { "eave": {"m": [6.4, 7.2]}, "roof": "flat", "wall": "stone", "cover": "stone", "floors": 1, "openings": "none" },
+    "hold-step-high": { "eave": {"m": [9.2, 10.4]}, "roof": "flat", "wall": "stone", "cover": "stone", "floors": 1, "openings": "none" },
+    "hold-muyuq": { "eave": {"width": 1.15}, "roof": "flat", "wall": "stone", "cover": "stone", "floors": 1, "openings": "none", "round": 16, "tiers": {"count": [3, 3], "to": 0.5, "bow": 1.0, "first": 0.45} },
+    "hold-store": { "eave": {"m": [3.2, 3.8]}, "roof": "gable", "strict": true, "wall": "stone", "cover": "thatch", "floors": 1, "openings": "door", "pitch": 52 },
+    "dzong-range": { "eave": {"m": [9, 12]}, "roof": "hip", "strict": true, "wall": "plaster", "cover": "shingle", "floors": 3, "openings": "tall", "pitch": 14, "overhang": 1.1 },
+    "dzong-gate": { "eave": {"m": [11, 13.5]}, "roof": "hip", "strict": true, "wall": "plaster", "cover": "shingle", "floors": 3, "openings": "tall", "pitch": 16, "overhang": 1.3 },
+    "dzong-utse": { "eave": {"width": 1.75}, "roof": "pyramid", "strict": true, "wall": "plaster", "cover": "metal", "floors": 5, "openings": "tall", "pitch": 18, "overhang": 1.5, "tiers": {"count": [3, 3], "to": 0.72, "bow": 1.0, "first": 0.56, "top": "pyramid", "skirt": {"rise": 0.8, "overhang": 1.1}} },
+    "tenshu": { "eave": {"width": 1.5}, "roof": "hip", "strict": true, "wall": "plaster", "cover": "tile", "floors": 4, "pitch": 34, "overhang": 1.0, "tiers": {"count": [3, 4], "to": 0.52, "bow": 1.0, "first": 0.36, "top": "hip", "skirt": {"rise": 1.1, "overhang": 1.1}} },
+    "yagura": { "eave": {"m": [7.2, 8.6]}, "roof": "hip", "strict": true, "wall": "plaster", "cover": "tile", "floors": 2, "pitch": 32, "overhang": 0.9, "tiers": {"count": [2, 2], "to": 0.78, "bow": 1.0, "first": 0.56, "top": "hip", "skirt": {"rise": 0.9, "overhang": 0.9}} },
+    "ward-nave": { "eave": {"m": [6, 8]}, "roof": "gable", "strict": true, "wall": "stone", "cover": "tile", "floors": 1, "openings": "pointed", "pitch": 50, "axis": "long" },
+    "ward-tower": { "eave": {"width": 4.2}, "roof": "pyramid", "strict": true, "wall": "stone", "cover": "slate", "floors": 3, "openings": "pointed", "pitch": 66 },
+    "ward-cote": { "eave": {"m": [11, 12]}, "roof": "gable", "strict": true, "wall": "stone", "cover": "tile", "floors": 1, "openings": "arches", "pitch": 50, "minor": true },
+    "ward-apse": { "eave": {"m": [4.6, 5.6]}, "roof": "cone", "strict": true, "wall": "stone", "cover": "tile", "floors": 1, "openings": "pointed", "pitch": 36 },
+    "ward-chapel": { "eave": {"m": [3.4, 4.2]}, "roof": "shed", "strict": true, "wall": "stone", "cover": "tile", "floors": 1, "openings": "pointed", "pitch": 32, "high": "main" },
+    "ward-porch": { "eave": {"m": [3.6, 4.4]}, "roof": "gable", "strict": true, "wall": "stone", "cover": "tile", "floors": 1, "openings": "arches", "pitch": 30, "axis": "long" },
+    "ward-dome": { "prayer": true, "eave": {"m": [8, 9.6]}, "roof": "dome", "strict": true, "wall": "stone", "cover": "tile", "floors": 2, "openings": "round", "tiers": {"count": [2, 2], "to": 0.62, "bow": 1.0, "first": 0.66, "top": "dome"} },
+    "ward-bell": { "eave": {"width": 3.0}, "roof": "pyramid", "strict": true, "wall": "stone", "cover": "tile", "floors": 2, "openings": "arches", "pitch": 58 },
+    "ward-arcade": { "eave": {"m": [3.4, 4.0]}, "roof": "flat", "wall": "culture", "cover": "culture", "floors": 1, "openings": "arches" },
+    "ward-minaret": { "eave": {"width": 4.0}, "roof": "flat", "wall": "culture", "cover": "culture", "floors": 3, "openings": "none", "tiers": {"count": [2, 2], "to": 0.6, "bow": 1.0, "first": 0.8}, "crown": "battlement" },
+    "ward-iwan": { "prayer": true, "eave": {"m": [6.4, 7.6]}, "roof": "flat", "wall": "culture", "cover": "culture", "floors": 1, "openings": "arches" },
+    "ward-hall": { "prayer": true, "eave": {"m": [3.8, 5]}, "roof": "culture", "wall": "culture", "cover": "culture", "floors": 1, "openings": "tall" },
+    "ward-wall": { "eave": {"m": [2.4, 3]}, "roof": "flat", "wall": "culture", "cover": "culture", "floors": 1, "openings": "none" },
+    "ward-steps": { "eave": {"m": [0.9, 1.3]}, "roof": "flat", "wall": "stone", "cover": "stone", "floors": 1, "openings": "none" },
+    "ward-pronaos": { "eave": {"m": [6.6, 8]}, "roof": "gable", "strict": true, "wall": "stone", "cover": "tile", "floors": 1, "openings": "posts", "pitch": 17, "axis": "main" },
+    "ward-cella": { "eave": {"m": [6.6, 8]}, "roof": "gable", "strict": true, "wall": "stone", "cover": "tile", "floors": 1, "openings": "door", "pitch": 17, "axis": "long" },
+    "ward-bath": { "eave": {"m": [5.4, 6.6]}, "roof": "dome", "strict": true, "wall": "culture", "cover": "culture", "floors": 1, "openings": "door", "tiers": {"count": [2, 2], "to": 0.84, "bow": 1.0, "first": 0.72, "top": "dome"} },
+    "ward-cell": { "eave": {"m": [3, 3.8]}, "roof": "dome", "strict": true, "wall": "culture", "cover": "culture", "floors": 1, "openings": "none" },
+    "ward-furnace": { "eave": {"m": [2.6, 3.2]}, "roof": "flat", "wall": "culture", "cover": "culture", "floors": 1, "openings": "none" },
+    "market-loggia": { "eave": {"m": [5, 6.4]}, "roof": "culture", "wall": "culture", "cover": "culture", "floors": 1, "openings": "arches" },
+    "market-tholos": { "eave": {"m": [6, 7]}, "roof": "cone", "strict": true, "wall": "culture", "cover": "culture", "floors": 1, "openings": "posts", "pitch": 26, "round": 12 },
+    "market-shed": { "eave": {"m": [3.6, 4.4]}, "roof": "gable", "strict": true, "wall": "wood", "cover": "culture", "floors": 1, "openings": "posts", "pitch": 28, "overhang": 0.9, "axis": "long" },
+    "market-lean": { "eave": {"m": [3.2, 3.6]}, "roof": "shed", "strict": true, "wall": "wood", "cover": "culture", "floors": 1, "openings": "posts", "pitch": 30, "high": "main", "overhang": 0.5 },
+    "market-timber": { "eave": {"m": [4.8, 5.8]}, "roof": "hip", "strict": true, "wall": "wood", "cover": "culture", "floors": 1, "openings": "posts", "pitch": 46, "overhang": 0.5, "axis": "long" },
+    "play-hall": { "eave": {"m": [8, 9.6]}, "roof": "gable", "strict": true, "wall": "wood", "cover": "tile", "floors": 2, "pitch": 30, "overhang": 1.0, "axis": "long" },
+    "gaol-wall": { "eave": {"m": [4.6, 5.6]}, "roof": "flat", "wall": "stone", "cover": "stone", "floors": 1, "openings": "none" },
+    "gaol-front": { "eave": {"m": [8, 9]}, "roof": "hip", "strict": true, "wall": "brick", "cover": "slate", "floors": 2, "pitch": 34 },
+    "gaol-block": { "eave": {"m": [6.4, 8]}, "roof": "culture", "wall": "stone", "cover": "culture", "floors": 2 },
+    "gaol-rooms": { "eave": {"m": [4.4, 6]}, "roof": "culture", "wall": "culture", "cover": "culture", "floors": 2 },
+    "gaol-gate": { "eave": {"m": [8.6, 10.4]}, "roof": "culture", "wall": "stone", "cover": "culture", "floors": 3 },
+    "store-loft": { "eave": {"m": [11, 14]}, "roof": "gable|hip|halfhip", "strict": true, "wall": "culture", "cover": "culture", "floors": 4, "openings": "tall", "pitch": 52, "axis": "long" },
+    "store-loft-low": { "eave": {"m": [5.4, 7]}, "roof": "gable", "strict": true, "wall": "culture", "cover": "culture", "floors": 2, "openings": "door", "pitch": 50, "axis": "long" },
+    "store-range": { "eave": {"m": [4.6, 5.8]}, "roof": "gable", "strict": true, "wall": "stone", "cover": "tile", "floors": 1, "openings": "door", "pitch": 22, "axis": "long" },
+    "store-gate": { "eave": {"m": [7, 8.4]}, "roof": "hip", "strict": true, "wall": "stone", "cover": "tile", "floors": 2, "openings": "arches", "pitch": 22 },
+    "store-cells": { "eave": {"m": [5.6, 6.8]}, "roof": "barrel", "strict": true, "wall": "earth", "cover": "earth", "floors": 2, "openings": "door", "axis": "short" },
+    "store-cells-high": { "eave": {"m": [8.4, 9.6]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 3, "openings": "door" },
+    "store-tower": { "eave": {"m": [11, 13.5]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 3, "openings": "none", "tiers": {"count": [2, 2], "to": 0.84, "bow": 1.0, "first": 0.7} },
+    "store-jar": { "eave": {"m": [2.6, 3.8]}, "roof": "cone", "strict": true, "wall": "earth", "cover": "thatch", "floors": 1, "openings": "none", "pitch": 44, "overhang": 0.35, "round": 12 },
+    "store-house": { "eave": {"m": [3.4, 4.4]}, "roof": "culture", "wall": "culture", "cover": "culture", "floors": 1, "openings": "door" },
+    "store-gallery": { "eave": {"m": [2.9, 3.3]}, "roof": "shed", "strict": true, "wall": "wood", "cover": "culture", "floors": 1, "openings": "posts", "pitch": 18, "high": "main", "overhang": 0.4 },
+    "store-kura": { "eave": {"m": [5.4, 6.4]}, "roof": "gable", "strict": true, "wall": "plaster", "cover": "tile", "floors": 2, "openings": "door", "pitch": 30, "overhang": 0.7, "axis": "long" },
+    "store-hall": { "eave": {"m": [4.2, 5]}, "roof": "gable", "strict": true, "wall": "plaster", "cover": "tile", "floors": 1, "openings": "door", "pitch": 28, "overhang": 0.9, "axis": "long" },
+    "store-wall": { "eave": {"m": [2.4, 2.9]}, "roof": "flat", "wall": "culture", "cover": "culture", "floors": 1, "openings": "none" },
+    "store-crib": { "base": {"m": 1.1}, "eave": {"m": [2.4, 3.1]}, "roof": "gable", "strict": true, "wall": "wood", "cover": "culture", "floors": 1, "openings": "door", "pitch": 46, "overhang": 0.7, "axis": "long" },
+    "store-dome": { "eave": {"m": [2.2, 3.4]}, "roof": "dome", "strict": true, "wall": "plaster", "cover": "plaster", "floors": 1, "openings": "door", "round": 20, "tiers": {"count": [2, 2], "to": 0.9, "bow": 1.0, "first": 0.5, "top": "dome"} },
+    "store-keep": { "eave": {"m": [11, 14.5]}, "roof": "flat", "wall": "stone", "cover": "earth", "floors": 4, "openings": "tall", "tiers": {"count": [2, 2], "to": 0.84, "bow": 1.0, "first": 0.6} },
+    "store-vault": { "eave": {"m": [3.4, 4.2]}, "roof": "barrel", "strict": true, "wall": "stone", "cover": "stone", "floors": 1, "openings": "door", "axis": "long" },
+    "store-tent": { "eave": {"m": [1.5, 1.9]}, "roof": "cone", "strict": true, "wall": "hide", "cover": "hide", "floors": 1, "openings": "door", "pitch": 34, "round": 14 },
+    "logi-box": { "eave": {"m": [9, 12.5]}, "roof": "flat", "wall": "steel", "cover": "metal", "floors": 1, "openings": "door" },
+    "logi-dock": { "eave": {"m": [4, 4.8]}, "roof": "flat", "wall": "steel", "cover": "metal", "floors": 1, "openings": "posts" },
+    "logi-office": { "eave": {"m": [7, 10]}, "roof": "flat", "wall": "glass", "cover": "metal", "floors": 3 },
+    "bay-tower": { "eave": {"m": [26, 36]}, "roof": "flat", "wall": "steel", "cover": "metal", "floors": 8, "openings": "none" },
+    "bay-high": { "eave": {"m": [17, 22]}, "roof": "flat", "wall": "steel", "cover": "metal", "floors": 4, "openings": "none" },
+    "bay-low": { "eave": {"m": [10, 13]}, "roof": "flat", "wall": "steel", "cover": "metal", "floors": 2, "openings": "door" },
+    "crate-low": { "eave": {"m": [2.6, 2.6]}, "roof": "flat", "wall": "steel", "cover": "metal", "floors": 1, "openings": "none" },
+    "crate-high": { "eave": {"m": [5.2, 5.2]}, "roof": "flat", "wall": "steel", "cover": "metal", "floors": 2, "openings": "none" },
+    "bell-slab": { "eave": {"m": [15, 21]}, "roof": "flat", "wall": "concrete", "cover": "metal", "floors": 1, "openings": "none" },
+    "church-tent": { "eave": {"m": [1.4, 2.2]}, "roof": "gable", "strict": true, "wall": "glass", "cover": "metal", "floors": 1, "openings": "tall", "pitch": 62, "axis": "long", "overhang": 0.5 },
+    "church-drum": { "eave": {"m": [7, 9]}, "roof": "cone", "strict": true, "wall": "brick", "cover": "metal", "floors": 1, "openings": "tall", "pitch": 22, "round": 20, "tiers": {"count": [2, 2], "to": 0.5, "bow": 1.0, "first": 0.7, "top": "cone"} },
+    "church-box": { "eave": {"m": [7.5, 10]}, "roof": "shed", "strict": true, "wall": "brick", "cover": "metal", "floors": 1, "openings": "tall", "pitch": 14, "high": "back" },
+    "church-porch": { "eave": {"m": [3, 3.6]}, "roof": "flat", "wall": "concrete", "cover": "metal", "floors": 1, "openings": "posts" },
+    "parish-rooms": { "eave": {"m": [3.2, 4]}, "roof": "culture", "wall": "culture", "cover": "culture", "floors": 1, "openings": "tall" },
+    "office-wing": { "eave": {"m": [22, 32]}, "roof": "flat", "wall": "ashlar", "cover": "bitumen", "floors": 8 },
+    "office-setback": { "eave": {"m": [52, 84]}, "roof": "flat", "wall": "ashlar", "cover": "metal", "floors": 20, "tiers": {"count": [3, 5], "to": 0.34, "bow": 1.0, "first": 0.5, "top": "pyramid"} },
+    "office-stone": { "eave": {"m": [19, 23]}, "roof": "mansard", "strict": true, "wall": "ashlar", "cover": "zinc", "floors": 5, "pitch": 62 },
+    "office-park": { "eave": {"m": [10, 13.5]}, "roof": "flat", "wall": "glass", "cover": "metal", "floors": 3 },
+    "office-hall": { "eave": {"m": [8, 12]}, "roof": "flat", "wall": "glass", "cover": "glass", "floors": 2, "openings": "tall" },
+    "walkup": { "eave": {"m": [9, 12.5]}, "roof": "flat", "wall": "brick", "cover": "bitumen", "floors": 3 },
+    "walkup-high": { "eave": {"m": [14, 18]}, "roof": "flat", "wall": "concrete", "cover": "bitumen", "floors": 5 },
+    "office-core": { "eave": {"m": [40, 56]}, "roof": "flat", "wall": "concrete", "cover": "stone", "floors": 12, "openings": "none" },
+    "office-slab": { "eave": {"m": [34, 48]}, "roof": "flat", "wall": "concrete", "cover": "bitumen", "floors": 12 },
+    "office-podium": { "eave": {"m": [5, 8]}, "roof": "flat", "wall": "concrete", "cover": "bitumen", "floors": 2 },
+    "glass-tower": { "eave": {"m": [58, 98]}, "roof": "flat", "wall": "glass", "cover": "metal", "floors": 24 },
+    "glass-tower-low": { "eave": {"m": [38, 56]}, "roof": "flat", "wall": "glass", "cover": "metal", "floors": 14 },
+    "paifang-mid": { "eave": {"m": [7.4, 8.6]}, "roof": "hip", "strict": true, "wall": "stone", "cover": "tile", "floors": 1, "openings": "posts", "pitch": 34, "overhang": 1.1, "axis": "street", "tiers": {"count": [2, 2], "to": 0.9, "bow": 1.0, "first": 0.72, "top": "hip", "skirt": {"rise": 0.7, "overhang": 0.9}} },
+    "paifang-side": { "eave": {"m": [5.6, 6.2]}, "roof": "hip", "strict": true, "wall": "stone", "cover": "tile", "floors": 1, "openings": "posts", "pitch": 34, "overhang": 0.9, "axis": "street" },
+    "paifang-end": { "eave": {"m": [4.4, 4.9]}, "roof": "hip", "strict": true, "wall": "stone", "cover": "tile", "floors": 1, "openings": "posts", "pitch": 34, "overhang": 0.8, "axis": "street" },
+    "tomb-mound": { "eave": {"m": [0.8, 1.2]}, "roof": "dome", "strict": true, "wall": "stone", "cover": "turf", "floors": 1, "openings": "none", "round": 24 },
+    "tomb-dome": { "eave": {"width": 0.85}, "roof": "dome", "strict": true, "wall": "culture", "cover": "culture", "floors": 2, "openings": "pointed", "tiers": {"count": [2, 2], "to": 0.84, "bow": 1.0, "first": 0.72, "top": "dome"} },
+    "tomb-iwan": { "eave": {"width": 0.95}, "roof": "flat", "wall": "culture", "cover": "culture", "floors": 1, "openings": "arches" },
+    "tomb-minaret": { "eave": {"m": [15, 19]}, "roof": "dome", "strict": true, "wall": "culture", "cover": "culture", "floors": 1, "openings": "none", "round": 10, "tiers": {"count": [2, 2], "to": 0.8, "bow": 1.0, "first": 0.82, "top": "dome"} },
+    "folk-hall": { "eave": {"m": [4.2, 5.2]}, "roof": "culture", "wall": "culture", "cover": "culture", "floors": 1, "openings": "tall" },
+    "folk-long": { "eave": {"m": [1.7, 2.3]}, "roof": "gable", "strict": true, "wall": "wood", "cover": "culture", "floors": 1, "openings": "door", "pitch": 46, "overhang": 0.7, "axis": "long" },
+    "folk-house": { "eave": {"m": [2.6, 3.2]}, "roof": "culture", "wall": "culture", "cover": "culture", "floors": 1, "openings": "door" },
+    "folk-hut": { "eave": {"m": [1.8, 2.3]}, "roof": "cone", "strict": true, "wall": "culture", "cover": "culture", "floors": 1, "openings": "door", "pitch": 44, "overhang": 0.7, "round": 16 },
+    "folk-tent": { "eave": {"m": [1.6, 2.0]}, "roof": "cone", "strict": true, "wall": "hide", "cover": "hide", "floors": 1, "openings": "door", "pitch": 34, "round": 16 },
+    "folk-lodge": { "eave": {"m": [0.9, 1.3]}, "roof": "dome", "strict": true, "wall": "culture", "cover": "culture", "floors": 1, "openings": "door", "round": 14 },
+    "folk-tunnel": { "eave": {"m": [1.2, 1.6]}, "roof": "barrel", "strict": true, "wall": "culture", "cover": "culture", "floors": 1, "openings": "none", "axis": "long" },
+    "folk-crib": { "base": {"m": 1.3}, "eave": {"m": [1.3, 1.7]}, "roof": "gable", "strict": true, "wall": "wood", "cover": "thatch", "floors": 1, "openings": "door", "pitch": 42, "overhang": 0.6, "axis": "long" },
+    "folk-bank": { "eave": {"m": [0.7, 1.2]}, "roof": "flat", "wall": "earth", "cover": "turf", "floors": 1, "openings": "none" },
+    "folk-rampart": { "eave": {"m": [2.6, 3.4]}, "roof": "flat", "wall": "earth", "cover": "turf", "floors": 1, "openings": "none" },
+    "folk-stand": { "eave": {"m": [1.5, 2.3]}, "roof": "flat", "wall": "stone", "cover": "stone", "floors": 1, "openings": "none" },
+    "folk-dais": { "eave": {"m": [0.9, 1.3]}, "roof": "flat", "wall": "stone", "cover": "stone", "floors": 1, "openings": "none" },
+    "folk-dome-seat": { "eave": {"m": [1.2, 1.8]}, "roof": "dome", "strict": true, "wall": "coral", "cover": "plaster", "floors": 1, "openings": "none" },
+    "folk-gallery": { "eave": {"m": [6.4, 7.6]}, "roof": "gable", "strict": true, "wall": "timber", "cover": "thatch", "floors": 2, "openings": "tall", "pitch": 42, "axis": "long" },
+    "folk-stagehouse": { "eave": {"m": [8.4, 10]}, "roof": "culture", "wall": "culture", "cover": "culture", "floors": 3, "openings": "tall" },
+    "folk-stage": { "base": {"m": 1.2}, "eave": {"m": [3.2, 3.8]}, "roof": "hip", "strict": true, "wall": "wood", "cover": "culture", "floors": 1, "openings": "posts", "pitch": 32, "overhang": 0.9 },
+    "folk-loggia": { "eave": {"m": [4.2, 5.2]}, "roof": "shed", "strict": true, "wall": "culture", "cover": "culture", "floors": 1, "openings": "arches", "pitch": 20, "high": "back", "overhang": 0.4 },
+    "folk-veranda": { "eave": {"m": [2.8, 3.4]}, "roof": "culture", "wall": "wood", "cover": "culture", "floors": 1, "openings": "posts", "overhang": 0.9 },
+    "folk-wall": { "eave": {"m": [1.9, 2.5]}, "roof": "flat", "wall": "culture", "cover": "culture", "floors": 1, "openings": "none" },
+    "folk-high-wall": { "eave": {"m": [4.4, 5.6]}, "roof": "flat", "wall": "culture", "cover": "culture", "floors": 1, "openings": "none" },
+    "gaol-yard": { "eave": { "m": [3.8, 4.8]}, "roof": "flat", "wall": "stone", "cover": "stone", "openings": "none", "floors": 1},
+    "gaol-round": { "eave": { "m": [2.8, 3.3]}, "roof": "dome", "strict": true, "round": 14, "wall": "stone", "cover": "stone", "openings": "door", "floors": 1},
+    "gaol-brick": { "eave": { "m": [4.8, 5.8]}, "roof": "flat", "wall": "brick", "cover": "stone", "openings": "none", "floors": 1},
+    "gaol-hub": { "eave": { "m": [9, 11]}, "roof": "cone", "pitch": [28, 34], "strict": true, "round": 16, "wall": "brick", "cover": "slate", "openings": "tall", "floors": 3},
+    "gaol-wing": { "eave": { "m": [7.4, 8.6]}, "roof": "gable", "axis": "long", "pitch": [28, 34], "strict": true, "wall": "brick", "cover": "slate", "openings": "round", "floors": 3},
+    "pyr-stair": { "eave": { "m": [0.2, 0.2]}, "roof": "shed", "pitch": 45, "high": "back", "strict": true, "wall": "stone", "cover": "stone", "openings": "none", "floors": 1},
+    "pyr-altar": { "eave": { "m": [1.2, 1.6]}, "roof": "flat", "wall": "stone", "cover": "stone", "openings": "none", "floors": 1},
+    "pyr-1": { "eave": { "m": [2.6, 2.6]}, "roof": "flat", "wall": "stone", "cover": "stone", "openings": "none", "floors": 1},
+    "pyr-2": { "eave": { "m": [5.2, 5.2]}, "roof": "flat", "wall": "stone", "cover": "stone", "openings": "none", "floors": 1},
+    "pyr-shrine-2": { "base": { "m": 5.2}, "eave": { "m": [5.4, 6.6]}, "roof": "flat", "strict": true, "wall": "plaster", "cover": "plaster", "openings": "door", "tiers": { "count": [2, 2], "inset": 0.1, "first": 0.52}, "floors": 1},
+    "pyr-3": { "eave": { "m": [7.800000000000001, 7.800000000000001]}, "roof": "flat", "wall": "stone", "cover": "stone", "openings": "none", "floors": 1},
+    "pyr-shrine-3": { "base": { "m": 7.8}, "eave": { "m": [5.4, 6.6]}, "roof": "flat", "strict": true, "wall": "plaster", "cover": "plaster", "openings": "door", "tiers": { "count": [2, 2], "inset": 0.1, "first": 0.52}, "floors": 1},
+    "pyr-4": { "eave": { "m": [10.4, 10.4]}, "roof": "flat", "wall": "stone", "cover": "stone", "openings": "none", "floors": 1},
+    "pyr-shrine-4": { "base": { "m": 10.4}, "eave": { "m": [5.4, 6.6]}, "roof": "flat", "strict": true, "wall": "plaster", "cover": "plaster", "openings": "door", "tiers": { "count": [2, 2], "inset": 0.1, "first": 0.52}, "floors": 1},
+    "pyr-5": { "eave": { "m": [13.0, 13.0]}, "roof": "flat", "wall": "stone", "cover": "stone", "openings": "none", "floors": 1},
+    "pyr-shrine-5": { "base": { "m": 13.0}, "eave": { "m": [5.4, 6.6]}, "roof": "flat", "strict": true, "wall": "plaster", "cover": "plaster", "openings": "door", "tiers": { "count": [2, 2], "inset": 0.1, "first": 0.52}, "floors": 1},
+    "pyr-6": { "eave": { "m": [15.600000000000001, 15.600000000000001]}, "roof": "flat", "wall": "stone", "cover": "stone", "openings": "none", "floors": 1},
+    "pyr-shrine-6": { "base": { "m": 15.6}, "eave": { "m": [5.4, 6.6]}, "roof": "flat", "strict": true, "wall": "plaster", "cover": "plaster", "openings": "door", "tiers": { "count": [2, 2], "inset": 0.1, "first": 0.52}, "floors": 1},
+    "pyr-7": { "eave": { "m": [18.2, 18.2]}, "roof": "flat", "wall": "stone", "cover": "stone", "openings": "none", "floors": 1},
+    "pyr-shrine-7": { "base": { "m": 18.2}, "eave": { "m": [5.4, 6.6]}, "roof": "flat", "strict": true, "wall": "plaster", "cover": "plaster", "openings": "door", "tiers": { "count": [2, 2], "inset": 0.1, "first": 0.52}, "floors": 1},
+    "folk-stockade": { "eave": {"m": [2.9, 3.6]}, "roof": "flat", "wall": "wood", "cover": "wood", "floors": 1, "openings": "none" },
+    "folk-watch": { "eave": {"m": [5.4, 6.6]}, "roof": "pyramid", "strict": true, "wall": "wood", "cover": "culture", "floors": 2, "openings": "posts", "pitch": 42, "overhang": 0.5 },
+    "folk-gate": { "eave": {"m": [4.4, 5.6]}, "roof": "culture", "wall": "culture", "cover": "culture", "floors": 1, "openings": "arches" },
+    "folk-tent-tower": { "eave": {"m": [9, 11]}, "roof": "pyramid", "strict": true, "wall": "culture", "cover": "shingle", "floors": 3, "openings": "tall", "pitch": 64, "overhang": 0.5 },
+    "folk-shade": { "eave": {"m": [2.3, 2.7]}, "roof": "flat", "wall": "wood", "cover": "thatch", "floors": 1, "openings": "posts" },
+    "folk-mandapa": { "base": {"m": 0.9}, "eave": {"m": [3.8, 4.6]}, "roof": "flat", "wall": "stone", "cover": "stone", "floors": 1, "openings": "posts", "tiers": {"count": [2, 2], "to": 0.42, "bow": 1.0, "first": 0.34, "top": "pyramid"} },
+    "folk-pavilion": { "eave": {"m": [3.4, 4.2]}, "roof": "pyramid", "strict": true, "wall": "wood", "cover": "culture", "floors": 1, "openings": "posts", "pitch": 32, "overhang": 1.3, "tiers": {"count": [2, 2], "to": 0.56, "bow": 1.0, "first": 0.62, "top": "pyramid", "skirt": {"rise": 1.3, "overhang": 1.2}} },
+    "folk-dome": { "eave": {"m": [3.2, 4.2]}, "roof": "dome", "strict": true, "wall": "culture", "cover": "culture", "floors": 1, "openings": "door", "round": 18, "tiers": {"count": [2, 2], "to": 0.84, "bow": 1.0, "first": 0.66, "top": "dome"} },
+    "folk-cell": { "eave": {"m": [2.9, 3.6]}, "roof": "flat", "wall": "culture", "cover": "culture", "floors": 1, "openings": "door" },
+    "folk-drum": { "eave": {"m": [6, 7.6]}, "roof": "cone", "strict": true, "wall": "culture", "cover": "culture", "floors": 2, "openings": "tall", "pitch": 56, "round": 16 },
+    "folk-church": { "eave": {"m": [2.8, 3.4]}, "roof": "cone", "strict": true, "wall": "culture", "cover": "thatch", "floors": 1, "openings": "door", "pitch": 34, "overhang": 0.9, "round": 20, "tiers": {"count": [2, 2], "to": 0.56, "bow": 1.0, "first": 0.66, "top": "cone", "skirt": {"rise": 1.4, "overhang": 0.9}} },
+    "folk-fane": { "eave": {"m": [2.5, 3.1]}, "roof": "pyramid", "strict": true, "wall": "wood", "cover": "thatch", "floors": 1, "openings": "posts", "pitch": 40, "overhang": 0.4, "tiers": {"count": [2, 2], "to": 0.52, "bow": 1.0, "first": 0.42, "top": "pyramid", "skirt": {"rise": 1.3, "overhang": 0.5}} },
+    "folk-hof": { "eave": {"m": [3.4, 4]}, "roof": "gable", "strict": true, "wall": "wood", "cover": "wood", "floors": 1, "openings": "door", "pitch": 56, "overhang": 0.4, "axis": "long", "tiers": {"count": [3, 3], "to": 0.34, "bow": 1.0, "first": 0.42, "top": "gable", "skirt": {"rise": 1.2, "overhang": 0.4}} },
+    "folk-step-1": { "eave": {"m": [1.6, 1.6]}, "roof": "flat", "wall": "stone", "cover": "stone", "floors": 1, "openings": "none" },
+    "folk-step-2": { "eave": {"m": [3.2, 3.2]}, "roof": "flat", "wall": "stone", "cover": "stone", "floors": 1, "openings": "none" },
+    "folk-step-3": { "eave": {"m": [4.8, 4.8]}, "roof": "flat", "wall": "stone", "cover": "stone", "floors": 1, "openings": "none" },
+    "folk-top-1": { "base": {"m": 1.6}, "eave": {"m": [2.6, 3.2]}, "roof": "culture", "wall": "culture", "cover": "culture", "floors": 1, "openings": "door" },
+    "folk-top-2": { "base": {"m": 3.2}, "eave": {"m": [2.8, 3.4]}, "roof": "culture", "wall": "culture", "cover": "culture", "floors": 1, "openings": "door" },
+    "folk-top": { "base": {"m": 4.8}, "eave": {"m": [2.8, 3.4]}, "roof": "culture", "wall": "culture", "cover": "culture", "floors": 1, "openings": "door" },
+    "folk-barrow": { "eave": {"m": [0.5, 0.9]}, "roof": "dome", "strict": true, "wall": "stone", "cover": "turf", "floors": 1, "openings": "none", "round": 22 },
+    "folk-barrow-long": { "eave": {"m": [0.9, 1.3]}, "roof": "barrel", "strict": true, "wall": "stone", "cover": "turf", "floors": 1, "openings": "door", "axis": "long" },
+    "folk-cairn": { "eave": {"m": [0.8, 1.5]}, "roof": "cone", "strict": true, "wall": "stone", "cover": "stone", "floors": 1, "openings": "none", "pitch": 34, "round": 12 },
+    "folk-cone": { "eave": {"m": [6, 8]}, "roof": "cone", "strict": true, "wall": "stone", "cover": "stone", "floors": 1, "openings": "none", "pitch": 52, "round": 16, "tiers": {"count": [2, 2], "to": 0.84, "bow": 1.0, "first": 0.6, "top": "cone"} },
+    "folk-pole": { "eave": {"m": [5, 7.4]}, "roof": "pyramid", "strict": true, "wall": "wood", "cover": "wood", "floors": 1, "openings": "none", "pitch": 50, "round": 8 },
+    "folk-stone": { "eave": {"m": [1.6, 2.6]}, "roof": "pyramid", "strict": true, "wall": "stone", "cover": "stone", "floors": 1, "openings": "none", "pitch": 24, "overhang": 0 },
+    "folk-stele": { "eave": {"m": [9, 15]}, "roof": "flat", "wall": "stone", "cover": "stone", "floors": 1, "openings": "none", "tiers": {"count": [3, 3], "to": 0.72, "bow": 1.0, "first": 0.34} },
+    "folk-tomb": { "eave": {"m": [1.9, 2.5]}, "roof": "gable", "strict": true, "wall": "stone", "cover": "stone", "floors": 1, "openings": "door", "pitch": 28, "axis": "long" },
+    "folk-chapel": { "eave": {"m": [3.8, 4.8]}, "roof": "gable", "strict": true, "wall": "stone", "cover": "culture", "floors": 1, "openings": "pointed", "pitch": 50, "axis": "long" },
+    "folk-lantern": { "eave": {"m": [3.4, 4.4]}, "roof": "pyramid", "strict": true, "wall": "stone", "cover": "stone", "floors": 1, "openings": "arches", "pitch": 58 },
+    "folk-crypt": { "eave": {"m": [2.2, 3]}, "roof": "gable", "strict": true, "wall": "stone", "cover": "stone", "floors": 1, "openings": "door", "pitch": 50, "axis": "long", "tiers": {"count": [2, 2], "to": 0.8, "bow": 1.0, "first": 0.44, "top": "gable"} },
+    "folk-pyramid": { "eave": {"m": [1.1, 1.5]}, "roof": "pyramid", "strict": true, "wall": "stone", "cover": "stone", "floors": 1, "openings": "none", "pitch": 68 },
+    "folk-mastaba": { "eave": {"m": [3.2, 4.4]}, "roof": "flat", "wall": "stone", "cover": "stone", "floors": 1, "openings": "none", "tiers": {"count": [2, 2], "to": 0.9, "bow": 1.0, "first": 0.5} },
+    "folk-chullpa": { "eave": {"m": [5, 7]}, "roof": "flat", "wall": "stone", "cover": "stone", "floors": 1, "openings": "none", "round": 16, "tiers": {"count": [2, 2], "to": 1.06, "bow": 1.0, "first": 0.82, "top": "dome"} },
+    "folk-koshki": { "eave": {"m": [17, 22]}, "roof": "pyramid", "strict": true, "wall": "stone", "cover": "stone", "floors": 5, "openings": "none", "pitch": 24, "tiers": {"count": [2, 2], "to": 0.9, "bow": 1.0, "first": 0.78, "top": "pyramid"} },
+    "folk-pylon": { "eave": {"m": [8.5, 11]}, "roof": "flat", "wall": "culture", "cover": "culture", "floors": 1, "openings": "none", "tiers": {"count": [2, 2], "to": 0.9, "bow": 1.0, "first": 0.92} },
+    "folk-court": { "eave": {"m": [3.4, 4]}, "roof": "flat", "wall": "stone", "cover": "stone", "floors": 1, "openings": "posts" },
+    "folk-nave": { "eave": {"m": [5.8, 7]}, "roof": "flat", "wall": "culture", "cover": "culture", "floors": 1, "openings": "door", "tiers": {"count": [2, 2], "to": 0.62, "bow": 1.0, "first": 0.78} },
+    "folk-shrine": { "eave": {"m": [4.2, 5]}, "roof": "flat", "wall": "culture", "cover": "culture", "floors": 1, "openings": "none" },
+    "folk-hewn": { "eave": {"m": [7, 9]}, "roof": "flat", "wall": "stone", "cover": "stone", "floors": 2, "openings": "tall", "tiers": {"count": [3, 3], "to": 0.6, "bow": 1.0, "first": 0.5} },
+    "folk-pillar": { "eave": {"m": [7, 9]}, "roof": "flat", "wall": "stone", "cover": "stone", "floors": 1, "openings": "none", "tiers": {"count": [2, 2], "to": 0.8, "bow": 1.0, "first": 0.86} },
+    "folk-spire": { "eave": {"m": [8, 13]}, "roof": "cone", "strict": true, "wall": "stone", "cover": "stone", "floors": 1, "openings": "none", "pitch": 78, "round": 8, "tiers": {"count": [2, 2], "to": 0.72, "bow": 1.0, "first": 0.66, "top": "cone"} },
+    "folk-stupa": { "eave": {"m": [1.6, 2.2]}, "roof": "dome", "strict": true, "wall": "plaster", "cover": "plaster", "floors": 1, "openings": "none", "round": 18, "tiers": {"count": [3, 3], "to": 0.34, "bow": 1.0, "first": 0.4, "top": "cone"} },
+    "folk-temple": { "eave": {"m": [4.4, 5.2]}, "roof": "gable", "strict": true, "wall": "ashlar", "cover": "stone", "floors": 1, "openings": "posts", "pitch": 20, "axis": "long" },
+    "folk-pool": { "eave": {"m": [0.5, 0.6]}, "roof": "flat", "wall": "stone", "cover": "glass", "floors": 1, "openings": "none" },
+    "folk-steam": { "eave": {"m": [1.9, 2.4]}, "roof": "gable", "strict": true, "wall": "wood", "cover": "turf", "floors": 1, "openings": "door", "pitch": 34, "overhang": 0.6, "axis": "long" },
+    "folk-stack": { "eave": {"m": [6.4, 7.8]}, "roof": "pyramid", "strict": true, "wall": "brick", "cover": "stone", "floors": 1, "openings": "none", "pitch": 30 },
+    "folk-bathhall": { "eave": {"m": [4.8, 6]}, "roof": "culture", "wall": "culture", "cover": "culture", "floors": 2, "openings": "tall" },
+    "folk-span": { "eave": {"m": [7, 9]}, "roof": "gable", "strict": true, "wall": "brick", "cover": "glass", "floors": 1, "openings": "tall", "pitch": 24, "axis": "long" },
+    "folk-span-dome": { "eave": {"m": [1.4, 2.6]}, "roof": "dome", "strict": true, "wall": "steel", "cover": "glass", "floors": 1, "openings": "none", "round": 22 },
+    "folk-bath-front": { "eave": {"m": [4, 5.2]}, "roof": "culture", "wall": "culture", "cover": "culture", "floors": 1, "openings": "tall" },
+    "folk-casemate": { "eave": {"m": [3.6, 4.6]}, "roof": "flat", "wall": "brick", "cover": "turf", "floors": 1, "openings": "door" },
+    "folk-barrack": { "eave": {"m": [5.4, 7]}, "roof": "culture", "wall": "culture", "cover": "culture", "floors": 2, "openings": "tall" },
+    "folk-bunker": { "eave": {"m": [6, 8.5]}, "roof": "flat", "wall": "concrete", "cover": "stone", "floors": 1, "openings": "none", "tiers": {"count": [2, 2], "to": 0.8, "bow": 1.0, "first": 0.62} },
+    "folk-bunker-tower": { "eave": {"m": [14, 19]}, "roof": "flat", "wall": "concrete", "cover": "stone", "floors": 5, "openings": "none", "tiers": {"count": [2, 2], "to": 1.12, "bow": 1.0, "first": 0.8} },
+    "folk-post": { "eave": {"m": [5, 6.4]}, "roof": "pyramid", "strict": true, "wall": "concrete", "cover": "metal", "floors": 2, "openings": "tall", "pitch": 18, "overhang": 0.6 },
+    "folk-command": { "eave": {"m": [11, 16]}, "roof": "flat", "wall": "glass", "cover": "metal", "floors": 4, "openings": "tall" },
+    "folk-farewell": { "eave": {"m": [6.4, 8.6]}, "roof": "shed", "strict": true, "wall": "concrete", "cover": "metal", "floors": 1, "openings": "tall", "pitch": 16, "high": "back", "overhang": 0.9 },
+    "folk-niches": { "eave": {"m": [2.6, 3.2]}, "roof": "flat", "wall": "stone", "cover": "stone", "floors": 1, "openings": "none" },
+    "folk-archive": { "eave": {"m": [11, 15]}, "roof": "flat", "wall": "steel", "cover": "metal", "floors": 4, "openings": "none" },
+    "folk-ring": { "eave": {"m": [7.6, 9]}, "roof": "flat", "wall": "timber", "cover": "thatch", "floors": 3, "openings": "tall" },
+    "folk-court-wall": { "eave": {"m": [5, 6.4]}, "roof": "flat", "wall": "brick", "cover": "tile", "floors": 1, "openings": "none" },
+    "folk-round": { "eave": {"m": [1.7, 2.1]}, "roof": "cone", "strict": true, "wall": "culture", "cover": "culture", "floors": 1, "openings": "door", "pitch": 44, "overhang": 0.6, "round": 14 },
+    "folk-cells": { "eave": {"m": [4.6, 5.8]}, "roof": "shed", "strict": true, "wall": "culture", "cover": "culture", "floors": 2, "pitch": 18, "high": "back", "overhang": 0.3 },
+    "folk-hewn-cells": { "eave": {"m": [4.4, 5.4]}, "roof": "flat", "wall": "stone", "cover": "stone", "floors": 1, "openings": "door" },
+    "folk-katholikon": { "eave": {"m": [5.4, 6.6]}, "roof": "dome", "strict": true, "wall": "plaster", "cover": "tile", "floors": 1, "openings": "round", "round": 8, "tiers": {"count": [2, 2], "to": 0.52, "bow": 1.0, "first": 0.6, "top": "dome"} },
+    "folk-belltower": { "eave": {"m": [11, 14]}, "roof": "pyramid", "strict": true, "wall": "stone", "cover": "tile", "floors": 4, "openings": "round", "pitch": 54 },
+    "folk-beehive": { "eave": {"m": [0.5, 0.8]}, "roof": "dome", "strict": true, "wall": "stone", "cover": "stone", "floors": 1, "openings": "none", "round": 14 },
+    "folk-archive-low": { "eave": {"m": [6, 9]}, "roof": "flat", "wall": "steel", "cover": "metal", "floors": 2, "openings": "none" }
+  },
+  "overrides": {
+    "medina": {
+      "hold-wall": { "eave": {"m": [6, 7.4]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 1, "openings": "none", "crown": "battlement" },
+      "hold-tower": { "eave": {"m": [9, 11]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 2, "openings": "none", "tiers": {"count": [2, 2], "to": 0.84, "bow": 1.0, "first": 0.62}, "crown": "battlement" },
+      "hold-keep": { "eave": {"width": 1.5}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 4, "openings": "tall", "tiers": {"count": [2, 2], "to": 0.86, "bow": 1.0, "first": 0.66}, "crown": "battlement" },
+      "hold-gate": { "eave": {"m": [8, 9.5]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 1, "openings": "arches", "crown": "battlement" },
+      "seat-dome": { "eave": {"m": [8.6, 9.8]}, "roof": "pyramid", "strict": true, "wall": "plaster", "cover": "tile", "floors": 2, "openings": "pointed", "pitch": 34 },
+      "seat-kiosk": { "eave": {"m": [3.8, 4.4]}, "roof": "pyramid", "strict": true, "wall": "plaster", "cover": "tile", "floors": 1, "openings": "arches", "pitch": 34, "overhang": 0.7 },
+      "folk-high-wall": { "eave": {"m": [4.4, 5.4]}, "roof": "flat", "wall": "culture", "cover": "culture", "floors": 1, "openings": "none", "crown": "battlement" },
+      "folk-loggia": { "eave": {"m": [4.2, 5]}, "roof": "flat", "wall": "culture", "cover": "culture", "floors": 1, "openings": "arches" }
+    },
+    "al-andalus": {
+      "hold-wall": { "eave": {"m": [6, 7.4]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 1, "openings": "none", "crown": "battlement" },
+      "hold-tower": { "eave": {"m": [9, 11]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 2, "openings": "none", "tiers": {"count": [2, 2], "to": 0.84, "bow": 1.0, "first": 0.62}, "crown": "battlement" },
+      "hold-keep": { "eave": {"width": 1.5}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 4, "openings": "tall", "tiers": {"count": [2, 2], "to": 0.86, "bow": 1.0, "first": 0.66}, "crown": "battlement" },
+      "hold-gate": { "eave": {"m": [8, 9.5]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 1, "openings": "arches", "crown": "battlement" },
+      "seat-tower": { "eave": {"m": [13, 16]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 4, "openings": "pointed", "crown": "battlement" },
+      "seat-kiosk": { "eave": {"m": [3.8, 4.4]}, "roof": "pyramid", "strict": true, "wall": "plaster", "cover": "tile", "floors": 1, "openings": "arches", "pitch": 32, "overhang": 0.8 },
+      "seat-arcade": { "eave": {"m": [4.4, 5]}, "roof": "shed", "strict": true, "wall": "plaster", "cover": "tile", "floors": 1, "openings": "arches", "pitch": 22, "high": "main" },
+      "folk-high-wall": { "eave": {"m": [4.4, 5.4]}, "roof": "flat", "wall": "culture", "cover": "culture", "floors": 1, "openings": "none", "crown": "battlement" },
+      "folk-loggia": { "eave": {"m": [4.2, 5]}, "roof": "flat", "wall": "culture", "cover": "culture", "floors": 1, "openings": "arches" }
+    },
+    "ksar-oasis": {
+      "hold-wall": { "eave": {"m": [6, 7.4]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 1, "openings": "none", "crown": "battlement" },
+      "hold-tower": { "eave": {"m": [9, 11]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 2, "openings": "none", "tiers": {"count": [2, 2], "to": 0.84, "bow": 1.0, "first": 0.62}, "crown": "battlement" },
+      "hold-keep": { "eave": {"width": 1.5}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 4, "openings": "tall", "tiers": {"count": [2, 2], "to": 0.86, "bow": 1.0, "first": 0.66}, "crown": "battlement" },
+      "hold-gate": { "eave": {"m": [8, 9.5]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 1, "openings": "arches", "crown": "battlement" },
+      "seat-dome": { "eave": {"m": [8, 9]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 2, "openings": "tall" },
+      "seat-kiosk": { "eave": {"m": [3.8, 4.4]}, "roof": "pyramid", "strict": true, "wall": "plaster", "cover": "tile", "floors": 1, "openings": "arches", "pitch": 34, "overhang": 0.7 },
+      "seat-corner": { "eave": {"m": [9.5, 11]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 3, "openings": "none", "tiers": {"count": [2, 2], "to": 0.82, "bow": 1.0, "first": 0.66}, "crown": "battlement" },
+      "seat-hall": { "eave": {"m": [6.4, 7.6]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 2, "openings": "tall" },
+      "seat-wing": { "eave": {"m": [5.4, 6.4]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 2, "openings": "tall" },
+      "tomb-dome": { "eave": {"width": 0.7}, "roof": "dome", "strict": true, "wall": "earth", "cover": "earth", "floors": 1, "openings": "door", "tiers": {"count": [2, 2], "to": 0.72, "bow": 1.0, "first": 0.7, "top": "dome"} },
+      "folk-high-wall": { "eave": {"m": [4.4, 5.4]}, "roof": "flat", "wall": "culture", "cover": "culture", "floors": 1, "openings": "none", "crown": "battlement" },
+      "folk-loggia": { "eave": {"m": [4.2, 5]}, "roof": "flat", "wall": "culture", "cover": "culture", "floors": 1, "openings": "arches" }
+    },
+    "oasis-caravan": {
+      "hold-wall": { "eave": {"m": [6, 7.4]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 1, "openings": "none", "crown": "battlement" },
+      "hold-tower": { "eave": {"m": [9, 11]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 2, "openings": "none", "tiers": {"count": [2, 2], "to": 0.84, "bow": 1.0, "first": 0.62}, "crown": "battlement" },
+      "hold-keep": { "eave": {"width": 1.5}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 4, "openings": "tall", "tiers": {"count": [2, 2], "to": 0.86, "bow": 1.0, "first": 0.66}, "crown": "battlement" },
+      "hold-gate": { "eave": {"m": [8, 9.5]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 1, "openings": "arches", "crown": "battlement" },
+      "seat-dome": { "eave": {"m": [8.6, 9.8]}, "roof": "pyramid", "strict": true, "wall": "plaster", "cover": "tile", "floors": 2, "openings": "pointed", "pitch": 34 },
+      "seat-kiosk": { "eave": {"m": [3.8, 4.4]}, "roof": "pyramid", "strict": true, "wall": "plaster", "cover": "tile", "floors": 1, "openings": "arches", "pitch": 34, "overhang": 0.7 },
+      "tomb-dome": { "eave": {"width": 0.7}, "roof": "dome", "strict": true, "wall": "earth", "cover": "earth", "floors": 1, "openings": "door", "tiers": {"count": [2, 2], "to": 0.72, "bow": 1.0, "first": 0.7, "top": "dome"} },
+      "folk-high-wall": { "eave": {"m": [4.4, 5.4]}, "roof": "flat", "wall": "culture", "cover": "culture", "floors": 1, "openings": "none", "crown": "battlement" },
+      "folk-loggia": { "eave": {"m": [4.2, 5]}, "roof": "flat", "wall": "culture", "cover": "culture", "floors": 1, "openings": "arches" }
+    },
+    "sahel": {
+      "hold-wall": { "eave": {"m": [6, 7.4]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 1, "openings": "none" },
+      "hold-tower": { "eave": {"m": [8.5, 10.5]}, "roof": "pyramid", "strict": true, "wall": "earth", "cover": "earth", "floors": 2, "openings": "none", "pitch": 62, "tiers": {"count": [2, 2], "to": 0.72, "bow": 1.0, "first": 0.66, "top": "pyramid"} },
+      "hold-keep": { "eave": {"width": 1.5}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 4, "openings": "tall", "tiers": {"count": [2, 2], "to": 0.86, "bow": 1.0, "first": 0.66} },
+      "hold-gate": { "eave": {"m": [8, 9.5]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 1, "openings": "arches" },
+      "seat-corner": { "eave": {"m": [8, 9.6]}, "roof": "pyramid", "strict": true, "wall": "earth", "cover": "earth", "floors": 2, "openings": "none", "pitch": 62, "tiers": {"count": [2, 2], "to": 0.72, "bow": 1.0, "first": 0.66, "top": "pyramid"} },
+      "seat-room": { "eave": {"m": [8, 9.4]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 2, "openings": "tall" },
+      "seat-hall": { "eave": {"m": [5.6, 6.6]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 2, "openings": "tall" },
+      "seat-wing": { "eave": {"m": [4, 5]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 1, "openings": "tall" },
+      "seat-portal": { "eave": {"m": [7.4, 8.6]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 1, "openings": "arches", "tiers": {"count": [2, 2], "to": 0.84, "bow": 1.0, "first": 0.7} },
+      "tomb-dome": { "eave": {"width": 0.7}, "roof": "dome", "strict": true, "wall": "earth", "cover": "earth", "floors": 1, "openings": "door", "tiers": {"count": [2, 2], "to": 0.72, "bow": 1.0, "first": 0.7, "top": "dome"} },
+      "folk-wall": { "eave": {"m": [2.2, 2.8]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 1, "openings": "none" },
+      "folk-gate": { "eave": {"m": [5, 6.4]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 1, "openings": "arches", "tiers": {"count": [2, 2], "to": 0.84, "bow": 1.0, "first": 0.76} },
+      "folk-bank": { "eave": {"m": [0.6, 0.9]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 1, "openings": "none" }
+    },
+    "hausa-kano": {
+      "hold-wall": { "eave": {"m": [6, 7.4]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 1, "openings": "none" },
+      "hold-tower": { "eave": {"m": [8.5, 10.5]}, "roof": "pyramid", "strict": true, "wall": "earth", "cover": "earth", "floors": 2, "openings": "none", "pitch": 62, "tiers": {"count": [2, 2], "to": 0.72, "bow": 1.0, "first": 0.66, "top": "pyramid"} },
+      "hold-keep": { "eave": {"width": 1.5}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 4, "openings": "tall", "tiers": {"count": [2, 2], "to": 0.86, "bow": 1.0, "first": 0.66} },
+      "hold-gate": { "eave": {"m": [8, 9.5]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 1, "openings": "arches" },
+      "seat-corner": { "eave": {"m": [8, 9.6]}, "roof": "pyramid", "strict": true, "wall": "earth", "cover": "earth", "floors": 2, "openings": "none", "pitch": 62, "tiers": {"count": [2, 2], "to": 0.72, "bow": 1.0, "first": 0.66, "top": "pyramid"} },
+      "seat-room": { "eave": {"m": [8, 9.4]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 2, "openings": "tall" },
+      "seat-hall": { "eave": {"m": [5.6, 6.6]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 2, "openings": "tall" },
+      "seat-wing": { "eave": {"m": [4, 5]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 1, "openings": "tall" },
+      "seat-portal": { "eave": {"m": [7.4, 8.6]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 1, "openings": "arches", "tiers": {"count": [2, 2], "to": 0.84, "bow": 1.0, "first": 0.7} },
+      "tomb-dome": { "eave": {"width": 0.7}, "roof": "dome", "strict": true, "wall": "earth", "cover": "earth", "floors": 1, "openings": "door", "tiers": {"count": [2, 2], "to": 0.72, "bow": 1.0, "first": 0.7, "top": "dome"} },
+      "folk-wall": { "eave": {"m": [2.2, 2.8]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 1, "openings": "none" },
+      "folk-gate": { "eave": {"m": [5, 6.4]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 1, "openings": "arches", "tiers": {"count": [2, 2], "to": 0.84, "bow": 1.0, "first": 0.76} },
+      "folk-bank": { "eave": {"m": [0.6, 0.9]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 1, "openings": "none" }
+    },
+    "hadhrami-tower": {
+      "hold-wall": { "eave": {"m": [6, 7.4]}, "roof": "flat", "wall": "plaster", "cover": "plaster", "floors": 1, "openings": "none", "crown": "battlement" },
+      "hold-tower": { "eave": {"m": [9, 11]}, "roof": "flat", "wall": "plaster", "cover": "plaster", "floors": 2, "openings": "none", "tiers": {"count": [2, 2], "to": 0.84, "bow": 1.0, "first": 0.62}, "crown": "battlement" },
+      "hold-keep": { "eave": {"width": 1.5}, "roof": "flat", "wall": "plaster", "cover": "plaster", "floors": 4, "openings": "tall", "tiers": {"count": [2, 2], "to": 0.86, "bow": 1.0, "first": 0.66}, "crown": "battlement" },
+      "hold-gate": { "eave": {"m": [8, 9.5]}, "roof": "flat", "wall": "plaster", "cover": "plaster", "floors": 1, "openings": "arches", "crown": "battlement" },
+      "store-cells": { "eave": {"m": [6.4, 7.6]}, "roof": "flat", "wall": "plaster", "cover": "earth", "floors": 2, "openings": "door" },
+      "store-cells-high": { "eave": {"m": [9.4, 11]}, "roof": "flat", "wall": "plaster", "cover": "earth", "floors": 3, "openings": "door" },
+      "store-tower": { "eave": {"m": [14, 17]}, "roof": "flat", "wall": "plaster", "cover": "earth", "floors": 4, "openings": "none" },
+      "folk-high-wall": { "eave": {"m": [4.4, 5.4]}, "roof": "flat", "wall": "culture", "cover": "culture", "floors": 1, "openings": "none", "crown": "battlement" },
+      "folk-loggia": { "eave": {"m": [4.2, 5]}, "roof": "flat", "wall": "culture", "cover": "culture", "floors": 1, "openings": "arches" }
+    },
+    "persian": {
+      "hold-wall": { "eave": {"m": [6, 7.4]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 1, "openings": "none", "crown": "battlement" },
+      "hold-tower": { "eave": {"m": [9, 11]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 2, "openings": "none", "tiers": {"count": [2, 2], "to": 0.84, "bow": 1.0, "first": 0.62}, "crown": "battlement" },
+      "hold-keep": { "eave": {"width": 1.5}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 4, "openings": "tall", "tiers": {"count": [2, 2], "to": 0.86, "bow": 1.0, "first": 0.66}, "crown": "battlement" },
+      "hold-gate": { "eave": {"m": [8, 9.5]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 1, "openings": "arches", "crown": "battlement" },
+      "ward-dome": { "eave": {"m": [7, 8.6]}, "roof": "dome", "strict": true, "wall": "brick", "cover": "tile", "floors": 2, "openings": "pointed", "tiers": {"count": [2, 2], "to": 0.84, "bow": 1.0, "first": 0.7, "top": "dome"} },
+      "ward-iwan": { "eave": {"m": [7, 8.4]}, "roof": "flat", "wall": "brick", "cover": "stone", "floors": 1, "openings": "arches" },
+      "seat-dome": { "eave": {"m": [9.5, 11]}, "roof": "dome", "strict": true, "wall": "brick", "cover": "tile", "floors": 2, "openings": "pointed", "tiers": {"count": [2, 2], "to": 0.82, "bow": 1.0, "first": 0.72, "top": "dome"} },
+      "seat-portico": { "eave": {"m": [7.5, 8.5]}, "roof": "flat", "wall": "wood", "cover": "earth", "floors": 1, "openings": "posts", "overhang": 0.8 },
+      "seat-kiosk": { "eave": {"m": [4.6, 5.4]}, "roof": "flat", "wall": "brick", "cover": "earth", "floors": 1, "openings": "posts", "overhang": 0.8 },
+      "market-shed": { "eave": {"m": [3.8, 4.6]}, "roof": "barrel", "strict": true, "wall": "culture", "cover": "culture", "floors": 1, "openings": "arches", "axis": "long" },
+      "gaol-block": { "eave": {"m": [6, 7.4]}, "roof": "flat", "wall": "culture", "cover": "culture", "floors": 2, "openings": "tall" },
+      "gaol-gate": { "eave": {"m": [8, 9.4]}, "roof": "flat", "wall": "culture", "cover": "culture", "floors": 2, "openings": "arches", "crown": "battlement" },
+      "store-cells": { "eave": {"m": [5, 6]}, "roof": "dome", "strict": true, "wall": "brick", "cover": "earth", "floors": 1, "openings": "arches" },
+      "tomb-dome": { "eave": {"width": 0.8}, "roof": "dome", "strict": true, "wall": "brick", "cover": "tile", "floors": 2, "openings": "pointed", "tiers": {"count": [2, 2], "to": 0.8, "bow": 1.0, "first": 0.64, "top": "dome"} },
+      "folk-gate": { "eave": {"m": [7, 8.4]}, "roof": "flat", "wall": "brick", "cover": "tile", "floors": 1, "openings": "arches" },
+      "folk-dome": { "eave": {"m": [3.4, 4.4]}, "roof": "dome", "strict": true, "wall": "brick", "cover": "tile", "floors": 1, "openings": "door", "round": 20, "tiers": {"count": [2, 2], "to": 0.9, "bow": 1.0, "first": 0.56, "top": "dome"} },
+      "folk-loggia": { "eave": {"m": [4.2, 5]}, "roof": "flat", "wall": "culture", "cover": "culture", "floors": 1, "openings": "arches" },
+      "folk-high-wall": { "eave": {"m": [4.4, 5.4]}, "roof": "flat", "wall": "culture", "cover": "culture", "floors": 1, "openings": "none", "crown": "battlement" }
+    },
+    "swahili-stone-town": {
+      "hold-wall": { "eave": {"m": [5.4, 6.6]}, "roof": "flat", "wall": "plaster", "cover": "stone", "floors": 1, "openings": "none", "crown": "battlement" },
+      "hold-tower": { "eave": {"m": [8, 9.4]}, "roof": "flat", "wall": "plaster", "cover": "stone", "floors": 2, "openings": "none", "crown": "battlement" },
+      "seat-dome": { "eave": {"m": [8.4, 9.4]}, "roof": "flat", "wall": "plaster", "cover": "stone", "floors": 3, "openings": "tall", "crown": "battlement" },
+      "store-cells": { "eave": {"m": [6.4, 7.6]}, "roof": "flat", "wall": "plaster", "cover": "earth", "floors": 2, "openings": "door" },
+      "store-cells-high": { "eave": {"m": [9.4, 11]}, "roof": "flat", "wall": "plaster", "cover": "earth", "floors": 3, "openings": "door" },
+      "store-tower": { "eave": {"m": [14, 17]}, "roof": "flat", "wall": "plaster", "cover": "earth", "floors": 4, "openings": "none" },
+      "folk-pavilion": { "eave": {"m": [3.4, 4.2]}, "roof": "hip", "strict": true, "wall": "plaster", "cover": "thatch", "floors": 1, "openings": "arches", "pitch": 40, "overhang": 1.0 }
+    },
+    "ottoman": {
+      "hold-tower": { "eave": {"m": [10, 13]}, "roof": "flat", "wall": "stone", "cover": "stone", "floors": 2, "openings": "none", "crown": "battlement" },
+      "hold-keep": { "eave": {"width": 1.6}, "roof": "cone", "strict": true, "wall": "stone", "cover": "metal", "floors": 4, "openings": "tall", "pitch": 44, "round": 12 },
+      "ward-dome": { "eave": {"m": [6.6, 8]}, "roof": "dome", "strict": true, "wall": "stone", "cover": "metal", "floors": 2, "openings": "pointed", "tiers": {"count": [2, 2], "to": 0.86, "bow": 1.0, "first": 0.76, "top": "dome"} },
+      "ward-arcade": { "eave": {"m": [3.6, 4.2]}, "roof": "shed", "strict": true, "wall": "stone", "cover": "metal", "floors": 1, "openings": "arches", "pitch": 18, "high": "main" },
+      "ward-minaret": { "eave": {"width": 8.0}, "roof": "cone", "strict": true, "wall": "stone", "cover": "metal", "floors": 4, "openings": "none", "pitch": 78, "round": 12, "tiers": {"count": [2, 2], "to": 0.84, "bow": 1.0, "first": 0.74, "top": "cone", "skirt": {"rise": 0.3, "overhang": 0.35}} },
+      "ward-bath": { "eave": {"m": [5.4, 6.6]}, "roof": "dome", "strict": true, "wall": "stone", "cover": "metal", "floors": 1, "openings": "door", "tiers": {"count": [2, 2], "to": 0.84, "bow": 1.0, "first": 0.72, "top": "dome"} },
+      "ward-cell": { "eave": {"m": [3, 3.8]}, "roof": "dome", "strict": true, "wall": "stone", "cover": "metal", "floors": 1, "openings": "none" },
+      "seat-dome": { "eave": {"m": [9.5, 11]}, "roof": "dome", "strict": true, "wall": "stone", "cover": "metal", "floors": 2, "openings": "pointed", "tiers": {"count": [2, 2], "to": 0.8, "bow": 1.0, "first": 0.72, "top": "dome"} },
+      "seat-wing": { "eave": {"m": [5, 6]}, "roof": "hip", "strict": true, "wall": "stone", "cover": "tile", "floors": 2, "openings": "tall", "pitch": 22, "overhang": 1.0 },
+      "seat-arcade": { "eave": {"m": [4, 4.6]}, "roof": "shed", "strict": true, "wall": "stone", "cover": "metal", "floors": 1, "openings": "arches", "pitch": 18, "high": "main" },
+      "seat-portal": { "eave": {"m": [9, 10.5]}, "roof": "flat", "wall": "stone", "cover": "stone", "floors": 1, "openings": "arches", "crown": "battlement" },
+      "seat-kiosk": { "eave": {"m": [4, 4.8]}, "roof": "pyramid", "strict": true, "wall": "stone", "cover": "metal", "floors": 1, "openings": "tall", "pitch": 26, "overhang": 1.4 },
+      "store-range": { "eave": {"m": [5, 6]}, "roof": "gable", "strict": true, "wall": "stone", "cover": "metal", "floors": 1, "openings": "arches", "pitch": 18, "axis": "long" },
+      "tomb-dome": { "eave": {"width": 0.7}, "roof": "dome", "strict": true, "wall": "stone", "cover": "metal", "floors": 1, "openings": "pointed", "tiers": {"count": [2, 2], "to": 0.9, "bow": 1.0, "first": 0.66, "top": "dome"} },
+      "folk-pavilion": { "eave": {"m": [3.6, 4.4]}, "roof": "hip", "strict": true, "wall": "wood", "cover": "metal", "floors": 1, "openings": "posts", "pitch": 22, "overhang": 1.5 }
+    },
+    "italian-comune": {
+      "hold-wall": { "eave": {"m": [7.5, 9]}, "roof": "flat", "wall": "brick", "cover": "stone", "floors": 1, "openings": "none", "crown": "battlement" },
+      "hold-tower": { "eave": {"m": [12, 14.5]}, "roof": "flat", "wall": "brick", "cover": "stone", "floors": 3, "openings": "tall", "crown": "battlement" },
+      "hold-keep": { "eave": {"width": 3.0}, "roof": "flat", "wall": "brick", "cover": "stone", "floors": 6, "openings": "tall", "crown": "battlement" },
+      "hold-gate": { "eave": {"m": [11, 13]}, "roof": "flat", "wall": "brick", "cover": "stone", "floors": 1, "openings": "arches", "crown": "battlement" },
+      "ward-nave": { "eave": {"m": [7, 8.6]}, "roof": "gable", "strict": true, "wall": "brick", "cover": "tile", "floors": 1, "openings": "round", "pitch": 22, "axis": "long" },
+      "ward-tower": { "eave": {"width": 5.6}, "roof": "pyramid", "strict": true, "wall": "brick", "cover": "tile", "floors": 5, "openings": "arches", "pitch": 34 },
+      "ward-apse": { "eave": {"m": [5, 6]}, "roof": "cone", "strict": true, "wall": "brick", "cover": "tile", "floors": 1, "openings": "round", "pitch": 22 },
+      "ward-chapel": { "eave": {"m": [3.6, 4.4]}, "roof": "shed", "strict": true, "wall": "brick", "cover": "tile", "floors": 1, "openings": "round", "pitch": 18, "high": "main" },
+      "ward-cote": { "eave": {"m": [10.5, 11.5]}, "roof": "gable", "strict": true, "wall": "brick", "cover": "tile", "floors": 1, "openings": "arches", "pitch": 24, "minor": true },
+      "market-loggia": { "eave": {"m": [5, 6.2]}, "roof": "hip", "strict": true, "wall": "brick", "cover": "tile", "floors": 1, "openings": "arches", "pitch": 20 },
+      "store-range": { "eave": {"m": [6.4, 8]}, "roof": "gable", "strict": true, "wall": "brick", "cover": "tile", "floors": 2, "openings": "round", "pitch": 22, "axis": "long" },
+      "folk-high-wall": { "eave": {"m": [3, 3.8]}, "roof": "flat", "wall": "brick", "cover": "tile", "floors": 1, "openings": "none" },
+      "folk-bathhall": { "eave": {"m": [5, 6.4]}, "roof": "hip", "strict": true, "wall": "brick", "cover": "tile", "floors": 1, "openings": "round", "pitch": 20 },
+      "folk-cell": { "eave": {"m": [3.2, 4]}, "roof": "shed", "strict": true, "wall": "brick", "cover": "tile", "floors": 1, "openings": "door", "pitch": 18, "high": "main" },
+      "folk-dome": { "eave": {"m": [4.2, 5.2]}, "roof": "dome", "strict": true, "wall": "brick", "cover": "tile", "floors": 1, "openings": "round", "round": 18, "tiers": {"count": [2, 2], "to": 0.84, "bow": 1.0, "first": 0.66, "top": "dome"} },
+      "folk-court-wall": { "eave": {"m": [5.4, 6.6]}, "roof": "flat", "wall": "brick", "cover": "tile", "floors": 1, "openings": "none" }
+    },
+    "byzantine-greek": {
+      "hold-wall": { "eave": {"m": [7, 8.6]}, "roof": "flat", "wall": "brick", "cover": "stone", "floors": 1, "openings": "none", "crown": "battlement" },
+      "hold-tower": { "eave": {"m": [11, 13]}, "roof": "flat", "wall": "brick", "cover": "stone", "floors": 2, "openings": "none", "crown": "battlement" },
+      "ward-dome": { "eave": {"m": [7.6, 9]}, "roof": "dome", "strict": true, "wall": "brick", "cover": "tile", "floors": 2, "openings": "round", "tiers": {"count": [2, 2], "to": 0.58, "bow": 1.0, "first": 0.64, "top": "dome"} },
+      "ward-apse": { "eave": {"m": [4.8, 5.6]}, "roof": "cone", "strict": true, "wall": "brick", "cover": "tile", "floors": 1, "openings": "round", "pitch": 24 },
+      "ward-porch": { "eave": {"m": [3.8, 4.4]}, "roof": "shed", "strict": true, "wall": "brick", "cover": "tile", "floors": 1, "openings": "arches", "pitch": 20, "high": "main" },
+      "market-loggia": { "eave": {"m": [5, 6.2]}, "roof": "hip", "strict": true, "wall": "brick", "cover": "tile", "floors": 1, "openings": "arches", "pitch": 20 },
+      "store-range": { "eave": {"m": [6.4, 8]}, "roof": "gable", "strict": true, "wall": "brick", "cover": "tile", "floors": 2, "openings": "round", "pitch": 22, "axis": "long" },
+      "folk-stagehouse": { "eave": {"m": [8.5, 10.5]}, "roof": "shed", "strict": true, "wall": "brick", "cover": "tile", "floors": 2, "openings": "arches", "pitch": 18, "high": "back" },
+      "folk-bathhall": { "eave": {"m": [6.4, 8]}, "roof": "barrel", "strict": true, "wall": "brick", "cover": "tile", "floors": 1, "openings": "round", "axis": "street" },
+      "folk-cell": { "eave": {"m": [4, 5]}, "roof": "barrel", "strict": true, "wall": "brick", "cover": "tile", "floors": 1, "openings": "round", "axis": "street" },
+      "folk-dome": { "eave": {"m": [5, 6.2]}, "roof": "dome", "strict": true, "wall": "brick", "cover": "tile", "floors": 1, "openings": "round", "round": 18, "tiers": {"count": [2, 2], "to": 0.84, "bow": 1.0, "first": 0.66, "top": "dome"} },
+      "folk-temple": { "eave": {"m": [5, 6]}, "roof": "gable", "strict": true, "wall": "ashlar", "cover": "tile", "floors": 1, "openings": "posts", "pitch": 16, "axis": "long" }
+    },
+    "indic": {
+      "hold-tower": { "eave": {"m": [9, 11]}, "roof": "dome", "strict": true, "wall": "stone", "cover": "stone", "floors": 2, "openings": "none", "round": 14, "tiers": {"count": [2, 2], "to": 0.66, "bow": 1.0, "first": 0.78, "top": "dome"} },
+      "hold-wall": { "eave": {"m": [7, 8.6]}, "roof": "flat", "wall": "stone", "cover": "stone", "floors": 1, "openings": "none", "crown": "battlement" },
+      "hold-gate": { "eave": {"m": [11, 13.5]}, "roof": "dome", "strict": true, "wall": "stone", "cover": "stone", "floors": 2, "openings": "arches", "tiers": {"count": [2, 2], "to": 0.7, "bow": 1.0, "first": 0.74, "top": "dome"} },
+      "seat-kiosk": { "eave": {"m": [4.2, 5]}, "roof": "dome", "strict": true, "wall": "stone", "cover": "stone", "floors": 1, "openings": "arches" }
+    },
+    "khmer": {
+      "hold-wall": { "eave": {"m": [4.6, 5.6]}, "roof": "flat", "wall": "stone", "cover": "stone", "floors": 1, "openings": "none" },
+      "hold-hall": { "eave": {"m": [5, 6]}, "roof": "gable", "strict": true, "wall": "wood", "cover": "tile", "floors": 1, "openings": "posts", "pitch": 48, "overhang": 1.1, "axis": "street", "tiers": {"count": [2, 2], "to": 0.72, "bow": 1.0, "first": 0.7, "top": "gable", "skirt": {"rise": 1.2, "overhang": 0.9}} },
+      "store-crib": { "base": {"m": 1.5}, "eave": {"m": [2.3, 2.9]}, "roof": "gable", "strict": true, "wall": "wood", "cover": "thatch", "floors": 1, "openings": "door", "pitch": 50, "overhang": 1.1, "axis": "long" },
+      "folk-pavilion": { "eave": {"m": [3.2, 4]}, "roof": "gable", "strict": true, "wall": "wood", "cover": "tile", "floors": 1, "openings": "posts", "pitch": 46, "overhang": 1.2, "axis": "street", "tiers": {"count": [3, 3], "to": 0.5, "bow": 1.0, "first": 0.46, "top": "gable", "skirt": {"rise": 1.2, "overhang": 0.9}} }
+    },
+    "bagan": {
+      "hold-wall": { "eave": {"m": [4.6, 5.6]}, "roof": "flat", "wall": "stone", "cover": "stone", "floors": 1, "openings": "none" },
+      "hold-hall": { "eave": {"m": [5, 6]}, "roof": "gable", "strict": true, "wall": "wood", "cover": "tile", "floors": 1, "openings": "posts", "pitch": 48, "overhang": 1.1, "axis": "street", "tiers": {"count": [2, 2], "to": 0.72, "bow": 1.0, "first": 0.7, "top": "gable", "skirt": {"rise": 1.2, "overhang": 0.9}} },
+      "seat-hall": { "eave": {"m": [5, 6]}, "roof": "gable", "strict": true, "wall": "wood", "cover": "shingle", "floors": 1, "openings": "posts", "pitch": 44, "overhang": 1.1, "axis": "street", "tiers": {"count": [2, 2], "to": 0.76, "bow": 1.0, "first": 0.7, "top": "gable", "skirt": {"rise": 1.1, "overhang": 0.9}} },
+      "seat-wing": { "eave": {"m": [4, 4.8]}, "roof": "gable", "strict": true, "wall": "wood", "cover": "shingle", "floors": 1, "openings": "tall", "pitch": 38, "overhang": 0.9 },
+      "seat-room": { "eave": {"m": [8, 9.5]}, "roof": "pyramid", "strict": true, "wall": "wood", "cover": "metal", "floors": 1, "openings": "posts", "pitch": 50, "overhang": 1.2, "tiers": {"count": [4, 5], "to": 0.3, "bow": 1.0, "first": 0.36, "top": "pyramid", "skirt": {"rise": 1.0, "overhang": 1.0}} },
+      "seat-portal": { "eave": {"m": [6, 7]}, "roof": "pyramid", "strict": true, "wall": "brick", "cover": "stone", "floors": 1, "openings": "arches", "pitch": 46 },
+      "seat-arcade": { "eave": {"m": [3.2, 3.6]}, "roof": "shed", "strict": true, "wall": "wood", "cover": "shingle", "floors": 1, "openings": "posts", "pitch": 24, "high": "main", "overhang": 0.7 },
+      "store-crib": { "base": {"m": 1.5}, "eave": {"m": [2.3, 2.9]}, "roof": "gable", "strict": true, "wall": "wood", "cover": "thatch", "floors": 1, "openings": "door", "pitch": 50, "overhang": 1.1, "axis": "long" },
+      "folk-pavilion": { "eave": {"m": [3.2, 4]}, "roof": "gable", "strict": true, "wall": "wood", "cover": "tile", "floors": 1, "openings": "posts", "pitch": 46, "overhang": 1.2, "axis": "street", "tiers": {"count": [3, 3], "to": 0.5, "bow": 1.0, "first": 0.46, "top": "gable", "skirt": {"rise": 1.2, "overhang": 0.9}} }
+    },
+    "newar": {
+      "dzong-range": { "eave": {"m": [8, 10]}, "roof": "gable", "strict": true, "wall": "brick", "cover": "tile", "floors": 3, "openings": "tall", "pitch": 32, "overhang": 1.1 },
+      "dzong-gate": { "eave": {"m": [10, 12]}, "roof": "hip", "strict": true, "wall": "brick", "cover": "tile", "floors": 3, "openings": "tall", "pitch": 32, "overhang": 1.2 },
+      "dzong-utse": { "eave": {"width": 2.0}, "roof": "pyramid", "strict": true, "wall": "brick", "cover": "tile", "floors": 5, "openings": "tall", "pitch": 36, "overhang": 1.3, "tiers": {"count": [3, 3], "to": 0.56, "bow": 1.0, "first": 0.5, "top": "pyramid", "skirt": {"rise": 1.0, "overhang": 1.4}} },
+      "store-keep": { "eave": {"m": [9.5, 12]}, "roof": "gable", "strict": true, "wall": "brick", "cover": "tile", "floors": 4, "openings": "tall", "pitch": 32, "overhang": 1.1 },
+      "folk-hall": { "eave": {"m": [6.4, 8]}, "roof": "gable", "strict": true, "wall": "brick", "cover": "tile", "floors": 3, "openings": "tall", "pitch": 32, "overhang": 1.1, "axis": "long" }
+    },
+    "tibetan-monastery": {
+      "dzong-range": { "eave": {"m": [9, 12]}, "roof": "flat", "wall": "plaster", "cover": "earth", "floors": 3, "openings": "tall" },
+      "dzong-gate": { "eave": {"m": [11, 13.5]}, "roof": "flat", "wall": "plaster", "cover": "earth", "floors": 3, "openings": "tall" },
+      "dzong-utse": { "eave": {"width": 1.9}, "roof": "hip", "strict": true, "wall": "plaster", "cover": "metal", "floors": 6, "openings": "tall", "pitch": 24, "overhang": 1.2, "tiers": {"count": [3, 3], "to": 0.78, "bow": 1.0, "first": 0.62, "top": "hip"} },
+      "store-keep": { "eave": {"m": [10, 13]}, "roof": "flat", "wall": "plaster", "cover": "earth", "floors": 4, "openings": "tall", "tiers": {"count": [2, 2], "to": 0.84, "bow": 1.0, "first": 0.6} },
+      "folk-hall": { "eave": {"m": [6.4, 8]}, "roof": "flat", "wall": "plaster", "cover": "earth", "floors": 2, "openings": "tall", "tiers": {"count": [2, 2], "to": 0.5, "bow": 1.0, "first": 0.66, "top": "hip"} },
+      "folk-veranda": { "eave": {"m": [3, 3.6]}, "roof": "flat", "wall": "plaster", "cover": "earth", "floors": 1, "openings": "posts" },
+      "folk-pole": { "eave": {"m": [9, 12]}, "roof": "flat", "wall": "wood", "cover": "wood", "floors": 1, "openings": "none" }
+    },
+    "hanseatic": {
+      "ward-nave": { "eave": {"m": [7, 9]}, "roof": "gable", "strict": true, "wall": "brick", "cover": "tile", "floors": 1, "openings": "pointed", "pitch": 56, "axis": "long" },
+      "ward-tower": { "eave": {"width": 4.0}, "roof": "pyramid", "strict": true, "wall": "brick", "cover": "slate", "floors": 3, "openings": "pointed", "pitch": 72 },
+      "ward-apse": { "eave": {"m": [5.4, 6.4]}, "roof": "cone", "strict": true, "wall": "brick", "cover": "tile", "floors": 1, "openings": "pointed", "pitch": 46 },
+      "ward-chapel": { "eave": {"m": [3.6, 4.4]}, "roof": "shed", "strict": true, "wall": "brick", "cover": "tile", "floors": 1, "openings": "pointed", "pitch": 36, "high": "main" },
+      "ward-cote": { "eave": {"m": [12.5, 13.5]}, "roof": "gable", "strict": true, "wall": "brick", "cover": "tile", "floors": 1, "openings": "arches", "pitch": 56, "minor": true },
+      "market-timber": { "eave": {"m": [5, 6]}, "roof": "hip", "strict": true, "wall": "wood", "cover": "tile", "floors": 1, "openings": "posts", "pitch": 52, "overhang": 0.5, "axis": "long", "composable": false },
+      "store-loft": { "eave": {"m": [15, 18]}, "roof": "gable", "strict": true, "wall": "brick", "cover": "tile", "floors": 5, "openings": "pointed", "pitch": 56, "axis": "long" },
+      "store-loft-low": { "eave": {"m": [7, 9]}, "roof": "gable", "strict": true, "wall": "brick", "cover": "tile", "floors": 3, "openings": "door", "pitch": 54, "axis": "long" },
+      "folk-gallery": { "eave": {"m": [6.4, 7.6]}, "roof": "gable", "strict": true, "wall": "timber", "cover": "tile", "floors": 2, "openings": "tall", "pitch": 46, "axis": "long" },
+      "folk-ring": { "eave": {"m": [7.6, 9]}, "roof": "flat", "wall": "timber", "cover": "tile", "floors": 3, "openings": "tall" }
+    },
+    "flemish-cloth-town": {
+      "ward-nave": { "eave": {"m": [7, 9]}, "roof": "gable", "strict": true, "wall": "brick", "cover": "tile", "floors": 1, "openings": "pointed", "pitch": 56, "axis": "long" },
+      "ward-tower": { "eave": {"width": 4.0}, "roof": "pyramid", "strict": true, "wall": "brick", "cover": "slate", "floors": 3, "openings": "pointed", "pitch": 72 },
+      "ward-apse": { "eave": {"m": [5.4, 6.4]}, "roof": "cone", "strict": true, "wall": "brick", "cover": "tile", "floors": 1, "openings": "pointed", "pitch": 46 },
+      "ward-chapel": { "eave": {"m": [3.6, 4.4]}, "roof": "shed", "strict": true, "wall": "brick", "cover": "tile", "floors": 1, "openings": "pointed", "pitch": 36, "high": "main" },
+      "ward-cote": { "eave": {"m": [12.5, 13.5]}, "roof": "gable", "strict": true, "wall": "brick", "cover": "tile", "floors": 1, "openings": "arches", "pitch": 56, "minor": true },
+      "market-timber": { "eave": {"m": [5, 6]}, "roof": "hip", "strict": true, "wall": "wood", "cover": "tile", "floors": 1, "openings": "posts", "pitch": 52, "overhang": 0.5, "axis": "long", "composable": false },
+      "store-loft": { "eave": {"m": [15, 18]}, "roof": "gable", "strict": true, "wall": "brick", "cover": "tile", "floors": 5, "openings": "pointed", "pitch": 56, "axis": "long" },
+      "store-loft-low": { "eave": {"m": [7, 9]}, "roof": "gable", "strict": true, "wall": "brick", "cover": "tile", "floors": 3, "openings": "door", "pitch": 54, "axis": "long" },
+      "folk-gallery": { "eave": {"m": [6.4, 7.6]}, "roof": "gable", "strict": true, "wall": "timber", "cover": "tile", "floors": 2, "openings": "tall", "pitch": 46, "axis": "long" },
+      "folk-ring": { "eave": {"m": [7.6, 9]}, "roof": "flat", "wall": "timber", "cover": "tile", "floors": 3, "openings": "tall" }
+    },
+    "rynek-town": {
+      "ward-nave": { "eave": {"m": [7, 8.6]}, "roof": "gable", "strict": true, "wall": "brick", "cover": "tile", "floors": 1, "openings": "pointed", "pitch": 54, "axis": "long" },
+      "ward-tower": { "eave": {"width": 3.4}, "roof": "pyramid", "strict": true, "wall": "brick", "cover": "slate", "floors": 3, "openings": "round", "pitch": 60, "tiers": {"count": [2, 2], "to": 0.74, "bow": 1.0, "first": 0.76, "top": "pyramid"} },
+      "market-timber": { "eave": {"m": [5, 6]}, "roof": "hip", "strict": true, "wall": "wood", "cover": "tile", "floors": 1, "openings": "posts", "pitch": 52, "overhang": 0.5, "axis": "long", "composable": false },
+      "store-loft": { "eave": {"m": [15, 18]}, "roof": "gable", "strict": true, "wall": "brick", "cover": "tile", "floors": 5, "openings": "pointed", "pitch": 56, "axis": "long" },
+      "store-loft-low": { "eave": {"m": [7, 9]}, "roof": "gable", "strict": true, "wall": "brick", "cover": "tile", "floors": 3, "openings": "door", "pitch": 54, "axis": "long" }
+    },
+    "venetian-lagoon": {
+      "ward-nave": { "eave": {"m": [7, 8.6]}, "roof": "gable", "strict": true, "wall": "brick", "cover": "tile", "floors": 1, "openings": "round", "pitch": 22, "axis": "long" },
+      "ward-tower": { "eave": {"width": 5.6}, "roof": "pyramid", "strict": true, "wall": "brick", "cover": "tile", "floors": 5, "openings": "arches", "pitch": 34 },
+      "ward-apse": { "eave": {"m": [5, 6]}, "roof": "cone", "strict": true, "wall": "brick", "cover": "tile", "floors": 1, "openings": "round", "pitch": 22 },
+      "ward-chapel": { "eave": {"m": [3.6, 4.4]}, "roof": "shed", "strict": true, "wall": "brick", "cover": "tile", "floors": 1, "openings": "round", "pitch": 18, "high": "main" },
+      "ward-cote": { "eave": {"m": [10.5, 11.5]}, "roof": "gable", "strict": true, "wall": "brick", "cover": "tile", "floors": 1, "openings": "arches", "pitch": 24, "minor": true },
+      "market-loggia": { "eave": {"m": [5, 6.2]}, "roof": "hip", "strict": true, "wall": "brick", "cover": "tile", "floors": 1, "openings": "arches", "pitch": 20 },
+      "store-range": { "eave": {"m": [6.4, 8]}, "roof": "gable", "strict": true, "wall": "brick", "cover": "tile", "floors": 2, "openings": "round", "pitch": 22, "axis": "long" },
+      "folk-high-wall": { "eave": {"m": [3, 3.8]}, "roof": "flat", "wall": "brick", "cover": "tile", "floors": 1, "openings": "none" },
+      "folk-bathhall": { "eave": {"m": [5, 6.4]}, "roof": "hip", "strict": true, "wall": "brick", "cover": "tile", "floors": 1, "openings": "round", "pitch": 20 },
+      "folk-cell": { "eave": {"m": [3.2, 4]}, "roof": "shed", "strict": true, "wall": "brick", "cover": "tile", "floors": 1, "openings": "door", "pitch": 18, "high": "main" },
+      "folk-dome": { "eave": {"m": [4.2, 5.2]}, "roof": "dome", "strict": true, "wall": "brick", "cover": "tile", "floors": 1, "openings": "round", "round": 18, "tiers": {"count": [2, 2], "to": 0.84, "bow": 1.0, "first": 0.66, "top": "dome"} },
+      "folk-court-wall": { "eave": {"m": [5.4, 6.6]}, "roof": "flat", "wall": "brick", "cover": "tile", "floors": 1, "openings": "none" }
+    },
+    "bastide": {
+      "ward-nave": { "eave": {"m": [7, 8.6]}, "roof": "gable", "strict": true, "wall": "stone", "cover": "tile", "floors": 1, "openings": "pointed", "pitch": 24, "axis": "long" },
+      "ward-tower": { "eave": {"width": 3.2}, "roof": "pyramid", "strict": true, "wall": "stone", "cover": "tile", "floors": 3, "openings": "arches", "pitch": 30 },
+      "ward-apse": { "eave": {"m": [5, 6]}, "roof": "cone", "strict": true, "wall": "stone", "cover": "tile", "floors": 1, "openings": "pointed", "pitch": 22 },
+      "ward-cote": { "eave": {"m": [12, 13.5]}, "roof": "gable", "strict": true, "wall": "stone", "cover": "tile", "floors": 1, "openings": "arches", "pitch": 40, "minor": true }
+    },
+    "latin-american-grid": {
+      "ward-nave": { "eave": {"m": [6.6, 8]}, "roof": "gable", "strict": true, "wall": "plaster", "cover": "tile", "floors": 1, "openings": "round", "pitch": 20, "axis": "long" },
+      "ward-tower": { "eave": {"width": 3.4}, "roof": "dome", "strict": true, "wall": "plaster", "cover": "tile", "floors": 3, "openings": "arches", "tiers": {"count": [2, 2], "to": 0.72, "bow": 1.0, "first": 0.72, "top": "dome"} },
+      "ward-apse": { "eave": {"m": [5, 6]}, "roof": "cone", "strict": true, "wall": "plaster", "cover": "tile", "floors": 1, "openings": "round", "pitch": 20 },
+      "ward-cote": { "eave": {"m": [10, 11]}, "roof": "gable", "strict": true, "wall": "plaster", "cover": "tile", "floors": 1, "openings": "arches", "pitch": 30, "minor": true },
+      "office-stone": { "eave": {"m": [16, 20]}, "roof": "hip", "strict": true, "wall": "plaster", "cover": "tile", "floors": 5, "pitch": 18 }
+    },
+    "mediterranean-modern": {
+      "ward-nave": { "eave": {"m": [6.6, 8]}, "roof": "gable", "strict": true, "wall": "plaster", "cover": "tile", "floors": 1, "openings": "round", "pitch": 20, "axis": "long" },
+      "ward-tower": { "eave": {"width": 3.4}, "roof": "dome", "strict": true, "wall": "plaster", "cover": "tile", "floors": 3, "openings": "arches", "tiers": {"count": [2, 2], "to": 0.72, "bow": 1.0, "first": 0.72, "top": "dome"} },
+      "ward-apse": { "eave": {"m": [5, 6]}, "roof": "cone", "strict": true, "wall": "plaster", "cover": "tile", "floors": 1, "openings": "round", "pitch": 20 },
+      "ward-cote": { "eave": {"m": [10, 11]}, "roof": "gable", "strict": true, "wall": "plaster", "cover": "tile", "floors": 1, "openings": "arches", "pitch": 30, "minor": true },
+      "office-stone": { "eave": {"m": [16, 20]}, "roof": "hip", "strict": true, "wall": "plaster", "cover": "tile", "floors": 5, "pitch": 18 }
+    },
+    "russian-kremlin": {
+      "ward-dome": { "eave": {"m": [8, 10]}, "roof": "dome", "strict": true, "wall": "plaster", "cover": "metal", "floors": 2, "openings": "tall", "tiers": {"count": [3, 3], "to": 0.34, "bow": 1.0, "first": 0.6, "top": "dome"} },
+      "ward-porch": { "eave": {"m": [3.4, 4]}, "roof": "gable", "strict": true, "wall": "plaster", "cover": "metal", "floors": 1, "openings": "arches", "pitch": 46, "axis": "long" },
+      "ward-apse": { "eave": {"m": [4.6, 5.4]}, "roof": "dome", "strict": true, "wall": "plaster", "cover": "metal", "floors": 1, "openings": "none" },
+      "ward-bell": { "eave": {"width": 3.0}, "roof": "pyramid", "strict": true, "wall": "plaster", "cover": "metal", "floors": 3, "openings": "arches", "pitch": 68 },
+      "seat-corner": { "eave": {"m": [8, 10]}, "roof": "pyramid", "strict": true, "wall": "culture", "cover": "shingle", "floors": 2, "openings": "tall", "pitch": 58 },
+      "folk-hall": { "eave": {"m": [4, 5]}, "roof": "gable", "strict": true, "wall": "wood", "cover": "shingle", "floors": 2, "openings": "tall", "pitch": 52, "overhang": 0.8, "axis": "street" },
+      "folk-rampart": { "eave": {"m": [3.4, 4.4]}, "roof": "flat", "wall": "wood", "cover": "wood", "floors": 1, "openings": "none" },
+      "folk-watch": { "eave": {"m": [7, 8.6]}, "roof": "pyramid", "strict": true, "wall": "wood", "cover": "shingle", "floors": 2, "openings": "tall", "pitch": 58, "overhang": 0.5 },
+      "folk-steam": { "eave": {"m": [2, 2.5]}, "roof": "gable", "strict": true, "wall": "wood", "cover": "shingle", "floors": 1, "openings": "door", "pitch": 40, "overhang": 0.7, "axis": "long" },
+      "folk-high-wall": { "eave": {"m": [6.4, 8]}, "roof": "flat", "wall": "brick", "cover": "stone", "floors": 1, "openings": "none", "crown": "battlement" },
+      "folk-tent-tower": { "eave": {"m": [11, 14]}, "roof": "pyramid", "strict": true, "wall": "brick", "cover": "tile", "floors": 3, "openings": "tall", "pitch": 68, "overhang": 0.3, "tiers": {"count": [2, 2], "to": 0.7, "bow": 1.0, "first": 0.76, "top": "pyramid"} },
+      "folk-gate": { "eave": {"m": [8, 9.6]}, "roof": "pyramid", "strict": true, "wall": "brick", "cover": "tile", "floors": 1, "openings": "arches", "pitch": 62 },
+      "folk-katholikon": { "eave": {"m": [7, 8.4]}, "roof": "dome", "strict": true, "wall": "plaster", "cover": "metal", "floors": 1, "openings": "round", "round": 8, "tiers": {"count": [2, 2], "to": 0.44, "bow": 1.0, "first": 0.56, "top": "dome"} },
+      "folk-belltower": { "eave": {"m": [13, 17]}, "roof": "pyramid", "strict": true, "wall": "plaster", "cover": "shingle", "floors": 4, "openings": "round", "pitch": 66 },
+      "folk-cells": { "eave": {"m": [4.4, 5.4]}, "roof": "gable", "strict": true, "wall": "plaster", "cover": "shingle", "floors": 2, "pitch": 38, "axis": "long" }
+    },
+    "slavic-gord": {
+      "ward-dome": { "eave": {"m": [6.5, 8]}, "roof": "cone", "strict": true, "wall": "wood", "cover": "shingle", "floors": 2, "openings": "tall", "pitch": 66, "round": 8 },
+      "ward-porch": { "eave": {"m": [3.2, 3.8]}, "roof": "gable", "strict": true, "wall": "wood", "cover": "shingle", "floors": 1, "openings": "posts", "pitch": 48, "axis": "long" },
+      "ward-apse": { "eave": {"m": [4, 4.8]}, "roof": "cone", "strict": true, "wall": "wood", "cover": "shingle", "floors": 1, "openings": "none", "pitch": 40 },
+      "ward-bell": { "eave": {"width": 2.6}, "roof": "pyramid", "strict": true, "wall": "wood", "cover": "shingle", "floors": 2, "openings": "posts", "pitch": 66 },
+      "seat-corner": { "eave": {"m": [8, 10]}, "roof": "pyramid", "strict": true, "wall": "culture", "cover": "shingle", "floors": 2, "openings": "tall", "pitch": 58 },
+      "folk-hall": { "eave": {"m": [4, 5]}, "roof": "gable", "strict": true, "wall": "wood", "cover": "shingle", "floors": 2, "openings": "tall", "pitch": 52, "overhang": 0.8, "axis": "street" },
+      "folk-rampart": { "eave": {"m": [3.4, 4.4]}, "roof": "flat", "wall": "wood", "cover": "wood", "floors": 1, "openings": "none" },
+      "folk-watch": { "eave": {"m": [7, 8.6]}, "roof": "pyramid", "strict": true, "wall": "wood", "cover": "shingle", "floors": 2, "openings": "tall", "pitch": 58, "overhang": 0.5 },
+      "folk-steam": { "eave": {"m": [2, 2.5]}, "roof": "gable", "strict": true, "wall": "wood", "cover": "shingle", "floors": 1, "openings": "door", "pitch": 40, "overhang": 0.7, "axis": "long" },
+      "folk-katholikon": { "eave": {"m": [7, 8.4]}, "roof": "dome", "strict": true, "wall": "plaster", "cover": "metal", "floors": 1, "openings": "round", "round": 8, "tiers": {"count": [2, 2], "to": 0.44, "bow": 1.0, "first": 0.56, "top": "dome"} },
+      "folk-belltower": { "eave": {"m": [13, 17]}, "roof": "pyramid", "strict": true, "wall": "plaster", "cover": "shingle", "floors": 4, "openings": "round", "pitch": 66 },
+      "folk-cells": { "eave": {"m": [4.4, 5.4]}, "roof": "gable", "strict": true, "wall": "plaster", "cover": "shingle", "floors": 2, "pitch": 38, "axis": "long" }
+    },
+    "caucasian-highland": {
+      "ward-dome": { "eave": {"m": [8.5, 10]}, "roof": "cone", "strict": true, "wall": "stone", "cover": "stone", "floors": 2, "openings": "tall", "pitch": 52, "tiers": {"count": [2, 2], "to": 0.5, "bow": 1.0, "first": 0.66, "top": "cone"} },
+      "ward-apse": { "eave": {"m": [5, 6]}, "roof": "cone", "strict": true, "wall": "stone", "cover": "stone", "floors": 1, "openings": "tall", "pitch": 40 },
+      "ward-porch": { "eave": {"m": [4, 4.8]}, "roof": "gable", "strict": true, "wall": "stone", "cover": "stone", "floors": 1, "openings": "arches", "pitch": 34, "axis": "long" },
+      "ward-bell": { "eave": {"width": 2.6}, "roof": "pyramid", "strict": true, "wall": "stone", "cover": "stone", "floors": 2, "openings": "arches", "pitch": 50 },
+      "folk-katholikon": { "eave": {"m": [6.4, 7.8]}, "roof": "cone", "strict": true, "wall": "stone", "cover": "stone", "floors": 1, "openings": "round", "pitch": 40, "round": 8, "tiers": {"count": [2, 2], "to": 0.5, "bow": 1.0, "first": 0.56, "top": "cone"} },
+      "folk-belltower": { "eave": {"m": [9, 12]}, "roof": "pyramid", "strict": true, "wall": "stone", "cover": "stone", "floors": 3, "openings": "round", "pitch": 46 }
+    },
+    "ethiopian-highland": {
+      "seat-tower": { "eave": {"width": 2.2}, "roof": "flat", "wall": "stone", "cover": "stone", "floors": 4, "openings": "round", "crown": "battlement" },
+      "seat-corner": { "eave": {"m": [11, 13]}, "roof": "dome", "strict": true, "wall": "stone", "cover": "stone", "floors": 3, "openings": "round", "round": 14 },
+      "seat-hall": { "eave": {"m": [9, 10.5]}, "roof": "flat", "wall": "stone", "cover": "stone", "floors": 3, "openings": "round", "crown": "battlement" },
+      "seat-wing": { "eave": {"m": [5, 6]}, "roof": "flat", "wall": "stone", "cover": "stone", "floors": 2, "openings": "round", "crown": "battlement" },
+      "seat-wall": { "eave": {"m": [3.4, 4.2]}, "roof": "flat", "wall": "stone", "cover": "stone", "floors": 1, "openings": "none", "crown": "battlement" },
+      "folk-wall": { "eave": {"m": [1.9, 2.5]}, "roof": "flat", "wall": "stone", "cover": "stone", "floors": 1, "openings": "none" },
+      "folk-gate": { "eave": {"m": [4.6, 5.8]}, "roof": "pyramid", "strict": true, "wall": "stone", "cover": "thatch", "floors": 2, "openings": "arches", "pitch": 46, "overhang": 0.5 },
+      "folk-church": { "eave": {"m": [3.2, 3.8]}, "roof": "cone", "strict": true, "wall": "stone", "cover": "thatch", "floors": 1, "openings": "arches", "pitch": 32, "overhang": 1.1, "round": 22, "tiers": {"count": [2, 2], "to": 0.54, "bow": 1.0, "first": 0.62, "top": "cone", "skirt": {"rise": 1.3, "overhang": 0.9}} }
+    },
+    "aztec": {
+      "seat-room": { "eave": {"m": [7.6, 9]}, "roof": "flat", "wall": "plaster", "cover": "plaster", "floors": 1, "openings": "door" },
+      "store-jar": { "eave": {"m": [3.2, 4.2]}, "roof": "cone", "strict": true, "wall": "plaster", "cover": "thatch", "floors": 1, "openings": "none", "pitch": 46, "overhang": 0.5, "round": 14, "tiers": {"count": [2, 2], "to": 1.14, "bow": 1.0, "first": 0.4, "top": "cone"} }
+    },
+    "maya": {
+      "pyr-stair": { "eave": { "m": [0.2, 0.2]}, "roof": "shed", "pitch": 54, "high": "back", "strict": true, "wall": "stone", "cover": "stone", "openings": "none", "floors": 1},
+      "pyr-1": { "eave": { "m": [3.2, 3.2]}, "roof": "flat", "wall": "stone", "cover": "stone", "openings": "none", "floors": 1},
+      "pyr-2": { "eave": { "m": [6.4, 6.4]}, "roof": "flat", "wall": "stone", "cover": "stone", "openings": "none", "floors": 1},
+      "pyr-shrine-2": { "base": { "m": 6.4}, "eave": { "m": [6.4, 8.0]}, "roof": "flat", "strict": true, "wall": "plaster", "cover": "stone", "openings": "door", "tiers": { "count": [2, 2], "to": 0.62, "bow": 1.0, "first": 0.5}, "floors": 1},
+      "pyr-3": { "eave": { "m": [9.600000000000001, 9.600000000000001]}, "roof": "flat", "wall": "stone", "cover": "stone", "openings": "none", "floors": 1},
+      "pyr-shrine-3": { "base": { "m": 9.6}, "eave": { "m": [6.4, 8.0]}, "roof": "flat", "strict": true, "wall": "plaster", "cover": "stone", "openings": "door", "tiers": { "count": [2, 2], "to": 0.62, "bow": 1.0, "first": 0.5}, "floors": 1},
+      "pyr-4": { "eave": { "m": [12.8, 12.8]}, "roof": "flat", "wall": "stone", "cover": "stone", "openings": "none", "floors": 1},
+      "pyr-shrine-4": { "base": { "m": 12.8}, "eave": { "m": [6.4, 8.0]}, "roof": "flat", "strict": true, "wall": "plaster", "cover": "stone", "openings": "door", "tiers": { "count": [2, 2], "to": 0.62, "bow": 1.0, "first": 0.5}, "floors": 1},
+      "pyr-5": { "eave": { "m": [16.0, 16.0]}, "roof": "flat", "wall": "stone", "cover": "stone", "openings": "none", "floors": 1},
+      "pyr-shrine-5": { "base": { "m": 16.0}, "eave": { "m": [6.4, 8.0]}, "roof": "flat", "strict": true, "wall": "plaster", "cover": "stone", "openings": "door", "tiers": { "count": [2, 2], "to": 0.62, "bow": 1.0, "first": 0.5}, "floors": 1},
+      "pyr-6": { "eave": { "m": [19.200000000000003, 19.200000000000003]}, "roof": "flat", "wall": "stone", "cover": "stone", "openings": "none", "floors": 1},
+      "pyr-shrine-6": { "base": { "m": 19.2}, "eave": { "m": [6.4, 8.0]}, "roof": "flat", "strict": true, "wall": "plaster", "cover": "stone", "openings": "door", "tiers": { "count": [2, 2], "to": 0.62, "bow": 1.0, "first": 0.5}, "floors": 1},
+      "pyr-7": { "eave": { "m": [22.400000000000002, 22.400000000000002]}, "roof": "flat", "wall": "stone", "cover": "stone", "openings": "none", "floors": 1},
+      "pyr-shrine-7": { "base": { "m": 22.4}, "eave": { "m": [6.4, 8.0]}, "roof": "flat", "strict": true, "wall": "plaster", "cover": "stone", "openings": "door", "tiers": { "count": [2, 2], "to": 0.62, "bow": 1.0, "first": 0.5}, "floors": 1},
+      "seat-room": { "eave": {"m": [7.6, 9]}, "roof": "flat", "wall": "plaster", "cover": "plaster", "floors": 1, "openings": "door" },
+      "store-jar": { "eave": {"m": [3.2, 4.2]}, "roof": "cone", "strict": true, "wall": "plaster", "cover": "thatch", "floors": 1, "openings": "none", "pitch": 46, "overhang": 0.5, "round": 14, "tiers": {"count": [2, 2], "to": 1.14, "bow": 1.0, "first": 0.4, "top": "cone"} }
+    },
+    "mesopotamian": {
+      "seat-corner": { "eave": {"m": [11, 12.5]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 1, "openings": "none", "crown": "battlement" },
+      "store-jar": { "eave": {"m": [1.6, 2.2]}, "roof": "dome", "strict": true, "wall": "earth", "cover": "earth", "floors": 1, "openings": "none", "round": 14, "tiers": {"count": [2, 2], "to": 0.86, "bow": 1.0, "first": 0.5, "top": "dome"} },
+      "folk-high-wall": { "eave": {"m": [6, 7.4]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 1, "openings": "none", "crown": "battlement" },
+      "folk-nave": { "eave": {"m": [7, 8.6]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 1, "openings": "door", "tiers": {"count": [2, 2], "to": 0.5, "bow": 1.0, "first": 0.7}, "crown": "battlement" },
+      "folk-step-1": { "eave": {"m": [2.4, 2.4]}, "roof": "flat", "wall": "brick", "cover": "earth", "floors": 1, "openings": "none" },
+      "folk-step-2": { "eave": {"m": [4.8, 4.8]}, "roof": "flat", "wall": "brick", "cover": "earth", "floors": 1, "openings": "none" },
+      "folk-top-2": { "base": {"m": 4.8}, "eave": {"m": [4, 5]}, "roof": "flat", "wall": "brick", "cover": "earth", "floors": 1, "openings": "door", "crown": "battlement" }
+    },
+    "levantine-tell": {
+      "seat-end": { "eave": {"m": [9, 11]}, "roof": "flat", "wall": "stone", "cover": "earth", "floors": 1, "openings": "none", "crown": "battlement" },
+      "seat-hall": { "eave": {"m": [6.5, 7.5]}, "roof": "flat", "wall": "stone", "cover": "earth", "floors": 2, "openings": "tall" },
+      "seat-wing": { "eave": {"m": [5, 5.8]}, "roof": "flat", "wall": "stone", "cover": "earth", "floors": 2, "openings": "tall" },
+      "store-jar": { "eave": {"m": [1.6, 2.2]}, "roof": "dome", "strict": true, "wall": "earth", "cover": "earth", "floors": 1, "openings": "none", "round": 14, "tiers": {"count": [2, 2], "to": 0.86, "bow": 1.0, "first": 0.5, "top": "dome"} }
+    },
+    "indus-planned": {
+      "seat-hall": { "eave": {"m": [6, 7]}, "roof": "flat", "wall": "brick", "cover": "earth", "floors": 2, "openings": "tall" },
+      "seat-wing": { "eave": {"m": [4.6, 5.6]}, "roof": "flat", "wall": "brick", "cover": "earth", "floors": 1, "openings": "tall" },
+      "seat-end": { "eave": {"m": [7.5, 9]}, "roof": "flat", "wall": "brick", "cover": "earth", "floors": 1, "openings": "none" },
+      "seat-portal": { "eave": {"m": [6.4, 7.4]}, "roof": "flat", "wall": "brick", "cover": "earth", "floors": 1, "openings": "door" },
+      "store-jar": { "eave": {"m": [1.5, 2]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 1, "openings": "none", "round": 14 }
+    },
+    "dravidian-temple": {
+      "seat-room": { "eave": {"m": [9, 10.5]}, "roof": "pyramid", "strict": true, "wall": "plaster", "cover": "tile", "floors": 2, "openings": "tall", "pitch": 34, "overhang": 1.3, "tiers": {"count": [2, 2], "to": 0.66, "bow": 1.0, "first": 0.62, "top": "pyramid", "skirt": {"rise": 1.2, "overhang": 1.1}} },
+      "seat-portal": { "eave": {"m": [8, 9]}, "roof": "hip", "strict": true, "wall": "plaster", "cover": "tile", "floors": 1, "openings": "arches", "pitch": 36, "overhang": 1.1 }
+    },
+    "indian-temple": {
+      "seat-corner": { "eave": {"m": [11, 13]}, "roof": "dome", "strict": true, "wall": "stone", "cover": "stone", "floors": 3, "openings": "pointed", "tiers": {"count": [2, 2], "to": 0.66, "bow": 1.0, "first": 0.78, "top": "dome"} },
+      "seat-kiosk": { "eave": {"m": [4.4, 5.2]}, "roof": "dome", "strict": true, "wall": "stone", "cover": "stone", "floors": 1, "openings": "arches" }
+    },
+    "rajput-fort": {
+      "seat-corner": { "eave": {"m": [11, 13]}, "roof": "dome", "strict": true, "wall": "stone", "cover": "stone", "floors": 3, "openings": "pointed", "tiers": {"count": [2, 2], "to": 0.66, "bow": 1.0, "first": 0.78, "top": "dome"} },
+      "seat-kiosk": { "eave": {"m": [4.4, 5.2]}, "roof": "dome", "strict": true, "wall": "stone", "cover": "stone", "floors": 1, "openings": "arches" }
+    },
+    "roman-core": {
+      "market-loggia": { "eave": {"m": [5, 6.2]}, "roof": "hip", "strict": true, "wall": "brick", "cover": "tile", "floors": 1, "openings": "arches", "pitch": 20 },
+      "tomb-dome": { "eave": {"width": 0.5}, "roof": "cone", "strict": true, "wall": "ashlar", "cover": "stone", "floors": 1, "openings": "none", "pitch": 20, "round": 20, "tiers": {"count": [2, 2], "to": 0.72, "bow": 1.0, "first": 0.56, "top": "cone"} },
+      "folk-stagehouse": { "eave": {"m": [8.5, 10.5]}, "roof": "shed", "strict": true, "wall": "brick", "cover": "tile", "floors": 2, "openings": "arches", "pitch": 18, "high": "back" },
+      "folk-bathhall": { "eave": {"m": [6.4, 8]}, "roof": "barrel", "strict": true, "wall": "brick", "cover": "tile", "floors": 1, "openings": "round", "axis": "street" },
+      "folk-cell": { "eave": {"m": [4, 5]}, "roof": "barrel", "strict": true, "wall": "brick", "cover": "tile", "floors": 1, "openings": "round", "axis": "street" },
+      "folk-dome": { "eave": {"m": [5, 6.2]}, "roof": "dome", "strict": true, "wall": "brick", "cover": "tile", "floors": 1, "openings": "round", "round": 18, "tiers": {"count": [2, 2], "to": 0.84, "bow": 1.0, "first": 0.66, "top": "dome"} },
+      "folk-temple": { "eave": {"m": [5, 6]}, "roof": "gable", "strict": true, "wall": "ashlar", "cover": "tile", "floors": 1, "openings": "posts", "pitch": 16, "axis": "long" }
+    },
+    "maghreb": {
+      "market-shed": { "eave": {"m": [3.8, 4.6]}, "roof": "barrel", "strict": true, "wall": "culture", "cover": "culture", "floors": 1, "openings": "arches", "axis": "long" },
+      "gaol-block": { "eave": {"m": [6, 7.4]}, "roof": "flat", "wall": "culture", "cover": "culture", "floors": 2, "openings": "tall" },
+      "gaol-gate": { "eave": {"m": [8, 9.4]}, "roof": "flat", "wall": "culture", "cover": "culture", "floors": 2, "openings": "arches", "crown": "battlement" }
+    },
+    "american": {
+      "market-shed": { "eave": {"m": [3, 3.6]}, "roof": "culture", "wall": "wood", "cover": "culture", "floors": 1, "openings": "posts" }
+    },
+    "goblin-warren": {
+      "store-jar": { "eave": {"m": [2.4, 5]}, "roof": "cone", "strict": true, "wall": "steel", "cover": "metal", "floors": 1, "openings": "none", "pitch": 30, "round": 10 }
+    },
+    "myconid-colony": {
+      "store-jar": { "eave": {"m": [2, 3.4]}, "roof": "dome", "strict": true, "wall": "plaster", "cover": "earth", "floors": 1, "openings": "none", "overhang": 1.0, "round": 14 }
+    },
+    "merfolk-tidal": {
+      "store-jar": { "eave": {"m": [1.8, 2.6]}, "roof": "dome", "strict": true, "wall": "coral", "cover": "plaster", "floors": 1, "openings": "door", "round": 14, "tiers": {"count": [2, 2], "to": 0.8, "bow": 1.0, "first": 0.6, "top": "dome"} },
+      "folk-high-wall": { "eave": {"m": [3.6, 5]}, "roof": "flat", "wall": "coral", "cover": "plaster", "floors": 1, "openings": "none" },
+      "folk-spire": { "eave": {"m": [6, 9]}, "roof": "cone", "strict": true, "wall": "coral", "cover": "plaster", "floors": 1, "openings": "none", "pitch": 74, "round": 12, "tiers": {"count": [3, 3], "to": 0.5, "bow": 1.0, "first": 0.5, "top": "cone"} },
+      "folk-dome": { "eave": {"m": [2.4, 3.6]}, "roof": "dome", "strict": true, "wall": "coral", "cover": "plaster", "floors": 1, "openings": "door", "round": 18, "tiers": {"count": [2, 2], "to": 0.76, "bow": 1.0, "first": 0.62, "top": "dome"} },
+      "folk-stone": { "eave": {"m": [1.4, 2.4]}, "roof": "cone", "strict": true, "wall": "coral", "cover": "plaster", "floors": 1, "openings": "none", "pitch": 62, "round": 8, "overhang": 0 }
+    },
+    "drow-enclave": {
+      "store-jar": { "eave": {"m": [4, 6.4]}, "roof": "cone", "strict": true, "wall": "stone", "cover": "stone", "floors": 1, "openings": "none", "pitch": 68, "round": 8, "tiers": {"count": [2, 2], "to": 0.72, "bow": 1.0, "first": 0.6, "top": "cone"} }
+    },
+    "gnomish": {
+      "store-jar": { "eave": {"m": [6, 9]}, "roof": "cone", "strict": true, "wall": "steel", "cover": "metal", "floors": 1, "openings": "none", "pitch": 26, "round": 14, "tiers": {"count": [2, 2], "to": 0.8, "bow": 1.0, "first": 0.8, "top": "cone"} },
+      "folk-drum": { "eave": {"m": [7, 10]}, "roof": "dome", "strict": true, "wall": "brick", "cover": "metal", "floors": 3, "openings": "round", "round": 18 },
+      "folk-stack": { "eave": {"m": [10, 14]}, "roof": "flat", "wall": "brick", "cover": "metal", "floors": 1, "openings": "none" }
+    },
+    "chinese": {
+      "store-jar": { "eave": {"m": [3.6, 4.6]}, "roof": "cone", "strict": true, "wall": "plaster", "cover": "tile", "floors": 1, "openings": "door", "pitch": 36, "overhang": 0.8, "round": 16 },
+      "folk-hall": { "eave": {"m": [4, 5]}, "roof": "hip", "strict": true, "wall": "plaster", "cover": "tile", "floors": 1, "openings": "tall", "pitch": 32, "overhang": 1.0, "axis": "street" },
+      "folk-stage": { "base": {"m": 1.4}, "eave": {"m": [3.4, 4]}, "roof": "hip", "strict": true, "wall": "wood", "cover": "tile", "floors": 1, "openings": "posts", "pitch": 38, "overhang": 1.1, "axis": "street" },
+      "folk-veranda": { "eave": {"m": [3, 3.6]}, "roof": "hip", "strict": true, "wall": "wood", "cover": "tile", "floors": 1, "openings": "posts", "pitch": 28, "overhang": 1.1, "axis": "street" },
+      "folk-wall": { "eave": {"m": [2.3, 2.9]}, "roof": "flat", "wall": "plaster", "cover": "tile", "floors": 1, "openings": "none" },
+      "folk-bathhall": { "eave": {"m": [4.6, 5.4]}, "roof": "gablet", "strict": true, "wall": "brick", "cover": "tile", "floors": 1, "openings": "tall", "pitch": 34, "overhang": 0.9, "axis": "street" },
+      "folk-stack": { "eave": {"m": [5, 6]}, "roof": "pyramid", "strict": true, "wall": "brick", "cover": "stone", "floors": 1, "openings": "none", "pitch": 30 }
+    },
+    "korean": {
+      "store-jar": { "eave": {"m": [3.6, 4.6]}, "roof": "cone", "strict": true, "wall": "plaster", "cover": "tile", "floors": 1, "openings": "door", "pitch": 36, "overhang": 0.8, "round": 16 },
+      "folk-hall": { "eave": {"m": [4, 5]}, "roof": "hip", "strict": true, "wall": "plaster", "cover": "tile", "floors": 1, "openings": "tall", "pitch": 32, "overhang": 1.0, "axis": "street" },
+      "folk-stage": { "base": {"m": 1.4}, "eave": {"m": [3.4, 4]}, "roof": "hip", "strict": true, "wall": "wood", "cover": "tile", "floors": 1, "openings": "posts", "pitch": 38, "overhang": 1.1, "axis": "street" },
+      "folk-veranda": { "eave": {"m": [3, 3.6]}, "roof": "hip", "strict": true, "wall": "wood", "cover": "tile", "floors": 1, "openings": "posts", "pitch": 28, "overhang": 1.1, "axis": "street" },
+      "folk-wall": { "eave": {"m": [2.3, 2.9]}, "roof": "flat", "wall": "plaster", "cover": "tile", "floors": 1, "openings": "none" },
+      "folk-bathhall": { "eave": {"m": [4.6, 5.4]}, "roof": "gablet", "strict": true, "wall": "brick", "cover": "tile", "floors": 1, "openings": "tall", "pitch": 34, "overhang": 0.9, "axis": "street" },
+      "folk-stack": { "eave": {"m": [5, 6]}, "roof": "pyramid", "strict": true, "wall": "brick", "cover": "stone", "floors": 1, "openings": "none", "pitch": 30 }
+    },
+    "vietnamese-citadel": {
+      "store-jar": { "eave": {"m": [3.6, 4.6]}, "roof": "cone", "strict": true, "wall": "plaster", "cover": "tile", "floors": 1, "openings": "door", "pitch": 36, "overhang": 0.8, "round": 16 },
+      "folk-hall": { "eave": {"m": [4, 5]}, "roof": "hip", "strict": true, "wall": "plaster", "cover": "tile", "floors": 1, "openings": "tall", "pitch": 32, "overhang": 1.0, "axis": "street" },
+      "folk-stage": { "base": {"m": 1.4}, "eave": {"m": [3.4, 4]}, "roof": "hip", "strict": true, "wall": "wood", "cover": "tile", "floors": 1, "openings": "posts", "pitch": 38, "overhang": 1.1, "axis": "street" },
+      "folk-veranda": { "eave": {"m": [3, 3.6]}, "roof": "hip", "strict": true, "wall": "wood", "cover": "tile", "floors": 1, "openings": "posts", "pitch": 28, "overhang": 1.1, "axis": "street" },
+      "folk-wall": { "eave": {"m": [2.3, 2.9]}, "roof": "flat", "wall": "plaster", "cover": "tile", "floors": 1, "openings": "none" },
+      "folk-bathhall": { "eave": {"m": [4.6, 5.4]}, "roof": "gablet", "strict": true, "wall": "brick", "cover": "tile", "floors": 1, "openings": "tall", "pitch": 34, "overhang": 0.9, "axis": "street" },
+      "folk-stack": { "eave": {"m": [5, 6]}, "roof": "pyramid", "strict": true, "wall": "brick", "cover": "stone", "floors": 1, "openings": "none", "pitch": 30 }
+    },
+    "egyptian-planned": {
+      "store-jar": { "eave": {"m": [1.6, 2.2]}, "roof": "dome", "strict": true, "wall": "earth", "cover": "earth", "floors": 1, "openings": "none", "round": 14, "tiers": {"count": [2, 2], "to": 0.86, "bow": 1.0, "first": 0.5, "top": "dome"} },
+      "folk-pylon": { "eave": {"m": [9.5, 12]}, "roof": "flat", "wall": "stone", "cover": "stone", "floors": 1, "openings": "none", "tiers": {"count": [2, 2], "to": 0.9, "bow": 1.0, "first": 0.92} },
+      "folk-high-wall": { "eave": {"m": [4.4, 5.4]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 1, "openings": "none" },
+      "folk-gate": { "eave": {"m": [5.4, 6.6]}, "roof": "flat", "wall": "stone", "cover": "stone", "floors": 1, "openings": "arches" },
+      "folk-nave": { "eave": {"m": [5.6, 6.8]}, "roof": "flat", "wall": "stone", "cover": "stone", "floors": 1, "openings": "none", "tiers": {"count": [2, 2], "to": 0.44, "bow": 1.0, "first": 0.78} },
+      "folk-shrine": { "eave": {"m": [3.8, 4.4]}, "roof": "flat", "wall": "stone", "cover": "stone", "floors": 1, "openings": "none" }
+    },
+    "nubian-fortified": {
+      "store-jar": { "eave": {"m": [1.6, 2.2]}, "roof": "dome", "strict": true, "wall": "earth", "cover": "earth", "floors": 1, "openings": "none", "round": 14, "tiers": {"count": [2, 2], "to": 0.86, "bow": 1.0, "first": 0.5, "top": "dome"} },
+      "folk-pylon": { "eave": {"m": [9.5, 12]}, "roof": "flat", "wall": "stone", "cover": "stone", "floors": 1, "openings": "none", "tiers": {"count": [2, 2], "to": 0.9, "bow": 1.0, "first": 0.92} },
+      "folk-high-wall": { "eave": {"m": [4.4, 5.4]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 1, "openings": "none" },
+      "folk-gate": { "eave": {"m": [5.4, 6.6]}, "roof": "flat", "wall": "stone", "cover": "stone", "floors": 1, "openings": "arches" },
+      "folk-nave": { "eave": {"m": [5.6, 6.8]}, "roof": "flat", "wall": "stone", "cover": "stone", "floors": 1, "openings": "none", "tiers": {"count": [2, 2], "to": 0.44, "bow": 1.0, "first": 0.78} },
+      "folk-shrine": { "eave": {"m": [3.8, 4.4]}, "roof": "flat", "wall": "stone", "cover": "stone", "floors": 1, "openings": "none" }
+    },
+    "native-pueblo": {
+      "store-jar": { "eave": {"m": [1.5, 2]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 1, "openings": "none", "round": 14 },
+      "folk-step-1": { "eave": {"m": [2.8, 2.8]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 1, "openings": "door" },
+      "folk-step-2": { "eave": {"m": [5.6, 5.6]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 2, "openings": "door" },
+      "folk-step-3": { "eave": {"m": [8.399999999999999, 8.399999999999999]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 3, "openings": "door" },
+      "folk-dais": { "eave": {"m": [0.8, 1.1]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 1, "openings": "none", "round": 18 },
+      "folk-high-wall": { "eave": {"m": [3.4, 4.2]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 1, "openings": "none" }
+    },
+    "javanese-courts": {
+      "store-crib": { "base": {"m": 1.5}, "eave": {"m": [2.3, 2.9]}, "roof": "gable", "strict": true, "wall": "wood", "cover": "thatch", "floors": 1, "openings": "door", "pitch": 50, "overhang": 1.1, "axis": "long" }
+    },
+    "maori-pa": {
+      "store-crib": { "base": {"m": 1.4}, "eave": {"m": [1.4, 1.8]}, "roof": "gable", "strict": true, "wall": "wood", "cover": "thatch", "floors": 1, "openings": "door", "pitch": 42, "overhang": 0.8, "axis": "long" },
+      "folk-long": { "eave": {"m": [1.5, 2]}, "roof": "gable", "strict": true, "wall": "wood", "cover": "thatch", "floors": 1, "openings": "door", "pitch": 32, "overhang": 0.9, "axis": "long" },
+      "folk-stockade": { "eave": {"m": [2.6, 3.4]}, "roof": "flat", "wall": "wood", "cover": "wood", "floors": 1, "openings": "none" },
+      "folk-watch": { "eave": {"m": [4.4, 5.4]}, "roof": "flat", "wall": "wood", "cover": "wood", "floors": 1, "openings": "posts" },
+      "folk-house": { "eave": {"m": [1.3, 1.7]}, "roof": "gable", "strict": true, "wall": "wood", "cover": "thatch", "floors": 1, "openings": "door", "pitch": 34, "overhang": 0.5, "axis": "long" }
+    },
+    "siberian-camp": {
+      "store-crib": { "base": {"m": 2.0}, "eave": {"m": [1.8, 2.2]}, "roof": "gable", "strict": true, "wall": "wood", "cover": "bark", "floors": 1, "openings": "door", "pitch": 36, "overhang": 0.5, "axis": "long" }
+    },
+    "elven": {
+      "store-crib": { "base": {"m": 1.8}, "eave": {"m": [2.8, 3.6]}, "roof": "cone", "strict": true, "wall": "wood", "cover": "shingle", "floors": 1, "openings": "tall", "pitch": 54, "overhang": 0.9, "round": 10 }
+    },
+    "orcish": {
+      "store-crib": { "base": {"m": 1.2}, "eave": {"m": [2.2, 3]}, "roof": "pyramid", "strict": true, "wall": "wood", "cover": "hide", "floors": 1, "openings": "door", "pitch": 50, "overhang": 0.5 },
+      "folk-hut": { "eave": {"m": [2, 2.6]}, "roof": "cone", "strict": true, "wall": "wood", "cover": "hide", "floors": 1, "openings": "door", "pitch": 52, "overhang": 0.6, "round": 10 },
+      "folk-stone": { "eave": {"m": [2.4, 3.8]}, "roof": "flat", "wall": "stone", "cover": "stone", "floors": 1, "openings": "none", "tiers": {"count": [2, 2], "to": 0.7, "bow": 1.0, "first": 0.6} },
+      "folk-stockade": { "eave": {"m": [3.4, 4.4]}, "roof": "flat", "wall": "wood", "cover": "wood", "floors": 1, "openings": "none" }
+    },
+    "himalayan-terraces": {
+      "store-keep": { "eave": {"m": [10, 13]}, "roof": "flat", "wall": "plaster", "cover": "earth", "floors": 4, "openings": "tall", "tiers": {"count": [2, 2], "to": 0.84, "bow": 1.0, "first": 0.6} },
+      "folk-hall": { "eave": {"m": [6.4, 8]}, "roof": "flat", "wall": "plaster", "cover": "earth", "floors": 2, "openings": "tall", "tiers": {"count": [2, 2], "to": 0.5, "bow": 1.0, "first": 0.66, "top": "hip"} },
+      "folk-veranda": { "eave": {"m": [3, 3.6]}, "roof": "flat", "wall": "plaster", "cover": "earth", "floors": 1, "openings": "posts" },
+      "folk-pole": { "eave": {"m": [9, 12]}, "roof": "flat", "wall": "wood", "cover": "wood", "floors": 1, "openings": "none" }
+    },
+    "wizard-city": {
+      "store-keep": { "eave": {"m": [15, 20]}, "roof": "cone", "strict": true, "wall": "stone", "cover": "slate", "floors": 5, "openings": "tall", "pitch": 66, "round": 12, "tiers": {"count": [2, 2], "to": 1.12, "bow": 1.0, "first": 0.72, "top": "cone"} },
+      "folk-ring": { "eave": {"m": [8, 10]}, "roof": "flat", "wall": "stone", "cover": "stone", "floors": 2, "openings": "pointed" }
+    },
+    "giant-hold": {
+      "store-keep": { "eave": {"m": [11, 15]}, "roof": "gable", "strict": true, "wall": "stone", "cover": "turf", "floors": 1, "openings": "door", "pitch": 40 }
+    },
+    "halfling": {
+      "store-vault": { "eave": {"m": [1.9, 2.4]}, "roof": "barrel", "strict": true, "wall": "stone", "cover": "turf", "floors": 1, "openings": "door", "axis": "long" }
+    },
+    "duergar-hold": {
+      "store-vault": { "eave": {"m": [5, 6.4]}, "roof": "flat", "wall": "stone", "cover": "stone", "floors": 1, "openings": "door", "crown": "battlement" },
+      "folk-high-wall": { "eave": {"m": [6, 8]}, "roof": "flat", "wall": "stone", "cover": "stone", "floors": 1, "openings": "none" },
+      "folk-hewn": { "eave": {"m": [8, 10]}, "roof": "flat", "wall": "stone", "cover": "metal", "floors": 2, "openings": "none", "tiers": {"count": [2, 2], "to": 0.7, "bow": 1.0, "first": 0.6} },
+      "folk-pylon": { "eave": {"m": [12, 15]}, "roof": "flat", "wall": "stone", "cover": "metal", "floors": 1, "openings": "none", "tiers": {"count": [2, 2], "to": 0.8, "bow": 1.0, "first": 0.7} }
+    },
+    "native-plains": {
+      "store-tent": { "eave": {"m": [0.4, 0.7]}, "roof": "cone", "strict": true, "wall": "hide", "cover": "hide", "floors": 1, "openings": "door", "pitch": 62, "round": 12 }
+    },
+    "inuit-camp": {
+      "store-tent": { "eave": {"m": [0.5, 0.8]}, "roof": "dome", "strict": true, "wall": "stone", "cover": "turf", "floors": 1, "openings": "door", "round": 14 },
+      "folk-lodge": { "eave": {"m": [0.6, 0.9]}, "roof": "dome", "strict": true, "wall": "stone", "cover": "turf", "floors": 1, "openings": "none", "round": 16 },
+      "folk-tunnel": { "eave": {"m": [0.9, 1.2]}, "roof": "barrel", "strict": true, "wall": "stone", "cover": "turf", "floors": 1, "openings": "none", "axis": "long" }
+    },
+    "soviet-socialist": {
+      "logi-box": { "eave": {"m": [8, 10]}, "roof": "saltbox", "strict": true, "wall": "concrete", "cover": "bitumen", "floors": 1, "openings": "door", "pitch": 18, "axis": "short" },
+      "logi-office": { "eave": {"m": [9, 12]}, "roof": "flat", "wall": "concrete", "cover": "bitumen", "floors": 3 },
+      "church-tent": { "eave": {"m": [1.4, 2.2]}, "roof": "gable", "strict": true, "wall": "concrete", "cover": "stone", "floors": 1, "openings": "tall", "pitch": 62, "axis": "long" },
+      "church-drum": { "eave": {"m": [9, 12]}, "roof": "flat", "wall": "concrete", "cover": "stone", "floors": 1, "openings": "none", "round": 20, "tiers": {"count": [2, 2], "to": 0.66, "bow": 1.0, "first": 0.7} },
+      "church-box": { "eave": {"m": [9, 12]}, "roof": "flat", "wall": "concrete", "cover": "stone", "floors": 1, "openings": "tall" },
+      "office-setback": { "eave": {"m": [62, 92]}, "roof": "flat", "wall": "ashlar", "cover": "metal", "floors": 20, "tiers": {"count": [3, 4], "to": 0.26, "bow": 1.0, "first": 0.46, "top": "cone"} },
+      "train-shed": { "eave": {"m": [8, 10]}, "roof": "flat", "wall": "concrete", "cover": "bitumen", "floors": 1, "openings": "none" },
+      "folk-bath-front": { "eave": {"m": [3.6, 4.6]}, "roof": "flat", "wall": "concrete", "cover": "bitumen", "floors": 1, "openings": "tall" },
+      "folk-span": { "eave": {"m": [8, 10]}, "roof": "saltbox", "strict": true, "wall": "glass", "cover": "metal", "floors": 1, "openings": "tall", "pitch": 14, "axis": "street" },
+      "folk-farewell": { "eave": {"m": [9, 13]}, "roof": "flat", "wall": "concrete", "cover": "stone", "floors": 1, "openings": "none", "tiers": {"count": [3, 3], "to": 0.5, "bow": 1.0, "first": 0.4} }
+    },
+    "modernist-functionalist": {
+      "logi-box": { "eave": {"m": [8, 10]}, "roof": "saltbox", "strict": true, "wall": "concrete", "cover": "bitumen", "floors": 1, "openings": "door", "pitch": 18, "axis": "short" },
+      "logi-office": { "eave": {"m": [9, 12]}, "roof": "flat", "wall": "concrete", "cover": "bitumen", "floors": 3 },
+      "church-tent": { "eave": {"m": [1.4, 2.2]}, "roof": "gable", "strict": true, "wall": "concrete", "cover": "stone", "floors": 1, "openings": "tall", "pitch": 62, "axis": "long" },
+      "church-drum": { "eave": {"m": [9, 12]}, "roof": "flat", "wall": "concrete", "cover": "stone", "floors": 1, "openings": "none", "round": 20, "tiers": {"count": [2, 2], "to": 0.66, "bow": 1.0, "first": 0.7} },
+      "church-box": { "eave": {"m": [9, 12]}, "roof": "flat", "wall": "concrete", "cover": "stone", "floors": 1, "openings": "tall" },
+      "train-shed": { "eave": {"m": [8, 10]}, "roof": "flat", "wall": "concrete", "cover": "bitumen", "floors": 1, "openings": "none" },
+      "folk-bath-front": { "eave": {"m": [3.6, 4.6]}, "roof": "flat", "wall": "concrete", "cover": "bitumen", "floors": 1, "openings": "tall" },
+      "folk-span": { "eave": {"m": [8, 10]}, "roof": "saltbox", "strict": true, "wall": "glass", "cover": "metal", "floors": 1, "openings": "tall", "pitch": 14, "axis": "street" }
+    },
+    "post-socialist-european": {
+      "logi-box": { "eave": {"m": [8, 10]}, "roof": "saltbox", "strict": true, "wall": "concrete", "cover": "bitumen", "floors": 1, "openings": "door", "pitch": 18, "axis": "short" },
+      "logi-office": { "eave": {"m": [9, 12]}, "roof": "flat", "wall": "concrete", "cover": "bitumen", "floors": 3 },
+      "train-shed": { "eave": {"m": [8, 10]}, "roof": "flat", "wall": "concrete", "cover": "bitumen", "floors": 1, "openings": "none" },
+      "folk-bath-front": { "eave": {"m": [3.6, 4.6]}, "roof": "flat", "wall": "concrete", "cover": "bitumen", "floors": 1, "openings": "tall" },
+      "folk-span": { "eave": {"m": [8, 10]}, "roof": "saltbox", "strict": true, "wall": "glass", "cover": "metal", "floors": 1, "openings": "tall", "pitch": 14, "axis": "street" }
+    },
+    "eco-city": {
+      "logi-box": { "eave": {"m": [8, 10]}, "roof": "barrel", "strict": true, "wall": "wood", "cover": "turf", "floors": 1, "openings": "door", "axis": "long" },
+      "logi-office": { "eave": {"m": [8, 10]}, "roof": "flat", "wall": "wood", "cover": "turf", "floors": 3 },
+      "church-tent": { "eave": {"m": [1.4, 2.2]}, "roof": "gable", "strict": true, "wall": "wood", "cover": "shingle", "floors": 1, "openings": "tall", "pitch": 58, "axis": "long", "overhang": 1.2 },
+      "church-drum": { "eave": {"m": [5, 6.4]}, "roof": "cone", "strict": true, "wall": "wood", "cover": "shingle", "floors": 1, "openings": "tall", "pitch": 38, "overhang": 1.2, "round": 20 },
+      "church-box": { "eave": {"m": [6, 8]}, "roof": "gable", "strict": true, "wall": "wood", "cover": "metal", "floors": 1, "openings": "tall", "pitch": 24, "overhang": 1.0, "axis": "long" },
+      "bell-slab": { "eave": {"m": [9, 12]}, "roof": "gable", "strict": true, "wall": "wood", "cover": "metal", "floors": 1, "openings": "posts", "pitch": 30 },
+      "train-shed": { "eave": {"m": [7, 8.6]}, "roof": "gable", "strict": true, "wall": "wood", "cover": "turf", "floors": 1, "openings": "posts", "pitch": 30, "axis": "long", "overhang": 1.4 },
+      "folk-bath-front": { "eave": {"m": [3.6, 4.4]}, "roof": "flat", "wall": "wood", "cover": "turf", "floors": 1, "openings": "tall" },
+      "folk-span": { "eave": {"m": [6.4, 8.4]}, "roof": "shed", "strict": true, "wall": "glass", "cover": "turf", "floors": 1, "openings": "tall", "pitch": 10, "high": "street", "overhang": 1.2 },
+      "folk-farewell": { "eave": {"m": [5, 7]}, "roof": "gable", "strict": true, "wall": "wood", "cover": "shingle", "floors": 1, "openings": "tall", "pitch": 34, "overhang": 1.3, "axis": "long" }
+    },
+    "solarpunk": {
+      "logi-box": { "eave": {"m": [8, 10]}, "roof": "barrel", "strict": true, "wall": "wood", "cover": "turf", "floors": 1, "openings": "door", "axis": "long" },
+      "logi-office": { "eave": {"m": [8, 10]}, "roof": "flat", "wall": "wood", "cover": "turf", "floors": 3 },
+      "church-tent": { "eave": {"m": [1.4, 2.2]}, "roof": "gable", "strict": true, "wall": "wood", "cover": "shingle", "floors": 1, "openings": "tall", "pitch": 58, "axis": "long", "overhang": 1.2 },
+      "church-drum": { "eave": {"m": [5, 6.4]}, "roof": "cone", "strict": true, "wall": "wood", "cover": "shingle", "floors": 1, "openings": "tall", "pitch": 38, "overhang": 1.2, "round": 20 },
+      "church-box": { "eave": {"m": [6, 8]}, "roof": "gable", "strict": true, "wall": "wood", "cover": "metal", "floors": 1, "openings": "tall", "pitch": 24, "overhang": 1.0, "axis": "long" },
+      "bell-slab": { "eave": {"m": [9, 12]}, "roof": "gable", "strict": true, "wall": "wood", "cover": "metal", "floors": 1, "openings": "posts", "pitch": 30 },
+      "seat-hall": { "eave": {"m": [8, 10]}, "roof": "barrel", "strict": true, "wall": "wood", "cover": "turf", "floors": 2, "openings": "tall", "axis": "street" },
+      "seat-dome": { "eave": {"m": [6, 8]}, "roof": "dome", "strict": true, "wall": "wood", "cover": "glass", "floors": 2, "openings": "tall", "round": 18 },
+      "seat-arcade": { "eave": {"m": [4, 4.6]}, "roof": "shed", "strict": true, "wall": "wood", "cover": "metal", "floors": 1, "openings": "posts", "pitch": 12, "high": "main", "overhang": 0.9 },
+      "seat-wing": { "eave": {"m": [5, 6.4]}, "roof": "barrel", "strict": true, "wall": "wood", "cover": "turf", "floors": 1, "openings": "tall", "axis": "long" },
+      "train-shed": { "eave": {"m": [7, 8.6]}, "roof": "gable", "strict": true, "wall": "wood", "cover": "turf", "floors": 1, "openings": "posts", "pitch": 30, "axis": "long", "overhang": 1.4 },
+      "folk-bath-front": { "eave": {"m": [3.6, 4.4]}, "roof": "flat", "wall": "wood", "cover": "turf", "floors": 1, "openings": "tall" },
+      "folk-span": { "eave": {"m": [6.4, 8.4]}, "roof": "shed", "strict": true, "wall": "glass", "cover": "turf", "floors": 1, "openings": "tall", "pitch": 10, "high": "street", "overhang": 1.2 },
+      "folk-farewell": { "eave": {"m": [5, 7]}, "roof": "gable", "strict": true, "wall": "wood", "cover": "shingle", "floors": 1, "openings": "tall", "pitch": 34, "overhang": 1.3, "axis": "long" }
+    },
+    "dystopian-brutalism": {
+      "bay-tower": { "eave": {"m": [28, 38]}, "roof": "flat", "wall": "concrete", "cover": "stone", "floors": 8, "openings": "none" },
+      "bay-high": { "eave": {"m": [17, 24]}, "roof": "flat", "wall": "concrete", "cover": "stone", "floors": 4, "openings": "none" },
+      "bay-low": { "eave": {"m": [10, 14]}, "roof": "flat", "wall": "concrete", "cover": "stone", "floors": 2, "openings": "door" },
+      "church-tent": { "eave": {"m": [1.4, 2.2]}, "roof": "gable", "strict": true, "wall": "concrete", "cover": "stone", "floors": 1, "openings": "tall", "pitch": 62, "axis": "long" },
+      "church-drum": { "eave": {"m": [9, 12]}, "roof": "flat", "wall": "concrete", "cover": "stone", "floors": 1, "openings": "none", "round": 20, "tiers": {"count": [2, 2], "to": 0.66, "bow": 1.0, "first": 0.7} },
+      "church-box": { "eave": {"m": [9, 12]}, "roof": "flat", "wall": "concrete", "cover": "stone", "floors": 1, "openings": "tall" },
+      "seat-hall": { "eave": {"m": [24, 28]}, "roof": "flat", "wall": "concrete", "cover": "stone", "floors": 6, "tiers": {"count": [2, 2], "to": 1.1, "bow": 1.0, "first": 0.5} },
+      "seat-pavilion": { "eave": {"m": [44, 56]}, "roof": "flat", "wall": "concrete", "cover": "stone", "floors": 12, "openings": "none" },
+      "seat-end": { "eave": {"m": [34, 40]}, "roof": "flat", "wall": "concrete", "cover": "stone", "floors": 8, "tiers": {"count": [3, 3], "to": 0.6, "bow": 1.0, "first": 0.4} },
+      "seat-wing": { "eave": {"m": [14, 18]}, "roof": "flat", "wall": "concrete", "cover": "stone", "floors": 4 },
+      "folk-bath-front": { "eave": {"m": [3.6, 4.6]}, "roof": "flat", "wall": "concrete", "cover": "bitumen", "floors": 1, "openings": "tall" },
+      "folk-span": { "eave": {"m": [8, 10]}, "roof": "saltbox", "strict": true, "wall": "glass", "cover": "metal", "floors": 1, "openings": "tall", "pitch": 14, "axis": "street" },
+      "folk-farewell": { "eave": {"m": [9, 13]}, "roof": "flat", "wall": "concrete", "cover": "stone", "floors": 1, "openings": "none", "tiers": {"count": [3, 3], "to": 0.5, "bow": 1.0, "first": 0.4} }
+    },
+    "futuristic-space-colony": {
+      "bay-high": { "eave": {"m": [9, 12]}, "roof": "barrel", "strict": true, "wall": "steel", "cover": "metal", "floors": 2, "openings": "none", "axis": "long" },
+      "bay-low": { "eave": {"m": [5, 7]}, "roof": "barrel", "strict": true, "wall": "steel", "cover": "metal", "floors": 1, "openings": "door", "axis": "long" },
+      "bay-tower": { "eave": {"m": [18, 24]}, "roof": "dome", "strict": true, "wall": "steel", "cover": "metal", "floors": 5, "openings": "none", "round": 14 },
+      "seat-hall": { "eave": {"m": [5, 6]}, "roof": "barrel", "strict": true, "wall": "steel", "cover": "metal", "floors": 2, "axis": "street" },
+      "seat-dome": { "eave": {"m": [4, 6]}, "roof": "dome", "strict": true, "wall": "steel", "cover": "glass", "floors": 2, "openings": "tall", "round": 22 },
+      "seat-end": { "eave": {"m": [4, 5]}, "roof": "dome", "strict": true, "wall": "steel", "cover": "metal", "floors": 1, "round": 16 },
+      "seat-wing": { "eave": {"m": [3.6, 4.4]}, "roof": "barrel", "strict": true, "wall": "steel", "cover": "metal", "floors": 1, "axis": "long" }
+    },
+    "atompunk-retrofuturist": {
+      "bay-high": { "eave": {"m": [9, 12]}, "roof": "barrel", "strict": true, "wall": "steel", "cover": "metal", "floors": 2, "openings": "none", "axis": "long" },
+      "bay-low": { "eave": {"m": [5, 7]}, "roof": "barrel", "strict": true, "wall": "steel", "cover": "metal", "floors": 1, "openings": "door", "axis": "long" },
+      "bay-tower": { "eave": {"m": [18, 24]}, "roof": "dome", "strict": true, "wall": "steel", "cover": "metal", "floors": 5, "openings": "none", "round": 14 },
+      "seat-hall": { "eave": {"m": [6, 7.4]}, "roof": "flat", "wall": "glass", "cover": "metal", "floors": 2, "openings": "tall" },
+      "seat-dome": { "eave": {"m": [9, 11]}, "roof": "dome", "strict": true, "wall": "concrete", "cover": "metal", "floors": 2, "openings": "tall", "round": 20, "tiers": {"count": [2, 2], "to": 1.2, "bow": 1.0, "first": 0.6, "top": "dome"} },
+      "seat-arcade": { "eave": {"m": [4.2, 4.8]}, "roof": "shed", "strict": true, "wall": "steel", "cover": "metal", "floors": 1, "openings": "posts", "pitch": 10, "high": "street", "overhang": 1.4 },
+      "seat-wing": { "eave": {"m": [4, 5]}, "roof": "flat", "wall": "concrete", "cover": "metal", "floors": 1 }
+    },
+    "southeast-asian-tropical": {
+      "church-tent": { "eave": {"m": [1.4, 2.2]}, "roof": "gable", "strict": true, "wall": "wood", "cover": "shingle", "floors": 1, "openings": "tall", "pitch": 58, "axis": "long", "overhang": 1.2 },
+      "church-drum": { "eave": {"m": [5, 6.4]}, "roof": "cone", "strict": true, "wall": "wood", "cover": "shingle", "floors": 1, "openings": "tall", "pitch": 38, "overhang": 1.2, "round": 20 },
+      "church-box": { "eave": {"m": [6, 8]}, "roof": "gable", "strict": true, "wall": "wood", "cover": "metal", "floors": 1, "openings": "tall", "pitch": 24, "overhang": 1.0, "axis": "long" },
+      "bell-slab": { "eave": {"m": [9, 12]}, "roof": "gable", "strict": true, "wall": "wood", "cover": "metal", "floors": 1, "openings": "posts", "pitch": 30 },
+      "train-shed": { "eave": {"m": [7, 8.6]}, "roof": "gable", "strict": true, "wall": "wood", "cover": "turf", "floors": 1, "openings": "posts", "pitch": 30, "axis": "long", "overhang": 1.4 },
+      "folk-command": { "eave": {"m": [7, 10]}, "roof": "hip", "strict": true, "wall": "plaster", "cover": "metal", "floors": 3, "openings": "tall", "pitch": 18, "overhang": 0.8 }
+    },
+    "japanese-contemporary": {
+      "church-tent": { "eave": {"m": [1.4, 2.2]}, "roof": "gable", "strict": true, "wall": "wood", "cover": "shingle", "floors": 1, "openings": "tall", "pitch": 58, "axis": "long", "overhang": 1.2 },
+      "church-drum": { "eave": {"m": [5, 6.4]}, "roof": "cone", "strict": true, "wall": "wood", "cover": "shingle", "floors": 1, "openings": "tall", "pitch": 38, "overhang": 1.2, "round": 20 },
+      "church-box": { "eave": {"m": [6, 8]}, "roof": "gable", "strict": true, "wall": "wood", "cover": "metal", "floors": 1, "openings": "tall", "pitch": 24, "overhang": 1.0, "axis": "long" },
+      "bell-slab": { "eave": {"m": [9, 12]}, "roof": "gable", "strict": true, "wall": "wood", "cover": "metal", "floors": 1, "openings": "posts", "pitch": 30 },
+      "train-shed": { "eave": {"m": [11, 14]}, "roof": "barrel", "strict": true, "wall": "glass", "cover": "metal", "floors": 1, "openings": "none", "axis": "short" },
+      "folk-bath-front": { "eave": {"m": [3.6, 4.4]}, "roof": "flat", "wall": "wood", "cover": "turf", "floors": 1, "openings": "tall" },
+      "folk-span": { "eave": {"m": [6.4, 8.4]}, "roof": "shed", "strict": true, "wall": "glass", "cover": "turf", "floors": 1, "openings": "tall", "pitch": 10, "high": "street", "overhang": 1.2 },
+      "folk-farewell": { "eave": {"m": [5, 7]}, "roof": "gable", "strict": true, "wall": "wood", "cover": "shingle", "floors": 1, "openings": "tall", "pitch": 34, "overhang": 1.3, "axis": "long" }
+    },
+    "informal-urban-expansion": {
+      "church-box": { "eave": {"m": [5, 6.4]}, "roof": "gable", "strict": true, "wall": "brick", "cover": "metal", "floors": 1, "openings": "tall", "pitch": 22, "axis": "long" },
+      "church-tent": { "eave": {"m": [3.4, 4.2]}, "roof": "gable", "strict": true, "wall": "brick", "cover": "metal", "floors": 1, "openings": "tall", "pitch": 30, "axis": "long" },
+      "church-drum": { "eave": {"m": [4.6, 5.6]}, "roof": "cone", "strict": true, "wall": "brick", "cover": "metal", "floors": 1, "openings": "posts", "pitch": 26, "round": 12, "overhang": 0.8 },
+      "bell-slab": { "eave": {"m": [8, 10]}, "roof": "pyramid", "strict": true, "wall": "brick", "cover": "metal", "floors": 1, "openings": "posts", "pitch": 40 },
+      "train-shed": { "eave": {"m": [5.4, 6.4]}, "roof": "gable", "strict": true, "wall": "steel", "cover": "metal", "floors": 1, "openings": "posts", "pitch": 18, "axis": "long", "overhang": 0.8 },
+      "folk-command": { "eave": {"m": [7, 10]}, "roof": "hip", "strict": true, "wall": "plaster", "cover": "metal", "floors": 3, "openings": "tall", "pitch": 18, "overhang": 0.8 }
+    },
+    "sub-saharan-african-metropolis": {
+      "church-box": { "eave": {"m": [5, 6.4]}, "roof": "gable", "strict": true, "wall": "brick", "cover": "metal", "floors": 1, "openings": "tall", "pitch": 22, "axis": "long" },
+      "church-tent": { "eave": {"m": [3.4, 4.2]}, "roof": "gable", "strict": true, "wall": "brick", "cover": "metal", "floors": 1, "openings": "tall", "pitch": 30, "axis": "long" },
+      "church-drum": { "eave": {"m": [4.6, 5.6]}, "roof": "cone", "strict": true, "wall": "brick", "cover": "metal", "floors": 1, "openings": "posts", "pitch": 26, "round": 12, "overhang": 0.8 },
+      "bell-slab": { "eave": {"m": [8, 10]}, "roof": "pyramid", "strict": true, "wall": "brick", "cover": "metal", "floors": 1, "openings": "posts", "pitch": 40 },
+      "train-shed": { "eave": {"m": [5.4, 6.4]}, "roof": "gable", "strict": true, "wall": "steel", "cover": "metal", "floors": 1, "openings": "posts", "pitch": 18, "axis": "long", "overhang": 0.8 },
+      "folk-command": { "eave": {"m": [7, 10]}, "roof": "hip", "strict": true, "wall": "plaster", "cover": "metal", "floors": 3, "openings": "tall", "pitch": 18, "overhang": 0.8 }
+    },
+    "latin-american-hillside": {
+      "church-box": { "eave": {"m": [5, 6.4]}, "roof": "gable", "strict": true, "wall": "brick", "cover": "metal", "floors": 1, "openings": "tall", "pitch": 22, "axis": "long" },
+      "church-tent": { "eave": {"m": [3.4, 4.2]}, "roof": "gable", "strict": true, "wall": "brick", "cover": "metal", "floors": 1, "openings": "tall", "pitch": 30, "axis": "long" },
+      "church-drum": { "eave": {"m": [4.6, 5.6]}, "roof": "cone", "strict": true, "wall": "brick", "cover": "metal", "floors": 1, "openings": "posts", "pitch": 26, "round": 12, "overhang": 0.8 },
+      "bell-slab": { "eave": {"m": [8, 10]}, "roof": "pyramid", "strict": true, "wall": "brick", "cover": "metal", "floors": 1, "openings": "posts", "pitch": 40 },
+      "train-shed": { "eave": {"m": [5.4, 6.4]}, "roof": "gable", "strict": true, "wall": "steel", "cover": "metal", "floors": 1, "openings": "posts", "pitch": 18, "axis": "long", "overhang": 0.8 },
+      "folk-command": { "eave": {"m": [7, 10]}, "roof": "hip", "strict": true, "wall": "plaster", "cover": "metal", "floors": 3, "openings": "tall", "pitch": 18, "overhang": 0.8 }
+    },
+    "post-apocalyptic-ruins": {
+      "church-box": { "eave": {"m": [5, 6.4]}, "roof": "gable", "strict": true, "wall": "brick", "cover": "metal", "floors": 1, "openings": "tall", "pitch": 22, "axis": "long" },
+      "church-tent": { "eave": {"m": [3.4, 4.2]}, "roof": "gable", "strict": true, "wall": "brick", "cover": "metal", "floors": 1, "openings": "tall", "pitch": 30, "axis": "long" },
+      "church-drum": { "eave": {"m": [4.6, 5.6]}, "roof": "cone", "strict": true, "wall": "brick", "cover": "metal", "floors": 1, "openings": "posts", "pitch": 26, "round": 12, "overhang": 0.8 },
+      "bell-slab": { "eave": {"m": [8, 10]}, "roof": "pyramid", "strict": true, "wall": "brick", "cover": "metal", "floors": 1, "openings": "posts", "pitch": 40 },
+      "seat-hall": { "eave": {"m": [5, 6.4]}, "roof": "shed", "strict": true, "wall": "steel", "cover": "metal", "floors": 2, "openings": "tall", "pitch": 12, "high": "street" },
+      "seat-tower": { "eave": {"m": [12, 15]}, "roof": "pyramid", "strict": true, "wall": "steel", "cover": "metal", "floors": 4, "openings": "posts", "pitch": 26, "overhang": 0.7 },
+      "seat-wing": { "eave": {"m": [2.6, 3.4]}, "roof": "flat", "wall": "steel", "cover": "metal", "floors": 1, "openings": "door" },
+      "train-shed": { "eave": {"m": [5.4, 6.4]}, "roof": "gable", "strict": true, "wall": "steel", "cover": "metal", "floors": 1, "openings": "posts", "pitch": 18, "axis": "long", "overhang": 0.8 }
+    },
+    "haussmannian": {
+      "office-stone": { "eave": {"m": [19, 22]}, "roof": "mansard", "strict": true, "wall": "ashlar", "cover": "zinc", "floors": 5, "pitch": 68 },
+      "folk-bath-front": { "eave": {"m": [7, 8.4]}, "roof": "mansard", "strict": true, "wall": "ashlar", "cover": "zinc", "floors": 2, "openings": "round", "pitch": 60 },
+      "folk-span": { "eave": {"m": [7, 8.6]}, "roof": "barrel", "strict": true, "wall": "ashlar", "cover": "glass", "floors": 1, "openings": "round", "axis": "long" }
+    },
+    "belle-epoque": {
+      "office-stone": { "eave": {"m": [19, 22]}, "roof": "mansard", "strict": true, "wall": "ashlar", "cover": "zinc", "floors": 5, "pitch": 68 },
+      "folk-bath-front": { "eave": {"m": [7, 8.4]}, "roof": "mansard", "strict": true, "wall": "ashlar", "cover": "zinc", "floors": 2, "openings": "round", "pitch": 60 },
+      "folk-span": { "eave": {"m": [7, 8.6]}, "roof": "barrel", "strict": true, "wall": "ashlar", "cover": "glass", "floors": 1, "openings": "round", "axis": "long" }
+    },
+    "industrial-victorian": {
+      "office-stone": { "eave": {"m": [15, 19]}, "roof": "hip", "strict": true, "wall": "brick", "cover": "slate", "floors": 4, "pitch": 34 },
+      "folk-bath-front": { "eave": {"m": [7, 8.6]}, "roof": "gable", "strict": true, "wall": "brick", "cover": "slate", "floors": 2, "openings": "round", "pitch": 42, "axis": "cross" },
+      "folk-span": { "eave": {"m": [6, 7.4]}, "roof": "gable", "strict": true, "wall": "brick", "cover": "slate", "floors": 1, "openings": "none", "pitch": 30, "axis": "long" }
+    },
+    "garden-city": {
+      "office-stone": { "eave": {"m": [15, 19]}, "roof": "hip", "strict": true, "wall": "brick", "cover": "slate", "floors": 4, "pitch": 34 },
+      "folk-bath-front": { "eave": {"m": [7, 8.6]}, "roof": "gable", "strict": true, "wall": "brick", "cover": "slate", "floors": 2, "openings": "round", "pitch": 42, "axis": "cross" },
+      "folk-span": { "eave": {"m": [6, 7.4]}, "roof": "gable", "strict": true, "wall": "brick", "cover": "slate", "floors": 1, "openings": "none", "pitch": 30, "axis": "long" }
+    },
+    "gulf-contemporary": {
+      "glass-tower": { "eave": {"m": [70, 110]}, "roof": "dome", "strict": true, "wall": "glass", "cover": "metal", "floors": 26, "tiers": {"count": [3, 3], "to": 0.5, "bow": 1.4, "first": 0.5, "top": "dome"} },
+      "train-shed": { "eave": {"m": [11, 14]}, "roof": "barrel", "strict": true, "wall": "glass", "cover": "metal", "floors": 1, "openings": "none", "axis": "short" },
+      "folk-bath-front": { "eave": {"m": [4.4, 5.4]}, "roof": "flat", "wall": "glass", "cover": "metal", "floors": 1, "openings": "tall" },
+      "folk-span": { "eave": {"m": [6, 8]}, "roof": "barrel", "strict": true, "wall": "glass", "cover": "metal", "floors": 1, "openings": "tall", "axis": "short", "overhang": 1.0 }
+    },
+    "chinese-megacity": {
+      "glass-tower": { "eave": {"m": [70, 110]}, "roof": "pyramid", "strict": true, "wall": "glass", "cover": "metal", "floors": 26, "pitch": 30, "tiers": {"count": [4, 6], "to": 0.66, "bow": 1.0, "first": 0.24, "top": "pyramid"} },
+      "train-shed": { "eave": {"m": [11, 14]}, "roof": "barrel", "strict": true, "wall": "glass", "cover": "metal", "floors": 1, "openings": "none", "axis": "short" },
+      "folk-bath-front": { "eave": {"m": [4.4, 5.4]}, "roof": "flat", "wall": "glass", "cover": "metal", "floors": 1, "openings": "tall" },
+      "folk-span": { "eave": {"m": [6, 8]}, "roof": "barrel", "strict": true, "wall": "glass", "cover": "metal", "floors": 1, "openings": "tall", "axis": "short", "overhang": 1.0 }
+    },
+    "korean-high-rise": {
+      "glass-tower": { "eave": {"m": [70, 110]}, "roof": "pyramid", "strict": true, "wall": "glass", "cover": "metal", "floors": 26, "pitch": 30, "tiers": {"count": [4, 6], "to": 0.66, "bow": 1.0, "first": 0.24, "top": "pyramid"} },
+      "train-shed": { "eave": {"m": [11, 14]}, "roof": "barrel", "strict": true, "wall": "glass", "cover": "metal", "floors": 1, "openings": "none", "axis": "short" },
+      "folk-bath-front": { "eave": {"m": [4.4, 5.4]}, "roof": "flat", "wall": "glass", "cover": "metal", "floors": 1, "openings": "tall" },
+      "folk-span": { "eave": {"m": [6, 8]}, "roof": "barrel", "strict": true, "wall": "glass", "cover": "metal", "floors": 1, "openings": "tall", "axis": "short", "overhang": 1.0 }
+    },
+    "cyberpunk": {
+      "glass-tower": { "eave": {"m": [80, 130]}, "roof": "flat", "wall": "glass", "cover": "metal", "floors": 32, "tiers": {"count": [3, 5], "to": 1.16, "bow": 1.0, "first": 0.3} },
+      "seat-hall": { "eave": {"m": [26, 30]}, "roof": "flat", "wall": "glass", "cover": "metal", "floors": 7 },
+      "seat-tower": { "eave": {"m": [58, 76]}, "roof": "flat", "wall": "steel", "cover": "metal", "floors": 18, "tiers": {"count": [3, 3], "to": 1.14, "bow": 1.0, "first": 0.3} },
+      "seat-end": { "eave": {"m": [18, 22]}, "roof": "flat", "wall": "steel", "cover": "metal", "floors": 5 },
+      "seat-arcade": { "eave": {"m": [5, 6]}, "roof": "flat", "wall": "steel", "cover": "metal", "floors": 1, "openings": "posts" },
+      "seat-wing": { "eave": {"m": [12, 16]}, "roof": "flat", "wall": "steel", "cover": "metal", "floors": 4 },
+      "folk-command": { "eave": {"m": [26, 38]}, "roof": "flat", "wall": "steel", "cover": "metal", "floors": 8, "openings": "none", "tiers": {"count": [3, 3], "to": 0.7, "bow": 1.0, "first": 0.5} },
+      "folk-archive": { "eave": {"m": [20, 30]}, "roof": "flat", "wall": "steel", "cover": "metal", "floors": 8, "openings": "none" }
+    },
+    "corporate-arcology": {
+      "glass-tower": { "eave": {"m": [80, 130]}, "roof": "flat", "wall": "glass", "cover": "metal", "floors": 32, "tiers": {"count": [3, 5], "to": 1.16, "bow": 1.0, "first": 0.3} },
+      "seat-hall": { "eave": {"m": [30, 36]}, "roof": "flat", "wall": "glass", "cover": "glass", "floors": 8, "tiers": {"count": [3, 3], "to": 0.6, "bow": 1.0, "first": 0.4} },
+      "seat-tower": { "eave": {"m": [84, 116]}, "roof": "flat", "wall": "glass", "cover": "metal", "floors": 28, "tiers": {"count": [5, 5], "to": 0.3, "bow": 1.0, "first": 0.24} },
+      "seat-end": { "eave": {"m": [16, 20]}, "roof": "flat", "wall": "glass", "cover": "metal", "floors": 4 },
+      "seat-wing": { "eave": {"m": [9, 12]}, "roof": "flat", "wall": "glass", "cover": "turf", "floors": 3 },
+      "folk-command": { "eave": {"m": [26, 38]}, "roof": "flat", "wall": "steel", "cover": "metal", "floors": 8, "openings": "none", "tiers": {"count": [3, 3], "to": 0.7, "bow": 1.0, "first": 0.5} },
+      "folk-archive": { "eave": {"m": [20, 30]}, "roof": "flat", "wall": "steel", "cover": "metal", "floors": 8, "openings": "none" }
+    },
+    "dieselpunk": {
+      "seat-hall": { "eave": {"m": [17, 20]}, "roof": "flat", "wall": "ashlar", "cover": "metal", "floors": 5 },
+      "seat-tower": { "eave": {"m": [56, 74]}, "roof": "flat", "wall": "brick", "cover": "metal", "floors": 14, "tiers": {"count": [3, 4], "to": 0.62, "bow": 1.0, "first": 0.52, "top": "dome"} },
+      "seat-end": { "eave": {"m": [22, 26]}, "roof": "flat", "wall": "ashlar", "cover": "metal", "floors": 6, "tiers": {"count": [2, 2], "to": 0.8, "bow": 1.0, "first": 0.8} },
+      "seat-portico": { "eave": {"m": [13, 15]}, "roof": "flat", "wall": "ashlar", "cover": "metal", "floors": 1, "openings": "posts" },
+      "seat-wing": { "eave": {"m": [12, 14]}, "roof": "flat", "wall": "brick", "cover": "metal", "floors": 4 },
+      "folk-bath-front": { "eave": {"m": [7, 9]}, "roof": "flat", "wall": "ashlar", "cover": "bitumen", "floors": 2, "openings": "tall", "tiers": {"count": [3, 3], "to": 0.5, "bow": 1.0, "first": 0.5} },
+      "folk-span": { "eave": {"m": [7.5, 9]}, "roof": "barrel", "strict": true, "wall": "ashlar", "cover": "metal", "floors": 1, "openings": "tall", "axis": "street" },
+      "folk-farewell": { "eave": {"m": [8, 10]}, "roof": "flat", "wall": "ashlar", "cover": "metal", "floors": 1, "openings": "tall", "tiers": {"count": [4, 4], "to": 0.3, "bow": 1.0, "first": 0.5, "top": "pyramid"} }
+    },
+    "european-contemporary": {
+      "train-shed": { "eave": {"m": [11, 14]}, "roof": "barrel", "strict": true, "wall": "glass", "cover": "metal", "floors": 1, "openings": "none", "axis": "short" },
+      "folk-bath-front": { "eave": {"m": [3.6, 4.4]}, "roof": "flat", "wall": "wood", "cover": "turf", "floors": 1, "openings": "tall" },
+      "folk-span": { "eave": {"m": [6.4, 8.4]}, "roof": "shed", "strict": true, "wall": "glass", "cover": "turf", "floors": 1, "openings": "tall", "pitch": 10, "high": "street", "overhang": 1.2 }
+    },
+    "global-high-rise": {
+      "train-shed": { "eave": {"m": [11, 14]}, "roof": "barrel", "strict": true, "wall": "glass", "cover": "metal", "floors": 1, "openings": "none", "axis": "short" },
+      "folk-bath-front": { "eave": {"m": [4.4, 5.4]}, "roof": "flat", "wall": "glass", "cover": "metal", "floors": 1, "openings": "tall" },
+      "folk-span": { "eave": {"m": [6, 8]}, "roof": "barrel", "strict": true, "wall": "glass", "cover": "metal", "floors": 1, "openings": "tall", "axis": "short", "overhang": 1.0 }
+    },
+    "american-suburbia": {
+      "train-shed": { "eave": {"m": [5.4, 6.4]}, "roof": "gable", "strict": true, "wall": "steel", "cover": "metal", "floors": 1, "openings": "posts", "pitch": 18, "axis": "long", "overhang": 0.8 }
+    },
+    "australian-suburban": {
+      "train-shed": { "eave": {"m": [5.4, 6.4]}, "roof": "gable", "strict": true, "wall": "steel", "cover": "metal", "floors": 1, "openings": "posts", "pitch": 18, "axis": "long", "overhang": 0.8 }
+    },
+    "south-asian-metropolis": {
+      "train-shed": { "eave": {"m": [5.4, 6.4]}, "roof": "gable", "strict": true, "wall": "steel", "cover": "metal", "floors": 1, "openings": "posts", "pitch": 18, "axis": "long", "overhang": 0.8 },
+      "folk-command": { "eave": {"m": [7, 10]}, "roof": "hip", "strict": true, "wall": "plaster", "cover": "metal", "floors": 3, "openings": "tall", "pitch": 18, "overhang": 0.8 }
+    },
+    "norse-ringfort": {
+      "folk-long": { "eave": {"m": [1.6, 2.2]}, "roof": "gable", "strict": true, "wall": "wood", "cover": "turf", "floors": 1, "openings": "door", "pitch": 46, "overhang": 0.5, "axis": "street" },
+      "folk-gate": { "eave": {"m": [3.4, 4.2]}, "roof": "gable", "strict": true, "wall": "wood", "cover": "shingle", "floors": 1, "openings": "posts", "pitch": 44 },
+      "folk-stockade": { "eave": {"m": [2.2, 2.7]}, "roof": "flat", "wall": "wood", "cover": "wood", "floors": 1, "openings": "none" }
+    },
+    "barbarian-norse": {
+      "folk-long": { "eave": {"m": [1.6, 2.2]}, "roof": "gable", "strict": true, "wall": "wood", "cover": "turf", "floors": 1, "openings": "door", "pitch": 46, "overhang": 0.5, "axis": "street" },
+      "folk-gate": { "eave": {"m": [3.4, 4.2]}, "roof": "gable", "strict": true, "wall": "wood", "cover": "shingle", "floors": 1, "openings": "posts", "pitch": 44 },
+      "folk-stockade": { "eave": {"m": [2.2, 2.7]}, "roof": "flat", "wall": "wood", "cover": "wood", "floors": 1, "openings": "none" }
+    },
+    "barbarian": {
+      "folk-long": { "eave": {"m": [1.5, 2]}, "roof": "gable", "strict": true, "wall": "wattle", "cover": "thatch", "floors": 1, "openings": "door", "pitch": 48, "overhang": 0.7, "axis": "street" },
+      "folk-gate": { "eave": {"m": [3.4, 4.2]}, "roof": "gable", "strict": true, "wall": "wood", "cover": "shingle", "floors": 1, "openings": "posts", "pitch": 44 },
+      "folk-hof": { "eave": {"m": [2.6, 3.2]}, "roof": "gable", "strict": true, "wall": "wood", "cover": "thatch", "floors": 1, "openings": "door", "pitch": 56, "overhang": 0.7, "axis": "long", "tiers": {"count": [2, 2], "to": 0.44, "bow": 1.0, "first": 0.5, "top": "gable", "skirt": {"rise": 1.5, "overhang": 0.6}} }
+    },
+    "yoruba": {
+      "folk-veranda": { "eave": {"m": [2.6, 3.2]}, "roof": "gable", "strict": true, "wall": "earth", "cover": "thatch", "floors": 1, "openings": "posts", "pitch": 42, "overhang": 1.0, "axis": "street" },
+      "folk-hall": { "eave": {"m": [3.2, 4]}, "roof": "gable", "strict": true, "wall": "earth", "cover": "thatch", "floors": 1, "openings": "door", "pitch": 48, "overhang": 1.0, "axis": "street" },
+      "folk-rampart": { "eave": {"m": [3, 4]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 1, "openings": "none" },
+      "folk-hut": { "eave": {"m": [2.2, 2.8]}, "roof": "cone", "strict": true, "wall": "earth", "cover": "thatch", "floors": 1, "openings": "door", "pitch": 42, "overhang": 0.9, "round": 16 },
+      "folk-tomb": { "eave": {"m": [2.4, 3]}, "roof": "pyramid", "strict": true, "wall": "earth", "cover": "thatch", "floors": 1, "openings": "door", "pitch": 40, "overhang": 0.6 },
+      "folk-dais": { "eave": {"m": [0.8, 1.2]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 1, "openings": "none" }
+    },
+    "kraal": {
+      "folk-wall": { "eave": {"m": [1.3, 1.7]}, "roof": "flat", "wall": "stone", "cover": "stone", "floors": 1, "openings": "none" },
+      "folk-hut": { "eave": {"m": [1.2, 1.6]}, "roof": "dome", "strict": true, "wall": "wattle", "cover": "thatch", "floors": 1, "openings": "door", "round": 18 },
+      "folk-rampart": { "eave": {"m": [1.9, 2.5]}, "roof": "flat", "wall": "stone", "cover": "stone", "floors": 1, "openings": "none" }
+    },
+    "great-zimbabwe": {
+      "folk-wall": { "eave": {"m": [2.4, 3.2]}, "roof": "flat", "wall": "stone", "cover": "stone", "floors": 1, "openings": "none" },
+      "folk-high-wall": { "eave": {"m": [7, 9]}, "roof": "flat", "wall": "stone", "cover": "stone", "floors": 1, "openings": "none" }
+    },
+    "stilt-town": {
+      "folk-pavilion": { "base": {"m": 1.8}, "eave": {"m": [2.8, 3.4]}, "roof": "gable", "strict": true, "wall": "wood", "cover": "thatch", "floors": 1, "openings": "posts", "pitch": 54, "overhang": 1.3, "axis": "long" },
+      "folk-tunnel": { "eave": {"m": [1.2, 1.6]}, "roof": "flat", "wall": "wood", "cover": "wood", "floors": 1, "openings": "none" }
+    },
+    "pnw-plank-village": {
+      "folk-hall": { "eave": {"m": [3.4, 4.2]}, "roof": "gable", "strict": true, "wall": "wood", "cover": "wood", "floors": 1, "openings": "door", "pitch": 18, "overhang": 0.5, "axis": "long" },
+      "folk-long": { "eave": {"m": [2, 2.6]}, "roof": "gable", "strict": true, "wall": "wood", "cover": "wood", "floors": 1, "openings": "door", "pitch": 18, "axis": "long" },
+      "folk-pole": { "eave": {"m": [9, 13]}, "roof": "flat", "wall": "wood", "cover": "wood", "floors": 1, "openings": "none" }
+    },
+    "guarani-village": {
+      "folk-long": { "eave": {"m": [0.9, 1.3]}, "roof": "halfhip", "strict": true, "wall": "wood", "cover": "thatch", "floors": 1, "openings": "door", "pitch": 52, "overhang": 0.5, "axis": "long" },
+      "folk-hall": { "eave": {"m": [1.2, 1.6]}, "roof": "halfhip", "strict": true, "wall": "wood", "cover": "thatch", "floors": 1, "openings": "door", "pitch": 52, "overhang": 0.5, "axis": "street" }
+    },
+    "mississippian": {
+      "folk-step-1": { "eave": {"m": [1.5, 1.5]}, "roof": "flat", "wall": "earth", "cover": "turf", "floors": 1, "openings": "none" },
+      "folk-step-2": { "eave": {"m": [3.0, 3.0]}, "roof": "flat", "wall": "earth", "cover": "turf", "floors": 1, "openings": "none" },
+      "folk-step-3": { "eave": {"m": [4.5, 4.5]}, "roof": "flat", "wall": "earth", "cover": "turf", "floors": 1, "openings": "none" },
+      "folk-top-1": { "base": {"m": 1.5}, "eave": {"m": [2.2, 2.8]}, "roof": "gable", "strict": true, "wall": "wattle", "cover": "thatch", "floors": 1, "openings": "door", "pitch": 52, "overhang": 0.5, "axis": "long" },
+      "folk-top-2": { "base": {"m": 3.0}, "eave": {"m": [2.2, 2.8]}, "roof": "gable", "strict": true, "wall": "wattle", "cover": "thatch", "floors": 1, "openings": "door", "pitch": 52, "overhang": 0.5, "axis": "long" },
+      "folk-top": { "base": {"m": 4.5}, "eave": {"m": [2.4, 3]}, "roof": "gable", "strict": true, "wall": "wattle", "cover": "thatch", "floors": 1, "openings": "door", "pitch": 54, "overhang": 0.5, "axis": "long" },
+      "folk-hall": { "eave": {"m": [2.4, 3]}, "roof": "hip", "strict": true, "wall": "wattle", "cover": "thatch", "floors": 1, "openings": "door", "pitch": 50, "overhang": 0.5, "axis": "street" },
+      "folk-house": { "eave": {"m": [1.9, 2.4]}, "roof": "gable", "strict": true, "wall": "wattle", "cover": "thatch", "floors": 1, "openings": "door", "pitch": 50, "overhang": 0.5, "axis": "long" }
+    },
+    "lizardfolk-swamp": {
+      "folk-step-1": { "eave": {"m": [1.4, 1.4]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 1, "openings": "none" },
+      "folk-step-2": { "eave": {"m": [2.8, 2.8]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 1, "openings": "none" },
+      "folk-step-3": { "eave": {"m": [4.199999999999999, 4.199999999999999]}, "roof": "flat", "wall": "earth", "cover": "earth", "floors": 1, "openings": "none" },
+      "folk-top": { "base": {"m": 4.2}, "eave": {"m": [2.2, 2.8]}, "roof": "pyramid", "strict": true, "wall": "wood", "cover": "thatch", "floors": 1, "openings": "posts", "pitch": 56, "overhang": 0.7 }
+    },
+    "dwarven": {
+      "folk-high-wall": { "eave": {"m": [5.4, 7]}, "roof": "flat", "wall": "stone", "cover": "stone", "floors": 1, "openings": "none", "crown": "battlement" },
+      "folk-pylon": { "eave": {"m": [10, 13]}, "roof": "flat", "wall": "stone", "cover": "stone", "floors": 1, "openings": "none", "tiers": {"count": [2, 2], "to": 0.8, "bow": 1.0, "first": 0.8}, "crown": "battlement" }
+    },
+    "inca": {
+      "folk-step-1": { "eave": {"m": [1.5, 1.5]}, "roof": "flat", "wall": "stone", "cover": "turf", "floors": 1, "openings": "none" },
+      "folk-step-2": { "eave": {"m": [3.0, 3.0]}, "roof": "flat", "wall": "stone", "cover": "turf", "floors": 1, "openings": "none" },
+      "folk-step-3": { "eave": {"m": [4.5, 4.5]}, "roof": "flat", "wall": "stone", "cover": "turf", "floors": 1, "openings": "none" },
+      "folk-cells": { "eave": {"m": [2.6, 3.2]}, "roof": "gable", "strict": true, "wall": "stone", "cover": "thatch", "floors": 1, "openings": "door", "pitch": 46, "overhang": 0.5, "axis": "long" }
+    },
+    "american-grid": {
+      "folk-bath-front": { "eave": {"m": [7, 8.4]}, "roof": "mansard", "strict": true, "wall": "ashlar", "cover": "zinc", "floors": 2, "openings": "round", "pitch": 60 },
+      "folk-span": { "eave": {"m": [7, 8.6]}, "roof": "barrel", "strict": true, "wall": "ashlar", "cover": "glass", "floors": 1, "openings": "round", "axis": "long" }
+    },
+    "art-deco-metropolis": {
+      "folk-bath-front": { "eave": {"m": [7, 9]}, "roof": "flat", "wall": "ashlar", "cover": "bitumen", "floors": 2, "openings": "tall", "tiers": {"count": [3, 3], "to": 0.5, "bow": 1.0, "first": 0.5} },
+      "folk-span": { "eave": {"m": [7.5, 9]}, "roof": "barrel", "strict": true, "wall": "ashlar", "cover": "metal", "floors": 1, "openings": "tall", "axis": "street" },
+      "folk-farewell": { "eave": {"m": [8, 10]}, "roof": "flat", "wall": "ashlar", "cover": "metal", "floors": 1, "openings": "tall", "tiers": {"count": [4, 4], "to": 0.3, "bow": 1.0, "first": 0.5, "top": "pyramid"} }
+    },
+    "middle-eastern-contemporary": {
+      "folk-bath-front": { "eave": {"m": [4.4, 5.4]}, "roof": "flat", "wall": "glass", "cover": "metal", "floors": 1, "openings": "tall" },
+      "folk-span": { "eave": {"m": [6, 8]}, "roof": "barrel", "strict": true, "wall": "glass", "cover": "metal", "floors": 1, "openings": "tall", "axis": "short", "overhang": 1.0 }
+    },
+    "north-african-contemporary": {
+      "folk-bath-front": { "eave": {"m": [4.4, 5.4]}, "roof": "flat", "wall": "glass", "cover": "metal", "floors": 1, "openings": "tall" },
+      "folk-span": { "eave": {"m": [6, 8]}, "roof": "barrel", "strict": true, "wall": "glass", "cover": "metal", "floors": 1, "openings": "tall", "axis": "short", "overhang": 1.0 }
+    },
+    "japanese-jokamachi": {
+      "folk-stack": { "eave": {"m": [5, 6]}, "roof": "pyramid", "strict": true, "wall": "brick", "cover": "stone", "floors": 1, "openings": "none", "pitch": 30 },
+      "folk-hall": { "eave": {"m": [4, 5]}, "roof": "gablet", "strict": true, "wall": "wood", "cover": "tile", "floors": 1, "openings": "tall", "pitch": 34, "overhang": 1.1, "axis": "street" },
+      "folk-stage": { "base": {"m": 1.2}, "eave": {"m": [3.2, 3.8]}, "roof": "gablet", "strict": true, "wall": "wood", "cover": "shingle", "floors": 1, "openings": "posts", "pitch": 36, "overhang": 1.3, "axis": "street" },
+      "folk-veranda": { "eave": {"m": [2.8, 3.4]}, "roof": "hip", "strict": true, "wall": "wood", "cover": "tile", "floors": 1, "openings": "posts", "pitch": 28, "overhang": 1.0 },
+      "folk-gate": { "eave": {"m": [3.8, 4.6]}, "roof": "gable", "strict": true, "wall": "wood", "cover": "tile", "floors": 1, "openings": "posts", "pitch": 34, "overhang": 1.0, "axis": "street" }
+    }
+  }
+}

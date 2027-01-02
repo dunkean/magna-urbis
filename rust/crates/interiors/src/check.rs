@@ -81,7 +81,9 @@ pub fn sizes(plan: &Plan, recipe: &Recipe, floors: &[f64], tight: f64) -> Vec<Fa
             }
         }
         for flight in &storey.stairs {
-            let same = s == 0 || plan.storeys[s - 1].stairs.iter().any(|f| f.outline == flight.outline);
+            // A ladder to the attic starts where the stairs end.
+            let meets = |s: usize| plan.storeys.get(s).is_some_and(|o| o.stairs.iter().any(|f| f.outline == flight.outline));
+            let same = s == 0 || meets(s - 1) || meets(s + 1);
             let whole = storey.rooms.iter().any(|r| flight.outline.iter().chain([&flight.foot, &flight.head]).all(|&p| contains(&r.outline, p)));
             if !same || !whole {
                 out.push(Fault::StairsOff { storey: s });

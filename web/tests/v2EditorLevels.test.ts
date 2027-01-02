@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { makeOptions } from '../src/gen/options';
 import { localFields, writeUrbanControl, urbanEffectiveValues, catalogueChoiceLabel } from '../src/v2/urbanControls';
 import { resolveRustUrbanControls } from '../src/v2/rustUrban';
-import { compatibleBuildingTypes } from '../src/v2/urbanEditOptions';
+import { compatibleBuildingTypes } from '../src/v2/buildingChoices';
 import { stickySelection } from '../src/v2/editingTools';
 import { localArchitectureSettings } from '../../rust/bridge/urbanHouseEdits';
 import { translate } from '../src/v2/i18n';
@@ -36,10 +36,10 @@ describe('editor levels', () => {
     writeUrbanControl(config, scope, 'role', undefined);
     expect(resolveRustUrbanControls(config, 'main', config.options).parcels.overrides?.parcels?.['q0/b2/p5']?.role).toBeUndefined();
   });
-  it('lists every building type, the culture’s own first, including the current use', () => {
+  it('lists the homes and the buildings of the culture, including the current use', () => {
     const types = compatibleBuildingTypes({ culture: 'european-organic', area: 150, current: 'storage.barn' });
-    expect(types.map(choice => choice.value)).toEqual(expect.arrayContaining(['dwelling', 'open.garden', 'commerce.tavern', 'craft.smithy', 'storage.barn', 'worship.parish', 'civic.arena']));
-    expect(compatibleBuildingTypes({ culture: 'site', fallbackCulture: 'european-organic', area: 150 }).find(choice => choice.value === 'commerce.tavern')?.group).toBe('This culture');
+    expect(types.map(choice => choice.value)).toEqual(expect.arrayContaining(['dwelling', 'open.garden', 'commerce.tavern', 'craft.smithy', 'storage.barn', 'worship.parish']));
+    expect(compatibleBuildingTypes({ culture: 'site', fallbackCulture: 'european-organic', area: 150 }).find(choice => choice.value === 'commerce.tavern')?.group).toBe('Shared by every culture');
   });
   it('sends a house roof edit to the city-volume request and resets roof on a culture change', () => {
     const config = settings(),

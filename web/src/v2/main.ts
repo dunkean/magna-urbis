@@ -1,4 +1,5 @@
 import { onEffectsChange } from '../render/visualEffects';
+import { onStudioRefused } from '../render/studioLight';
 /**
  * Entry of the V2 page (web/v2.html): loads the page's styles and modules, then runs the start-up below, top to
  * bottom. Each step mounts one part of the page. Every operation a control calls (`actions`) is built before the first
@@ -71,7 +72,8 @@ import { mountSimpleInterface } from './simple/shell';
 import { mountBetaInterface } from './beta/index';
 import { startJournal } from './deviceJournal';
 import { onDisplayQualityChange } from '../render/displayQuality';
-import { registerMessages } from './i18n';
+import { registerMessages, translate } from './i18n';
+import { STUDIO_REFUSED } from './page/studioTexts';
 
 const state = createPageState();
 const actions = createPageActions(state);
@@ -113,14 +115,15 @@ const unlistenQuality = onDisplayQualityChange(({ changed }) => {
 });
 onPageLeft(unlistenQuality);
 onPageLeft(
-  onEffectsChange(resize => {
+  onEffectsChange(({ resize, ground }) => {
     if (resize) state.client.viewer.resizeForInterface();
-    if (state.world) {
-      state.client.viewer.invalidate();
-      actions.scheduleAppearance(true);
-    }
+    // The town layers read the other effects at each frame.
+    if (!state.world) return;
+    if (ground || resize) actions.scheduleAppearance(true);
+    else state.client.viewer.invalidate();
   }),
 );
+onStudioRefused(() => actions.toast(translate(STUDIO_REFUSED), true));
 // Mounted after every form it syncs; it also runs initializeLanguage once every language listener exists.
 mountPreferences(state, actions);
 startJournal(String(import.meta.env.VITE_BUILD_COMMIT ?? 'local'));

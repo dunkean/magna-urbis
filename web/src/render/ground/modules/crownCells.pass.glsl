@@ -40,7 +40,7 @@ void main() {
   // The torus holds the cells [lo, lo + n): lo two cells before the reach of the tile's first pixel.
   ivec2 lo = ivec2(floor((uBakeOrigin + vec2(uBakePixel) * uBakeMetres) / spacing)) - 4;
   ivec2 base = (texel - corner) * CROWN_TABLE_BLOCK;
-  uvec2 bits = uvec2(0u);
+  uvec4 bits = uvec4(0u);
   for (int j = 0; j < CROWN_TABLE_BLOCK * CROWN_TABLE_BLOCK + uLoopZero; j++) {
     ivec2 cell = lo + crownTorus(base + ivec2(j % CROWN_TABLE_BLOCK, j / CROWN_TABLE_BLOCK) - lo, n);
     // The widest crown the cell's stand can grow: the riparian one (needle share x 0.3, see forestCrown).
@@ -49,11 +49,11 @@ void main() {
     Stand st = standAt0(centre);
     st.needle *= 0.3;
     if (standRadius(st) < minRadius) continue;
-    Crown c = forestCrown(cell, found, spacing, true, false);
+    Crown c = forestCrown(cell, found, spacing, true, false, 0);
     if (!c.alive) continue;
-    uint bit = 1u << uint(j);
-    bits.x |= bit;
-    if (c.edge > 0.5) bits.y |= bit;
+    uint seed = landSeed() ^ 0x2c1b3c6du;
+    int species = standSpecies(centre, c.species, c.radius, c.depth, draw(fhash(ivec3(cell, found * 2 + 1), seed), 8), draw(fhash(ivec3(cell, found * 2 + 83), seed), 8), landSeed());
+    bits |= uvec4(equal(ivec4(j >> 2), ivec4(0, 1, 2, 3))) * ((uint(species + 1) | (c.edge > 0.5 ? 128u : 0u)) << uint(8 * (j & 3)));
   }
-  oCrownCell0 = uvec4(bits, 0u, 0u);
+  oCrownCell0 = bits;
 }

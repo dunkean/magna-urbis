@@ -12,8 +12,8 @@ import { machineDecision, onMachineDecision } from '../machineTier';
 import { machineViewDefaults } from '../machineView';
 import { resolveSettingsAppearance } from '../appearance';
 import { worldTreesAvailable } from '../display/worldVolumes';
-import { insertHTML, registerMessages, setText, translate } from '../i18n';
-import { defaultTreeModel, getDisplayQuality, getTreeModelChoice, onDisplayQualityChange, setTreeModelPreference } from '../../render/displayQuality';
+import { insertHTML, registerMessages, translate } from '../i18n';
+import { getDisplayQuality, getTreeModelPreference, onDisplayQualityChange, setTreeModelPreference } from '../../render/displayQuality';
 import { INTERFACE_EVENT } from '../beta/choice';
 import { onPageLeft } from '../pageLeft';
 import { treeMaterial } from '../treeLook';
@@ -22,11 +22,9 @@ import { $ } from './dom';
 
 registerMessages({
   '3D trees': { en: '3D trees', fr: 'Arbres 3D' },
-  'Tree model': { en: 'Tree model', fr: 'Modèle d’arbre' },
-  'Blob 3D': { en: 'Blob 3D', fr: 'Blob 3D' },
-  'Billboard 3D': { en: 'Billboard 3D', fr: 'Billboard 3D' },
-  'Auto (Blob 3D)': { en: 'Auto (Blob 3D)', fr: 'Auto (Blob 3D)' },
-  'Auto (Billboard 3D)': { en: 'Auto (Billboard 3D)', fr: 'Auto (Billboard 3D)' },
+  'Style of the trees': { en: 'Style of the trees', fr: 'Style des arbres' },
+  'Trees: realistic': { en: 'Trees: realistic', fr: 'Arbres : réalistes' },
+  'Trees: stylised': { en: 'Trees: stylised', fr: 'Arbres : stylisés' },
   'Modelled trees near the camera': { en: 'Modelled trees near the camera', fr: 'Arbres modélisés près de la caméra' },
   'Always 3D trees': { en: 'Always 3D trees', fr: 'Toujours les arbres 3D' },
   'Near the camera, trees stay modelled at every angle, straight down included; farther away they are flat crowns. In the painted styles they stand in the tilted view only.': {
@@ -53,9 +51,8 @@ export function mountWorldTreeControls(state: PageState, actions: PageActions): 
     bar,
     'beforeend',
     '<label title="Modelled trees near the camera" hidden><input type="checkbox" data-trees>3D trees</label>' +
-      '<label title="Tree model" hidden><select data-tree-model aria-label="Tree model">' +
-      '<option value="off" disabled hidden>Tree model</option><option value="auto">Auto (Blob 3D)</option>' +
-      '<option value="blob">Blob 3D</option><option value="billboard">Billboard 3D</option></select></label>' +
+      '<label title="Style of the trees" hidden><select data-tree-model aria-label="Style of the trees">' +
+      '<option value="realistic">Trees: realistic</option><option value="stylised">Trees: stylised</option></select></label>' +
       '<label title="Near the camera, trees stay modelled at every angle, straight down included; farther away they are flat crowns. In the painted styles they stand in the tilted view only." data-trees-lock-label hidden><input type="checkbox" data-trees-lock>Always 3D trees</label>' +
       // The range follows the switch without its own words, so the tilted row keeps to 1600 px with the PNG button.
       `<label title="Display distance of the modelled trees (m)" data-tree-distance-label hidden><input type="range" aria-label="Display distance of the modelled trees (m)" data-tree-distance min="${TREE_DISTANCE_MIN}" max="${TREE_DISTANCE_MAX}" step="100" aria-label="Display distance of the modelled trees (m)"></label>`,
@@ -63,7 +60,6 @@ export function mountWorldTreeControls(state: PageState, actions: PageActions): 
   const on = bar.querySelector<HTMLInputElement>('[data-trees]')!,
     model = bar.querySelector<HTMLSelectElement>('[data-tree-model]')!,
     modelLabel = model.closest('label')!,
-    automatic = model.querySelector<HTMLOptionElement>('option[value="auto"]')!,
     distance = bar.querySelector<HTMLInputElement>('[data-tree-distance]')!,
     lock = bar.querySelector<HTMLInputElement>('[data-trees-lock]')!,
     lockLabel = lock.closest('label')!,
@@ -87,12 +83,10 @@ export function mountWorldTreeControls(state: PageState, actions: PageActions): 
     on.disabled = model.disabled = light;
     switchLabel.dataset.i18nTitle = light ? 'Full quality draws the modelled trees (Quality in the toolbar)' : 'Modelled trees near the camera';
     switchLabel.title = translate(switchLabel.dataset.i18nTitle);
-    modelLabel.dataset.i18nTitle = light ? switchLabel.dataset.i18nTitle : 'Tree model';
+    modelLabel.dataset.i18nTitle = light ? switchLabel.dataset.i18nTitle : 'Style of the trees';
     modelLabel.title = translate(modelLabel.dataset.i18nTitle);
     on.checked = city.trees3d;
-    setText(automatic, defaultTreeModel() === 'billboard' ? 'Auto (Billboard 3D)' : 'Auto (Blob 3D)');
-    // A placeholder lets a user reactivate the same model with a normal change event.
-    model.value = on.checked ? getTreeModelChoice() : 'off';
+    model.value = getTreeModelPreference();
     distance.value = String(clampTreeDistance(city.treeDistance));
     lock.checked = city.treesLock;
     lockLabel.hidden = !city.trees3d || light;
@@ -111,7 +105,8 @@ export function mountWorldTreeControls(state: PageState, actions: PageActions): 
     if (nextDistance === defaultDistance) return;
     defaultDistance = nextDistance;
     sync();
-    if (state.world && state.settings.appearance?.city?.treeDistance === undefined) void actions.refreshAppearance();
+    const city = state.settings.appearance?.city;
+    if (state.world && (city?.treeDistance === undefined || city.trees3d === undefined)) void actions.refreshAppearance();
   });
   const stopCamera = state.client.viewer.onCamera(view => {
     if (tilted === isTilted(view)) return;
@@ -140,8 +135,7 @@ export function mountWorldTreeControls(state: PageState, actions: PageActions): 
   on.onchange = () => showModelledTrees(state, actions, on.checked);
   model.onchange = () => {
     const choice = model.value;
-    if (model.disabled || (choice !== 'auto' && choice !== 'blob' && choice !== 'billboard')) return;
-    if (!on.checked) showModelledTrees(state, actions, true);
+    if (model.disabled || (choice !== 'realistic' && choice !== 'stylised')) return;
     setTreeModelPreference(choice);
   };
   lock.onchange = () => write({ city: { treesLock: lock.checked } });

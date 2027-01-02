@@ -22,7 +22,7 @@ pub(super) fn build(x: &mut Site, q: &Brief, _rng: &mut Rng) -> bool {
             pagoda(x)
         } else if q.is("worship.stupa") {
             stupa(x)
-        } else if east && q.any(&["civic.yamen", "elite.palace", "civic.palace"]) {
+        } else if east && q.any(&["civic.yamen", "elite.palace", "civic.palace", "civic.hospital", "civic.hospice", "civic.academy", "civic.townhall"]) {
             compound(x)
         } else if indic && q.is("civic.stepwell") {
             stepwell(x)
@@ -89,7 +89,7 @@ fn compound(x: &mut Site) -> bool {
     let (a, b, c, e) = edges(x);
     let (span, room, m) = (b - a, e - c, x.mid());
     if span < 17.0 || room < 25.0 {
-        return false;
+        return lesser(x);
     }
     let cw = span.min(80.0);
     let cd = room.min(2.2 * cw).min(140.0);
@@ -134,6 +134,27 @@ fn compound(x: &mut Site) -> bool {
             x.rect(a + wall, a + wall + sw, u0, u1, "side-hall");
             x.rect(b - wall - sw, b - wall, u0, u1, "side-hall");
         }
+    }
+    true
+}
+
+/// The same order on a small lot: the gate range on the street, a court, the hall of audience; one side range where there is room.
+fn lesser(x: &mut Site) -> bool {
+    let (a, b, c, e) = edges(x);
+    let (span, room) = (b - a, e - c);
+    if span < 7.0 || room < 12.0 {
+        return false;
+    }
+    let (front, hall) = ((0.2 * room).clamp(2.8, 4.5), (0.36 * room).clamp(4.6, 8.5));
+    let court = room - front - hall;
+    x.rect(a, b, c, c + front, "gate-hall");
+    x.rect(a, b, e - hall, e, "main-hall");
+    let side = (0.24 * span).clamp(2.6, 3.8);
+    if court > 5.0 && span > 2.0 * side + 5.0 {
+        x.rect(a, a + side, c + front + 0.5, e - hall - 0.5, "side-hall");
+        x.rect(b - side, b, c + front + 0.5, e - hall - 0.5, "side-hall");
+    } else if court > 5.0 && span > side + 4.5 {
+        x.rect(a, a + side, c + front + 0.5, e - hall - 0.5, "side-hall");
     }
     true
 }

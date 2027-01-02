@@ -2,6 +2,8 @@
  * whose height or roof is changed by hand (nativeSceneEdits.ts). */
 import type { UrbanBuilding, Vec2 } from '../gen/types';
 import type { MassingPiece, MassingRoof } from '../render/cityMassing';
+import { raisedRecord, type HouseRecord } from '../render/houseTypes';
+import { raisedPlan, shapePlan } from '../render/shapes/planRecord';
 import { ringCentroid } from './buildingPlacement';
 
 const round2 = (value: number): number => Math.round(value * 100) / 100;
@@ -60,12 +62,14 @@ export function plainRoof(ring: readonly Vec2[], orientation: number, height: nu
 export function patchedPiece(piece: MassingPiece, ring: readonly Vec2[], before: UrbanBuilding, after: UrbanBuilding): MassingPiece {
   const floors = after.storeys ?? piece.floors,
     top = piece.eave_m + piece.rise_m,
-    height = after.height ?? top;
+    height = after.height ?? top,
+    record = (piece as { front?: HouseRecord }).front;
   if (after.roof === before.roof) {
     const scale = height / (before.height || top);
     return {
       ...piece,
       floors,
+      ...(record && { front: raisedRecord(record, scale, floors) }),
       eave_m: round2(piece.eave_m * scale),
       rise_m: round2(piece.rise_m * scale),
       ...(piece.volumes && {
@@ -75,6 +79,7 @@ export function patchedPiece(piece: MassingPiece, ring: readonly Vec2[], before:
             ...volume,
             eave_m: round2(volume.eave_m * scale),
             rise_m: round2(volume.rise_m * scale),
+            ...(shapePlan(volume.plan) && { plan: raisedPlan(shapePlan(volume.plan)!, scale) }),
             ...(volume.base_m && { base_m: round2(volume.base_m * scale) }),
             ...(pans && { pans: tall(pans) }),
             ...(gables && { gables: tall(gables) }),
@@ -85,5 +90,5 @@ export function patchedPiece(piece: MassingPiece, ring: readonly Vec2[], before:
     };
   }
   const { volumes: _volumes, ...plain } = piece;
-  return { ...plain, floors, ...plainRoof(ring, after.orientation ?? 0, height, massingRoof(after.roof), piece.rise_m && piece.wall === 'stone' ? 38 : 35, after.courtyards ?? before.courtyards) };
+  return { ...plain, floors, ...(record && { front: raisedRecord(record, height / top, floors, false) }), ...plainRoof(ring, after.orientation ?? 0, height, massingRoof(after.roof), piece.rise_m && piece.wall === 'stone' ? 38 : 35, after.courtyards ?? before.courtyards) };
 }

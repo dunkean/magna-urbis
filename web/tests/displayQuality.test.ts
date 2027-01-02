@@ -16,37 +16,28 @@ describe('display quality policy', () => {
     const notify = vi.fn();
     q.onDisplayQualityChange(notify);
     q.setBuildingDetailPreference('ultra');
-    expect(notify).toHaveBeenLastCalledWith(expect.objectContaining({ detail: 'ultra', changed: true, treeModel: 'billboard' }));
+    expect(notify).toHaveBeenLastCalledWith(expect.objectContaining({ detail: 'ultra', changed: true, treeModel: 'realistic' }));
     expect(q.buildingDetailFor('light')).toBe('minimal');
     expect((await quality()).buildingDetailFor('full')).toBe('ultra');
     q.setBuildingDetailPreference('crafted');
-    expect(notify).toHaveBeenLastCalledWith(expect.objectContaining({ detail: 'crafted', changed: true, treeModel: 'billboard' }));
+    expect(notify).toHaveBeenLastCalledWith(expect.objectContaining({ detail: 'crafted', changed: true, treeModel: 'realistic' }));
   });
 
-  it('follows detail until a tree model is pinned, including the current automatic model', async () => {
+  it('keeps the style of the trees at every detail level and across visits', async () => {
     const saved = new Map<string, string>();
     vi.stubGlobal('localStorage', { getItem: (key: string) => saved.get(key), setItem: (key: string, value: string) => saved.set(key, value) });
     const q = await quality();
     const notify = vi.fn();
     q.onDisplayQualityChange(notify);
-    expect(q.getTreeModelPreference()).toBe('blob');
-    q.setBuildingDetailPreference('crafted');
-    expect(q.getTreeModelPreference()).toBe('billboard');
-    expect(saved.has(q.TREE_MODEL_STORAGE_KEY)).toBe(false);
-    q.setTreeModelPreference('billboard');
-    expect(notify).toHaveBeenLastCalledWith(expect.objectContaining({ reason: 'tree-model', treeModel: 'billboard', changed: false }));
-    q.setBuildingDetailPreference('minimal');
-    expect(q.getTreeModelPreference()).toBe('billboard');
-    const reopened = await quality();
-    expect(reopened.getTreeModelPreference()).toBe('billboard');
-    reopened.onDisplayQualityChange(notify);
-    reopened.setTreeModelPreference('blob');
-    expect(notify).toHaveBeenLastCalledWith(expect.objectContaining({ reason: 'tree-model', treeModel: 'blob', changed: true }));
-    reopened.setBuildingDetailPreference('crafted');
-    expect(reopened.getTreeModelPreference()).toBe('blob');
-    reopened.setTreeModelPreference('auto');
-    expect(reopened.getTreeModelPreference()).toBe('billboard');
-    expect((await quality()).getTreeModelChoice()).toBe('auto');
+    for (const detail of ['minimal', 'crafted'] as const) {
+      q.setBuildingDetailPreference(detail);
+      expect(q.getTreeModelPreference()).toBe('realistic');
+    }
+    q.setTreeModelPreference('stylised');
+    expect(notify).toHaveBeenLastCalledWith(expect.objectContaining({ reason: 'tree-model', treeModel: 'stylised', detail: 'crafted', changed: true }));
+    q.setBuildingDetailPreference('ultra');
+    expect(q.getTreeModelPreference()).toBe('stylised');
+    expect((await quality()).getTreeModelPreference()).toBe('stylised');
   });
 
   it('keeps the tree selector usable when storage is denied or corrupt', async () => {
@@ -57,9 +48,9 @@ describe('display quality policy', () => {
       },
     });
     const q = await quality();
-    expect(q.getTreeModelChoice()).toBe('auto');
-    q.setTreeModelPreference('billboard');
-    expect(q.getTreeModelPreference()).toBe('billboard');
+    expect(q.getTreeModelPreference()).toBe('realistic');
+    q.setTreeModelPreference('stylised');
+    expect(q.getTreeModelPreference()).toBe('stylised');
   });
 
   it('resolves Auto to the policy, below an explicit preference, and keeps captures full', async () => {

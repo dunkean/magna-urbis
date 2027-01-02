@@ -17,7 +17,7 @@ struct RibbonBins {
     map: std::collections::HashMap<(i64, i64), Vec<u32>>,
 }
 impl RibbonBins {
-    fn new(ribbons: &[(Shape, (f64, f64, f64, f64))]) -> Self {
+    fn new(ribbons: &[(g::PreparedClip, (f64, f64, f64, f64))]) -> Self {
         let cell = 100.0;
         let mut map: std::collections::HashMap<(i64, i64), Vec<u32>> = Default::default();
         for (k, (_, b)) in ribbons.iter().enumerate() {
@@ -85,7 +85,7 @@ pub(super) fn carve_blocks(
         .into_iter()
         .map(|p| {
             let bb = g::bbox(&p);
-            (p, bb)
+            (g::PreparedClip::new(p), bb)
         })
         .collect::<Vec<_>>()
     })
@@ -112,12 +112,12 @@ pub(super) fn carve_blocks(
         let mut polys = vec![pc.shape.clone()];
         for k in ribbon_bins.candidates(bb) {
             let (r, rb) = &ribbons[k];
-            if bb.0 > rb.2 || bb.2 < rb.0 || bb.1 > rb.3 || bb.3 < rb.1 {
+            if !g::boxes_meet(bb, *rb) {
                 continue;
             }
             polys = polys
                 .into_iter()
-                .flat_map(|p| g::difference(&p, r))
+                .flat_map(|p| r.difference(&p))
                 .collect();
             if polys.is_empty() {
                 break;

@@ -167,7 +167,7 @@ export interface UrbanStructure {
   centers: { id: number; point: Point; weight: number }[];
   districts: { id: number; center: number; phase: number; tissue: string; quarters: number[]; role?: string; wealth?: number; label?: string }[];
   history: { epoch: number; kind: string; center: number; area: number }[];
-  metrics: { targetArea: number; allocatedArea: number; streetArea: number; reservedArea: number; grossDensity: number; plannedPopulation: number; shortfallArea: number; components: number; accessAdded: number };
+  metrics: { targetArea: number; allocatedArea: number; streetArea: number; reservedArea: number; grossDensity: number; plannedPopulation: number; shortfallArea: number; components: number; accessAdded: number; blockArea?: number };
 }
 /** Land and edge streets a town holds (world metres), for the towns generated after it (`urban/neighbours.rs`). */
 /** A placed neighbour generated after this town (canonical order): the engine keeps a core sized to its own population free. */
@@ -245,7 +245,7 @@ export interface Partition {
   key: string;
   parcels: Parcel[];
   warnings: string[];
-  diagnostics?: { coveredArea: number; residualArea: number; overlapArea: number; unservedArea: number };
+  diagnostics?: { unservedArea: number };
   /** Present when structural block edits changed the input blocks: `parcels[].block` indexes `prepared.blocks`.
    * Every later stage reads the layout with `blocks = prepared.blocks` and `config.blockEdits = prepared.edits`. */
   prepared?: PreparedBlocks;
@@ -596,7 +596,7 @@ export async function createUrbanEngine(runtime?: ExecutionRuntime): Promise<Urb
   }
   const wasmInfo = (): WasmThreadsInfo => (pool ? { ...wasmThreadsInfo(), threads: pool.size } : wasmThreadsInfo());
   let terrain: SettlementTerrain | undefined;
-  // Resident products: the Rust instance keeps the exact (decimal round-tripped)
+  // Resident products: the Rust instance keeps the exact
   // layouts and partitions of the last stage under ids. `items` are the JS objects
   // handed to the caller; a later request carrying the same objects (or the
   // layoutsId) reuses the Rust copy instead of re-sending ≈5 MB of JSON.
@@ -690,7 +690,7 @@ export async function createUrbanEngine(runtime?: ExecutionRuntime): Promise<Urb
     } catch {
       return serial();
     } // The exact serial error: validation order spans all sites.
-    // Rust reparses the joined text: the same decimal round trip as the serial call.
+    // Rust reparses the joined text, which gives back the numbers of the serial call exactly.
     t.retain_layouts_json(json);
     return { layouts: parsed<Layout[]>(json), json };
   };
@@ -707,7 +707,7 @@ export async function createUrbanEngine(runtime?: ExecutionRuntime): Promise<Urb
     const jobs = ranges(count, pool.size).map(([a, b]): PoolArgs => ({ seed, config, start: String(a), end: String(b) }));
     const json = joinArrays(await pool.run('parcels-resident', jobs, { image }, a => t.urban_parcels_resident(seed, layoutsId, config, Number(a.start), Number(a.end))));
     const rust = t.retain_partitions_json(json);
-    // The pack of the retained (normalised) values, as the serial path returns.
+    // The pack of the retained values, as the serial path returns.
     if (packs(t)) return { pack: packBuffer(t.urban_parcel_pack_resident(rust, '')), rust };
     return { partitions: parsed<Partition[]>(json), rust };
   };

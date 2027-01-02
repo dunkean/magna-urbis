@@ -2,8 +2,8 @@
 //!
 //! The caller owns the session and must look up an existing session for reads.
 //! Invalidate before replacing terrain/layouts/partitions, including operations
-//! that can fail; publish a handle only after successful retention. Coordinates
-//! arrive already normalized by the boundary's existing decimal round trip.
+//! that can fail; publish a handle only after successful retention. The values
+//! are the generated ones, never a copy read back from text.
 
 use magna_urbis_core::{
     settlements,

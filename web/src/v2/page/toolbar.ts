@@ -14,9 +14,12 @@ import { isSharedRecipe, nextRootSeed, rootSeedFromText } from '../cityCode';
 import { translate } from '../i18n';
 import { automaticCulture } from '../environmentCultures';
 import { revive } from '../beta/tracing/blank';
+import { inDesktopApp } from '../desktopEngine';
+import { openGalleryInside } from './buildingGallery';
 
 export function mountToolbar(state: PageState, actions: PageActions): void {
   $('#project-links-open').onclick = () => actions.dialog('#project-links-dialog');
+  if (inDesktopApp()) openGalleryInside($<HTMLAnchorElement>('#building-gallery-open'));
 
   document.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-option]').forEach(input =>
     input.addEventListener('change', () => {

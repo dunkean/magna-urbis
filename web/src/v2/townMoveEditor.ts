@@ -253,8 +253,15 @@ export function mountTownMoveEditor(api: {
       clamp = (value: number, size: number): number => Math.max(100, Math.min(size - 100, value));
     answer.setAttribute('style', `left:${box.left - frame.left + clamp(at[0], box.width)}px;top:${box.top - frame.top + clamp(at[1] + 22, box.height)}px`);
   }
+  /** What the drawing reads from the page: the tool's own changes draw at once. */
+  const page = (): unknown[] => [api.projection(), api.getWorld(), api.getSettings?.().appearance, api.getSettings?.().appearance?.composition, api.busy(), working];
+  let drawn: unknown[] = [];
   function follow() {
-    draw();
+    const now = page();
+    if (now.some((value, i) => value !== drawn[i])) {
+      drawn = now;
+      draw();
+    }
     if (enabled) frame = requestAnimationFrame(follow);
   }
   function stop() {
@@ -287,6 +294,7 @@ export function mountTownMoveEditor(api: {
     hint.hidden = false;
     button.setAttribute('aria-pressed', 'true');
     api.map.classList.add('v2-moving-towns');
+    drawn = [];
     follow();
   }
   button.onclick = () => {

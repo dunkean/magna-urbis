@@ -346,6 +346,7 @@ mod tests {
                 court_lot: false,
                 court_kept: None,
                 ward: None,
+                house: None,
             };
             let parts = decayed(&lot, &o, body.clone());
             let roofed: f64 = parts

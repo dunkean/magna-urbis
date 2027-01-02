@@ -1,6 +1,6 @@
 import type { Point } from '../../../rust/bridge/housesContract';
 import type { Enclosure, Shape, MoatCrossing, MoatRun, MoatSpec as MoatLine } from '../../../rust/bridge/urban';
-import { MoatLineIndex, TERRAIN_MIN_SCARP, framedSection, nextStation, pathDistance, runArc, runEndTaper, runFrame, sectionDepth, stationDepth, stationWidth, type MoatLocation, type RunFrame } from '../render/moatLine';
+import { MoatLineIndex, TERRAIN_MIN_SCARP, framedSection, groundForm, nextStation, pathDistance, runArc, runEndTaper, runFrame, sectionDepth, stationDepth, stationWidth, type MoatLocation, type RunFrame } from '../render/moatLine';
 import { shapeBox, shapeContains } from '../render/city/model/geometry';
 import { moatBankRise, moatForm, moatSpec, type MoatForm } from '../render/moatModel';
 
@@ -34,7 +34,9 @@ interface Corridor {
 }
 interface CutRun {
   run: MoatRun;
+  /** The form its ground is dug in, and the shortest scarp of that ground (m). */
   form: MoatForm;
+  scarp: number;
   /** Nominal depth (m), for stations without engine heights. */
   depth: number;
   arc: number[];
@@ -120,7 +122,8 @@ export class UrbanGroundCuts {
               ys = crossing.path.map(p => p.y);
             return { crossing, x0: Math.min(...xs) - pad, y0: Math.min(...ys) - pad, x1: Math.max(...xs) + pad, y1: Math.max(...ys) + pad };
           });
-      this.runs.push(runs.map((run, ri) => ({ run, form, depth, arc: runArc(run), causeways: causeways.filter(c => c.crossing.run === ri) })));
+      const [dug, scarp] = groundForm(form);
+      this.runs.push(runs.map((run, ri) => ({ run, form: dug, scarp, depth, arc: runArc(run), causeways: causeways.filter(c => c.crossing.run === ri) })));
       this.forms.push(form);
       this.banks.push(bank);
       lines.push({ runs, bank });
@@ -185,11 +188,11 @@ export class UrbanGroundCuts {
   }
   private dug(at: MoatLocation, x: number, y: number, height: number): number {
     const cut = this.runs[at.circuit][at.run],
-      { run, form } = cut,
+      { run, form, scarp } = cut,
       k1 = nextStation(run, at.k),
       width = lerp(stationWidth(run, at.k), stationWidth(run, k1), at.t),
       frame = this.frame(cut),
-      section = frame ? framedSection(form, frame, at.k, k1, at.t, at.u, width, TERRAIN_MIN_SCARP) : height - sectionDepth(form, lerp(stationDepth(run, at.k, cut.depth), stationDepth(run, k1, cut.depth), at.t), width, at.u, TERRAIN_MIN_SCARP),
+      section = frame ? framedSection(form, frame, at.k, k1, at.t, at.u, width, scarp) : height - sectionDepth(form, lerp(stationDepth(run, at.k, cut.depth), stationDepth(run, k1, cut.depth), at.t), width, at.u, scarp),
       z = Math.min(height, section);
     return height - (height - z) * this.endTaper(cut, at, width) * this.causeway(cut, x, y);
   }

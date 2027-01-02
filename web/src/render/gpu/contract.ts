@@ -34,6 +34,8 @@ export interface ContourTint {
 export const CONTOUR_THIN_OPACITY = 0.7;
 /** Finished contourRaster canvases are immutable, with blue zero and alpha one at every texel. */
 export const opaqueContourPlates = new WeakSet<ImageSource | ImageData>();
+/** The smaller levels of an image, each half the last, drawn for their own size: averaged down, pen lines fade away. */
+export const drawnLevels = new WeakMap<ImageSource | ImageData, readonly ImageSource[]>();
 
 /** One named ink of a retained recording. Its buffer survives a season change. */
 export class ColorSlot {

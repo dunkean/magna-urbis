@@ -26,25 +26,33 @@ import { boundaryOf } from '../craftedBoundaries';
 import { craftedMageCity } from '../craftedMageCity';
 import { includeCraftedMassing } from '../craftedMassingBounds';
 import { roofCourseDirection, roofGrain, coverLayer, wallLayer, layerExtent, MATERIALS, type CoverGrain } from '../buildingMaterials';
-import { buildingPaintHash } from '../buildingPalette';
+import { buildingPaintHash, houseKey } from '../buildingPalette';
 import { paintedTint } from '../city/model/paint';
 import { roofPlaneLight, type RoofSun } from '../roofPlaneLight';
 import { buildingHeat, nightSnow, roofSnowShare, snowRoofTint } from '../roofSnow';
 import { roofSnowGrade } from '../cityBuildingPalette';
 import { mapGroundSnow } from '../seasonPalette';
 import { townCrownColor } from '../cityGrove';
+import { drawnEaves, hasGutters, renderedOver } from '../houseTypeFront';
+import { underEaves } from '../houseTrim';
 import { buildingPaint, showsCraftedHouses, type UrbanBuildingAppearance } from '../urbanBuildingStyle';
-import { building3dHeight, eachBuildingTriangle, isBuildingProjection, isYardMesh, type Building3dVisual, type BuildingTriangle } from '../urbanBuildingGeometry';
+import { building3dHeight, eachBuildingTriangle, isBuildingProjection, isYardMesh, type Building3dVisual, type BuildingTriangle, type OverviewVolume } from '../urbanBuildingGeometry';
 import type { BuildingFeatureLod } from '../urbanBuildingFeatureLod';
+import { hallFronted } from '../city3d/hallFront';
 import { massingLookOf, OPENING } from '../city3d/materials';
 import { volumeRoofPaint, volumeWallColor, type VolumeTownLook } from '../city/buildingLook';
 import type { CityBuilding } from '../city/model/contract';
-import { houseWallStyle } from '../houseWallArt';
-import { houseSurfaceLayer, HOUSE_TILE_LAYERS } from '../houseSurfaceTexture';
+import { houseWallStyle, plasteredTimber } from '../houseWallArt';
+import type { BuildingColorSlots, FaceOf, PaintTier } from './buildingsSlots';
+import { addDrawing, houseSurfaceLayer, HOUSE_TILE_LAYERS } from '../houseSurfaceTexture';
 import { roofFaceForm } from '../houseRoofArt';
 import { houseSurfaceMapper } from '../houseSurfaceUv';
 import { cityPaletteLook } from '../style/cityPalette';
 import { electricTown } from '../cityNight';
+import { houseRecord } from '../houseTypes';
+import { townOf } from '../houseNeighbours';
+import { DERELICT, houseWear, PLAIN_WEAR, underRender, wearCode } from '../houseWear';
+import { wornPieces } from './houseWearPieces';
 import { frontGlass, frontPaint, LEAF_SHARE, openingStyle, type FrontPaint } from '../houseFrontPaint';
 
 export type Vec3 = [number, number, number];
@@ -103,18 +111,30 @@ export function buildingBounds(building: Building3dVisual, crafted = false): Bui
 export const buildingGround = (building: Building3dVisual): number => (/^city3d-(wall|bridge|quay|harbour|stairs)/.test(building.id) || !Number.isFinite(building.ground_z_m) ? Infinity : building.ground_z_m);
 
 /** Where a vertex stands: fills `out[0]` (the vertex's second float) and `out[1]` (its last float). `ground` is
- * buildingGround(building); `faceGround` the ground under this point when the face follows the terrain (yards). */
-export type BuildingSeat = (building: Building3dVisual, ground: number, x: number, y: number, z: number, faceGround: number | undefined, out: Float64Array) => void;
+ * buildingGround(building), or the one of a body standing lower; `faceGround` the ground under this point when the face follows the terrain (yards). */
+export interface BuildingSeat {
+  (building: Building3dVisual, ground: number, x: number, y: number, z: number, faceGround: number | undefined, out: Float64Array): void;
+  /** What seats a building on its own ground, which needs no relief: another thread makes the same seat (worldSeat). */
+  own?: { exaggeration: number; scaleInShader: boolean };
+}
 /** The separate 3D view: the absolute height, and the ground of the vertex its shader lifts with the exaggeration. */
 const viewSeat: BuildingSeat = (_building, ground, _x, _y, z, faceGround, out) => {
   out[0] = z;
   out[1] = faceGround ?? Math.min(z, ground);
 };
 
+/** The building as its detail draws it: the towers of the mages are remade for Extra and Ultra. */
+export const buildingPainted = (building: Building3dVisual, { appearance }: Pick<BuildingPaint, 'appearance'>): Building3dVisual =>
+  building.culture?.culture === 'wizard-city' && showsCraftedHouses(appearance) && !isBuildingProjection(building) ? craftedMageCity(building) : building;
+
 /** What paints the faces: the appearance, the scene's material catalogue, the town altitudes that set the snow. */
 export interface BuildingPaint {
   /** Workshop viewer can switch detail independently of the active town. */
   ultra?: boolean;
+  /** Houses next to the camera: at High as Extra draws them farther off, at Extra and Ultra with their trim (houseTrim.ts). */
+  near?: 'plain' | 'rich' | 'full';
+  /** Whose paint a level takes (levelPaint): the houses of Extra at the default detail, or those of High far off at Extra and Ultra. */
+  tier?: PaintTier;
   /** A cutaway viewer needs the very same painted exterior, in its pickable
    * vertex format. Consume the face here before the static GPU packing. */
   onFace?: (face: BuildingTriangle, color: Vec3, cls: number, layer: number, uv: ReturnType<ReturnType<typeof houseSurfaceMapper>> | undefined) => void;
@@ -218,6 +238,8 @@ interface LitWall {
   low: number;
   high: number;
   level: number;
+  /** Bays and window of its storeys, for the shader. */
+  bays: number;
 }
 interface LitOpening {
   normal: readonly number[];
@@ -229,14 +251,14 @@ interface LitOpening {
 const alongWall = (x: number, y: number, normal: readonly number[]): number => (y * normal[0] - x * normal[1]) / (Math.hypot(normal[0], normal[1]) || 1);
 /** Writes the light of the lit opening of its plane on each wall triangle, the lowest one (a door) first: both triangles
  * of a wall take the same. Boxes and overviews draw no opening: one stands every 32 m of their walls, in its own place. */
-function lightWalls(walls: readonly LitWall[], openings: readonly LitOpening[], drawn: number | undefined, crafted: boolean, slotted: boolean): void {
+function lightWalls(walls: readonly LitWall[], openings: readonly LitOpening[], drawn: boolean, crafted: boolean, slotted: boolean): void {
   // `at` is the place in a batch that may have grown since: its data is read from the batch.
   for (const wall of walls) {
     let lit: LitOpening | undefined;
     for (const o of openings)
       if (o.along > wall.low - 0.5 && o.along < wall.high + 0.5 && Math.abs(o.plane - wall.plane) < 0.35 && o.normal[0] * wall.normal[0] + o.normal[1] * wall.normal[1] > 0.95 && (!lit || o.height < lit.height - 0.1 || (o.height < lit.height + 0.1 && o.along < lit.along)))
         lit = o;
-    const place = drawn === undefined || crafted ? (wall.level > 10 && slotted ? wall.low : undefined) : drawn;
+    const place = !drawn || crafted ? (wall.level > 10 && slotted ? wall.low : undefined) : wall.bays;
     if (!lit && place === undefined) continue;
     const along = lit ? lit.along : place!,
       height = lit ? lit.height : 1.4,
@@ -268,7 +290,7 @@ const LIT_CLASS = 32;
  * joinery the shader draws (OPENING_GLSL). */
 type Aperture = 'door' | 'window' | 'entry' | 'light';
 /** The uses whose windows may have shutters. */
-const SHUTTERED = /dwelling|house|lodging|inn|shop|craft|workshop/;
+const SHUTTERED = /^(?!.*mill).*(dwelling|house|lodging|inn|shop|craft|workshop)/;
 /** Added to the style of an opening on its third paint channel, which no other vertical face takes this high. */
 const OPENING_MARK = 64;
 const DOOR_COLOR = rgb('#826549');
@@ -276,34 +298,62 @@ const GER_CLOTH = { roof: rgb('#e7ddca'), wall: rgb('#e4d8bf') };
 /** Classes of a lot boundary strip, whose normal holds the side of the line of each vertex: a side face, the level top. */
 const STRIP_SIDE_CLASS = 33,
   STRIP_TOP_CLASS = 34;
-/** The matches of the two material id patterns read for every triangle, kept per id (a scene has a few dozen ids). */
-const displayMaterials = new Map<string, RegExpExecArray | null>(),
-  materialTints = new Map<string, RegExpExecArray | null>();
-function displayMaterial(id: string): RegExpExecArray | null {
-  let m = displayMaterials.get(id);
-  if (m === undefined) {
-    if (displayMaterials.size > 4096) displayMaterials.clear();
-    displayMaterials.set(id, (m = /^city3d:(cover|wall):([a-z]+)$/.exec(id)));
-  }
-  return m;
+/** What a material id says, read once per id: a town has a few thousand of them and millions of triangles. */
+interface MaterialRead {
+  /** The `@rrggbb` / `@rgb` tint at its end, and the id without it. */
+  tint: RegExpExecArray | null;
+  id: string;
+  /** Kind and name of a display material `city3d:<cover|wall>:<key>`, without its tint. */
+  display: RegExpExecArray | null;
+  /** A door or a window, lit or not; the same, unlit. */
+  opening: boolean;
+  unlit: string;
+  /** The cover a roof face has for the snow; undefined where no snow lies. */
+  cover?: string;
+  /** Snow may lie on it. */
+  snowy: boolean;
+  fitting: boolean;
 }
-/** The `@rrggbb` / `@rgb` tint suffix of a material id. */
-function materialTint(raw: string | undefined): RegExpExecArray | null {
-  const key = raw ?? '';
-  let m = materialTints.get(key);
-  if (m === undefined) {
-    if (materialTints.size > 4096) materialTints.clear();
-    materialTints.set(key, (m = /@([0-9a-f]{6}|[0-9a-f]{3})$/.exec(key)));
+const materialReads = new Map<string, MaterialRead>();
+let lastRaw: string | undefined, lastRead: MaterialRead | undefined;
+function readMaterial(raw: string): MaterialRead {
+  if (raw === lastRaw) return lastRead!;
+  let read = materialReads.get(raw);
+  if (!read) {
+    if (materialReads.size > 8192) materialReads.clear();
+    const tint = /@([0-9a-f]{6}|[0-9a-f]{3})$/.exec(raw),
+      id = tint ? raw.slice(0, tint.index) : raw;
+    materialReads.set(
+      raw,
+      (read = {
+        tint,
+        id,
+        display: /^city3d:(cover|wall):([a-z]+)$/.exec(id),
+        opening: id === 'city3d:wall:opening' || id === 'city3d:wall:lit',
+        unlit: raw.replace(/^city3d:wall:lit(?=@|$)/, 'city3d:wall:opening'),
+        cover: /^city3d:cover:([a-z]+)/.exec(raw)?.[1],
+        snowy: !/^city3d:(wall|tree|road|water)/.test(raw),
+        fitting: isRoofFittingMaterial(raw),
+      }),
+    );
   }
-  return m;
+  lastRaw = raw;
+  return (lastRead = read);
 }
+const displayMaterial = (id: string): RegExpExecArray | null => readMaterial(id).display;
+const materialTint = (raw: string | undefined): RegExpExecArray | null => readMaterial(raw ?? '').tint;
+/** Math.hypot costs ten times this. */
+const length2 = (x: number, y: number): number => Math.sqrt(x * x + y * y);
+const length3 = (v: readonly number[]): number => Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
 /** Grain class of a face from its display material id `city3d:<cover|wall>:<key>`; 0 (no grain) for openings, roads,
  * trees, snow huts, ruins and native materials. */
-function materialClass(id: string | undefined, normal: readonly number[], culture: string): number {
+function materialClass(id: string | undefined, normal: readonly number[], culture: string, crafted = false): number {
   const m = displayMaterial(id ?? '');
   if (!m) return 0;
+  // Close up, the timber walls of these towns are render between posts: the boards are drawn by their own faces.
+  if (crafted && m[2] === 'timber' && plasteredTimber.has(culture)) return WALL_CLASS.plaster;
   if (m[1] === 'wall') return WALL_CLASS[m[2]] ?? 0;
-  const grain = roofGrain(m[2], Math.abs(normal[2]) > 0.995 * (Math.hypot(normal[0], normal[1], normal[2]) || 1), culture);
+  const grain = roofGrain(m[2], Math.abs(normal[2]) > 0.995 * (length3(normal) || 1), culture);
   return grain ? ROOF_CLASS[grain] : 0;
 }
 
@@ -322,7 +372,7 @@ export function craftedLayer(face: BuildingTriangle, id: string, culture: string
   // from horizontal logs. Both triangles span the whole rectangular post.
   if (m?.[1] === 'wall' && (m[2] === 'wood' || m[2] === 'timber') && houseWallStyle(culture, m[2]) === 'logs') {
     const [a, b, c] = face.points;
-    const span = Math.max(Math.hypot(a[0] - b[0], a[1] - b[1]), Math.hypot(a[0] - c[0], a[1] - c[1]), Math.hypot(b[0] - c[0], b[1] - c[1]));
+    const span = Math.max(length2(a[0] - b[0], a[1] - b[1]), length2(a[0] - c[0], a[1] - c[1]), length2(b[0] - c[0], b[1] - c[1]));
     const height = Math.max(a[2], b[2], c[2]) - Math.min(a[2], b[2], c[2]);
     // The thin boards and raking braces are also cut from a single piece.
     if (span < 0.42 || height < 0.24 || (face.material && Math.abs(face.normal[2]) > 0.1)) return houseSurfaceLayer('wall', culture, 'joinery');
@@ -357,8 +407,12 @@ interface BuildingInk {
   tone: number;
   role: string;
   house: boolean;
+  /** Drawn from its own plan (shapes/solid.ts), which chose its covers: they keep their colour at every level and distance. */
+  planned: boolean;
   /** A crafted house (showsCraftedHouses): its detail paint stays its own. */
   crafted: boolean;
+  /** A timber house without posts on its walls. */
+  rendered: boolean;
   buildingValue?: number;
   /** Value factors of the painted roof fittings on their roof's colour (CityPaletteLook.roofFittings). */
   fittings?: Readonly<{ chimney: number; skylight: number }>;
@@ -371,6 +425,8 @@ interface BuildingInk {
   colorSlots?: BuildingTriangle['materials'];
   /** Its ground snow (mapGroundSnow), which its roof faces hold a share of. */
   snow: number;
+  /** Its age, as the look table carries it (houseWear.ts). */
+  wear: number;
   /** Its panes, read for its first window. */
   glass?: Vec3;
   /** The paint of its joinery, read for its first opening. */
@@ -383,6 +439,8 @@ interface BuildingInk {
   lastSlots?: BuildingTriangle['materials'];
   lastRoof?: { color: Vec3; gain: number; family: number };
 }
+/** Its age: the one chosen for it or its town, else that of its own life. */
+const wearOf = (building: Building3dVisual, paint: BuildingPaint): number => houseWear(building, paint.appearance.wear ? { wear: paint.appearance.wear, ownWear: true } : paint.look?.item(building.id)?.paint);
 function buildingInk(building: Building3dVisual, paint: BuildingPaint): BuildingInk {
   const appearance = paint.appearance,
     ground = buildingGround(building),
@@ -399,10 +457,12 @@ function buildingInk(building: Building3dVisual, paint: BuildingPaint): Building
   return {
     building,
     culture: building.culture?.culture ?? '',
-    tone: Math.round((buildingPaintHash(building.id) / 0xffffffff) * 15) / 15,
+    tone: Math.round((buildingPaintHash(houseKey(building)) / 0xffffffff) * 15) / 15,
     role: `${programme?.role ?? ''}${programme?.landmark ? ' monument' : ''}`,
     house,
     crafted: house && showsCraftedHouses(appearance),
+    planned: paintedHouse && appearance.style !== 'silhouette' && !!(building.volumes as OverviewVolume[] | undefined)?.some(v => v.shapePlan),
+    rendered: house && renderedOver(building as Parameters<typeof renderedOver>[0]),
     buildingValue: paintedHouse ? look.buildingValue : undefined,
     fittings: paintedHouse ? look.roofFittings : undefined,
     inset,
@@ -410,9 +470,9 @@ function buildingInk(building: Building3dVisual, paint: BuildingPaint): Building
     catalogue: { materials: paint.materials as HouseMaterial[] },
     colors: new Map(),
     snow: appearance.style !== 'silhouette' && appearance.diagnostic === 'none' ? mapGroundSnow(paint.snowAltitudes.get(building.id) ?? building.ground_z_m, appearance.roofSnow) : 0,
+    wear: paintedHouse && appearance.style === 'cartographic' ? wearCode(wearOf(building, paint), appearance.roof === 'flat' ? PLAIN_WEAR : underRender(building.culture?.culture ?? '')) : 0,
   };
 }
-type FaceOf = Pick<BuildingTriangle, 'surface' | 'materials' | 'normal'>;
 /** The colour of a face before its snow (aperture joinery included), the town look's paint of its pan, and its grain
  * class: what both the vertex colours and the look tables write. */
 function faceLook(ink: BuildingInk, face: FaceOf, raw: string, aperture: Aperture | undefined, paint: BuildingPaint): { color: Vec3; townRoof?: { color: Vec3; gain: number; family: number }; cls: number } {
@@ -431,7 +491,7 @@ function faceLook(ink: BuildingInk, face: FaceOf, raw: string, aperture: Apertur
   // A face of the volume's cover takes its pan's paint; one of its walls (not an opening) the town's wall colour.
   let townRoof: { color: Vec3; gain: number; family: number } | undefined;
   const mushroomCap = face.surface === 'roof' && tm?.[1].length === 6 && (raw.startsWith('city3d:cover:cuticle@') || raw.startsWith('city3d:cover:pores@'));
-  const explicitDetailPaint = mushroomCap || (ink.crafted && !!tm && (id?.includes('@') || (raw !== face.materials.cladding && raw !== face.materials.coating)));
+  const explicitDetailPaint = mushroomCap || ((ink.crafted || ink.planned) && !!tm && (id?.includes('@') || (raw !== face.materials.cladding && raw !== face.materials.coating)));
   if (massing && face.surface === 'roof' && id?.startsWith('city3d:cover:') && !explicitDetailPaint) {
     if (face.normal !== ink.lastNormal || face.materials !== ink.lastSlots) {
       const p = volumeRoofPaint(paint.look!.frame, item!, { ...massing, normal: face.normal });
@@ -489,9 +549,9 @@ function faceLook(ink: BuildingInk, face: FaceOf, raw: string, aperture: Apertur
   }
   // The original aperture is almost black; leave enough daylight for glazing and joinery to read.
   if (aperture === 'door') c = DOOR_COLOR;
-  else if (aperture === 'window') c = ink.glass ??= rgb(frontGlass(building.id));
+  else if (aperture === 'window') c = ink.glass ??= rgb(frontGlass(houseKey(building), !!houseRecord(building)));
   else if (aperture && appearance.style === 'cartographic' && appearance.diagnostic === 'none') {
-    const front = (ink.front ??= frontPaint(building.id, culture));
+    const front = (ink.front ??= frontPaint(houseKey(building), culture));
     const color = aperture === 'entry' ? (ink.entry ??= rgb('#' + front.door)) : (ink.light ??= rgb('#' + (shuttered(front, ink.role) ? front.shutter! : front.jamb)));
     return { color, cls: 1 };
   }
@@ -500,7 +560,11 @@ function faceLook(ink: BuildingInk, face: FaceOf, raw: string, aperture: Apertur
   const textured = !!appearance.textured && !craftedMode(appearance.roof),
     solid = ink.house && (appearance.roof === 'minimal' || (appearance.roof === 'flat' && face.surface === 'roof'));
   const cls =
-    !textured && !solid && face.surface !== 'yard' && appearance.style === 'cartographic' && appearance.diagnostic === 'none' ? (townRoof ? townRoof.family : materialClass(townWall && item!.paint?.wall ? `city3d:wall:${item!.paint.wall}` : id, face.normal, culture)) : 0;
+    !textured && !solid && face.surface !== 'yard' && appearance.style === 'cartographic' && appearance.diagnostic === 'none'
+      ? townRoof
+        ? townRoof.family
+        : materialClass(townWall && item!.paint?.wall ? `city3d:wall:${item!.paint.wall}` : id, face.normal, culture, ink.crafted || ink.rendered)
+      : 0;
   return { color: c, townRoof, cls };
 }
 /** Code 35 + class marks a house roof for the world plan shader (planRoofs), up to class 28. */
@@ -508,150 +572,33 @@ const roofCode = (paint: BuildingPaint, ink: BuildingInk, surface: BuildingTrian
 
 const shuttered = (front: FrontPaint, role: string): boolean => !!front.shutter && SHUTTERED.test(role) && !role.includes('monument');
 
-/** One colour slot of the world view: what the paint of a face reads, besides the look. */
-export interface ColorSlot extends FaceOf {
-  building: Building3dVisual;
-  raw: string;
-  aperture?: Aperture;
-  /** Eighths of its building's ground snow the face holds (roofSnowShare), in every season. */
-  share: number;
-  /** A crafted face drawn from the house surface atlas: its colour takes the snow tint, no mantle. */
-  project: boolean;
+const tiers = new WeakMap<BuildingPaint, Partial<Record<PaintTier | 'trimmed', BuildingPaint>>>();
+function tierPaint(paint: BuildingPaint, tier: PaintTier | 'trimmed'): BuildingPaint {
+  let made = tiers.get(paint);
+  if (!made) tiers.set(paint, (made = {}));
+  return (made[tier] ??= tier === 'trimmed' ? { ...paint, near: paint.appearance.roof === 'ultra' ? 'full' : 'rich' } : { ...paint, tier, ...(tier === 'near' ? { near: 'plain' } : {}), appearance: { ...paint.appearance, roof: tier === 'near' ? 'crafted' : 'v2' } });
 }
-/** Material slot objects by identity (the massing looks are kept by identity too), for the slot keys. */
-const slotIds = new WeakMap<object, number>();
-let slotIdNext = 0;
-const slotIdOf = (slots: object): number => {
-  let id = slotIds.get(slots);
-  if (id === undefined) slotIds.set(slots, (id = slotIdNext++));
-  return id;
-};
-/** Raw material strings by number, for the slot hashes: a town uses a few thousand of them. */
-const rawIds = new Map<string, number>();
-const rawIdOf = (raw: string): number => {
-  let id = rawIds.get(raw);
-  if (id === undefined) rawIds.set(raw, (id = rawIds.size));
-  return id;
-};
-const normalWords = new Float64Array(3),
-  normalBits = new Uint32Array(normalWords.buffer);
-const sameNumber = (a: number, b: number): boolean => a === b || (a !== a && b !== b);
-/** The slots of one building at one level, by hash, and how many meshes (built levels, jobs) hold them. */
-interface SlotOwner {
-  holds: number;
-  slots: Map<number, number>;
+/** The paint of a level of houses, counted from the detailed one. Finer: Extra's houses at the default detail; at Extra and Ultra their own, then
+ * trimmed next to the camera. The detailed one is High's at all three. */
+export function levelPaint(paint: BuildingPaint, level: number): BuildingPaint {
+  if (!craftedMode(paint.appearance.roof)) return level < 0 ? tierPaint(paint, 'near') : paint;
+  return level === 0 ? tierPaint(paint, 'far') : level < -1 ? tierPaint(paint, 'trimmed') : paint;
 }
-/** The colour slots of a town's meshes, shared by every look of one geometry (buildingsLayer.ts): one per building,
- * level, surface, material, pan and snow share, never depending on the look. They live as long as the levels that draw
- * them (BuildingBlockCache holds and releases them): a crafted house has close to three hundred, and those of every
- * house once seen near filled the page's memory in a large town. Freed slots are given out again, so the look tables
- * keep the size of the most levels held at once. */
-export class BuildingColorSlots {
-  readonly list: (ColorSlot | undefined)[] = [];
-  /** By level: the slots of each scene building. */
-  private readonly owners: Map<Building3dVisual, SlotOwner>[] = [];
-  private readonly free: number[] = [];
-  private reused?: number[];
-  private level = 0;
-  private last = -1;
-  private lastBuilding?: Building3dVisual;
-  private lastOwner?: SlotOwner;
-  get length(): number {
-    return this.list.length;
-  }
-  /** The level the next slots belong to (blockPart). */
-  at(level: number): void {
-    if (level === this.level) return;
-    this.level = level;
-    this.last = -1;
-    this.lastBuilding = this.lastOwner = undefined;
-  }
-  private ownerOf(building: Building3dVisual, level: number): SlotOwner {
-    const owners = (this.owners[level] ??= new Map());
-    let owner = owners.get(building);
-    if (!owner) owners.set(building, (owner = { holds: 0, slots: new Map() }));
-    return owner;
-  }
-  /** A mesh of these buildings at this level is made: it keeps their slots until `release`. */
-  hold(buildings: readonly Building3dVisual[], level: number): void {
-    for (const building of buildings) this.ownerOf(building, level).holds++;
-  }
-  /** That mesh is gone: the slots no other one holds are free. */
-  release(buildings: readonly Building3dVisual[], level: number): void {
-    const owners = this.owners[level];
-    if (!owners) return;
-    this.last = -1;
-    this.lastBuilding = this.lastOwner = undefined;
-    for (const building of buildings) {
-      const owner = owners.get(building);
-      if (!owner || --owner.holds > 0) continue;
-      for (const index of owner.slots.values()) {
-        this.list[index] = undefined;
-        this.free.push(index);
-      }
-      owners.delete(building);
-    }
-  }
-  takeReused(): number[] | undefined {
-    const reused = this.reused;
-    this.reused = undefined;
-    return reused;
-  }
-  slot(building: Building3dVisual, face: FaceOf, raw: string, aperture: Aperture | undefined, share: number, project: boolean, source = building): number {
-    const n = face.normal,
-      last = this.list[this.last];
-    if (last && this.lastBuilding === source && last.normal === n && last.materials === face.materials && last.raw === raw && last.surface === face.surface && last.share === share && last.aperture === aperture && last.project === project && last.building === building)
-      return this.last;
-    const owner = this.lastBuilding === source && this.lastOwner ? this.lastOwner : this.ownerOf(source, this.level),
-      projection = isBuildingProjection(building);
-    // Adding zero turns -0 into 0.
-    for (let i = 0; i < 3; i++) normalWords[i] = n[i] + 0;
-    let hash = Math.imul(slotIdOf(face.materials), 0x9e3779b1) ^ Math.imul(rawIdOf(raw), 0x85ebca6b) ^ (share * 64 + (aperture ? aperture.length * 8 : 0) + (project ? 4 : 0) + (projection ? 2 : 0) + face.surface.length);
-    for (let i = 0; i < 6; i++) hash = Math.imul(hash ^ normalBits[i] ^ (hash >>> 15), 0x2c1b3c6d);
-    let index: number | undefined;
-    for (let key = (hash ^ (hash >>> 13)) & 0x3fffffff; ; key = (key + 1) & 0x3fffffff) {
-      index = owner.slots.get(key);
-      if (index === undefined) {
-        index = this.free.pop();
-        if (index === undefined) index = this.list.length;
-        else (this.reused ??= []).push(index);
-        owner.slots.set(key, index);
-        this.list[index] = { building, surface: face.surface, materials: face.materials, normal: n, raw, aperture, share, project };
-        break;
-      }
-      const held = this.list[index]!,
-        m = held.normal;
-      if (
-        held.materials === face.materials &&
-        held.raw === raw &&
-        held.surface === face.surface &&
-        held.share === share &&
-        held.aperture === aperture &&
-        held.project === project &&
-        sameNumber(m[0], n[0]) &&
-        sameNumber(m[1], n[1]) &&
-        sameNumber(m[2], n[2]) &&
-        isBuildingProjection(held.building) === projection
-      )
-        break;
-    }
-    this.lastBuilding = source;
-    this.lastOwner = owner;
-    this.last = index;
-    return index;
-  }
-}
+
 /** The look table entries of slots `from` to `to` in `paint` (its appearance, season and town look), four floats each
  * at 4 x slot of `out`: the colour (a crafted face's under its snow tint), then the snow (fifteenths of a mantle the
- * shader lays) + 16 x the face code (faceCode: class and grain gain) + BARE_EDGES on a face left without edge ink,
+ * shader lays) + 16 x the face code (faceCode: class and grain gain) + BARE_EDGES on a face left without edge ink + the
+ * age of its building (houseWear.ts wearCode),
  * which WORLD_BUILDING_VS reads. */
 export function slotLooks(slots: BuildingColorSlots, from: number, to: number, paint: BuildingPaint, out: Float32Array, inset = false): void {
-  let ink: BuildingInk | undefined;
+  let ink: BuildingInk | undefined,
+    own = paint;
   const organicInk = !!cityPaletteLook(paint.look?.frame.palette).organicInk;
   for (let s = from; s < to; s++) {
     const slot = slots.list[s];
     if (!slot) continue;
-    if (ink?.building !== slot.building) ink = buildingInk(slot.building, paint);
+    const tier = slot.tier ? tierPaint(paint, slot.tier) : paint;
+    if (ink?.building !== slot.building || own !== tier) ink = buildingInk(slot.building, (own = tier));
     const at = (s + (inset ? s & ~(LOOK_TABLE_WIDTH - 1) : 0)) * 4;
     if (inset) {
       const shift = at + LOOK_TABLE_WIDTH * 4;
@@ -664,7 +611,7 @@ export function slotLooks(slots: BuildingColorSlots, from: number, to: number, p
       out[at + 3] = -1;
       continue;
     }
-    const look = faceLook(ink, slot, slot.raw, slot.aperture, paint);
+    const look = faceLook(ink, slot, slot.raw, slot.aperture, own);
     let slopeLight = -(slot.normal[0] + slot.normal[1]) * 0.4,
       snow = (ink.snow * slot.share) / 8;
     if (paint.sun && snow) {
@@ -678,16 +625,24 @@ export function slotLooks(slots: BuildingColorSlots, from: number, to: number, p
     out[at] = color[0];
     out[at + 1] = color[1];
     out[at + 2] = color[2];
-    out[at + 3] = (snow > 0 && !showSwatch ? snowExtra(snow) : 0) + 16 * faceCode(roofCode(paint, ink, slot.surface, look.cls), look.townRoof?.gain) + (!organicInk && /^city3d:tree:/.test(slot.raw) ? BARE_EDGES : 0);
+    out[at + 3] = (snow > 0 && !showSwatch ? snowExtra(snow) : 0) + 16 * faceCode(roofCode(paint, ink, slot.surface, look.cls), look.townRoof?.gain) + (!organicInk && /^city3d:tree:/.test(slot.raw) ? BARE_EDGES : 0) + (/^city3d:(tree|water)/.test(slot.raw) ? 0 : ink.wear);
   }
 }
 /** Added to a look table entry whose face keeps no roof edge ink (WORLD_BUILDING_VS): the crowns and trunks of tree
  * dwellings, outside the styles that outline living surfaces (CityPaletteLook.organicInk). */
 export const BARE_EDGES = 16384;
 
+const NO_PATTERNS = new Map<string, MaterialPattern>();
+/** The chart of a boundary face, in the form of the house mapper's. */
+function boundaryChart(face: BuildingTriangle): ReturnType<ReturnType<typeof houseSurfaceMapper>> {
+  return p => face.chart![face.points.indexOf(p as BuildingTriangle['points'][number])];
+}
+/** A vertex under its building's ground stands at its own altitude: its height keeps this share of its depth, which the shader reads back for the grain alone. */
+export const BURIED_SHARE = 0.001;
 const seatOut = new Float64Array(2);
-/** The roof ink of a building by detail: an edit makes the block of 256 m around it again, with the houses it kept. */
-const edgeMasks = new WeakMap<Building3dVisual, Map<string, Uint8Array>>();
+/** The roof ink of a building by detail: an edit makes the block of 256 m around it again, with the houses it kept. The ink goes by the place of a
+ * triangle in its list, which changes with the windows that the buildings beside it close. */
+const edgeMasks = new WeakMap<Building3dVisual, { beside: string; masks: Map<string, Uint8Array> }>();
 /** The vertex groups of `buildings` around `origin` (map metres), at one level of detail: `overview` (capped bodies),
  * `featureLod` (small structural features dropped), `yardLevel` (lot boundaries as ribbons). */
 export function buildingBatches(
@@ -700,6 +655,8 @@ export function buildingBatches(
   seat: BuildingSeat = viewSeat,
   visualOf?: (source: Building3dVisual) => Building3dVisual,
   panels?: FacadePanels,
+  /** Takes the house drawings these meshes show. */
+  drawings?: Uint32Array,
 ): BuildingBatchData[] {
   // Vertices go straight into one growing Float32Array per group. `seen` holds the colour objects already checked
   // against the palette (a building's faces share a few of them), so the palette is scanned once per colour, not once
@@ -707,7 +664,8 @@ export function buildingBatches(
   const appearance = paint.appearance,
     groups = new Map<string, { batch: BuildingBatchData; length: number; seen?: Set<Vec3> }>(),
     crafted = craftedMode(appearance.roof),
-    fx = visualEffects(appearance.roof),
+    trimmed = paint.near === 'full' ? 2 : paint.near === 'rich' ? 1 : 0,
+    fx = visualEffects(paint.near === 'plain' ? 'v2' : appearance.roof),
     ultra = paint.ultra ?? appearance.roof === 'ultra',
     ruinDetail = overview || appearance.roof === 'minimal' ? 0 : !crafted ? 1 : ultra ? 3 : 2,
     textured = !!appearance.textured && !crafted,
@@ -720,12 +678,12 @@ export function buildingBatches(
   for (const source of buildings) {
     // Box and crafted projections keep their own paint inputs, but their slots belong to the scene object.
     const original = visualOf ? visualOf(source) : source;
-    const building = patterns && original.culture?.culture === 'wizard-city' && !isBuildingProjection(original) ? craftedMageCity(original) : original;
+    const building = buildingPainted(original, paint);
     const culture = building.culture?.culture ?? '';
-    const h = buildingPaintHash(building.id);
+    const h = buildingPaintHash(houseKey(building));
     // Four lots can share one texture while retaining different course offsets and patinas.
     const finishOffset = (h >>> 30) * HOUSE_TILE_LAYERS;
-    const programme = (building as unknown as { programme?: { role?: string; landmark?: boolean } }).programme;
+    const programme = (building as unknown as { programme?: { role?: string; landmark?: boolean; massing?: unknown } }).programme;
     const ground = buildingGround(building);
     const house = Number.isFinite(ground) && !building.id.startsWith('city3d-') && !isYardMesh(building);
     const parcel = slots && isYardMesh(building) ? building.variant_id : '';
@@ -744,15 +702,23 @@ export function buildingBatches(
     const craftedHouse = house ? patterns : undefined;
     const mapper = craftedHouse ? houseSurfaceMapper(building) : undefined;
     const condition = building.historicalCondition;
-    const inhabited = culture !== 'necropolis' && (!condition || condition === 'occupied' || condition === 'underoccupied');
+    const age = slots && house && appearance.diagnostic === 'none' && appearance.style === 'cartographic' ? wearOf(building, paint) : 0;
+    // Nobody lights a lamp nor waters a flower in a house about to fall.
+    const inhabited = culture !== 'necropolis' && age < DERELICT && (!condition || condition === 'occupied' || condition === 'underoccupied');
     const finishProfile = slots && craftedHouse ? (culture === 'medina' || culture === 'maghreb' ? 1 : electricTown(culture) ? 2 : 0) + (inhabited ? 0 : 4) : 0;
     const glow = house && !textured && inhabited ? nightGlow(building.function, building3dHeight(building), ((h >>> 8) & 255) / 256, !!programme?.landmark) : 0;
     // Modern towns light nearly every building, offices too; a tall one has its storeys of windows drawn by the shader.
     const electricCulture = electricTown(culture),
       rise = house && !textured && inhabited && culture !== 'post-apocalyptic-ruins' ? building3dHeight(building) : 0,
       storeyed = rise > 13 && !WINDOWLESS.test(`${programme?.role ?? ''} ${building.function}`),
-      electric = storeyed ? 13 + (h & 1) + (rise > 25 ? 1 : 0) : rise > 0 && ((h >>> 20) & 15) < 14 ? 11 + (h & 1) : 0,
-      tower = storeyed && electricCulture && !paint.onFace;
+      // A documented house or a public hall seen close has the windows of its own plan; from afar the shader gives it plain ones, one by one.
+      documented = storeyed && (!!houseRecord(building) || hallFronted(programme?.massing)),
+      electric = storeyed && !(documented && !overview) ? 13 + (h & 1) + (rise > 25 ? 1 : 0) : rise > 0 && ((h >>> 20) & 15) < 14 ? 11 + (h & 1) : 0,
+      tower = storeyed && electricCulture && !paint.onFace && !(documented && !overview),
+      // In half metres for the shader (storeyBays, storeyPane): the width of a bay by fours, then the window; 0, a strip from
+      // end to end, is for concrete and glass.
+      bays = ((h >>> 16) % 64) / 2,
+      punched = (((h >>> 16) % 16) * 4 + 1 + ((h >>> 20) & 1)) / 2;
     litWalls.length = litOpenings.length = 0;
     const role = `${programme?.role ?? ''}${programme?.landmark ? ' monument' : ''}`;
     let front: FrontPaint | undefined;
@@ -763,20 +729,21 @@ export function buildingBatches(
     const paintFace = (face: BuildingTriangle, edges = 0, snow = 0, share = 0): void => {
       const sourceMaterial = face.material ?? (face.surface === 'roof' ? face.materials.cladding : face.materials.coating);
       if (culture === 'necropolis' && /^city3d:wall:(opening|lit|door|window)(@|$)/.test(sourceMaterial)) return;
-      const raw = inhabited ? sourceMaterial : sourceMaterial.replace(/^city3d:wall:lit(?=@|$)/, 'city3d:wall:opening'),
-        tm = materialTint(raw);
-      const id = tm ? raw.slice(0, tm.index) : raw;
+      const raw = inhabited ? sourceMaterial : readMaterial(sourceMaterial).unlit,
+        { tint: tm, id, display, opening: isOpening } = readMaterial(raw),
+        normal = face.normal,
+        steep = normal[2];
       // The massing uses the same aperture ID for ordinary windows and entry doors. Both
       // triangles of the door reach its threshold, including volumes on a lower terrace. A tipi's flap, up the slope of its
       // cover, is no joinery: it keeps its plain colour.
       let aperture: 'door' | 'window' | undefined;
-      if (craftedHouse && (id === 'city3d:wall:opening' || id === 'city3d:wall:lit') && Math.abs(face.normal[2]) < 0.5 * Math.hypot(face.normal[0], face.normal[1], face.normal[2])) {
-        const threshold = (face.ground?.[0] ?? ground) + 0.3;
+      if (craftedHouse && isOpening && Math.abs(steep) < 0.5 * length3(normal)) {
+        const threshold = (face.seat ?? ground) + 0.3;
         aperture = face.entrance || face.points.some(p => p[2] <= threshold) ? 'door' : 'window';
       }
       // The other details keep one flat rectangle per opening: its place on the rectangle and its style go with each vertex.
       let opening: { points: BuildingTriangle['points']; end: boolean[]; low: number; style: number } | undefined;
-      if (slots && house && !craftedHouse && inhabited && appearance.roof !== 'minimal' && (id === 'city3d:wall:opening' || id === 'city3d:wall:lit') && Math.abs(face.normal[2]) < 0.02) {
+      if (slots && house && !craftedHouse && inhabited && appearance.roof !== 'minimal' && isOpening && Math.abs(steep) < 0.02) {
         let left = Infinity,
           right = -Infinity,
           low = Infinity;
@@ -790,32 +757,37 @@ export function buildingBatches(
           middle = (left + right) / 2,
           wide = (right - left) / level;
         if (wide > 0.45 && wide < 3) {
-          const door = !!face.entrance || low <= (face.ground?.[0] ?? ground) + 0.3,
-            leaves = !door && shuttered((front ??= frontPaint(building.id, culture)), role),
+          const door = !!face.entrance || low <= (face.seat ?? ground) + 0.3,
+            leaves = !door && shuttered((front ??= frontPaint(houseKey(building), culture)), role),
             end = face.points.map(p => p[1] * face.normal[0] - p[0] * face.normal[1] > middle),
             flat = leaves ? (LEAF_SHARE * wide) / level : 0;
           const points = leaves ? (face.points.map((p, i) => [p[0] - (end[i] ? 1 : -1) * flat * face.normal[1], p[1] + (end[i] ? 1 : -1) * flat * face.normal[0], p[2]]) as BuildingTriangle['points']) : face.points;
-          opening = { points, end, low, style: openingStyle(building.id, door, leaves) };
+          opening = { points, end, low, style: openingStyle(houseKey(building), door, leaves) };
         }
       }
       // Keep lot boundaries matte. Only the near mesh carries metric grain,
       // never a house atlas or reflective normal map.
       // The shader draws the windows of a tower: the mesh keeps its doors.
-      if (tower && (id === 'city3d:wall:opening' || id === 'city3d:wall:lit') && face.points.every(p => p[2] > ground + 2.6)) return;
+      if (tower && isOpening && face.points.every(p => p[2] > ground + 2.6)) return;
       const solid = house && (appearance.roof === 'minimal' || (appearance.roof === 'flat' && face.surface === 'roof'));
       const layer = textured && !solid && !snow && face.surface !== 'yard' ? materialLayer(id ?? (face.surface === 'roof' ? face.materials.cladding : face.materials.coating)) : -1;
+      // A boundary wall brings its own place in the house drawings; where they are not loaded, its grain takes the same one.
+      const boundary = slots && face.chart;
       const drawing =
-        tower && !aperture && face.surface !== 'roof' && displayMaterial(id ?? '')?.[1] === 'wall'
+        tower && !aperture && face.surface !== 'roof' && display?.[1] === 'wall'
           ? 0
           : aperture
-            ? houseSurfaceLayer('wall', culture, aperture)
-            : craftedHouse && (slots || snow < 0.4) && face.surface !== 'yard'
-              ? craftedLayer(face, id ?? '', culture, craftedHouse, programme?.role ?? '')
+            ? face.sheet
+              ? 0
+              : houseSurfaceLayer('wall', culture, aperture)
+            : boundary || (craftedHouse && (slots || snow < 0.4) && face.surface !== 'yard')
+              ? craftedLayer(face, id ?? '', culture, patterns ?? NO_PATTERNS, programme?.role ?? '')
               : 0;
+      if (drawing && drawings) addDrawing(drawings, drawing);
       const finish = drawing && !aperture ? drawing + finishOffset : drawing;
-      const project = drawing && mapper ? mapper(face, id ?? '', !!aperture) : undefined;
+      const project = drawing && boundary ? boundaryChart(face) : drawing && mapper ? mapper(face, id ?? '', !!aperture) : undefined;
       const lateral = face.lateral,
-        grain = slots && !overview && id === 'city3d:yard:hedge' ? 17 : parcel === 'yard:wall' ? WALL_CLASS.stone : parcel === 'yard:fence' && !id.includes('ironwork') ? (id.endsWith(':wattle') ? WALL_CLASS.wattle : WALL_CLASS.wood) : -1,
+        grain = boundary && face.surface === 'yard' ? materialClass(id, face.normal, culture) : slots && !overview && id === 'city3d:yard:hedge' ? 17 : parcel === 'yard:fence' && !id.includes('ironwork') ? (id.endsWith(':wattle') ? WALL_CLASS.wattle : WALL_CLASS.wood) : -1,
         // Codes 32 to 34 belong to the face whatever its look: a lit window, the side and top of a lot boundary strip.
         fixed = lateral ? (face.normal[2] > 0.5 ? STRIP_TOP_CLASS : STRIP_SIDE_CLASS) : id === 'city3d:wall:lit' ? LIT_CLASS : grain;
       let c: Vec3 | undefined,
@@ -833,7 +805,7 @@ export function buildingBatches(
         // Roofs use the otherwise empty wall-light channel for their three seam bits.
         green = edges >> 3;
         // A roof has no glow position. Its third channel can carry the flat cover's direction without enlarging the mesh.
-        if (!project && face.surface === 'roof' && Math.hypot(face.normal[0], face.normal[1]) < 0.02) blue = flatDirection;
+        if (!project && face.surface === 'roof' && length2(normal[0], normal[1]) < 0.02) blue = flatDirection;
         code = Math.max(0, fixed);
         key = 'slot';
       } else {
@@ -864,7 +836,7 @@ export function buildingBatches(
       // The material occupies 4 banks of 128 tiles. Keep the local finish
       // separate for lookups and pack only the GPU copy of its index.
       const packed = finish ? finish + finishProfile * 512 : 0;
-      const unit = (1 + (faceCode(code, gain) + packed * 1024) / 32) / (lateral ? 1 : Math.hypot(face.normal[0], face.normal[1], face.normal[2]) || 1);
+      const unit = (1 + (faceCode(code, gain) + packed * 1024) / 32) / (lateral ? 1 : length3(normal) || 1);
       let group = groups.get(key);
       if (!group) {
         const mean = MATERIALS.layers[layer]?.mean_rgb;
@@ -885,7 +857,12 @@ export function buildingBatches(
         grown.set(batch.data.subarray(0, group.length));
         batch.data = grown;
       }
-      const data = batch.data;
+      const data = batch.data,
+        faceGround = face.seat ?? ground,
+        sides = edges & 7,
+        nx = normal[0] * unit,
+        ny = normal[1] * unit,
+        nz = lateral ? 0 : steep * unit;
       let at = group.length;
       if ((glow || electric) && !project && !lateral && Math.abs(face.normal[2]) < 0.3) {
         const n = face.normal,
@@ -898,7 +875,7 @@ export function buildingBatches(
             twin = litOpenings.at(-1);
           if (twin && twin.plane === plane && Math.abs(twin.along - along) < 1 && Math.abs(twin.height - height) < 0.2) twin.along = (twin.along + along) / 2;
           else litOpenings.push({ normal: n, plane, along, height });
-        } else if (face.surface === 'wall' || displayMaterial(id ?? '')?.[1] === 'wall') {
+        } else if (face.surface === 'wall' || display?.[1] === 'wall') {
           let low = Infinity,
             high = -Infinity;
           for (let i = 0; i < points.length; i++) {
@@ -906,20 +883,21 @@ export function buildingBatches(
             if (along < low) low = along;
             if (along > high) high = along;
           }
-          const level = electricCulture || ELECTRIC_WALLS.has(displayMaterial(id ?? '')?.[2] ?? '') ? electric : glow;
-          if (level) litWalls.push({ batch, at, normal: n, plane, low, high, level });
+          const framed = ELECTRIC_WALLS.has(display?.[2] ?? ''),
+            level = electricCulture || framed ? electric : glow;
+          if (level) litWalls.push({ batch, at, normal: n, plane, low, high, level, bays: framed && !documented ? bays : punched });
         }
       }
       for (let i = 0; i < points.length; i++) {
         const p = opening ? opening.points[i] : points[i];
-        seat(building, ground, p[0], p[1], p[2], face.ground?.[i], seatOut);
+        seat(building, faceGround, p[0], p[1], p[2], face.ground?.[i], seatOut);
         data[at++] = (houseScale === 1 ? p[0] : cx + (p[0] - cx) * houseScale) - origin[0];
         data[at++] = seatOut[0];
         data[at++] = (houseScale === 1 ? p[1] : cy + (p[1] - cy) * houseScale) - origin[1];
-        data[at++] = (lateral ? lateral[i].x : face.normal[0]) * unit;
-        data[at++] = (lateral ? 0 : face.normal[2]) * unit;
-        data[at++] = (lateral ? lateral[i].y : face.normal[1]) * unit;
-        const on = edges & 7 & ~(1 << i);
+        data[at++] = lateral ? lateral[i].x * unit : nx;
+        data[at++] = nz;
+        data[at++] = lateral ? lateral[i].y * unit : ny;
+        const on = sides & ~(1 << i);
         if (textured) {
           const [u, v] = faceUv(p, face.normal, layer, flatDirection);
           data[at++] = u;
@@ -950,18 +928,19 @@ export function buildingBatches(
     };
     const snow = appearance.style !== 'silhouette' && appearance.diagnostic === 'none' ? mapGroundSnow(paint.snowAltitudes.get(building.id) ?? building.ground_z_m, appearance.roofSnow) : 0;
     // Slots keep the share of every roof face, whatever the season: the look table lays the snow.
+    const structure = building.id.startsWith('city3d-');
     const heat = snow || slots ? buildingHeat(building.function, building.historicalCondition) : 0;
     const paintTriangle = (face: BuildingTriangle, edges = 0): void => {
       // Tint each pan directly so the snow does not add seams or depth bias.
-      const material = face.material ?? face.materials.cladding;
-      const covered = (snow || slots) && face.surface === 'roof' && !/^city3d:(wall|tree|road|water)/.test(material) && !building.id.startsWith('city3d-') && !((slots || roofFittings) && isRoofFittingMaterial(material));
-      const share = covered ? Math.round(roofSnowShare(face.normal, -(face.normal[0] + face.normal[1]) * 0.4, heat, /^city3d:cover:([a-z]+)/.exec(material)?.[1]) * 8) : 0;
+      const { snowy, fitting, cover } = readMaterial(face.material ?? face.materials.cladding);
+      const covered = (snow || slots) && face.surface === 'roof' && snowy && !structure && !((slots || roofFittings) && fitting);
+      const share = covered ? Math.round(roofSnowShare(face.normal, -(face.normal[0] + face.normal[1]) * 0.4, heat, cover) * 8) : 0;
       paintFace(face, edges, (snow * share) / 8, share);
     };
     const detailed = !!craftedHouse || (!!patterns && !isBuildingProjection(building) && !!boundaryOf(building));
     if (canInk) {
       const triangles: BuildingTriangle[] = [];
-      eachBuildingTriangle(building, face => triangles.push(face), overview, featureLod, yardLevel, paint.yardStrips, detailed, !!(slots || roofFittings) && house, ruinDetail);
+      eachBuildingTriangle(building, face => triangles.push(face), overview, featureLod, yardLevel, paint.yardStrips, detailed, !!(slots || roofFittings) && house, ruinDetail, trimmed);
       // The world view inks living surfaces too; its look table leaves the crowns bare in the styles without that ink (slotLooks).
       const seed = (programme as { atelierSeed?: number } | undefined)?.atelierSeed;
 
@@ -970,22 +949,25 @@ export function buildingBatches(
       // The meshes of the world view alone: their detail is one of a few, not a scale.
       if (slots && !featureLod) {
         let kept = edgeMasks.get(building);
-        if (!kept) edgeMasks.set(building, (kept = new Map()));
-        const detail = `${overview}|${detailed}|${ruinDetail}`;
-        masks = kept.get(detail);
-        if (!masks) kept.set(detail, (masks = ink()));
+        const beside = isBuildingProjection(building) || !houseRecord(building) ? '' : (townOf(building)?.beside(building) ?? '');
+        if (kept?.beside !== beside) edgeMasks.set(building, (kept = { beside, masks: new Map() }));
+        const detail = `${overview}|${detailed}|${ruinDetail}|${trimmed}`;
+        masks = kept.masks.get(detail);
+        if (!masks) kept.masks.set(detail, (masks = ink()));
       } else masks = ink();
       if (slots && craftedHouse && !overview && triangles.length && ruinDetail >= 2 && !wall) {
-        if (fx.roofTrim && (seed !== undefined || programme?.landmark)) appendRoofDetails(triangles, seed ?? h);
+        if (trimmed && !isBuildingProjection(building)) underEaves(triangles, hasGutters(building), drawnEaves(building), trimmed > 1);
+        if (fx.roofTrim && (trimmed || seed !== undefined || programme?.landmark)) appendRoofDetails(triangles, seed ?? h);
         if (inhabited && !isBuildingProjection(building)) {
           const wealth = (programme as { wealth?: number } | undefined)?.wealth ?? 0.5;
           const props = houseFittings(triangles, building.footprint, culture, programme?.role ?? '', seed ?? h, ground, wealth, fx);
           if (props) appendDetails(triangles, props, triangles[0].materials, 'wall');
         }
+        if (trimmed && !isBuildingProjection(building)) wornPieces(triangles, age, h, ground, trimmed > 1);
       }
       for (let i = 0; i < triangles.length; i++) paintTriangle(triangles[i], masks[i] ?? 0);
     } else eachBuildingTriangle(building, paintTriangle, overview, featureLod, yardLevel, paint.yardStrips, detailed, false, ruinDetail);
-    if (litWalls.length) lightWalls(litWalls, tower ? [] : litOpenings, overview || tower ? (h >>> 16) % 32 : undefined, !!craftedHouse && !tower, !!slots);
+    if (litWalls.length) lightWalls(litWalls, tower ? [] : litOpenings, overview || tower, !!craftedHouse && !tower, !!slots);
     // Night lighting writes to the original triangle offsets. Once it is done, reclaim
     // the space taken by rectangular faces before painting the next house.
     if (panels && slots) {

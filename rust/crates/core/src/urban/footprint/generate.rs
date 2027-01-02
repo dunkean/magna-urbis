@@ -536,6 +536,7 @@ pub(in crate::urban) fn generate_on(
             shortfall_area: shortfall,
             components,
             access_added: 0,
+            block_area: 0.0,
             capacity: plan,
         },
     };

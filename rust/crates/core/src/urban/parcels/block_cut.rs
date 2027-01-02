@@ -25,7 +25,6 @@ pub(super) fn cut_block(
     root: &Rng,
     bi: usize,
     block: &Block,
-    covered: bool,
     published: Option<&PublishedCuts>,
 ) -> BlockCut {
     let Preparation { layout, cfg, culture, plan, .. } = *preparation;
@@ -42,7 +41,6 @@ pub(super) fn cut_block(
         morph, faces, borrowed, ..
     } = &prepared;
     if block.kind != "block" {
-        out.diagnostics.covered_area += area(&block.shape);
         out.parcels.push(Parcel {
             pressure: *occupation,
             envelope: None,
@@ -70,7 +68,7 @@ pub(super) fn cut_block(
     let mut fork_label = crate::urban::edits::block_fork(&block_id, layout, block.quarter);
     if let Some(salt) = block_edit.and_then(|e| e.salt).filter(|s| *s > 0) { fork_label.push_str(&format!("/block-salt:{salt}")); }
     // Probe memo (`probe_cache`): the cut below reads exactly the inputs
-    // keyed here. Camps read the whole layout and are never memoised.
+    // keyed here.
     let incoming = layout.structure.as_ref().and_then(|s| s.growth.as_ref())
         .and_then(|history| history.infill_cultures.get(&bi))
         .filter(|_| operator.as_str() == "culture" && cfg.zone == "auto" && cfg.preset == "culture"
@@ -78,14 +76,15 @@ pub(super) fn cut_block(
             && !layout.config.as_ref().is_some_and(|c| c.overrides.quarters.contains_key(&block.quarter.to_string())));
     // A cross-cultural split reads both cultures' architecture profiles,
     // beyond the single block recipe in the ordinary probe key.
-    let memoise = incoming.is_none() && (published.is_some() || crate::urban::probe_cache::enabled()) && !(operator.as_str() == "culture" && camp::enabled(morph));
+    let memoise = incoming.is_none() && (published.is_some() || crate::urban::probe_cache::enabled());
     let inputs = ProbeInputs {
         seed, cfg, layout, fronts: block_fronts, bi, block, block_id: &block_id,
         fork_label: &fork_label, culture, block_culture, period, route_op,
         operator, zone, dense_souk: *dense_souk, occupation: *occupation,
         morph, faces, plan, borrowed: *borrowed,
+        camp: (operator.as_str() == "culture" && camp::enabled(morph)).then(|| preparation.settlement()),
     };
-    cut_with_memo(inputs, memoise, covered, published, || {
+    cut_with_memo(inputs, memoise, published, || {
         cut_regular(preparation, &prepared, block, bi, &block_id, root, &fork_label, block_fronts, incoming.map(String::as_str))
     })
 }
@@ -135,7 +134,6 @@ fn cut_regular(
             .push("period-admission-unavailable".into());
         resolve_identity(&mut retained, bi, block_id);
         out.parcels.push(retained);
-        out.diagnostics.covered_area += area(&block.shape);
         return out;
     }
     if fronts.is_empty() && morph.text("plotOp") != "garden" {
@@ -158,7 +156,6 @@ fn cut_regular(
         out.warnings.push(warnings::open_block(bi));
         resolve_identity(&mut unserved, bi, block_id);
         out.parcels.push(unserved);
-        out.diagnostics.covered_area += area(&block.shape);
         out.diagnostics.unserved_area += area(&block.shape);
         return out;
     }
@@ -173,7 +170,7 @@ fn cut_regular(
     let camp = operator == "culture" && camp::enabled(morph);
     let organic = camp || operator == "culture" && organic::enabled(morph);
     let mut parcels = match morph.text("plotOp") {
-        _ if camp => camp::lots(&block.shape, bi, axis, &mut fronts, morph, layout),
+        _ if camp => camp::lots(&block.shape, bi, axis, &mut fronts, morph, layout, preparation.settlement()),
         _ if organic => {
             organic::lots(&block.shape, bi, axis, &mut fronts, morph, zone, &mut rng, camp::organic_budget(layout, bi))
         }
@@ -433,27 +430,23 @@ fn cut_regular(
                             matches!(a.kind.as_str(), "public" | "private" | "collective")
                         })
                 });
-            use geo::{Area, BooleanOps};
             let tolerance = 1e-5_f64.max(area(&parent.shape) * 1e-8);
-            // i_overlay can panic on degenerate pieces: the split is then not admitted.
-            let (difference, overlap) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                let merged = geo::algorithm::bool_ops::unary_union(
-                    children
-                        .iter()
-                        .map(|p| crate::urban::geometry::polygon(&p.shape))
-                        .collect::<Vec<_>>()
-                        .iter(),
-                );
+            let total: f64 = children.iter().map(|p| area(&p.shape)).sum();
+            // Areas first: they bound the exact check from below, and the overlay can cut lots whose
+            // common side differs by one rounding unit into tens of thousands of pieces.
+            let covers = || {
+                use geo::{Area, BooleanOps};
+                let polygons: Vec<_> = children.iter().map(|p| crate::urban::geometry::polygon(&p.shape)).collect();
+                let merged = geo::algorithm::bool_ops::unary_union(&polygons);
                 let original = crate::urban::geometry::polygon(&parent.shape);
-                let difference = original.difference(&merged).unsigned_area()
-                    + merged.difference(&original).unsigned_area();
-                let overlap = (children.iter().map(|p| area(&p.shape)).sum::<f64>()
-                    - merged.unsigned_area())
-                .max(0.0);
-                (difference, overlap)
-            }))
-            .unwrap_or((f64::INFINITY, 0.0));
-            if admitted && difference + overlap <= tolerance {
+                let difference = original.difference(&merged).unsigned_area() + merged.difference(&original).unsigned_area();
+                difference + (total - merged.unsigned_area()).max(0.0) <= tolerance
+            };
+            // i_overlay can panic on degenerate pieces: the split is then not admitted.
+            if admitted
+                && (total - area(&parent.shape)).abs() <= tolerance
+                && std::panic::catch_unwind(std::panic::AssertUnwindSafe(covers)).unwrap_or(false)
+            {
                 for p in &mut children {
                     p.parent_ids = vec![parent.id.clone()];
                     p.provenance.extend(parent.provenance.clone());
@@ -587,8 +580,6 @@ fn cut_regular(
             p.reason = "cadastral-operator-failed".into();
         }
     }
-    // The coverage accounts (`Coverage`) are added after the cut, by the
-    // published cadastre only; their warning goes here.
     let actual: f64 = parcels.iter().map(|p| area(&p.shape)).sum();
     let expected = area(&block.shape);
     out.diagnostics.unserved_area += parcels
@@ -596,7 +587,6 @@ fn cut_regular(
         .filter(|p| p.access.as_ref().is_some_and(|a| a.kind == "unserved"))
         .map(|p| area(&p.shape))
         .sum::<f64>();
-    out.uncovered = Some(out.warnings.len());
     if (actual - expected).abs() > expected.max(1.0) * 1e-5 {
         out.warnings.push(warnings::parcel_area_residual(bi, actual - expected));
     }

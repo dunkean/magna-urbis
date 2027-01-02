@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { surfaceLivePlugin } from './scripts/surface_live_plugin';
+import { galleryStartPlugin } from './scripts/gallery_start_plugin';
 import { build as bundle } from 'esbuild';
 import { defineConfig, normalizePath, type Connect, type Plugin } from 'vite';
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
@@ -286,7 +287,7 @@ export default defineConfig({
   appType: 'mpa',
   base: './',
   cacheDir: resolve(web, 'out/.vite-v2'),
-  plugins: [externalAssets(), languageFiles(), previewHead(), latestNotes(), devWasmUrl(), v2Resources(), wasmReload(), surfaceLivePlugin()],
+  plugins: [externalAssets(), languageFiles(), previewHead(), galleryStartPlugin(web), latestNotes(), devWasmUrl(), v2Resources(), wasmReload(), surfaceLivePlugin()],
   esbuild: { legalComments: 'inline' },
   // Cross-origin isolation for the WASM threads package (static hosting: public/coi-serviceworker.js).
   server: { host: '127.0.0.1', port: 5174, strictPort: true, fs: { allow: [root] }, headers: { 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'credentialless' } },
@@ -296,7 +297,11 @@ export default defineConfig({
     emptyOutDir: true,
     target: 'es2022',
     chunkSizeWarningLimit: 6000,
-    rollupOptions: { preserveEntrySignatures: 'exports-only', input: { studio: resolve(web, 'src/ui/v2.html'), embed: resolve(web, 'src/ui/embed.html') }, output: { banner: vendorNotice, entryFileNames: 'assets/[name]-[hash].js' } },
+    rollupOptions: {
+      preserveEntrySignatures: 'exports-only',
+      input: { studio: resolve(web, 'src/ui/v2.html'), embed: resolve(web, 'src/ui/embed.html'), buildings: resolve(web, 'src/ui/buildings.html') },
+      output: { banner: vendorNotice, entryFileNames: 'assets/[name]-[hash].js' },
+    },
   },
   worker: { format: 'es', plugins: () => [externalAssets(), workerText()], rollupOptions: { output: { banner: vendorNotice } } },
 });

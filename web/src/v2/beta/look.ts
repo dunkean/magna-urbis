@@ -19,7 +19,8 @@ import parchment from '../simple/assets/style-parchment.webp';
 /** One view of the same town in each style (scale 0.55, summer, day). */
 const PICTURES: Record<string, string> = { minimal, atlas, cadastre, topographic, satellite, 'satellite-2': satellitePainted, 'painted-map': paintedMap, parchment, engraving, blueprint };
 
-export function mountLook(loan: Loan, host: HTMLElement) {
+/** `openGroup`: shows one group of the page's own forms. */
+export function mountLook(loan: Loan, host: HTMLElement, openGroup: (section: HTMLElement) => void) {
   const styles = make('div', 'bt-styles'),
     detail = make('div', 'bt-segments bt-detail'),
     towns = make('div'),
@@ -46,16 +47,11 @@ export function mountLook(loan: Loan, host: HTMLElement) {
 
   const foot = make('div', 'bt-chips');
   foot.append(
-    button('Save as my style', () => mine(), 'bt-main-button'),
+    // "My style" is the page's own card: saving, reset, saved styles, files.
+    button('Save as my style', () => openGroup(query('.render-themes > .style-studio-mine')!), 'bt-main-button'),
     button('Layer order and 2D/3D rules', () => press('#style-definition-open')),
     button('Show PNG of this view', () => press('#capture-view')),
   );
-  /** "My style" is the page's own card: saving, reset, saved styles, files. */
-  const mine = (): void => {
-    const index = Array.from(document.querySelectorAll<HTMLButtonElement>('.bt-index button'));
-    const at = Array.from(query('.render-themes')?.children ?? []).findIndex(card => card.matches('.style-studio-mine'));
-    if (at >= 0) index[at + 1]?.click();
-  };
 
   let undo: (() => void)[] = [];
   function fillGroups(): void {

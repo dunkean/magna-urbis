@@ -8,7 +8,7 @@ import { buildCityScene, cityGroundSubjects } from '../render/city/model/scene';
 import type { Box, CityBuilding, CityBuildings, CityLayers, CityScene } from '../render/city/model/contract';
 import { paintBuildings, type BuildingPaints } from '../render/city/model/paint';
 import { DEFAULT_LAYERS } from '../render/city/gl/styleTables';
-import { LiveCrownCells, yardCanopySteps, type CityCanopy } from '../render/cityGrove';
+import { cityCanopy, homeCrowns, LiveCrownCells, yardCanopySteps, type CityCanopy } from '../render/cityGrove';
 import type { PlacedBuilding } from '../../../rust/bridge/urbanArchitecture';
 import type { LotEnclosure } from '../../../rust/bridge/urban';
 import type { ResolvedAppearance } from '../render/appearanceRecipe';
@@ -308,7 +308,7 @@ export function createNativeCityMap(world: World, prepared?: PreparedCities): Na
     const groves: CityCanopy[] = [];
     for (const entry of entries) {
       const buildings = entry.canopyBuildings ?? [];
-      const trees = yield* yardCanopySteps(entry.plan.parcels, buildings, scale, entry.plan.layouts);
+      const trees = [...(yield* yardCanopySteps(entry.plan.parcels, buildings, scale, entry.plan.layouts)), ...homeCrowns(buildings), ...cityCanopy(entry.plan.layouts, buildings).trees];
       // The mean ground of the houses: the snow line of the crowns, as the grove's (cityGrove.ts).
       if (trees.length) groves.push({ trees, dwellings: [], walkways: [], stairs: [], altitude: buildings.reduce((sum, b) => sum + (b.ground_z_m || 0), 0) / Math.max(1, buildings.length) });
     }

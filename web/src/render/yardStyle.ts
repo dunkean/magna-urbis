@@ -1,7 +1,9 @@
 import type { Point } from '../../../rust/bridge/urban';
-import { cultureIdentity, type PaletteRgb } from './buildingPalette';
+import { buildingTint, cultureIdentity, type PaletteRgb } from './buildingPalette';
+import { yardWall, type YardWall } from './boundaryWalls';
 import type { CityPalette } from './city/model/contract';
 import type { YardBoundary } from './cityLotEnclosures';
+import { makeOf } from './fences/fences';
 
 /** One look for yard boundaries, read by the plan stroke and by the 3D mesh. */
 export type YardMaterial = YardBoundary['material'];
@@ -14,7 +16,7 @@ export interface YardStyle {
   /** Plan stroke opacity: high enough to keep a clean line over any ground. */ alpha: number;
 }
 const rgb = (hex: string): PaletteRgb => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255) as PaletteRgb;
-const hex = (c: readonly number[]): string =>
+export const hexOf = (c: readonly number[]): string =>
   '#' +
   c
     .map(v =>
@@ -54,25 +56,51 @@ const WOOD = rgb('#77634c'),
 const INKS: Partial<Record<CityPalette, readonly [readonly number[], number]>> = { parchment: [SEPIA, 0.2], ink: [SEPIA, 0.2], copperplate: [SEPIA, 0.2], blueprint: [rgb('#7fa2d8'), 0.85] };
 const STYLES = new Map<string, YardStyle>();
 
-/** Hedges follow the climate of the culture's family, wood leans towards its wall colour, walls take its wall and stone.
+/** Hedges follow the climate of the culture's family, wood leans towards its wall colour, walls take the material of their culture (boundaryWalls.ts).
  * The drawn sheets pull everything towards their ink. */
-export function yardStyle(material: YardMaterial, culture = '', palette: CityPalette = 'terrain', fenceStyle?: YardBoundary['fenceStyle']): YardStyle {
-  const key = `${material}/${culture}/${INKS[palette]?.join() ?? ''}/${fenceStyle ?? ''}`;
+export type YardLook = Pick<YardBoundary, 'material' | 'culture' | 'fenceStyle' | 'make' | 'house'>;
+/** Boundaries with the same key look the same. */
+export const lookKey = (e: YardLook): string => `${e.material}/${e.culture ?? ''}/${e.fenceStyle ?? ''}/${e.make ?? ''}/${e.house ? `${e.house.wall}${e.house.tint}${e.house.cover}${e.house.roof}` : ''}`;
+const OWN_WALLS = new Map<string, YardWall>();
+/** The yard wall of a boundary: its culture's courses and coping, in the matter of its house. */
+export function wallOf(e: YardLook): YardWall {
+  const own = yardWall(e.culture ?? ''),
+    wall = e.house?.wall;
+  if (!wall || wall === own.material) return own;
+  const key = `${e.culture}/${wall}`;
+  let made = OWN_WALLS.get(key);
+  if (!made) OWN_WALLS.set(key, (made = { ...own, material: wall, course: wall === 'brick' ? 0.08 : wall === 'stone' ? 0.2 : undefined }));
+  return made;
+}
+export function yardStyle(e: YardLook, palette: CityPalette = 'terrain'): YardStyle {
+  const { material, culture = '', fenceStyle } = e,
+    make = makeOf(e.make),
+    key = `${lookKey(e)}/${INKS[palette]?.join() ?? ''}`;
   let style = STYLES.get(key);
   if (style) return style;
   const c = cultureIdentity(culture),
     sheet = INKS[palette],
-    ink = (v: readonly number[]): string => hex(sheet ? mix(v, ...sheet) : v);
+    ink = (v: readonly number[]): string => hexOf(sheet ? mix(v, ...sheet) : v);
   const post = ink(shade(mix(WOOD, c.wall, 0.22), 0.7));
   if (material === 'hedge') {
-    const tone = rgb(HEDGES[CLIMATE[c.family] ?? 'temperate']);
-    style = { color: ink(tone), accent: ink(mix(tone, [0.72, 0.66, 0.5], 0.22)), jamb: post, width: 0.6, minPx: 1.2, alpha: 0.92 };
+    const climate = rgb(HEDGES[CLIMATE[c.family] ?? 'temperate']),
+      tone = make?.tone ? mix(rgb(make.tone), climate, 0.15) : climate;
+    style = { color: ink(tone), accent: ink(mix(tone, [0.72, 0.66, 0.5], 0.22)), jamb: post, width: make?.form === 'thorn' ? 0.9 : make?.form === 'columns' ? 0.4 : 0.6, minPx: 1.2, alpha: 0.92 };
+  } else if (make?.form === 'slabs') {
+    const stone = mix(rgb(make.tone!), c.wall, 0.15);
+    style = { color: ink(stone), accent: ink(shade(stone, 1.06)), jamb: ink(shade(stone, 0.7)), width: make.broad ? 0.6 : 0.25, minPx: 1.2, alpha: 0.95 };
   } else if (material === 'wall') {
-    const body = shade(mix(c.wall, c.stone, 0.35), 0.8);
-    const coping = shade(mix(c.roof, body, 0.5), 0.85);
+    // The paint of its houses' walls of the same make, held below the pale tones that read as a selected lot.
+    const own = wallOf(e),
+      // Raw earth keeps the full colour of its ground.
+      tint = buildingTint(culture, own.material, 'tile', own.material === 'earth' ? 1 : 0.5),
+      wall = e.house?.tint ? mix(tint.wall, rgb(e.house.tint), 0.7) : tint.wall,
+      luma = 0.3 * wall[0] + 0.59 * wall[1] + 0.11 * wall[2];
+    const body = shade(wall, Math.min(1, 0.7 / luma));
+    const coping = own.coping === 'tile' ? (e.house ? rgb(e.house.roof) : tint.roof) : shade(body, 0.94);
     style = { color: ink(body), accent: ink(coping), jamb: ink(shade(coping, 0.75)), width: 0.45, minPx: 1.2, alpha: 0.95 };
   } else {
-    const wood = mix(fenceStyle === 'plank' ? WOOD : WATTLE, c.wall, 0.22);
+    const wood = make?.tone ? mix(rgb(make.tone), c.wall, make.form === 'railing' ? 0 : 0.14) : mix(fenceStyle === 'plank' ? WOOD : WATTLE, c.wall, 0.22);
     style = { color: ink(wood), accent: ink(shade(wood, 0.84)), jamb: post, width: 0.16, minPx: 1, alpha: 0.92 };
   }
   STYLES.set(key, style);
@@ -83,7 +111,7 @@ export function yardStyle(material: YardMaterial, culture = '', palette: CityPal
 const SIDE_LIGHT = 1;
 export const TOP_LIGHT = 1;
 /** Matte yard albedo (six hex digits); its directional shade belongs to the mesh. */
-export const yardMeshTint = (color: string, light = SIDE_LIGHT): string => hex(shade(rgb(color), 1 / light)).slice(1);
+export const yardMeshTint = (color: string, light = SIDE_LIGHT): string => hexOf(shade(rgb(color), 1 / light)).slice(1);
 
 export interface YardRun {
   path: Point[];
@@ -99,7 +127,7 @@ const RUNS = new WeakMap<readonly YardBoundary[], { runs: YardRun[]; gates: Yard
 const MIN_STEP = 0.05,
   GATE_MIN = 0.8,
   GATE_MAX = 4.4;
-const lookOf = (e: YardBoundary): string => `${e.material}/${e.fenceStyle ?? ''}/${e.culture ?? ''}/${e.height ?? ''}`;
+const lookOf = (e: YardBoundary): string => `${lookKey(e)}/${e.height ?? ''}`;
 
 /** The path of a boundary without its repeated points (its own array when none repeats), or undefined for bad input. */
 function yardPath({ path: source }: YardBoundary): readonly Point[] | undefined {

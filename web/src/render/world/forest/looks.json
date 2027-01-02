@@ -1,0 +1,1 @@
+{ "rises": [12, 42, 68], "turns": [4, 4, 3], "roll": 1.9, "open": { "along": 0.7, "side": 0.45 }, "inside": { "broad": 0.7, "conifer": 0.85 }, "sky": 0.1, "behind": 0.35 }

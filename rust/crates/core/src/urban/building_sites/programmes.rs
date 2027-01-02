@@ -97,7 +97,7 @@ pub(super) fn composition_of(role: &str, kind: Option<super::super::parcels::Occ
         ("worship", _) => "religious",
         ("civic", _) => "civic",
         ("defence", _) => "defence",
-        (_, r) if r.starts_with("commerce.inn") || r.starts_with("commerce.caravanserai") => "inn",
+        (_, r) if super::super::functions::serves(r, "lodge") => "inn",
         (_, r) if r.starts_with("dwelling.farm") => "farm",
         ("storage", _) => "hall",
         (_, r) if r.starts_with("commerce.market") || r.starts_with("commerce.hall") => "hall",

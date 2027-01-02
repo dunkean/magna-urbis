@@ -71,7 +71,9 @@ bool fieldVerge(vec2 world, float opened, bool field) {
 // search = false (land-crowns) runs only on the cells land-crown-cells marked alive, skips those tests and builds the crown.
 // The search also returns in `edge` whether the crown is a stand-interior one (not lone, share - threshold >= 0.11, so edge is
 // exactly 0): land-crowns then skips the patch noise (edgeZero).
-Crown forestCrown(ivec2 cell, int level, float spacing, bool search, bool edgeZero) {
+// What names the tree (standSpecies, vegetation/species.ts) comes back with it: the place in `species`, the share of needles in `radius`, the slope in
+// `depth`. land-crown-cells names it once per cell and hands it to the second half as `species`.
+Crown forestCrown(ivec2 cell, int level, float spacing, bool search, bool edgeZero, int species) {
   Crown none;
   none.alive = false;
   uint seed = landSeed() ^ 0x2c1b3c6du;
@@ -104,6 +106,7 @@ Crown forestCrown(ivec2 cell, int level, float spacing, bool search, bool edgeZe
   if (search && cropBalk && !fieldVerge(centre, occ.open, true)) return none;
   if (cls == 9 || cls == 11 || cls == 12) cls = 0;
   if (occ.woods > 0.0) st.cover = max(st.cover, 0.38 * sm(2.0, 6.0, st.height));
+  if (STAND_OPEN[int(uClimateGiant.z)] > 0.0 && st.height > 0.0) st.cover = max(st.cover, OPEN_COVER);
   // One level-0 cubic surface for the treeline, the root test and the cliff test (each mHeightSurface is a 16-tap inlined body).
   float shift = uClimateArt[5].w;
   vec3 root = shift > 0.0 || search ? mHeightSurface(centre, 0) : vec3(0.0);
@@ -149,7 +152,7 @@ Crown forestCrown(ivec2 cell, int level, float spacing, bool search, bool edgeZe
   if (search && lone) {
     float stray = cls == 1 ? 0.0 : 0.18 * (1.0 - sm(0.0, 4.0 * radius, occ.open)) * min(st.cover * 3.0, 1.0);
     float bank = cls == 7 ? 0.0 : 0.5 * gal;
-    float cover = occAllow(occ, st.height);
+    float cover = occAllow(occ, st.height) + (cls == 1 || cls == 7 ? 0.0 : openStand(centre, landSeed()));
     if (hedgerow || bankFringe) {
       if (!cropBalk && !fieldVerge(centre, occ.open, cls == 1)) return none;
       bool strip = cropBalk && !bankFringe;
@@ -168,9 +171,12 @@ Crown forestCrown(ivec2 cell, int level, float spacing, bool search, bool edgeZe
     // forest field still rooted on it showed as green droplets on the rock face. Steep wooded slopes below 42 degrees keep theirs.
     float cliff = sm(0.9, 1.5, length(root.yz));
     none.alive = survives && mHeightContains(centre) && landWaterAt(centre) < 0.05 && (mHasCoast() || h0 > 0.0) && waterRiverRootIsDry(centre) && draw(fhash(ivec3(cell, level * 2 + 37), seed), 0) >= max(beachAt(centre), cliff);
+    none.species = hedgerow ? 6 : riparian || bankFringe ? 5 : lone || occ.open > -8.0 ? 4 : 0;
+    none.radius = st.needle;
+    none.depth = length(root.yz);
     return none;
   }
-  bool needle = draw(id, 8) < st.needle;
+  bool needle = coniferSpecies(species);
   float edgeMargin = occ.open > -1000.0 ? 1.0 - sm(0.0, 2.5 * radius, -occ.open) : 0.0;
   float margin = max(max(edge, edgeMargin), riparian ? 0.6 : 0.0);
   float closure = sm(0.55, 0.9, density) * sm(8.0, 18.0, st.height) * (1.0 - margin);
@@ -198,5 +204,5 @@ Crown forestCrown(ivec2 cell, int level, float spacing, bool search, bool edgeZe
   if (giant || hedgerow || bankFringe || cls == 7) formDraw |= 0xff000000u;
   // Match the gallery plants in terrain3dTrees, including the low fringe limit.
   bool scrub = zone() == 8 && (gal > 0.0 || hedgerow) && !needle && height < (bankFringe ? 6.0 : 4.0);
-  return Crown(true, centre, radius, spacing, height, depth, needle, riparian, edge, id, vec4(cos(a0), sin(a0), cos(a1), sin(a1)), formDraw, scrub);
+  return Crown(true, centre, radius, spacing, height, depth, needle, riparian, edge, id, vec4(cos(a0), sin(a0), cos(a1), sin(a1)), formDraw, scrub, species);
 }

@@ -22,46 +22,59 @@ fn wall(a: Point, b: Point) -> Option<(Point, f64)> {
 /// segments, incidental corner contacts and accesses serving other wings do
 /// not define a façade. A corner body uses its strongest frontage.
 pub(super) fn frontage(ring: &[Point], fronts: &[[Point; 2]], tolerance: f64) -> Option<Frontage> {
-    if fronts.is_empty() {
-        return None;
-    }
     let winding = orient(ring);
     let mut best = None::<(f64, usize, Frontage)>;
-    for &[a, b] in fronts {
-        let Some((street, length)) = wall(a, b) else { continue };
-        let normal = perp(street);
+    for &street in fronts {
         for (index, (&p, &q)) in ring.iter().zip(ring.iter().cycle().skip(1)).enumerate() {
-            let Some((axis, wall_length)) = wall(p, q) else { continue };
-            let alignment = dot(axis, street).abs();
-            if alignment < 0.90 {
-                continue;
-            }
-            let p = Point { x: p.x - a.x, y: p.y - a.y };
-            let q = Point { x: q.x - a.x, y: q.y - a.y };
-            let (s0, s1) = (dot(p, street), dot(q, street));
-            let (lo, hi) = (s0.min(s1).max(0.0), s0.max(s1).min(length));
-            let overlap = hi - lo;
-            if overlap < 0.35_f64.min(0.25 * wall_length).max(0.15) {
-                continue;
-            }
-            let (t0, t1) = (dot(p, normal), dot(q, normal));
-            let gap = |s: f64| (t0 + (s - s0) / (s1 - s0) * (t1 - t0)).abs();
-            if gap(lo).max(gap(hi)) > tolerance {
-                continue;
-            }
-            let midpoint = (lo + hi) / 2.0;
-            let outward = Point { x: winding * axis.y, y: -winding * axis.x };
-            let t_midpoint = t0 + (midpoint - s0) / (s1 - s0) * (t1 - t0);
-            if -t_midpoint * dot(normal, outward) < -0.15 {
-                continue;
-            }
-            let score = (overlap * alignment / (1.0 + t_midpoint.abs() / tolerance) * 1e8).round();
+            let Some((_, score, front)) = beside([p, q], winding, street, tolerance) else { continue };
             if best.is_none_or(|(weight, edge, _)| score > weight || (score == weight && index < edge)) {
-                best = Some((score, index, Frontage { axis, outward }));
+                best = Some((score, index, front));
             }
         }
     }
     best.map(|(_, _, front)| front)
+}
+
+/// A wall of a ring wound `winding` along one street: the length it shares
+/// with it, how good a front it makes, and that front.
+fn beside([p, q]: [Point; 2], winding: f64, [a, b]: [Point; 2], tolerance: f64) -> Option<(f64, f64, Frontage)> {
+    let (street, length) = wall(a, b)?;
+    let (axis, wall_length) = wall(p, q)?;
+    let normal = perp(street);
+    let alignment = dot(axis, street).abs();
+    if alignment < 0.90 {
+        return None;
+    }
+    let p = Point { x: p.x - a.x, y: p.y - a.y };
+    let q = Point { x: q.x - a.x, y: q.y - a.y };
+    let (s0, s1) = (dot(p, street), dot(q, street));
+    let (lo, hi) = (s0.min(s1).max(0.0), s0.max(s1).min(length));
+    let overlap = hi - lo;
+    if overlap < 0.35_f64.min(0.25 * wall_length).max(0.15) {
+        return None;
+    }
+    let (t0, t1) = (dot(p, normal), dot(q, normal));
+    let gap = |s: f64| (t0 + (s - s0) / (s1 - s0) * (t1 - t0)).abs();
+    if gap(lo).max(gap(hi)) > tolerance {
+        return None;
+    }
+    let midpoint = (lo + hi) / 2.0;
+    let outward = Point { x: winding * axis.y, y: -winding * axis.x };
+    let t_midpoint = t0 + (midpoint - s0) / (s1 - s0) * (t1 - t0);
+    if -t_midpoint * dot(normal, outward) < -0.15 {
+        return None;
+    }
+    let score = (overlap * alignment / (1.0 + t_midpoint.abs() / tolerance) * 1e8).round();
+    Some((overlap, score, Frontage { axis, outward }))
+}
+
+/// The walls of a body that stand on a street for at least half of their length.
+pub(super) fn street_walls(ring: &[Point], fronts: &[[Point; 2]], tolerance: f64) -> Vec<[Point; 2]> {
+    let winding = orient(ring);
+    ring.iter().zip(ring.iter().cycle().skip(1)).map(|(&p, &q)| [p, q]).filter(|&[p, q]| {
+        let shared: f64 = fronts.iter().filter_map(|&s| beside([p, q], winding, s, tolerance)).map(|(overlap, ..)| overlap).sum();
+        shared >= 0.5 * (q.x - p.x).hypot(q.y - p.y)
+    }).collect()
 }
 
 /// Legacy ridges describe a rectangular roof exactly when its eaves and ends
@@ -130,7 +143,7 @@ pub(super) fn roof_axis(ring: &[Point], kind: &str, front: Option<Frontage>, gab
 }
 
 pub(super) fn fitted_kind(ring: &[Point], kind: &'static str, axis: Point) -> &'static str {
-    if matches!(kind, "gable" | "halfhip" | "gambrel" | "saltbox" | "gablet")
+    if matches!(kind, "gable" | "halfhip" | "gambrel" | "mansardgable" | "saltbox" | "gablet")
         && !supports_gable(ring, axis)
     {
         "hip"
@@ -218,9 +231,11 @@ pub(super) fn fit_roof(ring: &[Point], mut kind: &'static str, mut pitch: f64, u
 
 /// A long or large convex body splits along its ridge axis into volumes of
 /// different heights (segments with a raised part or a cross-gable, or two
-/// side strips); returns (ring, storey delta, ridge turned across).
-pub(super) fn split_body(ring: &[Point], u: Point, n: u32, kind: &str, rng: &mut Rng) -> Vec<(Vec<Point>, i32, bool)> {
-    let single = || vec![(ring.to_vec(), 0, false)];
+/// side strips). A shorter one may have grown by an `addition` (its chance): a
+/// lower end, or the upper room of a flat-roofed house.
+/// Returns (ring, storey delta, ridge turned across, eave against a full one).
+pub(super) fn split_body(ring: &[Point], u: Point, n: u32, kind: &str, addition: f64, rng: &mut Rng) -> Vec<(Vec<Point>, i32, bool, f64)> {
+    let single = || vec![(ring.to_vec(), 0, false, 1.0)];
     if !matches!(kind, "gable" | "hip" | "flat") || reflex_count(ring) > 0 {
         return single();
     }
@@ -231,7 +246,7 @@ pub(super) fn split_body(ring: &[Point], u: Point, n: u32, kind: &str, rng: &mut
     let nrm = perp(u);
     let t_lo = f.c.x * nrm.x + f.c.y * nrm.y - f.half_w;
     let long = l >= 15.0 || (area >= 150.0 && l >= 11.0);
-    let mut out: Vec<(Vec<Point>, i32, bool)> = Vec::new();
+    let mut out: Vec<(Vec<Point>, i32, bool, f64)> = Vec::new();
     if long && rng.chance(0.85) {
         let cuts: Vec<f64> = if l >= 26.0 { vec![rng.range(0.28, 0.38), rng.range(0.62, 0.72)] } else { vec![rng.range(0.4, 0.6)] };
         let mut edges = vec![0.0];
@@ -252,7 +267,7 @@ pub(super) fn split_body(ring: &[Point], u: Point, n: u32, kind: &str, rng: &mut
             };
             raised |= delta != 0;
             let cross = kind != "flat" && (b - a) <= 1.5 * w && w >= 5.0 && rng.chance(0.5);
-            out.push((part, delta, cross));
+            out.push((part, delta, cross, 1.0));
         }
         if !raised {
             if let Some(last) = out.last_mut() {
@@ -261,12 +276,25 @@ pub(super) fn split_body(ring: &[Point], u: Point, n: u32, kind: &str, rng: &mut
         }
     } else if w >= 10.0 && area >= 110.0 && n >= 2 && rng.chance(0.5) {
         let cut = t_lo + w * rng.range(0.5, 0.62);
-        out.push((clip_half(ring, nrm, cut), 0, false));
-        out.push((clip_half(ring, Point { x: -nrm.x, y: -nrm.y }, -cut), -1, false));
+        out.push((clip_half(ring, nrm, cut), 0, false, 1.0));
+        out.push((clip_half(ring, Point { x: -nrm.x, y: -nrm.y }, -cut), -1, false, 1.0));
+    } else if !long && l >= 7.5 && w >= 3.4 && supports_gable(ring, u) && rng.chance(addition) {
+        // The older body keeps the larger share; what was added stands at either end.
+        let (share, last) = (rng.range(0.52, 0.68), rng.chance(0.5));
+        let cut = s_lo + l * if last { share } else { 1.0 - share };
+        let (far, near) = (clip_half(ring, u, cut), clip_half(ring, Point { x: -u.x, y: -u.y }, -cut));
+        let (old, new) = if last { (near, far) } else { (far, near) };
+        let (delta, end) = match (kind, n) {
+            ("flat", 1) => (1, 1.0),
+            (_, 1) => (0, rng.range(0.74, 0.88)),
+            _ => (-1, 1.0),
+        };
+        out.push((old, 0, false, 1.0));
+        out.push((new, delta, false, end));
     } else {
         return single();
     }
-    if out.iter().any(|(p, _, _)| p.len() < 3 || ring_area(p) < 4.0) {
+    if out.iter().any(|(p, ..)| p.len() < 3 || ring_area(p) < 4.0) {
         return single();
     }
     out

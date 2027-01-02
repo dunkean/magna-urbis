@@ -142,3 +142,50 @@ pub(super) fn lot_floors(m: &Input, tr: &Tradition, rng: &mut Rng) -> u32 {
     let floors = if small_home(m) { 1 } else { floors.clamp(lo, hi) };
     if small_home(m) { floors } else { gradient_floors(m, tr, floors) }
 }
+
+/// Openings of a part whose rule states none, and its rows of windows when the room behind is one tall space. A church is lit by one row
+/// of lancets between its buttresses, a bell tower by slits and its belfry, a public hall by tall windows on even bays: none of them
+/// carries the small windows of homes, storey over storey.
+pub(super) fn part_openings(label: &str, role: &str, culture: &str) -> (&'static str, Option<u32>) {
+    let gothic = matches!(culture, "european-organic" | "hanseatic" | "bastide" | "flemish-cloth-town" | "rynek-town" | "industrial-victorian" | "elven" | "wizard-city");
+    let sacred = super::super::functions::function(role).is_some_and(|f| matches!(f, "worship" | "great-worship" | "retreat" | "pilgrim"));
+    let (arch, hall) = match culture {
+        _ if gothic => ("pointed", if culture == "industrial-victorian" { "round" } else { "tall" }),
+        "modernist-functionalist" | "soviet-socialist" | "post-socialist-european" | "dystopian-brutalism" | "european-contemporary" | "global-high-rise" | "japanese-jokamachi" | "chinese" | "korean" | "vietnamese-citadel"
+        | "tibetan-monastery" | "himalayan-terraces" | "norse-ringfort" | "barbarian-norse" => ("tall", "tall"),
+        _ => ("round", "round"),
+    };
+    match label {
+        "nave" | "basilica" | "aisle" | "choir" | "apse" | "chapel" | "transept" | "crossing" | "narthex" | "naos-arm" | "corner-bay" | "sanctuary" | "baptistery" | "chapel-nave" | "chapel-apse" | "church-nave" | "church-aisle"
+        | "church-transept" | "church-apse" | "chapel-hall" | "synagogue-hall" | "dome-drum" | "dome-drum-minor" | "frigidarium" | "caldarium" | "turbine-hall" | "market-nave" | "dome-chamber" | "dome-hall" | "half-dome" | "qubba" | "shabestan" | "prayer-bay" | "prayer-nave" => (arch, Some(1)),
+        // The one great room of a small sanctuary.
+        "hall" if sacred => (arch, Some(1)),
+        "cloister" => ("arches", Some(1)),
+        "tower" | "belfry" if sacred || super::super::functions::function(role) == Some("tell-time") => (arch, None),
+        "clock-tower" | "church-steeple" | "chapel-belfry" | "synagogue-tower" | "cityhall-tower" | "station-tower" | "observatory-tower" | "clockwork-tower" | "wizard-tower" => (arch, None),
+        "library-hall" | "reading-room" | "exchange-range" | "palace-range" | "corps" | "frontispiece" | "palace-hall" | "corner-pavilion" | "gate-pavilion" | "villa" | "cityhall-block" | "cityhall-wing" | "courthouse-block" | "station-head"
+        | "theatre-front" | "library-block" | "school-block" | "school-wing" | "bank-hall" | "counting-house" | "arsenal-hall" | "abbey-range" | "madrasa-cells" | "khan-range" => (hall, None),
+        "mihrab-dome" | "corner-dome" => ("none", None),
+        _ => (blind(label, role), None),
+    }
+}
+/// Storeys a church tower stands above an ordinary one, the pitch of its roof in degrees and how tall it is for its width:
+/// a spire in the north, a low cap on a campanile.
+pub(super) fn steeple(role: &str, culture: &str) -> Option<(u32, f64, f64)> {
+    let great = super::super::functions::function(role).filter(|f| matches!(*f, "worship" | "great-worship" | "retreat"))? == "great-worship";
+    let more = if great { 3 } else { 0 };
+    Some(match culture {
+        "european-organic" | "hanseatic" | "flemish-cloth-town" | "rynek-town" | "industrial-victorian" => (more, 75.0, 6.0),
+        "italian-comune" | "venetian-lagoon" | "mediterranean-modern" | "byzantine-greek" => (more + 1, 42.0, 6.0),
+        "bastide" | "haussmannian" | "belle-epoque" => (more, 66.0, 5.5),
+        _ => return None,
+    })
+}
+fn blind(label: &str, role: &str) -> &'static str {
+    match label {
+        "wall" | "minaret" | "furnace" | "wheel" | "fountain" | "form-court" => "none",
+        "tower" if role.starts_with("defence") => "none",
+        "keep" | "gatehouse" | "gopuram" | "vimana" | "shrine" | "cella" | "naos" | "mandapa" | "portico" | "arcade" | "cold-room" | "warm-room" | "hot-room" => "door",
+        _ => "",
+    }
+}

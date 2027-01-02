@@ -45,6 +45,19 @@ pub(in crate::urban) fn is_house_part(label: &str) -> bool {
     matches!(label, "building" | "wing" | "crosswing" | "outshot" | "porch" | "bay" | "turret")
 }
 
+/// Least thickness (m) of a part thinner than any room: a home's porch or bay, the wall, the steps or the plinth of a precinct. None for the others.
+pub(in crate::urban) fn slender(label: &str) -> Option<f64> {
+    match label {
+        "porch" | "bay" => Some(min_side(label)),
+        "compound-wall" | "hold-wall" | "hold-white" | "hold-base" | "khmer-terrace" | "ward-wall" | "ward-cote" | "gaol-wall" | "seat-wall" | "store-wall" | "temple-wall" | "temple-plinth" | "podium" | "stupa-terrace" | "bagan-upper" | "bagan-middle" | "torana" | "split-gate" | "dega-step-high" | "dega-step-mid" | "dega-step-low" => Some(0.9),
+        "folk-pole" | "folk-stone" => Some(0.35),
+        "clock-brick" | "clock-steel" | "pray-needle" | "pray-blade" | "pray-pylon" | "pray-shaft" | "ship-stocks" | "ship-crane" | "fire-fin" => Some(0.7),
+        _ if label.starts_with("pyr-") || label.starts_with("gaol-") => Some(0.9),
+        _ if label.starts_with("folk-") => Some(0.9),
+        _ => None,
+    }
+}
+
 /// Thinnest side (m) a part of this label may keep when its lot narrows it.
 pub(in crate::urban) fn min_side(label: &str) -> f64 {
     match label {

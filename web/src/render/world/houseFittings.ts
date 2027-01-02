@@ -16,7 +16,7 @@ export function houseFittings(faces: BuildingTriangle[], parts: Shape[], culture
   let flowers = fx.flowers && style.plants && seed % 3 !== 0;
   let leaves = fx.ivy && style.ivy && seed % 5 === 0;
   if (!lamp && !flowers && !leaves) return;
-  const bays = faces.filter(t => /^city3d:wall:(opening|lit)(@|$)/.test(t.material ?? t.materials.coating) && t.points.some(p => p[2] - (t.ground?.[0] ?? ground) < 1.8));
+  const bays = faces.filter(t => /^city3d:wall:(opening|lit)(@|$)/.test(t.material ?? t.materials.coating) && t.points.some(p => p[2] - (t.seat ?? ground) < 1.8));
   if (!bays.length) return;
   const mesh = new RoofBuilder(),
     rng = new Rng('facade/' + seed);
@@ -41,7 +41,7 @@ export function houseFittings(faces: BuildingTriangle[], parts: Shape[], culture
         const lo = Math.min(...coords),
           hi = Math.max(...coords);
         if (lo < 0 || hi > length || hi - lo < 0.25) continue;
-        base = bay.ground?.[0] ?? ground;
+        base = bay.seat ?? ground;
         side = Math.sign(nx * along.y - ny * along.x);
         spans.push({ lo, hi, door: !!bay.entrance || bay.points.some(p => p[2] <= base + 0.3) });
       }

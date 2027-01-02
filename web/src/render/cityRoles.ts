@@ -479,6 +479,8 @@ export function roleFamily(culture?: string | null): string | undefined {
   if (!culture) return undefined;
   return servicesLabels.cultures[culture] ?? (servicesLabels.familyLabels[culture] || FAMILY_ROLE_LABELS_EN[culture] ? culture : undefined);
 }
+/** The gopuram is the gate tower of the temples of the south: the other peoples of that family have a great temple. */
+const familyNameFits = (role: string, culture?: string | null): boolean => role !== 'worship.temple.major' || roleFamily(culture) !== 'indian' || culture === 'dravidian-temple' || culture === 'indian';
 /** Name of a building role in `locale` (default: the UI language). `family` is a service family or a culture id; its own
  * names come first. An unknown role takes its longest known prefix (dot or `craft:` separated), as Rust `roles::label`;
  * a state suffix (`.ruin`, `.abandoned`) is kept as words. */
@@ -497,7 +499,7 @@ export function roleLabel(role?: string | null, locale: RoleLocale = uiRoleLocal
     }
     return undefined;
   };
-  const exact = own?.[role] ?? table[role];
+  const exact = (familyNameFits(role, family) ? own?.[role] : undefined) ?? table[role];
   if (exact) return fr ? exact : translateRole(exact, locale);
   const state = Object.values(servicesLabels.states).find(s => s.suffix && role.endsWith(s.suffix));
   const base = state ? role.slice(0, -state.suffix.length) : role;

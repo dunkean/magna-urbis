@@ -113,6 +113,27 @@ pub fn family(culture: &str) -> &'static str {
         .get(super::contributor_cultures::base(culture))
         .map_or("fantasy", String::as_str)
 }
+/// Every culture of the service catalogue.
+pub fn cultures() -> impl Iterator<Item = &'static str> {
+    catalogue().cultures.keys().map(String::as_str)
+}
+/// The building roles a culture raises: its family's, its own, and those shared by villages and harbours, but for those its own
+/// list refuses (`maxPop` of one: no town is that small).
+pub fn public_roles(culture: &str) -> Vec<&'static str> {
+    let cat = catalogue();
+    let own = cat.culture_services.get(super::contributor_cultures::base(culture));
+    let family = cat.families.get(family(culture));
+    let refused = |role: &str| own.is_some_and(|own| own.iter().any(|e| e.role == role && e.max_pop > 0.0 && e.max_pop <= 1.0));
+    own.into_iter().flatten().chain(family.into_iter().flatten()).chain(&cat.rural).chain(&cat.harbour).map(|e| e.role.as_str()).filter(|role| !refused(role)).collect()
+}
+/// A building of the community, which a function may hold (`functions`): no home, no workshop, no open place.
+pub fn is_public(role: &str) -> bool {
+    ["civic.", "worship.", "commerce.", "defence.", "elite.", "storage."].iter().any(|p| role.starts_with(p)) && role != "defence.tower"
+}
+/// The catalogue's own name of a building role, None for a role nobody raises.
+pub fn known(role: &str) -> Option<&'static str> {
+    catalogue().labels.get_key_value(role).map(|(k, _)| k.as_str()).or_else(|| role_index().function.get_key_value(role).map(|(k, _)| *k))
+}
 /// Share of a culture's buildings standing in ruins at a demographic class
 /// (`services.json` ruinShare), whatever the settlement state.
 pub fn ruin_share(culture: &str, class: &str) -> f64 {

@@ -10,6 +10,8 @@
  * With no paved culture on the map every function answers 'earth' without any work, so nothing changes. */
 import { cultureEra } from '../gen/options';
 import { contributorCultureBase } from '../gen/contributorCultures';
+import { regionalStreetKind } from './roadSurfaces';
+import { streetPaving, type StreetPaving } from './city/streetPaving';
 import type { Layout, Point } from '../../../rust/bridge/urban';
 import type { StyleMix, StyleSheet } from '../../../rust/bridge/urbanConfig';
 
@@ -119,6 +121,54 @@ export function withStreetSurface(layouts: Layout[], surface?: RoadPavement): La
     return updated;
   });
 }
+/** Culture of each street of a town: that of its quarter's `streets` facet, else the town's. Computed once per layout. */
+const streetCultures = new WeakMap<Layout, readonly (string | undefined)[]>();
+function layoutStreetCultures(layout: Layout): readonly (string | undefined)[] {
+  let out = streetCultures.get(layout);
+  if (out) return out;
+  const facet = (layout.config as { styleSheet?: StyleSheet } | undefined)?.styleSheet?.streets;
+  const city = heaviest(facet?.city) ?? layout.culture;
+  const quarters = layout.quarters.map((q, i) => heaviest(facet?.quarters?.[String(i)]) ?? heaviest(q.zone ? facet?.zones?.[q.zone] : undefined) ?? city);
+  out = quarters.every(c => c === city) ? layout.streets.map(() => city) : layout.streets.map(s => quarterOf(layout, s.path, quarters, city));
+  streetCultures.set(layout, out);
+  return out;
+}
+/** Whether a stretch of a regional road runs outside the town: between its quarters it is the main street, laid like one. */
+function throughCountry(layout: Layout, s: Layout['streets'][number]): boolean {
+  const region = regionalStreetKind(s.role, s.rank);
+  if (!region) return false;
+  return (
+    region === 'track' ||
+    quarterOf(
+      layout,
+      s.path,
+      layout.quarters.map(() => true),
+      false,
+    ) === false
+  );
+}
+/** A street belongs to the quarter that holds its middle. */
+function quarterOf<T>(layout: Layout, path: readonly Point[], quarters: readonly T[], city: T): T {
+  const a = path[(path.length - 1) >> 1],
+    b = path[path.length >> 1];
+  if (!a || !b) return city;
+  const x = (a.x + b.x) / 2,
+    y = (a.y + b.y) / 2,
+    q = layout.quarters.findIndex(k => inRing(k.shape.outer, x, y));
+  return q < 0 ? city : quarters[q];
+}
+const streetPavings = new WeakMap<Layout, readonly (StreetPaving | undefined)[]>();
+/** What each street of a town is laid with, by street index. A surface chosen by the user for the whole town takes it away. */
+export function layoutStreetPavings(layout: Layout | undefined): readonly (StreetPaving | undefined)[] | undefined {
+  if (!layout || layout.streetSurface) return undefined;
+  let out = streetPavings.get(layout);
+  if (!out) {
+    const cultures = layoutStreetCultures(layout),
+      population = layout.programme?.population;
+    streetPavings.set(layout, (out = layout.streets.map((s, i) => (throughCountry(layout, s) ? undefined : streetPaving(cultures[i], s, population)))));
+  }
+  return out;
+}
 const streetPavements = new WeakMap<Layout, readonly RoadPavement[] | null>();
 /** Surface of each street of a town, by street index; undefined when the town paves nothing. Computed once per layout. */
 export function layoutStreetPavements(layout: Layout | undefined): readonly RoadPavement[] | undefined {
@@ -136,17 +186,7 @@ export function layoutStreetPavements(layout: Layout | undefined): readonly Road
   const quarters = layout.quarters.map((q, i) => ofMix(facet?.quarters?.[String(i)]) ?? ofMix(q.zone ? facet?.zones?.[q.zone] : undefined) ?? city);
   if (city === 'earth' && quarters.every(p => p === 'earth')) out = null;
   else if (quarters.every(p => p === city)) out = layout.streets.map(() => city);
-  else
-    out = layout.streets.map(s => {
-      // A street belongs to the quarter that holds its middle.
-      const a = s.path[(s.path.length - 1) >> 1],
-        b = s.path[s.path.length >> 1];
-      if (!a || !b) return city;
-      const x = (a.x + b.x) / 2,
-        y = (a.y + b.y) / 2,
-        q = layout.quarters.findIndex(k => inRing(k.shape.outer, x, y));
-      return q < 0 ? city : quarters[q];
-    });
+  else out = layout.streets.map(s => quarterOf(layout, s.path, quarters, city));
   streetPavements.set(layout, out);
   return out ?? undefined;
 }

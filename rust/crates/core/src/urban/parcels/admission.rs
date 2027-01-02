@@ -121,16 +121,16 @@ pub(in super::super) fn compact_fallback(
     })
 }
 
-/// A culture's declared smallest street front (`minFrontage`, metres, a preset
-/// parameter: the narrowest house its own building kit holds) raises a tier's
-/// frontage and area to it, so no lot narrower is cut (`strips` reads the
-/// witness), admitted (`qualify`) or seated. 0 or absent keeps the native
-/// recipe's envelope unchanged.
-pub(in super::super) fn with_min_frontage(mut a: UrbanAdmissibility, min_frontage: f64) -> UrbanAdmissibility {
-    if min_frontage.is_finite() && min_frontage > a.min_frontage {
-        a.min_frontage = min_frontage;
-        a.min_area = a.min_area.max(min_frontage * a.min_depth);
-    }
+/// A culture's declared smallest lot (`minFrontage` and `minDepth`, metres,
+/// preset parameters: the smallest house documented for it) stands in place of
+/// the one of its region's recipes, so the lots are cut (`strips` reads the
+/// witness), admitted (`qualify`) and seated by it. 0 or absent keeps the
+/// native recipe's measure.
+pub(in super::super) fn with_smallest_lot(mut a: UrbanAdmissibility, [front, depth]: [f64; 2]) -> UrbanAdmissibility {
+    let declared = |v: f64| v.is_finite() && v > 0.0;
+    if declared(front) { a.min_frontage = front; }
+    if declared(depth) { a.min_depth = depth; }
+    if declared(front) || declared(depth) { a.min_area = a.min_frontage * a.min_depth; }
     a
 }
 

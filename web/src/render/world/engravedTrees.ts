@@ -3,6 +3,7 @@
 import { fieldHash, scallopNeedleRadius, scallopSpeciesSample } from '../ground/modules/paper/paper';
 import type { TreeInputs } from '../terrain3dTrees';
 import { smoothstep } from '../util';
+import { crownJitter } from '../vegetation/drawnCrown';
 import { family, gate, occupationAt } from '../vegetation/placement';
 
 export const PAPER_SPACING = 6;
@@ -49,5 +50,5 @@ export function engravedTree(inputs: TreeInputs, cx: number, cy: number, salt: n
   let brush = Math.imul(inputs.seed ^ Math.round(x * 1000), 0x85ebca6b);
   brush = Math.imul(brush ^ Math.round(y * 1000) ^ 83, 0xc2b2ae35);
   const tone = Math.floor((((brush ^ (brush >>> 16)) >>> 0) * 12) / 4294967296) % 4;
-  return { x, y, ground, radius, needle, variant: Math.floor(pick * 24) / 24, tone: 60 * tone, jitter: priority * 2 * Math.PI };
+  return { x, y, ground, radius, needle, variant: Math.floor(pick * 24) / 24, tone: 60 * tone, jitter: crownJitter(Math.round(pick * 2 ** 32)) };
 }

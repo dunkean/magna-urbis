@@ -1,6 +1,5 @@
 import { cityPaletteLook, defaultTownHatch } from '../src/render/style/cityPalette';
-import { city3dCanopy, yardCanopySteps } from '../src/render/cityGrove';
-import { GROVE_STRIDE } from '../src/render/city3d/groveInstances';
+import { yardCanopySteps } from '../src/render/cityGrove';
 import { townTreeBrush, type TreeSite } from '../src/render/paintedTrees';
 import { TreeYards } from '../src/render/world/paintedTrees3d';
 import treeAtlas from '../src/render/assets/painted-trees/runtime/atlas.json';
@@ -281,7 +280,7 @@ describe('roofs in volume', () => {
       expect([...painted].sort()).toEqual([...pans].sort());
     }
     const palette = 'painted-map';
-    const shades = new Set(Array.from({ length: 12 }, (_, i) => planBuildingColors({ ...item, id: `house-${i}` }, palette).roof));
+    const shades = new Set(Array.from({ length: 12 }, (_, i) => planBuildingColors({ ...item, building: { ...item.building, id: `house-${i}` } }, palette).roof));
     expect(shades.size).toBeGreaterThan(3);
     for (const sign of [-1, 1]) {
       const frame = roofFrame({ palette, mpp: 0.42, dpr: 1, diagnostic: 'none', roof: 'v2', sun: { direction: [sign * 0.8, 0, 0.6], fill: [-sign * 0.6, 0, 0.8], strength: 1 } });
@@ -343,18 +342,17 @@ it('picks Painted map town trees from the brush families of the biome, the cultu
   const summer = { key: '', leaf: 1, spring: 0, autumn: 0, snow: 0 };
   const familyOf = (brush: number): string => Object.entries(treeAtlas.families).find(([, f]) => brush >= f.first && brush < f.first + f.count)![0];
   const families = (culture: string, site: TreeSite, biome: string, season = summer) => new Set(Array.from({ length: 96 }, (_, seed) => familyOf(townTreeBrush({ seed, culture, site }, biome, season, 1).brush)));
-  expect(families('european-organic', 'yard', 'temperate')).toEqual(new Set(['broadleaf-medium', 'fruit-orchard']));
-  expect(families('european-organic', 'park', 'temperate')).toEqual(new Set(['broadleaf-large']));
-  expect(families('medina', 'yard', 'desert')).toEqual(new Set(['date-palm']));
-  expect(families('european-organic', 'yard', 'temperate', { ...summer, leaf: 0 })).toEqual(new Set(['bare-winter']));
+  // The climate first, then the place, then the culture: fruit trees in a garden, never a fir on low ground.
+  const garden = families('european-organic', 'yard', 'temperate');
+  expect(garden).toContain('fruit-orchard');
+  expect(garden).not.toContain('spruce');
+  const park = families('european-organic', 'park', 'temperate');
+  expect(park).toContain('broadleaf-large');
+  expect(park).not.toContain('spruce');
+  expect(families('medina', 'yard', 'desert')).toContain('date-palm');
+  expect(families('european-organic', 'yard', 'temperate', { ...summer, leaf: 0 })).toContain('bare-winter');
   expect(families('japanese-jokamachi', 'yard', 'temperate')).not.toContain('flowering-garden');
   expect(families('japanese-jokamachi', 'yard', 'temperate', { ...summer, spring: 1 })).toContain('flowering-garden');
-});
-
-it('tints the 3D grove crowns from their painted family where the town trees are brushes', () => {
-  const tree = { x: 20, y: 20, r: 2, h: 3, trunk: 0.2, seed: 379, culture: 'elven', site: 'grove' as const, lobes: [{ x: 20, y: 20, z: 3, r: 2, tone: 0.25 }] };
-  const { lobes } = city3dCanopy({ trees: [tree], dwellings: [], walkways: [], stairs: [], altitude: 0 }, undefined, () => 0x808080).instances.blocks[0];
-  expect(lobes[GROVE_STRIDE - 2]).toBe(0x666666);
 });
 
 describe('turf roofs', () => {

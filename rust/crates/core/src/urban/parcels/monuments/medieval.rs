@@ -32,7 +32,7 @@ pub(super) fn build(x: &mut Site, q: &Brief, rng: &mut Rng) -> bool {
     } else if q.is("civic.townhall") {
         townhall(x);
     } else if q.is("commerce.market.hall") {
-        cloth_hall(x);
+        cloth_hall(x, rng);
     } else if q.is("civic.longhall") {
         longhall(x, rng);
     } else if q.is("elite.manor") {
@@ -260,11 +260,11 @@ fn townhall(x: &mut Site) -> bool {
 
 /// Cloth hall: a long hall between two open arcades along the longer side of
 /// the site.
-fn cloth_hall(x: &mut Site) -> bool {
+fn cloth_hall(x: &mut Site, rng: &mut Rng) -> bool {
     let deep = x.depth() >= x.width();
     let (start, c, len, wide) = axes(x, deep);
-    let hw = (0.8 * wide).min(26.0);
-    let hl = (len - 2.0).min(60.0).min(5.0 * hw);
+    let hw = (rng.range(0.6, 0.84) * wide).min(26.0);
+    let hl = (len - 2.0).min(60.0).min(rng.range(2.6, 5.0) * hw);
     if hw < 9.0 || hl < 1.6 * hw {
         return false;
     }

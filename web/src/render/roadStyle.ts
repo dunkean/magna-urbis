@@ -623,11 +623,12 @@ export function roadFeather(rank: RoadRank, width: number, scale: number): numbe
   return Math.min(loose ? 1.3 : 1.9, width * (loose ? 0.235 : 0.175) * (1 + soilMerge() * 0.5)) * fadeIn(width * scale, 1.5, 4);
 }
 /** Cobbled streets of a town centre (rendered surface, earth-road cultures): weathered setts, grey with the local soil. */
-export function cobbleTone(style: RoadStyle): string {
+export function cobbleTone(style: RoadStyle, stone?: string): string {
   const s = ground?.soil ?? BIOME_SOIL.temperate,
     snow = styleSnow(style);
   if (style.night) return rgbCss(over(NIGHT_EARTH, [120, 116, 110], 0.7));
-  return rgbCss(over([200, 206, 212], over([146, 140, 130], s.earth, 0.7), snow * 0.8));
+  const own = stone ? ([1, 3, 5].map(i => parseInt(stone.slice(i, i + 2), 16)) as [number, number, number]) : ([146, 140, 130] as [number, number, number]);
+  return rgbCss(over([200, 206, 212], over(own, s.earth, stone ? 0.93 : 0.7), snow * 0.8));
 }
 /** Irregular runs, metres: nothing repeats along a sight line, and they do not depend on the zoom. */
 const EDGE_DASH = [61, 17, 29, 41, 13, 23, 47, 11];

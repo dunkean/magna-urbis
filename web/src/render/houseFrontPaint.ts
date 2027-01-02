@@ -76,8 +76,10 @@ const PLAIN: Colours = { jamb: WOOD, head: ['826b51', '69543f', '927757'], sash:
 const METAL: Colours = { jamb: ['536267', '3f4a4f', '6c767a', '7a6f63'], head: ['728286', '59666a', '8a9396'], sash: ['58686b', '3e484b', '7f8b8e'], door: ['546369', '3d474c', '6e5a4a', '7c8890', '45605f'] };
 
 const GLASS = ['#647779', '#54656a', '#73827f', '#5c605a', '#6b7d88'];
+/** Small greenish panes in lead. */
+const LEADED = ['#4a5048', '#53544a', '#454b48', '#5a564a', '#4d534c'];
 /** The panes of a house seen by day. */
-export const frontGlass = (id: string): string => pick(GLASS, id, 11);
+export const frontGlass = (id: string, leaded: boolean): string => pick(leaded ? LEADED : GLASS, id, 11);
 
 export function frontPaint(id: string, culture: string): FrontPaint {
   const colours = /cyber|future|solarpunk|orbital|industrial|arcolog|diesel|space-/.test(culture)

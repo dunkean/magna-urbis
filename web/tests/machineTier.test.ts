@@ -47,7 +47,7 @@ describe('machine defaults', () => {
     expect(decideMachineTier({ webgl2: true, compositor: false }, 'capable')).toEqual({ tier: 'capable', reason: 'forced' });
   });
   it('keeps 3D on capable and slow machines, with light defaults on constrained machines', () => {
-    expect(machineViewDefaults('capable')).toEqual({ available: true, trees3d: false, treeDistance: TREE_DISTANCE_DEFAULT, viewDepth: VIEW_DEPTH_DEFAULT });
+    expect(machineViewDefaults('capable')).toEqual({ available: true, trees3d: true, treeDistance: TREE_DISTANCE_DEFAULT, viewDepth: VIEW_DEPTH_DEFAULT });
     expect(machineViewDefaults('slow')).toEqual({ available: true, trees3d: false, treeDistance: TREE_DISTANCE_MIN, viewDepth: 1 });
     expect(machineViewDefaults('veryslow')).toMatchObject({ available: false });
   });

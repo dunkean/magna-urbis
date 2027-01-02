@@ -14,10 +14,28 @@ fn valid_download(url: &str) -> bool {
         && [".exe", ".deb", ".AppImage"].iter().any(|extension| url.ends_with(extension))
 }
 
-/// Open only our release installers in the system browser, without a shell.
+/// Open only our release installers in the system browser.
 #[tauri::command]
 pub fn desktop_open_download(url: String) -> Result<(), String> {
     if !valid_download(&url) { return Err("Invalid desktop download URL".into()); }
+    open_in_browser(&url)
+}
+
+/// An address of the web. The app's own pages are not one: on Windows they are served at http://tauri.localhost.
+fn outside(url: &tauri::Url) -> bool {
+    matches!(url.scheme(), "http" | "https")
+        && url.host_str().is_some_and(|host| host != "localhost" && !host.ends_with(".localhost") && !host.starts_with("127.") && host != "[::1]")
+}
+
+/// A link that asks for a window of its own: the web goes to the system browser, anything else opens nothing.
+pub fn open_link(url: &tauri::Url) {
+    if outside(url) && let Err(error) = open_in_browser(url.as_str()) {
+        eprintln!("Could not open a link in the system browser: {error}");
+    }
+}
+
+/// Without a shell.
+fn open_in_browser(url: &str) -> Result<(), String> {
     #[cfg(windows)]
     let mut command = {
         let mut command = Command::new("explorer.exe");
@@ -36,7 +54,16 @@ pub fn desktop_open_download(url: String) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::valid_download;
+    use super::{outside, valid_download};
+
+    #[test]
+    fn only_the_web_opens_outside() {
+        let opens = |url: &str| outside(&url.parse().unwrap());
+        assert!(opens("https://github.com/dunkean/magna-urbis") && opens("http://example.com/"));
+        for url in ["http://tauri.localhost/scientific/index.html", "http://localhost:5174/", "http://127.0.0.1:8791/status", "tauri://localhost/buildings.html", "file:///C:/Windows/notepad.exe", "about:blank", "javascript:alert(1)", "ms-settings:display"] {
+            assert!(!opens(url), "{url}");
+        }
+    }
 
     #[test]
     fn only_release_installers_can_be_opened() {

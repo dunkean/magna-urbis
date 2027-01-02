@@ -258,9 +258,10 @@ pub(super) fn inherited_lots(morph:&mut Morph) {
 pub(in super::super) fn gate_service_cost(layout:&Layout,d:&super::super::programme::Demand,p:Point)->f64 {
     let strength=layout.config.as_ref().map_or(0.0,gate_strength);
     if strength<=0.0 {return 0.0;}
-    let weight=match d.role.as_str() {
-        "commerce.inn"|"commerce.caravanserai"|"commerce.funduq"|"commerce.market.gate"=>strength,
-        "worship.parish"|"worship.masjid"=>((strength-0.65)/0.35).max(0.0),
+    let weight=match super::super::functions::function(&d.role) {
+        Some("lodge")=>strength,
+        _ if d.role=="commerce.market.gate"=>strength,
+        Some("worship")=>((strength-0.65)/0.35).max(0.0),
         _=>return 0.0,
     };
     let centers=centers(layout);
@@ -281,9 +282,9 @@ pub(in super::super) fn gate_demands(layout:&Layout,demands:&mut Vec<super::supe
     if count==0 {return;}
     let mut split=vec![];
     for d in demands.iter_mut() {
-        let applies=match d.role.as_str() {
-            "commerce.inn"|"commerce.caravanserai"|"commerce.funduq"=>true,
-            "worship.parish"|"worship.masjid"=>strength>0.65,
+        let applies=match super::super::functions::function(&d.role) {
+            Some("lodge")=>true,
+            Some("worship")=>strength>0.65,
             _=>false,
         };
         if !applies || d.sites==0 || d.id.contains("/gate-village/") {continue;}

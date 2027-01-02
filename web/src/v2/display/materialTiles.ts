@@ -71,7 +71,7 @@ export class MaterialTiles implements MaterialGroundTiles {
     const geometry = groundGeometry(context);
     // Prepared channels include seasonal flow, colour and drawn width. They change the baked appearance without
     // changing the terrain grids or the position of a tile.
-    const styleKey = JSON.stringify([recipe, configuration.waterLookKey ?? configuration.waterGeometryKey, configuration.riverRegime, configuration.cartographicRivers, configuration.coldDesertPlots, configuration.forestPlans]);
+    const styleKey = JSON.stringify([recipe, configuration.waterLookKey ?? configuration.waterGeometryKey, configuration.riverRegime, configuration.cartographicRivers, configuration.coldDesertPlots, configuration.forestPlans, configuration.flora]);
     const materialKey = `${geometry.terrain}#${JSON.stringify([geometry.land, configuration.waterGeometryKey])}#${styleKey}`;
     const current = this.current;
     if (current?.gpu.materialKey === materialKey) {
@@ -166,7 +166,8 @@ export class MaterialTiles implements MaterialGroundTiles {
   private call(job: StampJob): Promise<StampReply> {
     if (this.disposed) return Promise.reject(new DOMException('Material revision disposed', 'AbortError'));
     if (!this.worker) {
-      const worker = (this.worker = new Worker(new URL('./stampPlan.worker.ts', import.meta.url), { ...wasmWorkerOptions('magna-stamps'), type: 'module' }));
+      // The planner is serial: one thread, not a pool left waiting.
+      const worker = (this.worker = new Worker(new URL('./stampPlan.worker.ts', import.meta.url), { ...wasmWorkerOptions('magna-stamps', 1), type: 'module' }));
       worker.onmessage = ({ data }: MessageEvent<StampReply>) => {
         const pending = this.jobs.get(data.id);
         if (!pending) return;

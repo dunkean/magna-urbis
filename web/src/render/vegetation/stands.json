@@ -1,0 +1,138 @@
+{
+  "about": "Which trees stand where, per climate zone, in parts of a hundred. Sources say which species lead and which accompany them (species.ts); the figures are our own choice, to be corrected here without touching the code. low, high: woods on deep or moist ground, and on slopes or dry ground. needleLow, needleHigh: the same where the cold, the altitude or the conifer setting brings conifers. edge: along open ground. bank: by water. hedge: between fields. conifers: from which share of conifers in a wood their first stands show, and from which they are all there is. The tables named after a climate and a plant take its place on the maps of some peoples (floraOf).",
+  "temperate": {
+    "conifers": [0.22, 0.82],
+    "low": { "oak": 60, "beech": 20, "ash": 20 },
+    "high": { "beech": 75, "oak": 15, "ash": 10 },
+    "needleLow": { "fir": 100 },
+    "needleHigh": { "fir": 100 },
+    "edge": { "oak": 50, "ash": 25, "birch": 25 },
+    "bank": { "alder": 60, "willow": 25, "ash": 15 },
+    "hedge": { "oak": 55, "ash": 45 }
+  },
+  "mediterranean": {
+    "conifers": [0, 1],
+    "low": { "holmOak": 80, "oak": 20 },
+    "high": { "holmOak": 90, "oak": 10 },
+    "needleLow": { "stonePine": 70, "aleppoPine": 30 },
+    "needleHigh": { "aleppoPine": 85, "cedar": 15 },
+    "edge": { "holmOak": 75, "oak": 25 },
+    "bank": { "willow": 70, "oak": 30 },
+    "hedge": { "holmOak": 80, "cypress": 20 }
+  },
+  "continental": {
+    "conifers": [0.22, 0.82],
+    "low": { "oak": 60, "beech": 25, "birch": 15 },
+    "high": { "oak": 45, "beech": 35, "birch": 20 },
+    "needleLow": { "fir": 100 },
+    "needleHigh": { "scotsPine": 60, "fir": 40 },
+    "edge": { "birch": 50, "oak": 50 },
+    "bank": { "alder": 60, "willow": 30, "birch": 10 },
+    "hedge": { "oak": 60, "ash": 25, "birch": 15 }
+  },
+  "nordic": {
+    "conifers": [0.22, 0.82],
+    "low": { "birch": 90, "alder": 10 },
+    "high": { "birch": 100 },
+    "needleLow": { "fir": 100 },
+    "needleHigh": { "scotsPine": 80, "fir": 20 },
+    "edge": { "birch": 100 },
+    "bank": { "alder": 50, "birch": 35, "willow": 15 },
+    "hedge": { "birch": 100 }
+  },
+  "alpine": {
+    "conifers": [0.22, 0.82],
+    "low": { "beech": 80, "ash": 20 },
+    "high": { "beech": 85, "birch": 15 },
+    "needleLow": { "fir": 100 },
+    "needleHigh": { "fir": 100 },
+    "edge": { "birch": 50, "beech": 25, "ash": 25 },
+    "bank": { "alder": 80, "willow": 20 },
+    "hedge": { "ash": 100 }
+  },
+  "arctic": { "conifers": [0.22, 0.82], "low": { "birch": 100 }, "high": { "birch": 100 }, "needleLow": { "fir": 100 }, "needleHigh": { "fir": 100 }, "edge": { "birch": 100 }, "bank": { "birch": 70, "willow": 30 }, "hedge": { "birch": 100 } },
+  "steppe": { "conifers": [0.22, 0.82], "low": { "oak": 70, "ash": 30 }, "high": { "oak": 80, "ash": 20 }, "needleLow": { "fir": 100 }, "needleHigh": { "scotsPine": 100 }, "edge": { "oak": 70, "ash": 30 }, "bank": { "willow": 70, "alder": 30 }, "hedge": { "ash": 100 } },
+  "desert": {
+    "conifers": [0, 1],
+    "low": { "umbrellaAcacia": 70, "forkedAcacia": 30 },
+    "high": { "umbrellaAcacia": 60, "forkedAcacia": 40 },
+    "needleLow": { "cypress": 100 },
+    "needleHigh": { "cypress": 100 },
+    "edge": { "umbrellaAcacia": 70, "forkedAcacia": 30 },
+    "bank": { "willow": 60, "umbrellaAcacia": 40 },
+    "hedge": { "umbrellaAcacia": 60, "olive": 40 }
+  },
+  "savanna": {
+    "conifers": [0, 1],
+    "low": { "umbrellaAcacia": 40, "forkedAcacia": 30, "holmOak": 30 },
+    "high": { "umbrellaAcacia": 45, "forkedAcacia": 55 },
+    "needleLow": { "forkedAcacia": 100 },
+    "needleHigh": { "umbrellaAcacia": 100 },
+    "edge": { "umbrellaAcacia": 55, "forkedAcacia": 35, "baobab": 10 },
+    "bank": { "holmOak": 60, "forkedAcacia": 40 },
+    "hedge": { "umbrellaAcacia": 70, "forkedAcacia": 30 }
+  },
+  "tropical": {
+    "conifers": [0, 1],
+    "low": { "oak": 45, "beech": 30, "ash": 25 },
+    "high": { "oak": 45, "beech": 30, "ash": 25 },
+    "needleLow": { "ash": 100 },
+    "needleHigh": { "ash": 100 },
+    "edge": { "oak": 50, "ash": 50 },
+    "bank": { "ash": 50, "oak": 50 },
+    "hedge": { "ash": 100 }
+  },
+  "wetland": {
+    "conifers": [0.22, 0.82],
+    "low": { "alder": 55, "birch": 20, "willow": 15, "ash": 10 },
+    "high": { "oak": 50, "birch": 30, "ash": 20 },
+    "needleLow": { "fir": 100 },
+    "needleHigh": { "fir": 100 },
+    "edge": { "birch": 50, "alder": 50 },
+    "bank": { "alder": 50, "willow": 50 },
+    "hedge": { "willow": 50, "ash": 50 }
+  },
+  "desertCactus": {
+    "open": 0.022,
+    "conifers": [0, 1],
+    "low": { "umbrellaAcacia": 40, "saguaro": 32, "pricklyPear": 28 },
+    "high": { "saguaro": 45, "pricklyPear": 35, "umbrellaAcacia": 20 },
+    "needleLow": { "cypress": 100 },
+    "needleHigh": { "cypress": 100 },
+    "edge": { "saguaro": 40, "pricklyPear": 45, "umbrellaAcacia": 15 },
+    "bank": { "willow": 60, "umbrellaAcacia": 40 },
+    "hedge": { "umbrellaAcacia": 60, "olive": 40 }
+  },
+  "steppeCactus": {
+    "open": 0.005,
+    "conifers": [0.22, 0.82],
+    "low": { "oak": 70, "ash": 30 },
+    "high": { "oak": 80, "ash": 20 },
+    "needleLow": { "fir": 100 },
+    "needleHigh": { "scotsPine": 100 },
+    "edge": { "oak": 35, "ash": 15, "pricklyPear": 50 },
+    "bank": { "willow": 70, "alder": 30 },
+    "hedge": { "ash": 100 }
+  },
+  "desertEuphorbia": {
+    "open": 0.012,
+    "conifers": [0, 1],
+    "low": { "umbrellaAcacia": 70, "forkedAcacia": 30 },
+    "high": { "umbrellaAcacia": 50, "forkedAcacia": 25, "candelabra": 25 },
+    "needleLow": { "cypress": 100 },
+    "needleHigh": { "cypress": 100 },
+    "edge": { "umbrellaAcacia": 55, "forkedAcacia": 15, "candelabra": 30 },
+    "bank": { "willow": 60, "umbrellaAcacia": 40 },
+    "hedge": { "umbrellaAcacia": 60, "olive": 40 }
+  },
+  "savannaEuphorbia": {
+    "conifers": [0, 1],
+    "low": { "umbrellaAcacia": 40, "forkedAcacia": 30, "holmOak": 30 },
+    "high": { "umbrellaAcacia": 40, "forkedAcacia": 45, "candelabra": 15 },
+    "needleLow": { "forkedAcacia": 100 },
+    "needleHigh": { "umbrellaAcacia": 100 },
+    "edge": { "umbrellaAcacia": 50, "forkedAcacia": 30, "baobab": 10, "candelabra": 10 },
+    "bank": { "holmOak": 60, "forkedAcacia": 40 },
+    "hedge": { "umbrellaAcacia": 70, "forkedAcacia": 30 }
+  }
+}

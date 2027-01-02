@@ -71,7 +71,7 @@ export const VOLUME_LIGHT: readonly [number, number, number] = [-0.485, -0.485, 
 export const VOLUME_HAZE: readonly [number, number, number] = [0.77, 0.85, 0.88];
 /** The haze of a night view: the dark sky, as the trees' own (treesShader.ts). */
 export const NIGHT_HAZE: readonly [number, number, number] = [0.018, 0.028, 0.065];
-export const hazeDistance = (camera: FrameCamera): number => Math.max(2 * camera.distance, 100) * getViewDepth();
+export const hazeDistance = (camera: FrameCamera): number => Math.max(2 * camera.distance, 100) * getViewDepth() * (camera.hazeReach ?? 1);
 
 /** The six planes of a frame's view volume, for positions relative to the target (FrameCamera.targetViewProjection).
  * Refilled in place per frame. */
@@ -112,6 +112,11 @@ export class ViewVolume {
   depth(x: number, y: number, z: number): number {
     const m = this.m;
     return m[3] * x + m[7] * y + m[11] * z + m[15];
+  }
+  /** How much nearer than its centre the nearest corner of a box stands (half sizes). */
+  reach(x: number, y: number, z: number): number {
+    const m = this.m;
+    return Math.abs(m[3]) * x + Math.abs(m[7]) * y + Math.abs(m[11]) * z;
   }
 }
 

@@ -48,6 +48,18 @@ const SHOP_EXTRA_M: f64 = 0.8;
 /// comes from its palette's `special` list, like a singular building's.
 const TALL_FLOORS: u32 = 9;
 
+/// Walls whose colour is that of a stone, a brick, a board or a coat of lime.
+fn masonry(wall: &str) -> bool {
+    matches!(wall, "stone" | "ashlar" | "brick" | "plaster" | "earth" | "wood")
+}
+
+/// Whether a tint `#rrggbb` is a blue or a green.
+fn cool(tint: &str) -> bool {
+    let channel = |k: usize| tint.get(k..k + 2).and_then(|c| i32::from_str_radix(c, 16).ok()).unwrap_or(0);
+    let (r, g, b) = (channel(1), channel(3), channel(5));
+    b > r + 4 || g > r + 4
+}
+
 mod traditions;
 use traditions::{Tradition, tradition};
 pub(super) use traditions::{house_gable_to_street, house_traits};
@@ -77,6 +89,10 @@ pub(super) struct Input<'a> {
     /// The lot's quarter is city core by the user's edit (`overrides.quarters.<i>.zone`):
     /// its style's height ladder stands at its top step.
     pub user_core: bool,
+    /// Seed of the lot's building campaign (`history::campaign`), "" for a house standing alone.
+    pub campaign: &'a str,
+    /// The documented house the lot laid as its first part, None: a home of its culture's kit.
+    pub house: Option<super::forms::house_types::Laid>,
 }
 
 impl<'a> Input<'a> {
@@ -98,7 +114,7 @@ impl<'a> Input<'a> {
         Self {
             parts, arch, culture, role, function, wealth, seed,
             zone: "village", landmark: false, pressure: 0.0, small_home: false, population: 0,
-            fronts: &[], low_rural: true, distance: 2.0, archetype: "", user_core: false,
+            fronts: &[], low_rural: true, distance: 2.0, archetype: "", user_core: false, campaign: "", house: None,
         }
     }
 }
@@ -148,20 +164,30 @@ pub(super) fn pile_house(culture: &str, arch: &Value) -> bool {
     tradition(arch, culture).form == "stilt" || traits.form == "stilt" || traits.piles
 }
 
+mod history;
+pub(super) use history::campaign;
+mod halls;
 mod footings;
 pub(super) use footings::{hillside, FOOTING_MIN_DROP_M, footing};
 mod storeys;
-use storeys::{body_scale, facade_openness, size_of, small_home, lot_floors};
+use storeys::{part_openings, steeple, body_scale, facade_openness, size_of, small_home, lot_floors};
 mod roofing;
 use roofing::{Roof, fitted_kind, frontage, roof_axis, roof_of, split_body};
 mod edits;
-pub(super) use edits::{is_shape_edit, apply_edit};
+pub(super) use edits::apply_edit;
+mod shaped;
+mod typed;
 mod volumes;
 use volumes::{Vol, Piece, snow_house, within};
 mod details;
-use details::{flavor, depth_in, flat_details, tiered, home_details, lot_look, activity_details, sails_feature};
+use details::{flavor, depth_in, flat_details, tiered, home_details, lot_look, plain_stack, activity_details, sails_feature};
 /// Massing of every preview piece, aligned with `preview` (empty when none).
 pub(super) fn massing(m: &Input) -> Value {
+    let mut pieces = raised(m);
+    halls::dress(m, &mut pieces);
+    pieces
+}
+fn raised(m: &Input) -> Value {
     if m.parts.is_empty() {
         return Value::Null;
     }
@@ -173,7 +199,8 @@ pub(super) fn massing(m: &Input) -> Value {
     let (metric_scale, form) = super::forms::kit::house_parameters(m.culture);
     // A culture may give its home form to a share of its lots only (elven
     // settlements favour tree dwellings, with a small share of ground houses).
-    let takes_form = traits.form_share <= 0.0 || Rng::new(m.seed).fork("tree-share").float() < traits.form_share;
+    // A monument keeps its own masses among homes of which only some are caps.
+    let takes_form = traits.form_share <= 0.0 || !(m.landmark && form == "mushroom") && Rng::new(m.seed).fork("tree-share").float() < traits.form_share;
     if !form.is_empty() && takes_form { tr.form = form; }
     match tr.form {
         "tree" => { tr.roof = "dome"; tr.cover = "turf"; tr.wall = "wood"; }
@@ -195,40 +222,59 @@ pub(super) fn massing(m: &Input) -> Value {
         tr.wall = material;
         tr.cover = material;
     }
-    let mut rng = Rng::new(m.seed).fork("massing");
-    let floors = lot_floors(m, &tr, &mut rng);
+    let dwelling = !m.landmark && matches!(m.function, "domestic" | "mixed");
+    let look = lot_look(m, &tr);
+    // An inn or a bath kept in a house of the town is that house.
+    let hosted = m.house.is_some() && super::forms::house_types::housed(m.role, m.culture);
+    let home = hosted || dwelling && look.is_none();
+    // The home vocabulary of the lot's style, and what its street's building
+    // campaign decided for it (`history`).
+    let kit = super::forms::kit::house(m.culture, super::forms::kit::Traits { roof: tr.roof, pitch: tr.pitch, cover: tr.cover, wall: tr.wall });
+    let past = history::of(m, kit, home);
+    let mut rng = Rng::new(past.seed).fork("massing");
     let compact = small_home(m);
+    let shop = m.function == "mixed" || m.role.starts_with("dwelling.shop") || m.role.starts_with("commerce");
+    let floors = lot_floors(&Input { seed: past.seed, small_home: false, ..*m }, &tr, &mut rng);
+    let floors = if compact { 1 } else { floors };
     // Storeys of 2.5 m in the countryside, 2.6–3.2 m by wealth in town,
     // scaled by the inhabitants' size (small folk).
     let size = size_of(m.population);
     let body = body_scale(m.culture);
+    if (home || m.landmark || m.function == "collective") && let Some(shaped) = shaped::home(m, body) { return shaped; }
     let storey_m = if matches!(m.zone, "village" | "hamlet" | "rural") { 2.5 * body }
-        else { (2.6 + 0.6 * m.wealth.clamp(0.0, 1.0)) * body };
+        else { (2.6 + 0.6 * m.wealth.clamp(0.0, 1.0)) * body } * past.storey;
     // Variety inside the tradition: pitch ±15 %, a share of lots turn gables
     // to hips (and conversely), some turn the ridge across the street axis,
-    // a few tile roofs go slate / shingle by wealth; one tone per lot.
+    // a few roofs take another of the kit's covers by wealth; one tone per lot,
+    // close to the neighbours' it was built with.
     let pitch_k = 1.0 + rng.range(-0.15, 0.15);
     let swap = rng.chance(0.12);
-    let dwelling = !m.landmark && matches!(m.function, "domestic" | "mixed");
     let flip = rng.chance(if dwelling { 0.25 } else { 0.12 });
     let lot_tone = rng.float();
-    let lot_cover = if tr.cover == "tile" && tr.pitch >= 30.0 && m.wealth > 0.65 && rng.chance(0.25) {
-        "slate"
-    } else if tr.cover == "tile" && tr.wall == "timber" && m.wealth < 0.35 && rng.chance(0.3) {
-        "shingle"
-    } else {
-        tr.cover
-    };
-    let shop = m.function == "mixed" || m.role.starts_with("dwelling.shop") || m.role.starts_with("commerce");
     let areas: Vec<f64> = m.parts.iter().map(|(s, _)| super::geometry::area(s)).collect();
     let front_tolerance = 1.5 * metric_scale.max(1.0);
-    let fronts: Vec<_> = m.parts.iter().map(|(s, _)| frontage(&s.outer, m.fronts, front_tolerance)).collect();
+    let mut fronts: Vec<_> = m.parts.iter().map(|(s, _)| frontage(&s.outer, m.fronts, front_tolerance)).collect();
+    // A documented type decides the whole street house of the lot, on the wall the lot laid on its street.
+    let laid = m.house.filter(|h| home && h.stands(m.parts));
+    let typed_front = laid.map(|h| typed::front(&h, &m.parts[0].0));
+    if typed_front.is_some() { fronts[0] = typed_front; }
     // The main body: the largest piece on the street, else the largest.
-    let main = (0..m.parts.len())
+    let main = if laid.is_some() { 0 } else { (0..m.parts.len())
         .filter(|&i| m.parts[i].1 == "building" && fronts[i].is_some())
         .max_by(|&a, &b| areas[a].total_cmp(&areas[b]))
         .or_else(|| (0..m.parts.len()).max_by(|&a, &b| areas[a].total_cmp(&areas[b])))
-        .unwrap_or(0);
+        .unwrap_or(0) };
+    let typed = laid.map(|h| typed::House::draw(h, m, past.seed, lot_tone));
+    let floors = typed.as_ref().map_or(floors, |h| h.floors);
+    let lot_cover = history::cover(tr.cover, kit, floors, m.wealth, &mut rng);
+    // From here on every draw is the lot's own.
+    let (mut rng, lot_tone) = if past.together {
+        let mut own = Rng::new(m.seed).fork("massing");
+        let tone = (lot_tone + own.range(-0.12, 0.12)).clamp(0.0, 1.0);
+        (own, tone)
+    } else {
+        (rng, lot_tone)
+    };
     // The part a mage tower replaces: the main body, or the smallest wing of a
     // house whose role marks it with a tower.
     let tower_role = traits.form_roles.iter().any(|r| m.role.starts_with(r.as_str()));
@@ -244,15 +290,13 @@ pub(super) fn massing(m: &Input) -> Value {
     let main_axis = roof_axis(&m.parts[main].0.outer, "gable", fronts[main], gable_to_street("gable"));
     let main_c = super::geometry::centroid(&m.parts[main].0);
     let detail_rng = rng.fork("details");
-    let look = lot_look(m, &tr);
-    // The home vocabulary of the lot's style, and the monument family whose
-    // mass rules may override the shared ones.
-    let kit = super::forms::kit::house(m.culture, super::forms::kit::Traits { roof: tr.roof, pitch: tr.pitch, cover: tr.cover, wall: tr.wall });
+    // The monument family whose mass rules may override the shared ones.
     let family = super::culture::architecture_pack(m.culture).map_or("western", super::parcels::monument_family);
-    let home = dwelling && look.is_none();
     // Neighbours of one street are not built alike: the walls of a home are one of its region's ways.
-    let (lot_wall, dress_openness) = if home && tr.form.is_empty() {
-        super::forms::dress::walls(tr.wall, super::culture::native_pack(m.culture), traits, floors, m.wealth, &mut Rng::new(m.seed).fork("dress"))
+    let (lot_wall, dress_openness) = if let Some(h) = &typed {
+        (h.wall, 1.0)
+    } else if home && tr.form.is_empty() {
+        super::forms::dress::walls(tr.wall, super::culture::native_pack(m.culture), traits, floors, m.wealth, &mut Rng::new(past.seed).fork("dress"))
     } else {
         (tr.wall, 1.0)
     };
@@ -262,9 +306,12 @@ pub(super) fn massing(m: &Input) -> Value {
     let special = m.landmark || !m.role.starts_with("dwelling") || floors >= TALL_FLOORS;
     let tint = super::forms::kit::tints(m.culture, special)
         .and_then(|t| super::forms::kit::draw(t, &mut Rng::new(m.seed).fork("tint"), &|_| true, &|_, w| w));
+    // The blues and greens of a palette are those of its glass: a monument in masonry only takes the warm ones.
+    let stone_tint = tint.filter(|t| !cool(t)).or_else(|| super::forms::kit::tints(m.culture, special)
+        .and_then(|t| super::forms::kit::draw(t, &mut Rng::new(m.seed).fork("tint"), &|t| !cool(t), &|_, w| w)));
     // A home draws its roof kind once in its kit (the wings follow the body).
     let home_roof: Option<&'static str> = (home && matches!(tr.roof, "gable" | "hip") && tr.form.is_empty())
-        .then(|| super::forms::kit::draw(&kit.roofs, &mut Rng::new(m.seed).fork("kit-roof"), &|_| true, &|_, w| w))
+        .then(|| super::forms::kit::draw(&kit.roofs, &mut Rng::new(past.seed).fork("kit-roof"), &|_| true, &|_, w| w))
         .flatten();
     // Towards the street from a point (the nearest frontage), for sheds and dormers.
     let to_street = |c: Point| -> Option<Point> {
@@ -281,7 +328,11 @@ pub(super) fn massing(m: &Input) -> Value {
     let stepped = m.landmark && !terraces.is_empty() && m.parts.iter().any(|(_, label)| *label == "shrine");
     let tier_height = (terraces.iter().filter_map(|s| min_frame(&s.outer)).map(|f| 2.0 * f.half_w).fold(0.0_f64, f64::max)
         / (2.0 * (terraces.len() + 1) as f64)).clamp(1.2 * metric_scale, 4.0 * metric_scale);
-    let mut compose_roofs = !home;
+    let mut compose_roofs = !home || typed.is_some();
+    let mut street_wall = None;
+    let mut kitchens: Vec<[f64; 2]> = vec![];
+    let mut sides: Vec<Value> = vec![];
+    let mut arcades: Vec<Value> = vec![];
     let mut pieces: Vec<Piece> = m
         .parts
         .iter()
@@ -296,6 +347,37 @@ pub(super) fn massing(m: &Input) -> Value {
                 };
                 return Piece::Raw(json!({"floors":1,"eave_m":round2(tier_height * tier as f64),"rise_m":0.0,"roof":"flat",
                     "ridges":[],"cover":"stone","wall":"stone","tone":round2(lot_tone),"openings":"none"}));
+            }
+            if let Some(h) = typed.as_ref().filter(|_| *label == "building" && shape.holes.is_empty()) {
+                let mut budget = 6;
+                let mut rings = convex_parts(ring.clone(), &mut budget);
+                rings.sort_by(|a, b| ring_area(b).total_cmp(&ring_area(a)));
+                let rear = rings.get(1).map(|r| r.as_slice())
+                    .or_else(|| m.parts.iter().enumerate().find(|(j, (s, l))| *j != main && *l == "building" && touches(&m.parts[main].0, s)).map(|(_, (s, _))| s.outer.as_slice()))
+                    .map(|r| Point { x: r.iter().map(|p| p.x).sum::<f64>() / r.len() as f64, y: r.iter().map(|p| p.y).sum::<f64>() / r.len() as f64 });
+                if i == main && let Some(front) = typed_front {
+                    let (mut vols, drawing) = h.range(&rings[0], front, rear, m);
+                    // The storey under the roof has the whole length of every wall.
+                    if let Some(top) = vols.iter().rfind(|v| !v.minor) { sides.extend(h.sides(top, Some(front.outward), m.fronts, front_tolerance)); }
+                    for wing in rings[1..].iter().flat_map(|r| h.wing(r, main_axis, false)) {
+                        sides.extend(h.sides(&wing, None, m.fronts, front_tolerance));
+                        vols.push(wing);
+                    }
+                    street_wall = Some(drawing);
+                    return Piece::Vols(vols, h.floors);
+                }
+                if i != main && typed_front.is_some() && h.composed() {
+                    let (vols, arches) = h.rest(ring, typed_front.unwrap(), &m.parts[main].0.outer, m);
+                    arcades.extend(arches);
+                    for body in vols.iter().filter(|v| !v.minor) { sides.extend(h.sides(body, None, m.fronts, front_tolerance)); }
+                    return Piece::Vols(vols, h.floors);
+                }
+                if i != main && touches(&m.parts[main].0, shape) {
+                    let mut vols: Vec<Vol> = rings.iter().flat_map(|r| h.wing(r, main_axis, fronts[i].is_some())).collect();
+                    for wing in &vols { sides.extend(h.sides(wing, None, m.fronts, front_tolerance)); }
+                    if let Some((v, foot)) = h.kitchen(&vols[0], &m.parts[main].0.outer) { vols.push(v); kitchens.push(foot); }
+                    return Piece::Vols(vols, h.floors);
+                }
             }
             if super::parcels::ruins::is_ruin(label) {
                 return Piece::Raw(ruin_piece(label, metric_scale * floors.min(2) as f64 * storey_m, tr.wall, lot_tone, &mut drng));
@@ -312,6 +394,7 @@ pub(super) fn massing(m: &Input) -> Value {
             let tribal = tr.roof == "tent" || matches!(tr.form, "tree" | "mushroom" | "longhouse" | "igloo");
             // A farm outbuilding (farmsteads.rs): one low storey under its type's roof.
             let out = m.role.starts_with("dwelling") && super::farmsteads::is_outbuilding(label);
+            let church_tower = if matches!(*label, "tower" | "belfry") { steeple(m.role, m.culture) } else { None };
             let mut out_stilts = 0.0;
             // The label's mass rule (forms/roles_*.json), the culture's or its
             // monument family's override first; labels without one are raised below.
@@ -349,6 +432,7 @@ pub(super) fn massing(m: &Input) -> Value {
                     n = floors.max(2) + 2 + (2.0 * size).round() as u32 + extra.min(1);
                     kind = if tr.roof == "flat" { "flat" } else { "pyramid" };
                     pitch = 62.0;
+                    if let Some((more, steep, _)) = church_tower { n += more; pitch = steep; }
                     wall = "stone";
                     cover = if tr.roof == "flat" { tr.cover } else { "slate" };
                 }
@@ -426,6 +510,8 @@ pub(super) fn massing(m: &Input) -> Value {
                         let front = fronts[i].is_some();
                         let drop = if front { rng.int(0, 1) } else { 1 + u32::from(rng.chance(0.35)) };
                         n = floors.saturating_sub(drop).max(1);
+                        // Behind a town house stand its stores and stables.
+                        if typed.is_some() && !front { n = 1; }
                         if area < 32.0 && kind != "flat" && !tribal && touches(&m.parts[main].0, shape) {
                             n = 1;
                             kind = "shed";
@@ -448,13 +534,18 @@ pub(super) fn massing(m: &Input) -> Value {
                     k => k,
                 };
             }
+            // A wing of a one-storey home stands under the eaves of its main body.
+            let lower = if home && floors == 1 && i != main && matches!(*label, "building" | "wing" | "annex") && !tribal { drng.range(0.76, 0.9) } else { 1.0 };
             let base_eave = |n: u32| {
-                metric_scale * eave.map_or_else(|| n as f64 * storey_m + if shop && i == main { SHOP_EXTRA_M * body } else { 0.0 }, |e| e * body)
+                lower * metric_scale * eave.map_or_else(|| n as f64 * storey_m + if shop && i == main { SHOP_EXTRA_M * body } else { 0.0 }, |e| e * body)
             };
+            let (own_openings, rows) = match rule.and_then(|r| r.openings.as_deref()) { Some(o) => (o, None), None => part_openings(label, m.role, m.culture) };
+            // A part round a court keeps its stated openings too: a terrace has none.
+            let raw = |mut v: Value| { if !own_openings.is_empty() { v["openings"] = json!(own_openings); } Piece::Raw(v) };
             // Convex decomposition below only partitions the exterior ring.
             // Keep the perforated footprint for terraces as well as pitched roofs.
             if min_frame(ring).is_none() || (!shape.holes.is_empty() && kind == "flat") {
-                return Piece::Raw(json!({"floors":n,"eave_m":round2(base_eave(n)),"rise_m":0.0,"roof":"flat","ridges":[],"cover":cover,"wall":wall,"tone":round2(lot_tone)}));
+                return raw(json!({"floors":n,"eave_m":round2(base_eave(n)),"rise_m":0.0,"roof":"flat","ridges":[],"cover":cover,"wall":wall,"tone":round2(lot_tone)}));
             }
             if !shape.holes.is_empty() {
                 // A court body is a ring: half the range width (area over the
@@ -465,7 +556,7 @@ pub(super) fn massing(m: &Input) -> Value {
                     .sum();
                 let half = (area / perimeter.max(1e-6)).min(6.0);
                 let rise = (half * pitch.to_radians().tan()).min(5.0);
-                return Piece::Raw(json!({"floors":n,"eave_m":round2(base_eave(n)),"rise_m":round2(rise),"roof":"ring","ridges":[],"cover":cover,"wall":wall,"tone":round2(lot_tone)}));
+                return raw(json!({"floors":n,"eave_m":round2(base_eave(n)),"rise_m":round2(rise),"roof":"ring","ridges":[],"cover":cover,"wall":wall,"tone":round2(lot_tone)}));
             }
             // Convex decomposition of the piece, the largest part first.
             let mut budget = 6;
@@ -483,7 +574,9 @@ pub(super) fn massing(m: &Input) -> Value {
                 let mut vkind = kind;
                 let mut vn = n;
                 if composable && pi > 0 {
-                    vn = n.saturating_sub(rng.int(0, 1)).max(1);
+                    // The wing of a home stands a floor under its street range.
+                    let drop = rng.int(0, 1);
+                    vn = n.saturating_sub(drop).max(1);
                     if !m.landmark && matches!(kind, "gable" | "hip") && rng.chance(0.25) {
                         vkind = if kind == "gable" { "hip" } else { "gable" };
                     }
@@ -496,18 +589,20 @@ pub(super) fn massing(m: &Input) -> Value {
                     Some("cross") => perp(main_axis),
                     _ => u,
                 };
-                let subs = if composable && !tribal {
+                let subs: Vec<(Vec<Point>, i32, bool, f64)> = if composable && !tribal {
                     let metric: Vec<Point> = vr.iter().map(|p| Point { x: p.x / metric_scale, y: p.y / metric_scale }).collect();
-                    split_body(&metric, u, vn, plain(vkind), &mut rng).into_iter().map(|(r, d, c)|
-                        (r.into_iter().map(|p| Point { x: p.x * metric_scale, y: p.y * metric_scale }).collect(), d, c)).collect()
-                } else { vec![(vr.clone(), 0, false)] };
+                    split_body(&metric, u, vn, plain(vkind), if home { kit.addition } else { 0.0 }, &mut rng).into_iter().map(|(r, d, c, k)|
+                        (r.into_iter().map(|p| Point { x: p.x * metric_scale, y: p.y * metric_scale }).collect(), d, c, k)).collect()
+                } else { vec![(vr.clone(), 0, false, 1.0)] };
                 let multi = subs.len() > 1;
-                for (si, (mut sr, delta, cross)) in subs.into_iter().enumerate() {
+                for (si, (mut sr, delta, cross, end)) in subs.into_iter().enumerate() {
                     let one_storey = compact || traits.massive_storey && !m.landmark && *label == "building"
                         || tr.form == "stilt";
                     let sn = if one_storey { 1 } else { (vn as i32 + delta).max(1) as u32 };
-                    // A stepped part never rises above the lot's height (it steps down).
-                    let sn = if sn > vn.max(floors) { vn.saturating_sub(1).max(1) } else { sn };
+                    // A stepped part never rises above the lot's height (it steps down),
+                    // except the upper room of a flat-roofed home, built on its terrace.
+                    let room = u32::from(home && kind == "flat" && floors <= 2 && traits.era.is_empty());
+                    let sn = if sn > vn.max(floors) + room { vn.saturating_sub(1).max(1) } else { sn };
                     let mut sk = vkind;
                     if multi && si > 0 && !m.landmark && matches!(sk, "gable" | "hip") && rng.chance(0.25) {
                         sk = if sk == "gable" { "hip" } else { "gable" };
@@ -585,7 +680,7 @@ pub(super) fn massing(m: &Input) -> Value {
                     let vp = if mage { 68.0 } else { pitch * (1.0 + rng.range(-0.04, 0.04)) };
                     let sk = fitted_kind(&sr, sk, su);
                     let roof = roof_of(&sr, plain(sk), vp, su, high);
-                    let rise_cap = metric_scale * if *label == "tower" { 14.0 } else { 12.0 };
+                    let rise_cap = metric_scale * if church_tower.is_some() { 26.0 } else if *label == "pyr-stair" { 26.0 } else if *label == "tower" { 14.0 } else { 12.0 };
                     let roof = Roof { rise: roof.rise.min(rise_cap), ..roof };
                     let (parapet, features) = if roof.kind == "flat" {
                         flat_details(&sr, label, flavor(m.culture), wall, m.wealth, m.landmark, &mut drng)
@@ -642,18 +737,21 @@ pub(super) fn massing(m: &Input) -> Value {
                         let tower = matches!(*label, "tower" | "belfry" | "minaret" | "keep");
                         let (mut sn, mut ev) = (sn, eave_v);
                         if w > 0.5 && eave.is_none() && !hut {
-                            let max = w * if tower { 4.5 } else { 2.5 };
+                            let max = w * if let Some((.., slender)) = church_tower { slender } else if tower { 4.5 } else { 2.5 };
                             while sn > 1 && ev > max { sn -= 1; ev = base_eave(sn); }
                         }
                         let mut rise = roof.rise;
                         if w > 0.5 && !tower && matches!(roof.kind, "gable" | "hip" | "shed" | "pyramid" | "cone") {
-                            rise = rise.min(0.6 * w);
+                            if !matches!(*label, "pyr-stair" | "pray-aframe") { rise = rise.min(0.6 * w); }
                             if *label == "building" && !m.landmark { rise = rise.min((1.25 * ev).max(2.2 * body)); }
                         }
                         (sn, ev, Roof { rise, ..roof })
                     } else { (sn, eave_v, roof) };
-                    let trim = if roof.kind == "flat" && parapet > 0.0 && flavor(m.culture) == "meso" && sn >= 1 { "red" } else { "" };
+                    let trim = if roof.kind == "flat" && parapet > 0.0 && flavor(m.culture) == "meso" && sn >= 1 { "red" } else if let Some(crown) = rule.and_then(|r| r.crown.as_deref()) { crown } else { "" };
                     let base = metric_scale * body * ruled_base;
+                    let sn = rows.unwrap_or(sn);
+                    // A public mass shows no more storeys than its walls can hold.
+                    let sn = if m.landmark || rule.is_some() { sn.min((eave_v / (0.8 * storey_m).min(1.9)).floor().max(1.0) as u32) } else { sn };
                     // The plain kind may have changed (a narrow body under a shed, a concave part left flat).
                     let form_roof = if roof.kind == plain(sk) { sk } else { roof.kind };
                     let vol = Vol {
@@ -664,7 +762,7 @@ pub(super) fn massing(m: &Input) -> Value {
                         form: exterior,
                         stilts,
                         body: body * metric_scale,
-                        eave: base + eave_v,
+                        eave: base + eave_v * end,
                         n: sn,
                         cover,
                         wall,
@@ -684,7 +782,7 @@ pub(super) fn massing(m: &Input) -> Value {
                         roof_input: None,
                         gables: vec![],
                         minor: rule.is_some_and(|r| r.minor),
-                        openings: if tunnel.is_some() { "none" } else { rule.and_then(|r| r.openings.as_deref()).unwrap_or("") },
+                        openings: if tunnel.is_some() { "none" } else { own_openings },
                     };
                     // The tunnel comes first: the plan paints the dome over its inner end.
                     if let Some((ring, axis, width)) = tunnel {
@@ -717,9 +815,12 @@ pub(super) fn massing(m: &Input) -> Value {
         })
         .collect();
     // Chimneys and dormers of a home, on its main body.
-    let details = home
+    let details = (home && typed.is_none())
         .then(|| match pieces.get(main) {
-            Some(Piece::Vols(vols, _)) => vols.first().filter(|v| v.composes()).map(|v| home_details(v, kit, m.seed, metric_scale * body, &to_street)),
+            Some(Piece::Vols(vols, _)) => vols.first().filter(|v| v.form.is_empty()).map(|v| {
+                let sc = metric_scale * body;
+                if v.composes() { home_details(v, kit, m, &past, shop, sc, &to_street) } else { plain_stack(v, kit, m, sc) }
+            }),
             _ => None,
         })
         .flatten();
@@ -810,17 +911,28 @@ pub(super) fn massing(m: &Input) -> Value {
                     .max_by(|a, b| (a.1.eave + a.1.roof.rise).total_cmp(&(b.1.eave + b.1.roof.rise)))
                     .map_or(0, |(k, _)| k);
                 let t = &vols[top];
-                let mut entry = json!({"floors":vols.iter().map(|v| v.n).max().unwrap_or(n),"eave_m":round2(t.eave),"rise_m":round2(t.roof.rise),
+                let mut entry = json!({"floors":if i == main && street_wall.is_some() { n } else { vols.iter().map(|v| v.n).max().unwrap_or(n) },"eave_m":round2(t.eave),"rise_m":round2(t.roof.rise),
                     "roof":t.roof.kind,"ridges":t.roof.ridges,"cover":t.cover,"wall":t.wall,"tone":round2(lot_tone),
                     "volumes":vols.iter().enumerate().map(|(j, v)| {
                         let mut out = v.json();
-                        let open = round2(facade_openness(m.culture, v.wall) * if v.wall == lot_wall { dress_openness } else { 1.0 });
+                        let open = round2(if typed.is_some() { 1.0 } else { facade_openness(m.culture, v.wall) } * if v.wall == lot_wall { dress_openness } else { 1.0 });
                         if open < 1.0 { out["openness"] = json!(open); }
+                        if v.wall == "plaster" && let Some(wash) = typed.as_ref().and_then(|h| h.wash) { out["tint"] = json!(wash); }
                         if v.form == "tree" { out["tree_seed"] = json!(format!("{}:tree:{}:{}", m.seed, i, j)); }
                         out
                     }).collect::<Vec<_>>()});
-                if let Some(t) = tint {
+                if let Some(t) = if m.landmark && masonry(t.wall) { stone_tint } else { tint } {
                     entry["tint"] = json!(t);
+                }
+                if m.landmark { entry["own"] = json!(true); }
+                if i == main && let Some(front) = &street_wall {
+                    entry["front"] = front.clone();
+                    if let Some(stacks) = entry["front"]["stacks"].as_array_mut() { stacks.extend(kitchens.iter().map(|k| json!(k))); }
+                    if !arcades.is_empty() {
+                        let all = entry["front"]["galleries"].as_array().into_iter().flatten().chain(&arcades).cloned().collect::<Vec<_>>();
+                        entry["front"]["galleries"] = json!(all);
+                    }
+                    if !sides.is_empty() { entry["front"]["sides"] = json!(sides); }
                 }
                 entry
             })

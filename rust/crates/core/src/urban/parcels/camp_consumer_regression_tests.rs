@@ -11,7 +11,7 @@ fn cells(layout: &Layout, m: &Morph, bi: usize) -> Vec<Parcel> {
     let b = &layout.blocks[bi];
     let index = FrontageIndex::new(layout);
     let mut fronts = contacts::frontages(&b.shape, layout, &index);
-    lots(&b.shape, bi, b.axis, &mut fronts, m, layout)
+    lots(&b.shape, bi, b.axis, &mut fronts, m, layout, crate::urban::parcels::cadastre::settlement(layout))
 }
 fn exact_partition(block: &Shape, parcels: &[Parcel]) {
     let actual: f64 = parcels.iter().map(|p| area(&p.shape)).sum();

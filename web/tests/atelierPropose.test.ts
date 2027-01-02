@@ -49,7 +49,7 @@ describe('Atelier procedural interiors', () => {
     upper.rooms[0].kind = 'chamber';
     attic.rooms[0].kind = 'loft';
     ground.furniture = [{ kind: 'table', outline: box(7, 3, 2, 1).outer }];
-    worker.mockResolvedValue({ ...result(ground, upper, attic), attic: true });
+    worker.mockResolvedValue({ ...result(ground, upper, attic), attic: 1 });
     const { plan, warnings } = await propose(d);
     expect(worker).toHaveBeenCalledTimes(1);
     expect(worker).toHaveBeenCalledWith(expect.objectContaining({ culture: d.culture, role: d.role, entrance: d.entrance, neighbours: [], bodies: [{ outline: base.outer, floors: 2, eave: 7 }] }), 0);

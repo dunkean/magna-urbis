@@ -2,6 +2,7 @@ import type { LiveFrame } from '../live/contract';
 import { contourHeightGlsl } from '../live/contourInk';
 import { TREE_STRIDE, TREE_DECIDUOUS, TREE_LARCH } from '../terrain3dTrees';
 import { residentHeightTexture } from './heightTexture';
+import type { CameraPose } from './camera';
 import type { TerrainHeights } from './heights';
 import { TREES_BLOCK } from './treesBlocks';
 import { TREE_FADE_VS } from './treesFade';
@@ -31,7 +32,9 @@ void main(){
   float d=distance(eye,root);
   float size=treeGrowth(root,treeShape.x,treeShape.w);
   if(size<.08||d>=660.||treeShape.w<0.){gl_Position=vec4(2.,2.,2.,1.);return;}
-  float scale=uSheets?1.:size;
+  // A picture thins out as it leaves the view, a fir grows smaller.
+  bool sheet=uSheets&&int(treeShape.z+.5)!=1;
+  float scale=sheet?1.:size;
   float h=treeShape.x*scale,r=treeBase.w*scale*canopyWidth(root);
   vec2 dir=-uSun.xy/max(.001,length(uSun.xy));
   if(dot(dir,dir)<.5)dir=vec2(1,0);
@@ -41,7 +44,7 @@ void main(){
   vec2 q=root.xy+dir*y+vec2(-dir.y,dir.x)*r*side*1.17;
   float z=contourHeight(uHeight,(q+uSurface.xy)*uWeather.x);
   float strength=uWeather.y*(1.-smoothstep(335.,660.,d));
-  if(uSheets)strength*=size*size;
+  if(sheet)strength*=size*size;
   if((int(treeColor.w)&${TREE_DECIDUOUS | TREE_LARCH})!=0)strength*=.28+.72*uSunLeaf;
   // Do not project the crown through cliffs or over an unrelated terrace.
   float delta=z-treeBase.z;
@@ -91,6 +94,9 @@ interface ShadowSlot {
 }
 const names = ['uProjection', 'uHeight', 'uBlock', 'uSurface', 'uWeather', 'uSun', 'uSunLeaf', 'uSheets', 'eye', 'uTreeFade', 'uCanopy'] as const;
 
+/** From straight above the flat map shows no cast shadow: they grow with the tilt. A free eye stands among the trees, its target the ground under it. */
+export const shadowTilt = ({ free, eye, target }: Pick<CameraPose, 'free' | 'eye' | 'target'>): number => (free ? 1 : Math.max(0.15, Math.min(1, (1.12 * Math.hypot(eye[0] - target[0], eye[1] - target[1])) / Math.max(1, Math.abs(eye[2] - target[2])) - 0.1)));
+
 export class TreeShadows {
   private program?: WebGLProgram;
   private u?: Record<(typeof names)[number], WebGLUniformLocation | null>;
@@ -128,6 +134,7 @@ export class TreeShadows {
       this.u = uniformsOf(gl, this.program, names);
     }
     const u = this.u,
+      tilted = shadowTilt(camera),
       [x, y, z] = camera.target,
       [ex, ey, ez] = camera.eye;
     try {
@@ -141,7 +148,7 @@ export class TreeShadows {
       gl.uniform1i(u.uHeight, 0);
       gl.uniformMatrix4fv(u.uProjection, false, camera.targetViewProjection);
       gl.uniform4f(u.uSurface, x, y, z, camera.rise * relief.exaggeration);
-      gl.uniform3f(u.uWeather, 1 / relief.width, Math.min(1, sun.strength) * individual * Math.min(1, (camera.rise - 0.55) * 4), Number(extra));
+      gl.uniform3f(u.uWeather, 1 / relief.width, Math.min(1, sun.strength) * individual * Math.min(1, (camera.rise - 0.55) * 4) * tilted, Number(extra));
       gl.uniform3f(u.uSun, ...sun.direction);
       gl.uniform1f(u.uSunLeaf, leaf);
       gl.uniform1i(u.uSheets, Number(sheets));

@@ -6,7 +6,7 @@ import type { ResolvedDisplayQuality } from '../render/displayQuality';
 import { setPerformancePreference, type MachineDecision, type MachineTier, type PerformancePreference } from './machineTier';
 
 export function machineViewDefaults(tier: MachineTier): { available: boolean; trees3d: boolean; treeDistance: number; viewDepth: number } {
-  return { available: tier !== 'veryslow', trees3d: false, treeDistance: tier === 'capable' ? TREE_DISTANCE_DEFAULT : TREE_DISTANCE_MIN, viewDepth: VIEW_DEPTH_DEFAULT };
+  return { available: tier !== 'veryslow', trees3d: tier === 'capable', treeDistance: tier === 'capable' ? TREE_DISTANCE_DEFAULT : TREE_DISTANCE_MIN, viewDepth: VIEW_DEPTH_DEFAULT };
 }
 export interface PerformanceKnobs {
   /** Device pixels per CSS pixel of the live canvases; captures keep the device's own. */

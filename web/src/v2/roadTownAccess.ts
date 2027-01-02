@@ -2,7 +2,7 @@ import type { World, Vec2, Polyline, UrbanLayer } from '../gen/types';
 import type { Layout, Street, Shape } from '../../../rust/bridge/urban';
 import type { RustTownSnapshot } from './rustUrban';
 import type { V2Settings } from './contracts';
-import { nearestOnPolyline, samePath } from './networkEdits';
+import { nearestOnPolyline, roadsNearPath, roadsOnPath, samePath } from './networkEdits';
 import { pointInRing } from '../gen/geo/poly';
 import { createRoadRouter } from './roadRoute';
 import type { RoadCrossing } from '../../../rust/bridge/settlements';
@@ -18,9 +18,14 @@ const distance = (a: Vec2, b: Vec2) => Math.hypot(a.x - b.x, a.y - b.y);
 export function roadAffectedTowns(before: World, next: World): string[] {
   const old = before.roads ?? [],
     roads = next.roads ?? [];
-  const changed = [...old.filter(a => !roads.some(b => a === b || (a.kind === b.kind && a.width === b.width && samePath(a.path, b.path)))), ...roads.filter(a => !old.some(b => a === b || (a.kind === b.kind && a.width === b.width && samePath(a.path, b.path))))];
+  const missing = (from: typeof old, others: typeof old) => {
+    const on = roadsOnPath(others);
+    return from.filter(a => !on(a.path).some(b => a.kind === b.kind && a.width === b.width));
+  };
+  const gone = missing(old, roads),
+    come = missing(roads, old);
   const urbanChanged = urbanRoadChangedKeys(before, next);
-  if (!changed.length) return urbanChanged;
+  if (!gone.length && !come.length) return urbanChanged;
   const cities = citiesOf(next);
   return (next.settlements ?? [])
     .filter(t => {
@@ -34,29 +39,22 @@ export function roadAffectedTowns(before: World, next: World): string[] {
       // A road can share an unchanged endpoint with a town while being edited kilometres away.
       const differs = (a: typeof old, b: typeof old) =>
         a.some(r => {
+          let near: number[] | undefined;
           for (let i = 1; i < r.path.length; i++) {
             const p = r.path[i - 1],
               q = r.path[i],
               len = distance(p, q),
               steps = Math.max(1, Math.ceil(len / 12));
             if (nearestOnPolyline([p, q], center).distance > reach) continue;
+            near ??= roadsNearPath(b, r.path, 8);
             for (let j = 0; j <= steps; j++) {
               const point = { x: p.x + ((q.x - p.x) * j) / steps, y: p.y + ((q.y - p.y) * j) / steps };
-              if (distance(point, center) <= reach && !b.some(road => nearestOnPolyline(road.path, point).distance <= 8)) return true;
+              if (distance(point, center) <= reach && !near.some(i => nearestOnPolyline(b[i].path, point).distance <= 8)) return true;
             }
           }
           return false;
         });
-      return (
-        differs(
-          changed.filter(r => old.includes(r)),
-          roads,
-        ) ||
-        differs(
-          changed.filter(r => roads.includes(r)),
-          old,
-        )
-      );
+      return differs(gone, roads) || differs(come, old);
     })
     .map(t => t.key);
 }

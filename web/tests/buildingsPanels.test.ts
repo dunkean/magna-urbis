@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { city3dBuildings } from '../src/render/city3d/display';
 import { BlockGrouping, blockPart, worldPaint, worldSeat } from '../src/render/world/buildingsBlocks';
 import { BuildingBlockCache } from '../src/render/world/buildingsCache';
-import { BuildingColorSlots } from '../src/render/world/buildingsMesh';
+import { BuildingColorSlots } from '../src/render/world/buildingsSlots';
 import { FacadePanels, drawPanels } from '../src/render/world/buildingsPanels';
 import { batch, mockGl, relief, sources } from './helpers/worldBuildings';
 
@@ -60,14 +60,16 @@ describe('instanced facade panels', () => {
     const slot = cache.slots[0],
       block = slot.block;
     slot.seen = 1;
-    slot.need = 1;
+    // The finest mesh the detail draws without its trim.
+    const finest = roof === 'crafted' ? 1 : 2;
+    slot.need = 1 << finest;
     cache.work(Infinity, 1, paint, seat, () => {});
-    const level = slot.levels[0]!,
+    const level = slot.levels[finest]!,
       panels = level.panels!;
     expect(panels.cellFirst[16]).toBeGreaterThan(4 * houses.length);
-    expect(slot.levels[2]?.panels).toBeUndefined();
+    expect(slot.levels[4]?.panels).toBeUndefined();
     for (let i = 0; i < 16; i++) {
-      const data = blockPart(block, 0, paint, seat, block.cells[i], block.cells[i + 1]);
+      const data = blockPart(block, finest, paint, seat, block.cells[i], block.cells[i + 1]);
       expect(level.cellFirst[i + 1] - level.cellFirst[i]).toBe(data.length / 10);
       let up = 0;
       for (let j = 0; j < data.length; j += 30) if (data[j + 4] > 0.04 * Math.hypot(data[j + 3], data[j + 4], data[j + 5])) up += 3;

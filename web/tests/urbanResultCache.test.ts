@@ -32,6 +32,11 @@ describe('urban result cache', () => {
     expect(await urbanCacheKey({ id: 1, seed: 't', kind: 'quarters', raster: { water: new Float32Array([1, 2]) } }, ctx)).not.toBe(a);
     expect(await urbanCacheKey({ id: 1, seed: 's', kind: 'quarters', raster: { water: new Float32Array([1, 2]) } }, { ...ctx, engine: '2' })).not.toBe(a);
   });
+  it('keeps the key of a renamed town, not of one that grew', async () => {
+    const key = (name: string, population: number) => urbanCacheKey({ kind: 'quarters', seed: 's', sites: [{ key: 't0', name, population }] }, ctx);
+    expect(await key('New', 3000)).toBe(await key('Old', 3000));
+    expect(await key('Old', 3001)).not.toBe(await key('Old', 3000));
+  });
   it('evicts least recently used entries until the budget fits', () => {
     const entries = [
       { key: 'a', bytes: 40, time: 3 },

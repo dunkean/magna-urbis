@@ -10,6 +10,7 @@ import type { PlacedBuilding } from '../../../../rust/bridge/urbanArchitecture';
 import type { MaterialPattern, MaterialSlots, Point } from '../../../../rust/bridge/housesContract';
 import type { Enclosure } from '../../../../rust/bridge/urban';
 import { buildingTint } from '../buildingPalette';
+import { townWall, wallChart } from '../boundaryWalls';
 import { landGate } from '../gatePassage';
 import { enclosurePlan, hasDetail } from '../curtainPlan';
 import { City3dHeight } from './types';
@@ -17,11 +18,18 @@ import { tinted, hex6, mat, roofMat } from './materials';
 import { Curtain, WALL_CHUNK, WallMesh, wallPiece, WallShape, centroid } from './wallGeometry';
 import type { CityPaletteLook } from '../style/cityPalette';
 
-const WALL_PATTERN: Record<string, MaterialPattern> = { timber: 'wood', 'timber-earth': 'wood', thorn: 'thatch', stone: 'stone', brick: 'earth', 'rammed-earth': 'earth', 'earth-stone': 'stone' };
+const WALL_PATTERN: Record<string, MaterialPattern> = { timber: 'wood', 'timber-earth': 'wood', thorn: 'thatch' };
+/** The display pattern of each material of a town wall (boundaryWalls.ts). */
+const MASONRY: Record<string, MaterialPattern> = { stone: 'stone', brick: 'tile', earth: 'earth' };
+/** The sloping foot of masonry (est.): a fifth as deep as it is high, up to a quarter of the wall and 2.4 m. */
+const footRise = (height: number): number => Math.min(0.25 * height, 2.4);
 
 /** The pieces of a circuit and the ground each one read: on another ground, only those that stand on what changed are
  * built again. Valid for the same circuits and colours (seatedMeshes.ts). */
 export type WallPieces = Map<string, { ground: number[]; built: PlacedBuilding[] }>;
+
+/** Stone and earth walls take the tone of the town's monuments, brick that of its houses. */
+const wallRole = (material: string): string => (material === 'stone' || material === 'earth' ? 'defence' : 'dwelling');
 
 export const ROUND_ROOFED = new Set(['curtain', 'flanked', 'concentric']);
 
@@ -61,7 +69,7 @@ export function city3dWalls(enclosures: readonly Enclosure[], heightAt?: City3dH
     const paint = (id: string): string => {
       const m = /^city3d:(wall|cover):(.+)$/.exec(id);
       if (!m || !culture || m[2].includes('@')) return id;
-      const p = buildingTint(culture, m[2], m[2], 0.5, m[2] === 'stone' || m[2] === 'earth' ? 'defence' : 'dwelling');
+      const p = buildingTint(culture, m[2], m[2], 0.5, wallRole(m[2]));
       return tinted(id, hex6(m[1] === 'cover' ? p.roof : p.wall));
     };
     out.push({
@@ -80,22 +88,30 @@ export function city3dWalls(enclosures: readonly Enclosure[], heightAt?: City3dH
     if (L < (hedge ? 3 : 20)) return;
     const wall = e.kind === 'wall',
       style = e.style || (wall ? 'flanked' : 'palisade');
-    const pattern = WALL_PATTERN[e.material ?? ''] ?? (wall ? 'stone' : 'wood');
-    const stone = wall && pattern === 'stone' ? stoneLook : undefined;
+    const plan = wall && !WALL_PATTERN[e.material ?? ''] ? townWall('', e.material) : undefined,
+      stone = wall && plan?.material === 'stone' ? stoneLook : undefined,
+      make = plan && !stone ? townWall(culture, e.material) : plan;
+    const pattern = make ? MASONRY[make.material] : (WALL_PATTERN[e.material ?? ''] ?? (wall ? 'stone' : 'wood'));
     const width = e.curtain_width_m || (wall ? 3 : 1.5);
     const c = Math.max(width, stone?.curtainWidth ?? 0),
       h = hedge ? (e.curtain_width_m || 1.8) / 2 : wall ? 1.5 + (c - width) / 2 : 0.75,
       H = e.height_m || (hedge ? 1.8 : wall ? 9 : 3.5);
     const side = mat(pattern);
+    // Every face of masonry, its walk, merlons and towers keep their courses at true size.
+    const charts = (id: string): readonly [number, number] | undefined => {
+      const material = /^city3d:wall:(\w+)/.exec(id)?.[1];
+      if (!make || !material) return undefined;
+      return material === make.material ? wallChart(culture, make) : material === 'earth' ? wallChart(culture, townWall(culture, 'rammed-earth')!) : undefined;
+    };
     const top = mat(e.material === 'earth-stone' ? 'earth' : pattern),
       wood = mat('wood'),
       earth = mat('earth');
     // Seen from above a masonry wall must not read as a road: its walk is darker than its faces, its merlons lighter.
     const plainStone = /^city3d:wall:(\w+)$/.exec(top)?.[1],
-      masonry = wall && !stone && !engraved && culture && plainStone ? buildingTint(culture, plainStone, plainStone, 0.5, 'defence').wall : undefined,
+      masonry = wall && !stone && !engraved && culture && plainStone ? buildingTint(culture, plainStone, plainStone, 0.5, wallRole(plainStone)).wall : undefined,
       shade = (by: number): string => (masonry ? tinted(top, hex6(masonry.map(v => Math.min(1, v * by)))) : top),
-      walk = shade(0.6),
-      breast = shade(0.84),
+      walk = shade(0.72),
+      breast = shade(0.94),
       merlon = shade(1.06);
     /** The parapet of a platform: a light band along its edge, with merlons when `toothed`. */
     const parapet = (mesh: WallMesh, ring: readonly Point[], z: number, toothed: boolean): void => {
@@ -179,7 +195,8 @@ export function city3dWalls(enclosures: readonly Enclosure[], heightAt?: City3dH
         if (s1 - s0 > 0.5) runs.push([s0, s1]);
       }
     // Curtain: wall walk at ground + height, merlons on the outer edge.
-    const crenel = wall && style !== 'bastioned' && !stone?.plainCap;
+    const crenel = wall && style !== 'bastioned' && !stone?.plainCap,
+      battered = make?.material === 'stone' || make?.material === 'brick';
     let chunk = 0;
     for (const [r0, r1] of runs) {
       const k = Math.max(1, Math.ceil((r1 - r0) / WALL_CHUNK));
@@ -188,7 +205,7 @@ export function city3dWalls(enclosures: readonly Enclosure[], heightAt?: City3dH
         piece(curtainId, () => {
           const s0 = r0 + ((r1 - r0) * j) / k,
             s1 = r0 + ((r1 - r0) * (j + 1)) / k,
-            mesh = new WallMesh();
+            mesh = new WallMesh(charts);
           const at = style === 'gord' ? c - h - 0.7 : -0.2;
           const stations = curtain.stations(s0, s1, 6);
           const offset = hedge || wall ? c / 2 - h : at + 0.2;
@@ -237,6 +254,21 @@ export function city3dWalls(enclosures: readonly Enclosure[], heightAt?: City3dH
               side,
               crenel ? walk : top,
             );
+            if (masonry && battered) {
+              const face = curtain.stations(s0, s1, 8),
+                rise = footRise(H);
+              mesh.foot(
+                face.map(({ p, o }) => ({ x: p.x + o.x * (c - h), y: p.y + o.y * (c - h) })),
+                face.map(({ o }) => o),
+                face.map(({ s }) => s),
+                rise / 5,
+                rise,
+                H,
+                g,
+                side,
+                j === 0 || j === k - 1,
+              );
+            }
             if (stone?.fineCrenels) {
               const rim = `city3d:detail:stone-wall-rim@${stone.edge.slice(1)}`;
               const fine = 'city3d:detail:stone-wall-merlon@a59b83';
@@ -307,7 +339,7 @@ export function city3dWalls(enclosures: readonly Enclosure[], heightAt?: City3dH
       const plan = enclosurePlan(e);
       const jambs = plan?.jambs ?? [];
       for (const [j, jamb] of jambs.entries()) {
-        const mesh = new WallMesh();
+        const mesh = new WallMesh(charts);
         mesh.prism(
           jamb,
           p => g(p) + H - 0.2,
@@ -348,7 +380,7 @@ export function city3dWalls(enclosures: readonly Enclosure[], heightAt?: City3dH
       if (!ring || ring.length < 3) return;
       const towerId = `${id}:tower:${ti}`;
       piece(towerId, () => {
-        const mesh = new WallMesh(),
+        const mesh = new WallMesh(charts),
           z = g(t.center) + (t.height_m || H + 3),
           low = Math.min(...ring.map(g)) - 1;
         mesh.prism(
@@ -358,6 +390,13 @@ export function city3dWalls(enclosures: readonly Enclosure[], heightAt?: City3dH
           wall ? side : wood,
           wall ? (style === 'bastioned' ? top : walk) : wood,
         );
+        if (masonry && battered) {
+          const around = new Curtain(ring),
+            closed = [...around.pts, around.pts[0]],
+            base = Math.min(...ring.map(g)),
+            rise = footRise(z - base);
+          mesh.foot(closed, [...around.miters, around.miters[0]], around.cum, rise / 5, rise, z - base, () => base, side);
+        }
         if (!stone?.plainCap && t.shape === 'round' && wall && ROUND_ROOFED.has(style) && t.kind !== 'flank') mesh.cone(ring, z, 1.4 * t.radius_m, roofMat('tile'));
         else if (wall) parapet(mesh, ring, z, false);
         else if (!wall) mesh.pitched({ outer: ring, holes: [] }, z, 1.6, wood);
@@ -370,7 +409,7 @@ export function city3dWalls(enclosures: readonly Enclosure[], heightAt?: City3dH
     // Gatehouses: masses either side, a lintel block over the passage; water gates span the river on piers.
     gatehouses.forEach((gh, gi) => {
       if (gh.kind === 'shore') return;
-      const mesh = new WallMesh(),
+      const mesh = new WallMesh(charts),
         material = gh.kind === 'timber' ? wood : side;
       if (gh.kind === 'water') {
         const [a, b] = gh.passage,
@@ -484,7 +523,7 @@ export function city3dWalls(enclosures: readonly Enclosure[], heightAt?: City3dH
     const works = [...(e.bastions ?? []).map(w => ({ ...w, kind: 'bastion' })), ...(e.outworks ?? []).filter(w => w.kind !== 'glacis')];
     works.forEach((w, wi) => {
       if (!w.shape?.outer || w.shape.outer.length < 3) return;
-      const mesh = new WallMesh(),
+      const mesh = new WallMesh(charts),
         height = w.height_m || 0.8 * H;
       mesh.prism(
         w.shape,
@@ -503,7 +542,11 @@ export function city3dWalls(enclosures: readonly Enclosure[], heightAt?: City3dH
         moat = moatSpec(e as Enclosure & { moat?: MoatSpec }),
         town = moatState({ moat }),
         depth = e.moat?.depth_m || form.depthM,
-        timber = form.revetment === 'timber';
+        timber = form.revetment === 'timber',
+        // The ditch is faced like its wall; in stone where the wall is of earth.
+        built = make && make.material !== 'earth' ? make : townWall(culture, 'stone')!,
+        faced = mat(MASONRY[built.material]),
+        courses = wallChart(culture, built);
       moatRuns.forEach((run, ri) =>
         piece(`${id}:ditch:${ri}`, () => {
           const frame = runFrame(run, g, depth);
@@ -512,24 +555,24 @@ export function city3dWalls(enclosures: readonly Enclosure[], heightAt?: City3dH
           for (const strip of moatWater(run, frame, form, depth, (pts, material) => water.add(pts, material), waterColor, town, engraved)) water.footprint.push(strip);
           push(wallPiece(`${id}:ditch:${ri}`, `${style}:ditch:water`, water, 'earth'));
           if (form.revetment === 'earth') return;
-          const facing = new WallMesh();
+          const facing = new WallMesh(timber ? undefined : () => courses);
           moatRevetment(
             run,
             frame,
             form,
             (e.moat?.crossings ?? []).filter(c => c.run === ri),
-            (pts, material) => facing.add(pts, material),
-            timber ? wood : mat('stone'),
-            timber ? wood : mat('stone'),
+            (pts, material, place) => facing.add(pts, material, place),
+            timber ? wood : faced,
+            timber ? wood : faced,
           );
           facing.footprint.push(runStrip(run));
-          push(wallPiece(`${id}:revetment:${ri}`, `${style}:revetment:${form.revetment}`, facing, timber ? 'wood' : 'stone'));
+          push(wallPiece(`${id}:revetment:${ri}`, `${style}:revetment:${form.revetment}`, facing, timber ? 'wood' : MASONRY[built.material]));
         }),
       );
-      const hydraulics = new WallMesh();
-      if (moatWorks(moat, depth, g, (shape, zb, zt, s, cap, under) => hydraulics.prism(shape, zb, zt, s, cap, under), mat('stone'), mat('stone'))) push(wallPiece(`${id}:moat-works`, `${style}:moat-works`, hydraulics, 'stone'));
+      const hydraulics = new WallMesh(() => courses);
+      if (moatWorks(moat, depth, g, (shape, zb, zt, s, cap, under) => hydraulics.prism(shape, zb, zt, s, cap, under), faced, faced)) push(wallPiece(`${id}:moat-works`, `${style}:moat-works`, hydraulics, MASONRY[built.material]));
       // Bridges over the dug moat at its bridge crossings, standing on the undug ground.
-      const decks = new WallMesh();
+      const decks = new WallMesh(charts);
       if (moatDecks(e.moat, g, (shape, zb, zt, s, cap, under) => decks.prism(shape, zb, zt, s, cap, under), wall ? side : wood, wall ? top : wood)) push(wallPiece(`${id}:moat-bridge`, `${style}:moat-bridge`, decks, wall ? pattern : 'wood'));
     }
     // Lean-tos against the outer face: low walls under a pitched roof.

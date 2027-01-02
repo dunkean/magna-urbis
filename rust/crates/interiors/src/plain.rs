@@ -3,7 +3,7 @@
 //! sides of its corridors. No search: a plan costs next to nothing and always exists.
 use crate::cut::{Flight, Frame, Part, STAIR_W};
 use crate::doors::{self, Fixed, Space};
-use crate::geometry::{Point, at, centre, clip, contains, dir, dist, dot, edges, lerp, quad, side, signed_area, step, tidy, to_segment};
+use crate::geometry::{Point, at, centre, clip, contains, dir, dist, dot, edges, lerp, overlap, quad, side, signed_area, step, tidy, to_segment};
 use crate::programme::net_area;
 use crate::halls::{fit, furniture, is_round, short_front};
 use crate::{Card, Fitting, OUTER_WALL, Plan, Room, Skew, Stair, Storey, Use, Use::*};
@@ -168,6 +168,10 @@ fn divide(piece: &Piece, door: Point, rng: &mut Rng) -> Vec<(Part, Vec<Point>)> 
 
 /// Stairs against a wall of the hall, far from the front door; steep steps, then a ladder, where there is no room for them.
 pub fn flight(ring: &[Point], frame: &Frame, front: Point, wall: f64) -> Option<Flight> {
+    climb(ring, frame, front, wall, &[])
+}
+/// The same, out of the way of every door of its walls.
+pub(crate) fn climb(ring: &[Point], frame: &Frame, front: Point, wall: f64, doors: &[crate::outside::Given]) -> Option<Flight> {
     let inset = wall + 0.02;
     let own = |d: Point| ring.iter().map(|&p| dot(d, p)).fold((f64::MAX, f64::MIN), |(a, b), t| (a.min(t), b.max(t)));
     let ((a, b), (c, d)) = (own(frame.u), own(frame.v));
@@ -191,7 +195,7 @@ pub fn flight(ring: &[Point], frame: &Frame, front: Point, wall: f64) -> Option<
             let outline = quad(corner, climb, at(-climb.y, climb.x), long, wide);
             let (foot, head) = (step(middle, climb, -long / 2.0 - 0.42), step(middle, climb, long / 2.0 + 0.42));
             let away = dist(middle, front);
-            let sound = away > clear && outline.iter().all(|p| inside(p, wall - 0.05)) && [foot, head].iter().all(|p| inside(p, wall));
+            let sound = away > clear && doors.iter().all(|d| !overlap(&outline, &quad(step(step(d.0, d.1, -d.2 / 2.0), at(-d.1.y, d.1.x), -0.9), d.1, at(-d.1.y, d.1.x), d.2, 1.8), 0.03)) && outline.iter().all(|p| inside(p, wall - 0.05)) && [foot, head].iter().all(|p| inside(p, wall));
             sound.then_some((away, Flight { outline, foot, head }))
         }).max_by(|x, y| x.0.total_cmp(&y.0));
         if let Some((_, flight)) = best {
@@ -242,7 +246,7 @@ pub fn plan(card: &Card, seed: &str) -> Plan {
     let mut pieces: Vec<Piece> = vec![];
     for (body, ring) in bodies.iter().enumerate().filter(|(_, r)| r.len() > 2 && signed_area(r) > 0.8) {
         let mut parts = vec![];
-        convex(ring.clone(), if kind.ground.is_empty() || is_round(ring) { 0 } else { 5 }, &mut parts);
+        convex(ring.clone(), if card.bodies[body].single || kind.ground.is_empty() || is_round(ring) { 0 } else { 5 }, &mut parts);
         let floors = card.bodies[body].floors.clamp(1, STOREYS) as usize;
         pieces.extend(parts.into_iter().map(|ring| Piece { body, frame: Frame::of(&ring), ring, floors }));
     }
@@ -254,12 +258,13 @@ pub fn plan(card: &Card, seed: &str) -> Plan {
     let door = front.map_or(card.entrance, |f| f.0);
     let main = (0..pieces.len()).min_by(|&a, &b| gap(door, &rings[a]).total_cmp(&gap(door, &rings[b]))).unwrap_or(0);
     let cells: Vec<Vec<(Part, Vec<Point>)>> = pieces.iter().enumerate().map(|(i, p)| {
-        let whole = kind.ground.is_empty() || signed_area(&p.ring) < DIVIDED || p.ring.len() > 8 || is_round(&p.ring) || signed_area(&p.ring) < 0.55 * p.frame.length() * p.frame.depth();
+        let whole = card.bodies[p.body].single || kind.ground.is_empty() || signed_area(&p.ring) < DIVIDED || p.ring.len() > 8 || is_round(&p.ring) || signed_area(&p.ring) < 0.55 * p.frame.length() * p.frame.depth();
         if whole { vec![(Part::Stairs, p.ring.clone())] } else { divide(p, if i == main { door } else { centre(&rings[main]) }, &mut rng) }
     }).collect();
-    let flights: Vec<Option<Flight>> = pieces.iter().zip(&cells).map(|(p, c)| if p.floors > 1 { flight(&c[0].1, &p.frame, door, OUTER_WALL) } else { None }).collect();
+    let given = card.outside.as_ref().map_or(vec![], |o| o.doors(&bodies));
+    let flights: Vec<Option<Flight>> = pieces.iter().zip(&cells).map(|(p, c)| if p.floors > 1 { climb(&c[0].1, &p.frame, door, OUTER_WALL, &given).or_else(|| flight(&c[0].1, &p.frame, door, OUTER_WALL)) } else { None }).collect();
     let all = bodies.iter().flatten().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, p| [b[0].min(p.x), b[1].min(p.y), b[2].max(p.x), b[3].max(p.y)]);
-    let fixed = Fixed { flights: flights.iter().flatten().cloned().collect(), hearths: vec![], yard: at((all[0] + all[2]) / 2.0, (all[1] + all[3]) / 2.0), wall: 0.0 };
+    let fixed = Fixed { flights: flights.iter().flatten().cloned().collect(), hearths: vec![], yard: at((all[0] + all[2]) / 2.0, (all[1] + all[3]) / 2.0), wall: 0.0, given: (!given.is_empty()).then(|| given.clone()), holes: vec![] };
     let round = pieces.first().is_some_and(|p| is_round(&p.ring));
     let total = pieces.iter().map(|p| p.floors).max().unwrap_or(0);
     let mut storeys: Vec<Storey> = vec![];
@@ -303,7 +308,7 @@ pub fn plan(card: &Card, seed: &str) -> Plan {
             let things = spaces.iter().enumerate().flat_map(|(i, s)| furniture(s.kind, &s.ring, OUTER_WALL).into_iter().map(move |(item, outline)| (i + 1, item, outline)));
             fit(things, &zones, &borders, &doors, &fixed.flights, OUTER_WALL)
         };
-        storeys.push(Storey {
+        storeys.push(Storey { low: vec![],
             windows: if matches!(kind.name, "vault" | "tomb") { vec![] } else { doors::windows(&spaces, &borders, &doors, &fixed) },
             rooms: spaces.iter().map(|s| Room { kind: s.kind, body: s.body, outline: s.ring.clone(), area: s.area, zone: None }).collect(),
             stairs: pieces.iter().zip(&flights).filter(|(p, _)| p.floors > s).filter_map(|(_, f)| f.as_ref()).map(|f| Stair { outline: f.outline.clone(), foot: f.foot, head: f.head }).collect(),
@@ -314,5 +319,5 @@ pub fn plan(card: &Card, seed: &str) -> Plan {
             wall: None,
         });
     }
-    Plan { storeys, recipe: kind.name, attic: false, skew: Skew::Axis, fallback: 1, score: 0.0, faults: vec![] }
+    Plan { storeys, recipe: kind.name, attic: 0, skew: Skew::Axis, fallback: 1, score: 0.0, faults: vec![] }
 }

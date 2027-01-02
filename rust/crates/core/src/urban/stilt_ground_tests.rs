@@ -230,8 +230,8 @@ fn tidal_settlements_build_a_real_share_of_their_occupied_lots_over_water() {
                     over_water += 1;
                     if pr.allocations.iter().any(|a| r["parcel_id"] == a.parcel_id && a.households > 0.) {
                         assert!(r["programme"]["massing"].as_array().unwrap().iter().any(|m|
-                            m["volumes"].as_array().unwrap().iter().any(|v|v["stilts_m"].as_f64().is_some_and(|h|h>0.))),
-                            "a tidal house over water needs stilts");
+                            m["volumes"].as_array().unwrap().iter().any(|v|v["stilts_m"].as_f64().is_some_and(|h|h>0.) || v["plan"]["kind"] == "round" || v["wall"] == "stone")),
+                            "a tidal house over water stands on stilts or is built of stone: {}", r["programme"]);
                     }
                 }
             }

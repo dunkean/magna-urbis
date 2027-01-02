@@ -1,10 +1,12 @@
-//! Global allocator of the shared-memory build (`threads` feature).
+//! Global allocator of both builds.
 //!
 //! dlmalloc behind one spin lock (the main thread may not block), as std's own, with two differences
 //! for a rayon pool running the allocation-heavy urban kernels. Blocks up to 64 KiB are recycled through
 //! per-thread free lists, filled and emptied several blocks at a time, so most allocations and frees
-//! never take the lock. And the memory grows by large steps: each growth of a shared memory interrupts
-//! every thread, and std's grew it hundreds of times for one town. Results do not depend on the allocator.
+//! never take the lock. And the memory grows by large steps: std's grows it by as little as one page, each time
+//! at a cost proportional to the memory already held (16,000 inhabitants, one thread: 3,093 growths, 18 s of the
+//! 21 s of the building sites), and each growth of a shared memory interrupts every thread. Results do not
+//! depend on the allocator.
 
 use dlmalloc::Dlmalloc;
 use std::alloc::{GlobalAlloc, Layout};

@@ -111,6 +111,8 @@ export function warmTreeMarks(c: CartographyContext, deadline: number): boolean 
   }
   return true;
 }
+/** The scale the trees are stamped for. The live map records its sheet once, in metres, and replays it at every zoom. */
+export const stampScale = (c: CartographyContext, ctx: CanvasRenderingContext2D): number => (c.markCrisp ? Infinity : ctx.getTransform().a);
 /** False when the canopy draws vector glyphs at this scale (no atlas): the caller paints the trees itself. */
 export function recordTreeSprites(c: CartographyContext, ctx: RecordingContext, tl: TextureLayer, area: Rect4, pxPerMetre: number): boolean {
   const steps = recordTreeSpriteSteps(c, ctx, tl, area, pxPerMetre);
@@ -122,7 +124,8 @@ export function* recordTreeSpriteSteps(c: CartographyContext, ctx: RecordingCont
   const { canopy, brushes, treeSprites } = c;
   if (!canopy || brushes) return false;
   const kind = tl.kind === 'orchard' ? 'orchard' : 'forest',
-    resolution = canopy.resolutionFor(pxPerMetre, 1);
+    resolution = canopy.resolutionFor(pxPerMetre, 1, kind);
+  if (c.markCrisp) yield* canopy.prepare(kind, resolution);
   const image = canopy.spriteImage(kind, resolution, kind === 'forest');
   if (!image) return false;
   let cache = treeSprites.get(tl);
@@ -136,7 +139,7 @@ export function* recordTreeSpriteSteps(c: CartographyContext, ctx: RecordingCont
     let entry = cache.get(key);
     if (entry === undefined) {
       const marks = tileTreeMarks(c, tl, tile);
-      entry = { marks, data: canopy.spriteGeometry(marks, resolution, kind === 'forest' ? (m: Mark) => coniferOf(c, m) : undefined) };
+      entry = { marks, data: canopy.spriteGeometry(marks, kind, resolution, kind === 'forest' ? (m: Mark) => coniferOf(c, m) : undefined) };
       if (cache.size >= 16384) cache.delete(cache.keys().next().value!);
       cache.set(key, entry);
     }

@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest';
 import type { Polygon } from '../../../rust/bridge/housesContract';
 import { city3dScene } from '../../src/render/city3d/scene';
-import { buildingDefaults, standalonePreview, cityVolumePreview } from '../../src/v2/page/buildingWindow';
+import { buildingDefaults } from '../../src/v2/buildingDefaults';
+import { standalonePreview, cityVolumePreview } from '../../src/v2/page/buildingWindow';
 import { standaloneVolume, validateStandaloneBuilding } from '../../src/v2/standaloneBuildings';
 
 it('varies automatic lot dimensions and wealth reproducibly', () => {

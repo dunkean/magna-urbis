@@ -240,16 +240,45 @@ function windowHoodRoom(pts: Vertex3[], openings: Vertex3[][], volume: OverviewV
   return room >= 0.3 ? room : 0;
 }
 
+/** One pan may end in two pieces where the pan across the edge has a single one. The long edge takes the pieces that lie on it. */
+function joinSplitEdges(edges: Map<string, RoofEdge>): void {
+  const loose = [...edges].filter(([, e]) => e.count === 1),
+    lies = (p: Vertex3, { a, b }: RoofEdge): boolean => {
+      const [dx, dy, dz] = [b.x - a.x, b.y - a.y, b.z - a.z],
+        t = ((p.x - a.x) * dx + (p.y - a.y) * dy + (p.z - a.z) * dz) / (dx * dx + dy * dy + dz * dz);
+      return t > -0.001 && t < 1.001 && Math.hypot(a.x + dx * t - p.x, a.y + dy * t - p.y, a.z + dz * t - p.z) < 0.01;
+    };
+  for (const [, whole] of loose) {
+    const long = Math.hypot(whole.b.x - whole.a.x, whole.b.y - whole.a.y, whole.b.z - whole.a.z),
+      pieces = loose.filter(([, e]) => e !== whole && e.nx * whole.nx + e.ny * whole.ny < -0.95 && lies(e.a, whole) && lies(e.b, whole));
+    if (!pieces.length || Math.abs(pieces.reduce((sum, [, e]) => sum + Math.hypot(e.b.x - e.a.x, e.b.y - e.a.y, e.b.z - e.a.z), 0) - long) > 0.03) continue;
+    for (const [key, piece] of pieces) {
+      whole.differentSlope ||= Math.abs(whole.slope + piece.slope) > 0.12;
+      edges.delete(key);
+    }
+    whole.count = 2;
+  }
+  // One slope cut beside a chimney: the two cuts face each other along most of their length, and no tile ends there.
+  for (const [, e] of loose)
+    for (const [, f] of loose) {
+      if (e === f || e.nx * f.nx + e.ny * f.ny > -0.95 || Math.abs(e.slope + f.slope) > 0.12) continue;
+      const on = [f.a, f.b].filter(p => lies(p, e)).concat([e.a, e.b].filter(p => lies(p, f))),
+        shared = Math.max(0, ...on.map(p => Math.hypot(p.x - on[0].x, p.y - on[0].y, p.z - on[0].z)));
+      if (shared > 0.5 * Math.hypot(e.b.x - e.a.x, e.b.y - e.a.y, e.b.z - e.a.z)) e.count = Math.max(e.count, 2);
+    }
+}
+
 /** Only the boundary of the roof covering receives a fascia. A ridge is shared by two inclined pans. */
 function roofEdges(volume: OverviewVolume, framed: boolean, quad: Quad): void {
   if (!volume.overview_roof_faces) return;
   const mesh = volume.roof_mesh,
     edges = new Map<string, RoofEdge>();
   const [start, end] = volume.overview_roof_faces;
+  const fronts = volume.bareFrame?.fronts ?? [];
   let highest = -Infinity;
   for (let i = start; i < end; i++) {
     const f = mesh.faces[i];
-    if (framed && f.kind === 'gable' && f.material === volume.materials.coating)
+    if (framed && f.kind === 'gable' && f.material === volume.materials.coating && !fronts.some(n => n[0] * f.normal[0] + n[1] * f.normal[1] > 0.9))
       gableFrame(
         f.vertices.map(k => mesh.vertices[k]),
         f.normal,
@@ -282,6 +311,7 @@ function roofEdges(volume: OverviewVolume, framed: boolean, quad: Quad): void {
       }
     }
   }
+  joinSplitEdges(edges);
   const cover = volume.materials.cladding,
     metal = /metal|steel|zinc|lead|solar/.test(cover),
     thatch = /thatch|reed/.test(cover);
@@ -294,7 +324,7 @@ function roofEdges(volume: OverviewVolume, framed: boolean, quad: Quad): void {
         depth = thatch ? 0.16 : 0.105;
       quad(p(a, lip, -depth), p(b, lip, -depth), p(b, lip, 0.004), p(a, lip, 0.004), fascia);
       quad(p(a, lip, 0.004), p(b, lip, 0.004), p(b, 0, 0), p(a, 0, 0), cap);
-    } else if (count === 2 && differentSlope && Math.min(a.z, b.z) > highest - 0.03 && Math.hypot(a.x - b.x, a.y - b.y) > 0.6) {
+    } else if (count === 2 && differentSlope && Math.min(a.z, b.z) > highest - (volume.bareFrame ? 0.2 : 0.03) && Math.hypot(a.x - b.x, a.y - b.y) > 0.1) {
       const half = thatch ? 0.19 : 0.135;
       for (const [x0, z0, x1, z1] of [
         [-half, -0.01, -half * 0.48, 0.077],
@@ -335,8 +365,8 @@ export function craftedArchitecture(volume: OverviewVolume, culture: string, emi
       ? 1
       : -1;
   const infill = volume.envelope === 'walled' && volume.role !== 'minor' && volume.materials.coating.startsWith('city3d:wall:timber') && plasteredTimber.has(culture),
-    frame = infill ? frontTimber(volume.id) : undefined;
-  if (frame) wallFrame(volume, frame, winding, quad);
+    frame = volume.bareFrame ? 'full' : infill ? frontTimber(volume.id) : undefined;
+  if (frame) wallFrame(volume, frame, winding, quad, volume.bareFrame);
   const regional = culture === 'venetian-lagoon' || culture === 'byzantine-greek';
   const openings = regional ? mesh.faces.filter(f => (f.material === OPENING || f.material === LIT_WINDOW) && f.vertices.length === 4).map(f => ({ f, points: f.vertices.map(i => mesh.vertices[i]) })) : [];
   const selected = new Map<OverviewVolume['roof_mesh']['faces'][number], number>();
@@ -351,7 +381,7 @@ export function craftedArchitecture(volume: OverviewVolume, culture: string, emi
     }
   }
   for (const face of mesh.faces) {
-    if ((face.material === OPENING || face.material === LIT_WINDOW) && face.vertices.length === 4)
+    if ((face.material === OPENING || face.material === LIT_WINDOW) && face.vertices.length === 4 && !(face as { framed?: true }).framed)
       joinery(
         face.vertices.map(i => mesh.vertices[i]),
         winding,

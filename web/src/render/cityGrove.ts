@@ -6,6 +6,7 @@ import type { Layout, Point, Shape } from '../../../rust/bridge/urban';
 import type { ArchitectureVolume, PlacedBuilding } from '../../../rust/bridge/urbanArchitecture';
 import type { MaterialSlots } from '../../../rust/bridge/housesContract';
 import { pieceVolumes, readMassing } from './cityMassing';
+import { shapePlan, shapeTrees } from './shapes/planRecord';
 import type { Box, CityBuildings, CityParcel } from './city/model/contract';
 import { CITY_EDIT_CELL, cellsInRects, cellCandidates, cellBox, type CellRect } from './city/gl/pages';
 import type { TreeDwelling } from './cityTrees';
@@ -43,6 +44,7 @@ export interface CanopyTree {
   /** Platform deck above the ground (m), radius (m); giants and tree dwellings. */ deck?: number;
   deckR?: number;
   dwelling?: boolean;
+  /** Its trunk is part of the home hung in it: the 3D tree is a crown alone, from `h` up. */ crownOnly?: boolean;
 }
 interface CanopyWalkway {
   a: Point;
@@ -153,12 +155,17 @@ function dwellingTrees(b: PlacedBuilding): { tree: CanopyTree; culture: string }
     if (massing)
       b.footprint.forEach((shape, i) => {
         for (const v of massing[i] ? pieceVolumes(shape, massing[i]) : []) {
+          const culture = b.culture?.culture ?? '';
+          if (v.plan)
+            shapeTrees(v.plan).forEach(({ x, y, trunk, h, r }, k) => {
+              const seed = hashText(b.id) + i + 97 * k;
+              out.push({ culture, tree: { x, y, r, h, trunk, seed, dwelling: true, crownOnly: true, culture, site: 'dwelling', lobes: lobesOf(x, y, r, h, seed) } });
+            });
           const t: TreeDwelling | undefined = v.tree;
           if (!t) continue;
           const top = t.platforms.reduce<TreeDwelling['platforms'][number] | undefined>((best, p) => (!best || p.height > best.height ? p : best), undefined);
           const x = t.center.x,
             y = t.center.y;
-          const culture = b.culture?.culture ?? '';
           out.push({
             culture,
             tree: {
@@ -192,7 +199,8 @@ const PLANTED: Readonly<Record<string, { site: TreeSite; chance: number; per100:
   garden: { site: 'yard', chance: 0.95, per100: 0.4, most: 4 },
   court: { site: 'court', chance: 0.95, per100: 0.2, most: 2 },
   common: { site: 'park', chance: 0.9, per100: 0.5, most: 14 },
-  place: { site: 'square', chance: 0.5, per100: 0.12, most: 6 },
+  // One or two trees on purpose, before a church or by a well. Most squares have none.
+  place: { site: 'square', chance: 0.4, per100: 0.05, most: 2 },
 };
 const ringArea = (ring: readonly Point[]): number => Math.abs(ring.reduce((sum, p, i) => sum + p.x * ring[(i + 1) % ring.length].y - ring[(i + 1) % ring.length].x * p.y, 0)) / 2;
 
@@ -316,6 +324,10 @@ function yardLotTrees({ shape: { outer, holes }, id, use }: CityParcel, [x0, y0,
   return trees;
 }
 
+/** The crowns the buildings carry on trunks of their own. They are drawn with the yard trees, flat and standing, wherever the
+ * style draws those, and as canopy discs elsewhere (canopyLook.ts). */
+export const homeCrowns = (buildings: readonly PlacedBuilding[]): CanopyTree[] => buildings.flatMap(b => dwellingTrees(b).flatMap(({ tree }) => (tree.crownOnly ? [tree] : [])));
+
 /** Canopy of every layout whose culture has a town grove, and walkways between the tree platforms. */
 export function cityCanopy(layouts: readonly Layout[] | undefined, buildings: readonly PlacedBuilding[] | undefined): CityCanopy {
   if (!layouts?.length || !buildings?.length) return EMPTY;
@@ -336,7 +348,7 @@ function deriveCanopy(layouts: readonly Layout[], buildings: readonly PlacedBuil
   for (const b of buildings) {
     const massing = readMassing((b as PlacedBuilding & { programme?: unknown }).programme, b.footprint, b.id);
     b.footprint.forEach((shape, i) => {
-      if (massing?.[i]?.volumes?.some(v => v.form === 'tree') || shape.outer.length < 3) return;
+      if (massing?.[i]?.volumes?.some(v => v.form === 'tree' || shapePlan(v.plan)?.kind === 'grove') || shape.outer.length < 3) return;
       const ring = shape.outer,
         cx = ring.reduce((s, p) => s + p.x, 0) / ring.length,
         cy = ring.reduce((s, p) => s + p.y, 0) / ring.length;
@@ -390,7 +402,7 @@ function deriveCanopy(layouts: readonly Layout[], buildings: readonly PlacedBuil
             trunk = 0.22 + r * (giant ? 0.09 : 0.06),
             seed = (salt + i * 7919 + j * 104729) >>> 0;
           const deck = giant ? Math.min(14, Math.max(6, h * 0.82)) : undefined;
-          trees.push({ x, y, r, h, trunk, seed, culture: layout.culture, site: 'grove', lobes: lobesOf(x, y, r, h, seed), ...(deck ? { deck, deckR: Math.max(trunk + 1.4, r * 0.42) } : {}) });
+          trees.push({ x, y, r, h, trunk, seed, crownOnly: true, culture: layout.culture, site: 'grove', lobes: lobesOf(x, y, r, h, seed), ...(deck ? { deck, deckR: Math.max(trunk + 1.4, r * 0.42) } : {}) });
         }
     }
   }
@@ -693,12 +705,6 @@ function valueNoise(x: number, y: number, seed: number): number {
 const clumps = (u: number, v: number, seed: number): number => 0.68 * valueNoise(u * 3.4 + 7, v * 3.4 + 3, seed) + 0.32 * valueNoise(u * 7.9 + 1, v * 7.9 + 5, seed + 17);
 
 type CrownSeason = ReturnType<typeof mapCrownSeason>;
-/** townCrownColor as a shader applies it to any green, `green * scale + offset`, and the snow the lit tops of the crowns hold, as their sprites. */
-export function townCrownTint(altitude: number): { offset: Rgb; scale: number; snow: number } {
-  const season = mapCrownSeason(),
-    offset = townCrownColor([0, 0, 0]);
-  return { offset, scale: townCrownColor([1, 1, 1])[0] - offset[0], snow: TOWN_CROWN_SNOW * Math.min(1, mapGroundSnow(altitude) * season.crownSnow * 1.25) };
-}
 /** The leaves of a town crown at a date: its green under the autumn, winter or spring tint. */
 function crownFoliage(green: Readonly<Rgb>, season: CrownSeason): Rgb {
   const deciduous = 1 - Math.max(0, Math.min(1, season.evergreen));
@@ -774,7 +780,6 @@ export const townCrownSpriteIndex = (seed: number, lobe: number): number => crow
 type Mesh = ArchitectureVolume['roof_mesh'];
 const TRUNK = `city3d:tree:trunk@${GROVE_TRUNK_COLOR.toString(16)}`,
   TIMBER = 'city3d:wall:timber';
-const CROWN = CROWN_GREENS.map(hex => parseInt(hex, 16));
 
 function addFace(mesh: Mesh, points: { x: number; y: number; z: number }[], material: string): void {
   if (points.length < 3) return;
@@ -999,8 +1004,7 @@ function placed(id: string, parts: readonly CanopyPart[], decks: number, footpri
     resolved: null,
   } as unknown as PlacedBuilding;
 }
-const scalePacked = (rgb: number, k: number): number => [16, 8, 0].reduce((out, shift) => out | (Math.min(255, Math.round(((rgb >> shift) & 255) * k)) << shift), 0);
-/** Above this many grove trees, each one takes its light mesh (fewer sides and lobes). */
+/** Above this many grove trees, each one takes its light mesh (fewer sides). */
 const LIGHT_GROVE_FROM = 1500;
 /** Adds a tree's limbs, a walkway or a stair to a chunk's mesh, its deck apart. */
 type CanopyPart = (mesh: Mesh, decks: Mesh) => void;
@@ -1019,38 +1023,21 @@ export interface City3dCanopy {
 }
 const EMPTY_3D: City3dCanopy = { buildings: [], instances: { light: false, blocks: [] } };
 
-/** Use the original instance order to recolour just the lobes, keeping the trunks and all the seated town meshes. */
-export function paintGroveCrowns(canopy: CityCanopy, instances: GroveInstances, crown: (t: CanopyTree) => number): GroveInstances {
-  const blocks = instances.blocks.map(block => ({ ...block, lobes: block.lobes.slice() }));
-  const byCell = new Map(blocks.map(block => [block.origin.join(':'), { block, next: 10 }]));
-  for (const tree of canopy.trees) {
-    const bx = Math.floor(tree.x / GROVE_BLOCK) * GROVE_BLOCK,
-      by = Math.floor(tree.y / GROVE_BLOCK) * GROVE_BLOCK,
-      cell = byCell.get(`${bx}:${by}`)!;
-    const tint = crown(tree);
-    for (const [j, lobe] of tree.lobes.entries()) {
-      if (instances.light && j > 0 && j < tree.lobes.length - 1 && j % 2 === 0) continue;
-      cell.block.lobes[cell.next] = scalePacked(tint, 0.72 + 0.32 * lobe.tone);
-      cell.next += GROVE_STRIDE;
-    }
-  }
-  return { light: instances.light, painted: true, blocks };
-}
-/** The grove seats once on the shaped ground. Only the unique limbs, platforms, walkways and stairs are baked. `crown`:
- * the packed colour of a tree's crown (its painted family's tint), lit lobes lighter; the 3D greens without it. */
-export function city3dCanopy(canopy: CityCanopy, heightAt?: (x: number, y: number) => number, crown?: (t: CanopyTree) => number): City3dCanopy {
-  const steps = city3dCanopySteps(canopy, heightAt, crown);
+/** The grove seats once on the shaped ground. Only the unique limbs, platforms, walkways and stairs are baked. Its crowns stand in
+ * the tree layer, with the others of the town. */
+export function city3dCanopy(canopy: CityCanopy, heightAt?: (x: number, y: number) => number): City3dCanopy {
+  const steps = city3dCanopySteps(canopy, heightAt);
   for (;;) {
     const step = steps.next();
     if (step.done) return step.value;
   }
 }
 
-export function* city3dCanopySteps(canopy: CityCanopy, heightAt?: (x: number, y: number) => number, crown?: (t: CanopyTree) => number): Generator<void, City3dCanopy> {
+export function* city3dCanopySteps(canopy: CityCanopy, heightAt?: (x: number, y: number) => number): Generator<void, City3dCanopy> {
   if (!canopy.trees.length && !canopy.walkways.length && !canopy.stairs.length) return EMPTY_3D;
   const CHUNK = 48,
     chunks = new Map<string, CanopyChunk>();
-  const blocks = new Map<string, Omit<GroveBlock, 'trunks' | 'lobes'> & { trunks: number[]; lobes: number[] }>();
+  const blocks = new Map<string, Omit<GroveBlock, 'trunks'> & { trunks: number[] }>();
   const ground = (x: number, y: number): number => {
     const h = heightAt?.(x, y);
     return Number.isFinite(h) ? h! : 0;
@@ -1085,7 +1072,7 @@ export function* city3dCanopySteps(canopy: CityCanopy, heightAt?: (x: number, y:
       by = Math.floor(t.y / GROVE_BLOCK) * GROVE_BLOCK,
       key = `${bx}:${by}`;
     let b = blocks.get(key);
-    if (!b) blocks.set(key, (b = { origin: [bx, by], bounds: [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity], trunks: [], lobes: [] }));
+    if (!b) blocks.set(key, (b = { origin: [bx, by], bounds: [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity], trunks: [] }));
     b.trunks.push(t.x - bx, t.y - by, g, low, t.trunk, t.h, lean.x, lean.y, Math.cos(t.seed), Math.sin(t.seed), GROVE_TRUNK_COLOR, 1);
     const bounds = b.bounds;
     bounds[0] = Math.min(bounds[0], t.x - t.trunk * 2.16 - Math.abs(lean.x));
@@ -1094,20 +1081,6 @@ export function* city3dCanopySteps(canopy: CityCanopy, heightAt?: (x: number, y:
     bounds[3] = Math.max(bounds[3], t.x + t.trunk * 2.16 + Math.abs(lean.x));
     bounds[4] = Math.max(bounds[4], t.y + t.trunk * 2.16 + Math.abs(lean.y));
     bounds[5] = Math.max(bounds[5], high);
-    const tint = crown?.(t);
-    t.lobes.forEach((l, j) => {
-      if (light && j > 0 && j < t.lobes.length - 1 && j % 2 === 0) return;
-      const x = l.x + lean.x,
-        y = l.y + lean.y,
-        z = g + l.z;
-      b.lobes.push(x - bx, y - by, z, low, l.r, l.r, 0, 0, 0, 0, tint === undefined ? CROWN[Math.min(CROWN.length - 1, Math.floor(l.tone * CROWN.length))] : scalePacked(tint, 0.72 + 0.32 * l.tone), 0);
-      bounds[0] = Math.min(bounds[0], x - l.r);
-      bounds[1] = Math.min(bounds[1], y - l.r);
-      bounds[2] = Math.min(bounds[2], z - l.r * 0.25);
-      bounds[3] = Math.max(bounds[3], x + l.r);
-      bounds[4] = Math.max(bounds[4], y + l.r);
-      bounds[5] = Math.max(bounds[5], z + l.r * 0.85);
-    });
     c.footprint.push({
       outer: [
         { x: t.x - t.trunk, y: t.y - t.trunk },
@@ -1162,8 +1135,5 @@ export function* city3dCanopySteps(canopy: CityCanopy, heightAt?: (x: number, y:
     c.low = Math.min(c.low, g);
     c.high = Math.max(c.high, g + s.z);
   }
-  return {
-    buildings: [...chunks.entries()].map(([key, c]) => placed(`city3d-canopy:${key}`, c.parts, c.decks, c.footprint, c.low, c.high, c.origin)),
-    instances: { light, blocks: [...blocks.values()].map(b => ({ ...b, trunks: Float32Array.from(b.trunks), lobes: Float32Array.from(b.lobes) })) },
-  };
+  return { buildings: [...chunks.entries()].map(([key, c]) => placed(`city3d-canopy:${key}`, c.parts, c.decks, c.footprint, c.low, c.high, c.origin)), instances: { light, blocks: [...blocks.values()].map(b => ({ ...b, trunks: Float32Array.from(b.trunks) })) } };
 }

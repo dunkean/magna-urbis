@@ -27,7 +27,7 @@ pub(super) fn build(x: &mut Site, q: &Brief, rng: &mut Rng) -> bool {
     } else if q.is("commerce.exchange") {
         exchange(x);
     } else if q.is("civic.clocktower") {
-        clocktower(x);
+        clocktower(x, rng);
     } else if q.is("worship.baptistery") {
         baptistery(x);
     } else if q.is("worship.precinct") {
@@ -161,13 +161,30 @@ fn exchange(x: &mut Site) -> bool {
 }
 
 /// Clock tower on the street, a low annex behind it when the lot is deep.
-fn clocktower(x: &mut Site) -> bool {
+fn clocktower(x: &mut Site, rng: &mut Rng) -> bool {
     let (w, d, m) = (x.width(), x.depth(), x.mid());
-    let tw = (0.45 * w.min(d)).clamp(4.0, 7.5);
+    let tw = (rng.range(0.34, 0.5) * w.min(d)).clamp(4.0, 7.5);
     let t = x.ta + 0.5;
+    // Alone on its square, before its keeper's hall, or at the end of one.
+    match rng.int(0, 2) {
+        0 => {
+            let at = t + rng.range(0.1, 0.5) * (d - tw - 1.0).max(0.0);
+            return x.bar(m, tw, at, at + tw, "clock-tower");
+        }
+        1 if w >= tw + 7.0 => {
+            let left = rng.chance(0.5);
+            let wide = (w - 1.0).min(3.6 * tw);
+            let (a, b) = (m - 0.5 * wide, m + 0.5 * wide);
+            let (s0, s1) = if left { (a, a + tw) } else { (b - tw, b) };
+            let (h0, h1) = if left { (s1, b) } else { (a, s0) };
+            x.rect(h0, h1, t + 0.8, t + 0.8 + (d - 2.0).clamp(4.0, 8.0), "annex");
+            return x.rect(s0, s1, t, t + tw, "clock-tower");
+        }
+        _ => {}
+    }
     let ok = x.bar(m, tw, t, t + tw, "clock-tower");
     if d - tw - 1.0 >= 5.0 {
-        x.bar(m, (w - 1.0).min(2.2 * tw), t + tw, t + tw + (d - tw - 1.0).min(8.0), "annex");
+        x.bar(m, (w - 1.0).min(rng.range(1.6, 2.8) * tw), t + tw, t + tw + (d - tw - 1.0).min(8.0), "annex");
     }
     ok
 }

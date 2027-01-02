@@ -7,6 +7,7 @@ import { hash } from './city3d/massing';
 import { roleFamily } from './city/planLook';
 import type { OverviewVolume } from './urbanBuildingGeometry';
 import type { RoofMesh } from './city3d/types';
+import { houseKey } from './buildingPalette';
 
 const dormers = new Set('european-organic bastide hanseatic flemish-cloth-town industrial-victorian haussmannian garden-city rynek-town wizard-city gnomish'.split(' '));
 const setbacks = new Set(
@@ -153,7 +154,7 @@ export function craftedRoofRoom(building: PlacedBuilding): Room | null {
   const culture = building.culture?.culture ?? '',
     flat = setbacks.has(culture);
   let result: Room | null = null;
-  const seed = hash(building.id);
+  const seed = hash(houseKey(building));
   const role = (building as PlacedBuilding & { programme?: { role?: string } }).programme?.role;
   if ((building.function === 'domestic' || building.function === 'mixed') && (flat || dormers.has(culture)) && roleFamily(role, building.function) === 'dwelling' && seed % 100 < 69) {
     for (const site of roofSites(building, flat)) {

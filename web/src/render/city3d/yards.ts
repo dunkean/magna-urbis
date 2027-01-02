@@ -9,35 +9,33 @@ import { type YardLine, type YardMesh, type YardStation } from '../urbanBuilding
 import { type CityPalette } from '../city/model/contract';
 import type { LotEnclosure } from '../../../../rust/bridge/urban';
 import type { YardBoundary } from '../cityLotEnclosures';
-import { TOP_LIGHT, yardMeshTint, yardRuns, yardStyle, type YardRun, type YardGate } from '../yardStyle';
+import { hexOf, lookKey, TOP_LIGHT, wallOf, yardMeshTint, yardRuns, yardStyle, type YardRun, type YardGate } from '../yardStyle';
 import { SeatedMeshes } from './seatedMeshes';
 import { City3dHeight } from './types';
 import { RoofBuilder } from './roofGeometry';
-import { hedgeProfile } from './hedge';
-import { mat, tinted, roofMat, slots } from './materials';
+import { tinted, slots } from './materials';
+import { buildingTint } from '../buildingPalette';
+import { makeOf, type GateForm } from '../fences/fences';
+import type { LegEnd } from '../fences/leg';
+import { plainMake, raiseGate, raiseRun, type RaisedGate, type RaisedRun } from '../fences/raise';
+import { copingRise, yardPier, yardWallRun } from './yardWalls';
+import { wallChart } from '../boundaryWalls';
 import { baseVolume } from './volume';
 
 /** Low yard boundaries on exactly the 2D runs and gate gaps. Each run is one polyline with mitred joints; terrain is sampled
  * once per station (<= 6 m) and every vertex keeps the ground under it, so the display exaggeration lifts the fence with the
  * relief and never stretches it. Cost and triangles stay linear in fence length.
- * Looks: plank fence = a sheet of boards between posts; wattle = a woven sheet zig-zagging between stakes, two tones;
- * hedge = a continuous crown over a narrower base; wall = a body under a wider coping. Sheets are single faces
- * (the pass draws both sides) and posts two crossed quads: a tenth of a metre needs no box. Gates get a jamb on each side.
- * Colours come from yardStyle, shared with the plan. Everything starts below the ground: no z-fighting.
+ * What a boundary is made of and how: fences/ (fences.json), the masonry of a wall: yardWalls.ts. Colours come from yardStyle,
+ * shared with the plan. Everything starts below the ground: no z-fighting. `sheetFaces` are the plain makes, built again with
+ * every pale and strand for the houses next to the camera (craftedBoundaries.ts).
  * Batched per 128 m cell, material and culture. The batch footprint is a zero-area diagonal of its box: it gives the
  * renderer its bounds but never constrains the terrain (no trench to the batch's lowest point), excludes trees or
  * draws an overview cap; beyond the near level the pass draws `yard.lines`, a plain ribbon (eachBuildingTriangle). */
 
 const YARD_STATION_M = 6,
-  POST_M = 3,
-  PANEL_M = 1.5,
   YARD_MITER = 2.5;
-
-const noise = (x: number, y: number, salt: number): number => {
-  let h = Math.imul(Math.round(x * 4) ^ 0x9e3779b1, 0x85ebca6b) ^ Math.imul(Math.round(y * 4) + salt, 0xc2b2ae35);
-  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
-  return ((h ^ (h >>> 12)) >>> 0) / 4294967296;
-};
+/** Gates that are a piece of building. */
+const BUILT = new Set<GateForm>(['arch', 'moon', 'roofed', 'torana', 'split', 'trilithon']);
 
 /** Stations of a run, at most YARD_STATION_M apart, with the ground under each; `mx, my` is the left offset, mitred on the vertices. */
 function yardStations(path: readonly Point[], closed: boolean, heightAt?: City3dHeight): YardStation[] {
@@ -78,25 +76,9 @@ function yardStations(path: readonly Point[], closed: boolean, heightAt?: City3d
   return out;
 }
 
-/** The same line with stations at most `step` apart. */
-function yardFiner(line: readonly YardStation[], step: number): YardStation[] {
-  const out: YardStation[] = [];
-  for (let i = 1; i < line.length; i++) {
-    const a = line[i - 1],
-      b = line[i],
-      k = Math.max(1, Math.ceil((b.s - a.s) / step)),
-      at = (u: number, v: number, t: number): number => u + (v - u) * t;
-    for (let j = 0; j < k; j++) {
-      const t = j / k;
-      out.push({ x: at(a.x, b.x, t), y: at(a.y, b.y, t), mx: at(a.mx, b.mx, t), my: at(a.my, b.my, t), s: at(a.s, b.s, t), g: at(a.g, b.g, t) });
-    }
-  }
-  out.push(line[line.length - 1]);
-  return out;
-}
-
 interface YardBatch {
-  details: import('../craftedBoundaries').BoundaryLine[];
+  details: RaisedRun[];
+  gates: RaisedGate[];
   sheetFaces: [number, number][];
   culture: string;
   roof: RoofBuilder;
@@ -128,7 +110,7 @@ export function* city3dLotEnclosureSteps(enclosures: readonly LotEnclosure[], he
     groups = new Map<string, YardGroup>(),
     gatePosts = new Set<Point>();
   const groupAt = (e: YardBoundary, p: Point): YardGroup => {
-    const key = `${Math.floor(p.x / 128)}/${Math.floor(p.y / 128)}/${e.material}/${e.fenceStyle ?? ''}/${e.culture ?? ''}`;
+    const key = `${Math.floor(p.x / 128)}/${Math.floor(p.y / 128)}/${e.material}/${e.culture ?? ''}`;
     let group = groups.get(key);
     if (!group) groups.set(key, (group = { runs: [], gates: [], inputs: [palette] }));
     return group;
@@ -143,7 +125,7 @@ export function* city3dLotEnclosureSteps(enclosures: readonly LotEnclosure[], he
       group = groupAt(e, path[path.length >> 1]);
     group.runs.push(run);
     if (reuse) {
-      group.inputs.push('run', e.material, e.side, e.fenceStyle, e.culture, e.height, run.closed, gatePosts.has(path[0]), gatePosts.has(path[path.length - 1]), path.length);
+      group.inputs.push('run', lookKey(e), e.height, run.closed, gatePosts.has(path[0]), gatePosts.has(path[path.length - 1]), path.length);
       for (const p of path) group.inputs.push(p.x, p.y);
     }
   }
@@ -151,7 +133,7 @@ export function* city3dLotEnclosureSteps(enclosures: readonly LotEnclosure[], he
     const { a, b, source: e } = gate,
       group = groupAt(e, a);
     group.gates.push(gate);
-    if (reuse) group.inputs.push('gate', e.material, e.fenceStyle, e.culture, e.height, a.x, a.y, b.x, b.y);
+    if (reuse) group.inputs.push('gate', lookKey(e), e.height, a.x, a.y, b.x, b.y);
   }
   return yield* SeatedMeshes.composeSteps(reuse, function* (batch) {
     const buildings: PlacedBuilding[] = [];
@@ -165,196 +147,92 @@ export function* city3dLotEnclosureSteps(enclosures: readonly LotEnclosure[], he
 
 function yardBatch(key: string, { runs, gates }: YardGroup, gatePosts: Set<Point>, palette: CityPalette, heightAt?: City3dHeight): PlacedBuilding[] {
   const first = runs[0]?.source ?? gates[0].source;
-  const batch: YardBatch = { details: [], sheetFaces: [], culture: first.culture ?? '', roof: new RoofBuilder(), ground: [], lines: [], material: first.material, bottom: Infinity, top: -Infinity, minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
-  const tints = (e: YardBoundary): { body: string; alt: string; top: string; wood: string } => {
-    const look = yardStyle(e.material, e.culture, palette, e.fenceStyle);
-    const id = e.material === 'hedge' ? 'city3d:yard:hedge' : e.material === 'wall' ? mat('stone') : e.fenceStyle === 'plank' ? 'city3d:wall:timber' : 'city3d:wall:wattle';
+  const batch: YardBatch = { details: [], gates: [], sheetFaces: [], culture: first.culture ?? '', roof: new RoofBuilder(), ground: [], lines: [], material: first.material, bottom: Infinity, top: -Infinity, minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+  const memo = new Map<string, ReturnType<typeof lookOf>>();
+  const lookOf = (e: YardBoundary) => {
+    const style = yardStyle(e, palette),
+      own = wallOf(e),
+      make = makeOf(e.make ?? plainMake(e.material, e.fenceStyle === 'wattle'))!,
+      matter = own.material,
+      cover = e.house?.cover ?? 'tile',
+      roof = e.house?.roof ?? hexOf(buildingTint(batch.culture, matter, 'tile', 0.5).roof),
+      id = e.material === 'hedge' ? 'city3d:yard:hedge' : e.material === 'wall' ? `city3d:wall:${make.form === 'slabs' ? 'stone' : matter}` : 'city3d:detail:weathered-wood',
+      body = tinted(id, yardMeshTint(style.color)),
+      cap = tinted(e.material === 'wall' && own.coping === 'tile' ? 'city3d:cover:tile' : id, yardMeshTint(style.accent, TOP_LIGHT)),
+      stone = tinted('city3d:wall:stone', yardMeshTint(hexOf(buildingTint(batch.culture, 'stone', 'tile', 0.5).wall)));
     return {
-      body: tinted(id, yardMeshTint(look.color)),
-      alt: tinted(id, yardMeshTint(look.accent)),
-      top: tinted(e.material === 'wall' ? roofMat('stone') : id, yardMeshTint(e.material === 'fence' ? look.color : look.accent, TOP_LIGHT)),
-      wood: tinted('city3d:wall:timber', yardMeshTint(look.jamb)),
+      make,
+      own,
+      paint: { body, cap, post: tinted('city3d:detail:weathered-wood', yardMeshTint(style.jamb)), stone },
+      wall: e.material === 'wall' ? body : stone,
+      cover: tinted(`city3d:cover:${cover}`, yardMeshTint(roof)),
+      height: Math.max(0.5, e.height ?? make.height ?? 1.3),
+      chart: wallChart(batch.culture, own),
     };
   };
-  type F = (st: YardStation, j: number) => number;
-  const painter = (batch: YardBatch) => {
-    const at = (st: YardStation, o: number, z: number): Vertex3 => ({ x: st.x + st.mx * o, y: st.y + st.my * o, z });
-    const face = (pts: Vertex3[], grounds: number[], m: string): void => {
-      const before = batch.roof.vertices.length;
-      batch.roof.face(pts, m);
-      if (batch.roof.vertices.length === before) return;
-      batch.ground.push(...grounds);
-      for (const p of pts) {
-        batch.bottom = Math.min(batch.bottom, p.z);
-        batch.top = Math.max(batch.top, p.z);
-      }
-    };
-    /** A band over stations: bottom/top heights and left/right offsets per station; two sides, an optional top, optional end caps. */
-    const band = (ss: readonly YardStation[], lo: F, hi: F, o0: F, o1: F, m: string, top = true, ends = true, cap = m): void => {
-      const P = ss.map((st, j) => ({ st, b: lo(st, j), t: hi(st, j), l: o0(st, j), r: o1(st, j) }));
-      for (let j = 1; j < P.length; j++) {
-        const p = P[j - 1],
-          q = P[j],
-          g = [p.st.g, q.st.g, q.st.g, p.st.g];
-        face([at(p.st, p.l, p.b), at(q.st, q.l, q.b), at(q.st, q.l, q.t), at(p.st, p.l, p.t)], g, m);
-        face([at(p.st, p.r, p.b), at(q.st, q.r, q.b), at(q.st, q.r, q.t), at(p.st, p.r, p.t)], g, m);
-        if (top) face([at(p.st, p.l, p.t), at(q.st, q.l, q.t), at(q.st, q.r, q.t), at(p.st, p.r, p.t)], g, cap);
-      }
-      if (ends) for (const p of [P[0], P[P.length - 1]]) face([at(p.st, p.l, p.b), at(p.st, p.r, p.b), at(p.st, p.r, p.t), at(p.st, p.l, p.t)], [p.st.g, p.st.g, p.st.g, p.st.g], m);
-    };
-    /** A single face along the line, `off` from it, two tones alternating panel by panel. */
-    const sheet = (ss: readonly YardStation[], hi: F, off: F, even: string, odd: string): void => {
-      for (let j = 1; j < ss.length; j++) {
-        const p = ss[j - 1],
-          q = ss[j];
-        face([at(p, off(p, j - 1), p.g - 0.12), at(q, off(q, j), q.g - 0.12), at(q, off(q, j), q.g + hi(q, j)), at(p, off(p, j - 1), p.g + hi(p, j - 1))], [p.g, q.g, q.g, p.g], j % 2 ? odd : even);
-      }
-    };
-    const post = (p: Point, g: number, h: number, half: number, m: string): void => {
-      for (const [dx, dy] of [
-        [half, half],
-        [half, -half],
-      ])
-        face(
-          [
-            { x: p.x - dx, y: p.y - dy, z: g - 0.15 },
-            { x: p.x + dx, y: p.y + dy, z: g - 0.15 },
-            { x: p.x + dx, y: p.y + dy, z: g + h },
-            { x: p.x - dx, y: p.y - dy, z: g + h },
-          ],
-          [g, g, g, g],
-          m,
-        );
-    };
-    return { band, sheet, post, at, face };
+  const look = (e: YardBoundary) => {
+    const key = `${lookKey(e)}/${e.height ?? ''}`;
+    let held = memo.get(key);
+    if (!held) memo.set(key, (held = lookOf(e)));
+    return held;
   };
-  const { band, sheet, post, at, face } = painter(batch);
+  const face = (pts: Vertex3[], grounds: number[], m: string, chart?: number[]): void => {
+    const before = batch.roof.vertices.length;
+    if (chart) batch.roof.charted(pts, m, chart);
+    else batch.roof.face(pts, m);
+    if (batch.roof.vertices.length === before) return;
+    batch.ground.push(...grounds);
+    for (const p of pts) {
+      batch.bottom = Math.min(batch.bottom, p.z);
+      batch.top = Math.max(batch.top, p.z);
+    }
+  };
   const extend = (p: Point, h: number): void => {
     batch.minX = Math.min(batch.minX, p.x - h);
     batch.minY = Math.min(batch.minY, p.y - h);
     batch.maxX = Math.max(batch.maxX, p.x + h);
     batch.maxY = Math.max(batch.maxY, p.y + h);
   };
+  /** Faces that the crafted levels build again. */
+  const plain = (build: () => void): void => {
+    const start = batch.roof.faces.length;
+    build();
+    if (batch.roof.faces.length > start) batch.sheetFaces.push([start, batch.roof.faces.length]);
+  };
   for (const run of runs) {
     const e = run.source,
-      line = yardStations(run.path, run.closed, heightAt),
-      t = tints(e);
-    const ends = !run.closed;
-    let half: number, height: number;
-    if (e.material === 'wall') {
-      const H = Math.max(0.8, e.height ?? 1.3);
-      half = H > 2 ? 0.15 : 0.115;
-      height = H + 0.065;
-      band(
-        line,
-        st => st.g - 0.3,
-        st => st.g + H,
-        () => -half,
-        () => half,
-        t.body,
-        false,
-        ends,
-      );
-      band(
-        line,
-        st => st.g + H,
-        st => st.g + height,
-        () => -half - 0.018,
-        () => half + 0.018,
-        t.top,
-        true,
-        ends,
-      );
-    } else if (e.material === 'hedge') {
-      // One connected crown. The middle of each shrub is wider than its foot and
-      // its ridge leans across the run, without a flat cap or a horizontal seam.
-      const start = batch.roof.faces.length;
-      const H = 1.1 + 0.25 * (noise(line[0].x, line[0].y, 7) - 0.5),
-        ss = yardFiner(line, POST_M);
-      half = 0.21;
-      height = H;
-      const section = (s: YardStation) => hedgeProfile(s.x, s.y, half, H, false).map(([offset, z]) => at(s, offset, s.g + z));
-      let prev = section(ss[0]);
-      if (ends)
-        face(
-          prev,
-          prev.map(() => ss[0].g),
-          t.body,
-        );
-      for (let j = 1; j < ss.length; j++) {
-        const next = section(ss[j]),
-          g = [ss[j - 1].g, ss[j].g, ss[j].g, ss[j - 1].g];
-        for (let i = 0; i < 4; i++) face([prev[i], next[i], next[i + 1], prev[i + 1]], g, i === 1 || i === 2 ? t.top : t.body);
-        prev = next;
-      }
-      if (ends)
-        face(
-          prev.reverse(),
-          prev.map(() => ss[ss.length - 1].g),
-          t.body,
-        );
-      batch.sheetFaces.push([start, batch.roof.faces.length]);
-    } else {
-      const wattle = e.fenceStyle === 'wattle',
-        ss = yardFiner(line, PANEL_M),
-        top = wattle ? ss.map(st => 0.8 + 0.06 * noise(st.x, st.y, 9)) : ss.map(st => 0.98 + 0.05 * noise(st.x, st.y, 11));
-      half = 0.033;
-      height = wattle ? 0.85 : 1;
-      const start = batch.roof.faces.length;
-      sheet(ss, (_, j) => top[j], wattle ? (_, j) => (j % 2 && !(run.closed && j === ss.length - 1) ? 0.05 : -0.05) : () => 0, t.body, t.alt);
-      // Each jamb replaces the regular post at its endpoint. A closed run's last station repeats its first post.
-      const posts = yardFiner(line, POST_M),
-        first = gatePosts.has(run.path[0]) ? 1 : 0,
-        end = posts.length - (run.closed || gatePosts.has(run.path[run.path.length - 1]) ? 1 : 0);
-      for (let i = first; i < end; i++) {
-        const st = posts[i];
-        post(st, st.g, wattle ? 0.91 : 1.06, wattle ? 0.027 : 0.037, t.wood);
-      }
-      // The close panels supply their own solid uprights as well as their infill.
-      batch.sheetFaces.push([start, batch.roof.faces.length]);
+      points = yardStations(run.path, run.closed, heightAt),
+      { make, own, paint, height, chart } = look(e),
+      coping = copingRise(own),
+      masonry = make.form === 'wall';
+    const raised: RaisedRun = { make, points, closed: run.closed, gated: [gatePosts.has(run.path[0]), gatePosts.has(run.path[run.path.length - 1])], height, paint, coping };
+    if (masonry) {
+      raised.wall = own;
+      raised.tops = yardWallRun(points, run.closed, height, own, chart, { body: paint.body, coping: paint.cap }, face).map(({ line, top }) => line.map((st, i) => ({ ...st, z: top[i] })));
     }
-    batch.details.push({ points: line, closed: run.closed, parcel: e.side, kind: e.material === 'hedge' ? 'hedge' : e.material === 'wall' ? 'stone' : e.fenceStyle === 'wattle' ? 'woven' : 'boards', height, half, side: t.body, cap: t.top });
-    batch.lines.push({ stations: line, closed: run.closed, height, half, side: t.body, top: t.top });
-    for (const p of run.path) extend(p, half + 0.1);
+    plain(() => raiseRun(raised, false, face));
+    batch.details.push(raised);
+    const half = masonry ? own.half : make.base === 'hedge' ? 0.24 : make.form === 'slabs' ? 0.12 : 0.035;
+    batch.lines.push({ stations: points, closed: run.closed, height: masonry ? height + coping : height, half, side: paint.body, top: make.base === 'fence' ? paint.body : paint.cap });
+    for (const p of run.path) extend(p, half + 0.9);
   }
-  // Jambs: a post either side of a gate, a pier in a wall.
-  for (const g of gates) {
-    const e = g.source,
-      t = tints(e);
-    for (const p of [g.a, g.b]) {
-      const ground = heightAt?.(p.x, p.y) || 0;
-      if (e.material === 'wall') {
-        const H = Math.max(0.8, e.height ?? 1.3) + 0.19,
-          l = Math.hypot(g.b.x - g.a.x, g.b.y - g.a.y),
-          ux = (g.b.x - g.a.x) / l,
-          uy = (g.b.y - g.a.y) / l,
-          out = p === g.a ? -0.36 : 0.36;
-        const st: YardStation = { x: p.x, y: p.y, mx: -uy, my: ux, s: 0, g: ground };
-        const pier = [st, { ...st, x: p.x + ux * out, y: p.y + uy * out }];
-        band(
-          pier,
-          () => ground - 0.3,
-          () => ground + H,
-          () => -0.185,
-          () => 0.185,
-          t.body,
-          false,
-          true,
-          t.top,
-        );
-        band(
-          pier,
-          () => ground + H,
-          () => ground + H + 0.065,
-          () => -0.21,
-          () => 0.21,
-          t.top,
-          true,
-          true,
-        );
-      } else post(p, ground, e.material === 'hedge' ? 1.35 : 1.17, 0.055, t.wood);
-      extend(p, 0.4);
+  for (const { a, b, source: e } of gates) {
+    const { make, own, paint, height, chart, wall, cover } = look(e),
+      l = Math.hypot(b.x - a.x, b.y - a.y),
+      ux = (b.x - a.x) / l,
+      uy = (b.y - a.y) / l,
+      // A built gate has its own piers; any other stands between two of the wall's.
+      piers = make.form === 'wall' && !BUILT.has(make.gate),
+      ground = (p: Point): LegEnd => ({ x: p.x, y: p.y, g: heightAt?.(p.x, p.y) || 0 });
+    for (const p of [a, b]) {
+      extend(p, 1.1);
+      if (!piers) continue;
+      const into = (p === a ? -1 : 1) * Math.max(0.2, own.half + 0.05);
+      yardPier({ x: p.x + ux * into, y: p.y + uy * into, mx: -uy, my: ux, s: 0, g: ground(p).g }, height + 0.24, own, chart, { body: paint.body, coping: paint.cap }, face);
     }
+    const raised: RaisedGate = { make, a: ground(a), b: ground(b), height, paint, wall, cover, piers };
+    plain(() => raiseGate(raised, false, face));
+    batch.gates.push(raised);
   }
   if (!batch.roof.faces.length) return [];
   const lo = { x: batch.minX, y: batch.minY },
@@ -386,7 +264,7 @@ function yardBatch(key: string, { runs, gates }: YardGroup, gatePosts: Set<Point
     simplification: 'recipe_volumes',
     diagnostics: ['city3d yard enclosure'],
     resolved: null,
-    boundary: { lines: batch.details },
+    boundary: { lines: [], runs: batch.details, gates: batch.gates },
     yard: { ground: batch.ground, lines: batch.lines, sheetFaces: batch.sheetFaces },
   };
   return [building];

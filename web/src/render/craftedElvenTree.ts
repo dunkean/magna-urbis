@@ -44,6 +44,27 @@ function timber(roof: RoofBuilder, a: Vertex3, b: Vertex3, r: number, end: numbe
   roof.face(hi, material);
 }
 
+/** The house of a gallery in its own axes, from the heart of the tree: `s` outwards, `t` along the deck, `z` over the floor. */
+export function galleryHouse(tree: TreeDwelling, p: TreePlatform) {
+  const cx = tree.center.x + (tree.lean.x * p.height) / tree.height,
+    cy = tree.center.y + (tree.lean.y * p.height) / tree.height,
+    ux = Math.cos(p.angle),
+    uy = Math.sin(p.angle),
+    reach = Math.max(p.radius * 1.26, tree.radius * 0.69),
+    width = Math.max(1.32, Math.min(3.45, reach * 0.48)),
+    wall = width * 0.67;
+  return {
+    at: (s: number, t: number, z: number): Vertex3 => ({ x: cx + ux * s - uy * t, y: cy + uy * s + ux * t, z }),
+    reach,
+    width,
+    back: Math.min(tree.trunkRadius * 0.86, reach * 0.27),
+    front: reach * 0.77,
+    wall,
+    eave: Math.min(2.7, Math.max(1.58, width * 0.91)),
+    gate: Math.min(0.53, wall * 0.52),
+  };
+}
+
 /** Entrance on the lowest inhabited platform, in the axes of its actual gallery. */
 export function elvenGallerySite(tree: TreeDwelling, base: number) {
   const p = tree.platforms[0];
@@ -66,16 +87,11 @@ export function elvenGallerySite(tree: TreeDwelling, base: number) {
 }
 
 function gallery(roof: RoofBuilder, tree: TreeDwelling, p: TreePlatform, base: number, level: number): void {
-  const h = tree.height,
-    tr = tree.trunkRadius,
-    floor = base + p.height;
-  const cx = tree.center.x + (tree.lean.x * p.height) / h,
-    cy = tree.center.y + (tree.lean.y * p.height) / h;
-  const ux = Math.cos(p.angle),
-    uy = Math.sin(p.angle);
-  const at = (s: number, t: number, z: number): Vertex3 => ({ x: cx + ux * s - uy * t, y: cy + uy * s + ux * t, z: floor + z });
-  const reach = Math.max(p.radius * 1.26, tree.radius * 0.69),
-    width = Math.max(1.32, Math.min(3.45, reach * 0.48));
+  const tr = tree.trunkRadius,
+    floor = base + p.height,
+    house = galleryHouse(tree, p),
+    { reach, width, back, front, wall, eave, gate } = house,
+    at = (s: number, t: number, z: number): Vertex3 => house.at(s, t, floor + z);
   const hull = [
     [tr * 0.62, -width * 0.58],
     [reach * 0.52, -width],
@@ -118,11 +134,7 @@ function gallery(roof: RoofBuilder, tree: TreeDwelling, p: TreePlatform, base: n
 
   // Keep a verandah in front of a framed, plaster-infilled house. The two differently
   // pitched roof slopes and the lifted ridge ends remain visible against the foliage.
-  const back = Math.min(tr * 0.86, reach * 0.27),
-    front = reach * 0.77,
-    wall = width * 0.67;
-  const eave = Math.min(2.7, Math.max(1.58, width * 0.91)),
-    rise = Math.min(1.85, Math.max(0.91, wall * 0.84));
+  const rise = Math.min(1.85, Math.max(0.91, wall * 0.84));
   const hi = eave + rise,
     roofMat = ROOFS[level % 2];
   const outer = wall + 0.32,
@@ -158,8 +170,7 @@ function gallery(roof: RoofBuilder, tree: TreeDwelling, p: TreePlatform, base: n
     timber(roof, at(s, 0, eave), at(s, 0, hi), 0.07, 0.055, BEAM);
   }
   // A recessed arched entry is legible even when the house is viewed as a small model.
-  const gate = Math.min(0.53, wall * 0.52),
-    shoulder = eave * 0.68,
+  const shoulder = eave * 0.68,
     frontFace = front + 0.03;
   roof.face([at(frontFace, -gate, 0.09), at(frontFace, gate, 0.09), at(frontFace, gate, shoulder), at(frontFace, 0, eave * 0.94), at(frontFace, -gate, shoulder)], 'city3d:detail:door@654c37');
   for (const side of [-1, 1]) {

@@ -11,6 +11,7 @@ import type { Layout } from '../../../rust/bridge/urban';
 import { blockEditKey } from '../../../rust/bridge/urbanBlockEdits';
 import { quarterEditKey } from '../../../rust/bridge/urbanQuarterEdits';
 import { buildingPaintHash } from '../render/buildingPalette';
+import { isHouseWear, type HouseWearChoice, type WearSetting } from '../render/houseWear';
 import { COVERS, WALLS } from '../render/city3d/materials';
 import type { BuildingPaint, BuildingPaints } from '../render/city/model/paint';
 import { nativeCityRecords } from './nativeProducts';
@@ -45,6 +46,8 @@ export interface PaletteSettings {
   towns: Record<string, TownPalettes>;
   /** One assignment per farm, standalone house or isolated activity site. */
   sites?: Record<string, string>;
+  /** How worn the houses are, chosen for the same places in the same way (houseWear.ts). */
+  wear?: Pick<PaletteSettings, 'towns' | 'sites'>;
 }
 export type PaletteTarget =
   | {
@@ -103,6 +106,25 @@ export function assignPalette(settings: PaletteSettings = EMPTY, { town, level, 
   const { [town]: _, ...towns } = settings.towns;
   return { ...settings, towns: Object.keys(next).length ? { ...towns, [town]: next } : towns };
 }
+/** The degree of wear chosen for a place: `choice`, or nothing to inherit. */
+export function assignWear(settings: PaletteSettings = EMPTY, target: PaletteTarget, choice?: HouseWearChoice): PaletteSettings {
+  const { towns, sites } = assignPalette({ ...EMPTY, ...settings.wear }, target, choice),
+    { wear: _, ...rest } = settings;
+  return Object.keys(towns).length || sites ? { ...rest, wear: { towns, ...(sites ? { sites } : {}) } } : rest;
+}
+const wearSettings = (settings: PaletteSettings | undefined): PaletteSettings | undefined => settings?.wear && { library: [], ...settings.wear };
+export function assignedWear(settings: PaletteSettings | undefined, target: PaletteTarget): HouseWearChoice | undefined {
+  const choice = assignedPalette(wearSettings(settings), target);
+  return isHouseWear(choice) ? choice : undefined;
+}
+/** What `target` shows without a choice of its own. */
+export function inheritedWear(world: World | undefined, settings: PaletteSettings | undefined, target: PaletteTarget): HouseWearChoice {
+  for (const place of palettePath(world, target)) {
+    const choice = assignedWear(settings, place);
+    if (choice) return choice;
+  }
+  return 'auto';
+}
 export function savePalette(settings: PaletteSettings = EMPTY, palette: BuildingPalette): PaletteSettings {
   const known = settings.library.some(each => each.id === palette.id);
   return { ...settings, library: known ? settings.library.map(each => (each.id === palette.id ? palette : each)) : [...settings.library, palette] };
@@ -132,15 +154,17 @@ function pick(list: readonly PaletteSwatch[], id: string): PaletteSwatch | undef
 }
 /** One object per paint: the views compare paints by identity. */
 const paints = new Map<string, BuildingPaint>();
-export function housePaint(palette: BuildingPalette, building: string): BuildingPaint | undefined {
-  const roof = pick(palette.roofs, building + '/roof'),
-    wall = pick(palette.walls, building + '/wall'),
-    paint: BuildingPaint = { cover: roof?.material, roof: roof?.color, wall: wall?.material, wallColor: wall?.color },
-    key = JSON.stringify([paint.cover, paint.roof, paint.wall, paint.wallColor]);
-  if (!Object.values(paint).some(Boolean)) return undefined;
+function shared(paint: BuildingPaint): BuildingPaint {
+  const key = JSON.stringify([paint.cover, paint.roof, paint.wall, paint.wallColor, paint.wear, paint.ownWear, paint.strain]);
   let held = paints.get(key);
   if (!held) paints.set(key, (held = paint));
   return held;
+}
+export function housePaint(palette: BuildingPalette, building: string): BuildingPaint | undefined {
+  const roof = pick(palette.roofs, building + '/roof'),
+    wall = pick(palette.walls, building + '/wall'),
+    paint: BuildingPaint = { cover: roof?.material, roof: roof?.color, wall: wall?.material, wallColor: wall?.color };
+  return Object.values(paint).some(Boolean) ? shared(paint) : undefined;
 }
 
 export const quarterPaletteId = (layout: Layout, index: number): string => quarterEditKey(layout, index);
@@ -184,21 +208,24 @@ export function sitePaletteTarget(world: World | undefined, kind: 'farm' | 'isol
   return site?.buildings.some(activityHouse) ? { level: 'sites', id: `activity:${site.id}` } : undefined;
 }
 
+/** A paint with the age chosen for its house. */
+const aged = (paint: BuildingPaint | undefined, { wear, ownWear, strain }: WearSetting): BuildingPaint | undefined => (wear || strain ? shared({ ...paint, wear, ...(wear && ownWear ? { ownWear } : {}), strain }) : paint);
 /** Farms have their own flat drawing pass. Its cached recording changes only with these paints. */
 const rural = new WeakMap<World, { settings: PaletteSettings; paints: BuildingPaints; key: string }>();
 export function farmPaints(world: World, settings: PaletteSettings | undefined) {
-  if (!settings?.sites) return;
+  if (!settings?.sites && !settings?.wear?.sites) return;
   const held = rural.get(world);
   if (held?.settings === settings) return held;
   const paints = new Map<string, BuildingPaint>();
   for (const farm of world.landuse?.farmsteads ?? []) {
     const key = farmPaletteId(farm),
-      palette = findPalette(settings, settings.sites[key]);
-    if (!palette) continue;
+      palette = findPalette(settings, settings.sites?.[key]),
+      wear = assignedWear(settings, { level: 'sites', id: key });
+    if (!palette && !wear) continue;
     const id = farmId(farm);
     // All the wings of a single placed house share a swatch. Farm outbuildings have their own draws.
     (farm.parts?.length ? farm.parts : farm.buildings).forEach((_, i) => {
-      const paint = housePaint(palette, key.startsWith(`${STANDALONE_TAG}:`) ? key : `${key}:${i}`);
+      const paint = aged(palette && housePaint(palette, key.startsWith(`${STANDALONE_TAG}:`) ? key : `${key}:${i}`), { wear, ownWear: true });
       if (paint) paints.set(`${id}:${i}`, paint);
     });
   }
@@ -207,54 +234,72 @@ export function farmPaints(world: World, settings: PaletteSettings | undefined) 
   return next;
 }
 
+/** What a house takes from its places: its own, its lot's, its block's, its quarter's, its town's. Each block is asked once. */
+function handedDown(own: TownPalettes, applied: (id: string | undefined) => string | undefined, layout: Layout | undefined): (id: string, parcel: string, block: number | undefined) => string | undefined {
+  const blocks = new Map<number | undefined, string | undefined>();
+  const fromBlock = (index: number | undefined): string | undefined => {
+    if (!blocks.has(index)) {
+      const block = index === undefined ? undefined : layout?.blocks[index],
+        known = (level: 'quarters' | 'blocks', id: () => string): string | undefined => (own[level] && block ? applied(own[level][id()]) : undefined);
+      blocks.set(index, known('blocks', () => blockPaletteId(layout!, index!)) ?? known('quarters', () => quarterPaletteId(layout!, block!.quarter)) ?? applied(own.town));
+    }
+    return blocks.get(index);
+  };
+  return (id, parcel, block) => applied(own.buildings?.[id]) ?? applied(own.parcels?.[parcel]) ?? fromBlock(block);
+}
+/** How much a town that loses its people lets its houses go: its state, or the share of empty houses it was given. */
+const strainOf = (context: { state?: string; decay?: number | null } | undefined): number | undefined => {
+  const state = context?.state === 'declining' ? 0.6 : context?.state === 'abandoned' || context?.state === 'ruined' ? 1 : 0;
+  return state ? Math.max(state, Math.min(1, 0.4 + (context?.decay ?? 0))) : undefined;
+};
 const made = new WeakMap<World, { settings: PaletteSettings | undefined; paints: BuildingPaints | undefined }>();
 /** The paint of every painted house of the map, by building id: house > lot > block > quarter > town > culture. */
 export function buildingPaints(world: World, settings: PaletteSettings | undefined): BuildingPaints | undefined {
   const held = made.get(world);
   if (held && held.settings === settings) return held.paints;
   const result = new Map<string, BuildingPaint>(farmPaints(world, settings)?.paints);
-  if (settings?.sites) {
+  if (settings?.sites || settings?.wear?.sites) {
     for (const site of activitySitesOf(world)) {
-      const palette = findPalette(settings, settings.sites[`activity:${site.id}`]);
-      if (!palette) continue;
+      const palette = findPalette(settings, settings.sites?.[`activity:${site.id}`]),
+        wear = assignedWear(settings, { level: 'sites', id: `activity:${site.id}` });
+      if (!palette && !wear) continue;
       site.buildings.forEach((part, i) => {
         if (!activityHouse(part)) return;
         const id = `${site.id}/${i}`,
-          paint = housePaint(palette, id);
+          paint = aged(palette && housePaint(palette, id), { wear, ownWear: true });
         if (paint) result.set(id, paint);
       });
     }
   }
-  for (const [key, own] of Object.entries(settings?.towns ?? {})) {
-    const city = nativeCityRecords(world)?.[key];
-    if (!city?.scene) continue;
+  // A palette that no longer exists is no choice.
+  const palettes = (id: string | undefined): string | undefined => (id === CULTURE_COLOURS || findPalette(settings, id) ? id : undefined),
+    degrees = (id: string | undefined): string | undefined => (isHouseWear(id) ? id : undefined);
+  for (const [key, city] of Object.entries(nativeCityRecords(world) ?? {})) {
+    const own = settings?.towns[key] ?? {},
+      old = settings?.wear?.towns[key] ?? {},
+      strain = strainOf(city.layouts[0]?.programme?.context);
+    if (!city.scene || (!settings?.towns[key] && !settings?.wear?.towns[key] && !strain)) continue;
     const layout = city.layouts[0],
       blockOf = new Map(city.partitions?.[0]?.parcels.map(parcel => [parcel.id, parcel.block])),
-      // What each block hands down, asked once per block.
-      blocks = new Map<number | undefined, string | undefined>();
-    const fromBlock = (index: number | undefined): string | undefined => {
-      if (!blocks.has(index)) {
-        const block = index === undefined ? undefined : layout?.blocks[index],
-          known = (level: 'quarters' | 'blocks', id: () => string): string | undefined => (own[level] && block ? applied(own[level][id()]) : undefined);
-        blocks.set(index, known('blocks', () => blockPaletteId(layout, index!)) ?? known('quarters', () => quarterPaletteId(layout, block!.quarter)) ?? applied(own.town));
-      }
-      return blocks.get(index);
-    };
-    // A palette that no longer exists is no choice.
-    const applied = (id: string | undefined): string | undefined => (id === CULTURE_COLOURS || findPalette(settings, id) ? id : undefined);
+      colours = handedDown(own, palettes, layout),
+      ages = handedDown(old, degrees, layout);
     for (const { id, parcel_id } of city.scene.buildings) {
-      const palette = findPalette(settings, applied(own.buildings?.[id]) ?? applied(own.parcels?.[parcel_id]) ?? fromBlock(blockOf.get(parcel_id))),
-        paint = palette && housePaint(palette, id);
+      const block = blockOf.get(parcel_id),
+        palette = findPalette(settings, colours(id, parcel_id, block)),
+        chosen = degrees(old.buildings?.[id]),
+        paint = aged(palette && housePaint(palette, id), { wear: (chosen ?? ages(id, parcel_id, block)) as HouseWearChoice | undefined, ownWear: !!chosen, strain });
       if (paint) result.set(id, paint);
     }
     // Copy edits live outside the generated scene. Inherit the exact source swatch until the copy is painted.
     for (const part of nativeSceneEditsOf(townUrban(world, key))?.copies ?? []) {
       const id = copyBuildingId(part.nativeId ?? 'house', part.copyId),
-        ownId = applied(own.buildings?.[id]),
+        ownId = palettes(own.buildings?.[id]),
         source = ownId ? id : part.paletteSource,
-        selected = source && applied(own.buildings?.[source]),
+        selected = source && palettes(own.buildings?.[source]),
         palette = findPalette(settings, selected),
-        paint = selected ? palette && housePaint(palette, source!) : part.nativeId && result.get(part.nativeId);
+        first = part.nativeId ? result.get(part.nativeId) : undefined,
+        chosen = degrees(old.buildings?.[id]) as HouseWearChoice | undefined,
+        paint = aged(selected ? palette && housePaint(palette, source!) : first, chosen ? { wear: chosen, ownWear: true, strain } : (first ?? { wear: degrees(old.town) as HouseWearChoice | undefined, strain }));
       if (paint) result.set(id, paint);
     }
   }
@@ -280,9 +325,12 @@ export function validPalettes(value: unknown): value is PaletteSettings {
         (swatch.color === undefined || (typeof swatch.color === 'string' && /^#[0-9a-f]{6}$/i.test(swatch.color))) &&
         (swatch.share === undefined || (Number.isInteger(swatch.share) && (swatch.share as number) >= 1 && (swatch.share as number) <= 99)),
     );
+  const towns = (of: Record<string, unknown>): boolean => Object.values(of).every(town => record(town) && (town.town === undefined || text(town.town, 80)) && [town.quarters, town.blocks, town.parcels, town.buildings].every(idMap)),
+    wear = value.wear;
   return (
     idMap(value.sites) &&
+    (wear === undefined || (record(wear) && idMap(wear.sites) && record(wear.towns) && towns(wear.towns))) &&
     value.library.every(palette => record(palette) && text(palette.id, 80) && text(palette.name, PALETTE_NAME_LENGTH) && list(palette.roofs, ROOF_MATERIALS) && list(palette.walls, WALL_MATERIALS)) &&
-    Object.values(value.towns).every(town => record(town) && (town.town === undefined || text(town.town, 80)) && [town.quarters, town.blocks, town.parcels, town.buildings].every(idMap))
+    towns(value.towns)
   );
 }

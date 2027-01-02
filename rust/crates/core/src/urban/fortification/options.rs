@@ -72,7 +72,7 @@ pub(in super::super) fn castle_at_centre(cfg: &LayoutConfig, key: &str, center: 
 
 /// The programme roles a citadel seats.
 pub(in super::super) fn castle_role(role: &str) -> bool {
-    matches!(role, "defence.castle" | "defence.keep" | "defence.kasbah")
+    super::super::functions::serves(role, "hold")
 }
 
 /// The point the gate of the castle ward faces, when the lot of `allocation` on `block` is the
@@ -291,8 +291,7 @@ pub(in super::super) fn finish_options(layout:&mut Layout,cfg:&LayoutConfig,surf
     let Some(pr)=&layout.programme else {return;};
     let estates:Vec<_>=pr.reservations.iter().filter_map(|r| {
         let d=pr.demands.iter().find(|d|d.id==r.demand_id)?;
-        let purpose=match d.role.as_str() {"worship.cathedral"=>"cathedral-close",
-            "defence.castle"|"defence.keep"|"defence.kasbah"=>"urban-castle",_=>return None};
+        let purpose=match d.role.as_str() {"worship.cathedral"=>"cathedral-close",r if castle_role(r)=>"urban-castle",_=>return None};
         Some((r.shape.clone(),purpose,r.street))
     }).collect();
     for (shape,purpose,street) in estates {

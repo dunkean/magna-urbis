@@ -546,23 +546,6 @@ fn settlement_reply(input: Value, state: &Session) -> ApiResult<Reply> {
 /// needs, adjacency and environment; the shells travel in the header.
 const BUILT_CAPACITY_GROUPS: &[&str] = &["allocations", "floorNeed", "adjacency", "environment"];
 
-/// Serialize the generated partitions once and parse the text back: that decimal
-/// boundary defines the values every later stage reads (and the WASM path reads
-/// the same). Generated geometry is dropped before reparsing and the text before
-/// the caller builds anything else; no whole-partition Value tree is made.
-fn normalise_and_retain(
-    layouts: Arc<Vec<urban::Layout>>,
-    partitions: Vec<urban::Partition>,
-    retained: &mut RetainedUrban,
-) -> ApiResult<Arc<Vec<urban::Partition>>> {
-    let text = serde_json::to_vec(&partitions).map_err(|e| e.to_string())?;
-    drop(partitions);
-    let partitions: Arc<Vec<urban::Partition>> = Arc::new(decode(&text)?);
-    drop(text);
-    retained.retain_partitions(layouts, Arc::clone(&partitions))?;
-    Ok(partitions)
-}
-
 /// A `magna-city-parcels` pack as an octet-stream reply. `envelope` members
 /// (`id`, `ms`, `urbanSource`) are copied into the pack header.
 fn parcel_pack_reply(
@@ -576,8 +559,7 @@ fn parcel_pack_reply(
     })
 }
 
-/// Normalise and retain the partitions, then reply with a pack of the retained
-/// snapshot; its header carries `id`, `urbanSource` and `ms`.
+/// Retain the partitions as generated, then reply with a pack of them; its header carries `id`, `urbanSource` and `ms`.
 #[allow(clippy::too_many_arguments)]
 fn retained_parcels_reply(
     id: &Value,
@@ -588,7 +570,8 @@ fn retained_parcels_reply(
     started: Instant,
     groups: Option<&[&str]>,
 ) -> ApiResult<Reply> {
-    let partitions = normalise_and_retain(layouts, partitions, retained)?;
+    let partitions = Arc::new(partitions);
+    retained.retain_partitions(layouts, Arc::clone(&partitions))?;
     let source = retained.source(session)?;
     let envelope = json!({"id": id, "urbanSource": source, "ms": millis(started)});
     parcel_pack_reply(&partitions, groups, &envelope)
@@ -927,25 +910,18 @@ fn urban_reply(input: Value, state: &mut Session, session: &str) -> ApiResult<Re
             .transpose()?
             .unwrap_or_default();
         let config: urban::LayoutConfig = value(&input["layoutConfig"])?;
-        let layouts = terrain.urban_quarters(seed, &sites, &config, &roads)?;
+        // The lots stage cuts exactly these layouts: the block cuts of the plan's last trim serve it.
+        let layouts = Arc::new(terrain.urban_quarters(seed, &sites, &config, &roads)?);
         let ms = millis(started);
-        // Reparse serialized decimal coordinates, as the WASM parcel boundary does.
-        // Deserializing Value directly retains native f64 bits and can change cuts.
-        // One serialisation, written straight from the layouts (no Value tree),
-        // serves both the reparse and the reply.
         let mut body = b"{\"id\":".to_vec();
         serde_json::to_writer(&mut body, &input["id"]).map_err(|e| e.to_string())?;
         body.extend_from_slice(b",\"layouts\":");
-        let begin = body.len();
-        serde_json::to_writer(&mut body, &layouts).map_err(|e| e.to_string())?;
-        let end = body.len();
-        drop(layouts);
+        serde_json::to_writer(&mut body, layouts.as_ref()).map_err(|e| e.to_string())?;
         body.extend_from_slice(b",\"ms\":");
         serde_json::to_writer(&mut body, &ms).map_err(|e| e.to_string())?;
         body.push(b'}');
-        let retained = Arc::new(decode(&body[begin..end])?);
-        state.urban.retain_layouts(Arc::clone(&retained))?;
-        state.layouts = Some((input["id"].as_u64().ok_or("ID invalide.")?, retained));
+        state.urban.retain_layouts(Arc::clone(&layouts))?;
+        state.layouts = Some((input["id"].as_u64().ok_or("ID invalide.")?, layouts));
         Ok(Reply {
             kind: "application/json",
             body,
@@ -972,7 +948,7 @@ fn urban_reply(input: Value, state: &mut Session, session: &str) -> ApiResult<Re
         // `reply: "handle"`: the programme follows on the retained parcels, so
         // the caller needs only the source handle, not the whole cadastre.
         if input["reply"] == "handle" {
-            drop(normalise_and_retain(layouts, partitions, &mut state.urban)?);
+            state.urban.retain_partitions(layouts, Arc::new(partitions))?;
             let source = state.urban.source(session)?;
             return json_reply(json!({"id": input["id"], "urbanSource": source, "ms": millis(started)}));
         }

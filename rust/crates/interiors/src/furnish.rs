@@ -201,7 +201,7 @@ pub fn complete(card: &Card, plan: &mut Plan) {
         let mut found = vec![];
         for (i, room) in storey.rooms.iter().enumerate() {
             // An open space is laid out by its own plan; a round room has its fire in the middle.
-            if room.zone.is_some() || is_round(&room.outline) && !crate::plain::special(recipe) || storey.furniture.iter().any(|f| contains(&room.outline, centre(&f.outline))) {
+            if room.zone.is_some() && !home || is_round(&room.outline) && !crate::plain::special(recipe) || storey.furniture.iter().any(|f| contains(&room.outline, centre(&f.outline))) {
                 continue;
             }
             let sleeps = !slept && room.kind == Use::Hall;

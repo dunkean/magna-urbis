@@ -51,7 +51,7 @@ export interface CardDef {
 const field = (path: string): string => `#inspector [data-setting-path="${path}"]`;
 // Its outline is pulled on the map as soon as it is selected; the page's outline editor stays under Advanced.
 const AREA_ACTIONS: CardAction[] = [
-  { label: 'New houses', icon: 'dice', press: '#inspector .subdivision-reroll-houses' },
+  { label: 'Other houses', icon: 'dice', press: '#inspector .subdivision-reroll-houses' },
   { label: 'Add to selection', icon: 'plus', press: '#inspector #selection-add', shows: '#selection-status' },
   { label: 'Delete', icon: 'trash', press: '#inspector [data-subdivision-delete]' },
 ];
@@ -77,7 +77,7 @@ export const CARDS: Record<EntityKind | 'land', CardDef> = {
     ],
     actions: [
       { label: 'Edit in workshop', icon: 'move', workshop: true },
-      { label: 'Reroll house', icon: 'dice', press: '#inspector #house-reroll' },
+      { label: 'Another house', icon: 'dice', press: '#inspector #house-reroll' },
       { label: 'Duplicate', icon: 'copy', copy: true },
       { label: INSIDE.open, title: INSIDE.openHelp, icon: 'door', inside: true },
       { label: 'Building window', icon: 'eye', press: '#building-window-tool', opens: true },
@@ -94,7 +94,7 @@ export const CARDS: Record<EntityKind | 'land', CardDef> = {
     icon: 'family-settlements',
     rows: [{ from: '#inspector #local-population' }, { from: '#inspector [data-setting-path$="tissue"]', as: 'patterns' }, { from: '#inspector #local-culture' }, { from: '#inspector #local-walls', as: 'choices' }],
     actions: [
-      { label: 'Another plan', title: 'New streets, lots and houses for this town, drawn by chance. Undo brings this one back.', icon: 'dice', press: '#inspector #reroll-town' },
+      { label: 'New plan for this town', title: 'New streets, lots and houses for this town, drawn by chance. Undo brings this one back.', icon: 'dice', press: '#inspector #reroll-town' },
       { label: 'Move the town', icon: 'move', press: '#move-towns' },
       { label: 'History', icon: 'restore', press: '#inspector .town-timeline-open', shows: '[id^="local-town"]' },
       { label: 'Frame a battle', icon: 'fit', battle: true },

@@ -9,7 +9,7 @@ import type { Design, Level, Part } from './types';
 // stair openings, manual locks or the layout seed.
 export function upperFloor(source: Level, parts: Part[] = []): Level {
   const { height, windows, wallThickness, partitionThickness, wallMaterial, innerMaterial, coverMaterial } = source;
-  return { ...level(parts, height), windows, wallThickness, partitionThickness, wallMaterial, innerMaterial, coverMaterial };
+  return { ...level(parts, nextHeight(height)), windows, wallThickness, partitionThickness, wallMaterial, innerMaterial, coverMaterial };
 }
 
 // Match by covered area, never array order. A small tower and the main
@@ -65,18 +65,23 @@ export function raiseVolume(d: Design, index: number, selected?: string): Part {
   return raised;
 }
 
+/** Above this (m) a level is a hall, or what the home stands on (the trunk under a tree house): the next storey is an ordinary one. */
+const HALL_M = 9;
+const STOREY_M = 3.2;
+const nextHeight = (height: number): number => (height > HALL_M ? STOREY_M : height);
+
 export function duplicateFloor(source: Level): Level {
   const copy = structuredClone(source);
   const result = level(
     copy.parts.map(p => part(p, p)),
-    copy.height,
+    nextHeight(copy.height),
   );
   const layout = copy.fixed ?? copy.layout;
   if (layout) {
     layout.doors = layout.doors.filter(d => d.rooms[1] !== null);
     layout.stairs = [];
   }
-  return { ...copy, id: result.id, parts: result.parts, fixed: undefined, layout };
+  return { ...copy, id: result.id, height: result.height, parts: result.parts, fixed: undefined, layout };
 }
 
 export function repeatFloors(d: Design, first: number, last: number, count: number): number {

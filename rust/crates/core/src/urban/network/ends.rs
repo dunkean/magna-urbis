@@ -70,7 +70,7 @@ pub(in crate::urban) fn square_ends(
 /// access ways and gate passages (`keep`) keep their ends. Returns whether
 /// anything changed.
 pub(in crate::urban) fn polish_ends(streets: &mut Vec<Street>, keep: &[Point], remnants: bool) -> bool {
-    let mut changed = false;
+    let mut changed = straighten_retraced_ends(streets) > 0;
     let keep_grid = PointGrid::new(keep.to_vec(), 4.0);
     let kept = |p: Point| keep_grid.any_within(p, 1.0);
     // Ends left loose by a removed crossing stub: what led to it goes too (`remnants`).
@@ -841,6 +841,33 @@ fn drop_spikes(path: &mut Vec<Point>, widths: &mut Vec<f64>, free: impl Fn(&[Poi
         widths.reverse();
     }
     dropped
+}
+
+/// An end whose last leg only goes back over the leg before it: the street already lies there, and its
+/// true end is where it turned. The point it came back to stays as a vertex on the way, for the streets
+/// that meet it there. Returns how many ends it put straight.
+pub(in crate::urban) fn straighten_retraced_ends(streets: &mut [Street]) -> usize {
+    const ON_ITS_LINE: f64 = 0.05;
+    let mut straightened = 0;
+    for s in streets.iter_mut().filter(|s| s.path.len() >= 3) {
+        for _ in 0..2 {
+            s.path.reverse();
+            s.widths.reverse();
+            let (p, turned, before) = (s.path[0], s.path[1], s.path[2]);
+            let (u, v) = ((turned.x - before.x, turned.y - before.y), (p.x - turned.x, p.y - turned.y));
+            if u.0 * v.0 + u.1 * v.1 < 0.0 && crate::urban::geometry::distance(p, before, turned).0 < ON_ITS_LINE {
+                let per_vertex = s.widths.len() == s.path.len();
+                s.path.swap(0, 1);
+                if per_vertex { s.widths.swap(0, 1); }
+                if distance(p, before) < ON_ITS_LINE && s.path.len() > 3 {
+                    s.path.remove(1);
+                    if per_vertex { s.widths.remove(1); }
+                }
+                straightened += 1;
+            }
+        }
+    }
+    straightened
 }
 
 /// A street within this distance (m) of a spike meets it.

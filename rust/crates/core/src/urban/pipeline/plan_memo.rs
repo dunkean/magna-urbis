@@ -4,7 +4,7 @@
 //!
 //! The key holds the exact bytes of the plan's inputs (seed, sites, configuration without the gate
 //! edits, roads) and a 64-bit digest of the ground (heights, water, vector geography): a hit is the
-//! layout the plan would give again. Only walled towns are kept, the last `ENTRIES` of them.
+//! layout the plan would give again. The name of a town is left out, no plan reads it. Only walled towns are kept, the last `ENTRIES` of them.
 //! `URBAN_NO_PLAN_MEMO=1` turns the memo off.
 use std::sync::{Arc, Mutex};
 
@@ -61,7 +61,7 @@ pub(in crate::urban) fn ground(surface: &Surface<'_>) -> Option<u64> {
 /// The key of the plan of `site`; `None` when the memo is off or an input does not serialise.
 pub(in crate::urban) fn key(ground: Option<u64>, seed: &str, site: &Site, sites: &[Site], config: &LayoutConfig, roads: &[Street]) -> Option<Vec<u8>> {
     let ground = ground?;
-    let site_bytes = |s: &Site| serde_json::to_vec(&(&s.key, &s.name, s.population, &s.culture, s.center, s.radius.to_bits(), &s.neighbours));
+    let site_bytes = |s: &Site| serde_json::to_vec(&(&s.key, s.population, &s.culture, s.center, s.radius.to_bits(), &s.neighbours));
     let mut key = Vec::with_capacity(8192);
     let mut put = |bytes: &[u8]| {
         key.extend_from_slice(&(bytes.len() as u64).to_le_bytes());
@@ -141,4 +141,21 @@ pub(super) fn put(key: Vec<u8>, layout: &Layout) {
 #[cfg(test)]
 pub(in crate::urban) fn clear() {
     PLANS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::urban::Point;
+
+    #[test]
+    fn a_renamed_town_keeps_its_plan() {
+        let site = |name: &str, population| Site {
+            key: "t0".into(), name: name.into(), population, culture: "medina".into(),
+            center: Point { x: 500.0, y: 500.0 }, radius: 300.0, neighbours: vec![],
+        };
+        let of = |s: Site| key(Some(1), "seed", &s, std::slice::from_ref(&s), &LayoutConfig::default(), &[]).expect("a key");
+        assert!(of(site("Old", 3000)) == of(site("New", 3000)), "the name is in the key");
+        assert!(of(site("Old", 3000)) != of(site("Old", 3001)), "the population is not in the key");
+    }
 }

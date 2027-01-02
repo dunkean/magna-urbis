@@ -18,6 +18,7 @@ use crate::rng::Rng;
 use crate::urban::{Layout, Morph, Parcel, ParcelConfig, Partition, Point, Shape};
 use crate::urban::geometry::{area, difference};
 use serde_json::json;
+use super::partition_gap;
 
 fn fixture(street_split: bool, block_split: bool, culture: &str) -> Layout {
     let mut shape = rectangle(0.0, 0.0, 100.0, 40.0);
@@ -275,8 +276,7 @@ fn cadastral_shared_court_has_real_street_and_internal_contacts() {
             .all(|p| p.envelope.is_some() && p.front.is_some())
     );
     assert!(result.warnings.is_empty(), "{:?}", result.warnings);
-    let diagnostics = result.diagnostics.unwrap();
-    assert!(diagnostics.residual_area + diagnostics.overlap_area < 0.01);
+    assert!(partition_gap(&layout, &result) < 0.01);
 }
 
 #[test]
@@ -384,9 +384,8 @@ fn cadastral_families_preserve_holes_reserves_routes_and_witnesses() {
         assert_eq!(reserves.len(), 1, "{op}: reserve retained whole");
         assert_eq!(reserves[0].reason, "reserve:market");
         assert_eq!(reserves[0].access.as_ref().unwrap().kind, "reserved");
-        let diagnostics = result.diagnostics.as_ref().unwrap();
         assert!(
-            diagnostics.residual_area + diagnostics.overlap_area < 0.01,
+            partition_gap(&layout, &result) < 0.01,
             "{op}: partition"
         );
         for p in result.parcels.iter().filter(|p| p.block == 0) {

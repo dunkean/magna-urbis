@@ -156,24 +156,27 @@ describe('3D machine capability in the page', () => {
     mountWorldTreeControls(state as never, actions as never);
     const camera = onCamera.mock.calls[0][0];
     camera({ pitch: 1, yaw: 0 });
-    expect(model.value).toBe('off');
+    expect(model.value).toBe('realistic');
+    // A choice already made is kept; a map without one stands its trees where the machine carries them.
+    settings.appearance!.city = { treeDistance: 1400 };
+    events.dispatchEvent(new Event('v2-interface'));
+    expect(on.checked).toBe(true);
+    settings.appearance!.city = { trees3d: false, treeDistance: 1400 };
+    state.projectRevision = 0;
+    events.dispatchEvent(new Event('v2-interface'));
+    expect(on.checked).toBe(false);
     expect(model.closest().hidden).toBe(false);
-    model.value = 'billboard';
-    model.onchange();
+    showModelledTrees(state as never, actions as never, true);
     expect(on.checked).toBe(true);
     expect(distance.closest().hidden).toBe(false);
     expect(settings.appearance!.city).toMatchObject({ trees3d: true, treeDistance: 1400 });
-    expect(quality.getTreeModelPreference()).toBe('billboard');
-    model.value = 'blob';
+    expect(quality.getTreeModelPreference()).toBe('realistic');
+    model.value = 'stylised';
     model.onchange();
     expect(state.projectRevision).toBe(1); // The second choice changed only this browser.
     showModelledTrees(state as never, actions as never, false);
     expect(on.checked).toBe(false);
-    expect(model.value).toBe('off');
-    model.value = 'blob';
-    model.onchange();
-    expect(on.checked).toBe(true);
-    expect(model.value).toBe('blob');
+    expect(model.value).toBe('stylised');
     settings.appearance!.city!.trees3d = false;
     events.dispatchEvent(new Event('v2-interface'));
     expect(on.checked).toBe(false);
@@ -182,10 +185,10 @@ describe('3D machine capability in the page', () => {
     settings.appearance!.composition = presetComposition('satellite-2');
     events.dispatchEvent(new Event('v2-interface'));
     expect(model.closest().hidden).toBe(false);
-    model.value = 'billboard';
+    model.value = 'realistic';
     model.onchange();
-    expect(on.checked).toBe(true);
-    expect(quality.getTreeModelPreference()).toBe('billboard');
+    expect(on.checked).toBe(false); // The style alone changes.
+    expect(quality.getTreeModelPreference()).toBe('realistic');
     for (const style of ['painted-map', 'parchment', 'engraving'] as const) {
       settings.appearance!.composition = presetComposition(style);
       events.dispatchEvent(new Event('v2-interface'));

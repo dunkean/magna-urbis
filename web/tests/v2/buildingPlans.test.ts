@@ -32,6 +32,7 @@ it('opens every building and installation and keeps the model and outline if pla
           holes: [],
         },
       ],
+      roof_footprint: [],
       ...description,
     }) as unknown as PlacedBuilding;
   for (const role of roles) expect(placedHouse(building({ programme: { role } }), [])?.card.role, role).toBe(role);

@@ -154,7 +154,6 @@ void paintTrees(inout Material m, out vec4 layer, out float bump, vec2 at, float
   // Dense woods overlap two or three deep: crowns are laid from the north, so the southernmost root is in front (LAYERS = 6).
   float north[6];
   vec4 texel[6];
-  vec3 leaf[6];
   float bumps[6];
   int count = 0;
   float shadow = 0.0;
@@ -180,11 +179,14 @@ void paintTrees(inout Material m, out vec4 layer, out float bump, vec2 at, float
       p = (at - root) / radius;
       if (max(abs(p.x), abs(p.y)) > 1.8) continue;
     }
-    int level = paintLevel(brush, radius, fp);
-    // The southeast shadow (one level coarser, offset away from the sun), then the crown texel: one atlas call site.
+    // Snow loads the crowns by the calendar's crown snow; the lit side stays whiter than the shaded one.
+    // The drifts load the crowns too, so the crowns and the wash between them carry the same snow.
+    vec4 load = vec4(PAINT_SNOW, min(0.75 * snow * uClimateWorld.x * mix(0.75, 1.3, drift), 0.95));
+    vec3 leaf = paintLeafColor(brush, int((h >> 21) & 3u), env.y);
+    // The southeast shadow (offset away from the sun), then the crown: one call site.
     vec4 t = vec4(0.0);
     for (int j = 0; j < 2 + uLoopZero; j++) {
-      t = paintAtlas(j == 0 ? max(level - 1, 0) : level, brush, j == 0 ? p - PAINT_SHADE_SIDE : p);
+      t = paintCrown(j, brush, int(h >> 24), j == 0 ? p - PAINT_SHADE_SIDE : p, leaf, load, radius, fp);
       if (j == 0) shadow = max(shadow, PAINT_SHADOW * t.w);
     }
     if (t.w <= 0.0) continue;
@@ -197,9 +199,6 @@ void paintTrees(inout Material m, out vec4 layer, out float bump, vec2 at, float
     } else count++;
     north[slot] = root.y;
     texel[slot] = t;
-    // Snow loads the crowns by the calendar's crown snow; the brush shade keeps the lit side whiter than the shaded one.
-    // The drifts load the crowns too, so the crowns and the wash between them carry the same snow.
-    leaf[slot] = prmix(paintLeafColor(brush, int((h >> 21) & 3u), env.y), PAINT_SNOW, min(0.75 * snow * uClimateWorld.x * mix(0.75, 1.3, drift), 0.95));
     bumps[slot] = radius * (0.9 + t.w) * t.w;
   }
   float detail = 1.0 - coarse;
@@ -210,10 +209,7 @@ void paintTrees(inout Material m, out vec4 layer, out float bump, vec2 at, float
     int next = 0;
     for (int j = 1; j < 6 + uLoopZero; j++)
       if (j < count && north[j] < north[next]) next = j;
-    // Painter::crown: the tinted shade by coverage, then the ink (paintLay as a layer).
-    vec4 t = texel[next];
-    paintLayerMix(layer, (leaf[next] + mottle * 0.026) * t.x, t.w * detail);
-    paintLayerMix(layer, uPaintCrownInk * 0.5, min(1.3 * t.y, t.w) * detail);
+    paintLayerMix(layer, texel[next].rgb * (1.0 + mottle * 0.05), texel[next].w * detail);
     m.canopy = max(m.canopy, texel[next].w * detail);
     bump = max(bump, bumps[next]);
     north[next] = 1e30;

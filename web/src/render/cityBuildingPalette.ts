@@ -1,6 +1,6 @@
 /** Map treatment of the shared final sRGB colours; no independent lot jitter. */
 import { cityPaletteLook } from './style/cityPalette';
-import { buildingPaintHash, type PaletteRgb } from './buildingPalette';
+import { buildingPaintHash, houseKey, type PaletteRgb } from './buildingPalette';
 import { paintedTint } from './city/model/paint';
 import { mapGroundSnow } from './seasonPalette';
 import { snowRoofTint } from './roofSnow';
@@ -52,7 +52,7 @@ export function planBuildingColors(b: CityBuilding, palette: CityPalette, cover 
   const colors = paintedTint(b.paint, b.material?.culture ?? b.building.culture?.culture ?? '', wall, cover, tone, role);
   const look = cityPaletteLook(palette);
   const paint = !b.landmark && look.roofPaint;
-  let roof = paint ? paintedRoof(colors.roof, paint, buildingPaintHash(b.id)) : mapTint(colors.roof, palette);
+  let roof = paint ? paintedRoof(colors.roof, paint, buildingPaintHash(houseKey(b.building))) : mapTint(colors.roof, palette);
   if (look.naturalMaterials && turfCover(cover, wall)) {
     const rgb = [1, 3, 5].map(i => parseInt(roof.slice(i, i + 2), 16) / 255) as Rgb01;
     roof = hex(turfRoof(rgb));

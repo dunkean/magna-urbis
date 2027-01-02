@@ -61,7 +61,7 @@ struct Solid {
 pub(in crate::urban) struct Mass<'a> {
     /// Wall ring (convex for a pitched roof).
     pub ring: &'a [Point],
-    /// `gable | hip | shed | pyramid | halfhip | gambrel | mansard | saltbox`
+    /// `gable | hip | shed | pyramid | halfhip | gambrel | mansard | mansardgable | saltbox`
     /// are composed here; any other kind (flat, dome, cone, tent, barrel…) only
     /// occludes.
     pub kind: &'a str,
@@ -95,13 +95,16 @@ pub(in crate::urban) struct Roofed {
 }
 
 pub(in crate::urban) fn composed(kind: &str) -> bool {
-    matches!(kind, "gable" | "hip" | "shed" | "pyramid" | "halfhip" | "gablet" | "gambrel" | "mansard" | "saltbox")
+    matches!(kind, "gable" | "hip" | "shed" | "pyramid" | "halfhip" | "gablet" | "gambrel" | "mansard" | "mansardgable" | "saltbox")
 }
+
+/// Width and height of the steep part of a mansard roof, from half the width it spans and its whole rise (m).
+pub(in crate::urban) fn brisis(half: f64, rise: f64) -> [f64; 2] { [(0.24 * half).min(1.8), 0.72 * rise] }
 
 /// The roof kind a renderer without the composed pans falls back to.
 pub(in crate::urban) fn plain(kind: &'static str) -> &'static str {
     match kind {
-        "halfhip" | "gambrel" | "saltbox" => "gable",
+        "halfhip" | "gambrel" | "mansardgable" | "saltbox" => "gable",
         "gablet" | "mansard" => "hip",
         k => k,
     }
@@ -318,11 +321,17 @@ fn planes(m: &Mass, r: &[Point], f: Span, attached: [bool; 2]) -> Option<Vec<Pla
             v
         }
         "mansard" => {
-            let db = (0.24 * half).min(1.8);
-            let (k1, k2) = (0.72 * rise / db, 0.28 * rise / (half - db));
+            let [db, up] = brisis(half, rise);
+            let (k1, k2) = (up / db, (rise - up) / (half - db));
             let mut v = per_edge(e, &|_, _, _| k1);
-            v.extend(per_edge(e + 0.72 * rise - k2 * db, &|_, _, _| k2));
+            v.extend(per_edge(e + up - k2 * db, &|_, _, _| k2));
             v
+        }
+        "mansardgable" => {
+            // The same between two party walls: it slopes to the street and to the yard alone.
+            let [db, up] = brisis(half, rise);
+            let (k1, k2) = (up / db, (rise - up) / (half - db));
+            [false, true].into_iter().flat_map(|far| [side(e, k1, far), side(e + up - k2 * db, k2, far)]).collect()
         }
         "saltbox" => {
             // Ridge off-centre: a short front slope, a long rear one down to a lower wall.
@@ -519,6 +528,14 @@ fn gables(s: &Solid, r: &[Point], base: f64, skip: &dyn Fn(usize) -> bool) -> Ve
         }
         ts.sort_by(|a, b| a.total_cmp(b));
         ts.dedup_by(|a, b| (*a - *b).abs() < 1e-4);
+        // A small gable over a hip starts where the slopes leave its foot, not at the walls under it.
+        let (mut from, mut to) = (0.0, 1.0);
+        for w in ts.windows(2) {
+            let (za, zb) = (height(s, at(w[0])) - base, height(s, at(w[1])) - base);
+            if za < -1e-3 && zb > 1e-3 && from == 0.0 { from = w[0] + (w[1] - w[0]) * za / (za - zb); }
+            if za > 1e-3 && zb < -1e-3 { to = w[0] + (w[1] - w[0]) * za / (za - zb); }
+        }
+        let (p, q) = (at(from), at(to));
         let top: Vec<(Point, f64)> = ts.iter().map(|&t| { let x = at(t); (x, height(s, x).max(base)) }).collect();
         if top.iter().map(|v| v.1).fold(f64::MIN, f64::max) - base < MIN_GABLE {
             continue;
@@ -553,9 +570,10 @@ pub(in crate::urban) fn compose(masses: &[Mass]) -> Vec<Option<Roofed>> {
             .filter(|&j| j != i && areas[j] >= 6.0 && masses[j].eave >= masses[i].eave - 0.3 && inside(&rings[j], mid))
             .max_by(|&a, &b| areas[a].total_cmp(&areas[b]))
     };
+    let runs_on = |i: usize, j: usize| pitched[j] && top(i) <= top(j) + 0.05 && dot(masses[i].axis, masses[j].axis).abs() <= 0.5;
     let mut solids: Vec<Solid> = vec![];
     let mut own: Vec<Option<usize>> = vec![None; masses.len()];
-    let mut ends: Vec<[bool; 2]> = vec![[false; 2]; masses.len()];
+    let mut ends: Vec<[Option<usize>; 2]> = vec![[None; 2]; masses.len()];
     for i in 0..masses.len() {
         let m = &masses[i];
         if !pitched[i] {
@@ -572,7 +590,7 @@ pub(in crate::urban) fn compose(masses: &[Mass]) -> Vec<Option<Roofed>> {
             solids.push(Solid { bbox: bbox(&rings[i]), ring: rings[i].clone(), planes: vec![Plane::level(m.eave)], owner: i, emit: false, gable_base: None });
             continue;
         };
-        ends[i] = attached;
+        ends[i] = near;
         // Eaves past the walls, never past an attached end.
         let over = outset(&rings[i], m.overhang.max(0.0));
         let mut ring = over;
@@ -603,7 +621,7 @@ pub(in crate::urban) fn compose(masses: &[Mass]) -> Vec<Option<Roofed>> {
         // A gabled end against a pitched body at least as high runs into it up to its ridge.
         for (far, j) in [(false, near[0]), (true, near[1])] {
             let Some(j) = j else { continue };
-            if !pitched[j] || top(i) > top(j) + 0.05 || dot(masses[i].axis, masses[j].axis).abs() > 0.5 {
+            if !runs_on(i, j) {
                 continue;
             }
             let (lo, hi) = rings[j].iter().map(|&p| dot(p, f.u)).fold((f64::MAX, f64::MIN), |(a, b), s| (a.min(s), b.max(s)));
@@ -708,13 +726,19 @@ pub(in crate::urban) fn compose(masses: &[Mass]) -> Vec<Option<Roofed>> {
         let s = &solids[si];
         let f = spans[i];
         r.eave = rings[i].iter().map(|&p| height(s, p)).fold(f64::MAX, f64::min).min(masses[i].eave);
-        let attached = ends[i];
         let ring = &rings[i];
-        // No wall face on an attached end: it stands inside the other mass.
+        // No wall face where the other mass hides the whole end; a lower or a narrower one leaves part of the gable in the open.
+        let hidden = |j: Option<usize>, p: Point, q: Point, out: f64| {
+            let (dx, dy) = (q.x - p.x, q.y - p.y);
+            let l = dx.hypot(dy).max(1e-9);
+            let behind = |t: f64| Point { x: p.x + dx / l * t + f.u.x * out, y: p.y + dy / l * t + f.u.y * out };
+            // Its wall stands as high as this roof, or this roof runs on into its own.
+            j.is_some_and(|j| (masses[j].eave >= masses[i].eave + masses[i].rise - 0.3 || runs_on(i, j)) && inside(&rings[j], behind(0.3)) && inside(&rings[j], behind(l - 0.3)))
+        };
         r.gables = gables(s, ring, r.eave, &|e| {
             let (p, q) = (ring[e], ring[(e + 1) % ring.len()]);
             let sm = dot(Point { x: (p.x + q.x) * 0.5, y: (p.y + q.y) * 0.5 }, f.u);
-            (attached[0] && sm - f.s0 < 0.05) || (attached[1] && f.s1 - sm < 0.05)
+            (sm - f.s0 < 0.05 && hidden(ends[i][0], p, q, -0.5)) || (f.s1 - sm < 0.05 && hidden(ends[i][1], p, q, 0.5))
         });
         for extra in solids.iter().filter(|x| x.owner == i) {
             if let Some(base) = extra.gable_base {

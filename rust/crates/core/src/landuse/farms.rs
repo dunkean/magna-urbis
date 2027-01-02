@@ -1904,8 +1904,8 @@ pub fn layout(t: &str, si: usize, c: &Context, mut f: Frame, r: Rng) -> LocalFar
                 "pueblo-ranch",
             ]
             .contains(&t)
-            // A type without an enclosure (camps, clearings) keeps no orchard.
-            && data()["types"][t]["enclosure"].as_str() != Some("none")
+            // A type without an enclosure (camps, clearings) keeps no orchard, unless it says so.
+            && (data()["types"][t]["enclosure"].as_str() != Some("none") || yes(&data()["types"][t]["orchard"]))
             && c.wet < 0.55;
         lot_plots.extend([
             plot("garden", g),

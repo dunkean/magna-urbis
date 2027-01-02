@@ -20,7 +20,7 @@ const QUALITY_LABELS: Record<DisplayQuality, string> = { auto: copy('Auto', 'Aut
 export const DETAIL_LABELS: Record<RoofMode, string> = { minimal: copy('Low', 'Faible'), flat: copy('Medium', 'Moyen'), v2: copy('High', 'Élevé'), crafted: 'Extra', ultra: 'Ultra' };
 const T = {
   quality: copy('Quality', 'Qualité'),
-  detail: copy('Detail', 'Détail'),
+  detail: copy('Level of detail', 'Niveau de détail'),
   autoFull: copy('Auto (full on this device)', 'Auto (complète sur cet appareil)'),
   autoLight: copy('Auto (light on this device)', 'Auto (légère sur cet appareil)'),
   qualityHelp: copy(

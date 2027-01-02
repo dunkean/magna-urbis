@@ -8,6 +8,7 @@ import type { GroundSnowSettings } from './seasonPalette';
 import { craftedMode, type RoofMode } from './roofMode';
 import type { CityPaletteLook } from './style/cityPalette';
 import type { CityPalette } from './city/model/contract';
+import type { HouseWearChoice } from './houseWear';
 
 /** `silhouette`: flat occupied footprints with optional uniform ink; no relief or shadows. */
 export type UrbanBuildingStyle = 'geometric' | 'cartographic' | 'silhouette';
@@ -16,6 +17,8 @@ export interface UrbanBuildingAppearance {
   /** Volume looks have continuous roof and wall paint without cartographic outlines. */
   smoothRoofs?: boolean;
   roof?: RoofMode;
+  /** How worn the houses are (houseWear.ts); from their own lives without one. */
+  wear?: HouseWearChoice;
   /** Ink along the roof edges and pans (the painted outline look), at any detail level. */
   edges?: boolean;
   ambience?: 'day' | 'night';

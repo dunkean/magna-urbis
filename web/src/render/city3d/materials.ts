@@ -125,5 +125,7 @@ export const OPENING = 'city3d:wall:opening@393126';
 
 /** A window that shows a light at night (UrbanBuildingPass); by day it is an opening like the others. */
 export const LIT_WINDOW = 'city3d:wall:lit@393126';
+/** A window without glass, closed with boards. */
+export const BOARDS = 'city3d:wall:wood@393126';
 
 CITY3D_MATERIALS.push({ id: 'city3d:yard:hedge', label: 'hedge', roles: [], pattern: 'plain', origin: 'city3d', source_ref: null } as HouseMaterial);

@@ -158,6 +158,7 @@ export function wallFaceEnd(layouts: readonly Layout[]): (p: Point) => boolean {
  * the blind stretch; a short road with none goes whole. A long way to the last junction is the road to a real place:
  * it stops where the blind stretch begins instead. */
 function backToJunctions(roads: Street[], layouts: readonly Layout[], blind: (p: Point) => boolean): Street[] {
+  if (!roads.some(r => blind(r.path[0]) || blind(r.path[r.path.length - 1]))) return roads;
   const lines = [...layouts.flatMap(l => l.streets.map(s => s.path)), ...roads.map(r => r.path)];
   const owner = lines.map((_, i) => i - (lines.length - roads.length));
   const segments: { a: Point; b: Point; line: number }[] = [];

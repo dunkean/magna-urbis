@@ -8,7 +8,6 @@ vec3 paintOrchard(vec3 fill, vec2 at, float fp) {
   float foliage = uClimateSeason.y;
   float south = -1e20, shadow = 0.0;
   vec4 crown = vec4(0.0);
-  vec3 leaf = vec3(0.0);
   for (int k = 0; k < 9 + uLoopZero; k++) {
     vec2 root;
     float radius;
@@ -17,19 +16,16 @@ vec3 paintOrchard(vec3 fill, vec2 at, float fp) {
     vec2 p = (at - root) / radius;
     if (max(abs(p.x), abs(p.y)) > 1.8 || !orchardRooted(root, axis, radius)) continue;
     Brush brush = paintPick(3, 0.0, foliage, h);
-    // Vary the shoulders of the brush around the planted point. Use the same
-    // coordinates for the shadow so its silhouette follows the foliage.
-    vec2 tilt = vec2(draw(h, 8), draw(h, 0)) * 2.0 - 1.0;
-    vec2 side = clamp(p, -1.0, 1.0);
-    p += tilt * (0.18 * side.yx * side.yx - 0.11 * side.xy * side.yx);
-    int level = paintLevel(brush, radius, fp);
-    shadow = max(shadow, paintAtlas(max(level - 1, 0), brush, p - PAINT_SHADE_SIDE).w);
-    vec4 stamp = paintAtlas(level, brush, p);
+    vec3 leaf = paintLeafColor(brush, int((h >> 24) & 3u), foliage);
+    vec4 stamp = vec4(0.0);
+    for (int j = 0; j < 2 + uLoopZero; j++) {
+      stamp = paintCrown(j, brush, int((h >> 8) & 255u), j == 0 ? p - PAINT_SHADE_SIDE : p, leaf, vec4(0.0), radius, fp);
+      if (j == 0) shadow = max(shadow, stamp.w);
+    }
     if (stamp.w > 0.0 && root.y > south) {
       south = root.y;
       crown = stamp;
-      leaf = paintLeafColor(brush, int((h >> 24) & 3u), foliage);
     }
   }
-  return paintLay(prmix(fill, uPaintCrownInk, fade * PAINT_SHADOW * shadow), leaf, crown, fade);
+  return prmix(prmix(fill, uPaintCrownInk, fade * PAINT_SHADOW * shadow), crown.rgb, crown.w * fade);
 }

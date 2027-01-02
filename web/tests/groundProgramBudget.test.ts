@@ -31,7 +31,9 @@ describe('display ground program budget', () => {
 // (once per session), Vulkan +5 ms; accepted by the owner.
 // Raised on 2026-12-18 for the painted rock beds: painted-ground 51.4 -> 53.0 kB, FXC cold interleaved with the previous
 // build 3.08-4.59 s before vs 3.59-4.11 s after (within noise on a loaded machine), Vulkan 33 ms.
-const STRIPPED_CEILING = 53_000;
+// Raised on 2027-01-02 for the painted volumes of leafy trees: painted-trees 50.0 -> 56.2 kB, FXC cold 0.70 -> 1.31 s, below
+// painted-ground (2.2 s on the same machine); land-stand 50.2 -> 53.0 kB for its stands by species, 1.05 -> 1.21 s.
+const STRIPPED_CEILING = 56_300;
 const PHYSICAL_PASSES = 16;
 
 describe('GPU ground bake programs', () => {

@@ -1,3 +1,5 @@
+import { worldSeat } from '../src/render/world/buildingsBlocks';
+import type { WorldRelief } from '../src/render/world/contract';
 import { describe, expect, it } from 'vitest';
 import type { PlacedBuilding } from '../../rust/bridge/urbanArchitecture';
 import { CITY3D_CUT_M, CITY3D_FOOTING_DEPTH_M, CITY3D_PLINTH_M, CITY3D_STREET_DOOR_M } from '../src/render/city3d/terrainSeat';
@@ -104,9 +106,15 @@ describe('houses on a slope', () => {
     const b = silhouetteBuilding(house(2.2), slope),
       v = b.volumes[0],
       floor = b.ground_z_m + 2.2;
-    const feet = v.roof_mesh.vertices.filter(p => p.z < floor - 0.01);
+    const { vertices, faces } = v.roof_mesh,
+      // The treads hang between the deck and the ground: of the steps, only the foot has to reach it.
+      step = (f: (typeof faces)[number]) => /wood@97724e/.test(f.material ?? ''),
+      points = (own: typeof faces) => [...new Set(own.flatMap(f => f.vertices))].map(i => vertices[i]).filter(p => p.z < floor - 0.01),
+      feet = points(faces.filter(f => !step(f)));
     expect(feet.length).toBeGreaterThan(0);
     for (const p of feet) expect(p.z).toBeLessThanOrEqual(slope(p.x));
+    const foot = points(faces.filter(step)).reduce((low, p) => (p.z < low.z ? p : low));
+    expect(foot.z).toBeLessThanOrEqual(slope(foot.x));
   });
 
   it('seats each piece on its own ground: a barn downhill is not lifted to its house floor', () => {
@@ -124,8 +132,16 @@ describe('houses on a slope', () => {
     // Under the relief exaggeration the barn's points keep their height above the barn's ground.
     const barnWalls = triangles({ ...b, volumes: [w] });
     expect(barnWalls.length).toBeGreaterThan(0);
-    for (const t of barnWalls) t.points.forEach((p, i) => expect(t.ground![i]).toBeCloseTo(Math.min(p[2], slope(0) + CITY3D_PLINTH_M), 9));
-    expect(triangles({ ...b, volumes: [h] }).every(t => t.ground === undefined)).toBe(true);
+    for (const t of barnWalls) expect(t.seat).toBeCloseTo(slope(0) + CITY3D_PLINTH_M, 9);
+    expect(triangles({ ...b, volumes: [h] }).every(t => t.seat === undefined)).toBe(true);
+    // On the map the barn stands rigid on that ground: its points do not follow the terrain under each of them.
+    const seat = worldSeat({ heightAt: slope, groundAt: slope } as unknown as WorldRelief, 1),
+      out = new Float64Array(2);
+    for (const t of barnWalls)
+      for (const p of t.points) {
+        seat(b, t.seat!, p[0], p[1], p[2], t.ground?.[0], out);
+        expect(out[0] + out[1]).toBeCloseTo(p[2], 9);
+      }
   });
 
   it('draws a terrace level at the floor with its retaining wall on the downhill edge, nothing floating', () => {
@@ -164,6 +180,6 @@ describe('houses on a slope', () => {
       reference = silhouetteBuilding(source);
     expect(JSON.stringify(flat)).toBe(JSON.stringify(reference));
     expect(flat.structural_foundations).toBeUndefined();
-    expect(triangles(flat).every(t => t.ground === undefined)).toBe(true);
+    expect(triangles(flat).every(t => t.seat === undefined)).toBe(true);
   });
 });

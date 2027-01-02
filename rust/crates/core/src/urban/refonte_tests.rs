@@ -170,7 +170,8 @@ fn accessible_growth_approaches_a_dry_coast_without_spending_land_on_water() {
         name: String::new(),
         population: 2000,
         culture: "swahili-stone-town".into(),
-        center: Point { x: 700.0, y: 700.0 },
+        // Its houses stand close together: the town is small, and feels a shore 200 m away.
+        center: Point { x: 700.0, y: 550.0 },
         radius: 200.0,
         neighbours: Vec::new(),
     };
@@ -575,8 +576,8 @@ fn adaptive_access_is_connected_and_the_partition_remains_covered() {
         let before = serde_json::to_string(&layout).unwrap();
         let p = generate_parcels("deep", std::slice::from_ref(&layout), &cfg).unwrap();
         assert_eq!(serde_json::to_string(&layout).unwrap(), before);
-        let d = p[0].diagnostics.as_ref().unwrap();
-        assert!(d.residual_area < 0.1 && d.overlap_area < 0.1, "{op}: {d:?}");
+        let gap = parcels::partition_gap(&layout, &p[0]);
+        assert!(gap < 0.1, "{op}: {gap}");
         assert!(
             p[0].parcels
                 .iter()

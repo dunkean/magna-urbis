@@ -22,7 +22,9 @@ pub(super) fn depth_in(ring: &[Point], p: Point) -> f64 {
 /// Parapet height and roof-top features of a flat-roofed volume, from the
 /// culture's family and the lot's own draw; features stand inside the parapet.
 pub(super) fn flat_details(ring: &[Point], label: &str, fl: &str, wall: &str, wealth: f64, landmark: bool, rng: &mut Rng) -> (f64, Vec<Value>) {
-    if matches!(wall, "hide" | "bamboo" | "wattle") {
+    // What one climbs or stands on has no rim.
+    let walked = label.starts_with("folk-step") || label == "folk-dais" || label.starts_with("pyr-") && !label.starts_with("pyr-shrine");
+    if walked || matches!(wall, "hide" | "bamboo" | "wattle") {
         return (0.0, vec![]);
     }
     let base = match fl { "maghreb" | "persian" => 0.9, "levant" => 0.8, "pueblo" => 0.35, _ => 0.6 };
@@ -88,14 +90,15 @@ pub(super) fn tiered(v: Vol, t: &'static super::super::forms::roles::Tiers, rng:
     let first = if t.first > 0.0 { t.first.clamp(0.1, 0.9) } else { 1.0 / count as f64 };
     let rest = (1.0 - first) / (count - 1) as f64;
     let inset = t.inset.clamp(0.0, 0.6);
+    let width = |tier: usize| -> f64 { if t.to > 0.0 { 1.0 - (1.0 - t.to.min(1.0)) * (tier as f64 / (count - 1) as f64).powf(t.bow.max(0.1)) } else { (1.0 - inset).powi(tier as i32) } };
     let scaled = |k: f64| -> Vec<Point> { v.ring.iter().map(|p| Point { x: c.x + (p.x - c.x) * k, y: c.y + (p.y - c.y) * k }).collect() };
     let top_kind: &'static str = t.top.as_deref().unwrap_or(v.form_roof);
     let floors = (v.n / count as u32).max(1);
     let mut out = Vec::with_capacity(count);
-    let (mut z, mut k) = (v.base, 1.0);
+    let mut z = v.base;
     for tier in 0..count {
         let h = total * if tier == 0 { first } else { rest };
-        let ring = scaled(k);
+        let ring = scaled(width(tier));
         let last = tier + 1 == count;
         let (roof, form_roof, pans) = if last {
             let plain = super::super::forms::roof::plain(top_kind);
@@ -103,7 +106,7 @@ pub(super) fn tiered(v: Vol, t: &'static super::super::forms::roles::Tiers, rng:
             let form = if r.kind == plain { top_kind } else { r.kind };
             (r, form, None)
         } else if let Some(s) = t.skirt.filter(|s| s.rise > 0.0) {
-            let next = scaled(k * (1.0 - inset));
+            let next = scaled(width(tier + 1));
             let pans = super::super::forms::roof::skirt(&ring, &next, z + h - 0.35 * s.rise, z + h + 0.65 * s.rise, s.overhang);
             (Roof { kind: "hip", rise: 0.65 * s.rise, ridges: vec![] }, "hip", Some(pans))
         } else {
@@ -140,16 +143,17 @@ pub(super) fn tiered(v: Vol, t: &'static super::super::forms::roles::Tiers, rng:
             openings: v.openings,
         });
         z += h;
-        k *= 1.0 - inset;
     }
     out
 }
 
 /// Chimney stacks and dormers of a complex home's main body `v` (`sc`: metres
 /// to plan units): small volumes standing on its roof, drawn among the kit's
-/// chances. Stacks stand on the ridge near an end; dormers on the slope that
-/// faces the street.
-pub(super) fn home_details(v: &Vol, kit: &'static super::super::forms::kit::HouseKit, seed: &str, sc: f64, to_street: &dyn Fn(Point) -> Option<Point>) -> Vec<Vol> {
+/// chances, more of them on a wealthy house. Stacks stand on the ridge near an
+/// end; dormers on the slope that faces the street, of one make along a
+/// campaign: gabled, a long shed, or a gable rising from the street wall itself
+/// (a shop's hoist).
+pub(super) fn home_details(v: &Vol, kit: &'static super::super::forms::kit::HouseKit, m: &Input, past: &history::History, shop: bool, sc: f64, to_street: &dyn Fn(Point) -> Option<Point>) -> Vec<Vol> {
     let mut out = vec![];
     let f = frame_along(&v.ring, v.axis);
     if f.half_l < 1e-6 || f.half_w < 1e-6 {
@@ -173,14 +177,15 @@ pub(super) fn home_details(v: &Vol, kit: &'static super::super::forms::kit::Hous
         base, stack: false, axis, high: nrm, form_roof, pitch: 40.0, eaves: None, pans: None,
         pan_lines: vec![], pan_snow_sources: vec![], roof_input: None, gables: vec![], minor: true, openings: "none",
     };
-    let mut r = Rng::new(seed).fork("home-details");
+    let mut r = Rng::new(m.seed).fork("home-details");
+    let means = 0.4 + 1.2 * m.wealth.clamp(0.0, 1.0);
     // Rotating the footprint changes projected lengths by floating-point
     // roundoff. Keep exact thresholds from changing the detail RNG draws.
     let eps = 1e-8 * sc.max(1.0);
-    if r.chance(kit.chimney) && f.half_l > 2.0 * sc + eps {
+    if r.chance(kit.chimney * (0.5 + 0.5 * means)) && super::super::forms::house_types::chimneys(m.culture) && f.half_l > 2.0 * sc + eps {
         let stack: &'static str = kit.stack.as_str();
         let center = ring_centroid(&v.ring);
-        let count = 1 + usize::from(f.half_l > 6.0 * sc + eps && r.chance(0.35));
+        let count = 1 + usize::from(f.half_l > 4.5 * sc + eps && r.chance(0.35 * means));
         let first = if r.chance(0.5) { 1.0 } else { -1.0 };
         for k in 0..count {
             let side = if k == 0 { first } else { -first };
@@ -207,21 +212,63 @@ pub(super) fn home_details(v: &Vol, kit: &'static super::super::forms::kit::Hous
         }
     }
     let sloped = matches!(v.form_roof, "gable" | "halfhip" | "gablet" | "gambrel" | "mansard" | "hip");
-    if sloped && r.chance(kit.dormer) && f.half_w + eps >= 2.6 * sc && f.half_l + eps >= 2.4 * sc && v.roof.rise + eps >= 1.8 * sc {
+    let wanted = if kit.dormer > 0.0 { kit.dormer * means + if shop { 0.25 } else { 0.0 } } else { 0.0 };
+    if sloped && r.chance(wanted) && f.half_w + eps >= 2.4 * sc && f.half_l + eps >= 1.9 * sc && v.roof.rise + eps >= 1.8 * sc {
         let street = to_street(f.c).map_or(1.0, |d| if d.x * nrm.x + d.y * nrm.y >= -eps { 1.0 } else { -1.0 });
-        let count = ((2.0 * (f.half_l + eps) / (3.4 * sc)).floor() as usize).clamp(1, 3);
-        let wd = 1.3 * sc;
-        let (front, depth) = (0.3 * f.half_w, (0.55 * f.half_w).min(2.6 * sc));
+        let steep = v.roof.rise / f.half_w;
+        let mut q = Rng::new(past.seed).fork("dormers");
+        let make = q.float();
+        let hoist = (make < 0.3 || shop) && v.roof.rise + eps >= 2.5 * sc;
+        let shed = !hoist && make > 0.72;
+        // Width, distance of its front behind the wall, height of its wall there.
+        let (wd, front, up) = if hoist { (q.range(1.7, 2.4) * sc, 0.05 * sc, q.range(1.2, 1.6) * sc) }
+            else if shed { ((q.range(0.5, 0.8) * f.half_l).clamp(1.6 * sc, 3.6 * sc), 0.25 * f.half_w, 0.95 * sc) }
+            else { (q.range(1.1, 1.5) * sc, q.range(0.2, 0.36) * f.half_w, 0.95 * sc) };
+        let (kind, rise) = if shed { ("shed", 0.35 * sc) } else { ("gable", 0.45 * wd) };
+        // It runs back until the main roof stands over its ridge.
+        let over = up + rise - if hoist { front * steep } else { 0.0 };
+        let depth = (over / steep + 0.25 * sc).min(0.92 * f.half_w - front);
+        let room = 2.0 * (f.half_l + eps) / (wd + 2.1 * sc);
+        let count = if hoist { 1 } else { (room.floor() as usize).clamp(1, if shed { 1 } else { 3 }) };
+        let count = if count == 3 && m.wealth < 0.6 { 2 } else { count };
         let (ta, tb) = (street * (f.half_w - front), street * (f.half_w - front - depth));
+        let high = Point { x: -street * nrm.x, y: -street * nrm.y };
+        let aside = if count == 1 { r.range(-0.35, 0.35) * (f.half_l - 0.5 * wd - 0.3 * sc).max(0.0) } else { 0.0 };
         for k in 0..count {
-            let s = 0.7 * ((k as f64 + 0.5) / count as f64 * 2.0 - 1.0) * f.half_l;
+            let s = aside + 0.7 * ((k as f64 + 0.5) / count as f64 * 2.0 - 1.0) * f.half_l;
             let ring = vec![at(s - wd * 0.5, ta), at(s + wd * 0.5, ta), at(s + wd * 0.5, tb), at(s - wd * 0.5, tb)];
             let Some(low) = support(&ring) else { continue };
             let Some(z) = height_at(at(s, ta)) else { continue };
-            out.push(small(ring, low, z + 0.95 * sc, Roof { kind: "gable", rise: 0.45 * wd, ridges: vec![] }, "gable", nrm, v.cover, v.wall));
+            let mut dormer = small(ring, low, z + up, Roof { kind, rise, ridges: vec![] }, kind, if shed { f.u } else { nrm }, v.cover, v.wall);
+            dormer.high = high;
+            out.push(dormer);
         }
     }
     out
+}
+
+/// Chimney of a home whose roof has no ridge (a terrace, a burrow's dome): one
+/// stack inside the wall, away from the middle.
+pub(super) fn plain_stack(v: &Vol, kit: &'static super::super::forms::kit::HouseKit, m: &Input, sc: f64) -> Vec<Vol> {
+    let mut r = Rng::new(m.seed).fork("home-details");
+    let f = frame_along(&v.ring, v.axis);
+    if !matches!(v.roof.kind, "flat" | "dome") || !r.chance(kit.chimney) || f.half_w.min(f.half_l) < 1.5 * sc || !super::super::forms::house_types::chimneys(m.culture) {
+        return vec![];
+    }
+    let (s, t) = (r.range(0.35, 0.55) * if r.chance(0.5) { f.half_l } else { -f.half_l }, r.range(-0.3, 0.3) * f.half_w);
+    let (c, n, h) = (Point { x: f.c.x + f.u.x * s, y: f.c.y + f.u.y * s }, perp(f.u), r.range(0.3, 0.45) * sc);
+    let ring: Vec<Point> = [(-h, -h), (h, -h), (h, h), (-h, h)].iter()
+        .map(|&(a, b)| Point { x: c.x + f.u.x * a + n.x * (t + b), y: c.y + f.u.y * a + n.y * (t + b) }).collect();
+    if ring.iter().any(|&p| depth_in(&v.ring, p) < 0.1 * sc) {
+        return vec![];
+    }
+    let stack: &'static str = kit.stack.as_str();
+    vec![Vol {
+        ring, n: 1, eave: v.eave + v.roof.rise + v.parapet + r.range(0.5, 1.1) * sc, roof: Roof { kind: "flat", rise: 0.0, ridges: vec![] },
+        cover: stack, wall: stack, tone: v.tone, parapet: 0.0, features: vec![], overhang: 0.0, trim: "", form: "", stilts: 0.0, body: v.body,
+        base: v.eave, stack: false, axis: f.u, high: n, form_roof: "flat", pitch: 0.0, eaves: None, pans: None,
+        pan_lines: vec![], pan_snow_sources: vec![], roof_input: None, gables: vec![], minor: true, openings: "none",
+    }]
 }
 
 /// Activity look (activities.json `looks`) a specialised service lot's bodies take.

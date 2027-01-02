@@ -4,6 +4,7 @@ import type { PlanStorey } from '../../interiors/contract';
 import { funeraryPlan } from '../../interiors/funerary';
 import { displayRoutes } from '../accessGraph';
 import { prepareCatalogue } from '../catalogueDraw';
+import { firstOpenings } from '../citySource';
 import { t } from '../catalogue';
 import { markDrawEdits } from '../drawEdits';
 import { validateDesign } from '../geometry';
@@ -248,6 +249,7 @@ export function changed(fit = false, notes: string[] = [], report?: JoinReview) 
         delete l.extend;
       });
       state.plan = displayPlan(value.plan);
+      firstOpenings(doc(), state.plan);
       planned = { input: planInput(doc()), warnings: value.warnings };
       if (value.walk?.length) displayRoutes(state.plan, ground(), value.walk);
       persistDraft();

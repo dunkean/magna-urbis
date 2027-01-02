@@ -41,7 +41,7 @@ const load = name => server.ssrLoadModule('/src/v2/atelier/' + name + '.ts');
 async function run() {
   if (process.argv[2] === '--performance') {
     const { auditPerformance } = await import('./atelier_performance.mjs');
-    return auditPerformance(server, load, solver, process.argv[3]);
+    return auditPerformance(load, solver);
   }
   if (process.argv[2] === '--textures') {
     const { auditTextures } = await import('./atelier_textures.mjs');

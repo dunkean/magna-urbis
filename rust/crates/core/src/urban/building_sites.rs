@@ -14,7 +14,7 @@ mod site_geometry;
 use site_geometry::{access_segments, ground_patch, shared_boundaries, lone_farmhouse, ring_area};
 mod architecture;
 pub(super) use architecture::edit_volume;
-use architecture::{drawn_culture, apply_massing_overrides, inherit_house_config, typical_floors};
+use architecture::{drawn_culture, served, apply_massing_overrides, inherit_house_config, typical_floors};
 #[path = "feasibility.rs"]
 mod feasibility;
 use feasibility::Witness as NativeProfile;

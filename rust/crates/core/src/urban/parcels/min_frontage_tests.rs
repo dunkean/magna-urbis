@@ -75,9 +75,11 @@ fn min_frontage_floors_every_house_lot_front() {
 }
 
 #[test]
-fn min_frontage_absent_zero_or_below_the_native_house_changes_nothing() {
+fn min_frontage_zero_is_no_floor_and_a_small_one_lets_smaller_houses_in() {
     let native = cut(None);
     assert_eq!(cut(Some(0.0)), native);
-    // Below the native witness front (EUR-MED's smallest house, ~5 m + 0.6 m).
-    assert_eq!(cut(Some(1.0)), native);
+    // The declared house replaces the smallest one of its tradition (EUR-MED's, ~5 m + 0.6 m), downwards too.
+    let (small, native) = (fronts(&cut(Some(4.0))), fronts(&native));
+    assert!(small[0] + 1e-6 >= 4.0, "{small:?}");
+    assert!(small.len() >= native.len(), "{} lots against {}", small.len(), native.len());
 }

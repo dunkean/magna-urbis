@@ -83,6 +83,8 @@ export interface FrameCamera {
   /** How far the camera looks (metres): from the eye to the target for the orbit camera, a fixed reach for a free eye
    * (walking, flying), whose target is the ground under it. The haze and the fading of far names scale with it. */
   readonly distance: number;
+  /** How many times farther than usual the haze starts (studioLight.ts); absent: once. */
+  readonly hazeReach?: number;
   /** Depths of the near and far planes along the view axis (metres). */
   readonly near: number;
   readonly far: number;

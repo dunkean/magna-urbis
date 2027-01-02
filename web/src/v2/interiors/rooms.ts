@@ -159,5 +159,7 @@ registerMessages({
   'Third floor': { en: 'Third floor', fr: 'Troisième étage' },
   'Fourth floor': { en: 'Fourth floor', fr: 'Quatrième étage' },
   'Under the roof': { en: 'Under the roof', fr: 'Sous le toit' },
+  'Top of the roof': { en: 'Top of the roof', fr: 'Sous le faîte' },
 });
-export const storeyName = (plan: InteriorPlan, index: number): string => SITE_NAMES[plan.recipe]?.[0] ?? (plan.attic && index === plan.storeys.length - 1 ? 'Under the roof' : (FLOORS[index] ?? FLOORS[FLOORS.length - 1]));
+export const storeyName = (plan: InteriorPlan, index: number): string =>
+  SITE_NAMES[plan.recipe]?.[0] ?? (plan.attic && index >= plan.storeys.length - plan.attic ? (index > plan.storeys.length - plan.attic ? 'Top of the roof' : 'Under the roof') : (FLOORS[index] ?? FLOORS[FLOORS.length - 1]));

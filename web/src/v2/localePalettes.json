@@ -1,5 +1,12 @@
 {
   "es": {
+    "House wear": "Desgaste de las casas",
+    "Newly built": "Nuevas",
+    "Well kept": "Cuidadas",
+    "Worn": "Gastadas",
+    "Shabby": "Deterioradas",
+    "Derelict": "Abandonadas",
+    "Automatic follows each house: the means of its household, its quarter and the state of the town. The others bring it near that degree, and neighbours still differ.": "Automático sigue a cada casa: los medios de sus habitantes, su barrio y el estado de la ciudad. Los demás la acercan a ese grado, y las vecinas siguen siendo distintas.",
     "Roof and wall colours": "Colores de tejados y muros",
     "House colours": "Colores de las casas",
     "House palette": "Paleta de las casas",
@@ -59,6 +66,13 @@
     "Copper and pale stone": "Cobre y piedra clara"
   },
   "pt": {
+    "House wear": "Desgaste das casas",
+    "Newly built": "Novas",
+    "Well kept": "Conservadas",
+    "Worn": "Gastas",
+    "Shabby": "Degradadas",
+    "Derelict": "Abandonadas",
+    "Automatic follows each house: the means of its household, its quarter and the state of the town. The others bring it near that degree, and neighbours still differ.": "Automático segue cada casa: os meios dos moradores, o bairro e o estado da cidade. Os outros aproximam-na desse grau, e as vizinhas continuam diferentes.",
     "Roof and wall colours": "Cores de telhados e paredes",
     "House colours": "Cores das casas",
     "House palette": "Paleta das casas",
@@ -118,6 +132,13 @@
     "Copper and pale stone": "Cobre e pedra clara"
   },
   "zh": {
+    "House wear": "房屋老化",
+    "Newly built": "崭新",
+    "Well kept": "保养良好",
+    "Worn": "陈旧",
+    "Shabby": "破败",
+    "Derelict": "荒废",
+    "Automatic follows each house: the means of its household, its quarter and the state of the town. The others bring it near that degree, and neighbours still differ.": "“自动”依照每座房屋自身的情况：住户的财力、街区和城镇的状况。其他选项使房屋接近该程度，相邻房屋仍各不相同。",
     "Roof and wall colours": "屋顶与墙面颜色",
     "House colours": "房屋颜色",
     "House palette": "房屋配色",
@@ -177,6 +198,13 @@
     "Copper and pale stone": "铜与浅色石"
   },
   "ar": {
+    "House wear": "تقادم المنازل",
+    "Newly built": "جديدة",
+    "Well kept": "معتنى بها",
+    "Worn": "بالية",
+    "Shabby": "متهالكة",
+    "Derelict": "مهجورة",
+    "Automatic follows each house: the means of its household, its quarter and the state of the town. The others bring it near that degree, and neighbours still differ.": "يتبع الوضع التلقائي كل منزل: إمكانات سكانه وحيّه وحالة المدينة. والخيارات الأخرى تقرّبه من تلك الدرجة، وتبقى المنازل المتجاورة مختلفة.",
     "Roof and wall colours": "ألوان الأسطح والجدران",
     "House colours": "ألوان البيوت",
     "House palette": "لوحة ألوان البيوت",
@@ -236,6 +264,13 @@
     "Copper and pale stone": "نحاس وحجر فاتح"
   },
   "ru": {
+    "House wear": "Износ домов",
+    "Newly built": "Новые",
+    "Well kept": "Ухоженные",
+    "Worn": "Поношенные",
+    "Shabby": "Обветшалые",
+    "Derelict": "Заброшенные",
+    "Automatic follows each house: the means of its household, its quarter and the state of the town. The others bring it near that degree, and neighbours still differ.": "Автоматически — по самому дому: достаток жильцов, квартал и состояние города. Остальные значения приближают дом к этой степени, а соседние дома остаются разными.",
     "Roof and wall colours": "Цвета крыш и стен",
     "House colours": "Цвета домов",
     "House palette": "Палитра домов",
@@ -295,6 +330,13 @@
     "Copper and pale stone": "Медь и светлый камень"
   },
   "ja": {
+    "House wear": "家の古び具合",
+    "Newly built": "新築",
+    "Well kept": "手入れ済み",
+    "Worn": "使い古し",
+    "Shabby": "老朽",
+    "Derelict": "廃屋",
+    "Automatic follows each house: the means of its household, its quarter and the state of the town. The others bring it near that degree, and neighbours still differ.": "「自動」は家ごとに、住人の暮らし向き、街区、町の状態に従います。ほかの項目はその程度に近づけますが、隣り合う家の違いは残ります。",
     "Roof and wall colours": "屋根と壁の色",
     "House colours": "家の色",
     "House palette": "家の配色",

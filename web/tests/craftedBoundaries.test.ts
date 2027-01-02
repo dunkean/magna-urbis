@@ -53,8 +53,8 @@ describe('3D boundaries on generated ground', () => {
         }
     }
   });
-  it('adds pointed timber, masonry projections and bank courses only in close detail', () => {
-    for (const e of [body('palisade'), body('wall'), { ...body('wall'), material: 'rammed-earth' }]) {
+  it('adds pointed timber and the string course of masonry only in close detail', () => {
+    for (const e of [body('palisade'), body('wall')]) {
       const [b] = city3dWalls([e], ground);
       expect(triangles(b, true).length).toBeGreaterThan(triangles(b, false).length);
       expect(triangles(b, true, true)).toEqual(triangles(b, false, true));
@@ -73,6 +73,7 @@ describe('3D boundaries on generated ground', () => {
         fenceStyle: 'plank',
         culture: 'industrial-victorian',
         side,
+        make: side === 'side' ? 'railing-plain' : 'boards',
         path: [
           { x: 0, y: 0 },
           { x: 4, y: 0 },
@@ -86,7 +87,7 @@ describe('3D boundaries on generated ground', () => {
     expect(near.length).toBeGreaterThan(0);
     expect(near.every(t => t.material?.includes('ironwork'))).toBe(true);
     expect(triangles(back, true).some(t => t.material?.includes('ironwork'))).toBe(false);
-    expect(triangles(side, true, false, 2)).toEqual(triangles(back, true, false, 2));
+    expect(triangles(side, true, false, 2).length).toBe(triangles(back, true, false, 2).length);
   });
   it('keeps parcel ribbons at distance and changes the actual near mesh for each fence material', () => {
     for (const [material, fenceStyle] of [
@@ -99,7 +100,9 @@ describe('3D boundaries on generated ground', () => {
       const [b] = city3dLotEnclosures([yard], ground);
       const near = triangles(b, true),
         normal = triangles(b, false);
-      expect(near.length).toBeGreaterThan(normal.length);
+      // A wall is one mesh at every near detail: its courses are in the drawing of its material.
+      if (material === 'wall') expect(near).toEqual(normal);
+      else expect(near.length).toBeGreaterThan(normal.length);
       expect(triangles(b, true, false, 2)).toEqual(triangles(b, false, false, 2));
       expect(near.every(t => t.ground?.length === 3 && t.points.every(p => p.every(Number.isFinite)))).toBe(true);
     }

@@ -50,7 +50,9 @@ vec3 resolvedColor(Stand st, Hit hit, float leaf, float snow, float fp, float cl
   float tone = draw(c.id * 0x9e3779b9u, 0);
   float needle = c.needle ? 1.0 : 0.0;
   float special = fract(tone * 13.17);
-  vec3 color = forestPalette(st, needle) * (0.86 + 0.28 * tone) * (1.0 + 0.34 * (st.tone - 0.5)) * (1.0 - mix(0.12, 0.3, st.climate.trop) * c.edge);
+  // A grown species has here the tone and the hue of its standing tree (forestSheets.ts standTree).
+  bool grown = hit.projection.x > 0.0 && c.species > 0;
+  vec3 color = forestPalette(st, needle) * (0.86 + 0.28 * (grown ? fract(20.797344 * tone) : tone)) * (1.0 + 0.34 * (st.tone - 0.5)) * (1.0 - mix(0.12, 0.3, st.climate.trop) * c.edge);
   float bough = 0.64 + clump;
   float rel = hit.relative;
   vec3 k = st.climate.kind;
@@ -71,15 +73,19 @@ vec3 resolvedColor(Stand st, Hit hit, float leaf, float snow, float fp, float cl
   }
   color *= 1.0 + 0.3 * clump;
   if (c.riparian) color *= vec3(1.06, 1.08, 0.96);
-  if (isLarch(c)) color = mix(color, vec3(0.62, 0.41, 0.10), autumnFall());
+  if (isLarch(c)) color = mix(color, vec3(0.55, 0.52, 0.19), autumnFall());
+  if (hit.projection.x > 0.0) color *= PLAN_TINT[c.species];
+  if (grown) color *= mix(vec3(1.05, 0.99, 0.93), vec3(0.94, 1.0, 1.05), fract(36.002652 * tone));
   color *= uClimateArt[4].rgb * crownInk(); // canopy tint and the brush ink (1 without brushes)
   color = mix(color, vec3(0.21, 0.18, 0.16) * (0.88 + 0.24 * tone), 1.0 - leaf);
-  if (hit.projection.x > 0.0) color = mix(vec3(0.31, 0.27, 0.23), color, hit.projection.y) * hit.projection.x;
-  float cap = sm(0.06, 0.66, 0.75 * (1.0 - rel) + 0.3 * (bough - 0.5) + 0.3 * (fract(tone * 9.71) - 0.5));
+  bool pictured = hit.projection.x > 0.0;
+  float cap = pictured ? 0.35 : sm(0.06, 0.66, 0.75 * (1.0 - rel) + 0.3 * (bough - 0.5) + 0.3 * (fract(tone * 9.71) - 0.5));
   float thin = mix(0.395, 0.12, needle);
   float load = (thin + (snowLoad(needle) - thin) / 0.54 * cap) * (1.0 + 0.3 * (fract(tone * 4.37) - 0.5));
   // Snow loads foliage only: a bare deciduous crown stays dark brown-grey twigs (fb5 T1).
-  return snowed(color, clamp(snow * load * leaf * (uClimateWorld.x / 0.7), 0.0, 0.97));
+  color = snowed(color, clamp(snow * load * leaf * (uClimateWorld.x / 0.7), 0.0, 0.97));
+  // As on the standing tree, the snow lies under the light and shade of the picture.
+  return pictured ? mix(mix(vec3(0.31, 0.27, 0.23), vec3(0.19, 0.16, 0.13), leaf), color, hit.projection.y) * hit.projection.x : color;
 }
 
 CrownShade crownShade(vec2 world, LandGround g) {
@@ -101,7 +107,7 @@ CrownShade crownShade(vec2 world, LandGround g) {
   bool projected = hit.projection.x > 0.0;
   cs.shown = projected ? hit.cover : hit.cover * mix(crownLeaf < 1.0 ? bareCrown(hit, fp) : 0.0, 1.0, crownLeaf);
   vec2 slope = hit.slope * (projected ? 0.48 : crownBrushed() ? 0.25 : mix(0.2, 1.0, crownLeaf));
-  if (c.needle && !crownBrushed()) slope *= min(0.34 * hit.relative / max(length(slope), 0.001), 1.0);
+  if (c.needle && !crownBrushed() && !(projected && c.species > 0)) slope *= min(0.34 * hit.relative / max(length(slope), 0.001), 1.0);
   vec3 clump = projected || crownBrushed() ? vec3(0.0) : leafClump(world, c, fp, landSeed());
   float foliageDetail = (c.needle ? 0.3 : crownLeaf) * mix(0.55, 1.0, hit.relative);
   if (!c.needle) slope += foliageDetail * clump.yz;

@@ -18,6 +18,7 @@ import { FOREST_BIOMES, FOREST_GIANT_PAINTED, FOREST_HEDGE_WIDEN, FOREST_LANDMAR
 import { ORCHARD_CLASS_TREES, ORCHARD_SPACING, orchardFits, orchardKeeps, orchardRasterRooted, orchardTree, type OrchardTree } from './orchardRows';
 import { FOREST_CROWN_PIGMENTS, FOREST_FIELD, FOREST_TAU_TABLE, forestHash, type ForestField, type ForestOccupation } from '../../../rust/bridge/terrainForest';
 import { pointInRing } from './util';
+import { acaciaOf, conifersHere, isAcacia, isConifer, isEvergreen, OPEN_CLUMPS, OPEN_COVER, openStand, orchardSpecies, ownThorns, palmOf, speciesId, standSpecies, standTable, type Flora } from './vegetation/species';
 
 /** Render distance of the near trees (m), adjustable: full trees within `near` (2/3 of it), none beyond `far`. */
 export const TREE_DISTANCE_MIN = 200,
@@ -63,7 +64,7 @@ export const TREE_BLOCK = TREE_CELL_BLOCK;
 /** World blocks between two partial installs of a stream that is still being built (nearest blocks first). */
 const PARTIAL_BLOCKS = 96;
 /** Floats per instance: (x, y, ground z, r) (h, crown length, form: 0 broadleaf 1 conifer 2 parasol broadleaf 3 parasol conifer, phase =
- * tint x 2 pi) (season-independent r, g, b, flags: TREE_LEAFLESS | TREE_LARCH | TREE_FRUIT | TREE_DECIDUOUS | TREE_NEEDLE | TREE_PALM | TREE_SCRUB as an integer). */
+ * tint x 2 pi) (season-independent r, g, b, flags + 256 x species: TREE_LEAFLESS | TREE_LARCH | TREE_FRUIT | TREE_DECIDUOUS | TREE_NEEDLE | TREE_PALM | TREE_SCRUB as an integer). */
 export const TREE_STRIDE = 12;
 
 export interface TreeInputs {
@@ -75,6 +76,8 @@ export interface TreeInputs {
   climate: { temperature: number; precipitation: number };
   renderV2: number;
   zone: number;
+  /** Of the map (species.ts floraOf). Absent: the one set on this page. A worker has none of its own. */
+  flora?: Flora;
   season: number;
   /** Calendar setting 'crownSnow' (0 bare crowns, 1 heavily laden); the zone default when absent. */
   crownSnow?: number;
@@ -104,7 +107,11 @@ export interface YardTree {
   radius: number;
   /** Draw of the tree 0..1: its tone. */ tint: number;
   kind: 'broadleaf' | 'conifer' | 'palm' | 'shrub';
+  /** Number of its species (vegetation/species.ts). */
+  species: number;
   deciduous: boolean;
+  /** Height (m) its crown starts at, where the trunk under it is drawn by the building that carries the tree. */
+  base?: number;
 }
 export function treeBiomeKey(inputs: Pick<TreeInputs, 'zone' | 'climateZone' | 'climate'>): string {
   return [inputs.zone, inputs.climateZone, inputs.climate.temperature, inputs.climate.precipitation].join('|');
@@ -130,6 +137,9 @@ const FARM_TREE_HEIGHT = 2.6;
 
 /** Form, height over the crown radius and crown share of the height of each kind of town tree. */
 const YARD_FORMS: Readonly<Record<YardTree['kind'], readonly [form: number, height: number, crown: number]>> = { broadleaf: [0, 2.7, 0.68], conifer: [1, 4.2, 0.9], palm: [0, 3.4, 0.25], shrub: [0, 1.2, 0.94] };
+
+/** They stay green down to the foot, however close their neighbours. */
+const COLUMNAR: ReadonlySet<number> = new Set((['cypress', 'poplar', 'saguaro', 'candelabra', 'pricklyPear'] as const).map(speciesId));
 
 /** Cover of the woods, needle share and its weight of each V2 zone: ZoneArt forest rows of climate.ts. */
 export const V2_ZONE_FOREST: readonly (readonly [number, number, number])[] = [
@@ -174,7 +184,10 @@ export const TREE_LEAFLESS = 1, // may stand bare (deciduous broadleaf, larch, f
   TREE_DECIDUOUS = 8, // broadleaf autumn hues and leaf fall
   TREE_NEEDLE = 16, // the conifers' snow retention
   TREE_PALM = 32, // evergreen fronds, including cultivated palms and warm lowland groves
-  TREE_SCRUB = 64; // low gallery broadleaf, with foliage down to the bank
+  TREE_SCRUB = 64, // low gallery broadleaf, with foliage down to the bank
+  TREE_GROVE = 128, // an evergreen of an orchard, as TREE_FRUIT for the others
+  TREE_SPECIES_UNIT = 256; // the number of the species (vegetation/species.ts) above the flags
+export const speciesOf = (flags: number): number => Math.floor(flags / TREE_SPECIES_UNIT);
 /** The season of the trees as draw uniforms (treesShader.ts WORLD_TREE_VS). */
 export interface TreeSeason {
   /** Leaf state of the deciduous trees: below 0.5 they draw their branches. */
@@ -401,7 +414,7 @@ function treeForm(form: TreeForm, social: ForestSocial, biome: ForestBiome, gian
   }
   const desert = biome === FOREST_BIOMES[7];
   const stonePine = needle && biome === FOREST_BIOMES[1];
-  const parasol = stonePine || (krumm < 0.5 && pick < (needle ? 0.5 * kind[0] : desert ? 0.75 : kind[2]));
+  const parasol = stonePine || (krumm < 0.5 && pick < (needle ? 0.5 * kind[0] : kind[2]));
   if (parasol) crown = desert ? 0.45 + 0.12 * v : 0.38;
   form.shape = (needle ? FORM_SPIRE : FORM_BROAD) + (parasol ? FORM_PARASOL : 0);
   // Krummholz is branched to the ground.
@@ -544,11 +557,14 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
   const px = new Float64Array(4),
     crownSeed = (seed ^ 0x2c1b3c6d) >>> 0;
   // Biome stature (terrainForestStature.ts): crown size and spacing, class shares, giants; the same row as forestBiome().
-  const biomeRow = forestBiomeRow(inputs.renderV2, inputs.zone),
+  const kindAt = standTable(clamp(inputs.zone - 1, 0, 10), inputs.flora),
+    openShare = openStand(kindAt),
+    biomeRow = forestBiomeRow(inputs.renderV2, inputs.zone),
     biome = FOREST_BIOMES[biomeRow],
     tropicalCanopy = biomeRow === 9 ? 1 : kind[1];
   const rootRadius = (height: number, needle: number): number => radiusOf(height, needle, dry, biome);
   const heightScale = 50 * (zone && inputs.zone === 6 ? 0.35 : 1);
+  const speciesNoise = (x: number, y: number, salt: number): number => perlin(x, y, 0, 0, (seed + salt) >>> 0);
   const fieldAt = (x: number, y: number): Stand | undefined => {
     if (!gridBilinear(field, x, y, px)) return undefined;
     let cover = px[0] / 255,
@@ -672,7 +688,7 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
     out[count + 7] = phase;
     if (inputs.paperMap) {
       // The paper ink ramp replaces the crown colours: no seasonal recolouring, only the bare branches and the snow.
-      w &= TREE_LEAFLESS | TREE_NEEDLE | TREE_PALM;
+      w = (w & (TREE_LEAFLESS | TREE_NEEDLE | TREE_PALM)) + speciesOf(w) * TREE_SPECIES_UNIT;
       const luma = 0.3 * cr + 0.59 * cg + 0.11 * cb;
       const ink = sstep(0.06, 0.3, luma);
       cr = mix(0.16, 0.31, ink);
@@ -741,11 +757,24 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
           tone = 0.86 + 0.28 * tint;
         // The spring colour; the draw turns it towards summer, autumn and bare branches (WORLD_TREE_VS fruit). Olives stay
         // grey-green and palms dark green all year (evergreen: no fruit or leafless flag).
-        const c = patch.landClass === 'olive' ? [0.35 * tone, 0.38 * tone, 0.28 * tone] : palm ? [0.14 * tone, 0.22 * tone, 0.1 * tone] : [0.25 * tone, 0.34 * tone, 0.15 * tone];
+        const c = patch.landClass === 'olive' ? [0.34 * tone, 0.38 * tone, 0.19 * tone] : palm ? [0.14 * tone, 0.22 * tone, 0.1 * tone] : [0.25 * tone, 0.34 * tone, 0.15 * tone];
         // Standard fruit trees: a 2.4-2.9 m stem under the crown (crown 60 % of the height); olives a low crown (70 %),
         // palms a flat head of fronds (25 %) on a tall stem.
         inputs.emittedId?.(h2, (i & 255) | ((j & 255) << 8) | (7 << 16));
-        emit(x, y, z, radius, height, (palm ? 0.25 : evergreen ? 0.7 : 0.6) * height, 0, tint * 6.2831853, c[0], c[1], c[2], palm ? TREE_PALM : evergreen ? 0 : TREE_FRUIT | (v2 ? TREE_LEAFLESS : 0));
+        emit(
+          x,
+          y,
+          z,
+          radius,
+          height,
+          (palm ? 0.25 : evergreen ? 0.7 : 0.6) * height,
+          0,
+          tint * 6.2831853,
+          c[0],
+          c[1],
+          c[2],
+          palm ? TREE_PALM + TREE_GROVE + palmOf((tint * 6.2831853 * 3.77) % 1) * TREE_SPECIES_UNIT : (evergreen ? TREE_GROVE : TREE_FRUIT | (v2 ? TREE_LEAFLESS : 0)) + orchardSpecies(patch.landClass, inputs.climateZone) * TREE_SPECIES_UNIT,
+        );
         if (count >= cap) return out.slice(0, count);
       }
     }
@@ -758,17 +787,19 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
     const tone = 0.86 + 0.28 * tint,
       height = FARM_TREE_HEIGHT * radius;
     inputs.emittedId?.(Math.floor(shape * 0xffff), 8 << 16);
-    emit(x, y, z, radius, height, 0.6 * height, 0, tint * 6.2831853, 0.25 * tone, 0.34 * tone, 0.15 * tone, TREE_FRUIT | (v2 ? TREE_LEAFLESS : 0));
+    emit(x, y, z, radius, height, 0.6 * height, 0, tint * 6.2831853, 0.25 * tone, 0.34 * tone, 0.15 * tone, (TREE_FRUIT | (v2 ? TREE_LEAFLESS : 0)) + orchardSpecies(undefined, inputs.climateZone) * TREE_SPECIES_UNIT);
   }
   // The town trees: every one the stamps paint (city/live/treeStamps.ts), which leave the ground where the block stands.
-  for (const { x, y, radius, tint, kind, deciduous } of inputs.yards ?? []) {
-    const z = inputs.height(x, y);
-    if (z === undefined || !Number.isFinite(z)) continue;
+  for (const { x, y, radius, tint, kind, species, deciduous, base } of inputs.yards ?? []) {
+    const ground = inputs.height(x, y);
+    if (ground === undefined || !Number.isFinite(ground)) continue;
     const [form, height, crown] = YARD_FORMS[kind],
+      // The tree is raised until its crown starts at the base: its own stem stays inside the trunk of the home.
+      z = base === undefined ? ground : ground + base - (1 - crown) * height * radius,
       tone = 0.86 + 0.28 * tint,
       c = kind === 'conifer' ? conifer : broadleaf;
     inputs.emittedId?.(Math.floor(tint * 0xffff), 9 << 16);
-    emit(x, y, z, radius, height * radius, crown * height * radius, form, tint * 6.2831853, c[0] * tone, c[1] * tone, c[2] * tone, kind === 'palm' ? TREE_PALM : kind === 'conifer' ? TREE_NEEDLE : deciduous ? TREE_LEAFLESS | TREE_DECIDUOUS : 0);
+    emit(x, y, z, radius, height * radius, crown * height * radius, form, tint * 6.2831853, c[0] * tone, c[1] * tone, c[2] * tone, (kind === 'palm' ? TREE_PALM : kind === 'conifer' ? TREE_NEEDLE : deciduous ? TREE_LEAFLESS | TREE_DECIDUOUS : 0) + species * TREE_SPECIES_UNIT);
   }
   // Vines: miniature plants (0.8-1.2 m crowns, about 1.5 m tall) on the vineyard's rows, rows `rowSpacing` apart on the
   // lines of the ground's vine mark (landClass.glsl mark 1), a plant every 0.6 row spacing along a row, slightly jittered.
@@ -832,7 +863,7 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
         VINE_PROBE.point ??= { x, y, z, cls: o.cls, room: o.room };
         inputs.emittedId?.(h, (i & 255) | ((j & 255) << 8) | (8 << 16));
         // A bush, not a small tree: the crown takes 90 % of the height (a 15 cm stock under it).
-        emit(x, y, z, radius, height, 0.9 * height, 0, u8(h, 4) * 6.2831853, 0.17 * tone, 0.25 * tone, 0.1 * tone, TREE_DECIDUOUS | (v2 ? TREE_LEAFLESS : 0));
+        emit(x, y, z, radius, height, 0.9 * height, 0, u8(h, 4) * 6.2831853, 0.17 * tone, 0.25 * tone, 0.1 * tone, (TREE_DECIDUOUS | (v2 ? TREE_LEAFLESS : 0)) + speciesId('ash') * TREE_SPECIES_UNIT);
         if (count >= vineCap) break;
       }
     }
@@ -996,6 +1027,7 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
           const cropBalk = v2 && field && !!detail;
           if (cropBalk && (level !== 2 || !fieldVerge(detail, cx, cy, open))) continue;
           if (forced > 0) cover = Math.max(cover, (v2 ? 0.38 : 0.25) * heightGate(height));
+          if (openShare > 0 && height > 0) cover = Math.max(cover, OPEN_COVER);
           // forestCrown's altitude treeline (uClimateArt[5].w): above it the 2D crowns leave the stand, galleries excepted.
           // The ground height read here is the root's, kept for the test below.
           let ground: number | undefined,
@@ -1035,7 +1067,8 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
             const side = occAt(cx + (gx / gl) * (0.5 * e - open), cy + (gy / gl) * (0.5 * e - open))?.cls ?? 0;
             if ((side === 4 || side === 8 || side === 9 || side === 11) && open > -forestCrownSetback(radius, u8(h2, 16))) occupied = true;
           }
-          if (occupied) continue;
+          // A tree the town planted holds its spot: the flat map shows its crown over this one.
+          if (occupied || (town && inputs.yards?.some(yard => Math.hypot(yard.x - cx, yard.y - cy) < 0.9 * Math.max(yard.radius, radius)))) continue;
           const centreLevel = clamp(2 * Math.log2(radius / rhoOf(tauOf(dens)) / 2), 0, 5.999);
           const weight = cropBalk ? 1 : Math.max(0, 1 - Math.abs(centreLevel - level));
           if (weight <= 0) continue;
@@ -1064,7 +1097,8 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
               if (bankFringe) openGallery = 1.5 * patch * (1 - 0.36 * dry);
             }
             const stray = field ? 0 : 0.18 * (1 - sstep(0, 4 * radius, open)) * Math.min(cover * 3, 1);
-            alive = !tilledPlot && u8(Math.imul(h2, 0x27d4eb2d) >>> 0, 24) < Math.max(allow + hedge + stray, openGallery * gal);
+            const wild = openShare > 0 && !field && !town ? openShare * sstep(OPEN_CLUMPS.from, OPEN_CLUMPS.to, perlin(cx / OPEN_CLUMPS.metres, cy / OPEN_CLUMPS.metres, 0, 0, (seed + OPEN_CLUMPS.salt) >>> 0)) : 0;
+            alive = !tilledPlot && u8(Math.imul(h2, 0x27d4eb2d) >>> 0, 24) < Math.max(allow + hedge + stray + wild, openGallery * gal);
             edge = 1;
             if (!v2 && field && !alive) alive = fieldTree(i, j, level, s, centreLevel, cover, height, crownSeed);
           } else {
@@ -1081,12 +1115,18 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
           // running river capsules (displayForest.ts v2VegetationWater), so a lake shore roots the same crowns in 2D and 3D.
           if (!alive || inputs.water(cx, cy) >= (v2 ? 0.05 : 0.5)) continue;
           // forestCrown's beach and cliff draw: one value against both (sand, and rock past ~42 degrees).
+          const slope = v2 && inputs.slope ? inputs.slope(cx, cy) : 0;
           if (v2) {
             const rock = u8(forestHash(i, j, level * 2 + 37, crownSeed), 0);
-            if (rock < beachAt(cx, cy) || (inputs.slope && rock < sstep(0.9, 1.5, inputs.slope(cx, cy)))) continue;
+            if (rock < beachAt(cx, cy) || rock < sstep(0.9, 1.5, slope)) continue;
           }
-          const isNeedle = u8(h2, 8) < needle,
-            larch = isNeedle && u8(Math.imul(h2, 0x27d4eb2d) >>> 0, 16) < larchShare;
+          // crowns.glsl names the crown of the flat map by the same rule.
+          const hf = forestHash(i, j, level * 2 + 83, crownSeed),
+            conifers = conifersHere(kindAt, needle, cx, cy, u8(h2, 8), speciesNoise),
+            placed = hedgerow ? 'hedge' : riparian || bankFringe ? 'bank' : lone || open > -8 ? 'edge' : 'stand';
+          let species = standSpecies(kindAt, placed, conifers, cx, cy, slope, u8(hf, 8), speciesNoise);
+          const isNeedle = isConifer(species),
+            larch = species === 0 && u8(Math.imul(h2, 0x27d4eb2d) >>> 0, 16) < larchShare;
           // Social class and giants, as forestCrown paints them (forestSocial, forestGiant): margins are stand gaps,
           // wood edges within 2.5 radii and bank galleries; giants grow in old-growth cores, landmark trees in meadows.
           const margin = Math.max(edge, open > -1e3 ? 1 - sstep(0, 2.5 * radius, -open) : 0, riparian ? 0.6 : 0),
@@ -1121,15 +1161,14 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
           if (gal <= 0 && ((!v2 && lowCrown) || r < 0.4)) continue;
           const z = grounded ? ground : inputs.height(cx, cy);
           if (z === undefined || z <= 0) continue;
-          const hf = forestHash(i, j, level * 2 + 83, crownSeed);
-          treeForm(form, social, biome, giant, isNeedle, margin, krumm, kind, softCap(height * biome.stature, biome.cap), u8(Math.imul(h2, 0x85ebca6b) >>> 0, 24), u8(hf, 16), u8(hf, 0));
+          treeForm(form, social, biome, giant, isNeedle, margin, krumm, kind, softCap(height * biome.stature, biome.cap), u8(Math.imul(h2, 0x85ebca6b) >>> 0, 24), u8(hf, 16), !ownThorns(kindAt) || isNeedle ? u8(hf, 0) : isAcacia(species) ? -1 : 2);
           // The paint's species pigments and local field tone; the draw adds the season (larch gold, autumn hues, leaf fall).
           const tint = u8(Math.imul(h2, 0x9e3779b9) >>> 0, 0),
             tone = (0.86 + 0.28 * tint) * (1 + 0.34 * (centre.tone - 0.5));
           const pigment = isNeedle ? conifer : broadleaf;
           let c: [number, number, number] = riparian ? [pigment[0] * 1.06, pigment[1] * 1.08, pigment[2] * 0.96] : [pigment[0], pigment[1], pigment[2]];
           c = [c[0] * tone, c[1] * tone, c[2] * tone];
-          const flags = isNeedle ? TREE_NEEDLE | (larch ? TREE_LEAFLESS | TREE_LARCH : 0) : TREE_LEAFLESS | (v2 ? TREE_DECIDUOUS : 0);
+          const flags = isNeedle ? TREE_NEEDLE | (larch ? TREE_LEAFLESS | TREE_LARCH : 0) : isEvergreen(species) ? 0 : TREE_LEAFLESS | (v2 ? TREE_DECIDUOUS : 0);
           // Same centre and radius as the painted crown it stands on. Height at the biome's real size next to the buildings
           // (3 m storeys): the stand top height saturates smoothly below the biome cap, then each tree takes its class
           // share of it, so the stand structure survives the cap; a giant's height comes from its class, not the field.
@@ -1159,7 +1198,6 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
             if (!crownClears(orchardRoom, cx, cy, width)) continue;
             if (form.shape === FORM_SPIRE) tree = Math.max(1.5, Math.min(tree, 10.4 * width));
           }
-          const crown = form.shape === FORM_SPIRE ? Math.max(form.crown * tree, tree - Math.min(3.5, 1.6 * width)) : form.crown * tree;
           // Identify a minority of existing broadleaves after placement, so neither the root lattice nor the
           // other species' draws change. Rainforest groves favour low ground; in dry zones follow bank galleries.
           let palm = false;
@@ -1176,10 +1214,14 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
             const reach = Math.min(5.8, 0.385 * tree);
             if (reach > width && (!o || roomKeeps(o, reach)) && (!clearingRoom || clearingRoom.keeps(cx, cy, reach)) && (!orchardRoom || crownClears(orchardRoom, cx, cy, reach))) width = reach;
           }
+          const pick = (tint * 6.2831853 * 3.77) % 1;
+          if (palm) species = palmOf(pick);
+          else if (form.shape === FORM_PARASOL && !ownThorns(kindAt)) species = acaciaOf(pick);
+          const crown = (COLUMNAR.has(species) ? 0.97 : form.shape === FORM_SPIRE ? Math.max(form.crown, 1 - Math.min(3.5, 1.6 * width) / tree) : form.crown) * tree;
           const cellId = (i & 255) | ((j & 255) << 8) | (level << 16);
           if (distributed && inputs.emittedId) blockIds.push(h2, cellId);
           else inputs.emittedId?.(h2, cellId);
-          emit(cx, cy, z, width, tree, palm ? 0.4 * tree : crown, palm ? FORM_BROAD : form.shape, tint * 6.2831853, c[0], c[1], c[2], palm ? TREE_PALM : scrub ? flags | TREE_SCRUB : flags);
+          emit(cx, cy, z, width, tree, palm ? 0.4 * tree : crown, palm ? FORM_BROAD : form.shape, tint * 6.2831853, c[0], c[1], c[2], (palm ? TREE_PALM : scrub ? flags | TREE_SCRUB : flags) + species * TREE_SPECIES_UNIT);
           if (!distributed && count >= cap) return out.slice(0, count);
         }
     }

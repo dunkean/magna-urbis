@@ -73,7 +73,7 @@ pub(super) struct Town<'a> {
     /// quarter edits and retries. Other stages keep the planning surface.
     pub footprint_growth: super::footprint::TownGrowth<'a>,
     pub quarter_retry: super::quarters::RetryMemo,
-    pub finished_retry: plan::FinishedRetry,
+    finished_retry: plan::FinishedRetry,
     /// The regional roads, bridged over water and joined to the neighbours.
     pub roads: &'a [Street],
     pub stilt: Option<&'a StiltGround>,
@@ -236,6 +236,14 @@ fn edit_gates(town: &Town<'_>, layout: &mut Layout, walls: &BTreeMap<String, Wal
     layout.claim = neighbours::claim(layout);
 }
 
+/// A fort takes a block of the finished town and its homes are shared out again: a street its homes left
+/// is a path, as the last trim makes it.
+fn paths_round_a_fort(town: &Town<'_>, layout: &mut Layout) {
+    if layout.enclosures.iter().any(|e| e.urban_garrison.is_some()) {
+        trim::Frontage::Paths.finish(town.seed, layout, town.physical);
+    }
+}
+
 /// The town's lots against its neighbours' land (`neighbours::settle`), on the
 /// layout and on the baseline its quarter edits keep, then its land claim.
 fn settle_neighbours(town: &Town<'_>, mut layout: Layout) -> Layout {
@@ -257,12 +265,14 @@ fn settle_neighbours(town: &Town<'_>, mut layout: Layout) -> Layout {
             kinds::urban_garrison::finish(&mut baseline, &town.key_seed, town.physical, true, &town.kept_garrisons);
         }
         fortification::derive_wall_works(&mut baseline, town.roads, town.surface, fortification::Stage::Final);
+        paths_round_a_fort(town, &mut baseline);
         edits::quarter_baseline::retain(&mut layout, baseline);
     }
     // The wall works follow what the neighbours' land and a city garrison changed (the derivation
     // returns at once when they changed nothing). A garrison fort's own works come after: its plan is
     // designed, not derived.
     fortification::derive_wall_works(&mut layout, town.roads, town.surface, fortification::Stage::Final);
+    paths_round_a_fort(town, &mut layout);
     kinds::finish_garrison(&mut layout, &town.key_seed, town.surface);
     layout.claim = neighbours::claim(&layout);
     layout

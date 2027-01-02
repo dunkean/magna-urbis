@@ -57,6 +57,36 @@ const shownScene = (world: World): PlacementBatch => {
 };
 
 describe('native 3D scene follows building edits', () => {
+  it('carries the street wall and the own plan of a home along with it', () => {
+    const house = placed('h', 0),
+      ring = square(0, 0);
+    Object.assign(house, {
+      programme: {
+        massing: [
+          {
+            floors: 2,
+            eave_m: 6,
+            rise_m: 3,
+            roof: 'gable',
+            front: { edge: [0, 0, 10, 0], type: 'diele', who: 'merchant', floors: 2, ground: 3.2, storey: 2.8, oriel: [5, 1, 1], stacks: [[5, 5]] },
+            volumes: [{ ring: ring.map(p => [p.x, p.y]), eave_m: 6, rise_m: 3, roof: 'gable', plan: { kind: 'round', matter: 'earth', place: [5, 5, 0] } }],
+          },
+        ],
+      },
+    });
+    const shown = (stretch?: { along: number; across: number; axis: number }) =>
+      (transformPlacedBuilding(house, { dx: 20, dy: 0, angle: 90, ...(stretch && { stretch }) }, { x: 5, y: 5 }) as unknown as { programme: { massing: { front: { edge: number[]; oriel: number[]; type: string }; volumes: { plan: { place: number[]; size?: number[] } }[] }[] } })
+        .programme.massing[0];
+    const turned = shown(),
+      near = (got: number[], want: number[]) => want.forEach((value, i) => expect(got[i]).toBeCloseTo(value, 6));
+    expect(turned.front.type).toBe('diele');
+    near(turned.front.edge, [30, 0, 30, 10]);
+    near(turned.volumes[0].plan.place, [25, 5, Math.PI / 2]);
+    const wider = shown({ along: 1.5, across: 1, axis: 0 });
+    near(wider.front.oriel, [7.5, 1.5, 1]);
+    near(wider.volumes[0].plan.size!, [1.5, 1, 1]);
+  });
+
   it('makes the ground again where a house stood and where it stands, and nowhere for a new roof', () => {
     const a = placed('a', 0),
       b = placed('b', 400),

@@ -151,12 +151,13 @@ fn probe_previews() {
             court_lot: false,
             court_kept: Some(true),
             ward: None,
+            house: None,
         };
         if kind(&o) == Kind::Open {
             continue;
         }
         n += 1;
-        let (parts, form) = preview_form(p, &o, None);
+        let (parts, form, _) = preview_form(p, &o, None);
         if parts.is_empty() {
             empty += 1;
             eprintln!("empty {} {} {:?}", p.id, a.role, form);
@@ -241,7 +242,7 @@ fn ordinary_urban_homes_mix_frontage_orientations_at_equal_area() {
                 zone: o.zone, role: o.role, function: o.function, landmark: o.landmark,
                 wealth: o.wealth, pressure: p.pressure, small_home: false, population: 0,
                 fronts: &fronts, low_rural: false, distance: 0.0, seed: o.seed,
-                archetype: "", user_core: false,
+                archetype: "", user_core: false, campaign: "", house: None,
             });
             let ridge = buildings[body_i]["ridges"].as_array().into_iter().flatten()
                 .filter_map(|line| Some(Point {
@@ -502,6 +503,7 @@ fn curtain_backed_rows_build_against_the_wall() {
                 court_lot: false,
                 court_kept: None,
                 ward: None,
+                house: None,
             },
         );
         let rear = fp
@@ -545,6 +547,7 @@ fn dense_rows_share_party_walls_and_courtyard_cultures_keep_a_court() {
         court_lot: false,
         court_kept: None,
         ward: None,
+        house: None,
     };
     let seeds = ["a", "b", "c", "d", "e", "f", "g", "h"];
     let mut built = 0.0;
@@ -703,6 +706,7 @@ fn attached_rows_keep_a_continuous_street_wall_on_bent_streets_and_leaning_walls
                 court_lot: false,
                 court_kept: None,
                 ward: None,
+                house: None,
             };
             let fp = preview(&p, &o);
             let body = fp.first().expect("street body");
@@ -771,6 +775,7 @@ fn a_home_court_is_previewed_only_where_a_native_court_source_fits() {
             court_lot: false,
             court_kept: None,
             ward: None,
+            house: None,
         };
         // The small lot is a row (at most with a row's back court).
         let (_, form) = preview_parts(&small, &o);
@@ -805,6 +810,7 @@ fn wide_dense_row_lots_also_build_closed_back_courts() {
             court_lot: false,
             court_kept: None,
             ward: None,
+            house: None,
         }
     }
     let courts = |w: f64| {
@@ -860,6 +866,7 @@ fn landmark_previews_follow_their_programme() {
         court_lot: false,
         court_kept: None,
         ward: None,
+        house: None,
     };
     let church = preview_parts(&site, &o("worship.parish", "EUR-MED")).0;
     let labels: Vec<_> = church.iter().map(|p| p.1).collect();
@@ -887,6 +894,9 @@ fn landmark_previews_follow_their_programme() {
         labels.contains(&"minaret") && labels.iter().any(|l| prayer_space(l)),
         "{labels:?}"
     );
+    // The neighbourhood mosque keeps the form of its people too, never the bare hall of an odd lot.
+    let small = preview_parts(&site, &o("worship.masjid", "AF-MAG")).0;
+    assert!(small.iter().any(|p| p.1.starts_with("ward-") && prayer_space(p.1)), "{:?}", small.iter().map(|p| p.1).collect::<Vec<_>>());
 }
 
 /// A court never leaves a wing thinner than the culture's minimum, on a
@@ -975,6 +985,7 @@ fn courts_keep_whole_wings_and_pieces_stay_valid() {
                     court_lot: false,
                     court_kept: None,
                     ward: None,
+                    house: None,
                 };
                 for (s, label) in preview_parts(l, &o).0 {
                     assert!(
@@ -1029,6 +1040,7 @@ fn farms_have_a_barn_and_ruins_only_walls() {
             court_lot: false,
             court_kept: None,
             ward: None,
+            house: None,
         };
         for seed in ["a", "b", "c", "d"] {
             let farm = preview_parts(&site, &o("dwelling.farm", seed)).0;
@@ -1073,6 +1085,7 @@ fn home<'a>(morph: &'a Morph, role: &'a str, seed: &'a str) -> Occupancy<'a> {
         court_lot: false,
         court_kept: None,
         ward: None,
+        house: None,
     }
 }
 fn poly(pts: &[(f64, f64)]) -> Shape {

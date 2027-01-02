@@ -5,11 +5,63 @@
 import type { Point, Vertex3 } from '../../../../rust/bridge/housesContract';
 import { scaledRing, type ResolvedVolume } from '../cityMassing';
 import { RoofBuilder, ringArea, insetRing, ringCentre } from './roofGeometry';
-import { featureDome, featureBox, facadeDoor, facadeQuad, FacadeLayout } from './features';
-import { OPENING, LIT_WINDOW } from './materials';
+import { featureDome, featureBox, deckSteps, facadeDoor, facadeQuad, FacadeLayout } from './features';
+import { BOARDS, OPENING, LIT_WINDOW } from './materials';
+import { hallFront, hasHallFront } from './hallFront';
 import { hash, CITY3D_LEVEL_M } from './massing';
+import { onStones, shutBefore, standsBefore } from './besideVolumes';
 import { frontRhythm } from '../houseFrontPaint';
 import type { City3dHeight } from './types';
+
+export interface StreetDoor {
+  piece: number;
+  volume: number;
+  edge: number;
+  along: number;
+}
+
+/** One street entrance per site, even when several wings meet. Only accept
+ * a projection on an eligible wall within 1.25 m of the site entrance.
+ * A distant parcel marker must not drag a door across the courtyard. */
+export function streetDoor(pieces: ResolvedVolume[][], entrance?: Point): StreetDoor | undefined {
+  if (!entrance || !Number.isFinite(entrance.x) || !Number.isFinite(entrance.y)) return;
+  let best: StreetDoor | undefined,
+    distance = 1.25 ** 2;
+  for (let i = 0; i < pieces.length; i++) {
+    for (let j = 0; j < pieces[i].length; j++) {
+      const v = pieces[i][j];
+      if (v.minor || v.base_m || v.tree || v.detail?.form || v.detail?.stilts_m || v.detail?.openings === 'none' || v.cover === 'ruin' || v.cover === 'felt') continue;
+      const ring = v.shape.outer;
+      // Never use a legacy placeholder at the centre as a door position.
+      if (pieces.length === 1 && pieces[i].length === 1) {
+        let x = 0,
+          y = 0;
+        for (const p of ring) {
+          x += p.x;
+          y += p.y;
+        }
+        if (Math.hypot(x / ring.length - entrance.x, y / ring.length - entrance.y) < 0.05) continue;
+      }
+      for (let edge = 0; edge < ring.length; edge++) {
+        const a = ring[edge],
+          b = ring[(edge + 1) % ring.length];
+        const dx = b.x - a.x,
+          dy = b.y - a.y,
+          length2 = dx * dx + dy * dy;
+        if (length2 < 2.2 ** 2) continue;
+        const x = entrance.x - a.x,
+          y = entrance.y - a.y;
+        const t = (x * dx + y * dy) / length2;
+        if (t < 0 || t > 1) continue;
+        const d = (x - t * dx) ** 2 + (y - t * dy) ** 2;
+        if (d >= distance) continue;
+        distance = d;
+        best = { piece: i, volume: j, edge, along: t * Math.sqrt(length2) };
+      }
+    }
+  }
+  return best;
+}
 
 /** Smallest height of a door, and clear height of an opening over the ground outside, m. */
 const LEAST_DOOR_M = 1.6,
@@ -17,8 +69,9 @@ const LEAST_DOOR_M = 1.6,
 
 /** Parapet, roof-top features, trim, facade openings and tent pole of a volume (detailed LOD only), into its roof mesh.
  * `groundAt`: the ground along the walls of a building on a slope: no opening stands under it, the door opens at it, and the
- * wall under the floor (`cellar`) that it leaves bare is a lower storey with openings of its own. */
-export function volumeDetails(roof: RoofBuilder, v: ResolvedVolume, ground: number, wallId: string, id: string, groundAt?: City3dHeight, cellar = false): void {
+ * wall under the floor (`cellar`) that it leaves bare is a lower storey with openings of its own. `stepsAt`: where the steps of a
+ * house on stilts end. */
+export function volumeDetails(roof: RoofBuilder, v: ResolvedVolume, ground: number, wallId: string, id: string, groundAt?: City3dHeight, cellar = false, street?: StreetDoor, stepsAt?: City3dHeight): void {
   const d = v.detail ?? {},
     ring = d.form === 'battered' ? scaledRing(v.shape.outer, 0.92) : v.shape.outer,
     n = ring.length,
@@ -200,41 +253,50 @@ export function volumeDetails(roof: RoofBuilder, v: ResolvedVolume, ground: numb
     }
     return;
   }
-  openings(roof, v, ground, id, out, parapet, groundAt, cellar);
+  openings(roof, v, ground, id, out, parapet, groundAt, cellar, street, stepsAt);
 }
 
 /** Pitched, upright houses have no rooftop boxes or parapets. Resolve only the
  * placement of their openings before the shared terrain sampler changes. */
-export function hillsideOpenings(v: ResolvedVolume, ground: number, id: string, groundAt: City3dHeight, cellar: boolean): FacadeLayout {
+export function hillsideOpenings(v: ResolvedVolume, ground: number, id: string, groundAt: City3dHeight, cellar: boolean, street?: StreetDoor): FacadeLayout {
   const ring = v.shape.outer,
     out = ringArea(ring) >= 0 ? 1 : -1;
   const layout = new FacadeLayout(ring, out);
-  openings(layout, v, ground, id, out, 0, groundAt, cellar);
+  openings(layout, v, ground, id, out, 0, groundAt, cellar, street);
   return layout;
 }
 
-function openings(roof: RoofBuilder | FacadeLayout, v: ResolvedVolume, ground: number, id: string, out: number, parapet: number, groundAt: City3dHeight | undefined, cellar: boolean): void {
+function openings(roof: RoofBuilder | FacadeLayout, v: ResolvedVolume, ground: number, id: string, out: number, parapet: number, groundAt: City3dHeight | undefined, cellar: boolean, street?: StreetDoor, stepsAt?: City3dHeight): void {
   const d = v.detail ?? {},
     n = v.shape.outer.length,
     eave = ground + v.eave_m;
   // Edges by length: red trim band, then a door and windows on the longest ones.
   // Small decorative volumes (chimneys, dormers, porches) have no openings.
   if (d.openings === 'none' || v.minor) return;
+  if (roof instanceof RoofBuilder && hasHallFront(v)) return hallFront(roof, v, ground, id, out, street?.edge);
   // The wall of a volume standing on another one starts at its base: openings are measured from there, and it has no door.
+  // A store on stones or posts has its door at its own floor.
   const raised = v.base_m ?? 0,
     foot = ground + raised,
+    carried = raised && !onStones(v),
+    floor = carried ? ground : foot,
     wall = v.eave_m - raised;
   const facade = v.shape.outer,
     batter = d.form === 'battered' ? { center: ringCentre(facade), ground: foot, height: wall } : undefined;
   // A felt tent has one framed door and no window: its daylight comes by the smoke ring.
   const tent = v.cover === 'felt';
-  const edges = facade
-    .map((a, i) => {
-      const b = facade[(i + 1) % n];
-      return { a, b, l: Math.hypot(b.x - a.x, b.y - a.y) };
-    })
-    .filter(e => e.l >= (tent ? 0.9 : 2.2))
-    .sort((x, y) => y.l - x.l);
+  const sides = facade
+      .map((a, i) => {
+        const b = facade[(i + 1) % n];
+        return { a, b, l: Math.hypot(b.x - a.x, b.y - a.y) };
+      })
+      .sort((x, y) => y.l - x.l),
+    // The short facets of a round hut hold its door.
+    round = tent || v.roof === 'cone' || (n >= 8 && sides[0].l < 2.2),
+    edges = sides.filter(e => e.l >= (round ? 0.9 : 2.2));
+  // The longest edges of a row house are usually party walls.
+  const preferred = street && edges.find(e => e.a === facade[street.edge]);
+  if (preferred) edges.unshift(...edges.splice(edges.indexOf(preferred), 1));
   const h = hash(id),
     front = frontRhythm(id),
     storey = wall / Math.max(1, v.floors),
@@ -255,55 +317,63 @@ function openings(roof: RoofBuilder | FacadeLayout, v: ResolvedVolume, ground: n
       h = groundAt!(e.a.x + ux * s + uy * out * 0.3, e.a.y + uy * s - ux * out * 0.3);
     return Number.isFinite(h) ? h : -Infinity;
   };
-  let windows = 0,
-    doors = 0;
-  const cap = body ? 24 : 10,
-    faces = groundAt ? edges.length : hut ? 1 : body ? 4 : 2;
+  // The door of the main body never opens behind another one that stands against it: it takes the first free stretch of wall.
+  const main = !!v.beside?.every(w => Math.abs(ringArea(w.shape.outer)) <= Math.abs(ringArea(facade)));
+  const covered = (e: (typeof edges)[number], s: number, height: number): boolean => main && shutBefore(v, { x: e.a.x + ((e.b.x - e.a.x) * s + (e.b.y - e.a.y) * out * 0.3) / e.l, y: e.a.y + ((e.b.y - e.a.y) * s - (e.b.x - e.a.x) * out * 0.3) / e.l }, 0.3, height);
+  let doors = 0;
+  // The most windows a floor of one wall has.
+  const most = body ? 24 : 10,
+    faces = groundAt ? edges.length : hut ? 1 : 4;
   edges.slice(0, faces).forEach((e, k) => {
     // On a slope the door takes the next wall where the longest ones are in the hill.
-    if (k >= (hut ? 1 : body ? 4 : 2) && doors) return;
-    const doorW = Math.min(tent ? 0.9 * e.l : Infinity, (hut ? 0.8 : 1.0) * scale),
+    if (k >= (hut ? 1 : 4) && doors) return;
+    const facet = tent || e.l < 2.2;
+    if (facet && doors) return;
+    const doorW = Math.min(facet ? 0.9 * e.l : Infinity, (hut ? 0.8 : 1.0) * scale),
       doorH = (hut ? 1.6 : 2.1) * scale,
-      doorAt = tent ? (e.l - doorW) / 2 : Math.max(0.3, Math.min(e.l - doorW - 0.3, (((h >>> (k * 3)) % 100) / 100) * e.l)),
-      step = groundAt ? Math.max(ground, outside(e, doorAt + doorW / 2)) : ground,
+      wanted = facet ? (e.l - doorW) / 2 : Math.max(0.3, Math.min(e.l - doorW - 0.3, preferred === e && street ? street.along - doorW / 2 : (((h >>> (k * 3)) % 100) / 100) * e.l)),
+      free = [wanted, ...(doors || facet ? [] : [0.5, 0.25, 0.75, 0.08, 0.92].map(t => Math.max(0.3, Math.min(e.l - doorW - 0.3, t * e.l - doorW / 2))))].find(s => !covered(e, s + doorW / 2, doorH)),
+      doorAt = free ?? wanted,
+      step = groundAt ? Math.max(floor, outside(e, doorAt + doorW / 2)) : floor,
       lintel = Math.min(step + doorH, ground + v.eave_m - 0.2);
-    const door = !raised && (k === 0 || !doors || (h >>> 5) % 3 === 0) && (step === ground || lintel - step >= Math.min(LEAST_DOOR_M, doorH));
+    const door = !carried && free !== undefined && (k === 0 || !doors || (h >>> 5) % 3 === 0) && (step === floor || lintel - step >= Math.min(LEAST_DOOR_M, doorH));
     if (door) {
+      if (!doors && d.stilts_m && roof instanceof RoofBuilder) deckSteps(roof, e.a, e.b, out, doorAt + doorW / 2, doorW + 0.2, ground, ground - d.stilts_m, 'city3d:wall:wood@97724e', stepsAt);
       doors++;
       facadeDoor(roof, e.a, e.b, out, doorAt, doorAt + doorW, step + 0.02, lintel, 0.04, (h >>> 9) % 4 ? LIT_WINDOW : OPENING, batter); // three doors in four stand open on a lit room at night
     }
     if (hut || d.openings === 'door') return;
     // Openness (culture data): massive warm-climate walls get fewer, smaller windows, spaced by 1/openness and thinned on the street floor.
-    const medina = v.roof === 'flat',
-      open = d.openness ?? 1,
+    const open = d.openness ?? 1,
+      medina = v.roof === 'flat' && open < 0.8,
       gap = ((medina ? 3.4 : body ? 2.4 : 2.6) * scale * front.gap * Math.max(1, front.wide)) / open,
-      count = Math.floor((e.l - 1) / gap);
+      count = Math.min(most, Math.floor((e.l - 1) / gap));
     const ww = (medina ? (body ? 0.7 : 0.4) : body ? 0.9 : 0.85) * scale * (0.7 + 0.3 * open) * front.wide,
       sill = Math.min((medina ? (body ? 1.4 : 1.8) : body ? 0.9 : 1.0) * scale, body ? storey * 0.32 : Infinity),
       full = Math.min((medina ? (body ? 0.9 : 0.55) : body ? 1.2 : 1.1) * scale * (0.8 + 0.2 * open) * front.tall, body ? storey * 0.5 : Infinity, Math.max(0.5 * scale, storey - sill - 0.3)),
       paired = front.paired && count > 1 && !medina;
-    for (let f = medina ? 1 : 0; f < v.floors && windows < cap; f++)
-      for (let c = 0; c < count && windows < cap; c++) {
+    for (let f = medina ? 1 : 0; f < v.floors; f++)
+      for (let c = 0; c < count; c++) {
         const near = paired && (c % 2 || c + 1 < count) ? (c % 2 ? -1 : 1) * Math.max(0, ((e.l - 1) / count - ww - 0.35) / 2) : 0,
           s = 0.5 + ((c + 0.5) * (e.l - 1)) / count - ww / 2 + near,
           z0 = f * storey + sill,
           wh = f > 1 && f === v.floors - 1 ? full * front.attic : full;
         if (z0 + wh > wall - 0.25 || (medina && (h >>> (c + f)) % 3 === 0)) continue;
         if (f === 0 && open < 1 && ((h >>> (c + 7 * k)) % 100) / 100 >= open * open) continue;
-        if (f === 0 && !raised && s < doorAt + doorW + 0.3 && s + ww > doorAt - 0.3) continue;
+        if (f === 0 && !carried && s < doorAt + doorW + 0.3 && s + ww > doorAt - 0.3) continue;
         if (groundAt && (outside(e, s + ww / 2) > foot + z0 - CLEAR_M || (door && foot + z0 < lintel + 0.2 && s < doorAt + doorW + 0.3 && s + ww > doorAt - 0.3))) continue;
+        if (v.beside && [s + 0.1, s + ww / 2, s + ww - 0.1].some(t => standsBefore(v, { x: e.a.x + ((e.b.x - e.a.x) * t + (e.b.y - e.a.y) * out * 0.3) / e.l, y: e.a.y + ((e.b.y - e.a.y) * t - (e.b.x - e.a.x) * out * 0.3) / e.l }, raised + z0, raised + z0 + wh))) continue;
         // One window in two is lit at night, the same ones at every redraw.
         const lit = (Math.imul(h ^ (c * 73 + f * 151 + k * 283 + 1), 2654435761) >>> 0) % 2 === 0;
-        facadeQuad(roof, e.a, e.b, out, s, s + ww, foot + z0, foot + z0 + wh, 0.04, lit ? LIT_WINDOW : OPENING, batter);
-        windows++;
+        facadeQuad(roof, e.a, e.b, out, s, s + ww, foot + z0, foot + z0 + wh, 0.04, d.boarded ? BOARDS : lit ? LIT_WINDOW : OPENING, batter);
       }
   });
-  if (groundAt && cellar && !raised && !batter && !tent) lowerStorey(roof, edges, out, ground, outside, h);
+  if (groundAt && cellar && !raised && !batter && !tent) lowerStorey(roof, edges, out, ground, outside, h, d.boarded);
 }
 
 /** Openings of the storeys under the floor, on the walls the hill leaves bare downhill: windows level along each wall, and a
  * door at the ground where a whole storey stands free. */
-function lowerStorey(roof: RoofBuilder | FacadeLayout, edges: readonly { a: Point; b: Point; l: number }[], out: number, floor: number, outside: (e: { a: Point; b: Point; l: number }, s: number) => number, h: number): void {
+function lowerStorey(roof: RoofBuilder | FacadeLayout, edges: readonly { a: Point; b: Point; l: number }[], out: number, floor: number, outside: (e: { a: Point; b: Point; l: number }, s: number) => number, h: number, boarded?: boolean): void {
   let doors = 0;
   for (const e of edges) {
     const count = Math.max(1, Math.floor((e.l - 0.6) / 2.8));
@@ -317,7 +387,8 @@ function lowerStorey(roof: RoofBuilder | FacadeLayout, edges: readonly { a: Poin
         facadeDoor(roof, e.a, e.b, out, s - 0.5, s + 0.5, floor - bare + 0.02, Math.min(floor - 0.2, floor - bare + 2.1), 0.04, OPENING);
         continue;
       }
-      for (let top = 0.4, storey = 0; top + 0.8 + CLEAR_M < bare && storey < 6; top += CITY3D_LEVEL_M, storey++) facadeQuad(roof, e.a, e.b, out, s - 0.35, s + 0.35, floor - top - 0.75, floor - top, 0.04, ((h >>> ((c + storey) % 24)) & 3) === 0 ? LIT_WINDOW : OPENING);
+      for (let top = 0.4, storey = 0; top + 0.8 + CLEAR_M < bare && storey < 6; top += CITY3D_LEVEL_M, storey++)
+        facadeQuad(roof, e.a, e.b, out, s - 0.35, s + 0.35, floor - top - 0.75, floor - top, 0.04, boarded ? BOARDS : ((h >>> ((c + storey) % 24)) & 3) === 0 ? LIT_WINDOW : OPENING);
     }
   }
 }

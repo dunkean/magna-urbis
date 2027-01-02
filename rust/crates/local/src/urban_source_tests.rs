@@ -72,6 +72,11 @@ fn same_json(left: &Value, right: &Value, path: &str) {
                 same_json(a, b, &format!("{path}[{index}]"));
             }
         }
+        // A request that carries its geometry as text loses the last bits of some numbers; the retained one does not.
+        (Value::Number(a), Value::Number(b)) => {
+            let (a, b) = (a.as_f64().unwrap(), b.as_f64().unwrap());
+            assert!((a - b).abs() <= 1e-9 * a.abs().max(1.0), "{path}: {a} and {b}");
+        }
         _ => assert_eq!(left, right, "{path}"),
     }
 }
@@ -154,9 +159,7 @@ fn retained_source_routes_share_geometry_validate_keys_and_expire_before_replace
             .contains(&json!("urban.retained-source"))
     );
     let raw_layouts = fixture_layouts();
-    // Match quarters' existing decimal-normalized layoutsId cache.
-    let layouts: Arc<Vec<urban::Layout>> =
-        Arc::new(decode(&serde_json::to_vec(&raw_layouts).unwrap()).unwrap());
+    let layouts: Arc<Vec<urban::Layout>> = Arc::new(value(&raw_layouts).unwrap());
     let owner = sessions.lock().unwrap().existing("urban-owner").unwrap();
     {
         let mut state = owner.lock().unwrap();

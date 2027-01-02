@@ -24,7 +24,7 @@ float crownOutline(Crown c, vec2 n, float aa, bool spire) {
 
 void hitAdd(inout Hit hit, Crown c, vec2 world, float aa, float umbrella) {
   vec2 d = world - c.centre;
-  bool spire = c.needle && zone() != 1;
+  bool spire = c.species == 0;
   bool projected = textureSize(uForestPlans, 0).x > 1;
   if (spire && !projected) {
     float reach = min(length(d) / max(c.radius, 0.001), 1.0);
@@ -35,10 +35,11 @@ void hitAdd(inout Hit hit, Crown c, vec2 world, float aa, float umbrella) {
   vec2 radial = d / max(dist, 1e-4);
   float radius, alpha;
   vec2 projection = vec2(0.0);
+  vec3 facing = vec3(0.0);
   if (projected) {
     vec2 frame = planFrame(c);
     radius = frame.y;
-    vec3 samplePlan = planSample(c, d, frame, aa);
+    vec3 samplePlan = planSample(c.species > 0, c.phases.xy, d, frame, aa, facing);
     alpha = samplePlan.x;
     projection = samplePlan.yz;
   } else {
@@ -50,14 +51,18 @@ void hitAdd(inout Hit hit, Crown c, vec2 world, float aa, float umbrella) {
   hit.cover = 1.0 - (1.0 - hit.cover) * (1.0 - alpha);
   float rel = min(dist / radius, 1.0), r2 = rel * rel, tip = sqrt(r2 + 0.006);
   float top = c.height - c.depth * (spire ? tip : mix(r2, r2 * r2, umbrella));
-  if (hit.has && hit.top >= top) return;
+  // A picture lies whole over the crowns it overtops, as the standing trees do; the domes of the analytic crowns meet along a seam.
+  float rank = projected ? c.height + 0.5 * draw(c.id, 8) : top;
+  if (hit.has && hit.rank >= rank) return;
+  hit.rank = rank;
   float slope = c.depth / c.radius * (spire ? rel / tip : mix(2.0 * rel, 4.0 * r2 * rel, umbrella));
   hit.has = true;
   hit.crown = c;
   hit.top = max(top, 0.0);
   hit.relative = rel;
   hit.projection = projection;
-  hit.slope = -slope * radial;
+  // A picture that tells how its foliage faces gives the slope; 0.48 is taken back in crownShade.
+  hit.slope = facing.z > 0.0 ? -facing.xy / (0.48 * max(0.55, sqrt(max(0.0, 1.0 - dot(facing.xy, facing.xy))))) : -slope * radial;
 }
 
 Hit hitNone() {
@@ -97,11 +102,11 @@ Hit forestHit(vec2 world, float fp) {
     if (cell.x > hi.x || cell.y > hi.y) continue;
     uvec2 u = uvec2(crownTorus(cell, n));
     uvec4 t = texelFetch(uCrownCell0, ivec2(header[level].yz + (u >> 2u)), 0);
-    uint bit = (u.y & 3u) * 4u + (u.x & 3u);
+    uint held = (t[u.y & 3u] >> (8u * (u.x & 3u))) & 255u;
     // hitAdd ignores a crown from 2 radii + aa (a needle crown shifts its centre by up to 0.17 radius), and no crown is wider
     // than 1.14 spacings: skip building those.
-    if (((t.x >> bit) & 1u) == 0u || distance(world, crownCentre(cell, level, spacing)) >= 2.5 * spacing + aa) continue;
-    hitAdd(hit, forestCrown(cell, level, spacing, false, ((t.y >> bit) & 1u) != 0u), world, aa, umbrella);
+    if (held == 0u || distance(world, crownCentre(cell, level, spacing)) >= 2.5 * spacing + aa) continue;
+    hitAdd(hit, forestCrown(cell, level, spacing, false, held > 127u, int(held & 127u) - 1), world, aa, umbrella);
   }
   return hit;
 }

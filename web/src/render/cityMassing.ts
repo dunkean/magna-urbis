@@ -12,6 +12,7 @@ import type { RoofOutline } from './roofOutline';
 import { intersection, intersectionS, unionS } from '../gen/geo/bool';
 import { earcut } from './cityGlEarcut';
 import { pointInRing } from './util';
+import { shapePlan, type ShapePlan } from './shapes/planRecord';
 type Shape = Surface[number];
 
 export const GROUND_SHADOW_EAST_PER_METRE = 0.9;
@@ -33,9 +34,13 @@ interface MassingFeature {
   angle: number;
   turn?: number;
 }
+/** A public building the engine laid on the plan of its own people (massing.rs `own`): it is kept as it is. */
+export const ownForm = (massing: unknown): boolean => Array.isArray(massing) && massing.some(piece => (piece as { own?: boolean } | null)?.own === true);
+
 /** Detail of a volume decided in Rust: parapet above a flat eave, roof-top features, hut roof overhang, trim colour. */
 export interface VolumeDetail {
-  openings?: 'none' | 'door';
+  openings?: 'none' | 'door' | 'posts' | 'arches' | 'round' | 'pointed' | 'tall';
+  /** Its windows are closed with boards: its people had no glass. */ boarded?: boolean;
   parapet_m?: number;
   features?: MassingFeature[];
   overhang_m?: number;
@@ -76,6 +81,10 @@ interface MassingVolume extends VolumeDetail {
   roof_form?: string;
   /** Wall colour this volume asks for, "#rrggbb" (default: the piece's). */
   tint?: string;
+  /** A home that is no box under a roof: its whole solid is built from this plan (shapes/plan.ts). */
+  plan?: unknown;
+  /** Part of the solid of that plan, here for the map alone. */
+  of_plan?: boolean;
 }
 export interface MassingPiece {
   /** An open working floor, with optional post-supported cover. */
@@ -83,7 +92,7 @@ export interface MassingPiece {
   /** Wall colour the building asks for, "#rrggbb" sRGB (beige ashlar, a grey of concrete, the accent of a tower);
    * absent: the colour of its wall material and culture. Renderers pull the wall most of the way to it. */
   tint?: string;
-  openings?: 'none' | 'door';
+  openings?: 'none' | 'door' | 'posts' | 'arches' | 'round' | 'pointed' | 'tall';
   floors: number;
   eave_m: number;
   rise_m: number;
@@ -166,9 +175,12 @@ export interface ResolvedVolume {
   minor?: boolean;
   roof_form?: string;
   /** Wall colour asked for the volume ("#rrggbb", validated). */ tint?: string;
+  plan?: ShapePlan;
+  ofPlan?: true;
+  /** The other volumes of the building that touch this one (city3d/besideVolumes.ts). */ beside?: readonly ResolvedVolume[];
 }
 /** A wall tint as the massing sends it, or undefined when it is not "#rrggbb". */
-const wallTint = (value: unknown): string | undefined => (typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value.toLowerCase() : undefined);
+export const wallTint = (value: unknown): string | undefined => (typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value.toLowerCase() : undefined);
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const clamp01 = (v: unknown, d = 0.5): number => (finite(v) ? Math.max(0, Math.min(1, v)) : d);
 /** Faces sent as flat `[x, y, z, ...]` arrays; undefined when the list or any face of it is malformed. */
@@ -275,6 +287,9 @@ export function pieceVolumes(shape: Shape, m: MassingPiece, deferFaces = false):
       const tint = wallTint(v.tint) ?? wallTint(m.tint);
       if (tint) resolved.tint = tint;
       if (typeof v.roof_form === 'string') resolved.roof_form = v.roof_form;
+      const plan = shapePlan(v.plan);
+      if (plan) resolved.plan = plan;
+      if (v.of_plan === true) resolved.ofPlan = true;
     }
   // Older city saves split flat or domed courtyard houses using only the
   // outside wall. Keep authored wings and bridges, but never let a solid
@@ -376,15 +391,8 @@ export function scaledRing(ring: readonly Point[], scale: number): Point[] {
   const c = centroid(ring);
   return ring.map(p => ({ x: c.x + (p.x - c.x) * scale, y: c.y + (p.y - c.y) * scale }));
 }
-export function stiltDeck(ring: readonly Point[]): Point[] {
-  const c = centroid(ring);
-  return ring.map(p => {
-    const dx = p.x - c.x,
-      dy = p.y - c.y,
-      l = Math.hypot(dx, dy) || 1;
-    return { x: p.x + (dx / l) * 0.65, y: p.y + (dy / l) * 0.65 };
-  });
-}
+export const DECK_M = 0.6;
+export const stiltDeck = (ring: readonly Point[]): Point[] => insetRing(ring, -DECK_M, true);
 export const stiltSupports = (ring: readonly Point[]): Point[] => stiltDeck(ring).filter((_, i) => i % Math.max(1, Math.ceil(ring.length / 4)) === 0);
 
 // ---------------------------------------------------------------- pitched roofs

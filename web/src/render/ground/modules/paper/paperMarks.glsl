@@ -147,7 +147,11 @@ vec3 paperMarkPaint(PaperMark m, vec3 color, vec2 world, float fp, float visible
   if (!inCrown && (uPaperMarks_shadow <= 0.0 || max(abs(local.x - shadowOffset.x), abs(local.y - shadowOffset.y)) > extent)) return color;
   int family = m.kind == PAPER_NEEDLE ? 1 : m.kind == PAPER_BARE ? 2 : m.kind == PAPER_PALM ? 3 : m.kind == PAPER_SHRUB ? 4 : fract(m.variant * 5.3) < 0.18 ? 5 : 0;
   vec2 range = uPaperBrushFamily[family];
-  int brush = int(range.x) + int(fract(m.variant * 7.13) * range.y);
+  int brush = int(range.x) + int(fract(m.variant * 7.13) * range.y), shape = drawnShape(brush);
+  if (shape >= 0) {
+    if (paperMarkOnBank && length(local) < 1.0) paperBankCrown = max(paperBankCrown, visible);
+    return paperCrown(color, 1, shape, int(m.variant * 256.0 + 0.5), local, m.fill, uPaperMarks_snow, m.radius, fp, visible);
+  }
   float turn = fract(m.variant * 3.71) * 6.2831855;
   vec2 cs = vec2(cos(turn), sin(turn));
   int level = clamp(int(floor(log2(2.0 * m.radius / (PAPER_BRUSH_SPAN * fp) / 8.0) + 0.75)), 0, 3);

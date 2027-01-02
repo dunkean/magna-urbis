@@ -22,6 +22,7 @@ import { roleFamily } from '../look';
 import { CityAllocation, CityScene, CityBuilding, CityBuildings, CityRoofShape } from './contract';
 import { surfaceBox, SpatialBins } from './geometry';
 import { AllocationContract } from './scene';
+import { houseKey } from '../../buildingPalette';
 
 /** Split a pan side at the ends of each visible stretch so both renderers can use the same outline. */
 function roofShape(face: PlanRoofFace): CityRoofShape {
@@ -194,7 +195,7 @@ export function buildCityBuildings(batch: Pick<PlacementBatch, 'buildings'> | un
       building,
       ruins: ruinFootprint(building.footprint, programme, massing),
       stilts: volumes?.some(v => (v.detail?.stilts_m ?? 0) > 0),
-      age: idUnit(building.id, 0x51ed),
+      age: idUnit(houseKey(building), 0x51ed),
       marks: millMarks(volumes),
       material: { culture, wall: first?.wall ?? '', cover: first?.cover ?? '', tone: first?.tone ?? 0.5, tint: first?.tint },
     });
@@ -232,7 +233,7 @@ export function buildCityBuildings(batch: Pick<PlacementBatch, 'buildings'> | un
       for (const p of face.points) if (p.z > top) top = p.z;
       tops.set(key, top);
     }
-    const snowSeed = Math.round(idUnit(building.id, 0x2b7) * 0xffff);
+    const snowSeed = Math.round(idUnit(houseKey(building), 0x2b7) * 0xffff);
     let mantles: Map<NonNullable<PlanRoofFace['snowSource']>, ReturnType<typeof roofSnowPatches>> | undefined;
     for (const face of planned.flatMap((face, fi) => {
       const light = planFaceLight(face),

@@ -70,6 +70,9 @@ pub(in crate::urban) struct Tiers {
     pub count: [u32; 2],
     /// Each tier's ring is the one below scaled by `1 - inset`.
     pub inset: f64,
+    /// Width of the last tier as a share of the first (0: from `inset`), and how the sides go there: 1 straight, more bulges out, less curves in.
+    pub to: f64,
+    pub bow: f64,
     /// Share of the whole height the first tier takes (0: equal tiers).
     pub first: f64,
     pub skirt: Option<Skirt>,
@@ -78,7 +81,7 @@ pub(in crate::urban) struct Tiers {
 }
 impl Default for Tiers {
     fn default() -> Self {
-        Tiers { count: [2, 3], inset: 0.2, first: 0.0, skirt: None, top: None }
+        Tiers { count: [2, 3], inset: 0.2, to: 0.0, bow: 1.0, first: 0.0, skirt: None, top: None }
     }
 }
 
@@ -108,10 +111,14 @@ pub(in crate::urban) struct MassRule {
     /// Wall and roof-cover material, or `culture`.
     pub wall: Option<String>,
     pub cover: Option<String>,
-    /// `none` (blind walls), `door` (a door, no window); absent: windows by storey.
+    /// `none` (blind walls), `door` (a door, no window), `posts` or `arches` (no wall: a pillared hall, an arcade); absent: windows by storey.
     pub openings: Option<String>,
+    /// `battlement`: merlons round a flat roof.
+    pub crown: Option<String>,
     /// A small decorative mass (porch, chimney, finial): renderers may drop it when zoomed out.
     pub minor: bool,
+    /// Part of the covered room a mosque prays in: a lot that holds none of them holds no mosque.
+    pub prayer: bool,
     /// Replace the footprint by a regular polygon of this many sides inscribed in it.
     pub round: Option<u32>,
     pub tiers: Option<Tiers>,
@@ -132,7 +139,7 @@ fn table() -> &'static File {
     static TABLE: OnceLock<File> = OnceLock::new();
     TABLE.get_or_init(|| {
         let mut all = File::default();
-        for name in ["roles_core", "roles_monuments_a", "roles_monuments_b", "roles_rural", "roles_modern"] {
+        for name in ["roles_core", "roles_monuments_a", "roles_monuments_b", "roles_rural", "roles_modern", "roles_seats", "roles_public"] {
             let file: File = crate::data::typed(name).unwrap_or_else(|e| panic!("{name}: {e}"));
             all.roles.extend(file.roles);
             for (key, rules) in file.overrides {

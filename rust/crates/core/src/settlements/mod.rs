@@ -342,6 +342,15 @@ impl Terrain {
                 }
             }
         }
+        // The working notes of the plan (journeys and network before the walls) end with the stage: nothing reads them later.
+        for structure in layouts.iter_mut().filter_map(|l| l.structure.as_mut()) {
+            structure.backbone = None;
+            structure.wall_source = None;
+        }
+        // Every later stage and the page take these numbers as they are.
+        if let Some(layout) = layouts.iter().find(|l| !finite(l)) {
+            return Err(format!("The plan of {} holds a coordinate that is not a number.", layout.key));
+        }
         Ok(layouts)
     }
     /// Physical placement intents from retained parcel/programme outputs.
@@ -760,6 +769,16 @@ pub fn extent_gap(a: u32, b: u32) -> f64 {
 fn smooth(v: f64, lo: f64, hi: f64) -> f64 {
     let t = ((v - lo) / (hi - lo)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
+}
+
+/// Whether the drawn geometry of a plan is made of numbers only.
+fn finite(layout: &crate::urban::Layout) -> bool {
+    let ring = |r: &[Point]| r.iter().all(|p| p.x.is_finite() && p.y.is_finite());
+    let shape = |s: &crate::urban::Shape| ring(&s.outer) && s.holes.iter().all(|h| ring(h));
+    layout.streets.iter().all(|s| ring(&s.path) && s.widths.iter().all(|w| w.is_finite()))
+        && layout.blocks.iter().all(|b| shape(&b.shape) && ring(&[b.axis]))
+        && layout.quarters.iter().all(|q| shape(&q.shape))
+        && layout.enclosures.iter().all(|e| ring(&e.path) && ring(&e.gates))
 }
 
 #[cfg(test)]

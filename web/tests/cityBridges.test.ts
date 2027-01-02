@@ -427,6 +427,13 @@ describe('bridge visibility and ownership', () => {
     expect(shown.roads!.every(r => r.kind === 'major' && r.width === 6 && r.path.every(p => p.x <= -40 + 1e-6 || p.x >= 140 - 1e-6))).toBe(true);
     // Same inputs, same arrays: the scene cache sees no change.
     expect(cityRegionalNetwork(roads, bridges, [city])).toBe(shown);
+    // The editor's own list of the same roads is not cut again, and takes nothing from the map's.
+    const edited = cityRegionalNetwork([{ ...road, pickIndex: 0 }], bridges, [city]);
+    expect(edited.roads!.map(r => r.pickIndex)).toEqual(shown.roads!.map(() => 0));
+    expect(edited.roads!.every((r, i) => r.path === shown.roads![i].path)).toBe(true);
+    expect(cityRegionalNetwork(roads, bridges, [city])).toBe(shown);
+    // A wider road is another network.
+    expect(cityRegionalNetwork([{ ...road, width: 9 }], bridges, [city]).roads!.every(r => r.width === 9)).toBe(true);
   });
 
   it('cuts a regional road under the deck a town replaced, kinks included', () => {

@@ -6,7 +6,7 @@
 import type { Point } from '../../../rust/bridge/urban';
 import type { CityPalette } from './city/model/contract';
 import type { YardBoundary } from './cityLotEnclosures';
-import { traceYardRuns, yardStyle, type YardGate, type YardRun } from './yardStyle';
+import { lookKey, traceYardRuns, yardStyle, type YardGate, type YardRun } from './yardStyle';
 import { META, orderedStrokes, putPolyline, STROKE_STRIDE, strokeWriter, type CityGlStrokes } from './cityGlBuild';
 
 export interface CityGlYards {
@@ -33,7 +33,7 @@ export class YardStrokeBuilder {
   private lookIndex = new Map<string, number>();
   constructor(private origin: Point) {}
   private look(e: YardBoundary): number {
-    const key = `${e.material}/${e.culture ?? ''}/${e.fenceStyle ?? ''}`;
+    const key = lookKey(e);
     let look = this.lookIndex.get(key);
     if (look === undefined) {
       this.lookIndex.set(key, (look = this.looks.length));
@@ -46,7 +46,7 @@ export class YardStrokeBuilder {
     const w = strokeWriter(runs.reduce((n, r) => n + r.path.length, 0));
     for (const { path, closed, source: e } of runs) {
       const look = this.look(e),
-        style = yardStyle(e.material, e.culture, 'terrain', e.fenceStyle);
+        style = yardStyle(e, 'terrain');
       putPolyline(w, closed ? [...path, path[0]] : path, this.origin, style.width, style.minPx, look, e.material === 'fence' ? META.dashed : 0, !closed);
     }
     return w.buffer.slice(0, w.n * STROKE_STRIDE * 4);
@@ -58,7 +58,7 @@ export class YardStrokeBuilder {
       const look = this.look(e),
         len = Math.hypot(b.x - a.x, b.y - a.y);
       if (!(len > 0)) continue;
-      const style = yardStyle(e.material, e.culture, 'terrain', e.fenceStyle),
+      const style = yardStyle(e, 'terrain'),
         nx = (-(b.y - a.y) / len) * JAMB,
         ny = ((b.x - a.x) / len) * JAMB;
       for (const p of [a, b])
@@ -110,7 +110,7 @@ export function yardColors(looks: readonly YardBoundary[], palette: CityPalette)
     out[i * 4 + 3] = Math.round(Math.max(0, Math.min(1, alpha)) * 255);
   };
   looks.forEach((e, i) => {
-    const s = yardStyle(e.material, e.culture, palette, e.fenceStyle);
+    const s = yardStyle(e, palette);
     put(line, i, s.color, s.alpha);
     put(jamb, i, s.jamb, 1);
   });

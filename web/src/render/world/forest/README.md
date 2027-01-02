@@ -1,35 +1,26 @@
-# Satellite forest source
+# Forest pictures
 
-The nine tree forms in `crowns.webp`, `crowns-compact.webp` and `crowns-small.webp` are generated offline. The oaks, ash and pines come from Daniel Greenheck's [EZ Tree](https://github.com/dgreenheck/ez-tree) 1.1.0, MIT, including the generator, presets and their bark and foliage textures. Its license accompanies the atlas in [`licenses/ez-tree.txt`](../../../ui/public/licenses/ez-tree.txt). The acacias and date palms are original procedural models in `scripts/bake_forest.mjs`. They use seeded branch geometry and their own leaf masks. The bake uses [Three.js](https://threejs.org/) 0.167.1. Neither package is needed at runtime.
+Every picture here is drawn by the scripts of this repository. No outside model or texture is used.
 
-Rebuild from the web directory using the commands in `scripts/bake_forest.mjs`. Seeds, branching, growth and camera settings are in that script. Pixel results can differ between GPU drivers and Chrome WebP encoders.
+| File | Made by | Holds |
+| --- | --- | --- |
+| `species/<name>.webp`, `-compact`, `-small` | `scripts/bake_forest_species.mjs` | the species but the fir, grown by `scripts/forest_species.mjs` and `scripts/forest_stems.mjs` from the traits in `scripts/forest_traits.mjs`, which name their sources |
+| `species/species.json`, `species/sprays.bin` | `scripts/bake_forest_species.mjs` | proportions and bark; boughs and sprays of the near trees |
+| `town-plans.webp` | `scripts/bake_forest_species.mjs`, last | the crowns of the flat map |
+| `looks.json` | by hand | heights and sides of the pictures, and the constants the scripts share with the shaders |
 
-## Row layout
+The fir is modelled in the shader (`treeCrown.ts`); `scripts/forest_fir.mjs` draws its crown from above. Commands are at the top of each script. Run `bake_forest_species.mjs` last. Chrome's WebP encoder may change bytes between versions.
 
-Rows are numbered from zero at the top. Keep the order in sync with `forestSheets.ts` and regenerate `tips.ts` with the images.
+`web/src/render/vegetation/species.ts` numbers the species, and `stands.json` beside it says which of them stand where. Its tables named after a climate and a plant take the place of that climate on the maps of some peoples: cacti in the dry Americas, tree euphorbias in eastern and southern Africa and in Rajasthan.
 
-| Row | Tree | Seed | Profile |
-| --- | --- | ---: | --- |
-| 0 | Medium oak | 461 | Rounded deciduous crown |
-| 1 | Ash | 8167 | Narrow upright crown |
-| 2 | Large oak | 763 | Heavy spreading crown |
-| 3 | Table acacia | 3394 | High fork at 3.3 m and a spreading umbrella |
-| 4 | Medium pine | 5619 | Low branches |
-| 5 | Large pine | 703 | Higher branches |
-| 6 | Forked acacia | 4403 | Low fork at 2.5 m and two lower wings |
-| 7 | Tall date palm | 7829 | 9.18 m stipe with 32 fronds |
-| 8 | Short date palm | 17173 | 6.4 m stipe with 37 fronds |
+## Strips
 
-The two acacias branch into three main leaders at unequal heights. Each carries two swept arms, with separate terminal fans and irregular clusters of compound foliage. The high umbrella and the low spreading tree use the same projections for the overhead stamps, standing cards and distant profiles. Low savanna hedges and gallery shrubs use broadleaf crowns with their stems recessed. Date palm fronds emerge in a spiral around one stipe. The young central spears stand upright and the older fronds arch outward and down. Two alternating rows of folded, tapered leaflets follow each midrib. The leaflets, old petiole bases, trunk scars and hanging fruit strands all project from the same geometry in every view.
+A strip has 14 cells of 256, 128 or 64 pixels; the graphics budget decides the size. A climate zone loads the strips of its own species only, one row each (nine at most: 42, 10.5 or 2.6 MiB in RGBA8 with mipmaps), and frees them when the zone changes.
 
-## Projection and scale
+For the grown species, cells 0 to 10 show the whole tree from several heights and sides, cell 11 the crown from straight above, cell 12 the same without leaves, cell 13 one spray. In the foliage of cells 0 to 11 green is the tone; the shares of red and blue say how far the leaves face the right and the top of the picture, so that the scene's sun lights each lobe. Bark keeps red above green. Trees taller on screen than a picture has pixels give way to their own boughs and sprays (`forestSprays.ts`, `treesNear.ts`), lit the same way.
 
-The script reports each model's height and horizontal half-extent in source units. It scales horizontal axes together to a maximum half-extent of 0.965 and places the foot at −0.97 and the highest shoot at +0.97 along the vertical axis. The client scales that frame to each planted tree. The 24 shoot centres per row in `tips.ts` come from the projected model's own foliage in local east, south and up coordinates.
+Cacti and tree euphorbias are stems alone; a pad of a prickly pear and a piece of a palm frond count as sprays.
 
-Each row contains 14 cells. The first 12 hold three mutually perpendicular projections, each split into three depth intervals followed by an unsplit profile. The last two hold a periodic twig texture and one isolated shoot. The closest two meshes use the split projections and a separate tapering stem. The far mesh uses the three complete profiles. All three are anchored to the root and rotate with the tree. The bake uses the complete tree's sky exposure to shade every slice. The client adds time of day, haze, seasonal colours and relief.
+## Flat map
 
-The GPU budget determines the cell size. Cells of 256, 128 and 64 pixels give sheets of 3584 × 2304, 1792 × 1152 and 896 × 576 pixels, costing about 42, 10.5 and 2.625 MiB respectively in RGBA8 with mipmaps.
-
-The Satellite town map loads only `town-plans.webp` for its yard, court, square and park stamps. The bake packs the nine complete overhead projections (column 11, counted from zero) into the first three rows in model order. The fourth row repeats the first three trees with their leaves hidden for winter. Each cell measures 128 pixels. The whole sheet takes 1 MiB with mipmaps, and the renderer uses the same planting positions, rotations and frame sizes as the standing models.
-
-The Billboard 3D option selects the atlas in Satellite. Auto selects it at Extra detail. Bare winter limbs, orchard trees and artwork for the printed styles have their own rendering paths. Nearby Satellite plans show the same projected crowns as the orbit. From afar the forest returns to the ground material. Under heavy load, a single bounding quad reconstructs each distant tree from its three complete profiles. Only the original leafy and conifer forms add twig sprites at close range.
+`town-plans.webp` has cells of 256 pixels in 8 columns: a cell per species number, then (`PLAN_CELLS`) the second fir and the crowns without leaves. The ground and the town stamps read the facing of the leaves from it, as the standing trees do, so that a crown keeps its light when the view tilts.

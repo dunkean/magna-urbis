@@ -18,7 +18,9 @@ import { GARDEN_BED_WIDTH, GARDEN_PATH_WIDTH, townGardens } from './readableGard
 import type { CityBuildings, CityScene } from './city/model/contract';
 import type { CityRoofShape } from './city/model/contract';
 import { streetTraffic } from './city/streetTraffic';
-import { layoutStreetPavements } from './roadPavement';
+import { pavingMeta } from './city/streetPaving';
+import { layoutStreetPavements, layoutStreetPavings } from './roadPavement';
+import { pavedMouths, type PavedMouth } from './city/pavedMouths';
 import { isBoardwalk } from './cityGround';
 import { CROSSINGS, streetMinPx } from './city/look';
 import { earcut } from './cityGlEarcut';
@@ -492,7 +494,7 @@ export interface CityGlStrokes {
   bedMask?: number;
   changedStreetGeometry?: ReadonlySet<number>;
   /** Retained street geometry keyed by its feature index in the source scene. */
-  streets?: readonly { data: ArrayBuffer; rank: number; cell: number; box: CityGlBox4; bedMask: number; junctions?: readonly StreetJoin[] }[];
+  streets?: readonly { data: ArrayBuffer; rank: number; cell: number; box: CityGlBox4; bedMask: number; junctions?: readonly StreetJoin[]; mouth?: PavedMouth }[];
   /** Source feature to sorted instance record. Shared while ranks, cells and segment counts stay fixed. */
   streetSlots?: { part: number; offset: number; chunk: number }[];
   crossingStart?: number;
@@ -549,7 +551,8 @@ function writeStreet(w: ReturnType<typeof strokeWriter>, scene: CityScene, i: nu
     rank = Math.min(15, Math.max(0, s.rank)),
     layout = scene.layouts[s.layout],
     pavement = layoutStreetPavements(layout)?.[s.index],
-    traffic = streetTraffic(s, pavement, layout?.programme?.population),
+    paving = layoutStreetPavings(layout)?.[s.index],
+    traffic = paving && paving.bond !== 'earth' ? undefined : streetTraffic(s, pavement, layout?.programme?.population),
     wear = traffic === 'cart' ? 1 : traffic === 'foot' ? 2 : traffic === 'stone' ? 3 : 0;
   let meta = (wear << 9) | rank;
   const region = regionalStreetKind(s.role, s.rank);
@@ -561,10 +564,35 @@ function writeStreet(w: ReturnType<typeof strokeWriter>, scene: CityScene, i: nu
   if (!STRUCTURE_ROLES.has(s.role)) meta |= META.ground;
   const paved = pavedRank(region ?? streetRank(s.role, s.rank), pavement);
   if (paved) meta |= META.paved;
-  meta |= streetBedClass(s.role, s.rank, paved) << 20;
+  meta |= (streetBedClass(region && paving ? 'street' : s.role, s.rank, paved) << 20) | pavingMeta(paving);
   if (s.role === 'track' || region === 'track') meta |= META.track;
   const widths = !surface || isBoardwalk(s.role) || !s.joined.widths.length ? s.width : s.joined.widths.map(x => (Number.isFinite(x) && x > 0 ? x : s.width));
-  putPolyline(w, s.joined.stroke, origin, widths, streetMinPx(s.role, s.rank, planPath), i, meta, true);
+  const mouth = surface && !planPath ? streetMouths(scene).get(i) : undefined;
+  if (!mouth) return putPolyline(w, s.joined.stroke, origin, widths, streetMinPx(s.role, s.rank, planPath), i, meta, true);
+  // The stroke leaves from the street's own end: the half width it runs on along another way gives place to the paving.
+  const { path, stroke } = s.joined,
+    from = mouth.start.length && stroke[0] !== path[0] ? 1 : 0,
+    to = mouth.end.length && stroke[stroke.length - 1] !== path[path.length - 1] ? stroke.length - 1 : stroke.length,
+    own = stroke.map((_, k) => (typeof widths === 'number' ? widths : (widths[k] ?? widths[widths.length - 1]))).slice(from, to);
+  const line = [...mouth.start.slice().reverse(), ...stroke.slice(from, to), ...mouth.end];
+  putPolyline(w, line, origin, [...mouth.start.map(() => own[0]), ...own, ...mouth.end.map(() => own[own.length - 1])], streetMinPx(s.role, s.rank, planPath), i, meta, true);
+}
+const sameMouth = (a: PavedMouth | undefined, b: PavedMouth | undefined): boolean => a === b || (!!a && !!b && samePoints(a.start, b.start) && samePoints(a.end, b.end));
+const samePoints = (a: readonly Point[], b: readonly Point[]): boolean => a.length === b.length && a.every((p, k) => p.x === b[k].x && p.y === b[k].y);
+const mouthCache = new WeakMap<CityScene['streets'], ReadonlyMap<number, PavedMouth>>();
+/** Where the paving of a street runs on to the next paved street (city/pavedMouths.ts). */
+function streetMouths(scene: CityScene): ReadonlyMap<number, PavedMouth> {
+  let held = mouthCache.get(scene.streets);
+  if (!held) {
+    const stone = (s: CityScene['streets'][number]): boolean => {
+      if (CROSSINGS.has(s.role) || STRUCTURE_ROLES.has(s.role)) return false;
+      const layout = scene.layouts[s.layout],
+        bond = layoutStreetPavings(layout)?.[s.index]?.bond;
+      return (!!bond && bond !== 'earth') || pavedRank(regionalStreetKind(s.role, s.rank) ?? streetRank(s.role, s.rank), layoutStreetPavements(layout)?.[s.index]);
+    };
+    mouthCache.set(scene.streets, (held = pavedMouths(scene.streets.map(s => ({ path: s.joined.path, width: s.width, stone: stone(s) })))));
+  }
+  return held;
 }
 
 type StreetJoin = { ring: readonly Point[]; loose: boolean };
@@ -615,12 +643,14 @@ export function orderedStrokes(parts: ArrayBuffer[], bytes = parts.reduce((n, p)
  * retained records on the GPU; joined geometry is packed only for the changed features. */
 export function buildStreetStrokes(scene: CityScene, origin: Point, surface = true, planPath = false, previous?: CityGlStrokes, changed?: ReadonlySet<number>): CityGlStrokes {
   const junctions = surface && !planPath ? streetJunctions(scene) : undefined;
-  // A change to a minor arm can also change the pieces owned by its major arm.
+  const mouths = surface && !planPath ? streetMouths(scene) : undefined;
+  // A change to a minor arm can also change the pieces owned by its major arm, and a moved earth way the paving laid along it.
   if (junctions && changed && previous?.streets) {
     const affected = new Set(changed);
     for (let i = 0; i < scene.streets.length; i++) {
       const before = previous.streets[i]?.junctions,
         after = junctions.get(i);
+      if (!sameMouth(previous.streets[i]?.mouth, mouths?.get(i))) affected.add(i);
       if (before === after) continue;
       if (
         before?.length !== after?.length ||
@@ -638,7 +668,8 @@ export function buildStreetStrokes(scene: CityScene, origin: Point, surface = tr
       held = previous?.streets?.[i];
     const box: CityGlBox4 = [Infinity, Infinity, -Infinity, -Infinity],
       joins = junctions?.get(i) ?? [],
-      w = strokeWriter(Math.max(0, s.joined.stroke.length - 1) + joins.reduce((n, piece) => n + piece.ring.length - 2, 0));
+      mouth = mouths?.get(i),
+      w = strokeWriter(Math.max(0, s.joined.stroke.length - 1) + (mouth ? mouth.start.length + mouth.end.length : 0) + joins.reduce((n, piece) => n + piece.ring.length - 2, 0));
     const include = (p: Point, reach: number): void => {
       box[0] = Math.min(box[0], p.x - reach);
       box[1] = Math.min(box[1], p.y - reach);
@@ -646,6 +677,7 @@ export function buildStreetStrokes(scene: CityScene, origin: Point, surface = tr
       box[3] = Math.max(box[3], p.y + reach);
     };
     for (let k = 0; k < s.joined.stroke.length; k++) include(s.joined.stroke[k], Math.max(s.width, s.joined.widths[k] || 0));
+    if (mouth) for (const p of [...mouth.start, ...mouth.end]) include(p, s.width);
     writeStreet(w, scene, i, origin, surface, planPath);
     const streetMeta = w.u[8] & ~(META.buttStart | META.buttEnd);
     for (const { ring, loose } of joins) {
@@ -681,6 +713,7 @@ export function buildStreetStrokes(scene: CityScene, origin: Point, surface = tr
       cell: cellKey(box, 256),
       bedMask: streetMeta & META.ground ? 1 << (streetMeta >>> 20) : 0,
       junctions: junctions?.get(i),
+      mouth,
     };
   };
   const records = previous?.streets && changed ? previous.streets.slice(0, scene.streets.length) : scene.streets.map((_, i) => make(i));

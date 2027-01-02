@@ -34,6 +34,7 @@ mod footprint;
 mod forms;
 mod fortification;
 mod fringe;
+pub mod functions;
 mod geography;
 mod generation_limits;
 mod springs;

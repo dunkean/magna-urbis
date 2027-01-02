@@ -3,6 +3,7 @@
  * display assembles them (v2/display/materialInputs.ts) and hands them over with each revision.
  */
 import type { MaterialRecipe } from '../style/spec';
+import type { Flora } from '../vegetation/species';
 
 export interface MaterialRaster<T extends Float32Array | Uint8Array> {
   x: number;
@@ -37,6 +38,8 @@ export interface MaterialConfiguration {
   riverRegime: boolean;
   cartographicRivers?: boolean;
   coldDesertPlots?: boolean;
+  /** Cacti or tree euphorbias on dry land. */
+  flora?: Flora;
   /** Use the horizontal projections of the 3D models for resolved physical tree crowns. */
   forestPlans?: boolean;
   rivers?: Float32Array;

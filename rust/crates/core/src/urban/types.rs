@@ -452,6 +452,10 @@ pub struct UrbanMetrics {
     pub shortfall_area: f64,
     pub components: usize,
     pub access_added: usize,
+    /// Block land as drawn, before the trim (m²): the reach of the occupation
+    /// gradient, one for every cut of the town. 0: the land of the blocks given.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub block_area: f64,
     /// Housing capacity plan (adaptive capacity), absent for explicit budgets.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capacity: Option<CapacityPlan>,
@@ -612,9 +616,6 @@ pub struct Partition {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PartitionDiagnostics {
-    pub covered_area: f64,
-    pub residual_area: f64,
-    pub overlap_area: f64,
     pub unserved_area: f64,
 }
 

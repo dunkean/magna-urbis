@@ -14,6 +14,7 @@ import { MAP_GPU_LIGHTER_EVENT, MAP_GPU_LIGHTER_MESSAGE } from '../../ui/glConte
 import { mountViewLoadingIndicator } from '../viewLoadingIndicator';
 import { $ } from './dom';
 import { handheldDevice } from '../../../../rust/bridge/deviceClass';
+import { scheduleAutosave } from '../autosave';
 
 registerMessages({ 'My styles': { en: 'My styles', fr: 'Mes styles' } });
 /** The style menu names the style in use: a preset, or a saved style (the project's own embedded one too, when this
@@ -74,12 +75,12 @@ export function createAppearanceActions(state: PageState, actions: PageActions) 
   async function refreshAppearance(): Promise<void> {
     adaptStyle(state.settings, state.world);
     state.workbenchLayout?.sync();
-    state.sceneControls.sync();
     const revision = ++state.renderRevision,
       ticket = ++wanted,
       appearanceStart = performance.now();
     let failed: unknown;
     state.renderControls.sync();
+    actions.syncDisplayWidgets();
     const status = $('#render-status');
     delete status.dataset.error;
     status.hidden = false;
@@ -87,9 +88,7 @@ export function createAppearanceActions(state: PageState, actions: PageActions) 
     try {
       await state.client.setAppearance(state.settings);
       if (revision !== state.renderRevision) return;
-      actions.syncDisplayWidgets();
       await state.client.displaySettled();
-      if (revision === state.renderRevision) state.renderControls.sync();
     } catch (error) {
       failed = error;
       if (revision === state.renderRevision) actions.reportAppearanceError(error);
@@ -119,6 +118,8 @@ export function createAppearanceActions(state: PageState, actions: PageActions) 
   /** Coalesce a burst of controls, giving cancellable Satellite season changes the next turn. */
   function scheduleAppearance(immediate = false): void {
     wanted++;
+    // A look is chosen for long: it is saved as an edit is.
+    scheduleAutosave();
     clearTimeout(state.renderTimer);
     document.removeEventListener('visibilitychange', runScheduledAppearance);
     state.renderTimer = setTimeout(runScheduledAppearance, immediate ? 0 : 120);

@@ -22,7 +22,7 @@ import { onPageLeft } from '../pageLeft';
 import type { PageActions, PageState } from './contract';
 import type { World } from '../../gen/types';
 import type { V2Settings } from '../contracts';
-import { EditHistory, cloneRecipe, historyShortcut, ownsTextUndo, townChoices, withTownChoices, type HistoryStep, type TownChoices } from '../editHistory';
+import { EditHistory, cloneRecipe, historyShortcut, ownsTextUndo, townChoices, withLook, withTownChoices, type HistoryStep, type TownChoices } from '../editHistory';
 import { nativeCityRecords } from '../nativeProducts';
 import { holdAutosave } from '../autosave';
 import { persistedSettings } from './machineDefault';
@@ -222,8 +222,7 @@ export function installEditHistory(state: PageState, actions: PageActions): Edit
       await restoreGuarded(head);
       return;
     }
-    const settings = cloneRecipe(state.cancelled ? head.settings : withTownChoices(head.settings, head.drawn));
-    state.settings = { ...settings, tracing: state.settings.tracing };
+    state.settings = withLook(cloneRecipe(state.cancelled ? head.settings : withTownChoices(head.settings, head.drawn)), state.settings);
     state.mods = cloneRecipe(head.mods);
     restoring = true;
     try {
@@ -291,9 +290,7 @@ export function installEditHistory(state: PageState, actions: PageActions): Edit
     }
     state.previewBase = undefined;
     state.labelBaseline = undefined;
-    // The tracing paper is no edit of the map: it stays through an undo.
-    const settings = cloneRecipe(townsOf(world) === townsOf(current) ? target.settings : withTownChoices(target.settings, target.drawn));
-    state.settings = { ...settings, tracing: state.settings.tracing };
+    state.settings = withLook(cloneRecipe(townsOf(world) === townsOf(current) ? target.settings : withTownChoices(target.settings, target.drawn)), state.settings);
     state.mods = cloneRecipe(target.mods);
     state.pristine = pristine;
     state.world = world;

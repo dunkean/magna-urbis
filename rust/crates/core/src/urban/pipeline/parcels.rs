@@ -83,23 +83,24 @@ pub(in crate::urban) fn cut_parcels(seed: &str, input: &Layout, config: &ParcelC
 }
 
 /// The slope ladder reads the programme on the finished lots. Run the same
-/// cut, edit reconciliation and informal settlement chain, but omit the
-/// block coverage overlay and reallocate the owned partition in place.
+/// cut, edit reconciliation and informal settlement chain, as a
+/// probe, and reallocate the owned partition in place.
 pub(in crate::urban) fn slope_parcels(seed: &str, input: &Layout) -> Result<Partition, String> {
-    let mut partition = trim_parcels(seed, input)?;
+    let mut partition = cut_parcels_inner(seed, input, &ParcelConfig::default(), false)?;
     programme::reallocate_one(input, &mut partition);
     Ok(partition)
 }
 
 /// The complete default partition used for occupied frontages. Trim consumes
-/// the lots and their programme, so it can omit the block coverage overlay.
+/// the lots and their programme; the block cuts stay for the lots stage, which
+/// reads the same town next.
 pub(in crate::urban) fn trim_parcels(seed: &str, input: &Layout) -> Result<Partition, String> {
     let config = ParcelConfig::default();
     validate_parcels(&config)?;
-    cut_parcels_inner(seed, input, &config, false)
+    cut_parcels_inner(seed, input, &config, true)
 }
 
-fn cut_parcels_inner(seed: &str, input: &Layout, config: &ParcelConfig, coverage: bool) -> Result<Partition, String> {
+fn cut_parcels_inner(seed: &str, input: &Layout, config: &ParcelConfig, published: bool) -> Result<Partition, String> {
     let source_config = config;
     // Structural block edits reshape the actual blocks once, before the cut;
     // the settings are then keyed by prepared index.
@@ -128,7 +129,7 @@ fn cut_parcels_inner(seed: &str, input: &Layout, config: &ParcelConfig, coverage
         "parcels",
     )?;
     let key_seed = format!("{seed}\u{1}settlement:{}", layout.key);
-    let generate = if coverage { parcels::generate } else { parcels::generate_probe };
+    let generate = if published { parcels::generate } else { parcels::generate_probe };
     // One lap per call, each with its own duration (`URBAN_PROFILE`).
     let mut laps = Lap::new("parcels");
     let (mut baseline, mut partition) = if input.structure.as_ref().is_some_and(|s| s.quarter_baseline.is_some())

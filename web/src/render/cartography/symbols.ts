@@ -20,7 +20,7 @@ import type { CartographyContext } from './context';
 import type { VectorFrame } from './frame';
 import { growRect, TAU, frac, clumpNoise, smooth01, addRing } from './geometry';
 import { forestClip, forestWeight, forestStray, roomOf } from './forest';
-import { LAYER_TILE_REACH, GPU_SPRITE_BUDGET, treeMarksIn, recordTreeSpriteSteps, paintTrees, drawLayerTiles, drawDrapeCanopy } from './woods';
+import { LAYER_TILE_REACH, GPU_SPRITE_BUDGET, treeMarksIn, recordTreeSpriteSteps, stampScale, paintTrees, drawLayerTiles, drawDrapeCanopy } from './woods';
 
 export interface PenMark {
   x: number;
@@ -168,11 +168,11 @@ function* drawTextureContent(c: CartographyContext, ctx: CanvasRenderingContext2
     }
     // GPU engine: the woods become one instanced sprite batch from cached per-tile data; failing that, few enough
     // marks are stamped directly, and more go through the layer tiles below.
-    const batched = ctx instanceof RecordingContext && (yield* recordTreeSpriteSteps(c, ctx, tl, expanded, ctx.getTransform().a));
+    const batched = ctx instanceof RecordingContext && (yield* recordTreeSpriteSteps(c, ctx, tl, expanded, stampScale(c, ctx)));
     const direct = !batched && ctx instanceof RecordingContext ? treeMarksIn(c, tl, expanded) : undefined;
     if (batched) {
       /* recorded as one sprite batch */
-    } else if (direct && direct.length <= GPU_SPRITE_BUDGET) paintTrees(c, ctx, tl, direct, ctx.getTransform().a);
+    } else if (direct && direct.length <= GPU_SPRITE_BUDGET) paintTrees(c, ctx, tl, direct, stampScale(c, ctx));
     // Thousands of sprites per view: stamp them once per density and tile, then reuse the bitmaps while panning and zooming.
     else if (!drawLayerTiles(c, ctx, tl, 'trees', rect, (target, area, pxPerMetre) => paintTrees(c, target, tl, treeMarksIn(c, tl, growRect(area, LAYER_TILE_REACH)), pxPerMetre))) paintTrees(c, ctx, tl, direct ?? treeMarksIn(c, tl, expanded), ctx.getTransform().a);
     ctx.restore();
@@ -369,7 +369,7 @@ function drawTextureMarks(c: CartographyContext, ctx: CanvasRenderingContext2D, 
           const reach = growRect(area, LAYER_TILE_REACH);
           drawStrays(c, target, tl, tl.index.tilesInRect(reach), scale, reach);
         });
-      if (!tiled) drawStrays(c, ctx, tl, tiles, ctx.getTransform().a);
+      if (!tiled) drawStrays(c, ctx, tl, tiles, stampScale(c, ctx));
     }
   } else if (sprites) {
     const pigment = tl.kind === 'marsh' ? 'sheetReed' : 'sheetGrass';
@@ -387,7 +387,7 @@ function drawTextureMarks(c: CartographyContext, ctx: CanvasRenderingContext2D, 
         const reach = growRect(area, LAYER_TILE_REACH);
         drawStrays(c, target, tl, tl.index.tilesInRect(reach), scale, reach);
       });
-      if (!tiled) drawStrays(c, ctx, tl, tiles, ctx.getTransform().a);
+      if (!tiled) drawStrays(c, ctx, tl, tiles, stampScale(c, ctx));
     }
   }
   const fillP: Path2D[] = [],
@@ -466,7 +466,7 @@ function drawTextureMarks(c: CartographyContext, ctx: CanvasRenderingContext2D, 
     const tree = TEX.forest,
       strays: Path2D[] = [];
     if (canopy) {
-      if (!sprites) drawStrays(c, ctx, tl, tiles, ctx.getTransform().a);
+      if (!sprites) drawStrays(c, ctx, tl, tiles, stampScale(c, ctx));
     } else
       for (const t of tiles) {
         const p = cached(`stray-${tl.kind}|t${t}`, () => {

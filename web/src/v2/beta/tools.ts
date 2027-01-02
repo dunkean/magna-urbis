@@ -4,6 +4,7 @@
  */
 import type { PageActions, PageState } from '../page/contract';
 import type { IconId } from '../stageIcons';
+import type { Settlement } from '../../gen/types';
 import { CULTURE_LABELS } from '../../gen/options';
 import { formatDistance, getDistanceUnit } from '../units';
 import { numberLocale, registerMessages, translate } from '../i18n';
@@ -23,7 +24,7 @@ import { shoreStrokeApplying } from '../page/reshore';
 import { editHistoryOf } from '../page/editHistory';
 import { recentMapCards, replaceMap } from '../page/recentMaps';
 import { mountTownPlacer, type PlacementIssue } from '../simple/townPlacer';
-import { button, enter, legend, line, make, painted, press, query, setPlain, setText, setTitle, square, words, type LineIcon } from './dom';
+import { button, enter, isLine, legend, line, make, painted, press, query, setPlain, setText, setTitle, square, words, type LineIcon } from './dom';
 import type { Loan } from './loan';
 import { PICK_LEVELS, pickLevel, setPickLevel } from './level';
 import { fillTray, onSlotsChange, type ToolId } from './slots';
@@ -45,7 +46,7 @@ interface ToolDef {
 const TOOLS: ToolDef[] = [
   { id: 'hand', label: 'Navigate', icon: 'hand', key: 'h' },
   { id: 'select', label: 'Select', icon: 'cursor', key: 'v' },
-  { id: 'new', label: 'Generate', icon: 'source-procedural', key: 'c' },
+  { id: 'new', label: 'New map', icon: 'source-procedural', key: 'c' },
   { id: 'ground', label: 'Ground', icon: 'family-relief', key: 't' },
   { id: 'water', label: 'Water', icon: 'family-water', key: 'w' },
   { id: 'land', label: 'Land use', icon: 'display-ground', key: 'f' },
@@ -54,10 +55,11 @@ const TOOLS: ToolDef[] = [
   { id: 'wall', label: 'Wall', icon: 'family-city', key: 'g' },
   { id: 'building', label: 'Building', icon: 'display-buildings', key: 'b' },
   { id: 'name', label: 'Name', icon: 'display-labels', key: 'l' },
-  { id: 'more', label: 'More', icon: 'more', key: '' },
+  { id: 'more', label: 'More', icon: 'more', key: 'x' },
 ];
 const WHERE_ARROW = 'To change what stands on the map, take Select (V). Navigate (H) moves the map and selects nothing.';
-const LINE_ICONS = new Set<string>(['hand', 'cursor', 'more']);
+/** The picture of a tool or of an entry: painted when the page has one, else a line. */
+const pictureOf = (icon: IconId | LineIcon): Node => (isLine(icon) ? line(icon) : painted(icon));
 const RELIEF: [string, string, LineIcon][] = [
   ['raise', 'Raise', 'raise'],
   ['lower', 'Lower', 'lower'],
@@ -92,6 +94,12 @@ const populationAt = (position: number, top = POPULATION_TOP): number => {
 const positionOf = (population: number, top = POPULATION_TOP): number => (100 * Math.log(Math.max(1, population / ADDED_SETTLEMENT_POPULATION.min))) / Math.log(top / ADDED_SETTLEMENT_POPULATION.min);
 
 registerMessages({ [WHERE_ARROW]: { en: WHERE_ARROW, fr: 'Pour modifier ce qui est sur la carte, prenez Sélectionner (V). Explorer (H) déplace la carte et ne sélectionne rien.' } });
+/** What was chosen for a town of the map (`of`: as it stood then) and waits for its redraw: kept whatever tool is taken. */
+interface TownDraft {
+  population?: number;
+  culture?: string;
+  of: string;
+}
 /** The tools whose panel says everything: it stands beside the map and there is no tray. */
 const SIDED: Partial<Record<ToolId, { title: string; start: string }>> = { road: { title: 'Streets and roads', start: '[data-network-quick="roads"]' }, wall: { title: 'Walls', start: '[data-wall-tool]' }, name: { title: 'Names', start: '#labels-open' } };
 
@@ -111,16 +119,26 @@ export interface Tools {
   /** Every tool, brush and shortcut by its name, for the search. */
   entries(): { label: string; where: string; run(): void }[];
 }
-/** A shortcut of a tool: a control of the page (`press`) or something to do. */
+/** What the other entries of a tool do: each kind has its column. */
+const GROUPS = { edit: 'Draw and edit', open: 'Open or import', settings: 'Settings', run: 'Actions' } as const;
+type Group = keyof typeof GROUPS;
+/** An entry of a tool: a control of the page (`press`) or something to do. */
 interface Extra {
   label: string;
+  group: Group;
   press?: string;
   run?(): void;
-  icon?: IconId;
-  line?: LineIcon;
+  icon: IconId | LineIcon;
   /** Works on a map: off while there is none. */
   map?: true;
+  /** Written at each refresh: its words, what they say in full, and its consequence, under the words. */
+  now?(): { label: string; values?: Record<string, string | number>; title?: string; says: string };
 }
+/** What a tool leaves alone, under its first line. */
+const NOTES: Partial<Record<ToolId, string>> = { ground: 'Water, farms and towns keep their ground. Rivers are not rerouted.', water: 'Shores and rivers are computed when you release.', land: 'Water, farms and towns are left out.' };
+/** A tool with so few other entries shows them at once, without a fold. */
+const AT_ONCE = 2;
+const OPENED_KEY = 'magna-urbis-beta-options';
 
 export function mountTools(state: PageState, actions: PageActions, loan: Loan, settings: SettingsPanel, active: () => boolean, closeCard: () => void): Tools {
   const dock = make('div', 'bt-pane bt-dock'),
@@ -163,6 +181,13 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     };
   let selecting = kept() === 'select',
     told = false;
+  /** The tools whose other entries are unfolded. */
+  const opened = new Set<string>();
+  try {
+    for (const id of JSON.parse(localStorage.getItem(OPENED_KEY) ?? '[]') as string[]) opened.add(id);
+  } catch {
+    /* Nothing kept: all folded. */
+  }
   let current: ToolId | 'new' = 'select',
     /** The open tray may be folded to leave the map: the tool stays in hand. */
     choosing = false,
@@ -170,8 +195,6 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     resume: 'relief' | 'water' | 'land' | undefined,
     /** The tool whose drawing was just finished: it stays in hand for the next one. */
     retake: 'road' | 'wall' | 'name' | undefined,
-    /** The shortcuts of the trays are shown. */
-    unfolded = false,
     refresh: (() => void)[] = [],
     leaveTray = (): void => {},
     regional: RegionalRoads | undefined,
@@ -180,13 +203,14 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     townKey: string | undefined,
     population = 800,
     culture = '';
+  const townDrafts = new Map<string, TownDraft>();
 
   const buttons = TOOLS.map(tool => {
     const item = make('button', 'bt-tool'),
       key = make('kbd');
     item.dataset.betaTool = tool.id;
     setPlain(key, tool.key.toUpperCase());
-    item.append(LINE_ICONS.has(tool.icon) ? line(tool.icon as LineIcon) : painted(tool.icon as IconId), make('span', '', tool.label), key);
+    item.append(pictureOf(tool.icon), make('span', '', tool.label), key);
     setTitle(item, tool.label);
     item.onclick = () => take(current === tool.id && tool.id !== 'select' ? undefined : tool.id);
     bar.append(item);
@@ -301,23 +325,81 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     return box;
   };
   const go = (label: string, run: () => void, ...pictures: Node[]): HTMLButtonElement => button(label, run, '', ...pictures);
-  /** The shortcuts of a tool, folded under the "more" button of its tray (`note`: what the tool leaves alone). */
-  const advanced = (id: ToolId | 'new', note = ''): HTMLElement => {
-    const box = make('div', 'bt-advanced');
-    if (note) box.append(make('small', '', note));
-    box.append(
-      row(
-        'bt-chips',
-        ...EXTRAS[id]!.map(extra => {
-          const item = go(extra.label, () => runExtra(extra), ...(extra.icon ? [painted(extra.icon)] : extra.line ? [line(extra.line)] : []));
-          // A control of the page that lives in a panel lent only while it is used.
-          if (extra.press || extra.map) refresh.push(() => (item.disabled = (!!extra.map && !state.world) || (!!extra.press && !!query<HTMLButtonElement>(extra.press)?.disabled)));
-          return item;
-        }),
-      ),
-    );
+  /** One entry: its picture in a slot of one width, its words, and an arrow when it opens the settings. */
+  function entry(extra: Extra): HTMLButtonElement {
+    const item = make('button', 'bt-entry'),
+      slot = make('i', 'bt-slot'),
+      name = make('span', '', extra.label);
+    slot.append(pictureOf(extra.icon));
+    item.append(slot, name);
+    if (extra.group === 'settings') item.append(line('right'));
+    item.onclick = () => runExtra(extra);
+    // A control of the page that lives in a panel lent only while it is used.
+    if (extra.press || extra.map) refresh.push(() => (item.disabled = (!!extra.map && !state.world) || (!!extra.press && !!query<HTMLButtonElement>(extra.press)?.disabled)));
+    const { now } = extra;
+    if (now) {
+      const says = make('small');
+      item.classList.add('bt-runs');
+      item.append(says);
+      refresh.push(() => {
+        const told = now();
+        setText(name, told.label, told.values);
+        setText(says, told.says);
+        item.title = told.title ?? '';
+      });
+    }
+    return item;
+  }
+  /** The other entries of a tool: one column for each kind, or the entries alone when they are few. */
+  function options(id: ToolId | 'new'): HTMLElement {
+    const all = EXTRAS[id] ?? [],
+      box = make('div', 'bt-options'),
+      kinds = (Object.keys(GROUPS) as Group[]).map(kind => all.filter(extra => extra.group === kind)).filter(kind => kind.length);
+    box.id = `beta-options-${id}`;
+    if (all.length <= AT_ONCE || kinds.length === 1) {
+      box.classList.add('bt-at-once');
+      box.append(...all.map(entry));
+      return box;
+    }
+    for (const kind of kinds) {
+      const group = make('section', 'bt-group'),
+        rows = make('div');
+      rows.append(...kind.map(entry));
+      group.append(make('h3', '', GROUPS[kind[0].group]), rows);
+      // A long list takes two columns.
+      group.classList.toggle('bt-wide', kind.length > 4);
+      box.append(group);
+    }
     return box;
-  };
+  }
+  /** The button that unfolds them, and the heading that leads back when they take the whole sheet of a phone. */
+  function folding(id: ToolId, box: HTMLElement): HTMLButtonElement {
+    const more = button('More options', () => turn(), 'bt-more'),
+      back = button('More options', () => turn(), 'bt-back', line('left'));
+    more.append(line('down'));
+    more.setAttribute('aria-controls', box.id);
+    box.prepend(back);
+    const show = (): void => {
+      const open = opened.has(id);
+      box.hidden = !open;
+      tray.classList.toggle('bt-opened', open);
+      more.setAttribute('aria-expanded', String(open));
+    };
+    const turn = (): void => {
+      const open = !opened.delete(id);
+      if (open) opened.add(id);
+      try {
+        localStorage.setItem(OPENED_KEY, JSON.stringify([...opened]));
+      } catch {
+        /* Private mode: the choice lasts as long as the page. */
+      }
+      show();
+      if (!open) more.focus({ preventScroll: true });
+      else if (back.checkVisibility()) back.focus({ preventScroll: true });
+    };
+    show();
+    return more;
+  }
   const runExtra = (extra: Extra): void => (extra.run ? extra.run() : press(extra.press!));
   /** The editor panel of the page, in the side pane; the tray steps aside. */
   function openSide(title: string, start: () => void, node: Element | null = query('#editor-dock')): void {
@@ -341,7 +423,7 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     row(
       'bt-line-up',
       make('p', 'bt-note', 'There is no map yet.'),
-      button('Generate', () => choose('new'), 'bt-main-button'),
+      button('New map', () => choose('new'), 'bt-main-button'),
     );
 
   /** A picture of the page's own choices (biomes, reliefs), copied with its name. */
@@ -414,24 +496,47 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
       sync();
     };
     let world: PageState['world'],
-      locale = '',
-      draftKey: string | undefined,
-      base = state.settings,
-      draft: { population?: number; culture?: string } = {};
+      locale = '';
     const chosen = () => world?.settlements?.find(place => place.key === townKey);
-    const people = () => draft.population ?? chosen()?.population ?? 1;
+    const stamp = (place: Settlement): string => [place.population, place.culture, place.center.x, place.center.y].join('|');
+    /** What was chosen for the town in hand and is not drawn yet; the town drawn again, or another one in its place, ends it. */
+    const draft = (): TownDraft | undefined => {
+      const place = chosen(),
+        held = place && townDrafts.get(place.key);
+      if (held && held.of !== stamp(place)) townDrafts.delete(place.key);
+      return place && townDrafts.get(place.key);
+    };
+    function hold(part: Omit<TownDraft, 'of'>): void {
+      const place = chosen();
+      if (!place) return;
+      const next: TownDraft = { ...draft(), ...part, of: stamp(place) };
+      // Put back as it stands on the map: nothing waits.
+      if (next.population === place.population) delete next.population;
+      if (next.culture === place.culture) delete next.culture;
+      if (next.population === undefined && next.culture === undefined) townDrafts.delete(place.key);
+      else townDrafts.set(place.key, next);
+      mark();
+    }
+    /** The button says that something waits. */
+    function mark(): void {
+      const waits = !!draft();
+      rebuild.classList.toggle('bt-waiting', waits);
+      rebuild.title = waits ? words('These choices wait for a redraw.') : '';
+    }
+    const people = () => draft()?.population ?? chosen()?.population ?? 1;
     const rebuild = button(
-      'Rebuild',
+      'Redraw this town',
       () => {
         const place = chosen();
         if (state.busy || !place || world !== state.world) return;
         actions.showInspector(place.key);
+        const { population, culture } = draft() ?? {};
         // Population resets the layout, so set its culture last.
-        if (draft.population !== undefined) enter(query<HTMLInputElement>('#inspector #local-population'), String(draft.population));
-        if (draft.culture !== undefined) enter(query<HTMLSelectElement>('#inspector #local-culture'), draft.culture);
+        if (population !== undefined) enter(query<HTMLInputElement>('#inspector #local-population'), String(population));
+        if (culture !== undefined) enter(query<HTMLSelectElement>('#inspector #local-culture'), culture);
         press('#inspector #build-town');
       },
-      'bt-main-button',
+      'bt-redraw',
     );
     const card = button('Open its card', () => openTown(list.value));
     refresh.push(() => {
@@ -442,13 +547,8 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
         list.replaceChildren(...townsOf(state).map(({ label, place }) => new Option(`${label} · ${place.population.toLocaleString(locale)}`, place.key)));
       }
       if (!chosen() && list.options.length) townKey = list.options[0].value;
-      // Background builds replace the map but keep the same settings.
-      if (draftKey !== townKey || (changed && base !== state.settings)) {
-        draft = {};
-        base = state.settings;
-      }
-      draftKey = townKey;
       list.value = townKey ?? '';
+      mark();
       controls.inert = state.busy || !list.value;
     });
     const controls = row(
@@ -459,12 +559,12 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
         0,
         100,
         () => positionOf(people(), top),
-        value => (draft.population = populationAt(value, top)),
+        value => hold({ population: populationAt(value, top) }),
         () => people().toLocaleString(numberLocale()),
       ),
       cultures(
-        () => draft.culture ?? chosen()?.culture ?? '',
-        value => (draft.culture = value),
+        () => draft()?.culture ?? chosen()?.culture ?? '',
+        value => hold({ culture: value }),
       ),
       rebuild,
       card,
@@ -472,7 +572,7 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     return controls;
   }
 
-  const settle = (label: string, ...where: Parameters<SettingsPanel['open']>): Extra => ({ label, run: () => settings.open(...where) });
+  const settle = (label: string, icon: IconId, ...where: Parameters<SettingsPanel['open']>): Extra => ({ label, group: 'settings', icon, run: () => settings.open(...where) });
   /** The source of the relief before a heightmap was asked for: given back when the settings close without a picture. */
   let sourceBefore: { id?: string; terrain: PageState['settings']['terrain'] } | undefined;
   function importHeights(): void {
@@ -524,44 +624,77 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     refresh.push(() => (other.hidden = query('#source-heightmap')?.getAttribute('aria-checked') !== 'true'));
     return row('bt-sources', box, other);
   }
-  const AZGAAR: Extra = { label: 'Azgaar map', press: '#city-code-open' },
-    HEIGHTMAP: Extra = { label: 'Import a heightmap', run: importHeights, icon: 'source-heightmap' },
-    DIAGNOSTICS: Extra = { label: 'Diagnostic layers', run: () => openSide('Diagnostic layers', () => press('[data-editor-open="zones"]')), icon: 'display-layers', map: true },
-    PIN: Extra = { label: 'Drop a pin', run: () => askNotes('place'), line: 'pin', map: true },
-    SOURCE: Extra = { label: 'Place a source', run: () => openSide('Rivers', () => press('[data-network-tool="addRiver"]')), icon: 'family-water' },
-    DRAW_RIVER: Extra = { label: 'Draw a river', run: () => openSide('Rivers', () => press('[data-network-tool="riverDraw"]')), icon: 'family-water' },
-    TRACING: Extra = { label: 'Tracing paper', run: () => askTracing('pick'), line: 'layers' },
-    HOUSE_WINDOW: Extra = { label: 'Building window', run: () => press('#building-window-tool'), icon: 'display-3d', map: true },
-    REAL_PLACE: Extra = { label: 'Import a real place', press: '#osm-open' };
+  const AZGAAR: Extra = { label: 'Import an Azgaar map', group: 'open', icon: 'map', press: '#city-code-open' },
+    HEIGHTMAP: Extra = { label: 'Import a heightmap', group: 'open', icon: 'source-heightmap', run: importHeights },
+    REAL_PLACE: Extra = { label: 'Import a real place', group: 'open', icon: 'source-library', press: '#osm-open' },
+    DIAGNOSTICS: Extra = { label: 'Diagnostic layers', group: 'edit', icon: 'display-layers', run: () => openSide('Diagnostic layers', () => press('[data-editor-open="zones"]')), map: true },
+    PIN: Extra = { label: 'Drop a pin', group: 'edit', icon: 'pin', run: () => askNotes('place'), map: true },
+    /** In the first line of Water, before its brushes. */
+    SOURCES: Extra[] = [
+      { label: 'Place a source', group: 'edit', icon: 'family-water', run: () => openSide('Rivers', () => press('[data-network-tool="addRiver"]')) },
+      { label: 'Draw a river', group: 'edit', icon: 'pencil', run: () => openSide('Rivers', () => press('[data-network-tool="riverDraw"]')) },
+    ];
+  /** The run of the towns, with those it takes: they are chosen in "Places". */
+  const CHOSEN_TOWNS: Extra = {
+    label: 'Build the chosen towns',
+    group: 'run',
+    icon: 'display-buildings',
+    press: '#towns-only',
+    now: () => {
+      const keys = actions.cityTargets();
+      if (!keys) return { label: 'Build every town', says: 'Rebuilds all of them. Choose some in Places.' };
+      if (!keys.length) return { label: 'Build the chosen towns', says: 'No town is chosen. Choose some in Places.' };
+      return {
+        label: keys.length === 1 ? 'Build 1 chosen town' : 'Build {n} chosen towns',
+        values: { n: keys.length },
+        title: townsOf(state)
+          .flatMap(({ label, place }) => (keys.includes(place.key) ? [label] : []))
+          .join(', '),
+        says: 'Rebuilds the chosen towns.',
+      };
+    },
+  };
   const EXTRAS: Partial<Record<ToolId | 'new', Extra[]>> = {
-    new: [{ label: 'Open a map', press: '#import-open' }, { label: 'Open a code', press: '#city-code-import' }, REAL_PLACE, AZGAAR, { ...HEIGHTMAP, label: 'Heightmap' }],
-    ground: [{ label: 'Paint the map', press: '#relief-modify-open', icon: 'family-relief' }, { label: 'Trace coastline', press: '#terrain-coast-trace', icon: 'family-water' }, HEIGHTMAP, DIAGNOSTICS, settle('All land settings', 'land')],
-    water: [DRAW_RIVER, { label: 'Reroute or delete a river', run: () => openSide('Rivers', () => press('#rivers-open')), icon: 'family-water' }, settle('River settings', 'land', 'relief-theme-water-hydrology')],
-    land: [DIAGNOSTICS, settle('Farms and fields', 'places', '')],
-    town: [
-      { label: 'Places', run: () => openSide('Places', () => {}, query('#places-panel')), icon: 'family-settlements' },
-      { label: 'Edit positions', run: () => ((side.hidden = true), press('#move-towns')), line: 'move' },
-      { label: 'Build targeted cities', press: '#towns-only' },
-      settle('Place settings', 'places'),
-      settle('Town settings', 'town'),
-    ],
-    road: [settle('Road settings', 'places', 'row-settle-roads'), settle('Street settings', 'town', 'row-city-roads')],
-    wall: [settle('Fortification settings', 'town', '')],
-    building: [settle('House settings', 'town', 'row-city-houses')],
-    name: [PIN, { label: 'Session book', run: () => askNotes('book') }, settle('Origin and culture of names', 'places', ''), settle('Label styles', 'look', 'render-theme-text'), settle('Map title', 'look', 'render-theme-map-naming')],
-    more: [
-      { label: 'Measure', run: () => press('#measure-tool'), line: 'measure', map: true },
-      TRACING,
-      PIN,
-      HOUSE_WINDOW,
+    new: [{ label: 'Open a map', group: 'open', icon: 'folder', press: '#import-open' }, { label: 'Open a code', group: 'open', icon: 'copy', press: '#city-code-import' }, REAL_PLACE, AZGAAR, HEIGHTMAP],
+    ground: [
+      { label: 'Paint the map', group: 'edit', icon: 'family-relief', press: '#relief-modify-open' },
+      { label: 'Trace coastline', group: 'edit', icon: 'family-water', press: '#terrain-coast-trace' },
       DIAGNOSTICS,
-      { label: 'Crop map', press: '#extent-open', map: true },
-      { label: 'Battlemaps', press: '#battlemaps-open' },
+      HEIGHTMAP,
+      settle('All land settings', 'family-relief', 'land'),
+    ],
+    water: [{ label: 'Reroute or delete a river', group: 'edit', icon: 'move', run: () => openSide('Rivers', () => press('#rivers-open')) }, settle('River settings', 'family-water', 'land', 'relief-theme-water-hydrology')],
+    land: [DIAGNOSTICS, settle('Farms and fields', 'display-ground', 'places', '')],
+    town: [
+      { label: 'Places', group: 'edit', icon: 'family-settlements', run: () => openSide('Places', () => {}, query('#places-panel')) },
+      { label: 'Edit positions', group: 'edit', icon: 'move', run: () => ((side.hidden = true), press('#move-towns')) },
+      settle('Place settings', 'family-settlements', 'places'),
+      settle('Town settings', 'family-city', 'town'),
+      CHOSEN_TOWNS,
+    ],
+    road: [settle('Road settings', 'display-roads', 'places', 'row-settle-roads'), settle('Street settings', 'display-roads', 'town', 'row-city-roads')],
+    wall: [settle('Fortification settings', 'family-city', 'town', '')],
+    building: [settle('House settings', 'display-buildings', 'town', 'row-city-houses')],
+    name: [
+      PIN,
+      { label: 'Session book', group: 'edit', icon: 'book', run: () => askNotes('book') },
+      settle('Origin and culture of names', 'family-settlements', 'places', ''),
+      settle('Label styles', 'display-labels', 'look', 'render-theme-text'),
+      settle('Map title', 'display-labels', 'look', 'render-theme-map-naming'),
+    ],
+    more: [
+      { label: 'Measure', group: 'edit', icon: 'measure', run: () => press('#measure-tool'), map: true },
+      { label: 'Tracing paper', group: 'edit', icon: 'layers', run: () => askTracing('pick') },
+      PIN,
+      { label: 'Building window', group: 'edit', icon: 'display-3d', run: () => press('#building-window-tool'), map: true },
+      DIAGNOSTICS,
+      { label: 'Crop map', group: 'edit', icon: 'fit', press: '#extent-open', map: true },
+      { label: 'Lock the view', group: 'edit', icon: 'lock', run: () => press('#view-lock2d'), map: true },
       REAL_PLACE,
       AZGAAR,
-      { label: 'JSON recipe', press: '#expert-open' },
-      { label: 'Lock the view', run: () => press('#view-lock2d'), map: true },
-      { label: 'Settings and engines', run: () => press('#hardware-open'), icon: 'settings-gear' },
+      { label: 'Battlemaps', group: 'open', icon: 'grid', press: '#battlemaps-open' },
+      { label: 'JSON recipe', group: 'open', icon: 'copy', press: '#expert-open' },
+      { label: 'Settings and engines', group: 'settings', icon: 'settings-gear', run: () => press('#hardware-open') },
     ],
   };
   /** A field of the page's forms, under its own short name. */
@@ -685,7 +818,7 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     const others = block(
       'Start from something else',
       row('bt-t-cards', ...tracingCards(state, actions, run => refresh.push(run))),
-      advanced('new'),
+      options('new'),
       recentMapCards(state, actions, () => choose('select')),
     );
     others.classList.add('bt-step');
@@ -792,13 +925,9 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
         zoneSlider('Amount', 'amount', value => `${Math.round(value)} m`),
         zoneSlider('Edge', 'hardness', value => `${Math.round(value)} %`),
       ),
-      advanced('ground', 'Water, farms and towns keep their ground. Rivers are not rerouted.'),
     ],
     water: () => [
-      row(
-        'bt-chips',
-        go(SOURCE.label, () => runExtra(SOURCE), painted('family-water')),
-      ),
+      row('bt-at-once bt-first', ...SOURCES.map(entry)),
       brushes(
         'water',
         WATER.map(([value, label, colour]) => [value, label, swatch(colour, value)] as const),
@@ -806,7 +935,6 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
         value => brush('water', value),
       ),
       row('bt-sliders', radius()),
-      advanced('water', 'Shores and rivers are computed when you release.'),
     ],
     land: () => {
       const mode = make('div', 'bt-segments'),
@@ -827,7 +955,6 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
           landShown,
           useLand,
         ),
-        advanced('land', 'Water, farms and towns are left out.'),
       ];
     },
     town: () => {
@@ -841,9 +968,11 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
         place.setAttribute('aria-pressed', String(townKey === undefined));
         change.setAttribute('aria-pressed', String(townKey !== undefined));
       });
-      if (townKey !== undefined) return [mode, townEditor(), advanced('town')];
+      if (townKey !== undefined) return [mode, townEditor()];
       const status = make('span', 'bt-status'),
-        build = button('Build', placer.build, 'bt-main-button');
+        build = button('Build', placer.build, 'bt-main-button'),
+        ownOptions = townOptions.button();
+      ownOptions.classList.add('bt-quiet');
       refresh.push(() => {
         const issue = placer.issue();
         setText(status, issue ? ISSUES[issue] : placer.ready() ? 'Ready to build' : 'Click on the map');
@@ -866,11 +995,10 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
             () => culture || state.settings.options.culture,
             value => (culture = value),
           ),
-          townOptions.button(),
+          ownOptions,
           status,
           build,
         ),
-        advanced('town'),
       ];
     },
     road: () => {
@@ -893,9 +1021,9 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
       };
       say();
       refresh.push(say);
-      return [block('', shortcuts, note), regional.element, advanced('road')];
+      return [block('', shortcuts, note), regional.element];
     },
-    wall: () => [block('', make('p', 'bt-note bt-wall-pick', 'Click a town: its wall opens. A town without a wall shows its card, where you give it one.')), advanced('wall')],
+    wall: () => [block('', make('p', 'bt-note bt-wall-pick', 'Click a town: its wall opens. A town without a wall shows its card, where you give it one.'))],
     building: () => {
       const search = make('div', 'bt-borrowed');
       loan.take(query('#building-place-search'), search);
@@ -906,11 +1034,10 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
           search,
         ),
         make('p', 'bt-note', 'Click a building on the map to open its card.'),
-        advanced('building'),
       ];
     },
-    name: () => [advanced('name')],
-    more: () => [advanced('more')],
+    name: () => [],
+    more: () => [],
   };
   /** The width slider of the page counts metres over a wide range: equal steps of ours multiply the width. */
   const scaled = (input: HTMLInputElement): number => (100 * Math.log(Number(input.value) / Number(input.min))) / Math.log(Number(input.max) / Number(input.min));
@@ -955,16 +1082,20 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
   }
   function draw(): void {
     refresh = [];
-    const content = !state.world && current !== 'new' ? [noWorld(), ...(current === 'more' ? TRAYS.more() : [])] : TRAYS[current]();
-    const sided = !!state.world && !!SIDED[current as ToolId];
+    const empty = !state.world && current !== 'new',
+      content = empty ? [noWorld()] : TRAYS[current](),
+      sided = !!state.world && !!SIDED[current as ToolId],
+      // The tools that need a map have nothing to offer without one.
+      others = current !== 'new' && EXTRAS[current] && (!empty || current === 'more') ? options(current) : undefined;
     tray.replaceChildren(...(sided ? [] : content));
+    tray.classList.remove('bt-opened');
     if (sided) {
-      sideTop.replaceChildren(...content.filter(node => !(node as HTMLElement).matches('.bt-advanced')));
+      sideTop.replaceChildren(...content);
       if (current === 'road') sideTop.firstElementChild?.append(help);
-      sideMore.replaceChildren(...content.filter(node => (node as HTMLElement).matches('.bt-advanced')));
+      sideMore.replaceChildren(...(others ? [others] : []));
     }
     if (current === 'new') {
-      setText(sideTitle, 'Generate');
+      setText(sideTitle, 'New map');
       sideMore.replaceChildren(...generation());
       const whole = button('Generate everything', () => void everything(), 'bt-whole');
       refresh.push(() => (whole.disabled = state.busy));
@@ -973,26 +1104,17 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     } else if (state.world) {
       const extra = make('div', 'bt-tray-parts');
       leaveTray = fillTray(extra, current);
-      if (extra.childElementCount) (sided ? sideTop : tray).insertBefore(extra, sided ? null : tray.querySelector(':scope > .bt-advanced'));
+      if (extra.childElementCount) (sided ? sideTop : tray).append(extra);
     }
-    // The shortcuts stay folded: the map keeps the room. "More" is only shortcuts.
-    const extras = sided || current === 'more' ? null : tray.querySelector<HTMLElement>(':scope > .bt-advanced');
-    if (extras) {
-      const more = button(
-        'Advanced',
-        () => {
-          unfolded = !unfolded;
-          fold();
-        },
-        'bt-more',
-        line('down'),
-      );
-      extras.before(more);
-      const fold = (): void => {
-        extras.hidden = !unfolded;
-        more.setAttribute('aria-expanded', String(unfolded));
-      };
-      fold();
+    if (!sided && others) {
+      const text = NOTES[current as ToolId],
+        note = text && !empty && make('p', 'bt-note', text),
+        // "More" is only its entries, and a tool with few of them shows them in its first line: the others fold them, the map keeps the room.
+        folded = current !== 'more' && !others.matches('.bt-at-once');
+      if (note) note.onclick = () => note.classList.toggle('bt-whole-note');
+      if (folded) tray.append(folding(current as ToolId, others), ...(note ? [note] : []), others);
+      else tray.append(others, ...(note ? [note] : []));
+      if (current === 'more') tray.classList.add('bt-opened');
     }
     tray.hidden = !tray.childElementCount;
     tray.dataset.tray = current;
@@ -1207,7 +1329,10 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
   window.addEventListener('keydown', event => {
     if (!active() || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.repeat) return;
     if (document.querySelector('dialog:modal') || (event.target as Element | null)?.closest?.('input:not([type=range]):not([type=checkbox]), select, textarea, [contenteditable]')) return;
-    if (event.key === 'Enter' && placer.ready()) return placer.build();
+    if (event.key === 'Enter' && placer.ready() && !(event.target as Element | null)?.closest?.('button, a, summary, [role=button]')) {
+      event.preventDefault();
+      return placer.build();
+    }
     const tool = TOOLS.find(entry => entry.key && entry.key === event.key.toLowerCase());
     if (!tool) return;
     event.preventDefault();
@@ -1242,7 +1367,8 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     side,
     picks: () => (current === 'land' ? (painting || shapes.drawing() ? undefined : 'land') : picking() && query('#select-tool')?.getAttribute('aria-pressed') === 'true' ? 'all' : undefined),
     entries() {
-      const out = TOOLS.filter((tool, i) => tool.id !== 'more' && !buttons[i].disabled).map(tool => ({ label: words(tool.label), where: words('Tool'), run: () => take(tool.id) }));
+      // "New map" is an action of the menu.
+      const out = TOOLS.filter((tool, i) => tool.id !== 'more' && tool.id !== 'new' && !buttons[i].disabled).map(tool => ({ label: words(tool.label), where: words('Tool'), run: () => take(tool.id) }));
       if (state.busy) return out;
       const kinds = (tool: ToolId, list: readonly (readonly [string, string, ...unknown[]])[], use: (value: string) => void): void => {
         for (const [value, label] of list) out.push({ label: words(label), where: words(TOOLS.find(each => each.id === tool)!.label), run: () => (choose(tool), use(value)) });
@@ -1250,7 +1376,7 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
       kinds('ground', RELIEF, value => brush('relief', value));
       kinds('water', WATER, value => brush('water', value));
       kinds('land', LAND, paintLand);
-      out.push({ label: words(SOURCE.label), where: words('Water'), run: () => (current !== 'water' && choose('water'), runExtra(SOURCE)) });
+      for (const extra of SOURCES) out.push({ label: words(extra.label), where: words('Water'), run: () => (current !== 'water' && choose('water'), runExtra(extra)) });
       for (const [id, extras] of Object.entries(EXTRAS) as [ToolId | 'new', Extra[]][])
         for (const extra of extras) {
           const label = words(extra.label);

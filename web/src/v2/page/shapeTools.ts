@@ -24,7 +24,8 @@ import { controlledContour, editableContours, settingsForContourEdits, type Cont
 import { contourProblem } from '../contourGeometry';
 import { canDrawCurtain, editableWalls, insertVertex, moveVertex, removeVertex, wallShapeRefusal, wallShapeTarget, type WallShape, type WallShapeTarget } from '../wallShape';
 import { areaRings, AREA_USES, areaUseOf, emptiedQuarter, harbourAllowed, heldByProgramme, holdsBuilding, needsBlocks, openUse, settingsWithAreaUse, unbuiltBlock, unbuiltQuarter, type AreaRef, type AreaUse } from '../areaUse';
-import { compatibleBuildingTypes, polygonArea } from '../urbanEditOptions';
+import { compatibleBuildingTypes } from '../buildingChoices';
+import { polygonArea } from '../urbanEditOptions';
 import { urbanRoleChoices } from '../urbanRoleNames';
 import { overrideEntries } from '../subdivisionGroup';
 import { editFeedback, type EditScope } from '../editFeedback';
@@ -66,7 +67,6 @@ const TEXTS = [
   'Move a wall',
   'Put the outline back',
   WALL_WAITS,
-  'Regenerate the town',
   'What it becomes',
   'Not built: choose what stands here.',
   'Every kind',
@@ -84,7 +84,9 @@ const TEXTS = [
 ];
 // A text another module already translates keeps its translation.
 registerTexts(TEXTS);
-registerMessages({ 'Adjust the house, then apply its position.': { en: 'Adjust the house, then apply its position.', fr: 'Ajustez le bâtiment puis validez sa position.' } });
+const HOUSE_WAITS = 'Adjust the house, then redraw it in its place.',
+  AREA_WAITS = 'The new outline is not applied yet. Applying it redraws the houses inside it and next to it.';
+registerMessages({ [HOUSE_WAITS]: { en: HOUSE_WAITS, fr: 'Ajustez la maison, puis redessinez-la à sa place.' }, [AREA_WAITS]: { en: AREA_WAITS, fr: 'Le nouveau contour n’est pas encore appliqué. L’appliquer redessine les maisons qu’il contient et ses voisines.' } });
 
 export type ShapeSelection = { kind: 'building'; hit: TownHit } | { kind: ContourKind; town: string; id: string } | { kind: 'wall'; town: string; key: string };
 
@@ -211,7 +213,8 @@ export function mountShapeTools(state: PageState, actions: PageActions): ShapeTo
   /** Keeps the outline and offers its run; `apply` answers with a refusal. */
   function wait(selection: ShapeSelection, scope: EditScope, held: Omit<Waiting, 'run'>, apply: () => Promise<string | undefined>): void {
     const key = waitingKey(selection),
-      town = selection.kind !== 'building' && state.world && townUrban(state.world, selection.town);
+      // A block or a quarter says in its reason what is redrawn: not the whole town.
+      town = scope === 'town' && selection.kind !== 'building' && state.world && townUrban(state.world, selection.town);
     const run = async (): Promise<void> => {
       if (held.now() !== held.from) return putBack(key);
       if (held.blocked) return actions.toast(translate(held.reason), true);
@@ -287,7 +290,7 @@ export function mountShapeTools(state: PageState, actions: PageActions): ShapeTo
           // Retain even an intermediate overlap: turning the house may clear it.
           const pose = next.stretch ? { ...next, stretch: { ...next.stretch, axis: axis + turned } } : next;
           const points = transformRing(frame, pose, ringCentroid(frame));
-          wait(selection, 'building', { from: 'current', now, points, pose: next, blocked: !!refusal, reason: refusal ?? 'Adjust the house, then apply its position.', action: 'Apply' }, () => commitHouse(target, hit, next, drag.part, split));
+          wait(selection, 'building', { from: 'current', now, points, pose: next, blocked: !!refusal, reason: refusal ?? HOUSE_WAITS, action: 'Redraw this building' }, () => commitHouse(target, hit, next, drag.part, split));
           handles.preview(rings, !!refusal);
         },
       },
@@ -392,7 +395,13 @@ export function mountShapeTools(state: PageState, actions: PageActions): ShapeTo
               if (!kept && warning) actions.toast(warning, true);
               return kept ? warning : undefined;
             });
-          return apply();
+          // A lot is redrawn at once. A block or a quarter replaces many houses: it waits for its button, as a house and a wall do.
+          if (target.kind === 'parcel') return apply();
+          const now = (): string | undefined => {
+            const here = state.world && editableContours(state.world, selection.kind, state.settings).find(each => each.town === selection.town && each.id === selection.id);
+            return here && JSON.stringify(here.shape.outer);
+          };
+          wait(selection, target.kind, { from, now, points, reason: AREA_WAITS, action: target.kind === 'block' ? 'Redraw this block' : 'Redraw this quarter' }, apply);
         },
       },
     );
@@ -440,7 +449,7 @@ export function mountShapeTools(state: PageState, actions: PageActions): ShapeTo
             const ring = wallShapeTarget(state.world, town, key)?.source.ring;
             return ring && JSON.stringify(ring);
           };
-          wait(selection, 'town', { from, now, points: draft.ring, draft, reason: WALL_WAITS, action: 'Regenerate the town' }, apply);
+          wait(selection, 'town', { from, now, points: draft.ring, draft, reason: WALL_WAITS, action: 'Redraw this town' }, apply);
         },
       },
     );
@@ -692,7 +701,7 @@ export function mountAreaUse(host: HTMLElement, state: PageState, area: AreaRef)
   every.append(translate('Every kind'), select);
   const own = overrideEntries(state.settings, area.town, area.kind)?.[area.id]?.role as string | undefined;
   const choices: { value: string; label: string; group?: string }[] =
-    area.kind === 'quarter' ? urbanRoleChoices(true) : compatibleBuildingTypes({ culture: layout?.culture ?? state.settings.options.culture, area: layout ? polygonArea(layout.blocks[area.index].shape) : undefined, navigableAccess: water, current: own });
+    area.kind === 'quarter' ? urbanRoleChoices(true) : compatibleBuildingTypes({ culture: layout?.culture ?? state.settings.options.culture, area: layout ? polygonArea(layout.blocks[area.index].shape) : undefined, current: own });
   select.append(new Option(translate('Another kind…'), ''));
   for (const choice of choices) if (choice.value && choice.value !== 'auto') select.append(new Option(translate(choice.label), choice.value, false, chosen === undefined && choice.value === own));
   select.onchange = () => select.value && void apply({ role: select.value });

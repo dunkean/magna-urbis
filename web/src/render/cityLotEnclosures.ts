@@ -6,8 +6,12 @@ import { SpatialBins, shapeBox } from './city/model/geometry';
 import type { LotEnclosure, Point, ResolvedEnclosure, Shape } from '../../../rust/bridge/urban';
 import { polygonArea, polygonContains } from '../gen/core/geom';
 import { cultureEnclosure, type CultureEnclosure } from './hedges';
-import { yardRuns, yardStyle } from './yardStyle';
+import { lookKey, yardRuns, yardStyle } from './yardStyle';
+import { chooseFence, MAKES } from './fences/fences';
+import { buildingTint } from './buildingPalette';
+import { wallTint } from './cityMassing';
 import { NO_NODES, retainedBoundaryGraph, type Edge, type ParcelRing } from './parcelBoundaryGraph';
+import { houseRecord } from './houseTypes';
 
 /** `cluster` groups several footprints (farmstead house and outbuildings) into one yard; default one per parcel. */
 /** `farmstead.ring`: the wall or hedge of a closed-court or round compound (farmsteads.rs), round its house and bodies inside the lot. */
@@ -25,7 +29,14 @@ export interface Yard {
   shape: Shape;
 }
 /** `culture` and `height` carry the culture's look (tint, wall height) to the 3D meshes. */
-export type YardBoundary = LotEnclosure & { fenceStyle?: 'plank' | 'wattle'; culture?: string; height?: number };
+export type YardBoundary = LotEnclosure & { fenceStyle?: 'plank' | 'wattle'; culture?: string; height?: number; /** How it is made (fences/fences.json). */ make?: string; /** Wall material and colour of its house. */ house?: HouseSkin };
+/** What the walls of a house give to the wall of its yard: material, colour of its walls and of its roof. */
+export interface HouseSkin {
+  wall: string;
+  tint: string;
+  cover: string;
+  roof: string;
+}
 export interface YardGeometry {
   enclosures: YardBoundary[];
   /** The parcel whose lot speaks for the yard of each enclosure. */
@@ -64,6 +75,18 @@ const boxOf = (r: readonly Point[], pad = 0): Box => {
   }
   return { minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad };
 };
+/** Masonry a yard can share with its house; beside one of timber or glass, the yard keeps the walls of its culture. */
+const MASONRY: Record<string, string> = { brick: 'brick', stone: 'stone', ashlar: 'stone', earth: 'earth', plaster: 'plaster', coral: 'plaster' };
+/** Colours to four bits a channel: a street of one town keeps a few dozen looks. */
+const coarse = (c: readonly number[]): string => '#' + c.map(v => (17 * Math.round(Math.max(0, Math.min(1, v)) * 15)).toString(16).padStart(2, '0')).join('');
+export function houseSkin(house: YardHouse, culture: string): HouseSkin | undefined {
+  const m = (house.programme as { massing?: { wall?: string; cover?: string; tone?: number; tint?: string }[] } | undefined)?.massing?.[0],
+    wall = MASONRY[m?.wall ?? ''];
+  if (!m || !wall) return undefined;
+  const look = buildingTint(culture, m.wall!, m.cover ?? 'tile', m.tone ?? 0.5),
+    asked = wallTint(m.tint);
+  return { wall, tint: coarse(asked ? [1, 3, 5].map(i => parseInt(asked.slice(i, i + 2), 16) / 255) : look.wall), cover: m.cover ?? 'tile', roof: coarse(look.roof) };
+}
 const draw = (id: string, salt: number): number => {
   let h = 2166136261 ^ salt;
   for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
@@ -83,9 +106,12 @@ const crosses = (a: Point, b: Point, c: Point, d: Point): boolean => {
   const cr = (o: Point, p: Point, q: Point): number => (p.x - o.x) * (q.y - o.y) - (p.y - o.y) * (q.x - o.x);
   return cr(a, b, c) * cr(a, b, d) < 0 && cr(c, d, a) * cr(c, d, b) < 0;
 };
-/** Parameters in [0, 1] of `a`→`b` outside every shape and not running along one of its walls
+/** A fence this near a house wall (m) is that wall, and on the street a house this near its limit opens on the street itself. */
+const WALL_REACH = 0.3,
+  FRONT_REACH = 1.5;
+/** Parameters in [0, 1] of `a`→`b` outside every shape and not running along one of its walls within `reach`
  * (house walls interrupt a fence or replace it, they are never crossed or doubled). */
-function outside(a: Point, b: Point, shapes: readonly Shape[], walls = true): [number, number][] {
+function outside(a: Point, b: Point, shapes: readonly Shape[], reach = WALL_REACH): [number, number][] {
   const dx = b.x - a.x,
     dy = b.y - a.y,
     l2 = dx * dx + dy * dy,
@@ -102,7 +128,7 @@ function outside(a: Point, b: Point, shapes: readonly Shape[], walls = true): [n
         el = Math.sqrt(ex * ex + ey * ey),
         cx = c.x - a.x,
         cy = c.y - a.y;
-      if (walls && el > 1e-6 && Math.abs(den) < 0.17 * l * el && Math.abs(dx * cy - dy * cx) < 0.3 * l && Math.abs(dx * (f.y - a.y) - dy * (f.x - a.x)) < 0.3 * l) {
+      if (reach && el > 1e-6 && Math.abs(den) < 0.17 * l * el && Math.abs(dx * cy - dy * cx) < reach * l && Math.abs(dx * (f.y - a.y) - dy * (f.x - a.x)) < reach * l) {
         const t0 = (cx * dx + cy * dy) / l2,
           t1 = ((f.x - a.x) * dx + (f.y - a.y) * dy) / l2,
           lo = Math.max(0, Math.min(t0, t1)),
@@ -153,10 +179,6 @@ const COUNTRY_LANE = 2.6;
 /** Attached ground (garden, unbuilt plot): shared limit needed (m) and largest size against the lot. */
 const ATTACH_M = 3,
   ATTACH_AREA = 3;
-/** Share of fringe (faubourg/edge) lots that keep a yard in a culture that fences at all. */
-const FRINGE_PLOT = 0.9;
-/** Share of country lots that keep a yard (absent the culture's `country`, enclosures.json): there the decision stays per house, an unfenced house is a hole in the patchwork. */
-const OPEN_PLOT = 0.95;
 /** Public ground inside a block: yards stop at it, never enclose it. */
 const OBSTACLES = new Set(['place', 'common', 'market', 'court']);
 const COUNTRY = new Set(['village', 'hamlet', 'rural']);
@@ -237,7 +259,15 @@ interface Lot {
   entry?: Point;
   unit: string;
   frontOpen: boolean;
+  /** A documented house with its yard beside it: the wall runs on along the street. */
+  fronted?: boolean;
   /** a compound's own wall or hedge ring */ ring?: Point[];
+  wealth: number;
+  /** Its house already says what closes its yard. */
+  asked?: boolean;
+  /** The house that speaks for it. */
+  house: YardHouse;
+  skin?: HouseSkin;
 }
 /** A straight piece of fence; `link` continues the previous piece of the same run. */
 interface Piece {
@@ -299,12 +329,16 @@ export function* buildYardEnclosureSteps(scene: CityScene, houses: readonly Yard
           entry: f.entry,
           unit: COUNTRY.has(p.zone) ? '' : `${p.layout}/${p.block}/${f.street}`,
           frontOpen: false,
+          wealth: p.allocation?.wealth ?? p.district?.wealth ?? 0.5,
+          house,
         }),
       );
     }
     const hint = house.programme?.farmstead; // a farmstead is one cluster: its own farm flag and enclosure kind win
     lot.farm ||= !!house.farm || !!hint?.farm;
-    const kind = house.enclosure ?? hint?.enclosure;
+    const yard = houseRecord(house)?.record.yard,
+      kind = house.enclosure ?? hint?.enclosure ?? yard;
+    lot.fronted ||= !!yard;
     if (kind && KINDS.includes(kind)) lot.enclosure = kind;
     // A closed court or round compound walls or hedges its own court, not the whole lot.
     if ((hint?.layout === 'closed' || hint?.layout === 'round') && (kind === 'wall' || kind === 'hedge') && hint.ring && hint.ring.length >= 3) {
@@ -337,17 +371,35 @@ export function* buildYardEnclosureSteps(scene: CityScene, houses: readonly Yard
       P = lot.profile,
       own = P.inset > 0,
       key = own ? lot.id : lot.unit || lot.id;
-    if (lot.enclosure && lot.enclosure !== 'none') lot.profile = { ...P, material: lot.enclosure as Profile['material'] };
-    lot.frontOpen = !!lot.unit && draw(key, 2) >= P.front;
-    const share = lot.enclosure ? 1 : own ? P.plot : !lot.unit ? Math.max(P.plot, P.country ?? OPEN_PLOT) : p.peripheral || p.zone === 'faubourg' ? Math.max(P.plot, FRINGE_PLOT) : P.plot;
+    if (lot.enclosure && lot.enclosure !== 'none') {
+      lot.profile = { ...P, material: lot.enclosure as Profile['material'] };
+      lot.asked = true;
+    }
+    lot.frontOpen = !!lot.unit && !lot.fronted && draw(key, 2) >= P.front;
+    const share = lot.enclosure ? 1 : own ? P.plot : !lot.unit ? P.country : p.peripheral || p.zone === 'faubourg' ? Math.max(P.plot, P.country) : P.plot;
     if (lot.enclosure !== 'none' && P.plot > 0 && CLOSABLE.has(p.use) && draw(key, 1) < share) closed.add(lot.pi);
     else note(p.zone, 'open');
     note(p.zone, 'holdings');
   }
   const ringsOf = (p: CityParcel): Shape[] => (p.ground?.length ? p.ground : [p.shape]);
   const styleOf = (lot: Lot, side: LotEnclosure['side']): Omit<YardBoundary, 'path'> => {
-    const P = lot.profile;
-    return { material: P.material, ...(P.material === 'fence' ? { fenceStyle: P.fenceStyle ?? 'wattle' } : {}), side, culture: scene.layouts[scene.parcels[lot.pi].layout]?.culture, height: P.wallHeight };
+    const P = lot.profile,
+      culture = scene.layouts[scene.parcels[lot.pi].layout]?.culture ?? '',
+      front = side === 'front';
+    // Neighbours of one row mostly agree on what stands along their street; behind, each does as it can.
+    const roll = front && lot.unit && draw(lot.id, 31) < 0.55 ? draw(lot.unit, 32) : draw(lot.id, front ? 33 : 34);
+    const make = chooseFence(culture, front ? 'front' : 'rest', lot.wealth, roll, lot.asked ? P.material : undefined),
+      made = make ? MAKES[make] : undefined,
+      material = made?.base ?? P.material;
+    return {
+      material,
+      ...(material === 'fence' ? { fenceStyle: made?.form === 'wattle' ? 'wattle' : 'plank' } : {}),
+      side,
+      culture,
+      height: made?.height ?? P.wallHeight,
+      make,
+      ...(material === 'wall' && made?.form === 'wall' ? { house: (lot.skin ??= houseSkin(lot.house, culture)) } : {}),
+    };
   };
   const wallAt = (p: Point): boolean => {
     for (const i of footprintBins.query(boxOf([p], 0.6))) {
@@ -803,7 +855,8 @@ export function* buildYardEnclosureSteps(scene: CityScene, houses: readonly Yard
     const path = raw.filter((p, i) => i === 0 || i === raw.length - 1 || distance(p, raw[i - 1], raw[i + 1]) > 0.02);
     const o = yards.get(c.f.yard)!.lot!,
       P = o.profile,
-      box = boxOf(path, 0.35);
+      reach = c.f.outer ? FRONT_REACH : WALL_REACH,
+      box = boxOf(path, reach + 0.05);
     walls = footprintBins.query(box);
     near = ribbonBins.query(box);
     if (c.f.yards >= 1e6) result.pairs++;
@@ -832,7 +885,7 @@ export function* buildYardEnclosureSteps(scene: CityScene, houses: readonly Yard
     for (let i = 1; i < traced.length; i++) {
       const a = traced[i - 1],
         b = traced[i],
-        seg = boxOf([a, b], 0.35),
+        seg = boxOf([a, b], reach + 0.05),
         close: Shape[] = [],
         barriers: Shape[] = holes.length ? holeBins.query(seg).map(k => holes[k]) : [];
       for (const k of walls) {
@@ -846,10 +899,10 @@ export function* buildYardEnclosureSteps(scene: CityScene, houses: readonly Yard
         continue;
       }
       const spans: [number, number][] = [];
-      for (const [t0, t1] of close.length ? outside(a, b, close) : [[0, 1] as [number, number]]) {
+      for (const [t0, t1] of close.length ? outside(a, b, close, reach) : [[0, 1] as [number, number]]) {
         const p = lerp(a, b, t0),
           q = lerp(a, b, t1),
-          sub = barriers.length ? outside(p, q, barriers, false) : [[0, 1] as [number, number]];
+          sub = barriers.length ? outside(p, q, barriers, 0) : [[0, 1] as [number, number]];
         // the street passes through the fence line: the gap it leaves is an opening, not a broken fence
         let at = 0;
         for (const [s0, s1] of [...sub, [1, 1]]) {
@@ -1039,7 +1092,7 @@ function strokesOf(scene: CityScene): Stroke[] {
   const looks = new Map<string, Stroke>(),
     { runs, gates } = yardRuns(key);
   const strokeOf = (e: YardBoundary): Stroke => {
-    const k = `${e.material}/${e.culture ?? ''}/${e.fenceStyle ?? ''}`;
+    const k = lookKey(e);
     let s = looks.get(k);
     if (!s) looks.set(k, (s = { source: e, path: new Path2D(), carts: new Path2D(), doors: new Path2D() }));
     return s;
@@ -1102,7 +1155,7 @@ export function drawLotEnclosures(ctx: CanvasRenderingContext2D, scene: CityScen
       mid = o.lod === 'mid',
       fade = mid ? 1 - (1 - MID_FADE) * clamp(Math.log(px / nearLimit) / Math.log(midLimit / nearLimit), 0, 1) : 1;
     for (const s of strokesOf(scene)) {
-      const look = yardStyle(s.source.material, s.source.culture, o.palette, s.source.fenceStyle);
+      const look = yardStyle(s.source, o.palette);
       ctx.strokeStyle = look.color;
       ctx.globalAlpha = look.alpha * fade;
       ctx.lineWidth = Math.max(look.width, (mid ? MID_PX : look.minPx) * px);

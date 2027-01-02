@@ -8,7 +8,7 @@ vi.mock('../../src/v2/page/shapeTools', () => ({ shapeToolsOf: () => undefined }
 
 afterEach(() => vi.unstubAllGlobals());
 
-describe('Another plan', () => {
+describe('New plan for this town', () => {
   it.each([true, false])('keeps roads and buildings in one transaction (town accepted: %s)', async accepted => {
     vi.stubGlobal('window', new EventTarget());
     vi.stubGlobal('document', { querySelector: () => ({ hidden: false }) });

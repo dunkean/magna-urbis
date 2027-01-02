@@ -11,7 +11,7 @@
  */
 import type { ResolvedAppearance } from '../appearanceRecipe';
 import { LIVE_LAYER_ORDER, type LiveLayerName, type LiveStats } from '../live/contract';
-import { BILLBOARD_FADE, BILLBOARD_PLAN_ANGLE, CROWN_FREE_MARGIN, CROWN_FREE_OPACITY } from '../live/crownMode';
+import { BLADES_ANGLE, CROWN_FREE_MARGIN, CROWN_FREE_OPACITY } from '../live/crownMode';
 import { TREE_PLAN_ANGLE } from '../../../../rust/bridge/treeOwnership';
 import { STAND_FOOTPRINT_LIMIT } from '../ground/modules/landCover';
 import { PAPER_MARK_FOOTPRINT } from '../ground/modules/paper/paper';
@@ -104,8 +104,7 @@ export function styleDefinition(input: StyleDefinitionInput): StyleDefinition {
 
   const trees = layer('trees');
   const material = styleStack(orbit)?.material.kind;
-  const billboards = material === 'paintedMap' || material === 'paper';
-  const planAngle = billboards ? BILLBOARD_PLAN_ANGLE : TREE_PLAN_ANGLE;
+  const drawn = material === 'paintedMap' || material === 'paper';
   const treesPass = tiltedStack?.passes.find(pass => pass.id === 'trees')?.inputs as { enabled?: boolean; distance?: number } | undefined;
   const opacity = typeof trees?.opacity === 'number' ? trees.opacity : undefined;
   const crownsAway = typeof trees?.crownsAway === 'number' ? trees.crownsAway > 0 : undefined;
@@ -142,15 +141,15 @@ export function styleDefinition(input: StyleDefinitionInput): StyleDefinition {
     },
     {
       id: 'standUp',
-      title: billboards ? ['Billboard trees stand up', 'Les arbres en panneaux se dressent'] : ['Modelled trees stand up', 'Les arbres modélisés se dressent'],
-      condition: billboards
+      title: drawn ? ['Drawn trees stand up', 'Les arbres dessinés se dressent'] : ['Modelled trees stand up', 'Les arbres modélisés se dressent'],
+      condition: drawn
         ? [
-            `The billboards wait past ${deg(BILLBOARD_PLAN_ANGLE)}° of pitch and fade in over ${deg(BILLBOARD_FADE)}° while the flat crowns stay.`,
-            `Les panneaux attendent ${deg(BILLBOARD_PLAN_ANGLE)}° d’inclinaison et apparaissent en fondu sur ${deg(BILLBOARD_FADE)}° pendant que les couronnes plates restent.`,
+            `The crowns the flat map draws stand up past ${deg(TREE_PLAN_ANGLE)}° of pitch. Bare trees, palms and grass lie until about ${deg(BLADES_ANGLE)}°.`,
+            `Les couronnes que dessine la carte à plat se dressent au-delà de ${deg(TREE_PLAN_ANGLE)}° d’inclinaison. Arbres nus, palmiers et herbes restent couchés jusqu’à ${deg(BLADES_ANGLE)}° environ.`,
           ]
         : [`The modelled trees draw past ${deg(TREE_PLAN_ANGLE)}° of pitch.`, `Les arbres modélisés se dessinent au-delà de ${deg(TREE_PLAN_ANGLE)}° d’inclinaison.`],
-      values: { planAngleDeg: deg(planAngle), ...(billboards ? { fadeDeg: deg(BILLBOARD_FADE) } : {}), treeOpacity: opacity ?? 'n/a' },
-      now: tilted ? pitch > planAngle : undefined,
+      values: { planAngleDeg: deg(TREE_PLAN_ANGLE), treeOpacity: opacity ?? 'n/a' },
+      now: tilted ? pitch > TREE_PLAN_ANGLE : undefined,
     },
     {
       id: 'crownsLeave',
@@ -159,7 +158,7 @@ export function styleDefinition(input: StyleDefinitionInput): StyleDefinition {
         `Past the plan angle by ${deg(CROWN_FREE_MARGIN)}° with the trees at ${CROWN_FREE_OPACITY.enter} opacity; the crowns come back at the plan angle itself or below ${CROWN_FREE_OPACITY.leave} opacity. One rule for the ground tiles and the towns' tree stamps.`,
         `Au-delà de l’angle de plan de ${deg(CROWN_FREE_MARGIN)}°, les arbres à une opacité de ${CROWN_FREE_OPACITY.enter} ; les couronnes reviennent à l’angle de plan lui-même ou sous une opacité de ${CROWN_FREE_OPACITY.leave}. Une seule règle pour les tuiles de sol et les tampons d’arbres des villes.`,
       ],
-      values: { enterDeg: deg(planAngle + CROWN_FREE_MARGIN), leaveDeg: deg(planAngle), enterOpacity: CROWN_FREE_OPACITY.enter, leaveOpacity: CROWN_FREE_OPACITY.leave },
+      values: { enterDeg: deg(TREE_PLAN_ANGLE + CROWN_FREE_MARGIN), leaveDeg: deg(TREE_PLAN_ANGLE), enterOpacity: CROWN_FREE_OPACITY.enter, leaveOpacity: CROWN_FREE_OPACITY.leave },
       now: crownsAway,
     },
     {

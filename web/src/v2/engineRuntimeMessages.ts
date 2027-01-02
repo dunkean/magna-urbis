@@ -4,6 +4,7 @@ export const engineRuntimeEntries: readonly (readonly [string, string])[] = [
   ["Dimensions de parcelle, richesse ou graine invalides.","Invalid lot dimensions, wealth or seed."],
   ["Culture de bâtiment inconnue.","Unknown building culture."],
   ["Type de bâtiment inconnu.","Unknown building type."],
+  ["Zone inconnue.","Unknown zone."],
   ["Ce type correspond à un espace libre.","This type is an open space."],
   ["Une tour de guet exige au moins 8 m de chaque côté.","A watchtower needs at least 8 m on each side."],
   ["Aucune tradition de construction pour cette culture.","No building tradition for this culture."],
@@ -901,6 +902,7 @@ export const engineRuntimeEntries: readonly (readonly [string, string])[] = [
 ];
 
 export const engineRuntimeTemplates: readonly (readonly [string, string])[] = [
+  ["Le plan de {name} contient une coordonnée qui n’est pas un nombre.", "The plan of {name} holds a coordinate that is not a number."],
   ["Un toit {kind} couvrirait la cour. Choisissez deux pans, quatre pans, appentis ou plat pour la garder ouverte.","A {kind} roof would cover the courtyard. Choose gable, hip, shed or flat to keep it open."],
   ["L’emprise principale n’a pas de portée utilisable pour un toit {kind}.","The main footprint has no usable span for a {kind} roof."],
   ["Augmentez la pente pour donner au toit {kind} au moins 5 cm de hauteur.","Increase the pitch to give the {kind} roof at least 5 cm of rise."],
@@ -924,7 +926,6 @@ export const engineRuntimeTemplates: readonly (readonly [string, string])[] = [
   ["Pas d’enceinte — voisin trop proche : {name}", "No wall — neighbour too close: {name}"],
   ["Ville vide — terres de {names}", "Town empty — land claimed by {names}"],
   ["Ménages {housed}/{target} — terres de {names}", "Households {housed}/{target} — land claimed by {names}"],
-  ["Îlot {block} — {residual} m² libres, {overlap} m² de chevauchement", "Block {block} — {residual} m² gap, {overlap} m² overlap"],
   ["Îlot {block} — résidu cadastral de {area} m²", "Block {block} — {area} m² cadastral residual"],
   ["Îlot {block} laissé libre — aucun contact avec la rue", "Block {block} left open — no street contact"],
   ["Pas de recette native — {culture}, {period}", "No native recipe — {culture}, {period}"],
@@ -985,7 +986,6 @@ export const engineRuntimeTemplates: readonly (readonly [string, string])[] = [
   ["Retouche parcelle {id} — parcelle {absorbed} absorbée", "Lot edit {id} — absorbed lot {absorbed}"],
   ["Retouche parcelle {id} — parcelle publique protégée", "Lot edit {id} — protected public lot"],
   ["Retouche parcelle {id} — jardin, aucune parcelle à fusionner", "Lot edit {id} — garden, no neighbour to merge"],
-  ["Retouche parcelle {id} — aucun usage admissible", "Lot edit {id} — no eligible use"],
   ["Retouche îlot {block} — écartée : {reason}", "Block edit {block} — skipped: {reason}"],
   ["Retouche îlot {key} — partie introuvable", "Block edit {key} — part missing"],
   ["Retouche quartier {quarter} — découpe écartée : {reason}", "Quarter edit {quarter} — split skipped: {reason}"],
@@ -1062,7 +1062,6 @@ export const engineRuntimeTemplates: readonly (readonly [string, string])[] = [
   ["Retouche parcelle {id} : la parcelle {gone} est absorbée","Parcel edit {id}: parcel {gone} is absorbed"],
   ["Retouche parcelle {id} : parcelle d'un service ou d'un espace public, suppression ignorée (retouchez le quartier)","Parcel edit {id}: service or public-space parcel, removal ignored (edit the quarter)"],
   ["Retouche parcelle {id} : aucune voisine pour la fusion, laissée en jardin","Parcel edit {id}: no neighbour to merge with, left as a garden"],
-  ["Retouche parcelle {id} : aucun usage admissible pour un nouveau tirage","Parcel edit {id}: no admissible use for regeneration"],
   ["Emprise contrainte : {value1} m² attribués sur {value2} m² prévus ({value3} % de déficit).","Constrained footprint: {value1} m² allocated out of {value2} m² planned ({value3} % deficit)."],
   ["Budget foncier automatique : {density} hab./ha brut en moyenne ; densités par époque (cœur → périphérie) {densities} hab./ha ; budget de composition, pas une capacité bâtie.","Automatic land budget: {density} people/ha gross average; densities by period (core → periphery) {densities} people/ha; composition budget, not built capacity."],
   ["tissu {value1} densifié à {value2} % de ses bornes{value3}","tissue {value1} densified to {value2} % of its limits{value3}"],

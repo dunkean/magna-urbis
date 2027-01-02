@@ -336,9 +336,19 @@ fn smithy(x: &mut Site, rng: &mut Rng) -> bool {
     let (a, b, c, e) = edges(x);
     let (span, room) = (b - a, e - c);
     let left = rng.chance(0.5);
-    let (a0, b0) = end(a, b, span.min(11.0), left);
-    let bd = (0.4 * room).clamp(6.0, 9.0).min(room);
+    let (a0, b0) = end(a, b, (span * rng.range(0.6, 1.0)).clamp(6.0_f64.min(span), 11.0), left);
+    // The shoeing floor opens on the street, or the forge itself does.
+    let apron = if room >= 13.0 && rng.chance(0.45) { rng.range(3.0, 4.4) } else { 0.0 };
+    if apron > 0.0 {
+        x.rect(a0, b0, c, c + apron, "open-shed");
+    }
+    let (c, room) = (c + apron, room - apron);
+    let bd = (rng.range(0.34, 0.5) * room).clamp(5.5, 9.0).min(room);
     x.rect(a0, b0, c, c + bd, "smithy-forge");
+    // Coal and iron under their own roof across the yard.
+    if room - bd >= 9.0 && rng.chance(0.6) {
+        x.rect(a0, b0, e - 4.0, e, "yard-range");
+    }
     let rear = e - (c + bd);
     if rear >= 1.6 {
         let (h0, h1) = end(a0, b0, 1.6, !left);

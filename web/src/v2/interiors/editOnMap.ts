@@ -7,6 +7,7 @@ import { houseKey, withWorkshop } from '../houseRecords';
 import { getLanguage } from '../i18n';
 import { nativeCityRecords } from '../nativeProducts';
 import type { PageActions, PageState } from '../page/contract';
+import { forWorkshop } from './contract';
 import { checkStandalonePlacement, standaloneBuildingsOf, type StandaloneBuilding } from '../standaloneBuildings';
 import { placedAt, placedHouse, shownScene, type House } from './card';
 import { insideOf, selectedStandalone } from './open';
@@ -36,12 +37,15 @@ const mapChanged = (): Error => Error(say('La carte a changé. Rouvrez ce bâtim
 async function fromMap(state: PageState, house: House, title: string, home?: PlacedBuilding): Promise<Opened> {
   const { fromPlan } = await import('../atelier/document');
   const { card } = house,
-    design = fromPlan(card, await planForDisplay(card, state.settings.interiors?.[card.id] ?? 0), title),
+    plan = forWorkshop(await planForDisplay(card, state.settings.interiors?.[card.id] ?? 0)),
     origin = card.bodies[0].outline[0];
+  let design = fromPlan(card, plan, title);
   if (home)
     try {
-      const [{ fromPlaced }, { inheritFinishes }] = await Promise.all([import('../atelier/importBuilding'), import('../atelier/volumes')]);
-      inheritFinishes(design, fromPlaced(title, home, design.role, design.culture, undefined, origin));
+      const [{ fromPlaced }, { inheritFinishes }, { keepMapModel }] = await Promise.all([import('../atelier/importBuilding'), import('../atelier/volumes'), import('../atelier/citySource')]),
+        native = fromPlaced(title, home, design.role, design.culture, undefined, origin);
+      inheritFinishes(design, native);
+      design = keepMapModel(design, native, !!plan.attic);
     } catch (error) {
       // Walls that cannot be read must not make valid rooms uneditable.
       console.warn('Using the plan with cultural finishes', error);

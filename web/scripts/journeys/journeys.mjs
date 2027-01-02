@@ -226,7 +226,7 @@ export async function redrawWall({ page, step, town, tool, look }) {
   const gates = () => town((w, t, u) => u.walls?.find(w => w.role === 'town')?.gates?.length);
   const count = await gates();
   if (!before) throw Error('No town wall');
-  const regenerate = page.getByRole('button', { name: 'Regenerate the town', exact: true });
+  const regenerate = page.getByRole('button', { name: 'Redraw this town', exact: true });
   const pending = await step(
     'draw a bend in the wall',
     async () => {
@@ -273,7 +273,7 @@ export async function redrawWall({ page, step, town, tool, look }) {
   );
   if (!pending && !(await regenerate.isVisible())) return;
   await step(
-    'Regenerate the town',
+    'Redraw this town',
     async () => {
       await regenerate.click();
       await regenerate.waitFor({ state: 'hidden', timeout: 60000 });
@@ -642,6 +642,8 @@ export const tool =
     const click = () => page.mouse.click(700, 400),
       brush = BRUSHES[id],
       names = (await controls(IN_TRAY)).filter(({ off, name }) => !off && !/^(Close|Fold the panel|Reduce|How it works|\?.*)$/i.test(name)).map(({ name }) => name);
+    // The options of a new town leave the tray with its mode.
+    if (names.includes('Change a town')) names.sort((a, b) => Number(a === 'Change a town') - Number(b === 'Change a town'));
     // Starting a road makes regional regeneration unavailable. Painting
     // similarly hides the shape editor. Exercise both before changing mode.
     const early = id === 'road' ? 'Make the roads again' : id === 'land' ? 'Draw a shape' : undefined;
@@ -897,6 +899,12 @@ export const chain = seed => async journey => {
       return generate(journey, 'Generate everything');
     },
   };
+  // The graphics card may still be preparing the ground of a new map.
+  const prepared = async () => {
+    let now = await facts();
+    for (let i = 0; i < 30 && now.display !== 'compositor'; i++, now = await facts()) await wait(250);
+    return now;
+  };
   const act = async name => {
     // Leave a picker or an uncommitted move before reaching for the next tool.
     if (await page.locator('#move-towns[aria-pressed="true"], dialog[open]').count()) await page.keyboard.press('Escape');
@@ -914,9 +922,7 @@ export const chain = seed => async journey => {
         slow: name === 'everything' ? 40000 : 15000,
         runs: name === 'undo' || name === 'redo' ? 1 : 2,
         judge: async ({ notes }) => {
-          let now = await facts();
-          // The graphics card may still be preparing the ground of a new map.
-          for (let i = 0; i < 30 && now.display !== 'compositor'; i++, now = await facts()) await wait(250);
+          const now = await prepared();
           if (now.display !== 'compositor') notes.push('DISPLAY ' + now.display);
           if (construction && !now.houses) rebuild = true;
           else if (before.houses && !now.houses && name !== 'everything') notes.push('TOWNS LOST');
@@ -927,7 +933,8 @@ export const chain = seed => async journey => {
           judge: async ({ notes }) => {
             const left = await journey.keep('rebuilt', 'built');
             if (left.length) notes.push('Rebuilding changed ' + left.join(', '));
-            if ((await facts()).display !== 'compositor') notes.push('DISPLAY LOST');
+            const { display } = await prepared();
+            if (display !== 'compositor') notes.push('DISPLAY ' + display);
           },
         });
         break;

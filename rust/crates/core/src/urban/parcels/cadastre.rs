@@ -1,65 +1,15 @@
-//! Block cut results, coverage accounts and reuse across probe cadastres.
+//! Block cut results and their reuse across probe cadastres.
 
 use super::camp;
-use super::contacts::Front;
+use super::contacts::{Front, access_kind};
 use crate::urban::{Layout, Morph, Parcel, ParcelConfig, Point, Shape, warnings};
-use crate::urban::geometry::area;
 
-/// One block's lots, warnings and area accounts, merged in block order.
+/// One block's lots, warnings and unserved land, merged in block order.
 #[derive(Default, Clone)]
 pub(super) struct BlockCut {
     pub(super) parcels: Vec<Parcel>,
     pub(super) warnings: Vec<String>,
     pub(super) diagnostics: crate::urban::PartitionDiagnostics,
-    /// Set when the coverage accounts of the lots are still to be added
-    /// (`Coverage`): the index their warning takes among `warnings`.
-    pub(super) uncovered: Option<usize>,
-}
-
-/// The coverage accounts of a cut block: the union of its lots against the
-/// block (covered, residual and overlap areas) and whether they earn the
-/// residual warning. A pure function of the lot shapes, in order, and of the
-/// block outline. The trim's probe cadastre reads none of it and skips it;
-/// the published cadastre adds it (`apply`), memoised with the cut.
-#[derive(Clone, Copy)]
-struct Coverage {
-    covered: f64,
-    residual: f64,
-    overlap: f64,
-    warn: bool,
-}
-impl Coverage {
-    fn of(parcels: &[Parcel], block: &Shape) -> Self {
-        // Boolean pieces retain exclusions as holes; an unresolved hole is
-        // never replaced by a filled exterior ring.
-        let actual: f64 = parcels.iter().map(|p| area(&p.shape)).sum();
-        let expected = area(block);
-        let merged = crate::urban::geometry::union(
-            &parcels
-                .iter()
-                .map(|p| p.shape.clone())
-                .collect::<Vec<_>>(),
-        );
-        let covered = merged.iter().flat_map(|s| crate::urban::geometry::intersection(block, s)).map(|s| area(&s)).sum::<f64>();
-        let union_area = merged.iter().map(area).sum::<f64>();
-        let residual = (expected - covered).max(0.0) + (union_area - covered).max(0.0);
-        let overlap = (actual - union_area).max(0.0);
-        Self { covered, residual, overlap, warn: residual + overlap > expected.max(1.0) * 1e-5 }
-    }
-    /// Adds these accounts and their warning to a cut still without them.
-    fn apply(&self, cut: &mut BlockCut, bi: usize) {
-        let Some(at) = cut.uncovered.take() else { return };
-        cut.diagnostics.covered_area += self.covered;
-        cut.diagnostics.residual_area += self.residual;
-        cut.diagnostics.overlap_area += self.overlap;
-        if self.warn {
-            let (residual, overlap) = (self.residual, self.overlap);
-            cut.warnings.insert(
-                at,
-                warnings::parcel_coverage(bi, residual, overlap),
-            );
-        }
-    }
 }
 
 /// Memoised cuts of ordinary blocks across the probes of one quarters run.
@@ -183,8 +133,28 @@ static MEMO_MISSES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUs
 static FREE_HITS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 static FREE_MISSES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-/// Everything the cut of an ordinary (non-camp) block reads, after its
-/// morphology has been resolved. The layout is only read through these: the
+/// The number of a settlement as its camp reads it: equal settlements have the same one.
+pub(super) fn settlement(layout: &Layout) -> u64 {
+    static SEEN: crate::urban::probe_cache::Interned = crate::urban::probe_cache::Interned::new();
+    let lanes = layout.structure.as_ref().map(|s| &s.gate_village_lanes);
+    // Of the measures, a camp's figure and its trial allocation read the population and the densification.
+    // The others follow each pass, and differ between two cuts that are the same.
+    let mut structure = layout.structure.clone();
+    if let Some(s) = &mut structure {
+        s.metrics = crate::urban::UrbanMetrics {
+            planned_population: s.metrics.planned_population,
+            capacity: s.metrics.capacity.as_ref().map(|c| crate::urban::CapacityPlan { densify: c.densify, ..Default::default() }),
+            ..Default::default()
+        };
+    }
+    let mut k = crate::urban::probe_cache::Key::new("parcels.settlement/v1");
+    k.json(&(&layout.config, &layout.programme, &layout.culture, &layout.center, &layout.quarters, &layout.streets,
+        &layout.blocks, &layout.enclosures, &layout.phases, &layout.archetype, &structure, lanes));
+    SEEN.number(k)
+}
+
+/// Everything the cut of a block reads, after its morphology has been
+/// resolved. But for a camp, the layout is only read through these: the
 /// block itself, its pressure, its wall faces, the organic budget, and its
 /// street contacts (`frontages` of the outline) with the roles of their
 /// streets (access kinds and gates read those roles).
@@ -209,6 +179,8 @@ pub(super) struct ProbeInputs<'a> {
     pub(super) faces: &'a [(Point, Point)],
     pub(super) plan: Option<&'a crate::urban::CapacityPlan>,
     pub(super) borrowed: bool,
+    /// A camp, whose figure is laid over the whole settlement: the number of that settlement (`settlement`).
+    pub(super) camp: Option<u64>,
 }
 impl ProbeInputs<'_> {
     /// The exact key, and the global indices of the streets it names (sorted):
@@ -217,6 +189,11 @@ impl ProbeInputs<'_> {
     fn key(&self) -> (crate::urban::probe_cache::Key, Vec<usize>) {
         let (layout, block) = (self.layout, self.block);
         let mut k = crate::urban::probe_cache::Key::new("parcels.block/v1");
+        // A camp reads the whole settlement, streets under their own numbers.
+        k.bool(self.camp.is_some());
+        if let Some(settlement) = self.camp {
+            k.usize(self.bi).u64(settlement);
+        }
         // Of the parcel options the cut reads directly, only this one; every other
         // option reaches it through the resolved values keyed below (culture,
         // period, operator, zone, morphology), so the probe options and the
@@ -253,12 +230,13 @@ impl ProbeInputs<'_> {
         let mut streets: Vec<usize> = self.fronts.iter().map(|f| f.street).collect();
         streets.sort_unstable();
         streets.dedup();
+        if self.camp.is_some() {
+            streets = (0..layout.streets.len()).collect();
+        }
         // A front without a recorded street falls back to street 0.
         k.bool(streets.first() == Some(&0));
-        match layout.streets.first() {
-            Some(s) => k.bool(true).str(&s.role),
-            None => k.bool(false),
-        };
+        // Only its kind of access is read there: the last stages put another street first, most often as public as the one before.
+        k.str(fallback_access(layout));
         k.usize(streets.len());
         for &si in &streets {
             k.str(&layout.streets[si].role);
@@ -272,14 +250,17 @@ impl ProbeInputs<'_> {
     }
 }
 
+/// The access a front without a recorded street gives: the kind of street 0.
+fn fallback_access(layout: &Layout) -> &'static str {
+    let nowhere = Point { x: 0.0, y: 0.0 };
+    layout.streets.first().map_or("", |s| access_kind(&Front { a: nowhere, b: nowhere, street: 0, rank: s.rank, shared: false, gate: false }, layout))
+}
+
 /// A memoised cut with the block and street numbering it was computed under.
-/// The cut is kept without its coverage accounts, which the first published
-/// cut of the block computes once.
 struct StoredCut {
     bi: usize,
     streets: Vec<usize>,
     cut: BlockCut,
-    coverage: std::sync::OnceLock<Coverage>,
 }
 impl StoredCut {
     fn indices(cut: &mut BlockCut) -> impl Iterator<Item = &mut usize> {
@@ -288,7 +269,7 @@ impl StoredCut {
                 .chain(p.access.as_mut().and_then(|a| a.street.as_mut()))
         })
     }
-    fn store(key: crate::urban::probe_cache::Key, streets: Vec<usize>, cut: &BlockCut, bi: usize, coverage: Option<Coverage>, published: Option<&PublishedCuts>) {
+    fn store(key: crate::urban::probe_cache::Key, streets: Vec<usize>, cut: &BlockCut, bi: usize, published: Option<&PublishedCuts>, camp: Option<&str>) {
         // The block number is not part of the key: it must be recoverable from
         // the cut (every lot's `block`, the warnings' prefix) to be renumbered.
         if cut.parcels.iter().any(|p| p.block != bi)
@@ -301,13 +282,15 @@ impl StoredCut {
         if !Self::indices(&mut cut).all(|s| *s == 0 || streets.binary_search(s).is_ok()) {
             return;
         }
-        let stored = StoredCut { bi, streets, cut, coverage: std::sync::OnceLock::new() };
-        if let Some(c) = coverage {
-            let _ = stored.coverage.set(c);
-        }
-        let stored = std::sync::Arc::new(stored);
+        let stored = std::sync::Arc::new(StoredCut { bi, streets, cut });
         if let Some(published) = published {
             published.put(std::sync::Arc::new(key.clone()), stored.clone());
+        } else if let Some(town) = camp {
+            // The count of a finished camp's households cuts it once more, after the last published run.
+            let mut kept = PUBLISHED.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some((_, cuts)) = kept.iter_mut().rev().find(|(t, _)| t == town) {
+                std::sync::Arc::make_mut(cuts).insert(std::sync::Arc::new(key.clone()), stored.clone());
+            }
         }
         BLOCK_CUTS.put(key, stored);
     }
@@ -341,23 +324,22 @@ impl StoredCut {
 pub(super) fn cut_with_memo(
     inputs: ProbeInputs<'_>,
     memoise: bool,
-    covered: bool,
     published: Option<&PublishedCuts>,
     run: impl FnOnce() -> BlockCut,
 ) -> BlockCut {
     let bi = inputs.bi;
-    let block = &inputs.block.shape;
+    let camp = (inputs.camp.is_some() && crate::urban::probe_cache::allowed()).then_some(inputs.layout.key.as_str());
     let probe = memoise.then(|| inputs.key());
     let mut replayed = None;
     if let Some((key, streets)) = &probe {
-        if let Some(hit) = published.and_then(|p| p.get(key)).or_else(|| BLOCK_CUTS.get(key)) && let Some(mut cut) = hit.replay(streets, bi) {
+        let hit = published.and_then(|p| p.get(key)).or_else(|| {
+            let hit = BLOCK_CUTS.get(key)?;
+            if let Some(p) = published { p.put(std::sync::Arc::new(key.clone()), hit.clone()); }
+            Some(hit)
+        });
+        if let Some(hit) = hit && let Some(cut) = hit.replay(streets, bi) {
             MEMO_HITS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             if !crate::urban::probe_cache::verify() {
-                if covered {
-                    // The replayed lots have the stored shapes, in order.
-                    let coverage = *hit.coverage.get_or_init(|| Coverage::of(&cut.parcels, block));
-                    coverage.apply(&mut cut, bi);
-                }
                 return cut;
             }
             replayed = Some(cut);
@@ -365,17 +347,13 @@ pub(super) fn cut_with_memo(
             MEMO_MISSES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
     }
-    let mut cut = run();
+    let cut = run();
     if let Some(r) = replayed {
         let text = |c: &BlockCut| serde_json::to_string(&(&c.parcels, &c.warnings, &c.diagnostics)).unwrap();
         assert!(text(&r) == text(&cut), "MEMO MISMATCH block {bi}");
     }
-    let coverage = (covered && cut.uncovered.is_some()).then(|| Coverage::of(&cut.parcels, block));
     if let Some((key, streets)) = probe {
-        StoredCut::store(key, streets, &cut, bi, coverage, published);
-    }
-    if let Some(c) = coverage {
-        c.apply(&mut cut, bi);
+        StoredCut::store(key, streets, &cut, bi, published, camp);
     }
     cut
 }
@@ -388,6 +366,40 @@ pub(super) fn clear_block_cache() {
 pub(super) fn profile_memo() {
     eprintln!("  parcels.cut.memo: hits={} misses={}", MEMO_HITS.swap(0, std::sync::atomic::Ordering::Relaxed), MEMO_MISSES.swap(0, std::sync::atomic::Ordering::Relaxed));
     eprintln!("  parcels.free_witness.memo: hits={} misses={}", FREE_HITS.swap(0, std::sync::atomic::Ordering::Relaxed), FREE_MISSES.swap(0, std::sync::atomic::Ordering::Relaxed));
+}
+
+#[cfg(test)]
+mod key_tests {
+    use super::*;
+
+    /// The key of a block no street of which is the first of the town.
+    fn key(first: &str, occupation: f64) -> crate::urban::probe_cache::Key {
+        let street = |role: &str, y: f64| serde_json::json!({"role": role, "rank": 1, "path": [{"x": 0.0, "y": y}, {"x": 40.0, "y": y}], "widths": [6.0, 6.0]});
+        let layout: Layout = serde_json::from_value(serde_json::json!({
+            "key": "town", "culture": "european-organic", "center": {"x": 0.0, "y": 0.0}, "quarters": [], "warnings": [],
+            "streets": [street(first, 900.0), street("street", -3.0)],
+            "blocks": [{"id": 0, "quarter": 0, "zone": "core", "kind": "block", "axis": {"x": 1.0, "y": 0.0},
+                "shape": {"outer": [{"x": 0.0, "y": 0.0}, {"x": 40.0, "y": 0.0}, {"x": 40.0, "y": 30.0}, {"x": 0.0, "y": 30.0}], "holes": []}}]
+        }))
+        .unwrap();
+        let (cfg, morph) = (ParcelConfig::default(), Morph { value: serde_json::json!({}) });
+        let fronts = [Front { a: Point { x: 0.0, y: 0.0 }, b: Point { x: 40.0, y: 0.0 }, street: 1, rank: 1, shared: false, gate: false }];
+        ProbeInputs {
+            seed: "s", cfg: &cfg, layout: &layout, fronts: &fronts, bi: 0, block: &layout.blocks[0], block_id: "b", fork_label: "f",
+            culture: "european-organic", block_culture: "european-organic", period: "", route_op: "", operator: "culture", zone: "core",
+            dense_souk: false, occupation, morph: &morph, faces: &[], plan: None, borrowed: false, camp: None,
+        }
+        .key()
+        .0
+    }
+
+    #[test]
+    fn a_cut_is_kept_when_another_public_street_comes_first() {
+        let kept = key("regional", 0.5);
+        assert!(kept == key("street", 0.5));
+        assert!(kept != key("close", 0.5) && kept != key("derb", 0.5));
+        assert!(kept != key("street", 0.51));
+    }
 }
 
 #[cfg(test)]

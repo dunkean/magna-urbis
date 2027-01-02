@@ -21,6 +21,7 @@ import type { SurfaceEnd } from '../roadSurface';
 import { STREET_MIN_PX, cobbleTone, compactedRamp, emphasisAlpha, lookRoadWidth, naturalMarks, pavedMarks, pavedRank, roadFeather, quayFill, roadToneAt, sidewalkTone, streetRank, type RoadRank, type RoadStyle } from '../roadStyle';
 import { streetTraffic } from './streetTraffic';
 import type { RoadPavement } from '../roadPavement';
+import type { StreetPaving } from './streetPaving';
 import { streetLayer } from '../buildingMaterials';
 import { URBAN_SNOW, mapLandSnow } from '../seasonPalette';
 import { CITY_LOD_LIMITS, atLeast } from './levels';
@@ -174,6 +175,7 @@ export function streetFrame(o: StreetFrameInput): StreetFrame {
 /** What a street's paint reads from its town. */
 interface StreetContext {
   /** Surface of the street (roadPavement.ts layoutStreetPavements). */ pavement?: RoadPavement;
+  /** What its people lays the street with (streetPaving.ts). */ paving?: StreetPaving;
   /** Population of the street's town: the main streets of a centre are cobbled (rendered roads). */ population?: number;
 }
 const quarter = (w: number): number => Math.round(w * 4) / 4;
@@ -205,7 +207,8 @@ function streetPaint(f: StreetFrame, s: CityStreet, town: StreetContext): Street
     ink.fill = cityPaletteLook(f.palette).nightStreet;
     ink.casing = '#172538';
   }
-  const region = regionalStreetKind(s.role, s.rank);
+  // The stretch of a through road the town has paved is one of its streets.
+  const region = f.natural && town.paving ? undefined : regionalStreetKind(s.role, s.rank);
   const custom = s.role === 'track' || region === 'track' ? f.colors?.track : f.colors?.road;
   ink.fill = custom ?? ink.fill;
   ink.casing = f.colors?.roadEdge ?? ink.casing;
@@ -234,7 +237,7 @@ function streetPaint(f: StreetFrame, s: CityStreet, town: StreetContext): Street
     if (pavedRank(rank, town.pavement)) {
       // Paved town street (roadPavement.ts): an asphalt carriageway, pale kerb and sidewalk strips inside the street
       // space of the wider streets, a centre line on the main ones; lanes and alleys are plain. Squares keep their paving.
-      const paintRoad: StreetPaint = { road: rank, style: pavedStyle },
+      const paintRoad: StreetPaint = town.paving && town.paving.bond !== 'earth' && !f.paintColors?.road ? cobbleTone(pavedStyle, town.paving.tone) : { road: rank, style: pavedStyle },
         snow = f.pavedStyle.night ? 0 : land;
       const walk = !region && s.rank <= 2 && w >= 9 ? Math.min(3, Math.max(1.4, w * 0.16)) : 0,
         road = quarter(w - 2 * walk);
@@ -256,7 +259,8 @@ function streetPaint(f: StreetFrame, s: CityStreet, town: StreetContext): Street
       return { mode: 'natural', strokes };
     }
     // Same paint as the regional roads: a tone of the local ground, a soft shoulder instead of a casing, wear up close.
-    const traffic = f.roadStyle.look === 'rendered' ? streetTraffic(s, town.pavement, town.population) : undefined;
+    const laid = town.paving && town.paving.bond !== 'earth' ? town.paving : undefined;
+    const traffic = f.roadStyle.look === 'rendered' ? (laid ? 'stone' : streetTraffic(s, town.pavement, town.population)) : undefined;
     const marks = naturalMarks(rank, w, 1 / mpp, roadStyle),
       bedAlpha = (traffic ? Math.min(1, 0.91 * emphasisAlpha(f.emphasis)) : marks.bed.alpha) * thin,
       edge = Math.max(px(streetEdgePx('natural', lod)), w * 0.09),
@@ -264,8 +268,8 @@ function streetPaint(f: StreetFrame, s: CityStreet, town: StreetContext): Street
     const paintRoad: StreetPaint = compactedRamp(s.role, s.rank) ? { road: 'street', style: { ...roadStyle, urban: true } } : { road: rank, style: roadStyle };
     const snow = f.roadStyle.night ? 0 : land;
     // Rendered surface: the main streets of a town centre are cobbled (weathered setts), lanes stay packed earth.
-    const stone = traffic === 'stone' && !f.paintColors?.road;
-    const bedPaint = stone ? cobbleTone(roadStyle) : paintRoad;
+    const stone = (laid || traffic === 'stone') && !f.paintColors?.road;
+    const bedPaint = stone ? cobbleTone(roadStyle, laid?.tone) : paintRoad;
     if (traffic && !roadStyle.night && land < 0.85 && w2 / mpp >= 3) {
       const detail = Math.min(1, 0.65 / mpp) * (1 - land);
       // Feet and hooves polish a broad, dusty strip; stones and loose soil collect on its flanks.

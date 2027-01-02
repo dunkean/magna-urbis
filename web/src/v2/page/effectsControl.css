@@ -31,6 +31,12 @@
   color: white;
   background: #ffffff0f;
 }
+.mu-effects-panel small {
+  display: block;
+  margin: 0 0 4px 24px;
+  opacity: 0.75;
+  line-height: 1.3;
+}
 .mu-effects-panel input[type='checkbox'] {
   width: 15px;
   height: 15px;

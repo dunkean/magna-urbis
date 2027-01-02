@@ -1,12 +1,19 @@
 /** Building block/level cache owned by buildingsLayer. Builds bounded mesh parts, uploads them over work slices and evicts GPU levels without touching the last draw's resources.
  * Its geometry buffers are charged to the context's ledger (render/gpu/allocation.ts) from their allocation to their deletion: `buildings:uploads` while a level uploads, `buildings:levels` once built. */
-import { BUILDING_STRIDE, type BuildingColorSlots, type BuildingPaint, type BuildingSeat } from './buildingsMesh';
+import { BUILDING_STRIDE, type BuildingPaint, type BuildingSeat } from './buildingsMesh';
+import type { BuildingColorSlots } from './buildingsSlots';
+import { BuildingsAway } from './buildingsAway';
+import type { HouseMeshers } from './houseMeshers';
 import { BLOCK_CELLS, BUILDING_BLOCK, blockPart, type BuildingBlock } from './buildingsBlocks';
 import { expandBuildingPart, indexBuildingPart, shadowReferences, type BuildingPart } from './buildingsIndex';
 import { FacadePanels, type PanelBatch } from './buildingsPanels';
 import { SHAPE_BLOCK, SHAPE_SIDE, SHAPE_STEP } from './groundShape';
 import { sameNaturalGround, type TerrainHeights } from './heights';
 import { countWork } from '../workCount';
+import { besideChanges, neighbourhoodOf } from '../houseNeighbours';
+import { houseRecord } from '../houseTypes';
+import { isBuildingProjection } from '../urbanBuildingGeometry';
+import { drawingSet } from '../houseSurfaceTexture';
 import { gpuContext } from '../gpu/context';
 import type { Allocation } from '../gpu/allocation';
 /** Buildings meshed between clock checks. */
@@ -18,8 +25,8 @@ const CELLS = BLOCK_CELLS * BLOCK_CELLS;
  * this many jobs and bytes (meshed parts and allocated buffers; the newest is always kept). */
 const SUSPENDED_JOBS = 8,
   SUSPENDED_BYTES = 64 * 1024 * 1024;
-/** Levels a block kind keeps a mean weight for (BuildingBlock.levels is three). */
-const WEIGHED_LEVELS = 4;
+/** Levels a block kind keeps a mean weight for (BuildingBlock.levels is five at most). */
+const WEIGHED_LEVELS = 5;
 /** Share of the budget the coarsest levels of the town may hold without being evicted: the boxes of every block, made
  * ahead and kept, so a district the camera reaches always has something to draw. They are a small part of a detailed
  * frame; past this share (a tiny explicit budget, a huge town) they are evicted like the others. */
@@ -51,6 +58,8 @@ export interface BuildingLevel {
   /** Its buffers were deleted: a held presentation (buildingsLayer.ts) no longer draws it. */
   dropped?: boolean;
   groundTiles?: GroundTiles;
+  /** The house drawings its faces show. */
+  drawings: Uint32Array;
   /** The natural heights its seated faces read (TerrainHeights.data). */
   relief?: Float32Array;
   low: number;
@@ -102,6 +111,10 @@ export interface BuildingSlot {
   /** Squared ground distance from the point the camera looks at, whether or not the frame sees the block: the order of
    * the levels built ahead (BuildingBlockCache.work). Absent: slot order. */
   reach?: number;
+  /** Its levels being made by the house workers, one bit a level (buildingsAway.ts). */
+  away?: number;
+  /** Some of its houses need the page. */
+  stays?: boolean;
   /** Built without its coarsest level first (`coverFirst`): that level is still to make ahead. */
   owed?: boolean;
 }
@@ -201,10 +214,13 @@ class JobQueue {
 }
 const sameOrder = (a: number, b: number): boolean => a === b || (a !== a && b !== b);
 
-interface BuildingJob {
+export interface BuildingJob {
   panels?: FacadePanels;
+  drawings: Uint32Array;
   slot: BuildingSlot;
   level: number;
+  /** Made by the house workers: a few copies from the screen, it is not set aside. */
+  sent?: boolean;
   next: number;
   parts: (BuildingPart | undefined)[];
   vertices: number;
@@ -301,7 +317,16 @@ export class BuildingBlockCache {
     private readonly depth: () => number = () => 1,
     private readonly terrain?: TerrainHeights,
     private readonly noteSubmission?: () => void,
-  ) {}
+    meshers?: HouseMeshers,
+    /** Slots of the house workers were written. */
+    slotsRead?: () => void,
+  ) {
+    if (meshers) this.away = new BuildingsAway(meshers, job => this.releaseJob(job), slotsRead);
+  }
+  private readonly away?: BuildingsAway;
+  /** Levels the house workers finished, to upload; `hungry`: others wait for them. */
+  private ready: BuildingJob[] = [];
+  private hungry = false;
   /** A seated face read the mutable shaped terrain at an emitted vertex, possibly outside its owner's block. */
   readonly sampledGround = (x: number, y: number): void => {
     const job = this.pending,
@@ -376,6 +401,7 @@ export class BuildingBlockCache {
     return weighed > 0 ? (weights[2 * level] / weighed) * buildings : undefined;
   }
   setBlocks(blocks: BuildingBlock[]): void {
+    this.dropAway();
     for (const job of this.suspended) this.releaseJob(job);
     this.suspended.length = 0;
     this.blocks = blocks;
@@ -390,9 +416,13 @@ export class BuildingBlockCache {
     this.requestCount = -1;
     this.aimX = this.aimY = NaN;
   }
+  /** The house workers have something to make, or made it. */
+  private get made(): boolean {
+    return this.hungry || !!this.away?.busy || this.ready.length > 0;
+  }
   /** A level the last frame asked for is not built yet; the levels built ahead of the view do not count. */
   awaited(): boolean {
-    return this.front.size > 0 || (!!this.pending && !this.pending.overview);
+    return this.front.size > 0 || this.made || (!!this.pending && !this.pending.overview);
   }
   /** The blocks the frame's selection saw (`seen` at `tick`), after it set their `need`, `priority` and `depth`. The
    * queue of the frame's levels is made again only when they differ from the last selection's. */
@@ -440,8 +470,8 @@ export class BuildingBlockCache {
     this.aheadStale = true;
   }
   /** setBlocks for the blocks of a new scene of the same town and geometry, taking the built levels of
-   * `previous`'s blocks that hold the same buildings (same objects, same order): only the blocks a local edit changed
-   * are built again. Then `previous` is cleared, unless `release` is false: the levels it did not hand over stay alive
+   * `previous`'s blocks that hold the same buildings (same objects, same order) with the same ones beside them, in the
+   * next block too (a wall closes the windows it stands against): only the blocks a local edit changed are built again. Then `previous` is cleared, unless `release` is false: the levels it did not hand over stay alive
    * there (a held presentation still draws them) and the caller clears it. Returns the blocks kept. */
   adoptBlocks(blocks: BuildingBlock[], previous: BuildingBlockCache, compatible: (block: BuildingBlock) => boolean, release = true): number {
     const previousSlots = new Map<string, BuildingSlot>();
@@ -449,11 +479,21 @@ export class BuildingBlockCache {
     this.setBlocks(blocks);
     let kept = 0,
       keptLevels = 0;
-    for (const slot of this.slots) {
-      const was = previousSlots.get(slot.block.key),
-        a = was?.block.buildings,
-        b = slot.block.buildings;
-      if (!was || !a || a.length !== b.length || was.levels.length !== slot.levels.length || a.some((building, i) => building !== b[i]) || !compatible(slot.block)) {
+    const same = this.slots.map(({ block }) => {
+      const a = previousSlots.get(block.key)?.block.buildings,
+        b = block.buildings;
+      return !!a && a.length === b.length && a.every((building, i) => building === b[i]);
+    });
+    // Only what the blocks that differ hold can have come or gone. A town drawn anew keeps no block: nothing to look for.
+    const unchanged = new Set(this.slots.filter((_, i) => same[i]).map(slot => slot.block.key)),
+      others = (slots: readonly BuildingSlot[]) => slots.filter(slot => !unchanged.has(slot.block.key)).flatMap(slot => slot.block.buildings);
+    // The buildings grouped into these blocks know their town; a block of lot walls alone has none.
+    let town: ReturnType<typeof neighbourhoodOf>;
+    for (const { block } of this.slots) if (unchanged.has(block.key) && !isBuildingProjection(block.buildings[0]) && (town = neighbourhoodOf(block.buildings[0]))) break;
+    const beside = town && besideChanges(others(previous.slots), others(this.slots), town);
+    for (const [i, slot] of this.slots.entries()) {
+      const was = previousSlots.get(slot.block.key);
+      if (!was || !same[i] || was.levels.length !== slot.levels.length || slot.block.buildings.some(building => beside?.has(building) && !isBuildingProjection(building) && houseRecord(building)) || !compatible(slot.block)) {
         countWork('volumes.changedBlock:' + slot.block.key.slice(slot.block.key.lastIndexOf('/') + 1));
         continue;
       }
@@ -493,7 +533,14 @@ export class BuildingBlockCache {
     this.spilled = false;
     this.cancelPending();
   }
+  private dropAway(): void {
+    this.away?.clear();
+    for (const job of this.ready) this.releaseJob(job);
+    this.ready = [];
+    this.hungry = false;
+  }
   cancelPending(): void {
+    this.dropAway();
     if (this.pending) this.releaseJob(this.pending);
     this.pending = undefined;
     for (const job of this.suspended) this.releaseJob(job);
@@ -506,6 +553,7 @@ export class BuildingBlockCache {
     job.charge?.release();
     job.slots?.release(job.slot.block.buildings, job.level);
     job.buffer = job.indexBuffer = job.charge = job.slots = undefined;
+    job.slot.away = (job.slot.away ?? 0) & ~(1 << job.level);
   }
   private charge(owner: string, bytes: number): Allocation {
     return gpuContext(this.gl).ledger.charge({ owner, bytes, priority: 'required' })!;
@@ -522,6 +570,7 @@ export class BuildingBlockCache {
   /** Every handle is dead: forget them without deleting. Their charges went with the ledger's generation; a release
    * still balances a ledger not told yet. */
   contextLost(): void {
+    this.dropAway();
     for (const slot of this.slots)
       for (let i = 0; i < slot.levels.length; i++) {
         const level = slot.levels[i];
@@ -541,6 +590,7 @@ export class BuildingBlockCache {
   private readonly startJob = (slot: BuildingSlot, level: number): BuildingJob => ({
     slot,
     level,
+    drawings: drawingSet(),
     low: Infinity,
     high: -Infinity,
     next: 0,
@@ -689,6 +739,7 @@ export class BuildingBlockCache {
     job.shadow = undefined;
     job.charge?.release();
     job.charge = undefined;
+    job.slot.away = (job.slot.away ?? 0) & ~(1 << job.level);
     job.slot.levels[job.level] = {
       vao,
       buffer: job.buffer,
@@ -700,6 +751,7 @@ export class BuildingBlockCache {
       bytes,
       used: tick,
       groundTiles: job.groundTiles,
+      drawings: job.drawings,
       relief: job.relief,
       low: job.low,
       high: job.high,
@@ -769,7 +821,8 @@ export class BuildingBlockCache {
    * left boxes in the cache. A distant or deliberately boxed view still uses the cheap extrusion. */
   private firstLevel(slot: BuildingSlot): number {
     if (!this.coverFirst) return -1;
-    if (this.tilted && slot.need & 3 && !slot.levels[0] && !slot.levels[1] && slot.block.key.endsWith('/building')) return 1;
+    const overview = slot.block.nearest + 1;
+    if (this.tilted && slot.block.nearest && slot.need & ((2 << overview) - 1) && !slot.levels.slice(0, overview + 1).some(Boolean)) return overview;
     return slot.levels.some(Boolean) ? -1 : slot.block.levels - 1;
   }
   /** The rank of a block in view that wants a level (0: first coverage and foreground houses; 2: its coarsest; 2.5: a finer one), with
@@ -782,11 +835,11 @@ export class BuildingBlockCache {
     if (this.keyLevel >= 0) return 0;
     // The finest level it lacks among those the frame wanted.
     for (let l = 0; l <= coarsest; l++)
-      if (slot.need & (1 << l) && !slot.levels[l]) {
+      if (slot.need & (1 << l) && !slot.levels[l] && !this.away?.takes(slot, l)) {
         this.keyLevel = l;
         // Fill roughly one row of visible blocks ahead of detailed houses. A long view into town can include
         // thousands of distant boxes, none of which should hold up the windows on the street below the eye.
-        if (this.tilted && l < 2 && slot.block.key.endsWith('/building')) {
+        if (this.tilted && slot.block.nearest && l < slot.block.nearest + 2) {
           this.keyOrder += BUILDING_BLOCK;
           return 0;
         }
@@ -875,9 +928,11 @@ export class BuildingBlockCache {
    *  3. the coarsest level of the rest of the town, nearest first, the lot boundaries last.
    * 1 and 3 are built ahead (`prepareOverview`), within OVERVIEW_SHARE of the budget. True while more is pending. */
   work(deadline: number, tick: number, paint: BuildingPaint, seat: BuildingSeat, onBuilt: () => void, prepareOverview = true): boolean {
+    if (this.away?.over()) this.frontStale = true;
     this.refresh(tick);
+    this.feed(deadline, tick, paint, seat);
     const active = this.pending;
-    if (active) {
+    if (active && !active.sent) {
       // The first mesh is useful across slices even when the frame ultimately wants only level 0. A pan
       // bringing distant blocks into view must not keep interrupting the same foreground detail job.
       const slot = active.slot,
@@ -888,6 +943,8 @@ export class BuildingBlockCache {
     }
     let built = false;
     for (;;) {
+      if (built) this.feed(deadline, tick, paint, seat);
+      this.pending ??= this.ready.shift();
       if (!this.pending) {
         // The visible meshes alone may fill the cache. Do not allocate speculative
         // levels in that case, even if the quota for overview meshes is still free.
@@ -909,22 +966,14 @@ export class BuildingBlockCache {
           tier = queue.headRank;
         queue.pop();
         if (level < next.block.levels - 1 && !next.levels.some(Boolean)) next.owed = true;
-        const held = this.resumed(next, level, paint, seat),
-          job = (this.pending = held ?? this.startJob(next, level));
+        const held = this.resumed(next, level, paint, seat);
+        const job = (this.pending = held ?? this.startJob(next, level));
         job.overview = tier === 1 || tier >= 3;
         job.cover = job.overview || this.firstLevel(next) === level;
         countWork(held ? 'volumes.blockLevelResumed' : job.overview ? 'volumes.blockOverview' : job.cover ? 'volumes.blockCover' : 'volumes.blockLevel');
       }
       const job = this.pending!;
-      if (!job.paint) {
-        job.paint = paint;
-        job.slots = paint.slots;
-        job.slots?.hold(job.slot.block.buildings, job.level);
-      }
-      job.seat ??= seat;
-      // The detailed house level contains the windows and porch meshes. Keep the distant levels
-      // at a single draw per block and skip all structures and lot boundaries.
-      if (job.level === 0 && paint.slots && job.slot.block.key.endsWith('/building')) job.panels ??= new FacadePanels(CELLS);
+      this.start(job, paint, seat);
       const cells = job.slot.block.cells,
         count = job.slot.block.buildings.length;
       while (job.next < count) {
@@ -937,7 +986,7 @@ export class BuildingBlockCache {
         const room = Math.max(1, Math.min(BUILD_CHUNK, Math.floor((deadline - performance.now()) / this.buildingMs))),
           to = Math.min(count, job.next + room, job.cell < CELLS ? cells[job.cell + 1] : count),
           chunkStart = performance.now(),
-          part = blockPart(job.slot.block, job.level, paint, seat!, job.next, to, job.panels);
+          part = blockPart(job.slot.block, job.level, paint, seat!, job.next, to, job.panels, job.drawings);
         this.buildingMs = Math.max(0.02, this.buildingMs * 0.7 + ((performance.now() - chunkStart) / (to - job.next)) * 0.3);
         countWork('volumes.meshBuildingVisits', to - job.next);
         const indexed = indexBuildingPart(part, job.unique);
@@ -977,6 +1026,37 @@ export class BuildingBlockCache {
     }
     if (built) onBuilt();
     this.evict(tick);
-    return false;
+    return this.made;
+  }
+  /** Keeps the house workers busy and takes what they made. */
+  private feed(deadline: number, tick: number, paint: BuildingPaint, seat: BuildingSeat): void {
+    if (!this.away) return;
+    this.hungry = this.away.feed(this.requestCount < 0 ? this.slots : this.request, tick, (slot, level) => {
+      const job = this.startJob(slot, level);
+      job.sent = true;
+      this.start(job, paint, seat);
+      countWork('volumes.blockLevel');
+      return job;
+    });
+    this.away.step(
+      deadline,
+      tick,
+      paint,
+      seat,
+      job => void this.ready.push(job),
+      slot => this.requeue(slot),
+    );
+  }
+  /** What a job is meshed with, from its first building on. */
+  private start(job: BuildingJob, paint: BuildingPaint, seat: BuildingSeat): void {
+    if (!job.paint) {
+      job.paint = paint;
+      job.slots = paint.slots;
+      job.slots?.hold(job.slot.block.buildings, job.level);
+    }
+    job.seat ??= seat;
+    // The house levels up to the detailed one contain the windows and porch meshes. Keep the distant levels
+    // at a single draw per block and skip all structures and lot boundaries.
+    if (job.slot.block.nearest && job.level <= job.slot.block.nearest && paint.slots) job.panels ??= new FacadePanels(CELLS);
   }
 }

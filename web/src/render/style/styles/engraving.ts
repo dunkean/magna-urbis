@@ -98,7 +98,7 @@ export const ground = mapGround(palette, {
   riverInk: { banks: true, dry: '#66513b', bed: '#e6dab8', bedClimate: false, ice: '#f4edd9', iceLine: '#8a765c' },
   groundParams: { paperEngraving: { stipple: 0.85, fineLines: 1 } },
   paperSymbols: { density: 1, drawing: 'scalloped' },
-  mapDrawing: { terrainTint: 'fixed', plantInk: 'monochrome', cavernRock: { color: '#141414', minerals: 'none' }, singleInkFungi: true },
+  mapDrawing: { terrainTint: 'fixed', plantInk: 'monochrome', drawnCrowns: 'engraved', cavernRock: { color: '#141414', minerals: 'none' }, singleInkFungi: true },
 });
 
 const INK = '#33261a',

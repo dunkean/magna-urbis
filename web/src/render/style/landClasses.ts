@@ -56,13 +56,14 @@ export const LAND_CLASS_LOOKS: Readonly<Record<LandClass, LandClassLook>> = {
     label: ['Olive grove', 'Oliveraie'],
     tint: ['#b4b796', 0.4],
     hatch: { ink: 'orchardDot', spacing: 8, width: 0.28, alpha: 0.3, cross: true },
-    ground: { color: [0.52, 0.47, 0.36], amount: 0.7, mark: 'dots', ink: [0.34, 0.37, 0.28], period: 9.5, width: 0.28, strength: 0.9 },
+    // No mark: the trees of the rows are drawn themselves (modules/forest.glsl orchardCrown).
+    ground: { color: [0.52, 0.47, 0.36], amount: 0.7, mark: 'dots', ink: [0.34, 0.37, 0.28], period: 9.5, width: 0.28, strength: 0 },
   },
   'palm-garden': {
     label: ['Palm garden', 'Palmeraie'],
     tint: ['#78a463', 0.4],
     hatch: { ink: 'treeInk', spacing: 9, width: 0.36, alpha: 0.36, cross: true },
-    ground: { color: [0.4, 0.38, 0.27], amount: 0.6, mark: 'dots', ink: [0.17, 0.26, 0.13], period: 8.5, width: 0.38, strength: 0.95 },
+    ground: { color: [0.4, 0.38, 0.27], amount: 0.6, mark: 'dots', ink: [0.17, 0.26, 0.13], period: 8.5, width: 0.38, strength: 0 },
   },
   'market-garden': {
     label: ['Market garden', 'Maraîchage'],

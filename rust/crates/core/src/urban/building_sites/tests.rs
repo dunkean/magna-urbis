@@ -120,7 +120,9 @@ fn block_building_type_reaches_all_its_parcels_and_a_lot_can_override_it() {
     let allocations = &partition.programme.as_ref().unwrap().allocations;
     assert!(!allocations.is_empty());
     assert!(allocations.iter().any(|a| a.parcel_id == special && a.role == "civic.wizard-tower"));
-    assert!(allocations.iter().filter(|a| a.parcel_id != special).all(|a| a.role == "worship.temple"));
+    // The block keeps the function asked for, in the building its own people raise for it.
+    let own = super::super::functions::equivalent("worship.temple", "european-organic");
+    assert!(allocations.iter().filter(|a| a.parcel_id != special).all(|a| a.role == own), "{own}");
 }
 
 #[test]
@@ -436,6 +438,7 @@ fn fringe_home_request_keeps_preview_area_and_single_storey_massing_together() {
         morph:&morph, zone, function:"domestic", role:"dwelling", landmark:false,
         party_walls:mapping.admissibility.party_walls, wealth:0.9, seed:site_seed,
         pack:&mapping.architecture_pack, court_lot:false, court_kept:None, ward:None,
+        house: None,
     }).0;
     // A home that shrinks at the fringe, on a lot whose row draws no closed
     // back court: a row's court is rebuilt without it (`occupation_preview_resolved`),
@@ -574,9 +577,8 @@ fn roman_core_roles_choose_insula_shop_and_domus() {
         "{}",
         tenement["programme"]
     );
-    // The lot holds the pack's court insula: an Ostia-style court.
-    assert_eq!(tenement["programme"]["composition"], "courtyard");
-    assert!(holes(tenement) >= 1);
+    // On a front wider than any insula stand two of them, never a farm of the villages.
+    assert_eq!(tenement["programme"]["massing"][0]["front"]["type"], "insula", "{}", tenement["programme"]);
     let shop = site("shop");
     assert_eq!(
         shop["programme"]["frontage_continuity"], 1.0,
@@ -595,8 +597,9 @@ fn roman_core_roles_choose_insula_shop_and_domus() {
         "the shop fronts its street: {street_wall}"
     );
     let domus = site("domus");
-    assert_eq!(domus["programme"]["composition"], "courtyard");
-    assert!(holes(domus) >= 1, "a domus keeps its court");
+    assert!(domus["programme"]["massing"][0]["front"]["type"].as_str().is_some_and(|t| t.starts_with("domus")), "{}", domus["programme"]["massing"]);
+    let ranges = domus["programme"]["massing"].as_array().unwrap().iter().flat_map(|m| m["volumes"].as_array().into_iter().flatten()).filter(|v| v["minor"] != true).count();
+    assert!(ranges > 2, "the ranges of a domus stand around its court: {}", domus["programme"]["massing"]);
     // 20 × 30 m holds no native Roman court house (B02 needs 28.1 m):
     // the programme asks what the lot holds, never a court houses refuses.
     let small = site("small-domus");

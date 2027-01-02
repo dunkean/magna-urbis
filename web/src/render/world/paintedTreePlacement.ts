@@ -19,7 +19,9 @@ import { season } from '../ground/modules/climate';
 import { PAINTED_HEDGE_GAP, paintedHedgeRoot, paintedWoodsBrushHash, paintedWoodsCells, paintedWoodsKeep, paintedWoodsRock, paintedWoodsRoot } from '../ground/modules/painted/paintedPlacement';
 import { bankOverhang, family, gate, gridByte, markRootDepth, occupationAt, onGrid } from '../vegetation/placement';
 import { VEGETATION_BRUSH_SCALE, vegetationMarks, vegetationPick, vegetationZone } from '../ground/modules/vegetationMix';
-import { inkedTownSpecimen } from '../paintedTrees';
+import { inkedTownSpecimen, paperTownSpecimen } from '../paintedTrees';
+import { crownJitter } from '../vegetation/drawnCrown';
+import { sheetCrown } from '../canopy';
 import type { TreeInputs } from '../terrain3dTrees';
 import { ORCHARD_CLASS_TREES, ORCHARD_SPACING, orchardFits, orchardKeeps, orchardRasterRooted, orchardTree, type OrchardTree } from '../orchardRows';
 import { TREE_VOLUME_BLOCK } from '../../../../rust/bridge/treeOwnership';
@@ -90,13 +92,17 @@ interface SheetTree {
   r: number;
   k: number;
   orchard: boolean;
+  /** Its stamp on the sheet (canopy.ts sheetCrown). */
+  crown: ReturnType<typeof sheetCrown>;
 }
 export function parchmentTrees(textures: readonly TextureLayer[], seed: string): (minX: number, minY: number, side: number) => SheetTree[] {
   const layers = textures.filter(layer => layer.kind === 'orchard' || layer.kind === 'garden');
   return (minX, minY, side) => {
     const rect = { minX, minY, maxX: minX + side, maxY: minY + side };
     const trees: SheetTree[] = [];
-    for (const layer of layers) for (const tile of layer.index.tilesInRect(rect)) for (const mark of sheetTreeMarks(layer, tile, seed)) if (mark.x >= minX && mark.x < rect.maxX && mark.y >= minY && mark.y < rect.maxY) trees.push({ ...mark, orchard: layer.kind === 'orchard' });
+    for (const layer of layers)
+      for (const tile of layer.index.tilesInRect(rect))
+        for (const mark of sheetTreeMarks(layer, tile, seed)) if (mark.x >= minX && mark.x < rect.maxX && mark.y >= minY && mark.y < rect.maxY) trees.push({ ...mark, orchard: layer.kind === 'orchard', crown: sheetCrown(seed, mark) });
     return trees;
   };
 }
@@ -225,6 +231,7 @@ export class PaintedTreePlacement {
     if (this.atlas === 'paper') {
       yield* this.marks(inputs, minX, minY, side, out);
       this.sheetTrees(inputs, minX, minY, side, out);
+      this.yards(inputs, minX, minY, side, yards, out);
       this.farms(inputs, minX, minY, side, out);
       this.grass(inputs, minX, minY, side, out);
       return Float32Array.from(out);
@@ -299,7 +306,7 @@ export class PaintedTreePlacement {
   private farms(inputs: TreeInputs, minX: number, minY: number, side: number, out: number[]): void {
     for (const { x, y, radius, tint, shape } of inputs.farms?.in(minX, minY, minX + side, minY + side) ?? []) {
       if (this.atlas === 'paper') {
-        this.sheetTree(inputs, { x, y, r: radius, k: shape, orchard: true }, out);
+        this.sheetTree(inputs, { x, y, r: radius, k: shape, orchard: true, crown: { seed: Math.floor(shape * 256) & 255, tone: Math.floor(shape * 12), fall: tint } }, out);
         continue;
       }
       const ground = inputs.height(x, y);
@@ -316,8 +323,8 @@ export class PaintedTreePlacement {
         leafless = VEGETATION_FAMILIES[families[2]],
         index = family.first + Math.floor(((tree.k * 11.7) % 1) * family.count),
         bare = leafless.first + Math.floor(((tree.k * 11.7) % 1) * leafless.count),
-        draw = Math.floor(tree.k * 255);
-      out.push(tree.x, tree.y, z, tree.r, (2 * tree.r) / PAPER_BRUSH_SPAN, index + 1, packTurn(bare, 0), tree.k * 2 * Math.PI, 1, 1, 1, packTree(0, true, draw, draw, draw % 3));
+        { seed, tone, fall } = tree.crown;
+      out.push(tree.x, tree.y, z, tree.r, (2 * tree.r) / PAPER_BRUSH_SPAN, index + 1, packTurn(bare, 0), crownJitter(seed), 1, 1, 1, packTree(0, !this.source.paper?.scalloped, Math.floor(fall * 255), 60 * (tone % 4), Math.floor(tone / 4)));
     }
   }
 
@@ -389,7 +396,7 @@ export class PaintedTreePlacement {
           brush = (f: VegetationFamily) => VEGETATION_FAMILIES[f].first + Math.floor(((variant * 7.13) % 1) * VEGETATION_FAMILIES[f].count),
           tone = forestHash(cx, cy, 1203, salt) & 255,
           hue = larch || pick < 0.34 ? 0 : pick < 0.68 ? 1 : 2;
-        out.push(x, y, ground, radius, (2 * radius) / PAPER_BRUSH_SPAN, brush(family) + 1, packTurn(brush(slots[2]), ((variant * 3.71) % 1) * 2 * Math.PI), byte(placement, 8) * 2 * Math.PI, 1, 1, 1, packTree(0, deciduous, (placement >>> 24) & 255, tone, hue));
+        out.push(x, y, ground, radius, (2 * radius) / PAPER_BRUSH_SPAN, brush(family) + 1, packTurn(brush(slots[2]), ((variant * 3.71) % 1) * 2 * Math.PI), crownJitter(species >>> 16), 1, 1, 1, packTree(0, deciduous, (placement >>> 24) & 255, tone, hue));
       }
     }
   }
@@ -398,14 +405,21 @@ export class PaintedTreePlacement {
   private yards(inputs: TreeInputs, minX: number, minY: number, side: number, yards: TreeYards | undefined, out: number[]): void {
     if (!yards) return;
     for (const tree of yards.in(Math.floor(minX / side), Math.floor(minY / side))) {
-      const ground = inputs.height(tree.x, tree.y);
-      if (ground === undefined || !Number.isFinite(ground)) continue;
+      const land = inputs.height(tree.x, tree.y);
+      if (land === undefined || !Number.isFinite(land)) continue;
+      // A crown carried by a home starts at its height: the lower part of the drawing, with its stem, stays behind the trunk of the home.
+      const ground = tree.crownOnly ? land + Math.max(0, tree.h - 0.6 * tree.r) : land;
       if (this.atlas === 'inked') {
         const pick = inkedTownSpecimen(tree, this.source.biome, this.source.townValue ?? 1);
         out.push(tree.x, tree.y, ground, tree.r, tree.r / VEGETATION_BRUSH_SCALE, (pick.index + 1) * (pick.mirror ? -1 : 1), packTurn(pick.bare, pick.turn), (pick.draw / 256) * 2 * Math.PI, ...pick.tint, packTree(0, pick.sheds, pick.draw, 0, 0) | INKED_TOWN_TREE);
         continue;
       }
       const hash = forestHash(tree.seed | 0, 17, 0, 0x5eed) >>> 0;
+      if (this.atlas === 'paper') {
+        const { brush, seed, tone } = paperTownSpecimen(tree, this.source.paper?.zone ?? 'temperate');
+        out.push(tree.x, tree.y, ground, tree.r, (2 * tree.r) / PAPER_BRUSH_SPAN, brush + 1, packTurn(brush, 0), crownJitter(seed), 1, 1, 1, packTree(0, false, 0, tone, 0));
+        continue;
+      }
       this.paint(out, tree.x, tree.y, ground, tree.r, tree.site === 'park' || tree.site === 'square' ? 0 : 3, 0, hash, (hash >>> 24) & 3, (((hash >>> 8) & 255) / 255) * 2 * Math.PI);
     }
   }
@@ -451,7 +465,7 @@ export class PaintedTreePlacement {
           if (place.cls !== 4 || place.room <= 0 || !orchardRasterRooted(detail, x, y, ca, sa, radius) || !orchardFits(patch, x, y, radius)) continue;
           const ground = inputs.height(x, y);
           if (ground === undefined || !Number.isFinite(ground) || inputs.water(x, y) >= 0.05) continue;
-          this.paint(out, x, y, ground, radius, 3, 0, h2, (h2 >>> 24) & 3, (((h2 >>> 8) & 255) / 255) * 2 * Math.PI);
+          this.paint(out, x, y, ground, radius, 3, 0, h2, (h2 >>> 24) & 3, crownJitter(h2 >>> 8));
         }
     }
   }

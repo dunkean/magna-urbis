@@ -1,6 +1,8 @@
-/** Column 11 of the standing models, plus the same three deciduous crowns without their leaves.
+import { PLAN_CELLS, PLAN_COLUMNS } from '../vegetation/species';
+
+/** Column 11 of the standing trees, a cell per species (PLAN_CELLS), then the second fir and the crowns without their leaves.
  * The town and the physical ground share the decode. Each renderer owns its GPU allocation. */
-export const FOREST_PLANS = { columns: 3, rows: 4, cell: 128, levels: 5 } as const;
+export const FOREST_PLANS = { columns: PLAN_COLUMNS, rows: Math.ceil(PLAN_CELLS.length / PLAN_COLUMNS), cell: 256, levels: 6 } as const;
 
 let image: Promise<ImageBitmap> | undefined;
 export const loadForestPlans = (): Promise<ImageBitmap> =>

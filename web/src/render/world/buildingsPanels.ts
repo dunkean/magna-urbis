@@ -14,6 +14,13 @@ export interface PanelBatch {
   cellFirst: Int32Array;
 }
 
+/** The panels of a few buildings, as a worker sends them. */
+export interface SentPanels {
+  data: Float32Array;
+  low: number;
+  high: number;
+}
+
 /** Vertical windows, door surrounds, porch posts and walls. Only factor out a pair of triangles
  * when all six records can be reproduced exactly, including the diagonal, UVs and signed ink bits.
  * Slanted, irregular, seamed or independently seated faces stay in the ordinary mesh. */
@@ -95,6 +102,20 @@ export class FacadePanels {
     if (from === start) return end;
     data.copyWithin(at, from, end);
     return at + end - from;
+  }
+  /** The panels another thread took out of the next buildings. */
+  append({ data, low, high }: SentPanels): void {
+    const at = this.count * PANEL_STRIDE,
+      end = at + data.length;
+    if (end > this.data.length) {
+      const next = new Float32Array(Math.max(end, 2 * this.data.length));
+      next.set(this.data.subarray(0, at));
+      this.data = next;
+    }
+    this.data.set(data, at);
+    this.count = end / PANEL_STRIDE;
+    this.low = Math.min(this.low, low);
+    this.high = Math.max(this.high, high);
   }
   extract(data: Float32Array): Float32Array {
     const length = this.compact(data, 0, data.length);

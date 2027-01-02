@@ -2,7 +2,7 @@ import type { World, Polyline, Vec2, UrbanLayer } from '../gen/types';
 import type { Street, Layout, Shape } from '../../../rust/bridge/urban';
 import type { RoadOutput, RoadSegment } from '../../../rust/bridge/settlements';
 import type { RustTownSnapshot } from './rustUrban';
-import { nearestOnPolyline, roadCrossings, roadSource, samePath } from './networkEdits';
+import { nearestOnPolyline, roadCrossings, roadsNearPath, roadsOnPath, roadSource, samePath } from './networkEdits';
 import { polylineLength } from '../gen/core/geom';
 import { roadPieceGeometry } from './roadControlModel';
 import { pointInRing } from '../gen/geo/poly';
@@ -41,7 +41,19 @@ const hash = (value: unknown) => {
   for (const c of JSON.stringify(value)) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
   return (h >>> 0).toString(16);
 };
-export const urbanStreetId = (layout: string, street: Street) => `${layout}:${hash([street.path, street.role, street.rank])}`;
+const streetHashes = new WeakMap<Street, string>();
+const layoutHashes = new WeakMap<readonly object[], string>();
+/** Hash of a list of streets or edits, kept with it: an edit replaces the lists it touches, never changes them. */
+const listHash = (list: readonly object[]) => {
+  let value = layoutHashes.get(list);
+  if (!value) layoutHashes.set(list, (value = hash(list)));
+  return value;
+};
+export function urbanStreetId(layout: string, street: Street): string {
+  let value = streetHashes.get(street);
+  if (!value) streetHashes.set(street, (value = hash([street.path, street.role, street.rank])));
+  return `${layout}:${value}`;
+}
 const width = (s: Street) => s.widths.reduce((a, b) => a + b, 0) / Math.max(1, s.widths.length) || 3;
 const kind = (s: Street): Road['kind'] => (['track', 'trail', 'stairs', 'lane'].includes(s.role) || width(s) < 3 ? 'track' : s.rank <= 1 ? 'major' : 'minor');
 const TRACK_ROLES = ['track', 'trail', 'stairs', 'lane'];
@@ -86,7 +98,7 @@ function cities(world: World) {
   });
 }
 function stamp(w: World): string {
-  return hash(cities(w).map(c => [c.key, c.layouts.map(l => [l.key, l.streets]), c.edits]));
+  return hash(cities(w).map(c => [c.key, c.layouts.map(l => [l.key, listHash(l.streets)]), c.edits.length && listHash(c.edits)]));
 }
 function joined(parts: readonly UrbanRoadPart[]): Street[] {
   const out: Street[] = [];
@@ -189,9 +201,43 @@ export function urbanRoadSources(layouts: readonly Layout[], edits: readonly Urb
   });
 }
 
+/** The pieces each line of the last graph was split into, by line: an edit splits again only the lines it touched and
+ * those around them. */
+let lastGraph = new Map<Polyline, { urban: boolean; count: number; pieces: Polyline[] }>();
+/** Lines whose pieces can differ from the last graph: new, or within a metre of a line that came or went. */
+function touchedLines(source: readonly Road[]): { touched: Set<number>; around: Set<number> } {
+  const counts = new Map<Polyline, number>(),
+    touched = new Set<number>(),
+    moved: Polyline[] = [];
+  for (const r of source) counts.set(r.path, (counts.get(r.path) ?? 0) + 1);
+  for (const [i, r] of source.entries()) {
+    const old = lastGraph.get(r.path);
+    if (old && old.urban === !!r.urban && old.count === counts.get(r.path)) continue;
+    touched.add(i);
+    moved.push(r.path);
+  }
+  if (touched.size * 2 > source.length) {
+    const all = new Set(source.keys());
+    return { touched: all, around: all };
+  }
+  for (const path of lastGraph.keys()) if (!counts.has(path)) moved.push(path);
+  for (const path of moved) for (const i of roadsNearPath(source, path, 1)) touched.add(i);
+  const around = new Set(touched);
+  for (const i of touched) for (const j of roadsNearPath(source, source[i].path, 1)) around.add(j);
+  return { touched, around };
+}
+const crossingsOf = new WeakMap<Polyline, { terrain: World['terrain']; cls: string; crossings: RoadSegment['crossings'] }>();
+/** Water crossings of a piece, kept while the piece and the ground are the same. */
+function pieceCrossings(terrain: World['terrain'], path: Polyline, roadClass: ReturnType<typeof cls>): RoadSegment['crossings'] {
+  let known = crossingsOf.get(path);
+  if (known?.terrain !== terrain || known.cls !== roadClass) crossingsOf.set(path, (known = { terrain, cls: roadClass, crossings: roadCrossings(terrain, path, roadClass) }));
+  return known.crossings;
+}
 /** Spatially split the planar network at crossings/T junctions, keeping every city's ownership. */
 function connectedGraph(world: World): World {
   const source = world.roads ?? [],
+    { touched, around } = touchedLines(source),
+    graph: typeof lastGraph = new Map(),
     old = (world.debug?.v2RustRegion as { roads?: RoadOutput } | undefined)?.roads;
   // The regional source and the city's visible stroke sometimes describe the same edge.
   // Comparing their individual raster samples must not turn every bend into a new road.
@@ -221,6 +267,7 @@ function connectedGraph(world: World): World {
     return keys;
   };
   source.forEach((r, road) => {
+    if (!around.has(road)) return;
     for (let index = 1; index < r.path.length; index++) {
       const a = r.path[index - 1],
         b = r.path[index],
@@ -229,7 +276,7 @@ function connectedGraph(world: World): World {
       const candidates = new Set(keys ? [...wide, ...keys.flatMap(k => bins.get(k) ?? [])] : segments.map((_, i) => i));
       for (const j of candidates) {
         const t = segments[j];
-        if (t.road === road && Math.abs(t.index - index) <= 1) continue;
+        if ((t.road === road && Math.abs(t.index - index) <= 1) || !(touched.has(road) || touched.has(t.road))) continue;
         if (t.road !== road && sharesStroke(t.road, road)) {
           for (const p of [source[t.road].path[0], source[t.road].path.at(-1)!]) {
             const hit = nearestOnPolyline([a, b], p);
@@ -295,12 +342,12 @@ function connectedGraph(world: World): World {
     return next;
   };
   for (const [i, r] of source.entries()) {
-    const pieces: Polyline[] = [];
+    const pieces: Polyline[] = touched.has(i) ? [] : lastGraph.get(r.path)!.pieces;
     let path: Polyline = [];
     const push = (p: Vec2) => {
       if (!path.length || !eq(path.at(-1)!, p)) path.push({ ...p });
     };
-    for (const s of byRoad.get(i) ?? []) {
+    for (const s of touched.has(i) ? (byRoad.get(i) ?? []) : []) {
       push(s.a);
       const cuts = [...new Set(s.cuts.map(t => Math.round(t * 1e9) / 1e9))].sort((a, b) => a - b);
       for (const t of cuts) {
@@ -313,16 +360,23 @@ function connectedGraph(world: World): World {
       push(s.b);
     }
     if (path.length > 1) pieces.push(path);
+    const whole = pieces.length === 1 && samePath(pieces[0], r.path);
+    if (whole) pieces[0] = r.path;
+    // The next graph starts from the whole streets of the towns, and from the pieces of the other roads.
+    for (const line of r.urban ? [r.path] : pieces) {
+      const same = graph.get(line);
+      if (same) same.count++;
+      else graph.set(line, { urban: !!r.urban, count: 1, pieces: r.urban ? pieces : [line] });
+    }
     for (const [pieceIndex, points] of pieces.entries()) {
-      const same = pieces.length === 1 && samePath(points, r.path),
-        owned = r.urban && { ...r.urban, ...(pieces.length > 1 ? { part: `${r.urban.part}:${String(pieceIndex).padStart(5, '0')}` } : {}) };
+      const owned = r.urban && { ...r.urban, ...(pieces.length > 1 ? { part: `${r.urban.part}:${String(pieceIndex).padStart(5, '0')}` } : {}) };
       const road: Road = {
         ...r,
         ...(!r.urban && !r.editorSource ? { editorSource: roadSource(r.path) } : {}),
-        path: same ? r.path : points,
+        path: points,
         ...(pieces.length > 1 && r.editorId ? { editorId: `${r.editorId}:${pieceIndex}` } : {}),
         ...(owned ? { urban: owned } : {}),
-        ...(r.controls && !same ? roadPieceGeometry(points, r.controls) : {}),
+        ...(r.controls && !whole ? roadPieceGeometry(points, r.controls) : {}),
       };
       delete road.editorPickPaths;
       roads.push(road);
@@ -331,7 +385,7 @@ function connectedGraph(world: World): World {
       junctions[a].degree++;
       junctions[b].degree++;
       const previous = old?.segments[i],
-        crossings = same && previous ? previous.crossings : roadCrossings(world.terrain, points, cls(road));
+        crossings = whole && previous ? previous.crossings : pieceCrossings(world.terrain, road.path, cls(road));
       native.push({
         ...previous,
         a,
@@ -349,6 +403,7 @@ function connectedGraph(world: World): World {
     }
   }
   const output: RoadOutput = { ...old, segments: native, junctions, exits: old?.exits ?? [], warnings: old?.warnings ?? [], unreachable: old?.unreachable ?? [], routes: old?.routes ?? 0, lengthByClass: {}, lengthBySurface: {}, ms: old?.ms ?? 0 };
+  lastGraph = graph;
   native.forEach(s => {
     output.lengthByClass[s.class] = (output.lengthByClass[s.class] ?? 0) + s.length;
     output.lengthBySurface[s.surface] = (output.lengthBySurface[s.surface] ?? 0) + s.length;
@@ -372,11 +427,12 @@ export function editableUrbanRoads(source: World): World {
   const native = (source.debug?.v2RustRegion as { roads?: RoadOutput } | undefined)?.roads;
   const roads = (source.roads ?? []).filter(r => !r.urban),
     kept = native?.segments.filter((_, i) => !source.roads?.[i]?.urban);
-  for (const city of owners)
+  for (const city of owners) {
+    const savedOn = roadsOnPath(city.edits.flatMap(e => e.parts.map(p => ({ path: p.street.path, edit: e, part: p }))));
     for (const layout of city.layouts) {
       for (const [index, street] of layout.streets.entries()) {
         if (street.path.length < 2 || polylineLength(street.path) < 0.01) continue;
-        const saved = city.edits.flatMap(e => e.parts.map(p => ({ edit: e, part: p }))).find(p => samePath(p.part.street.path, street.path) && p.part.street.role === street.role);
+        const saved = savedOn(street.path).find(p => p.part.street.role === street.role);
         const id = saved?.edit.id ?? urbanStreetId(layout.key, street),
           original = saved ? saved.edit.original : street;
         const ground = layout.structure?.allocated ?? layout.quarters.map(q => q.shape),
@@ -393,6 +449,7 @@ export function editableUrbanRoads(source: World): World {
         });
       }
     }
+  }
   let world = connectedGraph({ ...source, roads, debug: { ...source.debug, ...(native ? { v2RustRegion: { ...(source.debug!.v2RustRegion as object), roads: { ...native, segments: kept! } } } : {}) } });
   const visible =
     cityRegionalNetwork(
@@ -421,19 +478,30 @@ export function syncUrbanRoadEdits(next: World, before: World): World {
     legacyEdits = { ...(next.debug?.v2LegacyStreetEdits ?? {}) } as Record<string, UrbanStreetEdit[]>,
     legacySources = { ...(next.debug?.v2LegacyRoadSources ?? {}) } as Record<string, UrbanRoadSources[]>;
   const projected = new Map<string, UrbanLayer>(),
-    groups = new Map<string, Road[]>();
-  for (const r of next.roads ?? [])
-    if (r.urban) {
-      const k = `${r.urban.key}/${r.urban.id}`,
-        list = groups.get(k) ?? [];
-      list.push(r);
-      groups.set(k, list);
-    }
+    byStreet = (r: Road) => `${r.urban!.key}/${r.urban!.id}`,
+    grouped = (roads: readonly Road[] | undefined, key: (r: Road) => string) => {
+      const out = new Map<string, Road[]>();
+      for (const r of roads ?? []) {
+        if (!r.urban) continue;
+        const k = key(r),
+          list = out.get(k);
+        if (list) list.push(r);
+        else out.set(k, [r]);
+      }
+      return out;
+    },
+    groups = grouped(next.roads, byStreet),
+    towns = grouped(next.roads, r => r.urban!.key),
+    oldTowns = grouped(before.roads, r => r.urban!.key);
   for (const city of owners) {
+    const streets = towns.get(city.key) ?? [],
+      old = oldTowns.get(city.key) ?? [];
+    // The gesture left this town alone.
+    if (streets.length === old.length && streets.every((r, i) => r === old[i])) continue;
     const ids = new Map<string, { layout: string; original: Street | null }>();
     for (const source of city.sources) for (const s of source.streets) ids.set(urbanStreetId(source.layout, s), { layout: source.layout, original: s });
     for (const edit of city.edits) ids.set(edit.id, { layout: edit.layout, original: edit.original });
-    for (const r of next.roads ?? []) if (r.urban?.key === city.key) ids.set(r.urban.id, { layout: r.urban.layout, original: r.urban.original });
+    for (const { urban } of streets) ids.set(urban!.id, { layout: urban!.layout, original: urban!.original });
     const edits: UrbanStreetEdit[] = [],
       changes: RoadChanges = { old: [], next: [] };
     let changed = false;
@@ -441,6 +509,7 @@ export function syncUrbanRoadEdits(next: World, before: World): World {
       const oldEdit = city.edits.find(e => e.id === id),
         oldParts = oldEdit?.parts ?? (origin.original ? [{ street: origin.original, part: '0' }] : []);
       const parts: UrbanRoadPart[] = (groups.get(`${city.key}/${id}`) ?? [])
+        .slice()
         .sort((a, b) => a.urban!.part.localeCompare(b.urban!.part))
         .map(r => ({
           street: { path: r.path, widths: r.path.map(() => r.width), ...urbanStreetRoleRank(r as Road & { urban: NonNullable<Road['urban']> }) },
@@ -478,23 +547,16 @@ export function syncUrbanRoadEdits(next: World, before: World): World {
   }
   // A city street can also own the hidden regional stroke beneath it. Keep that source in sync,
   // otherwise deleting the city's copy makes the retired regional road reappear.
-  const owned = new Map<string, Road[]>();
-  for (const r of before.roads ?? [])
-    if (r.urban) {
-      const k = [at(r.path[0]), at(r.path.at(-1)!)].sort().join('/'),
-        list = owned.get(k) ?? [];
-      list.push(r);
-      owned.set(k, list);
-    }
-  const oldRoads = before.roads ?? [],
+  const owned = grouped(before.roads, r => [at(r.path[0]), at(r.path.at(-1)!)].sort().join('/'));
+  const oldOn = roadsOnPath(before.roads ?? []),
     native = (next.debug?.v2RustRegion as { roads?: RoadOutput } | undefined)?.roads;
   const roads: Road[] = [],
     segments: RoadSegment[] = [];
   for (const [index, r] of (next.roads ?? []).entries()) {
-    const original = !r.urban && oldRoads.find(o => !o.urban && (o === r || samePath(o.path, r.path)));
+    const original = !r.urban && oldOn(r.path).find(o => !o.urban);
     const key = original && [at(original.path[0]), at(original.path.at(-1)!)].sort().join('/');
     const shadow = key && owned.get(key)?.find(o => original.path.every(p => nearestOnPolyline(o.path, p).distance < 1e-4) && o.path.every(p => nearestOnPolyline(original.path, p).distance < 1e-4));
-    const replacement = shadow && (next.roads ?? []).filter(p => p.urban?.key === shadow.urban!.key && p.urban.id === shadow.urban!.id && (p.urban.part === shadow.urban!.part || p.urban.part.startsWith(shadow.urban!.part + ':')));
+    const replacement = shadow && (groups.get(byStreet(shadow)) ?? []).filter(p => p.urban!.part === shadow.urban!.part || p.urban!.part.startsWith(shadow.urban!.part + ':'));
     const values = replacement ? replacement.map(p => ({ ...r, path: p.path, controls: p.controls, controlIndices: p.controlIndices, width: p.width, kind: p.kind })) : [r];
     for (const road of values) {
       roads.push(road);
@@ -582,10 +644,14 @@ export function urbanStreetEditTarget(graph: World, town: string, street: Polyli
 export function roadEditChanges(before: World, next: World): RoadChanges {
   const changes = (a: World, b: World): Polyline[] => {
     const other = b.roads ?? [],
+      on = roadsOnPath(other),
       out: Polyline[] = [];
     for (const road of a.roads ?? []) {
-      const peers = other.filter(r => (road.urban ? r.urban?.key === road.urban.key && r.urban.id === road.urban.id : !r.urban));
-      if (peers.some(r => r.width === road.width && samePath(road.path, r.path))) continue;
+      const peer = (r: Road) => (road.urban ? r.urban?.key === road.urban.key && r.urban.id === road.urban.id : !r.urban);
+      if (on(road.path).some(r => peer(r) && r.width === road.width)) continue;
+      const peers = roadsNearPath(other, road.path, 1)
+        .map(i => other[i])
+        .filter(peer);
       let run: Polyline = [];
       const flush = () => {
         if (run.length > 1) out.push(run);

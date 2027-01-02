@@ -8,6 +8,7 @@ import type { TreeInputs } from '../terrain3dTrees';
 import type { GroundShape } from '../world/groundShape';
 import { TerrainHeights } from '../world/heights';
 import { shapeHeightAt } from '../world/shapeNodes';
+import { mapFlora } from './species';
 import { treeWater, treeWaterGrids, type TreeWaterGrids } from '../world/treesWater';
 
 type Orchards = NonNullable<NonNullable<ForestOccupation['detail']>['orchards']>;
@@ -55,7 +56,7 @@ function unpackOrchards({ classes, frames, rings, points }: PackedOrchards): Orc
   return orchards;
 }
 
-export interface TreeRootSource extends Pick<TreeInputs, 'seed' | 'climate' | 'renderV2' | 'zone' | 'paperMap' | 'climateZone' | 'calendar'> {
+export interface TreeRootSource extends Pick<TreeInputs, 'seed' | 'climate' | 'renderV2' | 'zone' | 'flora' | 'paperMap' | 'climateZone' | 'calendar'> {
   field: Omit<TreeInputs['field'], 'key'>;
   occupation?: Pick<ForestOccupation, 'x' | 'y' | 'width' | 'n' | 'rgba' | 'clearings'> & { detail?: { x: number; y: number; width: number; n: number; rgba: Uint8Array; classes?: LandDetail['classes']; orchards?: PackedOrchards } };
   water: TreeWaterGrids;
@@ -83,6 +84,7 @@ export function treeRootSource(inputs: Omit<TreeInputs, 'height'>, heights: Terr
     climate,
     renderV2,
     zone,
+    flora: inputs.flora ?? mapFlora(),
     paperMap,
     climateZone,
     calendar,

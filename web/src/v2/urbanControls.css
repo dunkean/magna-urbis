@@ -314,6 +314,17 @@
   width: auto;
   margin: 0;
 }
+/* Some options of the next town are chosen. */
+[data-placement-options][data-changed]::after {
+  content: '';
+  flex: none;
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-inline-start: 6px;
+  border-radius: 50%;
+  background: var(--bt-red, #a3322f);
+}
 #placement-options-dialog[open] {
   display: flex;
   flex-direction: column;

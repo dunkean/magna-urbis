@@ -83,14 +83,8 @@ export const VEGETATION_SPRITE_LEVELS = [
   { cell: 8, x: 1792, y: 768 },
 ] as const;
 export const VEGETATION_SPRITE_META = { x: 1920, y: 768 } as const;
-// The rectangles immediately below the side-view mips exactly fit the plan brushes.
-// The spatial trees can share the same texture binding and the same allocation.
-export const VEGETATION_BOUGH_LEVELS = [
-  { cell: 64, x: 1024, y: 960 },
-  { cell: 32, x: 1536, y: 864 },
-  { cell: 16, x: 1792, y: 816 },
-] as const;
-
+/** The overhead pictures (crownAtlas, its own levels) under the elevations: the trees without a volume lie as the flat map draws them. */
+export const VEGETATION_SPRITE_PLANS = VEGETATION_SPRITE_HEIGHT + 320;
 interface AtlasPixels {
   width: number;
   height: number;
@@ -297,7 +291,7 @@ export const loadVegetationSprites = oncePerStyle(async (style): Promise<AtlasPi
     size = [VEGETATION_BILLBOARD_COLUMNS * cell, VEGETATION_BILLBOARD_ROWS * cell] as const,
     [art, crowns, views] = await Promise.all([decodeVegetationAtlas(BILLBOARDS[style], ...size), crownAtlas(style), style === 'paper' ? undefined : elevations('painted').catch(() => undefined)]),
     width = VEGETATION_SPRITE_WIDTH,
-    height = VEGETATION_SPRITE_HEIGHT + (views ? 320 : 0),
+    height = VEGETATION_SPRITE_PLANS + crowns.height,
     data = new Uint8Array(width * height * 4),
     columns = VEGETATION_BILLBOARD_COLUMNS,
     rows = Math.ceil(VEGETATION_COUNT / columns),
@@ -362,15 +356,8 @@ export const loadVegetationSprites = oncePerStyle(async (style): Promise<AtlasPi
     data[shape + 2] = Math.round(255 * diameter[id]);
     data[shape + 3] = 255;
   }
-  for (const level of VEGETATION_BOUGH_LEVELS) {
-    const first = crowns.height - 2 * VEGETATION_CROWN_ROWS * (VEGETATION_CROWN_CELL - level.cell) - VEGETATION_CROWN_ROWS * level.cell;
-    const bytes = VEGETATION_CROWN_COLUMNS * level.cell * 4;
-    for (let row = 0; row < VEGETATION_CROWN_ROWS * level.cell; row++) {
-      const offset = (first + row) * crowns.width * 4;
-      data.set(crowns.data.subarray(offset, offset + bytes), ((level.y + row) * width + level.x) * 4);
-    }
-  }
   if (views) appendElevations(data, views);
+  for (let y = 0; y < crowns.height; y++) data.set(crowns.data.subarray(y * crowns.width * 4, (y + 1) * crowns.width * 4), (VEGETATION_SPRITE_PLANS + y) * width * 4);
   return { width, height, data };
 });
 
@@ -399,8 +386,56 @@ const crownAtlas = oncePerStyle((style): Promise<AtlasPixels> => {
   return decodeVegetationAtlas(CROWNS[style], width, height);
 });
 
+/** Side of the two firs' pictures under the flat atlas, and the share of a full light their shade is stored by. */
+export const FIR_PLAN = { cell: 160, light: 2.2 } as const;
+/** The Painted map's firs from above, as its tilted view shows them: under the brushes at full size, and in their own brush cells at every level. */
+function withFirs({ width, height, data }: AtlasPixels, views: AtlasPixels): AtlasPixels {
+  const { cell, light } = FIR_PLAN,
+    out = new Uint8Array(width * (height + cell) * 4);
+  out.set(data);
+  for (const fir of [0, 1]) {
+    const origin = (x: number, y: number) => 4 * ((3 * cell + y) * views.width + (2 + fir) * cell + x);
+    let green = 0,
+      cover = 0;
+    for (let y = 0; y < cell; y++)
+      for (let x = 0; x < cell; x++) {
+        const at = origin(x, y);
+        if (views.data[at + 1] < views.data[at]) continue;
+        green += views.data[at + 1] * views.data[at + 3];
+        cover += views.data[at + 3];
+      }
+    const mean = green / Math.max(cover, 1),
+      // The mean of a square of the picture: its shade by cover, then its cover.
+      lay = (to: number, x0: number, y0: number, x1: number, y1: number): void => {
+        let shade = 0,
+          alpha = 0,
+          n = 0;
+        for (let y = Math.floor(y0); y < Math.max(Math.ceil(y1), y0 + 1); y++)
+          for (let x = Math.floor(x0); x < Math.max(Math.ceil(x1), x0 + 1); x++, n++) {
+            const at = origin(x, y),
+              a = views.data[at + 3] / 255;
+            shade += Math.min(1, views.data[at + 1] / mean / light) * a;
+            alpha += a;
+          }
+        out.set([Math.round((255 * shade) / n), 0, 0, Math.round((255 * alpha) / n)], to);
+      };
+    for (let y = 0; y < cell; y++) for (let x = 0; x < cell; x++) lay(4 * ((height + y) * width + fir * cell + x), x, y, x + 1, y + 1);
+    for (let level = 0; level < 5; level++) {
+      const side = 4 << level,
+        top = VEGETATION_CROWN_ROWS * 4 * ((1 << level) - 1),
+        step = cell / side;
+      for (const id of [4 + fir, 6 + fir]) for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) lay(4 * ((top + y) * width + id * side + x), x * step, y * step, (x + 1) * step, (y + 1) * step);
+    }
+  }
+  return { width, height: height + cell, data: out };
+}
+const flatAtlas = oncePerStyle(async style => {
+  const views = style === 'paper' ? undefined : await elevations('painted').catch(() => undefined),
+    atlas = await crownAtlas(style);
+  return views ? withFirs(atlas, views) : atlas;
+});
 export async function vegetationCrownTexture(name: string, style: VegetationStyle): Promise<GroundTextureData> {
-  return { name, ...(await crownAtlas(style)), format: 'rgba8', filter: 'nearest' };
+  return { name, ...(await flatAtlas(style)), format: 'rgba8', filter: 'nearest' };
 }
 
 /** Level zero of the inked atlas, also used to stamp the gardens in the town's live plan and drape. */

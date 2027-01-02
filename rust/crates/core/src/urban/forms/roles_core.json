@@ -10,7 +10,7 @@
     "stair-tower": { "eave": { "rel": [1, 2] }, "roof": "pyramid", "pitch": [50, 62] },
     "garage": { "eave": { "m": [2.4, 2.8] }, "roof": "culture", "openings": "door", "floors": 1 },
     "annex": { "eave": { "m": [2.3, 3.0] }, "roof": "culture", "openings": "door", "floors": 1 },
-    "gallery": { "eave": { "m": [2.6, 3.2] }, "roof": "shed", "pitch": [12, 20], "high": "main", "openings": "none", "floors": 1 },
+    "gallery": { "eave": { "m": [2.6, 3.2] }, "roof": "shed", "pitch": [12, 20], "high": "main", "openings": "arches", "floors": 1 },
     "platform": { "eave": { "m": [1.0, 1.6] }, "roof": "flat", "wall": "stone", "cover": "stone", "openings": "none", "floors": 1 },
     "podium": { "eave": { "m": [1.0, 1.8] }, "roof": "flat", "wall": "stone", "openings": "none", "floors": 1 },
     "lantern": { "base": "stack", "eave": { "width": 0.9 }, "roof": "pyramid|cone", "pitch": [45, 60], "floors": 1 },

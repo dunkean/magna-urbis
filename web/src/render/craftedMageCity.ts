@@ -163,6 +163,8 @@ function reshape(v: OverviewVolume, b: PlacedBuilding, landmark: boolean): Overv
     roof_height_m: rise,
     materials,
     roof_mesh: mesh.mesh(),
+    // A studio has its own walls, even where the town plan asks for a hall on posts.
+    envelope: 'walled',
     displayRoofForm: keep ? 'cone' : 'dome',
     overview_roof_faces: [0, roofEnd],
     overview_faces: undefined,

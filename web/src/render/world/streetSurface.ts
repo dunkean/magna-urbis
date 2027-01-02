@@ -17,7 +17,8 @@ vec3 streetSurface(vec3 rgb,vec3 paint,int c,vec3 N,vec3 p,float fp,bool crafted
   float fleck=fine*grainNoise(q*16.+3.7);
   float patchTone=grainNoise(q*1.35+float(c));
   bool plank=c==21||c==12;
-  vec2 along=plank?vec2(1.7,18.):vec2(14.,1.4);
+  // Render and masonry have no grain: only fibres and the courses of a roof run one way.
+  vec2 along=plank?vec2(1.7,18.):wall&&!fibre?vec2(3.7,3.1):vec2(14.,1.4);
   float streak=grainNoise(q*along+patchTone*.31)*grainKeep(.085,fp);
   // A crafted timber swatch already carries grain along each plank
   // (or across the wall on log cabins). A second fixed axis makes plaid.
@@ -48,16 +49,18 @@ vec3 streetSurface(vec3 rgb,vec3 paint,int c,vec3 N,vec3 p,float fp,bool crafted
   if(mineral&&fp<.035){
     float fracture=grainNoise(q*vec2(3.2,2.)+.105*fleck+patchTone*.42);
     float width=.022+fp*3.;
-    float crack=(1.-smoothstep(.0,width,abs(fracture)))*smoothstep(.22,.62,patchTone);
+    float crack=(1.-smoothstep(.0,width,abs(fracture)))*smoothstep(.42,.74,patchTone);
     float softness=1.-smoothstep(.006,.035,fp);
 #ifdef HOUSE_CLOSE_INSPECTION
     crack*=clamp(.24+.63*exposure,.025,.92);
 #endif
-    tone-=crack*softness*(c==19||c==24||c==14?.34:.22);
+    tone-=crack*softness*(c==19||c==24||c==14?.1:.14);
   }
   // Splash marks and rising damp die out at a ragged height. Growth favours
   // sheltered, porous joints. Keep dry earth, glazed and metallic finishes clean.
-  float damp=wall&&p.y>-1000.?1.-smoothstep(.04,.76,p.y+.21*patchTone+.12*streak+.09*fleck):0.;
+  // One wall in three or so stands in the wet: a slow noise over the town picks which.
+  float wetFoot=wall?smoothstep(.12,.5,grainNoise(p.xz*.055+9.3)):0.;
+  float damp=wall&&p.y>-1000.?(1.-smoothstep(.02,.5,p.y+.21*patchTone+.12*streak+.09*fleck))*(.25+.75*wetFoot):0.;
   tone-=damp*vec3(.15,.14,.12);
   if(c==1||c==2||c==4||c==5||c==10||c==11||c==21||c==22||c==23||c==27||c==29){
     float shade=1.-smoothstep(-.3,.65,dot(N,vec3(-.70,.62,-.36)));

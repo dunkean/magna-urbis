@@ -246,14 +246,12 @@ fn seeded_parcels_preserve_holes_partition_and_actual_frontage() {
             serde_json::to_value(&result).unwrap(),
             serde_json::to_value(&replay).unwrap()
         );
-        // A probe cut has the same lots and warnings, without the coverage
-        // accounts; a published cut served from its memo entry is the
-        // published cut computed afresh.
+        // A probe cut is the published one, and a published cut served from its
+        // memo entry is the published cut computed afresh.
         let probe = generate_probe("urban-parcel-regression", &layout, &cfg, &morph).unwrap();
         assert_eq!(serde_json::to_value(&probe.parcels).unwrap(), serde_json::to_value(&result.parcels).unwrap(), "{op}");
         assert_eq!(probe.warnings, result.warnings, "{op}");
         let (p, r) = (probe.diagnostics.unwrap(), result.diagnostics.clone().unwrap());
-        assert_eq!((p.covered_area, p.residual_area, p.overlap_area), (0.0, 0.0, 0.0), "{op}");
         assert_eq!(p.unserved_area.to_bits(), r.unserved_area.to_bits(), "{op}");
         {
             let _scope = crate::urban::probe_cache::Scope::open();

@@ -1,0 +1,69 @@
+{
+  "notes": "Walls round a lot (yards) and round a town (towns), by culture. material: massing wall id, drawn and tinted as the houses' (houseWallArt.ts, buildingPalette.ts). course: height of one course or lift with its joint, in metres; absent for a smooth coat. half: half thickness (m). coping: profile of the top (city3d/yardWalls.ts). slope: on a falling ground the wall goes down by level steps, or follows it with courses parallel to the ground. Sources in `source`; est. marks an estimate without a measured survey.",
+  "yards": {
+    "klosterBrick": {
+      "material": "brick",
+      "course": 0.105,
+      "half": 0.15,
+      "coping": "saddle",
+      "slope": "steps",
+      "source": "Klosterformat bricks 28 x 15 x 9 to 30 x 14 x 10 cm (baunetzwissen.de, Klosterformat); one brick thick, sloped brick coping est.",
+      "cultures": ["hanseatic"]
+    },
+    "comuneRubble": { "material": "stone", "course": 0.17, "half": 0.22, "coping": "tile", "slope": "follows", "source": "Rubble in rough courses under a tile coping, course and thickness est.", "cultures": ["italian-comune"] },
+    "limeRubble": {
+      "material": "stone",
+      "course": 0.17,
+      "half": 0.22,
+      "coping": "slab",
+      "slope": "follows",
+      "source": "Mortared rubble boundary walls with stone coping (conservationhandbooks.com, Peak District drystone guidance), course est.",
+      "cultures": ["bastide", "gnomish"]
+    },
+    "tiledRubble": { "material": "stone", "course": 0.2, "half": 0.25, "coping": "tile", "slope": "steps", "source": "est.", "cultures": ["ottoman", "byzantine-greek", "roman-core"] },
+    "tabia": {
+      "material": "earth",
+      "course": 0.85,
+      "half": 0.22,
+      "coping": "round",
+      "slope": "steps",
+      "source": "Lifts of 0.80, 0.85 and 0.95 m in the rammed earth walls of Seville (Durham University study); laid in level formwork, so stepped; thickness 0.40 m and more (earth-auroville.com)",
+      "cultures": ["al-andalus", "ksar-oasis", "medina", "oasis-caravan"]
+    },
+    "adobe": {
+      "material": "earth",
+      "half": 0.2,
+      "coping": "round",
+      "slope": "follows",
+      "source": "Mud brick under a mud coat, rounded by hand, est.",
+      "cultures": ["persian", "mesopotamian", "hausa-kano", "hadhrami-tower", "nubian-fortified", "sahel", "yoruba", "egyptian-planned"]
+    },
+    "tiledEarth": { "material": "earth", "half": 0.25, "coping": "tile", "slope": "steps", "source": "Earth and stone walls under roof tiles (Korean toldam), stepped on a slope, est.", "cultures": ["korean", "japanese-jokamachi"] },
+    "greyBrick": { "material": "brick", "course": 0.075, "half": 0.18, "coping": "tile", "slope": "steps", "source": "Brick yard walls under a tile ridge (siheyuan), course est.", "cultures": ["chinese", "vietnamese-citadel"] },
+    "thinBrick": { "material": "brick", "course": 0.065, "half": 0.18, "coping": "saddle", "slope": "steps", "source": "Thin flat bricks of Bagan and the Kathmandu valley, course est.", "cultures": ["bagan", "newar"] },
+    "indusBrick": { "material": "brick", "course": 0.08, "half": 0.14, "coping": "saddle", "slope": "steps", "source": "Fired bricks of 7 x 14 x 28 cm, ratio 1:2:4; joint and coping est.", "cultures": ["indus-planned"] },
+    "dressedStone": { "material": "stone", "course": 0.25, "half": 0.2, "coping": "slab", "slope": "steps", "source": "est.", "cultures": ["indian-temple", "dravidian-temple", "rajput-fort", "levantine-tell"] },
+    "slateStone": { "material": "stone", "course": 0.12, "half": 0.25, "coping": "slab", "slope": "follows", "source": "Dry stone in thin courses, est.", "cultures": ["tibetan-monastery", "caucasian-highland", "great-zimbabwe"] },
+    "pirca": { "material": "stone", "course": 0.3, "half": 0.3, "coping": "none", "slope": "steps", "source": "Fieldstone walls (pirca) without coping, est.", "cultures": ["inca"] },
+    "coralRag": { "material": "coral", "course": 0.2, "half": 0.22, "coping": "round", "slope": "steps", "source": "Coral rag in lime under a rounded lime coping, est.", "cultures": ["swahili-stone-town"] },
+    "render": {
+      "material": "plaster",
+      "half": 0.1,
+      "coping": "flat",
+      "slope": "steps",
+      "source": "Rendered block walls of 20 cm, est.",
+      "cultures": ["gulf-contemporary", "informal-urban-expansion", "south-asian-metropolis", "latin-american-hillside", "north-african-contemporary", "sub-saharan-african-metropolis", "middle-eastern-contemporary"]
+    },
+    "ashlar": { "material": "stone", "course": 0.35, "half": 0.25, "coping": "slab", "slope": "steps", "source": "Invented cultures: dressed blocks as in their houses", "cultures": ["dwarven", "duergar-hold", "wizard-city", "necropolis", "drow-enclave"] },
+    "megalith": { "material": "stone", "course": 0.6, "half": 0.35, "coping": "none", "slope": "steps", "source": "Invented culture: the blocks of its houses", "cultures": ["giant-hold"] },
+    "plankedLogs": { "material": "wood", "half": 0.11, "coping": "saddle", "slope": "steps", "source": "Solid timber yard fence (zaplot) under a small board roof, est.", "cultures": ["russian-kremlin"] }
+  },
+  "yardDefault": "limeRubble",
+  "towns": {
+    "stone": { "material": "stone", "course": 0.27, "source": "Squared rubble, eight courses in 2.2 m on the Hereford city wall (Herefordshire conservation gazetteer)" },
+    "brick": { "material": "brick", "course": 0.08, "source": "est." },
+    "rammed-earth": { "material": "earth", "course": 0.85, "source": "Lifts of 0.80 to 0.95 m, Seville (Durham University study)" },
+    "earth-stone": { "material": "stone", "course": 0.27, "source": "As stone" }
+  },
+  "townBrick": { "course": 0.105, "source": "Klosterformat, as the houses; brick town walls of the northern plain and of Flanders", "cultures": ["hanseatic", "flemish-cloth-town"] }
+}

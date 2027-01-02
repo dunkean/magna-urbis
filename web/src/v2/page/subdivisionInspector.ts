@@ -74,13 +74,13 @@ registerMessages({
   'Drag on the map to draw the region. Esc cancels.': { en: 'Drag on the map to draw the region. Esc cancels.', fr: 'Glissez sur la carte pour tracer la région. Échap annule.' },
   'No area of this level in the region.': { en: 'No area of this level in the region.', fr: 'Aucune zone de ce niveau dans la région.' },
   'Affected: {a} area(s), {m} m², {l} lot(s), {b} building(s).': { en: 'Affected: {a} area(s), {m} m², {l} lot(s), {b} building(s).', fr: 'Concerné : {a} zone(s), {m} m², {l} lot(s), {b} bâtiment(s).' },
-  'Pending: {f}. Regenerate to apply them, or discard them.': { en: 'Pending: {f}. Regenerate to apply them, or discard them.', fr: 'En attente : {f}. Régénérez pour les appliquer, ou abandonnez-les.' },
+  'Pending: {f}. Redraw to apply them, or discard them.': { en: 'Pending: {f}. Redraw to apply them, or discard them.', fr: 'En attente : {f}. Redessinez pour les appliquer, ou abandonnez-les.' },
   'Discard pending': { en: 'Discard pending', fr: 'Abandonner les changements' },
   'Pending changes discarded.': { en: 'Pending changes discarded.', fr: 'Changements en attente abandonnés.' },
   'Delete area': { en: 'Delete area', fr: 'Supprimer la zone' },
   'Delete {n}': { en: 'Delete {n}', fr: 'Supprimer {n}' },
-  'New houses ({n})': { en: 'New houses ({n})', fr: 'Nouvelles maisons ({n})' },
-  'New houses on the same plan; streets, blocks and lots stay.': { en: 'New houses on the same plan; streets, blocks and lots stay.', fr: 'Nouvelles maisons sur le même plan ; rues, îlots et lots restent.' },
+  'Other houses ({n})': { en: 'Other houses ({n})', fr: 'Autres maisons ({n})' },
+  'Other houses on the same plan; streets, blocks and lots stay.': { en: 'Other houses on the same plan; streets, blocks and lots stay.', fr: 'D’autres maisons sur le même plan ; rues, îlots et lots restent.' },
   'Deleted areas can be restored from this inspector.': { en: 'Deleted areas can be restored from this inspector.', fr: 'Les zones supprimées peuvent être restaurées depuis cet inspecteur.' },
   'Deleted area: restore it first.': { en: 'Deleted area: restore it first.', fr: 'Zone supprimée : restaurez-la d’abord.' },
   'A part of a split area keeps the settings of its source.': { en: 'A part of a split area keeps the settings of its source.', fr: 'Une partie de zone découpée garde les réglages de sa source.' },
@@ -301,7 +301,7 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
       host.append(b);
     }
   }
-  /** The tools of a multi-selection beyond the merge: affected footprint, New houses for all, Delete, the group form
+  /** The tools of a multi-selection beyond the merge: affected footprint, Other houses for all, Delete, the group form
    * with mixed values and a type filter, rectangle and lasso. Each apply edits a copy committed by one local run. */
   function appendGroupTools(current: AreaSelection): void {
     const root = document.querySelector<HTMLElement>('#building-inspector .area-selection');
@@ -325,8 +325,8 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
     const houses = document.createElement('button');
     houses.type = 'button';
     houses.className = 'small subdivision-reroll-houses';
-    houses.textContent = translate('New houses ({n})').replace('{n}', String(all.requests.length));
-    houses.title = translate('New houses on the same plan; streets, blocks and lots stay.');
+    houses.textContent = translate('Other houses ({n})').replace('{n}', String(all.requests.length));
+    houses.title = translate('Other houses on the same plan; streets, blocks and lots stay.');
     houses.disabled = !all.requests.length;
     houses.onclick = () => {
       if (state.busy) return actions.toast('Wait for the current generation to finish.', true);
@@ -411,7 +411,7 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
     const changed = () => {
       const fields = pendingFields(opened, read());
       pending.hidden = discard.hidden = !fields.length;
-      pending.textContent = fields.length ? translate('Pending: {f}. Regenerate to apply them, or discard them.').replace('{f}', fields.join(', ')) : '';
+      pending.textContent = fields.length ? translate('Pending: {f}. Redraw to apply them, or discard them.').replace('{f}', fields.join(', ')) : '';
     };
     discard.onclick = () => {
       // The project was never written: the draft starts again from it.
@@ -716,7 +716,7 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
     else button.title = translate('Then click areas of the same level on the map (or Shift+click them) to merge them.');
     button.onclick = () => {
       setPicking(!picking);
-      setText($('#selection-status'), picking ? 'Click areas of the same level on the map to add or remove them.' : 'Regenerate keeps the seed. The dice creates a new random layout and descendants.');
+      setText($('#selection-status'), picking ? 'Click areas of the same level on the map to add or remove them.' : 'A redraw keeps the seed. The dice draws another plan and other buildings.');
     };
     $('#subdivision-actions').append(button);
   }
@@ -799,11 +799,12 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
       shapeToolsOf(state)?.select(nativeId ? { kind, town: settlement.key, id: nativeId } : undefined);
       // The user's (or the generator's) name of this very area, wherever its label stands.
       const name = entityNameEntry(state.world, { kind, town: settlement.key, index: item.index, point: p, rings }),
+        redraw = { quarter: 'Redraw this quarter', block: 'Redraw this block', parcel: 'Redraw this lot' }[kind],
         merged = kind === 'quarter' && nativeId ? quarterMergeOf(state.settings, settlement.key, nativeId) : undefined,
         title = merged?.name || (name && featureDisplayName(state.world, name.id, state.settings)) || translate(kind === 'quarter' ? 'Quarter' : kind === 'block' ? 'Block' : 'Parcel') + ' ' + (item.index + 1);
       setHTML(
         $('#building-inspector'),
-        `<div class="edit-building" data-subdivision-kind="${kind}" data-subdivision-key="${esc(settlement.key)}" data-selection-count="1"><h3 data-l10n-keep>${esc(title)}</h3><p class="hint" data-i18n="Regenerate this area and its descendants. Display settings stay unchanged.">${translate('Regenerate this area and its descendants. Display settings stay unchanged.')}</p><div id="subdivision-actions" class="v2-edit-actions"><button id="subdivision-apply" class="small selection-rebuild">↻ <span data-i18n="Regenerate area">${translate('Regenerate area')}</span></button><button id="subdivision-reset" class="quiet small selection-reset" data-i18n="Use parent settings">${translate('Use parent settings')}</button></div><p id="selection-status" class="hint selection-status" role="status" data-i18n="Regenerate keeps the seed. The dice creates a new random layout and descendants.">${translate('Regenerate keeps the seed. The dice creates a new random layout and descendants.')}</p><div id="subdivision-controls"></div></div>`,
+        `<div class="edit-building" data-subdivision-kind="${kind}" data-subdivision-key="${esc(settlement.key)}" data-selection-count="1"><h3 data-l10n-keep>${esc(title)}</h3><p class="hint" data-i18n="Redraws this area and everything in it. Display settings stay unchanged.">${translate('Redraws this area and everything in it. Display settings stay unchanged.')}</p><div id="subdivision-actions" class="v2-edit-actions"><button id="subdivision-apply" class="small selection-rebuild">↻ <span data-i18n="${redraw}">${translate(redraw)}</span></button><button id="subdivision-reset" class="quiet small selection-reset" data-i18n="Use parent settings">${translate('Use parent settings')}</button></div><p id="selection-status" class="hint selection-status" role="status" data-i18n="Regenerate keeps the seed. The dice creates a new random layout and descendants.">${translate('A redraw keeps the seed. The dice draws another plan and other buildings.')}</p><div id="subdivision-controls"></div></div>`,
       );
       if (!nativeId) {
         setText($('#subdivision-controls'), 'Local editing requires the Rust engine.');
@@ -817,7 +818,7 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
       const blockId = kind === 'block' ? nativeId : kind === 'parcel' && layout ? blockEditKey(layout, urban.parcels[item.index].block, savedBlocks) : undefined;
       const children = childrenOf(settlement.key, kind, [item.index]),
         parcelIds = new Set(children.parcels);
-      // The Edit tab writes on a draft of the settings, never on the project: Regenerate (`apply`) copies this area's entry
+      // The Edit tab writes on a draft of the settings, never on the project: the redraw (`apply`) copies this area's entry
       // into the project and runs it as one transaction; Discard, a refused run or leaving the area keep the project as it
       // was. A project replaced meanwhile (a run, an undo, another file) starts a new draft.
       let draft = { base: state.settings, settings: structuredClone(state.settings) };
@@ -959,7 +960,7 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
           controls,
           edited,
           () => {
-            setText($('#selection-status'), 'Changes pending. Regenerate to apply them to this area and its descendants.');
+            setText($('#selection-status'), 'These choices wait for a redraw.');
             areaTools?.changed();
           },
           { kind, key: settlement.key, id: nativeId, quarter: quarterId, block: blockId, defaults },

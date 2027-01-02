@@ -13,7 +13,7 @@ import { updateYardEnclosures } from '../../yardUpdate';
 import { cityWallDetails, drawCityWallGround, drawCityWalls } from '../../cityWalls'; // walls hook (cityWalls.ts)
 import { roadGrain, roadPaint, roadVergePaint, trafficPaint } from '../../roadStyle';
 import { wheelPaths } from '../streetTraffic';
-import { layoutStreetPavements } from '../../roadPavement';
+import { layoutStreetPavements, layoutStreetPavings } from '../../roadPavement';
 import { GARDEN_BED_WIDTH, GARDEN_PATH_WIDTH, townGardens } from '../../readableGardens';
 import { roadSurface, type SurfaceEnd } from '../../roadSurface';
 import { TERRACE_PAVING, TERRACE_WALL } from '../../cityMassing';
@@ -234,7 +234,7 @@ export function* drawCitySteps(ctx: CanvasRenderingContext2D, scene: CityScene, 
     for (const s of visible) {
       stats.streets++;
       const layout = scene.layouts[s.layout],
-        look = streetLook(frame, s, { pavement: layoutStreetPavements(layout)?.[s.index], population: layout?.programme?.population });
+        look = streetLook(frame, s, { pavement: layoutStreetPavements(layout)?.[s.index], paving: layoutStreetPavings(layout)?.[s.index], population: layout?.programme?.population });
       // Square ends everywhere: the joined stroke stops on the axis of a street it ends on and runs into a bend's other record.
       const path = (s.path ??= linePath(s.joined.stroke));
       for (const k of look.strokes) {

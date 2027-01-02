@@ -374,13 +374,18 @@ pub(super) fn allocate(layout: &Layout, partition: &mut Partition) {
         pr.demands.push(programme::Demand {id:water.id.clone(),function:"collective".into(),unit:"usefulArea".into(),
             requested:area,target_area:area,target_frontage:0.,provenance:vec!["spring-water".into()],requires:vec!["water".into()],
             parcel_capacity:area,built_capacity:0.,open_capacity:0.,deficit:area,reasons:vec!["Dedicated source building".into()],
-            role:"civic.bathhouse".into(),sites:1,site:"waterfront".into(),landmark:true,district:"civic".into(),placement:"parcel".into(),explicit:false});
+            role:bath(&layout.culture),sites:1,site:"waterfront".into(),landmark:true,district:"civic".into(),placement:"parcel".into(),explicit:false});
         pr.allocations.push(programme::Allocation {parcel_id:water.id.clone(),demand_id:water.id.clone(),
             function:"collective".into(),culture:layout.culture.clone(),
             architecture_pack:pr.cultures.iter().find(|c|c.culture==layout.culture).unwrap().architecture_pack.clone(),
-            capacity:area,unit:"usefulArea".into(),score:1.,reasons:vec!["spring-water".into()],role:"civic.bathhouse".into(),
+            capacity:area,unit:"usefulArea".into(),score:1.,reasons:vec!["spring-water".into()],role:bath(&layout.culture),
             label:water.label.clone(),landmark:true,households:0.,residents:Some(0.),housing_floor_need:None,district_role:"civic".into(),wealth:0.4});
     }
+}
+
+/// The public bath of the people who found the spring.
+fn bath(culture: &str) -> String {
+    super::functions::equivalent("civic.bathhouse", culture).to_owned()
 }
 
 /// Export the exact activity footprint and its existing activity-look massing.
@@ -396,7 +401,7 @@ pub(super) fn request(water: &SpringSite, layout: &Layout, surface: Surface<'_>,
         "party_boundaries":[],"neighbors":[],"function":"collective",
         "culture":{"culture":layout.culture,"pack":pack,"mode":culture::houses_mode(&layout.programme.as_ref().map_or("inspired",|p|p.context.mode.as_str())),"borrowing":null},
         "terrain":{"origin":c,"ground_z_m":surface.height_at(c),"gradient":[0,0],"water_z_m":null,"max_foundation_step_m":0.75},
-        "programme":{"role":"civic.bathhouse","label":water.label,"landmark":true,"archetype":water.archetype,
+        "programme":{"role":bath(&layout.culture),"label":water.label,"landmark":true,"archetype":water.archetype,
             "spring":water.source,"composition":"civic","households":0,"wealth":0.4,"floors":[1,1],
             "built_area_m2":g::area(&water.shape),"party_walls":false,"massing":massing}})
 }

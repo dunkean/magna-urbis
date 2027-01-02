@@ -3,8 +3,7 @@ import { designInside, fitOrigin, localPlot, offset, projectionOffset } from '..
 import { editingPlot } from '../../src/v2/atelier/sharedPlot';
 import { insidePlot } from '../../src/v2/atelier/plotLimit';
 import { lotFrame } from '../../src/v2/atelier/lotFit';
-import { engineScene, engineWorld } from '../../src/v2/atelier/townScene';
-import { drawTown, drawTowns, rollBuilding, runTowns } from '../../src/v2/atelier/townWorkshop';
+import { drawTown, rollBuilding } from '../../src/v2/atelier/townWorkshop';
 import { changeWorkshopBuilding, followWorkshopChange, projectWorkshopEdit } from '../../src/v2/atelier/workshopEdit';
 import { applyBuildingEdits, buildingSignature, separateBuildingEdits, type BuildingEdit } from '../../src/v2/edits';
 import type { V2Settings } from '../../src/v2/contracts';
@@ -12,11 +11,10 @@ import { rerollUrbanSeeds } from '../../src/v2/urbanSeeds';
 import type { World } from '../../src/gen/types';
 import { nativeCityRecords } from '../../src/v2/nativeProducts';
 import { describe, it, expect } from 'vitest';
-import type { PlacementBatch, PlacedBuilding } from '../../../rust/bridge/urbanArchitecture';
+import type { PlacementBatch } from '../../../rust/bridge/urbanArchitecture';
 import type { Parcel } from '../../../rust/bridge/urban';
 import type { RustTownSnapshot } from '../../src/v2/rustUrban';
 import { rectangle } from '../../src/v2/atelier/geometry';
-import { readMassing } from '../../src/render/cityMassing';
 import { city3dScene } from '../../src/render/city3d/scene';
 
 const shape = rectangle({ x: 100, y: 100 }, { x: 144, y: 152 });
@@ -30,13 +28,7 @@ const parcel = {
 } as Parcel;
 const town = { partitions: [{ parcels: [parcel] }] } as unknown as RustTownSnapshot;
 const bare = (seed = 'seed') => ({ options: { seed }, urban: { buildings: {} }, local: {} }) as unknown as V2Settings;
-/** Another draw of every building of the town. */
-const rerolled = (i: number) => {
-  const settings = bare();
-  for (let n = 0; n < i; n++) rerollUrbanSeeds(settings, ['main'], 'houses');
-  return settings;
-};
-const draw = (scene: PlacementBatch, city = town, settings = bare()) => drawTown(scene, city, { settings, town: 'main' }, () => true);
+const draw = (scene: PlacementBatch, city = town, settings = bare()) => drawTown(scene, city, { settings, town: 'main' });
 const source = {
   buildings: [
     {
@@ -55,24 +47,6 @@ const source = {
     },
   ],
 } as unknown as PlacementBatch;
-
-it('previews distinct compact kasbahs in a secondary town without editing the map, then replays the accepted design', async () => {
-  const shape = rectangle({ x: 100, y: 100 }, { x: 133.2, y: 133.2 });
-  const home = { ...source.buildings[0], culture: { culture: 'medina' }, programme: { role: 'defence.kasbah', landmark: true, wealth: 0.38 } };
-  const scene = { ...source, buildings: [home], open_spaces: [] };
-  const city = { scene, partitions: [{ parcels: [{ ...parcel, shape, front: shape.outer.slice(0, 2) }] }], sites: [{ id: home.id, parcel_id: 'p', surface: home.footprint }], layouts: [{ blocks: [], quarters: [], streets: [], culture: 'medina' }] };
-  const world = { stats: {}, debug: { v2RustCities: { village: city } }, settlements: [{ key: 'village', population: 900, culture: 'medina' }] } as unknown as World;
-  const settings = (seed: string) => ({ options: { seed: 'seed' }, urban: { buildings: { ['village/' + home.id]: { seed } } }, local: {} }) as unknown as V2Settings;
-  const first = (await rollBuilding(world, settings('A'), 'village', home.id, () => true))!;
-  const shown = nativeCityRecords(first.world)!.village.scene!.buildings[0];
-  const next = (await rollBuilding(world, settings('B'), 'village', home.id, () => true, shown))!;
-  const accepted = nativeCityRecords(next.world)!.village.scene!.buildings[0];
-  expect(nativeCityRecords(world)!.village.scene!.buildings[0]).toBe(home);
-  expect(insidePlot(accepted.footprint, shape)).toBe(true);
-  expect(accepted.footprint.map(p => JSON.stringify(p)).sort()).not.toEqual(shown.footprint.map(p => JSON.stringify(p)).sort());
-  const reopened = await drawTowns(world, next.settings, () => true);
-  expect(nativeCityRecords(reopened)!.village.scene!.buildings[0]).toEqual(accepted);
-});
 
 describe('Shared MU plots', () => {
   const box = (x: number, x2: number, y = 110, y2 = 120) => rectangle({ x, y }, { x: x2, y: y2 });
@@ -97,7 +71,9 @@ describe('Shared MU plots', () => {
     const plot = editingPlot(shape, b, batch.buildings);
     expect(plot.holes).toHaveLength(1);
     expect(designInside(example(true), localPlot(plot, { x: 126, y: 115 }))).toBe(true);
-    expect(designInside(example(true), localPlot(plot, { x: 125.999, y: 115 }))).toBe(false);
+    // A millimetre is the rounding of the town, a centimetre is not.
+    expect(designInside(example(true), localPlot(plot, { x: 125.999, y: 115 }))).toBe(true);
+    expect(designInside(example(true), localPlot(plot, { x: 125.99, y: 115 }))).toBe(false);
     const changed = changeWorkshopBuilding(world, 'main', b.id, edit(126));
     expect(visible(changed)[0]).toBe(a);
     expect(changed.urban!.buildings.map(h => (h as { nativeRequestId?: string }).nativeRequestId)).toEqual(['a', 'b']);
@@ -188,86 +164,16 @@ describe('Shared MU plots', () => {
   });
 });
 
-describe('Monuments of the workshop in a town', () => {
-  it('leaves the houses to the engine, drawn and rolled', async () => {
-    const home = { ...source.buildings[0], programme: { role: 'dwelling.house', wealth: 0.5 } };
+describe('The buildings of the engine in a town', () => {
+  it.each(['dwelling.house', 'worship.cathedral', 'commerce.stable', 'civic.hospital'])('keeps %s as the engine drew it, and lets the engine roll it', async role => {
+    const home = { ...source.buildings[0], programme: { role, wealth: 0.5, landmark: true } };
     const scene = { ...source, buildings: [home], open_spaces: [] };
-    expect(await draw(scene)).toBe(scene);
+    expect(draw(scene)).toBe(scene);
     const main = { ...town, scene, sites: [{ id: home.id, parcel_id: 'p', surface: home.footprint }], layouts: [{ blocks: [], quarters: [], streets: [], culture: 'european-organic' }] };
     const world = { stats: {}, debug: { v2RustCities: { main } }, settlements: [{ key: 'main', population: 4000, culture: 'european-organic' }] } as unknown as World;
     const settings = bare();
     settings.urban!.buildings![`main/${home.id}`] = { seed: 'other' };
     expect(await rollBuilding(world, settings, 'main', home.id, () => true)).toBeUndefined();
-  });
-  it('rerolls a single stable in the inspector and replays its accepted seed without touching neighbours', async () => {
-    const home = { ...source.buildings[0], programme: { role: 'commerce.stable', wealth: 0.6 } };
-    const neighbour = { ...source.buildings[0], id: 'q/b', parcel_id: 'q', roof_footprint: [] };
-    const main = { ...town, scene: { ...source, open_spaces: [], buildings: [home, neighbour] }, sites: [{ id: 'p/request', parcel_id: 'p', surface: home.footprint }], layouts: [{ blocks: [], quarters: [], streets: [], culture: 'european-organic' }] };
-    let world = { stats: {}, debug: { v2RustCities: { main } }, settlements: [{ key: 'main', population: 4000, culture: 'european-organic' }] } as unknown as World;
-    const settings = { options: { seed: 'seed' }, urban: { buildings: {} }, local: {} } as unknown as V2Settings;
-    const shapes = new Set<string>(),
-      ranges = new Set<number>();
-    for (let i = 0; i < 8; i++) {
-      settings.urban!.buildings!['main/p/request'] = { seed: 'test-' + i };
-      const next = await rollBuilding(world, settings, 'main', home.id, () => true);
-      expect(next).toBeDefined();
-      world = next!.world;
-      const scene = nativeCityRecords(world)!.main.scene!;
-      const drawn = scene.buildings[0];
-      expect(scene.buildings[1]).toBe(neighbour);
-      expect(insidePlot(drawn.footprint, shape)).toBe(true);
-      shapes.add(JSON.stringify(drawn.footprint));
-      ranges.add(drawn.footprint.length);
-      expect(city3dScene(scene).buildings[0].volumes.length).toBeGreaterThan(0);
-      const full = await draw(main.scene, main as unknown as RustTownSnapshot, next!.settings);
-      expect(full.buildings[0]).toEqual(drawn);
-    }
-    expect(shapes.size).toBe(8);
-    expect(ranges.size).toBeGreaterThanOrEqual(2);
-  });
-  it('recognises roofed service previews without converting empty land, open sites or household deficits', async () => {
-    const programme = { role: 'commerce.stable', deficit: { cause: 'pente' }, massing: [{ roof: 'gable', eave_m: 4, cover: 'tile' }] };
-    const home = { ...source.buildings[0], function: 'open_space' as const, diagnostics: ['silhouette:preview'], programme };
-    const run = async (item: PlacedBuilding) => (await draw({ ...source, buildings: [item] })).buildings[0];
-    const visible = await run(home);
-    expect(visible.function).toBe('workshop');
-    expect(home.function).toBe('open_space');
-    expect(visible.footprint).not.toEqual(home.footprint);
-    for (const plain of [
-      { ...home, diagnostics: [] },
-      { ...home, domestic_units: 1 },
-      { ...home, programme: { ...programme, role: 'open.common' } },
-      { ...home, programme: { ...programme, massing: [] } },
-    ])
-      expect(await run(plain)).toBe(plain);
-  });
-  it('varies compact stables and respects a tapering frontage on every draw', async () => {
-    const triangle = {
-      ...parcel,
-      shape: {
-        outer: [
-          { x: 100, y: 100 },
-          { x: 120, y: 100 },
-          { x: 100, y: 118 },
-        ],
-        holes: [],
-      },
-      front: [
-        { x: 100, y: 100 },
-        { x: 120, y: 100 },
-      ],
-    };
-    const home = { ...source.buildings[0], programme: { role: 'horse_stable' }, footprint: [rectangle({ x: 101, y: 101 }, { x: 109, y: 108 })] };
-    const city = { partitions: [{ parcels: [triangle] }] } as unknown as RustTownSnapshot;
-    const forms = new Set<string>();
-    for (let i = 0; i < 6; i++) {
-      const after = await draw({ ...source, buildings: [home] }, city, rerolled(i));
-      const parts = after.buildings[0].footprint;
-      expect(after.buildings[0]).not.toBe(home);
-      expect(insidePlot(parts, triangle.shape)).toBe(true);
-      forms.add(JSON.stringify(parts));
-    }
-    expect(forms.size).toBe(6);
   });
   it('keeps a fixed survey origin on an oblique lot, including after an asymmetric extension', () => {
     const origin = { x: 122, y: 126 },
@@ -312,116 +218,6 @@ describe('Monuments of the workshop in a town', () => {
     expect(insidePlot([shape], shape)).toBe(true);
     expect(insidePlot(source.buildings[0].footprint, { outer: shape.outer.slice().reverse(), holes: [] })).toBe(true);
   });
-  it('keeps archive identities, uses real catalogue geometry and lets the city raise the new roofs', async () => {
-    const old = structuredClone(source);
-    const display = await draw(source);
-    expect(source).toEqual(old);
-    const b = display.buildings[0] as PlacedBuilding & { programme: unknown };
-    expect(b).not.toBe(source.buildings[0]);
-    expect(b.id).toBe(source.buildings[0].id);
-    expect(insidePlot(b.footprint, shape)).toBe(true);
-    expect(readMassing(b.programme, b.footprint)?.length).toBeGreaterThan(1);
-    expect(city3dScene(display).buildings[0].volumes.length).toBeGreaterThan(1);
-    expect((await draw(source)).buildings[0]).toBe(b);
-    expect((await draw(structuredClone(source))).buildings[0].footprint).toEqual(b.footprint);
-  });
-  it('uses the available space inside a triangular landmark plot away from the editor origin', async () => {
-    const lot = {
-      ...parcel,
-      front: null,
-      shape: {
-        outer: [
-          { x: 20884, y: 1089.5 },
-          { x: 20893.7, y: 1066.8 },
-          { x: 20899.4, y: 1082.8 },
-        ],
-        holes: [],
-      },
-    };
-    const base = { ...source.buildings[0], entrance: { x: 20889, y: 1078 }, programme: { role: 'civic.clocktower', landmark: true }, footprint: [{ outer: rectangle({ x: 91, y: 78 }, { x: 95, y: 81 }).outer.map(({ x, y }) => ({ x: x + 20800, y: y + 1000 })), holes: [] }] };
-    const scene = await draw({ ...source, buildings: [base] }, { partitions: [{ parcels: [lot] }] } as unknown as RustTownSnapshot);
-    expect(scene.buildings[0]).not.toBe(base);
-    expect(insidePlot(scene.buildings[0].footprint, lot.shape)).toBe(true);
-  });
-  it('draws the town again from the buildings of the engine, its streets kept, and keeps the towns a run left alone', async () => {
-    const streets = [{ path: parcel.front }];
-    const b = source.buildings[0];
-    const main = { ...town, scene: { ...source, open_spaces: [] }, sites: [{ ...b, offset: 0, surface: b.footprint, preview: true }], layouts: [{ blocks: [], quarters: [], streets: [], culture: 'european-organic' }] };
-    const world = { stats: {}, debug: { v2RustCities: { main } }, settlements: [{ key: 'main', urban: { streets, masses: [], buildings: [] }, culture: 'european-organic', population: 4000 }] } as unknown as World;
-    const first = await drawTowns(world, rerolled(0), () => true),
-      scene = (w: World) => nativeCityRecords(w)!.main.scene!;
-    expect(engineScene(nativeCityRecords(first)!.main)).toBe(main.scene);
-    expect(scene(engineWorld(first))).toBe(main.scene);
-    let given: World | undefined;
-    const second = await runTowns(
-      first,
-      rerolled(1),
-      ['main'],
-      async base => (given = base!),
-      () => true,
-    );
-    expect(scene(given!)).toBe(main.scene);
-    expect(scene(second).buildings[0].footprint).not.toEqual(scene(first).buildings[0].footprint);
-    expect(second.urban?.streets).toBe(streets);
-    expect(second.urban).toBe(second.settlements![0].urban);
-    expect(second.urban?.masses).toEqual(scene(second).buildings[0].footprint);
-    expect(second.urban?.buildings.map(b => b.poly)).toEqual(second.urban?.masses.map(m => m.outer));
-    // Another town is drawn: this one comes back as it was.
-    expect(
-      await runTowns(
-        first,
-        rerolled(1),
-        ['other'],
-        async base => base!,
-        () => true,
-      ),
-    ).toBe(first);
-    // A saved map loses the link to the engine's scene: its sites give the outlines back.
-    const reopened = structuredClone(first);
-    expect(engineScene(nativeCityRecords(reopened)!.main)!.buildings[0].footprint).toEqual(b.footprint);
-    expect((await drawTowns(reopened, rerolled(1), () => true)).urban).toEqual(second.urban);
-  });
-  it('honours per-house and stage seeds and keeps the neighbouring parcel unchanged for local edits', async () => {
-    const city = {
-      ...town,
-      sites: [
-        { id: 'p/request', parcel_id: 'p' },
-        { id: 'q/request', parcel_id: 'q' },
-      ],
-      partitions: [{ parcels: [parcel, { ...parcel, id: 'q' }] }],
-    } as unknown as RustTownSnapshot;
-    const batch = { ...source, buildings: [source.buildings[0], { ...source.buildings[0], id: 'q/b', parcel_id: 'q' }] };
-    const settings = bare();
-    const run = async () => (await draw(batch, city, settings)).buildings;
-    const first = await run();
-    settings.urban!.buildings!['main/p/request'] = { seed: 'from-inspector' };
-    const next = await run();
-    expect(next[0].footprint).not.toEqual(first[0].footprint);
-    expect(next[1]).toEqual(first[1]);
-    expect(await run()).toEqual(next);
-    settings.urban!.buildings!['main/p/request'] = { seed: 'from-inspector', wealth: 0.9 };
-    const edited = await run();
-    expect(edited[0]).not.toBe(next[0]);
-    expect(edited[1]).toBe(next[1]);
-    const fresh = await draw(structuredClone(batch), structuredClone(city), settings);
-    expect(fresh.buildings).toEqual(edited);
-    rerollUrbanSeeds(settings, ['main'], 'houses');
-    expect((await run())[1].footprint).not.toEqual(first[1].footprint);
-  });
-  it('invalidates inherited edits after the retained quarter layout changes', async () => {
-    const site = { id: 'p/building', parcel_id: 'p', surface: source.buildings[0].footprint };
-    const district = (shape: Parcel['shape']) => [{ quarters: [{ shape }] }] as RustTownSnapshot['layouts'];
-    const city = { ...town, sites: [site], layouts: district(shape) } as RustTownSnapshot;
-    const settings = { options: { seed: 'seed' }, urban: { local: { main: { layout: { overrides: { quarters: { 0: { houseConfig: { seed: 'quarter' } } } } } } } }, local: {} } as unknown as V2Settings;
-    const run = async () => (await draw(source, city, settings)).buildings[0];
-    const inside = await run();
-    expect(await run()).toBe(inside);
-    city.layouts = district(rectangle({ x: 0, y: 0 }, { x: 8, y: 8 }));
-    const outside = await run();
-    expect(outside.footprint).not.toEqual(inside.footprint);
-    city.layouts = district(shape);
-    expect(await run()).toEqual(inside);
-  });
   it('keeps urban care facilities in the medical family and provides editable envelopes', async () => {
     const { familyOf } = await import('../../src/v2/interiors/families');
     const { drawExterior } = await import('../../src/v2/atelier/lotFit');
@@ -436,11 +232,6 @@ describe('Monuments of the workshop in a town', () => {
       expect(design.role).toBe(role);
       expect(design.levels[0].parts.length).toBeGreaterThan(0);
     }
-  });
-  it('leaves shared plots and interrupted jobs alone', async () => {
-    const shared = { ...source, buildings: [...source.buildings, ...source.buildings] };
-    expect((await draw(shared)).buildings).toEqual(shared.buildings);
-    expect(await drawTown(source, town, { settings: bare(), town: 'main' }, () => false)).toBe(source);
   });
 });
 

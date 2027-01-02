@@ -4,6 +4,8 @@ import type { Vec2 } from '../gen/types';
 import type { Palette } from './styles';
 import type { CanvasLike } from './canvas';
 import { brushHash } from './brushes';
+import { drawnLevels, type ImageSource } from './gpu/contract';
+import { crownPlan, drawnShadow, drawnWash, paintCrownPlan, type CrownPlan } from './vegetation/drawnCrown';
 import { hash3, insideArea, orchardMarks, type TextureLayer, type Mark } from './scene';
 import { TileIndex, boxesOf } from './tileindex';
 import { TREE_CELLS, treeMask } from './parchmentTrees';
@@ -80,6 +82,15 @@ export function canopyMarks(layer: TextureLayer, tile: number, seed: string, sta
 
 export function canopyAppearance(seed: string, m: Mark): { variant: number; tone: number } {
   return { variant: Math.floor(m.k * 24), tone: Math.floor(brushHash(seed, m.x, m.y, 83) * 12) };
+}
+
+/** The drawn crowns of a sheet come in twelve shapes, whatever the size of their stamps. */
+const DRAWN_VARIANTS = 12;
+/** The stamp of a tree of the sheet as the tilted view stands it: its crown's number, its tone, and the leaf cover under which it is bare. */
+export function sheetCrown(seed: string, m: Mark): { seed: number; tone: number; fall: number } {
+  const { variant, tone } = canopyAppearance(seed, m),
+    own = variant % DRAWN_VARIANTS;
+  return { seed: 20 * own + 7, tone, fall: hash3(own, 557, 3) };
 }
 
 export function canopyAreaMarks(areas: TextureLayer['areas'], kind: 'forest' | 'orchard', mapSize: number, seed: string): Mark[] {
@@ -289,12 +300,16 @@ export class CanvasCanopy {
   private bytes = 0;
   /** Parchment draws real engraved tree shapes (parchmentTrees.ts) instead of the procedural crowns. */
   private engraved: boolean;
+  /** The sheets whose broadleaves are drawn crowns, and the shapes laid so far. */
+  private drawn: 'parchment' | 'engraved' | undefined;
+  private plans = new Map<string, CrownPlan>();
   constructor(
     private seed: string,
     private pal: Palette,
     private makeCanvas: (w: number, h: number) => CanvasLike | null,
   ) {
     this.engraved = !!mapDrawing(pal).engravedVegetation;
+    this.drawn = mapDrawing(pal).drawnCrowns;
   }
 
   /** The snow of the date over what is painted so far (`cx` in glyph units, upper-left light). */
@@ -385,6 +400,54 @@ export class CanvasCanopy {
     cx.restore();
   }
 
+  private planOf(kind: CanopyKind, variant: number, resolution: number): CrownPlan {
+    const radius = kind === 'orchard' ? 3.8 : 6.1,
+      side = Math.ceil(2.2 * radius * resolution),
+      key = `${variant}:${side}`;
+    let plan = this.plans.get(key);
+    if (!plan) this.plans.set(key, (plan = crownPlan(20 * variant + 7, side, side / (radius * resolution), radius, this.drawn === 'engraved')));
+    return plan;
+  }
+  /** Draws the shapes of a stamp sheet one at a time, ahead of `spriteImage`. */
+  *prepare(kind: CanopyKind, resolution: number): Generator<void> {
+    if (!this.drawn || kind === 'conifer') return;
+    for (let r = resolution; r >= 1; r /= 2)
+      for (let variant = 0; variant < DRAWN_VARIANTS; variant++) {
+        this.planOf(kind, variant, r);
+        yield;
+      }
+  }
+
+  /** A drawn crown at the centre of a cell of `resolution` pixels per metre, as the woods' tiles lay it (paperCrown.glsl). */
+  private paintDrawn(cx: CanvasRenderingContext2D, kind: CanopyKind, variant: number, tone: number, resolution: number, x: number, y: number): void {
+    const radius = kind === 'orchard' ? 3.8 : 6.1,
+      engraved = this.drawn === 'engraved',
+      plan = this.planOf(kind, variant, resolution),
+      side = plan.side,
+      canvas = this.makeCanvas(side, side),
+      brush = canvas?.getContext('2d'),
+      pal = this.pal,
+      rgb = (hex: string): [number, number, number] => {
+        const v = parseInt(hex.slice(1, 7), 16);
+        return [((v >> 16) & 255) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255];
+      };
+    if (!canvas || !brush) return;
+    const wash = mix(mix(mix(pal.season?.fill ?? pal.treeFill, pal.treeInk, 0.06 + (tone % 4) * 0.075), TURNED[Math.floor(tone / 4)], 0.6 * (pal.season?.autumn ?? 0)), '#a6bd73', 0.32 * (pal.season?.spring ?? 0)),
+      image = brush.createImageData(side, side),
+      ink = rgb(pal.treeInk),
+      left = Math.round(x - side / 2),
+      top = Math.round(y - side / 2),
+      [dx, dy, dark] = drawnShadow(engraved);
+    // The shadow: the same cover, in ink, a little away from the light.
+    for (let i = 0; i < side * side; i++) image.data.set([255 * ink[0], 255 * ink[1], 255 * ink[2], 255 * dark * plan.data[5 * i]], 4 * i);
+    brush.putImageData(image, 0, 0);
+    cx.drawImage(canvas as unknown as CanvasImageSource, left + Math.round(dx * radius * resolution), top + Math.round(dy * radius * resolution));
+    image.data.fill(0);
+    paintCrownPlan(plan, image.data, drawnWash(rgb(wash), ink), ink, rgb(pal.paper), [...rgb(SNOW), pal.season?.snow ?? 0], engraved);
+    brush.putImageData(image, 0, 0);
+    cx.drawImage(canvas as unknown as CanvasImageSource, left, top);
+  }
+
   /** Conifer seen from above: a compact filled crown with 5 to 7 short pointed lobes (three variants), washed, shaded and
    * inked like the round engraved crowns so both read as one family. */
   private paintConiferCrown(cx: CanvasRenderingContext2D, variant: number, tone: number, span: number, h: (salt: number) => number): void {
@@ -470,10 +533,10 @@ export class CanvasCanopy {
   draw(ctx: CanvasRenderingContext2D, marks: Mark[], kind: CanopyKind, scale: number, dpr: number, conifer?: (m: Mark) => boolean): void {
     if (!marks.length) return;
     // Engraved sprites stay in the atlas (at most 4 texels per metre): they are bitmaps, not paths.
-    const resolution = this.resolutionFor(scale, dpr);
+    const resolution = this.resolutionFor(scale, dpr, kind);
     if (kind === 'forest' && conifer) {
       // One atlas for both crowns (conifers in the lower half): a mixed stand stays one image source, one GPU sprite batch.
-      const mixed = this.mixedAtlas(resolution);
+      const mixed = this.levelled('forest', resolution, true);
       if (mixed) {
         for (const m of marks) {
           const c = conifer(m);
@@ -490,45 +553,73 @@ export class CanvasCanopy {
       ctx.globalAlpha = 1;
       return;
     }
-    const atlas = this.atlas(kind, resolution);
+    const atlas = this.levelled(kind, resolution, false);
     for (const m of marks) this.stamp(ctx, m, kind, atlas, resolution);
     ctx.globalAlpha = 1;
   }
 
-  /** Atlas texels per metre `draw` uses at this scale. */
-  resolutionFor(scale: number, dpr: number): number {
-    return Math.min(this.engraved ? 4 : Infinity, Math.max(1, 2 ** Math.ceil(Math.log2(Math.max(1, scale * dpr)))));
+  /** Atlas texels per metre `draw` uses at this scale; Infinity: a drawing kept for every zoom (woods.ts stampScale), from the largest stamps and their mipmaps. */
+  resolutionFor(scale: number, dpr: number, kind: CanopyKind): number {
+    if (scale === Infinity) return this.sharpest(kind);
+    return Math.min(this.drawn ? this.sharpest(kind) : this.engraved ? 4 : Infinity, Math.max(1, 2 ** Math.ceil(Math.log2(Math.max(1, scale * dpr)))));
+  }
+  /** Texels per metre of the largest stamps: orchards are seen up close, the woods' strays less so. */
+  private sharpest(kind: CanopyKind): number {
+    return !this.drawn ? 4 : kind === 'orchard' ? 16 : 8;
+  }
+  /** Side of a stamp's cell in metres, and how many shapes stand side by side. */
+  private cellOf(kind: CanopyKind): number {
+    return this.drawn && kind === 'orchard' ? 12 : this.drawn ? 18 : 20;
+  }
+  private get columns(): number {
+    return this.drawn ? DRAWN_VARIANTS : 24;
   }
   /** Current pigments for the fixed sprite layout. Undefined at vector-only zooms. */
   spriteImage(kind: CanopyKind, resolution: number, mixed: boolean): CanvasImageSource | undefined {
-    return (mixed ? this.mixedAtlas(resolution) : this.atlas(kind, resolution))?.image;
+    return this.levelled(kind, resolution, mixed)?.image;
+  }
+  /** An atlas and, for the drawn crowns kept for every zoom, its smaller levels with the pen's lines at their own width. */
+  private levelled(kind: CanopyKind, resolution: number, mixed: boolean): { image: CanvasImageSource; bytes: number } | undefined {
+    const at = (r: number): { image: CanvasImageSource; bytes: number } | undefined => (mixed ? this.mixedAtlas(r) : this.atlas(kind, r)),
+      atlas = at(resolution);
+    if (!atlas || !this.drawn || resolution < this.sharpest(kind) || drawnLevels.has(atlas.image as ImageSource)) return atlas;
+    const levels: ImageSource[] = [];
+    for (let r = resolution / 2; r >= 1; r /= 2) {
+      const level = at(r);
+      if (!level) break;
+      levels.push(level.image as ImageSource);
+    }
+    drawnLevels.set(atlas.image as ImageSource, levels);
+    return atlas;
   }
   /** Eight floats per mark: source atlas rectangle then destination world rectangle. Independent of the date. */
-  spriteGeometry(marks: readonly Mark[], resolution: number, conifer?: (m: Mark) => boolean): Float32Array {
-    const cell = 20 * resolution,
+  spriteGeometry(marks: readonly Mark[], kind: CanopyKind, resolution: number, conifer?: (m: Mark) => boolean): Float32Array {
+    const size = this.cellOf(kind),
+      cell = size * resolution,
       data = new Float32Array(marks.length * 8);
     for (let i = 0; i < marks.length; i++) {
       const m = marks[i],
         { variant, tone } = canopyAppearance(this.seed, m),
         o = i * 8;
-      data[o] = variant * cell;
+      data[o] = (variant % this.columns) * cell;
       data[o + 1] = (tone + (conifer?.(m) ? 12 : 0)) * cell;
       data[o + 2] = cell;
       data[o + 3] = cell;
-      data[o + 4] = m.x - 10 * m.r;
-      data[o + 5] = m.y - 10 * m.r;
-      data[o + 6] = 20 * m.r;
-      data[o + 7] = 20 * m.r;
+      data[o + 4] = m.x - (size / 2) * m.r;
+      data[o + 5] = m.y - (size / 2) * m.r;
+      data[o + 6] = size * m.r;
+      data[o + 7] = size * m.r;
     }
     return data;
   }
 
   private stamp(ctx: CanvasRenderingContext2D, m: Mark, kind: CanopyKind, atlas: { image: CanvasImageSource } | undefined, resolution: number, row = 0): void {
     const { variant, tone } = canopyAppearance(this.seed, m),
-      cell = 20 * resolution;
+      size = this.cellOf(kind),
+      cell = size * resolution;
     if (atlas) {
       ctx.globalAlpha = 1;
-      ctx.drawImage(atlas.image, variant * cell, (tone + row) * cell, cell, cell, m.x - 10 * m.r, m.y - 10 * m.r, 20 * m.r, 20 * m.r);
+      ctx.drawImage(atlas.image, (variant % this.columns) * cell, (tone + row) * cell, cell, cell, m.x - (size / 2) * m.r, m.y - (size / 2) * m.r, size * m.r, size * m.r);
     } else {
       ctx.save();
       ctx.translate(m.x, m.y);
@@ -541,7 +632,7 @@ export class CanvasCanopy {
   /** Broadleaf atlas over the conifer atlas, rows 0-11 and 12-23; undefined where either is. */
   private mixedAtlas(resolution: number): { image: CanvasImageSource; bytes: number } | undefined {
     const key = `mixed:${resolution}`,
-      cell = 20 * resolution;
+      cell = this.cellOf('forest') * resolution;
     let atlas = this.cache.get(key);
     if (atlas) {
       this.cache.delete(key);
@@ -551,7 +642,7 @@ export class CanvasCanopy {
     const leaves = this.atlas('forest', resolution),
       needles = this.atlas('conifer', resolution);
     if (!leaves || !needles) return undefined;
-    const width = 24 * cell,
+    const width = this.columns * cell,
       height = 24 * cell,
       canvas = this.makeCanvas(width, height),
       cx = canvas?.getContext('2d');
@@ -571,17 +662,22 @@ export class CanvasCanopy {
 
   private atlas(kind: CanopyKind, resolution: number): { image: CanvasImageSource; bytes: number } | undefined {
     const key = `${kind}:${resolution}`,
-      cell = 20 * resolution;
+      cell = this.cellOf(kind) * resolution;
     let atlas = this.cache.get(key);
     // At extreme zoom keep the actual vector paths instead of enlarging bitmaps or allocating huge atlases.
-    if (!atlas && resolution <= 4) {
-      const width = 24 * cell,
+    if (!atlas && resolution <= this.sharpest(kind)) {
+      const width = this.columns * cell,
         height = 12 * cell,
         canvas = this.makeCanvas(width, height),
         cx = canvas?.getContext('2d');
       if (canvas && cx) {
         for (let tone = 0; tone < 12; tone++)
-          for (let variant = 0; variant < 24; variant++) {
+          for (let variant = 0; variant < this.columns; variant++) {
+            if (this.drawn && kind !== 'conifer' && !isBare(kind, variant, this.pal)) {
+              cx.setTransform(1, 0, 0, 1, 0, 0);
+              this.paintDrawn(cx, kind, variant, tone, resolution, (variant + 0.5) * cell, (tone + 0.5) * cell);
+              continue;
+            }
             cx.setTransform(resolution, 0, 0, resolution, (variant + 0.5) * cell, (tone + 0.5) * cell);
             if (this.engraved) this.paintEngraved(cx, kind, variant, tone);
             else this.paint(cx, this.glyph(kind, variant, tone), 1.3 / resolution);
@@ -624,6 +720,7 @@ export class CanvasCanopy {
 
   dispose(): void {
     this.cache.clear();
+    this.plans.clear();
     this.glyphs.clear();
     this.bytes = 0;
   }

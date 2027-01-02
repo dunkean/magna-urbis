@@ -33,10 +33,41 @@ export function houseSurfaceLayer(kind: Kind, culture: string, material: string,
 }
 
 export const houseSurfaceCount = (): number => tiles.length;
+/** A set of drawings, one bit a layer. */
+export const drawingSet = (): Uint32Array => new Uint32Array(HOUSE_TILE_LAYERS / 32);
+export const addDrawing = (set: Uint32Array, layer: number): void => void (set[(layer - 1) >> 5] |= 1 << ((layer - 1) & 31));
+/** Blank layers sent in one slice. */
+const BLANKS = 8;
+const holds = (set: Uint32Array, index: number): boolean => !!(set[index >> 5] & (1 << (index & 31)));
+/** A drawing as another thread names it: a mesh made in a worker carries the layer numbers of that worker. */
+export type HouseSurface = Pick<Tile, 'kind' | 'culture' | 'material' | 'style'>;
+export const houseSurfacesFrom = (first: number): HouseSurface[] => tiles.slice(first).map(({ kind, culture, material, style }) => ({ kind, culture, material, style }));
+/** Gives the drawings of that worker the same layers here: its list from layer `first` + 1, in order. False when one of them has
+ * another layer here, or none is left. */
+export function adoptHouseSurfaces(first: number, surfaces: readonly HouseSurface[]): boolean {
+  let same = true;
+  surfaces.forEach((surface, i) => {
+    const key = surface.kind + '/' + surface.style;
+    if (!layers.has(key) && tiles.length < HOUSE_TILE_LAYERS) {
+      tiles.push({ ...surface });
+      layers.set(key, tiles.length);
+    }
+    same &&= layers.get(key) === first + i + 1;
+  });
+  return same;
+}
+
+/** The drawings numbered as in `surfaces`, and no other: a worker counts like the page before it makes a mesh for it. */
+export function setHouseSurfaces(surfaces: readonly HouseSurface[]): void {
+  if (surfaces.length >= tiles.length && tiles.every(({ kind, style }, i) => surfaces[i].kind === kind && surfaces[i].style === style)) return void adoptHouseSurfaces(0, surfaces);
+  tiles.length = 0;
+  layers.clear();
+  adoptHouseSurfaces(0, surfaces);
+}
 
 // The four seamless swatches are graded around the atlas's neutral value (.82).
 // An image is requested only when a visible detailed house actually needs one of them.
-const samples: Record<string, [number, number, number]> = { rubble: [0, 0, 0.18], coursedStone: [0, 0, 0.08], sandstone: [0, 1, 0.14], barkSheets: [1, 0, 0.89], bark: [1, 0, 0.82], lime: [0, 1, 0.86], 'lime-terrace': [0, 1, 0.28], whitewash: [0, 1, 0.9], felt: [1, 1, 0.84] };
+const samples: Record<string, [number, number, number]> = { rubble: [0, 0, 0.18], coursedStone: [0, 0, 0.08], sandstone: [0, 1, 0.14], barkSheets: [1, 0, 0.89], bark: [1, 0, 0.82], lime: [0, 1, 0.62], 'lime-terrace': [0, 1, 0.28], whitewash: [0, 1, 0.62], felt: [1, 1, 0.84] };
 let materialSheet: HTMLImageElement | undefined;
 function loadMaterialSheet(): HTMLImageElement {
   if (!materialSheet) {
@@ -128,13 +159,16 @@ function addRelief(tile: Tile): boolean {
 /** Per-context array. Publish a layer only after every mip has been uploaded to keep transitions clean. */
 export class HouseSurfaceTexture {
   texture?: WebGLTexture;
+  /** Every layer below holds its drawing, or a blank that leaves the plain colour of a face that nothing in view has. */
   ready = 0;
+  /** How many drawings are loaded. */
+  count = 0;
+  private readonly loaded = drawingSet();
   /** The context ledger's charge of the whole array, as required storage of the detailed houses. */
   private charge?: Allocation;
   private capacity = 0;
-  /** The layers below `plain` were uploaded without their height; those below `upgraded` have had it since. */
-  private plain = 0;
-  private upgraded = 0;
+  /** The layers uploaded without their height, which Ultra has still to look at. */
+  private readonly flat = new Set<number>();
   constructor(
     private readonly gl: WebGL2RenderingContext,
     private relief = false,
@@ -147,12 +181,32 @@ export class HouseSurfaceTexture {
     }
   }
 
-  step(noteSubmission?: () => void): boolean {
-    if (this.ready >= tiles.length) return true;
-    const mips = houseSurfaceMips(this.ready + 1, this);
+  /** The first drawing still to load: of `wanted`, or of all there are. */
+  private missing(wanted?: Uint32Array): number {
+    for (let i = 0; i < tiles.length; i++) if (!holds(this.loaded, i) && (!wanted || holds(wanted, i))) return i;
+    return -1;
+  }
+  /** Whether all the drawings of `wanted` are loaded. */
+  has = (wanted: Uint32Array): boolean => wanted.every((bits, i) => !(bits & ~this.loaded[i]));
+  /** The layers from `first` up to `end` as blanks: the neutral value of the drawings, without height. */
+  private blank(first: number, end: number): void {
+    const gl = this.gl;
+    for (let level = 0; level < levels; level++) {
+      const size = HOUSE_TILE_SIZE >> level,
+        texels = new Uint8Array(4 * size * size * (end - first)).fill(209);
+      for (let i = 3; i < texels.length; i += 4) texels[i] = 255;
+      gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, level, 0, 0, first, size, size, end - first, gl.RGBA, gl.UNSIGNED_BYTE, texels);
+    }
+  }
+
+  /** Loads the next drawing of `wanted` (of all there are without it); true when none is left. */
+  step(noteSubmission?: () => void, wanted?: Uint32Array): boolean {
+    const index = this.missing(wanted);
+    if (index < 0) return true;
+    const mips = houseSurfaceMips(index + 1, this);
     if (!mips.length) return !materialSheet || materialSheet.complete;
     const gl = this.gl;
-    if (this.ready === this.capacity) {
+    if (index >= this.capacity) {
       // 16 layers cost 5.33 MiB instead of 42.67 MiB for all 128. Grow
       // geometrically, preserving the IDs embedded in live and dormant meshes.
       const capacity = Math.min(HOUSE_TILE_LAYERS, 2 ** Math.ceil(Math.log2(Math.max(16, tiles.length))));
@@ -168,28 +222,42 @@ export class HouseSurfaceTexture {
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.REPEAT);
       const aniso = gpuContext(gl).anisotropy();
       if (aniso) gl.texParameterf(gl.TEXTURE_2D_ARRAY, aniso.parameter, Math.min(4, aniso.max));
-      for (let i = 0; i < this.ready; i++) this.upload(i);
+      for (let i = 0; i < this.ready; i++)
+        if (holds(this.loaded, i)) this.upload(i);
+        else this.blank(i, i + 1);
       if (this.texture) gl.deleteTexture(this.texture);
       this.charge?.release();
       this.charge = charge;
       this.texture = next;
       this.capacity = capacity;
     } else gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.texture!);
-    if (this.relief) addRelief(tiles[this.ready]);
     noteSubmission?.();
-    this.upload(this.ready);
+    if (index > this.ready) {
+      // A few blanks a slice, as they weigh what drawings do.
+      const end = Math.min(index, this.ready + BLANKS);
+      this.blank(this.ready, end);
+      this.ready = end;
+      if (end < index) {
+        gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
+        return false;
+      }
+    }
+    if (this.relief) addRelief(tiles[index]);
+    else this.flat.add(index);
+    this.upload(index);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
-    this.ready++;
-    if (!this.relief) this.plain = this.ready;
-    return this.ready >= tiles.length;
+    addDrawing(this.loaded, index + 1);
+    this.count++;
+    this.ready = Math.max(this.ready, index + 1);
+    return this.missing(wanted) < 0;
   }
 
   /** Upgrade the next layer already present when switching from Extra, if one is left. New
    * layers receive their height before the first and only upload. */
   upgradeRelief(noteSubmission?: () => void): boolean {
     this.relief = true;
-    while (this.upgraded < this.plain) {
-      const index = this.upgraded++;
+    for (const index of this.flat) {
+      this.flat.delete(index);
       if (!addRelief(tiles[index])) continue;
       const gl = this.gl;
       gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.texture!);
@@ -201,7 +269,7 @@ export class HouseSurfaceTexture {
     return false;
   }
   get reliefPending(): boolean {
-    return this.upgraded < this.plain;
+    return this.flat.size > 0;
   }
   /** All the layers at once, for a picture drawn in the same call. */
   enableRoofRelief(): void {
@@ -213,7 +281,9 @@ export class HouseSurfaceTexture {
     this.charge?.release();
     this.charge = undefined;
     this.texture = undefined;
-    this.ready = this.capacity = this.plain = this.upgraded = 0;
+    this.ready = this.count = this.capacity = 0;
+    this.loaded.fill(0);
+    this.flat.clear();
   }
   dispose(): void {
     releaseHouseSurfacePixels(this);

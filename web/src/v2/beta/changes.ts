@@ -63,6 +63,8 @@ const rootsOf = (towns: readonly string[]): ((s: V2Settings) => unknown)[] => [
 const valuesOf = (path: string): string[] => (path === 'extent' ? [path, 'options.mapDimensions'] : [path]);
 /** True when the recipe holds another value than a new page does for the control of `path`. */
 export const isChanged = (path: string, now: V2Settings, base: V2Settings, towns: readonly string[] = []): boolean => valuesOf(path).some(value => rootsOf(towns).some(root => !same(readSettingPath(root(now), value), readSettingPath(root(base), value))));
+/** True when one of the paths that wait (`pendingChanges`) is the value of the control of `path`, or a part of it. */
+export const isWaiting = (path: string, waiting: readonly string[]): boolean => valuesOf(path).some(value => waiting.some(each => [each, each.replace(/^(urban\.local\.[^.]+|urban|region\.demography|region)\./, '')].some(own => own === value || own.startsWith(`${value}.`))));
 /** Puts back what a new page has for the control of `path`: its value, or automatic. */
 export function resetSetting(path: string, now: V2Settings, base: V2Settings, towns: readonly string[] = []): void {
   for (const value of valuesOf(path))

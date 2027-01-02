@@ -15,15 +15,24 @@ import { architectureUse } from './siteArchitecture';
 import { siteCrown } from './siteCrown';
 import { ruralSiteDetails } from './ruralSiteDetail';
 import { detailedHouseFront } from './houseFronts';
+import { houseRelief, typedHouse, type Closeness } from './houseTypeFront';
+import type { Trim } from './houseTypeWall';
 import { craftedRoofRoom } from './craftedRoofRoom';
+import { settledRoof } from './houseTypeRoof';
+import { RUBBLE } from './houseFrontTimber';
 import { craftedIndianMassing } from './craftedIndianMassing';
 import { compactRoofFittings } from './craftedRoofFitting';
 import { splitRoofOutline } from './roofOutline';
 import { emitRuin, type Ruin, type RuinDetail } from './city3d/ruin';
+import { shapeMesh } from './shapes/plan';
+import type { ShapePlan } from './shapes/planRecord';
 
 export type BuildingVector = [number, number, number];
+export type BuildingVector2 = [number, number];
 export interface OverviewVolume extends ArchitectureVolume {
   ruin?: Ruin;
+  /** Its whole solid is built from this plan, at the detail asked for, in place of walls and roof. */
+  shapePlan?: ShapePlan;
   /** Its doors, windows and hearths are supplied by an editable floor plan. */
   planned?: boolean;
   /** Optional hand-distance hardware, only requested in the workshop. */
@@ -40,19 +49,46 @@ export interface OverviewVolume extends ArchitectureVolume {
   fruiting?: true;
   /** The massing roof shape, including profiles sharing the same native family (a barrel and a gable). */
   displayRoofForm?: import('./cityMassing').MassingRoof;
+  /** A documented timber house: its frame is bare from the sill up, its posts `studs` m apart. The gables on a street (`fronts`, their way out) have their own drawing. */
+  /** The same timber house from afar: whether it stands on a stone footing, and the finish of its walls on the street. */
+  farWalls?: { footing: boolean; street?: string; fronts: [number, number][] };
+  bareFrame?: { studs: number; fronts: [number, number][]; /** How far its timbers stand out of the infill, as bodies (m); flat boards when absent. */ proud?: number };
   /** Main roof pans and gables to draw in place of the overview cap. */
   overview_roof_faces?: [number, number];
   /** Standing details that remain visible at the overview scale, such as sails. */
   overview_faces?: [number, number];
 }
+/** One mesh serves Low and High, as for ruins. */
+const SHAPE_DETAIL = ['minimal', 'v2', 'crafted', 'ultra'] as const;
 const FACE_TRIANGLES = new WeakMap<object, number[]>();
+/** Whether the four corners turn the same way, seen along the face's normal. */
+function convexQuad(mesh: RoofMesh, [i, j, k, l]: readonly number[], [nx, ny, nz]: readonly number[]): boolean {
+  const a = mesh.vertices[i],
+    b = mesh.vertices[j],
+    c = mesh.vertices[k],
+    d = mesh.vertices[l];
+  if (!a || !b || !c || !d) return false;
+  const turn = (p: typeof a, q: typeof a, r: typeof a): number => {
+    const ux = q.x - p.x,
+      uy = q.y - p.y,
+      uz = q.z - p.z,
+      vx = r.x - q.x,
+      vy = r.y - q.y,
+      vz = r.z - q.z;
+    return (uy * vz - uz * vy) * nx + (uz * vx - ux * vz) * ny + (ux * vy - uy * vx) * nz;
+  };
+  const s = turn(a, b, c);
+  return s > 0 ? turn(b, c, d) > 0 && turn(c, d, a) > 0 && turn(d, a, b) > 0 : s < 0 && turn(b, c, d) < 0 && turn(c, d, a) < 0 && turn(d, a, b) < 0;
+}
 /** Native roof pans can be concave. Triangulate in their own plane so a fan
  * cannot cover a neighbouring pan or courtyard when the near LOD appears. */
 function faceTriangles(mesh: RoofMesh, face: RoofMesh['faces'][number]): number[] {
-  const cached = FACE_TRIANGLES.get(face);
-  if (cached) return cached;
   const indices = face.vertices;
   if (indices.length === 3) return indices;
+  // Nearly every face of a house is a convex quad: two triangles, without clipping ears nor keeping anything.
+  if (indices.length === 4 && convexQuad(mesh, indices, face.normal)) return [indices[0], indices[1], indices[2], indices[0], indices[2], indices[3]];
+  const cached = FACE_TRIANGLES.get(face);
+  if (cached) return cached;
   if (indices.some(i => !mesh.vertices[i])) return [];
   const n = face.normal.map(Math.abs),
     drop = n.indexOf(Math.max(...n));
@@ -64,6 +100,12 @@ function faceTriangles(mesh: RoofMesh, face: RoofMesh['faces'][number]): number[
   FACE_TRIANGLES.set(face, triangles);
   return triangles;
 }
+
+const chartAt = (face: RoofMesh['faces'][number], corners: readonly number[]): BuildingTriangle['chart'] =>
+  corners.map(k => {
+    const i = 2 * face.vertices.indexOf(k);
+    return [face.chart![i], face.chart![i + 1]];
+  }) as BuildingTriangle['chart'];
 
 function emitRoofFaces(mesh: RoofMesh, materials: MaterialSlots, emit: (triangle: BuildingTriangle) => void, start = 0, end = mesh.faces.length, exterior = false): void {
   for (let f = start; f < end && f < mesh.faces.length; f++) {
@@ -93,10 +135,24 @@ function emitRoofFaces(mesh: RoofMesh, materials: MaterialSlots, emit: (triangle
     }
     const triangles = faceTriangles(mesh, face);
     for (let i = 0; i + 2 < triangles.length; i += 3) {
-      const points = triangles.slice(i, i + 3).map(index => mesh.vertices[index]);
-      if (points.some(p => !p)) continue;
-      const triangle: BuildingTriangle = { points: points.map(p => [p.x, p.y, p.z]) as BuildingTriangle['points'], normal: face.normal, materials, material: face.material, surface: exterior && face.kind === 'gable' ? 'wall' : 'roof' };
+      const a = mesh.vertices[triangles[i]],
+        b = mesh.vertices[triangles[i + 1]],
+        c = mesh.vertices[triangles[i + 2]];
+      if (!a || !b || !c) continue;
+      const triangle: BuildingTriangle = {
+        points: [
+          [a.x, a.y, a.z],
+          [b.x, b.y, b.z],
+          [c.x, c.y, c.z],
+        ],
+        normal: face.normal,
+        materials,
+        material: face.material,
+        surface: exterior && face.kind === 'gable' ? 'wall' : 'roof',
+      };
       if ((face as { entrance?: true }).entrance) triangle.entrance = true;
+      if ((face as { sheet?: true }).sheet) triangle.sheet = true;
+      if (face.chart) triangle.chart = chartAt(face, triangles.slice(i, i + 3));
       if (hiddenEdge !== undefined) triangle.hiddenEdge = hiddenEdge;
       emit(triangle);
     }
@@ -112,12 +168,18 @@ export interface BuildingTriangle {
   materials: MaterialSlots;
   material?: string;
   entrance?: true;
+  /** The plain glass of a shop: its bars are bodies, and no drawn window lies on it. */
+  sheet?: true;
   /** Side from this vertex to the next, internal to a roof pan. */
   hiddenEdge?: number;
   /** Architectural roof ink, on the three sides opposite vertices 0 through 2. */
   roofInk?: number;
   ground?: [number, number, number];
+  /** Ground of the body this face belongs to, when it stands lower than its house: the body keeps its shape on it. */
+  seat?: number;
   lateral?: [Point, Point, Point];
+  /** Place of each point on a boundary wall, in metres of the house drawings (boundaryWalls.ts). */
+  chart?: [BuildingVector2, BuildingVector2, BuildingVector2];
 }
 /** Display works can retain separate solid prisms, so gate lintels do not fill their passages. */
 export interface BuildingWalkSolid {
@@ -390,6 +452,8 @@ export function eachBuildingTriangle(
   crafted = false,
   roofFittings = false,
   ruinDetail: RuinDetail = overview ? 0 : crafted ? 2 : 1,
+  /** What Extra (1) and Ultra (2) add to the houses next to the camera. */
+  trimmed: Trim = 0,
 ): void {
   const boundary = crafted && !overview && !isBuildingProjection(building) ? boundaryOf(building) : undefined;
   if (isYardMesh(building)) {
@@ -410,10 +474,19 @@ export function eachBuildingTriangle(
     for (let fi = 0; fi < mesh.faces.length; fi++) {
       while (skip && range < skip.length && fi >= skip[range][1]) range++;
       if (skip && range < skip.length && fi >= skip[range][0]) continue;
-      const face = mesh.faces[fi];
+      const face: RoofMesh['faces'][number] = mesh.faces[fi];
       for (let i = 1; i + 1 < face.vertices.length; i++) {
         const v = [face.vertices[0], face.vertices[i], face.vertices[i + 1]];
-        emit({ points: v.map(k => [mesh.vertices[k].x, mesh.vertices[k].y, mesh.vertices[k].z]) as BuildingTriangle['points'], normal: face.normal, materials, material: face.material, surface: 'yard', ground: v.map(k => yard.ground[k]) as [number, number, number] });
+        const triangle: BuildingTriangle = {
+          points: v.map(k => [mesh.vertices[k].x, mesh.vertices[k].y, mesh.vertices[k].z]) as BuildingTriangle['points'],
+          normal: face.normal,
+          materials,
+          material: face.material,
+          surface: 'yard',
+          ground: v.map(k => yard.ground[k]) as [number, number, number],
+        };
+        if (face.chart) triangle.chart = chartAt(face, v);
+        emit(triangle);
       }
     }
     return;
@@ -424,9 +497,9 @@ export function eachBuildingTriangle(
     // These volumes already carry their curtain or gate mesh.
     crafted = false;
   }
-  // `out` is `emit`, or for a seated volume `emit` with the volume's own ground under each point.
+  // `out` is `emit`, or for a seated volume `emit` with the volume's own ground.
   let out = emit;
-  const extrude = (surface: Surface, z: number, height: number, materials: MaterialSlots, cap: boolean, material?: string): void => {
+  const extrude = (surface: Surface, z: number, height: number, materials: MaterialSlots, cap: boolean, plainMaterial?: string, far?: OverviewVolume['farWalls']): void => {
     if (height <= 1e-8) return;
     for (const shape of surface)
       for (const [ri, ring] of [shape.outer, ...shape.holes].entries()) {
@@ -444,7 +517,8 @@ export function eachBuildingTriangle(
             dy = b.y - a.y,
             length = Math.hypot(dx, dy);
           if (length < 1e-8) continue;
-          const normal: BuildingVector = [(sign * dy) / length, (-sign * dx) / length, 0];
+          const normal: BuildingVector = [(sign * dy) / length, (-sign * dx) / length, 0],
+            material = far?.fronts.some(([x, y]) => x * normal[0] + y * normal[1] > 0.985) ? far.street : plainMaterial;
           out({
             points: [
               [a.x, a.y, z],
@@ -469,7 +543,7 @@ export function eachBuildingTriangle(
           });
         }
       }
-    if (cap) for (const triangle of surfaceTriangles(surface)) out({ points: triangle.map(p => [p.x, p.y, z + height]) as BuildingTriangle['points'], normal: [0, 0, 1], materials, material, surface: 'wall' });
+    if (cap) for (const triangle of surfaceTriangles(surface)) out({ points: triangle.map(p => [p.x, p.y, z + height]) as BuildingTriangle['points'], normal: [0, 0, 1], materials, material: plainMaterial, surface: 'wall' });
   };
   if (isBuildingProjection(building)) {
     // Display-only height extrusion and horizontal roof-outline cap. These are
@@ -485,12 +559,17 @@ export function eachBuildingTriangle(
   const ruined = building.volumes.length > 0 && building.volumes.every((v: OverviewVolume) => v.ruin);
   if (ruined) crafted = false;
   if (crafted && building.culture?.culture === 'wizard-city') building = craftedMageCity(building);
+  if (!overview) building = typedHouse(building, crafted ? ((1 + trimmed) as Closeness) : 0);
+  const relief = crafted && !overview ? houseRelief(building, trimmed) : null;
   const works = crafted && !overview ? ruralSiteDetails(building) : undefined;
-  const front = crafted && !overview ? detailedHouseFront(building) : null;
+  // A building drawn from its own plan has its entrance, its awnings and its crown in it.
+  const shaped = building.volumes.some((v: OverviewVolume) => v.shapePlan);
+  const front = crafted && !overview && !relief && !shaped ? detailedHouseFront(building) : null;
   const use = crafted && !overview ? architectureUse(building) : undefined;
-  const crown = crafted && !overview ? siteCrown(building) : undefined;
-  const roofRoom = crafted && !overview && !building.volumes.some((v: OverviewVolume) => v.planned) ? craftedRoofRoom(building) : null;
-  for (const volume of building.volumes as OverviewVolume[]) {
+  const crown = crafted && !overview && !shaped ? siteCrown(building) : undefined;
+  const roofRoom = crafted && !overview && !relief && !building.volumes.some((v: OverviewVolume) => v.planned) ? craftedRoofRoom(building) : null;
+  for (const straight of building.volumes as OverviewVolume[]) {
+    const volume = crafted && !overview ? settledRoof(straight) : straight;
     // Chimneys, dormers and porches are far below a pixel where the overview is shown.
     if (overview && volume.role === MINOR_VOLUME_ROLE) continue;
     const seat = (volume as SeatedVolume).ground_m;
@@ -498,7 +577,7 @@ export function eachBuildingTriangle(
       seat === undefined
         ? emit
         : t => {
-            t.ground = [Math.min(t.points[0][2], seat), Math.min(t.points[1][2], seat), Math.min(t.points[2][2], seat)];
+            t.seat = seat;
             emit(t);
           };
     if (volume.ruin) {
@@ -512,25 +591,34 @@ export function eachBuildingTriangle(
     }
     const foundation = volume.foundation;
     // A footing right under its walls needs no top: its edge would show as a line around the house.
-    if (foundation) extrude(foundation.footprint, foundation.z_min_m, foundation.z_max_m - foundation.z_min_m, volume.materials, volume.envelope === 'open' || foundation.footprint[0] !== volume.levels[0]?.footprint[0]);
+    if (foundation)
+      extrude(foundation.footprint, foundation.z_min_m, foundation.z_max_m - foundation.z_min_m, volume.materials, volume.envelope === 'open' || foundation.footprint[0] !== volume.levels[0]?.footprint[0], volume.bareFrame || volume.farWalls?.footing ? RUBBLE : undefined);
+    if (volume.shapePlan) {
+      emitRoofFaces(shapeMesh(volume.shapePlan, volume.materials, volume.z_m, SHAPE_DETAIL[ruinDetail]), volume.materials, out, 0, Infinity, true);
+      continue;
+    }
     if (volume.authoredExterior) {
       emitRoofFaces(volume.roof_mesh, volume.authoredExterior.materials, out, ...(overview ? volume.authoredExterior.overview : volume.authoredExterior.near), true);
       continue;
     }
-    if (volume.envelope !== 'open') for (const level of volume.levels) extrude(level.footprint, level.z_m, level.height_m, level.materials ?? volume.materials, false);
+    if (volume.envelope !== 'open') for (const level of volume.levels) extrude(level.footprint, level.z_m, level.height_m, level.materials ?? volume.materials, false, undefined, volume.farWalls?.street ? volume.farWalls : undefined);
     const mesh = overview ? overviewRoof(volume) : volume.roof_mesh;
     if (!overview) {
       if (crown?.volume === volume) emitRoofFaces(crown.mesh, volume.materials, out);
       if (front?.volume === volume) emitRoofFaces(front.mesh, volume.materials, out);
+      if (relief?.volume === straight) {
+        emitRoofFaces(relief.near, volume.materials, out);
+        if (ruinDetail > 2) emitRoofFaces(relief.fine, volume.materials, out);
+      }
       if (crafted && craftedYurt(volume, building.culture?.culture ?? '', out)) continue;
       // A myconid dwelling's bodies are Extra's at every detail, coarser below it (fungalForm.ts).
       if (mesh) emitRoofFaces(crafted ? craftedRoofMesh(volume, building.culture?.culture ?? '') : (fungalRoofMesh(volume, building.culture?.culture ?? '', 'standard') ?? mesh), volume.materials, out);
       if (roofFittings && mesh && !crafted && !volume.displayTree) emitRoofFaces(compactRoofFittings(volume, building.culture?.culture ?? ''), volume.materials, out);
       if (crafted && mesh && !volume.displayTree) {
         const hasRoom = roofRoom?.volume === volume;
-        if (hasRoom) emitRoofFaces(roofRoom.mesh, volume.materials, out);
-        craftedArchitecture(volume, building.culture?.culture ?? '', out, hasRoom, front?.volume === volume ? front.frame : undefined, use);
-        craftedIndianMassing(building, volume, out);
+        if (roofRoom && hasRoom) emitRoofFaces(roofRoom.mesh, volume.materials, out);
+        craftedArchitecture(volume, building.culture?.culture ?? '', out, hasRoom || !!relief, front?.volume === volume ? front.frame : undefined, use);
+        if (!relief) craftedIndianMassing(building, volume, out);
       }
       continue;
     }

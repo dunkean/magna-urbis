@@ -30,8 +30,7 @@ pub struct Resolved {
     /// myconid colonies...): the plan views leave the built lots unoutlined.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub hide_lot_lines: bool,
-    /// Share of the country lots (village, hamlet zones) that keep a yard; the
-    /// renderer's floor for those zones (0.95 by default).
+    /// Share of the country lots (village, hamlet zones) that keep a yard.
     pub country: f64,
 }
 
@@ -66,7 +65,7 @@ pub(super) fn resolve(culture: &str, population: Option<u32>, cfg: &ParcelConfig
         hide_lot_lines: super::catalogue()["cultures"][culture]["render"]["plotLines"].as_bool() == Some(false)
             || entry("lotLines").and_then(Value::as_bool) == Some(false),
         // A forced enclosure share holds for the country lots too.
-        country: cfg.plot_enclosure.unwrap_or_else(|| entry("country").and_then(Value::as_f64).unwrap_or(0.95)).clamp(0.0, 1.0),
+        country: cfg.plot_enclosure.unwrap_or_else(|| entry("country").and_then(Value::as_f64).unwrap_or(0.0)).clamp(0.0, 1.0),
     }
 }
 pub(super) fn valid(cfg: &ParcelConfig) -> bool {
@@ -101,7 +100,7 @@ mod tests {
         let (town, village) = (resolve("sub-saharan-african-metropolis", Some(20_000), &d), resolve("sub-saharan-african-metropolis", Some(400), &d));
         assert!(town.material == "wall" && town.plot > 0.9 && !town.hide_lot_lines, "{town:?}");
         assert!(village.material != "wall" && village.plot <= 0.25 && village.country <= 0.25 && village.hide_lot_lines, "{village:?}");
-        assert_eq!(resolve("european-organic", Some(400), &d).country, 0.95);
+        assert_eq!(resolve("european-organic", Some(400), &d).country, 0.9);
         cfg.enclosure_material = "bogus".into();
         assert!(!valid(&cfg));
     }

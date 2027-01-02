@@ -314,6 +314,13 @@ pub(crate) fn culture_arch(culture: &str) -> &'static serde_json::Value {
         .unwrap_or(&serde_json::Value::Null)
 }
 
+/// How a culture builds in its towns. The villages of a modern people can keep the house of old: its towns decide
+/// the hands that raise its public buildings, whatever the tissue these stand in.
+pub(crate) fn town_typology(culture: &str) -> Option<&'static str> {
+    let core = &super::catalogue()["presets"][format!("{culture}/core")]["params"]["arch"];
+    (if core.is_object() { core } else { culture_arch(culture) })["typology"].as_str()
+}
+
 /// Massing of one free-standing activity building (a territorial site, no lot):
 /// the archetype's look on `ring`, in the culture's tradition. One piece.
 pub(crate) fn building_massing(archetype_id: &str, culture: &str, ring: &[super::Point], seed: &str) -> serde_json::Value {
@@ -1099,12 +1106,23 @@ mod tests {
         let flat = Relief(|_, _| 10.0);
         let culture = "european-organic";
         let centre = Point { x: 500.0, y: 500.0 };
-        let gap = |a: &[Point], b: &[Point]| a.iter().flat_map(|p| b.iter().map(move |q| (p.x - q.x).hypot(p.y - q.y))).fold(f64::INFINITY, f64::min);
+        // From the corners of either ring to the sides of the other.
+        let side = |p: &Point, a: &Point, b: &Point| {
+            let (dx, dy) = (b.x - a.x, b.y - a.y);
+            let t = (((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy).max(1e-9)).clamp(0.0, 1.0);
+            (p.x - a.x - t * dx).hypot(p.y - a.y - t * dy)
+        };
+        let reach = |a: &[Point], b: &[Point]| a.iter().flat_map(|p| (0..b.len()).map(move |i| side(p, &b[i], &b[(i + 1) % b.len()]))).fold(f64::INFINITY, f64::min);
+        let gap = |a: &[Point], b: &[Point]| reach(a, b).min(reach(b, a));
         let chapel = site_yard("country_chapel", culture, "chapel", centre, 0.3, &flat);
-        let part = |look: &str| chapel.iter().find(|b| b.look == look).unwrap_or_else(|| panic!("no {look}: {:?}", chapel.iter().map(|b| b.look.as_str()).collect::<Vec<_>>()));
-        let (nave, tower) = (part("nave"), part("tower"));
-        assert_eq!((chapel[0].archetype.as_str(), tower.archetype.as_str()), ("chapel_nave", "chapel_belfry"));
-        assert!(gap(&nave.ring, &tower.ring) < 1.0, "the tower stands apart from its nave");
+        let part = |look: &str| chapel.iter().find(|b| b.look.ends_with(look)).unwrap_or_else(|| panic!("no {look}: {:?}", chapel.iter().map(|b| b.look.as_str()).collect::<Vec<_>>()));
+        let nave = part("nave");
+        assert_eq!(chapel[0].archetype, "chapel_nave");
+        // Its belfry is a tower against it, or a cote over its gable.
+        for tower in chapel.iter().filter(|b| b.look.ends_with("tower")) {
+            assert_eq!(tower.archetype, "chapel_belfry");
+            assert!(gap(&nave.ring, &tower.ring) < 1.0, "the tower stands apart from its nave");
+        }
         assert!(chapel.iter().all(|b| b.massing.as_array().is_some_and(|m| m.len() == 1 && m[0].is_object())));
         // A formed yard is left as it is.
         let again = formed("activity:chapel", culture, chapel.clone(), 0.3, &flat, &|_| true);

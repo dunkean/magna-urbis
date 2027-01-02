@@ -46,8 +46,8 @@ vec3 closeSurface(vec3 paint,float layer,vec3 n,vec3 vp,vec3 chart,int cls,float
     float wash=wearNoise(pos*vec2(6.7,.85)+.32*field);
     float dust=smoothstep(.33,.86,.72*field+.28*wash);
     if(medina && earth) dust=.43+.31*(dust-.5);
-    paint*=mix(vec3(.89,.834,.776),vec3(1.057,1.083,1.11),dust);
-    if(!earth)paint=mix(originalPaint,paint,.46);
+    // Light enough for the wall next to it, which a coarser level draws without it, to stay the same wall.
+    paint*=mix(vec3(.945,.92,.895),vec3(1.03,1.045,1.06),dust);
     reliefDepth=earth?.018:.009;
     gloss=earth?.007:.018;
   }
@@ -101,9 +101,13 @@ vec3 closeSurface(vec3 paint,float layer,vec3 n,vec3 vp,vec3 chart,int cls,float
     float bleach=smoothstep(.15,.94,.46*patches+.41*run+.17*streak);
     // Silver the exposed boards but retain honey in protected areas.
     float silver=age*(.13+.66*bleach);
+    // Shingles painted red keep their dye: bleached, they turned pink.
+    float most=max(originalPaint.r,max(originalPaint.g,originalPaint.b));
+    if(cls==11)silver*=1.-.85*smoothstep(.45,.58,(most-min(originalPaint.r,min(originalPaint.g,originalPaint.b)))/max(.05,most));
     ink=mix(ink,vec3(1.04,1.,.94)*grey,silver);
     ink*=mix(vec3(.71,.64,.58),vec3(1.07,1.08,1.11),bleach);
     ink*=1.-age*(damp*.65+.24*smoothstep(.46,.93,run));
   }
-  return mix(ink,mix(ink,vec3(grey),.32)*vec3(.86,.84,.78)*(1.-stain),age);
+  // Stains only darken: the pigment keeps its hue, which the age of the house changes (houseWearShader.ts).
+  return ink*(1.-age*stain);
 }`;

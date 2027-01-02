@@ -27,26 +27,26 @@ describe('approaching a town in a tilted view', () => {
     // Begin preparing the first offscreen block. The camera moves before it can upload.
     expect(cache.work(0, 0, paint, seat, () => {})).toBe(true);
     const [outside, far, street, near] = cache.slots;
-    Object.assign(far, { seen: 1, need: 4, depth: 1200 });
-    Object.assign(street, { seen: 1, need: 2, depth: 200 });
-    Object.assign(near, { seen: 1, need: 1, depth: 50 });
+    Object.assign(far, { seen: 1, need: 16, depth: 1200 });
+    Object.assign(street, { seen: 1, need: 8, depth: 200 });
+    Object.assign(near, { seen: 1, need: 4, depth: 50 });
     cache.requested([far, street, near], 3, 1, true);
     expect(cache.work(Infinity, 1, paint, seat, () => {})).toBe(false);
     const made = vi.mocked(gl.createVertexArray).mock.results.map(result => result.value),
       order = (slot: typeof near, level: number) => made.indexOf(slot.levels[level]!.vao);
-    expect(order(near, 1)).toBeLessThan(order(street, 1));
-    expect(order(street, 1)).toBeLessThan(order(near, 0));
-    expect(order(near, 0)).toBeLessThan(order(far, 2));
-    expect(order(near, 0)).toBeLessThan(order(outside, 2));
-    expect(far.levels[1]).toBeUndefined();
+    expect(order(near, 3)).toBeLessThan(order(street, 3));
+    expect(order(street, 3)).toBeLessThan(order(near, 2));
+    expect(order(near, 2)).toBeLessThan(order(far, 4));
+    expect(order(near, 2)).toBeLessThan(order(outside, 4));
+    expect(far.levels[3]).toBeUndefined();
     const pitched = (level: number) => {
       const data = blockPart(near.block, level, paint, seat, 0, 1);
       // The material code scales the normal. An inclined pan has both vertical and horizontal components.
       for (let i = 0; i < data.length; i += BUILDING_STRIDE) if (data[i + 4] > 0 && Math.hypot(data[i + 3], data[i + 5]) > 0) return true;
       return false;
     };
-    expect(pitched(1)).toBe(true);
-    expect(pitched(2)).toBe(false);
+    expect(pitched(3)).toBe(true);
+    expect(pitched(4)).toBe(false);
     cache.clear();
   });
 
@@ -91,9 +91,9 @@ describe('approaching a town in a tilted view', () => {
 
   it('keeps the town on screen while the Ultra program links, then reuses its sun map until the view target moves', () => {
     const { gl, heights, scene } = town(4);
-    let roof: 'crafted' | 'ultra' = 'crafted',
+    let roof: 'v2' | 'ultra' = 'v2',
       linked = true;
-    const appearances = { crafted: { style: 'cartographic', diagnostic: 'none', roof: 'crafted' }, ultra: { style: 'cartographic', diagnostic: 'none', roof: 'ultra' } } as const;
+    const appearances = { v2: { style: 'cartographic', diagnostic: 'none', roof: 'v2' }, ultra: { style: 'cartographic', diagnostic: 'none', roof: 'ultra' } } as const;
     const layer = createWorldBuildingsLayer(gl, { scene: () => scene, terrain: () => heights, appearance: () => appearances[roof], invalidate() {} });
     vi.mocked(gl.getExtension).mockReturnValue({});
     vi.mocked(gl.checkFramebufferStatus).mockReturnValue(gl.FRAMEBUFFER_COMPLETE);
@@ -112,7 +112,7 @@ describe('approaching a town in a tilted view', () => {
       for (let i = 0; i < 30; i++) layer.work!(Infinity, draw(300).frame);
     };
     settle();
-    const extra = draw(300);
+    const high = draw(300);
     expect(layer.stats!().triangles).toBeGreaterThan(0);
 
     roof = 'ultra';
@@ -120,21 +120,21 @@ describe('approaching a town in a tilted view', () => {
     settle();
     const waiting = draw(300);
     expect(layer.stats!().triangles).toBeGreaterThan(0);
-    expect(waiting.program).toBe(extra.program);
+    expect(waiting.program).toBe(high.program);
     expect(layer.presented()).toBe(false);
 
     linked = true;
     settle();
     const ultra = draw(300);
     expect(layer.stats!().triangles).toBeGreaterThan(0);
-    expect(ultra.program).not.toBe(extra.program);
+    expect(ultra.program).not.toBe(high.program);
     expect(ultra.sunPasses).toBe(0);
     expect(draw(310).sunPasses).toBe(1);
     expect(draw(310).sunPasses).toBe(0);
 
-    roof = 'crafted';
+    roof = 'v2';
     layer.work!(Infinity, ultra.frame);
-    expect(draw(310).program).toBe(extra.program);
+    expect(draw(310).program).toBe(high.program);
     layer.dispose();
   });
 });

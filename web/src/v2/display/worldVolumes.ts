@@ -41,9 +41,8 @@ import { cityBuildingAppearance, city3dPlanOptions } from '../../render/cityDraw
 import { mapLandSnowKey, roofSeasonKey } from '../../render/seasonPalette';
 import { productOwner } from '../../render/displayProduct';
 import { YARD_TREE_SCALE } from '../../render/style/defaults';
-import { city3dCanopySteps, cityCanopy, paintGroveCrowns, type City3dCanopy, type CityCanopy } from '../../render/cityGrove';
+import { city3dCanopySteps, cityCanopy, type City3dCanopy } from '../../render/cityGrove';
 import type { CityPalette } from '../../render/city/model/contract';
-import { townTreeBrush, treeSeason } from '../../render/paintedTrees';
 import { paintedFarmItems, placeholderPlacedBuildings } from '../../render/farmRoofs';
 import { buildingPaints, farmPaints } from '../buildingPalettes';
 import { city3dUnderdarkOrnaments, underdarkOrnaments } from '../../render/underdarkOrnaments';
@@ -207,7 +206,7 @@ export class WorldVolumes {
     shape: GroundShape | undefined;
     display: City3dDisplayScene | undefined;
     farms: Building3dVisual[];
-    grove?: { canopy: CityCanopy; geometry: City3dCanopy; painted?: { key: string; instances: City3dCanopy['instances'] } };
+    grove?: City3dCanopy;
     scenes: Map<string, { display?: City3dDisplayScene }>;
   };
   /** The meshes made for the buildings on one relief and ground options, kept across compositions: a local edit gives
@@ -292,8 +291,8 @@ export class WorldVolumes {
       terrainSource: () => productOwner(map.world?.terrain),
       // The town's footprints: no modelled tree stands on a building.
       buildings: () => this.display,
-      // The looks whose towns show these trees flat (townLayer.ts) stand them.
-      yardTrees: () => (map.resolved?.city.view === 'buildings' && cityPaletteLook(this.grovePalette).townTrees ? this.yardTrees : undefined),
+      // The looks whose towns show these trees flat (townLayer.ts) stand them; the others stand the crowns of homes alone.
+      yardTrees: () => (map.resolved?.city.view !== 'buildings' ? undefined : cityPaletteLook(this.grovePalette).townTrees ? this.yardTrees : this.yardTrees?.homes),
       distance: () => this.distance,
       locked: () => this.treesLocked,
       shown: () => {
@@ -426,7 +425,6 @@ export class WorldVolumes {
       roofSnow: ground?.renderV2 === 1 ? { season: ground.v2Season ?? 0.5, climateZone: ground.climateZone, climate: ground.climate, calendar: ground.v2Calendar } : undefined,
     };
     this.grovePalette = townTreeLook(r).treePalette;
-    this.paintGrove();
     this.updateStructurePaint(plan, source.layouts, r.composition.networks.water.look === 'ink');
     const key = JSON.stringify([shown, this.yardMeshes, buildingsOnly, r.underdark, r.city.terraces, r.city.groundShaping, !!regional.length, enclosures.filter(e => e.moat).map(e => moatMeshInputs(e).filter((_, i) => i !== 1))]);
     const next = { cities, world, heights, city, roads, farms, activities: source.activities, placeholders, key };
@@ -502,26 +500,6 @@ export class WorldVolumes {
         return undefined;
       },
     };
-  }
-
-  private paintGrove(): void {
-    const meshes = this.townMeshes,
-      grove = meshes?.grove;
-    if (!grove || !this.display?.grove || !this.townOf || !sameGroundInputs(this.townOf, meshes.inputs)) return;
-    const palette = cityPaletteLook(this.grovePalette);
-    // The natural look's grove keeps its own crowns, which the top view shows too (canopyDiscs.ts).
-    if (!palette.townTrees || palette.naturalMaterials) {
-      this.display.grove = grove.geometry.instances;
-      return;
-    }
-    const season = treeSeason(grove.canopy.altitude),
-      value = palette.buildingValue ?? 1,
-      key = `${season.key}|${value}`;
-    if (grove.painted?.key !== key) {
-      const biome = meshes.inputs.world.options.biome;
-      grove.painted = { key, instances: paintGroveCrowns(grove.canopy, grove.geometry.instances, tree => townTreeBrush(tree, biome, season, value).tint.reduce((rgb, c) => (rgb << 8) | Math.round(c * 255), 0)) };
-    }
-    this.display.grove = grove.painted.instances;
   }
 
   /** Runs the composition in slices; a newer one replaces it. The layers are told when it is done. */
@@ -630,7 +608,6 @@ export class WorldVolumes {
       this.townOf = next;
       heights.shape = meshes!.shape;
       this.display = kept.display;
-      this.paintGrove();
       return;
     }
     if (this.seating?.source !== heights) this.seating = { source: heights, relief: Object.create(heights) as TerrainHeights };
@@ -723,11 +700,7 @@ export class WorldVolumes {
     }
     const enclosures = yards && city ? yield* city3dLotEnclosureSteps(yield* city.lotEnclosureSteps(), heightAt, 'terrain', this.yardReuse) : [];
     yield;
-    if (!buildingsOnly && !meshes!.grove) {
-      const canopy = cityCanopy(layouts, source?.buildings);
-      meshes!.grove = { canopy, geometry: yield* city3dCanopySteps(canopy, heightAt) };
-    }
-    const grove = buildingsOnly ? undefined : meshes!.grove?.geometry;
+    const grove = buildingsOnly ? undefined : (meshes!.grove ??= yield* city3dCanopySteps(cityCanopy(layouts, source?.buildings), heightAt));
     // The yard, court, park and square trees, which the tree layer stands in 3D. Made whatever the look: a switch to another
     // look of the same scene composes nothing, and left the trees of a town first shown on Parchment flat for good.
     const groves = city ? yield* city.yardTreeSteps(YARD_TREE_SCALE) : undefined;
@@ -742,7 +715,6 @@ export class WorldVolumes {
     const compare = this.compareVolumes('extras');
     const extras = [...(structures?.bridges.map(compare) ?? []), ...(structures?.walls.map(compare) ?? []), ...(structures?.quays.map(compare) ?? []), ...(structures?.boardwalks.map(compare) ?? []), ...stairs.map(compare), ...enclosures.map(compare), ...ornaments.map(compare)];
     this.display = city3dWithExtras(display, [...extras, ...(grove?.buildings ?? []), ...meshes!.farms], grove?.instances);
-    this.paintGrove();
     meshes!.scenes.set(key, { display: this.display });
     if (meshes!.scenes.size > LOOK_SCENES) meshes!.scenes.delete(meshes!.scenes.keys().next().value!);
   }

@@ -117,6 +117,13 @@ export class RoofBuilder {
     const normal = newellNormal(points);
     if (normal) this.addFace(points, normal, material, Math.abs(normal[2]) < 0.05 ? 'gable' : Math.abs(normal[2]) > 0.999 ? 'slab' : 'pan', hiddenEdge, lines);
   }
+  /** A face of a boundary wall, its corners in order round its outer side, with its place on the wall. */
+  charted(points: Vertex3[], material: string, chart: number[], facing: 'winding' | 'up' = 'winding'): void {
+    const normal = newellNormal(points, facing);
+    if (!normal) return;
+    this.addFace(points, normal, material, 'pan');
+    this.faces[this.faces.length - 1].chart = chart;
+  }
   /** Vertical wall face above the wall top (gable end), its normal turned away from `centre`. */
   gable(points: Vertex3[], material: string, centre: Point): void {
     const normal = newellNormal(points, centre);

@@ -48,11 +48,7 @@ vec3 crownTurn(Stand st, vec3 base, vec3 broad, float needle) {
   float fall = autumnFall() * (1.0 - k.x - k.y - k.z);
   if (fall <= 0.0 || (needle >= 1.0 && larchShare == 0.0)) return base;
   vec3 turn = (dot(broad, LUMA) * vec3(1.5412948, 0.8662679, 0.1614788) - broad * 0.7399829) * fall * (1.0 - needle);
-  return mix(base + turn, vec3(0.62, 0.41, 0.10), needle * larchShare * fall);
-}
-
-vec3 crownColor(Stand st, vec3 guide, float needle) {
-  return crownTurn(st, crownBaseColor(st, guide, needle), crownBaseColor(st, guide, 0.0), needle);
+  return mix(base + turn, vec3(0.55, 0.52, 0.19), needle * larchShare * fall);
 }
 
 struct ForestMaterial {
@@ -82,8 +78,10 @@ ForestStand standState(float state) {
 // a tree only where its centre's texel holds the same frame, clears the holding limit (alpha) and lies in an orchard
 // class, as terrain3dTrees.ts plants them. `oc` is the refined class (orchardRows.ts ORCHARD_CLASS_TREES): olive (6) crowns
 // 0.85 the size on 60 % of the points, palm (7) crowns a star of six fronds. Returns (cover, crown light, ground shade);
-// zero cover outside every crown.
-vec3 orchardCrown(vec2 world, float fp, int oc) {
+// zero cover outside every crown. With the pictures of the realistic trees, the crown is the standing tree's own from above, and `leafy`
+// the share of it that is not wood.
+vec3 orchardCrown(vec2 world, float fp, int oc, bool pictured, out float leafy) {
+  leafy = 1.0;
   if (!mHasLandDetail() || !rectContains(uLandDetailRect, world)) return vec3(0.0);
   vec2 axis = orchardAxisAt(orchardHoldingAt(world));
   vec2 uv = vec2(dot(world, axis), dot(world, vec2(-axis.y, axis.x))) / 8.0;
@@ -101,6 +99,18 @@ vec3 orchardCrown(vec2 world, float fp, int oc) {
     if (d > 1.7 + edge || !orchardRooted(centre, axis, radius)) continue;
     // Diffuse shade stays on the ground when the 3D trees take over.
     best.z = max(best.z, 1.0 - sm(.24, 1.35, length(e / radius - vec2(.17, .24))));
+    if (pictured) {
+      float turned = draw(h * 0x9e3779b9u, 0) * 6.2831853;
+      int species = oc == 7 ? (fract(turned * 3.77) < 0.52 ? 14 : 15) : oc == 6 ? SPECIES_OLIVE : ORCHARD_TREE[int(uClimateGiant.z)];
+      bool bare = SPECIES_BARE[species] > 0 && uClimateSeason.y < 0.5;
+      vec3 facing;
+      vec3 t = planSample(true, vec2(cos(turned), sin(turned)), e, vec2(bare ? SPECIES_BARE[species] : species, ORCHARD_SPAN * forestSpan(turned, species) * radius), fp, facing);
+      if (t.x > best.x) {
+        best.xy = vec2(t.x, t.y * (0.67 + 0.035 * turned) * (1.0 + 0.3 * dot(facing.xy, vec2(-0.63, -0.78))));
+        leafy = t.z;
+      }
+      continue;
+    }
     if (d > 1.16 + edge) continue;
     float relief;
     if (oc == 7 || oc == 6) {
@@ -143,18 +153,25 @@ ForestStand orchardStand(vec2 world, ForestMaterial base, Material material, flo
   float inside;
   int oc = mLandClass(world, inside) & 31;
   bool evergreen = oc == 6 || oc == 7;
-  float leaf = evergreen ? 1.0 : crownShow(uClimateSeason.y);
+  bool pictured = textureSize(uForestPlans, 0).x > 1;
+  // A picture without leaves shows its own boughs.
+  float leaf = evergreen || pictured ? 1.0 : crownShow(uClimateSeason.y);
   vec3 palette = oc == 6 ? vec3(0.35, 0.38, 0.28) : oc == 7 ? vec3(0.14, 0.22, 0.1) : mix(vec3(0.25, 0.34, 0.15), vec3(0.22, 0.37, 0.16), 0.5 - 0.5 * cos(uClimateSeason.x * 6.2831855));
+  vec3 k = forestClimate().kind.xyz;
+  if (!evergreen) palette = mix(palette, vec3(0.47, 0.34, 0.12), 0.65 * autumnFall() * (1.0 - k.x - k.y - k.z));
+  if (pictured) palette = (oc == 6 ? vec3(0.4, 0.42, 0.18) : palette) * ORCHARD_TINT[evergreen ? oc - 5 : 0];
   vec3 crown = toLinear(snowed(mix(palette, mix(vec3(0.41, 0.375, 0.34), vec3(0.21, 0.18, 0.16), 0.25), evergreen ? 0.0 : 1.0 - uClimateSeason.y), crownSnow * snowLoad(0.0) * uClimateSeason.y));
   vec3 under = toLinear(material.albedo);
   vec3 ground = lfloor(base.occupiedOpen, base.floor);
   // The crowns resolve from about two pixels across; farther out the floor takes their mean (a crown of 2.5 m every 8 m;
   // the sparser, smaller olives and the star palms cover less).
   float resolved = sm(0.9, 2.0, 2.5 / fp);
-  vec3 tree = orchardCrown(world, fp, oc);
+  float leafy;
+  vec3 tree = orchardCrown(world, fp, oc, pictured, leafy);
   ground *= 1.0 - .38 * tree.z * resolved * leaf;
   float mean = oc == 6 ? 0.13 : oc == 7 ? 0.17 : 0.28;
-  vec3 lit = mix(mix(ground, crown, mean * leaf), mix(ground, crown * mix(.54, 1.24, tree.y), tree.x * leaf), resolved);
+  vec3 shaded = pictured ? mix(toLinear(vec3(0.31, 0.27, 0.23)), crown, leafy) * tree.y * tree.y : crown * mix(.54, 1.24, tree.y);
+  vec3 lit = mix(mix(ground, crown, mean * leaf), mix(ground, shaded, tree.x * leaf), resolved);
   ForestStand orchard = standState(-2.0);
   orchard.albedo = toDisplay(mix(under, lit, share));
   orchard.meanColor = toDisplay(mix(under, ground, share));
@@ -208,7 +225,8 @@ ForestStand forestStand(vec2 world, ForestMaterial base, Material material) {
   if (hedge > 0.0) openTreeCover += min(hedge / max(opened, 0.001), 1.0) * occHedge(occ, st.height, st.climate.dry, world, seed) * 0.45;
   float openTrees = opened * openTreeCover;
   float galleryArea = occ.clearing ? 0.0 : bankCover(world, fp) * (1.0 - mix(0.5, 1.0, field) * opened);
-  if (st.cover < 0.002 && st.height < 2.0 && galleryArea <= 0.0 && forced <= 0.0 && openTrees <= 0.0) return standState(-1.0);
+  // A cactus also reaches over ground without any stand.
+  if (!STANDS_IN_THE_OPEN[int(uClimateGiant.z)] && st.cover < 0.002 && st.height < 2.0 && galleryArea <= 0.0 && forced <= 0.0 && openTrees <= 0.0) return standState(-1.0);
   float radius = standRadius(st);
   float crownVis = sm(0.9, 2.0, radius / fp);
   float patchDetail = sm(0.2, 0.7, radius / fp);

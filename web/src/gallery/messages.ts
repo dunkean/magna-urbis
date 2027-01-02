@@ -1,0 +1,157 @@
+/** The words of the gallery, in English; the other languages come from the page's tables. */
+import { getLanguage, registerMessages, translate as appTranslate } from '../v2/i18n';
+import type { HouseWearChoice } from '../render/houseWear';
+import type { Detail, View } from './address';
+import { el } from './element';
+import { GALLERY_LOCALES } from './locales';
+import { COMMON_GROUP } from './rows';
+
+export const GALLERY_TEXT = {
+  title: 'Magna Urbis: buildings of every culture',
+  description: 'Choose a type of building and see five of them for each of more than a hundred cultures, generated in your browser by the engine of the map.',
+  buildings: 'Buildings',
+  type: 'Type of building',
+  searchTypes: 'Search types of buildings',
+  noType: 'No type matches.',
+  searchCultures: 'Search cultures',
+  noCulture: 'No culture matches.',
+  families: 'Families of cultures',
+  settings: 'View settings',
+  detail: 'Detail',
+  details: { minimal: 'Minimal', low: 'Low', high: 'High', extra: 'Extra', ultra: 'Ultra' } satisfies Record<Detail, string>,
+  wear: 'Wear',
+  wears: { auto: 'Automatic', new: 'New', kept: 'Kept', worn: 'Worn', shabby: 'Shabby', derelict: 'Derelict' } satisfies Record<HouseWearChoice, string>,
+  view: 'View',
+  views: { quarter: 'Three-quarter', front: 'Front', open: 'Roof off' } satisfies Record<View, string>,
+  newSeeds: 'New seeds',
+  hide: 'Hide cultures without it',
+  documented: 'documented house types',
+  redrawn: 'houses being redrawn',
+  missing: 'Its towns have none: built in its own manner.',
+  empty: 'No building of this type stands on these lots.',
+  size: 'Size',
+  height: 'Height',
+  storeys: 'Storeys',
+  trade: 'Household',
+  lot: 'Lot',
+  seed: 'Seed',
+  another: 'Another seed',
+  turn: 'Turn around',
+  roofOff: 'Take the roof off',
+  roofOn: 'Put the roof back',
+  previous: 'Previous building',
+  next: 'Next building',
+  back: 'Back to the gallery',
+  home: 'Back to the map',
+  mark: 'Mark for correction',
+  unmark: 'Remove the mark',
+  keep: 'Save',
+  notePlaceholder: 'What is wrong?',
+  marks: '{count} marks',
+  copyMarks: 'Copy the list',
+  clearMarks: 'Remove all marks',
+  clearAsk: 'Remove every mark of the review?',
+  copied: 'List copied.',
+  notKept: 'This browser could not keep the mark.',
+  loading: 'Loading the building engine…',
+  broken: 'The building engine could not start. Reload the page to try again.',
+} as const;
+
+const FRENCH: Record<string, string> = {
+  [GALLERY_TEXT.title]: 'Magna Urbis : les bâtiments de toutes les cultures',
+  [GALLERY_TEXT.description]: 'Choisissez un type de bâtiment et voyez-en cinq pour chacune de plus de cent cultures, générés dans votre navigateur par le moteur de la carte.',
+  [GALLERY_TEXT.buildings]: 'Bâtiments',
+  [GALLERY_TEXT.type]: 'Type de bâtiment',
+  [GALLERY_TEXT.searchTypes]: 'Rechercher un type de bâtiment',
+  [GALLERY_TEXT.noType]: 'Aucun type ne correspond.',
+  [GALLERY_TEXT.searchCultures]: 'Rechercher une culture',
+  [GALLERY_TEXT.noCulture]: 'Aucune culture ne correspond.',
+  [GALLERY_TEXT.families]: 'Familles de cultures',
+  [GALLERY_TEXT.settings]: 'Réglages de la vue',
+  Detail: 'Détail',
+  Minimal: 'Minimal',
+  Low: 'Bas',
+  High: 'Élevé',
+  Extra: 'Extra',
+  Ultra: 'Ultra',
+  Wear: 'Usure',
+  Automatic: 'Automatique',
+  New: 'Neuf',
+  Kept: 'Entretenu',
+  Worn: 'Usé',
+  Shabby: 'Délabré',
+  Derelict: 'À l’abandon',
+  View: 'Vue',
+  'Three-quarter': 'Trois quarts',
+  Front: 'Façade',
+  'Roof off': 'Sans toit',
+  Size: 'Dimensions',
+  Height: 'Hauteur',
+  Storeys: 'Étages',
+  Household: 'Foyer',
+  Lot: 'Parcelle',
+  Seed: 'Graine',
+  [GALLERY_TEXT.another]: 'Une autre graine',
+  [GALLERY_TEXT.turn]: 'Faire le tour',
+  [GALLERY_TEXT.roofOff]: 'Enlever le toit',
+  [GALLERY_TEXT.roofOn]: 'Remettre le toit',
+  [GALLERY_TEXT.previous]: 'Bâtiment précédent',
+  [GALLERY_TEXT.next]: 'Bâtiment suivant',
+  [GALLERY_TEXT.back]: 'Retour à la galerie',
+  [GALLERY_TEXT.home]: 'Retour à la carte',
+  [GALLERY_TEXT.mark]: 'Marquer pour correction',
+  [GALLERY_TEXT.unmark]: 'Retirer la marque',
+  Save: 'Enregistrer',
+  [GALLERY_TEXT.notePlaceholder]: 'Qu’est-ce qui ne va pas ?',
+  [GALLERY_TEXT.marks]: '{count} marques',
+  [GALLERY_TEXT.copyMarks]: 'Copier la liste',
+  [GALLERY_TEXT.clearMarks]: 'Retirer toutes les marques',
+  [GALLERY_TEXT.clearAsk]: 'Retirer toutes les marques de la revue ?',
+  [GALLERY_TEXT.copied]: 'Liste copiée.',
+  [GALLERY_TEXT.notKept]: 'Ce navigateur n’a pas pu garder la marque.',
+  Labourer: 'Journalier',
+  Craftsman: 'Artisan',
+  Shopkeeper: 'Boutiquier',
+  Merchant: 'Marchand',
+  Patrician: 'Patricien',
+  Weaver: 'Tisserand',
+  Dyer: 'Teinturier',
+  Tanner: 'Tanneur',
+  Smith: 'Forgeron',
+  Potter: 'Potier',
+  Fisher: 'Pêcheur',
+  Gardener: 'Maraîcher',
+  [GALLERY_TEXT.newSeeds]: 'Nouvelles graines',
+  [GALLERY_TEXT.hide]: 'Masquer les cultures sans ce type',
+  [GALLERY_TEXT.documented]: 'types de maisons documentés',
+  [GALLERY_TEXT.redrawn]: 'maisons en cours de refonte',
+  [GALLERY_TEXT.missing]: 'Ses villes n’en ont pas : construit à sa manière.',
+  [GALLERY_TEXT.empty]: 'Aucun bâtiment de ce type ne tient sur ces parcelles.',
+  [GALLERY_TEXT.loading]: 'Chargement du moteur de bâtiments…',
+  [GALLERY_TEXT.broken]: 'Le moteur de bâtiments n’a pas pu démarrer. Rechargez la page pour réessayer.',
+  [COMMON_GROUP]: 'Cultures courantes',
+  'Medieval cultures': 'Cultures médiévales',
+  'Ancient cultures': 'Cultures antiques',
+  'Fantasy cultures': 'Cultures fantastiques',
+  'Modern cultures': 'Cultures modernes',
+  'Futuristic cultures': 'Cultures futuristes',
+  Housing: 'Habitat',
+  'House and its fence': 'Maison et sa clôture',
+};
+registerMessages(Object.fromEntries(Object.entries(FRENCH).map(([en, fr]) => [en, { en, fr }])));
+
+/** The gallery's own words first, then the app's: cultures, types of buildings, rooms. */
+export function translate(text: string): string {
+  const language = getLanguage();
+  const own = language === 'en' || language === 'fr' ? undefined : (GALLERY_LOCALES[language] as Record<string, string>);
+  return own && Object.hasOwn(own, text) ? own[text] : appTranslate(text);
+}
+/** Whether the houses the engine just made follow documented types: its word, not the table's, which may be ahead of it. */
+export function housesNote(documented: boolean): HTMLElement {
+  return el('p', documented ? 'g-documented' : 'g-redrawn', translate(documented ? GALLERY_TEXT.documented : GALLERY_TEXT.redrawn));
+}
+/** The documented types keep the name they have in their own country. */
+export const houseTypeName = (id: string): string => {
+  const words = id.replace(/-/g, ' ');
+  return words[0].toUpperCase() + words.slice(1);
+};

@@ -11,7 +11,7 @@ import type { RoofMesh, RoofMeshFace } from './types';
 import type { OverviewVolume } from '../urbanBuildingGeometry';
 
 const KINDS: RoofMeshFace['kind'][] = ['pan', 'gable', 'slab'];
-interface PackedRoof {
+export interface PackedRoof {
   /** Per face: the coordinates of its points, then its normal. */
   numbers: number[];
   /** Per face: its points + 256 x kind + 1024 x entrance + 2048 x (hidden edge + 1). */
@@ -158,6 +158,18 @@ function compact(mesh: RoofMesh): PackedRoof | undefined {
   packed.shapes = packed.shapes.slice();
   packed.materials = packed.materials.slice();
   return packed;
+}
+
+/** The mesh of a volume as plain numbers, for another thread; the mesh itself where it cannot be packed. */
+export function sentRoof(volume: OverviewVolume): PackedRoof | RoofMesh {
+  const mesh = volume.roof_mesh,
+    state = (volume as Partial<HouseVolume>)[HOUSE],
+    packed = state ? state.packed : (volume as unknown as Partial<PackedVolume>)[PACKED];
+  return (packed && !packed.make && packed) || compact(mesh) || mesh;
+}
+/** The volume with the mesh another thread sent. */
+export function receivedRoof<T extends object>(volume: T, roof: PackedRoof | RoofMesh): T & { roof_mesh: RoofMesh } {
+  return Object.defineProperties(volume, 'numbers' in roof ? { [PACKED]: { value: roof }, roof_mesh: READ } : { roof_mesh: { value: roof, enumerable: true } }) as T & { roof_mesh: RoofMesh };
 }
 
 /** The volume with a roof mesh built when it is read: a tree dwelling's, which the volume describes in full (`displayTree`)

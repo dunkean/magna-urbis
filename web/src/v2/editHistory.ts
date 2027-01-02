@@ -174,6 +174,9 @@ export function withTownChoices<T extends Pick<V2Settings, 'urban'>>(settings: T
   return { ...settings, urban: { ...urban, ...choices } };
 }
 
+/** The recipe `kept` with the look in use: style, season and light are no edit of the map, and neither is the tracing paper. */
+export const withLook = (kept: V2Settings, { appearance, scene, tracing }: V2Settings): V2Settings => ({ ...kept, appearance, scene, tracing });
+
 /** A focused text control or editable region owns Ctrl/Cmd+Z: it undoes typing, not the map. */
 export function ownsTextUndo(target: EventTarget | null): boolean {
   const element = target as { tagName?: string; isContentEditable?: boolean; closest?(selector: string): unknown } | null;

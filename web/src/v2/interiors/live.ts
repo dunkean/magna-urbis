@@ -17,7 +17,9 @@ import { hasRoof, loneBuildings, placedHouse, shownScene } from './card';
 import type { Point } from './contract';
 import { M } from './messages';
 import { houseModel, rgb } from './model';
-import { facadeOf, workshopSites } from './open';
+import { facadeOf } from './facade';
+import { workshopSites } from './open';
+import { besideKey } from './outside';
 import { planForDisplay, plansMissing } from './plans';
 import './live.css';
 
@@ -203,8 +205,9 @@ export function mountLiveRoofs(state: PageState, actions: PageActions): LiveRoof
       const { building } = one,
         bare = tiny(one.at),
         draw = state.settings.interiors?.[building.id] ?? 0,
-        whole = `${storey}/${draw}/false`,
-        key = bare ? `${storey}/${draw}/true` : whole,
+        beside = besideKey(building),
+        whole = `${storey}/${draw}/false/${beside}`,
+        key = bare ? `${storey}/${draw}/true/${beside}` : whole,
         kept = meshes.get(building) ?? new Map<string, OpenHouseMesh | null>(),
         // A furnished house already made stays so from afar.
         known = kept.get(whole) ?? kept.get(key);

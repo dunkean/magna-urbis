@@ -26,12 +26,15 @@ export function* treeBlockSteps(inputs: TreeInputs, bx: number, by: number, buil
   const minX = bx * TREES_BLOCK,
     minY = by * TREES_BLOCK;
   const roots = made ?? (yield* treeRoots.blockSteps(inputs, content, bx, by, yards));
+  // A crown over a home or a platform grows out of its trunk, inside the footprint.
+  const carried = new Set((buildings ? (yards?.in(bx, by) ?? []) : []).filter(tree => tree.crownOnly).map(tree => `${Math.fround(tree.x)},${Math.fround(tree.y)}`));
   // The footprint filter keeps the roots' stable order.
   const data = new Float32Array(roots.data.length);
   let count = 0;
   for (let i = 0; i < roots.count; i++) {
     const at = i * TREE_STRIDE;
-    if (buildings && !buildings.keeps(roots.data[at], roots.data[at + 1], roots.data[at + 3])) continue;
+    const [x, y, , radius] = roots.data.subarray(at, at + 4);
+    if (buildings && !buildings.keeps(x, y, radius) && !carried.has(`${x},${y}`)) continue;
     const to = count * TREE_STRIDE;
     data.set(roots.data.subarray(at, at + TREE_STRIDE), to);
     data[to] -= minX;

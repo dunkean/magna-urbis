@@ -21,6 +21,7 @@ import type { DecorTerrainLayer } from './decorTerrain';
 import { dist, distToPolyline, offsetRibbon, polylineLength, resample } from '../gen/core/geom';
 import { cellIndex, forCellsNearPolyline } from '../gen/core/field';
 import { sampleGrid } from '../gen/core/grid';
+import { GridIndex } from '../gen/geo/spatial';
 import { regionalRoadCorridor } from '../render/forestRoom';
 import { deleteGridRiver, type GridRiverDeletion } from './gridRiverDeletion';
 import { snapRoadCrossings } from '../render/cityBridges';
@@ -84,13 +85,69 @@ function along(path: Polyline, hit: Pick<PolylineHit, 'segment' | 't'>): number 
   for (let i = 1; i <= hit.segment; i++) s += dist(path[i - 1], path[i]);
   return s + dist(path[hit.segment], path[hit.segment + 1] ?? path[hit.segment]) * hit.t;
 }
-const samePoint = (a: Vec2, b: Vec2, eps = 1e-6): boolean => Math.abs(a.x - b.x) <= eps && Math.abs(a.y - b.y) <= eps;
+const SAME_POINT = 1e-6;
+const samePoint = (a: Vec2, b: Vec2, eps = SAME_POINT): boolean => Math.abs(a.x - b.x) <= eps && Math.abs(a.y - b.y) <= eps;
 /** Same polyline geometry; labels and corridors may hold structured-cloned copies of a road or river path. */
 export function samePath(a: Polyline | undefined, b: Polyline | undefined): boolean {
   if (!a || !b || a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) if (!samePoint(a[i], b[i])) return false;
   return true;
 }
+/** The roads `samePath` finds on a path, in road order: read from the metre of its first point, never from the whole
+ * network. Made once per road list (an edit gives a new list). */
+export function roadsOnPath<R extends { path: Polyline }>(roads: readonly R[]): (path: Polyline) => R[] {
+  const metre = (v: number) => Math.floor(v),
+    key = (x: number, y: number) => x * 0x4000000 + y;
+  let starts = roadStarts.get(roads);
+  if (!starts) {
+    starts = new Map();
+    for (const [i, { path }] of roads.entries()) {
+      if (!path.length) continue;
+      const k = key(metre(path[0].x), metre(path[0].y)),
+        list = starts.get(k);
+      if (list) list.push(i);
+      else starts.set(k, [i]);
+    }
+    roadStarts.set(roads, starts);
+  }
+  const cells = starts;
+  return path => {
+    if (!path.length) return [];
+    const { x, y } = path[0],
+      found: number[] = [];
+    for (let i = metre(x - SAME_POINT); i <= metre(x + SAME_POINT); i++) for (let j = metre(y - SAME_POINT); j <= metre(y + SAME_POINT); j++) for (const road of cells.get(key(i, j)) ?? []) if (samePath(roads[road].path, path)) found.push(road);
+    return found.sort((a, b) => a - b).map(i => roads[i]);
+  };
+}
+const roadStarts = new WeakMap<object, Map<number, number[]>>();
+
+/** Cell (m) of the grid over the lines of a network. */
+const ROAD_GRID = 100;
+const roadGrids = new WeakMap<object, GridIndex<number>>();
+/** Indices of the roads with a part in a box, in road order, and some just outside: callers keep their exact test.
+ * Made once per road list. */
+function roadsInBox(roads: readonly { path: Polyline }[], x0: number, y0: number, x1: number, y1: number): number[] {
+  let grid = roadGrids.get(roads);
+  if (!grid) {
+    grid = new GridIndex(ROAD_GRID);
+    for (const [i, { path }] of roads.entries()) for (let k = 1; k < path.length; k++) grid.insertSegThin(path[k - 1], path[k], i);
+    roadGrids.set(roads, grid);
+  }
+  return grid.query(x0, y0, x1, y1).sort((a, b) => a - b);
+}
+/** Indices of the roads that can pass within `reach` of a point. */
+export const roadsNearPoint = (roads: readonly { path: Polyline }[], p: Vec2, reach: number): number[] => roadsInBox(roads, p.x - reach, p.y - reach, p.x + reach, p.y + reach);
+/** Indices of the roads that can pass within `reach` of a line. */
+export function roadsNearPath(roads: readonly { path: Polyline }[], path: Polyline, reach: number): number[] {
+  const out = new Set<number>();
+  for (let k = 1; k < path.length; k++) {
+    const a = path[k - 1],
+      b = path[k];
+    for (const i of roadsInBox(roads, Math.min(a.x, b.x) - reach, Math.min(a.y, b.y) - reach, Math.max(a.x, b.x) + reach, Math.max(a.y, b.y) + reach)) out.add(i);
+  }
+  return [...out].sort((a, b) => a - b);
+}
+const roadWidest = new WeakMap<object, number>();
 const pathMid = (path: Polyline): Vec2 => {
   const total = polylineLength(path);
   let acc = 0;
@@ -141,14 +198,15 @@ export const pickTolerance = (pointerType: string | undefined, scale: number): n
 export function roadAt(world: World, p: Vec2, tolerance: number): ({ index: number } & PolylineHit) | undefined {
   let best: ({ index: number } & PolylineHit) | undefined;
   const roads = world.roads ?? [];
-  for (let index = 0; index < roads.length; index++) {
-    const road = roads[index];
-    if (road.path.length < 2) continue;
-    const paths = road.editorPickPaths ?? [road.path];
+  let widest = roadWidest.get(roads);
+  if (widest === undefined) roadWidest.set(roads, (widest = roads.reduce((w, r) => Math.max(w, r.width), 0)));
+  for (const index of roadsNearPoint(roads, p, tolerance + widest / 2)) {
+    const road = roads[index],
+      reach = tolerance + road.width / 2,
+      paths = road.editorPickPaths ?? [road.path];
     if (!paths.length) continue;
     const visible = paths.map(path => nearestOnPolyline(path, p)).sort((a, b) => a.distance - b.distance)[0];
-    const hit = { ...nearestOnPolyline(road.path, visible.point), distance: visible.distance },
-      reach = tolerance + road.width / 2;
+    const hit = { ...nearestOnPolyline(road.path, visible.point), distance: visible.distance };
     if (hit.distance <= reach && (!best || hit.distance < best.distance - 1e-5 || (Math.abs(hit.distance - best.distance) < 1e-5 && road.urban))) best = { index, ...hit };
   }
   return best;
@@ -324,7 +382,14 @@ interface Draft {
   /** Base bridges for worlds without a native output, maintained per road. */
   baseBridges: Bridge[];
   changes: Change[];
+  /** Several roads added at once: where the junctions and the lines are, and the look of a class. */
+  batch?: { junctions: GridIndex<number>; roads: GridIndex<number>; templates: Map<RoadClass, Pick<RoadSegment, 'surface' | 'profile'>> };
 }
+const insertLine = (grid: GridIndex<number>, path: Polyline, index: number): void => {
+  for (let k = 1; k < path.length; k++) grid.insertSegThin(path[k - 1], path[k], index);
+};
+/** Indices that can lie within `reach` of a point, in order: those of the batch's grid, else all of them. */
+const nearIndices = (grid: GridIndex<number> | undefined, count: number, p: Vec2, reach: number): Iterable<number> => (grid ? grid.queryPt(p, reach).sort((a, b) => a - b) : Array(count).keys());
 function draft(world: World): Draft {
   const source = alignedOutput(world);
   const output = source && {
@@ -341,6 +406,7 @@ function draft(world: World): Draft {
   return { world, roads: (world.roads ?? []).slice(), output, baseBridges: base.slice(), changes: [] };
 }
 function newJunction(d: Draft, point: Vec2, site: string | null = null): number {
+  d.batch?.junctions.insertSeg(point, point, d.output!.junctions.length);
   d.output!.junctions.push({ point: { x: point.x, y: point.y }, degree: 0, site });
   return d.output!.junctions.length - 1;
 }
@@ -365,6 +431,7 @@ function splitRoad(d: Draft, k: number, hit: PolylineHit): number {
     d.roads[k].urban = { ...road.urban, part: `${road.urban.part}:0` };
     d.roads.at(-1)!.urban = { ...road.urban, part: `${road.urban.part}:1` };
   }
+  if (d.batch) insertLine(d.batch.roads, second, d.roads.length - 1);
   d.changes.push({ old: road.path, next: d.roads[k] }, { next: d.roads[d.roads.length - 1] });
   if (!d.output) return -1;
   const segment = d.output.segments[k],
@@ -386,13 +453,13 @@ function attachEnd(d: Draft, p: Vec2, snap: number, exclude: number): { point: V
   if (!(snap > 0)) return free();
   let best: { point: Vec2; junction: number; distance: number } | undefined;
   if (d.output)
-    for (let index = 0; index < d.output.junctions.length; index++) {
+    for (const index of nearIndices(d.batch?.junctions, d.output.junctions.length, p, snap)) {
       const j = d.output.junctions[index],
         distance = dist(j.point, p);
       if (distance <= snap && (!best || distance < best.distance)) best = { point: j.point, junction: index, distance };
     }
   else
-    for (let index = 0; index < d.roads.length; index++) {
+    for (const index of nearIndices(d.batch?.roads, d.roads.length, p, snap)) {
       const road = d.roads[index];
       if (index === exclude || road.path.length < 2) continue;
       for (const end of [road.path[0], road.path[road.path.length - 1]]) {
@@ -408,7 +475,7 @@ function attachEnd(d: Draft, p: Vec2, snap: number, exclude: number): { point: V
     return existing >= 0 ? { point: { ...d.output.junctions[existing].point }, junction: existing } : { point: { ...place.center }, junction: newJunction(d, place.center, place.key) };
   }
   let road: ({ index: number } & PolylineHit) | undefined;
-  for (let index = 0; index < d.roads.length; index++) {
+  for (const index of nearIndices(d.batch?.roads, d.roads.length, p, snap)) {
     const candidate = d.roads[index];
     if (index === exclude || candidate.path.length < 2) continue;
     const hit = nearestOnPolyline(candidate.path, p);
@@ -434,6 +501,8 @@ function typicalWidth(d: Draft, cls: RoadClass): number {
   return widths[widths.length >> 1];
 }
 function segmentTemplate(d: Draft, cls: RoadClass): Pick<RoadSegment, 'surface' | 'profile'> {
+  const known = d.batch?.templates.get(cls);
+  if (known) return known;
   const segments = d.output?.segments ?? [],
     same = segments.filter(s => s.class === cls),
     pool = same.length ? same : segments;
@@ -443,7 +512,9 @@ function segmentTemplate(d: Draft, cls: RoadClass): Pick<RoadSegment, 'surface' 
     return [...tally].sort((a, b) => b[1] - a[1])[0]?.[0];
   };
   const fallback: RoadSurface = cls === 'highway' ? 'paved' : cls === 'main' ? 'gravel' : 'dirt';
-  return { surface: count('surface') ?? fallback, profile: count('profile') ?? 'medieval' };
+  const template = { surface: count('surface') ?? fallback, profile: count('profile') ?? 'medieval' };
+  d.batch?.templates.set(cls, template);
+  return template;
 }
 /** Write road `index`, or append a new road when `index` is -1, with its native segment, crossings and bridges. Returns its index. */
 function writeRoad(d: Draft, index: number, rawPath: Polyline, options: RoadEditOptions): number {
@@ -502,6 +573,7 @@ function writeRoad(d: Draft, index: number, rawPath: Polyline, options: RoadEdit
   const crossings = oldSegment && (!options.cls || options.cls === oldSegment.class) ? keepCrossingKinds(snappedCrossings, oldSegment.crossings, width + terrain.height.cell) : snappedCrossings;
   const at = index >= 0 ? index : d.roads.length;
   d.roads[at] = road;
+  if (d.batch) insertLine(d.batch.roads, path, at);
   d.changes.push({ old: old?.path, next: road });
   if (d.output) {
     d.output.segments[at] = { ...(oldSegment ?? { importance: 0, ...segmentTemplate(d, cls) }), class: cls, width, a, b, path, crossings, length: polylineLength(path), grade: roadGrade(terrain, path) } as RoadSegment;
@@ -519,10 +591,23 @@ function removeRoad(d: Draft, index: number): void {
   if (!d.output) d.baseBridges = d.baseBridges.filter(bridge => !ownsBridge(old.path, old.width, bridge, d.world.terrain.height.cell));
   d.changes.push({ old: old.path });
 }
+/** A line changed several times in one draft changed once. */
+function settledChanges(changes: Draft['changes']): Draft['changes'] {
+  const out: Draft['changes'] = [],
+    made = new Map<Polyline, Draft['changes'][number]>();
+  for (const { old, next } of changes) {
+    let change = old && made.get(old);
+    if (change) change.next = next;
+    else out.push((change = { old, next }));
+    if (next) made.set(next.path, change);
+  }
+  return out;
+}
 const NODE_REACH = 40;
 function commit(d: Draft, extra: { terrain?: TerrainLayer; site?: World['site'] } = {}): World {
   const world = d.world,
     debug = { ...world.debug };
+  d.changes = settledChanges(d.changes);
   let base = d.baseBridges;
   const output = d.output;
   if (output) {
@@ -594,6 +679,26 @@ export function addRoad(world: World, path: Polyline, options: RoadEditOptions =
   const d = draft(world),
     index = writeRoad(d, -1, path, { cls: 'local', ...options });
   return { world: commit(d), road: index };
+}
+/** Many roads in one edit of the network, each attached to what stands by then. A line already there is kept as it is.
+ * `site` names the junction at the end of the road nearest its point. Returns the index of each road. */
+export function addRoads(world: World, lines: readonly { path: Polyline; options: RoadEditOptions; site?: { key: string; at: Vec2 } }[]): { world: World; roads: number[] } {
+  const d = draft(world),
+    batch = (d.batch = { junctions: new GridIndex<number>(ROAD_GRID), roads: new GridIndex<number>(ROAD_GRID), templates: new Map() });
+  d.output?.junctions.forEach((j, i) => batch.junctions.insertSeg(j.point, j.point, i));
+  d.roads.forEach((r, i) => insertLine(batch.roads, r.path, i));
+  const roads = lines.map(({ path, options, site }) => {
+    const back = [...path].reverse(),
+      same = [...nearIndices(batch.roads, d.roads.length, path[0], SAME_POINT)].find(i => samePath(d.roads[i].path, path) || samePath(d.roads[i].path, back)),
+      index = same ?? writeRoad(d, -1, path, { cls: 'local', ...options }),
+      segment = d.output?.segments[index];
+    if (site && segment) {
+      const end = dist(segment.path[0], site.at) < dist(segment.path.at(-1)!, site.at) ? segment.a : segment.b;
+      d.output!.junctions[end] = { ...d.output!.junctions[end], site: site.key };
+    }
+    return index;
+  });
+  return { world: commit(d), roads };
 }
 export function setRoadPath(world: World, index: number, path: Polyline, options: RoadEditOptions = {}): NetworkEditResult {
   roadIndex(world, index);

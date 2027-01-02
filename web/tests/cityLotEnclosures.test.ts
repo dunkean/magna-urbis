@@ -2,10 +2,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { isDeepStrictEqual } from 'node:util';
 import * as work from '../src/render/workCount';
 import { buildCityScene } from '../src/render/cityCanvas';
-import { buildYardEnclosures, type YardHouse } from '../src/render/cityLotEnclosures';
+import { buildYardEnclosures, type YardBoundary, type YardHouse } from '../src/render/cityLotEnclosures';
 import { updateYardEnclosureSteps, updateYardEnclosures } from '../src/render/yardUpdate';
 import { city3dLotEnclosures } from '../src/render/city3d/yards';
 import { yardRuns, yardStyle } from '../src/render/yardStyle';
+import { makeOf } from '../src/render/fences/fences';
 import { UrbanBuildingPass, type Batch } from '../src/render/city3d/buildingPass';
 import type { Layout, Partition, Point, Shape } from '../../rust/bridge/urban';
 import { polygonContains } from '../src/gen/core/geom';
@@ -73,6 +74,30 @@ const inside = (s: Shape, p: Point): boolean => polygonContains(s.outer, p);
 const owners = (r: ReturnType<typeof buildYardEnclosures>): number => new Set(r.yards.map(y => y.parcel)).size;
 
 describe('house yards', () => {
+  it('draws no garden wall in front of a house that opens on the street', () => {
+    const along = (setback: number): number => {
+      const { scene, houses } = fixture('chinese', [0, 1, 2, 3], setback);
+      const wall = edges(buildYardEnclosures(scene, houses)).filter(([a, b]) => Math.abs(a.y) < 0.7 && Math.abs(b.y) < 0.7);
+      // What stands before the doors of the first house, from x = 5 to x = 14.
+      return wall.reduce((sum, [a, b]) => sum + Math.max(0, Math.min(14, Math.max(a.x, b.x)) - Math.max(5, Math.min(a.x, b.x))), 0);
+    };
+    expect(along(1)).toBe(0);
+    expect(along(3)).toBeGreaterThan(5);
+  });
+  it('walls the yard beside a documented house along its street, with a gate', () => {
+    const { scene, houses } = fixture('italian-comune', [0, 1, 2, 3], 0.1, 0.4);
+    const side = houses.map((house, i) => ({ ...house, footprint: [rect(20 * i, 0.1, 9, 6)], programme: { massing: [{ front: { yard: 'wall' } }] } }) as YardHouse);
+    const built = buildYardEnclosures(scene, side);
+    for (let i = 0; i < 4; i++) {
+      // The rest of the front, from the corner of the house to the next lot: wall or gate, never open.
+      const [from, to] = [20 * i + 8, 20 * i + 20],
+        along = built.enclosures.flatMap(e => (e.material === 'wall' ? e.path.slice(1).map((b, k) => [e.path[k], b]) : [])).filter(([a, b]) => Math.max(a.y, b.y) < 0.6);
+      expect(along.reduce((sum, [a, b]) => sum + Math.max(0, Math.min(to, Math.max(a.x, b.x)) - Math.max(from, Math.min(a.x, b.x))), 0)).toBeGreaterThan(6);
+      const gates = built.gates.filter(g => Math.max(g.a.y, g.b.y) < 0.6 && Math.min(g.a.x, g.b.x) > from && Math.max(g.a.x, g.b.x) < to);
+      expect(gates.length).toBeGreaterThan(0);
+      expect(gates.some(g => g.open)).toBe(false);
+    }
+  });
   it('keeps the parcel graph across house edits and rebuilds it when a clipped boundary moves', () => {
     const { scene, houses } = fixture();
     const clippedRing = structuredClone(scene.parcels[3].shape);
@@ -436,7 +461,7 @@ describe('house yards', () => {
     expect(t2 - t1).toBeLessThan(1000);
     const tris = meshes.reduce((n, b) => n + b.volumes.reduce((m, v) => m + v.roof_mesh.faces.reduce((k, f) => k + f.vertices.length - 2, 0), 0), 0);
     const metres = edges(r).reduce((n, [a, b]) => n + Math.hypot(b.x - a.x, b.y - a.y), 0);
-    expect(tris / metres).toBeLessThan(5); // a few triangles per metre of hedge: a 10k town stays under ~300k
+    expect(tris / metres).toBeLessThan(8); // a few triangles per metre of split-rail fence
   });
   it('wraps a whole cluster in one yard and honours the farmstead hints', () => {
     const f = fixture();
@@ -489,7 +514,7 @@ describe('house yards', () => {
       expect(profile.wallHeight).toBeLessThanOrEqual(1.8);
       expect(enclosures.length, culture).toBeGreaterThan(0);
       expect(
-        enclosures.every(e => e.height === profile.wallHeight && e.material === 'wall'),
+        enclosures.every(e => e.height === (makeOf((e as YardBoundary).make)?.height ?? profile.wallHeight)),
         culture,
       ).toBe(true);
     }
@@ -507,8 +532,11 @@ describe('house yards', () => {
       };
       return Math.max(...city3dLotEnclosures([wall])[0].volumes[0].roof_mesh.vertices.map(v => v.z));
     };
-    expect(top(cultureEnclosure('chinese').wallHeight)).toBeCloseTo(1.55 + 0.065);
-    expect(top(2.35)).toBeCloseTo(2.35 + 0.065);
+    // The wall on its nearest whole course, then its tile ridge.
+    for (const height of [cultureEnclosure('chinese').wallHeight, 2.35]) {
+      expect(top(height)).toBeGreaterThan(height + 0.1);
+      expect(top(height)).toBeLessThan(height + 0.22);
+    }
   });
   it('culture data decides who fences: waterborne, elven and camp cultures have no yards', () => {
     for (const c of ['stilt-town', 'merfolk-tidal', 'lizardfolk-swamp', 'venetian-lagoon', 'pnw-plank-village', 'elven', 'nomad-camp']) {
@@ -651,12 +679,12 @@ describe('house yards', () => {
     expect(runs).toHaveLength(1);
     expect(runs[0].path).toHaveLength(4);
     const corner = buildings[0].volumes[0].roof_mesh.vertices.filter(p => Math.abs(p.x - 60) < 0.5 && Math.abs(p.y) < 0.5);
-    expect(new Set(corner.map(p => `${p.x.toFixed(3)},${p.y.toFixed(3)}`)).size).toBeLessThanOrEqual(4);
+    expect(new Set(corner.map(p => `${p.x.toFixed(3)},${p.y.toFixed(3)}`)).size).toBeLessThanOrEqual(5); // both faces, both eaves of the coping and its ridge
   });
   it('one style for both renderers: culture tints, gates found between free ends', () => {
-    expect(yardStyle('hedge', 'medina').color).not.toBe(yardStyle('hedge', 'european-organic').color);
-    expect(yardStyle('wall', 'chinese').color).not.toBe(yardStyle('wall', 'medina').color);
-    expect(yardStyle('fence', 'medina', 'parchment', 'wattle').color).not.toBe(yardStyle('fence', 'medina', 'terrain', 'wattle').color);
+    expect(yardStyle({ material: 'hedge', culture: 'medina' }).color).not.toBe(yardStyle({ material: 'hedge', culture: 'european-organic' }).color);
+    expect(yardStyle({ material: 'wall', culture: 'chinese' }).color).not.toBe(yardStyle({ material: 'wall', culture: 'medina' }).color);
+    expect(yardStyle({ material: 'fence', culture: 'medina', fenceStyle: 'wattle' }, 'parchment').color).not.toBe(yardStyle({ material: 'fence', culture: 'medina', fenceStyle: 'wattle' }).color);
     const gap = [
       {
         path: [
@@ -713,9 +741,9 @@ describe('house yards', () => {
       } of meshes)
         for (const face of mesh.faces) {
           const vertices = face.vertices.map(i => mesh.vertices[i]);
-          if (vertices.some(p => p.z > 1.05) && vertices.every(p => Math.abs(p.x - x) < 0.1 && Math.abs(p.y) < 0.1)) postFaces++;
+          if (vertices.some(p => p.z > 1.05) && vertices.every(p => Math.abs(p.x - x) < 0.22 && Math.abs(p.y) < 0.22) && vertices.every(p => p.z < -0.1 || p.z > 1.7)) postFaces++;
         }
-      expect(postFaces).toBe(2); // the two crossed faces of one post
+      expect(postFaces).toBeLessThanOrEqual(x ? 6 : 1); // the sides and top of a gate post with the hinge of its leaf; the single strip of any other
     }
   });
   it('3D: same gate gaps, low relief-following bands, few triangles per metre', () => {
@@ -758,12 +786,12 @@ describe('house yards', () => {
       },
     ] as const;
     const meshes = city3dLotEnclosures(enclosures as unknown as Parameters<typeof city3dLotEnclosures>[0], x => x / 10);
-    expect(meshes).toHaveLength(4);
+    expect(meshes).toHaveLength(3); // one per material: both fences together
     for (const b of meshes)
       for (const v of b.volumes)
         for (const p of v.roof_mesh.vertices) {
           if (Math.abs(p.y) < 1) expect(p.x < 8.2 || p.x > 11.8).toBe(true);
-          expect(p.z - p.x / 10).toBeLessThanOrEqual(2.4);
+          expect(p.z - p.x / 10).toBeLessThanOrEqual(2.65); // a level stretch of wall rises 15 cm over its foot, its piers 24 cm
           expect(p.z - p.x / 10).toBeGreaterThanOrEqual(-0.35); // starts under the ground, never floats
         }
     const tris = meshes.reduce((s, b) => s + b.volumes.reduce((t, v) => t + v.roof_mesh.faces.reduce((u, f) => u + f.vertices.length - 2, 0), 0), 0);

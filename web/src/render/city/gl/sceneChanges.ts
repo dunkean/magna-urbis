@@ -1,4 +1,4 @@
-import { layoutStreetPavements } from '../../roadPavement';
+import { layoutStreetPavements, layoutStreetPavings } from '../../roadPavement';
 import type { CityScene } from '../model/contract';
 import type { YardBoundary } from '../../cityLotEnclosures';
 
@@ -16,7 +16,7 @@ export function changedStreets(a: CityScene, b: CityScene): number[] {
   if (a === b) return [];
   const stable = b.layouts.map((l, i) => {
     const old = a.layouts[i];
-    return old && old.streets === l.streets && old.programme?.population === l.programme?.population && sameData(layoutStreetPavements(old), layoutStreetPavements(l));
+    return old && old.streets === l.streets && old.programme?.population === l.programme?.population && sameData(layoutStreetPavements(old), layoutStreetPavements(l)) && sameData(layoutStreetPavings(old), layoutStreetPavings(l));
   });
   if (a.streets.length === b.streets.length && stable.length === a.layouts.length && stable.length && stable.every(Boolean)) return [];
   const changed: number[] = [];
@@ -36,7 +36,8 @@ export function changedStreets(a: CityScene, b: CityScene): number[] {
       !sameData(p.street.path, s.street.path) ||
       !sameData(p.joined, s.joined) ||
       old?.programme?.population !== l?.programme?.population ||
-      layoutStreetPavements(l)?.[s.index] !== layoutStreetPavements(old)?.[p.index]
+      layoutStreetPavements(l)?.[s.index] !== layoutStreetPavements(old)?.[p.index] ||
+      !sameData(layoutStreetPavings(l)?.[s.index], layoutStreetPavings(old)?.[p.index])
     )
       changed.push(i);
   }

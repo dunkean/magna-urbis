@@ -19,7 +19,6 @@ use crate::urban::warnings;
 use super::fortification::circuit_ground;
 use super::geometry as g;
 use super::parcels::{FrontageIndex, network_contacts};
-use super::programme::Demand;
 use super::{
     Block, Enclosure, GrowthPhase, Layout, LayoutConfig, Parcel, ParcelAccess, ParcelOverride,
     Partition, Point, Quarter, QuarterOverride, Shape, Street, Surface,
@@ -38,7 +37,7 @@ use outlines::{Outline, moved_area, redraw, shared_length, single_union};
 mod parcel_edits;
 #[cfg(test)]
 use parcel_edits::{MIN_REMAINDER, service_lot};
-pub(super) use parcel_edits::{apply_parcel_edits, building_seed, forced_use, sets_use};
+pub(super) use parcel_edits::{apply_parcel_edits, building_seed, household_seed, sets_use};
 
 pub(super) mod blocks;
 pub(super) mod quarter_baseline;

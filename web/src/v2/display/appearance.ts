@@ -12,6 +12,8 @@
  * is told when the passes begin and end (it keeps the previous picture meanwhile) and which of them ran.
  */
 import { ambienceLook } from '../../render/style/ambience';
+import { seedHash } from '../../../../rust/bridge/terrainAdjust';
+import { floraOf, setMapFlora } from '../../render/vegetation/species';
 import { retainTerrainDisplayPreparation } from '../displayPrep';
 import { RenderReadiness } from '../../render/renderReadiness';
 import { getLanguage } from '../i18n';
@@ -90,6 +92,12 @@ export class AppearancePasses {
       const effective = displayTerrainSettings(settings, world.mapSize);
       setMapSeason(r.ground.season, effective.climateZone, r.ground.calendar);
       setMapClimateZone(effective.climateZone, effective.climateValues);
+      setMapFlora(
+        floraOf(
+          (world.settlements ?? []).map(place => place.culture ?? world.options?.culture ?? ''),
+          seedHash(world.seed),
+        ),
+      );
       // Streets, roads and squares take the snow of the land they cross (seasonPalette mapLandSnow).
       setMapSnowRelief(snowReliefOf(scene.terrain));
       setRoadGround(

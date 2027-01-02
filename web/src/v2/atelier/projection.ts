@@ -1,16 +1,18 @@
 import { familyOf } from '../interiors/families';
-import { keptCity } from './citySource';
+import { keptCity, withoutAttic } from './citySource';
 /** A map building is a projection. The project keeps the complete workshop document beside it. */
 import { bbox } from '../../gen/core/geom';
 import { orientedBox } from '../../render/city3d/roofGeometry';
 import type { MassingPiece } from '../../render/cityMassing';
+import { rebuiltShapes } from './ownShape';
+import { rebuiltFront } from './streetFront';
 import { plainRoof } from '../plainMassing';
 import { validateStandaloneBuilding, type StandaloneBuilding } from '../standaloneBuildings';
 import { t } from './catalogue';
 import { clip, ranges, size } from './planFootprint';
 import { roofSurfaces, type RoofSurface } from './roofLayer';
 import { roofPatches, type RoofTradition } from './sceneRoof';
-import type { Design, Level, Point, Shape } from './types';
+import type { AnnexUse, Design, Level, Point, Shape } from './types';
 
 import historicalStyles from '../../../../rust/crates/core/src/urban/forms/styles.json';
 import modernStyles from '../../../../rust/crates/core/src/urban/forms/styles_modern.json';
@@ -43,6 +45,9 @@ function massing(part: RoofSurface, level: Level, floors: number, height: number
   piece.volumes = ranges(part).map(({ outer }, i) => ({ ...piece, ring: outer.map(p => [p.x, p.y]), pans: i ? [] : pans, gables: i ? [] : gables }));
   return piece;
 }
+
+/** Eaves of a building of the yard (m): it has one low floor, whatever the height of the house beside it. */
+const YARD_EAVES: Partial<Record<AnnexUse, number>> = { privy: 2.2, store: 3, stable: 3 };
 
 // The map picks a building by its shadow. Its walls, however, only exist
 // where a floor was drawn. Keep ordinary towers as one continuous volume.
@@ -80,7 +85,8 @@ function column(shape: Shape, levels: Level[], index: number, heights: number[],
       });
     }
   }
-  const piece = massing(roof, top, index + 1, heights[index + 1], style, bottom > 0);
+  const low = (!index && roof.annexUse && YARD_EAVES[roof.annexUse]) || Infinity,
+    piece = massing(roof, top, index + 1, Math.min(low, heights[index + 1]), style, bottom > 0);
   if (bottom && piece.volumes) {
     for (const v of piece.volumes) {
       v.base_m = heights[bottom];
@@ -92,9 +98,10 @@ function column(shape: Shape, levels: Level[], index: number, heights: number[],
 }
 
 /** Keep the full shadow for collision checks, even under a bridge. */
-export function projectCity(d: Design, center: Point, source?: string): StandaloneBuilding {
-  const atelier = source ? { name: d.name.trim() || d.role, source } : undefined;
-  const city = keptCity(d);
+export function projectCity(whole: Design, center: Point, source?: string): StandaloneBuilding {
+  const atelier = source ? { name: whole.name.trim() || whole.role, source } : undefined;
+  const city = keptCity(whole),
+    d = city ? whole : withoutAttic(whole);
   if (city) {
     const ground = d.levels[d.basements ?? 0];
     const entrance = (ground.fixed ?? ground.layout)?.doors.find(door => door.front)?.at ?? d.entrance;
@@ -141,6 +148,8 @@ export function projectCity(d: Design, center: Point, source?: string): Standalo
       }
     }
   }
+  rebuiltFront(d, heights, local, rings, pieces);
+  rebuiltShapes(d, heights, local, rings, pieces);
   const front = (levels[0].fixed ?? levels[0].layout)?.doors.find(door => door.front)?.at ?? d.entrance;
   return validateStandaloneBuilding({
     id: 'standalone-preview',

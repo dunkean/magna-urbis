@@ -103,7 +103,7 @@ it('retires the prior stamp layout on a style switch and returns to the plan imm
     expect(layer.stats!().instances).toBe(0);
     expect(layer.groundCoverage.covers(159, 159, 161, 161)).toBe(false);
     await load(1020);
-    layer.draw(frame(2030, 0.2));
+    layer.draw(frame(2030, 0.08));
     expect(layer.stats!().instances).toBe(0);
     expect(layer.groundCoverage.reach!()).toBe(0);
     inputs = { ...inputs, painted: new PaintedTreePlacement({ seed, palette: inputs.painted!.palette, atlas: 'painted', forest: true, climate: { temperature: 10, rainfall: 900 }, spacing: 20 }) };
@@ -111,7 +111,7 @@ it('retires the prior stamp layout on a style switch and returns to the plan imm
     layer.draw(frame(3100, (36 * Math.PI) / 180));
     expect(layer.stats!().individual).toBe(1);
     expect(layer.groundCoverage.covers(159, 159, 161, 161)).toBe(true);
-    layer.draw(frame(3110, 0.2));
+    layer.draw(frame(3110, 0.08));
     expect(layer.stats!().instances).toBe(0);
   } finally {
     layer.dispose();

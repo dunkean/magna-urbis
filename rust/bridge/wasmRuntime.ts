@@ -84,9 +84,11 @@ export async function compileWasm(url: string): Promise<WebAssembly.Module> {
   if (typeof WebAssembly.compileStreaming === 'function' && /^application\/wasm/.test(response.headers.get('content-type') ?? '')) return WebAssembly.compileStreaming(response);
   return WebAssembly.compile(await response.arrayBuffer());
 }
-/** The compiled single-thread module (pool workers instantiate it without recompiling). */
+/** The compiled single-thread module (pool workers instantiate it without recompiling). A page that asked for the engine before
+ * its scripts were there gives it as `magnaEngineModule` (gallery/start.ts). */
 export function singleWasmModule(): Promise<WebAssembly.Module> {
-  return (singleModule ??= compileWasm(singleWasmUrl).catch(error => {
+  const given = (globalThis as { magnaEngineModule?: Promise<WebAssembly.Module> }).magnaEngineModule;
+  return (singleModule ??= (given ? given.catch(() => compileWasm(singleWasmUrl)) : compileWasm(singleWasmUrl)).catch(error => {
     singleModule = undefined;
     throw error;
   }));

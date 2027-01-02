@@ -24,13 +24,11 @@ it('draws the grove from shared meshes and keeps its buffers when the view chang
   const canopy: CityCanopy = { trees: [first, second], dwellings: [], walkways: [], stairs: [], altitude: 0 };
   const { buildings, instances } = city3dCanopy(canopy, x => x / 10);
   expect(instances.blocks).toHaveLength(1);
-  const { trunks, lobes } = instances.blocks[0];
+  const { trunks } = instances.blocks[0];
   expect(trunks.length).toBe(2 * GROVE_STRIDE);
-  expect(lobes.length).toBe(4 * GROVE_STRIDE);
   expect([...trunks.slice(0, 6)]).toEqual([110, 100, 11, 11, Math.fround(0.6), 7]);
   expect(trunks[GROVE_STRIDE + 2]).toBe(11.5);
   expect(trunks[GROVE_STRIDE + 3]).toBe(11); // both roots use the same seat on the slope
-  expect(lobes[10]).toBe(0x5d7f44);
   expect(buildings.flatMap(b => b.volumes.flatMap(v => v.roof_mesh.faces)).length).toBe(4); // the unique limbs
 
   const upload = vi.fn(),
@@ -40,20 +38,17 @@ it('draws the grove from shared meshes and keeps its buffers when the view chang
   buffers.set(instances);
   buffers.step(Infinity);
   const held = buffers.blocks[0];
-  const trunkMesh = groveTemplate(true, false),
-    lobeMesh = groveTemplate(false, false);
-  expect(upload.mock.calls.map(call => call[1])).toEqual([trunkMesh.vertices, trunkMesh.indices, lobeMesh.vertices, lobeMesh.indices, trunks, lobes]);
+  const trunkMesh = groveTemplate(false);
+  expect(upload.mock.calls.map(call => call[1])).toEqual([trunkMesh.vertices, trunkMesh.indices, trunks]);
   buffers.draw(held);
   buffers.set(instances);
   buffers.step(Infinity);
   buffers.draw(buffers.blocks[0]);
   expect(buffers.blocks[0]).toBe(held);
-  expect(upload).toHaveBeenCalledTimes(6);
+  expect(upload).toHaveBeenCalledTimes(3);
   expect(draw.mock.calls.map(call => [call[1], call[4]])).toEqual([
     [trunkMesh.indices.length, 2],
-    [lobeMesh.indices.length, 4],
     [trunkMesh.indices.length, 2],
-    [lobeMesh.indices.length, 4],
   ]);
 });
 

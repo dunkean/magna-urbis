@@ -11,7 +11,7 @@ import { projectTownEdit } from '../rustTownProjection';
 import type { RustTownSnapshot } from '../rustUrban';
 
 type Drawn = PlacedBuilding & { programme?: { atelierSeed?: number } };
-export const drawnByWorkshop = (b: PlacedBuilding): boolean => (b as Drawn).programme?.atelierSeed != null;
+const drawnByWorkshop = (b: PlacedBuilding): boolean => (b as Drawn).programme?.atelierSeed != null;
 
 const sources = new WeakMap<PlacementBatch, PlacementBatch>();
 export function keepSource(scene: PlacementBatch, source: PlacementBatch): void {

@@ -23,10 +23,9 @@ pub use flood::{Flood, erode_relief, flood_hydrology};
 pub use site::site_choose;
 #[cfg(feature = "threads")]
 pub use wasm_bindgen_rayon::init_thread_pool;
-// Measured: a clear win with the rayon pool, neutral single-threaded.
-#[cfg(all(target_arch = "wasm32", feature = "threads"))]
+#[cfg(target_arch = "wasm32")]
 mod thread_alloc;
-#[cfg(all(target_arch = "wasm32", feature = "threads"))]
+#[cfg(target_arch = "wasm32")]
 #[global_allocator]
 static ALLOCATOR: thread_alloc::ThreadCachingAlloc = thread_alloc::ThreadCachingAlloc;
 

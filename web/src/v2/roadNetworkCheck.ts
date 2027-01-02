@@ -7,7 +7,7 @@
 import type { Polyline, Vec2, World } from '../gen/types';
 import type { RoadClass } from '../../../rust/bridge/settlements';
 import type { RustTownSnapshot } from './rustUrban';
-import { nearestOnPolyline, ROAD_CLASS_ORDER } from './networkEdits';
+import { nearestOnPolyline, ROAD_CLASS_ORDER, roadsNearPoint } from './networkEdits';
 import { fixedRoadEndpoint, roadExitReports, roadOutput } from './roadEditing';
 import { insideRoadMap, roadBorderPoint, sameRoadPoint } from './roadControlModel';
 import { roadBlockScope } from './urbanRoadBlocks';
@@ -52,32 +52,11 @@ const pointKey = (p: Vec2) => `${Math.round(p.x * 1000)},${Math.round(p.y * 1000
 const endPoint = (r: Road, end: 0 | 1) => (end ? r.path.at(-1)! : r.path[0]);
 const round = (v: number) => Math.round(v * 10) / 10;
 
-interface Box {
-  x0: number;
-  y0: number;
-  x1: number;
-  y1: number;
-}
-const boxOf = (path: Polyline): Box => {
-  let x0 = Infinity,
-    y0 = Infinity,
-    x1 = -Infinity,
-    y1 = -Infinity;
-  for (const p of path) {
-    x0 = Math.min(x0, p.x);
-    y0 = Math.min(y0, p.y);
-    x1 = Math.max(x1, p.x);
-    y1 = Math.max(y1, p.y);
-  }
-  return { x0, y0, x1, y1 };
-};
-const nearBox = (b: Box, p: Vec2, r: number) => p.x >= b.x0 - r && p.x <= b.x1 + r && p.y >= b.y0 - r && p.y <= b.y1 + r;
-
 /** Nearest road other than `road` within `radius` of `p`. */
-function nearestRoad(roads: readonly Road[], boxes: readonly Box[], p: Vec2, radius: number, skip: number, moving?: Vec2): { road: number; distance: number; point: Vec2 } | undefined {
+function nearestRoad(roads: readonly Road[], p: Vec2, radius: number, skip: number, moving?: Vec2): { road: number; distance: number; point: Vec2 } | undefined {
   let best: { road: number; distance: number; point: Vec2 } | undefined;
-  for (let i = 0; i < roads.length; i++) {
-    if (i === skip || roads[i].path.length < 2 || !nearBox(boxes[i], p, radius)) continue;
+  for (const i of roadsNearPoint(roads, p, radius)) {
+    if (i === skip) continue;
     if (moving && (sameRoadPoint(roads[i].path[0], moving) || sameRoadPoint(roads[i].path.at(-1)!, moving))) continue;
     const hit = nearestOnPolyline(roads[i].path, p);
     if (hit.distance <= radius && (!best || hit.distance < best.distance)) best = { road: i, distance: hit.distance, point: hit.point };
@@ -109,7 +88,6 @@ export function roadJunctions(world: World): RoadJunctionInfo[] {
 /** Classify every road end; `on-road` ends name the road they lie on. */
 export function roadEndAnchors(world: World): { anchor: RoadEndAnchor; on?: number }[][] {
   const roads = world.roads ?? [],
-    boxes = roads.map(r => boxOf(r.path)),
     exits = new Set(roadExitReports(world).flatMap(e => (e.class && e.point ? [pointKey(e.point)] : []))),
     shared = new Set<string>();
   for (const j of roadJunctions(world)) if (j.degree > 1) for (const e of j.ends) shared.add(`${e.road}/${e.end}`);
@@ -121,7 +99,7 @@ export function roadEndAnchors(world: World): { anchor: RoadEndAnchor; on?: numb
       if (exits.has(pointKey(p))) return { anchor: 'entry' as const };
       if (shared.has(`${road}/${end}`)) return { anchor: 'junction' as const };
       if (!insideRoadMap(p, world, BORDER + 1e-8)) return { anchor: 'border' as const };
-      const on = nearestRoad(roads, boxes, p, ON_ROAD, road);
+      const on = nearestRoad(roads, p, ON_ROAD, road);
       return on ? { anchor: 'on-road' as const, on: on.road } : { anchor: 'free' as const };
     }),
   );
@@ -130,7 +108,6 @@ export function roadEndAnchors(world: World): { anchor: RoadEndAnchor; on?: numb
 /** Junctions, dead ends, missed connections and pieces reaching no place, entry or border. */
 export function roadNetworkReport(world: World, options: { gap?: number } = {}): RoadNetworkReport {
   const roads = world.roads ?? [],
-    boxes = roads.map(r => boxOf(r.path)),
     anchors = roadEndAnchors(world),
     junctions = roadJunctions(world),
     issues: RoadIssue[] = [];
@@ -140,7 +117,7 @@ export function roadNetworkReport(world: World, options: { gap?: number } = {}):
       if (anchors[road][end].anchor !== 'free') continue;
       const p = endPoint(r, end),
         radius = Math.max(options.gap ?? GAP, r.width * 2),
-        near = nearestRoad(roads, boxes, p, radius, road),
+        near = nearestRoad(roads, p, radius, road),
         town = r.urban?.key;
       if (near)
         issues.push({ kind: 'gap', road, end, point: { ...p }, peer: near.road, distance: near.distance, ...(town ? { town } : {}), message: 'Not connected: this end stops {n} m from another road. Drag it onto the road to join them.', values: { n: round(near.distance) } });
@@ -219,14 +196,7 @@ export function checkRoadEndpoint(world: World, road: number, end: 0 | 1, target
     joined = 'junction';
   }
   if (!joined) {
-    const near = nearestRoad(
-      roads,
-      roads.map(x => boxOf(x.path)),
-      target,
-      snap,
-      road,
-      moving,
-    );
+    const near = nearestRoad(roads, target, snap, road, moving);
     if (near) {
       point = { ...near.point };
       joined = 'road';

@@ -25,12 +25,9 @@ pub(super) fn ruined(o: &Occupancy, pieces: Vec<Piece>, seed: &Rng) -> Vec<Piece
 /// thinner than its structural minimum, and keep the parcel's reserved holes
 /// unbuilt, keeping every valid component of what remains.
 pub(super) fn finish(shape: &Shape, pieces: Vec<Piece>, wing: f64) -> Vec<(Shape, &'static str)> {
-    // The light parts of a home's plan (porch, bay: forms/plan.rs) are
+    // A home's light parts and the walls and steps of a precinct (forms/plan.rs) are
     // thinner and smaller than any other mass: they keep their own minimum.
-    let light = |label: &str| {
-        use super::super::super::forms::plan;
-        plan::is_house_part(label) && label != "building" && plan::min_side(label) < 1.5
-    };
+    let light = |label: &str| super::super::super::forms::plan::slender(label).is_some();
     let minimum = |label: &str| match label {
         "building" | "range" => wing - 1e-6,
         // These roofed ranges need a usable interior width. Fixtures such as
@@ -38,8 +35,7 @@ pub(super) fn finish(shape: &Shape, pieces: Vec<Piece>, wing: f64) -> Vec<(Shape
         // at exactly that must stand whatever way its lot is turned.
         "lean-rear" | "nave" => 2.5 - 1e-6,
         l if super::super::ruins::is_ruin(l) => 0.3,
-        l if light(l) => super::super::super::forms::plan::min_side(l) - 1e-6,
-        _ => 1.5 - 1e-6,
+        l => super::super::super::forms::plan::slender(l).unwrap_or(1.5) - 1e-6,
     };
     let valid = |s: &Shape, label: &str| {
         let min = minimum(label);
@@ -159,7 +155,7 @@ fn blunt(ring: &[Point]) -> bool {
     })
 }
 
-pub(super) fn dedup(ring: Vec<Point>) -> Vec<Point> {
+pub(in crate::urban) fn dedup(ring: Vec<Point>) -> Vec<Point> {
     let mut out: Vec<Point> = Vec::with_capacity(ring.len());
     for p in ring {
         if out.last().is_none_or(|q| length(sub(p, *q)) > 5e-3) {

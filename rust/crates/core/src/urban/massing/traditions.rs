@@ -63,7 +63,7 @@ fn material_style(material: &str, roof: &str, typology: &str) -> (Option<&'stati
         "plaster" => (flat.then_some("bitumen"), None),
         "timber" => (None, Some("timber")),
         "wood" => match typology {
-            "stilt-house" => (Some("bamboo"), Some("bamboo")),
+            "stilt-house" | "pile-house" => (Some("bamboo"), Some("bamboo")),
             _ => (if pitched_wood { Some("shingle") } else { None }, Some("wood")),
         },
         "cedar-plank" => (Some("shingle"), Some("wood")),
@@ -74,7 +74,7 @@ fn material_style(material: &str, roof: &str, typology: &str) -> (Option<&'stati
         "mud" | "adobe" | "earth" | "rammed-earth" => (Some("earth"), Some("earth")),
         "thatch" => match typology {
             "maloca" => (Some("palm"), Some("wood")),
-            "stilt-house" => (Some("palm"), Some("bamboo")),
+            "stilt-house" | "pile-house" => (Some("palm"), Some("bamboo")),
             "beehive-hut" => (Some("thatch"), Some("wattle")),
             _ => (Some("thatch"), Some("wood")),
         },
@@ -155,7 +155,7 @@ pub(super) fn tradition(arch: &Value, culture: &str) -> Tradition {
             "ger" | "yurt" => "yurt",
             "tipi" | "tepee" => "tipi",
             "igloo" => "igloo",
-            "stilt-house" => "stilt",
+            "stilt-house" | "pile-house" => "stilt",
             _ => "",
         },
     }

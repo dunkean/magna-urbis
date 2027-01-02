@@ -7,7 +7,7 @@ use crate::urban::kinds::{self, Kind};
 use crate::urban::network;
 use crate::urban::profile::Lap;
 use crate::urban::{
-    LayoutConfig, Layout, Morph, Point, Site, access, composition, edits, fortification, quarters, resolve, trim,
+    LayoutConfig, Layout, Morph, Point, Site, access, composition, edits, fortification, parcels, quarters, resolve, trim,
     with_tissue,
 };
 
@@ -169,6 +169,10 @@ fn finish_quarter_pass(
     let trims = layout.structure.as_ref().is_some_and(|s| s.mechanism != "legacy");
     // The lots of the trim's allocation: town circuits are fitted to the built ones.
     let trimmed = if trims {
+        let drawn = parcels::block_land(&layout);
+        if let Some(s) = layout.structure.as_mut() {
+            s.metrics.block_area = drawn;
+        }
         let lots = trim::first_run(town.seed, &mut layout, config, town.original, site.population, &town.block_terrain);
         laps.lap("trim.run");
         fortification::trace_gates("trim.run", &mut layout);

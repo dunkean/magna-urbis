@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EditHistory, cloneRecipe, historyShortcut, ownsTextUndo, townChoices, withTownChoices } from '../../src/v2/editHistory';
+import { EditHistory, cloneRecipe, historyShortcut, ownsTextUndo, townChoices, withLook, withTownChoices } from '../../src/v2/editHistory';
 
 type S = { id: string };
 const s = (id: string): S => ({ id });
@@ -121,6 +121,14 @@ describe('history keys', () => {
     // A slider or a list has nothing to undo: the map does.
     expect(ownsTextUndo({ tagName: 'INPUT', closest: () => ({ type: 'range' }) } as never)).toBe(false);
     expect(ownsTextUndo({ tagName: 'INPUT', closest: () => ({ type: 'number' }) } as never)).toBe(true);
+  });
+});
+
+describe('the look beside the steps', () => {
+  it('keeps the style in use when a step gives its recipe back', () => {
+    const step = { options: { seed: 'a' }, appearance: 'ink' } as never,
+      now = { options: { seed: 'b' }, appearance: 'satellite', scene: 'night' } as never;
+    expect(withLook(step, now)).toEqual({ options: { seed: 'a' }, appearance: 'satellite', scene: 'night', tracing: undefined });
   });
 });
 

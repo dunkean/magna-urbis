@@ -13,6 +13,8 @@ import type { RustTownSnapshot } from './rustUrban';
 import { pointInRing } from '../gen/geo/poly';
 import { ringCentroid, transformMatrix, type BuildingTransform } from './buildingPlacement';
 import type { MassingPiece } from '../render/cityMassing';
+import { movedRecord, type HouseRecord } from '../render/houseTypes';
+import { movedPlan, shapePlan } from '../render/shapes/planRecord';
 import { massingRoof, patchedPiece, plainRoof } from './plainMassing';
 import { nativeCitiesOf, nativeCityRecords } from './nativeProducts';
 
@@ -91,16 +93,23 @@ export function transformMassing(piece: MassingPiece, t: BuildingTransform, poin
   };
   // Roof-top features (domes, stair heads, sails) turn with the house and never outgrow a smaller roof.
   const scale = t.stretch ? Math.min(1, t.stretch.along, t.stretch.across) : 1,
-    turn = (t.angle * Math.PI) / 180;
+    turn = (t.angle * Math.PI) / 180,
+    record = (piece as { front?: HouseRecord }).front,
+    shape = (value: unknown) => {
+      const plan = shapePlan(value);
+      return plan && movedPlan(plan, point, turn, t.stretch && { along: t.stretch.along, across: t.stretch.across, axis: (t.stretch.axis * Math.PI) / 180 });
+    };
   return {
     ...piece,
     ...(piece.ridges && { ridges: piece.ridges.map(ridge) }),
+    ...(record && { front: movedRecord(record, point) }),
     ...(piece.footing?.terrace && { footing: { ...piece.footing, terrace: { ...piece.footing.terrace, ring: pairs(piece.footing.terrace.ring) } } }),
     ...(piece.volumes && {
       volumes: piece.volumes.map(v => ({
         ...v,
         ring: pairs(v.ring),
         ...(v.ridges && { ridges: v.ridges.map(ridge) }),
+        ...(v.plan !== undefined && { plan: shape(v.plan) }),
         ...(v.pans && { pans: v.pans.map(face) }),
         ...(v.gables && { gables: v.gables.map(face) }),
         ...(v.pan_snow_sources && { pan_snow_sources: v.pan_snow_sources.map(source => source && face(source)) }),

@@ -34,6 +34,7 @@ const WALL_CUT = rgb('#3a2c22'),
   FRONT = rgb('#96401f'),
   TREAD = rgb('#a8794a'),
   STONE = rgb('#8a7464'),
+  LOW = rgb('#a5906d'),
   FIRE = rgb('#ff9a3c'),
   EARTH = rgb('#8f8a6a'),
   COVER = rgb('#8a6a4c'),
@@ -143,7 +144,7 @@ export function houseModel(...args: Parameters<typeof houseModelSteps>): HouseMo
 }
 
 /** A walking visit builds all storeys. Let the camera advance during construction. */
-export function* houseModelSteps({ card, eaves }: House, plan: InteriorPlan, shown: number, facade: Rgb, onMap = false, bare = false, built?: HouseConstruction): Generator<void, HouseModel> {
+export function* houseModelSteps({ card, eaves, solids = [] }: House, plan: InteriorPlan, shown: number, facade: Rgb, onMap = false, bare = false, built?: HouseConstruction): Generator<void, HouseModel> {
   const out: number[] = [],
     lookOf = fittingLook(plan),
     all = card.bodies.flatMap(body => body.outline),
@@ -208,6 +209,7 @@ export function* houseModelSteps({ card, eaves }: House, plan: InteriorPlan, sho
 
   // What has no rooms stays shut beside them.
   if (!built && plan.storeys[0].wall !== 0) card.bodies.forEach(({ outline }, i) => isPlanned(outline, plan) || block(outline, 0, Math.min(eaves[i], floorAt(heights, shown) + CUT), BESIDE, COVER));
+  if (!built) for (const { ring, height } of solids) block(ring, 0, Math.min(height, floorAt(heights, shown) + CUT), BESIDE, COVER);
   // A terrace ends a step under the floor it bears.
   const putGrounds = (storey: PlanStorey | undefined, low: number, onFloor = false): void => {
     for (const { kind, outline } of storey?.grounds ?? []) {
@@ -225,7 +227,7 @@ export function* houseModelSteps({ card, eaves }: House, plan: InteriorPlan, sho
       open = s === shown,
       detailedCut = built?.detailedFloor === s,
       detail = built?.detailedFloor === undefined || detailedCut ? fittings : undefined,
-      attic = plan.attic && s === plan.storeys.length - 1,
+      attic = s >= plan.storeys.length - (plan.attic || 0),
       top = base + (level ? (open ? Math.min(heights[s], CUT) : heights[s]) : open ? (attic ? 1.5 : CUT) : heights[s] - UNDER),
       walls = wallsOf(storey);
     if (level) putGrounds(storey, storey.wall === 0 || s ? base : 0, storey.wall === 0);
@@ -274,6 +276,14 @@ export function* houseModelSteps({ card, eaves }: House, plan: InteriorPlan, sho
             FLOOR_LOOKS.indexOf(look) + 1,
           );
     }
+    if (open)
+      for (const ring of storey.low ?? [])
+        for (const points of surfaceTriangles([{ outer: ring, holes: [] }]))
+          face(
+            points.map((p): V3 => [p.x, base + 0.006, p.y]),
+            [0, 1, 0],
+            LOW,
+          );
     for (const wall of walls) {
       if (level?.ceiling) yield;
       // Nobody sees the rooms of a closed storey.
@@ -290,16 +300,21 @@ export function* houseModelSteps({ card, eaves }: House, plan: InteriorPlan, sho
         // A timber skirting shows where a pale wall meets the floor, especially along a landing.
         for (const [a, b] of stretches(wall, opening => !!opening.door)) block(band(wall, a, b, t0 - 0.012, t1 + 0.012), base, base + 0.095, WOOD, WOOD, undefined, false);
       }
-      for (const { from, to, door } of wall.openings) {
+      for (const { from, to, door, window } of wall.openings) {
         // The ends of a stretch of wall show in its openings alone: elsewhere they would shine through the joints.
-        const foot = base + (door ? UNDER : SILL),
-          high = Math.min(top, base + LINTEL);
-        part(from, to, low, foot, door ? cut : lining);
+        // Inside, a window is as high as it is from the street; a cut house shows them all at one height.
+        const real = level?.ceiling && window?.head !== undefined ? window : undefined,
+          foot = base + (door ? UNDER : (real?.sill ?? SILL)),
+          high = door?.open ? top : Math.min(top, base + (real ? Math.max(real.head!, (real.sill ?? 0) + 0.2) : LINTEL));
+        // Between two posts the floor goes on.
+        if (!door?.open) part(from, to, low, foot, door ? cut : lining);
         if (high > foot && to > from) {
           for (const [s, way] of [
             [from, 1],
             [to, -1],
           ]) {
+            // A side open from corner to corner has no post of its own.
+            if (door?.open && (s < 0.05 || s > wall.length - 0.05)) continue;
             const [p, q] = [alongWall(wall, s, t0), alongWall(wall, s, t1)];
             face(
               [
@@ -318,7 +333,7 @@ export function* houseModelSteps({ card, eaves }: House, plan: InteriorPlan, sho
             const glass = built?.glass ?? GLASS;
             block(band(wall, from, to, (t0 + t1) / 2 - 0.02, (t0 + t1) / 2 + 0.02), foot, high, glass, glass, undefined, false);
           }
-          if (built && !door?.arch && (wall.outer || level?.ceiling || detailedCut)) {
+          if (built && !door?.arch && !door?.open && (wall.outer || level?.ceiling || detailedCut)) {
             const edge = Math.min(0.055, (to - from) / 5),
               frame = (a: number, b: number, y0: number, y1: number): void => block(band(wall, a, b, t0 - 0.035, t1 + 0.025), y0, Math.min(y1, top), built.frame);
             if (level?.ceiling)
@@ -340,8 +355,8 @@ export function* houseModelSteps({ card, eaves }: House, plan: InteriorPlan, sho
             }
           }
         }
-        if (top > base + LINTEL) part(from, to, base + LINTEL, top);
-        if (!door || door.arch || (level?.ceiling ? !wall.outer || (!s && door.front) : isArch(door)) || to - from < 0.07) continue;
+        if (top > high) part(from, to, high, top);
+        if (!door || door.arch || door.open || (level?.ceiling ? !wall.outer || (!s && door.front) : isArch(door)) || to - from < 0.07) continue;
         const colour = door.front ? (built?.front ?? FRONT) : WOOD;
         if (!open && (!built || shown < 0)) {
           const mid = level ? (t0 + t1) / 2 : 0.125;

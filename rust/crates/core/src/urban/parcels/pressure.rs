@@ -10,6 +10,11 @@ use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 use std::sync::Arc;
 
+/// Land of all the blocks (m²).
+pub(in crate::urban) fn block_land(layout: &Layout) -> f64 {
+    layout.blocks.iter().map(|b| area(&b.shape)).sum()
+}
+
 fn for_layout(layout: &Layout, block_fronts: &[Vec<Front>]) -> Vec<f64> {
     let mut nodes = Vec::<Point>::new();
     // Node interning only (never iterated): a hash map gives the same ids.
@@ -111,7 +116,8 @@ fn for_layout(layout: &Layout, block_fronts: &[Vec<Front>]) -> Vec<f64> {
             }
         }
     }
-    let area = layout.blocks.iter().map(|b| area(&b.shape)).sum::<f64>();
+    let drawn = layout.structure.as_ref().map_or(0.0, |s| s.metrics.block_area);
+    let area = if drawn > 0.0 { drawn } else { block_land(layout) };
     let scale = (area / std::f64::consts::PI).sqrt().clamp(60.0, 600.0);
     // Pure per block: measured in parallel, returned in block order.
     super::super::par::map(&layout.blocks, |i, _| {
@@ -434,8 +440,9 @@ pub(super) fn network_facts(layout: &Layout, lap: &impl Fn(&str)) -> Arc<Network
         return compute();
     }
     // Street numbers and tie-breaks keep their exact ordering. The network
-    // reads street geometry, widths, ranks and roles, centres and outlines.
-    let mut k = crate::urban::probe_cache::Key::new("parcels.network_facts/v1");
+    // reads street geometry, widths, ranks and roles, centres, outlines and the
+    // block land as drawn.
+    let mut k = crate::urban::probe_cache::Key::new("parcels.network_facts/v2");
     k.usize(layout.streets.len());
     for s in &layout.streets {
         k.ring(&s.path).usize(s.widths.len());
@@ -446,7 +453,7 @@ pub(super) fn network_facts(layout: &Layout, lap: &impl Fn(&str)) -> Arc<Network
     }
     match layout.structure.as_ref() {
         Some(st) => {
-            k.bool(true).usize(st.centers.len());
+            k.bool(true).f64(st.metrics.block_area).usize(st.centers.len());
             for c in &st.centers {
                 k.point(c.point);
             }

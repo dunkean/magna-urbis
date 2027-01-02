@@ -24,7 +24,7 @@ import { emphasisAlpha, roadToneAt, roadVergeTone, type RoadInk } from '../../ro
 import type { RoadLook, SemanticLook } from '../../composition';
 import { urbanSemanticPaint } from '../../semanticLayer';
 import { caveRoof, nightRoof } from '../../cityNight';
-import { layoutStreetPavements } from '../../roadPavement';
+import { layoutStreetPavements, layoutStreetPavings } from '../../roadPavement';
 import { isBoardwalk } from '../../cityGround';
 import { atLeast } from '../levels';
 import { CANAL, REFUSED_PARCEL, blockOps, flatFill, footprintOps, gardenPaint, outlineOf, parcelOps, parcelsShown, planFrame, quayPaint, rgb, type PaintOp } from '../planLook';
@@ -441,7 +441,7 @@ export function* streetColorsSteps(scene: CityScene, palette: CityPalette, blend
       }
       continue;
     }
-    const base = streetBase(streetLook(frame, s, { pavement: layoutStreetPavements(layout)?.[s.index], population: layout?.programme?.population }));
+    const base = streetBase(streetLook(frame, s, { pavement: layoutStreetPavements(layout)?.[s.index], paving: layoutStreetPavings(layout)?.[s.index], population: layout?.programme?.population }));
     put(outer, i, base.casing && flatStreetPaint(base.casing.paint, mid), base.casing?.alpha ?? 1);
     put(inner, i, base.fill && flatStreetPaint(base.fill.paint, mid), base.fill?.alpha ?? 1);
   }

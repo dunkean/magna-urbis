@@ -56,23 +56,24 @@ pub(super) fn assign(
             .map(|(i, p)| (p.id.as_str(), i))
             .collect();
         for (id, ov) in &overrides {
-            // Shape-only and deletion edits leave the use to the programme.
-            if !crate::urban::edits::sets_use(ov) {
+            // Shape-only and deletion edits, and a new draw of the house, leave the use to the programme.
+            let forces = crate::urban::edits::sets_use(ov);
+            if !forces && ov.salt.is_none_or(|s| s == 0) {
                 continue;
             }
             let Some(&pi) = index.get(id.as_str()) else {
                 pr.warnings.push(warnings::lot_override_missing(id));
                 continue;
             };
-            // A lot salt draws its use from the admissible demands.
-            let drawn = crate::urban::edits::forced_use(ov, id, &pr.demands, |di| {
-                eligible_memo(layout, pi, &parcels[pi], &pr.demands[di], pr, memo)
-            });
-            let Ok(drawn) = drawn.map_err(|w| pr.warnings.push(w)) else {
+            if !forces {
                 continue;
-            };
-            let ov = &*drawn;
-            let Some((di, role)) = override_demand(pr, &part.key, ov) else {
+            }
+            // The lot keeps what it is for when its town or its quarter changes people.
+            let mut ov = ov.clone();
+            if let Some(role) = ov.role.as_deref() {
+                ov.role = Some(crate::urban::functions::equivalent(role, super::environment::parcel_culture(layout, &parcels[pi])).to_owned());
+            }
+            let Some((di, role)) = override_demand(pr, &part.key, &ov) else {
                 pr.warnings.push(warnings::lot_override_invalid(id));
                 continue;
             };

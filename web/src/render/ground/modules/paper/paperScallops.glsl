@@ -3,16 +3,12 @@
 
 // ((brush_hash(seed, 0, 0, 101) as u64 * 0x7fff_ffff) >> 32) as u32, computed on the CPU.
 uniform uint uPaperScallopSalt;
-// Silhouettes: row = species * 24 + variant (species 1 = needle); columns 0..71 the ring radii, 72 the x stretch, 73 the
-// needle radius of that variant. Built in f64 on the CPU like the Rust OnceLock table.
-uniform highp sampler2D uPaperSilhouettes;
+uniform ivec2 uPaperScallopShapes; // broadleaf, needle
 // species_noise lattice hashes (f64 sin, so precomputed): one texture per octave (frequency 1 and 3.1 per 420 m) and
 // their integer lattice origins (xy for the first, zw for the second).
 uniform highp sampler2D uPaperSpecies1;
 uniform highp sampler2D uPaperSpecies3;
 uniform ivec4 uPaperSpeciesOrigin;
-
-const float PAPER_TAU = 6.2831855;
 
 // Lattice hash as the raw u32 (the value is h / 2^32, so comparisons can stay on the integers).
 uint paperFieldHash(ivec2 c, uint salt) {
@@ -101,47 +97,13 @@ PaperMark paperScallopMark(ivec2 c) {
   int variant = int(paperWide(pickHash, 24u).x);
   uint brush = paperBrushHash(uPaperSeed, paperMillimetres(c.x, paperFieldHash(c, salt)), paperMillimetres(c.y, paperFieldHash(c, salt + 7u)), 83u);
   uint tone = paperWide(brush, 12u).x;
-  vec3 base = paperMix(uPaperFill, uPaperInk, 0.06 + float(tone % 4u) * 0.075);
-  float radius = scale * (needle ? texelFetch(uPaperSilhouettes, ivec2(73, 24 + variant), 0).r : 6.1);
-  return PaperMark(true, point, radius, needle ? PAPER_NEEDLE : PAPER_BROADLEAF, needle ? paperMix(base, uPaperInk, 0.38) : base, float(variant));
-}
-
-// 1 - smooth(-edge, edge, |q - offset| - radius * scale): one lobe of the silhouette.
-float paperLobe(vec2 q, float radius, float edge, float scale, vec2 offset) {
-  return 1.0 - sm(-edge, edge, length(q - offset) - radius * scale);
+  vec3 fill = paperMix(uPaperFill, uPaperInk, needle ? 0.22 + float(tone % 4u) * 0.04875 : 0.06 + float(tone % 4u) * 0.075);
+  float radius = scale * (needle ? 4.7 * (0.92 + 0.16 * paperUnitHash(paperFieldHash(ivec2(variant, 307), 1u))) : 6.1);
+  return PaperMark(true, point, radius, needle ? PAPER_NEEDLE : PAPER_BROADLEAF, fill, float(pickHash & 255u) / 256.0);
 }
 
 vec3 paperScallopPaint(PaperMark m, vec3 color, vec2 world, float fp, float visible) {
-  vec2 q = (world - m.centre) / m.radius;
-  float edge = max(0.5 * fp / m.radius, 0.02);
-  if (max(abs(q.x), abs(q.y)) >= 1.32 + edge) return color;
-  bool needle = m.kind == PAPER_NEEDLE;
-  int row = (needle ? 24 : 0) + int(m.variant);
-  q.x /= texelFetch(uPaperSilhouettes, ivec2(72, row), 0).r;
-  float turn = atan(q.y, q.x) / PAPER_TAU;
-  float phase = (turn - floor(turn)) * 72.0;
-  int at = int(phase) % 72;
-  float radius = rmix(texelFetch(uPaperSilhouettes, ivec2(at, row), 0).r, texelFetch(uPaperSilhouettes, ivec2((at + 1) % 72, row), 0).r, phase - floor(phase));
-  float body = paperLobe(q, radius, edge, 1.0, vec2(0.0));
-  vec3 dark = paperMix(m.fill, uPaperInk, needle ? 0.55 : 0.50);
-  vec3 light = paperMix(m.fill, uPaperFill, needle ? 0.32 : 0.38);
-  color = paperMix(color, uPaperInk, visible * (needle ? 0.28 : 0.22) * paperLobe(q, radius, edge, 1.0, vec2(0.12, 0.16)));
-  color = paperMix(color, m.fill, visible * 0.96 * body);
-  color = paperMix(color, dark, visible * 0.57 * body * paperLobe(q, radius, edge, 0.82, vec2(0.14, 0.16)));
-  color = paperMix(color, light, visible * (needle ? 0.5 : 0.82) * body * paperLobe(q, radius, edge, 0.60, vec2(-0.19, -0.19)));
-  if (uPaperSeason.z > 0.0) color = paperMix(color, uPaperScallops_snow, visible * 0.8 * uPaperSeason.z * body * paperLobe(q, radius, edge, 0.7, vec2(-0.15, -0.17)));
-  if (needle) {
-    color = paperMix(color, dark, visible * 0.6 * paperLobe(q, radius, edge, 0.30, vec2(0.03, 0.04)));
-  } else {
-    float diagonal = (q.x + q.y) * 0.70710677;
-    // Rust f32::round: halves away from zero.
-    float steps = (diagonal - 0.30) / 0.15;
-    float line = clamp(sign(steps) * floor(abs(steps) + 0.5), 0.0, 2.0) * 0.15 + 0.30;
-    float hatch = (1.0 - sm(0.018, 0.018 + edge, abs(diagonal - line))) * paperLobe(q, radius, edge, 0.78, vec2(0.0));
-    color = paperMix(color, uPaperInk, visible * 0.42 * hatch);
-  }
-  float rim = (1.0 - sm(0.025, 0.025 + edge, abs(length(q) - radius))) * (needle ? 0.30 : 0.66);
-  return paperMix(color, uPaperInk, visible * rim);
+  return paperCrown(color, 2, m.kind == PAPER_NEEDLE ? uPaperScallopShapes.y : uPaperScallopShapes.x, int(m.variant * 256.0 + 0.5), (world - m.centre) / m.radius, m.fill, uPaperScallops_snow, m.radius, fp, visible);
 }
 
 // The cache's (centre y, centre x) order; the cell index keeps equal keys totally ordered.

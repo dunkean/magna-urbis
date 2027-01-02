@@ -2,7 +2,7 @@ import { plotKey, reserveEditor, targetKey, transferKey } from '../atelier/edito
 import { answerWorkshop } from '../atelier/mapLink';
 import type { Point, Shape } from '../atelier/types';
 import type { StandaloneBuilding } from '../standaloneBuildings';
-import type { InteriorCard, InteriorPlan } from './contract';
+import { forWorkshop, type InteriorCard, type InteriorPlan } from './contract';
 import { fileName, saveFile } from '../battlemap/dom';
 import { translate } from '../i18n';
 import { M } from './messages';
@@ -32,7 +32,7 @@ export async function editWorkshopCopy(title: string, input: WorkshopCopy | { ca
   try {
     input = await input;
     const { fromPlan, readDesign } = await import('../atelier/document');
-    const source = 'source' in input ? input.source : JSON.stringify(fromPlan(input.card, input.plan, title));
+    const source = 'source' in input ? input.source : JSON.stringify(fromPlan(input.card, forWorkshop(input.plan), title));
     if ('source' in input) readDesign(source);
     if (editor) {
       if (!editor.current()) return;

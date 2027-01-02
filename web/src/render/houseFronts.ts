@@ -16,6 +16,7 @@ import { mushroomGrower } from './houseModernFronts';
 import { streetPorches } from './houseStreetPorches';
 import { elvenGallerySite } from './craftedElvenTree';
 import { maoriGables } from './houseMaoriGable';
+import { houseKey } from './buildingPalette';
 
 export const cultureHouseFronts: Readonly<Record<string, FrontDesign>> = { ...historicFronts, ...vernacularFronts, ...legendFronts, ...streetPorches, ...skylineFronts };
 type Fit = FrontFrame & Pick<FrontDimensions, 'width' | 'depth' | 'height' | 'eave' | 'doorWidth' | 'doorHeight' | 'hasGableDoor' | 'windows'>;
@@ -78,7 +79,8 @@ export function facadeEdge(a: Point, b: Point, winding: number) {
   return { len, ux, uy, nx, ny, along, onEdge };
 }
 
-function frontage(building: PlacedBuilding, v: OverviewVolume, seed: number, dwelling: boolean): Fit | undefined {
+/** `hood`: a timber porch of the street's houses over the door of a hall keeps to that door. */
+function frontage(building: PlacedBuilding, v: OverviewVolume, seed: number, dwelling: boolean, hood: boolean): Fit | undefined {
   const tree = v.displayTree;
   if (tree) return elvenGallerySite(tree, v.z_m);
   const shape = v.levels?.[0]?.footprint?.[0] ?? v.footprint[0],
@@ -127,6 +129,7 @@ function frontage(building: PlacedBuilding, v: OverviewVolume, seed: number, dwe
         width = Math.min(width, 2 * distance - other.width - 0.12);
       }
     const minWidth = door ? Math.max(1.2, door.width + 0.11) : 1.45;
+    if (hood && door) width = Math.min(width, door.width + 1);
     if (width < minWidth) continue;
     const shelterRoof = building.culture?.culture === 'inuit-camp' || building.culture?.culture === 'native-plains';
     const z = door && !e.end ? door.bottom : v.z_m;
@@ -212,13 +215,13 @@ export function detailedHouseFront(building: PlacedBuilding): Front | null {
   const design = site.programme?.fungalFarm ? mushroomGrower : use && regional && fittedSiteFront(use, culture, regional);
   let front: Front | null = null;
   if (design) {
-    const seed = hash(building.id) >>> 0;
+    const seed = hash(houseKey(building)) >>> 0;
     const hosts = (building.volumes as OverviewVolume[])
       .filter(v => v.role !== 'minor' && v.footprint.length && (v.wall_height_m >= 0.6 || ((culture === 'native-plains' || culture === 'inuit-camp') && v.wall_height_m + v.roof_height_m >= 0.73)))
       .map(volume => ({ volume, area: Math.abs(ringArea(volume.footprint[0].outer)) }))
       .sort((a, b) => b.area - a.area);
     for (const { volume: v } of hosts) {
-      const f = frontage(building, v, seed, use === 'home' || !!site.programme?.fungalFarm);
+      const f = frontage(building, v, seed, use === 'home' || !!site.programme?.fungalFarm, (use === 'hall' || use === 'sanctuary') && culture in streetPorches);
       if (!f) continue;
       const mesh = buildHouseFront(f, { ...f, floor: v.stiltHeight_m ? Math.max(0, v.stiltHeight_m + f.z - v.z_m) : 0, seed, wall: v.materials.coating, cover: v.materials.cladding }, design);
       if (mesh.faces.length) {

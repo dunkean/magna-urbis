@@ -55,8 +55,9 @@ pub(super) fn lots(
     fronts: &mut Vec<Front>,
     morph: &Morph,
     layout: &Layout,
+    settlement: u64,
 ) -> Vec<Parcel> {
-    let tiles = shared_plan(layout, morph, || {
+    let tiles = shared_plan(layout, settlement, morph, || {
         let frame = Frame::of(layout);
         match morph.text("campLayout") {
             "rows" => rows(&frame, morph, layout),
@@ -93,26 +94,20 @@ impl From<Plan> for Prepared {
 }
 /// Whole-settlement plans laid out in the current probe scope
 /// (`probe_cache`): every camp block of a layout lays out the same figure, and
-/// the quarters run asks again on unchanged layouts. Keyed by the exact layout
-/// and morph bytes (a hit is the value a recomputation gives).
+/// the quarters run asks again on unchanged layouts. Keyed by the number of the
+/// settlement (`cadastre::settlement`) and the morph (a hit is the value a recomputation gives).
 type PlanCell = OnceLock<Arc<Prepared>>;
-static PLANS: std::sync::Mutex<Option<std::collections::HashMap<Vec<u8>, Arc<PlanCell>>>> =
+static PLANS: std::sync::Mutex<Option<std::collections::HashMap<(u64, String), Arc<PlanCell>>>> =
     std::sync::Mutex::new(None);
 pub(super) fn clear_probe_cache() {
     *PLANS.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
-fn shared_plan(layout: &Layout, morph: &Morph, make: impl FnOnce() -> Plan) -> Arc<Prepared> {
+fn shared_plan(layout: &Layout, settlement: u64, morph: &Morph, make: impl FnOnce() -> Plan) -> Arc<Prepared> {
     if !super::super::probe_cache::enabled() {
         return Arc::new(make().into());
     }
-    let (Ok(mut key), Ok(lanes)) = (serde_json::to_vec(layout),
-        serde_json::to_vec(&layout.structure.as_ref().map(|s| &s.gate_village_lanes))) else { return Arc::new(make().into()) };
-    key.push(0);
-    key.extend(lanes);
-    key.push(0);
-    key.extend(morph.value.to_string().bytes());
     let cell = PLANS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(Default::default)
-        .entry(key).or_default().clone();
+        .entry((settlement, morph.value.to_string())).or_default().clone();
     let parallel_miss = matches!(layout.blocks.as_slice(), [block] if block.kind == "block")
         && morph.text("campLayout") != "rows" && !morph.text("campForm").is_empty();
     publish_plan(&cell, parallel_miss, make)
@@ -1371,7 +1366,7 @@ mod tests {
             value: serde_json::json!({"campLayout":"ring","campRow":9.5,"campArc":[9.0,10.5],
                 "campPath":2.5,"campGap":50.0,"campCentre":0.3,"campHead":"back","campCentreUse":"byre"}),
         };
-        let lots = lots(&shape, 0, Point { x: 1.0, y: 0.0 }, &mut fronts, &morph, &l);
+        let lots = lots(&shape, 0, Point { x: 1.0, y: 0.0 }, &mut fronts, &morph, &l, crate::urban::parcels::cadastre::settlement(&l));
         let total: f64 = lots.iter().map(|p| area(&p.shape)).sum();
         assert!(
             (total - area(&shape)).abs() < 1e-4 * area(&shape),
@@ -1439,7 +1434,7 @@ mod tests {
             value: serde_json::json!({"campLayout":"ring","campRow":9.5,"campArc":[9.0,10.5],
                 "campPath":2.5,"campGap":50.0,"campCentre":0.3,"campHead":"back","campCentreUse":"byre"}),
         };
-        let lots = lots(&shape, 0, Point { x: 1.0, y: 0.0 }, &mut fronts, &morph, &l);
+        let lots = lots(&shape, 0, Point { x: 1.0, y: 0.0 }, &mut fronts, &morph, &l, crate::urban::parcels::cadastre::settlement(&l));
         let total: f64 = lots.iter().map(|p| area(&p.shape)).sum();
         assert!(
             (total - area(&shape)).abs() < 1e-4 * area(&shape),
@@ -1476,7 +1471,7 @@ mod tests {
             assert!(regional_streets(&l)[0] == (role != "ford"), "{role}");
             let r = &shape.outer;
             let mut fronts: Vec<Front> = vec![Front { a: r[0], b: r[1], rank: 0, street: 0, shared: false, gate: false }];
-            lots(&shape, 0, Point { x: 1.0, y: 0.0 }, &mut fronts, &morph, &l)
+            lots(&shape, 0, Point { x: 1.0, y: 0.0 }, &mut fronts, &morph, &l, crate::urban::parcels::cadastre::settlement(&l))
                 .iter().filter(|p| p.provenance[0] == "camp-dwelling").count()
         };
         let regional = huts("regional");
